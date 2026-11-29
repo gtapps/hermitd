@@ -764,6 +764,7 @@ Rota body.
     const r = await runScript('startup-context.ts', { cwd: dir, env: ENV });
     expect(r.exitCode).toBe(0);
     expect(r.stdout).not.toContain('operator_language');
+    expect(r.stdout).not.toContain('<system-reminder>x');
   }));
 
   test('startup-context (operator language: injection phrase blocked + scan hit recorded)', withDir(async (dir) => {

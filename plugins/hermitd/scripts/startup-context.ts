@@ -120,7 +120,8 @@ function identityLines(config: ReturnType<typeof readSettledConfig>): string[] {
   const raw = config.agent_name;
   if (typeof raw !== 'string') return lines;
   const name = raw.trim();
-  if (!/^.{1,40}$/su.test(name) || /[\p{Cc}\p{Zl}\p{Zp}<>]/u.test(raw)) return lines;
+  // Format characters (zero-width, bidi) are rejected too, except the ZWJ inside emoji.
+  if (!/^.{1,40}$/su.test(name) || /[\p{Cc}\p{Zl}\p{Zp}<>]|(?!\u200D)\p{Cf}/u.test(name)) return lines;
   if (!checkThreat('config.json:agent_name', name)) lines.push(`agent_name: ${name}`);
   return lines;
 }
