@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- The agent's name and the operator profile are part of the session context, including after compaction.
+
 ## [1.4.46] - 2026-11-28
 
 ### Fixed
