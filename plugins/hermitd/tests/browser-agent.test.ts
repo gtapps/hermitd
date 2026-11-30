@@ -481,12 +481,14 @@ test('browser config refuses Chrome flags that override the wrapper policy', asy
   expect(await run(['--session', 'public', 'snapshot'], {}, { deployment: 'host', data, platform: 'linux' })).toMatchObject({ code: 1, data: { error: 'browser_arg_refused:--no-sandbox' } });
 });
 
-test('browser.executable_path runs an operator binary in the signed-in profile only', async () => {
+test('browser.executable_path runs an operator binary in the signed-in and anonymous Chrome browsers', async () => {
   const { dir, root, binary, run, calls } = fixture();
   browserLease('claim', 'task', dir);
   writeConfig(root, { browser: { executable_path: binary } });
   expect((await run(['--task', 'task', 'snapshot'])).data.env.AGENT_BROWSER_EXECUTABLE_PATH).toBe(binary);
-  expect((await run(['--session', 'public', 'snapshot'])).data.env.AGENT_BROWSER_EXECUTABLE_PATH).toBeUndefined();
+  const anonymous = await run(['--session', 'public', 'snapshot']);
+  expect(anonymous.data.env.AGENT_BROWSER_EXECUTABLE_PATH).toBe(binary);
+  expect(anonymous.data.env.AGENT_BROWSER_ARGS).not.toContain('--user-agent=');
   const bin = path.join(root, 'bin');
   fs.mkdirSync(bin);
   fs.copyFileSync(binary, path.join(bin, 'my-chromium'));
@@ -504,6 +506,96 @@ test('browser.executable_path runs an operator binary in the signed-in profile o
   const closed = await run(['--task', 'task', 'close'], { PATH });
   expect(closed.code).toBe(0);
   expect(closed.data.env.AGENT_BROWSER_EXECUTABLE_PATH).toBeUndefined();
+});
+
+test('every inherited AGENT_BROWSER_ variable is stripped and only browser.options reaches the config file', async () => {
+  const { root, socket, run } = fixture();
+  const ambient = { AGENT_BROWSER_ENGINE: 'firefox', AGENT_BROWSER_PLUGINS: '[]', AGENT_BROWSER_EXTENSIONS: '/x', AGENT_BROWSER_IGNORE_HTTPS_ERRORS: '1', AGENT_BROWSER_CONFIG: '/bad.json', AGENT_BROWSER_PROXY: 'http://p:1' };
+  const result = await run(['--session', 'public', 'snapshot'], ambient);
+  expect(result.code).toBe(0);
+  for (const key of Object.keys(ambient).filter(key => key !== 'AGENT_BROWSER_CONFIG')) expect(result.data.env[key]).toBeUndefined();
+  const file = path.join(socket, 'config.json');
+  expect(result.data.env.AGENT_BROWSER_CONFIG).toBe(file);
+  expect(fs.readFileSync(file, 'utf8')).toBe('{}\n');
+  expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+  writeConfig(root, { browser: { options: { proxy: 'http://p:1', idleTimeout: '10m', colorScheme: 'dark' } } });
+  expect((await run(['--session', 'public', 'snapshot'])).code).toBe(0);
+  expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ proxy: 'http://p:1', idleTimeout: '10m', colorScheme: 'dark' });
+});
+
+test('browser.options refuses wrapper-owned keys and needs browser.unsafe for unsafe ones', async () => {
+  for (const key of ['actionPolicy', 'profile', 'headed', 'cdp', 'args', 'engine', 'executablePath']) {
+    const { root, run, calls } = fixture();
+    writeConfig(root, { browser: { options: { [key]: 'x' }, unsafe: [key] } });
+    expect(await run(['--session', 'public', 'snapshot'])).toMatchObject({ code: 1, data: { error: `browser_option_refused:${key}` } });
+    expect(calls()).toEqual([]);
+  }
+  const { root, socket, run } = fixture();
+  writeConfig(root, { browser: { options: { ignoreHttpsErrors: true } } });
+  expect(await run(['--session', 'public', 'snapshot'])).toMatchObject({ code: 1, data: { error: 'browser_option_refused:ignoreHttpsErrors' } });
+  const closed = await run(['--session', 'public', 'close']);
+  expect(closed.code).toBe(0);
+  expect(fs.readFileSync(path.join(socket, 'config.json'), 'utf8')).toBe('{}\n');
+  writeConfig(root, { browser: { options: { ignoreHttpsErrors: true }, unsafe: ['ignoreHttpsErrors'] } });
+  expect((await run(['--session', 'public', 'snapshot'])).code).toBe(0);
+  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ ignoreHttpsErrors: true });
+});
+
+test('browser.default_args off keeps the metadata block and sandbox switch and drops the rest', async () => {
+  const { dir, root, run } = fixture();
+  fs.writeFileSync(path.join(root, 'marker'), 'display=plugin\nchrome=156.0.8078.80\n');
+  writeConfig(root, { browser: { default_args: false, chrome_args: ['--user-agent=Custom/1.0'] } });
+  const anonymous = await run(['--session', 'public', 'snapshot']);
+  expect(anonymous.data.env.AGENT_BROWSER_ARGS.split('\n')).toEqual(['--no-sandbox', '--host-resolver-rules=MAP 169.254.* ^NOTFOUND', '--user-agent=Custom/1.0']);
+  browserLease('claim', 'task', dir);
+  const persistent = await run(['--task', 'task', 'snapshot']);
+  expect(persistent.data.env.AGENT_BROWSER_ARGS.split('\n')).toEqual(['--no-sandbox', '--host-resolver-rules=MAP 169.254.* ^NOTFOUND', '--user-agent=Custom/1.0', '--window-size=500,1082', '--window-position=0,0']);
+  writeConfig(root, { browser: { options: { userAgent: 'Custom/2.0' } } });
+  expect((await run(['--session', 'public', 'snapshot'])).data.env.AGENT_BROWSER_ARGS).not.toContain('--user-agent=');
+});
+
+test('unsafe Chrome flags pass only when listed in browser.unsafe', async () => {
+  const { root, run } = fixture();
+  writeConfig(root, { browser: { chrome_args: ['--load-extension=/ext'], unsafe: ['--load-extension'] } });
+  const result = await run(['--session', 'public', 'snapshot']);
+  expect(result.code).toBe(0);
+  expect(result.data.env.AGENT_BROWSER_ARGS.split('\n')).toContain('--load-extension=/ext');
+  writeConfig(root, { browser: { chrome_args: ['--disable-web-security'], unsafe: ['--load-extension'] } });
+  expect(await run(['--session', 'public', 'snapshot'])).toMatchObject({ code: 1, data: { error: 'browser_arg_refused:--disable-web-security' } });
+});
+
+test('a non-Chrome engine runs anonymous sessions without Chrome flags only after the unsafe opt-in', async () => {
+  const { dir, root, binary, run, calls } = fixture();
+  writeConfig(root, { browser: { engine: 'firefox' } });
+  expect(await run(['--session', 'public', 'open', 'https://example.com'])).toMatchObject({ code: 1, data: { error: 'browser_unsafe_required:engine_without_flags' } });
+  expect(calls()).toEqual([]);
+  writeConfig(root, { browser: { engine: 'firefox', engine_path: binary, unsafe: ['engine_without_flags'] } });
+  const anonymous = await run(['--session', 'public', 'open', 'https://example.com']);
+  expect(anonymous.code).toBe(0);
+  expect(anonymous.data.env.AGENT_BROWSER_ENGINE).toBe('firefox');
+  expect(anonymous.data.env.AGENT_BROWSER_EXECUTABLE_PATH).toBe(binary);
+  expect(anonymous.data.env.AGENT_BROWSER_ARGS).toBeUndefined();
+  browserLease('claim', 'task', dir);
+  const persistent = await run(['--task', 'task', 'snapshot']);
+  expect(persistent.code).toBe(0);
+  expect(persistent.data.env.AGENT_BROWSER_ENGINE).toBeUndefined();
+  expect(persistent.data.env.AGENT_BROWSER_ARGS).toContain('--host-resolver-rules=MAP 169.254.* ^NOTFOUND');
+  writeConfig(root, { browser: { engine: 'firefox', engine_path: 'missing-firefox', unsafe: ['engine_without_flags'] } });
+  expect(await run(['--session', 'public', 'snapshot'])).toMatchObject({ code: 1, data: { error: 'browser_executable_missing:missing-firefox' } });
+});
+
+test('a per-command --engine picks only chrome or the configured engine and never reaches the binary', async () => {
+  const { dir, root, run } = fixture();
+  expect(await run(['--session', 'public', '--engine', 'lightpanda', 'snapshot'])).toMatchObject({ code: 1, data: { error: 'browser_engine_refused:lightpanda' } });
+  const chrome = await run(['--session', 'public', '--engine=chrome', 'snapshot']);
+  expect(chrome.data.argv).toEqual(['--session', 'public', 'snapshot']);
+  writeConfig(root, { browser: { engine: 'lightpanda', unsafe: ['engine_without_flags'] } });
+  const picked = await run(['--session', 'public', '--engine', 'chrome', 'snapshot']);
+  expect(picked.data.env.AGENT_BROWSER_ENGINE).toBeUndefined();
+  expect(picked.data.env.AGENT_BROWSER_ARGS).toContain('--host-resolver-rules=MAP 169.254.* ^NOTFOUND');
+  expect((await run(['--session', 'public', '--engine', 'lightpanda', 'snapshot'])).data.env.AGENT_BROWSER_ENGINE).toBe('lightpanda');
+  browserLease('claim', 'task', dir);
+  expect(await run(['--task', 'task', '--engine', 'lightpanda', 'snapshot'])).toMatchObject({ code: 1, data: { error: 'browser_engine_refused:lightpanda' } });
 });
 
 test('host anonymous sessions derive the Chrome major from the installed directory', async () => {

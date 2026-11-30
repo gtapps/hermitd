@@ -2,9 +2,24 @@
 
 ## [Unreleased]
 
+### Added
+
+- `browser.engine` and `browser.engine_path` run anonymous `--session` browsers on Firefox, Lightpanda or Obscura after the `engine_without_flags` opt-in in `browser.unsafe`.
+- `browser.options` passes agent-browser config keys such as `proxy`, `idleTimeout` and `userAgent`; keys the agent sets are refused.
+- `browser.default_args` turns off the agent's anti-detection, WebGL and matched user-agent flags.
+- `browser.unsafe` lists explicit opt-ins for extension, web-security and certificate settings; `/hermitd:hermit-settings browser-options` edits it.
+
 ### Changed
 
 - Managed browser pins agent-browser 0.45.0.
+- The agent's browser ignores every inherited `AGENT_BROWSER_*` environment variable and agent-browser's own config files; only `browser.*` settings reach it.
+- `browser.executable_path` also applies to anonymous Chrome sessions.
+- A per-command `--engine` is refused unless it is `chrome` or the configured engine.
+
+### Upgrade Instructions
+
+1. Check `.env`, `config.json`'s `env` block and any Docker env or compose override files in this project for names starting with `AGENT_BROWSER_`. If none exist, skip this step.
+2. For each one found, tell the operator: "The agent's browser now ignores `<name>`. To keep it, set the matching camelCase key in `browser.options` with `/hermitd:hermit-settings browser-options`." Do not change the files or the settings yourself.
 
 ## [1.4.46] - 2026-11-28
 
