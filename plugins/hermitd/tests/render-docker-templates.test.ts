@@ -368,7 +368,7 @@ test('browser true pins and verifies both architectures above the root operator 
   const dir = freshDir();
   expect((await render(dir, { browser: true })).exitCode).toBe(0);
   const image = dockerfile(dir);
-  expect(image).toContain('agent-browser@0.44.0');
+  expect(image).toContain('agent-browser@0.45.0');
   expect(image).toContain('158.0.8127.88');
   expect(image).toContain('sha256sum -c -');
   expect(image).toContain('amd64) platform=linux64');
