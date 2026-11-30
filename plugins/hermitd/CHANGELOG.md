@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Managed browser pins agent-browser 0.45.0.
+
 ## [1.4.46] - 2026-11-28
 
 ### Fixed
