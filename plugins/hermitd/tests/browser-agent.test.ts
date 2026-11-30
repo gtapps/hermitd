@@ -587,6 +587,9 @@ test('a non-Chrome engine runs anonymous sessions without Chrome flags only afte
 test('a per-command --engine picks only chrome or the configured engine and never reaches the binary', async () => {
   const { dir, root, run } = fixture();
   expect(await run(['--session', 'public', '--engine', 'lightpanda', 'snapshot'])).toMatchObject({ code: 1, data: { error: 'browser_engine_refused:lightpanda' } });
+  const closed = await run(['--session', 'public', '--engine', 'lightpanda', 'open', 'https://example.com', 'close']);
+  expect(closed.data.env.AGENT_BROWSER_ENGINE).toBeUndefined();
+  expect(closed.data.env.AGENT_BROWSER_ARGS).toContain('--host-resolver-rules=MAP 169.254.* ^NOTFOUND');
   const chrome = await run(['--session', 'public', '--engine=chrome', 'snapshot']);
   expect(chrome.data.argv).toEqual(['--session', 'public', 'snapshot']);
   writeConfig(root, { browser: { engine: 'lightpanda', unsafe: ['engine_without_flags'] } });

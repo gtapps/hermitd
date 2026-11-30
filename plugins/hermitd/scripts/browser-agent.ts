@@ -383,14 +383,17 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   // A per-command --engine may only pick chrome or the configured engine; the signed-in browser is Chrome.
   const engineIndex = argv.indexOf('--engine');
   const engineArg: string | undefined = engineIndex >= 0 ? argv[engineIndex + 1] : argv.find(arg => arg.startsWith('--engine='))?.slice('--engine='.length);
-  const engine: string = session ? engineArg ?? config.browser.engine : 'chrome';
+  const requestedEngine: string = session ? engineArg ?? config.browser.engine : 'chrome';
   const allowedEngines = session ? ['chrome', config.browser.engine] : ['chrome'];
-  if (!closingCall && engineArg !== undefined && !allowedEngines.includes(engineArg)) {
+  const engineAllowed = engineArg === undefined || allowedEngines.includes(engineArg);
+  if (!closingCall && !engineAllowed) {
     printJson({ error: `browser_engine_refused:${engineArg}` }); return 1;
   }
-  if (!closingCall && engine !== 'chrome' && !unsafe.has(ENGINE_WITHOUT_FLAGS)) {
+  if (!closingCall && requestedEngine !== 'chrome' && !unsafe.has(ENGINE_WITHOUT_FLAGS)) {
     printJson({ error: `browser_unsafe_required:${ENGINE_WITHOUT_FLAGS}` }); return 1;
   }
+  // A close skips both checks, so it never hands agent-browser an engine they would refuse.
+  const engine = engineAllowed && (requestedEngine === 'chrome' || unsafe.has(ENGINE_WITHOUT_FLAGS)) ? requestedEngine : 'chrome';
   // An explicit config replaces upstream discovery, so only browser.options reaches agent-browser.
   const browserOptions: Record<string, unknown> = config.browser.options ?? {};
   const optionRefused = (key: string) => WRAPPER_OPTION_KEYS.has(key) || (UNSAFE_OPTION_KEYS.has(key) && !unsafe.has(key));
@@ -422,6 +425,7 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   // ANGLE pair skips the failing hardware GPU probes in a container, which has no GPU.
   const webglArgs = config.browser.software_webgl ? ['--enable-unsafe-swiftshader', ...host ? [] : ['--use-gl=angle', '--use-angle=swiftshader-webgl']] : [];
   const chromeArgs: string[] = config.browser.chrome_args;
+  let chromeArgsRefused = false;
   for (const arg of chromeArgs) {
     // Split and trim the way agent-browser reads AGENT_BROWSER_ARGS: newlines, and commas before another `--` flag.
     const parts = typeof arg === 'string' ? arg.split(/[\r\n]|,(?=[ \t]*--)/).map(part => part.replace(/^[\s,]+|[\s,]+$/g, '')) : [];
@@ -429,10 +433,11 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
     const allowed = (flag === '--user-agent' && !config.browser.default_args) || (UNSAFE_CHROME_ARGS.has(flag) && unsafe.has(flag));
     const refused = parts.length !== 1 || !flag.startsWith('--') || ((REFUSED_CHROME_ARGS.has(flag) || UNSAFE_CHROME_ARGS.has(flag)) && !allowed) || (host && flag === '--no-sandbox');
     if (refused && argv.at(-1) !== 'close') { printJson({ error: `browser_arg_refused:${flag}` }); return 1; }
+    if (refused) chromeArgsRefused = true;
   }
   // default_args off keeps the metadata block and the container sandbox switch, drops the rest.
   const defaultArgs = config.browser.default_args ? ['--disable-blink-features=AutomationControlled', ...webglArgs] : [];
-  const baseArgs = [...host ? [] : ['--no-sandbox'], '--host-resolver-rules=MAP 169.254.* ^NOTFOUND', ...defaultArgs, ...chromeArgs];
+  const baseArgs = [...host ? [] : ['--no-sandbox'], '--host-resolver-rules=MAP 169.254.* ^NOTFOUND', ...defaultArgs, ...chromeArgsRefused ? [] : chromeArgs];
   const policyFlags = new Set(['--profile', '--args', '--executable-path', '--namespace', '--session-name', '--config', '--idle-timeout', '--task', '--user-agent', '--action-policy', '--engine']);
   const args: string[] = [];
   for (let i = 0; i < argv.length; i++) {
