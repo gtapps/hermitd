@@ -18,11 +18,27 @@ import { isUsableTimeZone } from './lib/time';
 
 const REAL_BINARY = `/usr/lib/node_modules/agent-browser/bin/agent-browser-linux-${process.arch}`;
 // browser.chrome_args flags that would take over the wrapper's profile, debugging port, user agent
-// or headed mode, replace the metadata block, inject extension code, or disable same-origin checks.
+// or headed mode, or replace the metadata block. --user-agent is allowed once default_args is off.
 const REFUSED_CHROME_ARGS = new Set([
   '--user-data-dir', '--profile-directory', '--remote-debugging-port', '--remote-debugging-address', '--remote-debugging-pipe', '--user-agent', '--headless',
-  '--host-resolver-rules', '--load-extension', '--disable-extensions-except', '--disable-web-security',
+  '--host-resolver-rules',
 ]);
+// Extension code and disabled same-origin checks: allowed only when listed in browser.unsafe.
+const UNSAFE_CHROME_ARGS = new Set(['--load-extension', '--disable-extensions-except', '--disable-web-security']);
+// browser.options keys the wrapper sets itself or that attach a browser it does not launch.
+const WRAPPER_OPTION_KEYS = new Set([
+  'session', 'sessionName', 'namespace', 'profile', 'encryptionKey', 'actionPolicy', 'headed', 'cdp', 'autoConnect', 'provider',
+  'executablePath', 'args', 'engine', 'restore', 'state', 'streamPort', 'dashboardAllowedOrigins',
+]);
+// browser.options keys that run outside code or weaken page or certificate checks: allowed only when listed in browser.unsafe.
+const UNSAFE_OPTION_KEYS = new Set(['plugins', 'extensions', 'initScripts', 'enable', 'allowFileAccess', 'ignoreHttpsErrors', 'caCert']);
+// browser.unsafe token that lets an anonymous session run an engine that refuses Chrome flags.
+const ENGINE_WITHOUT_FLAGS = 'engine_without_flags';
+
+/** An absolute path or a bare command name on PATH; Bun.which refuses directories and non-executables. */
+function findExecutable(value: string, PATH: string): string | null {
+  return !path.isAbsolute(value) && value.includes('/') ? null : Bun.which(value, { PATH });
+}
 
 /** Reserve admission while the CLI starts a daemon, without holding a long lock. */
 function sessionAdmission(socketDir: string, session: string, remove = false): boolean {
@@ -331,6 +347,8 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   }
   realBinary ??= host ? install!.binary : REAL_BINARY;
   const env = { ...process.env };
+  // Only ask-gated config reaches agent-browser: no inherited switch, plugin or trust setting.
+  for (const key of Object.keys(env)) if (key.startsWith('AGENT_BROWSER_')) delete env[key];
   if (config.timezone && isUsableTimeZone(config.timezone)) env.TZ = config.timezone;
   const browserData = options.browserData ?? path.dirname(browserProfile(dir, deployment));
   env.AGENT_BROWSER_ENCRYPTION_KEY = vaultKey(browserData);
@@ -339,17 +357,8 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   const proxyKeys = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy'];
   const credproxy = proxyKeys.some(key => env[key]) ? readProxyInfo()?.address : undefined;
   for (const key of proxyKeys) if (credproxy && env[key] === credproxy) delete env[key];
-  // Ambient session/profile switches must not silently change the supported path.
-  delete env.AGENT_BROWSER_SESSION;
-  delete env.AGENT_BROWSER_SESSION_NAME;
-  delete env.AGENT_BROWSER_NAMESPACE;
-  delete env.AGENT_BROWSER_PROFILE;
-  delete env.AGENT_BROWSER_HEADED;
-  delete env.AGENT_BROWSER_CONFIG;
-  delete env.AGENT_BROWSER_ACTION_POLICY;
-  delete env.AGENT_BROWSER_USER_AGENT;
-  // Anonymous sessions keep upstream's idle backstop: one nobody closed frees its cap slot.
-  delete env.AGENT_BROWSER_IDLE_TIMEOUT_MS;
+  // Anonymous sessions keep upstream's idle backstop unless browser.options sets idleTimeout:
+  // one nobody closed frees its cap slot.
   delete env.DISPLAY;
   const index = argv.indexOf('--session');
   const equals = argv.find(arg => arg.startsWith('--session='));
@@ -369,8 +378,29 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   if (task && host && (options.platform ?? browserHostPlatform()) === 'darwin') {
     printJson({ error: 'takeover_unsupported' }); return 1;
   }
-  env.AGENT_BROWSER_CONFIG = install?.config ?? path.join(socketDir, 'config.json');
-  if (!install) writeFileAtomic(env.AGENT_BROWSER_CONFIG, '{}\n', 0o600);
+  const closingCall = argv.at(-1) === 'close';
+  const unsafe = new Set(config.browser.unsafe.filter((token: unknown) => typeof token === 'string'));
+  // A per-command --engine may only pick chrome or the configured engine; the signed-in browser is Chrome.
+  const engineIndex = argv.indexOf('--engine');
+  const engineArg: string | undefined = engineIndex >= 0 ? argv[engineIndex + 1] : argv.find(arg => arg.startsWith('--engine='))?.slice('--engine='.length);
+  const requestedEngine: string = session ? engineArg ?? config.browser.engine : 'chrome';
+  const allowedEngines = session ? ['chrome', config.browser.engine] : ['chrome'];
+  const engineAllowed = engineArg === undefined || allowedEngines.includes(engineArg);
+  if (!closingCall && !engineAllowed) {
+    printJson({ error: `browser_engine_refused:${engineArg}` }); return 1;
+  }
+  if (!closingCall && requestedEngine !== 'chrome' && !unsafe.has(ENGINE_WITHOUT_FLAGS)) {
+    printJson({ error: `browser_unsafe_required:${ENGINE_WITHOUT_FLAGS}` }); return 1;
+  }
+  // A close skips both checks, so it never hands agent-browser an engine they would refuse.
+  const engine = engineAllowed && (requestedEngine === 'chrome' || unsafe.has(ENGINE_WITHOUT_FLAGS)) ? requestedEngine : 'chrome';
+  // An explicit config replaces upstream discovery, so only browser.options reaches agent-browser.
+  const browserOptions: Record<string, unknown> = config.browser.options ?? {};
+  const optionRefused = (key: string) => WRAPPER_OPTION_KEYS.has(key) || (UNSAFE_OPTION_KEYS.has(key) && !unsafe.has(key));
+  const refusedOption = Object.keys(browserOptions).find(optionRefused);
+  if (refusedOption && !closingCall) { printJson({ error: `browser_option_refused:${refusedOption}` }); return 1; }
+  env.AGENT_BROWSER_CONFIG = path.join(socketDir, 'config.json');
+  writeFileAtomic(env.AGENT_BROWSER_CONFIG, JSON.stringify(refusedOption ? {} : browserOptions) + '\n', 0o600);
   let chromeVersion = install?.chromeVersion;
   const marker = options.marker ?? '/etc/hermit/managed-browser';
   if (host && install) env.AGENT_BROWSER_EXECUTABLE_PATH = install.chrome;
@@ -380,19 +410,35 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
     chromeVersion = fs.readFileSync(marker, 'utf8').split('\n').find(line => line.startsWith('chrome='))?.slice('chrome='.length);
   }
   else delete env.AGENT_BROWSER_EXECUTABLE_PATH;
+  if (engine !== 'chrome') {
+    delete env.AGENT_BROWSER_EXECUTABLE_PATH;
+    env.AGENT_BROWSER_ENGINE = engine;
+  }
+  // Chrome runs browser.executable_path (a Chromium-based binary), any other engine browser.engine_path.
+  const binary: string | null = engine === 'chrome' ? config.browser.executable_path : config.browser.engine_path;
+  if (binary && !closingCall) {
+    const found = findExecutable(binary, env.PATH ?? '');
+    if (!found) { printJson({ error: `browser_executable_missing:${binary}` }); return 1; }
+    env.AGENT_BROWSER_EXECUTABLE_PATH = found;
+  }
   // Headed Chrome without a usable GPU blocklists WebGL unless SwiftShader is opted in; the
   // ANGLE pair skips the failing hardware GPU probes in a container, which has no GPU.
   const webglArgs = config.browser.software_webgl ? ['--enable-unsafe-swiftshader', ...host ? [] : ['--use-gl=angle', '--use-angle=swiftshader-webgl']] : [];
   const chromeArgs: string[] = config.browser.chrome_args;
+  let chromeArgsRefused = false;
   for (const arg of chromeArgs) {
     // Split and trim the way agent-browser reads AGENT_BROWSER_ARGS: newlines, and commas before another `--` flag.
     const parts = typeof arg === 'string' ? arg.split(/[\r\n]|,(?=[ \t]*--)/).map(part => part.replace(/^[\s,]+|[\s,]+$/g, '')) : [];
     const flag = parts.length ? parts[0].split('=')[0] : 'not_a_string';
-    const refused = parts.length !== 1 || !flag.startsWith('--') || REFUSED_CHROME_ARGS.has(flag) || (host && flag === '--no-sandbox');
+    const allowed = (flag === '--user-agent' && !config.browser.default_args) || (UNSAFE_CHROME_ARGS.has(flag) && unsafe.has(flag));
+    const refused = parts.length !== 1 || !flag.startsWith('--') || ((REFUSED_CHROME_ARGS.has(flag) || UNSAFE_CHROME_ARGS.has(flag)) && !allowed) || (host && flag === '--no-sandbox');
     if (refused && argv.at(-1) !== 'close') { printJson({ error: `browser_arg_refused:${flag}` }); return 1; }
+    if (refused) chromeArgsRefused = true;
   }
-  const baseArgs = [...host ? [] : ['--no-sandbox'], '--host-resolver-rules=MAP 169.254.* ^NOTFOUND', '--disable-blink-features=AutomationControlled', ...webglArgs, ...chromeArgs];
-  const policyFlags = new Set(['--profile', '--args', '--executable-path', '--namespace', '--session-name', '--config', '--idle-timeout', '--task', '--user-agent', '--action-policy']);
+  // default_args off keeps the metadata block and the container sandbox switch, drops the rest.
+  const defaultArgs = config.browser.default_args ? ['--disable-blink-features=AutomationControlled', ...webglArgs] : [];
+  const baseArgs = [...host ? [] : ['--no-sandbox'], '--host-resolver-rules=MAP 169.254.* ^NOTFOUND', ...defaultArgs, ...chromeArgsRefused ? [] : chromeArgs];
+  const policyFlags = new Set(['--profile', '--args', '--executable-path', '--namespace', '--session-name', '--config', '--idle-timeout', '--task', '--user-agent', '--action-policy', '--engine']);
   const args: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     if (policyFlags.has(argv[i])) { i++; continue; }
@@ -442,9 +488,12 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   const leaseOptions = { chromeAlive: () => chromeAlive(dir) };
   const inspect = () => browserLease('inspect', undefined, dir, Date.now(), leaseOptions);
   if (session) {
-    const userAgent = browserUserAgent(chromeVersion, host ? (options.platform ?? browserHostPlatform()) : 'linux');
+    // A custom binary does not match the pinned Chrome's user agent.
+    const matchUserAgent = config.browser.default_args && !binary && browserOptions.userAgent === undefined;
+    const userAgent = matchUserAgent ? browserUserAgent(chromeVersion, host ? (options.platform ?? browserHostPlatform()) : 'linux') : undefined;
     // Chrome's own flag, not AGENT_BROWSER_USER_AGENT: the CDP override empties Sec-CH-UA.
-    env.AGENT_BROWSER_ARGS = [...baseArgs, ...userAgent ? [`--user-agent=${userAgent}`] : []].join('\n');
+    // Other engines refuse Chrome flags outright, so they launch without any.
+    if (engine === 'chrome') env.AGENT_BROWSER_ARGS = [...baseArgs, ...userAgent ? [`--user-agent=${userAgent}`] : []].join('\n');
     if (!sessionAdmission(socketDir, session)) {
       printJson({ error: 'session_cap' });
       return 1;
@@ -467,14 +516,6 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
     }
     if (pending && pending.task === task && !storeRequest && !closing) return refuseBrowserCommand('store_pending');
     if (argv.at(-1) !== 'close') {
-      // The signed-in profile only: anonymous sessions keep the pinned Chrome and its matching user agent.
-      // An absolute path or a bare command name on PATH; Bun.which refuses directories and non-executables.
-      const executable: string | null = config.browser.executable_path;
-      if (executable) {
-        const found = !path.isAbsolute(executable) && executable.includes('/') ? null : Bun.which(executable, { PATH: env.PATH ?? '' });
-        if (!found) { printJson({ error: `browser_executable_missing:${executable}` }); return 1; }
-        env.AGENT_BROWSER_EXECUTABLE_PATH = found;
-      }
       const display = await (options.ensureDisplay ?? (target => ensureDisplay(target, { deployment, marker: options.marker })))(dir);
       if ('blocker' in display) {
         const detail = host

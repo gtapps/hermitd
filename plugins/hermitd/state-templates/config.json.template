@@ -35,7 +35,12 @@
     "saved_logins": true,
     "software_webgl": true,
     "chrome_args": [],
-    "executable_path": null
+    "executable_path": null,
+    "engine": "chrome",
+    "engine_path": null,
+    "default_args": true,
+    "unsafe": [],
+    "options": {}
   },
   "transcription": {
     "enabled": true,
