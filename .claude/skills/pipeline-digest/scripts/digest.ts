@@ -100,19 +100,25 @@ function collectPlugins(): Plugin[] {
 // null = gh unavailable (distinct from "no failures").
 function collectFailingCI(): string[] | null {
   const r = spawnSync('gh', [
-    'run', 'list', '--branch', 'main', '--limit', '10',
-    '--json', 'workflowName,status,conclusion',
+    'run', 'list', '--branch', 'main', '--limit', '50',
+    '--json', 'workflowName,status,conclusion,event',
   ], { encoding: 'utf-8', timeout: 30_000 });
   if (r.status !== 0 || !r.stdout) return null;
   try {
-    const runs = JSON.parse(r.stdout) as Array<{ workflowName: string; status: string; conclusion: string }>;
+    const runs = JSON.parse(r.stdout) as Array<{ workflowName: string; status: string; conclusion: string; event: string }>;
     // Judge each workflow by its newest completed run only (gh lists newest
     // first), so a failure already fixed by a later green run is not reported.
+    // Fork PRs from a branch named main also match --branch main, and a
+    // cancelled or skipped run is no verdict, so neither may stand in.
     const latest = new Map<string, string>();
     for (const x of runs) {
-      if (x.status === 'completed' && !latest.has(x.workflowName)) latest.set(x.workflowName, x.conclusion);
+      if (x.status !== 'completed' || x.event.startsWith('pull_request')) continue;
+      if (['cancelled', 'skipped', 'neutral', 'stale'].includes(x.conclusion)) continue;
+      if (!latest.has(x.workflowName)) latest.set(x.workflowName, x.conclusion);
     }
-    return [...latest].filter(([, c]) => c === 'failure').map(([name]) => name).sort();
+    return [...latest]
+      .filter(([, c]) => ['failure', 'timed_out', 'startup_failure'].includes(c))
+      .map(([name]) => name).sort();
   } catch { return null; }
 }
 
