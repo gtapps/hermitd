@@ -15,15 +15,18 @@ import { parseFrontmatter } from './lib/frontmatter';
 import { sendOperatorNotice } from './lib/channel-send';
 import { EN } from './lib/messages';
 import { readSettledConfig } from './lib/config-read';
+import { round4 } from './lib/format';
 
 type Json = any;
-interface State { window_start: string; running: { run_dir: string; started_at: string } | null }
+interface State { window_start: string; running: { run_dir: string; started_at: string } | null; behind_notified_at?: string }
 interface Evidence { entry: Json; session: string; agent: string | null; audience: string; prompt?: string }
 interface Manifest { memory_dir: string; compiled_dir: string; files: Record<string, string> }
 const HOUR = 3_600_000;
 // Byte bounds and bytes/4 token accounting are estimates, not model token limits.
 export const INPUT_MAX_BYTES = 300_000;
-export const NIGHT_MAX_BYTES = 2_000_000;
+// API-equivalent USD per evidence token when no finished run has measured it yet
+// (2026-12-01: $2.82 for about 500K tokens, priced per request).
+export const DEFAULT_USD_PER_TOKEN = 5.6e-6;
 const statePath = (dir: string) => path.join(dir, 'state/dream.json');
 function readJson(file: string): Json { return JSON.parse(fs.readFileSync(file, 'utf8')); }
 // Raw transcript JSON one walk may hold; past it the newest entries wait for the next night.
@@ -298,6 +301,10 @@ function closeRun(dir: string, value: State, result: Json, abandoned = false): J
   const failures = abandoned ? [] : validation(run, manifest, changes);
   const exported = readJson(path.join(run, 'export.json'));
   const stops = jsonLines(path.join(run, 'agents.jsonl'));
+  // Each row holds its agent's whole transcript so far, so the last row per agent counts.
+  const costs = new Map<string, number>();
+  for (const row of stops) if (typeof row.total_cost_usd === 'number') costs.set(row.agent_id, row.total_cost_usd);
+  const total_cost_usd = round4([...costs.values()].reduce((a, b) => a + b, 0));
   const count = (type: string) => new Set(stops.filter(row => row.agent_type === type).map(row => row.agent_id)).size;
   const complete = count('hermitd:dream-analyzer') === exported.inputs.length && count('hermitd:dream-organizer') === 2;
   const status = abandoned ? 'abandoned' : failures.length ? 'flagged' : complete ? 'complete' : 'partial';
@@ -305,7 +312,14 @@ function closeRun(dir: string, value: State, result: Json, abandoned = false): J
   // Notice delivery owns its own fallback to Findings.
   if (failures.length) void sendOperatorNotice(dir, { client: EN.dream_flagged, routine: 'hermitd:dream' }).catch(() => {});
   if (complete && !abandoned) value.window_start = exported.window_end;
-  const digest = { at: new Date().toISOString(), run_dir: run, status, changes: changes.length, failures, complete, result };
+  // Evidence still waiting after a week means the budget cannot keep up; say so once.
+  if (!exported.pending) delete value.behind_notified_at;
+  else if (!value.behind_notified_at && Date.parse(value.running!.started_at) - Date.parse(value.window_start) > 7 * 24 * HOUR) {
+    value.behind_notified_at = new Date().toISOString();
+    void sendOperatorNotice(dir, { client: EN.dream_behind, routine: 'hermitd:dream' }).catch(() => {});
+  }
+  const digest = { at: new Date().toISOString(), run_dir: run, status, changes: changes.length, failures, complete,
+    est_tokens: exported.est_tokens, total_cost_usd, result };
   fs.rmSync(path.join(run, 'inputs'), { recursive: true, force: true });
   writeFileAtomic(path.join(run, 'finished.json'), JSON.stringify(digest) + '\n', 0o600);
   appendJsonlLine(path.join(dir, 'state/dream-log.jsonl'), JSON.stringify(digest));
@@ -345,6 +359,14 @@ export function undoDream(dir: string): Json {
   return { status: 'undone', restored, conflicts };
 }
 
+/** USD per evidence token over the last finished runs that measured both, else the default. */
+function usdPerToken(dir: string): number {
+  const runs = jsonLines(path.join(dir, 'state/dream-log.jsonl'))
+    .filter(row => row.complete && row.total_cost_usd > 0 && row.est_tokens > 0).slice(-7);
+  const tokens = runs.reduce((sum, row) => sum + row.est_tokens, 0);
+  return tokens ? runs.reduce((sum, row) => sum + row.total_cost_usd, 0) / tokens : DEFAULT_USD_PER_TOKEN;
+}
+
 export function exportDream(dir: string, now = Date.now()): Json {
   const value = state(dir, now);
   if (active(value, now)) return { status: 'skipped', reason: 'run_in_progress' };
@@ -352,6 +374,8 @@ export function exportDream(dir: string, now = Date.now()): Json {
   const memory = resolvedMemoryDir(dir);
   if (!memory) return { status: 'skipped', reason: 'memory_dir_unresolved' };
   const started = new Date(now).toISOString();
+  const max_budget_usd = readSettledConfig(dir).knowledge.dream_max_budget_usd;
+  const rate = usdPerToken(dir);
   const { entries, truncated } = eligibleEntries(dir, value.window_start, started);
   if (!entries.length) return { status: 'empty' };
   const compiled = path.join(dir, 'compiled');
@@ -379,7 +403,7 @@ export function exportDream(dir: string, now = Date.now()): Json {
     const text = render(entry, memory, compiled, tools);
     const byteLength = Buffer.byteLength(text);
     // The first entry always exports, so one oversized entry cannot hold the window forever.
-    if (total && total + byteLength > NIGHT_MAX_BYTES) { pending = true; break; }
+    if (total && (total + byteLength) / 4 * rate > max_budget_usd) { pending = true; break; }
     // Start a fresh input at an entry boundary; split only an entry larger than one input,
     // on codepoint boundaries, repeating its header so every input opens with an audience.
     if (chunk && chunkBytes + byteLength > INPUT_MAX_BYTES) flush();
@@ -398,10 +422,12 @@ export function exportDream(dir: string, now = Date.now()): Json {
   // A truncated walk held every eligible entry before its cutoff, so the same holds there.
   if (!pending && windowEnd !== value.window_start) windowEnd = new Date(Date.parse(windowEnd) + 1).toISOString();
   pending ||= truncated;
-  writeFileAtomic(path.join(run, 'export.json'), JSON.stringify({ window_end: windowEnd, inputs, pending }) + '\n', 0o600);
+  const est_tokens = Math.ceil(total / 4);
+  writeFileAtomic(path.join(run, 'export.json'), JSON.stringify({ window_end: windowEnd, inputs, pending, est_tokens }) + '\n', 0o600);
   value.running = { run_dir: run, started_at: started };
   saveState(dir, value);
-  return { status: 'ready', run_dir: run, inputs, memory_dir: memory, compiled_dir: compiled, est_tokens: Math.ceil(total / 4), pending };
+  return { status: 'ready', run_dir: run, inputs, memory_dir: memory, compiled_dir: compiled, est_tokens,
+    estimated_cost_usd: round4(est_tokens * rate), max_budget_usd, pending };
 }
 
 export function dreamGate(dir: string, now = Date.now()): 'SKIP' | 'WAKE' {

@@ -29,7 +29,8 @@ import {
   transcriptPath as parentTranscriptPath, agentTranscriptPath, agentId as payloadAgentId,
   sessionId as payloadSessionId,
 } from './lib/cc-compat';
-import { calculateCost } from './lib/pricing';
+import { calculateCost, calculateRequestsCost, toPricingTokens, type CostByType } from './lib/pricing';
+import { round4 } from './lib/format';
 import { resolveTurnSource } from './cost-tracker';
 import { buildSubagentCostRow, appendCostRows, costIndexPath, updateCostIndex } from './lib/cost-log';
 import { readSettledConfig } from './lib/config-read';
@@ -43,12 +44,12 @@ const SEEN_PATH = path.join(HERMIT_DIR, 'state', 'subagent-cost-seen.json');
 const SEEN_LOCK = path.join(HERMIT_DIR, 'state', 'subagent-cost.lock');
 const SEEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const TOKEN_KEYS = ['inputTokens', 'cacheWriteTokens', 'cacheWrite1hTokens', 'cacheReadTokens', 'outputTokens'] as const;
-type SeenTotals = Record<typeof TOKEN_KEYS[number], number> & { at: number };
+type SeenTotals = Record<typeof TOKEN_KEYS[number], number> & { at: number; cost?: CostByType };
 
 function sumSubagentTranscript(transcriptPath: string): {
   model: string; inputTokens: number; cacheWriteTokens: number;
   cacheWrite1hTokens: number; cacheReadTokens: number; outputTokens: number;
-  fast: boolean;
+  fast: boolean; requests: ReturnType<typeof foldUsageByRequest>;
 } | null {
   let content: string;
   try { content = fs.readFileSync(transcriptPath, 'utf-8'); } catch { return null; }
@@ -73,7 +74,18 @@ function sumSubagentTranscript(transcriptPath: string): {
     if (usage.fast) fast = true;
     if (!model) model = usage.model;
   }
-  return { model, inputTokens, cacheWriteTokens, cacheWrite1hTokens, cacheReadTokens, outputTokens, fast };
+  return { model, inputTokens, cacheWriteTokens, cacheWrite1hTokens, cacheReadTokens, outputTokens, fast, requests: folded };
+}
+
+function deltaCost(now: CostByType, before: CostByType): { total: number; byType: CostByType } {
+  const byType = Object.fromEntries((Object.keys(now) as Array<keyof CostByType>)
+    .map(k => [k, Math.max(0, now[k] - (before[k] ?? 0))])) as CostByType;
+  return { total: byType.input + byType.cacheWrite + byType.cacheRead + byType.output, byType };
+}
+
+/** The whole transcript priced request by request, so a long-context tier applies. */
+function transcriptCost(usage: NonNullable<ReturnType<typeof sumSubagentTranscript>>): { total: number; byType: CostByType } {
+  return calculateRequestsCost(usage.model, usage.requests.map(toPricingTokens));
 }
 
 // Locate this agent's ASYNC launch entry in the parent transcript. Returns the scanned
@@ -108,13 +120,20 @@ process.stdin.on('end', () => {
     const raw = Buffer.concat(chunks).toString('utf-8').trim();
     const payload = raw ? JSON.parse(raw) : {};
 
+    // A dream agent's transcript is summed once and reused for its cost row below.
+    let dreamUsage: ReturnType<typeof sumSubagentTranscript> = null;
     // Dream completion includes synchronous workers too, before async cost gating.
     if (typeof payload.agent_type === 'string' && payload.agent_type.startsWith('hermitd:dream-')) {
       try {
         const dream = JSON.parse(fs.readFileSync(path.join(HERMIT_DIR, 'state/dream.json'), 'utf8'));
         const id = payloadAgentId(payload);
+        const transcript = agentTranscriptPath(payload);
+        dreamUsage = transcript ? sumSubagentTranscript(transcript) : null;
+        const usage = dreamUsage;
+        // The agent's whole transcript so far; a repeat stop's row supersedes the earlier one.
+        const total_cost_usd = usage ? round4(transcriptCost(usage).total) : null;
         if (dream.running?.run_dir && id) appendJsonlLine(path.join(dream.running.run_dir, 'agents.jsonl'), JSON.stringify({
-          agent_id: id, agent_type: payload.agent_type, at: new Date().toISOString(),
+          agent_id: id, agent_type: payload.agent_type, at: new Date().toISOString(), total_cost_usd,
         }));
       } catch { /* Completion recording must never change cost-hook failure behavior. */ }
     }
@@ -131,7 +150,7 @@ process.stdin.on('end', () => {
     const launch = parentPath ? findAsyncLaunch(parentPath, aid) : null;
     if (!launch) { process.exit(0); return; }
 
-    const usage = sumSubagentTranscript(subPath);
+    const usage = dreamUsage ?? sumSubagentTranscript(subPath);
     if (!usage) { process.exit(0); return; }
 
     // A background agent can stop more than once (SendMessage resumes, waits on its own
@@ -185,19 +204,12 @@ function logDelta(
   try { source = resolveTurnSource(launch.lines, launch.index).source; } catch {}
 
   const model = rawModel || '';
-  // Clamped: the 1h split and the cache-write total are folded per request as
-  // independent maxima, so a disagreeing pair could otherwise yield a negative 5m
-  // component and a cost below the real figure.
-  const cacheWrite1h = Math.min(cacheWrite1hTokens, cacheWriteTokens);
-  const priced = calculateCost(model, {
-    input: inputTokens,
-    cacheWrite5m: cacheWriteTokens - cacheWrite1h,
-    cacheWrite1h,
-    cacheRead: cacheReadTokens,
-    output: outputTokens,
-    fast,
-  });
-  const round4 = (n: number) => Math.round(n * 10000) / 10000;
+  // Price the whole transcript per request, then log only what this stop adds. A baseline
+  // recorded before per-request pricing has no cost, so its increment is priced from tokens.
+  const whole = transcriptCost(usage);
+  const priced = !prev ? whole
+    : prev.cost ? deltaCost(whole.byType, prev.cost)
+    : calculateCost(model, toPricingTokens({ inputTokens, cacheWriteTokens, cacheWrite1hTokens, cacheReadTokens, outputTokens, fast }));
   const estimatedCost = round4(priced.total);
   const costByType = {
     input: round4(priced.byType.input),
@@ -233,7 +245,7 @@ function logDelta(
   for (const [id, s] of Object.entries(seen)) {
     if (!(s?.at > now - SEEN_TTL_MS)) delete seen[id];
   }
-  seen[aid] = { ...Object.fromEntries(TOKEN_KEYS.map((k) => [k, usage[k]])), at: now } as SeenTotals;
+  seen[aid] = { ...Object.fromEntries(TOKEN_KEYS.map((k) => [k, usage[k]])), at: now, cost: whole.byType } as SeenTotals;
   try { writeFileAtomic(SEEN_PATH, JSON.stringify(seen)); } catch {}
   return true;
 }

@@ -23,6 +23,7 @@ export const EN = {
   task_report_truncated: 'The rest of this report is on the task.',
   transcript_echo: '🎙️ "{text}"',
   dream_flagged: 'Last night\'s memory tidy failed a safety check. The changes are still in place; say "undo the dream" to revert them.',
+  dream_behind: 'The nightly memory tidy is more than a week behind. To let it catch up, ask the agent to raise its nightly dream budget (`knowledge.dream_max_budget_usd`).',
   // Pause reason, fills {label} in the paused lines below.
   pause_reason_budget: 'a budget cap',
   pause_reason_watchdog: 'the watchdog',

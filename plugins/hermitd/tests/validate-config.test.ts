@@ -15,6 +15,12 @@ test('standalone clear settings are validated and the retired flag is ignored', 
   expect(validate({ tasks: { queue_nudge_minutes: -1 } }).errors.some(e => e.includes('queue_nudge_minutes'))).toBe(true);
 });
 
+test('knowledge.dream_max_budget_usd takes a positive number', () => {
+  const errors = (value: unknown) => validate({ knowledge: { dream_max_budget_usd: value } }).errors.filter(e => e.includes('dream_max_budget_usd'));
+  expect(errors(20)).toEqual([]); expect(errors(0.5)).toEqual([]);
+  for (const value of [0, -1, '20', null]) expect(errors(value)).toHaveLength(1);
+});
+
 test('remote environment names and IDs validate', () => {
   const errors = (environments: unknown) =>
     validate({ remote_environments: environments }).errors.filter(error => error.startsWith('remote_environments'));

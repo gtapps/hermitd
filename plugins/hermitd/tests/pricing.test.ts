@@ -85,6 +85,23 @@ describe('resolvePricing', () => {
 });
 
 describe('calculateCost', () => {
+  test('Haiku 5.5 long-context rates apply per request over 100K prompt tokens', () => {
+    const call = (prompt: number) => ({ ...empty, cacheRead: prompt, output: 1_000 });
+    // At 100K the request stays at base rates: $0.01/M reads, $0.50/M output.
+    expect(calculateCost('claude-haiku-5-5', { ...call(100_000), promptTokens: 100_000 }).total).toBeCloseTo(0.001 + 0.0005, 9);
+    // One token over, the whole request moves to $0.05/M reads and $2.50/M output.
+    expect(calculateCost('claude-haiku-5-5', { ...call(100_001), promptTokens: 100_001 }).total).toBeCloseTo(100_001 * 0.05 / 1e6 + 0.0025, 9);
+    // Summed totals without a prompt size stay at base rates; other models ignore the size.
+    expect(calculateCost('claude-haiku-5-5', call(300_000)).total).toBeCloseTo(0.003 + 0.0005, 9);
+    expect(calculateCost('claude-sonnet-5', { ...call(300_000), promptTokens: 300_000 }).total)
+      .toBeCloseTo(calculateCost('claude-sonnet-5', call(300_000)).total, 9);
+  });
+
+  test('calculateRequestsCost prices each request on its own tier', () => {
+    const small = { ...empty, input: 50_000 }, large = { ...empty, input: 150_000 };
+    expect(pricing.calculateRequestsCost('claude-haiku-5-5', [small, large]).total).toBeCloseTo(50_000 * 0.1 / 1e6 + 150_000 * 0.5 / 1e6, 9);
+  });
+
   test('1M 5m writes on sonnet-5 = $2.50', () => {
     expect(calculateCost('claude-sonnet-5', { ...empty, cacheWrite5m: 1_000_000 }).total).toBeCloseTo(2.50, 9);
   });

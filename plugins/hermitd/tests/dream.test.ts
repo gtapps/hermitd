@@ -4,12 +4,15 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { freshDirFactory } from './helpers/workdir';
 import { transcriptDirFor, memoryDirFor } from '../scripts/lib/cc-compat';
-import { eligibleEntries, exportDream, undoDream, INPUT_MAX_BYTES, NIGHT_MAX_BYTES } from '../scripts/dream';
+import { eligibleEntries, exportDream, undoDream, INPUT_MAX_BYTES, DEFAULT_USD_PER_TOKEN } from '../scripts/dream';
 
 const { freshDir, cleanup } = freshDirFactory('dream-');
 afterAll(cleanup);
 const now = Date.parse('2026-11-08T01:00:00Z');
 const at = (n = 0) => new Date(now - 10_000 + n).toISOString();
+// The fixture budget buys this much rendered evidence at the default rate.
+const NIGHT_BYTES = 2_000_000;
+const budgetFor = (bytes: number, rate = DEFAULT_USD_PER_TOKEN) => bytes / 4 * rate;
 const user = (text: string, n = 0) => ({ type: 'user', timestamp: at(n), message: { content: text } });
 const agent = (text: string, n = 1) => ({ type: 'assistant', timestamp: at(n), message: { content: text } });
 function fixture() {
@@ -25,7 +28,7 @@ function fixture() {
     path.join(root, '.claude/settings.local.json'), path.join(dir, 'claude-settings.json')]) {
     fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '{}');
   }
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: { discord: { shared_chats: [42] } } }));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: { discord: { shared_chats: [42] } }, knowledge: { dream_max_budget_usd: budgetFor(NIGHT_BYTES) } }));
   const write = (name: string, text: string) => { const file = path.join(transcripts, name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
   const lines = (name: string, entries: any[]) => write(name, entries.map(e => JSON.stringify(e)).join('\n') + '\n');
   const execute = (fn: () => any) => {
@@ -118,7 +121,7 @@ describe('dream export', () => {
     expect(out.inputs.length).toBeGreaterThan(1); expect(out.pending).toBe(true);
     const sizes = out.inputs.map((file: string) => fs.statSync(file).size);
     expect(sizes.every((size: number) => size <= INPUT_MAX_BYTES)).toBe(true);
-    expect(sizes.reduce((a: number, b: number) => a + b, 0)).toBeLessThanOrEqual(NIGHT_MAX_BYTES);
+    expect(sizes.reduce((a: number, b: number) => a + b, 0)).toBeLessThanOrEqual(NIGHT_BYTES);
     const exported = JSON.parse(fs.readFileSync(path.join(out.run_dir, 'export.json'), 'utf8'));
     expect(exported.window_end).toBe(at(7));
   });
@@ -138,13 +141,13 @@ describe('dream export', () => {
     const f = fixture();
     f.lines('one.jsonl', [user('<channel source="discord" chat_id="99">private</channel>'),
       { ...agent('launched', 1), toolUseResult: { status: 'completed', agentId: 's' } }]);
-    f.lines('one/subagents/agent-s.jsonl', [user('sub task', 2), agent('y'.repeat(NIGHT_MAX_BYTES + 10), 3)]);
+    f.lines('one/subagents/agent-s.jsonl', [user('sub task', 2), agent('y'.repeat(NIGHT_BYTES + 10), 3)]);
     const out = f.run(); const text = f.text(out);
     expect(text).toContain('AUDIENCE: discord:99\nUSER: sub task');
     expect(text).not.toContain('AUDIENCE: shared');
     for (const file of out.inputs) expect(fs.readFileSync(file, 'utf8')).toMatch(/^SESSION one\n(?:=== .*\n)?AUDIENCE: discord:99\n/);
     expect(out.pending).toBe(true);
-    const g = fixture(); g.lines('one.jsonl', [user('z'.repeat(NIGHT_MAX_BYTES + 10), 3)]);
+    const g = fixture(); g.lines('one.jsonl', [user('z'.repeat(NIGHT_BYTES + 10), 3)]);
     const big = g.run(); expect(big.pending).toBe(false); expect(big.inputs.length).toBeGreaterThan(1);
     for (const file of big.inputs) expect(fs.readFileSync(file, 'utf8')).toMatch(/^SESSION one\nAUDIENCE: shared\n/);
   });
@@ -184,6 +187,31 @@ describe('dream export', () => {
     g.lines('one.jsonl', [user('HEARTBEAT_EVALUATE'), agent('heartbeat ' + 'x'.repeat(400), 1), user('kept', 2), agent('later', 3)]);
     const skipped = g.execute(() => eligibleEntries(g.dir, start, end, 300));
     expect(skipped.entries.map((e: any) => e.entry.timestamp)).toEqual([at(2), at(3)]);
+  });
+  const budget = (f: ReturnType<typeof fixture>, usd: number) => fs.writeFileSync(path.join(f.dir, 'config.json'), JSON.stringify({ knowledge: { dream_max_budget_usd: usd } }));
+  const exportedBytes = (out: any) => out.inputs.reduce((sum: number, file: string) => sum + fs.statSync(file).size, 0);
+  test('the nightly budget and the measured rate of finished runs bound one export', () => {
+    const entries = () => [user('start'), ...Array.from({ length: 10 }, (_, i) => agent('x'.repeat(100_000), i + 1))];
+    const f = fixture(); budget(f, budgetFor(600_000)); f.lines('one.jsonl', entries());
+    const out = f.run();
+    expect(out.max_budget_usd).toBe(budgetFor(600_000)); expect(out.pending).toBe(true);
+    expect(exportedBytes(out)).toBeLessThanOrEqual(600_000); expect(exportedBytes(out)).toBeGreaterThan(400_000);
+    expect(out.estimated_cost_usd).toBeCloseTo(out.est_tokens * DEFAULT_USD_PER_TOKEN, 3);
+    // A finished run measured twice the default rate; an unfinished one is ignored.
+    const g = fixture(); budget(g, budgetFor(600_000)); g.lines('one.jsonl', entries());
+    fs.writeFileSync(path.join(g.dir, 'state/dream-log.jsonl'), [
+      { complete: true, est_tokens: 1_000_000, total_cost_usd: 2_000_000 * DEFAULT_USD_PER_TOKEN },
+      { complete: false, est_tokens: 1, total_cost_usd: 100 },
+    ].map(row => JSON.stringify(row)).join('\n') + '\n');
+    const slow = g.run();
+    expect(exportedBytes(slow)).toBeLessThanOrEqual(300_000); expect(exportedBytes(slow)).toBeGreaterThan(150_000);
+  });
+  test('a budget that covers the backlog catches up in one run', () => {
+    const f = fixture(); budget(f, 20);
+    fs.writeFileSync(path.join(f.dir, 'state/dream.json'), JSON.stringify({ window_start: new Date(now - 72 * 3_600_000).toISOString(), running: null }));
+    f.lines('one.jsonl', [user('three days ago', -60 * 3_600_000), user('today', 1)]);
+    const out = f.run(); const text = f.text(out);
+    expect(text).toContain('three days ago'); expect(text).toContain('today'); expect(out.pending).toBe(false);
   });
   test('a symlinked memory file stays out of the run snapshot', () => {
     const f = fixture(); fs.writeFileSync(path.join(f.root, 'shared.md'), 'shared');
@@ -265,6 +293,36 @@ describe('dream finish and undo', () => {
     expect(out.conflicts).toEqual(['memory/conflict.md']);
     expect(fs.existsSync(path.join(f.memory, 'new.md'))).toBe(false);
     expect(fs.readFileSync(path.join(f.memory, 'fact.md'), 'utf8')).not.toContain('Additional');
+  });
+  test('the digest sums the last cost row per agent and keeps the evidence size', () => {
+    const f = prepare();
+    const rows = [{ agent_id: 'a0', agent_type: 'hermitd:dream-analyzer', total_cost_usd: 0.1 },
+      { agent_id: 'a0', agent_type: 'hermitd:dream-analyzer', total_cost_usd: 0.25 },
+      { agent_id: 'o1', agent_type: 'hermitd:dream-organizer', total_cost_usd: 0.5 },
+      { agent_id: 'o2', agent_type: 'hermitd:dream-organizer', total_cost_usd: null }];
+    fs.writeFileSync(path.join(f.out.run_dir, 'agents.jsonl'), rows.map(row => JSON.stringify(row)).join('\n') + '\n');
+    const digest = f.finish();
+    expect(digest.total_cost_usd).toBe(0.75); expect(digest.est_tokens).toBe(f.out.est_tokens);
+    const logged = JSON.parse(fs.readFileSync(path.join(f.dir, 'state/dream-log.jsonl'), 'utf8').trim());
+    expect(logged.total_cost_usd).toBe(0.75); expect(logged.est_tokens).toBe(f.out.est_tokens);
+  });
+  test('evidence waiting over a week marks one behind notice and clears once caught up', () => {
+    const f = fixture();
+    fs.writeFileSync(path.join(f.dir, 'config.json'), JSON.stringify({ knowledge: { dream_max_budget_usd: budgetFor(40) } }));
+    fs.writeFileSync(path.join(f.dir, 'state/dream.json'), JSON.stringify({ window_start: new Date(now - 9 * 24 * 3_600_000).toISOString(), running: null }));
+    f.lines('one.jsonl', [user('old', -8 * 24 * 3_600_000), user('newer', -8 * 24 * 3_600_000 + 1), user('today', 1)]);
+    const night = (at: number) => {
+      const out = f.execute(() => exportDream(f.dir, at));
+      const rows = [...out.inputs.map((_: string, i: number) => ({ agent_id: `a${at}-${i}`, agent_type: 'hermitd:dream-analyzer' })),
+        { agent_id: `o1-${at}`, agent_type: 'hermitd:dream-organizer' }, { agent_id: `o2-${at}`, agent_type: 'hermitd:dream-organizer' }];
+      fs.writeFileSync(path.join(out.run_dir, 'agents.jsonl'), rows.map(row => JSON.stringify(row)).join('\n') + '\n');
+      return f.execute(() => finishDream(f.dir, {}));
+    };
+    expect(night(now).complete).toBe(true);
+    const marked = f.readState().behind_notified_at; expect(marked).toBeDefined();
+    night(now + 1000); expect(f.readState().behind_notified_at).toBe(marked);
+    fs.writeFileSync(path.join(f.dir, 'config.json'), JSON.stringify({ knowledge: { dream_max_budget_usd: 20 } }));
+    night(now + 2000); expect(f.readState().behind_notified_at).toBeUndefined();
   });
   test('only seven run directories remain', () => {
     const f = prepare();

@@ -784,6 +784,13 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
           errors.push('knowledge.channel_log_retention_days: must be a positive integer');
         }
       }
+      if (k.dream_max_budget_usd !== undefined) {
+        // The table already reports a wrong type; null and non-positive numbers are ours.
+        const v = k.dream_max_budget_usd;
+        if (typeof v === 'number' ? !(Number.isFinite(v) && v > 0) : v === null) {
+          errors.push('knowledge.dream_max_budget_usd: must be a positive number');
+        }
+      }
     }
   }
 
