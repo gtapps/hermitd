@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { freshDirFactory } from './helpers/workdir';
 import { transcriptDirFor, memoryDirFor } from '../scripts/lib/cc-compat';
-import { eligibleEntries, exportDream, undoDream, INPUT_MAX_BYTES, DEFAULT_USD_PER_TOKEN } from '../scripts/dream';
+import { eligibleEntries, exportDream, undoDream, INPUT_MAX_BYTES, MAX_INPUTS, DEFAULT_USD_PER_TOKEN, DEFAULT_ORGANIZER_USD } from '../scripts/dream';
 
 const { freshDir, cleanup } = freshDirFactory('dream-');
 afterAll(cleanup);
@@ -12,7 +12,7 @@ const now = Date.parse('2026-11-08T01:00:00Z');
 const at = (n = 0) => new Date(now - 10_000 + n).toISOString();
 // The fixture budget buys this much rendered evidence at the default rate.
 const NIGHT_BYTES = 2_000_000;
-const budgetFor = (bytes: number, rate = DEFAULT_USD_PER_TOKEN) => bytes / 4 * rate;
+const budgetFor = (bytes: number, rate = DEFAULT_USD_PER_TOKEN, fixed = DEFAULT_ORGANIZER_USD) => fixed + bytes / 4 * rate;
 const user = (text: string, n = 0) => ({ type: 'user', timestamp: at(n), message: { content: text } });
 const agent = (text: string, n = 1) => ({ type: 'assistant', timestamp: at(n), message: { content: text } });
 function fixture() {
@@ -196,15 +196,25 @@ describe('dream export', () => {
     const out = f.run();
     expect(out.max_budget_usd).toBe(budgetFor(600_000)); expect(out.pending).toBe(true);
     expect(exportedBytes(out)).toBeLessThanOrEqual(600_000); expect(exportedBytes(out)).toBeGreaterThan(400_000);
-    expect(out.estimated_cost_usd).toBeCloseTo(out.est_tokens * DEFAULT_USD_PER_TOKEN, 3);
-    // A finished run measured twice the default rate; an unfinished one is ignored.
+    expect(out.estimated_cost_usd).toBeCloseTo(DEFAULT_ORGANIZER_USD + out.est_tokens * DEFAULT_USD_PER_TOKEN, 3);
+    // A finished run measured twice the default analyzer rate with the default organizer
+    // cost on top, which stays out of the rate; an unfinished one is ignored.
     const g = fixture(); budget(g, budgetFor(600_000)); g.lines('one.jsonl', entries());
+    const analyzer_cost_usd = 2_000_000 * DEFAULT_USD_PER_TOKEN;
     fs.writeFileSync(path.join(g.dir, 'state/dream-log.jsonl'), [
-      { complete: true, est_tokens: 1_000_000, total_cost_usd: 2_000_000 * DEFAULT_USD_PER_TOKEN },
-      { complete: false, est_tokens: 1, total_cost_usd: 100 },
+      { complete: true, est_tokens: 1_000_000, analyzer_cost_usd, total_cost_usd: analyzer_cost_usd + DEFAULT_ORGANIZER_USD },
+      { complete: false, est_tokens: 1, analyzer_cost_usd: 100, total_cost_usd: 100 },
     ].map(row => JSON.stringify(row)).join('\n') + '\n');
     const slow = g.run();
     expect(exportedBytes(slow)).toBeLessThanOrEqual(300_000); expect(exportedBytes(slow)).toBeGreaterThan(150_000);
+  });
+  test('the input limit holds evidence back without blaming the budget', () => {
+    const f = fixture(); budget(f, 1000);
+    f.lines('one.jsonl', [user('start'), ...Array.from({ length: MAX_INPUTS + 2 }, (_, i) => agent('x'.repeat(INPUT_MAX_BYTES - 1000), i + 1))]);
+    const out = f.run();
+    expect(out.inputs.length).toBe(MAX_INPUTS); expect(out.pending).toBe(true);
+    const exported = JSON.parse(fs.readFileSync(path.join(out.run_dir, 'export.json'), 'utf8'));
+    expect(exported.over_budget).toBe(false); expect(exported.window_end).toBe(at(MAX_INPUTS));
   });
   test('a budget that covers the backlog catches up in one run', () => {
     const f = fixture(); budget(f, 20);
@@ -302,7 +312,7 @@ describe('dream finish and undo', () => {
       { agent_id: 'o2', agent_type: 'hermitd:dream-organizer', total_cost_usd: null }];
     fs.writeFileSync(path.join(f.out.run_dir, 'agents.jsonl'), rows.map(row => JSON.stringify(row)).join('\n') + '\n');
     const digest = f.finish();
-    expect(digest.total_cost_usd).toBe(0.75); expect(digest.est_tokens).toBe(f.out.est_tokens);
+    expect(digest.total_cost_usd).toBe(0.75); expect(digest.analyzer_cost_usd).toBe(0.25); expect(digest.est_tokens).toBe(f.out.est_tokens);
     const logged = JSON.parse(fs.readFileSync(path.join(f.dir, 'state/dream-log.jsonl'), 'utf8').trim());
     expect(logged.total_cost_usd).toBe(0.75); expect(logged.est_tokens).toBe(f.out.est_tokens);
   });

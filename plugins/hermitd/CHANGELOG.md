@@ -15,7 +15,7 @@
 - The agent's browser ignores every inherited `AGENT_BROWSER_*` environment variable and agent-browser's own config files; only `browser.*` settings reach it.
 - `browser.executable_path` also applies to anonymous Chrome sessions.
 - A per-command `--engine` is refused unless it is `chrome` or the configured engine.
-- Nightly dream catches up in one run up to `knowledge.dream_max_budget_usd` (default $20, API-equivalent), estimated from what recent runs cost; evidence over the budget waits for the next night, and the agent says once when it is more than a week behind.
+- Nightly dream catches up in one run up to `knowledge.dream_max_budget_usd` (default $5, API-equivalent), estimated from what recent runs cost; evidence over the budget waits for the next night, and the agent says once when it is more than a week behind.
 
 ### Fixed
 

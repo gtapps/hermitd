@@ -109,7 +109,7 @@ export const TABLE: Record<string, Spec> = {
     archive_retention_days: num(null),
     channel_log_enabled: bool(true),
     channel_log_retention_days: num(90),
-    dream_max_budget_usd: num(20),
+    dream_max_budget_usd: num(5),
   }),
   watchdog: shape({
     enabled: bool(false),
