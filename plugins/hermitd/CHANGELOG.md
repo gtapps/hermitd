@@ -16,6 +16,10 @@
 - `browser.executable_path` also applies to anonymous Chrome sessions.
 - A per-command `--engine` is refused unless it is `chrome` or the configured engine.
 
+### Fixed
+
+- Nightly dream reads transcripts one file at a time and skips sessions older than its window, so large transcript folders no longer run it out of memory.
+
 ### Upgrade Instructions
 
 1. Check `.env`, `config.json`'s `env` block and any Docker env or compose override files in this project for names starting with `AGENT_BROWSER_`. If none exist, skip this step.

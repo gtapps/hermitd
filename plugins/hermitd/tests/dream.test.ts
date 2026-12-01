@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { freshDirFactory } from './helpers/workdir';
 import { transcriptDirFor, memoryDirFor } from '../scripts/lib/cc-compat';
-import { exportDream, undoDream, INPUT_MAX_BYTES, NIGHT_MAX_BYTES } from '../scripts/dream';
+import { eligibleEntries, exportDream, undoDream, INPUT_MAX_BYTES, NIGHT_MAX_BYTES } from '../scripts/dream';
 
 const { freshDir, cleanup } = freshDirFactory('dream-');
 afterAll(cleanup);
@@ -147,6 +147,39 @@ describe('dream export', () => {
     const g = fixture(); g.lines('one.jsonl', [user('z'.repeat(NIGHT_MAX_BYTES + 10), 3)]);
     const big = g.run(); expect(big.pending).toBe(false); expect(big.inputs.length).toBeGreaterThan(1);
     for (const file of big.inputs) expect(fs.readFileSync(file, 'utf8')).toMatch(/^SESSION one\nAUDIENCE: shared\n/);
+  });
+  test('sessions last written well before the window are skipped unless a subagent file is recent', () => {
+    const f = fixture(); const old = new Date(now - 72 * 3_600_000);
+    f.lines('stale.jsonl', [user('stale-main')]);
+    fs.utimesSync(path.join(f.transcripts, 'stale.jsonl'), old, old);
+    expect(f.run()).toEqual({ status: 'empty' });
+    f.lines('live.jsonl', [user('live-main')]); f.lines('live/subagents/agent-s.jsonl', [user('live-sub', 2)]);
+    fs.utimesSync(path.join(f.transcripts, 'live.jsonl'), old, old);
+    const text = f.text(f.run()); expect(text).toContain('live-main'); expect(text).toContain('live-sub');
+    expect(text).not.toContain('stale-main');
+  });
+  test('chunked reads keep long lines, split characters and the audience of a turn opened before the window', () => {
+    const f = fixture();
+    // Land a multibyte character across the 1 MiB read boundary, then a line longer than one read.
+    const prefix = JSON.stringify(user('<channel source="discord" chat_id="99">private</channel>', -48 * 3_600_000)) + '\n';
+    const head = JSON.stringify(agent('', 1)).length - 3; // bytes before the content text
+    const filler = 'a'.repeat(1024 * 1024 - Buffer.byteLength(prefix) - head - 1);
+    f.write('one.jsonl', prefix + JSON.stringify(agent(filler + 'é-split', 1)) + '\n' + JSON.stringify(agent('unterminated', 3)));
+    const text = f.text(f.run());
+    expect(text).toContain('é-split'); expect(text).not.toContain('unterminated');
+    expect(text).not.toContain('AUDIENCE: shared'); expect(text).toContain('AUDIENCE: discord:99');
+    expect(text).not.toContain('USER: <channel');
+    const g = fixture(); g.lines('one.jsonl', [user('b'.repeat(2 * 1024 * 1024) + '-long')]);
+    expect(g.text(g.run())).toContain('-long');
+  });
+  test('the retention bound keeps the oldest window entries and leaves the rest pending', () => {
+    const f = fixture();
+    f.lines('one.jsonl', [user('first'), agent('second ' + 'x'.repeat(400), 1), agent('third', 2)]);
+    const start = new Date(now - 24 * 3_600_000).toISOString(), end = new Date(now).toISOString();
+    const walk = f.execute(() => eligibleEntries(f.dir, start, end, 300));
+    expect(walk.truncated).toBe(true);
+    expect(walk.entries.map((e: any) => e.entry.timestamp)).toEqual([at(0)]);
+    expect(f.execute(() => eligibleEntries(f.dir, start, end)).truncated).toBe(false);
   });
   test('a symlinked memory file stays out of the run snapshot', () => {
     const f = fixture(); fs.writeFileSync(path.join(f.root, 'shared.md'), 'shared');
