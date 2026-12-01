@@ -111,17 +111,65 @@ export function eligibleEntries(dir: string, windowStart: string, runStart: stri
     files.push(...group);
     for (const s of stats) totalBytes += s?.size ?? 0;
   }
-  // Past the retention bound, keep the oldest window entries and leave the newest for later.
-  let cutoff = end;
-  if (totalBytes > retainMaxBytes) {
-    const sizes: Array<[number, number]> = [];
+  type Turn = { agent: string | null; entries: Evidence[]; sizes: Array<[number, number]>; audience: string; dropped: boolean; launches: string[]; notice?: string };
+  /** Holds window entries before `cutoff`, sizes the rest, and returns the turns that survive exclusion. */
+  const walk = (cutoff: number) => {
+    const turns: Turn[] = [];
+    const parents = new Map<string, Turn>();
+    const dropped = new Set(excluded);
     for (const file of files) {
+      let turn: Turn | undefined;
       eachJsonLine(file.file, (entry, line) => {
+        const queued = entry.attachment?.type === 'queued_command' ? entry.attachment.prompt : undefined;
+        const prompt = typeof queued === 'string' ? queued : isTurnBoundary(entry) ? entryText(entry) : undefined;
+        if (prompt !== undefined) {
+          const source = classifySource(prompt);
+          const ids = [...prompt.matchAll(/\[hermit-routine:([A-Za-z0-9._:-]+)\]/g)].map(m => m[1]);
+          const envelope = parseChannelEnvelope(prompt, config);
+          const audience = envelope ? rowAudience(config, envelope.sourceKey, envelope.chatId) : 'shared';
+          // A background agent's completion notice opens a turn with no envelope; it belongs to the launching turn.
+          const notice = /^<task-notification>\s*<task-id>([^<\s]+)<\/task-id>/.exec(prompt)?.[1];
+          turn = { agent: file.agent, entries: [], sizes: [], audience, dropped: source === 'heartbeat' || (source.startsWith('routine:') && ids.includes('hermitd:dream')), launches: [], notice };
+          turns.push(turn);
+        }
         const ts = Date.parse(entry.timestamp);
-        if (ts >= start && ts < end) sizes.push([ts, Buffer.byteLength(line)]);
+        if (turn && ts >= start && ts < end) {
+          if (ts >= cutoff) turn.sizes.push([ts, Buffer.byteLength(line)]);
+          else if (prompt !== undefined) turn.entries.push({ entry, session: file.session, agent: file.agent, audience: turn.audience, prompt });
+          else turn.entries.push({ entry, session: file.session, agent: file.agent, audience: turn.audience });
+        }
+        const result = entry.toolUseResult;
+        // Synchronous Agent results carry agentId too; link both so audience and exclusion inherit.
+        if (turn && typeof result?.agentId === 'string') {
+          turn.launches.push(result.agentId);
+          parents.set(result.agentId, turn);
+        }
       });
     }
-    sizes.sort((a, b) => a[0] - b[0]);
+    const isDropped = (turn: Turn) => turn.dropped
+      || !!(turn.agent && dropped.has(turn.agent)) || !!(turn.notice && dropped.has(turn.notice));
+    // A dropped parent may launch a subagent which launches another. Reach a fixed point.
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const turn of turns) {
+        if (!isDropped(turn)) continue;
+        for (const id of turn.launches) if (!dropped.has(id)) { dropped.add(id); changed = true; }
+      }
+    }
+    function inheritedAudience(turn: Turn, seen = new Set<string>()): string {
+      const id = turn.notice && parents.has(turn.notice) ? turn.notice : turn.agent;
+      if (!id || seen.has(id) || !parents.has(id)) return turn.audience;
+      seen.add(id);
+      return inheritedAudience(parents.get(id)!, seen);
+    }
+    return turns.filter(turn => !isDropped(turn)).map(turn => ({ turn, audience: inheritedAudience(turn) }));
+  };
+  // Past the retention bound, a sizing walk holds nothing; then the oldest eligible entries are
+  // held and the newest left for later. Dropped turns never count, so they cannot stall the window.
+  let cutoff = end;
+  if (totalBytes > retainMaxBytes) {
+    const sizes = walk(start).flatMap(kept => kept.turn.sizes).sort((a, b) => a[0] - b[0]);
     let kept = 0;
     for (const [ts, bytes] of sizes) {
       // The oldest timestamp always stays, so one oversized entry cannot hold the window forever.
@@ -129,61 +177,8 @@ export function eligibleEntries(dir: string, windowStart: string, runStart: stri
       kept += bytes;
     }
   }
-  type Turn = { agent: string | null; entries: Evidence[]; audience: string; dropped: boolean; launches: string[]; notice?: string };
-  const turns: Turn[] = [];
-  const parents = new Map<string, Turn>();
-  const held = (entry: Json) => {
-    const ts = Date.parse(entry.timestamp);
-    return ts >= start && ts < cutoff;
-  };
-  for (const file of files) {
-    let turn: Turn | undefined;
-    eachJsonLine(file.file, entry => {
-      const queued = entry.attachment?.type === 'queued_command' ? entry.attachment.prompt : undefined;
-      const prompt = typeof queued === 'string' ? queued : isTurnBoundary(entry) ? entryText(entry) : undefined;
-      if (prompt !== undefined) {
-        const source = classifySource(prompt);
-        const ids = [...prompt.matchAll(/\[hermit-routine:([A-Za-z0-9._:-]+)\]/g)].map(m => m[1]);
-        const envelope = parseChannelEnvelope(prompt, config);
-        const audience = envelope ? rowAudience(config, envelope.sourceKey, envelope.chatId) : 'shared';
-        // A background agent's completion notice opens a turn with no envelope; it belongs to the launching turn.
-        const notice = /^<task-notification>\s*<task-id>([^<\s]+)<\/task-id>/.exec(prompt)?.[1];
-        turn = { agent: file.agent, entries: [], audience, dropped: source === 'heartbeat' || (source.startsWith('routine:') && ids.includes('hermitd:dream')), launches: [], notice };
-        turns.push(turn);
-        if (held(entry)) turn.entries.push({ entry, session: file.session, agent: file.agent, audience, prompt });
-      } else if (turn && held(entry)) {
-        turn.entries.push({ entry, session: file.session, agent: file.agent, audience: turn.audience });
-      }
-      const result = entry.toolUseResult;
-      // Synchronous Agent results carry agentId too; link both so audience and exclusion inherit.
-      if (turn && typeof result?.agentId === 'string') {
-        turn.launches.push(result.agentId);
-        parents.set(result.agentId, turn);
-      }
-    });
-  }
-  const isDropped = (turn: Turn) => turn.dropped
-    || !!(turn.agent && excluded.has(turn.agent)) || !!(turn.notice && excluded.has(turn.notice));
-  // A dropped parent may launch a subagent which launches another. Reach a fixed point.
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const turn of turns) {
-      if (!isDropped(turn)) continue;
-      for (const id of turn.launches) if (!excluded.has(id)) { excluded.add(id); changed = true; }
-    }
-  }
-  function inheritedAudience(turn: Turn, seen = new Set<string>()): string {
-    const id = turn.notice && parents.has(turn.notice) ? turn.notice : turn.agent;
-    if (!id || seen.has(id) || !parents.has(id)) return turn.audience;
-    seen.add(id);
-    return inheritedAudience(parents.get(id)!, seen);
-  }
-  const entries = turns.flatMap(turn => {
-    if (isDropped(turn) || !turn.entries.length) return [];
-    const audience = inheritedAudience(turn);
-    return turn.entries.map(e => ({ ...e, audience }));
-  }).sort((a, b) => Date.parse(a.entry.timestamp) - Date.parse(b.entry.timestamp));
+  const entries = walk(cutoff).flatMap(({ turn, audience }) => turn.entries.map(e => ({ ...e, audience })))
+    .sort((a, b) => Date.parse(a.entry.timestamp) - Date.parse(b.entry.timestamp));
   return { entries, truncated: cutoff < end };
 }
 
@@ -372,7 +367,7 @@ export function exportDream(dir: string, now = Date.now()): Json {
   }
   writeFileAtomic(path.join(run, 'manifest.json'), JSON.stringify(manifest) + '\n', 0o600);
   const inputs: string[] = [];
-  let chunk = '', chunkBytes = 0, total = 0, windowEnd = value.window_start, pending = truncated;
+  let chunk = '', chunkBytes = 0, total = 0, windowEnd = value.window_start, pending = false;
   const flush = () => {
     if (!chunk) return;
     const file = path.join(run, 'inputs', `${inputs.length + 1}.txt`);
@@ -400,7 +395,9 @@ export function exportDream(dir: string, now = Date.now()): Json {
   flush();
   // Without pending work every entry at windowEnd was exported; start after it so the
   // gate does not wake again on the same boundary entry.
+  // A truncated walk held every eligible entry before its cutoff, so the same holds there.
   if (!pending && windowEnd !== value.window_start) windowEnd = new Date(Date.parse(windowEnd) + 1).toISOString();
+  pending ||= truncated;
   writeFileAtomic(path.join(run, 'export.json'), JSON.stringify({ window_end: windowEnd, inputs, pending }) + '\n', 0o600);
   value.running = { run_dir: run, started_at: started };
   saveState(dir, value);

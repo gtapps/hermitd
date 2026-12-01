@@ -180,6 +180,10 @@ describe('dream export', () => {
     expect(walk.truncated).toBe(true);
     expect(walk.entries.map((e: any) => e.entry.timestamp)).toEqual([at(0)]);
     expect(f.execute(() => eligibleEntries(f.dir, start, end)).truncated).toBe(false);
+    const g = fixture();
+    g.lines('one.jsonl', [user('HEARTBEAT_EVALUATE'), agent('heartbeat ' + 'x'.repeat(400), 1), user('kept', 2), agent('later', 3)]);
+    const skipped = g.execute(() => eligibleEntries(g.dir, start, end, 300));
+    expect(skipped.entries.map((e: any) => e.entry.timestamp)).toEqual([at(2), at(3)]);
   });
   test('a symlinked memory file stays out of the run snapshot', () => {
     const f = fixture(); fs.writeFileSync(path.join(f.root, 'shared.md'), 'shared');
