@@ -14,7 +14,7 @@ import { appendJsonlLine } from './lib/append-jsonl';
 import { parseFrontmatter } from './lib/frontmatter';
 import { sendOperatorNotice } from './lib/channel-send';
 import { EN } from './lib/messages';
-import { readSettledConfig } from './lib/config-read';
+import { readSettledConfig, specAt } from './lib/config-read';
 import { round4 } from './lib/format';
 
 type Json = any;
@@ -313,8 +313,10 @@ function closeRun(dir: string, value: State, result: Json, abandoned = false): J
   if (failures.length) void sendOperatorNotice(dir, { client: EN.dream_flagged, routine: 'hermitd:dream' }).catch(() => {});
   if (complete && !abandoned) value.window_start = exported.window_end;
   // Evidence still waiting after a week means the budget cannot keep up; say so once.
-  if (!exported.pending) delete value.behind_notified_at;
-  else if (!value.behind_notified_at && Date.parse(value.running!.started_at) - Date.parse(value.window_start) > 7 * 24 * HOUR) {
+  // Only a run that advanced the window to the end of the evidence has caught up.
+  if (complete && !abandoned && !exported.pending) delete value.behind_notified_at;
+  // Only the budget is the operator's to raise, so only its limit earns the notice.
+  else if (exported.over_budget && !value.behind_notified_at && Date.parse(value.running!.started_at) - Date.parse(value.window_start) > 7 * 24 * HOUR) {
     value.behind_notified_at = new Date().toISOString();
     void sendOperatorNotice(dir, { client: EN.dream_behind, routine: 'hermitd:dream' }).catch(() => {});
   }
@@ -374,7 +376,9 @@ export function exportDream(dir: string, now = Date.now()): Json {
   const memory = resolvedMemoryDir(dir);
   if (!memory) return { status: 'skipped', reason: 'memory_dir_unresolved' };
   const started = new Date(now).toISOString();
-  const max_budget_usd = readSettledConfig(dir).knowledge.dream_max_budget_usd;
+  // validate-config rejects a null or non-positive budget; a hand edit falls back to the default.
+  const configured = readSettledConfig(dir).knowledge.dream_max_budget_usd;
+  const max_budget_usd = configured > 0 ? configured : (specAt('knowledge.dream_max_budget_usd') as { def: number }).def;
   const rate = usdPerToken(dir);
   const { entries, truncated } = eligibleEntries(dir, value.window_start, started);
   if (!entries.length) return { status: 'empty' };
@@ -421,9 +425,10 @@ export function exportDream(dir: string, now = Date.now()): Json {
   // gate does not wake again on the same boundary entry.
   // A truncated walk held every eligible entry before its cutoff, so the same holds there.
   if (!pending && windowEnd !== value.window_start) windowEnd = new Date(Date.parse(windowEnd) + 1).toISOString();
+  const over_budget = pending;
   pending ||= truncated;
   const est_tokens = Math.ceil(total / 4);
-  writeFileAtomic(path.join(run, 'export.json'), JSON.stringify({ window_end: windowEnd, inputs, pending, est_tokens }) + '\n', 0o600);
+  writeFileAtomic(path.join(run, 'export.json'), JSON.stringify({ window_end: windowEnd, inputs, pending, over_budget, est_tokens }) + '\n', 0o600);
   value.running = { run_dir: run, started_at: started };
   saveState(dir, value);
   return { status: 'ready', run_dir: run, inputs, memory_dir: memory, compiled_dir: compiled, est_tokens,

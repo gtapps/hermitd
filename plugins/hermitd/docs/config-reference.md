@@ -499,7 +499,7 @@ Optional. Controls domain knowledge retention and startup injection.
 | `usage_stale_days` | integer | `30` | Days without tracked use before the weekly review lists a compiled doc as untouched |
 | `usage_auto_archive` | boolean/null | `true` | Let the weekly review move untouched compiled docs to `compiled/.archive/`. `false` or `null` only lists them |
 | `archive_retention_days` | integer/null | `null` | Days before entries in `raw/.archive/` are purged. `null` keeps them forever |
-| `dream_max_budget_usd` | number | `20` | Most one nightly dream run may cost, in API-equivalent US dollars at list price. The run estimates its cost from what recent runs cost per evidence token, exports the oldest evidence that fits, and leaves the rest for the next night. On a subscription this measures usage, not money |
+| `dream_max_budget_usd` | number | `20` | Target cost of one nightly dream run, in API-equivalent US dollars at list price. The run estimates its cost from what the dream's agents cost per evidence token in recent runs, exports the oldest evidence that fits, and leaves the rest for the next night. It is an estimate, not a hard cap: the routine's own session is not counted, and the oldest entry always exports. On a subscription this measures usage, not money |
 
 ```json
 "knowledge": {
