@@ -101,12 +101,18 @@ function collectPlugins(): Plugin[] {
 function collectFailingCI(): string[] | null {
   const r = spawnSync('gh', [
     'run', 'list', '--branch', 'main', '--limit', '10',
-    '--json', 'workflowName,conclusion',
+    '--json', 'workflowName,status,conclusion',
   ], { encoding: 'utf-8', timeout: 30_000 });
   if (r.status !== 0 || !r.stdout) return null;
   try {
-    const runs = JSON.parse(r.stdout) as Array<{ workflowName: string; conclusion: string }>;
-    return [...new Set(runs.filter((x) => x.conclusion === 'failure').map((x) => x.workflowName))].sort();
+    const runs = JSON.parse(r.stdout) as Array<{ workflowName: string; status: string; conclusion: string }>;
+    // Judge each workflow by its newest completed run only (gh lists newest
+    // first), so a failure already fixed by a later green run is not reported.
+    const latest = new Map<string, string>();
+    for (const x of runs) {
+      if (x.status === 'completed' && !latest.has(x.workflowName)) latest.set(x.workflowName, x.conclusion);
+    }
+    return [...latest].filter(([, c]) => c === 'failure').map(([name]) => name).sort();
   } catch { return null; }
 }
 
