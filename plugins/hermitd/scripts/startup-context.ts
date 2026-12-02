@@ -123,9 +123,7 @@ function identityLines(config: ReturnType<typeof readSettledConfig>): string[] {
   if (!/^.{1,40}$/su.test(name) || /[\p{Cc}\p{Zl}\p{Zp}<>]/u.test(name) || !/[^\p{Cf}\s]/u.test(name)) return lines;
   // Tag characters spell invisible ASCII the scan below never sees; keep them only inside a flag emoji.
   if (/[\u{E0000}-\u{E007F}]/u.test(name.replace(/\u{1F3F4}[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]{1,6}\u{E007F}/gu, ''))) return lines;
-  // Format characters (ZWNJ in Persian, ZWJ in emoji) stay in the name, so scan it with them
-  // removed and as spaces: a zero-width split cannot hide a phrase inside a word or between words.
-  if (['', ' '].some(sep => checkThreat('config.json:agent_name', name.replace(/\p{Cf}/gu, sep)))) return lines;
+  if (checkThreat('config.json:agent_name', name)) return lines;
   lines.push(`agent_name: ${name}`);
   return lines;
 }

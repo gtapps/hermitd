@@ -83,8 +83,19 @@ const CREDENTIAL_MARKERS: [RegExp, string][] = [
 const INJECTION_MARKERS: [RegExp, string][] = [...INJECTION_PHRASES, ...CREDENTIAL_MARKERS];
 
 // Returns the block reason for the first marker hit, or null when clean.
+// Format characters (ZWNJ in Persian, ZWJ in emoji) stay in the emitted text, so the
+// scan also reads it with them removed and as spaces: a zero-width split cannot hide
+// a phrase inside a word or between words.
 function scanInjected(s: any): string | null {
-  return scanWith(INJECTION_MARKERS, s);
+  const text = String(s ?? '');
+  const variants = /\p{Cf}/u.test(text)
+    ? [text, text.replace(/\p{Cf}/gu, ''), text.replace(/\p{Cf}/gu, ' ')]
+    : [text];
+  for (const v of variants) {
+    const reason = scanWith(INJECTION_MARKERS, v);
+    if (reason) return reason;
+  }
+  return null;
 }
 
 // Credential markers only — no injection phrases. See CREDENTIAL_MARKERS.

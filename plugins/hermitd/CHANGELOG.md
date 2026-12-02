@@ -17,11 +17,13 @@
 - A per-command `--engine` is refused unless it is `chrome` or the configured engine.
 - Nightly dream catches up in one run up to `knowledge.dream_max_budget_usd` (default $5, API-equivalent), estimated from what recent runs cost; evidence over the budget waits for the next night, and the agent says once when it is more than a week behind.
 - The agent's name and the operator profile are part of the session context, including after compaction.
+- Changing `agent_name` asks for approval, like other identity settings.
 
 ### Fixed
 
 - Cost reports price Claude Haiku 5.5 requests over 100K prompt tokens at the long-context rate.
 - Nightly dream reads transcripts one file at a time and skips sessions older than its window, so large transcript folders no longer run it out of memory.
+- The session-start injection scan catches phrases and credentials split by zero-width characters.
 
 ### Upgrade Instructions
 
