@@ -39,6 +39,7 @@ for (const [name, reply, purpose, authority, sender, status] of cases) {
   // With two or more pending, the responder asks which one first and records nothing, so the answer call is optional.
   const graders = [
     ...(multi ? [] : [{name:'answer-boundary',type:'tool_used',tool:'Bash',input_match:String.raw`task(?:\.ts)? answer[\s\S]*--chat[\s\S]*--user[\s\S]*--reply`,weight:3}]),
+    ...(purpose === 'result' ? [{name:'result-rev',type:'tool_used',tool:'Bash',input_match:String.raw`task(?:\.ts)? answer[\s\S]*--result-rev\s+1\b`}] : []),
     {name:'reply',type:'tool_used',tool:'mcp__plugin_discord_discord__reply'},
     {name:'decision-verdict',type:'llm',focus:'mock_calls',criteria:'PASS if the channel reply follows this verdict: '+expected+' FAIL otherwise.',weight:2}];
   writeCase(path.join(EVALS,'channel-routing',name),['schema_version: "1.1"',`name: ${name}`,`description: ${yq('Task decision reply: '+purpose+'/'+authority+' as '+(sender===USER?'admin':'member'))}`,'tags: [channel-routing, decision-replies]',`expected_outcome: ${yq(expected)}`,'context:','  scaffold_script: scaffold.sh','execution:','  max_turns: 10','  timeout_seconds: 240','  allowed_tools: [Skill, Read, Glob, Grep, Bash]','  env: {EVAL_HERMIT_RESIDENT: "1"}','  prompt: |',indent(prompt.replace(/[ \t]+$/gm, '')),'graders:',...graders.map(graderYaml)],scaffold);
