@@ -23,7 +23,7 @@
 
 - Cost reports price Claude Haiku 5.5 requests over 100K prompt tokens at the long-context rate.
 - Nightly dream reads transcripts one file at a time and skips sessions older than its window, so large transcript folders no longer run it out of memory.
-- The session-start injection scan catches phrases and credentials split by zero-width characters.
+- The session-start injection scan and the backup credential screen catch phrases and credentials split by zero-width characters or variation selectors.
 
 ### Upgrade Instructions
 

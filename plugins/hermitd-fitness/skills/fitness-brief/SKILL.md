@@ -66,9 +66,9 @@ orientation — a custom `--slot` follows whichever branch matches its resolved 
    gathering further data; compose from whatever was already gathered.
 
 3. **Compose.** You have the digest from steps 1–2, the operator's voice (the `agent_name`,
-   `operator_profile` and `language` lines in your session context, where a missing line means
-   unset, and your output style: the same voice every other channel message uses), and the goal
-   below. Write toward the goal; there is no required template.
+   `operator_profile` and `operator_language` lines in your session context, where a missing
+   line means unset, and your output style: the same voice every other channel message uses),
+   and the goal below. Write toward the goal; there is no required template.
    - **Morning goal:** give the operator what's worth knowing and doing today — recent
      load/trend, anything worth flagging, a plan or nudge for today.
    - **Evening goal:** reflect on what today's training meant. On a day with nothing
