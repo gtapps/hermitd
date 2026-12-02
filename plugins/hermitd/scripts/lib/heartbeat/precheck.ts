@@ -24,8 +24,7 @@ import { pendingDecisions, deliveryDue } from '../decisions';
 import { isProposalScanItem, isCredentialExpiryItem, normalizeItemKey, parseChecklistItems } from '../heartbeat-items';
 import { isPaused } from '../pause';
 import { probeDeclaredCredentials, strayTokenNote } from '../credential-probe';
-import { scanForInjection } from '../injection-scan';
-import { sha256 } from '../hash';
+import { firstFlaggedLine } from './quarantine';
 
 type Json = any;
 
@@ -36,7 +35,7 @@ const readJSON = (p: string): Json => {
 
 // An un-notified budget alert in the merged alert view (cost-tracker writes
 // budget-alerts.json; readMergedAlerts unions the per-writer files). Shared by
-// the pause-escape gate, the pending-budget gate, and the injection branch.
+// the pause-escape gate and the pending-budget gate.
 export const budgetPending = (dir: string): boolean =>
   Object.values(readMergedAlerts(dir)).some((e: Json) => e?.kind === 'budget' && e.notified === false);
 
@@ -115,24 +114,16 @@ export function runPrecheck(stateDir: string, peek: boolean): string {
   if (checklistItems.length === 0) return 'SKIP|HEARTBEAT.md has no checklist items';
 
   // Injection gate: HEARTBEAT.md is model-editable and feeds the autonomous
-  // evaluation subagent verbatim, so a poisoned item written in one session
-  // would steer every future wake. On a hit, ALERT wakes the model to notify
-  // the operator WITHOUT evaluating the checklist; the announced-hash damper
-  // (state/injection-alert.json, written by the SKILL.md ALERT branch) keeps
-  // it to one alert per file version. Deterministic operator-safety escalations
-  // survive the suspension: a pending budget alert pierces the damper (the SKILL
-  // ALERT branch delivers it without reading HEARTBEAT.md). Scan errors fall through, never
-  // block the tick. Pause still pre-empts this (gate at top of file).
+  // evaluation subagent verbatim, so a poisoned item written in one session would
+  // steer every future wake. A flagged line that the operator has not restored
+  // wakes the tick at once; the tick moves it into quarantine (./quarantine.ts)
+  // before this gate runs, so the rest of the checklist keeps evaluating. A hit
+  // that survives the tick (lock busy, write failed) only reaches the tick as this
+  // ALERT, which it reports as a skip. Scan errors fall through, never block the
+  // tick. Pause still pre-empts this (gate at top of file).
   try {
-    const hit = scanForInjection(heartbeatContent);
-    if (hit) {
-      const hash = sha256(heartbeatContent).slice(0, 8);
-      const verdict = `ALERT|injection-suspect:${hash}|${hit.cls} at line ${hit.line}`;
-      if (budgetPending(stateDir)) return verdict;
-      const announced = readJSON(path.join(stateDir, 'state', 'injection-alert.json'));
-      if (announced?.hash === hash) return 'SKIP|injection-suspect (announced)';
-      return verdict;
-    }
+    const hit = firstFlaggedLine(stateDir, heartbeatContent);
+    if (hit) return `ALERT|injection-suspect|${hit.cls} at line ${hit.line}`;
   } catch { /* fail-open: scan trouble must not block the tick */ }
 
   const timezone = config.timezone ?? 'UTC';

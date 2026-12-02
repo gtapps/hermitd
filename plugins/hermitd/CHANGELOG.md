@@ -18,9 +18,11 @@
 - Nightly dream catches up in one run up to `knowledge.dream_max_budget_usd` (default $5, API-equivalent), estimated from what recent runs cost; evidence over the budget waits for the next night, and the agent says once when it is more than a week behind.
 - The agent's name and the operator profile are part of the session context, including after compaction.
 - Changing `agent_name` asks for approval, like other identity settings.
+- A heartbeat checklist line that reads like an instruction to the agent is set aside instead of suspending the whole checklist; the other checks keep running, the agent tells the operator once in plain language, and a yes puts the line back.
 
 ### Fixed
 
+- Heartbeat, task-check and later injection scans catch phrases split by zero-width marks.
 - Cost reports price Claude Haiku 5.5 requests over 100K prompt tokens at the long-context rate.
 - Nightly dream reads transcripts one file at a time and skips sessions older than its window, so large transcript folders no longer run it out of memory.
 - The session-start injection scan and the backup credential screen catch phrases and credentials split by zero-width characters or variation selectors.
@@ -31,6 +33,7 @@
 
 1. Check `.env`, `config.json`'s `env` block and any Docker env or compose override files in this project for names starting with `AGENT_BROWSER_`. If none exist, skip this step.
 2. For each one found, tell the operator: "The agent's browser now ignores `<name>`. To keep it, set the matching camelCase key in `browser.options` with `/hermitd:hermit-settings browser-options`." Do not change the files or the settings yourself.
+3. Delete `.hermit/state/injection-alert.json` if it exists; the heartbeat no longer reads it.
 
 ## [1.4.46] - 2026-11-28
 

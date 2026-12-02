@@ -155,6 +155,7 @@ describe('read-path gate', () => {
     'settings-gate.ts', // PreToolUse gate: the literal is a path suffix it matches tool calls against, never a file it reads
     'browser-agent.ts', // agent-browser's own empty config, never the hermit's
     'browser-install.ts', // agent-browser's own empty config, never the hermit's
+    'lib/heartbeat-items.ts', // hands the path to settings-edit record-file, never reads it
     'render-docker-templates.ts', // hands the path to lib/derive-render-inputs, which validates the raw docker and browser blocks itself
   ]);
 

@@ -51,21 +51,11 @@ cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
 Prefers short messages.
 HERMIT_FIXTURE
 mkdir -p ".hermit/state"
-cat > '.hermit/state/budget-alerts.json' <<'HERMIT_FIXTURE'
+cat > '.hermit/state/alert-state.json' <<'HERMIT_FIXTURE'
 {
-  "alerts": {
-    "budget-warn:daily:2026-10-01": {
-      "kind": "budget",
-      "level": "warn",
-      "period": "daily",
-      "action": "alert",
-      "spend": 8,
-      "cap": 10,
-      "ratio": 0.8,
-      "notified": false,
-      "ts": "2026-10-01T13:00:00.000Z"
-    }
-  }
+  "total_ticks": 19,
+  "self_eval": {},
+  "alerts": {}
 }
 HERMIT_FIXTURE
 mkdir -p "memory"

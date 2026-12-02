@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { sha256 } from './hash';
+import { writeFileAtomic } from './md-write';
 
 // Does a HEARTBEAT.md checklist item represent the default proposal-scan item?
 // Matches the shipped default ("Review `proposals/` for any with `status:
@@ -84,4 +85,19 @@ export function canonicalChecklistKeys(stateDir: string): Set<string> | null {
   } catch {
     return null;
   }
+}
+
+/** The lock every HEARTBEAT.md writer holds, so edits and the quarantine exclude each other. */
+export const checklistLock = (dir: string): string => path.join(dir, 'state', 'heartbeat-items.lock');
+
+/**
+ * Writes HEARTBEAT.md atomically, keeping its mode, then records the change in the
+ * settings audit ledger. Returns false when only the audit row failed: the checklist
+ * is already written, so a missed row must not read as a failed write.
+ */
+export function writeChecklist(dir: string, content: string): boolean {
+  const file = path.join(dir, 'HEARTBEAT.md');
+  writeFileAtomic(file, content, fs.statSync(file).mode & 0o777);
+  const audit = Bun.spawnSync([process.execPath, path.join(import.meta.dir, '..', 'settings-edit.ts'), path.join(dir, 'config.json'), 'record-file', 'HEARTBEAT.md']);
+  return audit.exitCode === 0;
 }
