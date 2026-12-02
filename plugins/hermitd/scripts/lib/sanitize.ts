@@ -15,15 +15,34 @@ const INJECTION_TAGS = [
   'system-reminder', 'system', 'assistant', 'user',
   'tool_use', 'tool_result', 'thinking', 'function_calls',
 ];
-const INJECTION_RE = new RegExp(
-  `<(\\/?)(?:${INJECTION_TAGS.join('|')})(\\s[^>]*)?/?>`,
-  'gi'
-);
+// Zero-width marks stay in the emitted text: format characters (ZWNJ in Persian, ZWJ in
+// emoji), the combining grapheme joiner and variation selectors. The whole tag block
+// is listed because its unassigned code points are not \p{Cf}.
+const ZW_CLASS = '\\p{Cf}\\u034F\\uFE00-\\uFE0F\\u{E0000}-\\u{E007F}\\u{E0100}-\\u{E01EF}';
+const ZERO_WIDTH = new RegExp(`[${ZW_CLASS}]`, 'gu');
 
-// Shared by safeForLLM/safeForLLMMultiline: wraps a matched marker tag in
-// brackets instead of stripping it, so the tag name stays readable for debugging.
+// A marker tag may hide zero-width marks after `<`, after `/` and between the
+// letters of its name. After the name one class covers whitespace and zero-width
+// marks: U+FEFF is both, and two adjacent quantifiers over it backtrack
+// quadratically. Attributes stop at the next `<`, so a run of unclosed tags is not
+// rescanned to the end of the text. INJECTION_TAG_RE is non-global for .test() callers.
+const ZW = `[${ZW_CLASS}]*`;
+const INJECTION_TAG_RE = new RegExp(
+  `<${ZW}(?:\\/${ZW})?(?:${INJECTION_TAGS.map(t => [...t].join(ZW)).join('|')})(?:[\\s${ZW_CLASS}][^<>]*)?\\/?>`,
+  'iu'
+);
+const INJECTION_RE = new RegExp(INJECTION_TAG_RE, 'giu');
+
+// Unicode tag characters spell invisible ASCII. A flag sequence (U+1F3F4, tag
+// letters or digits, cancel tag) is kept; every other tag character is dropped.
+const TAG_CHARS = /(\u{1F3F4}[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]{1,6}\u{E007F})|[\u{E0000}-\u{E007F}]/gu;
+
+// Shared by safeForLLM/safeForLLMMultiline: drops hidden tag characters, then wraps
+// a matched marker tag in brackets instead of stripping it, so the tag name stays
+// readable for debugging.
 function defuseTags(s: string): string {
-  return s.replace(INJECTION_RE, (match) => '[' + match.slice(1, -1) + ']');
+  return s.replace(TAG_CHARS, (_m, flag) => flag ?? '')
+    .replace(INJECTION_RE, (match) => '[' + match.slice(1, -1) + ']');
 }
 
 // Like safe(), but also defuses prompt-injection tag patterns so text derived
@@ -92,10 +111,6 @@ function scanCredentials(s: any): string | null {
   return scanWith(CREDENTIAL_MARKERS, s);
 }
 
-// Zero-width marks stay in the emitted text: format characters (ZWNJ in Persian, ZWJ in
-// emoji), the combining grapheme joiner and variation selectors.
-const ZERO_WIDTH = /[\p{Cf}\u034F\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/gu;
-
 // The scan also reads the text with zero-width marks removed and as spaces, so a split
 // cannot hide a phrase inside a word or between words.
 function scanWith(markers: [RegExp, string][], s: any): string | null {
@@ -110,4 +125,4 @@ function scanWith(markers: [RegExp, string][], s: any): string | null {
   return null;
 }
 
-export { safe, safeForLLM, clip, INJECTION_TAGS, safeMultiline, safeForLLMMultiline, scanInjected, scanCredentials };
+export { safe, safeForLLM, clip, INJECTION_TAG_RE, safeMultiline, safeForLLMMultiline, scanInjected, scanCredentials };
