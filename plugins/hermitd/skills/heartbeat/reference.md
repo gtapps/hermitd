@@ -1,6 +1,6 @@
 # Heartbeat — Evaluation Reference
 
-This file is the instruction spec for the isolated-context subagent dispatched by SKILL.md `run` step 4.
+This file is the instruction spec for the isolated-context subagent dispatched by SKILL.md `run` step 5.
 The subagent reads only files (no inherited session context) and returns **judgment only** — which items
 are currently firing, and a human-readable label for each. All bookkeeping (dedup, suppression,
 resolution, the daily digest, monitoring lines, operator notifications, `last_clean_eval_at`, and

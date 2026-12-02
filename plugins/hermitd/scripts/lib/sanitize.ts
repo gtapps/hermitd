@@ -37,11 +37,15 @@ const INJECTION_RE = new RegExp(INJECTION_TAG_RE, 'giu');
 // letters or digits, cancel tag) is kept; every other tag character is dropped.
 const TAG_CHARS = /(\u{1F3F4}[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]{1,6}\u{E007F})|[\u{E0000}-\u{E007F}]/gu;
 
+function dropTagChars(s: string): string {
+  return s.replace(TAG_CHARS, (_m, flag) => flag ?? '');
+}
+
 // Shared by safeForLLM/safeForLLMMultiline: drops hidden tag characters, then wraps
 // a matched marker tag in brackets instead of stripping it, so the tag name stays
 // readable for debugging.
 function defuseTags(s: string): string {
-  return s.replace(TAG_CHARS, (_m, flag) => flag ?? '')
+  return dropTagChars(s)
     .replace(INJECTION_RE, (match) => '[' + match.slice(1, -1) + ']');
 }
 
@@ -111,9 +115,10 @@ function scanCredentials(s: any): string | null {
   return scanWith(CREDENTIAL_MARKERS, s);
 }
 
-// The scan also reads the text with zero-width marks removed and as spaces, so a split
-// cannot hide a phrase inside a word or between words.
-function scanWith(markers: [RegExp, string][], s: any): string | null {
+// The one scan entry point: every marker also reads the text with zero-width marks
+// removed and as spaces, so a split cannot hide a phrase inside a word or between words.
+// Only the scan copies are normalized; callers emit the original text.
+function scanWith<T>(markers: [RegExp, T][], s: any): T | null {
   const text = String(s ?? '');
   const stripped = text.replace(ZERO_WIDTH, '');
   const variants = stripped === text ? [text] : [text, stripped, text.replace(ZERO_WIDTH, ' ')];
@@ -125,4 +130,4 @@ function scanWith(markers: [RegExp, string][], s: any): string | null {
   return null;
 }
 
-export { safe, safeForLLM, clip, INJECTION_TAG_RE, safeMultiline, safeForLLMMultiline, scanInjected, scanCredentials };
+export { safe, safeForLLM, clip, INJECTION_TAG_RE, safeMultiline, safeForLLMMultiline, scanInjected, scanCredentials, scanWith, dropTagChars };

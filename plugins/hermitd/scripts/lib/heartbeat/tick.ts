@@ -12,6 +12,7 @@ import { readMergedAlerts } from '../alert-state';
 import { isPaused } from '../pause';
 import { resolveHermitNowMs } from '../time';
 import { loadMessages } from '../messages';
+import { applyQuarantine, type QuarantineChange } from './quarantine';
 
 type Json = any;
 
@@ -24,9 +25,8 @@ type DecisionItem = { key: string; text: string };
 type TickResult = {
   status: string;
   reason?: string;
-  hash?: string;
-  detail?: string;
   notifications: Notifications;
+  quarantine?: QuarantineChange;
   model: string | null;
   effort: string | null;
   decision_refresh?: DecisionItem[];
@@ -51,13 +51,13 @@ const reasonToken = (raw: string): string => raw.toLowerCase().replace(/[^a-z0-9
 
 /**
  * Split the precheck's one-line grammar into the JSON fields the skill branches on.
- * The only ALERT is `injection-suspect:<hash>|<detail>`, so it splits into fields.
+ * The only ALERT is a flagged checklist line the quarantine could not move, so the
+ * checklist is not evaluated this tick.
  */
 function parseVerdict(raw: string): Omit<TickResult, 'model' | 'effort'> {
   const notifications = { budget: [] };
   if (raw.startsWith('SKIP|')) return { status: 'skip', reason: reasonToken(raw.slice(5)), notifications };
-  const alert = raw.match(/^ALERT\|([^:|]+):([^|]*)\|(.*)$/);
-  if (alert) return { status: 'alert', reason: reasonToken(alert[1]), hash: alert[2], detail: alert[3], notifications };
+  if (raw.startsWith('ALERT|')) return { status: 'alert', reason: 'injection_suspect', notifications };
   return { status: raw.toLowerCase(), notifications };
 }
 
@@ -101,12 +101,22 @@ export async function run(args: string[]): Promise<void> {
   // own effort") while folding absent/""/wrong-typed to 'haiku' and 'high'; the
   // reader never writes and never throws.
   const config = readSettledConfig(hermitDir);
+  // Quarantine before the verdict, so a flagged line leaves the checklist and the rest
+  // evaluates this tick. Paused ticks leave the file alone; the next active tick runs it.
+  let quarantine: TickResult['quarantine'];
+  if (!isPaused(hermitDir).paused) {
+    try {
+      const moved = applyQuarantine(hermitDir, new Date(resolveHermitNowMs()).toISOString());
+      if (moved && (moved.removed.length > 0 || moved.restored > 0)) quarantine = moved;
+    } catch { /* fail-open: the precheck still gates a flagged line */ }
+  }
   // Mutating precheck, exactly once — before anything below can throw, so a tick
   // is never double-counted by a retry.
   const result: TickResult = {
     ...parseVerdict(runPrecheck(hermitDir, false)),
     model: config.heartbeat.model,
     effort: config.heartbeat.effort,
+    ...(quarantine ? { quarantine } : {}),
   };
 
   try { sweepBrowserLease(hermitDir); } catch { /* fail-open: the next tick retries */ }
@@ -116,12 +126,12 @@ export async function run(args: string[]): Promise<void> {
 
     if (result.status === 'evaluate' || result.status === 'alert') {
       await composeBudgetAlerts(hermitDir, config, result.notifications.budget);
-      if (result.status === 'evaluate') {
-        const queue = pendingQueue(hermitDir, nowMs);
-        if (queue) result.notifications.queue = queue;
-        const due = dueDecisionItems(hermitDir, nowMs);
-        if (due.length > 0 && recordDecisionAttempts(hermitDir, due.map(row => row.key), nowMs)) result.decision_refresh = due;
-      }
+    }
+    if (result.status === 'evaluate') {
+      const queue = pendingQueue(hermitDir, nowMs);
+      if (queue) result.notifications.queue = queue;
+      const due = dueDecisionItems(hermitDir, nowMs);
+      if (due.length > 0 && recordDecisionAttempts(hermitDir, due.map(row => row.key), nowMs)) result.decision_refresh = due;
     }
   } catch { /* fail-open: the status still ships, minus the bookkeeping */ }
 

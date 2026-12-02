@@ -3396,7 +3396,7 @@ describe('heartbeat eval-runner return contract', () => {
     }
   });
 
-  test('SKILL.md step 5 leaves validation to the script', () => {
+  test('SKILL.md step 6 leaves validation to the script', () => {
     // Pre-validating here is what made a rejected evaluation report
     // HEARTBEAT_OK: the skill swallowed the reject and the script never saw it.
     expect(skill).not.toContain('skip all writes and emit `HEARTBEAT_OK`');

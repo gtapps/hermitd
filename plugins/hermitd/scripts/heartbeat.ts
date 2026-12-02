@@ -89,7 +89,7 @@ switch (verb) {
 }
 
 async function checklistVerb(verb: 'item-key' | 'add-item' | 'remove-item', args: string[]): Promise<object> {
-  const { normalizeItemKey, parseChecklistItems } = await import('./lib/heartbeat-items');
+  const { normalizeItemKey, parseChecklistItems, checklistLock, writeChecklist } = await import('./lib/heartbeat-items');
   if (args.length !== (verb === 'item-key' ? 0 : verb === 'add-item' ? 1 : 2)) return { error: 'usage' };
   const line = verb === 'remove-item' ? '' : (await readStdin()).replace(/\r?\n$/, '');
   const key = verb === 'remove-item' ? args[1] : /[\r\n]/.test(line) ? null : normalizeItemKey(line);
@@ -99,12 +99,11 @@ async function checklistVerb(verb: 'item-key' | 'add-item' | 'remove-item', args
 
   const { pinStateDirOrExit } = await import('./lib/cc-compat');
   const { acquireLockWithWait, releaseLock } = await import('./lib/lockfile');
-  const { writeFileAtomic } = await import('./lib/md-write');
   const { default: fs } = await import('node:fs');
   const { default: path } = await import('node:path');
   const dir = pinStateDirOrExit(args[0]);
   const file = path.join(dir, 'HEARTBEAT.md');
-  const lock = path.join(dir, 'state', 'heartbeat-items.lock');
+  const lock = checklistLock(dir);
   fs.mkdirSync(path.dirname(lock), { recursive: true });
   if (!acquireLockWithWait(lock, 2000)) return { error: 'lock_unavailable' };
   try {
@@ -119,11 +118,9 @@ async function checklistVerb(verb: 'item-key' | 'add-item' | 'remove-item', args
       const newline = content.includes('\r\n') ? '\r\n' : '\n';
       lines.push((content && !content.endsWith('\n') ? newline : '') + line + newline);
     }
-    writeFileAtomic(file, lines.join(''), fs.statSync(file).mode & 0o777);
-    const audit = Bun.spawnSync([process.execPath, path.join(import.meta.dir, 'settings-edit.ts'), path.join(dir, 'config.json'), 'record-file', 'HEARTBEAT.md']);
+    const audited = writeChecklist(dir, lines.join(''));
     const result = verb === 'add-item' ? { status: 'added', key } : { status: 'removed' };
-    // The checklist is already written; a missed audit row must not read as a failed write.
-    return audit.exitCode === 0 ? result : { ...result, warnings: ['record_file_failed'] };
+    return audited ? result : { ...result, warnings: ['record_file_failed'] };
   } catch {
     return { error: 'checklist_update_failed' };
   } finally {
