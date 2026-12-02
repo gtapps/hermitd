@@ -508,7 +508,7 @@ describe('static settings policy', () => {
 
   test('a protected path ask reaches stdout with the setting in the reason', async () => {
     const dir = fixture();
-    for (const [rest, reason] of [['set auth_mode true', 'auth_mode=true'], ['set auth_mode false', 'auth_mode=false'], ['unset auth_mode', 'auth_mode']]) {
+    for (const [rest, reason] of [['set auth_mode true', 'auth_mode=true'], ['set auth_mode false', 'auth_mode=false'], ['unset auth_mode', 'auth_mode'], ['unset agent_name', 'agent_name']]) {
       const r = await runGate(payload({ dir, tool: 'Bash', input: { command: cmd(rest) } }), dir);
       expect(r.exitCode).toBe(0);
       expectAsk(r.stdout, `Hermit setting: ${reason}`);
@@ -517,7 +517,7 @@ describe('static settings policy', () => {
 
   test('ordinary preferences and routine commands stay silent', async () => {
     const dir = fixture();
-    for (const field of ['agent_name', 'language', 'timezone', 'model', 'effort', 'escalation',
+    for (const field of ['language', 'timezone', 'model', 'effort', 'escalation',
       'always_on', 'auto_session', 'ask_gate', 'budget.daily_usd', 'budget.action',
       'heartbeat.enabled', 'watchdog.scheduler_enabled', 'knowledge.channel_log_enabled',
       'channels.discord.log_chats', 'routines.0.skill', 'routines.0.enabled',

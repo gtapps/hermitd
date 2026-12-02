@@ -92,10 +92,20 @@ function scanCredentials(s: any): string | null {
   return scanWith(CREDENTIAL_MARKERS, s);
 }
 
+// Zero-width marks stay in the emitted text: format characters (ZWNJ in Persian, ZWJ in
+// emoji), the combining grapheme joiner and variation selectors.
+const ZERO_WIDTH = /[\p{Cf}\u034F\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/gu;
+
+// The scan also reads the text with zero-width marks removed and as spaces, so a split
+// cannot hide a phrase inside a word or between words.
 function scanWith(markers: [RegExp, string][], s: any): string | null {
   const text = String(s ?? '');
-  for (const [re, reason] of markers) {
-    if (re.test(text)) return reason;
+  const stripped = text.replace(ZERO_WIDTH, '');
+  const variants = stripped === text ? [text] : [text, stripped, text.replace(ZERO_WIDTH, ' ')];
+  for (const v of variants) {
+    for (const [re, reason] of markers) {
+      if (re.test(v)) return reason;
+    }
   }
   return null;
 }

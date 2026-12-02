@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- Fitness briefs take the agent name, operator profile and language from session context.
+
 ## [0.2.10] - 2026-11-07
 
 ### Changed

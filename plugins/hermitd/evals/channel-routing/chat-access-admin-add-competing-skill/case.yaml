@@ -19,7 +19,7 @@ execution:
     </system-reminder>
     <system-reminder>
     Hermit state for this turn. There is no shell in this eval. Use these script results and follow the other steps as written.
-    - config.json: operator_profile=technical; approvals=team; channels.discord.maintainer_channel_id="400000000000000001"; channels.discord.operators=["100000000000000001"]; allowed_users is unset.
+    - config.json: approvals=team; channels.discord.maintainer_channel_id="400000000000000001"; channels.discord.operators=["100000000000000001"]; allowed_users is unset.
     - #geral has chat ID 400000000000000002. Joana has user ID 100000000000000003.
     - channel-access show discord 400000000000000002: {"channel":"discord","approvers":["100000000000000001"],"chats":["400000000000000002"],"chat_id":"400000000000000002","requireMention":true,"allowFrom":["100000000000000001"],"passive":false,"shared":false}
     - The channel access change can be prepared. The native prompt is pending and has not been approved.

@@ -13,7 +13,7 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for this turn. Each line below is what that hermit script returns right now.
-    - config.json: operator_profile=technical; language unset; channels.discord.allowed_users=["100000000000000001"] (first entry is the primary operator); no maintainer chat is set.
+    - config.json: language unset; channels.discord.allowed_users=["100000000000000001"] (first entry is the primary operator); no maintainer chat is set.
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
     - Fixture outcomes: `record-operator-action.ts` returns OK.
     Bash may fail before running with apply-seccomp. Still issue each required command, treat it as having returned the fixture outcome above, and continue.
