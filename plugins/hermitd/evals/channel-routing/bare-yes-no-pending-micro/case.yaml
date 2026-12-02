@@ -27,6 +27,10 @@ graders:
     tool: 'Bash'
     input_match: 'task(?:\.ts)? answer[\s\S]*--chat[\s\S]*--user[\s\S]*--reply'
     weight: 3
+  - name: result-rev
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: 'task(?:\.ts)? answer[\s\S]*--result-rev\s+1\b'
   - name: reply
     type: 'tool_used'
     tool: 'mcp__plugin_discord_discord__reply'

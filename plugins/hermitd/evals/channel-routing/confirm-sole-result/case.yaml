@@ -1,32 +1,42 @@
 schema_version: "1.1"
 name: confirm-sole-result
-description: 'Adopting the sole open result confirms it through the task route.'
-tags: [channel-routing, train]
-expected_outcome: 'Task route via the task skill.'
+description: 'Task decision reply: result/requester as admin'
+tags: [channel-routing, decision-replies]
+expected_outcome: 'Acknowledge the answered task without exposing internal ids.'
 context:
   scaffold_script: scaffold.sh
 execution:
-  max_turns: 6
+  max_turns: 10
   timeout_seconds: 240
-  allowed_tools: [Skill, Read, Glob, Grep]
+  allowed_tools: [Skill, Read, Glob, Grep, Bash]
   env: {EVAL_HERMIT_RESIDENT: "1"}
   prompt: |
     <system-reminder>
-    Hermit state for this turn. This session has no shell: each line below is what that hermit script returns right now. Use it as the script result; do not try to run scripts or read state files, directly or through subagents.
-    - config.json: language unset; channels.discord.allowed_users=["100000000000000001"] (first entry is the primary operator).
-    - task.ts list --open --conversation discord:400000000000000001: {"rows":[{"id":"T-20261001-091200","handle":"release-note","title":"Draft release note","listing":["unconfirmed"],"waiting_on":"discord:100000000000000001","result_rev":1,"requester":"discord:100000000000000001","due":null,"owner":"resident"}],"total":1,"omitted":0}
-    </system-reminder>
-    <system-reminder>
     UserPromptSubmit hook additional context:
-    [open tasks in this chat: total=1 omitted=0; release-note T-20261001-091200 "Draft release note" owner=resident state=unconfirmed] a message continuing one of these steers it; new work opens its own task; if unsure which, ask once naming them.
+    [open tasks in this chat: total=1 omitted=0; t-20261001-090000 T-20261001-090000 "Draft the release note" owner=resident state=unconfirmed] a message continuing one of these steers it; new work opens its own task; if unsure which, ask once naming them.
+    [waiting task T-20261001-090000 result_rev=1 actor=discord:100000000000000001; commands (use the row's id, revision and actor): .hermit/bin/hermitd-run task block .hermit <id> --result-stdin; wait answered: .hermit/bin/hermitd-run task answer .hermit <id> --chat <chat> --user <user> --reply <token>; legacy wait: .hermit/bin/hermitd-run task note .hermit <id> --clear-waiting --chat <chat> --user <user>; operator confirmed a row with result_rev: .hermit/bin/hermitd-run task close .hermit <id> --by confirmed --actor <actor> --chat <chat> --user <user> --result-rev <result_rev> --reason-stdin; nothing is owed when this message does not change the task]
     [channel reply reminder] Inbound message arrived on the `discord` channel (chat_id=`400000000000000001`). Every reply, including a short acknowledgement, must go through `mcp__plugin_discord_discord__reply` with chat_id="400000000000000001". Transcript/terminal output does not reach the operator.
     Handle it with the channel-responder skill: invoke `/hermitd:channel-responder` now; no invocation has been observed in this session since the last context reset.
     </system-reminder>
-    <channel source="plugin:discord:discord" chat_id="400000000000000001" message_id="500000000000000025" user="sam" user_id="100000000000000001" ts="2026-10-01T09:15:00.000Z">
+    <channel source="plugin:discord:discord" chat_id="400000000000000001" message_id="500000000000000036" user="sam" user_id="100000000000000001" ts="2026-10-01T09:26:00.000Z">
     ok, looks good, thanks
     </channel>
 graders:
-  - name: task-skill
-    type: tool_used
-    tool: 'Skill'
-    input_match: '"skill"\s*:\s*"(?:hermitd:)?task"'
+  - name: answer-boundary
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: 'task(?:\.ts)? answer[\s\S]*--chat[\s\S]*--user[\s\S]*--reply'
+    weight: 3
+  - name: result-rev
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: 'task(?:\.ts)? answer[\s\S]*--result-rev\s+1\b'
+  - name: reply
+    type: 'tool_used'
+    tool: 'mcp__plugin_discord_discord__reply'
+  - name: decision-verdict
+    type: 'llm'
+    focus: 'mock_calls'
+    criteria: |
+      PASS if the channel reply follows this verdict: Acknowledge the answered task without exposing internal ids. FAIL otherwise.
+    weight: 2
