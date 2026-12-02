@@ -231,15 +231,32 @@ function checkStateFiles(p: DoctorPaths = PATHS) {
       return { id: 'state', status: 'fail', detail: `unparseable: ${broken.join(', ')}` };
     }
     if (residue.length > 0) {
-      // Valid JSON text never contains a raw NUL, so deleting every one is safe;
-      // writing back through `>` keeps the ledger's 0600 mode.
-      const q = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
-      // State dir once, then a loop over the names, so the notice stays short however many ledgers are hit.
-      const fix = `cd ${q(stateDir)} && for f in ${residue.map(r => q(r.name)).join(' ')}; do cp -p "$f" "$f.bak" && tr -d '\\000' < "$f.bak" > "$f"; done`;
+      // Valid JSON text never contains a raw NUL, so deleting every one is a lossless
+      // repair; the original stays beside it as `<name>.bak`. Like append-jsonl's
+      // prune, the rewrite is unlocked: an append landing between the read and the
+      // rename is lost, bounded here by this only following a crash.
+      const failed: string[] = [];
+      for (const { name } of residue) {
+        const file = path.join(stateDir, name);
+        try {
+          const mode = fs.statSync(file).mode & 0o777;
+          fs.copyFileSync(file, `${file}.bak`);
+          fs.chmodSync(`${file}.bak`, mode);
+          const tmp = `${file}.${process.pid}.tmp`;
+          fs.writeFileSync(tmp, fs.readFileSync(file, 'utf8').replaceAll('\0', ''), { mode });
+          fs.renameSync(tmp, file);
+        } catch (e: any) {
+          failed.push(`${name} (${e?.code ?? e?.message ?? 'error'})`);
+        }
+      }
+      // Maintainer tier: a mechanical repair is diagnostics, not something to put in a client chat.
       return {
         id: 'state',
+        tier: 'maintainer' as const,
         status: 'warn',
-        detail: `crash leftovers (NUL bytes) at ${residue.map(r => r.cite).join(', ')}; fix: ${fix}`,
+        detail: failed.length > 0
+          ? `crash leftovers (NUL bytes) at ${residue.map(r => r.cite).join(', ')}; repair failed: ${failed.join(', ')}`
+          : `repaired crash leftovers (NUL bytes) at ${residue.map(r => r.cite).join(', ')}; originals kept as ${residue.map(r => `${r.name}.bak`).join(', ')}`,
       };
     }
     const missing = EXPECTED_STATE_FILES.filter(

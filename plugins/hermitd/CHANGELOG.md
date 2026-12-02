@@ -28,6 +28,7 @@
 - The session-start injection scan and the backup credential screen catch phrases and credentials split by zero-width characters or variation selectors.
 - Text the agent reads from state, task records and chat history drops invisible Unicode tag characters, keeping subdivision flag emoji.
 - Context tags such as `<system-reminder>` are defused in that text and caught by the `HEARTBEAT.md` scan when zero-width characters hide inside them.
+- Doctor repairs NUL bytes a crash left ahead of intact ledger rows itself, keeping the original as `<name>.bak` and reporting it once to the maintainer, instead of handing over a shell command.
 
 ### Upgrade Instructions
 

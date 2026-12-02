@@ -1,17 +1,18 @@
 ---
 name: hermit-doctor
-description: Runs the hermit's read-only health checks (runtime, config, hooks, state integrity, cost and spend, scheduling and watchdog, channels, credentials, permissions, docker, backup) and reports the summary. Use when diagnosing an install, before a release, or after suspicious behavior. Activates on messages like "/hermit-doctor", "health check", "diagnose the hermit", "what's wrong", "run diagnostic".
+description: Runs the hermit's health checks (runtime, config, hooks, state integrity, cost and spend, scheduling and watchdog, channels, credentials, permissions, docker, backup) and reports the summary. Use when diagnosing an install, before a release, or after suspicious behavior. Activates on messages like "/hermit-doctor", "health check", "diagnose the hermit", "what's wrong", "run diagnostic".
 ---
 
 Record notes only inside an open record's turn, using `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts note .hermit <id>` with the note on stdin. Otherwise skip record notes. Never edit a task file directly.
 
 # Hermit Doctor
 
-Runs read-only health checks against the current hermitd install (`channel-liveness`
+Runs health checks against the current hermitd install (`channel-liveness`
 is the only one that performs outbound API calls — see Notes) and surfaces the summary. Safe
-to run at any time. Produces no side effects beyond writing
+to run at any time. Its only side effects are writing
 `.hermit/state/doctor-report.json` and `.hermit/state/doctor-alerts.json`,
-and appending a summary block to the open task record.
+appending a summary block to the open task record, and one mechanical repair: NUL bytes a
+crash left ahead of intact ledger rows are stripped, with the original kept as `<name>.bak`.
 
 ## Commands
 - `task-note`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts note .hermit`

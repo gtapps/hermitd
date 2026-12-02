@@ -231,20 +231,32 @@ describe('doctor state check — JSONL validation', () => {
     expect(result.detail).toContain('observations.jsonl:3');
   });
 
-  test('NUL bytes ahead of an intact row warn with a repair that clears them', () => {
+  test('NUL bytes ahead of an intact row are repaired once, keeping a backup', () => {
     const row = JSON.stringify({ ts: '2026-08-28T10:00:00Z' });
-    const result = stateScenario('watchdog-events.jsonl', `${row}\n${'\0'.repeat(83)}${row}\n${row}\n`);
+    const body = `${row}\n${'\0'.repeat(83)}${row}\n${row}\n`;
+    const projectRoot = freshDir();
+    const hermitDir = path.join(projectRoot, '.hermit');
+    const file = path.join(hermitDir, 'state', 'watchdog-events.jsonl');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, body, { mode: 0o600 });
+    const paths = resolvePaths(hermitDir, PLUGIN_ROOT);
+
+    const result = checkStateFiles(paths) as { status: string; detail: string; tier?: string };
     expect(result.status).toBe('warn');
+    expect(result.tier).toBe('maintainer');
+    expect(result.detail).toContain('repaired');
     expect(result.detail).toContain('watchdog-events.jsonl:2');
-    const fix = result.detail.split('; fix: ')[1];
-    expect(fix).toContain("tr -d '\\000'");
-    const run = Bun.spawnSync(['sh', '-c', fix]);
-    expect(run.exitCode).toBe(0);
-    const file = path.join(fix.match(/^cd '([^']+)'/)![1], 'watchdog-events.jsonl');
-    expect(fs.existsSync(`${file}.bak`)).toBe(true);
+    expect(result.detail).not.toContain('fix:');
+    expect(fs.readFileSync(`${file}.bak`, 'utf8')).toBe(body);
+    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
     for (const line of fs.readFileSync(file, 'utf8').trim().split('\n')) {
       expect(() => JSON.parse(line)).not.toThrow();
     }
+    expect(fs.readdirSync(path.dirname(file)).filter(n => n.endsWith('.tmp'))).toEqual([]);
+
+    const again = checkStateFiles(paths);
+    expect(again.detail).not.toContain('crash leftovers');
+    expect(again.detail).not.toContain('unparseable');
   });
 
   test('a corrupt row still fails when another ledger only has NUL leftovers', () => {
