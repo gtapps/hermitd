@@ -16,17 +16,19 @@ const INJECTION_TAGS = [
   'tool_use', 'tool_result', 'thinking', 'function_calls',
 ];
 // Zero-width marks stay in the emitted text: format characters (ZWNJ in Persian, ZWJ in
-// emoji), the combining grapheme joiner and variation selectors.
-const ZW_CLASS = '\\p{Cf}\\u034F\\uFE00-\\uFE0F\\u{E0100}-\\u{E01EF}';
+// emoji), the combining grapheme joiner and variation selectors. The whole tag block
+// is listed because its unassigned code points are not \p{Cf}.
+const ZW_CLASS = '\\p{Cf}\\u034F\\uFE00-\\uFE0F\\u{E0000}-\\u{E007F}\\u{E0100}-\\u{E01EF}';
 const ZERO_WIDTH = new RegExp(`[${ZW_CLASS}]`, 'gu');
 
 // A marker tag may hide zero-width marks after `<`, after `/` and between the
 // letters of its name. After the name one class covers whitespace and zero-width
 // marks: U+FEFF is both, and two adjacent quantifiers over it backtrack
-// quadratically. INJECTION_TAG_RE is non-global for .test() callers.
+// quadratically. Attributes stop at the next `<`, so a run of unclosed tags is not
+// rescanned to the end of the text. INJECTION_TAG_RE is non-global for .test() callers.
 const ZW = `[${ZW_CLASS}]*`;
 const INJECTION_TAG_RE = new RegExp(
-  `<${ZW}(?:\\/${ZW})?(?:${INJECTION_TAGS.map(t => [...t].join(ZW)).join('|')})(?:[\\s${ZW_CLASS}][^>]*)?\\/?>`,
+  `<${ZW}(?:\\/${ZW})?(?:${INJECTION_TAGS.map(t => [...t].join(ZW)).join('|')})(?:[\\s${ZW_CLASS}][^<>]*)?\\/?>`,
   'iu'
 );
 const INJECTION_RE = new RegExp(INJECTION_TAG_RE, 'giu');
