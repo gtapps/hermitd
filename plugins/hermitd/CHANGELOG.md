@@ -2,9 +2,6 @@
 
 ## [Unreleased]
 
-### Changed
-
-- The agent's name and the operator profile are part of the session context, including after compaction.
 ### Added
 
 - `browser.engine` and `browser.engine_path` run anonymous `--session` browsers on Firefox, Lightpanda or Obscura after the `engine_without_flags` opt-in in `browser.unsafe`.
@@ -19,6 +16,7 @@
 - `browser.executable_path` also applies to anonymous Chrome sessions.
 - A per-command `--engine` is refused unless it is `chrome` or the configured engine.
 - Nightly dream catches up in one run up to `knowledge.dream_max_budget_usd` (default $5, API-equivalent), estimated from what recent runs cost; evidence over the budget waits for the next night, and the agent says once when it is more than a week behind.
+- The agent's name and the operator profile are part of the session context, including after compaction.
 
 ### Fixed
 

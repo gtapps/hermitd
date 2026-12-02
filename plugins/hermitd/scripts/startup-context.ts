@@ -120,9 +120,11 @@ function identityLines(config: ReturnType<typeof readSettledConfig>): string[] {
   const raw = config.agent_name;
   if (typeof raw !== 'string') return lines;
   const name = raw.trim();
-  // Format characters (zero-width, bidi) are rejected too, except the ZWJ inside emoji.
-  if (!/^.{1,40}$/su.test(name) || /[\p{Cc}\p{Zl}\p{Zp}<>]|(?!\u200D)\p{Cf}/u.test(name)) return lines;
-  if (!checkThreat('config.json:agent_name', name)) lines.push(`agent_name: ${name}`);
+  if (!/^.{1,40}$/su.test(name) || /[\p{Cc}\p{Zl}\p{Zp}<>]/u.test(name)) return lines;
+  // Format characters (ZWNJ in Persian, ZWJ in emoji) stay in the name, so scan it with them
+  // removed and as spaces: a zero-width split cannot hide a phrase inside a word or between words.
+  if (['', ' '].some(sep => checkThreat('config.json:agent_name', name.replace(/\p{Cf}/gu, sep)))) return lines;
+  lines.push(`agent_name: ${name}`);
   return lines;
 }
 
