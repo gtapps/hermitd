@@ -114,6 +114,22 @@ function operatorLanguage(agentDir: string): string | null {
     scanHits.push({ source: 'config.json:language', reason }));
 }
 
+function identityLines(config: ReturnType<typeof readSettledConfig>): string[] {
+  const profile = config.operator_profile === 'non-technical' ? 'non-technical' : 'technical';
+  const lines = [`operator_profile: ${profile}`];
+  const raw = config.agent_name;
+  if (typeof raw !== 'string') return lines;
+  const name = raw.trim();
+  if (!/^.{1,40}$/su.test(name) || /[\p{Cc}\p{Zl}\p{Zp}<>]/u.test(name) || !/[^\p{Cf}\s]/u.test(name)) return lines;
+  // Tag characters spell invisible ASCII the scan below never sees; keep them only inside a flag emoji.
+  if (/[\u{E0000}-\u{E007F}]/u.test(name.replace(/\u{1F3F4}[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]{1,6}\u{E007F}/gu, ''))) return lines;
+  // Format characters (ZWNJ in Persian, ZWJ in emoji) stay in the name, so scan it with them
+  // removed and as spaces: a zero-width split cannot hide a phrase inside a word or between words.
+  if (['', ' '].some(sep => checkThreat('config.json:agent_name', name.replace(/\p{Cf}/gu, sep)))) return lines;
+  lines.push(`agent_name: ${name}`);
+  return lines;
+}
+
 function actSurface(config: ReturnType<typeof readSettledConfig>): string[] {
   try {
     // Remote Control connects only on a claude.ai sign-in; hermitd-start enables it unless
@@ -147,6 +163,7 @@ function buildCompactionPointers(agentDir: string): string {
   if (lang) parts.push(`operator language: ${safe(lang)} (reply in this language)`);
 
   const config = readSettledConfig(agentDir);
+  parts.push(...identityLines(config));
   parts.push(...actSurface(config));
   parts.push(...channelFormatHints(config));
 
@@ -400,10 +417,11 @@ function emitFullContext(source: string | null) {
   const settled = readSettledConfig(AGENT_DIR);
   const preferences = [
     ...(lang ? [`operator_language: ${safe(lang)}\nAll operator-facing prose uses this language.`] : []),
+    ...identityLines(settled),
     ...channelFormatHints(settled),
     ...actSurface(settled),
   ];
-  if (preferences.length) emit('Operator Preferences', preferences.join('\n'));
+  emit('Operator Preferences', preferences.join('\n'));
 
   // -------------------------------------------------------
   // 1. Operator context (priority 1, budget 2000)

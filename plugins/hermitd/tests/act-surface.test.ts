@@ -42,7 +42,7 @@ test('startup context carries the act surface line on a reachable non-technical 
     write({ operator_profile: 'non-technical', auth_mode: 'login', channels: {} });
     const full = await run('startup');
     expect(full.exitCode).toBe(0);
-    expect(full.stdout).toContain('---Operator Preferences---\nact_surface: claude_app. ');
+    expect(full.stdout).toContain('---Operator Preferences---\noperator_profile: non-technical\nact_surface: claude_app. ');
     expect((await run('compact')).stdout).toContain('act_surface: claude_app. ');
 
     write({ operator_profile: 'technical', auth_mode: 'login' });
