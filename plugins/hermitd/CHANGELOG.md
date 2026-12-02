@@ -33,6 +33,7 @@
 
 1. Check `.env`, `config.json`'s `env` block and any Docker env or compose override files in this project for names starting with `AGENT_BROWSER_`. If none exist, skip this step.
 2. For each one found, tell the operator: "The agent's browser now ignores `<name>`. To keep it, set the matching camelCase key in `browser.options` with `/hermitd:hermit-settings browser-options`." Do not change the files or the settings yourself.
+3. Delete `.hermit/state/injection-alert.json` if it exists; the heartbeat no longer reads it.
 
 ## [1.4.46] - 2026-11-28
 

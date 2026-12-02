@@ -585,6 +585,8 @@ describe('heartbeat line quarantine', () => {
     mutateTask(hermit, 'answer', id, { local: true, reply: 'no' }, '');
     expect((await tick(hermit)).quarantine).toBeUndefined();
     expect(heartbeat(hermit)).toBe(CHECKLIST);
+    // Settled, so later ticks stop reading the task store for it.
+    expect(read(path.join(hermit, 'state/heartbeat-quarantine.json')).lines[quarantine.removed[0].hash].state).toBe('declined');
   });
 
   test('a paused tick leaves the file alone', async () => {

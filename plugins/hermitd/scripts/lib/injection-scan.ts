@@ -1,7 +1,7 @@
 // injection-scan.ts — deterministic scan of model-editable scheduled-prompt
 // sources (HEARTBEAT.md, task checks, later claims) for injection markers.
 // Deliberately tiny: three high-precision pattern classes, no credential-shaped
-// matching (FP-prone — hermit state legitimately discusses TOKEN/deny-pattern
+// matching (FP-prone: hermit state legitimately discusses TOKEN/deny-pattern
 // work). Every pattern runs through sanitize's scanWith, so a phrase split by
 // zero-width marks still matches. This is a tripwire, not a boundary.
 import { INJECTION_TAG_RE, scanWith } from './sanitize';

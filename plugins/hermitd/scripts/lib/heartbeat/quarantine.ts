@@ -21,7 +21,7 @@ import { decodeDecision, mutateTask, readTasks } from '../tasks';
 
 export const QUARANTINE_KEY = 'heartbeat-quarantine:';
 
-type Entry = { text: string; cls: InjectionClass; removed_at: string; state: 'quarantined' | 'restored' };
+type Entry = { text: string; cls: InjectionClass; removed_at: string; state: 'quarantined' | 'restored' | 'declined' };
 type Store = { lines: Record<string, Entry> };
 type Flagged = { index: number; text: string; cls: InjectionClass };
 
@@ -92,9 +92,15 @@ export function applyQuarantine(dir: string, now: string): QuarantineChange | nu
 
     const restoredTexts: string[] = [];
     const pending = Object.entries(store.lines).filter(([, entry]) => entry.state === 'quarantined');
-    const tasks = pending.length > 0 ? readTasks(dir) : [];
+    // An unreadable task store only delays restores; it must not block removing a new line.
+    let tasks: ReturnType<typeof readTasks> = [];
+    if (pending.length > 0) { try { tasks = readTasks(dir); } catch { /* no restores this tick */ } }
+    let declined = false;
     for (const [hash, entry] of pending) {
-      const task = tasks.find(t => t.status === 'open' && t.dedupe_key === QUARANTINE_KEY + hash && t.approved_by !== null);
+      const asked = tasks.filter(t => t.dedupe_key === QUARANTINE_KEY + hash);
+      // A question closed without restoring can never approve it, so stop polling for one.
+      if (asked.length > 0 && asked.every(t => t.status !== 'open')) { entry.state = 'declined'; declined = true; continue; }
+      const task = asked.find(t => t.status === 'open' && t.approved_by !== null);
       if (!task?.decision) continue;
       const decision = decodeDecision(task.decision);
       if (decision.purpose !== 'consent' || decision.authority !== 'admin') continue;
@@ -116,7 +122,10 @@ export function applyQuarantine(dir: string, now: string): QuarantineChange | nu
       store.lines[hash] = { text: stored, cls, removed_at: now, state: 'quarantined' };
       removed.push({ hash, cls });
     }
-    if (flagged.length === 0 && restoredTexts.length === 0) return { removed: [], restored: 0 };
+    if (flagged.length === 0 && restoredTexts.length === 0) {
+      if (declined) writeFileAtomic(storePath(dir), JSON.stringify(store, null, 2) + '\n', 0o600);
+      return { removed: [], restored: 0 };
+    }
 
     const drop = new Set(flagged.map(f => f.index));
     let next = lines.filter((_, index) => !drop.has(index)).join('');
