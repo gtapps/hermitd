@@ -8,6 +8,7 @@
 - `browser.options` passes agent-browser config keys such as `proxy`, `idleTimeout` and `userAgent`; keys the agent sets are refused.
 - `browser.default_args` turns off the agent's anti-detection, WebGL and matched user-agent flags.
 - `browser.unsafe` lists explicit opt-ins for extension, web-security and certificate settings; `/hermitd:hermit-settings browser-options` edits it.
+- A config watch whose command keeps failing for an hour with no healthy run is suspended instead of restarting forever; re-enabling the watch restarts it, and `suspend_on_failure: false` on the watch entry opts out.
 
 ### Changed
 

@@ -6,7 +6,7 @@ import { readConfigRaw } from './lib/config-read';
 import { writeFileAtomic } from './lib/md-write';
 import { collectTree } from './lib/proc';
 
-interface WatchConfig { id: string; description: string; command: string; enabled: boolean }
+interface WatchConfig { id: string; description: string; command: string; enabled: boolean; suspend_on_failure?: boolean }
 interface Watch {
   config: WatchConfig;
   child: ChildProcess | null;
@@ -17,6 +17,9 @@ interface Watch {
   delay: number;
   nextStart: number;
   lastError: number | null;
+  /** When the current failure episode started; a healthy run clears it. */
+  failingSince: number | null;
+  suspended: boolean;
   stopping: boolean;
 }
 
@@ -50,6 +53,7 @@ function saveRuntime(): void {
       restarts: w.restarts,
       last_exit_code: w.lastExit,
       last_stderr_line: w.stderr,
+      suspended: w.suspended,
     })),
     updated_at: new Date().toISOString(),
   }) + '\n');
@@ -83,9 +87,17 @@ function start(w: Watch): void {
       if (now - w.started >= healthyMs) {
         w.delay = initialBackoff;
         w.lastError = null;
+        w.failingSince = null;
       }
-      if (w.lastError === null || now - w.lastError >= errorMs) {
-        console.log(`WATCH_MONITOR_ERROR: ${w.config.id} exit code ${code ?? `null (${signal ?? 'spawn failed'})`}${w.stderr ? `: ${w.stderr}` : ''}`);
+      w.failingSince ??= now;
+      const exit = `exit code ${code ?? `null (${signal ?? 'spawn failed'})`}${w.stderr ? `: ${w.stderr}` : ''}`;
+      // A command failing for a whole error window with no healthy run stops being
+      // restarted until the watch is re-enabled or its entry opts out.
+      if (now - w.failingSince >= errorMs && w.config.suspend_on_failure !== false) {
+        console.log(`WATCH_MONITOR_ERROR: ${w.config.id} suspended: ${exit}`);
+        w.suspended = true;
+      } else if (w.lastError === null || now - w.lastError >= errorMs) {
+        console.log(`WATCH_MONITOR_ERROR: ${w.config.id} ${exit}`);
         w.lastError = now;
       }
       w.nextStart = now + w.delay;
@@ -149,6 +161,12 @@ async function reconcile(): Promise<void> {
       saveRuntime();
     } else {
       w.config = next;
+      if (w.suspended && next.suspend_on_failure === false) {
+        w.suspended = false;
+        w.failingSince = null;
+        w.nextStart = 0;
+        saveRuntime();
+      }
     }
   }
   for (const [id, config] of enabled) {
@@ -156,7 +174,7 @@ async function reconcile(): Promise<void> {
     if (watches.has(id)) continue;
     const w: Watch = {
       config, child: null, started: 0, restarts: 0, lastExit: null,
-      stderr: null, delay: initialBackoff, nextStart: 0, lastError: null, stopping: false,
+      stderr: null, delay: initialBackoff, nextStart: 0, lastError: null, failingSince: null, suspended: false, stopping: false,
     };
     watches.set(id, w);
     start(w);
@@ -170,7 +188,7 @@ while (!stopping) {
   if (owner !== null && process.ppid !== owner) { stopping = true; break; }
   await reconcile();
   for (const w of watches.values()) {
-    if (!stopping && !w.child && Date.now() >= w.nextStart) {
+    if (!stopping && !w.child && !w.suspended && Date.now() >= w.nextStart) {
       w.restarts++;
       start(w);
     }

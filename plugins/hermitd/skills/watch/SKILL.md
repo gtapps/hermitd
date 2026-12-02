@@ -119,7 +119,7 @@ For `/watch session`, read [session-watch.md](session-watch.md) § Starting a se
 At boot or manually.
 
 1. Invoke `/hermitd:watch-activate`, including when no config watches are enabled. Repeated invocation keeps the existing monitor.
-2. Read `config.json` → `monitors[]` and `state/watch-monitor.runtime.json`. Report each enabled config watch's observed state: running with pid and start time, waiting to restart after an exit, or pending reconciliation when absent. The poller owns this runtime file.
+2. Read `config.json` → `monitors[]` and `state/watch-monitor.runtime.json`. Report each enabled config watch's observed state: running with pid and start time, waiting to restart after an exit, suspended after failing for an hour, or pending reconciliation when absent. The poller owns this runtime file.
 3. Config watches use the background watch monitor. Do not invoke the Monitor tool or write registry entries for them.
 
 ### Stopping a watch

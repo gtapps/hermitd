@@ -832,6 +832,7 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
       if (!m.description || typeof m.description !== 'string') errors.push(`monitors[${i}]: missing description`);
       if (!m.command || typeof m.command !== 'string') errors.push(`monitors[${i}]: missing command`);
       if (m.enabled !== undefined && typeof m.enabled !== 'boolean') warnings.push(`monitors[${i}]: "enabled" should be boolean`);
+      if (m.suspend_on_failure !== undefined && typeof m.suspend_on_failure !== 'boolean') warnings.push(`monitors[${i}]: "suspend_on_failure" should be boolean`);
       if (m.class !== undefined && !['stream', 'poll'].includes(m.class)) errors.push(`monitors[${i}]: class must be "stream" or "poll"`);
     });
   }

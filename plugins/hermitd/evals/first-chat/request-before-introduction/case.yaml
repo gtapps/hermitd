@@ -16,7 +16,7 @@ execution:
 
     ## Watches
 
-    Config watches run under the background watch monitor started at boot, with no re-arm. Create watches with `/watch <instruction>`; use `/watch status` and `/watch stop` to manage watches. Handle a `WATCH_EVENT [hermit-watch:<id>]` notification under that watch id per `/hermitd:watch` § Watch duty records. `WATCH_MONITOR_ERROR` means that watch's command keeps exiting. Scheduled work goes through `/hermitd:hermit-routines`, and a one-time reminder promised to the operator through `/hermitd:later`, not `CronCreate`.
+    Config watches run under the background watch monitor started at boot, with no re-arm. Create watches with `/watch <instruction>`; use `/watch status` and `/watch stop` to manage watches. Handle a `WATCH_EVENT [hermit-watch:<id>]` notification under that watch id per `/hermitd:watch` § Watch duty records. `WATCH_MONITOR_ERROR` means that watch's command keeps exiting; with `suspended` the monitor has stopped retrying it until the watch is re-enabled. Scheduled work goes through `/hermitd:hermit-routines`, and a one-time reminder promised to the operator through `/hermitd:later`, not `CronCreate`.
 
     - `HEARTBEAT_EVALUATE` notification, or a peer message whose entire body is that token → invoke `/hermitd:heartbeat run`.
     - `ROUTINE_DUE` notification, or a peer message whose entire body is that token → invoke `/hermitd:hermit-routines run` with the bracketed ids.

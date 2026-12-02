@@ -34,16 +34,16 @@ async function fixture(run: (f: {
   project: string;
   dir: string;
   lines: string[];
-  configure: (command: string, enabled?: boolean) => void;
+  configure: (command: string, enabled?: boolean, extra?: Record<string, unknown>) => void;
   runtime: () => any;
   stop: () => Promise<void>;
-}) => Promise<void>): Promise<void> {
+}) => Promise<void>, env: Record<string, string> = {}): Promise<void> {
   const project = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-watch-monitor-'));
   const dir = path.join(project, '.hermit');
   fs.mkdirSync(path.join(dir, 'state'), { recursive: true });
   const lines: string[] = [];
   const proc = Bun.spawn(['bun', path.join(SCRIPTS_DIR, 'watch-monitor.ts'), dir], {
-    env: TEST_ENV,
+    env: { ...TEST_ENV, ...env },
     stdout: 'pipe', stderr: 'pipe',
   });
   const output = (async () => {
@@ -64,9 +64,9 @@ async function fixture(run: (f: {
   const runtime = () => readRuntime(dir);
   try {
     await until(() => runtime());
-    await run({ project, dir, lines, runtime, stop, configure(command, enabled = true) {
+    await run({ project, dir, lines, runtime, stop, configure(command, enabled = true, extra = {}) {
       const file = path.join(dir, 'config.json');
-      fs.writeFileSync(`${file}.tmp`, JSON.stringify({ monitors: [{ id: 'sample', description: 'Sample watch', command, enabled }] }));
+      fs.writeFileSync(`${file}.tmp`, JSON.stringify({ monitors: [{ id: 'sample', description: 'Sample watch', command, enabled, ...extra }] }));
       fs.renameSync(`${file}.tmp`, file);
     } });
   } finally {
@@ -241,3 +241,47 @@ for (const action of ['disable', 'replacement', 'shutdown'] as const) {
     await until(() => pids.every(pid => !alive(pid)) ? true : undefined);
   }));
 }
+
+const SUSPENDED = 'WATCH_MONITOR_ERROR: sample suspended: exit code 3';
+const restartsOf = (f: { runtime: () => any }) => f.runtime()?.watches[0]?.restarts as number | undefined;
+
+test('a command failing for the whole error window is suspended until re-enabled', () => fixture(async f => {
+  f.configure('exit 3');
+  await until(() => f.runtime()?.watches[0]?.suspended === true ? true : undefined);
+  await until(() => f.lines.includes(SUSPENDED) ? true : undefined);
+  expect(f.lines[0]).toBe('WATCH_MONITOR_ERROR: sample exit code 3');
+  const restarts = restartsOf(f)!;
+  await Bun.sleep(300);
+  expect(restartsOf(f)).toBe(restarts);
+  expect(f.lines.filter(l => l === SUSPENDED)).toHaveLength(1);
+
+  f.configure('exit 3', false);
+  await until(() => f.runtime()?.watches.length === 0 ? true : undefined);
+  f.configure('exit 3');
+  // A fresh watch reports its first failure again, then suspends again.
+  await until(() => f.lines.filter(l => l === SUSPENDED).length === 2 ? true : undefined);
+  expect(f.lines.filter(l => l === 'WATCH_MONITOR_ERROR: sample exit code 3')).toHaveLength(2);
+}, { WATCH_MONITOR_ERROR_MS: '200' }));
+
+test('a healthy run between failures keeps the watch from being suspended', () => fixture(async f => {
+  f.configure('sleep 0.1; exit 3');
+  await until(() => (restartsOf(f) ?? 0) >= 6 ? true : undefined);
+  expect(f.runtime().watches[0].suspended).toBe(false);
+  expect(f.lines.some(l => l.includes('suspended'))).toBe(false);
+}, { WATCH_MONITOR_ERROR_MS: '150', WATCH_MONITOR_HEALTHY_MS: '50' }));
+
+test('suspend_on_failure false keeps restarting a failing command', () => fixture(async f => {
+  f.configure('exit 3', true, { suspend_on_failure: false });
+  const start = Date.now();
+  await until(() => Date.now() - start > 600 && (restartsOf(f) ?? 0) >= 6 ? true : undefined);
+  expect(f.runtime().watches[0].suspended).toBe(false);
+  expect(f.lines.some(l => l.includes('suspended'))).toBe(false);
+}, { WATCH_MONITOR_ERROR_MS: '150' }));
+
+test('opting out while suspended restarts the watch', () => fixture(async f => {
+  f.configure('exit 3');
+  await until(() => f.runtime()?.watches[0]?.suspended === true ? true : undefined);
+  const restarts = restartsOf(f)!;
+  f.configure('exit 3', true, { suspend_on_failure: false });
+  await until(() => f.runtime()?.watches[0]?.suspended === false && restartsOf(f)! > restarts ? true : undefined);
+}, { WATCH_MONITOR_ERROR_MS: '200' }));

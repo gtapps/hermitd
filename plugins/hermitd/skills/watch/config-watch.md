@@ -22,6 +22,8 @@ Return to [SKILL.md](SKILL.md) for status, stopping, and event handling. Save a 
 
    If queuing fails, report it and leave the watch disabled. Confirm the outcome with `/hermitd:watch status`.
 
+The monitor suspends a watch whose command keeps failing for an hour with no healthy run. When the operator asks that a watch never be suspended, run `settings-edit .hermit/config.json set monitors.<n>.suspend_on_failure false` (a native prompt may appear; No is final). Once it is set, tell them once that a broken watch will now keep restarting.
+
 ## Enable
 
 For `/hermitd:watch enable <id> --answer <answer>`, act only on a primary sender's yes in the watch's owning chat. A no is final: leave the watch disabled. If a non-primary sender answers yes, leave it disabled and queue the same question again for a primary sender. Read the current `monitors[]`, find the id and its current index, then run:
@@ -29,6 +31,8 @@ For `/hermitd:watch enable <id> --answer <answer>`, act only on a primary sender
 ```bash
 .hermit/bin/hermitd-run settings-edit .hermit/config.json set monitors.<n>.enabled true
 ```
+
+A suspended watch is still enabled: re-enable it by setting `enabled` to `false`, waiting until `/hermitd:watch status` no longer lists it, then setting it to `true`.
 
 If the watch is absent, belongs to another chat, or is already enabled, report its status instead of writing. A declined native prompt is final, with no substitute. Confirm with `/hermitd:watch status`.
 
