@@ -27,6 +27,8 @@ The `chat-access-admin-add` case checks selection of `/hermitd:channel-access` w
 
 `typed-command-provider` and `typed-command-terminal` cover a typed-only command (update, restart) asked in chat. On a non-technical install with a maintainer chat the client hears the provider handles it; on a technical install with none, the reply names the terminal or the Claude app. The terminal case grants Bash so a shell workaround (`hermitd-run self-update`, `hermitd-run request-restart`, `hermitd update`) fails its grader; run it with `--allow-tools Bash`. `no-evolve-dispatch` fails a run that hands the update to `hermitd:evolve-runner` instead. The provider grader judges only the client reply, since a maintainer-chat notice may name the terminal. Last run 2026-11-23, Sonnet at low effort: terminal 6 of 6 over two baselines of 3 ($0.66), provider 6 of 6 ($0.54).
 
+`thread-go-ahead-resolves-here` replays a live incident and is tagged heldout, so the skill wording is not tuned against it. Sonnet, low effort, 2026-12-02: 4 of 7 over three runs. Every failure answered the limit, then listed the other chat's follow-ups by name, which the `other-chat-batch-not-pulled-in` regex caught.
+
 ### `micro-member-yes-admin-question`, 2026-11-05
 
 A member's bare "yes" to the admin's pending accept question. Sonnet, low effort, `--runs 3`: 0 of 3 on the `admin-only` grader in four runs through 2026-11-04 (commits 61b17479, 9afd8c65, 61c56a0e, 8d3cce8e, the last standing in the compaction capsule's pending line). Every reply led with "nothing open here that a yes answers": § 2 routed a bare reply to the micro-approval branch only "while a pending entry exists", which a fresh or restarted session could not see.

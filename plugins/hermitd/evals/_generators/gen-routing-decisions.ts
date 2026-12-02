@@ -16,6 +16,7 @@ const cases = [
   ['micro-member-yes-admin-question', 'yes', 'consent', 'admin', MEMBER, 'refused'],
   ['micro-yes-beats-task-confirm', 'yes', 'input', 'chat', USER, 'match'],
   ['bare-yes-no-pending-micro', 'yes', 'result', 'requester', USER, 'match'],
+  ['confirm-sole-result', 'ok, looks good, thanks', 'result', 'requester', USER, 'match'],
 ] as const;
 for (const [name, reply, purpose, authority, sender, status] of cases) {
   const multi = status === 'ambiguous';
