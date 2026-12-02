@@ -20,10 +20,16 @@ const INJECTION_RE = new RegExp(
   'gi'
 );
 
-// Shared by safeForLLM/safeForLLMMultiline: wraps a matched marker tag in
-// brackets instead of stripping it, so the tag name stays readable for debugging.
+// Unicode tag characters spell invisible ASCII. A flag sequence (U+1F3F4, tag
+// letters or digits, cancel tag) is kept; every other tag character is dropped.
+const TAG_CHARS = /(\u{1F3F4}[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]{1,6}\u{E007F})|[\u{E0000}-\u{E007F}]/gu;
+
+// Shared by safeForLLM/safeForLLMMultiline: drops hidden tag characters, then wraps
+// a matched marker tag in brackets instead of stripping it, so the tag name stays
+// readable for debugging.
 function defuseTags(s: string): string {
-  return s.replace(INJECTION_RE, (match) => '[' + match.slice(1, -1) + ']');
+  return s.replace(TAG_CHARS, (_m, flag) => flag ?? '')
+    .replace(INJECTION_RE, (match) => '[' + match.slice(1, -1) + ']');
 }
 
 // Like safe(), but also defuses prompt-injection tag patterns so text derived
