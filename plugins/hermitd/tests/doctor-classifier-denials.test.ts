@@ -259,6 +259,22 @@ describe('doctor state check — JSONL validation', () => {
     expect(again.detail).not.toContain('unparseable');
   });
 
+  test('a run that must not repair (gate, verdict) reports NUL leftovers without touching the ledger', () => {
+    const row = JSON.stringify({ ts: '2026-08-28T10:00:00Z' });
+    const body = `${row}\n${'\0'.repeat(8)}${row}\n`;
+    const hermitDir = path.join(freshDir(), '.hermit');
+    const file = path.join(hermitDir, 'state', 'watchdog-events.jsonl');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, body, { mode: 0o600 });
+
+    const result = checkStateFiles(resolvePaths(hermitDir, PLUGIN_ROOT), false) as { status: string; detail: string; tier?: string };
+    expect(result.status).toBe('warn');
+    expect(result.tier).toBe('maintainer');
+    expect(result.detail).toContain('watchdog-events.jsonl:2');
+    expect(fs.readFileSync(file, 'utf8')).toBe(body);
+    expect(fs.existsSync(`${file}.bak`)).toBe(false);
+  });
+
   test('a corrupt row still fails when another ledger only has NUL leftovers', () => {
     const projectRoot = freshDir();
     const stateDir = path.join(projectRoot, '.hermit', 'state');

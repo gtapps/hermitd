@@ -32,9 +32,7 @@ For `/hermitd:watch enable <id> --answer <answer>`, act only on a primary sender
 .hermit/bin/hermitd-run settings-edit .hermit/config.json set monitors.<n>.enabled true
 ```
 
-A suspended watch is still enabled: re-enable it by setting `enabled` to `false`, waiting until `/hermitd:watch status` no longer lists it, then setting it to `true`.
-
-If the watch is absent, belongs to another chat, or is already enabled, report its status instead of writing. A declined native prompt is final, with no substitute. Confirm with `/hermitd:watch status`.
+If the watch is absent, belongs to another chat, or is already enabled, report its status instead of writing. The exception is a watch marked `suspended` in `state/watch-monitor.runtime.json`: it is still enabled, so restart it by setting `enabled` to `false`, waiting until that runtime file no longer lists its id, then setting it to `true`. A declined native prompt is final, with no substitute. Confirm with `/hermitd:watch status`.
 
 ## Met
 
