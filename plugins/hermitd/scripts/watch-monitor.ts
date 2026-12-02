@@ -4,9 +4,10 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { readConfigRaw } from './lib/config-read';
 import { writeFileAtomic } from './lib/md-write';
+import { persistConfig } from './lib/config-write';
 import { collectTree } from './lib/proc';
 
-interface WatchConfig { id: string; description: string; command: string; enabled: boolean; suspend_on_failure?: boolean }
+interface WatchConfig { id: string; description: string; command: string; enabled: boolean; suspend_on_failure?: boolean; suspended_at?: string }
 interface Watch {
   config: WatchConfig;
   child: ChildProcess | null;
@@ -59,6 +60,36 @@ function saveRuntime(): void {
   }) + '\n');
 }
 
+/**
+ * Disable a suspended watch in config.json so the suspension survives restarts,
+ * through the audited write path. `suspended_at` tells it apart from an operator's
+ * disable; re-enabling is the operator's call. False when the write did not land.
+ */
+function suspendInConfig(w: Watch): boolean {
+  try {
+    const before = readConfigRaw(hermitDir);
+    const index = Array.isArray(before?.monitors)
+      ? before.monitors.findIndex((m: WatchConfig) => m?.id === w.config.id && m.command === w.config.command && m.enabled === true)
+      : -1;
+    if (index < 0) return false;
+    const after = structuredClone(before);
+    after.monitors[index] = { ...after.monitors[index], enabled: false, suspended_at: new Date().toISOString() };
+    return persistConfig({ hermitDir, before, after, actor: 'watch-monitor' }).newErrors.length === 0;
+  } catch {
+    return false;
+  }
+}
+
+/** An operator re-enabled a watch the monitor suspended: drop the stale marker. */
+function clearSuspendedMarks(config: any): void {
+  if (!Array.isArray(config?.monitors) || !config.monitors.some((m: WatchConfig) => m?.enabled === true && m.suspended_at !== undefined)) return;
+  try {
+    const after = structuredClone(config);
+    for (const m of after.monitors) if (m?.enabled === true) delete m.suspended_at;
+    persistConfig({ hermitDir, before: config, after, actor: 'watch-monitor' });
+  } catch {}
+}
+
 function start(w: Watch): void {
   const command = w.config.command
     .replaceAll('${CLAUDE_PLUGIN_ROOT}', pluginRoot)
@@ -94,8 +125,10 @@ function start(w: Watch): void {
       // A command failing for a whole error window with no healthy run stops being
       // restarted until the watch is re-enabled or its entry opts out.
       if (now - w.failingSince >= errorMs && w.config.suspend_on_failure !== false) {
-        console.log(`WATCH_MONITOR_ERROR: ${w.config.id} suspended: ${exit}`);
+        // Held in memory too, until reconcile sees the disable (or if the write failed).
         w.suspended = true;
+        suspendInConfig(w);
+        console.log(`WATCH_MONITOR_ERROR: ${w.config.id} suspended: ${exit}`);
       } else if (w.lastError === null || now - w.lastError >= errorMs) {
         console.log(`WATCH_MONITOR_ERROR: ${w.config.id} ${exit}`);
         w.lastError = now;
@@ -147,6 +180,7 @@ async function reconcile(): Promise<void> {
   // An editor's incomplete write must not tear down working watches.
   if (mtime !== null && config === null) return;
   configMtime = mtime;
+  clearSuspendedMarks(config);
   const entries: WatchConfig[] = Array.isArray(config?.monitors) ? config.monitors : [];
   // A live edit bypasses validate-config; a malformed entry must not crash the
   // monitor and orphan the other watches' children.
@@ -161,12 +195,6 @@ async function reconcile(): Promise<void> {
       saveRuntime();
     } else {
       w.config = next;
-      if (w.suspended && next.suspend_on_failure === false) {
-        w.suspended = false;
-        w.failingSince = null;
-        w.nextStart = 0;
-        saveRuntime();
-      }
     }
   }
   for (const [id, config] of enabled) {

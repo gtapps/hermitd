@@ -243,25 +243,40 @@ for (const action of ['disable', 'replacement', 'shutdown'] as const) {
 }
 
 const SUSPENDED = 'WATCH_MONITOR_ERROR: sample suspended: exit code 3';
+const entryOf = (f: { dir: string }) => JSON.parse(fs.readFileSync(path.join(f.dir, 'config.json'), 'utf8')).monitors[0];
 const restartsOf = (f: { runtime: () => any }) => f.runtime()?.watches[0]?.restarts as number | undefined;
 
-test('a command failing for the whole error window is suspended until re-enabled', () => fixture(async f => {
-  f.configure('exit 3');
-  await until(() => f.runtime()?.watches[0]?.suspended === true ? true : undefined);
+
+test('a command failing for the whole error window is disabled in config, audited, until re-enabled', () => fixture(async f => {
+  const command = 'test -f ok || exit 3; exec tail -f /dev/null';
+  f.configure(command);
   await until(() => f.lines.includes(SUSPENDED) ? true : undefined);
   expect(f.lines[0]).toBe('WATCH_MONITOR_ERROR: sample exit code 3');
-  const restarts = restartsOf(f)!;
-  await Bun.sleep(300);
-  expect(restartsOf(f)).toBe(restarts);
-  expect(f.lines.filter(l => l === SUSPENDED)).toHaveLength(1);
-
-  f.configure('exit 3', false);
+  const entry = entryOf(f);
+  expect(entry.enabled).toBe(false);
+  expect(Number.isNaN(Date.parse(entry.suspended_at))).toBe(false);
   await until(() => f.runtime()?.watches.length === 0 ? true : undefined);
-  f.configure('exit 3');
-  // A fresh watch reports its first failure again, then suspends again.
-  await until(() => f.lines.filter(l => l === SUSPENDED).length === 2 ? true : undefined);
-  expect(f.lines.filter(l => l === 'WATCH_MONITOR_ERROR: sample exit code 3')).toHaveLength(2);
+  const audit = fs.readFileSync(path.join(f.dir, 'state/settings-audit.jsonl'), 'utf8');
+  expect(audit).toContain('watch-monitor');
+  await Bun.sleep(300);
+  expect(f.lines.filter(l => l === SUSPENDED)).toHaveLength(1);
+  expect(f.runtime().watches).toEqual([]);
+
+  // Re-enabling is the operator's single write; the monitor starts it fresh and drops the marker.
+  fs.writeFileSync(path.join(f.project, 'ok'), '');
+  f.configure(command, true, { suspended_at: entry.suspended_at });
+  await until(() => f.runtime()?.watches[0]?.pid ? true : undefined);
+  await until(() => entryOf(f).suspended_at === undefined ? true : undefined);
+  expect(entryOf(f).enabled).toBe(true);
 }, { WATCH_MONITOR_ERROR_MS: '200' }));
+
+test('a watch disabled with suspended_at stays off when the monitor starts', () => fixture(async f => {
+  f.configure('exit 3', false, { suspended_at: new Date().toISOString() });
+  await Bun.sleep(300);
+  expect(f.runtime().watches).toEqual([]);
+  expect(f.lines).toEqual([]);
+  expect(entryOf(f).suspended_at).toBeDefined();
+}));
 
 test('a healthy run between failures keeps the watch from being suspended', () => fixture(async f => {
   f.configure('sleep 0.1; exit 3');
@@ -277,11 +292,3 @@ test('suspend_on_failure false keeps restarting a failing command', () => fixtur
   expect(f.runtime().watches[0].suspended).toBe(false);
   expect(f.lines.some(l => l.includes('suspended'))).toBe(false);
 }, { WATCH_MONITOR_ERROR_MS: '150' }));
-
-test('opting out while suspended restarts the watch', () => fixture(async f => {
-  f.configure('exit 3');
-  await until(() => f.runtime()?.watches[0]?.suspended === true ? true : undefined);
-  const restarts = restartsOf(f)!;
-  f.configure('exit 3', true, { suspend_on_failure: false });
-  await until(() => f.runtime()?.watches[0]?.suspended === false && restartsOf(f)! > restarts ? true : undefined);
-}, { WATCH_MONITOR_ERROR_MS: '200' }));

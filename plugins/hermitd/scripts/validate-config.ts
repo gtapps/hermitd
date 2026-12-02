@@ -833,6 +833,7 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
       if (!m.command || typeof m.command !== 'string') errors.push(`monitors[${i}]: missing command`);
       if (m.enabled !== undefined && typeof m.enabled !== 'boolean') warnings.push(`monitors[${i}]: "enabled" should be boolean`);
       if (m.suspend_on_failure !== undefined && typeof m.suspend_on_failure !== 'boolean') warnings.push(`monitors[${i}]: "suspend_on_failure" should be boolean`);
+      if (m.suspended_at !== undefined && (typeof m.suspended_at !== 'string' || Number.isNaN(Date.parse(m.suspended_at)))) warnings.push(`monitors[${i}]: "suspended_at" should be an ISO time`);
       if (m.class !== undefined && !['stream', 'poll'].includes(m.class)) errors.push(`monitors[${i}]: class must be "stream" or "poll"`);
     });
   }
