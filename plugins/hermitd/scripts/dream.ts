@@ -3,6 +3,7 @@
 // finish only validates and flags; undo alone writes snapshotted targets back.
 import fs from 'node:fs';
 import path from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import { sha256 as hash } from './lib/hash';
 import { entryText, isTurnBoundary, isToolResult, toolUseNames, transcriptDirFor, resolvedMemoryDir, pinStateDirOrExit } from './lib/cc-compat';
 import { classifySource } from './lib/trigger-source';
@@ -13,25 +14,57 @@ import { appendJsonlLine } from './lib/append-jsonl';
 import { parseFrontmatter } from './lib/frontmatter';
 import { sendOperatorNotice } from './lib/channel-send';
 import { EN } from './lib/messages';
-import { readSettledConfig } from './lib/config-read';
+import { readSettledConfig, specAt } from './lib/config-read';
+import { round4 } from './lib/format';
 
 type Json = any;
-interface State { window_start: string; running: { run_dir: string; started_at: string } | null }
+interface State { window_start: string; running: { run_dir: string; started_at: string } | null; behind_notified_at?: string }
 interface Evidence { entry: Json; session: string; agent: string | null; audience: string; prompt?: string }
 interface Manifest { memory_dir: string; compiled_dir: string; files: Record<string, string> }
 const HOUR = 3_600_000;
 // Byte bounds and bytes/4 token accounting are estimates, not model token limits.
 export const INPUT_MAX_BYTES = 300_000;
-export const NIGHT_MAX_BYTES = 2_000_000;
+// Cost model before any finished run has measured one, from the 2026-12-01 run priced per
+// request: analyzers $2.52 for about 500K evidence tokens, the two organizer passes $0.31.
+export const DEFAULT_USD_PER_TOKEN = 5e-6;
+export const DEFAULT_ORGANIZER_USD = 0.31;
+// A sanity limit beside the budget: three dispatch groups of 20 analyzers.
+export const MAX_INPUTS = 60;
 const statePath = (dir: string) => path.join(dir, 'state/dream.json');
 function readJson(file: string): Json { return JSON.parse(fs.readFileSync(file, 'utf8')); }
-function jsonLines(file: string): Json[] {
+// Raw transcript JSON one walk may hold; past it the newest entries wait for the next night.
+export const RETAIN_MAX_BYTES = 128 * 1024 * 1024;
+const READ_CHUNK = 1024 * 1024;
+let readBuffer: Buffer | undefined;
+/** Calls `fn` per parsed line, reading in chunks so a large transcript never sits in memory whole. */
+function eachJsonLine(file: string, fn: (value: Json, line: string) => void): void {
+  let fd: number;
+  try { fd = fs.openSync(file, 'r'); } catch (error: any) { if (error.code === 'ENOENT') return; throw error; }
   try {
-    // A writer may still own the last line. Do not consume it before its newline.
-    return fs.readFileSync(file, 'utf8').split('\n').slice(0, -1).flatMap(line => {
-      try { return [JSON.parse(line)]; } catch { return []; }
-    });
-  } catch (error: any) { if (error.code === 'ENOENT') return []; throw error; }
+    const buffer = readBuffer ??= Buffer.alloc(READ_CHUNK);
+    const decoder = new StringDecoder('utf8');
+    let pending: string[] = [];
+    for (let read: number; (read = fs.readSync(fd, buffer, 0, READ_CHUNK, null)) > 0;) {
+      const text = decoder.write(buffer.subarray(0, read));
+      if (!text.includes('\n')) { pending.push(text); continue; }
+      const lines = (pending.join('') + text).split('\n');
+      // A writer may still own the last line. Do not consume it before its newline.
+      pending = [lines.pop()!];
+      for (const line of lines) {
+        let value: Json;
+        try { value = JSON.parse(line); } catch { continue; }
+        fn(value, line);
+      }
+    }
+  } finally { fs.closeSync(fd); }
+}
+function jsonLines(file: string): Json[] {
+  const rows: Json[] = [];
+  eachJsonLine(file, row => rows.push(row));
+  return rows;
+}
+function stat(file: string): fs.Stats | null {
+  try { return fs.statSync(file); } catch (error: any) { if (error.code === 'ENOENT') return null; throw error; }
 }
 function names(dir: string): string[] {
   try { return fs.readdirSync(dir); } catch (error: any) { if (error.code === 'ENOENT') return []; throw error; }
@@ -51,79 +84,108 @@ function active(value: State, now: number): boolean {
   return !!value.running && now - Date.parse(value.running.started_at) < 2 * HOUR;
 }
 
-/** One eligibility walk for export and the zero-token routine gate. */
-export function eligibleEntries(dir: string, windowStart: string, runStart: string): Evidence[] {
+/**
+ * One eligibility walk for export and the zero-token routine gate. Every turn keeps its
+ * metadata, but only entries inside [windowStart, runStart) are held. `truncated` means the
+ * newest of those were left for a later night to keep the walk within `retainMaxBytes`.
+ */
+export function eligibleEntries(dir: string, windowStart: string, runStart: string, retainMaxBytes = RETAIN_MAX_BYTES): { entries: Evidence[]; truncated: boolean } {
   const root = transcriptDirFor(path.dirname(dir));
   const config = readSettledConfig(dir);
   const excluded = new Set<string>();
   for (const run of names(path.join(dir, 'state/dream'))) {
     for (const row of jsonLines(path.join(dir, 'state/dream', run, 'agents.jsonl'))) excluded.add(row.agent_id);
   }
-  const files: Array<{ session: string; agent: string | null; entries: Json[] }> = [];
+  const start = Date.parse(windowStart), end = Date.parse(runStart);
+  // A completion notice can land in a later session after a clear, so sessions written a day
+  // before the window stay in the walk for the launching turn that carries its audience.
+  const keepFrom = start - 24 * HOUR;
+  const files: Array<{ session: string; agent: string | null; file: string }> = [];
+  let totalBytes = 0;
   for (const name of names(root)) {
     if (!name.endsWith('.jsonl')) continue;
     const session = name.slice(0, -6);
-    files.push({ session, agent: null, entries: jsonLines(path.join(root, name)) });
+    const group = [{ session, agent: null as string | null, file: path.join(root, name) }];
     const subs = path.join(root, session, 'subagents');
     for (const sub of names(subs)) {
       const match = /^agent-(.+)\.jsonl$/.exec(sub);
-      if (match) files.push({ session, agent: match[1], entries: jsonLines(path.join(subs, sub)) });
+      if (match) group.push({ session, agent: match[1], file: path.join(subs, sub) });
     }
+    // A session whose files were all last written before the window holds no window entry.
+    const stats = group.map(member => stat(member.file));
+    if (!stats.some(s => s && s.mtimeMs >= keepFrom)) continue;
+    files.push(...group);
+    for (const s of stats) totalBytes += s?.size ?? 0;
   }
-  const turns: Array<{ file: typeof files[number]; entries: Evidence[]; dropped: boolean; launches: string[]; notice?: string }> = [];
-  const parents = new Map<string, typeof turns[number]>();
-  for (const file of files) {
-    let turn: typeof turns[number] | undefined;
-    for (const entry of file.entries) {
-      const queued = entry.attachment?.type === 'queued_command' ? entry.attachment.prompt : undefined;
-      const prompt = typeof queued === 'string' ? queued : isTurnBoundary(entry) ? entryText(entry) : undefined;
-      if (prompt !== undefined) {
-        const source = classifySource(prompt);
-        const ids = [...prompt.matchAll(/\[hermit-routine:([A-Za-z0-9._:-]+)\]/g)].map(m => m[1]);
-        const envelope = parseChannelEnvelope(prompt, config);
-        const audience = envelope ? rowAudience(config, envelope.sourceKey, envelope.chatId) : 'shared';
-        // A background agent's completion notice opens a turn with no envelope; it belongs to the launching turn.
-        const notice = /^<task-notification>\s*<task-id>([^<\s]+)<\/task-id>/.exec(prompt)?.[1];
-        turn = { file, entries: [], dropped: source === 'heartbeat' || (source.startsWith('routine:') && ids.includes('hermitd:dream')), launches: [], notice };
-        turns.push(turn);
-        turn.entries.push({ entry, session: file.session, agent: file.agent, audience, prompt });
-      } else if (turn) {
-        turn.entries.push({ entry, session: file.session, agent: file.agent, audience: turn.entries[0].audience });
+  type Turn = { agent: string | null; entries: Evidence[]; sizes: Array<[number, number]>; audience: string; dropped: boolean; launches: string[]; notice?: string };
+  /** Holds window entries before `cutoff`, sizes the rest, and returns the turns that survive exclusion. */
+  const walk = (cutoff: number) => {
+    const turns: Turn[] = [];
+    const parents = new Map<string, Turn>();
+    const dropped = new Set(excluded);
+    for (const file of files) {
+      let turn: Turn | undefined;
+      eachJsonLine(file.file, (entry, line) => {
+        const queued = entry.attachment?.type === 'queued_command' ? entry.attachment.prompt : undefined;
+        const prompt = typeof queued === 'string' ? queued : isTurnBoundary(entry) ? entryText(entry) : undefined;
+        if (prompt !== undefined) {
+          const source = classifySource(prompt);
+          const ids = [...prompt.matchAll(/\[hermit-routine:([A-Za-z0-9._:-]+)\]/g)].map(m => m[1]);
+          const envelope = parseChannelEnvelope(prompt, config);
+          const audience = envelope ? rowAudience(config, envelope.sourceKey, envelope.chatId) : 'shared';
+          // A background agent's completion notice opens a turn with no envelope; it belongs to the launching turn.
+          const notice = /^<task-notification>\s*<task-id>([^<\s]+)<\/task-id>/.exec(prompt)?.[1];
+          turn = { agent: file.agent, entries: [], sizes: [], audience, dropped: source === 'heartbeat' || (source.startsWith('routine:') && ids.includes('hermitd:dream')), launches: [], notice };
+          turns.push(turn);
+        }
+        const ts = Date.parse(entry.timestamp);
+        if (turn && ts >= start && ts < end) {
+          if (ts >= cutoff) turn.sizes.push([ts, Buffer.byteLength(line)]);
+          else if (prompt !== undefined) turn.entries.push({ entry, session: file.session, agent: file.agent, audience: turn.audience, prompt });
+          else turn.entries.push({ entry, session: file.session, agent: file.agent, audience: turn.audience });
+        }
+        const result = entry.toolUseResult;
+        // Synchronous Agent results carry agentId too; link both so audience and exclusion inherit.
+        if (turn && typeof result?.agentId === 'string') {
+          turn.launches.push(result.agentId);
+          parents.set(result.agentId, turn);
+        }
+      });
+    }
+    const isDropped = (turn: Turn) => turn.dropped
+      || !!(turn.agent && dropped.has(turn.agent)) || !!(turn.notice && dropped.has(turn.notice));
+    // A dropped parent may launch a subagent which launches another. Reach a fixed point.
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const turn of turns) {
+        if (!isDropped(turn)) continue;
+        for (const id of turn.launches) if (!dropped.has(id)) { dropped.add(id); changed = true; }
       }
-      const result = entry.toolUseResult;
-      // Synchronous Agent results carry agentId too; link both so audience and exclusion inherit.
-      if (turn && typeof result?.agentId === 'string') {
-        turn.launches.push(result.agentId);
-        parents.set(result.agentId, turn);
-      }
+    }
+    function inheritedAudience(turn: Turn, seen = new Set<string>()): string {
+      const id = turn.notice && parents.has(turn.notice) ? turn.notice : turn.agent;
+      if (!id || seen.has(id) || !parents.has(id)) return turn.audience;
+      seen.add(id);
+      return inheritedAudience(parents.get(id)!, seen);
+    }
+    return turns.filter(turn => !isDropped(turn)).map(turn => ({ turn, audience: inheritedAudience(turn) }));
+  };
+  // Past the retention bound, a sizing walk holds nothing; then the oldest eligible entries are
+  // held and the newest left for later. Dropped turns never count, so they cannot stall the window.
+  let cutoff = end;
+  if (totalBytes > retainMaxBytes) {
+    const sizes = walk(start).flatMap(kept => kept.turn.sizes).sort((a, b) => a[0] - b[0]);
+    let kept = 0;
+    for (const [ts, bytes] of sizes) {
+      // The oldest timestamp always stays, so one oversized entry cannot hold the window forever.
+      if (kept + bytes > retainMaxBytes && ts > sizes[0][0]) { cutoff = ts; break; }
+      kept += bytes;
     }
   }
-  const isDropped = (turn: typeof turns[number]) => turn.dropped
-    || !!(turn.file.agent && excluded.has(turn.file.agent)) || !!(turn.notice && excluded.has(turn.notice));
-  // A dropped parent may launch a subagent which launches another. Reach a fixed point.
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const turn of turns) {
-      if (!isDropped(turn)) continue;
-      for (const id of turn.launches) if (!excluded.has(id)) { excluded.add(id); changed = true; }
-    }
-  }
-  function inheritedAudience(turn: typeof turns[number], seen = new Set<string>()): string {
-    const id = turn.notice && parents.has(turn.notice) ? turn.notice : turn.file.agent;
-    if (!id || seen.has(id) || !parents.has(id)) return turn.entries[0].audience;
-    seen.add(id);
-    return inheritedAudience(parents.get(id)!, seen);
-  }
-  const start = Date.parse(windowStart), end = Date.parse(runStart);
-  return turns.flatMap(turn => {
-    if (isDropped(turn)) return [];
-    const audience = inheritedAudience(turn);
-    return turn.entries.filter(e => {
-      const ts = Date.parse(e.entry.timestamp);
-      return ts >= start && ts < end;
-    }).map(e => ({ ...e, audience }));
-  }).sort((a, b) => Date.parse(a.entry.timestamp) - Date.parse(b.entry.timestamp));
+  const entries = walk(cutoff).flatMap(({ turn, audience }) => turn.entries.map(e => ({ ...e, audience })))
+    .sort((a, b) => Date.parse(a.entry.timestamp) - Date.parse(b.entry.timestamp));
+  return { entries, truncated: cutoff < end };
 }
 
 function within(file: string, dir: string): boolean {
@@ -242,6 +304,11 @@ function closeRun(dir: string, value: State, result: Json, abandoned = false): J
   const failures = abandoned ? [] : validation(run, manifest, changes);
   const exported = readJson(path.join(run, 'export.json'));
   const stops = jsonLines(path.join(run, 'agents.jsonl'));
+  // Each row holds its agent's whole transcript so far, so the last row per agent counts.
+  const costs = new Map<string, { type: string; usd: number }>();
+  for (const row of stops) if (typeof row.total_cost_usd === 'number') costs.set(row.agent_id, { type: row.agent_type, usd: row.total_cost_usd });
+  const sum = (type?: string) => round4([...costs.values()].filter(c => !type || c.type === type).reduce((a, c) => a + c.usd, 0));
+  const total_cost_usd = sum(), analyzer_cost_usd = sum('hermitd:dream-analyzer');
   const count = (type: string) => new Set(stops.filter(row => row.agent_type === type).map(row => row.agent_id)).size;
   const complete = count('hermitd:dream-analyzer') === exported.inputs.length && count('hermitd:dream-organizer') === 2;
   const status = abandoned ? 'abandoned' : failures.length ? 'flagged' : complete ? 'complete' : 'partial';
@@ -249,7 +316,16 @@ function closeRun(dir: string, value: State, result: Json, abandoned = false): J
   // Notice delivery owns its own fallback to Findings.
   if (failures.length) void sendOperatorNotice(dir, { client: EN.dream_flagged, routine: 'hermitd:dream' }).catch(() => {});
   if (complete && !abandoned) value.window_start = exported.window_end;
-  const digest = { at: new Date().toISOString(), run_dir: run, status, changes: changes.length, failures, complete, result };
+  // Evidence still waiting after a week means the budget cannot keep up; say so once.
+  // Only a run that advanced the window to the end of the evidence has caught up.
+  if (complete && !abandoned && !exported.pending) delete value.behind_notified_at;
+  // Only the budget is the operator's to raise, so only its limit earns the notice.
+  else if (exported.over_budget && !value.behind_notified_at && Date.parse(value.running!.started_at) - Date.parse(value.window_start) > 7 * 24 * HOUR) {
+    value.behind_notified_at = new Date().toISOString();
+    void sendOperatorNotice(dir, { client: EN.dream_behind, routine: 'hermitd:dream' }).catch(() => {});
+  }
+  const digest = { at: new Date().toISOString(), run_dir: run, status, changes: changes.length, failures, complete,
+    est_tokens: exported.est_tokens, total_cost_usd, analyzer_cost_usd, result };
   fs.rmSync(path.join(run, 'inputs'), { recursive: true, force: true });
   writeFileAtomic(path.join(run, 'finished.json'), JSON.stringify(digest) + '\n', 0o600);
   appendJsonlLine(path.join(dir, 'state/dream-log.jsonl'), JSON.stringify(digest));
@@ -289,6 +365,22 @@ export function undoDream(dir: string): Json {
   return { status: 'undone', restored, conflicts };
 }
 
+/**
+ * Analyzer USD per evidence token and the organizers' fixed cost per run, from the last
+ * finished runs that measured them, else the defaults. Organizers cost about the same
+ * however little evidence a night has, so they stay out of the per-token rate.
+ */
+function costModel(dir: string): { rate: number; fixed: number } {
+  const runs = jsonLines(path.join(dir, 'state/dream-log.jsonl'))
+    .filter(row => row.complete && row.analyzer_cost_usd > 0 && row.est_tokens > 0).slice(-7);
+  if (!runs.length) return { rate: DEFAULT_USD_PER_TOKEN, fixed: DEFAULT_ORGANIZER_USD };
+  const total = (pick: (row: Json) => number) => runs.reduce((sum, row) => sum + pick(row), 0);
+  return {
+    rate: total(row => row.analyzer_cost_usd) / total(row => row.est_tokens),
+    fixed: Math.max(0, total(row => (row.total_cost_usd ?? 0) - row.analyzer_cost_usd)) / runs.length,
+  };
+}
+
 export function exportDream(dir: string, now = Date.now()): Json {
   const value = state(dir, now);
   if (active(value, now)) return { status: 'skipped', reason: 'run_in_progress' };
@@ -296,7 +388,11 @@ export function exportDream(dir: string, now = Date.now()): Json {
   const memory = resolvedMemoryDir(dir);
   if (!memory) return { status: 'skipped', reason: 'memory_dir_unresolved' };
   const started = new Date(now).toISOString();
-  const entries = eligibleEntries(dir, value.window_start, started);
+  // validate-config rejects a null or non-positive budget; a hand edit falls back to the default.
+  const configured = readSettledConfig(dir).knowledge.dream_max_budget_usd;
+  const max_budget_usd = configured > 0 ? configured : (specAt('knowledge.dream_max_budget_usd') as { def: number }).def;
+  const { rate, fixed } = costModel(dir);
+  const { entries, truncated } = eligibleEntries(dir, value.window_start, started);
   if (!entries.length) return { status: 'empty' };
   const compiled = path.join(dir, 'compiled');
   const files = targetFiles(memory, compiled);
@@ -311,7 +407,7 @@ export function exportDream(dir: string, now = Date.now()): Json {
   }
   writeFileAtomic(path.join(run, 'manifest.json'), JSON.stringify(manifest) + '\n', 0o600);
   const inputs: string[] = [];
-  let chunk = '', chunkBytes = 0, total = 0, windowEnd = value.window_start, pending = false;
+  let chunk = '', chunkBytes = 0, total = 0, windowEnd = value.window_start, pending = false, limited = false;
   const flush = () => {
     if (!chunk) return;
     const file = path.join(run, 'inputs', `${inputs.length + 1}.txt`);
@@ -323,7 +419,9 @@ export function exportDream(dir: string, now = Date.now()): Json {
     const text = render(entry, memory, compiled, tools);
     const byteLength = Buffer.byteLength(text);
     // The first entry always exports, so one oversized entry cannot hold the window forever.
-    if (total && total + byteLength > NIGHT_MAX_BYTES) { pending = true; break; }
+    if (total && fixed + (total + byteLength) / 4 * rate > max_budget_usd) { pending = true; break; }
+    // The input limit holds evidence back without the budget being the cause.
+    if (total && inputs.length >= MAX_INPUTS - 1 && chunk && chunkBytes + byteLength > INPUT_MAX_BYTES) { limited = true; break; }
     // Start a fresh input at an entry boundary; split only an entry larger than one input,
     // on codepoint boundaries, repeating its header so every input opens with an audience.
     if (chunk && chunkBytes + byteLength > INPUT_MAX_BYTES) flush();
@@ -339,11 +437,16 @@ export function exportDream(dir: string, now = Date.now()): Json {
   flush();
   // Without pending work every entry at windowEnd was exported; start after it so the
   // gate does not wake again on the same boundary entry.
-  if (!pending && windowEnd !== value.window_start) windowEnd = new Date(Date.parse(windowEnd) + 1).toISOString();
-  writeFileAtomic(path.join(run, 'export.json'), JSON.stringify({ window_end: windowEnd, inputs, pending }) + '\n', 0o600);
+  // A truncated walk held every eligible entry before its cutoff, so the same holds there.
+  if (!pending && !limited && windowEnd !== value.window_start) windowEnd = new Date(Date.parse(windowEnd) + 1).toISOString();
+  const over_budget = pending;
+  pending ||= limited || truncated;
+  const est_tokens = Math.ceil(total / 4);
+  writeFileAtomic(path.join(run, 'export.json'), JSON.stringify({ window_end: windowEnd, inputs, pending, over_budget, est_tokens }) + '\n', 0o600);
   value.running = { run_dir: run, started_at: started };
   saveState(dir, value);
-  return { status: 'ready', run_dir: run, inputs, memory_dir: memory, compiled_dir: compiled, est_tokens: Math.ceil(total / 4), pending };
+  return { status: 'ready', run_dir: run, inputs, memory_dir: memory, compiled_dir: compiled, est_tokens,
+    estimated_cost_usd: round4(fixed + est_tokens * rate), max_budget_usd, pending };
 }
 
 export function dreamGate(dir: string, now = Date.now()): 'SKIP' | 'WAKE' {
@@ -353,7 +456,7 @@ export function dreamGate(dir: string, now = Date.now()): 'SKIP' | 'WAKE' {
   try { action = readJson(path.join(dir, 'state/last-operator-action.json')); }
   catch (error: any) { if (error.code !== 'ENOENT') throw error; }
   if (action?.at && now - Date.parse(action.at) < 2 * HOUR) return 'SKIP';
-  return eligibleEntries(dir, value.window_start, new Date(now).toISOString()).length ? 'WAKE' : 'SKIP';
+  return eligibleEntries(dir, value.window_start, new Date(now).toISOString()).entries.length ? 'WAKE' : 'SKIP';
 }
 
 if (import.meta.main) {

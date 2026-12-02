@@ -6,7 +6,7 @@ import { resolveTaskAttribution, consumeTaskBinding } from './lib/tasks';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { calculateCost, resolvePricing, type CostByType } from './lib/pricing';
+import { calculateCost, calculateRequestsCost, resolvePricing, toPricingTokens, type CostByType, type UsageTokens } from './lib/pricing';
 import { kStr } from './lib/format';
 import { sessionId as ccSessionId, transcriptPath as ccTranscriptPath, readTailLines, entryText, isToolResult, isTurnBoundary, extractUsage, foldUsageByRequest, isCompactBoundary, turnPromptText, toolUseNames, costLogPath, hermitDir, TURN_TAIL_BYTES, TURN_TAIL_CAP } from './lib/cc-compat';
 import { costIndexPath, updateCostIndex, buildMainCostRow, buildSubagentCostRow, appendCostRows } from './lib/cost-log';
@@ -69,22 +69,11 @@ function costByTypeField(byType: CostByType): { input: number; cache_write: numb
   };
 }
 
-function priceUsage(model: string, tokens: {
-  inputTokens: number; cacheWriteTokens: number; cacheWrite1hTokens?: number;
-  cacheReadTokens: number; outputTokens: number; fast?: boolean;
-}): { total: number; costByType: { input: number; cache_write: number; cache_read: number; output: number } } {
-  // Clamped: the 1h split and the cache-write total are folded per request as
-  // independent maxima, so a disagreeing pair could otherwise yield a negative 5m
-  // component and a cost below the real figure.
-  const cacheWrite1h = Math.min(tokens.cacheWrite1hTokens || 0, tokens.cacheWriteTokens);
-  const priced = calculateCost(model, {
-    input: tokens.inputTokens,
-    cacheWrite5m: tokens.cacheWriteTokens - cacheWrite1h,
-    cacheWrite1h,
-    cacheRead: tokens.cacheReadTokens,
-    output: tokens.outputTokens,
-    fast: tokens.fast,
-  });
+/** Prices per request when `requests` is given, so a long-context tier applies; else the totals. */
+function priceUsage(model: string, tokens: UsageTokens, requests?: UsageTokens[]): { total: number; costByType: { input: number; cache_write: number; cache_read: number; output: number } } {
+  const priced = requests?.length
+    ? calculateRequestsCost(model, requests.map(toPricingTokens))
+    : calculateCost(model, toPricingTokens(tokens));
   return { total: round4(priced.total), costByType: costByTypeField(priced.byType) };
 }
 
@@ -212,7 +201,7 @@ function collectSubagentUsage(lines: string[], billedIndex: number): Array<{
 function sumTurnUsage(lines: string[], billedIndex: number, billedSince?: string): {
   inputTokens: number; cacheWriteTokens: number; cacheWrite1hTokens: number;
   cacheReadTokens: number; outputTokens: number; model: string;
-  apiCalls: number; maxPromptTokens: number; fast: boolean;
+  apiCalls: number; maxPromptTokens: number; fast: boolean; requests: UsageTokens[];
 } {
   const collected: ReturnType<typeof extractUsage>[] = [];
   for (let j = billedIndex; j >= 0; j--) {
@@ -252,7 +241,7 @@ function sumTurnUsage(lines: string[], billedIndex: number, billedSince?: string
   // (collected newest-first, so folded[0] is the billedIndex entry's request).
   const model = folded.length > 0 ? folded[0].model : 'sonnet';
 
-  return { inputTokens, cacheWriteTokens, cacheWrite1hTokens, cacheReadTokens, outputTokens, model, apiCalls: folded.length, maxPromptTokens, fast };
+  return { inputTokens, cacheWriteTokens, cacheWrite1hTokens, cacheReadTokens, outputTokens, model, apiCalls: folded.length, maxPromptTokens, fast, requests: folded };
 }
 
 // Peak prompt size (input + cache) over the calls made since the turn's last compaction,
@@ -680,7 +669,7 @@ async function run(data: Json): Promise<string | null> {
     // billing dedupe below — run it before any early return can skip it.
     maybeDeriveSurface(turn.tailLines);
 
-    const { inputTokens, cacheWriteTokens, cacheWrite1hTokens, cacheReadTokens, outputTokens, model: rawModel, source, sourceInherited, apiCalls, maxPromptTokens, subagents, observedAt, lastCallPromptTokens, fast } = turn;
+    const { inputTokens, cacheWriteTokens, cacheWrite1hTokens, cacheReadTokens, outputTokens, model: rawModel, source, sourceInherited, apiCalls, maxPromptTokens, subagents, observedAt, lastCallPromptTokens, fast, requests } = turn;
     const model = rawModel || '';
 
     const totalTokens = inputTokens + cacheWriteTokens + cacheReadTokens + outputTokens;
@@ -688,7 +677,7 @@ async function run(data: Json): Promise<string | null> {
       return null;
     }
 
-    const priced = priceUsage(model, { inputTokens, cacheWriteTokens, cacheWrite1hTokens, cacheReadTokens, outputTokens, fast });
+    const priced = priceUsage(model, { inputTokens, cacheWriteTokens, cacheWrite1hTokens, cacheReadTokens, outputTokens, fast }, requests);
     const roundedCost = priced.total;
 
     // Duplicate guard: a turn whose newest call is no newer than the last logged row's

@@ -35,7 +35,12 @@
     "saved_logins": true,
     "software_webgl": true,
     "chrome_args": [],
-    "executable_path": null
+    "executable_path": null,
+    "engine": "chrome",
+    "engine_path": null,
+    "default_args": true,
+    "unsafe": [],
+    "options": {}
   },
   "transcription": {
     "enabled": true,
@@ -97,7 +102,8 @@
     "usage_auto_archive": true,
     "archive_retention_days": null,
     "channel_log_enabled": true,
-    "channel_log_retention_days": 90
+    "channel_log_retention_days": 90,
+    "dream_max_budget_usd": 5
   },
   "watchdog": {
     "enabled": false,

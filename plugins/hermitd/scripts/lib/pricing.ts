@@ -16,6 +16,8 @@ export type ModelPricing = {
   output: number;
   cacheReadMult?: number;
   fast?: { input: number; output: number };
+  /** Rates for a whole request whose prompt (input plus cache tokens) is over `above`. */
+  longContext?: { above: number; input: number; output: number };
 };
 
 export type CostByType = {
@@ -47,8 +49,7 @@ const PRICING: Record<string, ModelPricing> = {
   'claude-sonnet-5-5': { input: 2, output: 10, cacheReadMult: 0.05 },
   'claude-sonnet-5':  { input: 2, output: 10 },
   'claude-sonnet-4-6': { input: 3, output: 15 },
-  // Base tier only: Haiku 5.5 rates rise to $0.50 / $2.50 past 100k prompt tokens.
-  'claude-haiku-5-5': { input: 0.1, output: 0.5 },
+  'claude-haiku-5-5': { input: 0.1, output: 0.5, longContext: { above: 100_000, input: 0.5, output: 2.5 } },
   'claude-haiku-4-5': { input: 1, output: 5 },
 };
 
@@ -67,13 +68,17 @@ function resolvePricing(model: string): { rates: ModelPricing; exact: boolean } 
   return { rates: PRICING['claude-sonnet-5'], exact: false };
 }
 
-function calculateCost(
-  model: string,
-  t: { input: number; cacheWrite5m: number; cacheWrite1h: number; cacheRead: number; output: number; fast?: boolean },
-): { total: number; byType: CostByType } {
+type Tokens = { input: number; cacheWrite5m: number; cacheWrite1h: number; cacheRead: number; output: number; fast?: boolean };
+
+/**
+ * Prices token totals at base rates. A long-context tier is per request, so pass
+ * `promptTokens` only when `t` is a single request; summed totals stay at base rates.
+ */
+function calculateCost(model: string, t: Tokens & { promptTokens?: number }): { total: number; byType: CostByType } {
   const { rates } = resolvePricing(model);
-  const inputRate = t.fast && rates.fast ? rates.fast.input : rates.input;
-  const outputRate = t.fast && rates.fast ? rates.fast.output : rates.output;
+  const tier = rates.longContext && (t.promptTokens ?? 0) > rates.longContext.above ? rates.longContext : rates;
+  const inputRate = t.fast && rates.fast ? rates.fast.input : tier.input;
+  const outputRate = t.fast && rates.fast ? rates.fast.output : tier.output;
   const cacheReadRate = inputRate * (rates.cacheReadMult ?? CACHE_READ);
   const byType: CostByType = {
     input: (t.input / 1_000_000) * inputRate,
@@ -86,4 +91,35 @@ function calculateCost(
   return { total: byType.input + byType.cacheWrite + byType.cacheRead + byType.output, byType };
 }
 
-export { PRICING, resolvePricing, calculateCost };
+/** Usage token counts as transcripts report them, for one request or a sum. */
+export type UsageTokens = {
+  inputTokens: number; cacheWriteTokens: number; cacheWrite1hTokens?: number;
+  cacheReadTokens: number; outputTokens: number; fast?: boolean;
+};
+
+function toPricingTokens(tokens: UsageTokens): Tokens {
+  // Clamped: the 1h split and the cache-write total are folded per request as
+  // independent maxima, so a disagreeing pair could otherwise yield a negative 5m
+  // component and a cost below the real figure.
+  const cacheWrite1h = Math.min(tokens.cacheWrite1hTokens || 0, tokens.cacheWriteTokens);
+  return {
+    input: tokens.inputTokens,
+    cacheWrite5m: tokens.cacheWriteTokens - cacheWrite1h,
+    cacheWrite1h,
+    cacheRead: tokens.cacheReadTokens,
+    output: tokens.outputTokens,
+    fast: tokens.fast,
+  };
+}
+
+/** Prices each request on its own, so a per-request long-context tier applies, and sums them. */
+function calculateRequestsCost(model: string, requests: Tokens[]): { total: number; byType: CostByType } {
+  const byType: CostByType = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0 };
+  for (const r of requests) {
+    const priced = calculateCost(model, { ...r, promptTokens: r.input + r.cacheWrite5m + r.cacheWrite1h + r.cacheRead });
+    for (const k of Object.keys(byType) as Array<keyof CostByType>) byType[k] += priced.byType[k];
+  }
+  return { total: byType.input + byType.cacheWrite + byType.cacheRead + byType.output, byType };
+}
+
+export { PRICING, resolvePricing, calculateCost, calculateRequestsCost, toPricingTokens };

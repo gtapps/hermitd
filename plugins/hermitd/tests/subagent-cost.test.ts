@@ -428,6 +428,30 @@ describe('subagent-cost: repeat stops of one agent log only the increment', () =
   test('a stop with nothing new logs no row', () => expect(afterRepeat).toHaveLength(2));
 });
 
+// Haiku 5.5 bills a request over 100K prompt tokens at its long-context rates, so the
+// transcript is priced request by request and a repeat stop logs the cost it adds.
+describe('subagent-cost: Haiku 5.5 long-context requests', () => {
+  let layout: Layout;
+  let rows: any[];
+
+  beforeAll(async () => {
+    layout = buildLayout();
+    fs.writeFileSync(layout.parentTranscriptPath, [
+      triggerPrompt('HEARTBEAT_EVALUATE'),
+      asyncLaunchEntry(layout.agentId, 'claude-haiku-5-5'),
+    ].join('\n') + '\n');
+    fs.writeFileSync(layout.subagentTranscriptPath, assistantEntry('claude-haiku-5-5', 150_000, 1_000) + '\n');
+    await runHookAndReadLog(layout);
+    fs.appendFileSync(layout.subagentTranscriptPath, assistantEntry('claude-haiku-5-5', 50_000, 1_000) + '\n');
+    rows = await runHookAndReadLog(layout);
+  });
+
+  afterAll(() => fs.rmSync(layout.root, { recursive: true }));
+
+  test('the long request bills at $0.50 / $2.50 per million', () => expect(rows[0].estimated_cost_usd).toBeCloseTo(0.075 + 0.0025, 4));
+  test('the later short request bills at base rates', () => expect(rows[1].estimated_cost_usd).toBeCloseTo(0.005 + 0.0005, 4));
+});
+
 import { freshDirFactory } from './helpers/workdir';
 const dreamDirs = freshDirFactory('dream-stops-');
 afterAll(dreamDirs.cleanup);
@@ -446,5 +470,14 @@ describe('dream completion stops', () => {
       expect(row.agent_id).toBe('nested-worker'); expect(row.agent_type).toBe(type); expect(Date.parse(row.at)).not.toBeNaN();
     }
     expect(fs.existsSync(path.join(root, '.claude/cost-log.jsonl'))).toBe(false);
+  });
+  test('a dream row carries its agent transcript cost', async () => {
+    const root = dreamDirs.freshDir(), dir = path.join(root, '.hermit'), run = path.join(dir, 'state/dream/run');
+    fs.mkdirSync(run, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'state/dream.json'), JSON.stringify({ window_start: '2026-01-01', running: { run_dir: run, started_at: new Date().toISOString() } }));
+    const transcript = path.join(root, 'agent.jsonl');
+    fs.writeFileSync(transcript, assistantEntry('claude-haiku-5-5', 150_000, 1_000) + '\n');
+    await runScript('subagent-cost.ts', { cwd: root, env: { AGENT_DIR: dir }, stdin: JSON.stringify({ agent_type: 'hermitd:dream-analyzer', agent_id: 'w', agent_transcript_path: transcript }) });
+    expect(JSON.parse(fs.readFileSync(path.join(run, 'agents.jsonl'), 'utf8')).total_cost_usd).toBeCloseTo(0.0775, 4);
   });
 });

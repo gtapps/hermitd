@@ -9,6 +9,7 @@ const PT_TEXT: Record<MessageKey, string> = {
   task_report_truncated: 'O resto deste relatório está na tarefa.',
   transcript_echo: '🎙️ "{text}"',
   dream_flagged: 'A arrumação noturna da memória falhou uma verificação de segurança. As alterações mantêm-se; diga "desfaz o sonho" para as reverter.',
+  dream_behind: 'A arrumação noturna da memória está mais de uma semana atrasada. Para recuperar, peça ao agente para aumentar o orçamento noturno do sonho (`knowledge.dream_max_budget_usd`).',
   pause_reason_budget: 'um limite de orçamento',
   pause_reason_watchdog: 'o watchdog',
   pause_reason_request: 'o seu pedido',
