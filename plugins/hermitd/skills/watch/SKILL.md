@@ -137,7 +137,7 @@ At boot or manually.
 
 ### Status
 
-Read `config.json` → `monitors[]`, `state/watch-monitor.runtime.json`, and `state/monitors.runtime.json`. Merge config watches with ad-hoc and session registry entries. Show each id, source, class, description, and observed state, including disabled config entries and enabled entries pending reconciliation. For running config watches include pid and start time; for exited watches, exit code and restart count. Show `peer-idle` as the class for session watches. If all sources are empty, report no watches.
+Read `config.json` → `monitors[]`, `state/watch-monitor.runtime.json`, and `state/monitors.runtime.json`. Merge config watches with ad-hoc and session registry entries. Show each id, source, class, description, and observed state, including disabled config entries and enabled entries pending reconciliation. For running config watches include pid and start time; for exited watches, exit code and restart count. Show `suspended_at` entries as suspended. Show `peer-idle` as the class for session watches. If all sources are empty, report no watches.
 
 ### Handling notices
 
@@ -167,7 +167,7 @@ or watch id.
 
 ## Notes
 
-- Config edits apply live when the poller sees `config.json` change. Enabled watches restart after any command exit, with backoff; `WATCH_MONITOR_ERROR` reports repeated exits. Do not re-register them through the Monitor tool.
+- Config edits apply live when the poller sees `config.json` change. Enabled watches restart after any command exit, with backoff, until an hour of failing disables them; `WATCH_MONITOR_ERROR` reports both. Do not re-register them through the Monitor tool.
 - Ad-hoc: all 3 Monitor tool params are required: `description`, `command` and `timeout_ms` (cap 1800000 ms). Resolve plugin-root placeholders before registration; the plugin-root variable is not exported to Monitor subprocesses.
 - Use `grep --line-buffered` in pipelines so events arrive promptly, and emit stdout only on a genuine change or event.
 - Use `|| true` only for expected errors that should not fail a stream command.

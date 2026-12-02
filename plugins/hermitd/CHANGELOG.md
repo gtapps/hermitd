@@ -8,6 +8,7 @@
 - `browser.options` passes agent-browser config keys such as `proxy`, `idleTimeout` and `userAgent`; keys the agent sets are refused.
 - `browser.default_args` turns off the agent's anti-detection, WebGL and matched user-agent flags.
 - `browser.unsafe` lists explicit opt-ins for extension, web-security and certificate settings; `/hermitd:hermit-settings browser-options` edits it.
+- A config watch whose command keeps failing for an hour with no healthy run is disabled with `suspended_at` instead of restarting forever, until the watch is re-enabled; `suspend_on_failure: false` on the watch entry opts out.
 
 ### Changed
 
@@ -28,6 +29,7 @@
 - The session-start injection scan and the backup credential screen catch phrases and credentials split by zero-width characters or variation selectors.
 - Text the agent reads from state, task records and chat history drops invisible Unicode tag characters, keeping subdivision flag emoji.
 - Context tags such as `<system-reminder>` are defused in that text and caught by the `HEARTBEAT.md` scan when zero-width characters hide inside them.
+- Doctor repairs NUL bytes a crash left ahead of intact ledger rows itself, keeping the original as `<name>.bak` and reporting it once to the maintainer, instead of handing over a shell command.
 
 ### Upgrade Instructions
 
