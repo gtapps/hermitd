@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'bun:test';
 import { clip, safeForLLM, safeForLLMMultiline } from '../scripts/lib/sanitize';
+import { scanForInjection } from '../scripts/lib/injection-scan';
 
 describe('safeForLLM', () => {
   test('safeForLLM: strips <system-reminder>', () => {
@@ -129,7 +130,35 @@ describe('tag characters', () => {
   });
 
   test('leaves emoji ZWJ and Persian ZWNJ unchanged', () => {
-    const text = '👨‍👩‍👧 خانه‌ها';
+    const text = '👨\u200D👩\u200D👧 خانه\u200Cها';
     expect(safeForLLMMultiline(text)).toBe(text);
+  });
+});
+
+describe('marker tags with zero-width marks', () => {
+  const ZWSP = '\u200B';
+  test('defuses a zero-width mark after <, after / and inside the name', () => {
+    expect(safeForLLM(`<system-reminder${ZWSP}>`)).toBe(`[system-reminder${ZWSP}]`);
+    expect(safeForLLM(`<system${ZWSP}-reminder>`)).toBe(`[system${ZWSP}-reminder]`);
+    expect(safeForLLM(`<${ZWSP}/system-reminder>`)).toBe(`[${ZWSP}/system-reminder]`);
+    expect(safeForLLMMultiline(`</${ZWSP}tool${ZWSP}_use/>`)).toBe(`[/${ZWSP}tool${ZWSP}_use/]`);
+    expect(safeForLLM('<system\u00AD-reminder\uFE0F>')).toBe('[system\u00AD-reminder\uFE0F]');
+  });
+
+  test('leaves other tags and words with a marker-name prefix unchanged', () => {
+    for (const text of ['<systemd>', '<username>', '<b>bold</b>', 'a < b > c']) {
+      expect(safeForLLM(text)).toBe(text);
+    }
+  });
+
+  test('stays linear on long zero-width runs', () => {
+    const start = performance.now();
+    safeForLLMMultiline('<system' + '\uFEFF'.repeat(100_000));
+    safeForLLMMultiline('<' + ZWSP.repeat(100_000));
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  test('scanForInjection sees the same tags', () => {
+    expect(scanForInjection(`ok\n<system${ZWSP}-reminder>`)).toEqual({ cls: 'context-marker', line: 2 });
   });
 });

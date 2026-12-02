@@ -25,6 +25,7 @@
 - Nightly dream reads transcripts one file at a time and skips sessions older than its window, so large transcript folders no longer run it out of memory.
 - The session-start injection scan and the backup credential screen catch phrases and credentials split by zero-width characters or variation selectors.
 - Text the agent reads from state, task records and chat history drops invisible Unicode tag characters, keeping subdivision flag emoji.
+- Context tags such as `<system-reminder>` are defused in that text and caught by the `HEARTBEAT.md` scan when zero-width characters hide inside them.
 
 ### Upgrade Instructions
 
