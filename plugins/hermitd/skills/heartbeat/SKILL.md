@@ -32,7 +32,7 @@ This subcommand is the handler for `HEARTBEAT_EVALUATE` notifications emitted by
    ```
    It prints one JSON line with `status`, optional `reason`, `notifications: {budget: [...], queue?: {task_id, handle, title, ack}}`, and the settled `model` and `effort`. Budget notices carry `text` and `mark_key`. A queue notice identifies a runnable resident record left past `tasks.queue_nudge_minutes`; no acknowledgement is written until pickup or delivery succeeds.
 2. When the tick JSON carries `quarantine`, handle it first, whatever the `status`. The tick has already moved each flagged HEARTBEAT.md line out of the checklist; the rest keeps running. Do not Read HEARTBEAT.md or `state/heartbeat-quarantine.json` for this.
-   - For each `quarantine.removed` entry, open one admin question in the operator's language:
+   - For each `quarantine.removed` entry, open one admin question in the operator's language. An entry repeats on later ticks until its question exists; the dedupe key keeps it to one question:
      ```bash
      bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts open .hermit --title '<plain question: put back the heartbeat check I removed?>' --done 'Answer recorded' --requester agent --waiting-on admin --dedupe-key 'heartbeat-quarantine:<hash>' --decision '{"purpose":"consent","authority":"admin","generation":1,"resume":"/hermitd:heartbeat run"}'
      ```

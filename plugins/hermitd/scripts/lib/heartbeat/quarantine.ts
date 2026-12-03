@@ -7,7 +7,9 @@
 // heartbeat skill opens with dedupe key `heartbeat-quarantine:<hash>`. The next tick
 // finds that approval, appends the line back, exempts its exact text from the scan
 // and closes the record. A declined decision leaves the line quarantined, and the
-// same text written again is removed without a second notice.
+// same text written again is removed without a second notice. A removed line with
+// no question yet is reported again on every tick until the question exists, so a
+// lost announcing turn cannot leave the line gone unannounced.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -70,7 +72,8 @@ export function firstFlaggedLine(dir: string, content: string): { cls: Injection
 
 /**
  * Restores approved lines, then removes every flagged line that is not exempt.
- * `removed` lists only lines seen for the first time, so each is announced once.
+ * `removed` lists lines seen for the first time and removed lines no question asks
+ * about yet, so each is announced until its question exists.
  * Null means the checklist lock was busy or a write failed; nothing is lost.
  */
 export function applyQuarantine(dir: string, now: string): QuarantineChange | null {
@@ -94,10 +97,14 @@ export function applyQuarantine(dir: string, now: string): QuarantineChange | nu
     const pending = Object.entries(store.lines).filter(([, entry]) => entry.state === 'quarantined');
     // An unreadable task store only delays restores; it must not block removing a new line.
     let tasks: ReturnType<typeof readTasks> = [];
-    if (pending.length > 0) { try { tasks = readTasks(dir); } catch { /* no restores this tick */ } }
+    let tasksRead = false;
+    if (pending.length > 0) { try { tasks = readTasks(dir); tasksRead = true; } catch { /* no restores this tick */ } }
     let declined = false;
+    const unasked: QuarantineChange['removed'] = [];
     for (const [hash, entry] of pending) {
       const asked = tasks.filter(t => t.dedupe_key === QUARANTINE_KEY + hash);
+      // Only a readable store can show that no question exists; else wait, never repeat.
+      if (asked.length === 0) { if (tasksRead) unasked.push({ hash, cls: entry.cls }); continue; }
       // A question closed without restoring can never approve it, so stop polling for one.
       if (asked.length > 0 && asked.every(t => t.status !== 'open')) { entry.state = 'declined'; declined = true; continue; }
       const task = asked.find(t => t.status === 'open' && t.approved_by !== null);
@@ -112,7 +119,7 @@ export function applyQuarantine(dir: string, now: string): QuarantineChange | nu
     const lines = splitLines(content);
     const exempt = exemptHashes(store);
     const flagged = flaggedLines(lines, () => exempt);
-    const removed: QuarantineChange['removed'] = [];
+    const removed: QuarantineChange['removed'] = [...unasked];
     for (const { text, cls } of flagged) {
       // Hidden tag characters are dropped from the kept copy, so a restore brings back
       // only text the operator could see.
@@ -124,7 +131,7 @@ export function applyQuarantine(dir: string, now: string): QuarantineChange | nu
     }
     if (flagged.length === 0 && restoredTexts.length === 0) {
       if (declined) writeFileAtomic(storePath(dir), JSON.stringify(store, null, 2) + '\n', 0o600);
-      return { removed: [], restored: 0 };
+      return { removed, restored: 0 };
     }
 
     const drop = new Set(flagged.map(f => f.index));
