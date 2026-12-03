@@ -5,6 +5,9 @@
 ### Added
 
 - The connector's trusted server stores files the agent sends and serves each at a download link that expires 24 hours after delivery.
+### Fixed
+
+- Writes to the project `.env` from a chat or unattended turn, through Edit, Write or a recognized shell redirect, `cp`, `mv`, `tee` or `sed -i`, ask for approval like channel state files, and are refused on those turns in bypass mode.
 
 ## [1.4.47] - 2026-12-03
 
