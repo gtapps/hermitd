@@ -4,7 +4,7 @@
 
 ### Added
 
-- `browser.engine` and `browser.engine_path` run anonymous `--session` browsers on Firefox, Lightpanda or Obscura after the `engine_without_flags` opt-in in `browser.unsafe`.
+- `browser.engine` and `browser.engine_path` run anonymous `--session` browsers on Firefox, Lightpanda or Obscura, without the agent's Chrome flags or its cloud-metadata address block.
 - `browser.options` passes agent-browser config keys such as `proxy`, `idleTimeout` and `userAgent`; keys the agent sets are refused.
 - `browser.default_args` turns off the agent's anti-detection, WebGL and matched user-agent flags.
 - `browser.unsafe` lists explicit opt-ins for extension, web-security and certificate settings; `/hermitd:hermit-settings browser-options` edits it.

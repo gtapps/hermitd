@@ -564,12 +564,9 @@ test('unsafe Chrome flags pass only when listed in browser.unsafe', async () => 
   expect(await run(['--session', 'public', 'snapshot'])).toMatchObject({ code: 1, data: { error: 'browser_arg_refused:--disable-web-security' } });
 });
 
-test('a non-Chrome engine runs anonymous sessions without Chrome flags only after the unsafe opt-in', async () => {
-  const { dir, root, binary, run, calls } = fixture();
-  writeConfig(root, { browser: { engine: 'firefox' } });
-  expect(await run(['--session', 'public', 'open', 'https://example.com'])).toMatchObject({ code: 1, data: { error: 'browser_unsafe_required:engine_without_flags' } });
-  expect(calls()).toEqual([]);
-  writeConfig(root, { browser: { engine: 'firefox', engine_path: binary, unsafe: ['engine_without_flags'] } });
+test('a non-Chrome engine runs anonymous sessions without Chrome flags', async () => {
+  const { dir, root, binary, run } = fixture();
+  writeConfig(root, { browser: { engine: 'firefox', engine_path: binary } });
   const anonymous = await run(['--session', 'public', 'open', 'https://example.com']);
   expect(anonymous.code).toBe(0);
   expect(anonymous.data.env.AGENT_BROWSER_ENGINE).toBe('firefox');
@@ -580,7 +577,7 @@ test('a non-Chrome engine runs anonymous sessions without Chrome flags only afte
   expect(persistent.code).toBe(0);
   expect(persistent.data.env.AGENT_BROWSER_ENGINE).toBeUndefined();
   expect(persistent.data.env.AGENT_BROWSER_ARGS).toContain('--host-resolver-rules=MAP 169.254.* ^NOTFOUND');
-  writeConfig(root, { browser: { engine: 'firefox', engine_path: 'missing-firefox', unsafe: ['engine_without_flags'] } });
+  writeConfig(root, { browser: { engine: 'firefox', engine_path: 'missing-firefox' } });
   expect(await run(['--session', 'public', 'snapshot'])).toMatchObject({ code: 1, data: { error: 'browser_executable_missing:missing-firefox' } });
 });
 
@@ -592,7 +589,7 @@ test('a per-command --engine picks only chrome or the configured engine and neve
   expect(closed.data.env.AGENT_BROWSER_ARGS).toContain('--host-resolver-rules=MAP 169.254.* ^NOTFOUND');
   const chrome = await run(['--session', 'public', '--engine=chrome', 'snapshot']);
   expect(chrome.data.argv).toEqual(['--session', 'public', 'snapshot']);
-  writeConfig(root, { browser: { engine: 'lightpanda', unsafe: ['engine_without_flags'] } });
+  writeConfig(root, { browser: { engine: 'lightpanda' } });
   const picked = await run(['--session', 'public', '--engine', 'chrome', 'snapshot']);
   expect(picked.data.env.AGENT_BROWSER_ENGINE).toBeUndefined();
   expect(picked.data.env.AGENT_BROWSER_ARGS).toContain('--host-resolver-rules=MAP 169.254.* ^NOTFOUND');
