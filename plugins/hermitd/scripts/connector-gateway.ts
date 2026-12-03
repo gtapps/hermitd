@@ -9,8 +9,8 @@
  * Two listeners. Public TCP (the operator's tunnel points here): OAuth discovery,
  * registration, authorize, token, and `/mcp` with the two tools a person's AI app calls.
  * Unix socket `<store>/bridge/connector.sock` (the agent's channel dials it):
- * `GET /events`, `POST /replies`, `GET /status`. The public listener serves none of
- * the socket routes.
+ * `GET /events`, `POST /files`, `POST /replies`, `GET /status`. The public listener serves
+ * none of the socket routes; it serves each delivered file at `/files/<token>` until the link expires.
  *
  * Self-contained: Bun built-ins only, because the host lifecycle copies this file
  * into the store and runs the copy.
@@ -48,13 +48,19 @@ const SETTLE_MS = 1500;
 const MAX_TEXT = 8000;
 const MAX_WAIT_S = 200;
 const AUDIT_TTL_S = 30 * 86400;
+const MAX_FILES = 10;
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+const MAX_GRANT_FILE_BYTES = 250 * 1024 * 1024;
+const FILE_LINK_TTL_S = 86400;
+const ORPHAN_FILE_TTL_S = 3600;
 
 const NOTHING_YET = 'Nothing from the agent yet. Call agent_replies to check again.';
 const OFFLINE = 'The agent is offline; your message is held and will reach it when it is back.';
 const UNCERTAIN = 'The agent restarted before answering and may not have received your message.';
 
 type Config = { port: number; public_url: string; wait_seconds: number; rate_per_hour: number };
-type Reply = { id: number; text: string; reply_to: string | null; created_at: number };
+type FileLink = { name: string; url: string; expires_at: number };
+type Reply = { id: number; text: string; reply_to: string | null; created_at: number; files: FileLink[] };
 type Waiter = { resolve: (replies: Reply[] | null) => void; settle?: Timer };
 export type GatewayOptions = { now?: () => number; port?: number; hostname?: string; pollHoldSeconds?: number; settleMs?: number };
 
@@ -91,10 +97,13 @@ CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, grant_i
   created_at INTEGER NOT NULL, reported INTEGER NOT NULL DEFAULT 0, sent_at INTEGER);
 CREATE TABLE IF NOT EXISTS replies (id INTEGER PRIMARY KEY AUTOINCREMENT, grant_id TEXT NOT NULL, text TEXT, reply_to TEXT,
   status TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, grant_id TEXT NOT NULL, reply_id INTEGER, name TEXT NOT NULL, type TEXT NOT NULL,
+  size INTEGER NOT NULL, created_at INTEGER NOT NULL, link_hash TEXT UNIQUE, expires_at INTEGER);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL, ref TEXT);
 CREATE INDEX IF NOT EXISTS events_grant ON events (grant_id, created_at);
-CREATE INDEX IF NOT EXISTS replies_grant ON replies (grant_id, status);`);
+CREATE INDEX IF NOT EXISTS replies_grant ON replies (grant_id, status);
+CREATE INDEX IF NOT EXISTS files_grant ON files (grant_id, reply_id);`);
   db.transaction(() => {
     const columns = db.query<{ name: string }, []>('PRAGMA table_info(events)').all();
     if (!columns.some(column => column.name === 'sent_at')) db.exec('ALTER TABLE events ADD COLUMN sent_at INTEGER');
@@ -112,8 +121,10 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
   const waitDefault = Math.min(config.wait_seconds, MAX_WAIT_S);
   const dataDir = path.join(store, 'data');
   const adminDir = path.join(dataDir, 'admin');
+  const filesDir = path.join(dataDir, 'files');
   const sock = path.join(store, 'bridge/connector.sock');
   fs.mkdirSync(adminDir, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(filesDir, { recursive: true, mode: 0o700 });
 
   const db = new Database(path.join(dataDir, 'connector.db'), { create: true });
   schema(db);
@@ -129,10 +140,26 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
   const grantLabel = (id: string) => (db.query('SELECT label FROM grants WHERE id = ?').get(id) as { label: string } | null)?.label ?? id;
   const liveGrant = (id: string) => !!db.query('SELECT 1 FROM grants WHERE id = ? AND revoked_at IS NULL').get(id);
 
+  /** Hand over the queued replies, minting each attached file's link now, so its lifetime starts at delivery. */
   function takeReplies(grant: string): Reply[] {
     const rows = db.query("SELECT id, text, reply_to, created_at FROM replies WHERE grant_id = ? AND status = 'queued' ORDER BY id").all(grant) as Reply[];
-    for (const row of rows) db.run("UPDATE replies SET status = 'delivered', text = NULL WHERE id = ?", [row.id]);
+    db.transaction(() => { for (const row of rows) {
+      db.run("UPDATE replies SET status = 'delivered', text = NULL WHERE id = ?", [row.id]);
+      const files = db.query('SELECT id, name FROM files WHERE reply_id = ? ORDER BY rowid').all(row.id) as { id: string; name: string }[];
+      row.files = files.map(file => {
+        const link = token();
+        const expires = now() + FILE_LINK_TTL_S;
+        db.run('UPDATE files SET link_hash = ?, expires_at = ? WHERE id = ?', [sha(link), expires, file.id]);
+        return { name: file.name, url: `${issuer}/files/${link}`, expires_at: expires };
+      });
+    } })();
     return rows;
+  }
+
+  /** Delete the matching file rows and their bytes. */
+  function removeFiles(where: string, params: (string | number)[]): void {
+    const ids = db.query(`DELETE FROM files WHERE ${where} RETURNING id`).all(...params) as { id: string }[];
+    for (const { id } of ids) fs.rmSync(path.join(filesDir, id), { force: true });
   }
 
   /** Report each uncertain event of this grant once, then forget its text. */
@@ -148,7 +175,8 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
     if (replies?.length) {
       for (const r of replies) {
         const at = new Date(r.created_at * 1000).toISOString();
-        lines.push(`[${at}]${r.reply_to ? ` (in reply to ${r.reply_to})` : ''} ${r.text}`);
+        const files = r.files.map(f => `\nFile: ${f.name} ${f.url} (link works until ${new Date(f.expires_at * 1000).toISOString()})`);
+        lines.push(`[${at}]${r.reply_to ? ` (in reply to ${r.reply_to})` : ''} ${r.text}${files.join('')}`);
       }
     } else lines.push(NOTHING_YET);
     return lines.join('\n\n');
@@ -323,13 +351,13 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
   const TOOLS = [
     {
       name: 'agent_message',
-      description: 'Send a message to the agent in this person\'s own chat with it. The result is the agent\'s new messages in that chat, which may not answer this message yet. Relay them as written and never answer for the agent. If nothing arrived yet, call agent_replies later.',
+      description: 'Send a message to the agent in this person\'s own chat with it. The result is the agent\'s new messages in that chat, which may not answer this message yet. They may include file links. Relay them as written, links included, and never answer for the agent. If nothing arrived yet, call agent_replies later.',
       inputSchema: { type: 'object', properties: { text: { type: 'string', description: 'The message, as the person said it.' } }, required: ['text'] },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
     {
       name: 'agent_replies',
-      description: 'Check for the agent\'s new messages in this person\'s chat, waiting briefly. Relay them as written and never answer for the agent.',
+      description: 'Check for the agent\'s new messages in this person\'s chat, waiting briefly. They may include file links. Relay them as written, links included, and never answer for the agent.',
       inputSchema: { type: 'object', properties: { wait_seconds: { type: 'number', description: `How long to wait, at most ${MAX_WAIT_S}.` } } },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -380,6 +408,21 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
     }
   }
 
+  function download(link: string, method: string): Response {
+    const row = db.query(`SELECT files.* FROM files JOIN grants ON grants.id = files.grant_id
+      WHERE files.link_hash = ? AND files.expires_at > ? AND grants.revoked_at IS NULL`).get(sha(link), now()) as any;
+    if (!row) return new Response('Not found', { status: 404 });
+    if (method === 'GET') audit('file_download', row.grant_id);
+    return new Response(method === 'HEAD' ? null : Bun.file(path.join(filesDir, row.id)), {
+      headers: {
+        'content-type': row.type, 'content-length': String(row.size),
+        'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(row.name).replace(/['()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`,
+        'x-content-type-options': 'nosniff', 'content-security-policy': 'sandbox',
+        'cache-control': 'private, no-store', 'referrer-policy': 'no-referrer',
+      },
+    });
+  }
+
   async function publicFetch(req: Request, server: any): Promise<Response> {
     const url = new URL(req.url);
     const p = url.pathname;
@@ -395,6 +438,8 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
       return authorize(params);
     }
     if (p === '/token' && req.method === 'POST') return tokenEndpoint(req);
+    // No publicLimited() here: that budget is shared with sign-in, and a 256-bit token cannot be guessed.
+    if (p.startsWith('/files/') && (req.method === 'GET' || req.method === 'HEAD')) return download(p.slice('/files/'.length), req.method);
     if (p === '/mcp') return mcp(req, server);
     return new Response('Not found', { status: 404 });
   }
@@ -439,15 +484,46 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
     } finally { openPolls--; lastPollEnd = now(); }
   }
 
+  const chatGrant = (chat: unknown) => typeof chat === 'string' && chat.startsWith('c-') && liveGrant(chat.slice(2)) ? chat.slice(2) : '';
+
+  /** Store one file for a later reply; its bytes live under a random id, never the person's file name. */
+  async function upload(req: Request): Promise<Response> {
+    const grant = chatGrant(req.headers.get('x-chat-id'));
+    if (!grant) return json({ error: 'unknown_chat' }, 404);
+    let name = req.headers.get('x-file-name') ?? '';
+    try { name = decodeURIComponent(name); } catch {}
+    name = Array.from(name.split(/[\\/]/).pop()!.replace(/[\x00-\x1f\x7f]/g, '')).slice(0, 128).join('') || 'file';
+    const declared = (req.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+    const type = /^[\w.+-]+\/[\w.+-]+$/.test(declared) ? declared : 'application/octet-stream';
+    const id = randomBytes(16).toString('hex');
+    const file = path.join(filesDir, id);
+    let size: number;
+    try { size = await Bun.write(file, new Response(req.body)); } catch { fs.rmSync(file, { force: true }); return json({ error: 'upload_failed' }, 400); }
+    const used = (db.query('SELECT COALESCE(SUM(size), 0) AS n FROM files WHERE grant_id = ? AND (expires_at IS NULL OR expires_at > ?)').get(grant, now()) as { n: number }).n;
+    const refusal = size > MAX_FILE_BYTES ? json({ error: 'file_too_large' }, 413)
+      : used + size > MAX_GRANT_FILE_BYTES ? json({ error: 'storage_full' }, 507) : null;
+    if (refusal) { fs.rmSync(file, { force: true }); return refusal; }
+    db.run('INSERT INTO files (id, grant_id, name, type, size, created_at) VALUES (?, ?, ?, ?, ?, ?)', [id, grant, name, type, size, now()]);
+    return json({ file_id: id });
+  }
+
   async function replies(req: Request): Promise<Response> {
     let body: any;
     try { body = await req.json(); } catch { return json({ error: 'invalid_body' }, 400); }
-    const chat = typeof body?.chat_id === 'string' ? body.chat_id : '';
-    const grant = chat.startsWith('c-') ? chat.slice(2) : '';
-    if (!grant || !liveGrant(grant)) return json({ error: 'unknown_chat' }, 404);
+    const grant = chatGrant(body?.chat_id);
+    if (!grant) return json({ error: 'unknown_chat' }, 404);
     if (typeof body.text !== 'string' || !body.text) return json({ error: 'empty_text' }, 400);
-    db.run("INSERT INTO replies (grant_id, text, reply_to, status, created_at) VALUES (?, ?, ?, 'queued', ?)",
-      [grant, body.text, typeof body.reply_to === 'string' ? body.reply_to : null, now()]);
+    const files = body.files ?? [];
+    if (!Array.isArray(files) || !files.every(f => typeof f === 'string')) return json({ error: 'invalid_files' }, 400);
+    if (files.length > MAX_FILES) return json({ error: 'too_many_files' }, 400);
+    const queued = db.transaction(() => {
+      const { lastInsertRowid } = db.run("INSERT INTO replies (grant_id, text, reply_to, status, created_at) VALUES (?, ?, ?, 'queued', ?)",
+        [grant, body.text, typeof body.reply_to === 'string' ? body.reply_to : null, now()]);
+      for (const id of new Set(files as string[])) {
+        if (!db.run('UPDATE files SET reply_id = ? WHERE id = ? AND grant_id = ? AND reply_id IS NULL', [lastInsertRowid, id, grant]).changes) throw new Error('unknown_file');
+      }
+    });
+    try { queued(); } catch { return json({ error: 'unknown_file' }, 400); }
     db.run("UPDATE events SET status = 'answered', text = NULL WHERE grant_id = ? AND status = 'sent'", [grant]);
     audit('reply', grant);
     return json({ status: notifyReply(grant) ? 'sent' : 'queued' });
@@ -473,6 +549,7 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
   function socketFetch(req: Request): Promise<Response> | Response {
     const p = new URL(req.url).pathname;
     if (req.method === 'GET' && p === '/events') return events(req);
+    if (req.method === 'POST' && p === '/files') return upload(req);
     if (req.method === 'POST' && p === '/replies') return replies(req);
     if (req.method === 'GET' && p === '/status') return status();
     return new Response('Not found', { status: 404 });
@@ -500,6 +577,7 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
       if (!liveGrant(id)) return { status: 'refused', reason: 'unknown_grant' };
       db.run('UPDATE grants SET revoked_at = ? WHERE id = ?', [now(), id]);
       db.run('DELETE FROM tokens WHERE grant_id = ?', [id]);
+      removeFiles('grant_id = ?', [id]);
       waiters.get(id)?.resolve(null);
       audit('revoked', id);
       return { status: 'revoked', id };
@@ -531,6 +609,7 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
     db.run('DELETE FROM audit WHERE ts < ?', [t - AUDIT_TTL_S]);
     db.run('DELETE FROM events WHERE text IS NULL AND created_at < ?', [t - AUDIT_TTL_S]);
     db.run("DELETE FROM replies WHERE status = 'delivered' AND created_at < ?", [t - AUDIT_TTL_S]);
+    removeFiles('expires_at <= ? OR (reply_id IS NULL AND created_at < ?) OR grant_id IN (SELECT id FROM grants WHERE revoked_at IS NOT NULL)', [t, t - ORPHAN_FILE_TTL_S]);
     try {
       for (const name of fs.readdirSync(adminDir)) {
         const file = path.join(adminDir, name);
@@ -544,7 +623,7 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
   // The agent socket is private, so its idle timeout covers the long poll server-wide: on Bun
   // 1.4.2 a per-request `server.timeout` (even 0) did not hold a 25 s request on a Unix socket
   // listener, while `idleTimeout` did. Bun's types omit `idleTimeout` for `unix`, hence the cast.
-  const socketServer = Bun.serve({ unix: sock, idleTimeout: pollHold + 10, fetch: socketFetch } as unknown as Parameters<typeof Bun.serve>[0]);
+  const socketServer = Bun.serve({ unix: sock, idleTimeout: pollHold + 10, maxRequestBodySize: MAX_FILE_BYTES + 64 * 1024, fetch: socketFetch } as unknown as Parameters<typeof Bun.serve>[0]);
   const adminTimer = setInterval(drainAdmin, 500);
   const sweepTimer = setInterval(sweep, 60_000);
   drainAdmin();

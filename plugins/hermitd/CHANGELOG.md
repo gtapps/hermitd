@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+
+- The connector's trusted server stores files the agent sends and serves each at a download link that expires 24 hours after delivery.
 ### Fixed
 - The `browser` skill description is strict YAML, so strict frontmatter parsers no longer reject it.
 
