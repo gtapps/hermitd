@@ -10,6 +10,7 @@ name: Cross-Plugin Guards
 # The hooks/** glob plus the three dev guard scripts cover the hook stdin
 # contract: every fleet hook keeps its own sealed stdin copy, so a drifted drain
 # or fail direction is only caught by re-running that corpus here.
+# The SKILL.md and agents globs cover the strict-YAML frontmatter guard.
 on:
   push:
     branches: [main]
@@ -20,6 +21,8 @@ on:
       - '!plugins/hermitd/.claude-plugin/plugin.json'
       - 'plugins/hermitd/scripts/**'
       - 'plugins/*/hooks/**'
+      - 'plugins/*/skills/*/SKILL.md'
+      - 'plugins/*/agents/*.md'
       - 'plugins/hermitd-dev/scripts/git-push-guard.ts'
       - 'plugins/hermitd-dev/scripts/worktree-boundary-guard.ts'
       - 'tests/cross-plugin/**'
@@ -37,6 +40,8 @@ on:
       - '!plugins/hermitd/.claude-plugin/plugin.json'
       - 'plugins/hermitd/scripts/**'
       - 'plugins/*/hooks/**'
+      - 'plugins/*/skills/*/SKILL.md'
+      - 'plugins/*/agents/*.md'
       - 'plugins/hermitd-dev/scripts/git-push-guard.ts'
       - 'plugins/hermitd-dev/scripts/worktree-boundary-guard.ts'
       - 'tests/cross-plugin/**'

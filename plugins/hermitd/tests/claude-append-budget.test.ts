@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { PLUGIN_ROOT } from './helpers/run';
-import { isModelInvocationDisabled } from './helpers/skill-frontmatter';
+import { frontmatterBlock, isModelInvocationDisabled } from './helpers/skill-frontmatter';
 
 const APPEND_PATH = path.join(PLUGIN_ROOT, 'prompts', 'resident.md');
 const CHANNEL_RESPONDER = path.join(PLUGIN_ROOT, 'skills', 'channel-responder', 'outbound.md');
@@ -232,8 +232,9 @@ describe('per-skill description tax (creep guard)', () => {
       // tax this guard prices. Counting them would block edits over bytes that
       // never reach a prompt.
       if (isModelInvocationDisabled(body)) continue;
-      const m = body.match(/^description:\s*(.*)$/m);
-      if (m) total += Buffer.byteLength(m[1], 'utf8');
+      // Parsed as YAML so a folded `description: >-` block counts its text, not `>-`.
+      const description = (Bun.YAML.parse(frontmatterBlock(body)) as { description?: unknown } | null)?.description;
+      if (typeof description === 'string') total += Buffer.byteLength(description, 'utf8');
     }
     // Current post-trim total ~7,586 B. Ceiling guards against re-bloating
     // descriptions (which are always-loaded and inherited by every subagent).

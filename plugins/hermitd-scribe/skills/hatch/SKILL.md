@@ -1,6 +1,7 @@
 ---
 name: hatch
-description: One-time setup for hermit-scribe: installs publication approval rules and registers the plugin version. Run once per project.
+description: >-
+  One-time setup for hermit-scribe: installs publication approval rules and registers the plugin version. Run once per project.
 disable-model-invocation: true
 ---
 
