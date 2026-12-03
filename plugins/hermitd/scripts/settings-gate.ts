@@ -750,17 +750,19 @@ const SHELL_EXPANDS = /[$`]/;
 // Split commands without treating separators inside quotes as shell syntax.
 const SHELL_COMMAND_PARTS = /(?:'[^']*'|"[^"]*"|\\[\s\S]|[^;&|\n])+/g;
 
-const CHANNEL_FILE_BYPASS_DENIAL = 'Channel access file changes from chat are refused in bypass mode; use a normal session or edit from the terminal.';
+const CHANNEL_FILE_BYPASS_DENIAL = 'Channel access and .env file changes from chat are refused in bypass mode; use a normal session or edit from the terminal.';
 
+/** Writes into a channel state folder or onto the project `.env`, which Docker reads at container creation. */
 function channelFileLabels(targets: string[], cwd: string, origin: () => RoutineOrigin, shell = true): string[] {
   // Edit/Write paths are literal; only a shell target can still expand.
   const literalTargets = targets.filter(target => target && !(shell && SHELL_EXPANDS.test(target)));
   if (!literalTargets.length) return [];
   const dir = hermitDir();
-  const channels = [...channelStateDirs(dir, readConfigRaw(dir))];
-  if (!channels.length) return [];
   const paths = literalTargets.map(target => resolvedTarget(target, cwd));
-  const labels = channels.flatMap(([name, folder]) => {
+  const projectEnv = resolvedTarget(path.join(path.dirname(dir), '.env'), cwd);
+  const channels = [...channelStateDirs(dir, readConfigRaw(dir))];
+  const labels = paths.includes(projectEnv) ? ['project .env'] : [];
+  labels.push(...channels.flatMap(([name, folder]) => {
     const root = resolvedTarget(folder, cwd);
     const prefix = root.endsWith(path.sep) ? root : root + path.sep;
     const inbox = path.join(root, 'inbox');
@@ -768,7 +770,7 @@ function channelFileLabels(targets: string[], cwd: string, origin: () => Routine
     return paths.some(target => (target === root || target.startsWith(prefix))
       && target !== inbox && !target.startsWith(inbox + path.sep))
       ? [`channel access files (${name})`] : [];
-  });
+  }));
   if (!labels.length) return [];
   const value = origin();
   return value.kind === 'terminal' && value.proven ? [] : labels;

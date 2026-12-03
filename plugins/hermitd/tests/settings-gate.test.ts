@@ -723,7 +723,7 @@ test('bypass mode denies chat edits of operator and native settings', async () =
   }
 });
 
-test('channel state writes ask on chat and unknown turns and are silent on typed turns', async () => {
+test('channel state and project .env writes ask on chat and unknown turns and are silent on typed turns', async () => {
   const dir = fixture({ channels: { discord: { state_dir: 'channel-state' }, custom: {} } });
   const folder = path.join(dir, 'channel-state');
   fs.mkdirSync(folder);
@@ -738,7 +738,7 @@ test('channel state writes ask on chat and unknown turns and are silent on typed
     type: 'user', origin: { kind: 'human' }, message: { content: 'change access' },
   }) + '\n');
   const reason = 'Hermit setting: channel access files (discord)';
-  const bypass = 'Channel access file changes from chat are refused in bypass mode; use a normal session or edit from the terminal.';
+  const bypass = 'Channel access and .env file changes from chat are refused in bypass mode; use a normal session or edit from the terminal.';
   async function check(tool: 'Edit' | 'Write' | 'Bash', input: any, expected = reason) {
     const base = JSON.parse(payload({ dir, tool, input }));
     const run = (transcript_path: string, permission_mode = 'default') =>
@@ -768,6 +768,18 @@ test('channel state writes ask on chat and unknown turns and are silent on typed
   }
   await check('Write', { file_path: '.claude.local/channels/custom/access.json' },
     'Hermit setting: channel access files (custom)');
+  const env = 'Hermit setting: project .env';
+  for (const tool of ['Edit', 'Write'] as const) await check(tool, { file_path: path.join(dir, '.env') }, env);
+  for (const command of ['echo KEY=x >> .env', 'echo KEY=x >.env', 'cp .env.example .env', 'tee -a .env', "sed -i 's/x/y/' .env"]) {
+    await check('Bash', { command }, env);
+  }
+  for (const [tool, input] of [
+    ['Write', { file_path: path.join(dir, '.env.example') }], ['Write', { file_path: path.join(dir, 'sub', '.env') }],
+    ['Bash', { command: 'echo x > .env.example' }], ['Bash', { command: 'cat .env.example > out.txt' }],
+  ] as const) {
+    const base = JSON.parse(payload({ dir, tool, input }));
+    expectSilent(await runGate(JSON.stringify({ ...base, transcript_path: channelTranscript }), dir));
+  }
   for (const command of [
     'printf x > alias/access.json',
     'cp fixture alias/.env',
@@ -784,6 +796,17 @@ test('channel state writes ask on chat and unknown turns and are silent on typed
     expectSilent(await runGate(JSON.stringify({ ...base, transcript_path: channelTranscript }), dir));
   }
 }, 60_000);
+
+test('project .env writes ask on unknown turns when no channel is configured', async () => {
+  const dir = fixture({});
+  for (const [tool, input] of [
+    ['Write', { file_path: path.join(dir, '.env') }], ['Bash', { command: 'echo KEY=x >> .env' }],
+  ] as const) {
+    const base = JSON.parse(payload({ dir, tool, input }));
+    const result = await runGate(JSON.stringify({ ...base, transcript_path: path.join(dir, 'missing.jsonl') }), dir);
+    expectAsk(result.stdout, 'Hermit setting: project .env');
+  }
+});
 
 describe('routine chat binding', () => {
   const ROUTINES = [
