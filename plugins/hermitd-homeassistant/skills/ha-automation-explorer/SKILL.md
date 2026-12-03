@@ -51,7 +51,7 @@ Invoked as `/hermitd-homeassistant:ha-automation-explorer <keyword>`.
 4. For each match, check `attributes.id`. If null (YAML-packaged automation, not retrievable via REST), note: "Config not retrievable — automation is YAML-packaged." Skip the config fetch for that entry.
 5. For each match with a numeric `id`, fetch its config:
    ```
-   ${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha get-automation-config <id>
+   ${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha get-automation-config <id>
    ```
 6. Explain the fetched YAML in plain language in the session language:
    - **Triggers**: what starts this automation (time, state change, event, etc.)

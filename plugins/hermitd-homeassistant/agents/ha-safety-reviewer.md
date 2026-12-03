@@ -31,7 +31,7 @@ Review YAML files in `.hermit/raw/` (named `automation-*.yaml` or `script-*.yaml
 
 ## How to Check
 
-- Run `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha policy-check <artifact_path>` for automated policy checking
+- Run `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha policy-check <artifact_path>` for automated policy checking
 - Read `src/policy.ts` for the sensitive domains and keywords list
 - Read `.hermit/raw/snapshot-ha-normalized-latest.json` for the entity inventory
 

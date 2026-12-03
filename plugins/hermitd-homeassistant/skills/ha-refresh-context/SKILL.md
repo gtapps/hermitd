@@ -13,7 +13,7 @@ allowed-tools:
 
 ## Steps
 
-1. Run `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha refresh-context`.
+1. Run `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha refresh-context`.
 2. Read the output JSON — note entity count and base_url_source.
 3. Read `.hermit/raw/snapshot-ha-normalized-latest.json` to understand what's in the house.
 4. Compare with the previous entity count (check your auto memory for a stored house profile).

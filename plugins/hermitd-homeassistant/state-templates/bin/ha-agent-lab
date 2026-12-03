@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Stable launcher for the hermitd-homeassistant CLI, installed at .hermit/bin/ha-agent-lab.
+# Commands stored in .hermit/ state (task checks) call this path because a plugin path
+# baked into them goes stale after a plugin update. It resolves the plugin root the
+# way core's hermitd-run does, then hands off to the plugin's scripts/ha-agent-lab.
+# Usage: .hermit/bin/ha-agent-lab <args...>
+set -euo pipefail
+
+_is_ha_root() {
+  [ -f "$1/.claude-plugin/plugin.json" ] && [ -x "$1/scripts/ha-agent-lab" ] || return 1
+  local n
+  n=$(grep -o '"name"[^,]*' "$1/.claude-plugin/plugin.json" 2>/dev/null | head -1 | cut -d'"' -f4)
+  [ "$n" = "hermitd-homeassistant" ]
+}
+
+PLUGIN_ROOT=""
+
+# 1. Env var (a --plugin-dir checkout), accepted only if it is this plugin's root.
+if [ -n "${HERMIT_HA_PLUGIN_ROOT:-}" ]; then
+  if _is_ha_root "$HERMIT_HA_PLUGIN_ROOT"; then
+    PLUGIN_ROOT="$HERMIT_HA_PLUGIN_ROOT"
+  else
+    echo "[hermit] HERMIT_HA_PLUGIN_ROOT does not point at hermitd-homeassistant; ignoring: $HERMIT_HA_PLUGIN_ROOT" >&2
+  fi
+fi
+
+# 2. Scan installed marketplaces; fail loud when more than one provides the plugin.
+if [ -z "$PLUGIN_ROOT" ]; then
+  shopt -s nullglob
+  matches=()
+  for d in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/marketplaces/*/plugins/*/; do
+    _is_ha_root "${d%/}" && matches+=("${d%/}")
+  done
+  if [ "${#matches[@]}" -gt 1 ]; then
+    echo "[hermit] Ambiguous hermitd-homeassistant install, multiple marketplaces provide it:" >&2
+    printf '[hermit]   %s\n' "${matches[@]}" >&2
+    echo "[hermit] Set HERMIT_HA_PLUGIN_ROOT to the one to use." >&2
+    exit 1
+  fi
+  [ "${#matches[@]}" -eq 1 ] && PLUGIN_ROOT="${matches[0]}"
+fi
+
+if [ -z "$PLUGIN_ROOT" ]; then
+  echo "[hermit] hermitd-homeassistant plugin not found. Install it, or set HERMIT_HA_PLUGIN_ROOT." >&2
+  exit 1
+fi
+
+exec "$PLUGIN_ROOT/scripts/ha-agent-lab" "$@"

@@ -18,7 +18,7 @@ Native fields only — no web fetch for breaking-change detail (keeps this check
 Run the update check via the CLI:
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha updates
+${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha updates
 ```
 
 The CLI:

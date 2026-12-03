@@ -24,7 +24,7 @@ allowed-tools:
 
 3. Run:
    ```
-   ${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha fetch-history \
+   ${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha fetch-history \
      --window-days 7 \
      --entities "device_tracker.*" "person.*" \
      --include-transitions

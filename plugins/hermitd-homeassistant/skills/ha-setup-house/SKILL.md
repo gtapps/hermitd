@@ -25,10 +25,10 @@ Guided build-out of your Home Assistant house structure. Each step runs existing
 Run all four in parallel and present a summary:
 
 ```
-${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha list-areas
-${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha list-entities --registry
-${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha list-devices
-${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha list-helpers
+${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha list-areas
+${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha list-entities --registry
+${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha list-devices
+${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha list-helpers
 ```
 
 Report:
@@ -43,7 +43,7 @@ Ask: "Which rooms or zones would you like to create? (e.g. Living Room, Kitchen,
 
 For each area the operator names:
 1. Check the `list-areas` output — skip if the area already exists (case-insensitive match on name).
-2. Preview the target, then run: `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha create-area "<name>"`
+2. Preview the target, then run: `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha create-area "<name>"`
 3. Handle the result:
    - `{"data",...}`: created; confirm to operator.
    - `{"status":"blocked","reason":"strict_mode"}`: `ha_safety_mode` is `strict`; explain and create a proposal via `/hermitd:proposal-create`.
@@ -58,7 +58,7 @@ From the unplaced entity list (step 1), ask the operator which entities to assig
 For each assignment:
 
 ```
-${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha set-entity-area <entity_id> --area <area_id>
+${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha set-entity-area <entity_id> --area <area_id>
 ```
 
 Use the `area_id` from the `list-areas` output, not the display name.
@@ -70,7 +70,7 @@ Handle success and policy refusal the same as step 2.
 From the unplaced device list (step 1), follow the same pattern:
 
 ```
-${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha set-device-area <device_id> --area <area_id>
+${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha set-device-area <device_id> --area <area_id>
 ```
 
 ### 5. Provision helpers
@@ -80,7 +80,7 @@ Ask: "Do you want to add any input helpers (toggles, counters, schedules, etc.)?
 For each helper:
 1. Run `ha list-helpers --type <type>` to check whether a similar helper already exists.
 2. Compose the JSON payload (minimum fields by type — same conventions as `ha-build-automation` step 3).
-3. Run: `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha create-helper <type> '<json>'`
+3. Run: `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha create-helper <type> '<json>'`
 
 Supported types: `input_boolean`, `input_number`, `input_text`, `input_select`, `input_datetime`, `timer`, `counter`, `schedule`.
 
@@ -96,7 +96,7 @@ For each automation:
 Run a context refresh so the entity snapshot reflects all changes:
 
 ```
-${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha refresh-context
+${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha refresh-context
 ```
 
 ### 8. Summary

@@ -9,7 +9,7 @@
 //     (config assertion runs before URL selection)
 //
 // _write_launcher is vestigial in the Python suite (command_prefix resolves
-// against the real plugin root, which always has bin/ha-agent-lab) — dropped.
+// against the real plugin root, which always has scripts/ha-agent-lab) — dropped.
 
 // Whole file runs serial: beforeEach/afterEach save/restore parent process.env
 // keys — global state per-test dirs cannot isolate under --concurrent.
@@ -81,13 +81,13 @@ test('boot status reports missing required setup', async () => {
   expect(fields).not.toContain('Language');
   expect(fields).toContain('HOMEASSISTANT_URL');
   expect(fields).toContain('HOMEASSISTANT_TOKEN');
-  expect(status.command_prefix.endsWith('/bin/ha-agent-lab')).toBe(true);
+  expect(status.command_prefix.endsWith('/scripts/ha-agent-lab')).toBe(true);
   expect(status.can_refresh_context).toBe(false);
 });
 
 test('command_prefix returns absolute plugin launcher', () => {
   const prefix = commandPrefix();
-  expect(prefix.endsWith('/bin/ha-agent-lab')).toBe(true);
+  expect(prefix.endsWith('/scripts/ha-agent-lab')).toBe(true);
   expect(isAbsolute(prefix)).toBe(true);
   expect(existsSync(prefix)).toBe(true);
 });
@@ -114,7 +114,7 @@ test('client reports exact missing configuration', () => {
   }
   expect(message).toContain('HOMEASSISTANT_URL');
   expect(message).toContain('HOMEASSISTANT_TOKEN');
-  expect(message).toContain('./bin/ha-agent-lab boot status --probe');
+  expect(message).toContain('./scripts/ha-agent-lab boot status --probe');
 });
 
 test('client distinguishes missing token from missing endpoint', () => {

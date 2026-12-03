@@ -21,7 +21,7 @@ A house-focused morning brief using live HA state and house artifacts. Designed 
 
 1. **Time & context**: Call `GetDateTime` for current time. Use the session language.
 
-2. **Fetch overnight history**: Run `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha fetch-history --window-days 1`. When it prints `{"error"}` (exit 1), pipe one line into `.hermit/bin/hermitd-run task note .hermit <id>` only inside an open record's turn (otherwise skip the note) (`history fetch failed: <error>`) and skip the `Overnight:` section entirely: no fallback wording in the brief. On success, read `.hermit/raw/snapshot-ha-history-1d-latest.json`.
+2. **Fetch overnight history**: Run `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha fetch-history --window-days 1`. When it prints `{"error"}` (exit 1), pipe one line into `.hermit/bin/hermitd-run task note .hermit <id>` only inside an open record's turn (otherwise skip the note) (`history fetch failed: <error>`) and skip the `Overnight:` section entirely: no fallback wording in the brief. On success, read `.hermit/raw/snapshot-ha-history-1d-latest.json`.
 
 3. **Live house snapshot** — Call `GetLiveContext`. Extract and organize:
    - Presence (who is home/away)
@@ -42,7 +42,7 @@ A house-focused morning brief using live HA state and house artifacts. Designed 
 
 7. **Overnight activity**: Read the latest HA pattern-analysis artifact, if present, and surface any alerts or notable overnight patterns alongside the history digest.
 
-8. **Pending updates**: Run `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha updates --digest`. It prints one JSON object and exits 0:
+8. **Pending updates**: Run `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha updates --digest`. It prints one JSON object and exits 0:
    - `status` is `skipped`: pipe one line into `.hermit/bin/hermitd-run task note .hermit <id>` only inside an open record's turn (otherwise skip the note) (`updates fetch failed: <detail>`) and omit the `Updates:` section entirely.
    - `total` is 0: omit the `Updates:` section entirely.
    - Otherwise: render the `Updates:` section, translating tier labels into the operator's language. `updates` holds the top updates in tier order, one `[tier] Title: installed → latest` line each (a null version renders as `?`); add `+ N more updates pending` when `more` is above 0 and `[hacs] N HACS updates pending` when `hacs_pending` is above 0.

@@ -7,14 +7,14 @@ A Home Assistant domain layer for `hermitd`: skills, subagents, a safety hook, a
 - `skills/ha-*/`: workflow skills (`/hermitd-homeassistant:ha-*`); `ha-house-status` checks live house state and `ha-refresh-context` refreshes snapshots. `skills/domain-brainstorm/` is operator-invoked only.
 - `agents/`: `ha-safety-reviewer`, `ha-automation-builder`, `ha-pattern-analyst`
 - `hooks/mcp-safety-gate.ts` + `hooks.json`: PreToolUse on `mcp__homeassistant__.*`, the whole server namespace; read-only tools are allow-listed inside the gate
-- `bin/ha-agent-lab` + `src/*.ts`: the CLI (REST client, WebSocket client, policy engine, simulation, apply). `src/policy.ts` is shared by the CLI and the hook.
+- `scripts/ha-agent-lab` + `src/*.ts`: the CLI (REST client, WebSocket client, policy engine, simulation, apply). `src/policy.ts` is shared by the CLI and the hook.
 - Permissions: native asks are installed by hatch via `scripts/native-permissions.ts`
 - `.claude-plugin/hermit-meta.json`: `required_core_version`, `requires`
 - `SAFETY.md`: the safety model; `docs/cli-reference.md`: command usage examples
 
 ## Rules
 
-- Never commit real HA URLs, tokens, or device inventories. Check credential state with `bin/ha-agent-lab boot status`, never `cat .env` or `echo $HOMEASSISTANT_TOKEN` (core's seeded rules deny `cat .env*`, and expanding a credential var puts the value in the transcript).
+- Never commit real HA URLs, tokens, or device inventories. Check credential state with `scripts/ha-agent-lab boot status`, never `cat .env` or `echo $HOMEASSISTANT_TOKEN` (core's seeded rules deny `cat .env*`, and expanding a credential var puts the value in the transcript).
 - Actuation of sensitive domains (`lock`, `alarm_control_panel`, security-related `cover`/`button`/`switch`) is gated by `ha_safety_mode` in `.hermit/config.json` (absent in valid config = `ask`). Under `strict`, never actuate autonomously; blocked work becomes a proposal. Under `ask`, the operator is prompted before any sensitive actuation, YAML apply or direct MCP call alike. Uncertain entities and new domains default to sensitive. Full model: `SAFETY.md`.
 - Use the hermit's `language` for replies. Write automation `alias` and `description` in that language unless a CLAUDE file instruction names another. Auto-memory holds Claude-derived house knowledge.
 - Prefer the CLI over ad-hoc reasoning when a helper exists.
@@ -22,11 +22,11 @@ A Home Assistant domain layer for `hermitd`: skills, subagents, a safety hook, a
 ## MCP vs CLI
 
 - **MCP server `homeassistant`**: read-only live ops by default (`GetLiveContext`, `GetDateTime`; HA 2026.9+ prefixes every tool with its integration domain, e.g. `homeassistant__GetLiveContext`, `llm__GetDateTime`). `Hass*` intent tools (`HassTurnOn`, `intent__HassTurnOn`, `light__HassLightSet`, ...) are hard-blocked unless `ha_assist_control_enabled: true` in `config.json` (set during hatch); when enabled, HA's own expose-to-Assist gate is the control boundary and the hook defers to it. The server name `homeassistant` is required: the hook matches on it.
-- **CLI `bin/ha-agent-lab`**: build and analysis operations: context refresh, YAML simulation, policy checks, apply, audits, structural writes (helpers, areas, registries, dashboards), `ha trigger-automation`. Invoke as `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha <command>`; `--help` and `src/cli.ts` are the command surface, `docs/cli-reference.md` has examples. Writes are gated by `ha_safety_mode` and Claude Code native approval.
+- **CLI `scripts/ha-agent-lab`**: build and analysis operations: context refresh, YAML simulation, policy checks, apply, audits, structural writes (helpers, areas, registries, dashboards), `ha trigger-automation`. Invoke as `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha <command>`; `--help` and `src/cli.ts` are the command surface, `docs/cli-reference.md` has examples. Writes are gated by `ha_safety_mode` and Claude Code native approval.
 
 ## HA API gotchas
 
-REST docs: https://developers.home-assistant.io/docs/api/rest/ ; WebSocket docs: https://developers.home-assistant.io/docs/api/websocket/ . Before changing endpoint usage, verify against upstream or probe a live instance with `./bin/ha-agent-lab ha probe <path>`; do not assume an endpoint exists.
+REST docs: https://developers.home-assistant.io/docs/api/rest/ ; WebSocket docs: https://developers.home-assistant.io/docs/api/websocket/ . Before changing endpoint usage, verify against upstream or probe a live instance with `./scripts/ha-agent-lab ha probe <path>`; do not assume an endpoint exists.
 
 - Automations have no bulk REST listing: enumerate via `/api/states` (filter `domain=automation`), then fetch each config from `/api/config/automation/config/{automation_id}`. YAML-packaged automations with a slug `id` carry it in state attributes and are retrievable the same way. The `config/automation/list` WebSocket command returns "Unknown command" on real instances.
 - `POST /api/config/{automation|script}/config/{id}` upserts; the URL `id` is what counts. An automation body `id` is ignored, but a script body must not carry one (HA's script schema rejects it) and script ids must be lowercase slugs. Returns `{"result":"ok"}`, or 403 when HA is in YAML config mode. `GET` reflects the change synchronously; no retry needed.
@@ -59,4 +59,4 @@ From the repo root, `bun run dev <target-project>`, hatch core, then `/hermitd-h
 - The safety hook fails closed: an MCP call whose target cannot be resolved to concrete entity IDs is blocked. Changes to `hooks/mcp-safety-gate.ts` or `src/policy.ts` must keep `tests/gate-corpus.test.ts` (golden byte-equivalence with the retired gate) and `tests/gate-fuzz.test.ts` (fail-closed property) green.
 - When using `tmpPath()` from `tests/helpers.ts`, register `afterAll(cleanupTmp)`. Cleanup after each test can delete fixtures still used by concurrent tests. Keep independent corpus and fuzz subprocess work asynchronous.
 
-Static `permissions.ask` rules cover structural writes through `bin/ha-agent-lab`, not the `bun <root>/src/cli.ts` development form. `cli-approval.ts` covers `call-service` and `restore-states` in both forms because their policy depends on the target entities.
+Static `permissions.ask` rules cover structural writes through `scripts/ha-agent-lab`, not the `bun <root>/src/cli.ts` development form. `cli-approval.ts` covers `call-service` and `restore-states` in both forms because their policy depends on the target entities.

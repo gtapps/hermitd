@@ -16,8 +16,8 @@ Violations listed in `.hermit/compiled/acknowledged-violations.md` (under `autom
 
 ## Steps
 
-1. Run `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha audit-automations`.
-2. Run `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha audit-scripts`.
+1. Run `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha audit-automations`.
+2. Run `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha audit-scripts`.
 3. Each command writes JSON + markdown artifacts under `.hermit/raw/audit-ha-safety-*` and `.hermit/raw/audit-ha-script-safety-*` and prints one JSON object: `date`, `domain`, `scanned`, `passed`, `violations` (each `alias`, `id`, `reasons`), and the counts `acknowledged`, `unmanaged` and `fetch_failures`.
 4. Render one block per command as below and join the two with a blank separator line. reflect --check-id ha-safety-audit --check hermitd-homeassistant:ha-safety-audit consumes the result as the scheduled check output.
 

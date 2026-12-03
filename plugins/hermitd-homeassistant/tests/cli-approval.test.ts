@@ -17,10 +17,10 @@ test('valid config defaults to ask; invalid config stays strict', () => {
 });
 test('service targeting reuses policy without a confirmation flag', async () => {
   const root = fixture();
-  const cmd = (entity: string) => `"/plugin/bin/ha-agent-lab" ha call-service homeassistant.turn_on --data '{"entity_id":"${entity}"}'`;
+  const cmd = (entity: string) => `"/plugin/scripts/ha-agent-lab" ha call-service homeassistant.turn_on --data '{"entity_id":"${entity}"}'`;
   expect((await decision(cmd('lock.front'), root, root))?.decision).toBe('ask');
   expect(await decision(cmd('light.room'), root, root)).toBeNull();
-  expect((await decision(`/plugin/bin/ha-agent-lab ha call-service homeassistant.turn_on --data '{"area_id":"room"}'`, root, root))?.decision).toBe('deny');
+  expect((await decision(`/plugin/scripts/ha-agent-lab ha call-service homeassistant.turn_on --data '{"area_id":"room"}'`, root, root))?.decision).toBe('deny');
   const strict = fixture('strict'); expect((await decision(cmd('lock.front'), strict, strict))?.decision).toBe('deny');
   expect(await decision('git status', root, root)).toBeNull();
   expect(await decision('echo ' + cmd('lock.front'), root, root)).toBeNull();
@@ -29,9 +29,9 @@ test('snapshot approval depends on entities and does not execute restoration', a
   const root = fixture();
   const file = join(root, 'snapshot.json');
   writeFileSync(file, JSON.stringify({ name: 'test', generated: 'now', entities: { 'lock.front': { state: 'locked', attributes: {} } } }));
-  expect((await decision(`/plugin/bin/ha-agent-lab ha restore-states "${file}"`, root, root))?.decision).toBe('ask');
+  expect((await decision(`/plugin/scripts/ha-agent-lab ha restore-states "${file}"`, root, root))?.decision).toBe('ask');
   writeFileSync(file, JSON.stringify({ name: 'test', generated: 'now', entities: { 'light.room': { state: 'on', attributes: {} } } }));
-  expect(await decision(`/plugin/bin/ha-agent-lab ha restore-states "${file}"`, root, root)).toBeNull();
+  expect(await decision(`/plugin/scripts/ha-agent-lab ha restore-states "${file}"`, root, root)).toBeNull();
 });
 
 test('wrapped service calls retain native approval and policy denials', async () => {
@@ -39,7 +39,7 @@ test('wrapped service calls retain native approval and policy denials', async ()
   const strict = fixture('strict');
   for (const executable of [
     'ha-agent-lab',
-    'FOO=bar /plugin/bin/ha-agent-lab',
+    'FOO=bar /plugin/scripts/ha-agent-lab',
     'FOO=bar bun /plugin/hermitd-homeassistant/src/cli.ts',
     'bun run /plugin/hermitd-homeassistant/src/cli.ts',
     'bun src/cli.ts',
@@ -49,8 +49,8 @@ test('wrapped service calls retain native approval and policy denials', async ()
     // ${CLAUDE_PLUGIN_ROOT} form never carries the plugin directory name.
     'bun ${CLAUDE_PLUGIN_ROOT}/src/cli.ts',
     // Line continuation and nested commands must not hide the invocation.
-    '/plugin/bin/ha-agent-lab \\\n ',
-    '( /plugin/bin/ha-agent-lab',
+    '/plugin/scripts/ha-agent-lab \\\n ',
+    '( /plugin/scripts/ha-agent-lab',
   ]) {
     const command = `${executable} ha call-service lock.lock --data '{"entity_id":"lock.front"}'`;
     expect((await decision(command, root, root))?.decision).toBe('ask');
@@ -72,8 +72,8 @@ test('snapshot decisions request approval and preserve denials', async () => {
 test('redirections preserve service approval and denial decisions', async () => {
   const root = fixture();
   const strict = fixture('strict');
-  const safe = '/plugin/bin/ha-agent-lab ha call-service homeassistant.reload_core_config';
-  const sensitive = `/plugin/bin/ha-agent-lab ha call-service lock.lock --data '{"entity_id":"lock.front"}'`;
+  const safe = '/plugin/scripts/ha-agent-lab ha call-service homeassistant.reload_core_config';
+  const sensitive = `/plugin/scripts/ha-agent-lab ha call-service lock.lock --data '{"entity_id":"lock.front"}'`;
   for (const redirection of [
     '> /tmp/result.json', '>/tmp/result.json', '>>/tmp/result.json',
     '2> /tmp/errors.log', '2>>/tmp/errors.log', '> /tmp/result.json 2>&1',
@@ -93,7 +93,7 @@ test('redirected snapshot restoration still requests approval', async () => {
   const root = fixture();
   const file = join(root, 'snapshot > original.json');
   writeFileSync(file, JSON.stringify({ entities: { 'lock.front': { state: 'locked', attributes: {} } } }));
-  expect((await decision(`/plugin/bin/ha-agent-lab ha restore-states "${file}" >/tmp/result.json`, root, root))?.decision).toBe('ask');
+  expect((await decision(`/plugin/scripts/ha-agent-lab ha restore-states "${file}" >/tmp/result.json`, root, root))?.decision).toBe('ask');
 });
 
 test('redirection tokenization preserves quoted arguments and rejects missing targets', () => {
@@ -108,7 +108,7 @@ test('redirection tokenization preserves quoted arguments and rejects missing ta
 test('update approval requires eligibility and never overrides a sensitive denial', async () => {
   for (const mode of ['ask', 'strict']) {
     const root = fixture(mode);
-    const command = `/plugin/bin/ha-agent-lab ha call-service update.install --data '{"entity_id":"update.core"}'`;
+    const command = `/plugin/scripts/ha-agent-lab ha call-service update.install --data '{"entity_id":"update.core"}'`;
     expect((await decision(command, root, root))?.decision).toBe('deny');
     writeFileSync(join(root, '.hermit/config.json'), JSON.stringify({ ha_safety_mode: mode, ha_update_auto_apply: true }));
     clearPolicyCaches();
@@ -122,5 +122,5 @@ test('malformed snapshot targets fail closed before restoration', async () => {
   const root = fixture();
   const file = join(root, 'invalid.json');
   writeFileSync(file, JSON.stringify({ entities: { '.lock': { state: 'locked' } } }));
-  await expect(decision(`/plugin/bin/ha-agent-lab ha restore-states "${file}"`, root, root)).rejects.toThrow('Unresolvable snapshot targets');
+  await expect(decision(`/plugin/scripts/ha-agent-lab ha restore-states "${file}"`, root, root)).rejects.toThrow('Unresolvable snapshot targets');
 });

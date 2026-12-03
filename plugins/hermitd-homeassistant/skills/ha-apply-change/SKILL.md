@@ -11,14 +11,14 @@ allowed-tools:
 
 ## Steps
 
-1. **Pre-check**: Run `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha policy-check <artifact_path>` to verify safety. Read the `decision` field in the JSON output:
+1. **Pre-check**: Run `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha policy-check <artifact_path>` to verify safety. Read the `decision` field in the JSON output:
    - `"deny"` (strict mode): stop and explain why. Create a proposal via `/hermitd:proposal-create`.
    - `"ask"` (ask mode): include the sensitive entities in the preview in step 2.
    - `"allow"`: proceed to step 2.
 
 2. **Preview**: Present the artifact, policy result, affected entities, and reload domain. A changed artifact or target requires a fresh preview.
 
-3. **Validate and apply**: Run `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha validate-apply <artifact_path> --reload automation` (or `script`).
+3. **Validate and apply**: Run `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha validate-apply <artifact_path> --reload automation` (or `script`).
    - This runs HA config check, **pushes the config to HA via REST**, then reloads the domain.
    - The artifact must include `id:` at the top level — if missing, the CLI derives an ID from the alias or filename and warns in the output. A derived ID drifts if the alias is renamed, creating a duplicate.
 

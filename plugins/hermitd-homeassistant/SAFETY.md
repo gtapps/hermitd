@@ -82,7 +82,7 @@ HA_EXTRA_SENSITIVE_DOMAINS=vacuum,media_player
 Before wiring anything to the policy, you can ask what it would decide:
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha policy-check <entity_id_or_yaml>
+${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha policy-check <entity_id_or_yaml>
 ```
 
 ## Reviewing Live Automations

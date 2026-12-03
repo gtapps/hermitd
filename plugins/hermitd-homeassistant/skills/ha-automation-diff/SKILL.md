@@ -16,7 +16,7 @@ It is read-only against Home Assistant: it enumerates automations, hashes each s
 
 ## Steps
 
-1. Run `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha automation-diff`.
+1. Run `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha automation-diff`.
 2. The command writes a JSON snapshot to `.hermit/raw/snapshot-ha-automations-latest.json` (the baseline for the next run) and a markdown findings artifact under `.hermit/raw/audit-ha-automation-diff-*`, and prints one JSON object: `date`, `tracked`, `changes` (each `change`, `name`, `id`, in display order) and the `untracked` count, or `{"status":"baseline","reason":"no_prior_snapshot","date","tracked"}` on the first run.
 3. Render the findings block below from it.
 

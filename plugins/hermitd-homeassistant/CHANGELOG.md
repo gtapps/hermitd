@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- Hatch installs `.hermit/bin/ha-agent-lab`, a stable launcher that task checks stored in `.hermit/` keep calling across plugin updates
+
+### Changed
+- The CLI launcher moved from `bin/ha-agent-lab` to `scripts/ha-agent-lab`, so claude.ai and Cowork accept the plugin. `ha-agent-lab` is no longer a bare command on the Bash tool's `PATH`; skills call it by plugin path.
+
+### Upgrade Instructions
+1. From the consumer project root, run `install -m 755 "<ha-plugin-root>/state-templates/bin/ha-agent-lab" .hermit/bin/ha-agent-lab`, where `<ha-plugin-root>` is the `install_path` the upgrade plan reports for `hermitd-homeassistant` (not core's root). Then run `.hermit/bin/ha-agent-lab boot status` and report whether it printed JSON.
+2. Run `.hermit/bin/hermitd-run task list .hermit --open --json --with-check` and select each record whose `check` calls a bare `ha-agent-lab` (one not already preceded by `.hermit/bin/`). If none, skip this step. Otherwise defer to the operator through evolve's step 10 and ask once: those checks can no longer find the CLI, so the tasks would never close on their own. Replacing a check on a proposal starts its consent again. Offer **Update the checks** / **Leave them**. On **Update the checks**, for each record run `.hermit/bin/hermitd-run task note .hermit <id> --check '<check>'` with every bare `ha-agent-lab` in the old check replaced by `.hermit/bin/ha-agent-lab` and nothing else changed, and report each updated id. On **Leave them**, change nothing and report that those tasks need closing by hand.
+
+**Leftover check:** The operator's own files may still run `ha-agent-lab` as a bare command, which the Bash tool no longer finds. Find those invocations, ask once before changing anything, and replace each with `.hermit/bin/ha-agent-lab`.
+
 ## [0.4.29] - 2026-11-18
 
 ### Changed
