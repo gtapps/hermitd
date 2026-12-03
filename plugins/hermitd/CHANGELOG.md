@@ -8,10 +8,10 @@
 - `browser.options` passes agent-browser config keys such as `proxy`, `idleTimeout` and `userAgent`; keys the agent sets are refused.
 - `browser.default_args` turns off the agent's anti-detection, WebGL and matched user-agent flags.
 - `browser.unsafe` lists explicit opt-ins for extension, web-security and certificate settings; `/hermitd:hermit-settings browser-options` edits it.
-- A config watch whose command keeps failing for an hour with no healthy run is disabled with `suspended_at` instead of restarting forever, until the watch is re-enabled; `suspend_on_failure: false` on the watch entry opts out.
 
 ### Changed
 
+- A config watch whose command keeps exiting reports `WATCH_MONITOR_ERROR` once per failure episode instead of every hour, and keeps restarting with backoff so it resumes when its source returns.
 - Managed browser pins agent-browser 0.45.0.
 - The agent's browser ignores every inherited `AGENT_BROWSER_*` environment variable and agent-browser's own config files; only `browser.*` settings reach it.
 - `browser.executable_path` also applies to anonymous Chrome sessions.
