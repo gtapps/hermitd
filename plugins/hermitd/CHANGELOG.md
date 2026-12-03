@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- The `browser` skill description is strict YAML, so strict frontmatter parsers no longer reject it.
+
 ## [1.4.47] - 2026-12-03
 
 ### Added
