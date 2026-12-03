@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- The connector's trusted server stores files the agent sends and serves each at a download link that expires 24 hours after delivery.
+
 ## [1.4.47] - 2026-12-03
 
 ### Added

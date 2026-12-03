@@ -56,12 +56,13 @@ function channel(env: Record<string, string>, asChannel = true) {
   return { proc: proc as Proc, write, next, request, init };
 }
 
-function standIn() {
+function standIn(withFiles = true) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'connector-chan-'));
   dirs.push(dir);
   const sock = path.join(dir, 'connector.sock');
   const polls: URLSearchParams[] = [];
   const posted: any[] = [];
+  const uploads: { chat: string | null; name: string | null; type: string | null; bytes: Uint8Array }[] = [];
   let queue: object[] = [{ id: 7, chat_id: 'c-g1', message_id: 'e-7', user_id: 'g1', user: 'Ana', ts: '2026-11-18T10:00:00.000Z', via: 'claude_app', text: 'hello agent' }];
   const server = Bun.serve({
     unix: sock,
@@ -73,11 +74,15 @@ function standIn() {
         if (!events.length) await Bun.sleep(200);
         return Response.json({ events });
       }
+      if (url.pathname === '/files' && withFiles) {
+        uploads.push({ chat: req.headers.get('x-chat-id'), name: req.headers.get('x-file-name'), type: req.headers.get('content-type'), bytes: new Uint8Array(await req.arrayBuffer()) });
+        return Response.json({ file_id: `f${uploads.length}` });
+      }
       if (url.pathname === '/replies') { posted.push(await req.json()); return Response.json({ status: 'sent' }); }
       return new Response('Not found', { status: 404 });
     },
   });
-  return { sock, polls, posted, stop: () => server.stop(true) };
+  return { dir, sock, polls, posted, uploads, stop: () => server.stop(true) };
 }
 
 describe('channel server', () => {
@@ -93,6 +98,8 @@ describe('channel server', () => {
       expect((await c.request('server/discover')).error.code).toBe(-32601);
       const tools = await c.request('tools/list');
       expect(tools.result.tools.map((t: any) => t.name)).toEqual(['reply']);
+      expect(tools.result.tools[0].inputSchema.properties.files).toMatchObject({ type: 'array', items: { type: 'string' } });
+      expect(init.result.instructions).toContain('reply accepts file paths');
     } finally { c.proc.kill(); }
   });
 
@@ -121,6 +128,57 @@ describe('channel server', () => {
       const later = s.polls.at(-1)!;
       expect(later.get('after')).toBe('7');
       expect(new Set(s.polls.map(p => p.get('instance'))).size).toBe(1);
+    } finally { c.proc.kill(); s.stop(); }
+  });
+
+  test('reply uploads each file over the socket, then posts the reply with their ids', async () => {
+    const s = standIn();
+    const c = channel({ HERMIT_CONNECTOR_SOCKET: s.sock });
+    try {
+      await c.init();
+      const pdf = path.join(s.dir, 'report one.pdf');
+      const png = path.join(s.dir, 'chart.png');
+      fs.writeFileSync(pdf, '%PDF-1.4 test');
+      fs.writeFileSync(png, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+      const r = await c.request('tools/call', { name: 'reply', arguments: { chat_id: 'c-g1', text: 'Here.', files: [pdf, png] } });
+      expect(r.result).toEqual({ content: [{ type: 'text', text: 'sent' }] });
+      expect(s.uploads.map(u => [u.chat, u.name, u.type])).toEqual([['c-g1', 'report%20one.pdf', 'application/pdf'], ['c-g1', 'chart.png', 'image/png']]);
+      expect(Buffer.from(s.uploads[0].bytes).toString()).toBe('%PDF-1.4 test');
+      expect(s.posted).toEqual([{ chat_id: 'c-g1', text: 'Here.', files: ['f1', 'f2'] }]);
+    } finally { c.proc.kill(); s.stop(); }
+  });
+
+  test('reply refuses a relative path, an oversize file and an 11th file before posting anything', async () => {
+    const s = standIn();
+    const c = channel({ HERMIT_CONNECTOR_SOCKET: s.sock });
+    try {
+      await c.init();
+      const small = path.join(s.dir, 'a.txt');
+      const big = path.join(s.dir, 'big.bin');
+      fs.writeFileSync(small, 'a');
+      fs.writeFileSync(big, '');
+      fs.truncateSync(big, 25 * 1024 * 1024 + 1);
+      const send = (files: unknown) => c.request('tools/call', { name: 'reply', arguments: { chat_id: 'c-g1', text: 'x', files } });
+      for (const [files, says] of [[['a.txt'], 'absolute'], [[big], '25MB'], [Array(11).fill(small), 'at most 10'], [[path.join(s.dir, 'gone')], 'readable']] as const) {
+        const r = await send(files);
+        expect(r.result.isError).toBe(true);
+        expect(r.result.content[0].text).toContain(says);
+      }
+      expect(s.uploads).toHaveLength(0);
+      expect(s.posted).toHaveLength(0);
+    } finally { c.proc.kill(); s.stop(); }
+  });
+
+  test('an older trusted server without the files route asks for a core update', async () => {
+    const s = standIn(false);
+    const c = channel({ HERMIT_CONNECTOR_SOCKET: s.sock });
+    try {
+      await c.init();
+      const file = path.join(s.dir, 'a.txt');
+      fs.writeFileSync(file, 'a');
+      const r = await c.request('tools/call', { name: 'reply', arguments: { chat_id: 'c-g1', text: 'x', files: [file] } });
+      expect(r.result).toEqual({ content: [{ type: 'text', text: 'Not sent: the connector server needs a core update.' }], isError: true });
+      expect(s.posted).toHaveLength(0);
     } finally { c.proc.kill(); s.stop(); }
   });
 

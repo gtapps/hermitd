@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `reply` takes `files`, absolute paths the person receives as download links.
+
 ## [0.0.5] - 2026-11-28
 
 ### Upgrade Instructions

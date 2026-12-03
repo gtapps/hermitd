@@ -43,6 +43,7 @@ Another app can connect only once its sign-in callback address is added to the t
 - A separate chat is not a private agent. Every person talks to the same session, which holds all its chats, its memory and the operator profile it loads, and uses the same tool accounts. The agent can repeat any of it to any paired person. People who must not see each other's work, or yours, need separate agents.
 - A pairing is not a verified app account: it is whoever completed the sign-in page with the code you approved.
 - Replies are an outbound path to every paired person.
+- A file the agent sends is a link that works for anyone holding it until it expires, 24 hours after the person's app receives it. The file is removed then, or when the person is revoked. Each file can be up to 25 MB, with 10 files per reply.
 - The words reaching the agent are written by the assistant in the person's app, which may also read web pages and mail. Member authority caps what such a turn can do; it does not prevent one.
 - A tool result is the agent's new messages in that chat, not a guaranteed answer to the last thing said. Voice mode may paraphrase a long message.
 - A message sent just before an agent restart may be lost; the person is told and decides whether to repeat it.
@@ -56,4 +57,4 @@ To let other tools observe or wake the agent rather than talk to it, see the [ex
 
 ## What the agent sees
 
-One `<channel source="connector">` event per message, with `chat_id` (one per paired person), `message_id`, `user_id`, `user` (the pairing name), `ts` and `via`. The agent answers with the `reply` tool, which returns `sent` when the person is waiting and `queued` otherwise. Admission is the pairing on the host; there is no credential to set up in the agent.
+One `<channel source="connector">` event per message, with `chat_id` (one per paired person), `message_id`, `user_id`, `user` (the pairing name), `ts` and `via`. The agent answers with the `reply` tool, which returns `sent` when the person is waiting and `queued` otherwise. Its `files` takes absolute paths; the trusted server stores each file and the person receives a download link under the reply. Admission is the pairing on the host; there is no credential to set up in the agent.

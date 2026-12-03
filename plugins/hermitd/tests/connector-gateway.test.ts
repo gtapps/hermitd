@@ -365,3 +365,106 @@ describe('messages', () => {
     expect(await status(env)).toMatchObject({ ok: true, grants: 0 });
   });
 });
+
+describe('files', () => {
+  const upload = (env: Env, grant: string, body: string | Uint8Array, name = 'report.pdf', type = 'application/pdf') =>
+    env.sock('/files', { method: 'POST', headers: { 'x-chat-id': `c-${grant}`, 'x-file-name': encodeURIComponent(name), 'content-type': type }, body });
+  const fileId = async (res: Response) => { expect(res.status).toBe(200); return (await res.json() as any).file_id as string; };
+  const replyWith = (env: Env, grant: string, files: string[]) =>
+    env.sock('/replies', { method: 'POST', body: JSON.stringify({ chat_id: `c-${grant}`, text: 'Here you go.', files }) });
+  const links = (text: string) => [...text.matchAll(/File: (.+) https:\/\/agent\.example\.com\/files\/(\S+) \(link works until ([^)]+)\)/g)]
+    .map(m => ({ name: m[1], token: m[2], until: m[3] }));
+  const stored = (env: Env) => fs.readdirSync(path.join(env.store, 'data/files'));
+
+  test('an uploaded file reaches the person as a link that downloads the exact bytes', async () => {
+    const env = setup();
+    const p = await pair(env, 'Ana');
+    const bytes = randomBytes(5000);
+    const id = await fileId(await upload(env, p.grant, bytes, 'my report.pdf'));
+    const second = await fileId(await upload(env, p.grant, 'png', 'chart.png', 'image/png'));
+    expect(stored(env).sort()).toEqual([id, second].sort());
+    expect((await replyWith(env, p.grant, [id, second])).status).toBe(200);
+    const text = await call(env, p.access, 'agent_replies', { wait_seconds: 0 });
+    expect(text).toContain('Here you go.');
+    expect(links(text).map(l => l.name)).toEqual(['my report.pdf', 'chart.png']);
+    const [link] = links(text);
+    const res = await env.http(`/files/${link.token}`);
+    expect(res.status).toBe(200);
+    expect(Buffer.from(await res.arrayBuffer()).equals(bytes)).toBe(true);
+    expect(res.headers.get('content-type')).toBe('application/pdf');
+    expect(res.headers.get('content-disposition')).toBe("attachment; filename*=UTF-8''my%20report.pdf");
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('content-security-policy')).toBe('sandbox');
+    const head = await env.http(`/files/${link.token}`, { method: 'HEAD' });
+    expect(head.status).toBe(200);
+    expect(head.headers.get('content-length')).toBe('5000');
+    expect((await env.http(`/files/${link.token}`)).status).toBe(200); // reusable until expiry
+    expect((await env.http(`/files/${b64url(randomBytes(32))}`)).status).toBe(404);
+  });
+
+  test('the link is minted on delivery and lasts 24 hours from then', async () => {
+    const env = setup();
+    const p = await pair(env, 'Ana');
+    const id = await fileId(await upload(env, p.grant, 'x'));
+    await replyWith(env, p.grant, [id]);
+    {
+      using db = new Database(path.join(env.store, 'data/connector.db'));
+      expect(db.query('SELECT link_hash, expires_at FROM files').get()).toEqual({ link_hash: null, expires_at: null });
+    }
+    env.clock.t += 2 * 86400;
+    const delivered = env.clock.t;
+    const tok = await env.http('/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: p.refresh, client_id: p.client }) });
+    const access = (await tok.json() as any).access_token;
+    const [link] = links(await call(env, access, 'agent_replies', { wait_seconds: 0 }));
+    expect(link.until).toBe(new Date((delivered + 86400) * 1000).toISOString());
+    env.clock.t = delivered + 86399;
+    expect((await env.http(`/files/${link.token}`)).status).toBe(200);
+    env.clock.t = delivered + 86400;
+    expect((await env.http(`/files/${link.token}`)).status).toBe(404);
+    env.gw.sweep();
+    expect(stored(env)).toEqual([]);
+  });
+
+  test('revoke and the sweep of orphan uploads delete the files', async () => {
+    const env = setup();
+    const a = await pair(env, 'Ana');
+    const b = await pair(env, 'Bo');
+    const id = await fileId(await upload(env, a.grant, 'x'));
+    await replyWith(env, a.grant, [id]);
+    const [link] = links(await call(env, a.access, 'agent_replies', { wait_seconds: 0 }));
+    await fileId(await upload(env, b.grant, 'orphan'));
+    expect(stored(env)).toHaveLength(2);
+    await adminRequest(env.store, { kind: 'revoke', id: a.grant });
+    expect((await env.http(`/files/${link.token}`)).status).toBe(404);
+    expect(stored(env)).toHaveLength(1);
+    env.clock.t += 3601;
+    env.gw.sweep();
+    expect(stored(env)).toEqual([]);
+  });
+
+  test('refusals: oversize, storage full, another person\'s file, too many files, the public listener', async () => {
+    const env = setup();
+    const a = await pair(env, 'Ana');
+    const b = await pair(env, 'Bo');
+    const big = await upload(env, a.grant, new Uint8Array(25 * 1024 * 1024 + 1));
+    expect(big.status).toBe(413);
+    expect(stored(env)).toEqual([]);
+    {
+      using db = new Database(path.join(env.store, 'data/connector.db'));
+      db.run("INSERT INTO files (id, grant_id, name, type, size, created_at) VALUES ('seed', ?, 'seed', 'text/plain', ?, ?)", [a.grant, 250 * 1024 * 1024, env.clock.t]);
+    }
+    const full = await upload(env, a.grant, 'x');
+    expect(full.status).toBe(507);
+    expect(await full.json()).toEqual({ error: 'storage_full' });
+    const bobs = await fileId(await upload(env, b.grant, 'x'));
+    const res = await replyWith(env, a.grant, [bobs]);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'unknown_file' });
+    expect((await replyWith(env, b.grant, Array(11).fill(bobs))).status).toBe(400);
+    expect((await upload(env, 'gnope', 'x')).status).toBe(404);
+    expect((await env.http('/files', { method: 'POST', body: 'x' })).status).toBe(404);
+    // A refused reply queues nothing and leaves the file free for the next one.
+    expect(await call(env, a.access, 'agent_replies', { wait_seconds: 0 })).toContain('Nothing from the agent yet');
+    expect((await replyWith(env, b.grant, [bobs])).status).toBe(200);
+  });
+});
