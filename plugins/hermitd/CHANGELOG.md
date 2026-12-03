@@ -5,6 +5,8 @@
 ### Fixed
 - The `browser` skill description is strict YAML, so strict frontmatter parsers no longer reject it.
 
+- Writes to the project `.env` from a chat or unattended turn, through Edit, Write or a recognized shell redirect, `cp`, `mv`, `tee` or `sed -i`, ask for approval like channel state files, and are refused on those turns in bypass mode.
+
 ## [1.4.47] - 2026-12-03
 
 ### Added
