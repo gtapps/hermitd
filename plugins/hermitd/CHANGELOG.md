@@ -16,7 +16,7 @@
 - The agent's browser ignores every inherited `AGENT_BROWSER_*` environment variable and agent-browser's own config files; only `browser.*` settings reach it.
 - `browser.executable_path` also applies to anonymous Chrome sessions.
 - A per-command `--engine` is refused unless it is `chrome` or the configured engine.
-- Nightly dream catches up in one run up to `knowledge.dream_max_budget_usd` (default $5, API-equivalent), estimated from what recent runs cost; evidence over the budget waits for the next night, and the agent says once when it is more than a week behind.
+- Nightly dream catches up in one run up to `knowledge.dream_max_budget_usd` (default $5, API-equivalent), estimated from what recent runs cost; evidence over the budget waits for the next night, and the maintainer is told once when it is more than a week behind (in Findings on a non-technical install).
 - The agent's name and the operator profile are part of the session context, including after compaction.
 - Changing `agent_name` asks for approval, like other identity settings.
 - A heartbeat checklist line that reads like an instruction to the agent is set aside instead of suspending the whole checklist; the other checks keep running, the agent tells the operator once in plain language, and a yes puts the line back.

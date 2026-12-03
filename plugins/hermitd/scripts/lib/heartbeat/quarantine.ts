@@ -9,7 +9,7 @@
 // and closes the record. A declined decision leaves the line quarantined, and the
 // same text written again is removed without a second notice. A removed line with
 // no question yet is reported again on every tick until the question exists, so a
-// lost announcing turn cannot leave the line gone unannounced.
+// turn lost before it opens the question cannot leave the line gone unannounced.
 
 import fs from 'node:fs';
 import path from 'node:path';
