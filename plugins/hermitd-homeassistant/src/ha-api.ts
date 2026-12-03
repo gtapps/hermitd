@@ -65,7 +65,7 @@ function assertHaConfigured(config: AppConfig): void {
   if (missing.length > 0) {
     throw new HomeAssistantError(
       `Missing Home Assistant configuration: ${missing.join(', ')}. ` +
-        'Run `./bin/ha-agent-lab boot status --probe` and persist the missing values.',
+        'Run `./scripts/ha-agent-lab boot status --probe` and persist the missing values.',
     );
   }
 }

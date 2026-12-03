@@ -134,14 +134,14 @@ hermitd-homeassistant (this plugin)
   ├── skills/             HA workflow skills
   ├── agents/             HA subagents (safety-reviewer, automation-builder, pattern-analyst)
   ├── hooks/              mcp-safety-gate.ts + hooks.json
-  ├── bin/ha-agent-lab    CLI launcher (runs src/cli.ts with bun)
+  ├── scripts/ha-agent-lab CLI launcher (runs src/cli.ts with bun)
   ├── src/*.ts            TypeScript modules (REST client, policy, simulation, apply, history, silence)
 
 hermitd (core, required ≥ 1.4.28)
   └── Session lifecycle, proposals, reflect, memory, cost tracking
 ```
 
-**MCP vs CLI.** MCP handles live ops — light/cover/fan control, live context queries. The CLI (`bin/ha-agent-lab`) handles bulk and structural work — context refresh, YAML simulation, policy checks, audits, apply, plus dashboards, scenes, helpers, areas/floors/labels, blueprints, backups, energy prefs, core config, config-entry reloads, and the render/check/log dev-maintain loop. See [CLAUDE.md](CLAUDE.md#cli-commands) for the full command list.
+**MCP vs CLI.** MCP handles live ops — light/cover/fan control, live context queries. The CLI (`scripts/ha-agent-lab`) handles bulk and structural work — context refresh, YAML simulation, policy checks, audits, apply, plus dashboards, scenes, helpers, areas/floors/labels, blueprints, backups, energy prefs, core config, config-entry reloads, and the render/check/log dev-maintain loop. See [CLAUDE.md](CLAUDE.md#cli-commands) for the full command list.
 
 ---
 

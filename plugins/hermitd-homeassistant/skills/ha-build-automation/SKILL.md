@@ -31,7 +31,7 @@ allowed-tools:
 
 3. **Provision missing helpers**:
    - Scan the drafted YAML for helper entity IDs (`input_boolean.*`, `input_number.*`, `input_text.*`, `input_select.*`, `input_datetime.*`, `timer.*`, `counter.*`, `schedule.*`) that are absent from the entity inventory snapshot. If none are absent, skip to step 4.
-   - For each distinct helper type among the absent helpers, run `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha list-helpers --type <type>` once to check whether any absent helper of that type already exists under a different `entity_id`. If found, reference that entity instead.
+   - For each distinct helper type among the absent helpers, run `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha list-helpers --type <type>` once to check whether any absent helper of that type already exists under a different `entity_id`. If found, reference that entity instead.
    - For each helper that genuinely needs to be created, compose the JSON payload. Minimum required fields by type:
      - `input_boolean` / `input_text`: `{"name": "Friendly Name"}`
      - `input_number`: `{"name": "...", "min": <N>, "max": <N>}` (optional: `step`, `initial`, `mode`)
@@ -40,15 +40,15 @@ allowed-tools:
      - `timer`: `{"name": "...", "duration": "HH:MM:SS"}`
      - `counter`: `{"name": "...", "initial": 0, "step": 1}`
      - `schedule`: `{"name": "..."}` with weekday blocks — run `ha list-helpers --type schedule` to inspect the schema of any existing helper; if none exists, check the HA schedule integration docs for the required block format.
-   - Preview the helper, then run `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha create-helper <type> '<json>'` and handle the result:
+   - Preview the helper, then run `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha create-helper <type> '<json>'` and handle the result:
      - `{"status":"blocked","reason":"strict_mode"}`: `ha_safety_mode` is `strict`; explain the boundary and create a proposal via `/hermitd:proposal-create`. Do not retry the denied operation. Continue to validation so the operator sees which entities are still missing.
      - `{"data",...}`: helper created; continue.
      - `{"error":...}`: surface the error to the operator.
-   - If any helpers were created, run `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha refresh-context --incremental` to update the snapshot before validation.
+   - If any helpers were created, run `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha refresh-context --incremental` to update the snapshot before validation.
 
 4. **Validate**:
-   - Run `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha simulate <path>` to check entity references and policy. It prints `OK`, or `{"status":"invalid",...}` listing `missing_entities` and `blocked_reasons`.
-   - Run `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha policy-check <path>` for a safety assessment.
+   - Run `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha simulate <path>` to check entity references and policy. It prints `OK`, or `{"status":"invalid",...}` listing `missing_entities` and `blocked_reasons`.
+   - Run `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha policy-check <path>` for a safety assessment.
 
 5. **Handle results**:
    - `decision: "allow"`; valid and safe: offer to apply via `/hermitd-homeassistant:ha-apply-change`.

@@ -15,7 +15,7 @@ Make changes reversible: capture an entity set's current state before testing a 
 ## Capture (read-only)
 
 ```
-${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha snapshot-states --name <label> [--domains light,cover,climate,switch] [--entities <id> ...]
+${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha snapshot-states --name <label> [--domains light,cover,climate,switch] [--entities <id> ...]
 ```
 
 - `--name` labels the snapshot (default `snapshot`); it becomes part of the artifact filename.
@@ -26,7 +26,7 @@ ${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha snapshot-states --name <label> [--doma
 ## Restore (actuation — gated)
 
 ```
-${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha restore-states <artifact>
+${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha restore-states <artifact>
 ```
 
 Restore is the plugin's one direct device-actuation path, so it runs through the same `ha_safety_mode` policy as every other actuation:

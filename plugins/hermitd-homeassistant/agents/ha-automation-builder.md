@@ -45,8 +45,8 @@ Build YAML automations and scripts that are safe, well-structured, and follow pr
 2. Read `.hermit/raw/snapshot-ha-normalized-latest.json` for available entities and services
 3. Optionally call `GetLiveContext` for current device states
 4. Draft the YAML in `.hermit/raw/automation-<id>.yaml`
-5. Run `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha simulate <path>` to validate
-6. Run `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha policy-check <path>` for safety check
+5. Run `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha simulate <path>` to validate
+6. Run `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha policy-check <path>` for safety check
 7. Iterate until simulation passes and policy is clear
 
 ## Safety

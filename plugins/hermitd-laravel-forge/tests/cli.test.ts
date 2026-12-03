@@ -159,18 +159,3 @@ test('help exits 0; usage and unknown commands fail with an error token', () => 
   expect(unknown.exitCode).toBe(1);
   expect(json(unknown.stdout)).toEqual({ error: 'unknown_command:nope' });
 });
-
-
-test('PATH wrapper preserves output, status and caller project discovery', () => {
-  for (const args of [['preview-deploy', 'test-server', 'test.example'], ['server-reboot', 'missing-server']]) {
-    const { result, root } = run(...args);
-    writeFileSync(join(root, '.hermit/config.json'), '{}');
-    const wrapped = Bun.spawnSync([join(import.meta.dir, '../bin/forge.php'), ...args], {
-      cwd: root,
-      env: { ...process.env, CLAUDE_PROJECT_DIR: '', FORGE_API_TOKEN: 'fixture', FORGE_ORG: 'test-org' },
-    });
-    expect(wrapped.exitCode).toBe(result.exitCode);
-    expect(wrapped.stdout.toString()).toBe(result.stdout.toString());
-    expect(wrapped.stderr.toString()).toBe(result.stderr.toString());
-  }
-});

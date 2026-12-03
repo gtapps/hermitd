@@ -41,7 +41,7 @@ export interface BootStatus {
 }
 
 export function commandPrefix(): string {
-  const launcher = join(PLUGIN_ROOT, 'bin', 'ha-agent-lab');
+  const launcher = join(PLUGIN_ROOT, 'scripts', 'ha-agent-lab');
   if (existsSync(launcher)) return launcher;
   return `bun ${join(PLUGIN_ROOT, 'src', 'cli.ts')}`;
 }

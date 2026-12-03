@@ -32,7 +32,7 @@ Check whether `.hermit/config.json` exists.
 
 ### 2. Verify .env
 
-Run `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab boot status` and inspect the JSON output.
+Run `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab boot status` and inspect the JSON output.
 
 > **Important**: do NOT use `grep`, `cat`, or `echo` on `.env` — the deny-pattern hook blocks any Bash command whose arguments contain the literal string `TOKEN`. Always use the CLI to check credential state.
 
@@ -58,7 +58,7 @@ Do not collect or store the token — it stays in `.env` only.
 
 The CLI runs on bun, which the core hermit requirement guarantees — no runtime deps to install.
 
-Run `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab boot status` (read-only, no `--probe`) to confirm the launcher resolves correctly. If it fails with "bun not found", stop and tell the user to install bun (https://bun.sh) — it is required by `hermitd` core.
+Run `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab boot status` (read-only, no `--probe`) to confirm the launcher resolves correctly. If it fails with "bun not found", stop and tell the user to install bun (https://bun.sh) — it is required by `hermitd` core.
 
 ### 4. Home Assistant MCP Server setup
 
@@ -73,7 +73,7 @@ Reference: https://www.home-assistant.io/integrations/mcp_server/
 Run:
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab boot mcp-config
+${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab boot mcp-config
 ```
 
 It writes the `homeassistant` entry from `.env` itself, so the token never enters the conversation. Do not Read `.env` or write this entry by hand. It prints JSON with no secret:
@@ -114,7 +114,11 @@ Tell the user: **restart Claude Code** in this project directory. On first use, 
 
 ### 5. Verify CLI (full probe)
 
-Run `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab boot status --probe` and present the result. If it fails:
+Copy `${CLAUDE_PLUGIN_ROOT}/state-templates/bin/ha-agent-lab` to `.hermit/bin/ha-agent-lab`, replacing any existing copy, and make it executable. Commands stored in `.hermit/` state, such as task checks, call this stable path because a plugin path stops resolving after a plugin update.
+
+Run `.hermit/bin/ha-agent-lab boot status --probe` and present the result. If it fails:
+
+- `plugin not found` or `Ambiguous` → relay the message; with a `--plugin-dir` checkout, set `HERMIT_HA_PLUGIN_ROOT` to it.
 
 - bun not found → tell the user to install bun (https://bun.sh), then re-run this check.
 - Connection refused → check `HOMEASSISTANT_LOCAL_URL` in `.env`.
@@ -237,7 +241,7 @@ Summarize:
 ```
 hatch complete
   ✓  .env verified (user-managed)
-  ✓  CLI: bin/ha-agent-lab boot status --probe → OK / FAILED
+  ✓  CLI: .hermit/bin/ha-agent-lab boot status --probe → OK / FAILED
   ✓  .mcp.json: homeassistant entry written / already present
   ✓  config.json stamped v<version>
   ✓  Routines registered under hermitd-homeassistant: daily-ha-context, morning-brief, evening-brief, ha-patterns, ha-safety-audit, ha-integration-health, ha-update-check

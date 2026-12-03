@@ -76,7 +76,7 @@ export function loadInventory(root: string, inventoryPath: string | null = null)
   const path = inventoryPath || normalizedContextPath(root);
   if (!existsSync(path)) {
     throw new Error(
-      `Normalized inventory not found at ${path}. Run \`./bin/ha-agent-lab ha refresh-context\` first.`,
+      `Normalized inventory not found at ${path}. Run \`./scripts/ha-agent-lab ha refresh-context\` first.`,
     );
   }
   return JSON.parse(readFileSync(path, 'utf8'));

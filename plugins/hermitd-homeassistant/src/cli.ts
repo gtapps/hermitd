@@ -1,5 +1,5 @@
 // WP7 tier 3 port of src/ha_agent_lab/cli.py — the argv-compatible CLI behind
-// bin/ha-agent-lab. Stdout shapes and exit codes are a contract consumed by
+// scripts/ha-agent-lab. Stdout shapes and exit codes are a contract consumed by
 // skills; JSON output replicates Python json.dumps byte-for-byte where
 // feasible (indent=2, ensure_ascii escaping, compact separators with spaces).
 //

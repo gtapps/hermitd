@@ -16,7 +16,7 @@ When an HA integration loses its connection (lost WiFi, API change, expired toke
 Run the integration-health check via the CLI:
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha integration-health
+${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha integration-health
 ```
 
 The CLI:

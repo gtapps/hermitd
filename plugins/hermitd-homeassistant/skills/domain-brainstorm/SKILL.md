@@ -21,8 +21,8 @@ Read `.hermit/raw/snapshot-ha-normalized-latest.json` → `entity_index` (the un
 **Automation/script inventory**
 Run:
 ```bash
-${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha list-automations
-${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha list-scripts
+${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha list-automations
+${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha list-scripts
 ```
 These are live REST calls. On error or timeout: do not retry — note "automation inventory unavailable" and continue with cached artifacts only. With no inventory, `[coverage-asymmetry]` and `[unbuilt-intent]` are unsupportable; a degraded run will usually emit-zero.
 

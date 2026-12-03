@@ -13,15 +13,15 @@ Removes an automation or script from Home Assistant via `DELETE /api/config/{dom
 ## Steps
 
 1. **Identify the target**: Ask the operator which automation or script to delete (name or ID).
-   - If unknown, list options: `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha list-automations` or `ha list-scripts`.
+   - If unknown, list options: `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha list-automations` or `ha list-scripts`.
    - Each entry under `automations` (or `scripts`) carries `id`, the config ID needed for deletion. `friendly_name` shows the UI display name (this is HA's `friendly_name` attribute, which may differ from the YAML `alias:` field if the operator customized it via the UI).
    - `deletable` is `false` for YAML-packaged automations (no numeric `id`): these cannot be removed via REST. Tell the operator to delete the YAML block from their config files and reload manually instead.
 
 2. **Preview**: Show the target details (entity_id, id, friendly_name, state). This action cannot be undone via CLI.
 
 3. **Delete**: Run the appropriate command:
-   - `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha delete-automation <id>` for automations.
-   - `${CLAUDE_PLUGIN_ROOT}/bin/ha-agent-lab ha delete-script <id>` for scripts.
+   - `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha delete-automation <id>` for automations.
+   - `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha delete-script <id>` for scripts.
 
 4. **Check result**:
    - `OK`: config deleted. The entity stays in the registry until the next reload.
