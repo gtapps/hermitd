@@ -23,6 +23,7 @@
 
 ### Fixed
 
+- The notice that a nightly dream failed its safety check is sent in the operator's language.
 - Heartbeat, task-check and later injection scans catch phrases split by zero-width marks.
 - Cost reports price Claude Haiku 5.5 requests over 100K prompt tokens at the long-context rate.
 - Nightly dream reads transcripts one file at a time and skips sessions older than its window, so large transcript folders no longer run it out of memory.
