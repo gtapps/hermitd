@@ -416,7 +416,7 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
     return new Response(method === 'HEAD' ? null : Bun.file(path.join(filesDir, row.id)), {
       headers: {
         'content-type': row.type, 'content-length': String(row.size),
-        'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(row.name)}`,
+        'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(row.name).replace(/['()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`,
         'x-content-type-options': 'nosniff', 'content-security-policy': 'sandbox',
         'cache-control': 'private, no-store', 'referrer-policy': 'no-referrer',
       },
@@ -492,7 +492,7 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
     if (!grant) return json({ error: 'unknown_chat' }, 404);
     let name = req.headers.get('x-file-name') ?? '';
     try { name = decodeURIComponent(name); } catch {}
-    name = name.split(/[\\/]/).pop()!.replace(/[\x00-\x1f\x7f]/g, '').slice(0, 128) || 'file';
+    name = Array.from(name.split(/[\\/]/).pop()!.replace(/[\x00-\x1f\x7f]/g, '')).slice(0, 128).join('') || 'file';
     const declared = (req.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
     const type = /^[\w.+-]+\/[\w.+-]+$/.test(declared) ? declared : 'application/octet-stream';
     const id = randomBytes(16).toString('hex');
@@ -514,7 +514,8 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
     if (!grant) return json({ error: 'unknown_chat' }, 404);
     if (typeof body.text !== 'string' || !body.text) return json({ error: 'empty_text' }, 400);
     const files = body.files ?? [];
-    if (!Array.isArray(files) || files.length > MAX_FILES || !files.every(f => typeof f === 'string')) return json({ error: 'too_many_files' }, 400);
+    if (!Array.isArray(files) || !files.every(f => typeof f === 'string')) return json({ error: 'invalid_files' }, 400);
+    if (files.length > MAX_FILES) return json({ error: 'too_many_files' }, 400);
     const queued = db.transaction(() => {
       const { lastInsertRowid } = db.run("INSERT INTO replies (grant_id, text, reply_to, status, created_at) VALUES (?, ?, ?, 'queued', ?)",
         [grant, body.text, typeof body.reply_to === 'string' ? body.reply_to : null, now()]);
