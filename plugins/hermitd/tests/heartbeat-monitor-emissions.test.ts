@@ -47,7 +47,6 @@ describe('record-operator-action: monitor emission strings stay in sync', () => 
     extractWedgeWakeToken(),
     'WATCH_EVENT [hermit-watch:sample] (Sample watch) line',
     'WATCH_MONITOR_ERROR: sample exit code 1',
-    'WATCH_MONITOR_ERROR: sample suspended: exit code 1',
   ];
 
   // The wake is only useful if the model's routing rule recognizes it, and that

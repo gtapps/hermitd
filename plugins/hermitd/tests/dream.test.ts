@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { freshDirFactory } from './helpers/workdir';
+import { PT, writePtMessages } from './helpers/pt-messages';
 import { transcriptDirFor, memoryDirFor } from '../scripts/lib/cc-compat';
 import { eligibleEntries, exportDream, undoDream, INPUT_MAX_BYTES, MAX_INPUTS, DEFAULT_USD_PER_TOKEN, DEFAULT_ORGANIZER_USD } from '../scripts/dream';
 
@@ -333,6 +334,23 @@ describe('dream finish and undo', () => {
     night(now + 1000); expect(f.readState().behind_notified_at).toBe(marked);
     fs.writeFileSync(path.join(f.dir, 'config.json'), JSON.stringify({ knowledge: { dream_max_budget_usd: 20 } }));
     night(now + 2000); expect(f.readState().behind_notified_at).toBeUndefined();
+  });
+  test('the behind notice is maintainer detail in the operator language', async () => {
+    const f = fixture();
+    fs.writeFileSync(path.join(f.dir, 'config.json'), JSON.stringify({ language: 'pt', operator_profile: 'non-technical', knowledge: { dream_max_budget_usd: budgetFor(40) } }));
+    writePtMessages(f.dir);
+    fs.writeFileSync(path.join(f.dir, 'state/dream.json'), JSON.stringify({ window_start: new Date(now - 9 * 24 * 3_600_000).toISOString(), running: null }));
+    f.lines('one.jsonl', [user('old', -8 * 24 * 3_600_000), user('newer', -8 * 24 * 3_600_000 + 1), user('today', 1)]);
+    const out = f.execute(() => exportDream(f.dir, now));
+    const rows = [...out.inputs.map((_: string, i: number) => ({ agent_id: `a-${i}`, agent_type: 'hermitd:dream-analyzer' })),
+      { agent_id: 'o1', agent_type: 'hermitd:dream-organizer' }, { agent_id: 'o2', agent_type: 'hermitd:dream-organizer' }];
+    fs.writeFileSync(path.join(out.run_dir, 'agents.jsonl'), rows.map(row => JSON.stringify(row)).join('\n') + '\n');
+    f.execute(() => finishDream(f.dir, {}));
+    // A non-technical install with no maintainer chat keeps maintainer detail in Findings.
+    const findings = path.join(f.dir, 'state/watchdog-events.jsonl');
+    for (let i = 0; i < 100 && !fs.existsSync(findings); i++) await Bun.sleep(20);
+    const notes = fs.readFileSync(findings, 'utf8');
+    expect(notes).toContain(JSON.stringify(PT.t('dream_behind')).slice(1, -1));
   });
   test('only seven run directories remain', () => {
     const f = prepare();

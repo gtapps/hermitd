@@ -13,7 +13,7 @@ import { writeFileAtomic } from './lib/md-write';
 import { appendJsonlLine } from './lib/append-jsonl';
 import { parseFrontmatter } from './lib/frontmatter';
 import { sendOperatorNotice } from './lib/channel-send';
-import { EN } from './lib/messages';
+import { loadMessages } from './lib/messages';
 import { readSettledConfig, specAt } from './lib/config-read';
 import { round4 } from './lib/format';
 
@@ -314,7 +314,8 @@ function closeRun(dir: string, value: State, result: Json, abandoned = false): J
   const status = abandoned ? 'abandoned' : failures.length ? 'flagged' : complete ? 'complete' : 'partial';
   // Changes stay in place either way; a failed check only tells the operator undo is available.
   // Notice delivery owns its own fallback to Findings.
-  if (failures.length) void sendOperatorNotice(dir, { client: EN.dream_flagged, routine: 'hermitd:dream' }).catch(() => {});
+  const messages = () => loadMessages(dir, readSettledConfig(dir).language);
+  if (failures.length) void sendOperatorNotice(dir, { client: messages().t('dream_flagged'), routine: 'hermitd:dream' }).catch(() => {});
   if (complete && !abandoned) value.window_start = exported.window_end;
   // Evidence still waiting after a week means the budget cannot keep up; say so once.
   // Only a run that advanced the window to the end of the evidence has caught up.
@@ -322,7 +323,9 @@ function closeRun(dir: string, value: State, result: Json, abandoned = false): J
   // Only the budget is the operator's to raise, so only its limit earns the notice.
   else if (exported.over_budget && !value.behind_notified_at && Date.parse(value.running!.started_at) - Date.parse(value.window_start) > 7 * 24 * HOUR) {
     value.behind_notified_at = new Date().toISOString();
-    void sendOperatorNotice(dir, { client: EN.dream_behind, routine: 'hermitd:dream' }).catch(() => {});
+    // It names a budget and a config key, so it is maintainer detail: a non-technical install
+    // keeps it in Findings, never in the client chat.
+    void sendOperatorNotice(dir, { maintainer: { text: messages().t('dream_behind'), fallback: 'client' }, routine: 'hermitd:dream' }).catch(() => {});
   }
   const digest = { at: new Date().toISOString(), run_dir: run, status, changes: changes.length, failures, complete,
     est_tokens: exported.est_tokens, total_cost_usd, analyzer_cost_usd, result };

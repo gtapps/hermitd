@@ -87,7 +87,7 @@ const ROWS: readonly SettingRow[] = [
     label: 'Browser binary', hint: "absolute path or command name of a Chromium-based browser for the agent's browser, or 'none' for the bundled Chrome",
     applies: "next start of the agent's browser" },
   { arg: 'browser-engine', path: 'browser.engine', group: 'Operational',
-    label: 'Browser engine', hint: "engine for anonymous --session browsers; anything but chrome also needs engine_without_flags in browser.unsafe and loses the metadata-address block",
+    label: 'Browser engine', hint: "engine for anonymous --session browsers; anything but chrome launches without the agent's Chrome flags and loses the metadata-address block",
     applies: 'next anonymous browser session' },
   { arg: 'browser-engine-path', path: 'browser.engine_path', group: 'Operational',
     label: 'Browser engine binary', hint: "absolute path or command name of the firefox, lightpanda or obscura binary, or 'none' to let agent-browser look for it",

@@ -97,22 +97,6 @@ test('config watches ignore retired persistent and timeout_ms fields', () => {
   expect(result.warnings.filter(e => e.includes('monitors'))).toEqual([]);
 });
 
-test('config watch suspend_on_failure must be a boolean', () => {
-  const entry = { id: 'sample', description: 'Sample watch', command: 'tail -f events.log', enabled: true };
-  const warn = (value: unknown) => validate({ monitors: [{ ...entry, suspend_on_failure: value }] })
-    .warnings.filter(w => w.includes('suspend_on_failure'));
-  expect(warn(false)).toEqual([]);
-  expect(warn('no')).toEqual(['monitors[0]: "suspend_on_failure" should be boolean']);
-});
-
-test('config watch suspended_at must be an ISO time', () => {
-  const entry = { id: 'sample', description: 'Sample watch', command: 'tail -f events.log', enabled: false };
-  const warn = (value: unknown) => validate({ monitors: [{ ...entry, suspended_at: value }] })
-    .warnings.filter(w => w.includes('suspended_at'));
-  expect(warn('2026-12-02T10:00:00.000Z')).toEqual([]);
-  expect(warn('yesterday')).toEqual(['monitors[0]: "suspended_at" should be an ISO time']);
-});
-
 test('channel format accepts only declared converters or passthrough', () => {
   const errors = (format: unknown) => validate({ channels: { custom: { format } } }).errors.filter(e => e.includes('channels.custom.format'));
   for (const format of ['discord', 'telegram', 'signal', 'matrix', 'mattermost', 'sms', 'bluebubbles', 'line', 'irc', 'email', 'ntfy', 'slack', 'google_chat', 'whatsapp', 'passthrough']) expect(errors(format)).toEqual([]);

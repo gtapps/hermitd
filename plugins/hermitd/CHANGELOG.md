@@ -4,25 +4,26 @@
 
 ### Added
 
-- `browser.engine` and `browser.engine_path` run anonymous `--session` browsers on Firefox, Lightpanda or Obscura after the `engine_without_flags` opt-in in `browser.unsafe`.
+- `browser.engine` and `browser.engine_path` run anonymous `--session` browsers on Firefox, Lightpanda or Obscura, without the agent's Chrome flags or its cloud-metadata address block.
 - `browser.options` passes agent-browser config keys such as `proxy`, `idleTimeout` and `userAgent`; keys the agent sets are refused.
 - `browser.default_args` turns off the agent's anti-detection, WebGL and matched user-agent flags.
 - `browser.unsafe` lists explicit opt-ins for extension, web-security and certificate settings; `/hermitd:hermit-settings browser-options` edits it.
-- A config watch whose command keeps failing for an hour with no healthy run is disabled with `suspended_at` instead of restarting forever, until the watch is re-enabled; `suspend_on_failure: false` on the watch entry opts out.
 
 ### Changed
 
+- A config watch whose command keeps exiting reports `WATCH_MONITOR_ERROR` once per failure episode instead of every hour, and keeps restarting with backoff so it resumes when its source returns.
 - Managed browser pins agent-browser 0.45.0.
 - The agent's browser ignores every inherited `AGENT_BROWSER_*` environment variable and agent-browser's own config files; only `browser.*` settings reach it.
 - `browser.executable_path` also applies to anonymous Chrome sessions.
 - A per-command `--engine` is refused unless it is `chrome` or the configured engine.
-- Nightly dream catches up in one run up to `knowledge.dream_max_budget_usd` (default $5, API-equivalent), estimated from what recent runs cost; evidence over the budget waits for the next night, and the agent says once when it is more than a week behind.
+- Nightly dream catches up in one run up to `knowledge.dream_max_budget_usd` (default $5, API-equivalent), estimated from what recent runs cost; evidence over the budget waits for the next night, and the maintainer is told once when it is more than a week behind (in Findings on a non-technical install).
 - The agent's name and the operator profile are part of the session context, including after compaction.
 - Changing `agent_name` asks for approval, like other identity settings.
 - A heartbeat checklist line that reads like an instruction to the agent is set aside instead of suspending the whole checklist; the other checks keep running, the agent tells the operator once in plain language, and a yes puts the line back.
 
 ### Fixed
 
+- The notice that a nightly dream failed its safety check is sent in the operator's language.
 - Heartbeat, task-check and later injection scans catch phrases split by zero-width marks.
 - Cost reports price Claude Haiku 5.5 requests over 100K prompt tokens at the long-context rate.
 - Nightly dream reads transcripts one file at a time and skips sessions older than its window, so large transcript folders no longer run it out of memory.
@@ -33,9 +34,10 @@
 
 ### Upgrade Instructions
 
-1. Check `.env`, `config.json`'s `env` block and any Docker env or compose override files in this project for names starting with `AGENT_BROWSER_`. If none exist, skip this step.
-2. For each one found, tell the operator: "The agent's browser now ignores `<name>`. To keep it, set the matching camelCase key in `browser.options` with `/hermitd:hermit-settings browser-options`." Do not change the files or the settings yourself.
-3. Delete `.hermit/state/injection-alert.json` if it exists; the heartbeat no longer reads it.
+1. **Tmux and interactive agents only:** when `browser.enabled` is not false, run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-install.ts >/dev/null 2>&1 &` once in the background so the browser moves to agent-browser 0.45.0. Do not wait for the download. Docker agents pick up the new browser on the image rebuild that the host `hermitd update` runs.
+2. Check `.env`, `config.json`'s `env` block and any Docker env or compose override files in this project for names starting with `AGENT_BROWSER_`. If none exist, skip this step.
+3. For each one found, tell the operator: "The agent's browser now ignores `<name>`. To keep it, set the matching camelCase key in `browser.options` with `/hermitd:hermit-settings browser-options`." Do not change the files or the settings yourself.
+4. Delete `.hermit/state/injection-alert.json` if it exists; the heartbeat no longer reads it.
 
 ## [1.4.46] - 2026-11-28
 

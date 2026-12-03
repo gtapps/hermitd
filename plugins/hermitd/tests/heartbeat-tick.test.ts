@@ -544,11 +544,25 @@ describe('heartbeat line quarantine', () => {
     const stored = read(path.join(hermit, 'state/heartbeat-quarantine.json')).lines[first.quarantine.removed[0].hash];
     expect(stored).toMatchObject({ text: BAD, cls: 'override', state: 'quarantined' });
 
-    // The same text written again leaves silently: one notice per bad line.
+    // No question yet (the announcing turn was lost): the next tick reports it again, once.
     fs.writeFileSync(path.join(hermit, 'HEARTBEAT.md'), TAINTED);
     const second = await tick(hermit);
-    expect(second.quarantine).toBeUndefined();
+    expect(second.quarantine).toEqual({ removed: first.quarantine.removed, restored: 0 });
     expect(heartbeat(hermit)).toBe(CHECKLIST);
+
+    // Once the question exists, the same text written again leaves silently.
+    openRestoreQuestion(hermit, first.quarantine.removed[0].hash);
+    fs.writeFileSync(path.join(hermit, 'HEARTBEAT.md'), TAINTED);
+    expect((await tick(hermit)).quarantine).toBeUndefined();
+    expect(heartbeat(hermit)).toBe(CHECKLIST);
+  });
+
+  test('an unreadable task store delays the repeat report instead of repeating it', async () => {
+    const hermit = fixture({ checklist: TAINTED });
+    expect((await tick(hermit)).quarantine.removed).toHaveLength(1);
+    fs.mkdirSync(path.join(hermit, 'tasks'), { recursive: true });
+    fs.writeFileSync(path.join(hermit, 'tasks', 'T-broken.md'), 'not a task record\n');
+    expect((await tick(hermit)).quarantine).toBeUndefined();
   });
 
   test('hidden tag characters are dropped from the kept copy', async () => {

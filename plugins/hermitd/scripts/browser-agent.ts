@@ -32,8 +32,6 @@ const WRAPPER_OPTION_KEYS = new Set([
 ]);
 // browser.options keys that run outside code or weaken page or certificate checks: allowed only when listed in browser.unsafe.
 const UNSAFE_OPTION_KEYS = new Set(['plugins', 'extensions', 'initScripts', 'enable', 'allowFileAccess', 'ignoreHttpsErrors', 'caCert']);
-// browser.unsafe token that lets an anonymous session run an engine that refuses Chrome flags.
-const ENGINE_WITHOUT_FLAGS = 'engine_without_flags';
 
 /** An absolute path or a bare command name on PATH; Bun.which refuses directories and non-executables. */
 function findExecutable(value: string, PATH: string): string | null {
@@ -389,11 +387,9 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   if (!closingCall && !engineAllowed) {
     printJson({ error: `browser_engine_refused:${engineArg}` }); return 1;
   }
-  if (!closingCall && requestedEngine !== 'chrome' && !unsafe.has(ENGINE_WITHOUT_FLAGS)) {
-    printJson({ error: `browser_unsafe_required:${ENGINE_WITHOUT_FLAGS}` }); return 1;
-  }
-  // A close skips both checks, so it never hands agent-browser an engine they would refuse.
-  const engine = engineAllowed && (requestedEngine === 'chrome' || unsafe.has(ENGINE_WITHOUT_FLAGS)) ? requestedEngine : 'chrome';
+  // The approved browser.engine is the operator's opt-in to an engine that refuses Chrome flags.
+  // A close skips the check, so it never hands agent-browser an engine it would refuse.
+  const engine = engineAllowed ? requestedEngine : 'chrome';
   // An explicit config replaces upstream discovery, so only browser.options reaches agent-browser.
   const browserOptions: Record<string, unknown> = config.browser.options ?? {};
   const optionRefused = (key: string) => WRAPPER_OPTION_KEYS.has(key) || (UNSAFE_OPTION_KEYS.has(key) && !unsafe.has(key));

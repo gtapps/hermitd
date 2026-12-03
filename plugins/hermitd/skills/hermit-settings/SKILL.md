@@ -117,7 +117,7 @@ Pass the **argument name**, not the dotted path — the script looks the path up
 | `browser-saved-logins` | `browser.saved_logins` | boolean | yes / no; off stops the agent from saving or using saved logins; existing saved logins stay on disk until deleted | next start of the agent's browser |
 | `browser-software-webgl` | `browser.software_webgl` | boolean | yes / no; render WebGL in software when no GPU is usable; off leaves WebGL sites broken on GPU-less machines | next start of the agent's browser |
 | `browser-executable-path` | `browser.executable_path` | string, nullable | any; absolute path or command name of a Chromium-based browser for the agent's browser, or 'none' for the bundled Chrome | next start of the agent's browser |
-| `browser-engine` | `browser.engine` | enum | chrome / firefox / lightpanda / obscura; engine for anonymous --session browsers; anything but chrome also needs engine_without_flags in browser.unsafe and loses the metadata-address block | next anonymous browser session |
+| `browser-engine` | `browser.engine` | enum | chrome / firefox / lightpanda / obscura; engine for anonymous --session browsers; anything but chrome launches without the agent's Chrome flags and loses the metadata-address block | next anonymous browser session |
 | `browser-engine-path` | `browser.engine_path` | string, nullable | any; absolute path or command name of the firefox, lightpanda or obscura binary, or 'none' to let agent-browser look for it | next anonymous browser session |
 | `browser-default-args` | `browser.default_args` | boolean | yes / no; off drops the agent's anti-detection, WebGL and matched user-agent flags; the metadata-address block stays | next start of the agent's browser |
 | `transcription` | `transcription.enabled` | boolean | yes / no; transcribe inbound voice notes | next voice note (Docker image: next hermitd update) |
@@ -422,7 +422,7 @@ Note: "Channel changes take effect on next `hermitd-start` run (type `/hermitd:h
 **If argument is "browser-options":**
 - Show `browser.options` (agent-browser config keys, or "No agent-browser options") and `browser.unsafe` (or "No unsafe opt-ins").
 - Ask what to change. Write each whole value with `settings-edit set browser.options '<JSON object>'` or `settings-edit set browser.unsafe '<JSON array>'`. The key lists, the tokens `browser.unsafe` accepts, and what each opt-in gives up are in `${CLAUDE_PLUGIN_ROOT}/docs/config-reference.md` under `browser`; name that cost to the operator before adding a token.
-- A refused key stops the browser with `browser_option_refused:<key>`, and a non-Chrome `browser-engine` without its opt-in with `browser_unsafe_required:engine_without_flags`; tell the operator which entry to change.
+- A refused key stops the browser with `browser_option_refused:<key>`; tell the operator which entry to change.
 
 **If argument is "scheduled-checks":**
 - Read `state/reflection-state.json` for last run dates. If missing, show "(no runs yet)".
