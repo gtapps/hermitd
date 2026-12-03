@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.4.47] - 2026-12-03
 
 ### Added
 
@@ -34,10 +34,14 @@
 
 ### Upgrade Instructions
 
+Run `/hermitd:hermit-evolve`. The evolve skill handles:
+
 1. **Tmux and interactive agents only:** when `browser.enabled` is not false, run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-install.ts >/dev/null 2>&1 &` once in the background so the browser moves to agent-browser 0.45.0. Do not wait for the download. Docker agents pick up the new browser on the image rebuild that the host `hermitd update` runs.
 2. Check `.env`, `config.json`'s `env` block and any Docker env or compose override files in this project for names starting with `AGENT_BROWSER_`. If none exist, skip this step.
 3. For each one found, tell the operator: "The agent's browser now ignores `<name>`. To keep it, set the matching camelCase key in `browser.options` with `/hermitd:hermit-settings browser-options`." Do not change the files or the settings yourself.
 4. Delete `.hermit/state/injection-alert.json` if it exists; the heartbeat no longer reads it.
+
+No `config.json` changes required.
 
 ## [1.4.46] - 2026-11-28
 
