@@ -231,10 +231,8 @@ Note: "Channel changes take effect on next `hermitd-start` run (type `/hermitd:h
 
 **If argument is "brief":**
 The morning brief is the `hermitd:morning` routine, delivered to the outbound channel like every proactive send.
-- Run `get routines` and show that entry's index, schedule (as a time) and enabled state, or "No morning brief routine".
-- Ask: "Morning brief? (on <HH:MM> / off) [current]".
-- Write one field per call, the same way as the routines path: on ⇒ `set routines.<index>.schedule '"<m> <h> * * *"'` when the time changed and `set routines.<index>.enabled true`; off ⇒ `set routines.<index>.enabled false`. With no entry, on appends `set routines.<count> '{"id":"hermitd:morning","schedule":"<m> <h> * * *","skill":"hermitd:brief --morning","enabled":true}'`.
-- Then invoke `/hermitd:hermit-routines load` and surface the result as the routines path does.
+- Show its time and enabled state from `get routines`, or "No morning brief routine", and ask: "Morning brief? (on <HH:MM> / off) [current]".
+- Write it as the routines path does (edit, enable/disable, then load); when the entry is missing, on appends `{"id":"hermitd:morning","schedule":"<cron>","skill":"hermitd:brief --morning","enabled":true}`.
 
 **If argument is "heartbeat":**
 - Show current heartbeat config (including `stale_threshold`)
