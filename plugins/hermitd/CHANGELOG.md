@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- A watchdog restart or `--resume` start resumes the same Claude Code session instead of forking it, so MCP tasks still running on a remote server deliver their result after the restart.
+
 ## [1.4.48] - 2026-12-04
 
 ### Added

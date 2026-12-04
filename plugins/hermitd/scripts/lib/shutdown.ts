@@ -7,6 +7,7 @@ import { readSettledConfig } from './config-read';
 import { enqueue, failedLeg, legReason, parseSkill, readOutcome, type LegStatus } from './harness-mod';
 import { writeFileAtomic } from './md-write';
 import { readRuntimeJson, writeRuntimeJson } from './runtime';
+import { readBootId } from './routines/registry';
 import { readExecution } from './turn-state';
 import { localISOStamp } from './time';
 
@@ -44,11 +45,14 @@ export async function gracefulShutdown(dir: string, options: Options = {}): Prom
   const runtime = readRuntimeJson(stateDir) ?? {};
   if (!runtime.shutdown_requested_at) writeRuntimeJson({ ...runtime, shutdown_requested_at: localISOStamp() }, stateDir);
 
-  // One operation per resident session: a second caller (SIGTERM after a Docker down)
-  // waits on the first one's request instead of running the skill again.
+  // One operation per resident boot: a second caller (SIGTERM after a Docker down)
+  // waits on the first one's request instead of running the skill again. Keyed on the
+  // boot as well as the session, because a resumed boot keeps the session id.
   const operationFile = path.join(stateDir, OPERATION_FILE);
   const previous = readJson(operationFile);
-  let id: string | null = previous && previous.session_id === runtime.cc_session_id && typeof previous.id === 'string' ? previous.id : null;
+  const bootId = readBootId(dir);
+  let id: string | null = previous && previous.session_id === runtime.cc_session_id && (previous.boot_id ?? null) === bootId
+    && typeof previous.id === 'string' ? previous.id : null;
 
   if (!id) {
     if (!(await waitFor(() => shutdownReady(execution(), null)))) return { status: 'timeout', skill: 'none', reason: 'execution_not_settled' };
@@ -63,7 +67,7 @@ export async function gracefulShutdown(dir: string, options: Options = {}): Prom
     // A skipped or failed skill counts as done: shutdown still proceeds.
     if (queued.status !== 'queued') return { status: 'settled', skill: 'skipped', reason: queued.reason };
     id = queued.id;
-    writeFileAtomic(operationFile, JSON.stringify({ session_id: runtime.cc_session_id ?? null, id }) + '\n');
+    writeFileAtomic(operationFile, JSON.stringify({ session_id: runtime.cc_session_id ?? null, boot_id: bootId, id }) + '\n');
   }
 
   const requestId = id;
