@@ -1,9 +1,15 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.14] - 2026-12-04
 
 ### Fixed
 - The `hatch` skill description is strict YAML, so strict frontmatter parsers no longer reject it.
+
+### Upgrade Instructions
+
+No action required.
+
+No `config.json` changes required.
 
 ## [0.1.13] - 2026-11-27
 
