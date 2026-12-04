@@ -2004,11 +2004,14 @@ function buildSnapshot({ world, config }: TickContext): Snapshot | null {
   const liveness = observeLiveness(world, runtime, sessionName);
   // A lapsed login is the failed turn's structured error, never pane text: Claude Code
   // stamps `authentication_failed` for an expired login, a dead setup token and an
-  // invalid API key alike. Only this session's stamp counts; an earlier session's
-  // failure says nothing about the credential running now.
+  // invalid API key alike. Only this session's stamp from this boot counts; an earlier
+  // session's failure, or one from before a resumed restart that kept the session id,
+  // says nothing about the credential running now. `at` has whole-second precision.
   const stamp = readStopFailureStamp(world);
+  const bootMs = bootStartedMs(world);
   const authFailed = liveness.state === 'alive' && stamp?.error === 'authentication_failed'
-    && typeof runtime.cc_session_id === 'string' && stamp.session_id === runtime.cc_session_id;
+    && typeof runtime.cc_session_id === 'string' && stamp.session_id === runtime.cc_session_id
+    && !(bootMs !== null && Date.parse(String(stamp.at ?? '')) + 999 < bootMs);
   const authLapsed = authFailed && !envAuthOwnsCredential(sessionEnvAuth);
   const envAuthFailing = authFailed && envAuthOwnsCredential(sessionEnvAuth);
   // A pending dialog is the session's own status. Bounded, so a dialog nobody answers
@@ -2280,8 +2283,8 @@ function queueWedge({ world, timezone, snap }: RecoveryContext): DecisionResult 
         writeWatchdogState(watchdogState, world);
       }
     } else if (watchdogState.session_wedged_notified) {
-      // Re-arm on ANY non-wedged verdict, 'unknown' included: a restart starts a fresh
-      // transcript with no queue records yet, and holding the flag through that would
+      // Re-arm on ANY non-wedged verdict, 'unknown' included: a restart has no queue
+      // records from its own boot yet, and holding the flag through that would
       // suppress the NEXT genuine wedge — the silent stall this check exists to prevent.
       watchdogState.session_wedged_notified = false;
       writeWatchdogState(watchdogState, world);
@@ -2332,7 +2335,7 @@ function apiFailure({ world, timezone, snap }: RecoveryContext): DecisionResult 
     } else if (tail !== null && watchdogState.api_failure_notified_at) {
       // Re-arm once a newer, healthy assistant record supersedes the failure, so a later
       // episode can notify again. Unlike the session-wedged re-arm above, an unreadable
-      // tail must NOT re-arm: a restart mid-episode leaves `cc_session_id` pointing at
+      // tail must NOT re-arm: a fresh restart mid-episode leaves `cc_session_id` pointing at
       // a file that doesn't exist yet, and clearing the stamp there would push a second
       // notice for the same still-active outage on the very next tick.
       delete watchdogState.api_failure_notified_at;

@@ -1296,6 +1296,24 @@ test('an auth stamp from an earlier session never reads as a lapsed login', with
   expect(events).not.toContain('lapsed-login-detected');
 }));
 
+test('an auth stamp from before a resumed restart never reads as a lapsed login', withHermit(async (h) => {
+  writeConfig(h);
+  configureChannel(h);
+  writeFakeTmux(h, 0);
+  writeFakePgrep(h, 1);
+  writeAuthStamp(h, LAPSED_LOGIN_TEXT);
+  const stamp = readJson(state(h, 'stop-failure.json'));
+  stamp.at = new Date(Date.now() - 60_000).toISOString();
+  fs.writeFileSync(state(h, 'stop-failure.json'), JSON.stringify(stamp) + '\n');
+  fs.writeFileSync(state(h, '.boot-id'), 'boot-2\n');
+  const configDir = writeStoredLogin(h);
+  const r = await watchdog(h, 'run', { env: { CLAUDE_CONFIG_DIR: configDir, CLAUDE_CODE_OAUTH_TOKEN: '' } });
+  expect(r.exitCode).toBe(0);
+  const events = fs.existsSync(eventsFile(h)) ? fs.readFileSync(eventsFile(h), 'utf-8') : '';
+  expect(events).not.toContain('reauth-relay');
+  expect(events).not.toContain('lapsed-login-detected');
+}));
+
 // A lapsed /login on a hermit that HAS a channel is now recoverable without box
 // access: the relay sends the sign-in link out over that channel. The one-notice
 // tier below is reserved for the case where that send is impossible.
