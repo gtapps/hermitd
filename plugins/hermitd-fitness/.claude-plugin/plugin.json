@@ -1,10 +1,10 @@
 {
   "name": "hermitd-fitness",
-  "version": "0.2.10",
+  "version": "0.2.11",
   "dependencies": [
     {
       "name": "hermitd",
-      "version": "^1.4.47"
+      "version": "^1.4.48"
     }
   ],
   "description": "Fitness coaching for Hermit, with read-only Strava access, activity analysis, training plans, and recovery flags.",
