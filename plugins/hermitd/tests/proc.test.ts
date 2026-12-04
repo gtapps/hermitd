@@ -1,7 +1,10 @@
 import { describe, test, expect, afterEach } from 'bun:test';
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { pidAlive } from '../scripts/lib/lockfile';
-import { paneRootPids, collectTree, terminateSurvivors } from '../scripts/lib/proc';
+import { paneRootPids, collectTree, terminateSurvivors, claudeRunningIn } from '../scripts/lib/proc';
 
 // These tests spawn real process trees. Two hazards, both handled by polling
 // rather than fixed sleeps: (1) under `bun test` load the child can take
@@ -100,5 +103,33 @@ describe('paneRootPids', () => {
 
   test.serial('a non-existent tmux session yields no pids', () => {
     expect(paneRootPids('hermit-does-not-exist-xyz')).toEqual([]);
+  });
+});
+
+describe('claudeRunningIn', () => {
+  /** A fake /proc: each entry is [pid, comm, cwd]. */
+  function fakeProc(entries: [string, string, string][]): string {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-proc-'));
+    for (const [pid, comm, cwd] of entries) {
+      fs.mkdirSync(path.join(root, pid));
+      fs.writeFileSync(path.join(root, pid, 'comm'), `${comm}\n`);
+      fs.symlinkSync(cwd, path.join(root, pid, 'cwd'));
+    }
+    fs.mkdirSync(path.join(root, 'self'));
+    return root;
+  }
+
+  test('matches only a claude process whose cwd is the project', () => {
+    const procRoot = fakeProc([['10', 'claude', '/srv/sibling'], ['11', 'bash', '/srv/agent'], ['12', 'claude', '/srv/agent']]);
+    try {
+      expect(claudeRunningIn('/srv/agent', procRoot)).toBe(true);
+      expect(claudeRunningIn('/srv/other', procRoot)).toBe(false);
+    } finally {
+      fs.rmSync(procRoot, { recursive: true, force: true });
+    }
+  });
+
+  test('an unreadable /proc reads as running', () => {
+    expect(claudeRunningIn('/srv/agent', '/nonexistent-proc-root')).toBe(true);
   });
 });

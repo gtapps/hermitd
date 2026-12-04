@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { doRestart, tick } from '../scripts/hermitd-watchdog';
+import { crashRestart, doRestart, tick } from '../scripts/hermitd-watchdog';
 import { buildResidentPrompt } from '../scripts/lib/resident-prompt';
 import { transcriptDirFor } from '../scripts/lib/cc-compat';
 import { watchdogWorld } from './helpers/watchdog-world';
@@ -86,7 +86,8 @@ test('a missing start binary still records the restart but announces nothing', (
 }));
 
 // Watchdog-detected restarts (a dead session on a tick) and restarts someone asked
-// for (`requested`) both resume; only detected ones obey the loop guard.
+// for (`requested`) both resume. Detected ones obey the hourly loop guard; requested
+// ones neither read nor set it and are capped on their own.
 const scenarios: Record<string, { expected: string; requested?: boolean }> = {
   'default': { expected: 'resume' },
   'no-session-id': { expected: 'fresh: no-session-id' },
@@ -94,7 +95,10 @@ const scenarios: Record<string, { expected: string; requested?: boolean }> = {
   'prompt-changed': { expected: 'fresh: prompt-changed' },
   'recent-restart': { expected: 'fresh: recent-restart' },
   'compact-off-large-context': { expected: 'resume' },
+  'after-requested': { expected: 'resume' },
   'requested': { expected: 'resume', requested: true },
+  'requested-after-recent-restart': { expected: 'resume', requested: true },
+  'requested-loop': { expected: 'fresh: requested-loop', requested: true },
 };
 
 for (const [scenario, { expected, requested }] of Object.entries(scenarios)) {
@@ -112,9 +116,13 @@ for (const [scenario, { expected, requested }] of Object.entries(scenarios)) {
     const runtime = { ...readState(f, 'runtime.json'), config_dir: configDir, cc_session_id: scenario === 'no-session-id' ? null : RESIDENT };
     f.put('state/runtime.json', runtime);
     const priorRestart = new Date(f.now - 5 * 60_000).toISOString();
+    const staleRequested = new Date(f.now - 2 * 3600_000).toISOString();
+    const priorRequested = scenario === 'requested-loop' ? [staleRequested, priorRestart, priorRestart, priorRestart]
+      : scenario === 'after-requested' ? [priorRestart] : [];
     f.put('state/watchdog-state.json', {
       consecutive_stale: 2, last_pane_hash: 'abc',
-      ...(scenario === 'recent-restart' ? { last_restart_at: priorRestart } : {}),
+      ...(scenario === 'recent-restart' || scenario === 'requested-after-recent-restart' ? { last_restart_at: priorRestart } : {}),
+      ...(priorRequested.length ? { requested_restarts: priorRequested } : {}),
     });
 
     if (requested) {
@@ -127,10 +135,46 @@ for (const [scenario, { expected, requested }] of Object.entries(scenarios)) {
     const resumes = expected === 'resume';
     expect(f.effects.startArgs).toEqual([resumes ? ['--resume', RESIDENT] : []]);
     expect(events(f)).toContain(resumes ? `resume ${RESIDENT}` : expected);
-    // Every restart stamps its time without clobbering what the caller wrote.
+    // Every restart stamps its own guard without clobbering what the caller wrote.
     const ws = readState(f, 'watchdog-state.json');
-    expect(Date.parse(ws.last_restart_at)).toBeGreaterThan(Date.parse(priorRestart));
+    if (requested) {
+      expect(ws.last_restart_at).toBe(scenario === 'requested-after-recent-restart' ? priorRestart : undefined);
+      // Stamps older than the hour drop out of the cap window.
+      expect(ws.requested_restarts).toHaveLength(scenario === 'requested-loop' ? 4 : 1);
+      expect(ws.requested_restarts).not.toContain(staleRequested);
+    } else {
+      expect(Date.parse(ws.last_restart_at)).toBeGreaterThan(Date.parse(priorRestart));
+    }
     expect(ws.consecutive_stale).toBe(2);
     expect(ws.last_pane_hash).toBe('abc');
   }));
 }
+
+// The Docker entrypoint calls crash-restart once tmux is gone past its grace. Liveness
+// is still fresh then, which a tick reads as a possible orphan.
+test('crash-restart: fresh liveness with no claude process left restarts as a detected crash', () => inFixture(async (f) => {
+  f.signals.alive = false;
+  f.signals.age = 30;
+  await crashRestart(f.world);
+  expect(f.restarts).toEqual(['dead-process']);
+  expect(f.notices).toEqual([]);
+}));
+
+test('crash-restart: a claude process still running in the project keeps the orphan verdict', () => inFixture(async (f) => {
+  f.signals.alive = false;
+  f.signals.age = 30;
+  f.effects.agentRunning = true;
+  await crashRestart(f.world);
+  expect(f.restarts).toEqual([]);
+  expect(f.notices).toEqual([expect.stringContaining('pgrep -af')]);
+  expect(events(f)).toContain('liveness-fresh-no-tmux');
+}));
+
+test('crash-restart: a live session or a disabled watchdog does nothing', () => inFixture(async (f) => {
+  await crashRestart(f.world);
+  f.put('config.json', { watchdog: { enabled: false } });
+  f.signals.alive = false;
+  await crashRestart(f.world);
+  expect(f.restarts).toEqual([]);
+  expect(f.notices).toEqual([]);
+}));

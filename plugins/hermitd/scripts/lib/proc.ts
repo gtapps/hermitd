@@ -13,6 +13,8 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { pidAlive } from './lockfile';
 
 // Read at call time (not module load) so tests can set the windows per-case.
@@ -91,4 +93,26 @@ export async function verifyTreeExited(tree: { pids: number[]; capped: boolean }
   const survivors = await terminateSurvivors(tree.pids);
   const orphaned = survivors.length > 0 || tree.capped;
   return { orphaned, reportedPids: survivors.length ? survivors : tree.pids };
+}
+
+/**
+ * Whether a claude process runs with `dir` as its working directory, found by
+ * scanning /proc. The cwd keeps a sibling agent in a shared pid namespace from
+ * counting. An unreadable /proc reads as true, so callers take the cautious path.
+ */
+export function claudeRunningIn(dir: string, procRoot = '/proc'): boolean {
+  let pids: string[];
+  try {
+    pids = fs.readdirSync(procRoot).filter((n) => /^\d+$/.test(n));
+  } catch {
+    return true;
+  }
+  return pids.some((pid) => {
+    try {
+      return fs.readFileSync(path.join(procRoot, pid, 'comm'), 'utf8').trim() === 'claude'
+        && fs.readlinkSync(path.join(procRoot, pid, 'cwd')) === dir;
+    } catch {
+      return false;
+    }
+  });
 }

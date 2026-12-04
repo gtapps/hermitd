@@ -10,6 +10,12 @@
 ### Fixed
 
 - A watchdog restart or `--resume` start resumes the same Claude Code session instead of forking it, so MCP tasks still running on a remote server deliver their result after the restart.
+- In Docker, a crashed agent restarts in place and resumes its conversation instead of the container rebooting into a fresh session with a false orphan notice; a second crash within the hour still exits the container as before.
+- A requested restart, such as a manual restart or a login renewal, no longer makes a crash in the following hour start fresh; more than three requested restarts in an hour start fresh instead.
+
+### Upgrade Instructions
+
+1. **Refresh the Docker entrypoint** (Docker hermits only). Run hermit-evolve step 5c to refresh `docker-entrypoint.hermit.sh`, preserving customizations through its backup and sidecar procedure, so a crash restarts the agent in place and resumes its conversation. The update that launched evolve builds and restarts with the refreshed file; for a standalone evolve, apply it with `hermitd-docker update`.
 
 ## [1.4.48] - 2026-12-04
 
