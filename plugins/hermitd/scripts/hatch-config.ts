@@ -216,13 +216,6 @@ if (Object.hasOwn(answers, 'channels')) {
     // Outbound-only second destination for maintainer-tier alerts; a freshly
     // answered value must survive re-init (existing values ride the ...existing spread).
     if (Object.hasOwn(ans, 'maintainer_channel_id')) merged.maintainer_channel_id = ans.maintainer_channel_id;
-    // morning_brief is a two-way switch: a time enables it, an explicit null/empty
-    // time disables it (so re-init can turn off a brief the operator previously set).
-    if (Object.hasOwn(ans, 'morning_brief_time')) {
-      merged.morning_brief = ans.morning_brief_time
-        ? { enabled: true, time: ans.morning_brief_time }
-        : { enabled: false };
-    }
     config.channels[name] = merged;
   }
   // push_notifications is deliberately never touched here — stays at whatever the

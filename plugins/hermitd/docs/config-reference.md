@@ -84,7 +84,7 @@ A message in an open task thread costs one resident routing turn in addition to 
 
 Thread ownership lives in the task record under `tasks/`, not in a separate store. An allowed sender's messages in an open task thread or a shared chat with open tasks bypass the passive-chat block; a muted thread admits mentions and any addressed `!` command, so `!pause`, `!status`, and the conversation commands keep working there. A chat with no open record retains its mention requirement, except a closed task's own thread (a Discord thread or a thread-attribute thread), which stays addressed unless muted. The upstream channel plugin must still deliver the message: Discord threads inherit the parent's mention gate and sender allowlist.
 
-Object keyed by channel name. Built-in channels (`"discord"`, `"telegram"`, `"imessage"`) resolve their plugin from `claude-plugins-official` automatically; third-party channel plugins set the `marketplace` field below. All channel configuration lives here — no top-level `allowed_users` or `morning_brief` keys.
+Object keyed by channel name. Built-in channels (`"discord"`, `"telegram"`, `"imessage"`) resolve their plugin from `claude-plugins-official` automatically; third-party channel plugins set the `marketplace` field below. All channel configuration lives here; there is no top-level `allowed_users` key. The morning brief is the `hermitd:morning` routine, not a channel setting.
 
 An inbound message's envelope carries a plugin-qualified `source` on the wire (e.g. `source="plugin:discord:discord"`), not this bare key — every hook that reads `channels` normalizes the envelope source back to it first (`lib/channel-envelope.ts`'s `normalizeChannelSource`), so config only ever needs the bare name shown here.
 
@@ -115,7 +115,6 @@ Per-channel keys (under `channels.<name>`):
 | `send_script` | string | _(absent)_ | Executable project-relative wrapper for script-owned sends on third-party channels. Text on stdin; chat and optional thread in `HERMIT_CHAT_ID` and `HERMIT_THREAD_ID`. Must remain inside the project after resolving symlinks. Without it sends return `no_send_path`, with no cross-channel fallback; model-composed notices relay through the channel's reply tool instead. |
 | `attributes` | object | _(absent)_ | Maps canonical `chat_id`, `message_id`, `user_id`, `user`, `thread_id`, `mentioned` to plugin fields. Unmapped identity fields use official names; sender id and display name must differ. `mentioned` accepts `attribute` (value `true`) or `attribute=value`. `thread_id` enables thread keys and same-thread script replies. See [examples](channel-plugins.md). |
 | `marketplace` | string | _(absent)_ | Marketplace name for third-party channel plugins. When set, `hermitd-start` builds `--channels plugin:<plugin-or-name>@<marketplace>` instead of using the built-in `claude-plugins-official` mapping. Required for any channel other than `discord`/`telegram`/`imessage`. |
-| `morning_brief` | object | `null` | `{ "enabled": true, "time": "07:00" }` to deliver morning brief via this channel. |
 
 Example:
 ```json
@@ -124,8 +123,7 @@ Example:
     "enabled": true,
     "allowed_users": ["123456789012345678"],
     "default_chat_id": "987654321098765432",
-    "state_dir": ".claude.local/channels/discord",
-    "morning_brief": { "enabled": true, "time": "07:00" }
+    "state_dir": ".claude.local/channels/discord"
   }
 }
 ```
@@ -694,8 +692,7 @@ A realistic `config.json` for an always-on Docker hermit with Discord:
       "enabled": true,
       "allowed_users": ["123456789012345678"],
       "default_chat_id": "987654321098765432",
-      "state_dir": ".claude.local/channels/discord",
-      "morning_brief": { "enabled": true, "time": "07:00" }
+      "state_dir": ".claude.local/channels/discord"
     }
   },
   "remote": true,
@@ -705,8 +702,8 @@ A realistic `config.json` for an always-on Docker hermit with Discord:
   "auto_session": true,
   "always_on": true,
   "routines": [
-    {"id": "morning-brief", "schedule": "0 8 * * *", "skill": "hermitd:brief --morning", "enabled": true},
-    {"id": "evening-summary", "schedule": "0 22 * * *", "skill": "hermitd:brief --evening", "enabled": true}
+    {"id": "hermitd:morning", "schedule": "0 8 * * *", "skill": "hermitd:brief --morning", "enabled": true},
+    {"id": "hermitd:evening", "schedule": "0 22 * * *", "skill": "hermitd:brief --evening", "enabled": true}
   ],
   "env": {
     "AGENT_HOOK_PROFILE": "strict",

@@ -136,8 +136,8 @@ questions: [
 ]
 ```
 
-- **If Claude app (for now):** record `channels: {}`. Proceed to Phase 5. Do not ask channel follow-ups.
-- **If Discord or Telegram:** create a channel entry under the `channels` object (e.g., `channels.discord`). Boot script maps the key to the full plugin identifier. Then ask follow-ups below.
+- **If Claude app (for now):** record `channels: {}`. Proceed to Phase 5.
+- **If Discord or Telegram:** create a channel entry under the `channels` object (e.g., `channels.discord`). Boot script maps the key to the full plugin identifier.
 - Channel plugins require Bun; `/hermitd:channel-setup` guides bot creation, credentials and pairing, with Other for conforming third-party plugins. After saving the preference to `config.json`, note:
 
   > **Channel preference saved.** Activation depends on how you run hermit:
@@ -146,14 +146,6 @@ questions: [
   > - **tmux (always-on, host):** type `/hermitd:channel-setup start` to set the token, start the agent, and pair.
   > - **Interactive (just trying it):** run `/hermitd:channel-setup` for token + pairing, then restart with `claude --channels plugin:<channel>@claude-plugins-official` so the channel is active in your session.
   > - Full guide: https://code.claude.com/docs/en/channels
-
-**Channel follow-up (only if Discord or Telegram was selected above — one AskUserQuestion call; the option marked `(default)` is the Recommended pre-selection):**
-
-| Header | Question | Options (`label`: description) |
-|---|---|---|
-| Brief | Enable morning brief delivery via channel? | `Yes — 07:00`: daily summary delivered each morning / `No`: no automated brief delivery (default) |
-
-- **Morning brief:** If "Yes — 07:00", record as `channels.<channel>.morning_brief: { "enabled": true, "time": "07:00" }`. If "No", omit the key (or set to `null`).
 
 #### Phase 5 — Deployment (AskUserQuestion batch, 4 questions)
 
@@ -246,13 +238,13 @@ with the answers payload as JSON on stdin. The script reads the template (or, on
   "escalation": "...", "remote": true,
   "permission_mode": "...",
   "routines": { "enabled": true, "morning_time": "08:30", "evening_time": "22:30" },
-  "channels": { "discord": { "enabled": true, "morning_brief_time": "07:00" } }
+  "channels": { "discord": { "enabled": true } }
 }
 ```
 
 - **Phase 2** → `agent_name`, `language`, `timezone`. An `invalid_config` error naming `timezone` wrote nothing: ask for the zone again and re-run.
 - **Phase 3** → `escalation`, `remote`.
-- **Phase 4** → `channels.<name>`: `enabled`, `morning_brief_time` (omit if declined; on re-init, send it as `null` to turn off a brief the operator previously enabled). The script fills in `default_chat_id: null`, and `state_dir: .claude.local/channels/<name>` on first creation and preserves both (plus any other channel it doesn't recognize, `channels.primary`, and third-party `marketplace` channels) on re-init merge. Do **not** include `push_notifications` in the payload — the script never touches it; it stays at the template default (`true`) or, on re-init, whatever value is already on disk. The runtime channel-first/push-fallback guard in prompts/resident.md already prevents double-notification.
+- **Phase 4** → `channels.<name>`: `enabled`. The script fills in `default_chat_id: null`, and `state_dir: .claude.local/channels/<name>` on first creation and preserves both (plus any other channel it doesn't recognize, `channels.primary`, and third-party `marketplace` channels) on re-init merge. Do **not** include `push_notifications` in the payload. The script never touches it; it stays at the template default (`true`) or, on re-init, whatever value is already on disk. The runtime channel-first/push-fallback guard in prompts/resident.md already prevents double-notification.
 - **Phase 5** → `browser.enabled`, `browser.default`, `transcription` (boolean), `chrome` when Chrome is chosen, `permission_mode`, `routines` (morning/evening only. This payload leaves other template and existing routines in place).
 - **Never in a hatch payload** → `auth_mode`. It records which credential the hermit already runs on, and hatch has not established one yet; it stays at the template default (`null`, resolved from the credential volume at read time) and is written later by `/docker-setup`, `hermitd-docker login`, or a completed renewal.
 - **Step 3 hermit activation** → `activated_hermit`. `slug` is `activated_hermit.plugin`. Hatch never writes the operator’s startup skill.
@@ -348,7 +340,7 @@ Collect findings silently. Do NOT print scan results to the operator.
 Using the scan results, draft concise standing instructions addressed to the agent. Follow these rules:
 
 1. **Only standing instructions written to the agent.** State what you are for and who you serve, where your unattended time goes, what you never do on your own, and what needs the operator's OK first. Stack, layout, build and test commands, CI details, and anything else Claude Code can read from the project or every session needs belong in the project's CLAUDE file, outside OPERATOR.md.
-2. **Never duplicate `config.json` fields.** `routines`, `channels` (including Discord/Telegram user IDs and `morning_brief`), `permission_mode`, `agent_name`, `escalation`, `boot_skill`, `shutdown_skill`, and `_hermit_versions` are already loaded structurally; do not restate them as prose. OPERATOR.md is for instructions the model can't infer from config (mission, focus, red lines, what to ask first). Tone and comms style have their own home: `config.json`'s `voice` block, written in Phase 4b.
+2. **Never duplicate `config.json` fields.** `routines`, `channels` (including Discord/Telegram user IDs), `permission_mode`, `agent_name`, `escalation`, `boot_skill`, `shutdown_skill`, and `_hermit_versions` are already loaded structurally; do not restate them as prose. OPERATOR.md is for instructions the model can't infer from config (mission, focus, red lines, what to ask first). Tone and comms style have their own home: `config.json`'s `voice` block, written in Phase 4b.
 3. **Keep it under 50 lines.** OPERATOR.md is loaded every SessionStart, so bloat costs tokens. Write concise prose, not documentation.
 4. **No rigid sections required.** Use headers if they help organize, but don't create empty sections. The goal is a useful context document, not a filled-in form.
 
@@ -637,7 +629,7 @@ Quick replaces Step 4 entirely and applies these defaults silently at the shared
 | Advanced 5a Phase 4b equivalent | `voice` | After config and OPERATOR.md, apply Default and render, or adopt an existing `hermit-voice.md`; ask no style question |
 | Step 5 (end) | persist hatch options | run `ensure-target` with this run's final `hatch_target` before settings or CLAUDE writes |
 | Step 5b | fixed-text localization | run verbatim: generate both translated tables only when `language` is set and not `en`; skip silently otherwise |
-| Advanced Phase 4 equivalent | channels.<name>.* | state_dir + enabled + default_chat_id=null; omit morning_brief |
+| Advanced Phase 4 equivalent | channels.<name>.* | state_dir + enabled + default_chat_id=null |
 | Quick Turn 2 channel choice | push_notifications | template default (true) — don't override |
 | Advanced Phase 5 browser equivalent | `browser` | template defaults: enabled, default `agent-browser`; ask no browser question, preserve an existing re-init choice |
 | Advanced Phase 5 equivalent | permission_mode, routines | permission_mode = `auto`; routines = morning 08:30 + evening 22:30 |

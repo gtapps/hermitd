@@ -11,6 +11,7 @@
 - When a conversation brings up a date, a deadline, a reply someone owes or the same request again, the agent offers once inside its reply to remind or check, creates nothing before a yes, skips past, hypothetical, other people's, scheduled and declined plans, and schedules any follow-up it promises in the same turn.
 
 ### Fixed
+- `/hermitd:hermit-settings brief` turns the brief off for real: it changes the `hermitd:morning` routine, and hatch asks for the brief time once. A leftover `channels.<name>.morning_brief` key is ignored.
 - The `browser` skill description is strict YAML, so strict frontmatter parsers no longer reject it.
 
 - Writes to the project `.env` from a chat or unattended turn, through Edit, Write or a recognized shell redirect, `cp`, `mv`, `tee` or `sed -i`, ask for approval like channel state files, and are refused on those turns in bypass mode.

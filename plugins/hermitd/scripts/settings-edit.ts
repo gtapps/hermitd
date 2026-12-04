@@ -342,15 +342,16 @@ function statefulRows(config: Json): Json[] {
   const packages = config.docker?.packages ?? [];
   const hb = config.heartbeat ?? {};
   const wd = config.watchdog ?? {};
-  // The brief lives per-channel (`channels.<name>.morning_brief`), so it has no
-  // registry row — but `/hermit-settings brief` is a real argument and the view
-  // it replaced showed the brief's state, so it belongs here.
-  const briefOn = channelNames.filter(n => channels[n]?.morning_brief?.enabled);
+  // The brief is the `hermitd:morning` routine, so it has no registry row, but
+  // `/hermit-settings brief` is a real argument and its state belongs here.
+  // Hand-written configs (and older doc examples) give it another id.
+  const brief = routines.find((r: Json) => r?.id === 'hermitd:morning')
+    ?? routines.find((r: Json) => r?.skill === 'hermitd:brief --morning');
   const count = (rows: Json[]) => ({ enabled: rows.filter((r: Json) => r?.enabled).length, total: rows.length });
 
   return [
     { arg: 'channels', label: 'Channels', configured: channelNames, enabled },
-    { arg: 'brief', label: 'Morning brief', enabled: briefOn.map(n => ({ channel: n, time: channels[n].morning_brief.time ?? null })) },
+    { arg: 'brief', label: 'Morning brief', enabled: brief?.enabled === true, schedule: brief?.schedule ?? null },
     { arg: 'heartbeat', label: 'Heartbeat', enabled: !!hb.enabled, every: hb.every ?? null },
     { arg: 'watchdog', label: 'Watchdog', scheduler: wd.scheduler_enabled !== false, recovery: !!wd.enabled },
     { arg: 'routines', label: 'Routines', ...count(routines) },
