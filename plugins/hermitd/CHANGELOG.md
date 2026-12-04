@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.4.48] - 2026-12-04
 
 ### Added
 
@@ -13,13 +13,17 @@
 ### Fixed
 - `/hermitd:hermit-settings brief` turns the brief off for real: it changes the `hermitd:morning` routine, and hatch asks for the brief time once. A leftover `channels.<name>.morning_brief` key is ignored.
 - The `browser` skill description is strict YAML, so strict frontmatter parsers no longer reject it.
-
 - Writes to the project `.env` from a chat or unattended turn, through Edit, Write or a recognized shell redirect, `cp`, `mv`, `tee` or `sed -i`, ask for approval like channel state files, and are refused on those turns in bypass mode.
 
 ### Upgrade Instructions
 
+Run `/hermitd:hermit-evolve`. The evolve skill handles:
+
 1. If `.hermit/resident-prompt.md` is non-empty and has no `## Initiative` section, leave the file unchanged. Tell the operator that the shipped resident prompt gained an Initiative section (offer once in a reply, create nothing before a yes, schedule any promised follow-up) that their own prompt replaces, and that they can copy it from `prompts/resident.md` if they want it.
-2. **Operator action required:** restart the agent so the resident prompt loads. The resident starts a fresh conversation, because its prompt changed.
+
+**Operator action required:** restart the agent so the resident prompt loads. The resident starts a fresh conversation, because its prompt changed.
+
+No `config.json` changes required.
 
 ## [1.4.47] - 2026-12-03
 
