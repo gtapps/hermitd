@@ -51,6 +51,7 @@ Another app can connect only once its sign-in callback address is added to the t
 - Script alerts have no send path on this channel, and with `members_only` it is never chosen for notices.
 - `enable` is refused for Docker agents on host networking.
 - A flood of sign-in attempts on the public address can stop new sign-ins until it ends; people already paired keep working. Protection at the tunnel is yours.
+  The apps send `Mcp-Method` and `Mcp-Name` headers, so a tunnel or WAF rule can rate-limit `tools/call` requests to `agent_message` without reading request bodies.
 - `shared_chats` shares a chat with every chat on every channel. Use it with the connector only when every chat on the agent is your own.
 
 To let other tools observe or wake the agent rather than talk to it, see the [external control surface](external-control-surface.md).
