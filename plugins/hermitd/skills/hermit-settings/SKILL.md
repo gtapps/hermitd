@@ -203,7 +203,7 @@ Show current channel configuration from `config.json` → `channels` object. The
 ```
 Channels:
   Primary: discord    (or "none — falls back to first eligible channel in config order")
-  discord  enabled  allowed_users: [123456789]  briefing chat: 987654321  morning_brief: 07:00  state_dir: /abs/path/...
+  discord  enabled  allowed_users: [123456789]  briefing chat: 987654321  state_dir: /abs/path/...
   (or "No channels configured")
 ```
 "briefing chat" is `default_chat_id`, where unattended sends go; say "not paired yet" when the pin is empty.
@@ -212,10 +212,9 @@ Offer `add <name>` only for a channel absent from `channels`.
 Loop until operator says "done":
 - **add <name>:** If the channel is already configured, point to `edit <name>` and write nothing. Otherwise prompt for `allowed_users` (paste user ID or skip) and `state_dir` (relative or absolute path, defaults to `.claude.local/channels/<name>`), then use `settings-edit set channels.<name> '{"enabled":true}'`, including `allowed_users` only when given and `state_dir` only when the operator supplied a non-default path. Do not include learned chat IDs or restate default paths. Channel enrollment raises Claude Code's native permission prompt. Note: "Configure the channel token next: Docker → `/hermitd:docker-setup`; tmux or interactive → `/hermitd:channel-setup`. Type it in a terminal or the Claude app."
 - **remove <name>:** `unset channels.<name>`. If `channels.primary === <name>`, run `unset channels.primary` **first** (a dangling pointer fails validation and the write would be refused) and tell the operator: "Also cleared `channels.primary` (was pointing at the removed channel)."
-- **edit <name>:** Sub-menu: "What to change? (allowed_users / briefing_chat / morning_brief / enabled / recall / operators / members / instructions / format / record / group / done)"
+- **edit <name>:** Sub-menu: "What to change? (allowed_users / briefing_chat / enabled / recall / operators / members / instructions / format / record / group / done)"
   - **allowed_users:** "Paste user IDs (space-separated), or 'clear' to allow everyone, or 'block' for empty array." → `set channels.<name>.allowed_users '["id",...]'` (clear ⇒ `unset channels.<name>.allowed_users`). Channel enrollment raises the native permission prompt.
   - **briefing_chat:** `channels.<name>.default_chat_id` — the destination for unattended sends (briefings, notices, weekly review) and, on a channel with neither `operators` nor `allowed_users`, the chat trusted for control commands and full status. Seeded once at first pairing and never moved by an inbound message, so it takes an explicit change here. This write raises the native permission prompt. Ask: "Paste the chat/channel ID that should receive briefings (current: `<value>`)." ID discovery is the same as for a group chat — Discord: Developer Mode → right-click the chat → Copy Channel ID; Telegram: forward a message from it to `@userinfobot` (group IDs are negative integers). Write it as `set channels.<name>.default_chat_id '"<value>"'` — the value must stay a **string**, and `set` JSON-parses its argument, so an unquoted chat ID lands as a number and the write is refused; clear it with `set channels.<name>.default_chat_id none`. Reject a value equal to that channel's `maintainer_channel_id` yourself before writing (outbound-only chat — see `docs/security.md` § tiered disclosure): that collision only warns, so the write would go through.
-  - **morning_brief:** "Enable morning brief for this channel? (yes <time> / no) [current]". Yes ⇒ `set channels.<name>.morning_brief '{"enabled":true,"time":"<HH:MM>"}'`; no ⇒ `set channels.<name>.morning_brief none`.
   - **enabled:** `toggle channels.<name>.enabled`.
   - **recall:** "Isolate chats? (yes / no)" Yes: `unset channels.<name>.isolate_chats`; no: `set channels.<name>.isolate_chats false`. "Chat IDs to share with every chat on every channel, or none?" IDs: `set channels.<name>.shared_chats '["id",...]'`; none: `unset channels.<name>.shared_chats`. Reject an id equal to that channel's `maintainer_channel_id` yourself before writing (outbound-only chat — see `docs/security.md` § tiered disclosure): that collision only warns, so the write would go through and every chat could then recall maintainer-tier messages. Channel enrollment raises the native permission prompt.
   - **operators:** "Paste primary operator user IDs, or clear to restore the default." IDs: `set channels.<name>.operators '["id",...]'`; clear: `unset channels.<name>.operators`. Channel enrollment raises the native permission prompt.
@@ -231,12 +230,11 @@ Loop until operator says "done":
 Note: "Channel changes take effect on next `hermitd-start` run (type `/hermitd:hermit-restart` in a terminal or the Claude app). `channels.primary` and `default_chat_id` are consulted live by `scripts/resolve-outbound-channel.ts` on every proactive send — no restart needed for those keys."
 
 **If argument is "brief":**
-- If no channels configured: "Morning brief requires channels. Configure channels first with `/hermitd:hermit-settings channels`."
-- If channels configured:
-  - Show current morning_brief setting per channel: `channels.<name>.morning_brief`
-  - Ask: "Enable morning brief delivery? (yes / no) [current value]"
-  - If yes: Ask "What time? (e.g., 07:00) [current or 07:00]" and "Which channel? [current or first enabled channel]"
-  - Yes ⇒ `set channels.<selected-channel>.morning_brief '{"enabled":true,"time":"<HH:MM>"}'`; no ⇒ `set channels.<selected-channel>.morning_brief none`.
+The morning brief is the `hermitd:morning` routine, delivered to the outbound channel like every proactive send.
+- Run `get routines` and show that entry's index, schedule (as a time) and enabled state, or "No morning brief routine".
+- Ask: "Morning brief? (on <HH:MM> / off) [current]".
+- Write one field per call, the same way as the routines path: on ⇒ `set routines.<index>.schedule '"<m> <h> * * *"'` when the time changed and `set routines.<index>.enabled true`; off ⇒ `set routines.<index>.enabled false`. With no entry, on appends `set routines.<count> '{"id":"hermitd:morning","schedule":"<m> <h> * * *","skill":"hermitd:brief --morning","enabled":true}'`.
+- Then invoke `/hermitd:hermit-routines load` and surface the result as the routines path does.
 
 **If argument is "heartbeat":**
 - Show current heartbeat config (including `stale_threshold`)

@@ -402,14 +402,14 @@ describe('settings-edit show', () => {
 
   test('stateful sections summarize counts and names', () => {
     const out = showData({
-      channels: { primary: 'discord', discord: { enabled: true, morning_brief: { enabled: true, time: '08:00' } }, telegram: {} },
-      routines: [{ id: 'a', enabled: true }, { id: 'b', enabled: false }],
+      channels: { primary: 'discord', discord: { enabled: true }, telegram: {} },
+      routines: [{ id: 'hermitd:morning', schedule: '0 8 * * *', enabled: true }, { id: 'b', enabled: false }],
       env: { FOO: '1' },
       remote_environments: { 'laptop.local': 'env_B' },
     }, 'cfg.json');
     const s = (arg: string) => out.stateful.find((r: any) => r.arg === arg);
     expect(s('channels')).toMatchObject({ configured: ['discord', 'telegram'], enabled: ['discord'] });
-    expect(s('brief').enabled).toEqual([{ channel: 'discord', time: '08:00' }]);
+    expect(s('brief')).toMatchObject({ enabled: true, schedule: '0 8 * * *' });
     expect(s('routines')).toMatchObject({ enabled: 1, total: 2 });
     expect(s('docker').applies).toBe('hermitd restart --build');
     expect(s('env').keys).toEqual(['FOO']);

@@ -79,7 +79,7 @@ describe('hatch-config.ts', () => {
       agent_name: 'Aria', language: 'en', timezone: 'Europe/London',
       escalation: 'balanced', remote: true, permission_mode: 'auto',
       routines: { enabled: true, morning_time: '08:30', evening_time: '22:30' },
-      channels: { discord: { enabled: true, allowed_users: ['12345'], morning_brief_time: '07:00' } },
+      channels: { discord: { enabled: true, allowed_users: ['12345'] } },
     };
     const r = await runHatchConfig(dir, answers);
     expect(r.exitCode).toBe(0);
@@ -98,7 +98,7 @@ describe('hatch-config.ts', () => {
         { id: 'hermitd:evening', schedule: '30 22 * * *', skill: 'hermitd:brief --evening', enabled: true },
       ],
       channels: {
-        discord: { enabled: true, default_chat_id: null, state_dir: '.claude.local/channels/discord', allowed_users: ['12345'], morning_brief: { enabled: true, time: '07:00' } },
+        discord: { enabled: true, default_chat_id: null, state_dir: '.claude.local/channels/discord', allowed_users: ['12345'] },
       },
     };
 
@@ -413,20 +413,6 @@ describe('hatch-config.ts', () => {
     const out = JSON.parse(fs.readFileSync(configPathFor(dir), 'utf8'));
     expect(out.channels.discord.passive_chats).toEqual(['456']);
     expect(out.channels.discord.enabled).toBe(false);
-  });
-
-  test('re-init: morning_brief_time=null disables an existing morning brief', async () => {
-    const dir = freshDir();
-    const seed = {
-      ...JSON.parse(fs.readFileSync(TEMPLATE_PATH, 'utf8')),
-      channels: { discord: { enabled: true, default_chat_id: 'D1', state_dir: '.claude.local/channels/discord', morning_brief: { enabled: true, time: '07:00' } } },
-    };
-    seedConfig(dir, seed);
-    const r = await runHatchConfig(dir, { channels: { discord: { morning_brief_time: null } } }, true);
-    expect(r.exitCode).toBe(0);
-    const out = JSON.parse(fs.readFileSync(configPathFor(dir), 'utf8'));
-    expect(out.channels.discord.morning_brief).toEqual({ enabled: false });
-    expect(out.channels.discord.default_chat_id).toBe('D1');
   });
 
   // /channel-setup writes a channels-only payload through --reinit to add a channel
