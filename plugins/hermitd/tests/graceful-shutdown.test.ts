@@ -90,6 +90,25 @@ test('a second call in the same session finds the first operation', async () => 
   expect(count(dir, QUEUE_DIR) + count(dir, OUTCOMES_DIR)).toBe(1);
 });
 
+test('a resumed boot keeps the session id but starts a new operation', async () => {
+  const { dir } = fixture();
+  fs.writeFileSync(path.join(dir, 'state/.boot-id'), 'boot-1\n');
+  fs.writeFileSync(path.join(dir, 'state/shutdown-operation.json'), JSON.stringify({ session_id: 'resident', boot_id: 'boot-0', id: 'stale' }));
+  execution(dir, 'idle', Date.now() - 5000);
+  const pending = gracefulShutdown(dir, { pollMs: 10, timeoutSecs: 5 });
+  let entry = null;
+  for (let i = 0; i < 200 && !entry; i++) {
+    entry = claim(dir, 'resident', '1.0.0');
+    if (!entry) await Bun.sleep(10);
+  }
+  expect(entry).toMatchObject({ commands: [{ command: '/custom:shutdown', arg: null }] });
+  finalize(dir, entry!.id, { legs: [{ command: '/custom:shutdown', status: 'ok', text: 'submitted', submitted_at: new Date().toISOString() }] });
+  await Bun.sleep(20);
+  execution(dir, 'idle', Date.now() + 1000);
+  expect(await pending).toEqual({ status: 'settled', skill: 'ok' });
+  expect(JSON.parse(fs.readFileSync(path.join(dir, 'state/shutdown-operation.json'), 'utf8'))).toMatchObject({ boot_id: 'boot-1', id: entry!.id });
+});
+
 test('a skipped or failed skill counts as done', async () => {
   const skipped = fixture(undefined, 'old');
   execution(skipped.dir, 'idle', Date.now());

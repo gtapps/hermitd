@@ -457,8 +457,10 @@ const QUEUE_TAIL_BYTES = 64 * 1024;
  *   the threshold. Only queue records are read: measured enqueue→drain gaps top out
  *   around 5 minutes, so the 30-minute threshold already absorbs a long turn.
  * 'unknown' — no queue records at all (fail-open: a fresh or quiet session).
+ * Records before `sinceMs` (the current boot) are ignored: a resumed session appends to
+ * the dead session's transcript, whose last enqueue was never going to drain.
  */
-export function classifyQueueTail(tailText: string, nowMs: number, staleSecs = WEDGE_QUEUE_STALE_SECS): 'wedged' | 'draining' | 'unknown' {
+export function classifyQueueTail(tailText: string, nowMs: number, staleSecs = WEDGE_QUEUE_STALE_SECS, sinceMs: number | null = null): 'wedged' | 'draining' | 'unknown' {
   let last: { op: string; ts: number } | null = null;
   for (const line of tailText.split('\n')) {
     if (!line.includes('"queue-operation"')) continue;
@@ -471,7 +473,7 @@ export function classifyQueueTail(tailText: string, nowMs: number, staleSecs = W
     if (rec.operation === 'enqueue' && typeof rec.content === 'string'
       && rec.content.startsWith('<task-notification>') && !rec.content.includes('<task-id>')) continue;
     const ts = Date.parse(String(rec.timestamp ?? ''));
-    if (Number.isNaN(ts)) continue;
+    if (Number.isNaN(ts) || (sinceMs !== null && ts < sinceMs)) continue;
     if (last === null || ts >= last.ts) last = { op: rec.operation, ts };
   }
   if (last === null) return 'unknown';
@@ -1352,6 +1354,12 @@ const RESUME_LOOP_GUARD_SECS = 3600;
  */
 function monitorBootStale(runtimeData: Json, world: World = REAL_WORLD): boolean {
   return bootMismatch(runtimeData?.boot_id, readBootId(world.paths.hermitRoot)) && bootGraceElapsed(world);
+}
+
+/** When the current boot wrote its `.boot-id` marker, or null with no marker. */
+function bootStartedMs(world: World): number | null {
+  const ageSecs = getFileAgeSecs(path.join(world.paths.stateDir, '.boot-id'), world);
+  return ageSecs === null ? null : world.clock.nowMs() - ageSecs * 1000;
 }
 
 function bootGraceElapsed(world: World = REAL_WORLD): boolean {
@@ -2262,7 +2270,7 @@ function queueWedge({ world, timezone, snap }: RecoveryContext): DecisionResult 
   if (snap.liveness.state === 'alive') {
     // `cc_session_id` — the CC transcript UUID that names the .jsonl file.
     const tail = snapshotTranscript(snap, world);
-    const verdict = tail === null ? 'unknown' : classifyQueueTail(tail, world.clock.nowMs());
+    const verdict = tail === null ? 'unknown' : classifyQueueTail(tail, world.clock.nowMs(), WEDGE_QUEUE_STALE_SECS, bootStartedMs(world));
     const watchdogState = readWatchdogState(world);
     if (verdict === 'wedged') {
       if (!watchdogState.session_wedged_notified) {

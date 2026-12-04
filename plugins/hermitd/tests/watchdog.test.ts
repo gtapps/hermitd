@@ -833,6 +833,12 @@ describe('classifyQueueTail', () => {
     expect(classifyQueueTail(tail, NOW)).toBe('unknown');
   });
 
+  test('queue records from before the current boot are ignored (resumed transcript)', () => {
+    const tail = queueRec('enqueue', '2026-08-17T08:00:00Z');
+    expect(classifyQueueTail(tail, NOW, undefined, Date.parse('2026-08-17T09:00:00Z'))).toBe('unknown');
+    expect(classifyQueueTail(tail, NOW, undefined, Date.parse('2026-08-17T07:00:00Z'))).toBe('wedged');
+  });
+
   test('a truncated leading line (byte-offset tail read) is skipped, not fatal', () => {
     const tail = `p":"2026-08-17T06:00:00Z"}\n${queueRec('enqueue', '2026-08-17T08:00:00Z')}`;
     expect(classifyQueueTail(tail, NOW)).toBe('wedged');

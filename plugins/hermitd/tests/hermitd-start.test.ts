@@ -2308,12 +2308,12 @@ describe('checkForUpgrade', () => {
   });
 });
 
-test('resume flags preserve the baseline command and append the fork options', async () => {
+test('resume flags preserve the baseline command and resume the same session', async () => {
   const baseline = await runBuildClaudeCommand({}, CLAUDE_FETCH_FAILS);
   const resumed = await runBuildClaudeCommand({}, CLAUDE_FETCH_FAILS, { resume: 'abc' });
   expect(baseline.cmd).not.toContain('--resume');
   expect(baseline.cmd).not.toContain('--fork-session');
-  expect(resumed.cmd).toEqual([...baseline.cmd, '--resume', 'abc', '--fork-session']);
+  expect(resumed.cmd).toEqual([...baseline.cmd, '--resume', 'abc']);
 });
 
 describe('launch settings carriers', () => {
