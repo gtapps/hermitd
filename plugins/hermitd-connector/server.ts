@@ -53,7 +53,7 @@ const REPLY_TOOL = {
       chat_id: { type: 'string' },
       text: { type: 'string' },
       reply_to: { type: 'string' },
-      options: { type: 'array', minItems: 1, maxItems: MAX_OPTIONS, items: { type: 'string', minLength: 1 }, description: 'Choices for the person to pick from.' },
+      options: { type: 'array', minItems: 1, maxItems: MAX_OPTIONS, uniqueItems: true, items: { type: 'string', minLength: 1 }, description: 'Choices for the person to pick from.' },
       files: { type: 'array', items: { type: 'string' }, description: 'Absolute file paths to send. Max 10 files, 25MB each. The person gets a download link that expires after a day.' },
     },
     required: ['chat_id', 'text'],
@@ -69,8 +69,8 @@ async function reply(args: any): Promise<object> {
   if (typeof args?.chat_id !== 'string' || typeof args?.text !== 'string' || !args.text) return toolText('chat_id and text are required.', true);
   const options: unknown = args.options;
   if (options !== undefined && (!Array.isArray(options) || !options.length || options.length > MAX_OPTIONS
-    || !options.every(option => typeof option === 'string' && option.trim()))) {
-    return toolText(`Not sent: options must contain 1 to ${MAX_OPTIONS} non-empty strings.`, true);
+    || new Set(options).size !== options.length || !options.every(option => typeof option === 'string' && option.trim()))) {
+    return toolText(`Not sent: options must contain 1 to ${MAX_OPTIONS} distinct non-empty strings.`, true);
   }
   const files: unknown = args.files ?? [];
   if (!Array.isArray(files) || files.length > MAX_FILES) return toolText(`Not sent: files must be a list of at most ${MAX_FILES} paths.`, true);

@@ -770,7 +770,8 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
     if (typeof body.text !== 'string' || !body.text) return json({ error: 'empty_text' }, 400);
     const options: unknown = body.options;
     if (options !== undefined && (!Array.isArray(options) || !options.length || options.length > MAX_OPTIONS
-      || !options.every(option => typeof option === 'string' && option.trim()))) {
+      || new Set(options).size !== options.length
+      || !options.every(option => typeof option === 'string' && option.trim() && option.length <= MAX_TEXT && !/<\/?channel/i.test(option)))) {
       return json({ error: 'invalid_options' }, 400);
     }
     const files = body.files ?? [];
