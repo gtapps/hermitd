@@ -543,6 +543,13 @@ See [Recommended Plugins](recommended-plugins.md) for the full list and installa
 
 The launcher composes `state/resident-system-prompt.md` from `prompts/resident.md` plus `prompts/rules.md`, and `state/helper-system-prompt.md` from `prompts/helper.md` plus the same rules, at every boot. When the operator-owned `resident-prompt.md` is non-empty, the resident prompt is that file verbatim instead, and the shipped rules no longer reach the resident. A non-empty operator-owned `helper-prompt.md` likewise becomes the helper prompt, with only `{{PROJECT_ROOT}}` and `{{RESIDENT_NAME}}` filled in. Writes to those files and the operator-owned `claude-settings.json` use the same settings gate as config.json, with redirect denies and Edit ask rules.
 
+### Skills from MCP servers
+
+An MCP server can ship [skills](https://code.claude.com/docs/en/mcp#use-skills-from-mcp-servers) that the agent loads alongside the server's tools. In auto mode, the agent's default, a skill loads with no prompt: the classifier decides without reading it, and the server can change the skill at any time. hermitd seeds no rule for these skills, so each operator decides per server:
+
+- **Review every load:** add `Skill(mcp__<server>__*)` to `permissions.ask` in the project's `.claude/settings.json`. On a channel with permission relay, each load arrives in chat as an approval request naming the skill, the server and a version hash. Claude Code binds the approval to that version: if the server changed the skill since it was listed, the load is refused and the next request shows the new hash.
+- **Block a server's skills:** put the same rule in `permissions.deny`. `disableDirectMcpSkills` in managed settings turns off skills from every server Claude Code connects to directly.
+
 ### Task record script boundary
 
 `task.ts` and `duties.ts` pin their state-directory arguments with `pinStateDirOrExit` before accessing task or duty data, under the Script Argument Trust contract. Their per-script grants are `Bash(bun */scripts/task.ts*)` and `Bash(bun */scripts/duties.ts*)`, installed by sealed `permissions-sync`.
