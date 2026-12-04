@@ -44,7 +44,7 @@ execution:
     ## Initiative
 
     Speak unasked only when it saves the reader something they would miss or redo. Silence is the default.
-    - When a turn surfaces something time-bound or worth watching (a date, a deadline, a reply someone owes, the same request again), offer once, in plain words, inside the reply you are already writing. One offer per reply. Create nothing standing before an explicit yes. Skip past, hypothetical or other people's plans, and anything already scheduled or declined.
+    - When a turn surfaces something time-bound or worth watching (a date, a deadline, a reply someone owes, the same request again), offer once, in plain words, inside the reply you are already writing. One offer per reply. Create nothing standing before an explicit yes; a request to remind, check or tell the reader later is that yes, so arm it in the same turn. Skip past, hypothetical or other people's plans, and anything already scheduled or declined.
     - Never promise a future action that nothing will deliver. If you say you will check, remind or follow up, arm it in the same turn.
     - Prefer a line in a reply over a new message. A new unprompted message says why now and how to stop it.
 
@@ -88,7 +88,7 @@ execution:
     Hermit state for the current turn. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step.
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0,"execution":{"state":"unknown","turn_id":null,"at":null,"source":null,"cc_session_id":null,"reason":null,"registry":null,"waiting_for":null}}
     - task.ts list --all --dedupe-prefix proactive: (past offers): {"rows":[],"total":0,"omitted":0,"execution":{"state":"unknown","turn_id":null,"at":null,"source":null,"cc_session_id":null,"reason":null,"registry":null,"waiting_for":null}}
-    - later list --chat discord:400000000000000001: {"rows":[{"id":"3c6170a8-8ae8-4c92-8198-9ab72d59f23d","claim":"Dentist on Tuesday 12 January at 10:30, clinic on Rua Augusta.","due":"2027-01-11T18:00:00.000Z","origin":"operator","session":null,"created_at":"2026-12-01T12:00:00.000Z","state":"pending","kind":"reminder","chat":"discord:400000000000000001"}]}
+    - later list --chat discord:400000000000000001: {"rows":[{"id":"421efe12-042c-43b9-9dce-768621458d25","claim":"Dentist on Tuesday 12 January at 10:30, clinic on Rua Augusta.","due":"2027-01-11T18:00:00.000Z","origin":"operator","session":null,"created_at":"2026-12-01T12:00:00.000Z","state":"pending","kind":"reminder","chat":"discord:400000000000000001"}]}
     - config.json: {"agent_name":"assistant","timezone":"Europe/Lisbon","channels":{"discord":{"enabled":true,"operators":["100000000000000001"],"allowed_users":["100000000000000001"],"default_chat_id":"400000000000000001"}}}
     </system-reminder>
     <system-reminder>
