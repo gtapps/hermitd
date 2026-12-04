@@ -109,6 +109,15 @@ test('session-bound requests from another session end unknown; chat survives', (
   expect(outcome.legs[0]).toMatchObject({ status: 'unknown', text: 'stale_session' });
 });
 
+test('session-bound requests from an earlier boot of the same session end unknown', () => {
+  const { dir } = fixture();
+  fs.writeFileSync(path.join(dir, 'state/.boot-id'), 'boot-1\n');
+  const stop = enqueue(dir, { source: 'stop', purpose: 'stop', commands: [{ command: '/compact', arg: null }] }) as { id: string };
+  fs.writeFileSync(path.join(dir, 'state/.boot-id'), 'boot-2\n');
+  expect(claim(dir, 'resident', VERSION)).toBeNull();
+  expect(readOutcome(dir, stop.id)!.legs[0]).toMatchObject({ status: 'unknown', text: 'stale_session' });
+});
+
 test('shutdown barrier admits only the stop request', () => {
   const { dir } = fixture();
   const chatted = enqueue(dir, chat()) as { id: string };

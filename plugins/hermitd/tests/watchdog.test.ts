@@ -833,6 +833,12 @@ describe('classifyQueueTail', () => {
     expect(classifyQueueTail(tail, NOW)).toBe('unknown');
   });
 
+  test('queue records from before the current boot are ignored (resumed transcript)', () => {
+    const tail = queueRec('enqueue', '2026-08-17T08:00:00Z');
+    expect(classifyQueueTail(tail, NOW, undefined, Date.parse('2026-08-17T09:00:00Z'))).toBe('unknown');
+    expect(classifyQueueTail(tail, NOW, undefined, Date.parse('2026-08-17T07:00:00Z'))).toBe('wedged');
+  });
+
   test('a truncated leading line (byte-offset tail read) is skipped, not fatal', () => {
     const tail = `p":"2026-08-17T06:00:00Z"}\n${queueRec('enqueue', '2026-08-17T08:00:00Z')}`;
     expect(classifyQueueTail(tail, NOW)).toBe('wedged');
@@ -1282,6 +1288,24 @@ test('an auth stamp from an earlier session never reads as a lapsed login', with
   writeFakeTmux(h, 0);
   writeFakePgrep(h, 1);
   writeAuthStamp(h, LAPSED_LOGIN_TEXT, 'earlier-session');
+  const configDir = writeStoredLogin(h);
+  const r = await watchdog(h, 'run', { env: { CLAUDE_CONFIG_DIR: configDir, CLAUDE_CODE_OAUTH_TOKEN: '' } });
+  expect(r.exitCode).toBe(0);
+  const events = fs.existsSync(eventsFile(h)) ? fs.readFileSync(eventsFile(h), 'utf-8') : '';
+  expect(events).not.toContain('reauth-relay');
+  expect(events).not.toContain('lapsed-login-detected');
+}));
+
+test('an auth stamp from before a resumed restart never reads as a lapsed login', withHermit(async (h) => {
+  writeConfig(h);
+  configureChannel(h);
+  writeFakeTmux(h, 0);
+  writeFakePgrep(h, 1);
+  writeAuthStamp(h, LAPSED_LOGIN_TEXT);
+  const stamp = readJson(state(h, 'stop-failure.json'));
+  stamp.at = new Date(Date.now() - 60_000).toISOString();
+  fs.writeFileSync(state(h, 'stop-failure.json'), JSON.stringify(stamp) + '\n');
+  fs.writeFileSync(state(h, '.boot-id'), 'boot-2\n');
   const configDir = writeStoredLogin(h);
   const r = await watchdog(h, 'run', { env: { CLAUDE_CONFIG_DIR: configDir, CLAUDE_CODE_OAUTH_TOKEN: '' } });
   expect(r.exitCode).toBe(0);

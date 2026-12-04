@@ -12,6 +12,7 @@ import { readJson } from './cli';
 import { readSettledConfig } from './config-read';
 import { ARG_COMMANDS, ARG_RE, BARE_COMMANDS, COMMAND_MARKER_TTL_SECS, type ParsedCommand } from './harness-command';
 import { readRuntimeJson } from './runtime';
+import { readBootId } from './routines/registry';
 import { passesExecutionBoundary } from './tasks';
 
 export type ReplyTarget = { source: string; chat_id: string; thread?: string | null };
@@ -52,6 +53,7 @@ export type QueueRequest = {
 export type QueueEntry = QueueRequest & {
   id: string;
   requested_at: string;
+  boot_id?: string | null;
   claimed_at?: string;
   claimer_version?: string;
   legs?: Leg[];
@@ -181,17 +183,18 @@ export function enqueue(dir: string, request: QueueRequest, now = Date.now()): E
     if (!modLoadedForResident(dir)) return { status: 'skipped', reason: 'mod_not_loaded' };
     if (runtime.shutdown_requested_at && request.source !== 'stop') return { status: 'skipped', reason: 'shutdown' };
     const sessionId = request.session_id ?? runtime.cc_session_id;
+    const bootId = readBootId(dir);
     const queued = listEntries(dir, QUEUE_DIR);
     if (request.purpose) {
       const same = [...queued, ...listEntries(dir, INFLIGHT_DIR)]
         .find(({ entry }) => entry.purpose === request.purpose && entry.session_id === sessionId
-          && entry.expect_version === request.expect_version);
+          && (entry.boot_id === undefined || entry.boot_id === bootId) && entry.expect_version === request.expect_version);
       if (same) return { status: 'queued', id: same.entry.id };
     }
     // File names sort in arrival order, so two requests in one millisecond get distinct stamps.
     const last = Date.parse(queued.at(-1)?.entry.requested_at ?? '');
     const requestedAt = new Date(Number.isFinite(last) && last >= now ? last + 1 : now).toISOString();
-    const entry: QueueEntry = { ...request, session_id: sessionId, id: crypto.randomUUID(), requested_at: requestedAt };
+    const entry: QueueEntry = { ...request, session_id: sessionId, boot_id: bootId, id: crypto.randomUUID(), requested_at: requestedAt };
     writeAtomic(path.join(dir, 'state', QUEUE_DIR, `${requestedAt}-${entry.id}.json`), entry);
     return { status: 'queued', id: entry.id };
   });
@@ -302,9 +305,11 @@ export function claim(
     const runtime = readRuntimeJson(path.join(dir, 'state')) ?? {};
     if (runtime.transition || runtime.shutdown_completed_at) return null;
     const ordered = [...entries.filter(e => e.entry.source === 'pause'), ...entries.filter(e => e.entry.source !== 'pause')];
+    const bootId = readBootId(dir);
     for (const listed of ordered) {
       const { file, entry } = listed;
-      if (SESSION_BOUND.has(entry.source) && entry.session_id !== sessionId) {
+      // A resumed boot keeps the session id, so the boot decides staleness too.
+      if (SESSION_BOUND.has(entry.source) && (entry.session_id !== sessionId || (entry.boot_id !== undefined && entry.boot_id !== bootId))) {
         settle(dir, listed, legsFor(entry, 'unknown', 'stale_session'), unanswered, now);
         continue;
       }

@@ -457,8 +457,10 @@ const QUEUE_TAIL_BYTES = 64 * 1024;
  *   the threshold. Only queue records are read: measured enqueue→drain gaps top out
  *   around 5 minutes, so the 30-minute threshold already absorbs a long turn.
  * 'unknown' — no queue records at all (fail-open: a fresh or quiet session).
+ * Records before `sinceMs` (the current boot) are ignored: a resumed session appends to
+ * the dead session's transcript, whose last enqueue was never going to drain.
  */
-export function classifyQueueTail(tailText: string, nowMs: number, staleSecs = WEDGE_QUEUE_STALE_SECS): 'wedged' | 'draining' | 'unknown' {
+export function classifyQueueTail(tailText: string, nowMs: number, staleSecs = WEDGE_QUEUE_STALE_SECS, sinceMs: number | null = null): 'wedged' | 'draining' | 'unknown' {
   let last: { op: string; ts: number } | null = null;
   for (const line of tailText.split('\n')) {
     if (!line.includes('"queue-operation"')) continue;
@@ -471,7 +473,7 @@ export function classifyQueueTail(tailText: string, nowMs: number, staleSecs = W
     if (rec.operation === 'enqueue' && typeof rec.content === 'string'
       && rec.content.startsWith('<task-notification>') && !rec.content.includes('<task-id>')) continue;
     const ts = Date.parse(String(rec.timestamp ?? ''));
-    if (Number.isNaN(ts)) continue;
+    if (Number.isNaN(ts) || (sinceMs !== null && ts < sinceMs)) continue;
     if (last === null || ts >= last.ts) last = { op: rec.operation, ts };
   }
   if (last === null) return 'unknown';
@@ -1354,6 +1356,12 @@ function monitorBootStale(runtimeData: Json, world: World = REAL_WORLD): boolean
   return bootMismatch(runtimeData?.boot_id, readBootId(world.paths.hermitRoot)) && bootGraceElapsed(world);
 }
 
+/** When the current boot wrote its `.boot-id` marker, or null with no marker. */
+function bootStartedMs(world: World): number | null {
+  const ageSecs = getFileAgeSecs(path.join(world.paths.stateDir, '.boot-id'), world);
+  return ageSecs === null ? null : world.clock.nowMs() - ageSecs * 1000;
+}
+
 function bootGraceElapsed(world: World = REAL_WORLD): boolean {
   const markerAgeSecs = getFileAgeSecs(path.join(world.paths.stateDir, '.boot-id'), world);
   return markerAgeSecs !== null && markerAgeSecs >= BOOT_GATE_GRACE_SECS;
@@ -1996,11 +2004,14 @@ function buildSnapshot({ world, config }: TickContext): Snapshot | null {
   const liveness = observeLiveness(world, runtime, sessionName);
   // A lapsed login is the failed turn's structured error, never pane text: Claude Code
   // stamps `authentication_failed` for an expired login, a dead setup token and an
-  // invalid API key alike. Only this session's stamp counts; an earlier session's
-  // failure says nothing about the credential running now.
+  // invalid API key alike. Only this session's stamp from this boot counts; an earlier
+  // session's failure, or one from before a resumed restart that kept the session id,
+  // says nothing about the credential running now. `at` has whole-second precision.
   const stamp = readStopFailureStamp(world);
+  const bootMs = bootStartedMs(world);
   const authFailed = liveness.state === 'alive' && stamp?.error === 'authentication_failed'
-    && typeof runtime.cc_session_id === 'string' && stamp.session_id === runtime.cc_session_id;
+    && typeof runtime.cc_session_id === 'string' && stamp.session_id === runtime.cc_session_id
+    && !(bootMs !== null && Date.parse(String(stamp.at ?? '')) + 999 < bootMs);
   const authLapsed = authFailed && !envAuthOwnsCredential(sessionEnvAuth);
   const envAuthFailing = authFailed && envAuthOwnsCredential(sessionEnvAuth);
   // A pending dialog is the session's own status. Bounded, so a dialog nobody answers
@@ -2262,7 +2273,7 @@ function queueWedge({ world, timezone, snap }: RecoveryContext): DecisionResult 
   if (snap.liveness.state === 'alive') {
     // `cc_session_id` — the CC transcript UUID that names the .jsonl file.
     const tail = snapshotTranscript(snap, world);
-    const verdict = tail === null ? 'unknown' : classifyQueueTail(tail, world.clock.nowMs());
+    const verdict = tail === null ? 'unknown' : classifyQueueTail(tail, world.clock.nowMs(), WEDGE_QUEUE_STALE_SECS, bootStartedMs(world));
     const watchdogState = readWatchdogState(world);
     if (verdict === 'wedged') {
       if (!watchdogState.session_wedged_notified) {
@@ -2272,8 +2283,8 @@ function queueWedge({ world, timezone, snap }: RecoveryContext): DecisionResult 
         writeWatchdogState(watchdogState, world);
       }
     } else if (watchdogState.session_wedged_notified) {
-      // Re-arm on ANY non-wedged verdict, 'unknown' included: a restart starts a fresh
-      // transcript with no queue records yet, and holding the flag through that would
+      // Re-arm on ANY non-wedged verdict, 'unknown' included: a restart has no queue
+      // records from its own boot yet, and holding the flag through that would
       // suppress the NEXT genuine wedge — the silent stall this check exists to prevent.
       watchdogState.session_wedged_notified = false;
       writeWatchdogState(watchdogState, world);
@@ -2324,7 +2335,7 @@ function apiFailure({ world, timezone, snap }: RecoveryContext): DecisionResult 
     } else if (tail !== null && watchdogState.api_failure_notified_at) {
       // Re-arm once a newer, healthy assistant record supersedes the failure, so a later
       // episode can notify again. Unlike the session-wedged re-arm above, an unreadable
-      // tail must NOT re-arm: a restart mid-episode leaves `cc_session_id` pointing at
+      // tail must NOT re-arm: a fresh restart mid-episode leaves `cc_session_id` pointing at
       // a file that doesn't exist yet, and clearing the stamp there would push a second
       // notice for the same still-active outage on the very next tick.
       delete watchdogState.api_failure_notified_at;

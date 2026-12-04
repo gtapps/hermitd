@@ -770,7 +770,9 @@ function buildClaudeCommand(config: Json, tools: Json, opts?: { resume?: string;
     console.log(`[hermit] WARNING: unknown permission_mode "${mode}" — skipping (using default)`);
   }
 
-  if (opts?.resume) cmd.push('--resume', opts.resume, '--fork-session');
+  // Same session id, not --fork-session: Claude Code re-follows a remote MCP task only
+  // in the session that started it, so a fork would drop it on every watchdog restart.
+  if (opts?.resume) cmd.push('--resume', opts.resume);
   return cmd;
 }
 
