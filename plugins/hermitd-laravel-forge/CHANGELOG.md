@@ -1,6 +1,6 @@
 # Changelog — laravel-forge-hermit
 
-## [Unreleased]
+## [0.0.25] - 2026-12-04
 
 ### Removed
 - `bin/forge.php` PATH wrapper, so claude.ai and Cowork accept the plugin. `forge.php` is no longer a bare command on the Bash tool's `PATH`; skills already run `php/forge.php` by plugin path.
@@ -9,6 +9,8 @@
 No action required.
 
 **Leftover check:** The operator's own files may still run `forge.php` as a bare command, which the Bash tool no longer finds since the plugin dropped its `bin/` wrapper. Find those invocations, ask once before changing anything, and replace each with `php <forge-plugin-root>/php/forge.php`, where `<forge-plugin-root>` is the `install_path` the upgrade plan reports for `hermitd-laravel-forge`, or with the plugin skill that covers the task.
+
+No `config.json` changes required.
 
 ## [0.0.24] - 2026-11-07
 
