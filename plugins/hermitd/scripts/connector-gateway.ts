@@ -52,6 +52,7 @@ const MAX_TEXT = 8000;
 const MAX_WAIT_S = 200;
 const AUDIT_TTL_S = 30 * 86400;
 const MAX_FILES = 10;
+const MAX_OPTIONS = 10;
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_GRANT_FILE_BYTES = 250 * 1024 * 1024;
 const FILE_LINK_TTL_S = 86400;
@@ -59,10 +60,17 @@ const ORPHAN_FILE_TTL_S = 3600;
 
 const NOTHING_YET = 'Nothing from the agent yet. Call agent_replies to check again.';
 const OFFLINE = 'The agent is offline; your message is held and will reach it when it is back.';
+const DECLINED_CHOICE = 'The person declined to choose an option.';
+const CAP_REFUSAL = 'Refused: the hourly message limit for this person is reached. Try again later.';
 const UNCERTAIN = 'The agent restarted before answering and may not have received your message.';
 
 const MCP_VERSION = '2026-07-28';
 const MCP_VERSION_KEY = 'io.modelcontextprotocol/protocolVersion';
+const MCP_TASKS = 'io.modelcontextprotocol/tasks';
+const TASK_WAIT_S = 30 * 60;
+const TASK_RETENTION_S = 60 * 60;
+const TASK_POLL_MS = 3000;
+const OPEN_TASK = "status IN ('working', 'input_required')";
 const MCP_CAPABILITIES = { tools: {} };
 const MCP_SERVER_INFO = { name: 'hermitd-connector', version: '1' };
 const MCP_COMPLETE = { resultType: 'complete', _meta: { 'io.modelcontextprotocol/serverInfo': MCP_SERVER_INFO } };
@@ -70,7 +78,17 @@ const MCP_CACHE = { ttlMs: 0, cacheScope: 'public' };
 
 type Config = { port: number; public_url: string; wait_seconds: number; rate_per_hour: number };
 type FileLink = { name: string; url: string; expires_at: number };
-type Reply = { id: number; text: string; reply_to: string | null; created_at: number; files: FileLink[] };
+type Reply = { id: number; text: string; reply_to: string | null; created_at: number; files: FileLink[]; options: string[] | null };
+type Question = { key: string; message: string; options: string[] };
+type Task = {
+  id: string;
+  grant_id: string;
+  status: 'working' | 'input_required' | 'completed' | 'cancelled';
+  created_at: number;
+  updated_at: number;
+  result: string | null;
+  question: string | null;
+};
 type Waiter = { resolve: (replies: Reply[] | null) => void; settle?: Timer };
 export type GatewayOptions = { now?: () => number; fetch?: typeof fetch; port?: number; hostname?: string; pollHoldSeconds?: number; settleMs?: number };
 
@@ -80,6 +98,8 @@ const token = () => b64url(randomBytes(32));
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const toolText = (text: string, isError = false) => ({ content: [{ type: 'text', text }], ...(isError ? { isError: true } : {}) });
+type ToolResult = ReturnType<typeof toolText>;
 
 function headerMatches(header: string | null, expected: unknown): boolean {
   if (header === null || typeof expected !== 'string') return false;
@@ -115,9 +135,12 @@ CREATE TABLE IF NOT EXISTS tokens (hash TEXT PRIMARY KEY, grant_id TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, grant_id TEXT NOT NULL, text TEXT, status TEXT NOT NULL,
   created_at INTEGER NOT NULL, reported INTEGER NOT NULL DEFAULT 0, sent_at INTEGER);
 CREATE TABLE IF NOT EXISTS replies (id INTEGER PRIMARY KEY AUTOINCREMENT, grant_id TEXT NOT NULL, text TEXT, reply_to TEXT,
-  status TEXT NOT NULL, created_at INTEGER NOT NULL);
+  status TEXT NOT NULL, created_at INTEGER NOT NULL, options TEXT);
 CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, grant_id TEXT NOT NULL, reply_id INTEGER, name TEXT NOT NULL, type TEXT NOT NULL,
   size INTEGER NOT NULL, created_at INTEGER NOT NULL, link_hash TEXT UNIQUE, expires_at INTEGER);
+CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, grant_id TEXT NOT NULL, status TEXT NOT NULL,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, result TEXT, question TEXT);
+CREATE UNIQUE INDEX IF NOT EXISTS tasks_open_grant ON tasks (grant_id) WHERE ${OPEN_TASK};
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL, ref TEXT);
 CREATE INDEX IF NOT EXISTS events_grant ON events (grant_id, created_at);
@@ -126,6 +149,8 @@ CREATE INDEX IF NOT EXISTS files_grant ON files (grant_id, reply_id);`);
   db.transaction(() => {
     const columns = db.query<{ name: string }, []>('PRAGMA table_info(events)').all();
     if (!columns.some(column => column.name === 'sent_at')) db.exec('ALTER TABLE events ADD COLUMN sent_at INTEGER');
+    const replyColumns = db.query<{ name: string }, []>('PRAGMA table_info(replies)').all();
+    if (!replyColumns.some(column => column.name === 'options')) db.exec('ALTER TABLE replies ADD COLUMN options TEXT');
   }).immediate();
 }
 
@@ -155,15 +180,16 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
   const connected = () => openPolls > 0 || now() - lastPollEnd < CONNECTED_GRACE_S;
   let wakePoll: (() => void)[] = [];
   const waiters = new Map<string, Waiter>();
+  const taskSettles = new Map<string, Timer>();
 
   const grantLabel = (id: string) => (db.query('SELECT label FROM grants WHERE id = ?').get(id) as { label: string } | null)?.label ?? id;
   const liveGrant = (id: string) => !!db.query('SELECT 1 FROM grants WHERE id = ? AND revoked_at IS NULL').get(id);
 
   /** Hand over the queued replies, minting each attached file's link now, so its lifetime starts at delivery. */
   function takeReplies(grant: string): Reply[] {
-    const rows = db.query("SELECT id, text, reply_to, created_at FROM replies WHERE grant_id = ? AND status = 'queued' ORDER BY id").all(grant) as Reply[];
+    const rows = db.query("SELECT id, text, reply_to, created_at, options FROM replies WHERE grant_id = ? AND status = 'queued' ORDER BY id").all(grant) as (Omit<Reply, 'options'> & { options: string | null })[];
     db.transaction(() => { for (const row of rows) {
-      db.run("UPDATE replies SET status = 'delivered', text = NULL WHERE id = ?", [row.id]);
+      db.run("UPDATE replies SET status = 'delivered', text = NULL, options = NULL WHERE id = ?", [row.id]);
       const files = db.query('SELECT id, name FROM files WHERE reply_id = ? ORDER BY rowid').all(row.id) as { id: string; name: string }[];
       row.files = files.map(file => {
         const link = token();
@@ -172,7 +198,7 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
         return { name: file.name, url: `${issuer}/files/${link}`, expires_at: expires };
       });
     } })();
-    return rows;
+    return rows.map(row => ({ ...row, options: row.options === null ? null : JSON.parse(row.options) }));
   }
 
   /** Delete the matching file rows and their bytes. */
@@ -195,10 +221,98 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
       for (const r of replies) {
         const at = new Date(r.created_at * 1000).toISOString();
         const files = r.files.map(f => `\nFile: ${f.name} ${f.url} (link works until ${new Date(f.expires_at * 1000).toISOString()})`);
-        lines.push(`[${at}]${r.reply_to ? ` (in reply to ${r.reply_to})` : ''} ${r.text}${files.join('')}`);
+        const choices = r.options?.map(option => `\n- ${option}`).join('') ?? '';
+        lines.push(`[${at}]${r.reply_to ? ` (in reply to ${r.reply_to})` : ''} ${r.text}${choices}${files.join('')}`);
       }
     } else lines.push(NOTHING_YET);
     return lines.join('\n\n');
+  }
+
+  const openTask = (grant: string) => db.query<Task, [string]>(
+    `SELECT * FROM tasks WHERE grant_id = ? AND ${OPEN_TASK}`).get(grant);
+
+  function clearTaskSettle(grant: string): void {
+    clearTimeout(taskSettles.get(grant));
+    taskSettles.delete(grant);
+  }
+
+  function finishTask(task: Task, result: ToolResult | null): void {
+    clearTaskSettle(task.grant_id);
+    db.run('UPDATE tasks SET status = ?, updated_at = ?, result = ?, question = NULL WHERE id = ?',
+      [result ? 'completed' : 'cancelled', now(), result ? JSON.stringify(result) : null, task.id]);
+  }
+
+  function expireTask(task: Task): boolean {
+    if (task.status !== 'working' || task.updated_at + TASK_WAIT_S > now() || taskSettles.has(task.grant_id)) return false;
+    db.transaction(() => finishTask(task, toolText(render(task.grant_id, null))))();
+    return true;
+  }
+
+  function settleTask(grant: string): void {
+    taskSettles.delete(grant);
+    db.transaction(() => {
+      const task = openTask(grant);
+      if (!task) return;
+      const replies = takeReplies(grant);
+      if (!replies.length) return;
+      const rendered = render(grant, replies);
+      const previous = task.result ? (JSON.parse(task.result) as ToolResult).content[0].text : '';
+      const result = toolText(previous ? `${previous}\n\n${rendered}` : rendered);
+      const question = task.question ? JSON.parse(task.question) as Question : null;
+      const options = question ? replies.at(-1)?.options : replies.findLast(reply => reply.options)?.options;
+      if (!options) {
+        finishTask(task, result);
+        return;
+      }
+      const message = replies.map(reply => reply.text).join('\n\n');
+      const next: Question = { key: token(), message: question ? `${question.message}\n\n${message}` : message, options };
+      db.run("UPDATE tasks SET status = 'input_required', updated_at = ?, result = ?, question = ? WHERE id = ?",
+        [now(), JSON.stringify(result), JSON.stringify(next), task.id]);
+    })();
+  }
+
+  function armTaskSettle(grant: string): void {
+    clearTaskSettle(grant);
+    taskSettles.set(grant, setTimeout(() => settleTask(grant), settleMs));
+  }
+
+  function startTask(grant: string): object {
+    waiters.get(grant)?.resolve(null);
+    const time = now();
+    const task: Task = { id: token(), grant_id: grant, status: 'working', created_at: time, updated_at: time, result: null, question: null };
+    db.run('INSERT INTO tasks (id, grant_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+      [task.id, grant, task.status, time, time]);
+    if (db.query("SELECT 1 FROM replies WHERE grant_id = ? AND status = 'queued'").get(grant)) armTaskSettle(grant);
+    return { ...taskView(task), resultType: 'task' };
+  }
+
+  function taskView(task: Task): object {
+    const date = (seconds: number) => new Date(seconds * 1000).toISOString();
+    const question = task.question ? JSON.parse(task.question) as Question : null;
+    return {
+      taskId: task.id, status: task.status,
+      createdAt: date(task.created_at), lastUpdatedAt: date(task.updated_at),
+      ttlMs: question ? null : (TASK_RETENTION_S + task.updated_at - task.created_at) * 1000,
+      pollIntervalMs: TASK_POLL_MS,
+      ...(task.status === 'working' && !connected() ? { statusMessage: OFFLINE } : {}),
+      ...(task.status === 'completed' && task.result ? { result: JSON.parse(task.result) } : {}),
+      ...(question ? { inputRequests: { [question.key]: {
+        method: 'elicitation/create',
+        params: {
+          mode: 'form', message: question.message,
+          requestedSchema: {
+            type: 'object', properties: { answer: { type: 'string', enum: question.options } }, required: ['answer'],
+          },
+        },
+      } } } : {}),
+    };
+  }
+
+  function getTask(grant: string, id: unknown): Task | null {
+    if (typeof id !== 'string') return null;
+    const find = db.query<Task, [string, string]>('SELECT * FROM tasks WHERE id = ? AND grant_id = ?');
+    const task = find.get(id, grant);
+    return task && expireTask(task) ? find.get(id, grant) : task;
   }
 
   /** (Re)start the quiet window after which a waiter collects what has arrived. */
@@ -232,8 +346,13 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
 
   function notifyReply(grant: string): boolean {
     const waiter = waiters.get(grant);
-    if (!waiter) return false;
-    armSettle(grant, waiter);
+    if (waiter) {
+      armSettle(grant, waiter);
+      return true;
+    }
+    const task = openTask(grant);
+    if (!task || expireTask(task)) return false;
+    armTaskSettle(task.grant_id);
     return true;
   }
 
@@ -426,22 +545,55 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
     },
   ];
 
-  const toolText = (text: string, isError = false) => ({ content: [{ type: 'text', text }], ...(isError ? { isError: true } : {}) });
-
-  async function agentMessage(grant: string, text: unknown, signal: AbortSignal): Promise<object> {
-    if (typeof text !== 'string' || !text.trim()) return toolText('Refused: the message is empty.', true);
-    if (text.length > MAX_TEXT) return toolText(`Refused: the message is over ${MAX_TEXT} characters.`, true);
-    if (/<\/?channel/i.test(text)) return toolText('Refused: the message contains channel markup.', true);
+  function queueMessage(grant: string, text: string): boolean {
     const hour = (db.query('SELECT COUNT(*) AS n FROM events WHERE grant_id = ? AND created_at > ?').get(grant, now() - 3600) as { n: number }).n;
-    if (hour >= config.rate_per_hour) return toolText('Refused: the hourly message limit for this person is reached. Try again later.', true);
+    if (hour >= config.rate_per_hour) return false;
     db.run("INSERT INTO events (grant_id, text, status, created_at) VALUES (?, ?, 'pending', ?)", [grant, text, now()]);
     audit('message', grant);
     for (const wake of wakePoll.splice(0)) wake();
+    return true;
+  }
+
+  function updateTask(grant: string, id: unknown, responses: unknown): void {
+    if (typeof id !== 'string' || !responses || typeof responses !== 'object') return;
+    const task = openTask(grant);
+    if (!task || task.id !== id || !task.question || !task.result) return;
+    const question = JSON.parse(task.question) as Question;
+    if (Object.keys(responses).length !== 1 || !Object.hasOwn(responses, question.key)) return;
+    const response = (responses as Record<string, { action?: unknown; content?: { answer?: unknown } }>)[question.key];
+    if (response?.action === 'cancel') {
+      finishTask(task, JSON.parse(task.result));
+      return;
+    }
+    const answer = response?.content?.answer;
+    let text: string;
+    if (response?.action === 'decline') text = DECLINED_CHOICE;
+    else if (response?.action === 'accept' && typeof answer === 'string' && question.options.includes(answer)) text = answer;
+    else return;
+    db.transaction(() => {
+      if (!queueMessage(grant, text)) {
+        finishTask(task, toolText(CAP_REFUSAL, true));
+        return;
+      }
+      db.run("UPDATE tasks SET status = 'working', updated_at = ?, result = NULL, question = NULL WHERE id = ?", [now(), id]);
+    })();
+  }
+
+  async function agentMessage(grant: string, text: unknown, signal: AbortSignal, background: boolean): Promise<object> {
+    if (typeof text !== 'string' || !text.trim()) return toolText('Refused: the message is empty.', true);
+    if (text.length > MAX_TEXT) return toolText(`Refused: the message is over ${MAX_TEXT} characters.`, true);
+    if (/<\/?channel/i.test(text)) return toolText('Refused: the message contains channel markup.', true);
+    if (!queueMessage(grant, text)) return toolText(CAP_REFUSAL, true);
+    const task = openTask(grant);
+    if (task) finishTask(task, toolText('The conversation continued in your newer message.'));
+    if (background) return startTask(grant);
     if (!connected()) return toolText(OFFLINE);
     return collect(grant, waitDefault, signal);
   }
 
   async function agentReplies(grant: string, wait: unknown, signal: AbortSignal): Promise<object> {
+    const task = openTask(grant);
+    if (task && !expireTask(task)) return toolText('The reply will arrive on the running background task.');
     const seconds = typeof wait === 'number' && Number.isFinite(wait) ? Math.max(0, Math.min(MAX_WAIT_S, wait)) : waitDefault;
     return collect(grant, seconds, signal);
   }
@@ -467,11 +619,14 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
         return error({ code: -32020, message: 'Header mismatch' }, 400);
       }
     }
-    const reply = (result: object) => json({ jsonrpc: '2.0', id: msg.id, result: modern ? { ...result, ...MCP_COMPLETE } : result });
+    const reply = (result: object) => json({ jsonrpc: '2.0', id: msg.id, result: modern ? { ...MCP_COMPLETE, ...result } : result });
     switch (msg.method) {
       case 'server/discover':
         if (!modern) break;
-        return reply({ supportedVersions: [MCP_VERSION, '2025-11-25', '2025-06-18'], capabilities: MCP_CAPABILITIES, ...MCP_CACHE });
+        return reply({
+          supportedVersions: [MCP_VERSION, '2025-11-25', '2025-06-18'],
+          capabilities: { ...MCP_CAPABILITIES, extensions: { [MCP_TASKS]: {} } }, ...MCP_CACHE,
+        });
       case 'initialize':
         if (modern) break;
         return reply({ protocolVersion: msg.params?.protocolVersion ?? '2025-06-18', capabilities: MCP_CAPABILITIES, serverInfo: MCP_SERVER_INFO });
@@ -482,10 +637,28 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
       case 'tools/call': {
         const args = msg.params?.arguments ?? {};
         const name = msg.params?.name;
-        if (name === 'agent_message') { server.timeout(req, waitDefault + 10); return reply(await agentMessage(grant, args.text, req.signal)); }
+        if (name === 'agent_message') {
+          server.timeout(req, waitDefault + 10);
+          const extensions = meta?.['io.modelcontextprotocol/clientCapabilities']?.extensions;
+          const background = modern && extensions != null && Object.hasOwn(extensions, MCP_TASKS);
+          return reply(await agentMessage(grant, args.text, req.signal, background));
+        }
         if (name === 'agent_replies') { server.timeout(req, MAX_WAIT_S + 10); return reply(await agentReplies(grant, args.wait_seconds, req.signal)); }
         return error({ code: -32602, message: 'Unknown tool' });
       }
+      case 'tasks/get':
+      case 'tasks/cancel': {
+        if (!modern) break;
+        const task = getTask(grant, msg.params?.taskId);
+        if (!task) return error({ code: -32602, message: 'Unknown task' });
+        if (msg.method === 'tasks/get') return reply(taskView(task));
+        if (task.status === 'working' || task.status === 'input_required') finishTask(task, null);
+        return reply({});
+      }
+      case 'tasks/update':
+        if (!modern) break;
+        updateTask(grant, msg.params?.taskId, msg.params?.inputResponses);
+        return reply({});
     }
     return error({ code: -32601, message: 'Method not found' }, modern ? 404 : 200);
   }
@@ -595,12 +768,17 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
     const grant = chatGrant(body?.chat_id);
     if (!grant) return json({ error: 'unknown_chat' }, 404);
     if (typeof body.text !== 'string' || !body.text) return json({ error: 'empty_text' }, 400);
+    const options: unknown = body.options;
+    if (options !== undefined && (!Array.isArray(options) || !options.length || options.length > MAX_OPTIONS
+      || !options.every(option => typeof option === 'string' && option.trim()))) {
+      return json({ error: 'invalid_options' }, 400);
+    }
     const files = body.files ?? [];
     if (!Array.isArray(files) || !files.every(f => typeof f === 'string')) return json({ error: 'invalid_files' }, 400);
     if (files.length > MAX_FILES) return json({ error: 'too_many_files' }, 400);
     const queued = db.transaction(() => {
-      const { lastInsertRowid } = db.run("INSERT INTO replies (grant_id, text, reply_to, status, created_at) VALUES (?, ?, ?, 'queued', ?)",
-        [grant, body.text, typeof body.reply_to === 'string' ? body.reply_to : null, now()]);
+      const { lastInsertRowid } = db.run("INSERT INTO replies (grant_id, text, reply_to, status, created_at, options) VALUES (?, ?, ?, 'queued', ?, ?)",
+        [grant, body.text, typeof body.reply_to === 'string' ? body.reply_to : null, now(), options === undefined ? null : JSON.stringify(options)]);
       for (const id of new Set(files as string[])) {
         if (!db.run('UPDATE files SET reply_id = ? WHERE id = ? AND grant_id = ? AND reply_id IS NULL', [lastInsertRowid, id, grant]).changes) throw new Error('unknown_file');
       }
@@ -659,6 +837,8 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
       if (!liveGrant(id)) return { status: 'refused', reason: 'unknown_grant' };
       db.run('UPDATE grants SET revoked_at = ? WHERE id = ?', [now(), id]);
       db.run('DELETE FROM tokens WHERE grant_id = ?', [id]);
+      db.run('DELETE FROM tasks WHERE grant_id = ?', [id]);
+      clearTaskSettle(id);
       removeFiles('grant_id = ?', [id]);
       waiters.get(id)?.resolve(null);
       audit('revoked', id);
@@ -683,6 +863,10 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
 
   function sweep(): void {
     const t = now();
+    for (const task of db.query<Task, [number]>("SELECT * FROM tasks WHERE status = 'working' AND updated_at <= ?").all(t - TASK_WAIT_S)) {
+      expireTask(task);
+    }
+    db.run("DELETE FROM tasks WHERE status IN ('completed', 'cancelled') AND updated_at <= ?", [t - TASK_RETENTION_S]);
     db.run('DELETE FROM clients WHERE created_at < ? AND id NOT IN (SELECT client_id FROM grants) AND id NOT IN (SELECT client_id FROM requests)', [t - ORPHAN_CLIENT_TTL_S]);
     // An approved request whose page never came back to collect its code is gone after twice the TTL.
     db.run('DELETE FROM requests WHERE created_at < ? AND (grant_id IS NULL OR created_at < ?)', [t - CODE_TTL_S, t - 2 * CODE_TTL_S]);
@@ -709,6 +893,10 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
   const adminTimer = setInterval(drainAdmin, 500);
   const sweepTimer = setInterval(sweep, 60_000);
   drainAdmin();
+  for (const { grant_id } of db.query<{ grant_id: string }, []>(`SELECT grant_id FROM tasks WHERE ${OPEN_TASK} AND EXISTS
+    (SELECT 1 FROM replies WHERE grant_id = tasks.grant_id AND status = 'queued')`).all()) {
+    armTaskSettle(grant_id);
+  }
 
   return {
     port: publicServer.port,
@@ -718,6 +906,7 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
     stop() {
       clearInterval(adminTimer);
       clearInterval(sweepTimer);
+      for (const grant of taskSettles.keys()) clearTaskSettle(grant);
       for (const waiter of [...waiters.values()]) waiter.resolve(null);
       for (const wake of wakePoll.splice(0)) wake();
       publicServer.stop(true);

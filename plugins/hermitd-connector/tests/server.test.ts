@@ -131,6 +131,26 @@ describe('channel server', () => {
     } finally { c.proc.kill(); s.stop(); }
   });
 
+  test('reply posts choices and refuses invalid choices before uploading or posting', async () => {
+    const s = standIn();
+    const c = channel({ HERMIT_CONNECTOR_SOCKET: s.sock });
+    try {
+      await c.init();
+      const file = path.join(s.dir, 'question.txt');
+      fs.writeFileSync(file, 'question');
+      const send = (options: unknown, files?: string[]) => c.request('tools/call', {
+        name: 'reply', arguments: { chat_id: 'c-g1', text: 'Which?', options, files },
+      });
+      for (const invalid of [null, 'A', [], [''], ['  '], [1], Array(11).fill('A')]) {
+        expect((await send(invalid, [file])).result.isError).toBe(true);
+      }
+      expect(s.uploads).toEqual([]);
+      expect(s.posted).toEqual([]);
+      expect((await send(['Sim', 'Não'])).result.isError).toBeUndefined();
+      expect(s.posted).toEqual([{ chat_id: 'c-g1', text: 'Which?', options: ['Sim', 'Não'] }]);
+    } finally { c.proc.kill(); s.stop(); }
+  });
+
   test('reply uploads each file over the socket, then posts the reply with their ids', async () => {
     const s = standIn();
     const c = channel({ HERMIT_CONNECTOR_SOCKET: s.sock });
