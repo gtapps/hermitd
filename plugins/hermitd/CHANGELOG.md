@@ -5,10 +5,20 @@
 ### Added
 
 - The connector's trusted server stores files the agent sends and serves each at a download link that expires 24 hours after delivery.
+
+### Changed
+
+- When a conversation brings up a date, a deadline, a reply someone owes or the same request again, the agent offers once inside its reply to remind or check, creates nothing before a yes, skips past, hypothetical, other people's, scheduled and declined plans, and schedules any follow-up it promises in the same turn.
+
 ### Fixed
 - The `browser` skill description is strict YAML, so strict frontmatter parsers no longer reject it.
 
 - Writes to the project `.env` from a chat or unattended turn, through Edit, Write or a recognized shell redirect, `cp`, `mv`, `tee` or `sed -i`, ask for approval like channel state files, and are refused on those turns in bypass mode.
+
+### Upgrade Instructions
+
+1. If `.hermit/resident-prompt.md` is non-empty and has no `## Initiative` section, leave the file unchanged. Tell the operator that the shipped resident prompt gained an Initiative section (offer once in a reply, create nothing before a yes, schedule any promised follow-up) that their own prompt replaces, and that they can copy it from `prompts/resident.md` if they want it.
+2. **Operator action required:** restart the agent so the resident prompt loads. The resident starts a fresh conversation, because its prompt changed.
 
 ## [1.4.47] - 2026-12-03
 
