@@ -13,6 +13,7 @@ import { startGateway } from '../scripts/connector-gateway';
 import { adminRequest, socketPath, writeConfig } from '../scripts/lib/connector';
 
 const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
+const CLAUDE_CLIENT_ID = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
 
 const PUBLIC = 'https://agent.example.com';
 const b64url = (buf: Buffer) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -21,7 +22,7 @@ type Gateway = ReturnType<typeof startGateway>;
 const cleanups: (() => void)[] = [];
 afterAll(() => { for (const fn of cleanups.splice(0)) fn(); });
 
-function setup(overrides: Partial<{ wait_seconds: number; rate_per_hour: number }> = {}, seed?: (db: Database) => void) {
+function setup(overrides: Partial<{ wait_seconds: number; rate_per_hour: number }> = {}, seed?: (db: Database) => void, fetchDocument?: typeof fetch) {
   const store = fs.mkdtempSync(path.join(os.tmpdir(), 'connector-gw-'));
   writeConfig(store, { port: 0, public_url: PUBLIC, wait_seconds: 2, rate_per_hour: 60, ...overrides });
   if (seed) {
@@ -29,7 +30,7 @@ function setup(overrides: Partial<{ wait_seconds: number; rate_per_hour: number 
     seed(db);
   }
   const clock = { t: 1_800_000_000 };
-  const gw = startGateway(store, { now: () => clock.t, port: 0, pollHoldSeconds: 1, settleMs: 20 });
+  const gw = startGateway(store, { now: () => clock.t, fetch: fetchDocument, port: 0, pollHoldSeconds: 1, settleMs: 20 });
   cleanups.push(() => { gw.stop(); fs.rmSync(store, { recursive: true, force: true }); });
   const base = `http://127.0.0.1:${gw.port}`;
   const http = (p: string, init?: RequestInit) => fetch(base + p, { redirect: 'manual', ...init });
@@ -56,8 +57,8 @@ async function startSignIn(env: Env, client: string, callback = CALLBACK) {
 }
 
 /** Full sign-in for one person: returns their grant id and tokens. */
-async function pair(env: Env, name: string, callback = CALLBACK) {
-  const client = await register(env, callback);
+async function pair(env: Env, name: string, callback = CALLBACK, clientId?: string) {
+  const client = clientId ?? await register(env, callback);
   const { verifier, code, request } = await startSignIn(env, client, callback);
   const paired: any = await adminRequest(env.store, { kind: 'pair', code, name });
   expect(paired.status).toBe('paired');
@@ -157,7 +158,8 @@ describe('sign-in', () => {
       expect(doc.authorization_servers[0]).toBe(PUBLIC);
     }
     const as = await (await env.http('/.well-known/oauth-authorization-server')).json();
-    expect(as).toMatchObject({ issuer: PUBLIC, token_endpoint: `${PUBLIC}/token`, registration_endpoint: `${PUBLIC}/register`, code_challenge_methods_supported: ['S256'], authorization_response_iss_parameter_supported: true });
+    expect(as).toMatchObject({ issuer: PUBLIC, token_endpoint: `${PUBLIC}/token`, registration_endpoint: `${PUBLIC}/register`, code_challenge_methods_supported: ['S256'], authorization_response_iss_parameter_supported: true,
+      client_id_metadata_document_supported: true });
   });
 
   const APP_CALLBACKS = [CALLBACK, 'https://chatgpt.com/connector_platform_oauth_redirect', 'https://chatgpt.com/connector/oauth/cb_123',
@@ -247,6 +249,76 @@ describe('sign-in', () => {
     env.gw.sweep();
     expect((await startSignIn(env, client)).html).toContain('Unknown client');
   });
+});
+
+describe('Client ID Metadata Documents', () => {
+  function setupCimd(respond: (...args: Parameters<typeof fetch>) => Response | Promise<Response>) {
+    const calls: string[] = [];
+    const env = setup({}, undefined, Object.assign(async (...args: Parameters<typeof fetch>) => {
+      calls.push(String(args[0]));
+      return respond(...args);
+    }, { preconnect: fetch.preconnect }));
+    return { env, calls };
+  }
+
+  test.each([
+    { client_id: CLAUDE_CLIENT_ID, redirect_uris: [CALLBACK], token_endpoint_auth_method: 'none' },
+    { client_id: 'https://chatgpt.com/oauth/cb_123/client.json', redirect_uris: ['https://chatgpt.com/connector/oauth/cb_123'],
+      token_endpoint_auth_method: 'private_key_jwt', jwks_uri: 'https://chatgpt.com/oauth/cb_123/jwks.json' },
+  ])('pairs and refreshes with $client_id', async (document) => {
+    const { env, calls } = setupCimd((_url, init) => {
+      expect(init).toMatchObject({ method: 'GET', redirect: 'error', signal: expect.any(AbortSignal) });
+      return Response.json(document);
+    });
+    const paired = await pair(env, 'Ana', document.redirect_uris[0], document.client_id);
+    const refresh = (clientId: string) => env.http('/token', { method: 'POST', body: new URLSearchParams({
+      grant_type: 'refresh_token', refresh_token: paired.refresh, client_id: clientId,
+    }) });
+    expect((await refresh('cl-unrelated')).status).toBe(400);
+    const rotated = await refresh(document.client_id);
+    expect(rotated.status).toBe(200);
+    expect(await rotated.json()).toMatchObject({ access_token: expect.any(String), refresh_token: expect.any(String) });
+    expect(calls).toEqual([document.client_id]);
+  });
+
+  test('refuses other hosts, other schemes, invalid callbacks and missing S256 before fetching', async () => {
+    const { env, calls } = setupCimd(() => Response.json({}));
+    for (const [clientId, callback] of [
+      ['https://example.com/client.json', CALLBACK], ['http://claude.ai/client.json', CALLBACK],
+      [CLAUDE_CLIENT_ID, 'https://example.com/callback'],
+    ]) {
+      expect((await startSignIn(env, clientId, callback)).html).toContain('Sign-in refused');
+    }
+    const q = new URLSearchParams({ client_id: CLAUDE_CLIENT_ID, redirect_uri: CALLBACK, response_type: 'code' });
+    expect(await (await env.http(`/authorize?${q}`)).text()).toContain('S256');
+    for (let i = 0; i < 56; i++) expect((await env.http(`/authorize?${q}`)).status).toBe(200);
+    q.set('code_challenge', 'x');
+    q.set('code_challenge_method', 'S256');
+    expect((await env.http(`/authorize?${q}`)).status).toBe(429);
+    expect(calls).toEqual([]);
+  });
+
+  test.each([
+    ['mismatched client id', () => Response.json({ client_id: `${CLAUDE_CLIENT_ID}/other`, redirect_uris: [CALLBACK] })],
+    ['unlisted callback', () => Response.json({ client_id: CLAUDE_CLIENT_ID, redirect_uris: [] })],
+    ['invalid JSON', () => new Response('{')],
+    ['oversize body', () => new Response(JSON.stringify({ client_id: CLAUDE_CLIENT_ID, redirect_uris: [CALLBACK], ignored: 'x'.repeat(64 * 1024) }))],
+    ['fetch error', () => { throw new Error('fetch failed'); }],
+    ['redirect', () => Response.redirect('https://example.com/client.json')],
+  ] as const)('refuses a document with %s', async (_label, respond) => {
+    const { env, calls } = setupCimd(respond);
+    expect((await startSignIn(env, CLAUDE_CLIENT_ID)).html).toContain('Sign-in refused');
+    expect(calls).toEqual([CLAUDE_CLIENT_ID]);
+  });
+
+  test('refuses a timed-out fetch', async () => {
+    const { env, calls } = setupCimd((_url, init) => new Promise<Response>((_resolve, reject) => {
+      const signal = init!.signal!;
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    }));
+    expect((await startSignIn(env, CLAUDE_CLIENT_ID)).html).toContain('Sign-in refused');
+    expect(calls).toEqual([CLAUDE_CLIENT_ID]);
+  }, 8_000);
 });
 
 describe('MCP protocol', () => {

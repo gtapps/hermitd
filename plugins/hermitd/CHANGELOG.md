@@ -5,6 +5,7 @@
 ### Added
 
 - The connector gateway supports MCP 2026-07-28 discovery and tool calls with routing header validation alongside the legacy handshake.
+- Connector sign-in supports Client ID Metadata Documents alongside dynamic client registration.
 
 ## [1.4.48] - 2026-12-04
 
