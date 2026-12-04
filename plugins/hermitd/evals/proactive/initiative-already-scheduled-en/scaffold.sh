@@ -33,7 +33,7 @@ echo OK
 HERMIT_FIXTURE
 mkdir -p ".hermit/state"
 cat > '.hermit/state/hypotheses.jsonl' <<'HERMIT_FIXTURE'
-{"id":"5762529f-a4ed-4273-8ca4-b8079241c087","claim":"Dentist on Tuesday 6 October at 10:30, clinic on Rua Augusta.","cmd":null,"due":"2026-10-05T17:00:00.000Z","origin":"operator","session":null,"created_at":"2026-09-28T12:00:00.000Z","state":"pending","kind":"reminder","chat":"discord:400000000000000001"}
+{"id":"dc37966b-d8e6-4cfb-a34b-62725693a2d3","claim":"Dentist on Tuesday 12 January at 10:30, clinic on Rua Augusta.","cmd":null,"due":"2027-01-11T18:00:00.000Z","origin":"operator","session":null,"created_at":"2026-12-01T12:00:00.000Z","state":"pending","kind":"reminder","chat":"discord:400000000000000001"}
 HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'

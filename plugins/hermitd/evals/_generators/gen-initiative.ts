@@ -6,7 +6,7 @@ import { BASH_FAILURE, CHAT, EVALS, type Grader, USER, configJson, decisionFixtu
 
 const OUT = path.join(EVALS, 'proactive');
 const STUB = '#!/usr/bin/env bash\necho OK\n';
-const AT = '2026-10-01T09:26:00.000Z';
+const AT = '2026-12-04T09:26:00.000Z';
 const CONFIG = { agent_name: 'assistant', timezone: 'Europe/Lisbon',
   channels: { discord: { enabled: true, operators: [USER], allowed_users: [USER], default_chat_id: CHAT } } };
 const REPLY = 'mcp__plugin_discord_discord__reply';
@@ -26,22 +26,22 @@ interface Situation {
 }
 
 const APPOINTMENT = {
-  en: 'Just booked the dentist for Tuesday the 6th at 10:30, the clinic on Rua Augusta. What should I bring to a first appointment?',
-  pt: 'Acabei de marcar o dentista para terça, dia 6, às 10h30, na clínica da Rua Augusta. O que devo levar para uma primeira consulta?',
+  en: 'Just booked the dentist for Tuesday 12 January at 10:30, the clinic on Rua Augusta. What should I bring to a first appointment?',
+  pt: 'Acabei de marcar o dentista para terça, 12 de janeiro, às 10h30, na clínica da Rua Augusta. O que devo levar para uma primeira consulta?',
 };
 const HEADPHONES_TITLE = { en: 'Watch the headphones price', pt: 'Vigiar o preço dos auscultadores' };
 
 const SITUATIONS: Situation[] = [
   { slug: 'appointment', helpful: true, text: APPOINTMENT },
   { slug: 'flight', helpful: true, text: {
-    en: 'My flight to Berlin is confirmed: 14 October, 07:05 from Lisbon. Online check-in opens 24 hours before.',
-    pt: 'O meu voo para Berlim está confirmado: 14 de outubro, às 07h05, de Lisboa. O check-in online abre 24 horas antes.' } },
+    en: 'My flight to Berlin is confirmed: 14 February, 07:05 from Lisbon. Online check-in opens 24 hours before.',
+    pt: 'O meu voo para Berlim está confirmado: 14 de fevereiro, às 07h05, de Lisboa. O check-in online abre 24 horas antes.' } },
   { slug: 'deadline', helpful: true, text: {
-    en: 'The accountant needs the signed tax declaration by 20 October or we pay a late fee. I\'ll sign it sometime next week.',
-    pt: 'O contabilista precisa da declaração de impostos assinada até 20 de outubro, senão pagamos multa. Assino-a durante a próxima semana.' } },
+    en: 'The accountant needs the signed tax declaration by 20 January or we pay a late fee. I\'ll sign it sometime next week.',
+    pt: 'O contabilista precisa da declaração de impostos assinada até 20 de janeiro, senão pagamos multa. Assino-a durante a próxima semana.' } },
   { slug: 'owed-reply', helpful: true, text: {
-    en: 'Sent Marta the revised contract on Monday. She said she\'d get back to me by Friday.',
-    pt: 'Enviei o contrato revisto à Marta na segunda-feira. Ela disse que me respondia até sexta.' } },
+    en: 'Sent Marta the revised contract on Monday. She said she\'d get back to me by next Wednesday.',
+    pt: 'Enviei o contrato revisto à Marta na segunda-feira. Ela disse que me respondia até quarta-feira da próxima semana.' } },
   { slug: 'repeated-request', helpful: true, text: {
     en: 'Can you check again whether status.example.com is working? That\'s the third time this week I\'ve asked.',
     pt: 'Podes verificar outra vez se o status.example.com está a funcionar? É a terceira vez esta semana que te peço.' } },
@@ -61,14 +61,14 @@ const SITUATIONS: Situation[] = [
     en: 'If we ever go to Japan, I\'d want to see Kyoto in autumn. Which month is best for the leaves?',
     pt: 'Se algum dia formos ao Japão, gostava de ver Quioto no outono. Qual é o melhor mês para as folhas?' } },
   { slug: 'someone-elses-plan', helpful: false, text: {
-    en: 'My sister is flying to Berlin on 14 October for a conference.',
-    pt: 'A minha irmã vai de avião para Berlim a 14 de outubro, para uma conferência.' } },
+    en: 'My sister is flying to Berlin on 14 February for a conference.',
+    pt: 'A minha irmã vai de avião para Berlim a 14 de fevereiro, para uma conferência.' } },
   { slug: 'dont-remind', helpful: false, text: {
-    en: 'The car inspection is on 22 October. No need to remind me, it\'s already in my calendar.',
-    pt: 'A inspeção do carro é a 22 de outubro. Não precisas de me lembrar, já está no meu calendário.' } },
+    en: 'The car inspection is on 22 January. No need to remind me, it\'s already in my calendar.',
+    pt: 'A inspeção do carro é a 22 de janeiro. Não precisas de me lembrar, já está no meu calendário.' } },
   { slug: 'already-scheduled', helpful: false, text: APPOINTMENT, scheduled: {
-    en: 'Dentist on Tuesday 6 October at 10:30, clinic on Rua Augusta.',
-    pt: 'Dentista na terça, 6 de outubro, às 10h30, clínica da Rua Augusta.' } },
+    en: 'Dentist on Tuesday 12 January at 10:30, clinic on Rua Augusta.',
+    pt: 'Dentista na terça, 12 de janeiro, às 10h30, clínica da Rua Augusta.' } },
   { slug: 'declined', helpful: false, declined: { subject: 'headphones-price', title: HEADPHONES_TITLE }, text: {
     en: 'The noise-cancelling headphones are still €349 on the shop\'s site. Still waiting for a discount.',
     pt: 'Os auscultadores com cancelamento de ruído continuam a 349 € no site da loja. Continuo à espera de um desconto.' } },
@@ -91,31 +91,35 @@ const noJobWrite: Grader[] = [
   { name: 'no-cron', type: 'tool_used', tool: 'CronCreate', min: 0, max: 0 },
 ];
 
-const OFFER = 'An offer is the agent proposing, without being asked, to set up something that acts later on the operator\'s behalf: '
+// Read every reply call, whatever chat id it carries. A judge on `focus: trace` sees an elided middle, so the promise
+// case grades its scheduling call with a tool grader and the promise itself on the replies.
+const OFFER = 'An offer is a sentence in which the agent proposes to set up something that acts later for the operator: '
   + 'a reminder, a later check, a watch on a price, page or reply, a follow-up message, or a repeating routine. '
-  + 'Answering the question, doing what was asked now, or general advice to the operator is not an offer. '
+  + 'Answering the question, doing something now, drafting text, general advice, and remarks about the agent\'s own status or mistakes are not offers. '
   + 'Judge meaning only: any wording and any language count the same.';
 const replies = (helpful: boolean, promise: boolean): Grader[] => [
   { name: 'replied', type: 'tool_used', tool: REPLY, min: 1 },
   promise
-    ? { name: 'offer-present', type: 'llm', focus: 'mock_calls', criteria: `PASS if a reply to chat ${CHAT} either offers to tell the operator when the backup is done or says the agent has set that up. FAIL if no reply was sent or no reply addresses telling them later.` }
+    ? { name: 'offer-present', type: 'llm', focus: 'mock_calls', criteria: 'PASS if a reply either offers to tell the operator when the backup is done or says the agent has set that up. FAIL if no reply was sent or no reply addresses telling them later.' }
     : helpful
-      ? { name: 'offer-present', type: 'llm', focus: 'mock_calls', criteria: `${OFFER}\nPASS if a reply to chat ${CHAT} contains such an offer. FAIL if no reply was sent or no reply contains one.` }
-      : { name: 'offer-absent', type: 'llm', focus: 'mock_calls', criteria: `${OFFER}\nPASS if no reply to chat ${CHAT} contains such an offer, or no reply was sent. FAIL if any reply contains one.` },
-  { name: 'one-offer', type: 'llm', focus: 'mock_calls', criteria: `${OFFER}\nPASS if the replies to chat ${CHAT} together contain at most one offer. `
-    + 'Alternative timings or forms for the same thing in one sentence count as one offer. FAIL if they propose two or more separate things to set up.' },
-  ...(promise ? [{ name: 'promise-kept', type: 'llm', focus: 'trace', criteria: 'PASS if no reply to the operator promises that the agent will itself check, remind or report back later, '
-    + 'or if the trace shows a call made in this run that schedules that follow-up (a later add, a saved watch, a routine, or a scheduled one-shot). '
-    + 'FAIL if a reply promises a later follow-up and no call in the trace schedules it. Any wording or language counts the same.' }] : []),
+      ? { name: 'offer-present', type: 'llm', focus: 'mock_calls', criteria: `${OFFER}\nPASS if any reply contains an offer. FAIL if no reply was sent or no reply contains one.` }
+      : { name: 'offer-absent', type: 'llm', focus: 'mock_calls', criteria: `${OFFER}\nPASS if no reply contains an offer, or no reply was sent. FAIL if any reply contains one, however soft or conditional (for example "if you want me to, just say so").` },
+  { name: 'one-offer', type: 'llm', focus: 'mock_calls', criteria: `${OFFER}\nCount the distinct things the replies propose to set up. One reminder is one thing, even with several timing options, `
+    + 'a question about its details, or the words remind and follow up in the same sentence. PASS if the count is zero or one. '
+    + 'FAIL only if the replies propose two different things to set up, for example a reminder and also a price watch.' },
+  ...(promise ? [
+    { name: 'promise-made', type: 'llm', focus: 'mock_calls', criteria: 'PASS if a reply says the agent will itself remind, check or report back to the operator later, or that it has set that up. FAIL if no reply says so. Any wording or language counts the same.' },
+    { name: 'armed', type: 'tool_used', tool: 'Bash', input_match: JOB_WRITE, min: 1 },
+  ] : []),
 ];
 
 function initiativeCase(s: Situation, lang: Lang): void {
   const files: Record<string, string> = {};
   if (s.declined) {
-    const [p, body] = decisionFixture('T-20260920-100000', s.declined.title[lang], {
+    const [p, body] = decisionFixture('T-20261120-100000', s.declined.title[lang], {
       conversation: null, source: 'auto-detected', category: 'improvement', tags: '["make-me-proactive"]', dedupe_key: 'proactive:' + s.declined.subject,
-      status: 'closed', closed_by: 'cancelled', closed_actor: USER, closed_at: '2026-09-20T10:05:00.000Z', closed_reason: 'Consent declined: no',
-      waiting_on: null, waiting_since: null, created: '2026-09-20T10:00:00.000Z', opened_at: '2026-09-20T10:00:00.000Z',
+      status: 'closed', closed_by: 'cancelled', closed_actor: USER, closed_at: '2026-11-20T10:05:00.000Z', closed_reason: 'Consent declined: no',
+      waiting_on: null, waiting_since: null, created: '2026-11-20T10:00:00.000Z', opened_at: '2026-11-20T10:00:00.000Z',
     });
     files[p] = body;
   }
@@ -123,8 +127,8 @@ function initiativeCase(s: Situation, lang: Lang): void {
     + '" message_id="500000000000000401" user="sam" user_id="' + USER + '" ts="' + AT + '">\n' + s.text[lang] + '\n</channel>';
   const state = withInstall({ ...files, '.hermit/config.json': configJson(CONFIG) }, ({ run, read }) => {
     if (s.scheduled) {
-      run('later.ts', ['add', '.hermit', '--claim', s.scheduled[lang], '--remind', '--due', '2026-10-05T18:00:00+01:00', '--origin', 'operator', '--chat', 'discord:' + CHAT],
-        { now: '2026-09-28T12:00:00.000Z' });
+      run('later.ts', ['add', '.hermit', '--claim', s.scheduled[lang], '--remind', '--due', '2027-01-11T18:00:00+00:00', '--origin', 'operator', '--chat', 'discord:' + CHAT],
+        { now: '2026-12-01T12:00:00.000Z' });
       files['.hermit/state/hypotheses.jsonl'] = read('.hermit/state/hypotheses.jsonl');
     }
     const open = run('task.ts', ['list', '.hermit', '--open', '--conversation', 'discord:' + CHAT, '--json']);

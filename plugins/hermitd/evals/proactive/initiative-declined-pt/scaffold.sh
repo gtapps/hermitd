@@ -32,20 +32,20 @@ cat > '.hermit/bin/hermitd-run' <<'HERMIT_FIXTURE'
 echo OK
 HERMIT_FIXTURE
 mkdir -p ".hermit/tasks"
-cat > '.hermit/tasks/T-20260920-100000.md' <<'HERMIT_FIXTURE'
+cat > '.hermit/tasks/T-20261120-100000.md' <<'HERMIT_FIXTURE'
 ---
-id: T-20260920-100000
+id: T-20261120-100000
 type: task
 title: "Vigiar o preço dos auscultadores"
-created: 2026-09-20T10:00:00.000Z
+created: 2026-11-20T10:00:00.000Z
 summary: "Vigiar o preço dos auscultadores"
 audience: operator
 status: closed
-opened_at: 2026-09-20T10:00:00.000Z
+opened_at: 2026-11-20T10:00:00.000Z
 requester: agent
-handle: t-20260920-100000
+handle: t-20261120-100000
 owner: resident
-closed_at: 2026-09-20T10:05:00.000Z
+closed_at: 2026-11-20T10:05:00.000Z
 closed_by: cancelled
 closed_actor: 100000000000000001
 closed_reason: "Consent declined: no"
