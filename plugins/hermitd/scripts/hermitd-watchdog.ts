@@ -894,9 +894,9 @@ function copyOauthAccount(stagedDir: string): void {
 }
 
 /** Try-acquire lock, mark runtime, kill session, verify the old tree died, spawn hermitd-start.
- *  `requested` is true for restarts someone asked for (cmdRestart: manual, login renewal):
- *  they count as planned and resume under their own cap instead of the hourly loop guard.
- *  Detected restarts resume too.
+ *  `requested` is true for restarts someone asked for (cmdRestart: manual, login renewal).
+ *  Those, upgrade and rules restarts are planned: they resume under their own cap instead
+ *  of the hourly loop guard. Detected restarts resume too.
  *  Process and credential effects go through `world.restart`, so a test world can
  *  drive each step and outcome in process. */
 export async function doRestart(world: World, sessionName: string, reason: string, runtime: Json, timezone: string, requested = false): Promise<void> {
@@ -907,9 +907,10 @@ export async function doRestart(world: World, sessionName: string, reason: strin
   const lock = lifecycleLockPath(world);
   const fx = world.restart;
 
+  const planned = reason === 'upgrade' || reason === 'rules' || requested;
   try {
     // Mark runtime before killing so resident-start recovery sees the reason
-    if (reason === 'upgrade' || reason === 'rules' || requested) {
+    if (planned) {
       runtime.planned_restart_at = new Date().toISOString();
     } else {
       runtime.last_error = 'unclean_shutdown';
@@ -951,20 +952,21 @@ export async function doRestart(world: World, sessionName: string, reason: strin
     releaseLock(lock);
 
     // Resume unless there is no conversation or the restart is inside its own loop guard:
-    // detected and requested restarts are guarded separately, so a requested restart never
-    // makes the next crash start fresh. hermitd-start applies resolveResumeTarget's checks.
+    // detected and planned (upgrade, rules, requested) restarts are guarded separately, so a
+    // planned restart never makes the next crash start fresh. hermitd-start applies
+    // resolveResumeTarget's checks.
     const id = runtime.cc_session_id;
     const ws = readWatchdogState(world);
     const sinceLast = typeof ws.last_restart_at === 'string' ? ageSecs(ws.last_restart_at, world) : null;
-    const recentRequested = (Array.isArray(ws.requested_restarts) ? ws.requested_restarts : []).filter((at: unknown) => {
+    const recentPlanned = (Array.isArray(ws.planned_restarts) ? ws.planned_restarts : []).filter((at: unknown) => {
       const age = typeof at === 'string' ? ageSecs(at, world) : null;
       return age !== null && age < RESUME_LOOP_GUARD_SECS;
     });
-    const loopSkip = requested
-      ? (recentRequested.length >= REQUESTED_RESTART_CAP ? 'requested-loop' : null)
+    const loopSkip = planned
+      ? (recentPlanned.length >= PLANNED_RESTART_CAP ? 'planned-loop' : null)
       : (sinceLast !== null && sinceLast < RESUME_LOOP_GUARD_SECS ? 'recent-restart' : null);
     const initialSkip = typeof id !== 'string' || !id.trim() ? 'no-session-id' : loopSkip;
-    if (requested) ws.requested_restarts = [...recentRequested, worldStamp(world)];
+    if (planned) ws.planned_restarts = [...recentPlanned, worldStamp(world)];
     else ws.last_restart_at = worldStamp(world);
     writeWatchdogState(ws, world);
     const target = initialSkip ? { skip: initialSkip } : resolveResumeTarget(runtime, path.resolve(world.paths.hermitRoot, '..'), runtime.config_dir);
@@ -1349,9 +1351,9 @@ const WAKE_CONSUME_GRACE_SECS = 30 * 60;
 // crash loop every resume re-pays the whole conversation's cache write. One hour
 // covers the loop cadences seen on the fleet (every 5 and every 30 minutes).
 const RESUME_LOOP_GUARD_SECS = 3600;
-// Requested restarts (manual, login renewal) resume past the hourly guard, but a skill
+// Planned restarts (requested, upgrade, rules) resume past the hourly guard, but a skill
 // that keeps requesting them is still a loop: past this many in the hour, start fresh.
-const REQUESTED_RESTART_CAP = 5;
+const PLANNED_RESTART_CAP = 5;
 
 /**
  * Does this registration belong to a dead previous boot? Liveness alone cannot see

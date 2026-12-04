@@ -85,23 +85,27 @@ test('a missing start binary still records the restart but announces nothing', (
   expect(events(f)).toContain('dead-process, tree-verified');
 }));
 
-// Watchdog-detected restarts (a dead session on a tick) and restarts someone asked
-// for (`requested`) both resume. Detected ones obey the hourly loop guard; requested
-// ones neither read nor set it and are capped on their own.
-const scenarios: Record<string, { expected: string; requested?: boolean }> = {
+// Watchdog-detected restarts (a dead session on a tick) and planned ones (requested,
+// upgrade, rules) both resume. Detected ones obey the hourly loop guard; planned ones
+// neither read nor set it and are capped on their own.
+type Planned = { reason: string; requested: boolean };
+const REQUESTED: Planned = { reason: 'manual', requested: true };
+const scenarios: Record<string, { expected: string; planned?: Planned }> = {
   'default': { expected: 'resume' },
   'no-session-id': { expected: 'fresh: no-session-id' },
   'no-user-turn': { expected: 'fresh: no-user-turn' },
   'prompt-changed': { expected: 'fresh: prompt-changed' },
   'recent-restart': { expected: 'fresh: recent-restart' },
   'compact-off-large-context': { expected: 'resume' },
-  'after-requested': { expected: 'resume' },
-  'requested': { expected: 'resume', requested: true },
-  'requested-after-recent-restart': { expected: 'resume', requested: true },
-  'requested-loop': { expected: 'fresh: requested-loop', requested: true },
+  'after-planned': { expected: 'resume' },
+  'requested': { expected: 'resume', planned: REQUESTED },
+  'requested-after-recent-restart': { expected: 'resume', planned: REQUESTED },
+  'rules-after-recent-restart': { expected: 'resume', planned: { reason: 'rules', requested: false } },
+  'upgrade-after-recent-restart': { expected: 'resume', planned: { reason: 'upgrade', requested: false } },
+  'planned-loop': { expected: 'fresh: planned-loop', planned: REQUESTED },
 };
 
-for (const [scenario, { expected, requested }] of Object.entries(scenarios)) {
+for (const [scenario, { expected, planned }] of Object.entries(scenarios)) {
   test(`restart resume: ${scenario}`, () => inFixture(async (f) => {
     realRestart(f);
     const configDir = path.join(f.dir, 'claude-config');
@@ -116,17 +120,18 @@ for (const [scenario, { expected, requested }] of Object.entries(scenarios)) {
     const runtime = { ...readState(f, 'runtime.json'), config_dir: configDir, cc_session_id: scenario === 'no-session-id' ? null : RESIDENT };
     f.put('state/runtime.json', runtime);
     const priorRestart = new Date(f.now - 5 * 60_000).toISOString();
-    const staleRequested = new Date(f.now - 2 * 3600_000).toISOString();
-    const priorRequested = scenario === 'requested-loop' ? [staleRequested, ...Array(5).fill(priorRestart)]
-      : scenario === 'after-requested' ? [priorRestart] : [];
+    const stalePlanned = new Date(f.now - 2 * 3600_000).toISOString();
+    const priorPlanned = scenario === 'planned-loop' ? [stalePlanned, ...Array(5).fill(priorRestart)]
+      : scenario === 'after-planned' ? [priorRestart] : [];
+    const recentDetected = scenario === 'recent-restart' || scenario.endsWith('-after-recent-restart');
     f.put('state/watchdog-state.json', {
       consecutive_stale: 2, last_pane_hash: 'abc',
-      ...(scenario === 'recent-restart' || scenario === 'requested-after-recent-restart' ? { last_restart_at: priorRestart } : {}),
-      ...(priorRequested.length ? { requested_restarts: priorRequested } : {}),
+      ...(recentDetected ? { last_restart_at: priorRestart } : {}),
+      ...(priorPlanned.length ? { planned_restarts: priorPlanned } : {}),
     });
 
-    if (requested) {
-      await doRestart(f.world, 'resident', 'manual', runtime, 'UTC', true);
+    if (planned) {
+      await doRestart(f.world, 'resident', planned.reason, runtime, 'UTC', planned.requested);
     } else {
       f.signals.alive = false;
       await tick(f.world);
@@ -137,11 +142,11 @@ for (const [scenario, { expected, requested }] of Object.entries(scenarios)) {
     expect(events(f)).toContain(resumes ? `resume ${RESIDENT}` : expected);
     // Every restart stamps its own guard without clobbering what the caller wrote.
     const ws = readState(f, 'watchdog-state.json');
-    if (requested) {
-      expect(ws.last_restart_at).toBe(scenario === 'requested-after-recent-restart' ? priorRestart : undefined);
+    if (planned) {
+      expect(ws.last_restart_at).toBe(recentDetected ? priorRestart : undefined);
       // Stamps older than the hour drop out of the cap window.
-      expect(ws.requested_restarts).toHaveLength(scenario === 'requested-loop' ? 6 : 1);
-      expect(ws.requested_restarts).not.toContain(staleRequested);
+      expect(ws.planned_restarts).toHaveLength(scenario === 'planned-loop' ? 6 : 1);
+      expect(ws.planned_restarts).not.toContain(stalePlanned);
     } else {
       expect(Date.parse(ws.last_restart_at)).toBeGreaterThan(Date.parse(priorRestart));
     }
