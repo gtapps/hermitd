@@ -58,6 +58,13 @@ const NOTHING_YET = 'Nothing from the agent yet. Call agent_replies to check aga
 const OFFLINE = 'The agent is offline; your message is held and will reach it when it is back.';
 const UNCERTAIN = 'The agent restarted before answering and may not have received your message.';
 
+const MCP_VERSION = '2026-07-28';
+const MCP_VERSION_KEY = 'io.modelcontextprotocol/protocolVersion';
+const MCP_CAPABILITIES = { tools: {} };
+const MCP_SERVER_INFO = { name: 'hermitd-connector', version: '1' };
+const MCP_COMPLETE = { resultType: 'complete', _meta: { 'io.modelcontextprotocol/serverInfo': MCP_SERVER_INFO } };
+const MCP_CACHE = { ttlMs: 0, cacheScope: 'public' };
+
 type Config = { port: number; public_url: string; wait_seconds: number; rate_per_hour: number };
 type FileLink = { name: string; url: string; expires_at: number };
 type Reply = { id: number; text: string; reply_to: string | null; created_at: number; files: FileLink[] };
@@ -70,6 +77,15 @@ const token = () => b64url(randomBytes(32));
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
+function headerMatches(header: string | null, expected: unknown): boolean {
+  if (header === null || typeof expected !== 'string') return false;
+  if (header.startsWith('=?base64?') && header.endsWith('?=')) {
+    try { header = Buffer.from(atob(header.slice(9, -2)), 'latin1').toString('utf8'); }
+    catch { return false; }
+  }
+  return header === expected;
+}
 
 function pairingCode(): string {
   const bytes = randomBytes(CODE_LENGTH);
@@ -390,22 +406,41 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
     let msg: any;
     try { msg = await req.json(); } catch { return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400); }
     if (msg?.id === undefined || msg?.id === null) return new Response(null, { status: 202 });
-    const reply = (result: object) => json({ jsonrpc: '2.0', id: msg.id, result });
+    const meta = msg.params?._meta;
+    const modern = meta != null && Object.hasOwn(meta, MCP_VERSION_KEY);
+    const error = (error: object, status = 200) => json({ jsonrpc: '2.0', id: msg.id, error }, status);
+    if (modern) {
+      const requested = meta[MCP_VERSION_KEY];
+      if (requested !== MCP_VERSION) {
+        return error({ code: -32022, message: 'Unsupported protocol version', data: { supported: [MCP_VERSION], requested } }, 400);
+      }
+      if (!headerMatches(req.headers.get('MCP-Protocol-Version'), requested)
+        || !headerMatches(req.headers.get('Mcp-Method'), msg.method)
+        || (msg.method === 'tools/call' && !headerMatches(req.headers.get('Mcp-Name'), msg.params?.name))) {
+        return error({ code: -32020, message: 'Header mismatch' }, 400);
+      }
+    }
+    const reply = (result: object) => json({ jsonrpc: '2.0', id: msg.id, result: modern ? { ...result, ...MCP_COMPLETE } : result });
     switch (msg.method) {
+      case 'server/discover':
+        if (!modern) break;
+        return reply({ supportedVersions: [MCP_VERSION, '2025-11-25', '2025-06-18'], capabilities: MCP_CAPABILITIES, ...MCP_CACHE });
       case 'initialize':
-        return reply({ protocolVersion: msg.params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} },
-          serverInfo: { name: 'hermitd-connector', version: '1' } });
-      case 'ping': return reply({});
-      case 'tools/list': return reply({ tools: TOOLS });
+        if (modern) break;
+        return reply({ protocolVersion: msg.params?.protocolVersion ?? '2025-06-18', capabilities: MCP_CAPABILITIES, serverInfo: MCP_SERVER_INFO });
+      case 'ping':
+        if (modern) break;
+        return reply({});
+      case 'tools/list': return reply(modern ? { tools: TOOLS, ...MCP_CACHE } : { tools: TOOLS });
       case 'tools/call': {
         const args = msg.params?.arguments ?? {};
         const name = msg.params?.name;
         if (name === 'agent_message') { server.timeout(req, waitDefault + 10); return reply(await agentMessage(grant, args.text, req.signal)); }
         if (name === 'agent_replies') { server.timeout(req, MAX_WAIT_S + 10); return reply(await agentReplies(grant, args.wait_seconds, req.signal)); }
-        return json({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'Unknown tool' } });
+        return error({ code: -32602, message: 'Unknown tool' });
       }
-      default: return json({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'Method not found' } });
     }
+    return error({ code: -32601, message: 'Method not found' }, modern ? 404 : 200);
   }
 
   function download(link: string, method: string): Response {

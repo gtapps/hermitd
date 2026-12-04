@@ -74,6 +74,23 @@ async function pair(env: Env, name: string, callback = CALLBACK) {
 }
 
 let rpcId = 0;
+const MODERN_VERSION = '2026-07-28';
+
+function modernRequest(env: Env, access: string, method: string, params: { name?: string; arguments?: object } = {},
+  options: { version?: unknown; notification?: boolean; headers?: Record<string, string | null> } = {}) {
+  const headers = new Headers({ authorization: `Bearer ${access}`, 'content-type': 'application/json',
+    'MCP-Protocol-Version': MODERN_VERSION, 'Mcp-Method': method });
+  if (params.name) headers.set('Mcp-Name', params.name);
+  for (const [name, value] of Object.entries(options.headers ?? {})) {
+    if (value === null) headers.delete(name);
+    else headers.set(name, value);
+  }
+  return env.http('/mcp', { method: 'POST', headers, body: JSON.stringify({
+    jsonrpc: '2.0', id: options.notification ? undefined : ++rpcId, method,
+    params: { ...params, _meta: { 'io.modelcontextprotocol/protocolVersion': options.version ?? MODERN_VERSION } },
+  }) });
+}
+
 async function call(env: Env, access: string, name: string, args: object = {}) {
   const res = await env.http('/mcp', { method: 'POST', headers: { authorization: `Bearer ${access}`, 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcId, method: 'tools/call', params: { name, arguments: args } }) });
@@ -229,6 +246,85 @@ describe('sign-in', () => {
     env.clock.t += 3601;
     env.gw.sweep();
     expect((await startSignIn(env, client)).html).toContain('Unknown client');
+  });
+});
+
+describe('MCP protocol', () => {
+  test('legacy defaults to 2025-06-18, echoes versions, answers ping, and falls back on discover', async () => {
+    const env = setup();
+    const { access } = await pair(env, 'Ana');
+    const send = async (method: string, params?: object) => {
+      const res = await env.http('/mcp', { method: 'POST', headers: { authorization: `Bearer ${access}` },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+      expect(res.status).toBe(200);
+      return res.text();
+    };
+    const init = await send('initialize');
+    expect(init).toBe('{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"hermitd-connector","version":"1"}}}');
+    expect(await send('initialize', { protocolVersion: '2025-11-25' })).toBe(init.replace('2025-06-18', '2025-11-25'));
+    expect(await send('ping')).toBe('{"jsonrpc":"2.0","id":1,"result":{}}');
+    expect(await send('server/discover')).toBe('{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"Method not found"}}');
+  });
+
+  test('modern discovery, listing, and tools return complete results', async () => {
+    const env = setup();
+    const { access } = await pair(env, 'Ana');
+    const complete = { resultType: 'complete', _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'hermitd-connector', version: '1' } } };
+    const discover = await modernRequest(env, access, 'server/discover');
+    expect(discover.status).toBe(200);
+    const { result } = await discover.json() as any;
+    expect(result).toEqual({ ...complete, supportedVersions: [MODERN_VERSION, '2025-11-25', '2025-06-18'],
+      capabilities: { tools: {} }, ttlMs: 0, cacheScope: 'public' });
+    const list = await modernRequest(env, access, 'tools/list');
+    expect(list.status).toBe(200);
+    const { result: tools } = await list.json() as any;
+    expect(tools).toMatchObject({ ...complete, ttlMs: 0, cacheScope: 'public' });
+    expect(tools.tools.map((tool: { name: string }) => tool.name)).toEqual(['agent_message', 'agent_replies']);
+    const message = await modernRequest(env, access, 'tools/call', { name: 'agent_message', arguments: { text: 'hello' } }, {
+      headers: { 'Mcp-Name': `=?base64?${Buffer.from('agent_message').toString('base64')}?=` },
+    });
+    expect(message.status).toBe(200);
+    expect((await message.json() as any).result).toEqual({ ...complete,
+      content: [{ type: 'text', text: expect.stringContaining('offline') }] });
+    const replies = await modernRequest(env, access, 'tools/call', { name: 'agent_replies', arguments: { wait_seconds: 0 } });
+    expect(replies.status).toBe(200);
+    expect((await replies.json() as any).result).toEqual({ ...complete,
+      content: [{ type: 'text', text: expect.stringContaining('Nothing from the agent') }] });
+  });
+
+  test('modern requests reject unsupported versions and validate headers before dispatch', async () => {
+    const env = setup();
+    const { access } = await pair(env, 'Ana');
+    const unsupported = await modernRequest(env, access, 'server/discover', {}, { version: '2027-01-01' });
+    expect(unsupported.status).toBe(400);
+    expect(await unsupported.json()).toMatchObject({ error: {
+      code: -32022, data: { supported: [MODERN_VERSION], requested: '2027-01-01' },
+    } });
+    for (const [header, invalid] of [
+      ['MCP-Protocol-Version', '2025-11-25'], ['Mcp-Method', 'tools/list'], ['Mcp-Name', 'agent_replies'],
+      ['Mcp-Name', '=?base64?%%%%?='],
+    ]) {
+      for (const value of [null, invalid]) {
+        const res = await modernRequest(env, access, 'tools/call', { name: 'agent_message', arguments: { text: 'hello' } },
+          { headers: { [header]: value } });
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({ error: { code: -32020 } });
+      }
+    }
+    expect(await poll(env, 'i1')).toEqual([]);
+  });
+
+  test('modern unknown methods return 404 and notifications return 202', async () => {
+    const env = setup();
+    const { access } = await pair(env, 'Ana');
+    for (const method of ['ping', 'initialize', 'unknown']) {
+      const res = await modernRequest(env, access, method);
+      expect(res.status).toBe(404);
+      expect(await res.json()).toMatchObject({ error: { code: -32601 } });
+    }
+    const notification = await modernRequest(env, access, 'notifications/initialized', {}, { notification: true });
+    expect(notification.status).toBe(202);
+    expect(await notification.text()).toBe('');
   });
 });
 

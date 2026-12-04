@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- The connector gateway supports MCP 2026-07-28 discovery and tool calls with routing header validation alongside the legacy handshake.
+
 ## [1.4.48] - 2026-12-04
 
 ### Added
