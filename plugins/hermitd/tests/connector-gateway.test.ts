@@ -30,12 +30,15 @@ function setup(overrides: Partial<{ wait_seconds: number; rate_per_hour: number 
     seed(db);
   }
   const clock = { t: 1_800_000_000 };
-  const gw = startGateway(store, { now: () => clock.t, fetch: fetchDocument, port: 0, pollHoldSeconds: 1, settleMs: 20 });
+  const start = () => startGateway(store, { now: () => clock.t, fetch: fetchDocument, port: 0, pollHoldSeconds: 1, settleMs: 20 });
+  let gw = start();
   cleanups.push(() => { gw.stop(); fs.rmSync(store, { recursive: true, force: true }); });
-  const base = `http://127.0.0.1:${gw.port}`;
-  const http = (p: string, init?: RequestInit) => fetch(base + p, { redirect: 'manual', ...init });
+  const http = (p: string, init?: RequestInit) => fetch(`http://127.0.0.1:${gw.port}` + p, { redirect: 'manual', ...init });
   const sock = (p: string, init?: RequestInit) => fetch(`http://connector${p}`, { unix: socketPath(store), ...init });
-  return { store, gw, clock, http, sock };
+  return {
+    store, get gw() { return gw; }, clock, http, sock,
+    restart: () => { gw.stop(); gw = start(); },
+  };
 }
 
 type Env = ReturnType<typeof setup>;
@@ -76,9 +79,10 @@ async function pair(env: Env, name: string, callback = CALLBACK, clientId?: stri
 
 let rpcId = 0;
 const MODERN_VERSION = '2026-07-28';
+const TASKS_EXTENSION = 'io.modelcontextprotocol/tasks';
 
-function modernRequest(env: Env, access: string, method: string, params: { name?: string; arguments?: object } = {},
-  options: { version?: unknown; notification?: boolean; headers?: Record<string, string | null> } = {}) {
+function modernRequest(env: Env, access: string, method: string, params: { name?: string; arguments?: object; taskId?: string; inputResponses?: Record<string, object> } = {},
+  options: { version?: unknown; tasks?: boolean; notification?: boolean; headers?: Record<string, string | null> } = {}) {
   const headers = new Headers({ authorization: `Bearer ${access}`, 'content-type': 'application/json',
     'MCP-Protocol-Version': MODERN_VERSION, 'Mcp-Method': method });
   if (params.name) headers.set('Mcp-Name', params.name);
@@ -88,7 +92,10 @@ function modernRequest(env: Env, access: string, method: string, params: { name?
   }
   return env.http('/mcp', { method: 'POST', headers, body: JSON.stringify({
     jsonrpc: '2.0', id: options.notification ? undefined : ++rpcId, method,
-    params: { ...params, _meta: { 'io.modelcontextprotocol/protocolVersion': options.version ?? MODERN_VERSION } },
+    params: { ...params, _meta: {
+      'io.modelcontextprotocol/protocolVersion': options.version ?? MODERN_VERSION,
+      ...(options.tasks ? { 'io.modelcontextprotocol/clientCapabilities': { extensions: { [TASKS_EXTENSION]: {} } } } : {}),
+    } },
   }) });
 }
 
@@ -101,9 +108,25 @@ async function call(env: Env, access: string, name: string, args: object = {}) {
 
 const poll = async (env: Env, instance: string, after = 0) =>
   (await (await env.sock(`/events?after=${after}&instance=${instance}`)).json() as any).events as any[];
-const reply = async (env: Env, grant: string, text: string, reply_to?: string) =>
-  (await (await env.sock('/replies', { method: 'POST', body: JSON.stringify({ chat_id: `c-${grant}`, text, reply_to }) })).json() as any).status;
+const reply = async (env: Env, grant: string, text: string, reply_to?: string, options?: string[]) =>
+  (await (await env.sock('/replies', { method: 'POST', body: JSON.stringify({ chat_id: `c-${grant}`, text, reply_to, options }) })).json() as any).status;
 const status = async (env: Env) => (await env.sock('/status')).json();
+
+test('agent_replies renders stored choices and the gateway rejects invalid options', async () => {
+  const env = setup();
+  const { grant, access } = await pair(env, 'Ana');
+  for (const options of [null, 'A', [], [''], ['  '], [1], Array(11).fill('A')]) {
+    const res = await env.sock('/replies', { method: 'POST', body: JSON.stringify({ chat_id: `c-${grant}`, text: 'Bad', options }) });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'invalid_options' });
+  }
+  expect(await reply(env, grant, 'Which?', undefined, ['Sim', 'Não'])).toBe('queued');
+  {
+    using db = new Database(path.join(env.store, 'data/connector.db'), { readonly: true });
+    expect(db.query('SELECT options FROM replies').all()).toEqual([{ options: '["Sim","Não"]' }]);
+  }
+  expect(await call(env, access, 'agent_replies', { wait_seconds: 0 })).toEndWith('Which?\n- Sim\n- Não');
+});
 
 describe('status', () => {
   test('reports the bound port and tracks recent polling', async () => {
@@ -346,7 +369,7 @@ describe('MCP protocol', () => {
     expect(discover.status).toBe(200);
     const { result } = await discover.json() as any;
     expect(result).toEqual({ ...complete, supportedVersions: [MODERN_VERSION, '2025-11-25', '2025-06-18'],
-      capabilities: { tools: {} }, ttlMs: 0, cacheScope: 'public' });
+      capabilities: { tools: {}, extensions: { [TASKS_EXTENSION]: {} } }, ttlMs: 0, cacheScope: 'public' });
     const list = await modernRequest(env, access, 'tools/list');
     expect(list.status).toBe(200);
     const { result: tools } = await list.json() as any;
@@ -397,6 +420,235 @@ describe('MCP protocol', () => {
     const notification = await modernRequest(env, access, 'notifications/initialized', {}, { notification: true });
     expect(notification.status).toBe(202);
     expect(await notification.text()).toBe('');
+  });
+});
+
+async function messageTask(env: Env, access: string, text = 'Hello') {
+  const res = await modernRequest(env, access, 'tools/call', { name: 'agent_message', arguments: { text } }, { tasks: true });
+  expect(res.status).toBe(200);
+  return (await res.json() as any).result;
+}
+
+async function taskRpc(env: Env, access: string, method: string, taskId: string, inputResponses?: Record<string, object>) {
+  const res = await modernRequest(env, access, method, { taskId, inputResponses }, { tasks: true });
+  expect(res.status).toBe(200);
+  return await res.json() as any;
+}
+
+async function taskInState(env: Env, access: string, taskId: string, state: string) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const { result } = await taskRpc(env, access, 'tasks/get', taskId);
+    if (result?.status === state) return result;
+    await Bun.sleep(10);
+  }
+  throw new Error(`Task did not reach ${state}`);
+}
+
+describe('background tasks', () => {
+  test('an offline task takes the reply after reconnect, including a file link', async () => {
+    const env = setup();
+    const { grant, access } = await pair(env, 'Ana');
+    const task = await messageTask(env, access);
+    const timestamp = new Date(env.clock.t * 1000).toISOString();
+    expect(typeof task.taskId).toBe('string');
+    expect(task.statusMessage).toContain('offline');
+    expect(task).toMatchObject({
+      resultType: 'task', status: 'working', createdAt: timestamp, lastUpdatedAt: timestamp,
+      ttlMs: 3600000, pollIntervalMs: 3000,
+    });
+    expect(await call(env, access, 'agent_replies', { wait_seconds: 200 })).toContain('the running background task');
+    expect(await poll(env, 'channel')).toMatchObject([{ text: 'Hello' }]);
+    const online = await taskRpc(env, access, 'tasks/get', task.taskId);
+    expect(online).toMatchObject({ result: { status: 'working' } });
+    expect(online.result.statusMessage).toBeUndefined();
+    const upload = await env.sock('/files', { method: 'POST', headers: { 'x-chat-id': `c-${grant}`, 'x-file-name': 'note.txt' }, body: 'note' });
+    const { file_id } = await upload.json() as any;
+    const posted = await env.sock('/replies', { method: 'POST', body: JSON.stringify({ chat_id: `c-${grant}`, text: 'Here', files: [file_id] }) });
+    expect(await posted.json()).toEqual({ status: 'sent' });
+    const completed = await taskInState(env, access, task.taskId, 'completed');
+    expect(completed.resultType).toBe('complete');
+    expect(completed.result.content[0].text).toContain(`Here\nFile: note.txt ${PUBLIC}/files/`);
+    expect(await call(env, access, 'agent_replies', { wait_seconds: 0 })).toContain('Nothing from the agent yet');
+  });
+
+  test('only accepted messages supersede an open task, including legacy messages', async () => {
+    const env = setup();
+    const { access } = await pair(env, 'Ana');
+    const first = await messageTask(env, access);
+    expect(await messageTask(env, access, '')).toMatchObject({ resultType: 'complete', isError: true });
+    expect((await taskRpc(env, access, 'tasks/get', first.taskId)).result.status).toBe('working');
+    const second = await messageTask(env, access, 'Again');
+    expect(second.taskId).not.toBe(first.taskId);
+    expect((await taskRpc(env, access, 'tasks/get', first.taskId)).result).toMatchObject({
+      status: 'completed', result: { content: [{ text: expect.stringContaining('continued in your newer message') }] },
+    });
+    expect(await call(env, access, 'agent_message', { text: 'Third' })).toContain('offline');
+    expect((await taskRpc(env, access, 'tasks/get', second.taskId)).result).toMatchObject({
+      status: 'completed', result: { content: [{ text: expect.stringContaining('continued in your newer message') }] },
+    });
+  });
+
+  test('times out at 30 minutes and sweep deletes the result after one more hour', async () => {
+    const env = setup();
+    const { access, refresh, client } = await pair(env, 'Ana');
+    const { taskId } = await messageTask(env, access);
+    env.clock.t += 1799;
+    expect((await taskRpc(env, access, 'tasks/get', taskId)).result.status).toBe('working');
+    env.clock.t++;
+    expect((await taskRpc(env, access, 'tasks/get', taskId)).result).toMatchObject({
+      status: 'completed', result: { content: [{ text: expect.stringContaining('Nothing from the agent yet') }] },
+    });
+    env.clock.t += 1;
+    const tokenRes = await env.http('/token', { method: 'POST', body: new URLSearchParams({
+      grant_type: 'refresh_token', refresh_token: refresh, client_id: client,
+    }) });
+    const { access_token } = await tokenRes.json() as any;
+    env.clock.t += 3598;
+    env.gw.sweep();
+    expect((await taskRpc(env, access_token, 'tasks/get', taskId)).result.status).toBe('completed');
+    env.clock.t++;
+    env.gw.sweep();
+    expect((await taskRpc(env, access_token, 'tasks/get', taskId)).error.code).toBe(-32602);
+  });
+
+  test('tasks are grant scoped and cancelling sends no new message', async () => {
+    const env = setup();
+    const ana = await pair(env, 'Ana');
+    const bob = await pair(env, 'Bob');
+    const { taskId } = await messageTask(env, ana.access);
+    expect((await taskRpc(env, bob.access, 'tasks/get', taskId)).error.code).toBe(-32602);
+    expect((await taskRpc(env, bob.access, 'tasks/cancel', taskId)).error.code).toBe(-32602);
+    expect((await taskRpc(env, ana.access, 'tasks/cancel', taskId)).result.resultType).toBe('complete');
+    expect((await taskRpc(env, ana.access, 'tasks/get', taskId)).result.status).toBe('cancelled');
+    expect(await poll(env, 'channel')).toMatchObject([{ text: 'Hello' }]);
+    expect(await reply(env, ana.grant, 'Late')).toBe('queued');
+    await adminRequest(env.store, { kind: 'revoke', id: ana.grant });
+    using db = new Database(path.join(env.store, 'data/connector.db'), { readonly: true });
+    expect(db.query('SELECT id FROM tasks').all()).toEqual([]);
+  });
+
+  test('legacy clients cannot call task methods', async () => {
+    const env = setup();
+    const { access } = await pair(env, 'Ana');
+    for (const method of ['tasks/get', 'tasks/update', 'tasks/cancel']) {
+      const res = await env.http('/mcp', { method: 'POST', headers: { authorization: `Bearer ${access}` },
+        body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcId, method }) });
+      expect(res.status).toBe(200);
+      expect((await res.json() as any).error.code).toBe(-32601);
+    }
+  });
+
+  test('a task and its queued reply survive a gateway restart', async () => {
+    const env = setup();
+    const { grant, access } = await pair(env, 'Ana');
+    const { taskId } = await messageTask(env, access);
+    expect(await reply(env, grant, 'Survived')).toBe('sent');
+    env.restart();
+    const completed = await taskInState(env, access, taskId, 'completed');
+    expect(completed.result.content[0].text).toContain('Survived');
+    env.restart();
+    expect((await taskRpc(env, access, 'tasks/get', taskId)).result).toEqual(completed);
+  });
+});
+
+describe('background task forms', () => {
+  async function ask(env: Env, grant: string, access: string, taskId: string, text: string, options: string[]) {
+    expect(await reply(env, grant, text, 'e-1', options)).toBe('sent');
+    const form = await taskInState(env, access, taskId, 'input_required');
+    return { form, key: Object.keys(form.inputRequests)[0] };
+  }
+
+  test('shows a single enum without timestamps, accepts only the current answer and restarts the wait', async () => {
+    const env = setup();
+    const { grant, access } = await pair(env, 'Ana');
+    const { taskId } = await messageTask(env, access);
+    const original = await poll(env, 'channel');
+    env.clock.t += 1700;
+    const { form, key } = await ask(env, grant, access, taskId, 'Pick a color', [' Azul ', 'Verde']);
+    expect(form.inputRequests).toEqual({ [key]: {
+      method: 'elicitation/create',
+      params: {
+        mode: 'form', message: 'Pick a color',
+        requestedSchema: { type: 'object', properties: { answer: { type: 'string', enum: [' Azul ', 'Verde'] } }, required: ['answer'] },
+      },
+    } });
+    const accept = (answer: string, requestKey = key) => taskRpc(env, access, 'tasks/update', taskId, {
+      [requestKey]: { action: 'accept', content: { answer } },
+    });
+    expect((await accept('Azul')).result.resultType).toBe('complete');
+    expect((await accept(' Azul ', 'unknown')).result.resultType).toBe('complete');
+    expect((await taskRpc(env, access, 'tasks/get', taskId)).result).toEqual(form);
+
+    env.restart();
+    expect((await taskRpc(env, access, 'tasks/get', taskId)).result).toEqual(form);
+    expect((await accept(' Azul ')).result.resultType).toBe('complete');
+    expect((await accept('Verde')).result.resultType).toBe('complete');
+    const answers = await poll(env, 'channel', original[0].id);
+    expect(answers).toMatchObject([{ text: ' Azul ', chat_id: `c-${grant}`, user: 'Ana' }]);
+    env.clock.t += 101;
+    const { result: waiting } = await taskRpc(env, access, 'tasks/get', taskId);
+    expect(waiting.status).toBe('working');
+    expect(waiting.inputRequests).toBeUndefined();
+    await reply(env, grant, 'Azul it is');
+    const done = await taskInState(env, access, taskId, 'completed');
+    expect(done.result.content[0].text).toEndWith('Azul it is');
+  });
+
+  test('a second question replaces the form and a plain reply completes with all the text', async () => {
+    const env = setup();
+    const { grant, access } = await pair(env, 'Ana');
+    const { taskId } = await messageTask(env, access);
+    const first = await ask(env, grant, access, taskId, 'First question', ['A']);
+    expect(await reply(env, grant, 'Second question', undefined, ['B'])).toBe('sent');
+    let replaced: any;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const { result } = await taskRpc(env, access, 'tasks/get', taskId);
+      if (!result.inputRequests[first.key]) { replaced = result; break; }
+      await Bun.sleep(10);
+    }
+    const secondKey = Object.keys(replaced.inputRequests)[0];
+    expect(secondKey).not.toBe(first.key);
+    expect(replaced.inputRequests[secondKey].params).toMatchObject({
+      message: 'First question\n\nSecond question', requestedSchema: { properties: { answer: { enum: ['B'] } } },
+    });
+    await taskRpc(env, access, 'tasks/update', taskId, { [first.key]: { action: 'accept', content: { answer: 'A' } } });
+    expect((await taskRpc(env, access, 'tasks/get', taskId)).result).toEqual(replaced);
+    expect(await reply(env, grant, 'Never mind')).toBe('sent');
+    const done = await taskInState(env, access, taskId, 'completed');
+    expect(done.result.content[0].text).toMatch(/First question\s+- A[\s\S]*Second question\s+- B[\s\S]*Never mind/);
+    expect(done.inputRequests).toBeUndefined();
+  });
+
+  test('dismissing the form completes with the question and sends nothing', async () => {
+    const env = setup();
+    const { grant, access } = await pair(env, 'Ana');
+    const { taskId } = await messageTask(env, access);
+    const original = await poll(env, 'channel');
+    const { key } = await ask(env, grant, access, taskId, 'Question', ['A', 'B']);
+    expect((await taskRpc(env, access, 'tasks/update', taskId, { [key]: { action: 'cancel' } })).result.resultType).toBe('complete');
+    const { result } = await taskRpc(env, access, 'tasks/get', taskId);
+    expect(result.status).toBe('completed');
+    expect(result.result.content[0].text).toEndWith('Question\n- A\n- B');
+    expect(await poll(env, 'channel', original[0].id)).toEqual([]);
+  });
+
+  test('a decline is delivered as a message and counts toward the hourly cap', async () => {
+    const env = setup({ rate_per_hour: 2 });
+    const { grant, access } = await pair(env, 'Ana');
+    const { taskId } = await messageTask(env, access);
+    const original = await poll(env, 'channel');
+    const first = await ask(env, grant, access, taskId, 'Question', ['A']);
+    expect((await taskRpc(env, access, 'tasks/update', taskId, { [first.key]: { action: 'decline' } })).result.resultType).toBe('complete');
+    const events = await poll(env, 'channel', original[0].id);
+    expect(events).toMatchObject([{ text: 'The person declined to choose an option.', chat_id: `c-${grant}` }]);
+    expect((await taskRpc(env, access, 'tasks/get', taskId)).result.status).toBe('working');
+    const second = await ask(env, grant, access, taskId, 'Another question', ['B']);
+    await taskRpc(env, access, 'tasks/update', taskId, { [second.key]: { action: 'accept', content: { answer: 'B' } } });
+    const { result: done } = await taskRpc(env, access, 'tasks/get', taskId);
+    expect(done.status).toBe('completed');
+    expect(done.result.isError).toBe(true);
+    expect(done.result.content[0].text).toContain('hourly message limit');
+    expect(await poll(env, 'channel', events[0].id)).toEqual([]);
   });
 });
 

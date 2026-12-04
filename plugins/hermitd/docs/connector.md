@@ -26,7 +26,7 @@ Follow the [connector setup guide](../../hermitd-connector/docs/setup.md) from t
 
 - **One person.** In their app they add a custom connector with the address `<public url>/mcp` and sign in. The page shows an 8-character pairing code, valid for 10 minutes. They give it to you by whatever means you already use, and you run `hermitd connector pair <code> --name Ana` on the host from the agent's folder, or `hermitd connector <agent-name> pair <code> --name Ana` from elsewhere, with the name shown by `hermitd list`. Their page then completes.
 - **A team.** On Claude Team and Enterprise plans an Owner adds the custom connector for the organisation once. Each member then connects and signs in individually and is paired one by one.
-- **A spoken or typed turn.** The person speaks or types and their app calls the agent. If the agent answers within the wait, the app relays the words. If it is slow, the app says nothing has arrived yet and can check again. If the agent is offline, the message is held until it is back. If the agent restarted before answering, the next call says the message may not have been received.
+- **A spoken or typed turn.** The person speaks or types and their app calls the agent. Claude web and phone can follow a background task and show the reply when it arrives. When the agent asks the person to pick from options, the app shows them as a form. If the agent is offline, the message is held until it is back. If the agent restarted before answering, the next call says the message may not have been received.
 
 Where each app puts custom connectors, and who may add one, is the vendor's choice and changes over time:
 
@@ -45,7 +45,7 @@ Another app can connect only once its sign-in callback address is added to the t
 - Replies are an outbound path to every paired person.
 - A file the agent sends is a link that works for anyone holding it until it expires, 24 hours after the person's app receives it. The file is removed then, or when the person is revoked. Each file can be up to 25 MB, with 10 files per reply.
 - The words reaching the agent are written by the assistant in the person's app, which may also read web pages and mail. Member authority caps what such a turn can do; it does not prevent one.
-- A tool result is the agent's new messages in that chat, not a guaranteed answer to the last thing said. Voice mode may paraphrase a long message.
+- A tool result contains the agent's new messages in that chat. Those messages may answer an earlier turn. Claude voice and other apps that do not follow background tasks wait briefly and can check again. Voice mode may paraphrase a long message. A background task stops waiting for a reply after 30 minutes.
 - A message sent just before an agent restart may be lost; the person is told and decides whether to repeat it.
 - Only the documented sign-in callbacks of the supported apps are accepted.
 - Script alerts have no send path on this channel, and with `members_only` it is never chosen for notices.

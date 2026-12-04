@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- The `reply` tool accepts multiple-choice options when asking someone to pick an answer.
+
 ## [0.0.6] - 2026-12-04
 
 ### Added
