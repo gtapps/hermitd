@@ -545,8 +545,9 @@ fi
 # opt-in on every daemon restart and host reboot — resuming without the size gate
 # the watchdog applies, and with no way for the operator to see which mode a
 # running container is in. Consume it once per container: the marker lives in the
-# writable layer, so a restart of this container sees it and a recreate (any
-# `hermitd-docker up`/`restart`, with or without --resume) does not.
+# writable layer, so a restart of this container sees it and a recreate does not.
+# `hermitd-docker up` reuses a stopped container that was never removed (an
+# interrupted `down`), and that container still holds the marker, so it boots fresh.
 HERMIT_RESUME_MARKER=/tmp/.hermit-resume-consumed
 if [ "${HERMIT_RESUME:-0}" = "1" ] && [ ! -f "$HERMIT_RESUME_MARKER" ]; then
   : > "$HERMIT_RESUME_MARKER"
@@ -597,19 +598,30 @@ trap cleanup SIGTERM SIGINT
 
 echo "[docker-entrypoint] Watching tmux session: ${SESSION_NAME}"
 _wd_cycle=0
+_crash_restart_at=0
+_await_session() {
+  local _grace
+  for _grace in $(seq 1 12); do
+    sleep 5 &
+    wait $! || true
+    tmux has-session -t "$SESSION_NAME" 2>/dev/null && return 0
+  done
+  return 1
+}
 while true; do
   if ! tmux has-session -t "$SESSION_NAME" 2>/dev/null; then
     # A watchdog restart briefly removes tmux; keep the container alive for it.
-    _session_returned=false
-    for _grace in $(seq 1 12); do
-      sleep 5 &
-      wait $! || true
-      if tmux has-session -t "$SESSION_NAME" 2>/dev/null; then
-        _session_returned=true
-        break
-      fi
-    done
-    [ "$_session_returned" = true ] || break
+    if ! _await_session; then
+      # Still gone: the agent crashed. Restart it in place so the conversation
+      # resumes, at most once an hour; a crash loop falls back to exiting, and
+      # the container restart boots fresh.
+      _now=$(date +%s)
+      [ $(( _now - _crash_restart_at )) -ge 3600 ] || break
+      _crash_restart_at=$_now
+      echo "[docker-entrypoint] tmux session gone, restarting the agent in place"
+      .hermit/bin/hermitd-watchdog crash-restart 2>>".hermit/state/watchdog.log" || true
+      _await_session || break
+    fi
   fi
   sleep 30 &
   wait $! || true

@@ -695,9 +695,16 @@ test('entrypoint rechecks tmux for 60 seconds before exiting', () => {
   expect(grace).toBeGreaterThan(-1);
   expect(grace).toBeLessThan(exit);
   const block = entrypoint.slice(grace, exit);
-  expect(block).toContain('sleep 5 &\n      wait $! || true');
-  expect(block).toContain('if tmux has-session -t "$SESSION_NAME"');
-  expect(block).toContain('[ "$_session_returned" = true ] || break');
+  expect(block).toContain('sleep 5 &\n    wait $! || true');
+  expect(block).toContain('tmux has-session -t "$SESSION_NAME" 2>/dev/null && return 0');
+});
+
+test('entrypoint restarts a crashed agent in place at most once an hour before exiting', () => {
+  const loop = entrypoint.slice(entrypoint.indexOf('while true; do\n  if ! tmux has-session'), entrypoint.indexOf('[docker-entrypoint] tmux session ended'));
+  const restart = loop.indexOf('.hermit/bin/hermitd-watchdog crash-restart');
+  expect(restart).toBeGreaterThan(loop.indexOf('if ! _await_session; then'));
+  expect(loop.slice(0, restart)).toContain('[ $(( _now - _crash_restart_at )) -ge 3600 ] || break');
+  expect(loop.slice(restart)).toContain('_await_session || break');
 });
 
  test('generated Docker templates have no inline customization or API key interpolation', () => {

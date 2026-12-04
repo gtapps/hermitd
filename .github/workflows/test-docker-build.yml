@@ -9,12 +9,14 @@ on:
       - 'plugins/hermitd/state-templates/docker/**'
       - 'plugins/hermitd/scripts/render-docker-templates.ts'
       - 'plugins/hermitd/scripts/lib/derive-render-inputs.ts'
+      - 'plugins/hermitd/scripts/lib/browser-pins.ts'
       - '.github/workflows/test-docker-build.yml'
   pull_request:
     paths:
       - 'plugins/hermitd/state-templates/docker/**'
       - 'plugins/hermitd/scripts/render-docker-templates.ts'
       - 'plugins/hermitd/scripts/lib/derive-render-inputs.ts'
+      - 'plugins/hermitd/scripts/lib/browser-pins.ts'
       - '.github/workflows/test-docker-build.yml'
 
 jobs:
@@ -82,7 +84,7 @@ jobs:
           test -f /opt/novnc/core/rfb.js
           test -f /etc/hermit/managed-browser
           test "$(command -v agent-browser)" = /usr/local/bin/agent-browser
-          test "$(agent-browser --session ci --version)" = "agent-browser 0.44.0"
+          test "$(agent-browser --session ci --version)" = "agent-browser 0.45.0"
           /opt/chrome-linux64/chrome --version | grep -F "158.0.8127.88"
           bun - <<'BROWSER_SMOKE'
           const server = Bun.serve({

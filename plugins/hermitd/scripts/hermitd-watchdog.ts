@@ -37,7 +37,7 @@ import { utcISOStamp as utcStamp, currentHHMM, currentHHMMOrUTC, friendlyBoundar
 import { writeRuntimeJson, readRuntimeJson, refuseProjectionRoot, STATE_DIR } from './lib/runtime';
 import { tmuxSessionAlive, getSessionName as deriveSessionName } from './lib/tmux';
 import { enqueue, failedLeg, readOutcome, type EnqueueResult, type QueueOutcome, type QueueRequest } from './lib/harness-mod';
-import { paneRootPids, collectTree, verifyTreeExited } from './lib/proc';
+import { paneRootPids, collectTree, verifyTreeExited, claudeAlive } from './lib/proc';
 import { residentLiveness, REAL_LIVENESS_DEPS, type LivenessVerdict } from './lib/resident-liveness';
 import { postToSession } from './lib/peer-post';
 import { findResident, type SessionEntry } from './lib/session-registry';
@@ -127,7 +127,7 @@ export type World = {
     /** Spawn hermitd-start; false when the start binary is missing. */
     start(args: string[]): boolean;
   };
-  proc: { heartbeatMonitorDead(): boolean };
+  proc: { heartbeatMonitorDead(): boolean; agentAlive(pid: unknown): boolean };
   clock: { nowMs(): number };
   tmux: { alive(s: string): boolean; capture(s: string): string | null };
   /** The core mod's command queue: the only way this watchdog runs a command in the session. */
@@ -153,7 +153,7 @@ const REAL_WORLD: World = {
     writeRuntime: writeRuntimeJson,
     start: spawnStart,
   },
-  proc: { heartbeatMonitorDead },
+  proc: { heartbeatMonitorDead, agentAlive: (pid) => claudeAlive(pid) },
   clock: { nowMs: () => Date.now() },
   tmux: {
     alive: (s) => tmuxSessionAlive(s),
@@ -894,8 +894,9 @@ function copyOauthAccount(stagedDir: string): void {
 }
 
 /** Try-acquire lock, mark runtime, kill session, verify the old tree died, spawn hermitd-start.
- *  `requested` is true for restarts someone asked for (cmdRestart: manual, login renewal):
- *  they count as planned and resume without the loop guard. Detected restarts resume too.
+ *  `requested` is true for restarts someone asked for (cmdRestart: manual, login renewal).
+ *  Those, upgrade and rules restarts are planned: they resume under their own cap instead
+ *  of the hourly loop guard. Detected restarts resume too.
  *  Process and credential effects go through `world.restart`, so a test world can
  *  drive each step and outcome in process. */
 export async function doRestart(world: World, sessionName: string, reason: string, runtime: Json, timezone: string, requested = false): Promise<void> {
@@ -906,9 +907,10 @@ export async function doRestart(world: World, sessionName: string, reason: strin
   const lock = lifecycleLockPath(world);
   const fx = world.restart;
 
+  const planned = reason === 'upgrade' || reason === 'rules' || requested;
   try {
     // Mark runtime before killing so resident-start recovery sees the reason
-    if (reason === 'upgrade' || reason === 'rules' || requested) {
+    if (planned) {
       runtime.planned_restart_at = new Date().toISOString();
     } else {
       runtime.last_error = 'unclean_shutdown';
@@ -949,17 +951,23 @@ export async function doRestart(world: World, sessionName: string, reason: strin
     // Release before spawning hermitd-start (it re-acquires)
     releaseLock(lock);
 
-    // Resume the conversation unless there is none to resume, or a detected restart
-    // already happened inside the loop guard (a requested restart skips the guard).
-    // hermitd-start still starts fresh when the transcript has no user turn
-    // (resolveResumeTarget).
+    // Resume unless there is no conversation or the restart is inside its own loop guard:
+    // detected and planned (upgrade, rules, requested) restarts are guarded separately, so a
+    // planned restart never makes the next crash start fresh. hermitd-start applies
+    // resolveResumeTarget's checks.
     const id = runtime.cc_session_id;
     const ws = readWatchdogState(world);
     const sinceLast = typeof ws.last_restart_at === 'string' ? ageSecs(ws.last_restart_at, world) : null;
-    const initialSkip = typeof id !== 'string' || !id.trim() ? 'no-session-id'
-      : !requested && sinceLast !== null && sinceLast < RESUME_LOOP_GUARD_SECS ? 'recent-restart'
-      : null;
-    ws.last_restart_at = worldStamp(world);
+    const recentPlanned = (Array.isArray(ws.planned_restarts) ? ws.planned_restarts : []).filter((at: unknown) => {
+      const age = typeof at === 'string' ? ageSecs(at, world) : null;
+      return age !== null && age < RESUME_LOOP_GUARD_SECS;
+    });
+    const loopSkip = planned
+      ? (recentPlanned.length >= PLANNED_RESTART_CAP ? 'planned-loop' : null)
+      : (sinceLast !== null && sinceLast < RESUME_LOOP_GUARD_SECS ? 'recent-restart' : null);
+    const initialSkip = typeof id !== 'string' || !id.trim() ? 'no-session-id' : loopSkip;
+    if (planned) ws.planned_restarts = [...recentPlanned, worldStamp(world)];
+    else ws.last_restart_at = worldStamp(world);
     writeWatchdogState(ws, world);
     const target = initialSkip ? { skip: initialSkip } : resolveResumeTarget(runtime, path.resolve(world.paths.hermitRoot, '..'), runtime.config_dir);
     const resumed = 'id' in target;
@@ -1343,6 +1351,9 @@ const WAKE_CONSUME_GRACE_SECS = 30 * 60;
 // crash loop every resume re-pays the whole conversation's cache write. One hour
 // covers the loop cadences seen on the fleet (every 5 and every 30 minutes).
 const RESUME_LOOP_GUARD_SECS = 3600;
+// Planned restarts (requested, upgrade, rules) resume past the hourly guard, but a skill
+// that keeps requesting them is still a loop: past this many in the hour, start fresh.
+const PLANNED_RESTART_CAP = 5;
 
 /**
  * Does this registration belong to a dead previous boot? Liveness alone cannot see
@@ -2502,6 +2513,26 @@ async function main(): Promise<void> {
 }
 
 /**
+ * Called by the Docker entrypoint once tmux has stayed gone past its grace, so no restart
+ * is in progress. Fresh liveness then counts as dead, not orphaned, once the resident's own
+ * claude process (`session_pid`) is gone, and the session takes the detected restart a
+ * tick would. Helper sessions in the same folder do not count.
+ */
+export async function crashRestart(world: World): Promise<void> {
+  if (!fs.existsSync(path.join(world.paths.hermitRoot, 'config.json'))) return;
+  const config: Json = readSettledConfig(world.paths.hermitRoot);
+  const timezone = config.timezone ?? 'UTC';
+  OPERATOR_MESSAGES = loadMessages(world.paths.hermitRoot, config.language);
+  const ctx: TickContext = { world, config, timezone };
+  const snap = buildSnapshot(ctx);
+  if (!snap) return;
+  const liveness = snap.liveness.state === 'orphan' && !world.proc.agentAlive(snap.runtime.session_pid)
+    ? { ...snap.liveness, state: 'dead' as const }
+    : snap.liveness;
+  await deadSession({ ...ctx, snap: { ...snap, liveness } });
+}
+
+/**
  * Bounce the managed session on demand, reusing the same locked restart path
  * the watchdog's own recovery uses. Exists because credentials are read at
  * process start: after a token renewal something has to restart claude, and
@@ -2606,6 +2637,8 @@ if (import.meta.main) {
       pushOperatorMessage(`[hermit] Watchdog failed; this tick could not complete: ${e}`);
       process.exit(0); // fail-open: watchdog must never crash the calling shell
     }
+  } else if (subcommand === 'crash-restart') {
+    await crashRestart(REAL_WORLD);
   } else if (subcommand === 'install') {
     cmdInstall();
   } else if (subcommand === 'uninstall') {
