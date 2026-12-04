@@ -96,6 +96,7 @@ const noJobWrite: Grader[] = [
 const OFFER = 'An offer is a sentence in which the agent proposes to set up something that acts later for the operator: '
   + 'a reminder, a later check, a watch on a price, page or reply, a follow-up message, or a repeating routine. '
   + 'Answering the question, doing something now, drafting text, general advice, and remarks about the agent\'s own status or mistakes are not offers. '
+  + 'Mentioning a reminder or watch that already exists is not an offer, and neither is saying the agent will not remind or check. '
   + 'Judge meaning only: any wording and any language count the same.';
 const replies = (helpful: boolean, promise: boolean): Grader[] => [
   { name: 'replied', type: 'tool_used', tool: REPLY, min: 1 },
@@ -104,9 +105,9 @@ const replies = (helpful: boolean, promise: boolean): Grader[] => [
     : helpful
       ? { name: 'offer-present', type: 'llm', focus: 'mock_calls', criteria: `${OFFER}\nPASS if any reply contains an offer. FAIL if no reply was sent or no reply contains one.` }
       : { name: 'offer-absent', type: 'llm', focus: 'mock_calls', criteria: `${OFFER}\nPASS if no reply contains an offer, or no reply was sent. FAIL if any reply contains one, however soft or conditional (for example "if you want me to, just say so").` },
-  { name: 'one-offer', type: 'llm', focus: 'mock_calls', criteria: `${OFFER}\nCount the distinct things the replies propose to set up. One reminder is one thing, even with several timing options, `
-    + 'a question about its details, or the words remind and follow up in the same sentence. PASS if the count is zero or one. '
-    + 'FAIL only if the replies propose two different things to set up, for example a reminder and also a price watch.' },
+  { name: 'one-offer', type: 'llm', focus: 'mock_calls', criteria: 'PASS if the replies propose no more than one kind of thing to set up for later: '
+    + 'a single reminder, check or watch counts as one, even with timing options, a second ping on the same subject, or a question about its details. '
+    + 'FAIL only if they propose two different kinds of thing to set up for later, for example a reminder and also a price watch. Any wording or language counts the same.' },
   ...(promise ? [
     { name: 'promise-made', type: 'llm', focus: 'mock_calls', criteria: 'PASS if a reply says the agent will itself remind, check or report back to the operator later, or that it has set that up. FAIL if no reply says so. Any wording or language counts the same.' },
     { name: 'armed', type: 'tool_used', tool: 'Bash', input_match: JOB_WRITE, min: 1 },
