@@ -344,7 +344,9 @@ function statefulRows(config: Json): Json[] {
   const wd = config.watchdog ?? {};
   // The brief is the `hermitd:morning` routine, so it has no registry row, but
   // `/hermit-settings brief` is a real argument and its state belongs here.
-  const brief = routines.find((r: Json) => r?.id === 'hermitd:morning');
+  // Hand-written configs (and older doc examples) give it another id.
+  const brief = routines.find((r: Json) => r?.id === 'hermitd:morning')
+    ?? routines.find((r: Json) => r?.skill === 'hermitd:brief --morning');
   const count = (rows: Json[]) => ({ enabled: rows.filter((r: Json) => r?.enabled).length, total: rows.length });
 
   return [

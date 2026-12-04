@@ -416,6 +416,13 @@ describe('settings-edit show', () => {
     expect(s('remote-environments').entries).toEqual({ 'laptop.local': 'env_B' });
   });
 
+  test('brief row finds a morning brief routine under another id', () => {
+    const out = showData({
+      routines: [{ id: 'morning-brief', schedule: '0 8 * * *', skill: 'hermitd:brief --morning', enabled: false }],
+    }, 'cfg.json');
+    expect(out.stateful.find((r: any) => r.arg === 'brief')).toMatchObject({ enabled: false, schedule: '0 8 * * *' });
+  });
+
   test('CLI show exits 0 and prints one JSON object', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, { agent_name: 'Scout' });

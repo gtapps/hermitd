@@ -231,7 +231,7 @@ Note: "Channel changes take effect on next `hermitd-start` run (type `/hermitd:h
 
 **If argument is "brief":**
 The morning brief is the `hermitd:morning` routine, delivered to the outbound channel like every proactive send.
-- Show its time and enabled state from `get routines`, or "No morning brief routine", and ask: "Morning brief? (on <HH:MM> / off) [current]".
+- Find it in `get routines` by id `hermitd:morning`, else by skill `hermitd:brief --morning` under any id. Show its time and enabled state, or "No morning brief routine", and ask: "Morning brief? (on <HH:MM> / off) [current]".
 - Write it as the routines path does (edit, enable/disable, then load); when the entry is missing, on appends `{"id":"hermitd:morning","schedule":"<cron>","skill":"hermitd:brief --morning","enabled":true}`.
 
 **If argument is "heartbeat":**

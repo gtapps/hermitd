@@ -702,8 +702,8 @@ A realistic `config.json` for an always-on Docker hermit with Discord:
   "auto_session": true,
   "always_on": true,
   "routines": [
-    {"id": "morning-brief", "schedule": "0 8 * * *", "skill": "hermitd:brief --morning", "enabled": true},
-    {"id": "evening-summary", "schedule": "0 22 * * *", "skill": "hermitd:brief --evening", "enabled": true}
+    {"id": "hermitd:morning", "schedule": "0 8 * * *", "skill": "hermitd:brief --morning", "enabled": true},
+    {"id": "hermitd:evening", "schedule": "0 22 * * *", "skill": "hermitd:brief --evening", "enabled": true}
   ],
   "env": {
     "AGENT_HOOK_PROFILE": "strict",
