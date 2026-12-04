@@ -27,7 +27,7 @@ export function watchdogWorld() {
   const restarts: string[] = [];
   const keys: string[] = [];
   const steps: string[] = [];
-  const effects = { survivors: [] as number[], startPresent: true, startArgs: [] as string[][], agentRunning: false };
+  const effects = { survivors: [] as number[], startPresent: true, startArgs: [] as string[][], alivePids: [] as unknown[] };
   const lockHeld = () => fs.existsSync(path.join(stateDir, '.lifecycle.lock'));
   const step = (name: string) => { steps.push(lockHeld() ? `${name} (locked)` : name); };
   const now = Date.now();
@@ -66,7 +66,7 @@ export function watchdogWorld() {
       writeRuntime: runtime => { step('runtime'); world.files.writeJson(path.join(stateDir, 'runtime.json'), runtime); },
       start: args => { step('start'); effects.startArgs.push(args); return effects.startPresent; },
     },
-    proc: { heartbeatMonitorDead: () => true, agentRunning: () => effects.agentRunning },
+    proc: { heartbeatMonitorDead: () => true, agentAlive: pid => effects.alivePids.includes(pid) },
     files: {
       readJson: file => { try { return JSON.parse(fs.readFileSync(file, 'utf-8')); } catch { return null; } },
       readText: file => { try { return fs.readFileSync(file, 'utf-8'); } catch { return null; } },

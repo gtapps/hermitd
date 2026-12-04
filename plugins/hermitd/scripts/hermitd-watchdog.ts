@@ -37,7 +37,7 @@ import { utcISOStamp as utcStamp, currentHHMM, currentHHMMOrUTC, friendlyBoundar
 import { writeRuntimeJson, readRuntimeJson, refuseProjectionRoot, STATE_DIR } from './lib/runtime';
 import { tmuxSessionAlive, getSessionName as deriveSessionName } from './lib/tmux';
 import { enqueue, failedLeg, readOutcome, type EnqueueResult, type QueueOutcome, type QueueRequest } from './lib/harness-mod';
-import { paneRootPids, collectTree, verifyTreeExited, claudeRunningIn } from './lib/proc';
+import { paneRootPids, collectTree, verifyTreeExited, claudeAlive } from './lib/proc';
 import { residentLiveness, REAL_LIVENESS_DEPS, type LivenessVerdict } from './lib/resident-liveness';
 import { postToSession } from './lib/peer-post';
 import { findResident, type SessionEntry } from './lib/session-registry';
@@ -127,7 +127,7 @@ export type World = {
     /** Spawn hermitd-start; false when the start binary is missing. */
     start(args: string[]): boolean;
   };
-  proc: { heartbeatMonitorDead(): boolean; agentRunning(): boolean };
+  proc: { heartbeatMonitorDead(): boolean; agentAlive(pid: unknown): boolean };
   clock: { nowMs(): number };
   tmux: { alive(s: string): boolean; capture(s: string): string | null };
   /** The core mod's command queue: the only way this watchdog runs a command in the session. */
@@ -153,7 +153,7 @@ const REAL_WORLD: World = {
     writeRuntime: writeRuntimeJson,
     start: spawnStart,
   },
-  proc: { heartbeatMonitorDead, agentRunning: () => claudeRunningIn(path.resolve(HERMIT_ROOT, '..')) },
+  proc: { heartbeatMonitorDead, agentAlive: (pid) => claudeAlive(pid) },
   clock: { nowMs: () => Date.now() },
   tmux: {
     alive: (s) => tmuxSessionAlive(s),
@@ -1351,7 +1351,7 @@ const WAKE_CONSUME_GRACE_SECS = 30 * 60;
 const RESUME_LOOP_GUARD_SECS = 3600;
 // Requested restarts (manual, login renewal) resume past the hourly guard, but a skill
 // that keeps requesting them is still a loop: past this many in the hour, start fresh.
-const REQUESTED_RESTART_CAP = 3;
+const REQUESTED_RESTART_CAP = 5;
 
 /**
  * Does this registration belong to a dead previous boot? Liveness alone cannot see
@@ -2512,8 +2512,9 @@ async function main(): Promise<void> {
 
 /**
  * Called by the Docker entrypoint once tmux has stayed gone past its grace, so no restart
- * is in progress. Fresh liveness then counts as dead, not orphaned, when no claude process
- * is left in this project, and the session takes the detected restart a tick would.
+ * is in progress. Fresh liveness then counts as dead, not orphaned, once the resident's own
+ * claude process (`session_pid`) is gone, and the session takes the detected restart a
+ * tick would. Helper sessions in the same folder do not count.
  */
 export async function crashRestart(world: World): Promise<void> {
   if (!fs.existsSync(path.join(world.paths.hermitRoot, 'config.json'))) return;
@@ -2523,7 +2524,7 @@ export async function crashRestart(world: World): Promise<void> {
   const ctx: TickContext = { world, config, timezone };
   const snap = buildSnapshot(ctx);
   if (!snap) return;
-  const liveness = snap.liveness.state === 'orphan' && !world.proc.agentRunning()
+  const liveness = snap.liveness.state === 'orphan' && !world.proc.agentAlive(snap.runtime.session_pid)
     ? { ...snap.liveness, state: 'dead' as const }
     : snap.liveness;
   await deadSession({ ...ctx, snap: { ...snap, liveness } });

@@ -96,23 +96,14 @@ export async function verifyTreeExited(tree: { pids: number[]; capped: boolean }
 }
 
 /**
- * Whether a claude process runs with `dir` as its working directory, found by
- * scanning /proc. The cwd keeps a sibling agent in a shared pid namespace from
- * counting. An unreadable /proc reads as true, so callers take the cautious path.
+ * Whether `pid` is still a claude process. Without a pid, or with a live pid whose
+ * name cannot be read, it reads as true, so callers take the cautious path.
  */
-export function claudeRunningIn(dir: string, procRoot = '/proc'): boolean {
-  let pids: string[];
+export function claudeAlive(pid: unknown, procRoot = '/proc'): boolean {
+  if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 0) return true;
   try {
-    pids = fs.readdirSync(procRoot).filter((n) => /^\d+$/.test(n));
+    return fs.readFileSync(path.join(procRoot, String(pid), 'comm'), 'utf8').trim() === 'claude';
   } catch {
-    return true;
+    return procRoot === '/proc' && pidAlive(pid);
   }
-  return pids.some((pid) => {
-    try {
-      return fs.readFileSync(path.join(procRoot, pid, 'comm'), 'utf8').trim() === 'claude'
-        && fs.readlinkSync(path.join(procRoot, pid, 'cwd')) === dir;
-    } catch {
-      return false;
-    }
-  });
 }

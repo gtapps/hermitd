@@ -117,7 +117,7 @@ for (const [scenario, { expected, requested }] of Object.entries(scenarios)) {
     f.put('state/runtime.json', runtime);
     const priorRestart = new Date(f.now - 5 * 60_000).toISOString();
     const staleRequested = new Date(f.now - 2 * 3600_000).toISOString();
-    const priorRequested = scenario === 'requested-loop' ? [staleRequested, priorRestart, priorRestart, priorRestart]
+    const priorRequested = scenario === 'requested-loop' ? [staleRequested, ...Array(5).fill(priorRestart)]
       : scenario === 'after-requested' ? [priorRestart] : [];
     f.put('state/watchdog-state.json', {
       consecutive_stale: 2, last_pane_hash: 'abc',
@@ -140,7 +140,7 @@ for (const [scenario, { expected, requested }] of Object.entries(scenarios)) {
     if (requested) {
       expect(ws.last_restart_at).toBe(scenario === 'requested-after-recent-restart' ? priorRestart : undefined);
       // Stamps older than the hour drop out of the cap window.
-      expect(ws.requested_restarts).toHaveLength(scenario === 'requested-loop' ? 4 : 1);
+      expect(ws.requested_restarts).toHaveLength(scenario === 'requested-loop' ? 6 : 1);
       expect(ws.requested_restarts).not.toContain(staleRequested);
     } else {
       expect(Date.parse(ws.last_restart_at)).toBeGreaterThan(Date.parse(priorRestart));
@@ -152,18 +152,23 @@ for (const [scenario, { expected, requested }] of Object.entries(scenarios)) {
 
 // The Docker entrypoint calls crash-restart once tmux is gone past its grace. Liveness
 // is still fresh then, which a tick reads as a possible orphan.
-test('crash-restart: fresh liveness with no claude process left restarts as a detected crash', () => inFixture(async (f) => {
+function crashedResident(f: Fixture): void {
+  f.put('state/runtime.json', { ...readState(f, 'runtime.json'), session_pid: 4242 });
   f.signals.alive = false;
   f.signals.age = 30;
+}
+
+test('crash-restart: fresh liveness with the resident claude gone restarts as a detected crash', () => inFixture(async (f) => {
+  crashedResident(f);
+  f.effects.alivePids = [5151]; // a helper session in the same folder does not count
   await crashRestart(f.world);
   expect(f.restarts).toEqual(['dead-process']);
   expect(f.notices).toEqual([]);
 }));
 
-test('crash-restart: a claude process still running in the project keeps the orphan verdict', () => inFixture(async (f) => {
-  f.signals.alive = false;
-  f.signals.age = 30;
-  f.effects.agentRunning = true;
+test('crash-restart: the resident claude still alive keeps the orphan verdict', () => inFixture(async (f) => {
+  crashedResident(f);
+  f.effects.alivePids = [4242];
   await crashRestart(f.world);
   expect(f.restarts).toEqual([]);
   expect(f.notices).toEqual([expect.stringContaining('pgrep -af')]);

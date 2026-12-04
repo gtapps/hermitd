@@ -700,7 +700,7 @@ test('entrypoint rechecks tmux for 60 seconds before exiting', () => {
 });
 
 test('entrypoint restarts a crashed agent in place at most once an hour before exiting', () => {
-  const loop = entrypoint.slice(entrypoint.indexOf('while true; do\n  if ! tmux has-session'), entrypoint.indexOf('tmux session ended — container exiting'));
+  const loop = entrypoint.slice(entrypoint.indexOf('while true; do\n  if ! tmux has-session'), entrypoint.indexOf('[docker-entrypoint] tmux session ended'));
   const restart = loop.indexOf('.hermit/bin/hermitd-watchdog crash-restart');
   expect(restart).toBeGreaterThan(loop.indexOf('if ! _await_session; then'));
   expect(loop.slice(0, restart)).toContain('[ $(( _now - _crash_restart_at )) -ge 3600 ] || break');

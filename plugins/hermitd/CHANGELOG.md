@@ -11,7 +11,7 @@
 
 - A watchdog restart or `--resume` start resumes the same Claude Code session instead of forking it, so MCP tasks still running on a remote server deliver their result after the restart.
 - In Docker, a crashed agent restarts in place and resumes its conversation instead of the container rebooting into a fresh session with a false orphan notice; a second crash within the hour still exits the container as before.
-- A requested restart, such as a manual restart or a login renewal, no longer makes a crash in the following hour start fresh; more than three requested restarts in an hour start fresh instead.
+- A requested restart, such as a manual restart or a login renewal, no longer makes a crash in the following hour start fresh; more than five requested restarts in an hour start fresh instead.
 
 ### Upgrade Instructions
 

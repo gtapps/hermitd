@@ -5202,7 +5202,7 @@ function setupCascade(): Cascade {
     notify: { operator: () => {}, maintainer: () => {} },
     actions: { restart: async () => {}, nudge: async () => {}, reauth: () => 'idle' },
     restart: noRestartEffects,
-    proc: { heartbeatMonitorDead: () => true, agentRunning: () => false },
+    proc: { heartbeatMonitorDead: () => true, agentAlive: () => false },
     clock: { nowMs: () => nowMs },
     tmux: {
       alive: () => alive,
