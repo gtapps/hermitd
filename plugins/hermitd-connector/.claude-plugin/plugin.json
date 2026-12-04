@@ -1,10 +1,10 @@
 {
   "name": "hermitd-connector",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "dependencies": [
     {
       "name": "hermitd",
-      "version": "^1.4.46"
+      "version": "^1.4.48"
     }
   ],
   "description": "The in-agent channel for the hermitd connector: messages people send from their own Claude app reach the agent as a member, and its replies go back to them.",

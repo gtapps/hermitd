@@ -1,6 +1,6 @@
 {
-  "required_core_version": ">=1.4.46",
+  "required_core_version": ">=1.4.48",
   "requires": {
-    "hermitd": ">=1.4.46"
+    "hermitd": ">=1.4.48"
   }
 }

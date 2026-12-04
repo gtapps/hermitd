@@ -1,10 +1,16 @@
 # Changelog
 
-## [Unreleased]
+## [0.0.6] - 2026-12-04
 
 ### Added
 
 - `reply` takes `files`, absolute paths the person receives as download links.
+
+### Upgrade Instructions
+
+No action required.
+
+No `config.json` changes required.
 
 ## [0.0.5] - 2026-11-28
 
