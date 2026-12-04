@@ -1,9 +1,15 @@
 # Changelog
 
-## [Unreleased]
+## [0.4.29] - 2026-12-04
 
 ### Fixed
 - The `domain-brainstorm` skill description is strict YAML, so strict frontmatter parsers no longer reject it.
+
+### Upgrade Instructions
+
+No action required.
+
+No `config.json` changes required.
 
 ## [0.4.28] - 2026-11-18
 
