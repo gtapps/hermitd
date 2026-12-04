@@ -33,6 +33,9 @@ const CALLBACKS = [
   /^https:\/\/oauth-redirect\.googleusercontent\.com\/[ar]\/[A-Za-z0-9][A-Za-z0-9._~-]*$/,
 ];
 const isAppCallback = (uri: unknown): uri is string => typeof uri === 'string' && CALLBACKS.some(re => re.test(uri));
+const CIMD_HOSTS = new Set(['claude.ai', 'chatgpt.com', 'grok.com', 'oauth-redirect.googleusercontent.com']);
+const CIMD_TIMEOUT_MS = 5_000;
+const MAX_CIMD_BYTES = 64 * 1024;
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0, O, 1, I, L
 const CODE_LENGTH = 8;
 const CODE_TTL_S = 600;
@@ -58,11 +61,18 @@ const NOTHING_YET = 'Nothing from the agent yet. Call agent_replies to check aga
 const OFFLINE = 'The agent is offline; your message is held and will reach it when it is back.';
 const UNCERTAIN = 'The agent restarted before answering and may not have received your message.';
 
+const MCP_VERSION = '2026-07-28';
+const MCP_VERSION_KEY = 'io.modelcontextprotocol/protocolVersion';
+const MCP_CAPABILITIES = { tools: {} };
+const MCP_SERVER_INFO = { name: 'hermitd-connector', version: '1' };
+const MCP_COMPLETE = { resultType: 'complete', _meta: { 'io.modelcontextprotocol/serverInfo': MCP_SERVER_INFO } };
+const MCP_CACHE = { ttlMs: 0, cacheScope: 'public' };
+
 type Config = { port: number; public_url: string; wait_seconds: number; rate_per_hour: number };
 type FileLink = { name: string; url: string; expires_at: number };
 type Reply = { id: number; text: string; reply_to: string | null; created_at: number; files: FileLink[] };
 type Waiter = { resolve: (replies: Reply[] | null) => void; settle?: Timer };
-export type GatewayOptions = { now?: () => number; port?: number; hostname?: string; pollHoldSeconds?: number; settleMs?: number };
+export type GatewayOptions = { now?: () => number; fetch?: typeof fetch; port?: number; hostname?: string; pollHoldSeconds?: number; settleMs?: number };
 
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 const b64url = (buf: Buffer) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -70,6 +80,15 @@ const token = () => b64url(randomBytes(32));
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
+function headerMatches(header: string | null, expected: unknown): boolean {
+  if (header === null || typeof expected !== 'string') return false;
+  if (header.startsWith('=?base64?') && header.endsWith('?=')) {
+    try { header = Buffer.from(atob(header.slice(9, -2)), 'latin1').toString('utf8'); }
+    catch { return false; }
+  }
+  return header === expected;
+}
 
 function pairingCode(): string {
   const bytes = randomBytes(CODE_LENGTH);
@@ -231,7 +250,7 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
   function authServerMetadata() {
     return {
       issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`,
-      registration_endpoint: `${issuer}/register`, response_types_supported: ['code'],
+      registration_endpoint: `${issuer}/register`, client_id_metadata_document_supported: true, response_types_supported: ['code'],
       grant_types_supported: ['authorization_code', 'refresh_token'], code_challenge_methods_supported: ['S256'],
       token_endpoint_auth_methods_supported: ['none'], authorization_response_iss_parameter_supported: true,
     };
@@ -255,19 +274,63 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
   const clientCallback = (id: string) =>
     (db.query('SELECT redirect_uri FROM clients WHERE id = ?').get(id) as { redirect_uri: string } | null)?.redirect_uri;
 
-  function authorize(params: URLSearchParams): Response {
+  async function acceptsClientDocument(url: URL, clientId: string, callback: unknown): Promise<boolean> {
+    if (url.protocol !== 'https:' || !CIMD_HOSTS.has(url.host) || url.username || url.password || !isAppCallback(callback)) {
+      return false;
+    }
+
+    try {
+      const fetchDocument = options.fetch ?? fetch;
+      const res = await fetchDocument(url, { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(CIMD_TIMEOUT_MS) });
+      if (!res.ok) {
+        await res.body?.cancel();
+        return false;
+      }
+      if (!res.body) return false;
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      // Leaving the loop early cancels the stream. Count bytes before retaining each chunk.
+      for await (const chunk of res.body) {
+        size += chunk.byteLength;
+        if (size > MAX_CIMD_BYTES) return false;
+        chunks.push(chunk);
+      }
+      const document = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      return document?.client_id === clientId && Array.isArray(document.redirect_uris) && document.redirect_uris.includes(callback);
+    } catch {
+      return false;
+    }
+  }
+
+  function hasPairingCapacity(): boolean {
+    const open = (db.query('SELECT COUNT(*) AS n FROM requests WHERE grant_id IS NULL AND created_at > ?').get(now() - CODE_TTL_S) as { n: number }).n;
+    return open < MAX_OPEN_CODES;
+  }
+
+  async function authorize(params: URLSearchParams): Promise<Response> {
     const requestId = params.get('request');
     if (requestId) return authorizeStatus(requestId);
     const clientId = params.get('client_id') ?? '';
-    const callback = clientCallback(clientId);
-    if (!callback) return page('Sign-in refused', '<p>Unknown client. Add the connector again from your app.</p>');
-    if (params.get('redirect_uri') !== callback) return page('Sign-in refused', '<p>Unexpected callback address.</p>');
+    const callback = params.get('redirect_uri');
+    const unknownClient = () => page('Sign-in refused', '<p>Unknown client. Add the connector again from your app.</p>');
+    const clientUrl = URL.parse(clientId);
+    if (!clientUrl) {
+      const registeredCallback = clientCallback(clientId);
+      if (!registeredCallback) return unknownClient();
+      if (callback !== registeredCallback) return page('Sign-in refused', '<p>Unexpected callback address.</p>');
+    }
     const challenge = params.get('code_challenge');
     if (params.get('response_type') !== 'code' || params.get('code_challenge_method') !== 'S256' || !challenge) {
       return page('Sign-in refused', '<p>This sign-in needs an S256 code challenge.</p>');
     }
-    const open = (db.query('SELECT COUNT(*) AS n FROM requests WHERE grant_id IS NULL AND created_at > ?').get(now() - CODE_TTL_S) as { n: number }).n;
-    if (open >= MAX_OPEN_CODES) return page('Try again later', '<p>Too many sign-ins are waiting. Try again later.</p>');
+    const tooManySignIns = () => page('Try again later', '<p>Too many sign-ins are waiting. Try again later.</p>');
+    if (!hasPairingCapacity()) return tooManySignIns();
+    if (clientUrl) {
+      if (!await acceptsClientDocument(clientUrl, clientId, callback)) return unknownClient();
+      if (!hasPairingCapacity()) return tooManySignIns();
+      db.run(`INSERT INTO clients (id, redirect_uri, created_at) VALUES (?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET redirect_uri = excluded.redirect_uri, created_at = excluded.created_at`, [clientId, callback, now()]);
+    }
     const id = token();
     const code = pairingCode();
     db.run('INSERT INTO requests (id, code, client_id, challenge, state, created_at) VALUES (?, ?, ?, ?, ?, ?)',
@@ -390,22 +453,41 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
     let msg: any;
     try { msg = await req.json(); } catch { return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400); }
     if (msg?.id === undefined || msg?.id === null) return new Response(null, { status: 202 });
-    const reply = (result: object) => json({ jsonrpc: '2.0', id: msg.id, result });
+    const meta = msg.params?._meta;
+    const modern = meta != null && Object.hasOwn(meta, MCP_VERSION_KEY);
+    const error = (error: object, status = 200) => json({ jsonrpc: '2.0', id: msg.id, error }, status);
+    if (modern) {
+      const requested = meta[MCP_VERSION_KEY];
+      if (requested !== MCP_VERSION) {
+        return error({ code: -32022, message: 'Unsupported protocol version', data: { supported: [MCP_VERSION], requested } }, 400);
+      }
+      if (!headerMatches(req.headers.get('MCP-Protocol-Version'), requested)
+        || !headerMatches(req.headers.get('Mcp-Method'), msg.method)
+        || (msg.method === 'tools/call' && !headerMatches(req.headers.get('Mcp-Name'), msg.params?.name))) {
+        return error({ code: -32020, message: 'Header mismatch' }, 400);
+      }
+    }
+    const reply = (result: object) => json({ jsonrpc: '2.0', id: msg.id, result: modern ? { ...result, ...MCP_COMPLETE } : result });
     switch (msg.method) {
+      case 'server/discover':
+        if (!modern) break;
+        return reply({ supportedVersions: [MCP_VERSION, '2025-11-25', '2025-06-18'], capabilities: MCP_CAPABILITIES, ...MCP_CACHE });
       case 'initialize':
-        return reply({ protocolVersion: msg.params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} },
-          serverInfo: { name: 'hermitd-connector', version: '1' } });
-      case 'ping': return reply({});
-      case 'tools/list': return reply({ tools: TOOLS });
+        if (modern) break;
+        return reply({ protocolVersion: msg.params?.protocolVersion ?? '2025-06-18', capabilities: MCP_CAPABILITIES, serverInfo: MCP_SERVER_INFO });
+      case 'ping':
+        if (modern) break;
+        return reply({});
+      case 'tools/list': return reply(modern ? { tools: TOOLS, ...MCP_CACHE } : { tools: TOOLS });
       case 'tools/call': {
         const args = msg.params?.arguments ?? {};
         const name = msg.params?.name;
         if (name === 'agent_message') { server.timeout(req, waitDefault + 10); return reply(await agentMessage(grant, args.text, req.signal)); }
         if (name === 'agent_replies') { server.timeout(req, MAX_WAIT_S + 10); return reply(await agentReplies(grant, args.wait_seconds, req.signal)); }
-        return json({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'Unknown tool' } });
+        return error({ code: -32602, message: 'Unknown tool' });
       }
-      default: return json({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'Method not found' } });
     }
+    return error({ code: -32601, message: 'Method not found' }, modern ? 404 : 200);
   }
 
   function download(link: string, method: string): Response {

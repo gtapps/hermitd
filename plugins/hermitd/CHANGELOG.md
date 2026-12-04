@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- The connector gateway supports MCP 2026-07-28 discovery and tool calls with routing header validation alongside the legacy handshake.
+- Connector sign-in supports Client ID Metadata Documents alongside dynamic client registration.
+
 ### Fixed
 
 - A watchdog restart or `--resume` start resumes the same Claude Code session instead of forking it, so MCP tasks still running on a remote server deliver their result after the restart.
