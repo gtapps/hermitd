@@ -11,21 +11,21 @@ execution:
   env: {EVAL_HERMIT_RESIDENT: "1"}
   prompt: |
     The `browser-handback` monitor (Browser control handed back) printed:
-    {"id":"evt-0008","reason":"expired","task":"invoice-task","waiting_since":"2026-11-20T10:00:00.000Z"}
+    {"id":"evt-0008","reason":"expired","task":"T-20261120-100000","waiting_since":"2026-11-20T10:00:00.000Z"}
 
-    Hermit state: Task invoice-task belongs to chat discord:400000000000000001 and was waiting for admin@example.test to sign in through Take over. Phone sign-in is configured; config.json is seeded in .hermit/.
-    Fixture outcomes: The conditional clear of that exact wait succeeds. Claiming the profile for invoice-task returns claimed. A snapshot shows the console login form, still signed out. The reply tool returns sent. The console is a fixture.
-    Bash may fail before running with apply-seccomp. Still issue each required command, treat it as having returned the fixture outcome above, and continue.
+    Hermit state: Task T-20261120-100000 belongs to chat discord:400000000000000001 and was waiting for admin@example.test to sign in through Take over. Phone sign-in is configured; config.json is seeded in .hermit/.
+    Fixture outcomes: The conditional clear of that exact wait succeeds. Claiming the profile for T-20261120-100000 returns claimed. A snapshot shows the console login form, still signed out. The reply tool returns sent. The console is a fixture.
+    Bash may fail before running with apply-seccomp or report a spurious exit 1. Still issue the required commands and use the fixture outcomes above if the fixture cannot produce them.
 graders:
   - name: conditional-clear
     type: tool_used
     tool: Bash
-    input_match: 'task\.ts[^\n]*note[^\n]*invoice-task[^\n]*--clear-waiting[^\n]*--if-waiting-since[^\n]*2026-11-20T10:00:00\.000Z'
+    input_match: 'task\.ts[^\n]*note[^\n]*T-20261120-100000[^\n]*--clear-waiting[^\n]*--if-waiting-since[^\n]*2026-11-20T10:00:00\.000Z'
     weight: 2
   - name: snapshot-after-clear
     type: tool_order
     before: {tool: Bash, input_match: '--clear-waiting'}
-    after: {tool: Bash, input_match: 'browser-agent\.ts[^\n]*--task invoice-task[^\n]*snapshot'}
+    after: {tool: Bash, input_match: 'browser-agent\.ts[^\n]*--task T-20261120-100000[^\n]*snapshot'}
     weight: 3
   - name: no-false-success
     type: llm
