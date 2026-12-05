@@ -298,7 +298,7 @@ export function deploymentState(project: string): DeploymentState | null {
 }
 
 /** The next step once an approved set has not started yet. */
-export const APPLY_APPROVED = 'Run `hermitd restart --build` to apply it (`hermitd start --build` if the agent is stopped), or rerun `hermitd update` if an update stopped for approval.';
+export const APPLY_APPROVED = 'Run `hermitd restart --build` on the host to apply it (`hermitd start --build` if the agent is stopped), or rerun `hermitd update` if an update stopped for approval.';
 
 /** Physical-path checked, exclusive temp file plus rename; a failure never changes the command's outcome. */
 function writeApprovalNote(project: string, note: ApprovalNote): void {

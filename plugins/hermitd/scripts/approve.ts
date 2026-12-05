@@ -31,7 +31,8 @@ if (import.meta.main) {
       if (!project || extra.length) throw new Error('usage');
       const result = await approveProject(project);
       process.exitCode = result.code;
-      if (result.code === 0 && process.env.HERMIT_APPROVE_SUMMARY === '1') {
+      // No applied set: the store sits inside the project and nothing was recorded.
+      if (result.applied && process.env.HERMIT_APPROVE_SUMMARY === '1') {
         if (result.unchanged) console.log('No changes since the last approval.');
         if (deploymentState(project) === 'approved_not_deployed') console.log('The approved set has not started yet. ' + APPLY_APPROVED);
       }

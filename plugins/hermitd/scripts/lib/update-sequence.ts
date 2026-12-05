@@ -558,7 +558,8 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
     if (!(e instanceof UpdateExit)) throw e;
     if (e.interrupted) noteInterrupt();
     // A stop after a plugin update ran still leaves a row. It records only what this run saw and
-    // starts no subprocess, which could stop again or reach a container that is down. Not covered:
+    // starts no subprocess, which could stop again or reach a container that is down. A stop inside
+    // the plugin loop lists every plugin as unchanged, with pins_verified false. Not covered:
     // a --cc-only build failure (no plugin update ran) and a signal exit outside a command.
     if (anyOk) {
       const reason = e.reason ?? (e.interrupted ? 'interrupted' : null);
