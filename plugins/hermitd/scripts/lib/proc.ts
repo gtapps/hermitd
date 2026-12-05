@@ -13,6 +13,8 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { pidAlive } from './lockfile';
 
 // Read at call time (not module load) so tests can set the windows per-case.
@@ -91,4 +93,17 @@ export async function verifyTreeExited(tree: { pids: number[]; capped: boolean }
   const survivors = await terminateSurvivors(tree.pids);
   const orphaned = survivors.length > 0 || tree.capped;
   return { orphaned, reportedPids: survivors.length ? survivors : tree.pids };
+}
+
+/**
+ * Whether `pid` is still a claude process. Without a pid, or with a live pid whose
+ * name cannot be read, it reads as true, so callers take the cautious path.
+ */
+export function claudeAlive(pid: unknown, procRoot = '/proc'): boolean {
+  if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 0) return true;
+  try {
+    return fs.readFileSync(path.join(procRoot, String(pid), 'comm'), 'utf8').trim() === 'claude';
+  } catch {
+    return procRoot === '/proc' && pidAlive(pid);
+  }
 }

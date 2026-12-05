@@ -1,7 +1,10 @@
 import { describe, test, expect, afterEach } from 'bun:test';
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { pidAlive } from '../scripts/lib/lockfile';
-import { paneRootPids, collectTree, terminateSurvivors } from '../scripts/lib/proc';
+import { paneRootPids, collectTree, terminateSurvivors, claudeAlive } from '../scripts/lib/proc';
 
 // These tests spawn real process trees. Two hazards, both handled by polling
 // rather than fixed sleeps: (1) under `bun test` load the child can take
@@ -100,5 +103,27 @@ describe('paneRootPids', () => {
 
   test.serial('a non-existent tmux session yields no pids', () => {
     expect(paneRootPids('hermit-does-not-exist-xyz')).toEqual([]);
+  });
+});
+
+describe('claudeAlive', () => {
+  test('true only for a pid whose process is named claude', () => {
+    const procRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-proc-'));
+    try {
+      for (const [pid, comm] of [['10', 'claude'], ['11', 'bash']]) {
+        fs.mkdirSync(path.join(procRoot, pid));
+        fs.writeFileSync(path.join(procRoot, pid, 'comm'), `${comm}\n`);
+      }
+      expect(claudeAlive(10, procRoot)).toBe(true);
+      expect(claudeAlive(11, procRoot)).toBe(false); // pid reused by another program
+      expect(claudeAlive(12, procRoot)).toBe(false); // gone
+    } finally {
+      fs.rmSync(procRoot, { recursive: true, force: true });
+    }
+  });
+
+  test('a missing pid reads as alive, the cautious answer', () => {
+    expect(claudeAlive(undefined)).toBe(true);
+    expect(claudeAlive('4242')).toBe(true);
   });
 });
