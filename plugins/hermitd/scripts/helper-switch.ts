@@ -1,6 +1,8 @@
 import { emitJson, flagValue } from './lib/cli';
 import { isHelperBackgroundId, readHelperJob } from './lib/helper-job';
 import { EFFORT, HELPER_MODEL } from './lib/settings/enums';
+import { accountFor } from './lib/accounts';
+import { hermitDir } from './lib/cc-compat';
 
 const [bgId, ...args] = process.argv.slice(2);
 const refuse = (reason: string): never => emitJson({ status: 'refused', reason });
@@ -10,7 +12,11 @@ if (!model && !effort) refuse('missing_model_or_effort');
 if (args.includes('--model') && (!model || !HELPER_MODEL.test(model))) refuse('invalid_model');
 if (args.includes('--effort') && !EFFORT.includes(effort as typeof EFFORT[number])) refuse('invalid_effort');
 if (!bgId || !isHelperBackgroundId(bgId)) refuse('invalid_background_id');
-const state = readHelperJob(bgId);
+const accountName = flagValue(args, '--account');
+if (args.includes('--account') && !accountName) refuse('invalid_account');
+const account = accountName ? accountFor(hermitDir(), accountName) : null;
+if (accountName && !account) refuse('unknown_account');
+const state = readHelperJob(bgId, account?.config_dir);
 if (!state) refuse('job_state_unreadable');
 if (!Array.isArray(state.respawnFlags) || !state.respawnFlags.every((flag: unknown) => typeof flag === 'string')) {
   refuse('invalid_respawn_flags');

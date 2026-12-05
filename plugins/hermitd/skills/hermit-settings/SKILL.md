@@ -34,6 +34,7 @@ On a channel-tagged turn, every free-form `Ask:` prompt below is delivered via t
 /hermitd:hermit-settings channels       — configure channels
 /hermitd:hermit-settings remote          — toggle remote control
 /hermitd:hermit-settings remote-environments <name> <link|env_id|remove>: manage remote helper environments
+/hermitd:hermit-settings accounts [add <name> <dir> [label] | remove <name>]: other Claude accounts helpers can run on
 /hermitd:hermit-settings model           — set Claude model
 /hermitd:hermit-settings delegation-model — model for background helpers and task workers
 /hermitd:hermit-settings delegation-effort — effort for background helpers and task workers
@@ -377,6 +378,11 @@ The morning brief is the `hermitd:morning` routine, delivered to the outbound ch
 - With `<name> remove`, use `unset remote_environments.<name>`.
 - Without an ID, tell the operator `/remote-env` lists each environment's `env_…` ID.
 - Otherwise take the `env_…` ID as given or from the `environment` value of a `https://claude.ai/code?environment=env_…` link, and `set remote_environments.<name> <env_id>` with the ID alone; `set` rejects an invalid name or ID.
+
+**If argument is "accounts":** other Claude accounts a helper can run on with `/hermitd:spawn-session --account <name>`. `accounts.ts` below is `bun ${CLAUDE_PLUGIN_ROOT}/scripts/accounts.ts`.
+- With no name, run `accounts.ts list .hermit` and show each name and label.
+- `add <name> <abs-dir> [label]`: run `accounts.ts preflight .hermit <name> <dir>`. On `refused`, say its `reason` in plain words and stop: for `signed_out`, the account's owner runs its `sign_in` command, then `/login`; for `live_sessions`, sessions are running under that folder and must end first. On `ok`, `set accounts.<name> '{"config_dir":"<dir>","label":"<label>"}'` (omit `label` when none was given), then run `accounts.ts check .hermit <name>`, which links the folder's session registry to the agent's so its helpers can be messaged and watched. Show the `org` and `plan`, and explain each warning: `missing_plugins:<ids>` means helpers on that account run without those plugins and their hooks until its owner installs them; `not_on_volume` means a container recreate loses the folder, so keep it under `/home/claude/.claude/accounts/<name>`. Tell the operator that the owner must open the `trust` command once in each folder helpers will use and accept the trust dialog, and that an account is only for work that belongs to it.
+- `remove <name>`: run `accounts.ts release .hermit <name>`. On `refused` with `in_use`, list its `records` and `helpers` and stop. Otherwise `unset accounts.<name>`, then run `accounts.ts unlink .hermit <config_dir>` with the `config_dir` it returned.
 
 **If argument is "docker":**
 - Show current `docker.packages` list:

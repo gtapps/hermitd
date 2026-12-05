@@ -12,6 +12,7 @@
   "channels": {},
   "remote": true,
   "remote_environments": {},
+  "accounts": {},
   "auth_mode": null,
   "model": "sonnet",
   "effort": null,

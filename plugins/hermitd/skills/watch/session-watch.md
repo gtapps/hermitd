@@ -4,10 +4,12 @@ Follow the shared rules in [SKILL.md](SKILL.md). Start a new watch with the firs
 section; after a caller has already armed a subscription, use
 [Registering an existing idle subscription](#registering-an-existing-idle-subscription).
 
-### Starting a session watch (`/watch session <name|glob> [note] [--record <T-id> --prior-report <id|null>] [--proposal <task-id>] [--fresh-launch] [--implement] [--retry] [--id <bg-id>]`)
+### Starting a session watch (`/watch session <name|glob> [note] [--record <T-id> --prior-report <id|null>] [--proposal <task-id>] [--fresh-launch] [--implement] [--retry] [--id <bg-id>] [--account <name>]`)
 
-1. Parse optional `--record <T-id>`, `--prior-report <id|null>`, `--proposal <task-id>`, `--fresh-launch`, `--implement`, `--retry` and `--id <bg-id>`
-   with the name and note. A record requires its dispatch-time baseline, including explicit `null`. If `<name>` contains `*` or `?`, take the **glob branch** below instead of
+1. Parse optional `--record <T-id>`, `--prior-report <id|null>`, `--proposal <task-id>`, `--fresh-launch`, `--implement`, `--retry`, `--id <bg-id>` and `--account <name>`
+   with the name and note. With `--account`, every `claude` command in this file runs as
+   `account-run <name>` (Commands) followed by the same
+   arguments ([spawn-session § Accounts](../spawn-session/SKILL.md#accounts)). A record requires its dispatch-time baseline, including explicit `null`. If `<name>` contains `*` or `?`, take the **glob branch** below instead of
    resolving an exact name. The glob branch ignores `--record`, `--implement`, `--retry` and `--id`.
 
    With `--id`, first poll the bg id in one Bash call every 2s for up to 30s.
@@ -92,7 +94,7 @@ A `REPORT_STORED` for the supplied record that arrives before the registry write
    second do not collide. Append:
    `{id: "session-<name>-<epoch>-<rand>", description: <note or "session <name>">, target: <name>, started_at, source: "adhoc", class: "peer-idle"}`.
    Store `records: [{record, prior_report}]` when a record is supplied, along with any source `proposal`. Reject a supplied record without a baseline; store no pair for a general session watch. Implementation
-   purpose (`--implement`) as `purpose: "implement"`, and `--retry` as `retry: true`.
+   purpose (`--implement`) as `purpose: "implement"`, `--retry` as `retry: true`, and `--account` as `account: <name>`.
    `switch` is an optional object with `record` and `model` and/or `effort`; only
    `/hermitd:spawn-session`'s switch procedure writes it.
    When the send carried a message, store its exact text in `followup` with its associated record.
