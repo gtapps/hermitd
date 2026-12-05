@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.4.49] - 2026-12-05
 
 ### Added
 
@@ -28,7 +28,11 @@
 
 ### Upgrade Instructions
 
+Run `/hermitd:hermit-evolve`. The evolve skill handles:
+
 1. **Refresh the Docker entrypoint** (Docker hermits only). Run hermit-evolve step 5c to refresh `docker-entrypoint.hermit.sh`, preserving customizations through its backup and sidecar procedure, so a crash restarts the agent in place and resumes its conversation. The update that launched evolve builds and restarts with the refreshed file; for a standalone evolve, apply it with `hermitd-docker update`.
+
+No `config.json` changes required.
 
 ## [1.4.48] - 2026-12-04
 
