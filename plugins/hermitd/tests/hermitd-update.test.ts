@@ -96,10 +96,10 @@ describe('hermitd-update host path', () => {
     return { wd, proj, recFile, mpRecFile, env: { HERMIT_PLUGIN_ROOT: PLUGIN_ROOT, HOME: proj, CLAUDE_CONFIG_DIR: path.join(proj, 'config'), CLAUDE_CODE_PLUGIN_CACHE_DIR: path.join(proj, 'plugins'), PATH: `${stub}:${process.env.PATH}` } };
   }
 
-  for (const scenario of ['doctor-fails', 'doctor-no-report', 'verdict-fail', 'interrupted', 'ready', 'request-pending', 'timeout-evolve', 'stop-fails', 'old-watchdog', 'self-run', 'suffix-gap', 'suffix-current', 'below-floor']) {
+  for (const scenario of ['doctor-fails', 'doctor-no-report', 'verdict-fail', 'interrupted', 'ready', 'busy', 'timeout-evolve', 'stop-fails', 'old-watchdog', 'self-run', 'below-floor', 'no-cc-update']) {
     test(`live host update: ${scenario}`, async () => {
       const f = fixture({ listJson: proj => {
-        const list = JSON.parse(listDuplicateScopes(proj, scenario.startsWith('suffix-') ? '-467be32f41fc' : ''));
+        const list = JSON.parse(listDuplicateScopes(proj));
         if (scenario === 'below-floor') for (const p of list) p.installPath = path.join(proj, 'cache', p.id.split('@')[0]);
         return JSON.stringify(list);
       } });
@@ -108,13 +108,16 @@ describe('hermitd-update host path', () => {
         const bin = hermit(f.proj, 'bin');
         write(path.join(f.proj, '.stub/tmux'), `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$LIVE_CALLS"
-if [ "$1" = capture-pane ]; then printf '❯ ────────\\n'; fi
 if [ "$1" = display-message ]; then printf 'hermit-test\\n'; fi
 exit 0
 `);
         write(path.join(bin, 'hermitd-watchdog'), `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$LIVE_CALLS"
 [ "$LIVE_SCENARIO" != old-watchdog ] || { echo unsupported; exit 1; }
+if [ "$1" = await-quiet ]; then
+  if [ "$LIVE_SCENARIO" = busy ]; then echo '{"status":"timeout","reason":"execution_not_idle"}'; else echo '{"status":"ready"}'; fi
+  exit 0
+fi
 count=0
 [ ! -f "$LIVE_CALLS.count" ] || read -r count < "$LIVE_CALLS.count"
 count=$((count + 1)); echo "$count" > "$LIVE_CALLS.count"
@@ -123,7 +126,7 @@ if [ "$LIVE_SCENARIO" = interrupted ] && [ "$count" = 1 ]; then
   exec sleep 30
 fi
 if [ "$LIVE_SCENARIO" = timeout-evolve ]; then
-  echo '{"status":"timeout","reason":"evolve_pending"}'
+  echo '{"status":"timeout","reason":"execution_not_idle"}'
 else
   echo '{"status":"ready"}'
 fi
@@ -133,16 +136,9 @@ fi
           fs.chmodSync(path.join(bin, `hermitd-${name}`), 0o755);
         }
         fs.chmodSync(path.join(bin, 'hermitd-watchdog'), 0o755);
-        // The core mod's queue: record the request and answer as the verb would.
         fs.renameSync(path.join(bin, 'hermitd-run'), path.join(bin, 'hermitd-run.real'));
         write(path.join(bin, 'hermitd-run'), `#!/usr/bin/env bash
-${doctorPassStub}if [ "$1" = harness-request ]; then
-  printf '%s\\n' "$*" >> "$LIVE_CALLS"
-  if [ "$LIVE_SCENARIO" = request-pending ]; then echo '{"status":"unknown","reason":"wait_timeout"}'; exit 0; fi
-  case " $* " in *" --wait "*) echo '{"status":"ok"}' ;; *) echo '{"status":"queued","id":"q1"}' ;; esac
-  exit 0
-fi
-if [ "$1" = request-restart ]; then
+${doctorPassStub}if [ "$1" = harness-request ] || [ "$1" = request-restart ]; then
   printf '%s\\n' "$*" >> "$LIVE_CALLS"
   echo '{"status":"requested","when":"quiet"}'
   exit 0
@@ -150,19 +146,21 @@ fi
 exec "$(dirname "$0")/hermitd-run.real" "$@"
 `);
         fs.chmodSync(path.join(bin, 'hermitd-run'), 0o755);
-        // A local override wins over the project pin; both still get updated.
-        write(hermit(f.proj, 'config.json'), JSON.stringify({ channels: {}, docker: { packages: ['poppler-utils'] }, tmux_session_name: 'hermit-test', _hermit_versions: { hermitd: scenario === 'suffix-current' ? '1.2.0' : '0.0.1' } }));
+        write(hermit(f.proj, 'config.json'), JSON.stringify({ channels: {}, tmux_session_name: 'hermit-test', _hermit_versions: { hermitd: '0.0.1' } }));
+        // Claude Code: `update` and `--version` are recorded; below-floor stays on an old install.
+        const claudeStub = path.join(f.proj, '.stub/claude');
+        write(claudeStub, fs.readFileSync(claudeStub, 'utf8').replace('exit 0\n', '')
+          + 'if [ "$1" = "update" ]; then printf "claude update\\n" >> "$LIVE_CALLS"; fi\n'
+          + `if [ "$1" = "--version" ]; then echo "${scenario === 'below-floor' ? '2.1.301' : '2.1.400'} (Claude Code)"; fi\nexit 0\n`);
         if (scenario === 'below-floor') {
           fs.mkdirSync(path.join(f.proj, 'cache/hermitd/.claude-plugin'), { recursive: true });
           write(path.join(f.proj, 'cache/hermitd/.claude-plugin/plugin.json'), JSON.stringify({ engines: { 'claude-code': '>=2.1.308' } }));
-          const claudeStub = path.join(f.proj, '.stub/claude');
-          write(claudeStub, fs.readFileSync(claudeStub, 'utf8').replace('exit 0\n', '') + 'if [ "$1" = "--version" ]; then echo "2.1.301 (Claude Code)"; fi\nexit 0\n');
         }
         const runUpdate = scenario === 'interrupted'
           ? (script: string, opts: NonNullable<Parameters<typeof runBash>[1]>) => runInterruptedBash(script, opts, `${log}.ready`)
           : runBash;
         const r = await runUpdate(hermit(f.proj, 'bin', 'hermitd-update'), {
-          args: ['--yes'], cwd: f.proj,
+          args: ['--yes', ...(scenario === 'no-cc-update' ? ['--no-cc-update'] : [])], cwd: f.proj,
           env: { ...f.env, LIVE_CALLS: log, LIVE_SCENARIO: scenario, TMUX: scenario === 'self-run' ? '/tmp/tmux-test,1,0' : '' },
         });
         if (scenario === 'interrupted') {
@@ -179,57 +177,45 @@ exec "$(dirname "$0")/hermitd-run.real" "$@"
         expect(r.stdout.includes('fixture doctor pass')).toBe(scenario !== 'self-run');
         expect(r.stdout.includes('fixture doctor pass --fix')).toBe(scenario !== 'self-run' && scenario !== 'below-floor');
         expect(r.stderr.includes('doctor check could not run; run `hermitd doctor`')).toBe(scenario.startsWith('doctor-'));
+        const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [];
+        // Claude Code updates first, unless opted out; nothing reloads into the running session.
+        expect(calls[0]).toBe(scenario === 'no-cc-update' ? 'has-session -t =hermit-test' : 'claude update');
+        expect(calls.some(l => l.startsWith('harness-request'))).toBe(false);
+        expect(history.cc_update.status).toBe(scenario === 'no-cc-update' ? 'skipped' : 'unchanged');
         if (scenario === 'below-floor') {
-          // Evolve would stop on the old Claude Code: nothing is queued, waited on or restarted.
-          const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '';
+          // The restart would load a Claude Code the new core refuses: nothing waits or restarts.
           expect(r.stderr).toContain("below hermitd's minimum 2.1.308");
           expect(r.stdout).toContain('Update blocked');
-          expect(calls).not.toContain('harness-request');
-          expect(calls).not.toMatch(/^(stop|start)/m);
+          expect(calls.some(l => /^(stop|start)/.test(l) || l.includes('await-'))).toBe(false);
           return;
         }
-        const calls = fs.readFileSync(log, 'utf8').trim().split('\n');
         if (scenario === 'self-run') {
-          // The resident's own turn keeps the immediate path: reload and evolve queue, nothing waits or restarts.
-          expect(r.stdout).not.toContain('Waiting for a quiet boundary');
-          expect(r.stdout).not.toContain('Waiting for hermit-evolve');
-          expect(calls.some(l => l.includes('await-upgrade'))).toBe(false);
-          expect(calls).toContain('harness-request /reload-plugins --then /hermitd:hermit-evolve unattended --expect-version 1.2.0 --source update --purpose upgrade');
-          expect(calls).toContain('request-restart .hermit --when-quiet --expect hermitd=1.2.0');
-          expect(calls.some(l => l.startsWith('send-keys'))).toBe(false);
+          // The resident's own turn cannot wait on itself: it asks for a restart once quiet.
+          expect(calls.some(l => l.startsWith('await-'))).toBe(false);
+          expect(calls).toContain('request-restart .hermit --when-quiet');
           expect(calls.some(l => l.startsWith('stop') || l.startsWith('start'))).toBe(false);
-          expect(fs.existsSync(hermit(f.proj, 'state/update-in-progress.json'))).toBe(false);
+          expect(history.restart_requested).toBe(true);
           return;
-        }
-        if (scenario === 'request-pending') expect(r.stderr).not.toContain('did not complete');
-        if (scenario === 'ready') {
-          expect(r.stderr).not.toContain('Update interrupted');
-          expect(r.stdout).not.toContain('Waiting for a quiet boundary');
-          expect(r.stdout).toContain('Waiting for hermit-evolve');
         }
         const stopped = calls.findIndex(line => line.trim() === 'stop');
         const started = calls.indexOf('start --resume');
-        if (scenario.startsWith('timeout-')) {
+        if (scenario === 'timeout-evolve') {
           expect(stopped).toBe(-1);
           expect(started).toBe(-1);
           expect(r.stderr).toContain('rerun `hermitd update`');
-        } else {
-          expect(stopped).toBeGreaterThan(-1);
-          if (scenario === 'stop-fails') expect(started).toBe(-1);
-          else expect(started).toBeGreaterThan(stopped);
+          expect(calls.some(l => l.startsWith('await-quiet'))).toBe(false);
+          return;
         }
-        expect(calls[0]).toContain('has-session');
-        // The only wait is for evolve (or, with no version gap, an evolve turn still running),
-        // after the reload is queued and before the stop.
-        expect(calls.filter(l => l.startsWith('await-upgrade'))).toEqual([scenario === 'suffix-current' ? 'await-upgrade' : 'await-upgrade --expect hermitd=1.2.0']);
-        expect(calls.findIndex(l => l.startsWith('harness-request'))).toBeLessThan(calls.findIndex(l => l.startsWith('await-upgrade')));
-        if (stopped > -1) expect(calls.findIndex(l => l.startsWith('await-upgrade'))).toBeLessThan(stopped);
-        if (scenario === 'suffix-current') expect(r.stdout).not.toContain('Waiting for hermit-evolve');
+        expect(stopped).toBeGreaterThan(-1);
+        if (scenario === 'stop-fails') expect(started).toBe(-1);
+        else expect(started).toBeGreaterThan(stopped);
+        // An evolve turn still running ends first, then a short quiet wait; a busy agent restarts anyway.
+        if (scenario !== 'old-watchdog') {
+          expect(calls.filter(l => l.startsWith('await-'))).toEqual(['await-upgrade', 'await-quiet 120']);
+          expect(calls.findIndex(l => l.startsWith('await-quiet'))).toBeLessThan(stopped);
+        }
+        if (scenario === 'busy') expect(r.stdout).toContain('still busy (execution_not_idle); restarting now');
         expect(calls.some(l => l.startsWith('send-keys') || l.startsWith('capture-pane'))).toBe(false);
-        expect(calls.find(l => l.startsWith('harness-request'))).toBe(scenario === 'suffix-current'
-          ? 'harness-request /reload-plugins --expect-version 1.2.0 --source update --wait 300 --purpose upgrade'
-          : 'harness-request /reload-plugins --then /hermitd:hermit-evolve unattended --expect-version 1.2.0 --source update --wait 300 --purpose upgrade');
-        if (scenario === 'suffix-current') expect(calls.some(l => l.includes('--expect '))).toBe(false);
         expect(fs.existsSync(hermit(f.proj, 'state/update-in-progress.json'))).toBe(false);
       } finally { f.wd.cleanup(); }
     }, 30000);

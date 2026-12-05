@@ -318,8 +318,8 @@ function startUpgradeFixture(config: object, runtime: object = { session_pid: 42
 }
 const queuedUpgrades = (dir: string) => listing(dir, 'harness-queue').map(name => JSON.parse(fs.readFileSync(path.join(dir, 'state/harness-queue', name), 'utf8')));
 
-test('loaded queues the upgrade of an always-on agent once and requests a quiet restart', async () => {
-  const { wd, dir, restarts } = startUpgradeFixture({ always_on: true, _hermit_versions: { hermitd: '0.0.1' } });
+test('loaded queues the upgrade once and a managed session requests a quiet restart', async () => {
+  const { wd, dir, restarts } = startUpgradeFixture({ _hermit_versions: { hermitd: '0.0.1' } }, { session_pid: 4242, runtime_mode: 'tmux' });
   await call(wd, 'loaded');
   await call(wd, 'loaded');
   const queued = queuedUpgrades(dir);
@@ -328,20 +328,51 @@ test('loaded queues the upgrade of an always-on agent once and requests a quiet 
   expect(await restarts()).toEqual([`restart requested --when-quiet --boot 4242 --expect hermitd=${VERSION}`]);
 });
 
-for (const [name, config] of [
-  ['no gap', { always_on: true, _hermit_versions: { hermitd: VERSION } }],
-  ['an interactive agent', { always_on: false, _hermit_versions: { hermitd: '0.0.1' } }],
-] as const) {
-  test(`loaded queues no upgrade for ${name}`, async () => {
-    const { wd, dir, restarts } = startUpgradeFixture(config);
-    await call(wd, 'loaded');
-    expect(queuedUpgrades(dir)).toEqual([]);
-    expect(await restarts()).toEqual([]);
-  });
+test('loaded queues no upgrade without a version gap', async () => {
+  const { wd, dir, restarts } = startUpgradeFixture({ _hermit_versions: { hermitd: VERSION } }, { session_pid: 4242, runtime_mode: 'tmux' });
+  await call(wd, 'loaded');
+  expect(queuedUpgrades(dir)).toEqual([]);
+  expect(await restarts()).toEqual([]);
+});
+
+test('a session the operator launched directly gets the upgrade but no restart', async () => {
+  const { wd, dir, restarts } = startUpgradeFixture({ always_on: false, _hermit_versions: { hermitd: '0.0.1' } });
+  await call(wd, 'loaded');
+  expect(queuedUpgrades(dir)).toHaveLength(1);
+  expect(await restarts()).toEqual([]);
+});
+
+function upgradeInflight(dir: string, entry: object) {
+  fs.mkdirSync(path.join(dir, 'state/harness-inflight'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'state/harness-inflight', 'old.json'), JSON.stringify({
+    id: 'old', source: 'update', purpose: 'upgrade', session_id: 'resident', requested_at: new Date().toISOString(), ...entry,
+  }));
 }
 
+test('an earlier boot\'s lost upgrade does not stop the boot from queuing its own', async () => {
+  const { wd, dir } = startUpgradeFixture({ _hermit_versions: { hermitd: '0.0.1' } });
+  fs.writeFileSync(path.join(dir, 'state/.boot-id'), 'boot-2\n');
+  upgradeInflight(dir, { boot_id: 'boot-1', expect_version: VERSION, claimer_version: '0.0.1',
+    commands: [{ command: '/hermitd:hermit-evolve', arg: 'unattended' }] });
+  await call(wd, 'loaded');
+  expect(queuedUpgrades(dir)).toHaveLength(1);
+});
+
+test('a batch recover() resumes, or this boot\'s running upgrade, is not queued twice', async () => {
+  for (const entry of [
+    { boot_id: 'boot-1', expect_version: VERSION, claimer_version: '0.0.1', commands: batch },
+    { boot_id: 'boot-2', expect_version: VERSION, claimer_version: VERSION, commands: [{ command: '/hermitd:hermit-evolve', arg: 'unattended' }] },
+  ]) {
+    const { wd, dir } = startUpgradeFixture({ _hermit_versions: { hermitd: '0.0.1' } });
+    fs.writeFileSync(path.join(dir, 'state/.boot-id'), 'boot-2\n');
+    upgradeInflight(dir, entry);
+    await call(wd, 'loaded');
+    expect(queuedUpgrades(dir)).toEqual([]);
+  }
+});
+
 test('loaded leaves an already pending upgrade alone', async () => {
-  const { wd, dir, restarts } = startUpgradeFixture({ always_on: true, _hermit_versions: { hermitd: '0.0.1' } });
+  const { wd, dir, restarts } = startUpgradeFixture({ _hermit_versions: { hermitd: '0.0.1' } }, { session_pid: 4242, runtime_mode: 'tmux' });
   enqueue(dir, { source: 'update', purpose: 'upgrade', expect_version: '9.9.9', commands: [{ command: '/reload-plugins', arg: null }] });
   await call(wd, 'loaded');
   expect(queuedUpgrades(dir).map(entry => entry.expect_version)).toEqual(['9.9.9']);

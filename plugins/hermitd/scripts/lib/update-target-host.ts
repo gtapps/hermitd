@@ -1,12 +1,13 @@
 /**
  * Host adapter for the update sequence: commands run directly in the project
  * folder, and the live agent is the host tmux resident, bounced by stop then start.
+ * Claude Code is updated first with `claude update` under the agent's own profile.
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { readSettledConfig } from './config-read';
-import { runningClaudeVersion, sessionBehind } from './running-cc';
+import { readRuntimeJson } from './runtime';
 import { cmpSemver } from './semver';
 import { expandSessionName } from './tmux';
 import {
@@ -14,9 +15,20 @@ import {
   type PluginRow, type RunOptions, type UpdateTarget,
 } from './update-sequence';
 
-export function hostTarget(projectDir: string): UpdateTarget {
+export interface ClaudeCodeUpdate {
+  status: 'updated' | 'unchanged' | 'failed' | 'skipped';
+  before: string | null;
+  after: string | null;
+}
+
+export function hostTarget(projectDir: string, options: { ccUpdate: boolean } = { ccUpdate: true }): UpdateTarget {
   const session = expandSessionName(readSettledConfig(path.join(projectDir, '.hermit')), projectDir);
   const stateDir = path.join(projectDir, '.hermit', 'state');
+  // The agent's Claude Code profile: hermitd-start records the CLAUDE_CONFIG_DIR it launched with.
+  const configDir = readRuntimeJson(stateDir)?.config_dir;
+  const profile: Record<string, string> = typeof configDir === 'string' && configDir ? { CLAUDE_CONFIG_DIR: configDir } : {};
+  const claudeVersion = async () => (await run(['claude', '--version'], { env: profile })).out.match(/[0-9]+(\.[0-9]+)+/)?.[0] ?? null;
+  let ccUpdate: ClaudeCodeUpdate = { status: 'skipped', before: null, after: null };
   const markerPath = path.join(stateDir, 'update-in-progress.json');
   const run = (argv: string[], opts?: RunOptions) => spawnCommand(argv, projectDir, opts);
   const terminal = { stdin: 'inherit', stdout: 'inherit', stderr: 'inherit' } as const;
@@ -44,8 +56,22 @@ export function hostTarget(projectDir: string): UpdateTarget {
         out('  Skipped (user scope — shared across projects, update manually if intended):');
         for (const r of skipped) out(`    - ${r.id}  ->  claude plugin update ${r.id} --scope user`);
       }
-      out('  A live tmux resident restarts once after reload and evolve.');
-      out('  Note: Claude Code itself is updated separately on the host: claude update');
+      out(options.ccUpdate
+        ? '  Claude Code: updated first with `claude update` (skip with --no-cc-update)'
+        : '  Claude Code: left as is (--no-cc-update)');
+      out('  A live tmux resident restarts once when quiet; hermit-evolve runs at its start.');
+    },
+
+    // Warn-only: a managed install (Homebrew, a package manager, npm without write access) can
+    // refuse, and the restart then loads whatever Claude Code is on disk.
+    async updateClaudeCode() {
+      if (!options.ccUpdate) return;
+      const before = await claudeVersion();
+      out('[hermit] Updating Claude Code...');
+      const r = await run(['claude', 'update'], { stdout: 'inherit', stderr: 'inherit', env: profile });
+      const after = await claudeVersion();
+      if (r.code !== 0) err(`[hermit] Warning: \`claude update\` failed (exit ${r.code}); continuing with Claude Code ${after ?? 'as installed'}.`);
+      ccUpdate = { status: r.code !== 0 ? 'failed' : before !== after ? 'updated' : 'unchanged', before, after };
     },
 
     async updatePlugin({ id, scope }: PluginRow) {
@@ -72,8 +98,7 @@ export function hostTarget(projectDir: string): UpdateTarget {
 
     printNotLive() {
       out(`[hermit] No live tmux session '${session}' — pins are moved (durable);`);
-      out('[hermit] the next session start picks them up. If the hermit version bumped, type');
-      out('[hermit] /hermitd:hermit-evolve in that session (always-on does it automatically).');
+      out('[hermit] the next session start picks them up and runs hermit-evolve.');
     },
 
     async selfRun() {
@@ -81,24 +106,12 @@ export function hostTarget(projectDir: string): UpdateTarget {
       return (await run(['tmux', 'display-message', '-p', '#S'])).out.trim() === session;
     },
 
-    // Claude Code on the host updates separately, so an installed Claude Code below the minimum
-    // stops here; a resident older than the installed one restarts to load it.
-    async liveVerdict(_held: boolean, floor: () => Promise<string>) {
-      const installed = (await run(['claude', '--version'])).out.match(/[0-9]+(\.[0-9]+)+/)?.[0] ?? '';
-      const min = await floor();
-      if (min && installed && cmpSemver(installed, min) < 0) {
-        err(`[hermit] Claude Code ${installed} is below hermitd's minimum ${min}: run \`claude update\`, then \`hermitd restart\`; hermit-evolve runs at boot.`);
-        return 'block';
-      }
-      const running = runningClaudeVersion(path.join(projectDir, '.hermit'));
-      if (!sessionBehind(running, installed)) return 'ok';
-      out(`[hermit] The agent runs Claude Code ${running}, older than the installed ${installed}: restarting first; hermit-evolve runs at boot.`);
-      return 'restart';
-    },
-
-    printReloadFailed(batch: boolean) {
-      if (batch) err('[hermit]          hermit-evolve did not run; type /hermitd:hermit-evolve when you attach.');
-      err('[hermit]          Pins are already updated (durable); next session start picks them up.');
+    // The restart loads the Claude Code on disk; below core's minimum the core would not load.
+    async preflight(floor: string) {
+      const installed = await claudeVersion();
+      if (!floor || !installed || cmpSemver(installed, floor) >= 0) return null;
+      err(`[hermit] Claude Code ${installed} is below hermitd's minimum ${floor}: update Claude Code (\`claude update\` or your package manager), then rerun \`hermitd update\`.`);
+      return 'cc_below_floor';
     },
 
     async bounce() {
@@ -116,16 +129,16 @@ export function hostTarget(projectDir: string): UpdateTarget {
       await run([hermitBin('hermitd-run'), 'hermitd-cli', ...args], terminal);
     },
 
-    historyFields: async () => ({}),
+    historyFields: async o => ({ restarted: o.restarted, cc_update: ccUpdate }),
 
     printSummary(o) {
       out();
       out(o.awaitStatus === 'blocked'
-        ? "[hermit] Update blocked: Claude Code is below hermitd's minimum; run `claude update`, then `hermitd restart`."
-        : '[hermit] Update complete.');
+        ? "[hermit] Update blocked: Claude Code is below hermitd's minimum; update it, then rerun `hermitd update`."
+        : o.awaitStatus === 'timeout' ? '[hermit] Update paused; no restart performed.' : '[hermit] Update complete.');
+      if (ccUpdate.status !== 'skipped') out(`  Claude Code: ${ccUpdate.before ?? '?'} → ${ccUpdate.after ?? '?'}${ccUpdate.status === 'failed' ? ' (claude update failed)' : ''}`);
       printPluginLines(o.plugins);
-      if (o.evolveSent) out('  hermit-evolve auto-started (unattended) — hermit config is upgrading.');
-      if (o.restartFirst && o.restarted) out('  The agent restarted to load the new plugins; hermit-evolve runs at boot.');
+      if (o.restarted && o.anyOk) out('  The agent restarted with the updated plugins; hermit-evolve runs once it has started.');
     },
 
     async installHostCli() {

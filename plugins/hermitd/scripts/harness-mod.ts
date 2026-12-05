@@ -16,7 +16,7 @@ import { clip } from './lib/sanitize';
 import { clearSkillRelay, renderCommand, writeSkillRelay, writeSwitchVerify } from './lib/harness-command';
 import { sendToChannel } from './lib/channel-send';
 import {
-  approvalReason, APPROVAL_CHECK_FAILED, APPROVAL_PROMPT_REFUSED, claim, enqueue, finalize, freeText, modLoadedForResident, MOD_LOADED_FILE, pendingPurpose, QUEUE_PROTOCOL, readInflight, recordLegs, recover, writeModState,
+  approvalReason, APPROVAL_CHECK_FAILED, APPROVAL_PROMPT_REFUSED, claim, enqueue, finalize, freeText, modLoadedForResident, MOD_LOADED_FILE, QUEUE_PROTOCOL, readInflight, recordLegs, recover, upgradePending, writeModState,
   type Leg, type QueueEntry, type ReplyTarget, type Unanswered,
 } from './lib/harness-mod';
 
@@ -26,19 +26,22 @@ function ownVersion(): string {
   return readJson(path.join(import.meta.dir, '..', '.claude-plugin', 'plugin.json'))?.version ?? 'unknown';
 }
 
-/** An always-on agent that starts with a version gap migrates from the queue after its boot
- *  turn, then restarts once when quiet so the next boot runs on the migrated state. */
+/** An agent that starts with a version gap migrates from the queue after its boot turn. A
+ *  managed session then restarts once when quiet so the next boot runs on the migrated state;
+ *  a session the operator launched directly has no restart path and keeps running. */
 function queueStartUpgrade(dir: string): void {
   const config = readConfigRaw(dir);
   const version = ownVersion();
-  if (config?.always_on !== true || cmpSemver(version, String(config._hermit_versions?.hermitd ?? '0.0.0')) <= 0) return;
-  if (pendingPurpose(dir, 'upgrade')) return;
+  if (cmpSemver(version, String(config?._hermit_versions?.hermitd ?? '0.0.0')) <= 0) return;
+  if (upgradePending(dir, version)) return;
   const queued = enqueue(dir, {
     source: 'update', purpose: 'upgrade', expect_version: version,
     commands: [{ command: '/hermitd:hermit-evolve', arg: 'unattended' }],
   });
   if (queued.status !== 'queued') return;
-  requestRestart(dir, 'requested', { expect: { hermitd: version }, boot: readRuntimeJson(path.join(dir, 'state'))?.session_pid });
+  const runtime = readRuntimeJson(path.join(dir, 'state'));
+  if (runtime?.runtime_mode !== 'tmux' && runtime?.runtime_mode !== 'docker') return;
+  requestRestart(dir, 'requested', { expect: { hermitd: version }, boot: runtime.session_pid });
 }
 
 const REFUSALS: Record<string, string> = {

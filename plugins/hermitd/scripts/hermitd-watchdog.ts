@@ -2651,6 +2651,14 @@ if (import.meta.main) {
     }
     // An operator-run update waits for evolve and the turn that ran it, never for a quiet agent.
     console.log(JSON.stringify(await awaitUpgrade(REAL_WORLD.paths.hermitRoot, expected, { boundary: evolveTurnEnded })));
+  } else if (subcommand === 'await-quiet') {
+    // `await-quiet <seconds>`: the update's short wait for the normal quiet boundary before it restarts.
+    const seconds = Number(process.argv[3]);
+    if (!Number.isInteger(seconds) || seconds < 0) {
+      console.log(JSON.stringify({ error: 'invalid_seconds' }));
+      process.exit(1);
+    }
+    console.log(JSON.stringify(await awaitUpgrade(REAL_WORLD.paths.hermitRoot, {}, { quietCapMs: seconds * 1000 })));
   } else if (subcommand === 'restart') {
     const reason = process.argv[3] ?? 'manual';
     const flags = parseRestartFlags(process.argv.slice(4));

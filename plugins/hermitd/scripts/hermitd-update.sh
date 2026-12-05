@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # One-command hermitd update for local / tmux (bare-metal) operators.
-# Moves the durable plugin pin (claude plugin update <id>@<mp> --scope <scope>),
-# then reloads + auto-evolves the running tmux session if there is one.
+# Updates Claude Code (`claude update`, unless --no-cc-update), moves the durable plugin
+# pins (claude plugin update <id>@<mp> --scope <scope>), then restarts the running tmux
+# session once it is quiet; hermit-evolve runs at its start.
 # Docker operators are delegated to hermitd-docker update.
-# Run from project root: .hermit/bin/hermitd-update [--dry-run] [--yes]
+# Run from project root: .hermit/bin/hermitd-update [--dry-run] [--yes] [--no-cc-update]
 set -euo pipefail
 
 SCRIPT_DIR="$PWD/.hermit/bin"
@@ -19,13 +20,14 @@ PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 COMPOSE="$PROJECT_DIR/docker-compose.hermit.yml"
 
 ORIG_ARGS=("$@")  # preserved for docker delegation — the parse loop below shifts $@ empty
-DRY_RUN=false; ASSUME_YES=false
+DRY_RUN=false; ASSUME_YES=false; CC_UPDATE=true
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=true ;;
     --yes|-y) ASSUME_YES=true ;;
+    --no-cc-update) CC_UPDATE=false ;;
     *) echo "[hermit] Unknown flag: $1" >&2
-       echo "Usage: hermitd update [--dry-run] [--yes]" >&2
+       echo "Usage: hermitd update [--dry-run] [--yes] [--no-cc-update]" >&2
        exit 2 ;;
   esac
   shift
@@ -34,6 +36,10 @@ done
 # --- Docker delegation: the container keeps its plugins in an isolated config volume,
 # so host pins are irrelevant to it. Three cases. ---
 if [ -f "$COMPOSE" ]; then
+  if [ "$CC_UPDATE" = false ]; then
+    echo "[hermit] --no-cc-update applies to host agents; a Docker update takes --plugins-only to keep the image." >&2
+    exit 2
+  fi
   STACK_RUNNING=false
   HAS_DOCKER=false
   command -v docker >/dev/null 2>&1 && HAS_DOCKER=true
@@ -73,5 +79,6 @@ HOST_SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 UPDATE_ARGS=()
 [ "$DRY_RUN" = false ] || UPDATE_ARGS+=(--dry-run)
 [ "$ASSUME_YES" = false ] || UPDATE_ARGS+=(--yes)
+[ "$CC_UPDATE" = true ] || UPDATE_ARGS+=(--no-cc-update)
 exec bun "$HOST_SCRIPTS/lib/update-sequence.ts" host "$PROJECT_DIR" ${UPDATE_ARGS[@]+"${UPDATE_ARGS[@]}"}
 

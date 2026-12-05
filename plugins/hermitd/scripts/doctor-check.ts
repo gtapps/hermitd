@@ -43,7 +43,6 @@ import { expandSessionName } from './lib/tmux';
 import { auditMessages, isEnglish, readMessagesFile } from './lib/messages';
 import { readJson, writeStdout } from './lib/cli';
 import { cmpSemver } from './lib/semver';
-import { installedClaudeVersion, runningClaudeVersion, sessionBehind } from './lib/running-cc';
 import { modLoadedForResident, pendingPurpose } from './lib/harness-mod';
 import { secondMostRecentMatch } from './lib/backup';
 import { credproxyDir, proxyAnswers, readProxyInfo } from './lib/credproxy-env';
@@ -436,7 +435,10 @@ function checkDependencies(p: DoctorPaths = PATHS) {
 
 // ----------------- Version currency -----------------
 const UPDATE_STEP = 'type `/hermitd:hermit-update` in a terminal or the Claude app (Docker: `hermitd update` on the host)';
-const RESTART_STEP = 'run `hermitd restart` (Docker: on the host); hermit-evolve runs at boot';
+/** The restart that loads the installed core; a Docker restart also needs a current image. */
+const restartStep = () => isContainer()
+  ? 'run `hermitd update` on the host, which rebuilds and restarts the agent; hermit-evolve runs at its start'
+  : 'run `hermitd restart`; hermit-evolve runs at the agent\'s start';
 // The update waits five minutes on a reload, so an in-flight upgrade older than this is past any live claim.
 const UPGRADE_STALL_MS = 10 * 60 * 1000;
 
@@ -552,7 +554,7 @@ function checkVersionCurrency(p: DoctorPaths = PATHS) {
     if (relation > 0) {
       const pending = pendingPurpose(p.hermitDir, 'upgrade');
       if (pending && upgradeStalled(pending)) {
-        return { ...row, status: 'warn', detail: `${versions} — upgrade claimed at ${pending.claimed_at} by core ${pending.claimer_version} never finished: the newer core did not load after the reload; ${RESTART_STEP}` };
+        return { ...row, status: 'warn', detail: `${versions} — upgrade claimed at ${pending.claimed_at} by core ${pending.claimer_version} never finished: the newer core did not load after the reload; ${restartStep()}` };
       }
       return { ...row, status: 'warn', detail: `${versions} — upgrade ${pending ? `queued at ${pending.requested_at}` : 'pending; type `/hermitd:hermit-evolve` in a terminal or the Claude app'}`,
         ...(!pending ? { fix: 'evolve' } : {}) };
@@ -604,27 +606,6 @@ function checkVersionCurrency(p: DoctorPaths = PATHS) {
     };
   } catch (e: any) {
     return { id: 'version-currency', status: 'warn', detail: `check failed: ${e.message}` };
-  }
-}
-
-// ----------------- Claude Code -----------------
-
-/** The running session's Claude Code against the one on disk, the same comparison the update makes. */
-function claudeCodeVerdict(running: string | null, installed: string | null) {
-  const id = 'claude-code';
-  if (!running) return { id, status: 'ok', detail: 'No resident session to read the running Claude Code from.' };
-  if (sessionBehind(running, installed)) {
-    return { id, status: 'warn', detail: `Claude Code on disk (${installed}) is newer than the running session (${running}); restart to load it: ${RESTART_STEP}.` };
-  }
-  return { id, status: 'ok', detail: `The running session uses Claude Code ${running}.` };
-}
-
-function checkClaudeCode(p: DoctorPaths = PATHS) {
-  try {
-    const running = runningClaudeVersion(p.hermitDir);
-    return claudeCodeVerdict(running, running ? installedClaudeVersion() : null);
-  } catch (e: any) {
-    return { id: 'claude-code', status: 'warn', detail: `check failed: ${e.message}` };
   }
 }
 
@@ -2568,7 +2549,6 @@ async function runAllChecks(p: DoctorPaths = PATHS, repair = true) {
     checkProposals(p),
     checkDependencies(p),
     checkVersionCurrency(p),
-    checkClaudeCode(p),
     checkPermissionRules(p),
     checkDockerSecurity(p),
     checkDockerApproval(p),
@@ -2803,7 +2783,7 @@ export {
   checkDockerSecurity, checkDockerApproval, checkReflectLoop, checkScheduler,
   checkWatchdog, checkContextAge, checkRoutineCost, checkHeartbeat, checkRoutineMonitor,
   checkRoutinePrecheck, checkRawSize,
-  checkCredentialExpiry, checkChromeAuth, checkBrowser, checkTranscription, checkModelPricingKnown, checkMemorySize, checkContextScan, checkVoiceCarrier, checkMessageCatalog, checkOverlayHooks, checkHarnessMod, checkClaudeCode, claudeCodeVerdict, upgradeStalled, checkClassifierDenials, checkChannelLiveness, checkPeerInbox, checkConnector, checkBackup,
+  checkCredentialExpiry, checkChromeAuth, checkBrowser, checkTranscription, checkModelPricingKnown, checkMemorySize, checkContextScan, checkVoiceCarrier, checkMessageCatalog, checkOverlayHooks, checkHarnessMod, upgradeStalled, checkClassifierDenials, checkChannelLiveness, checkPeerInbox, checkConnector, checkBackup,
   satisfiesRange, cidrOverlap,
   // Tests build their own paths for a scratch dir; the CLI runs on the argv-derived default.
   resolvePaths,
