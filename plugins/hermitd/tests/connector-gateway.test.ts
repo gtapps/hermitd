@@ -7,7 +7,7 @@ import { describe, test, expect, afterAll } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { Database } from 'bun:sqlite';
 import { startGateway } from '../scripts/connector-gateway';
 import { adminRequest, socketPath, writeConfig } from '../scripts/lib/connector';
@@ -22,7 +22,7 @@ type Gateway = ReturnType<typeof startGateway>;
 const cleanups: (() => void)[] = [];
 afterAll(() => { for (const fn of cleanups.splice(0)) fn(); });
 
-function setup(overrides: Partial<{ wait_seconds: number; rate_per_hour: number }> = {}, seed?: (db: Database) => void, fetchDocument?: typeof fetch) {
+function setup(overrides: Partial<{ wait_seconds: number; rate_per_hour: number; event_hosts: string[] }> = {}, seed?: (db: Database) => void, fetchDocument?: typeof fetch) {
   const store = fs.mkdtempSync(path.join(os.tmpdir(), 'connector-gw-'));
   writeConfig(store, { port: 0, public_url: PUBLIC, wait_seconds: 2, rate_per_hour: 60, ...overrides });
   if (seed) {
@@ -81,11 +81,11 @@ let rpcId = 0;
 const MODERN_VERSION = '2026-07-28';
 const TASKS_EXTENSION = 'io.modelcontextprotocol/tasks';
 
-function modernRequest(env: Env, access: string, method: string, params: { name?: string; arguments?: object; taskId?: string; inputResponses?: Record<string, object> } = {},
+function modernRequest(env: Env, access: string, method: string, params: Record<string, unknown> = {},
   options: { version?: unknown; tasks?: boolean; notification?: boolean; headers?: Record<string, string | null> } = {}) {
   const headers = new Headers({ authorization: `Bearer ${access}`, 'content-type': 'application/json',
     'MCP-Protocol-Version': MODERN_VERSION, 'Mcp-Method': method });
-  if (params.name) headers.set('Mcp-Name', params.name);
+  if (typeof params.name === 'string') headers.set('Mcp-Name', params.name);
   for (const [name, value] of Object.entries(options.headers ?? {})) {
     if (value === null) headers.delete(name);
     else headers.set(name, value);
@@ -355,7 +355,7 @@ describe('MCP protocol', () => {
       return res.text();
     };
     const init = await send('initialize');
-    expect(init).toBe('{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"hermitd-connector","version":"1"}}}');
+    expect(init).toBe('{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{},"events":{}},"serverInfo":{"name":"hermitd-connector","version":"1"}}}');
     expect(await send('initialize', { protocolVersion: '2025-11-25' })).toBe(init.replace('2025-06-18', '2025-11-25'));
     expect(await send('ping')).toBe('{"jsonrpc":"2.0","id":1,"result":{}}');
     expect(await send('server/discover')).toBe('{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"Method not found"}}');
@@ -369,7 +369,7 @@ describe('MCP protocol', () => {
     expect(discover.status).toBe(200);
     const { result } = await discover.json() as any;
     expect(result).toEqual({ ...complete, supportedVersions: [MODERN_VERSION, '2025-11-25', '2025-06-18'],
-      capabilities: { tools: {}, extensions: { [TASKS_EXTENSION]: {} } }, ttlMs: 0, cacheScope: 'public' });
+      capabilities: { tools: {}, events: {}, extensions: { [TASKS_EXTENSION]: {}, 'io.modelcontextprotocol/events': {} } }, ttlMs: 0, cacheScope: 'public' });
     const list = await modernRequest(env, access, 'tools/list');
     expect(list.status).toBe(200);
     const { result: tools } = await list.json() as any;
@@ -565,6 +565,7 @@ describe('background task forms', () => {
     const original = await poll(env, 'channel');
     env.clock.t += 1700;
     const { form, key } = await ask(env, grant, access, taskId, 'Pick a color', [' Azul ', 'Verde']);
+    expect(form.ttlMs).toBe((1700 + 1800 + 3600) * 1000);
     expect(form.inputRequests).toEqual({ [key]: {
       method: 'elicitation/create',
       params: {
@@ -585,13 +586,34 @@ describe('background task forms', () => {
     expect((await accept('Verde')).result.resultType).toBe('complete');
     const answers = await poll(env, 'channel', original[0].id);
     expect(answers).toMatchObject([{ text: ' Azul ', chat_id: `c-${grant}`, user: 'Ana' }]);
-    env.clock.t += 101;
+    env.clock.t += 1799;
     const { result: waiting } = await taskRpc(env, access, 'tasks/get', taskId);
     expect(waiting.status).toBe('working');
     expect(waiting.inputRequests).toBeUndefined();
     await reply(env, grant, 'Azul it is');
     const done = await taskInState(env, access, taskId, 'completed');
     expect(done.result.content[0].text).toEndWith('Azul it is');
+  });
+
+  test.each(['tasks/get', 'sweep'])('an unanswered form completes after 30 minutes via %s', async (expiry) => {
+    const env = setup();
+    const { grant, access } = await pair(env, 'Ana');
+    const { taskId } = await messageTask(env, access);
+    env.clock.t += 100;
+    await ask(env, grant, access, taskId, 'Pick one', ['A', 'B']);
+    env.clock.t += 1799;
+    expect((await taskRpc(env, access, 'tasks/get', taskId)).result.status).toBe('input_required');
+    env.clock.t++;
+    if (expiry === 'sweep') {
+      env.gw.sweep();
+      using db = new Database(path.join(env.store, 'data/connector.db'), { readonly: true });
+      expect(db.query('SELECT status FROM tasks WHERE id = ?').get(taskId)).toEqual({ status: 'completed' });
+    }
+    const { result } = await taskRpc(env, access, 'tasks/get', taskId);
+    expect(result.status).toBe('completed');
+    expect(result.result.content[0].text).toEndWith('Pick one\n- A\n- B');
+    expect(await reply(env, grant, 'A later reply')).toBe('queued');
+    expect(await call(env, access, 'agent_replies', { wait_seconds: 0 })).toContain('A later reply');
   });
 
   test('a second question replaces the form and a plain reply completes with all the text', async () => {
@@ -886,5 +908,267 @@ describe('files', () => {
     // A refused reply queues nothing and leaves the file free for the next one.
     expect(await call(env, a.access, 'agent_replies', { wait_seconds: 0 })).toContain('Nothing from the agent yet');
     expect((await replyWith(env, b.grant, [bobs])).status).toBe(200);
+  });
+});
+
+describe('events', () => {
+  const HOOK = 'https://connectors.api.openai.com/webhook/mcp-events/abc';
+  const SECRET = `whsec_${randomBytes(32).toString('base64')}`;
+  type Hit = { url: string; headers: Headers; body: any };
+
+  /** A fake AI app webhook: checks each Standard Webhooks signature, echoes challenges, answers as told. */
+  function setupEvents(overrides: Parameters<typeof setup>[0] = {}) {
+    const hits: Hit[] = [];
+    const hook = { respond: (hit: Hit): Response | Promise<Response> =>
+      hit.body.type === 'verification' ? Response.json({ challenge: hit.body.challenge }) : new Response(null, { status: 200 }) };
+    const env = setup(overrides, undefined, Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      const raw = String(init?.body);
+      const signed = `${headers.get('webhook-id')}.${headers.get('webhook-timestamp')}.${raw}`;
+      const signature = `v1,${createHmac('sha256', Buffer.from(SECRET.slice(6), 'base64')).update(signed).digest('base64')}`;
+      const hit = { url: String(input), headers, body: JSON.parse(raw) };
+      hits.push(hit);
+      if (headers.get('webhook-signature') !== signature || init?.redirect !== 'error') return new Response(null, { status: 401 });
+      return hook.respond(hit);
+    }, { preconnect: fetch.preconnect }));
+    return { env, hits, hook, deliveries: () => hits.filter(hit => hit.body.type !== 'verification') };
+  }
+
+  const rpc = async (env: Env, access: string, method: string, params: Record<string, unknown> = {}) =>
+    await (await modernRequest(env, access, method, params)).json() as any;
+  const legacyRpc = async (env: Env, access: string, method: string, params: Record<string, unknown> = {}) =>
+    await (await env.http('/mcp', { method: 'POST', headers: { authorization: `Bearer ${access}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcId, method, params }) })).json() as any;
+  const subscribe = (env: Env, access: string, name: string, delivery: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) =>
+    rpc(env, access, 'events/subscribe', { name, arguments: {}, delivery: { mode: 'webhook', url: HOOK, secret: SECRET, ...delivery }, cursor: null, ...extra });
+  const rows = (env: Env, sql: string) => {
+    using db = new Database(path.join(env.store, 'data/connector.db'), { readonly: true });
+    return db.query(sql).all() as any[];
+  };
+  async function until(check: () => boolean) {
+    for (let i = 0; i < 200; i++) {
+      if (check()) return;
+      await Bun.sleep(10);
+    }
+    throw new Error('condition not reached');
+  }
+
+  test('both handshakes advertise and list the three events', async () => {
+    const { env } = setupEvents();
+    const { access } = await pair(env, 'Ana');
+    const legacy = await legacyRpc(env, access, 'events/list');
+    expect(legacy.result.events.map((event: any) => event.name)).toEqual(['agent.replied', 'task.updated', 'task.input_required']);
+    for (const event of legacy.result.events) {
+      expect(event).toMatchObject({ delivery: ['webhook'], inputSchema: { type: 'object', additionalProperties: false }, payloadSchema: { type: 'object' } });
+    }
+    expect(legacy.result.events[1].payloadSchema.properties.status.enum).toEqual(['working', 'input_required', 'completed', 'failed', 'cancelled']);
+    const modern = await rpc(env, access, 'events/list');
+    expect(modern.result).toMatchObject({ resultType: 'complete', events: legacy.result.events, ttlMs: 0 });
+  });
+
+  test('subscribe refuses bad deliveries without calling out, and accepts an operator host', async () => {
+    const { env, hits } = setupEvents({ event_hosts: ['hooks.example.com'] });
+    const { access } = await pair(env, 'Ana');
+    for (const [name, delivery, extra] of [
+      ['agent.removed', {}, {}],
+      ['agent.replied', {}, { arguments: { room: 'x' } }],
+      ['agent.replied', {}, { arguments: null }],
+      ['agent.replied', { mode: 'poll' }, {}],
+      ['agent.replied', { url: 'http://connectors.api.openai.com/webhook/x' }, {}],
+      ['agent.replied', { url: 'https://connectors.api.openai.com:8443/webhook/x' }, {}],
+      ['agent.replied', { url: 'https://connectors.api.openai.com:443/webhook/x' }, {}],
+      ['agent.replied', { url: 'https://evil.example.com/webhook/x' }, {}],
+      ['agent.replied', { url: 'https://user@connectors.api.openai.com/webhook/x' }, {}],
+      ['agent.replied', { secret: SECRET.slice(6) }, {}],
+      ['agent.replied', { secret: 'whsec_c2hvcnQ=' }, {}],
+    ] as const) {
+      expect((await subscribe(env, access, name, delivery, extra)).error).toMatchObject({ code: -32602 });
+    }
+    expect(hits).toEqual([]);
+    expect((await subscribe(env, access, 'agent.replied', { url: 'https://hooks.example.com/in' })).result).toMatchObject({ id: expect.any(String) });
+    for (let i = 1; i < 5; i++) expect((await subscribe(env, access, 'task.updated', { url: `${HOOK}/${i}` })).result).toBeDefined();
+    const count = hits.length;
+    expect((await subscribe(env, access, 'task.updated', { url: `${HOOK}/6` })).error).toMatchObject({ code: -32602 });
+    expect(hits.length).toBe(count);
+    // Renewing an existing subscription is not a sixth one.
+    expect((await subscribe(env, access, 'task.updated', { url: `${HOOK}/1` })).result).toBeDefined();
+  });
+
+  test('a failed or wrong challenge stores nothing; a good one is verified, renewable and removable', async () => {
+    const { env, hits, hook } = setupEvents();
+    const { access, grant } = await pair(env, 'Ana');
+    const respond = hook.respond;
+    for (const [answer, reason] of [
+      [() => Response.json({ challenge: 'wrong' }), 'challenge_failed'],
+      [() => new Response('nope', { status: 500 }), 'challenge_failed'],
+      [() => { throw Object.assign(new Error('slow'), { name: 'TimeoutError' }); }, 'timeout'],
+    ] as const) {
+      hook.respond = answer;
+      expect((await subscribe(env, access, 'agent.replied')).error).toEqual({ code: -32015, message: 'Callback endpoint error', data: { reason } });
+    }
+    expect(rows(env, 'SELECT * FROM subscriptions')).toEqual([]);
+    hook.respond = respond;
+    hits.length = 0;
+    const { result } = await subscribe(env, access, 'agent.replied');
+    expect(result).toEqual({ id: expect.stringMatching(/^sub_/), refreshBefore: new Date((env.clock.t + 86400) * 1000).toISOString(),
+      cursor: null, truncated: false, resultType: 'complete', _meta: expect.any(Object) });
+    expect(hits[0].url).toBe(HOOK);
+    expect(hits[0].body).toEqual({ type: 'verification', challenge: expect.any(String) });
+    expect(hits[0].headers.get('x-mcp-subscription-id')).toBe(result.id);
+    env.clock.t += 100;
+    expect((await subscribe(env, access, 'agent.replied')).result.id).toBe(result.id);
+    expect(rows(env, 'SELECT grant_id, refresh_before FROM subscriptions')).toEqual([{ grant_id: grant, refresh_before: env.clock.t + 86400 }]);
+    expect((await rpc(env, access, 'events/unsubscribe', { id: result.id })).result).toMatchObject({ resultType: 'complete' });
+    expect(rows(env, 'SELECT * FROM subscriptions')).toEqual([]);
+    await subscribe(env, access, 'task.updated');
+    await legacyRpc(env, access, 'events/unsubscribe', { name: 'task.updated', delivery: { url: HOOK } });
+    expect(rows(env, 'SELECT * FROM subscriptions')).toEqual([]);
+    expect(rows(env, "SELECT kind FROM audit WHERE kind IN ('subscribed', 'unsubscribed')").map(row => row.kind))
+      .toEqual(['subscribed', 'subscribed', 'unsubscribed', 'subscribed', 'unsubscribed']);
+  });
+
+  test('an unawaited reply is pushed once after the settle window, then delivered', async () => {
+    const { env, deliveries } = setupEvents();
+    const { access, grant } = await pair(env, 'Ana');
+    const { result } = await subscribe(env, access, 'agent.replied');
+    expect(await reply(env, grant, 'Pick one', 'e-1', ['A', 'B'])).toBe('queued');
+    await until(() => deliveries().length === 1);
+    const [hit] = deliveries();
+    expect(hit.headers.get('x-mcp-subscription-id')).toBe(result.id);
+    expect(hit.headers.get('webhook-id')).toBe(hit.body.eventId);
+    expect(hit.body).toEqual({ eventId: expect.any(String), name: 'agent.replied', timestamp: expect.any(String), cursor: null,
+      data: { text: 'Pick one', replied_at: new Date(env.clock.t * 1000).toISOString(), in_reply_to: 'e-1', options: ['A', 'B'], files: [] } });
+    await until(() => rows(env, 'SELECT status FROM replies')[0].status === 'delivered');
+    expect(await call(env, access, 'agent_replies', { wait_seconds: 0 })).toContain('Nothing from the agent');
+    env.gw.sweep();
+    expect(deliveries().length).toBe(1);
+  });
+
+  test('a reply remains exclusive during a push and interrupted delivery recovers after restart', async () => {
+    const { env, hook, deliveries } = setupEvents();
+    const { access, grant } = await pair(env, 'Ana');
+    await subscribe(env, access, 'agent.replied');
+    const respond = hook.respond;
+    const pending = Promise.withResolvers<Response>();
+    hook.respond = () => pending.promise;
+    expect(await reply(env, grant, 'Pending delivery')).toBe('queued');
+    await until(() => deliveries().length === 1);
+    expect(rows(env, 'SELECT status FROM replies')).toEqual([{ status: 'pushing' }]);
+    expect(await call(env, access, 'agent_replies', { wait_seconds: 0 })).toContain('Nothing from the agent');
+
+    env.restart();
+    expect(rows(env, 'SELECT status FROM replies')).toEqual([{ status: 'queued' }]);
+    pending.resolve(new Response(null, { status: 200 }));
+    hook.respond = respond;
+    env.gw.sweep();
+    await until(() => rows(env, 'SELECT status FROM replies')[0].status === 'delivered');
+    expect(deliveries().map(hit => hit.body.eventId)).toEqual([deliveries()[0].body.eventId, deliveries()[0].body.eventId]);
+  });
+
+  test('a waiting call takes the reply and nothing is pushed', async () => {
+    const { env, deliveries } = setupEvents();
+    const { access, grant } = await pair(env, 'Ana');
+    await subscribe(env, access, 'agent.replied');
+    await poll(env, 'channel');
+    const waiting = call(env, access, 'agent_message', { text: 'Hello' });
+    expect(await poll(env, 'channel')).toMatchObject([{ text: 'Hello' }]);
+    expect(await reply(env, grant, 'Here')).toBe('sent');
+    expect(await waiting).toContain('Here');
+    env.gw.sweep();
+    expect(deliveries()).toEqual([]);
+  });
+
+  test('a failed push keeps the reply for agent_replies and the sweep retries it; 410 drops the subscription', async () => {
+    const { env, hook, deliveries } = setupEvents();
+    const { access, grant } = await pair(env, 'Ana');
+    await subscribe(env, access, 'agent.replied');
+    const respond = hook.respond;
+    hook.respond = () => new Response(null, { status: 503 });
+    await reply(env, grant, 'First');
+    await until(() => deliveries().length === 1);
+    await until(() => rows(env, 'SELECT status FROM replies')[0].status === 'queued');
+    hook.respond = respond;
+    env.gw.sweep();
+    await until(() => deliveries().length === 2 && rows(env, 'SELECT status FROM replies')[0].status === 'delivered');
+    expect(deliveries()[1].body.eventId).toBe(deliveries()[0].body.eventId);
+    hook.respond = () => new Response(null, { status: 410 });
+    await reply(env, grant, 'Second');
+    await until(() => deliveries().length === 3);
+    await until(() => rows(env, 'SELECT * FROM subscriptions').length === 0);
+    expect(await call(env, access, 'agent_replies', { wait_seconds: 0 })).toContain('Second');
+    expect(rows(env, 'SELECT kind FROM audit WHERE kind LIKE \'event_%\'').map(row => row.kind)).toEqual(['event_failed', 'event_sent']);
+  });
+
+  test('a reply over 256 KiB is never pushed', async () => {
+    const { env, deliveries } = setupEvents();
+    const { access, grant } = await pair(env, 'Ana');
+    await subscribe(env, access, 'agent.replied');
+    await reply(env, grant, 'x'.repeat(300 * 1024));
+    await reply(env, grant, 'Small');
+    await until(() => rows(env, "SELECT status FROM replies WHERE text IS NULL").length === 1);
+    expect(deliveries().map(hit => hit.body.data.text)).toEqual(['Small']);
+    expect(rows(env, 'SELECT status FROM replies ORDER BY id')).toEqual([{ status: 'queued' }, { status: 'delivered' }]);
+  });
+
+  test('another person never receives this person\'s events', async () => {
+    const { env, deliveries } = setupEvents();
+    const ana = await pair(env, 'Ana');
+    const bo = await pair(env, 'Bo');
+    await subscribe(env, bo.access, 'agent.replied', { url: `${HOOK}/bo` });
+    await subscribe(env, ana.access, 'agent.replied');
+    await reply(env, ana.grant, 'For Ana');
+    await until(() => deliveries().length === 1);
+    await until(() => rows(env, "SELECT status FROM replies")[0].status === 'delivered');
+    expect(deliveries().map(hit => hit.url)).toEqual([HOOK]);
+  });
+
+  test('task events: skipped without a subscription, refused for unknown chats or names, delivered and retried from the outbox', async () => {
+    const { env, hook, deliveries } = setupEvents();
+    const { access, grant } = await pair(env, 'Ana');
+    const post = async (body: object) => {
+      const res = await env.sock('/task-events', { method: 'POST', body: JSON.stringify(body) });
+      return { status: res.status, body: await res.json() };
+    };
+    const data = { task_id: 'T-1', title: 'Report', status: 'working', updated_at: '2026-12-04T00:00:00.000Z', secret_field: 'x' };
+    expect(await post({ chat_id: `c-${grant}`, name: 'task.updated', data })).toEqual({ status: 200, body: { status: 'skipped', reason: 'no_subscription' } });
+    expect(await post({ chat_id: 'c-gnobody00', name: 'task.updated', data })).toEqual({ status: 404, body: { error: 'unknown_chat' } });
+    expect(await post({ chat_id: `c-${grant}`, name: 'agent.replied', data })).toEqual({ status: 400, body: { error: 'invalid_event' } });
+    await subscribe(env, access, 'task.updated');
+    expect(await post({ chat_id: `c-${grant}`, name: 'task.updated', data })).toEqual({ status: 200, body: { status: 'queued' } });
+    await until(() => deliveries().length === 1);
+    expect(deliveries()[0].body).toMatchObject({ name: 'task.updated', data: { task_id: 'T-1', title: 'Report', status: 'working', updated_at: data.updated_at } });
+    expect(deliveries()[0].body.data.secret_field).toBeUndefined();
+    await until(() => rows(env, 'SELECT * FROM outbox').length === 0);
+    hook.respond = () => new Response(null, { status: 500 });
+    await post({ chat_id: `c-${grant}`, name: 'task.updated', data: { ...data, status: 'completed' } });
+    await until(() => rows(env, "SELECT kind FROM audit WHERE kind = 'event_failed'").length === 1);
+    expect(deliveries()).toHaveLength(2);
+    expect(rows(env, 'SELECT name FROM outbox')).toEqual([{ name: 'task.updated' }]);
+    hook.respond = () => new Response(null, { status: 200 });
+    env.gw.sweep();
+    await until(() => deliveries().length === 3 && rows(env, 'SELECT * FROM outbox').length === 0);
+    hook.respond = () => new Response(null, { status: 500 });
+    await post({ chat_id: `c-${grant}`, name: 'task.updated', data });
+    await until(() => deliveries().length === 4);
+    env.clock.t += 3601;
+    env.gw.sweep();
+    expect(rows(env, 'SELECT * FROM outbox')).toEqual([]);
+  });
+
+  test('revoke and expiry delete subscriptions and the outbox', async () => {
+    const { env, hook } = setupEvents();
+    const ana = await pair(env, 'Ana');
+    const bo = await pair(env, 'Bo');
+    await subscribe(env, ana.access, 'task.updated');
+    await subscribe(env, bo.access, 'task.updated');
+    hook.respond = () => new Response(null, { status: 500 });
+    await env.sock('/task-events', { method: 'POST', body: JSON.stringify({ chat_id: `c-${ana.grant}`, name: 'task.updated',
+      data: { task_id: 'T-1', title: 'x', status: 'working', updated_at: '2026-12-04T00:00:00.000Z' } }) });
+    expect((await adminRequest(env.store, { kind: 'revoke', id: ana.grant }) as any).status).toBe('revoked');
+    expect(rows(env, 'SELECT grant_id FROM subscriptions')).toEqual([{ grant_id: bo.grant }]);
+    expect(rows(env, 'SELECT * FROM outbox')).toEqual([]);
+    env.clock.t += 86400;
+    env.gw.sweep();
+    expect(rows(env, 'SELECT * FROM subscriptions')).toEqual([]);
   });
 });

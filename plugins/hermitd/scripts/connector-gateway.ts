@@ -18,7 +18,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Database } from 'bun:sqlite';
 
 // OAuth callbacks of the AI apps that may add the connector, as each vendor documents them:
@@ -58,6 +58,15 @@ const MAX_GRANT_FILE_BYTES = 250 * 1024 * 1024;
 const FILE_LINK_TTL_S = 86400;
 const ORPHAN_FILE_TTL_S = 3600;
 
+// Webhook callbacks of the AI apps that subscribe to events, as each vendor documents them:
+// ChatGPT https://developers.openai.com/plugins/build/mcp-events. The operator adds others with `--event-host`.
+const EVENT_CALLBACK_HOSTS = ['connectors.api.openai.com'];
+const MAX_SUBSCRIPTIONS = 5;
+const SUBSCRIPTION_TTL_S = 86400;
+const WEBHOOK_TIMEOUT_MS = 10_000;
+const MAX_EVENT_BYTES = 256 * 1024;
+const EVENT_RETRY_S = 3600;
+
 const NOTHING_YET = 'Nothing from the agent yet. Call agent_replies to check again.';
 const OFFLINE = 'The agent is offline; your message is held and will reach it when it is back.';
 const DECLINED_CHOICE = 'The person declined to choose an option.';
@@ -71,12 +80,56 @@ const TASK_WAIT_S = 30 * 60;
 const TASK_RETENTION_S = 60 * 60;
 const TASK_POLL_MS = 3000;
 const OPEN_TASK = "status IN ('working', 'input_required')";
-const MCP_CAPABILITIES = { tools: {} };
+// ChatGPT, OpenClaw, Hermes and Eve read the top-level `events` key; the final SEP reads `extensions`.
+const MCP_CAPABILITIES = { tools: {}, events: {} };
 const MCP_SERVER_INFO = { name: 'hermitd-connector', version: '1' };
 const MCP_COMPLETE = { resultType: 'complete', _meta: { 'io.modelcontextprotocol/serverInfo': MCP_SERVER_INFO } };
 const MCP_CACHE = { ttlMs: 0, cacheScope: 'public' };
 
-type Config = { port: number; public_url: string; wait_seconds: number; rate_per_hour: number };
+// Event names and task statuses follow Claude Code's labels (mod events, MCP task statuses).
+const NO_ARGUMENTS = { type: 'object', properties: {}, additionalProperties: false };
+const TASK_FIELDS = {
+  task_id: { type: 'string', description: 'The agent\'s id for the task.' },
+  title: { type: 'string' },
+  status: { type: 'string', enum: ['working', 'input_required', 'completed', 'failed', 'cancelled'] },
+  updated_at: { type: 'string', format: 'date-time' },
+};
+const EVENT_TYPES = [
+  {
+    name: 'agent.replied',
+    description: 'A message from the agent in this person\'s chat that no call was waiting for. Relay it as written, links included, and never answer for the agent.',
+    delivery: ['webhook'], inputSchema: NO_ARGUMENTS,
+    payloadSchema: {
+      type: 'object', required: ['text'],
+      properties: {
+        text: { type: 'string' },
+        replied_at: { type: 'string', format: 'date-time' },
+        in_reply_to: { type: ['string', 'null'] },
+        options: { type: 'array', items: { type: 'string' }, description: 'Choices the agent offers; the person answers by sending one as a message.' },
+        files: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, url: { type: 'string' }, expires_at: { type: 'string', format: 'date-time' } } } },
+      },
+    },
+  },
+  {
+    name: 'task.updated',
+    description: 'One of this person\'s tasks with the agent opened, changed status or was renamed.',
+    delivery: ['webhook'], inputSchema: NO_ARGUMENTS,
+    payloadSchema: { type: 'object', properties: TASK_FIELDS, required: Object.keys(TASK_FIELDS) },
+  },
+  {
+    name: 'task.input_required',
+    description: 'The agent needs this person\'s answer on one of their tasks. They answer by sending the agent a message.',
+    delivery: ['webhook'], inputSchema: NO_ARGUMENTS,
+    payloadSchema: {
+      type: 'object', required: [...Object.keys(TASK_FIELDS), 'question', 'options'],
+      properties: { ...TASK_FIELDS, question: { type: 'string' }, options: { type: 'array', items: { type: 'string' } } },
+    },
+  },
+];
+const EVENT_NAMES = new Set(EVENT_TYPES.map(type => type.name));
+type Config = { port: number; public_url: string; wait_seconds: number; rate_per_hour: number; event_hosts?: string[] };
+type Subscription = { id: string; grant_id: string; url: string; secret: string; name: string; refresh_before: number };
+type PendingSubscription = { id: string; requests: number };
 type FileLink = { name: string; url: string; expires_at: number };
 type Reply = { id: number; text: string; reply_to: string | null; created_at: number; files: FileLink[]; options: string[] | null };
 type Question = { key: string; message: string; options: string[] };
@@ -141,6 +194,11 @@ CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, grant_id TEXT NOT NULL, r
 CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, grant_id TEXT NOT NULL, status TEXT NOT NULL,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, result TEXT, question TEXT);
 CREATE UNIQUE INDEX IF NOT EXISTS tasks_open_grant ON tasks (grant_id) WHERE ${OPEN_TASK};
+CREATE TABLE IF NOT EXISTS subscriptions (id TEXT PRIMARY KEY, grant_id TEXT NOT NULL, url TEXT NOT NULL, secret TEXT NOT NULL,
+  name TEXT NOT NULL, refresh_before INTEGER NOT NULL, created_at INTEGER NOT NULL, UNIQUE (grant_id, url, name));
+CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, grant_id TEXT NOT NULL, name TEXT NOT NULL,
+  data TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS outbox_grant ON outbox (grant_id);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL, ref TEXT);
 CREATE INDEX IF NOT EXISTS events_grant ON events (grant_id, created_at);
@@ -172,6 +230,11 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
 
   const db = new Database(path.join(dataDir, 'connector.db'), { create: true });
   schema(db);
+  // A push interrupted by shutdown might not have arrived.
+  db.transaction(() => {
+    db.run("UPDATE files SET link_hash = NULL, expires_at = NULL WHERE reply_id IN (SELECT id FROM replies WHERE status = 'pushing')");
+    db.run("UPDATE replies SET status = 'queued' WHERE status = 'pushing'");
+  })();
   const audit = (kind: string, ref: string | null = null) => db.run('INSERT INTO audit (ts, kind, ref) VALUES (?, ?, ?)', [now(), kind, ref]);
 
   // ---- channel connection and waiting callers --------------------------------
@@ -189,16 +252,24 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
   function takeReplies(grant: string): Reply[] {
     const rows = db.query("SELECT id, text, reply_to, created_at, options FROM replies WHERE grant_id = ? AND status = 'queued' ORDER BY id").all(grant) as (Omit<Reply, 'options'> & { options: string | null })[];
     db.transaction(() => { for (const row of rows) {
-      db.run("UPDATE replies SET status = 'delivered', text = NULL, options = NULL WHERE id = ?", [row.id]);
-      const files = db.query('SELECT id, name FROM files WHERE reply_id = ? ORDER BY rowid').all(row.id) as { id: string; name: string }[];
-      row.files = files.map(file => {
-        const link = token();
-        const expires = now() + FILE_LINK_TTL_S;
-        db.run('UPDATE files SET link_hash = ?, expires_at = ? WHERE id = ?', [sha(link), expires, file.id]);
-        return { name: file.name, url: `${issuer}/files/${link}`, expires_at: expires };
-      });
+      markReplyDelivered(row.id);
+      row.files = mintReplyLinks(row.id);
     } })();
     return rows.map(row => ({ ...row, options: row.options === null ? null : JSON.parse(row.options) }));
+  }
+
+  function markReplyDelivered(replyId: number): void {
+    db.run("UPDATE replies SET status = 'delivered', text = NULL, options = NULL WHERE id = ?", [replyId]);
+  }
+
+  function mintReplyLinks(replyId: number): FileLink[] {
+    const files = db.query<{ id: string; name: string }, [number]>('SELECT id, name FROM files WHERE reply_id = ? ORDER BY rowid').all(replyId);
+    const expires = now() + FILE_LINK_TTL_S;
+    return files.map(file => {
+      const link = token();
+      db.run('UPDATE files SET link_hash = ?, expires_at = ? WHERE id = ?', [sha(link), expires, file.id]);
+      return { name: file.name, url: `${issuer}/files/${link}`, expires_at: expires };
+    });
   }
 
   /** Delete the matching file rows and their bytes. */
@@ -243,8 +314,11 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
   }
 
   function expireTask(task: Task): boolean {
-    if (task.status !== 'working' || task.updated_at + TASK_WAIT_S > now() || taskSettles.has(task.grant_id)) return false;
-    db.transaction(() => finishTask(task, toolText(render(task.grant_id, null))))();
+    if ((task.status !== 'working' && task.status !== 'input_required')
+      || task.updated_at + TASK_WAIT_S > now() || taskSettles.has(task.grant_id)) return false;
+    db.transaction(() => finishTask(task, task.status === 'input_required'
+      ? JSON.parse(task.result!) as ToolResult
+      : toolText(render(task.grant_id, null))))();
     return true;
   }
 
@@ -292,7 +366,7 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
     return {
       taskId: task.id, status: task.status,
       createdAt: date(task.created_at), lastUpdatedAt: date(task.updated_at),
-      ttlMs: question ? null : (TASK_RETENTION_S + task.updated_at - task.created_at) * 1000,
+      ttlMs: (TASK_RETENTION_S + task.updated_at - task.created_at + (question ? TASK_WAIT_S : 0)) * 1000,
       pollIntervalMs: TASK_POLL_MS,
       ...(task.status === 'working' && !connected() ? { statusMessage: OFFLINE } : {}),
       ...(task.status === 'completed' && task.result ? { result: JSON.parse(task.result) } : {}),
@@ -354,6 +428,235 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
     if (!task || expireTask(task)) return false;
     armTaskSettle(task.grant_id);
     return true;
+  }
+
+  // ---- event subscriptions -------------------------------------------------
+  const eventHosts = new Set([...EVENT_CALLBACK_HOSTS, ...(config.event_hosts ?? [])]);
+  const verifying = new Map<string, Map<string, PendingSubscription>>();
+  const webhookStop = new AbortController();
+  const iso = (seconds: number) => new Date(seconds * 1000).toISOString();
+
+  const liveSubscriptions = (grant: string, name: string) => db.query<Subscription, [string, string, number]>(
+    'SELECT id, grant_id, url, secret, name, refresh_before FROM subscriptions WHERE grant_id = ? AND name = ? AND refresh_before > ?')
+    .all(grant, name, now()).filter(sub => eventHosts.has(URL.parse(sub.url)?.hostname ?? ''));
+
+  /** POST one Standard Webhooks message (https://www.standardwebhooks.com), signed with the subscription's secret. */
+  async function signedPost(sub: Pick<Subscription, 'id' | 'url' | 'secret'>, messageId: string, body: string): Promise<Response | 'timeout' | 'unreachable'> {
+    const timestamp = String(now());
+    const key = Buffer.from(sub.secret.slice('whsec_'.length), 'base64');
+    const signature = createHmac('sha256', key).update(`${messageId}.${timestamp}.${body}`).digest('base64');
+    try {
+      return await (options.fetch ?? fetch)(sub.url, {
+        method: 'POST', redirect: 'error', signal: AbortSignal.any([webhookStop.signal, AbortSignal.timeout(WEBHOOK_TIMEOUT_MS)]), body,
+        headers: { 'content-type': 'application/json', 'webhook-id': messageId, 'webhook-timestamp': timestamp,
+          'webhook-signature': `v1,${signature}`, 'X-MCP-Subscription-Id': sub.id },
+      });
+    } catch (error) {
+      return (error as Error)?.name === 'TimeoutError' ? 'timeout' : 'unreachable';
+    }
+  }
+
+  async function verifyCallback(sub: Pick<Subscription, 'id' | 'url' | 'secret'>): Promise<'timeout' | 'challenge_failed' | null> {
+    const challenge = token();
+    const res = await signedPost(sub, `msg_${token()}`, JSON.stringify({ type: 'verification', challenge }));
+    if (typeof res === 'string') return res === 'timeout' ? 'timeout' : 'challenge_failed';
+    try {
+      if (!res.ok) return 'challenge_failed';
+      const echo: unknown = (await res.json() as { challenge?: unknown } | null)?.challenge;
+      const expected = Buffer.from(challenge);
+      const received = Buffer.from(typeof echo === 'string' ? echo : '');
+      return received.length === expected.length && timingSafeEqual(received, expected) ? null : 'challenge_failed';
+    } catch (error) {
+      return (error as Error)?.name === 'TimeoutError' ? 'timeout' : 'challenge_failed';
+    } finally {
+      if (!res.bodyUsed) await res.body?.cancel().catch(() => {});
+    }
+  }
+
+  async function subscribe(grant: string, params: any): Promise<{ result: object } | { error: object }> {
+    const invalid = (message: string) => ({ error: { code: -32602, message } });
+    const name = params?.name;
+    if (!EVENT_NAMES.has(name)) return invalid('Unknown event');
+    const args = params?.arguments;
+    if (args !== undefined && (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length)) {
+      return invalid('This event takes no arguments');
+    }
+    const delivery = params?.delivery;
+    if (delivery?.mode !== 'webhook') return invalid('Only webhook delivery is supported');
+    // Check the authority before URL normalization, which strips default ports and empty userinfo.
+    const raw = delivery.url;
+    const url = typeof raw === 'string' && /^https:\/\/[a-z0-9.-]+(?:[/?#]|$)/i.test(raw) ? URL.parse(raw) : null;
+    if (!url || !eventHosts.has(url.hostname)) return invalid('Callback host not allowed');
+    const secret: unknown = delivery.secret;
+    if (typeof secret !== 'string' || !/^whsec_[A-Za-z0-9+/]+={0,2}$/.test(secret)) return invalid('Invalid webhook secret');
+    const bytes = Buffer.from(secret.slice('whsec_'.length), 'base64').length;
+    if (bytes < 24 || bytes > 64) return invalid('Invalid webhook secret');
+
+    const identity = (url: string, name: string) => JSON.stringify([url, name]);
+    const key = identity(url.href, name);
+    const pending = verifying.get(grant) ?? new Map<string, PendingSubscription>();
+    const rows = db.query<Pick<Subscription, 'id' | 'url' | 'name' | 'refresh_before'>, [string]>(
+      'SELECT id, url, name, refresh_before FROM subscriptions WHERE grant_id = ?').all(grant);
+    const live = new Set([...pending.keys(), ...rows.filter(row => row.refresh_before > now()).map(row => identity(row.url, row.name))]);
+    if (!live.has(key) && live.size >= MAX_SUBSCRIPTIONS) return invalid(`At most ${MAX_SUBSCRIPTIONS} subscriptions per person`);
+
+    const existing = rows.find(row => row.url === url.href && row.name === name);
+    const reservation = pending.get(key) ?? { id: existing?.id ?? `sub_${token()}`, requests: 0 };
+    const { id } = reservation;
+    reservation.requests++;
+    pending.set(key, reservation);
+    verifying.set(grant, pending);
+    try {
+      const reason = await verifyCallback({ id, url: url.href, secret });
+      if (webhookStop.signal.aborted || reason || !liveGrant(grant)) {
+        if (!webhookStop.signal.aborted) audit('event_failed', grant);
+        return { error: { code: -32015, message: 'Callback endpoint error', data: { reason: reason ?? 'challenge_failed' } } };
+      }
+      const time = now();
+      const refreshBefore = time + SUBSCRIPTION_TTL_S;
+      db.run(`INSERT INTO subscriptions (id, grant_id, url, secret, name, refresh_before, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(grant_id, url, name) DO UPDATE SET secret = excluded.secret, refresh_before = excluded.refresh_before`,
+        [id, grant, url.href, secret, name, refreshBefore, time]);
+      audit('subscribed', grant);
+      return { result: { id, refreshBefore: iso(refreshBefore), cursor: null, truncated: false } };
+    } finally {
+      if (--reservation.requests === 0) pending.delete(key);
+      if (!pending.size) verifying.delete(grant);
+    }
+  }
+
+  function unsubscribe(grant: string, params: any): void {
+    const url = typeof params?.delivery?.url === 'string' ? URL.parse(params.delivery.url)?.href ?? null : null;
+    const { changes } = db.run('DELETE FROM subscriptions WHERE grant_id = ? AND (id = ? OR (name = ? AND url = ?))',
+      [grant, typeof params?.id === 'string' ? params.id : null, typeof params?.name === 'string' ? params.name : null, url]);
+    if (changes) audit('unsubscribed', grant);
+  }
+
+  async function deliver(sub: Subscription, eventId: string, body: string): Promise<'sent' | 'gone' | 'failed'> {
+    const res = await signedPost(sub, eventId, body);
+    if (typeof res !== 'string') await res.body?.cancel().catch(() => {});
+    if (webhookStop.signal.aborted) return 'failed';
+    if (typeof res !== 'string' && res.ok) {
+      audit('event_sent', sub.grant_id);
+      return 'sent';
+    }
+    if (typeof res !== 'string' && res.status === 410) {
+      const { changes } = db.run('DELETE FROM subscriptions WHERE id = ? AND secret = ? AND refresh_before = ?',
+        [sub.id, sub.secret, sub.refresh_before]);
+      if (changes) audit('unsubscribed', sub.grant_id);
+      return 'gone';
+    }
+    audit('event_failed', sub.grant_id);
+    return 'failed';
+  }
+
+  async function deliverAll(subs: Subscription[], eventId: string, body: string): Promise<boolean> {
+    const outcomes = await Promise.all(subs.map(sub => deliver(sub, eventId, body)));
+    return outcomes.includes('sent') && !outcomes.includes('failed');
+  }
+
+  const eventBody = (eventId: string, name: string, data: object) =>
+    JSON.stringify({ eventId, name, timestamp: iso(now()), data, cursor: null });
+
+  const pushTimers = new Map<string, Timer>();
+  const pushingGrants = new Set<string>();
+  const oversizedReply = Symbol('oversized reply');
+
+  function claimReply(row: Omit<Reply, 'files' | 'options'> & { options: string | null }) {
+    try {
+      return db.transaction(() => {
+        db.run("UPDATE replies SET status = 'pushing' WHERE id = ?", [row.id]);
+        const files = mintReplyLinks(row.id).map(file => ({ ...file, expires_at: iso(file.expires_at) }));
+        const eventId = `evt_reply_${row.id}`;
+        const body = eventBody(eventId, 'agent.replied', {
+          text: row.text, replied_at: iso(row.created_at), in_reply_to: row.reply_to,
+          ...(row.options ? { options: JSON.parse(row.options) } : {}), files,
+        });
+        if (Buffer.byteLength(body) > MAX_EVENT_BYTES) throw oversizedReply;
+        return { eventId, body };
+      })();
+    } catch (error) {
+      if (error !== oversizedReply) throw error;
+      return null;
+    }
+  }
+
+  function releaseReply(id: number): void {
+    db.transaction(() => {
+      db.run("UPDATE replies SET status = 'queued' WHERE id = ?", [id]);
+      db.run('UPDATE files SET link_hash = NULL, expires_at = NULL WHERE reply_id = ?', [id]);
+    })();
+  }
+
+  /** Push in reply order, giving callers and open background tasks priority. */
+  async function pushReplies(grant: string): Promise<void> {
+    if (pushingGrants.has(grant)) return;
+    pushingGrants.add(grant);
+    let after = 0;
+    try {
+      while (!pushTimers.has(grant)) {
+        const task = openTask(grant);
+        if (waiters.has(grant) || (task && !expireTask(task))) return;
+        const subs = liveSubscriptions(grant, 'agent.replied');
+        if (!subs.length) return;
+        const row = db.query<Omit<Reply, 'files' | 'options'> & { options: string | null }, [string, number, number]>(
+          "SELECT id, text, reply_to, created_at, options FROM replies WHERE grant_id = ? AND status = 'queued' AND id > ? AND created_at > ? ORDER BY id LIMIT 1")
+          .get(grant, after, now() - EVENT_RETRY_S);
+        if (!row) return;
+        after = row.id;
+        const claimed = claimReply(row);
+        if (!claimed) continue;
+        const delivered = await deliverAll(subs, claimed.eventId, claimed.body);
+        if (webhookStop.signal.aborted) return;
+        if (delivered) {
+          markReplyDelivered(row.id);
+          continue;
+        }
+        releaseReply(row.id);
+        notifyReply(grant);
+        return;
+      }
+    } finally {
+      pushingGrants.delete(grant);
+    }
+  }
+
+  function clearPush(grant: string): void {
+    clearTimeout(pushTimers.get(grant));
+    pushTimers.delete(grant);
+  }
+
+  /** Wait until the agent goes quiet, as a waiting call would. */
+  function armPush(grant: string): void {
+    if (!liveSubscriptions(grant, 'agent.replied').length) return;
+    clearPush(grant);
+    pushTimers.set(grant, setTimeout(() => {
+      pushTimers.delete(grant);
+      void pushReplies(grant);
+    }, settleMs));
+  }
+
+  const drainingGrants = new Set<string>();
+
+  async function drainOutbox(grant: string): Promise<void> {
+    if (drainingGrants.has(grant)) return;
+    drainingGrants.add(grant);
+    try {
+      const first = db.query<{ id: number; name: string; data: string }, [string]>(
+        'SELECT id, name, data FROM outbox WHERE grant_id = ? ORDER BY id LIMIT 1');
+      for (let row = first.get(grant); row; row = first.get(grant)) {
+        const subs = liveSubscriptions(grant, row.name);
+        if (subs.length) {
+          const eventId = `evt_outbox_${row.id}`;
+          const delivered = await deliverAll(subs, eventId, eventBody(eventId, row.name, JSON.parse(row.data)));
+          if (webhookStop.signal.aborted) return;
+          if (!delivered && liveSubscriptions(grant, row.name).length) return;
+        }
+        db.run('DELETE FROM outbox WHERE id = ?', [row.id]);
+      }
+    } finally {
+      drainingGrants.delete(grant);
+    }
   }
 
   // ---- public rate limit ----------------------------------------------------
@@ -625,7 +928,7 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
         if (!modern) break;
         return reply({
           supportedVersions: [MCP_VERSION, '2025-11-25', '2025-06-18'],
-          capabilities: { ...MCP_CAPABILITIES, extensions: { [MCP_TASKS]: {} } }, ...MCP_CACHE,
+          capabilities: { ...MCP_CAPABILITIES, extensions: { [MCP_TASKS]: {}, 'io.modelcontextprotocol/events': {} } }, ...MCP_CACHE,
         });
       case 'initialize':
         if (modern) break;
@@ -658,6 +961,15 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
       case 'tasks/update':
         if (!modern) break;
         updateTask(grant, msg.params?.taskId, msg.params?.inputResponses);
+        return reply({});
+      case 'events/list': return reply(modern ? { events: EVENT_TYPES, ...MCP_CACHE } : { events: EVENT_TYPES });
+      case 'events/subscribe': {
+        server.timeout(req, WEBHOOK_TIMEOUT_MS / 1000 + 10);
+        const subscription = await subscribe(grant, msg.params);
+        return 'error' in subscription ? error(subscription.error) : reply(subscription.result);
+      }
+      case 'events/unsubscribe':
+        unsubscribe(grant, msg.params);
         return reply({});
     }
     return error({ code: -32601, message: 'Method not found' }, modern ? 404 : 200);
@@ -787,7 +1099,36 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
     try { queued(); } catch { return json({ error: 'unknown_file' }, 400); }
     db.run("UPDATE events SET status = 'answered', text = NULL WHERE grant_id = ? AND status = 'sent'", [grant]);
     audit('reply', grant);
-    return json({ status: notifyReply(grant) ? 'sent' : 'queued' });
+    if (notifyReply(grant)) return json({ status: 'sent' });
+    armPush(grant);
+    return json({ status: 'queued' });
+  }
+
+  async function taskEvent(req: Request): Promise<Response> {
+    let body: any;
+    try { body = await req.json(); } catch { return json({ error: 'invalid_event' }, 400); }
+    const grant = chatGrant(body?.chat_id);
+    if (!grant) return json({ error: 'unknown_chat' }, 404);
+    const { name, data } = body;
+    if ((name !== 'task.updated' && name !== 'task.input_required') || !data || typeof data !== 'object' || Array.isArray(data)) {
+      return json({ error: 'invalid_event' }, 400);
+    }
+    if (!liveSubscriptions(grant, name).length) return json({ status: 'skipped', reason: 'no_subscription' });
+    const { task_id, title, status, updated_at, question, options } = data;
+    if (typeof task_id !== 'string' || typeof title !== 'string' || typeof updated_at !== 'string'
+      || !TASK_FIELDS.status.enum.includes(status)
+      || (name === 'task.input_required' && (typeof question !== 'string' || !Array.isArray(options)
+        || options.some(option => typeof option !== 'string')))) {
+      return json({ error: 'invalid_event' }, 400);
+    }
+    const projected = { task_id, title, status, updated_at, ...(name === 'task.input_required' ? { question, options } : {}) };
+    // Size the envelope using the longest possible SQLite row id.
+    if (Buffer.byteLength(eventBody('evt_outbox_9223372036854775807', name, projected)) > MAX_EVENT_BYTES) {
+      return json({ error: 'invalid_event' }, 400);
+    }
+    db.run('INSERT INTO outbox (grant_id, name, data, created_at) VALUES (?, ?, ?, ?)', [grant, name, JSON.stringify(projected), now()]);
+    void drainOutbox(grant);
+    return json({ status: 'queued' });
   }
 
   function status(): Response {
@@ -812,6 +1153,7 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
     if (req.method === 'GET' && p === '/events') return events(req);
     if (req.method === 'POST' && p === '/files') return upload(req);
     if (req.method === 'POST' && p === '/replies') return replies(req);
+    if (req.method === 'POST' && p === '/task-events') return taskEvent(req);
     if (req.method === 'GET' && p === '/status') return status();
     return new Response('Not found', { status: 404 });
   }
@@ -840,6 +1182,9 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
       db.run('DELETE FROM tokens WHERE grant_id = ?', [id]);
       db.run('DELETE FROM tasks WHERE grant_id = ?', [id]);
       clearTaskSettle(id);
+      db.run('DELETE FROM subscriptions WHERE grant_id = ?', [id]);
+      db.run('DELETE FROM outbox WHERE grant_id = ?', [id]);
+      clearPush(id);
       removeFiles('grant_id = ?', [id]);
       waiters.get(id)?.resolve(null);
       audit('revoked', id);
@@ -864,10 +1209,19 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
 
   function sweep(): void {
     const t = now();
-    for (const task of db.query<Task, [number]>("SELECT * FROM tasks WHERE status = 'working' AND updated_at <= ?").all(t - TASK_WAIT_S)) {
+    for (const task of db.query<Task, [number]>(`SELECT * FROM tasks WHERE ${OPEN_TASK} AND updated_at <= ?`).all(t - TASK_WAIT_S)) {
       expireTask(task);
     }
     db.run("DELETE FROM tasks WHERE status IN ('completed', 'cancelled') AND updated_at <= ?", [t - TASK_RETENTION_S]);
+    db.run('DELETE FROM subscriptions WHERE refresh_before <= ?', [t]);
+    db.run('DELETE FROM outbox WHERE created_at <= ?', [t - EVENT_RETRY_S]);
+    for (const { grant_id } of db.query<{ grant_id: string }, []>('SELECT DISTINCT grant_id FROM outbox').all()) {
+      void drainOutbox(grant_id);
+    }
+    for (const { grant_id } of db.query<{ grant_id: string }, [number]>(
+      "SELECT DISTINCT grant_id FROM replies WHERE status = 'queued' AND created_at > ?").all(t - EVENT_RETRY_S)) {
+      if (!pushTimers.has(grant_id)) void pushReplies(grant_id);
+    }
     db.run('DELETE FROM clients WHERE created_at < ? AND id NOT IN (SELECT client_id FROM grants) AND id NOT IN (SELECT client_id FROM requests)', [t - ORPHAN_CLIENT_TTL_S]);
     // An approved request whose page never came back to collect its code is gone after twice the TTL.
     db.run('DELETE FROM requests WHERE created_at < ? AND (grant_id IS NULL OR created_at < ?)', [t - CODE_TTL_S, t - 2 * CODE_TTL_S]);
@@ -905,9 +1259,11 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
     sweep,
     drainAdmin,
     stop() {
+      webhookStop.abort();
       clearInterval(adminTimer);
       clearInterval(sweepTimer);
       for (const grant of taskSettles.keys()) clearTaskSettle(grant);
+      for (const grant of pushTimers.keys()) clearPush(grant);
       for (const waiter of [...waiters.values()]) waiter.resolve(null);
       for (const wake of wakePoll.splice(0)) wake();
       publicServer.stop(true);

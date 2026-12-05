@@ -4,12 +4,14 @@
 
 ### Added
 
+- Paired connector users can subscribe to unsolicited replies and changes or questions on their own tasks through signed MCP Events webhooks.
 - Connector messages return background tasks in apps that support them, so the reply can arrive after the initial call returns. Multiple-choice replies appear as forms in apps that follow tasks, and submitted answers reach the agent in the same chat.
 - The connector gateway supports MCP 2026-07-28 discovery and tool calls with routing header validation alongside the legacy handshake.
 - Connector sign-in supports Client ID Metadata Documents alongside dynamic client registration.
 
 ### Fixed
 
+- Unanswered connector forms complete with the stored text after 30 minutes, so later replies can reach the person.
 - A watchdog restart or `--resume` start resumes the same Claude Code session instead of forking it, so MCP tasks still running on a remote server deliver their result after the restart.
 
 ## [1.4.48] - 2026-12-04

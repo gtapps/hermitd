@@ -11,7 +11,7 @@ import { inside, storeDir as hostStoreDir } from './credproxy';
 import { tmuxSessionAlive } from './tmux';
 import { writeFileAtomic } from './md-write';
 
-export type ConnectorConfig = { port: number; public_url: string; wait_seconds: number; rate_per_hour: number };
+export type ConnectorConfig = { port: number; public_url: string; wait_seconds: number; rate_per_hour: number; event_hosts?: string[] };
 
 export const DEFAULT_WAIT_SECONDS = 25;
 export const MAX_WAIT_SECONDS = 200;
