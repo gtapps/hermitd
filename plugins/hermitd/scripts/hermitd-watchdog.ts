@@ -344,6 +344,11 @@ export function composeOrphanMessage(timezone: string, m: Messages = OPERATOR_ME
   return m.t('watchdog_orphan', { time: nowHHMM(timezone), command: LOCKED.orphan_command });
 }
 
+/** Operator-language message for an upgrade restart that loaded the same older copy again. */
+export function composeUpgradeRestartIneffectiveMessage(timezone: string, m: Messages = OPERATOR_MESSAGES): string {
+  return m.t('watchdog_upgrade_restart_ineffective', { time: nowHHMM(timezone), command: LOCKED.update_command });
+}
+
 export function composeRestartDroppedMessage(timezone: string, m: Messages = OPERATOR_MESSAGES): string {
   return m.t('watchdog_restart_dropped', { time: nowHHMM(timezone), command: LOCKED.restart_command });
 }
@@ -1449,6 +1454,7 @@ async function maybeMonitorRearm(config: Json, sessionName: string, sessionAlive
   // whose version differs from the applied one is.
   const applied = config._hermit_versions?.hermitd;
   const upgradeLegs: string[] = [];
+  let registeredVersion = '';
   for (const record of ['heartbeat-monitor.runtime.json', 'routine-monitor.runtime.json']) {
     const monitor = world.files.readJson(path.join(world.paths.stateDir, record));
     if (monitor?.launch !== 'native' || !bootId || monitor.boot_id !== bootId
@@ -1458,7 +1464,10 @@ async function maybeMonitorRearm(config: Json, sessionName: string, sessionAlive
     const health = record === 'heartbeat-monitor.runtime.json'
       ? heartbeatHealth(world.paths.hermitRoot, config, world.clock.nowMs())
       : routineHealth(world.paths.hermitRoot, world.clock.nowMs());
-    if (health.reason === 'restart-required') upgradeLegs.push(record);
+    if (health.reason === 'restart-required') {
+      upgradeLegs.push(record);
+      registeredVersion ||= registered;
+    }
   }
   if (upgradeLegs.length > 0) {
     const update = world.files.readJson(path.join(world.paths.stateDir, 'update-in-progress.json'));
@@ -1472,12 +1481,27 @@ async function maybeMonitorRearm(config: Json, sessionName: string, sessionAlive
       appendEvent('upgrade-restart-deferred', 'evolve-pending', world);
       return 'upgrade-pending';
     }
+    // An upgrade restart that came back on the same copy cannot be fixed by another: the
+    // installed copy a start loads is older than the applied state. Say so once and stop.
+    const state = readWatchdogState(world);
+    const last = state.last_upgrade_restart;
+    if (last?.registered === registeredVersion && last?.applied === applied) {
+      if (!last.notified) {
+        world.notify.operator(composeUpgradeRestartIneffectiveMessage(config.timezone ?? 'UTC'));
+        state.last_upgrade_restart = { ...last, notified: true };
+        writeWatchdogState(state, world);
+        appendEvent('upgrade-restart-ineffective', `loaded ${registeredVersion}, applied ${applied}`, world);
+      }
+      return 'upgrade-pending';
+    }
     const runtime = readRuntimeJson(world.paths.stateDir);
     const reason = restartDeferral(runtime ?? {}, world);
     if (reason) {
       appendEvent('upgrade-restart-deferred', reason, world);
       return 'upgrade-pending';
     }
+    state.last_upgrade_restart = { registered: registeredVersion, applied, at: utcStamp(new Date(world.clock.nowMs())) };
+    writeWatchdogState(state, world);
     await world.actions.restart(sessionName, 'upgrade', runtime, config.timezone ?? 'UTC');
     appendEvent('upgrade-restart', upgradeLegs.join('+'), world);
     return 'restarted';
@@ -2651,6 +2675,14 @@ if (import.meta.main) {
     }
     // An operator-run update waits for evolve and the turn that ran it, never for a quiet agent.
     console.log(JSON.stringify(await awaitUpgrade(REAL_WORLD.paths.hermitRoot, expected, { boundary: evolveTurnEnded })));
+  } else if (subcommand === 'await-quiet') {
+    // `await-quiet <seconds>`: the update's short wait for the normal quiet boundary before it restarts.
+    const seconds = Number(process.argv[3]);
+    if (!Number.isInteger(seconds) || seconds < 0) {
+      console.log(JSON.stringify({ error: 'invalid_seconds' }));
+      process.exit(1);
+    }
+    console.log(JSON.stringify(await awaitUpgrade(REAL_WORLD.paths.hermitRoot, {}, { quietCapMs: seconds * 1000 })));
   } else if (subcommand === 'restart') {
     const reason = process.argv[3] ?? 'manual';
     const flags = parseRestartFlags(process.argv.slice(4));

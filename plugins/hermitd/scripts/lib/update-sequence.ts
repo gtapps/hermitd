@@ -1,13 +1,13 @@
 #!/usr/bin/env bun
 /**
- * The one `hermitd update` sequence: move the plugin pins, queue the reload and
- * hermit-evolve, wait for evolve, restart once, run doctor, write the history row.
+ * The one `hermitd update` sequence: move the plugin pins, restart the agent once when
+ * quiet, run doctor, write the history row. hermit-evolve runs at the agent's next boot.
  * An UpdateTarget adapter says where the agent's commands run and how it bounces:
  * lib/update-target-host.ts for a host tmux resident, lib/update-target-docker.ts
  * for a Docker agent.
  *
  * Usage (from the shell entry points, never a hermitd-run verb):
- *   bun update-sequence.ts host <project-dir> [--dry-run] [--yes]
+ *   bun update-sequence.ts host <project-dir> [--dry-run] [--yes] [--no-cc-update]
  *   bun update-sequence.ts docker <project-dir> [--dry-run] [--yes] [--cc-only | --plugins-only]
  *
  * Operator terminal output keeps its `[hermit] ...` line grammar. The process is
@@ -17,7 +17,6 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { readSettledConfig } from './config-read';
 import { utcISOStamp } from './time';
 
 export interface RunOptions {
@@ -27,6 +26,8 @@ export interface RunOptions {
   stderr?: 'pipe' | 'inherit' | 'ignore';
   /** Default 'ignore' (</dev/null). */
   stdin?: 'inherit' | 'ignore';
+  /** Variables added to this process's environment for the command. */
+  env?: Record<string, string>;
 }
 
 export interface RunResult {
@@ -55,18 +56,13 @@ export interface PluginOutcome {
 export interface UpdateOutcome {
   plugins: PluginOutcome[];
   anyOk: boolean;
-  reloadSent: boolean;
-  evolveSent: boolean;
-  /** The Claude Code minimum moved evolve to the boot after a rebuild. */
-  belowFloor: boolean;
   restarted: boolean;
-  /** `blocked`: the Claude Code minimum stopped the update before any restart. */
+  /** A self-run update asked the watchdog to restart the agent once it is quiet. */
+  restartRequested: boolean;
+  /** `blocked`: a restart would not load the update (the preflight's reason). */
   awaitStatus: 'ready' | 'timeout' | 'blocked';
   awaitReason: string;
 }
-
-/** What a Claude Code below an updated plugin's minimum means for this agent. */
-export type FloorVerdict = 'ok' | 'block' | 'rebuild';
 
 export interface UpdateTarget {
   /** History `trigger` and `mode`. */
@@ -82,6 +78,8 @@ export interface UpdateTarget {
   readonly markerAtStart: boolean;
   /** Run a command where the agent's plugins live, from the project folder. */
   run(argv: string[], opts?: RunOptions): Promise<RunResult>;
+  /** Update Claude Code itself before the plugins, so their checks see the new version. */
+  updateClaudeCode?(): Promise<void>;
   /** Gather what the plan shows; `list` is the plugin list, or [] when plugins are left alone. */
   prepare?(list: unknown[]): Promise<void>;
   /** Print the plan header and rows; `skipped` are rows the update leaves alone. */
@@ -99,11 +97,12 @@ export interface UpdateTarget {
   printNotLive?(): void;
   /** True when the update runs from the resident's own session. */
   selfRun?(): Promise<boolean>;
-  /** Decide, and say, what a Claude Code below `floor` (or a held plugin) means here. */
-  floorVerdict(floor: string, held: boolean): Promise<FloorVerdict>;
-  /** Tell the operator what to do when the reload did not complete. */
-  printReloadFailed(batch: boolean): void;
-  /** Work between the evolve wait and the restart; a second wait follows it. */
+  /**
+   * Say why a restart would not load the update, as a snake_case reason, or return null.
+   * `floor` is core's Claude Code minimum; `held` means a plugin's pin stayed for its range.
+   */
+  preflight(floor: string, held: boolean): Promise<string | null>;
+  /** Work before the restart, such as an image rebuild; the evolve-turn wait follows it. */
   beforeBounce?(): Promise<void>;
   /** Move a held plugin's pin once the newer Claude Code is in place. */
   updateHeld?(row: PluginRow): Promise<boolean>;
@@ -131,7 +130,8 @@ export const out = (line = '') => { fs.writeSync(1, line + '\n'); };
 export const err = (line: string) => { fs.writeSync(2, line + '\n'); };
 
 const SCOPE_RANK: Record<string, number> = { local: 0, project: 1, user: 2 };
-const BUILD_SUFFIX = /-[0-9a-f]{12}$/;
+/** How long the restart waits for a quiet agent before it goes ahead. */
+const QUIET_WAIT_SECS = 120;
 
 /** Ends the update early with this exit code; the marker is still removed. */
 export class UpdateExit extends Error {
@@ -152,7 +152,7 @@ export async function spawnCommand(argv: string[], cwd: string, opts: RunOptions
   let proc;
   try {
     // A piped stderr joins the captured stdout (2>&1).
-    proc = Bun.spawn({ cmd: argv, cwd, stdin: opts.stdin ?? 'ignore', stdout, stderr });
+    proc = Bun.spawn({ cmd: argv, cwd, stdin: opts.stdin ?? 'ignore', stdout, stderr, ...(opts.env ? { env: { ...process.env, ...opts.env } } : {}) });
   } catch {
     return { code: 127, out: '' };
   }
@@ -213,21 +213,6 @@ export function pluginErrors(list: unknown, projectDir: string): Map<string, str
 /** The first core row's version, as listed. */
 export function coreVersion(rows: PluginRow[]): string {
   return rows.find(r => r.id.startsWith('hermitd@'))?.version ?? '';
-}
-
-/** `name=version` for every hermit plugin whose installed version differs from the evolve stamp. */
-export function versionGaps(rows: PluginRow[], stamped: Record<string, unknown>): string[] {
-  const sorted = [...rows].sort((a, b) => (SCOPE_RANK[a.scope] ?? 3) - (SCOPE_RANK[b.scope] ?? 3));
-  const seen = new Set<string>();
-  const gaps: string[] = [];
-  for (const { id, version: listed } of sorted) {
-    const version = listed.replace(BUILD_SUFFIX, '');
-    if (seen.has(id)) continue;
-    seen.add(id);
-    const name = id.split('@')[0];
-    if (name.includes('hermit') && version && stamped[name] && stamped[name] !== version) gaps.push(`${name}=${version}`);
-  }
-  return gaps;
 }
 
 /** Per-plugin outcome rows, keyed by id and scope so duplicate ids keep their own pins. */
@@ -352,6 +337,8 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
       interruptMessage = true;
     }
 
+    await target.updateClaudeCode?.();
+
     let anyOk = false;
     const failed = new Set<string>();
     const held: PluginRow[] = [];
@@ -387,14 +374,11 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
       if (coreVersion(rowsAfter) && coreVersion(rowsAfter) !== coreVersion(rows)) await syncPermissions();
     }
 
-    let reloadSent = false;
-    let evolveSent = false;
-    let belowFloor = false;
     let restarted = false;
+    let restartRequested = false;
     let selfRun = false;
     let awaitStatus = 'ready' as UpdateOutcome['awaitStatus'];
     let awaitReason = '';
-    let awaitNoted = false;
 
     if (await target.live(anyOk)) {
       selfRun = await target.selfRun?.() ?? false;
@@ -418,14 +402,14 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
     let doctorEnd = 0;
     if (!selfRun) {
       doctorStart = Math.floor(Date.now() / 1000) * 1000;
-      // Report only when the update held evolve back for the Claude Code floor; --fix would queue it.
+      // Report only when the update was blocked; --fix would queue an evolve the agent cannot run.
       await target.doctor(awaitStatus === 'blocked' ? ['doctor'] : ['doctor', '--fix']);
       doctorEnd = (Math.floor(Date.now() / 1000) + 1) * 1000;
     }
 
     const outcome: UpdateOutcome = {
       plugins: pluginOutcomes(rows, rowsAfter, failed, errorsAfter),
-      anyOk, reloadSent, evolveSent, belowFloor, restarted, awaitStatus, awaitReason,
+      anyOk, restarted, restartRequested, awaitStatus, awaitReason,
     };
     const fields = await target.historyFields(outcome);
     try {
@@ -438,8 +422,7 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
         trigger: target.trigger,
         mode: target.mode,
         plugins: outcome.plugins,
-        reload_plugins_sent: reloadSent,
-        evolve_sent: evolveSent,
+        ...(selfRun ? { restart_requested: restartRequested } : {}),
         ...fields,
       });
     } catch {
@@ -468,80 +451,38 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
     }
 
     async function applyLive(): Promise<void> {
-      const stamped: Record<string, unknown> = readSettledConfig(path.join(projectDir, '.hermit'))._hermit_versions ?? {};
-      const expectArgs = versionGaps(rowsAfter, stamped).flatMap(pair => ['--expect', pair]);
-
       if (anyOk) {
-        // hermit-evolve stops on a Claude Code below the new core's minimum, so a queued evolve
-        // would never stamp the versions and the wait would time out.
-        const verdict = await target.floorVerdict(await coreCcFloor(), held.length > 0);
-        if (verdict === 'block') {
+        const blocked = await target.preflight(await coreCcFloor(), held.length > 0);
+        if (blocked) {
           awaitStatus = 'blocked';
-          awaitReason = 'cc_below_floor';
+          awaitReason = blocked;
           return;
         }
-        belowFloor = verdict === 'rebuild';
-        if (!belowFloor) await requestReload(expectArgs);
       }
 
-      // Without a version gap this still waits for an evolve turn that stamped the versions earlier.
-      if ((evolveSent || !target.beforeBounce) && !await awaitUpgrade(evolveSent ? expectArgs : [])) return;
-
+      // The updated plugins load at the restart and hermit-evolve runs at boot. A reload into the
+      // running session could drop a core that needs a newer Claude Code, leaving nothing to run evolve.
       if (selfRun) {
-        out("[hermit] Run from the resident's own session: commands queued for after this turn.");
-        if (reloadSent) {
-          const restart = ['--when-quiet', ...(evolveSent ? expectArgs : [])];
-          const r = await run(['.hermit/bin/hermitd-run', 'request-restart', '.hermit', ...restart]);
-          if (r.out.includes('"status":"requested"')) out('[hermit] A restart follows once the agent is quiet.');
-          else err('[hermit] Warning: the follow-up restart was not requested; restart the agent when it is idle.');
-        }
+        out("[hermit] Run from the resident's own session: the restart waits until this turn ends and the agent is quiet.");
+        const r = await run(['.hermit/bin/hermitd-run', 'request-restart', '.hermit', '--when-quiet']);
+        restartRequested = r.out.includes('"status":"requested"');
+        if (restartRequested) out('[hermit] A restart follows once the agent is quiet; hermit-evolve runs at boot.');
+        else err('[hermit] Warning: the restart was not requested; restart the agent when it is idle.');
         return;
       }
 
       if (target.beforeBounce) {
         await target.beforeBounce();
         if (held.length > 0 && target.updateHeld) await updateHeld(target.updateHeld.bind(target));
-        // A hermit-evolve turn still running, typed during the build or left from an earlier update, ends first.
-        if (!await awaitUpgrade([])) return;
       }
+      // A hermit-evolve turn still running, typed or left from an earlier upgrade, ends first.
+      if (!await awaitUpgrade()) return;
+      await awaitQuiet();
+      // The marker defers the agent's own restarts during the update; the boot after this one runs evolve.
+      removeMarker();
+      markerOwned = false;
       interruptMessage = false;
       restarted = await target.bounce();
-    }
-
-    async function requestReload(expectArgs: string[]): Promise<void> {
-      const coreFailed = [...failed].some(f => f.startsWith('hermitd@'));
-      // The new core version the reloaded mod copy reports, so a reload that replaces the
-      // mod is recognised by that copy and the evolve leg still runs once.
-      const newCore = coreVersion(rowsAfter).replace(BUILD_SUFFIX, '');
-      const request = ['/reload-plugins'];
-      const batch = expectArgs.length > 0 && !coreFailed;
-      if (batch) {
-        out('[hermit] Hermit gap detected (core or sibling). Queuing /reload-plugins then hermit-evolve (unattended)...');
-        request.push('--then', '/hermitd:hermit-evolve', 'unattended');
-      } else {
-        out('[hermit] Queuing /reload-plugins...');
-      }
-      if (newCore) request.push('--expect-version', newCore);
-      request.push('--source', 'update');
-      if (!selfRun) request.push('--wait', '300');
-      request.push('--purpose', 'upgrade');
-      // Live commands go to the core mod's queue, which runs them once the resident is idle.
-      const reply = await run(['.hermit/bin/hermitd-run', 'harness-request', ...request]);
-      let status = 'unknown';
-      let reason = 'no_output';
-      try {
-        const r = JSON.parse(reply.out);
-        status = r.status ?? 'unknown';
-        reason = (r.reason ?? '') + (r.text ? ` (${r.text})` : '');
-      } catch {}
-      // A wait timeout leaves the batch queued behind the running turn, so evolve is still awaited.
-      if (status === 'queued' || status === 'ok' || reason === 'wait_timeout') {
-        reloadSent = true;
-        evolveSent = batch;
-      } else {
-        err(`[hermit] Warning: /reload-plugins did not complete (${status}${reason ? `: ${reason}` : ''}).`);
-        target.printReloadFailed(batch);
-      }
     }
 
     // The rebuilt image's Claude Code meets the held plugins' ranges, so their pins move now.
@@ -568,13 +509,10 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
       } catch { return ''; }
     }
 
-    async function awaitUpgrade(expect: string[]): Promise<boolean> {
-      // The resident's own turn never reaches a quiet boundary, so a self-run update keeps the immediate path.
-      if (selfRun) return true;
-      if (expect.length > 0) out('[hermit] Waiting for hermit-evolve (up to 45 min)...');
+    async function awaitUpgrade(): Promise<boolean> {
       // Restamp around each wait so the watchdog's one-hour deferral spans the whole update.
       stampMarker(false);
-      const r = await run(['.hermit/bin/hermitd-watchdog', 'await-upgrade', ...expect]);
+      const r = await run(['.hermit/bin/hermitd-watchdog', 'await-upgrade']);
       stampMarker(false);
       let reply: { status?: unknown; reason?: unknown } = {};
       if (r.code === 0) { try { reply = JSON.parse(r.out); } catch {} }
@@ -585,11 +523,16 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
         awaitReason = reply.reason;
         return false;
       }
-      if (!awaitNoted) {
-        err('[hermit] Note: await-upgrade unavailable or invalid output; proceeding without its guard.');
-        awaitNoted = true;
-      }
+      err('[hermit] Note: await-upgrade unavailable or invalid output; proceeding without its guard.');
       return true;
+    }
+
+    /** A short wait for the agent's normal quiet boundary; the restart follows either way. */
+    async function awaitQuiet(): Promise<void> {
+      const r = await run(['.hermit/bin/hermitd-watchdog', 'await-quiet', String(QUIET_WAIT_SECS)]);
+      let reply: { status?: unknown; reason?: unknown } = {};
+      try { reply = JSON.parse(r.out); } catch {}
+      if (reply.status === 'timeout') out(`[hermit] The agent is still busy (${reply.reason}); restarting now, and the conversation resumes.`);
     }
   } catch (e) {
     if (!(e instanceof UpdateExit)) throw e;
@@ -637,11 +580,11 @@ async function askLine(prompt: string): Promise<string | null> {
 if (import.meta.main) {
   const [kind, projectDir, ...flags] = process.argv.slice(2);
   if ((kind !== 'host' && kind !== 'docker') || !projectDir) {
-    err('[hermit] Usage: update-sequence.ts <host|docker> <project-dir> [--dry-run] [--yes] [--cc-only | --plugins-only]');
+    err('[hermit] Usage: update-sequence.ts <host|docker> <project-dir> [--dry-run] [--yes] [--no-cc-update | --cc-only | --plugins-only]');
     process.exit(2);
   }
   const target = kind === 'host'
-    ? (await import('./update-target-host')).hostTarget(projectDir)
+    ? (await import('./update-target-host')).hostTarget(projectDir, { ccUpdate: !flags.includes('--no-cc-update') })
     : (await import('./update-target-docker')).dockerTarget(projectDir, {
       ccOnly: flags.includes('--cc-only'),
       pluginsOnly: flags.includes('--plugins-only'),

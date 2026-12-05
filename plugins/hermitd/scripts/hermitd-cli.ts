@@ -68,7 +68,7 @@ const USAGE = 'Usage: hermitd list|status|start|stop|restart|attach|agents|updat
 const VERB_USAGE: Record<string, string> = {
   list: 'hermitd list [--json]', status: 'hermitd status [name] [--json]', prune: 'hermitd prune [name]',
   start: 'hermitd start [name] [--resume] [--build]', restart: 'hermitd restart [name] [--fresh] [--build]',
-  update: 'hermitd update [name] [--dry-run] [--yes]', doctor: 'hermitd doctor [name] [--fix]', setup: 'hermitd setup [skill]',
+  update: 'hermitd update [name] [--dry-run] [--yes] [--no-cc-update] [--plugins-only | --cc-only]', doctor: 'hermitd doctor [name] [--fix]', setup: 'hermitd setup [skill]',
   mcp: 'hermitd mcp serve [--roots <dir,dir>]', approve: 'hermitd approve [name]', run: 'hermitd run [name] <script> [args]',
 };
 const HELP = ['--help', '-h'];

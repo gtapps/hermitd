@@ -173,6 +173,26 @@ export function pendingPurpose(dir: string, purpose: string, now = Date.now()): 
     .find(({ entry }) => entry.purpose === purpose)?.entry ?? null;
 }
 
+/** An in-flight batch whose reload a newer copy of the expected version proves done, so recover() resumes it. */
+function resumable(entry: QueueEntry, claimerVersion: string): boolean {
+  const current = entry.commands[(entry.legs ?? []).length];
+  return current?.command === '/reload-plugins' && !!entry.expect_version
+    && entry.expect_version === claimerVersion && entry.claimer_version !== claimerVersion;
+}
+
+/**
+ * An upgrade that will still run without a new request: one queued, one this boot is running,
+ * or an earlier boot's batch recover() resumes. An earlier boot's other in-flight upgrade ends
+ * `worker_lost` at recovery, so it does not count.
+ */
+export function upgradePending(dir: string, version: string, now = Date.now()): boolean {
+  const bootId = readBootId(dir);
+  const queued = listEntries(dir, QUEUE_DIR)
+    .some(({ entry }) => entry.purpose === 'upgrade' && now - Date.parse(entry.requested_at) <= COMMAND_MARKER_TTL_SECS * 1000);
+  return queued || listEntries(dir, INFLIGHT_DIR).some(({ entry }) => entry.purpose === 'upgrade'
+    && ((entry.boot_id !== undefined && entry.boot_id === bootId) || resumable(entry, version)));
+}
+
 /** Validates and appends one request. Never runs anything itself. */
 export function enqueue(dir: string, request: QueueRequest, now = Date.now()): EnqueueResult {
   if (!Array.isArray(request.commands)
@@ -369,8 +389,7 @@ export function recover(dir: string, claimerVersion: string, now = Date.now(), u
       const { file, entry } = listed;
       const legs = entry.legs ?? [];
       const current = entry.commands[legs.length];
-      if (!resumed && current?.command === '/reload-plugins' && entry.expect_version
-        && entry.expect_version === claimerVersion && entry.claimer_version !== claimerVersion) {
+      if (!resumed && resumable(entry, claimerVersion)) {
         const done = [...legs, { command: current.command, status: 'ok' as LegStatus, text: `Reloaded to ${claimerVersion}` }];
         if (done.length === entry.commands.length) {
           writeOutcome(dir, entry, done, [file], now);

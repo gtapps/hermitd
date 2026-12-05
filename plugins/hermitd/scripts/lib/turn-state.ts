@@ -14,6 +14,8 @@ import { writeFileAtomic } from './md-write';
 import { findResident } from './session-registry';
 
 const HOUR = 3600000;
+/** How long a turn that ended with its `hermitd:evolve-runner` still listed keeps the upgrade mark. */
+const UPGRADE_HOLD_MS = 10 * 60 * 1000;
 const EXECUTION = 'execution.json';
 const TURN_OPEN = 'operator-turn-open.json';
 const LAST_ACTION = 'last-operator-action.json';
@@ -38,7 +40,11 @@ export function readExecution(dir: string, options: { registryFallback?: true } 
   const raw = readExecutionRaw(dir);
   const empty: Execution = { state: 'unknown', turn_id: null, at: null, source: null, cc_session_id: null, reason: null };
   const result: Execution = !raw || !['in_flight', 'idle', 'unknown'].includes(raw.state) || !iso(raw.at ?? '') ? empty
-    : { ...empty, ...raw, state: raw.state === 'in_flight' && Date.now() - Date.parse(raw.at) > HOUR ? 'unknown' : raw.state };
+    // A held upgrade mark ended at its Stop; past the hold it reads as idle from that Stop, so a
+    // runner Claude Code keeps listing as running cannot hold off restarts and quiet work.
+    : raw.state === 'in_flight' && raw.source === 'upgrade' && iso(raw.held_at ?? '') && Date.now() - Date.parse(raw.held_at) > UPGRADE_HOLD_MS
+      ? { ...empty, ...raw, state: 'idle', at: raw.held_at }
+      : { ...empty, ...raw, state: raw.state === 'in_flight' && Date.now() - Date.parse(raw.at) > HOUR ? 'unknown' : raw.state };
   if (options.registryFallback && result.state === 'unknown') {
     const runtime = readJson(path.join(dir, 'state/runtime.json'));
     const resident = findResident(runtime, runtime?.config_dir) as (ReturnType<typeof findResident> & { waitingFor?: string });
@@ -103,7 +109,7 @@ export function sessionStarted(dir: string, session: string | null, source: stri
 
 /** Marks a turn idle, closes an open operator turn and restarts the quiet clock from its end.
  *  A `hermit-evolve` turn that ends with its background `hermitd:evolve-runner` still running stays
- *  marked: its report arrives in a later turn, which inherits the mark and ends it. A failed turn
+ *  marked, for at most UPGRADE_HOLD_MS: its report arrives in a later turn, which inherits the mark and ends it. A failed turn
  *  ends execution only; its operator-turn marker stays until the next Stop or its TTL. */
 export function turnEnded(dir: string, end: TurnEnd): void {
   if (end.cause === 'interrupt') {
@@ -116,7 +122,16 @@ export function turnEnded(dir: string, end: TurnEnd): void {
   const held = end.backgroundTasks.some(task => task.type === 'subagent' && task.status === 'running' && task.agent_type === 'hermitd:evolve-runner')
     && evolveTurnRunning(readExecution(dir));
   if (!held) observeExecution(dir, 'idle', end.session, null, end.cause === 'stop-failure' ? 'stop-failure' : null);
+  else markHeld(dir, end.at ?? Date.now());
   if (end.cause === 'stop') closeOperatorTurn(dir, end.at ?? Date.now());
+}
+
+/** Stamps when the held upgrade turn ended, which starts its hold. */
+function markHeld(dir: string, endedAt: number): void {
+  try {
+    const raw = readExecutionRaw(dir);
+    if (raw?.state === 'in_flight') writeFileAtomic(file(dir, EXECUTION), JSON.stringify({ ...raw, held_at: new Date(endedAt).toISOString() }) + '\n');
+  } catch { /* advisory, never gates the hook */ }
 }
 
 /** Quiet time runs from the operator turn's end; a turn with no marker was not the operator's. */

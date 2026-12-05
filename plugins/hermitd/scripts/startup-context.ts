@@ -34,8 +34,11 @@ import { applyContextReset } from './lib/context-reset';
 import { writeFileAtomic } from './lib/md-write';
 import { readJson } from './lib/cli';
 import { exportCredproxyEnv } from './lib/credproxy-env';
+import { loadedCoreUnpinned } from './lib/core-pin';
 
 type Json = any;
+
+const NOTICE = 'Send one `channel-send .hermit --notice`: `client` leg, in plain words, that the admin must finish an update; `maintainer` leg, the versions and `hermitd update` on the host. No command in the client leg.';
 
 const AGENT_DIR = hermitDir();
 const PLUGIN_ROOT = process.env.CLAUDE_PLUGIN_ROOT || path.resolve(import.meta.dir, '..');
@@ -584,14 +587,17 @@ function emitFullContext(source: string | null) {
       ).trim();
       const v = out.startsWith('{') ? JSON.parse(out) : null;
       let title = '', text = '';
-      if (v?.status === 'upgrade_available') {
+      if (v?.status === 'upgrade_available' && loadedCoreUnpinned(AGENT_DIR, PLUGIN_ROOT)) {
+        title = 'Unpinned Plugin Runtime';
+        text = `Loaded plugin v${v.plugin_version} is not the core copy this project's next start loads, so no upgrade runs. ${NOTICE}`;
+      } else if (v?.status === 'upgrade_available') {
         title = 'Upgrade Available';
         text = `Plugin v${v.plugin_version} ≠ config v${v.config_version}. ` + (v.always_on
           ? 'The upgrade runs by itself after this boot turn, then the agent restarts once when quiet. Continue normally.'
           : 'Tell the operator to type /hermitd:hermit-evolve in a terminal or the Claude app.');
       } else if (v?.status === 'stale_plugin_runtime') {
         title = 'Stale Plugin Runtime';
-        text = `Loaded plugin v${v.plugin_version} is older than this hermit's applied state v${v.config_version}: a stale install copy. hermit-evolve cannot fix this: find the \`claude plugin list\` entry matching the path below, run \`claude plugin update hermitd@hermitd --scope <its scope>\`, then restart.\n`
+        text = `Loaded plugin v${v.plugin_version} is older than this hermit's applied state v${v.config_version}: a stale install copy that hermit-evolve cannot fix. ${NOTICE}\n`
           + `Loaded from: ${v.plugin_root}`;
       }
       if (title) emit(title, text.slice(0, BUDGETS.upgrade));

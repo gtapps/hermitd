@@ -1,5 +1,35 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `hermitd update` on a host agent updates Claude Code first with `claude update`, under the agent's own Claude Code profile; `--no-cc-update` skips it, and a refused update is a warning recorded in update history.
+
+### Changed
+
+- `hermitd update` restarts the agent instead of reloading plugins into the running session, and `hermit-evolve` runs when the agent starts.
+- Before the restart, `hermitd update` waits up to two minutes for the agent to be quiet instead of interrupting a busy turn.
+- Every agent that starts with a version gap runs `hermit-evolve` from its command queue, not only always-on agents.
+
+### Fixed
+
+- `hermitd update` no longer hangs for 35 minutes and ends without a restart when the reload drops hermitd from a session running an older Claude Code.
+- A finished upgrade runner that Claude Code still lists as running no longer holds off restarts and quiet work for more than 10 minutes.
+- `hermitd update --plugins-only` stops before the restart when the image's Claude Code is below the new core's minimum, and asks for `hermitd update`.
+- `hermitd doctor` reports an upgrade that a reload left unfinished as stalled, with a restart as the remedy (`hermitd update` on Docker).
+- A core copy that `/plugin` or a sibling plugin's dependency loads without moving the project's pins is no longer upgraded to, so the agent no longer restarts every 15 minutes onto the older pinned copy.
+- The watchdog stops after one upgrade restart that comes back on the same older copy, and says once how to finish the update.
+- Stale and unpinned plugin notices keep commands out of the client chat; the maintainer leg names `hermitd update`.
+
+### Upgrade Instructions
+
+Run `/hermitd:hermit-evolve`. The evolve skill handles:
+
+1. **Confirm the core update is installed**: no files to migrate.
+
+**Operator action required:** an agent that an earlier `hermitd update` left without hermitd loaded (the update waited about 35 minutes and ended without a restart) needs one restart to load this release: `hermitd restart`, or `hermitd update` for a Docker agent, which also rebuilds its image. The first `hermitd update` to this release still runs the previous update code, so it can hang the same way once more. If it does, finish with that same restart. An agent that restarts about every 15 minutes because its applied version is newer than the copy it starts on needs `hermitd update` once to move its pins.
+
 ## [1.4.49] - 2026-12-05
 
 ### Added

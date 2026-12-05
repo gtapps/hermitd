@@ -36,6 +36,7 @@ import { assertStateDir, pinStateDirOrExit } from './lib/cc-compat';
 import { emitJson } from './lib/cli';
 import { auditConfigChange, SNAPSHOT_FILE, SNAPSHOT_MAX_AGE_MS } from './lib/config-audit';
 import { cmpSemver } from './lib/semver';
+import { loadedCoreUnpinned } from './lib/core-pin';
 import { utcISOStamp } from './lib/time';
 import { applyMissingDefaults, hasPath, isPlainObject } from './lib/evolve-config';
 
@@ -270,6 +271,15 @@ export function finalize(opts: {
     errors.push({
       code: 'core_version_regression',
       message: `--core="${opts.core}" is older than the applied version "${onDiskCore}" in _hermit_versions — refusing to downgrade the stamp (migrations are not reversed by lowering it). The loaded plugin is likely a stale install copy.`,
+    });
+    return fail();
+  }
+  // Backstop for evolve-plan's `loaded_core_unpinned`: never move the stamp to a copy the
+  // project's next start does not load. A same-version re-stamp still passes.
+  if (opts.pluginRoot && opts.core !== onDiskCore && loadedCoreUnpinned(opts.hermitDir, opts.pluginRoot)) {
+    errors.push({
+      code: 'core_unpinned',
+      message: `--core="${opts.core}" is not the core copy this project's next start loads; refusing to stamp it. Run \`hermitd update\` to move the project's core pins.`,
     });
     return fail();
   }

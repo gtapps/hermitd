@@ -2992,6 +2992,62 @@ test('upgrade restart takes priority over a pending rules restart', withHermit(a
   expect(tmuxCalls(h).split('\n').filter((line) => line.startsWith('kill-session '))).toHaveLength(1);
 }));
 
+test('an upgrade restart that loads the same older copy again stops after one restart with one notice', withHermit(async (h) => {
+  writeConfig(h);
+  configureChannel(h);
+  const configPath = path.join(h.dir, '.hermit/config.json');
+  const config = readJson(configPath);
+  const applied = readJson(path.join(SCRIPTS_DIR, '..', '.claude-plugin', 'plugin.json')).version;
+  config._hermit_versions = { hermitd: applied };
+  fs.writeFileSync(configPath, JSON.stringify(config));
+  writeFakeTmux(h, 0);
+  writeFakePgrep(h, 1);
+  fs.writeFileSync(state(h, '.boot-id'), 'native-boot\n');
+  writeState(h, 'heartbeat-monitor.runtime.json', {
+    launch: 'native', mode: 'monitor', boot_id: 'native-boot', interval: 7200,
+    command: registeredCommand(h, 'heartbeat', 'old-version'), started_at: isoAgo(1),
+  });
+  writeState(h, 'heartbeat-liveness.json', { pid: process.pid, last_peek_at: isoAgo(0) });
+  // The previous upgrade restart was for this same pair: the start came back on the same copy.
+  writeState(h, 'watchdog-state.json', { last_upgrade_restart: { registered: 'old-version', applied, at: isoAgo(900) } });
+  const stub = startHttpStub();
+  try {
+    for (let run = 0; run < 2; run++) {
+      const result = await watchdog(h, 'run', { env: { HERMIT_TELEGRAM_API_URL: stub.url } });
+      expect(result.exitCode).toBe(0);
+    }
+    expect(events(h)).not.toContain('"upgrade-restart"');
+    expect(events(h).split('upgrade-restart-ineffective')).toHaveLength(2);
+    expect(tmuxCalls(h)).not.toContain('kill-session');
+    expect(stub.requests).toHaveLength(1);
+    expect(stub.requests[0].body.text).toContain('still starts on the older version');
+    expect(readJson(state(h, 'watchdog-state.json')).last_upgrade_restart.notified).toBe(true);
+  } finally { stub.stop(); }
+}));
+
+test('an upgrade restart records its pair, so a changed applied version restarts again', withHermit(async (h) => {
+  writeConfig(h);
+  const configPath = path.join(h.dir, '.hermit/config.json');
+  const config = readJson(configPath);
+  const applied = readJson(path.join(SCRIPTS_DIR, '..', '.claude-plugin', 'plugin.json')).version;
+  config._hermit_versions = { hermitd: applied };
+  fs.writeFileSync(configPath, JSON.stringify(config));
+  writeFakeTmux(h, 0);
+  writeFakePgrep(h, 1);
+  fs.writeFileSync(state(h, '.boot-id'), 'native-boot\n');
+  writeState(h, 'heartbeat-monitor.runtime.json', {
+    launch: 'native', mode: 'monitor', boot_id: 'native-boot', interval: 7200,
+    command: registeredCommand(h, 'heartbeat', 'old-version'), started_at: isoAgo(1),
+  });
+  writeState(h, 'heartbeat-liveness.json', { pid: process.pid, last_peek_at: isoAgo(0) });
+  writeState(h, 'watchdog-state.json', { last_upgrade_restart: { registered: 'old-version', applied: '0.0.1', at: isoAgo(900) } });
+  const result = await watchdog(h, 'run');
+  expect(result.exitCode).toBe(0);
+  expect(events(h)).toContain('upgrade-restart');
+  expect(events(h)).not.toContain('upgrade-restart-ineffective');
+  expect(readJson(state(h, 'watchdog-state.json')).last_upgrade_restart).toMatchObject({ registered: 'old-version', applied });
+}));
+
 test('a deferred upgrade restart holds a pending rules restart', withHermit(async (h) => {
   writeConfig(h);
   const configPath = path.join(h.dir, '.hermit/config.json');

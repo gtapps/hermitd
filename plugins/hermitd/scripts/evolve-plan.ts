@@ -45,6 +45,7 @@ import { assertStateDir, pinStateDirOrExit } from './lib/cc-compat';
 
 import { sha256 } from './lib/hash';
 import { cmpSemver } from './lib/semver';
+import { loadedCoreUnpinned } from './lib/core-pin';
 import { newConfigKeys, isPlainObject } from './lib/evolve-config';
 import { seedTemplateManifest, type PristineBaseline } from './lib/pristine-baseline';
 
@@ -488,6 +489,9 @@ function buildPlan({ hermitDir, pluginRoot, pluginListJsonPath }: {
   // applied stamp without reversing anything. Separate blocking field, consumed by the
   // skill's Version check BEFORE any step runs.
   plan.loaded_core_older_than_applied = to != null && cmpSemver(from, to) > 0;
+  // The loaded core is not the copy this project's next start loads (a sibling's dependency
+  // range or a `/plugin` session fetched it), so its stamp would name a version that never runs.
+  plan.loaded_core_unpinned = loadedCoreUnpinned(hermitDir, pluginRoot);
 
   try {
     const cl = fs.readFileSync(path.join(pluginRoot, 'CHANGELOG.md'), 'utf8');

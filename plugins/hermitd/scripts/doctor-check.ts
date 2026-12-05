@@ -435,6 +435,19 @@ function checkDependencies(p: DoctorPaths = PATHS) {
 
 // ----------------- Version currency -----------------
 const UPDATE_STEP = 'type `/hermitd:hermit-update` in a terminal or the Claude app (Docker: `hermitd update` on the host)';
+/** The restart that loads the installed core; a Docker restart also needs a current image. */
+const restartStep = () => isContainer()
+  ? 'run `hermitd update` on the host, which rebuilds and restarts the agent; hermit-evolve runs at its start'
+  : 'run `hermitd restart`; hermit-evolve runs at the agent\'s start';
+// The update waits five minutes on a reload, so an in-flight upgrade older than this is past any live claim.
+const UPGRADE_STALL_MS = 10 * 60 * 1000;
+
+/** An upgrade an older core copy claimed and no newer copy took over: the reload left no core to finish it. */
+function upgradeStalled(entry: { claimed_at?: string; claimer_version?: string; expect_version?: string }, now = Date.now()): boolean {
+  const claimed = Date.parse(entry.claimed_at ?? '');
+  return Number.isFinite(claimed) && now - claimed > UPGRADE_STALL_MS
+    && !!entry.expect_version && !!entry.claimer_version && entry.claimer_version !== entry.expect_version;
+}
 // The version-gap signal hermit-evolve's evolve-plan.ts computes (recorded-vs-installed)
 // is reactive — it only reports once the operator runs /hermit-evolve. This check is the
 // proactive half: "is a newer version already sitting in the local marketplace cache that
@@ -540,6 +553,9 @@ function checkVersionCurrency(p: DoctorPaths = PATHS) {
     const row = { id: 'version-currency', installed_version: installedVersion };
     if (relation > 0) {
       const pending = pendingPurpose(p.hermitDir, 'upgrade');
+      if (pending && upgradeStalled(pending)) {
+        return { ...row, status: 'warn', detail: `${versions} — upgrade claimed at ${pending.claimed_at} by core ${pending.claimer_version} never finished: the newer core did not load after the reload; ${restartStep()}` };
+      }
       return { ...row, status: 'warn', detail: `${versions} — upgrade ${pending ? `queued at ${pending.requested_at}` : 'pending; type `/hermitd:hermit-evolve` in a terminal or the Claude app'}`,
         ...(!pending ? { fix: 'evolve' } : {}) };
     }
@@ -2767,7 +2783,7 @@ export {
   checkDockerSecurity, checkDockerApproval, checkReflectLoop, checkScheduler,
   checkWatchdog, checkContextAge, checkRoutineCost, checkHeartbeat, checkRoutineMonitor,
   checkRoutinePrecheck, checkRawSize,
-  checkCredentialExpiry, checkChromeAuth, checkBrowser, checkTranscription, checkModelPricingKnown, checkMemorySize, checkContextScan, checkVoiceCarrier, checkMessageCatalog, checkOverlayHooks, checkHarnessMod, checkClassifierDenials, checkChannelLiveness, checkPeerInbox, checkConnector, checkBackup,
+  checkCredentialExpiry, checkChromeAuth, checkBrowser, checkTranscription, checkModelPricingKnown, checkMemorySize, checkContextScan, checkVoiceCarrier, checkMessageCatalog, checkOverlayHooks, checkHarnessMod, upgradeStalled, checkClassifierDenials, checkChannelLiveness, checkPeerInbox, checkConnector, checkBackup,
   satisfiesRange, cidrOverlap,
   // Tests build their own paths for a scratch dir; the CLI runs on the argv-derived default.
   resolvePaths,
