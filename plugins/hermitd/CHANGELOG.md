@@ -1,5 +1,23 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Upgrades no longer stop as "unpinned plugin runtime" on every start: the upgrade plan judges the core copy it runs from, not the marketplace checkout `hermitd start` runs from.
+- The always-on session no longer exports the marketplace checkout as `CLAUDE_PLUGIN_ROOT`, so scripts run from skills read the plugin copy the agent loaded.
+- An upgrade that ran and stopped without finishing no longer sends a notice 30 minutes later asking the operator to restart; its own upgrade report says why it stopped.
+
+### Upgrade Instructions
+
+Run `/hermitd:hermit-evolve`. The evolve skill handles:
+
+1. **Confirm the core update is installed**: no files to migrate.
+
+**Operator action required:** an agent whose upgrade stopped as "unpinned plugin runtime" needs `hermitd update` once, which installs this release and restarts the agent; the upgrade then finishes at that start.
+
+No `config.json` changes required.
+
 ## [1.4.50] - 2026-12-05
 
 ### Added

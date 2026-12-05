@@ -36,7 +36,7 @@ import { contextPolicyHash } from './lib/context-policy';
 import { utcISOStamp as utcStamp, currentHHMM, currentHHMMOrUTC, friendlyBoundary, parseDuration as parseDurationMs } from './lib/time';
 import { writeRuntimeJson, readRuntimeJson, refuseProjectionRoot, STATE_DIR } from './lib/runtime';
 import { tmuxSessionAlive, getSessionName as deriveSessionName } from './lib/tmux';
-import { enqueue, failedLeg, readOutcome, type EnqueueResult, type QueueOutcome, type QueueRequest } from './lib/harness-mod';
+import { enqueue, failedLeg, readOutcome, upgradePending, type EnqueueResult, type QueueOutcome, type QueueRequest } from './lib/harness-mod';
 import { paneRootPids, collectTree, verifyTreeExited, claudeAlive } from './lib/proc';
 import { residentLiveness, REAL_LIVENESS_DEPS, type LivenessVerdict } from './lib/resident-liveness';
 import { postToSession } from './lib/peer-post';
@@ -2593,12 +2593,19 @@ export async function awaitQuietRestart(hermitRoot: string, expected: Record<str
   return boot !== null && String(runtime?.session_pid ?? '') !== boot ? { status: 'replaced' } : ready;
 }
 
+/** Whether a dropped quiet restart asks the operator to restart. Not for a replaced session, and
+ *  not for an upgrade that ran and stopped without stamping: its own report already says why, and
+ *  a restart would only rerun it. One still queued or running never reported, so it notifies. */
+export function droppedRestartNotifies(outcome: QuietRestart, upgradeQueued: boolean): boolean {
+  return outcome.status === 'timeout' && (outcome.reason !== 'evolve_pending' || upgradeQueued);
+}
+
 /** A restart requested from inside the session: wait for the versions and a quiet moment first. */
 async function cmdQuietRestart(reason: string, expected: Record<string, string>, boot: string | null): Promise<void> {
   const outcome = await awaitQuietRestart(HERMIT_ROOT, expected, boot);
   if (outcome.status === 'ready') return cmdRestart(reason);
   appendEvent('restart-dropped', outcome.status === 'timeout' ? outcome.reason : 'session_replaced');
-  if (outcome.status === 'replaced') return;
+  if (!droppedRestartNotifies(outcome, upgradePending(HERMIT_ROOT, expected.hermitd ?? ''))) return;
   const config: Json = readSettledConfig(HERMIT_ROOT);
   OPERATOR_MESSAGES = loadMessages(HERMIT_ROOT, config.language);
   pushOperatorMessage(composeRestartDroppedMessage(config.timezone ?? 'UTC'));

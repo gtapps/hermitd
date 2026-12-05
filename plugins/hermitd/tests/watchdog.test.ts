@@ -20,7 +20,7 @@ import { routineCommand } from '../scripts/lib/routines/arm';
 import { freshDirFactory } from './helpers/workdir';
 import { transcriptDirFor } from '../scripts/lib/cc-compat';
 import {
-  awaitUpgrade, awaitQuietRestart, evolveTurnEnded, composeRestartDroppedMessage, inActiveHours, composeRestartMessage, composeWedgeMessage, composeStallQuestionMessage, composeStallPermissionMessage, composeSessionWedgedMessage, composePauseMessage, classifyQueueTail, classifyApiFailureTail, classifyStopFailureStamp, composeCompactSteeringMessage,
+  awaitUpgrade, awaitQuietRestart, droppedRestartNotifies, evolveTurnEnded, composeRestartDroppedMessage, inActiveHours, composeRestartMessage, composeWedgeMessage, composeStallQuestionMessage, composeStallPermissionMessage, composeSessionWedgedMessage, composePauseMessage, classifyQueueTail, classifyApiFailureTail, classifyStopFailureStamp, composeCompactSteeringMessage,
   rearmDamperOpen, passesLifecycleGuards, setHygieneEval, stampHygieneEval,
   maybeContextCompact, readHarnessOutcomes, MONITOR_REARM_DAMPER_SECS, type World,
 } from '../scripts/hermitd-watchdog';
@@ -5717,6 +5717,20 @@ describe('await-upgrade', () => {
       now: () => clock, sleep: async (ms) => { clock += ms; }, quietCapMs: 30, pollMs: 15,
       boundary: () => ({ ok: false, reason: 'worker-running' }),
     })).toEqual({ status: 'timeout', reason: 'worker_running' });
+  }));
+  test('an upgrade that ran without stamping drops the restart without asking the operator to restart', withHermit(async (h) => {
+    const root = path.join(h.dir, '.hermit');
+    writeConfig(h);
+    let clock = 0;
+    const blocked = await awaitQuietRestart(root, { hermitd: '9.9.9' }, null, {
+      now: () => clock, sleep: async (ms) => { clock += ms; }, evolveCapMs: 30, pollMs: 15,
+    });
+    expect(blocked).toEqual({ status: 'timeout', reason: 'evolve_pending' });
+    expect(droppedRestartNotifies(blocked, false)).toBe(false);
+    // An upgrade still queued or running never reported, so the operator still hears about it.
+    expect(droppedRestartNotifies(blocked, true)).toBe(true);
+    expect(droppedRestartNotifies({ status: 'replaced' }, true)).toBe(false);
+    expect(droppedRestartNotifies({ status: 'timeout', reason: 'worker_running' }, false)).toBe(true);
   }));
   test('the dropped-restart notice names the typed command', () => {
     expect(composeRestartDroppedMessage('UTC', EN_MESSAGES)).toContain('`/hermitd:hermit-restart`');

@@ -2,6 +2,7 @@ import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setupWorkdir } from './helpers/workdir';
+import { runPinnedScript, PLUGIN_ROOT } from './helpers/run';
 import { loadedCoreUnpinned, pinnedCoreRoots } from '../scripts/lib/core-pin';
 import { finalize } from '../scripts/evolve-finalize';
 
@@ -58,6 +59,18 @@ describe('core pin', () => {
     } finally { p.wd.cleanup(); }
   });
 
+  test('a pin spelled through a symlink matches the real path a script runs from', () => {
+    const p = project([]);
+    try {
+      const pinned = p.cache('1.4.51');
+      const link = path.join(p.wd.dir, 'linked-profile');
+      fs.symlinkSync(p.configDir, link);
+      const viaLink = path.join(link, path.relative(p.configDir, pinned));
+      fs.writeFileSync(path.join(p.configDir, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'hermitd@hermitd': [pin('local', p.wd.dir, viaLink)] } }));
+      expect(loadedCoreUnpinned(p.hermitDir, fs.realpathSync(pinned))).toBe(false);
+    } finally { p.wd.cleanup(); }
+  });
+
   test('evolve-finalize refuses to stamp an unpinned copy and leaves config untouched', () => {
     const p = project([]);
     try {
@@ -73,6 +86,37 @@ describe('core pin', () => {
       // The pinned copy itself stamps as before.
       fs.writeFileSync(path.join(p.configDir, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'hermitd@hermitd': [pin('project', p.wd.dir, fetched)] } }));
       expect(finalize({ hermitDir: p.hermitDir, core: '1.4.49', pluginRoot: fetched, siblings: [] }).ok).toBe(true);
+    } finally { p.wd.cleanup(); }
+  });
+
+  // A managed session exports the marketplace checkout as CLAUDE_PLUGIN_ROOT, and every Bash
+  // call inherits it. The plan must judge and read the copy it runs from.
+  const plan = async (p: ReturnType<typeof project>, envRoot: string) => {
+    fs.writeFileSync(path.join(p.hermitDir, 'config.json'), JSON.stringify({ _hermit_versions: { hermitd: '0.0.1' } }));
+    fs.writeFileSync(path.join(p.wd.dir, 'plugins.json'), '[]');
+    const r = await runPinnedScript('evolve-plan.ts', p.hermitDir, [p.hermitDir, `--plugin-list-json=${path.join(p.wd.dir, 'plugins.json')}`],
+      { env: { CLAUDE_PLUGIN_ROOT: envRoot } });
+    expect(r.exitCode).toBe(0);
+    return JSON.parse(r.stdout);
+  };
+
+  test('evolve-plan run from the pinned copy is pinned whatever CLAUDE_PLUGIN_ROOT says', async () => {
+    const p = project([]);
+    try {
+      const marketplace = p.cache('9.9.9');
+      fs.writeFileSync(path.join(p.configDir, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'hermitd@hermitd': [pin('local', p.wd.dir, PLUGIN_ROOT)] } }));
+      const d = await plan(p, marketplace);
+      expect(d.loaded_core_unpinned).toBe(false);
+      expect(d.to).toBe(JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, '.claude-plugin', 'plugin.json'), 'utf8')).version);
+    } finally { p.wd.cleanup(); }
+  });
+
+  test('evolve-plan run from an unpinned copy stays unpinned when CLAUDE_PLUGIN_ROOT names the pin', async () => {
+    const p = project([]);
+    try {
+      const pinned = p.cache('1.4.47');
+      fs.writeFileSync(path.join(p.configDir, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'hermitd@hermitd': [pin('local', p.wd.dir, pinned)] } }));
+      expect((await plan(p, pinned)).loaded_core_unpinned).toBe(true);
     } finally { p.wd.cleanup(); }
   });
 });

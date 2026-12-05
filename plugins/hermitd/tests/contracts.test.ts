@@ -1599,6 +1599,14 @@ describe('hermit-routines plugin-root resolution contract', () => {
     expect(skillContent).toContain('test -f "${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts"');
     expect(skillContent).not.toContain('echo $CLAUDE_PLUGIN_ROOT');
   });
+
+  // hermitd-start runs from the marketplace checkout; exporting its root made every evolve
+  // plan judge that unpinned copy and block the upgrade on every boot.
+  test('the managed session shell clears CLAUDE_PLUGIN_ROOT instead of exporting the boot copy', () => {
+    const start = read(path.join(PLUGIN_ROOT, 'scripts', 'hermitd-start.ts'));
+    expect(start).toContain('let envContent = `unset CLAUDE_PLUGIN_ROOT\\n`;');
+    expect(start).not.toMatch(/export CLAUDE_PLUGIN_ROOT=/);
+  });
 });
 
 // ============================================================

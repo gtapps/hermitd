@@ -1592,9 +1592,10 @@ async function main(): Promise<void> {
   // inherit shell env but don't read settings.local.json.
   const forwardVars = ['CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', TOKEN_ENV_VAR, 'AGENT_HOOK_PROFILE', 'HERMIT_CONNECTOR_SOCKET', ...Object.keys(resolveHermitEnv(config))];
   const envFile = path.join('/tmp', `.hermit-env-${sessionName}`);
-  // CLAUDE_PLUGIN_ROOT is not injected into the tmux shell by the harness;
-  // set it explicitly so Bash tool calls in skills work in cron-triggered sessions.
-  let envContent = `export CLAUDE_PLUGIN_ROOT=${shlexQuote(PLUGIN_ROOT)}\n`;
+  // Claude Code substitutes the loaded copy's root into skill and agent text and sets it for
+  // hooks. This script runs from the marketplace checkout, which no install pin names, so an
+  // exported or inherited value would point every Bash call at the wrong copy.
+  let envContent = `unset CLAUDE_PLUGIN_ROOT\n`;
   // HERMIT_MANAGED marks this as THE unattended managed session — the one path
   // ask-gate.ts denies AskUserQuestion on. It rides the process-scoped env-file
   // only (sourced then rm'd by the tmux shell below), never settings.local.json
