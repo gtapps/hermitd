@@ -38,6 +38,7 @@ import { readDenials } from './lib/denial-log';
 import { readRoutineHistory } from './lib/routines/history';
 import { promptTokensOf, compactibleTokens, isOwnTurn } from './lib/context-signal';
 import { readContextSurface } from './lib/context-surface';
+import { configuredAccounts, sessionsLinked } from './lib/accounts';
 import { expandSessionName } from './lib/tmux';
 import { auditMessages, isEnglish, readMessagesFile } from './lib/messages';
 import { readJson, writeStdout } from './lib/cli';
@@ -144,6 +145,22 @@ function checkConfig(p: DoctorPaths = PATHS) {
     return { id: 'config', status: 'ok', detail: 'all required keys present' };
   } catch (e: any) {
     return { id: 'config', status: 'fail', detail: `check failed: ${e.message}` };
+  }
+}
+
+// A helper account shares the agent's session registry through a link in its
+// config folder; without it the agent cannot message or hear from its helpers.
+function checkAccounts(p: DoctorPaths = PATHS) {
+  const id = 'accounts';
+  try {
+    const accounts = configuredAccounts(p.hermitDir);
+    const names = Object.keys(accounts);
+    if (!names.length) return { id, status: 'ok', detail: 'none configured' };
+    const unlinked = names.filter(name => !sessionsLinked(String(accounts[name]?.config_dir)));
+    if (unlinked.length) return { id, status: 'warn', detail: `session registry not linked for ${unlinked.join(', ')}; the next helper launched on that account relinks it` };
+    return { id, status: 'ok', detail: `${names.length} linked` };
+  } catch (e: any) {
+    return { id, status: 'warn', detail: `check failed: ${e.message}` };
   }
 }
 
@@ -2509,6 +2526,7 @@ async function runAllChecks(p: DoctorPaths = PATHS, repair = true) {
   return [
     checkRuntime(p),
     checkConfig(p),
+    checkAccounts(p),
     checkHooks(p),
     checkStateFiles(p, repair),
     checkCost(p),
@@ -2744,7 +2762,7 @@ export {
   verdictLine,
   checkPassiveChats,
   checkPermissionRules,
-  checkRuntime, checkConfig, checkHooks, checkStateFiles,
+  checkRuntime, checkConfig, checkAccounts, checkHooks, checkStateFiles,
   checkCost, checkProposals, checkDependencies, checkVersionCurrency,
   checkDockerSecurity, checkDockerApproval, checkReflectLoop, checkScheduler,
   checkWatchdog, checkContextAge, checkRoutineCost, checkHeartbeat, checkRoutineMonitor,

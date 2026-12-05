@@ -3,6 +3,9 @@
 Inputs: `--switch <n> --record <T-id>` and `--model <m>` and/or `--effort <e>`.
 The record must be owned by `helper:<n>`; otherwise refuse without switching.
 Use the Commands from the parent skill. Never ask the operator a question.
+For a record with an `account` (`task list --id <T-id> --json`), run every
+`claude` command here as [SKILL.md § Accounts](SKILL.md#accounts) says and pass
+`--account <account>` to `helper-switch`.
 "The thread" is the record's conversation.
 
 1. Read the helper's `claude agents --json` row by `name`, taking `id`,

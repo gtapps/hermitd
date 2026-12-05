@@ -60,7 +60,7 @@ export function envAuthPresent(): boolean {
 }
 
 /** Env credentials that outrank a stored login: an API key, a bearer token, a cloud provider. */
-const ENV_AUTH_VARS = [
+export const ENV_AUTH_VARS = [
   'ANTHROPIC_API_KEY',
   'ANTHROPIC_AUTH_TOKEN',
   'CLAUDE_CODE_USE_BEDROCK',

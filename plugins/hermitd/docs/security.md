@@ -368,6 +368,19 @@ To lock these settings for every Claude Code session on the machine, use a [mana
 
 ---
 
+## Helper accounts
+
+`/hermitd:spawn-session --account <name>` runs a helper under another Claude Code config folder that its owner signed in to. Only an explicit name selects an account; nothing picks one from usage, limits, errors or cost, and a usage limit is reported as it is.
+
+- **No credential handling.** The plugin never reads, copies or stores another account's credentials. A launch sets `CLAUDE_CONFIG_DIR` and unsets `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN`, which Claude Code would otherwise use ahead of the folder's own `/login` ([authentication precedence](https://code.claude.com/docs/en/authentication)).
+- **Shared session registry.** Adding an account links its `sessions/` folder to the agent's, keeping the original as `sessions.hermitd-bak`; removing it restores the original. Sessions on linked accounts can message each other, and a peer message carries no authority.
+- **The other account's user config applies.** A helper there loads that folder's plugins, hooks and permission rules, not the agent's; the project's `.claude/settings.json` still applies. Adding an account warns about project plugins it has not installed.
+- **Behind the settings gate.** `accounts` is a protected path, so adding or removing an account asks through the native permission prompt and a prompt injection cannot add one.
+- **Docker.** Keep the folder on the config volume, under `/home/claude/.claude/accounts/<name>`, and sign in with `hermitd docker bash`, then `CLAUDE_CONFIG_DIR=<dir> claude` and `/login`. Backups of that volume then include that account's sign-in.
+- **Remote Control** registers a helper on the account that launched it, so it appears in that account's Claude app.
+
+Use an account only for work that belongs to it. Personal plans are for non-commercial use under Anthropic's [Consumer Terms](https://www.anthropic.com/legal/consumer-terms).
+
 ## Login Token Handling
 
 Docker hermits on subscription auth can hold a long-lived `setup-token` (offered right after login in `/docker-setup`; a hermit that declines stays on its `/login` credentials and none of the below applies). Renewal relays through the operator's chat channel, so it's worth being precise about what crosses that channel and what doesn't.

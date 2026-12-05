@@ -11,6 +11,7 @@ import { ENV_VAR_RE, DIRECT_SEND_CHANNELS, isDict } from './lib/channel-config';
 import { isKey } from './lib/conversation-key';
 import { toPushUrl } from './lib/backup';
 import { ENV_ID, ENV_NAME } from './lib/cloud-bindings';
+import { accountErrors } from './lib/accounts';
 import { RESERVED_BANG_NAMES } from './lib/harness-command';
 
 type Json = any;
@@ -727,6 +728,8 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
       }
     }
   }
+
+  errors.push(...accountErrors(config.accounts));
 
   if (config.env && typeof config.env === 'object') {
     for (const [k, v] of Object.entries(config.env)) {

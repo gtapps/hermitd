@@ -79,3 +79,15 @@ test('CLAUDE_CONFIG_DIR wins over HOME/.claude', async () => {
   expect(result.exitCode).toBe(0);
   expect(JSON.parse(result.stdout).sid).toBe('session-id');
 });
+test('reads a helper on another account from that account folder', async () => {
+  const work = freshDir();
+  writeState(work, saved);
+  const project = freshDir();
+  fs.mkdirSync(path.join(project, '.hermit'));
+  fs.writeFileSync(path.join(project, '.hermit', 'config.json'), JSON.stringify({ accounts: { work: { config_dir: work } } }));
+  const env = { CLAUDE_CONFIG_DIR: freshDir(), AGENT_DIR: path.join(project, '.hermit') };
+  const found = await runScript('helper-switch.ts', { args: ['a1b2c3d4', '--model', 'sonnet', '--account', 'work'], env });
+  expect(JSON.parse(found.stdout)).toMatchObject({ sid: 'session-id', name: 'review' });
+  const unknown = await runScript('helper-switch.ts', { args: ['a1b2c3d4', '--model', 'sonnet', '--account', 'gone'], env });
+  expect(JSON.parse(unknown.stdout)).toEqual({ status: 'refused', reason: 'unknown_account' });
+});

@@ -231,16 +231,16 @@ it('routes only the newest eligible helper in the same base chat and folder', as
     expect(await eligible('discord:CHAT')).toEqual(missing);
     await add('archived', 'a1b2c3d4', 'discord:ARCHIVE', 'closed');
     await add('other-chat', 'a1b2c3d5', 'discord:OTHER', 'closed');
-    expect(await eligible('discord:ARCHIVE')).toEqual({ eligible: true, helper: 'helper:archived', bg_id: 'a1b2c3d4' });
+    expect(await eligible('discord:ARCHIVE')).toEqual({ eligible: true, helper: 'helper:archived', bg_id: 'a1b2c3d4', account: null });
     expect(await eligible('telegram:ARCHIVE')).toEqual(missing);
     expect(await eligible()).toEqual(missing);
     await add('local', 'a1b2c3d6');
-    expect(await eligible()).toEqual({ eligible: true, helper: 'helper:local', bg_id: 'a1b2c3d6' });
+    expect(await eligible()).toEqual({ eligible: true, helper: 'helper:local', bg_id: 'a1b2c3d6', account: null });
     expect(await eligible('discord:CHAT')).toEqual(missing);
     await add('first', 'a1b2c3d7', 'discord:CHAT~123');
     expect(await eligible('discord:CHAT~456', '/project')).toEqual({ status: 'not_eligible', reason: 'different_folder' });
     await add('newest', 'a1b2c3d8', 'discord:CHAT~789');
-    expect(await eligible('discord:CHAT~456')).toEqual({ eligible: true, helper: 'helper:newest', bg_id: 'a1b2c3d8' });
+    expect(await eligible('discord:CHAT~456')).toEqual({ eligible: true, helper: 'helper:newest', bg_id: 'a1b2c3d8', account: null });
     await add('busy', 'a1b2c3d9', 'discord:CHAT~987', 'open');
     expect(await eligible('discord:CHAT')).toEqual({ status: 'not_eligible', reason: 'helper_busy' });
   } finally { f.cleanup(); }

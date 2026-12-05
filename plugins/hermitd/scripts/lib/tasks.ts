@@ -21,6 +21,7 @@ import { appendEvent, respondedEvent } from './proposals/event';
 import { REVIEW_CALLS } from './learned-skills';
 import { readDeliveryBudget } from './decisions';
 import { readHelperJob } from './helper-job';
+import { accountFor, isAccountName } from './accounts';
 import { REPORT_ID, reportAttachments, reportSummary, type ReportDelivery } from './helper-reports';
 import { TASK_ID } from './task-decide-args';
 import { readExecution } from './turn-state';
@@ -39,7 +40,7 @@ const HOUR = 3600000;
 // Absolute, because a close outside the task skill has no plugin root to resolve against.
 const LEARN_GUIDE = path.resolve(import.meta.dirname, '../../skills/task/learn.md');
 const requiredStrings = ['id', 'type', 'title', 'created', 'summary', 'audience', 'status', 'opened_at', 'requester', 'handle', 'owner'] as const;
-const nullableStrings = ['closed_at', 'closed_by', 'closed_actor', 'closed_reason', 'requester_name', 'origin_message_id', 'approver', 'due', 'conversation', 'card_chat_id', 'card_message_id', 'waiting_on', 'waiting_since', 'result', 'result_at', 'stall_at', 'stall_status', 'stall_next', 'dedupe_key', 'check', 'last_worker', 'kind', 'decision', 'approved_rev', 'approved_by', 'source', 'category', 'report_id', 'report_kind', 'delivery', 'receipt_report_id'] as const;
+const nullableStrings = ['closed_at', 'closed_by', 'closed_actor', 'closed_reason', 'requester_name', 'origin_message_id', 'approver', 'due', 'conversation', 'card_chat_id', 'card_message_id', 'waiting_on', 'waiting_since', 'result', 'result_at', 'stall_at', 'stall_status', 'stall_next', 'dedupe_key', 'check', 'last_worker', 'kind', 'decision', 'approved_rev', 'approved_by', 'source', 'category', 'report_id', 'report_kind', 'delivery', 'receipt_report_id', 'account'] as const;
 const booleans = ['muted', 'delegated'] as const;
 const nullableDefaults = () => Object.fromEntries(nullableStrings.map(key => [key, null])) as Record<typeof nullableStrings[number], string | null>;
 export type Task = Record<typeof requiredStrings[number], string> & Record<typeof nullableStrings[number], string | null> & Record<typeof booleans[number], boolean> & { tags: string[] | string | null; claims: string[]; result_rev: number; body: string };
@@ -87,6 +88,7 @@ export function validateTask(record: Task): void {
   if (!validOwner(record.owner)) fail();
   // Injected into the hook context and used as a SendMessage target, so only an agent id passes.
   if (record.last_worker !== null && !WORKER_OWNER.test('worker:' + record.last_worker)) fail();
+  if (record.account !== null && !isAccountName(record.account)) fail();
 }
 
 export function decodeTask(text: string): Task {
@@ -275,6 +277,12 @@ function ownerFlag(flags: TaskFlags): string {
   // Re-stating the owner a record already has is a no-op.
   const value = flag(flags, 'owner') ?? '';
   if (!validOwner(value)) throw new Error('invalid_owner');
+  return value;
+}
+function accountFlag(flags: TaskFlags): string | null {
+  const value = flag(flags, 'account');
+  if (value === undefined) return null;
+  if (!isAccountName(value)) throw new Error('invalid_account');
   return value;
 }
 function checkOwnerAvailable(records: Task[], owner: string, id?: string): void {
@@ -633,6 +641,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       const line = clean(input.trim());
       if (verb === 'note') {
         if ('if-waiting-since' in flags && (!flags['clear-waiting'] || record.waiting_since !== flag(flags, 'if-waiting-since'))) throw new Error('stale_wait');
+        if ('account' in flags && !('owner' in flags)) throw new Error('account_without_owner');
         const metadata = ['due', 'card', 'check', 'decision', 'approval', 'done', 'clear-waiting', 'owner', 'muted'].some(key => key in flags);
         if (!line && !metadata) throw new Error('empty');
         progress = !!line || 'owner' in flags;
@@ -646,6 +655,9 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
           const owner = ownerFlag(flags);
           checkOwnerAvailable(records, owner, record.id);
           if (WORKER_OWNER.test(record.owner)) record.last_worker = record.owner.slice('worker:'.length);
+          // A new owner takes the account given with it; re-stating the same helper keeps its account.
+          if (!HELPER_OWNER.test(owner)) record.account = null;
+          else if ('account' in flags || owner !== record.owner) record.account = accountFlag(flags);
           record.owner = owner;
           if (owner !== 'resident') record.delegated = true;
         }
@@ -946,12 +958,14 @@ export function eligibleHelper(dir: string, conversation: string | null, folder:
   const handoff = handoffs.at(-1);
   if (!handoff || 'helper:' + handoff[1] !== candidate.owner) return refused('missing_handoff');
   const bgId = handoff[2].slice(0, 8);
-  const state = readHelperJob(bgId);
+  const account = candidate.account === null ? null : accountFor(dir, candidate.account);
+  if (candidate.account !== null && !account) return refused('unknown_account');
+  const state = readHelperJob(bgId, account?.config_dir);
   if (!state) return refused('job_state_unreadable');
   const jobFolder = state.worktreePath ?? state.cwd;
   if (typeof jobFolder !== 'string' || path.resolve(jobFolder) !== path.resolve(folder)) return refused('different_folder');
   if (records.some(record => record.owner === candidate.owner && isInProgress(record))) return refused('helper_busy');
-  return { eligible: true, helper: candidate.owner, bg_id: bgId };
+  return { eligible: true, helper: candidate.owner, bg_id: bgId, account: candidate.account };
 }
 
 export function listTasks(dir: string, flags: TaskFlags = {}, records = readTasks(dir)) {
@@ -966,7 +980,7 @@ export function listTasks(dir: string, flags: TaskFlags = {}, records = readTask
     && (!flags['with-check'] || !!r.check)
     && (dedupePrefix === undefined || r.dedupe_key?.startsWith(dedupePrefix))
     && ['conversation', 'requester', 'handle', 'id', 'dedupe-key'].every(key => !flag(flags, key) || r[key === 'dedupe-key' ? 'dedupe_key' : key as 'id'] === flag(flags, key)));
-  const rows = selected.slice(0, limit).map(r => ({ id: r.id, handle: r.handle, dedupe_key: r.dedupe_key, kind: r.kind, decision: r.decision, approved_rev: r.approved_rev, approved_by: r.approved_by, source: r.source, category: r.category, tags: r.tags, listing: taskListing(r, records), requester: r.requester, title: r.title, due: r.due, result_rev: r.result_rev, report_id: r.report_id, report_kind: r.report_kind, delivery: r.delivery, ...(flags['with-decisions'] ? { receipt_report_id: r.receipt_report_id, ...reportSummary(dir, r.report_id), ...reportAttachments(dir, r.report_id) } : {}), owner: r.owner, last_worker: r.last_worker, delegated: r.delegated, result: r.result === null ? null : clip(r.result.split(/\r?\n/).find(line => line.trim()) ?? '', 200), result_len: r.result?.length ?? 0, waiting_on: r.waiting_on, closed_by: r.closed_by, check: r.check, conversation: r.conversation, card_chat_id: r.card_chat_id, card_message_id: r.card_message_id }));
+  const rows = selected.slice(0, limit).map(r => ({ id: r.id, handle: r.handle, dedupe_key: r.dedupe_key, kind: r.kind, decision: r.decision, approved_rev: r.approved_rev, approved_by: r.approved_by, source: r.source, category: r.category, tags: r.tags, listing: taskListing(r, records), requester: r.requester, title: r.title, due: r.due, result_rev: r.result_rev, report_id: r.report_id, report_kind: r.report_kind, delivery: r.delivery, ...(flags['with-decisions'] ? { receipt_report_id: r.receipt_report_id, ...reportSummary(dir, r.report_id), ...reportAttachments(dir, r.report_id) } : {}), owner: r.owner, account: r.account, last_worker: r.last_worker, delegated: r.delegated, result: r.result === null ? null : clip(r.result.split(/\r?\n/).find(line => line.trim()) ?? '', 200), result_len: r.result?.length ?? 0, waiting_on: r.waiting_on, closed_by: r.closed_by, check: r.check, conversation: r.conversation, card_chat_id: r.card_chat_id, card_message_id: r.card_message_id }));
   return { rows, total: selected.length, omitted: selected.length - rows.length, execution: readExecution(dir, { registryFallback: true }) };
 }
 

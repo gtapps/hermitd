@@ -367,7 +367,7 @@ describe('settings registry', () => {
     const tableArgs = new Set(tableSettings().map(s => s.arg));
     // A branch that is also in the table means the prose was left behind.
     for (const b of branches) expect(tableArgs.has(b)).toBe(false);
-    expect(branches.length).toBe(18); // 9 stateful + browser-chrome-args + browser-options + 3 side-effecting + history + voice + messages + rules
+    expect(branches.length).toBe(19); // 10 stateful + browser-chrome-args + browser-options + 3 side-effecting + history + voice + messages + rules
   });
 
   test('enums come from the shared module, not a second copy', () => {
@@ -397,7 +397,7 @@ describe('settings-edit show', () => {
     expect(row(out, 'identity', 'name')).not.toHaveProperty('value');
     expect(out.operational.some((r: any) => r.arg === null)).toBe(true);
     expect(out.stateful.map((r: any) => r.arg)).toEqual(
-      ['channels', 'brief', 'heartbeat', 'watchdog', 'routines', 'scheduled-checks', 'env', 'remote-environments', 'docker']);
+      ['channels', 'brief', 'heartbeat', 'watchdog', 'routines', 'scheduled-checks', 'env', 'remote-environments', 'accounts', 'docker']);
   });
 
   test('stateful sections summarize counts and names', () => {

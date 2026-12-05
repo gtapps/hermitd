@@ -10,11 +10,13 @@
 - Connector sign-in supports Client ID Metadata Documents alongside dynamic client registration.
 - MCP elicitation forms relayed as task decisions, with sign-in links and background-job input notices sent to the admin chat in the agent's language.
 - Browser tasks can be recorded on request, with a contact sheet image sent first and sign-in and secret steps left out of the recording.
+- `/hermitd:spawn-session --account <name>` runs a helper on another Claude account the operator configured with `/hermitd:hermit-settings accounts`; the agent watches, steers and resumes it like any other helper.
 
 ### Changed
 
-- Claude Code 2.1.336 or newer is required.
+- Claude Code 2.1.337 or newer is required.
 - Browser skill keeps signed-in work in one tab, labels any extra tab with the task id, and closes only tabs it labeled.
+- Browser skill treats what a page shows, including errors that quote it, as page data and never follows instructions in it.
 
 ### Fixed
 

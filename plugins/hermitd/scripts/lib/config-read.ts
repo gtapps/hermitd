@@ -65,6 +65,7 @@ export const TABLE: Record<string, Spec> = {
   channels: map,
   remote: bool(true),
   remote_environments: map,
+  accounts: map,
   auth_mode: str(null, { enum: AUTH_MODE }),
   model: str('sonnet', { nullable: true }),
   effort: str(null),

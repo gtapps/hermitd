@@ -14,6 +14,7 @@ Read `.hermit/TASKS.md` first for intake and confirmation policy. Use `bun ${CLA
 - `helper-eligible`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts helper-eligible .hermit`
 - `task-note`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts note .hermit`
 - `conversation`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/conversation.ts .hermit`
+- `account-run`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/accounts.ts run .hermit`
 
 ## Intake
 Typed terminal turn: `task answer <id> --local --reply <token>`, `task dismiss <id> --reason-stdin`, `task close <id> --local --by confirmed --reason-stdin`; no prompt, bypass refuses `answer --local`. If the gate says only the operator can run it, have them type `/hermitd:task-decide <id> <token>`. Chat turn: `--chat`/`--user`.

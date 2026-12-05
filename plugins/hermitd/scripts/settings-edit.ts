@@ -358,6 +358,7 @@ function statefulRows(config: Json): Json[] {
     { arg: 'scheduled-checks', label: 'Session checks', ...count(checks) },
     { arg: 'env', label: 'Environment', keys: envKeys },
     { arg: 'remote-environments', label: 'Remote helper environments', entries: config.remote_environments ?? {} },
+    { arg: 'accounts', label: 'Helper accounts', names: Object.keys(config.accounts ?? {}) },
     { arg: 'docker', label: 'Docker packages', packages: Array.isArray(packages) ? packages : [], applies: 'hermitd restart --build' },
   ];
 }
