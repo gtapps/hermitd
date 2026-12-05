@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- An upgrade whose runner returns no report no longer asks for a rerun: the agent asks the runner to resend it, and an applied upgrade still gets its doctor and routine checks.
+
 ## [1.4.51] - 2026-12-05
 
 ### Fixed
