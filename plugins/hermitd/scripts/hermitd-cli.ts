@@ -116,7 +116,7 @@ function updateProject(project: string, args: string[], docker: boolean): number
   // A core older than Docker approval has no checker; the updated install's lifecycle records the baseline after the host update.
   const approve = path.join(host.installPath, 'scripts/approve.ts');
   if (fs.existsSync(approve)) {
-    const approval = execute(process.execPath, [approve, project], '/', { BUN_OPTIONS: bunIsolation });
+    const approval = execute(process.execPath, [approve, project], '/', { BUN_OPTIONS: bunIsolation, HERMIT_APPROVE_SUMMARY: '' });
     if (approval !== 0) {
       console.error('[hermit] Nothing was applied.');
       dockerScript(project, ['notify-approval'], host.installPath);
@@ -317,7 +317,7 @@ export function main(argv = process.argv.slice(2), cwd = process.cwd(), root = c
       const step = host.scope === 'user' ? `claude plugin update ${host.id} --scope user` : 'hermitd update';
       throw new Error(`This agent's installed core predates hermitd approve. Run ${step} first.`);
     }
-    return execute(process.execPath, [approve, project], '/', { BUN_OPTIONS: bunIsolation });
+    return execute(process.execPath, [approve, project], '/', { BUN_OPTIONS: bunIsolation, HERMIT_APPROVE_SUMMARY: '1' });
   }
   const project = target(args, verb, cwd, root);
   const runScript = verb === 'run' ? args[0]?.replace(/\.ts$/, '') : undefined;

@@ -31,7 +31,7 @@ type ApprovalOptions = {
   prompt?: (question: string) => string | Promise<string>;
   report?: (message: string) => void;
 };
-export type ApprovalResult = { code: 0 | 1; applied?: string };
+export type ApprovalResult = { code: 0 | 1; applied?: string; unchanged?: true };
 
 export function approvalStore(project: string, configRoot?: string): string {
   const credentials = storeDir(project, configRoot);
@@ -276,15 +276,29 @@ function showFiles(changed: string[], oldSet: string, set: string, report: (mess
 // state, so it only reports: a hidden notice never applies a change the operator did not approve.
 const noteName = '.hermit/state/docker-approval.json';
 export type ApprovalNote =
-  | { status: 'pending'; at: string; changed: string[]; candidate: string; notified: boolean; doctor_requested?: boolean }
+  | { status: 'pending'; at: string; changed: string[]; candidate: string; notified: boolean; doctor_requested?: boolean; deployed?: string }
   | { status: 'approved'; at: string; approved: string; security: string; deployed?: string };
 
 export function readApprovalNote(project: string): ApprovalNote | null {
   try {
     const note = JSON.parse(fs.readFileSync(path.join(project, noteName), 'utf8'));
-    return note && (note.status === 'pending' || note.status === 'approved') ? note : null;
+    const valid = note?.status === 'pending' ? typeof note.candidate === 'string'
+      : note?.status === 'approved' && typeof note.approved === 'string';
+    return valid ? note : null;
   } catch { return null; }
 }
+
+export type DeploymentState = 'approval_required' | 'approved_not_deployed' | 'deployed';
+/** The Docker inputs as the host's last lifecycle check left them; null without a record. */
+export function deploymentState(project: string): DeploymentState | null {
+  const note = readApprovalNote(project);
+  if (!note) return null;
+  if (note.status === 'pending') return 'approval_required';
+  return note.deployed === note.approved ? 'deployed' : 'approved_not_deployed';
+}
+
+/** The next step once an approved set has not started yet. */
+export const APPLY_APPROVED = 'Run `hermitd restart --build` to apply it (`hermitd start --build` if the agent is stopped), or rerun `hermitd update` if an update stopped for approval.';
 
 /** Physical-path checked, exclusive temp file plus rename; a failure never changes the command's outcome. */
 function writeApprovalNote(project: string, note: ApprovalNote): void {
@@ -321,11 +335,23 @@ export function unannouncedCandidate(project: string): string | undefined {
 }
 
 function approvedNote(project: string, set: string, security: SecurityRender, reason?: string): void {
-  const before = readApprovalNote(project);
-  const deployed = before?.status === 'approved' ? before.deployed : undefined;
+  // A pending note carries the running set too, so a reverted change still reads as running.
+  const deployed = readApprovalNote(project)?.deployed;
   writeApprovalNote(project, {
     status: 'approved', at: new Date().toISOString(), approved: set,
     security: security === 'skipped' ? `skipped:${reason}` : security, ...(deployed ? { deployed } : {}),
+  });
+}
+
+/** A change waits for approval. An operator who answered N at a terminal is not sent a notice. */
+function pendingNote(project: string, changed: string[], candidate: string, refused: boolean): void {
+  const before = readApprovalNote(project);
+  // Same candidate: keep what was already sent or requested for it.
+  const same = before?.status === 'pending' && before.candidate === candidate ? before : undefined;
+  writeApprovalNote(project, {
+    status: 'pending', at: new Date().toISOString(), changed, candidate,
+    notified: refused || same?.notified === true, ...(same?.doctor_requested ? { doctor_requested: true } : {}),
+    ...(before?.deployed ? { deployed: before.deployed } : {}),
   });
 }
 
@@ -360,7 +386,7 @@ export async function approveProject(project: string, options: ApprovalOptions =
     if (previous?.digest === next.digest) {
       // Unchanged inputs, including a reverted change: any pending notice is settled.
       approvedNote(project, previous.applied, security, reason);
-      return { code: 0, applied: path.join(store, previous.applied) };
+      return { code: 0, applied: path.join(store, previous.applied), unchanged: true };
     }
     const files = previous ? changedKeys(previous.files, next.files) : Object.keys(next.files);
     const env = previous ? changedKeys(previous.env, next.env) : Object.keys(next.env);
@@ -370,13 +396,7 @@ export async function approveProject(project: string, options: ApprovalOptions =
       const prompt = options.prompt ?? (process.stdin.isTTY && process.stdout.isTTY ? ask : undefined);
       if (!prompt) {
         report('Changed: ' + names.join(', ') + '. Run hermitd approve in a terminal.');
-        const before = readApprovalNote(project);
-        // Same candidate: keep what was already sent or requested for it.
-        const same = before?.status === 'pending' && before.candidate === next.digest ? before : undefined;
-        writeApprovalNote(project, {
-          status: 'pending', at: new Date().toISOString(), changed: names, candidate: next.digest,
-          notified: same?.notified === true, ...(same?.doctor_requested ? { doctor_requested: true } : {}),
-        });
+        pendingNote(project, names, next.digest, false);
         return { code: 1 };
       }
       const oldSet = path.join(store, previous.applied);
@@ -389,6 +409,7 @@ export async function approveProject(project: string, options: ApprovalOptions =
       const answer = await prompt('Apply these changes? [y/N] ');
       if (answer.trim().toLowerCase() !== 'y') {
         report('Nothing was applied. Last approved copies: ' + oldSet);
+        pendingNote(project, names, next.digest, true);
         return { code: 1 };
       }
     }

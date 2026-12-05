@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { appliedSet, approvalStore, approveProject, contextsName, markApprovalNote, unannouncedCandidate } from '../scripts/lib/approval';
+import { appliedSet, approvalStore, approveProject, contextsName, deploymentState, markApprovalNote, unannouncedCandidate } from '../scripts/lib/approval';
 import { freshDirFactory } from './helpers/workdir';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-approval-');
@@ -75,7 +75,7 @@ test('terminal approval freezes the reviewed bytes and the next unchanged invoca
   expect(fs.readFileSync(path.join(result.applied!, 'docker-compose.override.yml'), 'utf8')).toBe(override);
   f.write('docker-compose.override.yml', override);
   f.messages.length = 0;
-  expect(await f.approve()).toEqual(result);
+  expect(await f.approve()).toEqual({ ...result, unchanged: true });
   expect(f.messages).toEqual([]);
 });
 
@@ -221,6 +221,35 @@ describe('approval note', () => {
     f.write('docker-compose.override.yml', 'services: {a: {}}\n');
     const second = (await f.approve(() => 'y')).applied!;
     expect(note(f.project)).toMatchObject({ approved: path.basename(second), deployed: path.basename(first) });
+  });
+
+  test('a terminal refusal is pending without a chat notice, and the running set survives a revert', async () => {
+    const f = withState();
+    const first = path.basename((await f.approve()).applied!);
+    expect(deploymentState(f.project)).toBe('approved_not_deployed');
+    markApprovalNote(f.project, 'deployed', first);
+    expect(deploymentState(f.project)).toBe('deployed');
+    f.write('docker-compose.override.yml', 'services: {a: {}}\n');
+    expect((await f.approve(() => 'n')).code).toBe(1);
+    expect(note(f.project)).toMatchObject({ status: 'pending', changed: ['docker-compose.override.yml'], notified: true, deployed: first });
+    expect(unannouncedCandidate(f.project)).toBeUndefined();
+    expect(deploymentState(f.project)).toBe('approval_required');
+    await f.approve();
+    expect(note(f.project)).toMatchObject({ status: 'pending', notified: true, deployed: first });
+    fs.rmSync(path.join(f.project, 'docker-compose.override.yml'));
+    expect((await f.approve()).unchanged).toBe(true);
+    expect(note(f.project)).toMatchObject({ status: 'approved', approved: first, deployed: first });
+    expect(deploymentState(f.project)).toBe('deployed');
+  });
+
+  test('a missing or malformed note has no deployment state', () => {
+    const f = withState();
+    expect(deploymentState(f.project)).toBeNull();
+    const file = path.join(f.project, '.hermit/state/docker-approval.json');
+    for (const bad of ['{"status":"approved"}', '{"status":"pending"}', '{"status":"approved","approved":1,"deployed":1}', 'null', 'not json']) {
+      fs.writeFileSync(file, bad);
+      expect(deploymentState(f.project)).toBeNull();
+    }
   });
 
   test('the in-container notice reports the sender\'s error when no chat is reachable', () => {
