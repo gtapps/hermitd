@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `hermitd doctor` reports a `claude-code` check: a failure when the agent's running Claude Code is below hermitd's minimum, and a warning when a newer Claude Code is installed than the agent runs.
+
+### Fixed
+
+- `hermitd update` judges hermitd's Claude Code minimum by the version the agent is running, not the copy on disk, so an agent whose Claude Code updated itself mid-session is rebuilt and restarted (Docker) or told to restart (host) instead of losing hermitd on reload and waiting 35 minutes for an evolve that cannot run.
+- `hermitd doctor` reports an upgrade that a reload left unfinished as stalled, with a restart as the remedy, instead of as queued.
+
 ## [1.4.49] - 2026-12-05
 
 ### Added

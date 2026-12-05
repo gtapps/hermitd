@@ -290,7 +290,7 @@ exit 0
 });
 
 describe('hermitd-docker update plugin loop', () => {
-  for (const scenario of ['doctor-fails', 'doctor-no-report', 'verdict-fail', 'interrupted', 'plugins-only', 'full', 'cc-only', 'evolve-timeout', 'evolve-ready', 'evolve-pending', 'evolve-suffix', 'old-watchdog', 'below-floor', 'below-floor-plugins-only', 'engine-held', 'symlink-log', 'symlink-state']) {
+  for (const scenario of ['doctor-fails', 'doctor-no-report', 'verdict-fail', 'interrupted', 'plugins-only', 'full', 'cc-only', 'evolve-timeout', 'evolve-ready', 'evolve-pending', 'evolve-suffix', 'old-watchdog', 'below-floor', 'below-floor-running', 'below-floor-plugins-only', 'engine-held', 'symlink-log', 'symlink-state']) {
   test(`quiet update: ${scenario}`, async () => {
     const wd = setupWorkdir();
     const dockerHome = freshDockerHome();
@@ -380,7 +380,8 @@ case "$*" in
   *"npm view"*) echo '2.1.302' ;;
   *"ps --status running"*) echo hermit ;;
   *"claude plugin list --json"*) cat "$DOCKER_STUB_LIST" ;;
-  *"claude --version"*) echo '2.1.301 (Claude Code)' ;;
+  *"cc-version"*) [ "$UPDATE_SCENARIO" != below-floor-running ] || echo '{"running":"2.1.301"}' ;;
+  *"claude --version"*) if [ "$UPDATE_SCENARIO" = below-floor-running ]; then echo '2.1.310 (Claude Code)'; else echo '2.1.301 (Claude Code)'; fi ;;
   *"tmux capture-pane"*) printf '❯ ────────\\n' ;;
 esac
 exit 0
@@ -511,8 +512,9 @@ exit 0
         expect(request).toContain('harness-request /reload-plugins --then /hermitd:hermit-evolve unattended --expect-version 1.2.0 --source update --wait 300 --purpose upgrade');
       }
       expect(calls.some(l => l.includes('send-keys') || l.includes('capture-pane'))).toBe(false);
-      if (scenario === 'below-floor') {
+      if (scenario === 'below-floor' || scenario === 'below-floor-running') {
         // Evolve would stop on the old Claude Code, so the image is rebuilt first and boot runs it.
+        // The running session decides, even when a newer Claude Code is already on disk.
         expect(r.stdout).toContain('below an updated plugin\'s minimum');
         expect(r.stdout).toContain('load at boot on the rebuilt image');
         expect(idx('harness-request')).toBe(-1);

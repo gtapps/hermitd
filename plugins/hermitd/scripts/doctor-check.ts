@@ -43,6 +43,7 @@ import { expandSessionName } from './lib/tmux';
 import { auditMessages, isEnglish, readMessagesFile } from './lib/messages';
 import { readJson, writeStdout } from './lib/cli';
 import { cmpSemver } from './lib/semver';
+import { installedClaudeVersion, runningClaudeVersion } from './lib/running-cc';
 import { modLoadedForResident, pendingPurpose } from './lib/harness-mod';
 import { secondMostRecentMatch } from './lib/backup';
 import { credproxyDir, proxyAnswers, readProxyInfo } from './lib/credproxy-env';
@@ -435,6 +436,16 @@ function checkDependencies(p: DoctorPaths = PATHS) {
 
 // ----------------- Version currency -----------------
 const UPDATE_STEP = 'type `/hermitd:hermit-update` in a terminal or the Claude app (Docker: `hermitd update` on the host)';
+const RESTART_STEP = 'run `hermitd restart` (Docker: on the host); hermit-evolve runs at boot';
+// The update waits five minutes on a reload, so an in-flight upgrade older than this is past any live claim.
+const UPGRADE_STALL_MS = 10 * 60 * 1000;
+
+/** An upgrade an older core copy claimed and no newer copy took over: the reload left no core to finish it. */
+function upgradeStalled(entry: { claimed_at?: string; claimer_version?: string; expect_version?: string }, now = Date.now()): boolean {
+  const claimed = Date.parse(entry.claimed_at ?? '');
+  return Number.isFinite(claimed) && now - claimed > UPGRADE_STALL_MS
+    && !!entry.expect_version && !!entry.claimer_version && entry.claimer_version !== entry.expect_version;
+}
 // The version-gap signal hermit-evolve's evolve-plan.ts computes (recorded-vs-installed)
 // is reactive — it only reports once the operator runs /hermit-evolve. This check is the
 // proactive half: "is a newer version already sitting in the local marketplace cache that
@@ -540,6 +551,9 @@ function checkVersionCurrency(p: DoctorPaths = PATHS) {
     const row = { id: 'version-currency', installed_version: installedVersion };
     if (relation > 0) {
       const pending = pendingPurpose(p.hermitDir, 'upgrade');
+      if (pending && upgradeStalled(pending)) {
+        return { ...row, status: 'warn', detail: `${versions} — upgrade claimed at ${pending.claimed_at} by core ${pending.claimer_version} never finished: the newer core did not load after the reload; ${RESTART_STEP}` };
+      }
       return { ...row, status: 'warn', detail: `${versions} — upgrade ${pending ? `queued at ${pending.requested_at}` : 'pending; type `/hermitd:hermit-evolve` in a terminal or the Claude app'}`,
         ...(!pending ? { fix: 'evolve' } : {}) };
     }
@@ -590,6 +604,34 @@ function checkVersionCurrency(p: DoctorPaths = PATHS) {
     };
   } catch (e: any) {
     return { id: 'version-currency', status: 'warn', detail: `check failed: ${e.message}` };
+  }
+}
+
+// ----------------- Claude Code -----------------
+
+/** What the running and installed Claude Code mean against core's minimum. Pure for tests. */
+function claudeCodeVerdict(running: string | null, installed: string | null, floor: string) {
+  const id = 'claude-code';
+  if (!running) return { id, status: 'ok', detail: 'No resident session to read the running Claude Code from.' };
+  if (floor && cmpSemver(running, floor) < 0) {
+    const step = installed && cmpSemver(installed, floor) >= 0 ? RESTART_STEP : `update Claude Code, then ${RESTART_STEP}`;
+    return { id, status: 'fail', detail: `The agent runs Claude Code ${running}, below hermitd's minimum ${floor}, so hermitd is not loaded in its session; ${step}.` };
+  }
+  if (installed && cmpSemver(installed, running) > 0) {
+    return { id, status: 'warn', detail: `Claude Code ${installed} is installed but the agent still runs ${running}; restart to load it: ${RESTART_STEP}.` };
+  }
+  return { id, status: 'ok', detail: `Claude Code ${running}${floor ? ` (hermitd needs ${floor} or newer)` : ''}.` };
+}
+
+/** The running resident's Claude Code against the installed one and core's minimum. */
+function checkClaudeCode(p: DoctorPaths = PATHS) {
+  try {
+    const running = runningClaudeVersion(p.hermitDir);
+    const engines = readJson(path.join(p.pluginRoot, '.claude-plugin', 'plugin.json'))?.engines?.['claude-code'];
+    const floor = typeof engines === 'string' ? engines.replace(/^>=\s*/, '') : '';
+    return claudeCodeVerdict(running, running ? installedClaudeVersion() : null, floor);
+  } catch (e: any) {
+    return { id: 'claude-code', status: 'warn', detail: `check failed: ${e.message}` };
   }
 }
 
@@ -2533,6 +2575,7 @@ async function runAllChecks(p: DoctorPaths = PATHS, repair = true) {
     checkProposals(p),
     checkDependencies(p),
     checkVersionCurrency(p),
+    checkClaudeCode(p),
     checkPermissionRules(p),
     checkDockerSecurity(p),
     checkDockerApproval(p),
@@ -2767,7 +2810,7 @@ export {
   checkDockerSecurity, checkDockerApproval, checkReflectLoop, checkScheduler,
   checkWatchdog, checkContextAge, checkRoutineCost, checkHeartbeat, checkRoutineMonitor,
   checkRoutinePrecheck, checkRawSize,
-  checkCredentialExpiry, checkChromeAuth, checkBrowser, checkTranscription, checkModelPricingKnown, checkMemorySize, checkContextScan, checkVoiceCarrier, checkMessageCatalog, checkOverlayHooks, checkHarnessMod, checkClassifierDenials, checkChannelLiveness, checkPeerInbox, checkConnector, checkBackup,
+  checkCredentialExpiry, checkChromeAuth, checkBrowser, checkTranscription, checkModelPricingKnown, checkMemorySize, checkContextScan, checkVoiceCarrier, checkMessageCatalog, checkOverlayHooks, checkHarnessMod, checkClaudeCode, claudeCodeVerdict, upgradeStalled, checkClassifierDenials, checkChannelLiveness, checkPeerInbox, checkConnector, checkBackup,
   satisfiesRange, cidrOverlap,
   // Tests build their own paths for a scratch dir; the CLI runs on the argv-derived default.
   resolvePaths,

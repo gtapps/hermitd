@@ -13,6 +13,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { readJson } from './cli';
 import { cmpSemver } from './semver';
 import { reportHostCliInstall } from './update-target-host';
 import {
@@ -43,7 +44,23 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
     projectDir, { stdin: 'inherit', stdout: 'inherit', stderr: 'inherit' });
   const hostCli = (args: string[], opts?: RunOptions) =>
     spawnCommand(['bun', path.join(HOST_SCRIPTS, 'hermitd-cli.ts'), ...args], projectDir, opts);
-  const runningCc = async () => (await run(['claude', '--version'])).out.match(/[0-9.]+/)?.[0] || 'unknown';
+  // The resident session's version: Claude Code can update itself inside the container
+  // after the session starts, so a new `claude --version` can be newer than the session.
+  const runningCc = async () => {
+    const r = await run(['.hermit/bin/hermitd-run', 'cc-version', '.hermit']);
+    try {
+      const running = JSON.parse(r.out).running;
+      if (typeof running === 'string' && running) return running;
+    } catch {}
+    // A container whose core predates `cc-version` still answers through the session's executable.
+    let pid = 0;
+    try { pid = Number(readJson(path.join(stateDir(), 'runtime.json'))?.session_pid); } catch {}
+    if (Number.isInteger(pid) && pid > 0) {
+      const own = (await run([`/proc/${pid}/exe`, '--version'])).out;
+      if (/\(Claude Code\)/.test(own)) return own.match(/[0-9.]+/)?.[0] || 'unknown';
+    }
+    return (await run(['claude', '--version'])).out.match(/[0-9.]+/)?.[0] || 'unknown';
+  };
 
   /** The physical state folder; refuses a path the agent could have redirected with a symlink. */
   function stateDir(): string {

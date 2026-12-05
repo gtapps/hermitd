@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readSettledConfig } from './config-read';
+import { runningClaudeVersion } from './running-cc';
 import { cmpSemver } from './semver';
 import { expandSessionName } from './tmux';
 import {
@@ -81,10 +82,16 @@ export function hostTarget(projectDir: string): UpdateTarget {
     },
 
     // Claude Code on the host updates separately, so a Claude Code below the minimum stops here.
+    // The resident keeps the Claude Code it started with, even after an update on disk.
     async floorVerdict(floor: string) {
-      const have = (await run(['claude', '--version'])).out.match(/[0-9]+(\.[0-9]+)+/)?.[0] ?? '';
+      const installed = (await run(['claude', '--version'])).out.match(/[0-9]+(\.[0-9]+)+/)?.[0] ?? '';
+      const have = runningClaudeVersion(path.join(projectDir, '.hermit')) ?? installed;
       if (!floor || !have || cmpSemver(have, floor) >= 0) return 'ok';
-      err(`[hermit] Claude Code ${have} is below hermitd's minimum ${floor}: run \`claude update\`, then \`hermitd restart\`; hermit-evolve runs at boot.`);
+      if (installed && cmpSemver(installed, floor) >= 0) {
+        err(`[hermit] The agent is running Claude Code ${have}, below hermitd's minimum ${floor}; ${installed} is installed: run \`hermitd restart\`; hermit-evolve runs at boot.`);
+      } else {
+        err(`[hermit] Claude Code ${have} is below hermitd's minimum ${floor}: run \`claude update\`, then \`hermitd restart\`; hermit-evolve runs at boot.`);
+      }
       return 'block';
     },
 
@@ -113,7 +120,7 @@ export function hostTarget(projectDir: string): UpdateTarget {
     printSummary(o) {
       out();
       out(o.awaitStatus === 'blocked'
-        ? "[hermit] Update blocked: Claude Code is below hermitd's minimum; run `claude update`, then `hermitd restart`."
+        ? "[hermit] Update blocked: the agent's Claude Code is below hermitd's minimum; follow the step above."
         : '[hermit] Update complete.');
       printPluginLines(o.plugins);
       if (o.evolveSent) out('  hermit-evolve auto-started (unattended) — hermit config is upgrading.');
