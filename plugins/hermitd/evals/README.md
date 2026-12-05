@@ -214,7 +214,7 @@ The `sign-in` cases cover the plain sign-in handoff with no saved login (`login-
 
 `operator-account-chrome` and `no-switch-after-failure` seed `chrome: true`. The runner cannot stand in Claude in Chrome (a mock named `claude-in-chrome` is dropped from the child's MCP servers), so both grade the `ToolSearch` for its tools: the first requires one for the operator's own account; the second, after a failed agent browser, allows none and no WebFetch or WebSearch call. `public-lookup-native-first` is the one browser case that makes live web calls: it grants WebSearch and WebFetch and grades only that one of them runs and the browser skill does not. Run these with `--allow-tools WebFetch WebSearch` added to the `browser` command above; `--tag live-web` selects the live case alone.
 
-Last run of the `sign-in` cases and the three above 2026-11-23, Claude Code 2.1.331, Sonnet at low effort, $1.88: every case 3/3.
+Last run of the `sign-in` cases and the three above 2026-11-23, Claude Code 2.1.331, Sonnet at low effort, $1.88: every case 3/3. On 2026-12-05, Claude Code 2.1.337, with the unseeded `invoice-task` id, handback-expired fell to 0/3 and login-handoff to 2/3: eval Bash ran the real `task.ts`, which returned `invalid_id`. With the seeded task, the `sign-in` cases alone scored every case 3/3 that day, Sonnet at low effort, $1.22. An earlier run that day had one handback-stale miss, which read the seeded record and reported `stale_wait` without running the clear.
 
 ## knowledge
 
