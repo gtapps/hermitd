@@ -63,7 +63,9 @@ await target.updateClaudeCode!();
 const fields = await target.historyFields({ plugins: [], anyOk: true, restarted: false, restartRequested: false, awaitStatus: 'ready', awaitReason: '' });
 const blocked = await target.preflight('2.1.337', false);
 process.stdout.write('\\n' + JSON.stringify({ ...fields, blocked }));`);
-      const proc = Bun.spawn({ cmd: [process.execPath, script], cwd: wd.dir, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, stdout: 'pipe', stderr: 'pipe' });
+      // Other files in the same test process set CLAUDE_CONFIG_DIR; the child starts without it.
+      const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, CLAUDE_CONFIG_DIR: undefined };
+      const proc = Bun.spawn({ cmd: [process.execPath, script], cwd: wd.dir, env, stdout: 'pipe', stderr: 'pipe' });
       const [out, errText] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
       await proc.exited;
       const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [];
