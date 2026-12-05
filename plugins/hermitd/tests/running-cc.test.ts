@@ -2,10 +2,9 @@ import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setupWorkdir, writeConfig } from './helpers/workdir';
-import { runningClaudeVersion } from '../scripts/lib/running-cc';
+import { runningClaudeVersion, sessionBehind } from '../scripts/lib/running-cc';
 import { transcriptDirFor } from '../scripts/lib/cc-compat';
 import { claudeCodeVerdict, upgradeStalled } from '../scripts/doctor-check';
-import { hostTarget } from '../scripts/lib/update-target-host';
 
 const SESSION = '91bd22d0-265f-4b33-8750-e4b63e94482c';
 
@@ -42,20 +41,23 @@ describe('runningClaudeVersion', () => {
   });
 });
 
-describe('doctor claude-code verdict', () => {
-  test('running below the minimum fails; the step depends on what is installed', () => {
-    const restart = claudeCodeVerdict('2.1.336', '2.1.337', '2.1.337');
-    expect(restart.status).toBe('fail');
-    expect(restart.detail).toContain('hermitd is not loaded');
-    expect(restart.detail).toContain('`hermitd restart`');
-    expect(restart.detail).not.toContain('update Claude Code');
-    expect(claudeCodeVerdict('2.1.336', '2.1.336', '2.1.337').detail).toContain('update Claude Code, then');
+describe('running-vs-disk comparison', () => {
+  test('a session older than the Claude Code on disk is behind', () => {
+    expect(sessionBehind('2.1.336', '2.1.337')).toBe(true);
+    expect(sessionBehind('2.1.337', '2.1.337')).toBe(false);
+    expect(sessionBehind('2.1.338', '2.1.337')).toBe(false);
+    expect(sessionBehind(null, '2.1.337')).toBe(false);
+    expect(sessionBehind('2.1.336', null)).toBe(false);
+    expect(sessionBehind('unknown', '2.1.337')).toBe(false);
   });
 
-  test('a newer install than the session warns; a current one is ok', () => {
-    expect(claudeCodeVerdict('2.1.337', '2.1.338', '2.1.337').status).toBe('warn');
-    expect(claudeCodeVerdict('2.1.337', '2.1.337', '2.1.337').status).toBe('ok');
-    expect(claudeCodeVerdict(null, '2.1.337', '2.1.337').status).toBe('ok');
+  test('doctor warns on a session behind the disk and says to restart', () => {
+    const behind = claudeCodeVerdict('2.1.336', '2.1.337');
+    expect(behind.status).toBe('warn');
+    expect(behind.detail).toContain('newer than the running session');
+    expect(behind.detail).toContain('`hermitd restart`');
+    expect(claudeCodeVerdict('2.1.337', '2.1.337').status).toBe('ok');
+    expect(claudeCodeVerdict(null, '2.1.337').status).toBe('ok');
   });
 });
 
@@ -72,24 +74,37 @@ describe('doctor stalled upgrade', () => {
   });
 });
 
-describe('host update floor check', () => {
+describe('host update live verdict', () => {
   // `claude --version` answers for the copy on disk; the resident session still runs the older one.
-  test('blocks on the running version even when the installed one meets the minimum', async () => {
+  // A child process, so the stub `claude` on PATH is what the adapter's spawn finds.
+  async function verdict(installed: string, floor: string) {
     const wd = setupWorkdir();
-    const pathBefore = process.env.PATH;
     try {
       writeConfig(wd.dir, { tmux_session_name: 'hermit-test' });
       resident(wd.dir, ['2.1.336']);
       const bin = path.join(wd.dir, '.stub');
       fs.mkdirSync(bin);
-      fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho "2.1.337 (Claude Code)"\n', { mode: 0o755 });
-      process.env.PATH = `${bin}:${pathBefore}`;
-      const target = hostTarget(wd.dir);
-      expect(await target.floorVerdict('2.1.337', false)).toBe('block');
-      expect(await target.floorVerdict('2.1.336', false)).toBe('ok');
+      fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\necho "${installed} (Claude Code)"\n`, { mode: 0o755 });
+      const script = path.join(wd.dir, 'verdict.ts');
+      fs.writeFileSync(script, `import { hostTarget } from ${JSON.stringify(path.resolve(import.meta.dir, '../scripts/lib/update-target-host.ts'))};
+process.stdout.write(await hostTarget(${JSON.stringify(wd.dir)}).liveVerdict(false, async () => ${JSON.stringify(floor)}));`);
+      const proc = Bun.spawn({ cmd: [process.execPath, script], cwd: wd.dir, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, stdout: 'pipe', stderr: 'ignore' });
+      const out = await new Response(proc.stdout).text();
+      await proc.exited;
+      // The adapter prints its own line first; the verdict is the last one.
+      return out.trim().split('\n').pop();
     } finally {
-      process.env.PATH = pathBefore;
       wd.cleanup();
     }
+  }
+
+  test('a session older than the installed Claude Code restarts first, whatever the minimum', async () => {
+    expect(await verdict('2.1.337', '2.1.300')).toBe('restart');
+    expect(await verdict('2.1.337', '')).toBe('restart');
+  });
+
+  test('a current session reloads; an installed Claude Code below the minimum blocks', async () => {
+    expect(await verdict('2.1.336', '2.1.300')).toBe('ok');
+    expect(await verdict('2.1.336', '2.1.337')).toBe('block');
   });
 });

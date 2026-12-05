@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { readTailLines, transcriptDirFor } from './cc-compat';
 import { readRuntimeJson } from './runtime';
 import { findResident } from './session-registry';
+import { cmpSemver } from './semver';
 
 const VERSION = /^\d+\.\d+\.\d+/;
 const TAIL_BYTES = 256 * 1024;
@@ -60,4 +61,10 @@ export function runningClaudeVersion(hermitDir: string): string | null {
 export function installedClaudeVersion(): string | null {
   const r = spawnSync('claude', ['--version'], { encoding: 'utf8', timeout: 10000 });
   return r.status === 0 ? (r.stdout ?? '').match(VERSION)?.[0] ?? null : null;
+}
+
+/** The session runs an older Claude Code than the one on disk, which a restart would load. */
+export function sessionBehind(running: string | null, installed: string | null): boolean {
+  const known = (v: string | null): v is string => !!v && VERSION.test(v);
+  return known(running) && known(installed) && cmpSemver(installed, running) > 0;
 }

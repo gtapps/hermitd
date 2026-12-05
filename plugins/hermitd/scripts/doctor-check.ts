@@ -43,7 +43,7 @@ import { expandSessionName } from './lib/tmux';
 import { auditMessages, isEnglish, readMessagesFile } from './lib/messages';
 import { readJson, writeStdout } from './lib/cli';
 import { cmpSemver } from './lib/semver';
-import { installedClaudeVersion, runningClaudeVersion } from './lib/running-cc';
+import { installedClaudeVersion, runningClaudeVersion, sessionBehind } from './lib/running-cc';
 import { modLoadedForResident, pendingPurpose } from './lib/harness-mod';
 import { secondMostRecentMatch } from './lib/backup';
 import { credproxyDir, proxyAnswers, readProxyInfo } from './lib/credproxy-env';
@@ -609,27 +609,20 @@ function checkVersionCurrency(p: DoctorPaths = PATHS) {
 
 // ----------------- Claude Code -----------------
 
-/** What the running and installed Claude Code mean against core's minimum. Pure for tests. */
-function claudeCodeVerdict(running: string | null, installed: string | null, floor: string) {
+/** The running session's Claude Code against the one on disk, the same comparison the update makes. */
+function claudeCodeVerdict(running: string | null, installed: string | null) {
   const id = 'claude-code';
   if (!running) return { id, status: 'ok', detail: 'No resident session to read the running Claude Code from.' };
-  if (floor && cmpSemver(running, floor) < 0) {
-    const step = installed && cmpSemver(installed, floor) >= 0 ? RESTART_STEP : `update Claude Code, then ${RESTART_STEP}`;
-    return { id, status: 'fail', detail: `The agent runs Claude Code ${running}, below hermitd's minimum ${floor}, so hermitd is not loaded in its session; ${step}.` };
+  if (sessionBehind(running, installed)) {
+    return { id, status: 'warn', detail: `Claude Code on disk (${installed}) is newer than the running session (${running}); restart to load it: ${RESTART_STEP}.` };
   }
-  if (installed && cmpSemver(installed, running) > 0) {
-    return { id, status: 'warn', detail: `Claude Code ${installed} is installed but the agent still runs ${running}; restart to load it: ${RESTART_STEP}.` };
-  }
-  return { id, status: 'ok', detail: `Claude Code ${running}${floor ? ` (hermitd needs ${floor} or newer)` : ''}.` };
+  return { id, status: 'ok', detail: `The running session uses Claude Code ${running}.` };
 }
 
-/** The running resident's Claude Code against the installed one and core's minimum. */
 function checkClaudeCode(p: DoctorPaths = PATHS) {
   try {
     const running = runningClaudeVersion(p.hermitDir);
-    const engines = readJson(path.join(p.pluginRoot, '.claude-plugin', 'plugin.json'))?.engines?.['claude-code'];
-    const floor = typeof engines === 'string' ? engines.replace(/^>=\s*/, '') : '';
-    return claudeCodeVerdict(running, running ? installedClaudeVersion() : null, floor);
+    return claudeCodeVerdict(running, running ? installedClaudeVersion() : null);
   } catch (e: any) {
     return { id: 'claude-code', status: 'warn', detail: `check failed: ${e.message}` };
   }

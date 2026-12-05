@@ -57,16 +57,16 @@ export interface UpdateOutcome {
   anyOk: boolean;
   reloadSent: boolean;
   evolveSent: boolean;
-  /** The Claude Code minimum moved evolve to the boot after a rebuild. */
-  belowFloor: boolean;
+  /** The agent restarted before evolve, which runs at boot. */
+  restartFirst: boolean;
   restarted: boolean;
   /** `blocked`: the Claude Code minimum stopped the update before any restart. */
   awaitStatus: 'ready' | 'timeout' | 'blocked';
   awaitReason: string;
 }
 
-/** What a Claude Code below an updated plugin's minimum means for this agent. */
-export type FloorVerdict = 'ok' | 'block' | 'rebuild';
+/** Whether the live agent can take a reload, needs a restart first, or cannot take the update. */
+export type LiveVerdict = 'ok' | 'block' | 'restart';
 
 export interface UpdateTarget {
   /** History `trigger` and `mode`. */
@@ -99,8 +99,11 @@ export interface UpdateTarget {
   printNotLive?(): void;
   /** True when the update runs from the resident's own session. */
   selfRun?(): Promise<boolean>;
-  /** Decide, and say, what a Claude Code below `floor` (or a held plugin) means here. */
-  floorVerdict(floor: string, held: boolean): Promise<FloorVerdict>;
+  /**
+   * Decide, and say, whether the live agent takes a reload. A session older than the Claude Code
+   * on disk (or a held plugin) restarts first. `floor` reads core's Claude Code minimum.
+   */
+  liveVerdict(held: boolean, floor: () => Promise<string>): Promise<LiveVerdict>;
   /** Tell the operator what to do when the reload did not complete. */
   printReloadFailed(batch: boolean): void;
   /** Work between the evolve wait and the restart; a second wait follows it. */
@@ -389,7 +392,7 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
 
     let reloadSent = false;
     let evolveSent = false;
-    let belowFloor = false;
+    let restartFirst = false;
     let restarted = false;
     let selfRun = false;
     let awaitStatus = 'ready' as UpdateOutcome['awaitStatus'];
@@ -425,7 +428,7 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
 
     const outcome: UpdateOutcome = {
       plugins: pluginOutcomes(rows, rowsAfter, failed, errorsAfter),
-      anyOk, reloadSent, evolveSent, belowFloor, restarted, awaitStatus, awaitReason,
+      anyOk, reloadSent, evolveSent, restartFirst, restarted, awaitStatus, awaitReason,
     };
     const fields = await target.historyFields(outcome);
     try {
@@ -472,16 +475,16 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
       const expectArgs = versionGaps(rowsAfter, stamped).flatMap(pair => ['--expect', pair]);
 
       if (anyOk) {
-        // hermit-evolve stops on a Claude Code below the new core's minimum, so a queued evolve
-        // would never stamp the versions and the wait would time out.
-        const verdict = await target.floorVerdict(await coreCcFloor(), held.length > 0);
+        // A reload into a session older than the Claude Code on disk can drop a plugin that needs
+        // the newer one, leaving no core to run evolve; the restart loads both and evolve runs at boot.
+        const verdict = await target.liveVerdict(held.length > 0, coreCcFloor);
         if (verdict === 'block') {
           awaitStatus = 'blocked';
           awaitReason = 'cc_below_floor';
           return;
         }
-        belowFloor = verdict === 'rebuild';
-        if (!belowFloor) await requestReload(expectArgs);
+        restartFirst = verdict === 'restart';
+        if (!restartFirst) await requestReload(expectArgs);
       }
 
       // Without a version gap this still waits for an evolve turn that stamped the versions earlier.
@@ -489,7 +492,7 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
 
       if (selfRun) {
         out("[hermit] Run from the resident's own session: commands queued for after this turn.");
-        if (reloadSent) {
+        if (reloadSent || restartFirst) {
           const restart = ['--when-quiet', ...(evolveSent ? expectArgs : [])];
           const r = await run(['.hermit/bin/hermitd-run', 'request-restart', '.hermit', ...restart]);
           if (r.out.includes('"status":"requested"')) out('[hermit] A restart follows once the agent is quiet.');
@@ -534,6 +537,13 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
         status = r.status ?? 'unknown';
         reason = (r.reason ?? '') + (r.text ? ` (${r.text})` : '');
       } catch {}
+      if (reason === 'wait_timeout' && reloadStalled(newCore)) {
+        // The older core copy ran the reload and no newer copy confirmed it: the reload dropped the
+        // core, so nothing in the session can run evolve. The restart loads it; evolve runs at boot.
+        out('[hermit] The reload was not confirmed within 5 minutes: restarting the agent; hermit-evolve runs at boot.');
+        restartFirst = true;
+        return;
+      }
       // A wait timeout leaves the batch queued behind the running turn, so evolve is still awaited.
       if (status === 'queued' || status === 'ok' || reason === 'wait_timeout') {
         reloadSent = true;
@@ -542,6 +552,21 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
         err(`[hermit] Warning: /reload-plugins did not complete (${status}${reason ? `: ${reason}` : ''}).`);
         target.printReloadFailed(batch);
       }
+    }
+
+    /** This update's reload batch is still held by the core copy that claimed it before the reload. */
+    function reloadStalled(newCore: string): boolean {
+      if (!newCore) return false;
+      const dir = path.join(target.stateDir(), 'harness-inflight');
+      let names: string[] = [];
+      try { names = fs.readdirSync(dir); } catch { return false; }
+      return names.some(name => {
+        try {
+          const e = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
+          return e?.source === 'update' && e.purpose === 'upgrade' && e.expect_version === newCore
+            && typeof e.claimer_version === 'string' && e.claimer_version !== newCore;
+        } catch { return false; }
+      });
     }
 
     // The rebuilt image's Claude Code meets the held plugins' ranges, so their pins move now.

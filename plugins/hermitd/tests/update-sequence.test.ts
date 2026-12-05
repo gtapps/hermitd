@@ -4,7 +4,7 @@ import path from 'node:path';
 import { setupWorkdir, hermit, write } from './helpers/workdir';
 import {
   runUpdate, versionGaps, pluginOutcomes, classifyPlugins,
-  UpdateExit, type UpdateTarget, type RunResult, type FloorVerdict,
+  UpdateExit, type UpdateTarget, type RunResult, type LiveVerdict,
 } from '../scripts/lib/update-sequence';
 
 // A recording adapter: every command and adapter step lands in `calls`, in order,
@@ -16,7 +16,9 @@ interface Scenario {
   live?: boolean;
   selfRun?: boolean;
   stamped?: string;
-  verdict?: FloorVerdict;
+  verdict?: LiveVerdict;
+  /** The reload batch stays claimed by the older core copy, as when the reload dropped the core. */
+  stalled?: boolean;
   harness?: object;
   await?: object | null;
   failUpdate?: string;
@@ -40,7 +42,11 @@ function recorder(proj: string, s: Scenario = {}) {
     const cmd = argv.join(' ');
     if (cmd === 'claude plugin list --json') return { code: 0, out: list(lists++ === 0 ? '1.2.0' : '1.3.0') };
     if (argv[0] === 'cat') return { code: 0, out: JSON.stringify({ engines: { 'claude-code': '>=2.1.300' } }) };
-    if (argv[1] === 'harness-request') return { code: 0, out: JSON.stringify(s.harness ?? { status: 'ok' }) };
+    if (argv[1] === 'harness-request') {
+      if (s.stalled) fs.mkdirSync(hermit(proj, 'state', 'harness-inflight'), { recursive: true });
+      if (s.stalled) write(hermit(proj, 'state', 'harness-inflight', 'batch.json'), JSON.stringify({ source: 'update', purpose: 'upgrade', expect_version: '1.3.0', claimer_version: '1.2.0' }));
+      return { code: 0, out: JSON.stringify(s.harness ?? { status: 'ok' }) };
+    }
     if (argv[1] === 'await-upgrade') return s.await === null ? { code: 1, out: '' } : { code: 0, out: JSON.stringify(s.await ?? { status: 'ready' }) };
     if (argv[1] === 'request-restart') return { code: 0, out: '{"status":"requested","when":"quiet"}' };
     if (argv[0] === 'bun') return { code: 0, out: '{"summary":"2 added"}\n' };
@@ -69,9 +75,9 @@ function recorder(proj: string, s: Scenario = {}) {
     async live(anyOk) { return s.live ?? (s.docker ? true : anyOk); },
     printNotLive() { calls.push('not-live'); },
     async selfRun() { return s.selfRun ?? false; },
-    async floorVerdict(floor, held) {
-      calls.push(`floor ${floor} held=${held}`);
-      return s.verdict ?? (held ? 'rebuild' : 'ok');
+    async liveVerdict(held, floor) {
+      calls.push(`verdict held=${held} floor=${await floor()}`);
+      return s.verdict ?? (held ? 'restart' : 'ok');
     },
     printReloadFailed() { calls.push('reload-failed'); },
     async bounce() {
@@ -188,7 +194,7 @@ describe('update sequence order (host shape)', () => {
 
   test('a blocking Claude Code minimum: nothing queued or restarted, doctor without --fix', async () => {
     const r = await update({ verdict: 'block' });
-    expect(r.calls).toContain('floor 2.1.300 held=false');
+    expect(r.calls).toContain('verdict held=false floor=2.1.300');
     expect(r.calls.some(x => x.includes('harness-request') || x.includes('await-upgrade') || x.startsWith('bounce'))).toBe(false);
     expect(r.calls.filter(x => x.startsWith('doctor'))).toEqual(['doctor doctor marker=false']);
     expect(r.history).toMatchObject({ restarted: false, await: 'blocked' });
@@ -200,6 +206,27 @@ describe('update sequence order (host shape)', () => {
     expect(awaits(r.calls)).toEqual(['.hermit/bin/hermitd-watchdog await-upgrade']);
     expect(r.history).toMatchObject({ reload_plugins_sent: false, evolve_sent: false });
     expect(r.calls.filter(x => x.startsWith('bounce'))).toHaveLength(1);
+  });
+
+  test('a session behind its Claude Code restarts first: no reload, no evolve wait, one bounce', async () => {
+    const r = await update({ verdict: 'restart' });
+    expect(r.calls.some(x => x.includes('harness-request'))).toBe(false);
+    expect(awaits(r.calls)).toEqual(['.hermit/bin/hermitd-watchdog await-upgrade']);
+    expect(r.calls.filter(x => x.startsWith('bounce'))).toHaveLength(1);
+    expect(r.history).toMatchObject({ reload_plugins_sent: false, evolve_sent: false, restarted: true });
+  });
+
+  test('a reload still claimed by the older core after the wait restarts instead of waiting for evolve', async () => {
+    const r = await update({ harness: { status: 'unknown', reason: 'wait_timeout' }, stalled: true });
+    expect(awaits(r.calls)).toEqual(['.hermit/bin/hermitd-watchdog await-upgrade']);
+    expect(r.calls.filter(x => x.startsWith('bounce'))).toHaveLength(1);
+    expect(r.history).toMatchObject({ reload_plugins_sent: false, evolve_sent: false, restarted: true });
+  });
+
+  test('a reload still queued behind a busy turn keeps the evolve wait', async () => {
+    const r = await update({ harness: { status: 'unknown', reason: 'wait_timeout' } });
+    expect(awaits(r.calls)).toEqual(['.hermit/bin/hermitd-watchdog await-upgrade --expect hermitd=1.3.0']);
+    expect(r.history).toMatchObject({ reload_plugins_sent: true, evolve_sent: true });
   });
 
   test('a wait timeout skips the bounce but still runs doctor and writes history', async () => {
@@ -262,12 +289,20 @@ describe('update sequence order (Docker shape)', () => {
   test('a held plugin rebuilds first: no reload, its pin moves on the rebuilt image before the bounce', async () => {
     const r = await update({ docker: true, held: 'hermitd@hermitd' });
     const c = r.calls;
-    expect(c).toContain('floor 2.1.300 held=true');
+    expect(c).toContain('verdict held=true floor=2.1.300');
     expect(c.some(x => x.includes('harness-request'))).toBe(false);
     expect(idx(c, 'before-bounce')).toBeLessThan(idx(c, 'update-held hermitd@hermitd'));
     expect(idx(c, 'update-held hermitd@hermitd')).toBeLessThan(idx(c, '.hermit/bin/hermitd-watchdog'));
     expect(awaits(c)).toEqual(['.hermit/bin/hermitd-watchdog await-upgrade']);
     expect(c.filter(x => x.startsWith('bounce'))).toHaveLength(1);
+  });
+
+  test('an unconfirmed reload rebuilds and restarts: approve and build, one wait, one bounce', async () => {
+    const r = await update({ docker: true, harness: { status: 'unknown', reason: 'wait_timeout' }, stalled: true });
+    const c = r.calls;
+    expect(awaits(c)).toEqual(['.hermit/bin/hermitd-watchdog await-upgrade']);
+    expect(idx(c, 'before-bounce')).toBeLessThan(idx(c, '.hermit/bin/hermitd-watchdog'));
+    expect(c.filter(x => x.startsWith('bounce'))).toEqual(['bounce marker=true']);
   });
 
   test('a blocked Claude Code minimum stops before approve, build and bounce', async () => {
@@ -307,7 +342,7 @@ const target = {
   printPlan() {}, updatePlugin: async () => 'ok', stateDir: () => proj + '/.hermit/state',
   stampMarker() { fs.mkdirSync(proj + '/.hermit/state', { recursive: true }); fs.writeFileSync(proj + '/.hermit/state/update-in-progress.json', '{}'); },
   clearMarker() { fs.rmSync(proj + '/.hermit/state/update-in-progress.json', { force: true }); },
-  live: async () => true, floorVerdict: async () => 'ok', printReloadFailed() {},
+  live: async () => true, liveVerdict: async () => 'ok', printReloadFailed() {},
   bounce: async () => { fs.writeFileSync(proj + '/bounced', ''); return true; },
   doctor: async () => {}, historyFields: async () => ({}), printSummary() {}, installHostCli: async () => {},
 };

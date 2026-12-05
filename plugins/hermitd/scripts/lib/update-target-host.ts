@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readSettledConfig } from './config-read';
-import { runningClaudeVersion } from './running-cc';
+import { runningClaudeVersion, sessionBehind } from './running-cc';
 import { cmpSemver } from './semver';
 import { expandSessionName } from './tmux';
 import {
@@ -81,18 +81,19 @@ export function hostTarget(projectDir: string): UpdateTarget {
       return (await run(['tmux', 'display-message', '-p', '#S'])).out.trim() === session;
     },
 
-    // Claude Code on the host updates separately, so a Claude Code below the minimum stops here.
-    // The resident keeps the Claude Code it started with, even after an update on disk.
-    async floorVerdict(floor: string) {
+    // Claude Code on the host updates separately, so an installed Claude Code below the minimum
+    // stops here; a resident older than the installed one restarts to load it.
+    async liveVerdict(_held: boolean, floor: () => Promise<string>) {
       const installed = (await run(['claude', '--version'])).out.match(/[0-9]+(\.[0-9]+)+/)?.[0] ?? '';
-      const have = runningClaudeVersion(path.join(projectDir, '.hermit')) ?? installed;
-      if (!floor || !have || cmpSemver(have, floor) >= 0) return 'ok';
-      if (installed && cmpSemver(installed, floor) >= 0) {
-        err(`[hermit] The agent is running Claude Code ${have}, below hermitd's minimum ${floor}; ${installed} is installed: run \`hermitd restart\`; hermit-evolve runs at boot.`);
-      } else {
-        err(`[hermit] Claude Code ${have} is below hermitd's minimum ${floor}: run \`claude update\`, then \`hermitd restart\`; hermit-evolve runs at boot.`);
+      const min = await floor();
+      if (min && installed && cmpSemver(installed, min) < 0) {
+        err(`[hermit] Claude Code ${installed} is below hermitd's minimum ${min}: run \`claude update\`, then \`hermitd restart\`; hermit-evolve runs at boot.`);
+        return 'block';
       }
-      return 'block';
+      const running = runningClaudeVersion(path.join(projectDir, '.hermit'));
+      if (!sessionBehind(running, installed)) return 'ok';
+      out(`[hermit] The agent runs Claude Code ${running}, older than the installed ${installed}: restarting first; hermit-evolve runs at boot.`);
+      return 'restart';
     },
 
     printReloadFailed(batch: boolean) {
@@ -120,10 +121,11 @@ export function hostTarget(projectDir: string): UpdateTarget {
     printSummary(o) {
       out();
       out(o.awaitStatus === 'blocked'
-        ? "[hermit] Update blocked: the agent's Claude Code is below hermitd's minimum; follow the step above."
+        ? "[hermit] Update blocked: Claude Code is below hermitd's minimum; run `claude update`, then `hermitd restart`."
         : '[hermit] Update complete.');
       printPluginLines(o.plugins);
       if (o.evolveSent) out('  hermit-evolve auto-started (unattended) — hermit config is upgrading.');
+      if (o.restartFirst && o.restarted) out('  The agent restarted to load the new plugins; hermit-evolve runs at boot.');
     },
 
     async installHostCli() {

@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readJson } from './cli';
-import { cmpSemver } from './semver';
+import { sessionBehind } from './running-cc';
 import { reportHostCliInstall } from './update-target-host';
 import {
   UpdateExit, out, err, printPluginLines, spawnCommand,
@@ -30,6 +30,8 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
   // The approved Docker files; empty until approval, when compose-files.ts finds the applied set.
   let filesSet = '';
   let ccBefore = 'unknown';
+  // The Claude Code on disk in the container, which a new process (and a restart) starts with.
+  let ccInstalled = 'unknown';
   let ccLatest = 'unknown';
   let ccAfter = '';
   // Set when the image is rebuilt.
@@ -44,6 +46,7 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
     projectDir, { stdin: 'inherit', stdout: 'inherit', stderr: 'inherit' });
   const hostCli = (args: string[], opts?: RunOptions) =>
     spawnCommand(['bun', path.join(HOST_SCRIPTS, 'hermitd-cli.ts'), ...args], projectDir, opts);
+  const installedCc = async () => (await run(['claude', '--version'])).out.match(/[0-9.]+/)?.[0] || 'unknown';
   // The resident session's version: Claude Code can update itself inside the container
   // after the session starts, so a new `claude --version` can be newer than the session.
   const runningCc = async () => {
@@ -59,7 +62,7 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
       const own = (await run([`/proc/${pid}/exe`, '--version'])).out;
       if (/\(Claude Code\)/.test(own)) return own.match(/[0-9.]+/)?.[0] || 'unknown';
     }
-    return (await run(['claude', '--version'])).out.match(/[0-9.]+/)?.[0] || 'unknown';
+    return installedCc();
   };
 
   /** The physical state folder; refuses a path the agent could have redirected with a symlink. */
@@ -86,11 +89,13 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
     run,
 
     async prepare(list: unknown[]) {
-      const [running, latest] = await Promise.all([
+      const [running, installed, latest] = await Promise.all([
         runningCc(),
+        installedCc(),
         pluginsOnly ? null : run(['npm', 'view', '@anthropic-ai/claude-code', 'version']),
       ]);
       ccBefore = running;
+      ccInstalled = installed;
       if (latest) ccLatest = latest.code === 0 ? latest.out.trim() : 'unknown';
       countBefore = list.length;
     },
@@ -134,16 +139,18 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
     // The container was checked running before the update started.
     live: async () => true,
 
-    // An image rebuild brings the newer Claude Code, so evolve moves to that boot.
-    async floorVerdict(floor: string, held: boolean) {
-      const below = floor !== '' && ccBefore !== 'unknown' && cmpSemver(ccBefore, floor) < 0;
-      if (!held && !below) return 'ok';
+    // An image rebuild brings the newer Claude Code, so evolve moves to that boot. A reload whose
+    // core needs a newer Claude Code than the image has fails unconfirmed and restarts the same way.
+    async liveVerdict(held: boolean) {
+      const behind = sessionBehind(ccBefore, ccInstalled);
+      if (!held && !behind) return 'ok';
+      const why = held ? "is below an updated plugin's minimum" : `is older than the ${ccInstalled} on disk`;
       if (pluginsOnly) {
-        err(`[hermit] Claude Code ${ccBefore} is below an updated plugin's minimum; rerun \`hermitd update\` without --plugins-only to rebuild the image.`);
+        err(`[hermit] The agent's Claude Code ${ccBefore} ${why}; rerun \`hermitd update\` without --plugins-only to rebuild the image.`);
         return 'block';
       }
-      out(`[hermit] Claude Code ${ccBefore} is below an updated plugin's minimum: rebuilding first; hermit-evolve runs at boot.`);
-      return 'rebuild';
+      out(`[hermit] The agent's Claude Code ${ccBefore} ${why}: rebuilding and restarting first; hermit-evolve runs at boot.`);
+      return 'restart';
     },
 
     printReloadFailed(batch: boolean) {
@@ -202,13 +209,13 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
     printSummary(o) {
       out();
       if (o.awaitStatus === 'timeout') out('[hermit] Update paused; no restart performed.');
-      else if (o.awaitStatus === 'blocked') out(`[hermit] Update blocked: Claude Code ${ccBefore} is below an updated plugin's minimum; rerun \`hermitd update\` without --plugins-only.`);
+      else if (o.awaitStatus === 'blocked') out(`[hermit] Update blocked: the agent's Claude Code ${ccBefore} needs an image rebuild; rerun \`hermitd update\` without --plugins-only.`);
       else out('[hermit] Update complete.');
       if (!pluginsOnly) out(`  Claude Code: ${ccBefore} → ${ccAfter}`);
       if (!ccOnly && o.plugins.length > 0) printPluginLines(o.plugins);
       if (!ccOnly && o.awaitStatus !== 'blocked') {
         if (o.reloadSent) out('  /reload-plugins sent — plugin updates active in the running session.');
-        else if (o.belowFloor) out('  Plugin updates load at boot on the rebuilt image, and hermit-evolve runs there.');
+        else if (o.restartFirst) out(`  Plugin updates load at boot ${pluginsOnly ? 'after the restart' : 'on the rebuilt image'}, and hermit-evolve runs there.`);
         else if (!o.restarted && o.anyOk) out('  /reload-plugins not sent — attach and run it manually: hermitd attach');
         if (o.evolveSent) out('  hermit-evolve started (unattended).');
       }
