@@ -101,7 +101,12 @@ export async function relayElicitation(dir: string, store: ElicitationStore, pay
   const message = payload.message;
   if (typeof server !== 'string' || typeof message !== 'string') return;
   const prefix = 'mcp__' + server.replace(/[^A-Za-z0-9_-]/g, '_') + '__';
-  const calls = store.calls().filter(({ call }) => call.tool.startsWith(prefix));
+  const forServer = store.calls().filter(({ call }) => call.tool.startsWith(prefix));
+  // A call denied by the operator, a relayed prompt, PermissionRequest or another
+  // PreToolUse hook fires nothing after PreToolUse, and calls to one server run
+  // one at a time, so the newest call wins over any older record.
+  const newest = Math.max(...forServer.map(({ call }) => call.at));
+  const calls = forServer.filter(({ call }) => call.at === newest);
   if (calls.length > 1) return action('cancel');
 
   const url = typeof payload.url === 'string' ? URL.parse(payload.url) : null;

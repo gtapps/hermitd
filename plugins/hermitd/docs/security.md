@@ -241,7 +241,7 @@ Configured chat commands are restricted to controllers; other admitted senders r
 
 ### MCP elicitation
 
-The managed resident cancels MCP elicitation dialogs. For a supported form tied to one in-flight call, a task decision goes to the requester in personal mode or to admitted senders in the admin chat in team mode. At the terminal, the operator can use `task answer --local`. An unattended call with a supported form goes to the admin chat as an admin decision. Use `task answer` to submit field values or decline. The answer is consumed once, within ten minutes, when the same server and tool ask the same question with the same arguments and form schema.
+The managed resident cancels MCP elicitation dialogs. For a supported form tied to one in-flight call, a task decision goes to the requester in personal mode or to admitted senders in the admin chat in team mode. At the terminal, the operator can use `task answer --local`. An unattended call with a supported form goes to the admin chat as an admin decision. Use `task answer` to submit field values or decline. The answer is consumed once, within ten minutes, when the same server and tool ask the same question with the same arguments and form schema. A "no" to the approval prompt of a tool that needs one reaches the server as cancel, not decline, because the blocked retry never asks again.
 
 Public HTTPS sign-in links go only to the configured admin chat and are omitted from model context and the channel log. If the link cannot be delivered there, an admin must act at the agent's terminal. A request without an in-flight call can trigger one admin notice per server per resident boot.
 

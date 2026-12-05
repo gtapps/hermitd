@@ -113,21 +113,49 @@ test('one saved answer applies only to identical arguments and is consumed once'
   expect(await run('Elicitation', formPayload)).toEqual({ hookEventName: 'Elicitation', action: 'decline' });
 });
 
-test('two calls cancel without attaching a question, and denial clears the denied call', async () => {
+test('calls recorded in the same instant cancel without attaching a question, and denial clears the denied call', async () => {
   const { dir, run } = hookFixture();
+  const store = new ElicitationStore(dir, 'boot', 1_000);
+  store.record('tool-1', 'test_server', tool, toolPayload.tool_input);
+  store.record('tool-2', 'test_server', tool, toolPayload.tool_input);
   const second = { ...toolPayload, tool_use_id: 'tool-2' };
-  const store = new ElicitationStore(dir, 'boot');
-  await run('PreToolUse', toolPayload);
-  await run('PreToolUse', second);
-  expect(await run('Elicitation', formPayload)).toEqual(cancel);
-  expect(store.calls()).toHaveLength(2);
-  expect(store.calls().every(({ call }) => !call.pending)).toBe(true);
+  const now = new ElicitationStore(dir, 'boot', 1_000);
+  expect(await relayElicitation(dir, now, formPayload)).toEqual({ hookSpecificOutput: cancel });
+  expect(now.calls().every(({ call }) => !call.pending)).toBe(true);
   expect(await run('PermissionDenied', second)).toBeUndefined();
   expect(store.calls()).toHaveLength(1);
-  expect(await run('Elicitation', formPayload)).toEqual(cancel);
-  expect((await run('PostToolUse', toolPayload)).additionalContext).toContain(formPayload.message);
-  expect(store.calls()).toEqual([]);
+  expect(await relayElicitation(dir, now, formPayload)).toEqual({ hookSpecificOutput: cancel });
+  expect(now.calls()[0].call.pending).toMatchObject({ mode: 'form', message: formPayload.message });
 });
+
+// Each route fires nothing after PreToolUse (live probe on 2.1.337), so its record
+// stays until a newer call to the same server takes over.
+for (const [route, approvals, stale] of [
+  ['terminal No', 'personal', { tool_input: { destination: 'denied' } }],
+  ['chat-relayed deny', 'personal', { tool_input: { destination: 'denied' } }],
+  ['team PermissionRequest decline', 'team', { tool_input: { destination: 'denied' } }],
+  ['another PreToolUse deny', 'personal', { tool_name: 'mcp__test_server__complete_authentication', tool_input: {} }],
+] as const) {
+  test(`a stale record from a ${route} gives way to the newer call on the same server`, async () => {
+    const { dir, run } = hookFixture(approvals);
+    new ElicitationStore(dir, 'boot', Date.now() - 60_000).record('denied', 'test_server', stale.tool_name ?? tool, stale.tool_input);
+    await run('PreToolUse', toolPayload);
+    const store = new ElicitationStore(dir, 'boot');
+    expect(store.calls()).toHaveLength(2);
+    expect(await run('Elicitation', formPayload)).toEqual(cancel);
+    const pending = store.calls().filter(({ call }) => call.pending);
+    expect(pending).toHaveLength(1);
+    const fresh = pending[0];
+    expect(fresh.call.at).toBe(Math.max(...store.calls().map(({ call }) => call.at)));
+    const context = (await run('PostToolUse', toolPayload)).additionalContext;
+    expect(context).toContain(formPayload.message);
+    expect(context).toContain('task open');
+    const key = elicitationKey(fresh.call, formPayload.mcp_server_name, formPayload.message, schema);
+    armAnswer(dir, key, { confirm: true });
+    await run('PreToolUse', toolPayload);
+    expect(await run('Elicitation', formPayload)).toEqual({ hookEventName: 'Elicitation', action: 'accept', content: { confirm: true } });
+  });
+}
 
 test('post and failure hooks relay through the personal or team decision destination', async () => {
   for (const [mode, authority, chat, requester] of [
