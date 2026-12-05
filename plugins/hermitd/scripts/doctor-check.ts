@@ -25,7 +25,7 @@ import { claudeStateFile } from './lib/setup-token';
 import { readRuntimeJson } from './lib/runtime';
 import { overlayHooks } from './lib/settings/overlay-hooks';
 import { getEnabledChannels, isDict } from './lib/channel-config';
-import { readApprovalNote } from './lib/approval';
+import { APPLY_APPROVED, deploymentState, readApprovalNote } from './lib/approval';
 import { expectedAllowlist } from './render-security-overlay';
 import { browserDeployment, browserEnabled, browserHostPlatform, browserHostPrerequisite, browserImageProbe, browserRuntimeMode, type BrowserPrerequisiteOptions } from './lib/browser-runtime';
 import { readiness, type ReadinessOptions } from './lib/transcription';
@@ -545,10 +545,7 @@ function checkVersionCurrency(p: DoctorPaths = PATHS) {
 
     const stamp = readSettledConfig(p.hermitDir)._hermit_versions?.hermitd ?? '0.0.0';
     const relation = cmpSemver(installedVersion, stamp);
-    const markerPath = path.join(p.stateDir, 'update-in-progress.json');
-    const marker = readJson(markerPath);
-    const age = Date.now() - Date.parse(marker?.at);
-    const markerState = fs.existsSync(markerPath) ? (age >= 0 && age < 60 * 60 * 1000 ? 'fresh' : 'stale') : 'none';
+    const markerState = updateMarkerState(p.stateDir);
     const versions = `installed ${installedVersion}, applied stamp ${stamp}; update marker ${markerState}`;
     const row = { id: 'version-currency', installed_version: installedVersion };
     if (relation > 0) {
@@ -670,8 +667,6 @@ function checkDockerSecurity(p: DoctorPaths = PATHS, proxyMount = credproxyDir()
         drift = 'LAN containment is on in config but not applied yet; run `hermitd restart` on the host';
       } else if (net?.enabled && note.security !== 'rendered') {
         drift = `the host did not render the netguard rules (${note.security}); run \`hermitd setup docker-security\` on the host`;
-      } else if (note.deployed !== note.approved) {
-        drift = 'approved Docker changes are not running yet; run `hermitd restart` on the host to apply them';
       }
     }
     // The credential proxy's host list and address come from its read-only mount (container only).
@@ -789,13 +784,30 @@ function checkDockerSecurity(p: DoctorPaths = PATHS, proxyMount = credproxyDir()
   }
 }
 
-// A host lifecycle command that stopped with no terminal to ask leaves the change pending;
-// this is the catch-up when its chat notice did not reach the operator.
+/** A fresh marker is under an hour old; a future-dated or unparseable one is stale. */
+function updateMarkerState(stateDir: string): 'fresh' | 'stale' | 'none' {
+  const markerPath = path.join(stateDir, 'update-in-progress.json');
+  if (!fs.existsSync(markerPath)) return 'none';
+  const age = Date.now() - Date.parse(readJson(markerPath)?.at);
+  return age >= 0 && age < 60 * 60 * 1000 ? 'fresh' : 'stale';
+}
+
+// A host lifecycle command that stopped with no terminal to ask, or an operator who answered N,
+// leaves the change pending; this is the catch-up when no chat notice reached the operator.
+// An approved set that has not started is reported for every agent, posture or not.
 function checkDockerApproval(p: DoctorPaths = PATHS) {
-  const note = readApprovalNote(path.join(p.hermitDir, '..'));
-  return note?.status === 'pending'
-    ? { id: 'docker-approval', status: 'warn', detail: 'A Docker change is waiting for your approval. Run `hermitd approve` in a terminal on the host.' }
-    : { id: 'docker-approval', status: 'ok', detail: 'no Docker change waiting for approval' };
+  const id = 'docker-approval';
+  switch (deploymentState(path.join(p.hermitDir, '..'))) {
+    case 'approval_required':
+      return { id, status: 'warn', detail: 'A Docker change is waiting for your approval. Run `hermitd approve` in a terminal on the host.' };
+    case 'approved_not_deployed':
+      // An update approves before it restarts, so its own window is not drift.
+      return updateMarkerState(p.stateDir) === 'fresh'
+        ? { id, status: 'ok', detail: 'update in progress' }
+        : { id, status: 'warn', detail: 'Approved Docker changes have not started yet. ' + APPLY_APPROVED };
+    default:
+      return { id, status: 'ok', detail: 'no Docker change waiting for approval' };
+  }
 }
 
 // Seeded `ask` rules are inert under bypassPermissions: Claude Code consults no

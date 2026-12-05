@@ -34,13 +34,8 @@ describe('docker-security from the host note', () => {
     }
   });
 
-  test('approved rules that are not running yet warn and name hermitd restart, in any mode', () => {
-    for (const mode of ['enforce', 'log-only']) {
-      const r = scenario(mode, { ...RUNNING, approved: 'set-b' });
-      expect(r.status).toBe('warn');
-      expect(r.detail).toContain('not running yet');
-      expect(r.detail).toContain('hermitd restart');
-    }
+  test('an approved set that has not started is left to docker-approval, in any mode', () => {
+    for (const mode of ['enforce', 'log-only']) expect(scenario(mode, { ...RUNNING, approved: 'set-b' }).status).toBe('ok');
   });
 
   test('containment turned on after the last approval says it is not applied yet, not to re-run the wizard', () => {
@@ -79,6 +74,27 @@ describe('docker-approval', () => {
     expect(checkDockerApproval(paths).status).toBe('ok');
     fs.writeFileSync(path.join(dir, '.hermit', 'state', 'docker-approval.json'), JSON.stringify({ status: 'pending', at: 'x', changed: ['a'], candidate: 'c', notified: true }));
     expect(checkDockerApproval(paths)).toMatchObject({ status: 'warn', detail: expect.stringContaining('`hermitd approve`') });
+  });
+
+  test('an approved set that has not started warns without a posture, except while an update runs', () => {
+    const dir = freshDir();
+    const state = path.join(dir, '.hermit', 'state');
+    fs.mkdirSync(state, { recursive: true });
+    fs.writeFileSync(path.join(dir, '.hermit', 'config.json'), '{}');
+    const paths = resolvePaths(path.join(dir, '.hermit'), PLUGIN_ROOT);
+    fs.writeFileSync(path.join(state, 'docker-approval.json'), JSON.stringify({ ...RUNNING, approved: 'set-b' }));
+    const warn = checkDockerApproval(paths);
+    expect(warn.status).toBe('warn');
+    expect(warn.detail).toContain('have not started yet');
+    expect(warn.detail).toContain('`hermitd restart --build`');
+    expect(warn.detail).toContain('`hermitd start --build`');
+    const marker = path.join(state, 'update-in-progress.json');
+    fs.writeFileSync(marker, JSON.stringify({ at: new Date().toISOString() }));
+    expect(checkDockerApproval(paths)).toEqual({ id: 'docker-approval', status: 'ok', detail: 'update in progress' });
+    fs.writeFileSync(marker, JSON.stringify({ at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString() }));
+    expect(checkDockerApproval(paths).status).toBe('warn');
+    fs.writeFileSync(path.join(state, 'docker-approval.json'), JSON.stringify(RUNNING));
+    expect(checkDockerApproval(paths).status).toBe('ok');
   });
 });
 
