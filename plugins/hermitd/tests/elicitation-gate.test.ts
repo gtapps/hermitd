@@ -147,6 +147,7 @@ test('post and failure hooks relay through the personal or team decision destina
     expect(contexts[0]).toContain(`--requester '${requester}' --conversation '${chat}'`);
     expect(contexts[0]).toContain(`"authority":"${authority}"`);
     expect(contexts[0]).toContain('"resume":"elicit:');
+    expect(contexts[0]).toMatch(/--dedupe-key 'elicit:[0-9a-f]{64}'/);
     expect(contexts[0]).toContain('"options":["yes","no"]');
     expect(contexts[0]).toContain('Never send a password or key');
     expect(contexts[0]).toContain(formPayload.message);
@@ -212,7 +213,8 @@ test('private and non-HTTPS links, missing target and failed sends use the termi
   };
   for (const url of ['http://auth.example.com/a', 'https://localhost./a', 'https://127.1/a',
     'https://10.2.3.4/a', 'https://172.31.0.1/a', 'https://192.168.3.4/a', 'https://169.254.1.1/a',
-    'https://[fe80::1]/a', 'https://[::ffff:7f00:1]/a', 'https://[fd00::1]/a']) await request(url);
+    'https://[fe80::1]/a', 'https://[::ffff:7f00:1]/a', 'https://[fd00::1]/a',
+    'https://[2002:c0a8:301::1]/a', 'https://[2001:0:4136:e378:8000:63bf:3f57:fdf2]/a', 'https://[2001::1]/a']) await request(url);
   expect(attempts).toBe(0);
   await request(publicUrl);
   expect(attempts).toBe(1);

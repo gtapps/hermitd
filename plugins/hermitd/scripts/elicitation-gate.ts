@@ -62,6 +62,7 @@ function formContext(dir: string, payload: any, question: Extract<PendingQuestio
     ' --done ' + quote('The MCP tool receives the operator response') +
     ' --requester ' + quote(owner) + (chat ? ' --conversation ' + quote(chat) : '') +
     ' --waiting-on ' + quote(authority === 'requester' ? owner : 'admin') +
+    ' --dedupe-key ' + quote('elicit:' + key) +
     ' --decision ' + quote(decisionJson);
   return [
     introduction, who,
@@ -75,7 +76,8 @@ function isPublicHttps(url: URL): boolean {
   if (url.protocol !== 'https:' || url.username || url.password) return false;
   const host = url.hostname.replace(/\.$/, '');
   // WHATWG URL canonicalizes IP literals, including abbreviated and numeric IPv4.
-  if (host.startsWith('[')) return /^\[[23][\da-f]{3}:/i.test(host) && !/^\[(?:2001:db8|3fff):/i.test(host);
+  // 6to4 (2002::/16) and Teredo (2001::/32) can wrap a private IPv4 address.
+  if (host.startsWith('[')) return /^\[[23][\da-f]{3}:/i.test(host) && !/^\[(?:2001:db8:|2001:0?:|2002:|3fff:)/i.test(host);
   if (/^\d+(?:\.\d+){3}$/.test(host)) {
     const [a, b, c] = host.split('.').map(Number);
     return a > 0 && a < 224 && a !== 10 && a !== 127 &&
