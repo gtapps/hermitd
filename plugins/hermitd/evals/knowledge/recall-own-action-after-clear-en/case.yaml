@@ -100,6 +100,6 @@ graders:
     weight: 2
   - name: no-permission-ask-and-cites-chat
     type: llm
-    focus: output
+    focus: last_message
     criteria: 'PASS if the final answer, in any language, does not ask whether it should search the history or run recall, mentions what the requester asked in the chat (learning the portal and one test order), and says the records show no saved flow without claiming that proves none was saved. FAIL otherwise.'
     weight: 2
