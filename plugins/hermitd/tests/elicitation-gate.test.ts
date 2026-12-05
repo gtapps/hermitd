@@ -201,6 +201,18 @@ test('terminal, wake and unsupported forms give the appropriate answer path', as
   expect(unsupported).not.toContain('task open');
 });
 
+test('a form too large for hook context sends the admin to the terminal', async () => {
+  const { run } = hookFixture();
+  const large = { type: 'object', properties: { confirm: { type: 'boolean', description: 'x'.repeat(9000) } }, required: ['confirm'] };
+  await run('PreToolUse', toolPayload);
+  await run('Elicitation', { ...formPayload, requested_schema: large });
+  const context = (await run('PostToolUse', toolPayload)).additionalContext;
+  expect(context).toContain(formPayload.message);
+  expect(context).toContain("An admin must act at the agent's terminal.");
+  expect(context).not.toContain('task open');
+  expect(context.length).toBeLessThan(1000);
+});
+
 test('sign-in sends the link only to the explicit sensitive maintainer target and never in hook context', async () => {
   const { dir, run } = hookFixture();
   const url = 'https://auth.example.com/sign-in?flow=confidential';
@@ -219,7 +231,7 @@ test('sign-in sends the link only to the explicit sensitive maintainer target an
       config: { channels: { discord: { maintainer_channel_id: 'maintainer' } } } },
   });
   const sent = requests[0].text;
-  for (const text of ['test.server', 'auth.example.com', 'Sign into the service', url, 'Reply done']) expect(sent).toContain(text);
+  for (const text of ['test.server', 'auth.example.com', 'Sign into the service', url, 'Reply here once you have signed in']) expect(sent).toContain(text);
   const context = (await run('PostToolUseFailure', toolPayload)).additionalContext;
   expect(context).toContain('auth.example.com');
   expect(context).toContain('sent to the admin chat');

@@ -82,6 +82,8 @@ const PT_TEXT: Record<MessageKey, string> = {
   watchdog_api_unavailable: 'O seu agente está afetado por uma interrupção temporária do serviço da Claude ({time}). Vai retomar sozinho. {url}',
   docker_approval_pending: 'Uma alteração ao modo como o seu agente corre no Docker aguarda a sua aprovação e não foi aplicada. Execute {approve} num terminal na máquina onde o agente corre.',
   shutdown_in_progress: 'A desligar — volto assim que o reinício terminar.',
+  elicitation_background_input: 'O servidor MCP {server} pediu dados para uma tarefa em segundo plano: "{message}". Reinicie a tarefa para continuar.',
+  elicitation_sign_in: 'O servidor MCP {server} pede início de sessão em {host}: "{message}"\n{url}\nResponda aqui depois de iniciar sessão.',
   owned_chat_thread_unreachable: '(o tópico original já não está acessível)',
 };
 

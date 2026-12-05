@@ -116,6 +116,10 @@ export const EN = {
   // Deterministic shutdown gate (lib/prompt-stages/shutdown-gate.ts)
   shutdown_in_progress: "Shutting down — I'll be back once the restart completes.",
 
+  // MCP elicitation relay (elicitation-gate.ts)
+  elicitation_background_input: 'MCP server {server} requested input for a background job: "{message}". Restart the job to continue.',
+  elicitation_sign_in: 'MCP server {server} requests sign-in at {host}: "{message}"\n{url}\nReply here once you have signed in.',
+
   // Owned-chat parent fallback (lib/channel-send.ts)
   owned_chat_thread_unreachable: '(the original thread is no longer reachable)',
 } as const;
@@ -164,6 +168,8 @@ export const NOTES: Partial<Record<MessageKey, string>> = {
   watchdog_orphan: '{command} is a shell command.',
   watchdog_restart_dropped: '{command} is a slash command the operator types; do not translate it.',
   docker_approval_pending: '{approve} is a shell command.',
+  elicitation_background_input: '{server} is an MCP server name; do not translate it. {message} is the server\'s own text.',
+  elicitation_sign_in: '{server} is an MCP server name and {url} is a sign-in link; do not translate either. {host} is the link\'s host name. {message} is the server\'s own text.',
 };
 
 /** Values for placeholders that are never translated: commands, URLs, keywords. */

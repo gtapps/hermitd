@@ -6,6 +6,7 @@ import { normalizeForm, quickOptions, type ElicitationContent } from './lib/elic
 import { consumeAnswer, ElicitationStore, elicitationKey, type PendingQuestion } from './lib/elicitation-store';
 import { runHook } from './lib/hook-input';
 import { readBootId } from './lib/routines/registry';
+import { loadMessages } from './lib/messages';
 import { clip, safeForLLM } from './lib/sanitize';
 import type { Decision } from './lib/tasks';
 import { residentMarker } from './model-switch-gate';
@@ -13,6 +14,9 @@ import { resolveMaintainerTarget } from './resolve-outbound-channel';
 import { turnConversation } from './settings-gate';
 
 const TERMINAL = "An admin must act at the agent's terminal.";
+const UNRELAYABLE = `This form cannot be relayed. ${TERMINAL}`;
+// Claude Code caps hook additionalContext at 10,000 characters; stay well below it.
+const CONTEXT_BUDGET = 8000;
 
 const output = (hookEventName: string, fields: Record<string, unknown>) => ({
   hookSpecificOutput: { hookEventName, ...fields },
@@ -25,7 +29,7 @@ function formContext(dir: string, payload: any, question: Extract<PendingQuestio
   const { server, key, message, schema } = question;
   const introduction = `MCP server ${safeForLLM(server)} requested input: "${safeForLLM(clip(message, 500))}".`;
   const form = normalizeForm(schema);
-  if (form === 'unsupported') return `${introduction} This form cannot be relayed. ${TERMINAL}`;
+  if (form === 'unsupported') return `${introduction} ${UNRELAYABLE}`;
 
   const config = readSettledConfig(dir);
   const origin = turnConversation(payload);
@@ -64,12 +68,13 @@ function formContext(dir: string, payload: any, question: Extract<PendingQuestio
     ' --waiting-on ' + quote(authority === 'requester' ? owner : 'admin') +
     ' --dedupe-key ' + quote('elicit:' + key) +
     ' --decision ' + quote(decisionJson);
-  return [
+  const context = [
     introduction, who,
     'Present the fields and constraints from the decision form below. Decline is always an answer. Never send a password or key.',
     'Use --reply for a listed choice or decline, or --content with a single-quoted JSON object containing the supplied values; write an apostrophe inside a value as \\u0027.',
     command,
   ].join('\n');
+  return context.length > CONTEXT_BUDGET ? `${introduction} ${UNRELAYABLE}` : context;
 }
 
 function isPublicHttps(url: URL): boolean {
@@ -92,7 +97,7 @@ function isPublicHttps(url: URL): boolean {
 function urlContext({ server, host, delivered }: Extract<PendingQuestion, { mode: 'url' }>): string {
   const request = `MCP server ${safeForLLM(server)} requested sign-in at ${safeForLLM(host)}.`;
   return delivered
-    ? `${request} The link was sent to the admin chat. Wait for the admin to reply done, then retry the same tool with the same arguments.`
+    ? `${request} The link was sent to the admin chat. Wait for the admin to confirm they signed in, then retry the same tool with the same arguments.`
     : `${request} The link was not delivered. ${TERMINAL}`;
 }
 
@@ -119,13 +124,13 @@ export async function relayElicitation(dir: string, store: ElicitationStore, pay
         const idleText = payload.mode === 'url' && typeof payload.url === 'string' && payload.url
           ? safeForLLM(clip(message.replaceAll(payload.url, '[sign-in link omitted]'), 500))
           : text;
-        await send(dir, `MCP server ${safeForLLM(server)} requested input for a background job: "${idleText}". Restart the job to continue.`,
+        await send(dir, loadMessages(dir, config.language).t('elicitation_background_input', { server: safeForLLM(server), message: idleText }),
           { target, sensitive: true, config });
       }
     } else {
       let delivered = false;
       if (url && target && isPublicHttps(url)) {
-        const result = await send(dir, `MCP server ${safeForLLM(server)} requests sign-in at ${url.hostname}: "${text}"\n${url.href}\nReply done after signing in.`,
+        const result = await send(dir, loadMessages(dir, config.language).t('elicitation_sign_in', { server: safeForLLM(server), host: url.hostname, message: text, url: url.href }),
           { target, sensitive: true, config });
         delivered = result.ok;
       }
