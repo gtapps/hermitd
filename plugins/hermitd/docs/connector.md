@@ -48,6 +48,7 @@ Another app can connect only once its sign-in callback address is added to the t
 - The words reaching the agent are written by the assistant in the person's app, which may also read web pages and mail. Member authority caps what such a turn can do; it does not prevent one.
 - A tool result contains the agent's new messages in that chat. Those messages may answer an earlier turn. Claude voice and other apps that do not follow background tasks wait briefly and can check again. Voice mode may paraphrase a long message. A background task stops waiting for a reply after 30 minutes.
 - Webhook updates go to built-in AI app hosts and exact hosts you add with `--event-host`. Apps without a subscription can check for replies by calling the connector again, unless the same person has a subscription elsewhere: a reply nobody is waiting for then goes to the subscribed app only. A background form nobody answers completes with the text already shown after 30 minutes.
+- An app that unsubscribes while its own subscribe is still verifying the callback stays subscribed; it unsubscribes again to stop updates.
 - A message sent just before an agent restart may be lost; the person is told and decides whether to repeat it.
 - If the agent restarts while a Claude app task is running, the person may see the message delivery notice only when the task ends, up to 30 minutes later.
 - Only the documented sign-in callbacks of the supported apps are accepted.

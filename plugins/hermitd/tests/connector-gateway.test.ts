@@ -1155,6 +1155,24 @@ describe('events', () => {
     expect(rows(env, 'SELECT * FROM outbox')).toEqual([]);
   });
 
+  test('task events older than the newest taken for that task are skipped', async () => {
+    const { env, deliveries } = setupEvents();
+    const { access, grant } = await pair(env, 'Ana');
+    await subscribe(env, access, 'task.updated');
+    const post = async (task_id: string, status: string, updated_at: string) => (await (await env.sock('/task-events', { method: 'POST',
+      body: JSON.stringify({ chat_id: `c-${grant}`, name: 'task.updated', data: { task_id, title: 'Report', status, updated_at } }) })).json() as any);
+    expect(await post('T-1', 'completed', '2026-12-04T00:00:01.000Z')).toEqual({ status: 'queued' });
+    expect(await post('T-1', 'working', '2026-12-04T00:00:00.000Z')).toEqual({ status: 'skipped', reason: 'stale' });
+    expect(await post('T-1', 'completed', '2026-12-04T00:00:01.000Z')).toEqual({ status: 'queued' });
+    expect(await post('T-2', 'working', '2026-12-04T00:00:00.000Z')).toEqual({ status: 'queued' });
+    expect(await post('T-1', 'working', 'not a date')).toEqual({ error: 'invalid_event' });
+    await until(() => deliveries().length === 3);
+    expect(deliveries().map(hit => `${hit.body.data.task_id}:${hit.body.data.status}`)).toEqual(['T-1:completed', 'T-1:completed', 'T-2:working']);
+    env.clock.t += 3601;
+    env.gw.sweep();
+    expect(rows(env, 'SELECT * FROM task_marks')).toEqual([]);
+  });
+
   test('revoke and expiry delete subscriptions and the outbox', async () => {
     const { env, hook } = setupEvents();
     const ana = await pair(env, 'Ana');

@@ -199,6 +199,8 @@ CREATE TABLE IF NOT EXISTS subscriptions (id TEXT PRIMARY KEY, grant_id TEXT NOT
 CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, grant_id TEXT NOT NULL, name TEXT NOT NULL,
   data TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS outbox_grant ON outbox (grant_id);
+CREATE TABLE IF NOT EXISTS task_marks (grant_id TEXT NOT NULL, task_id TEXT NOT NULL, updated_at INTEGER NOT NULL,
+  seen_at INTEGER NOT NULL, PRIMARY KEY (grant_id, task_id));
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL, ref TEXT);
 CREATE INDEX IF NOT EXISTS events_grant ON events (grant_id, created_at);
@@ -606,9 +608,11 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
         after = row.id;
         const claimed = claimReply(row);
         if (!claimed) continue;
-        const delivered = await deliverAll(subs, claimed.eventId, claimed.body);
+        // A retry would mint new file links under the same event id, which a receiver that
+        // already has it drops, so one app receiving the reply delivers it.
+        const outcomes = await Promise.all(subs.map(sub => deliver(sub, claimed.eventId, claimed.body)));
         if (webhookStop.signal.aborted) return;
-        if (delivered) {
+        if (outcomes.includes('sent')) {
           markReplyDelivered(row.id);
           continue;
         }
@@ -1121,12 +1125,22 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
         || options.some(option => typeof option !== 'string')))) {
       return json({ error: 'invalid_event' }, 400);
     }
+    const updatedMs = Date.parse(updated_at);
+    if (Number.isNaN(updatedMs)) return json({ error: 'invalid_event' }, 400);
+    // Each task write posts from its own detached process, so posts can arrive out of order:
+    // an event older than the newest one already taken for the task would show a stale state.
+    const mark = db.query<{ updated_at: number }, [string, string]>(
+      'SELECT updated_at FROM task_marks WHERE grant_id = ? AND task_id = ?').get(grant, task_id);
+    if (mark && updatedMs < mark.updated_at) return json({ status: 'skipped', reason: 'stale' });
     const projected = { task_id, title, status, updated_at, ...(name === 'task.input_required' ? { question, options } : {}) };
     // Size the envelope using the longest possible SQLite row id.
     if (Buffer.byteLength(eventBody('evt_outbox_9223372036854775807', name, projected)) > MAX_EVENT_BYTES) {
       return json({ error: 'invalid_event' }, 400);
     }
     db.run('INSERT INTO outbox (grant_id, name, data, created_at) VALUES (?, ?, ?, ?)', [grant, name, JSON.stringify(projected), now()]);
+    db.run('INSERT INTO task_marks (grant_id, task_id, updated_at, seen_at) VALUES (?, ?, ?, ?) '
+      + 'ON CONFLICT (grant_id, task_id) DO UPDATE SET updated_at = excluded.updated_at, seen_at = excluded.seen_at',
+      [grant, task_id, updatedMs, now()]);
     void drainOutbox(grant);
     return json({ status: 'queued' });
   }
@@ -1184,6 +1198,7 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
       clearTaskSettle(id);
       db.run('DELETE FROM subscriptions WHERE grant_id = ?', [id]);
       db.run('DELETE FROM outbox WHERE grant_id = ?', [id]);
+      db.run('DELETE FROM task_marks WHERE grant_id = ?', [id]);
       clearPush(id);
       removeFiles('grant_id = ?', [id]);
       waiters.get(id)?.resolve(null);
@@ -1215,6 +1230,7 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
     db.run("DELETE FROM tasks WHERE status IN ('completed', 'cancelled') AND updated_at <= ?", [t - TASK_RETENTION_S]);
     db.run('DELETE FROM subscriptions WHERE refresh_before <= ?', [t]);
     db.run('DELETE FROM outbox WHERE created_at <= ?', [t - EVENT_RETRY_S]);
+    db.run('DELETE FROM task_marks WHERE seen_at <= ?', [t - EVENT_RETRY_S]);
     for (const { grant_id } of db.query<{ grant_id: string }, []>('SELECT DISTINCT grant_id FROM outbox').all()) {
       void drainOutbox(grant_id);
     }
