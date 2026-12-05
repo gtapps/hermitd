@@ -651,25 +651,31 @@ export function applyEvolve(dir: string, pluginRoot: string, pluginListJsonPath?
 function parseArgs(argv: string[]) {
   let hermitDir: string | null = null;
   let pluginListJsonPath: string | null = null;
+  let pluginRoot: string | null = null;
   for (const a of argv) {
     if (a.startsWith('--plugin-list-json=')) pluginListJsonPath = a.slice('--plugin-list-json='.length);
+    else if (a.startsWith('--plugin-root=')) pluginRoot = a.slice('--plugin-root='.length);
     else if (!a.startsWith('--') && hermitDir === null) hermitDir = a;
   }
-  return { hermitDir: hermitDir || '.hermit', pluginListJsonPath };
+  return { hermitDir: hermitDir || '.hermit', pluginListJsonPath, pluginRoot };
 }
 
 export { buildPlan, cmpSemver, changelogSlice, newConfigKeys, classifyFiles, classifyDockerEntrypoint };
 export type { ClassifiedFile, FileClass };
 
 if (import.meta.main) {
+  // The copy this file runs from is the loaded core. Never take CLAUDE_PLUGIN_ROOT from the
+  // environment: a managed session exports the marketplace checkout there, which no pin names,
+  // so the pin check would block every upgrade and the plan would read another copy's files.
+  const ownRoot = path.resolve(import.meta.dir, '..');
   const args = process.argv.slice(2);
   if (args[1] === 'apply') {
     if (args.length !== 2) exitError('unexpected_args');
     const dir = pinStateDirOrExit(args[0]);
-    try { emitJson(applyEvolve(dir, process.env.CLAUDE_PLUGIN_ROOT || path.resolve(import.meta.dir, '..'))); }
+    try { emitJson(applyEvolve(dir, ownRoot)); }
     catch (error) { exitError(error instanceof Error ? error.message : String(error)); }
   }
-  const { hermitDir: hermitArg, pluginListJsonPath } = parseArgs(process.argv.slice(2));
+  const { hermitDir: hermitArg, pluginListJsonPath, pluginRoot: pluginRootArg } = parseArgs(process.argv.slice(2));
   if (process.argv.slice(2).filter(a => !a.startsWith('--'))[1] === 'leftover-check') {
     const hermitDir = pinStateDirOrExit(hermitArg);
     if (process.argv.includes('--saved')) {
@@ -688,7 +694,7 @@ if (import.meta.main) {
     emitJson(result);
   }
   const hermitDir = assertStateDir(hermitArg);
-  const pluginRoot = process.env.CLAUDE_PLUGIN_ROOT || path.resolve(import.meta.dir, '..');
+  const pluginRoot = pluginRootArg || ownRoot;
   let plan: Json;
   if (!hermitDir) {
     plan = { errors: [{ code: 'foreign_state_dir', message: `state dir must be this project's; got ${hermitArg}` }] };

@@ -42,13 +42,11 @@ Periodic plugin checks are ordinary routines. For example, a weekly check uses `
 
 ---
 
-## `$CLAUDE_PLUGIN_ROOT` Empty in Skill Bash Calls
+## `$CLAUDE_PLUGIN_ROOT` in Skill Bash Calls
 
-`$CLAUDE_PLUGIN_ROOT` is injected by Claude Code's harness in hook invocations but is not forwarded to the tmux shell environment in always-on mode. This means Bash tool calls inside skills that use `${CLAUDE_PLUGIN_ROOT}` may fail in cron-triggered sessions.
+Claude Code sets `CLAUDE_PLUGIN_ROOT` for hooks and substitutes `${CLAUDE_PLUGIN_ROOT}` in skill and agent text with the plugin copy the session loaded. A Bash tool call gets no `$CLAUDE_PLUGIN_ROOT` variable, and the always-on session clears any inherited value at launch: `hermitd start` runs from the marketplace checkout, which no install pin names, so an exported value would point scripts at the wrong copy.
 
-**Fixed in hermitd-start.ts** (v1.0.16+): the env file written before launching the tmux session now derives and exports `CLAUDE_PLUGIN_ROOT` from hermitd-start.ts's own location. Upgrade hermit to get the fix; no operator action needed.
-
-**If still occurring after upgrade:** verify the always-on session was restarted (Docker: `hermitd stop && hermitd start`; tmux: stop the running `hermitd start` session and relaunch). The env file is only written at launch.
+Skills therefore use the braced `${CLAUDE_PLUGIN_ROOT}` form in their command text, never a shell lookup such as `echo $CLAUDE_PLUGIN_ROOT`.
 
 ---
 

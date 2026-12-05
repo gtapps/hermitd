@@ -126,8 +126,8 @@ const writeConfig = (proj: string, content: string) =>
  *  Pass an explicit path for sibling tests that need a populated plugin list. */
 async function runPlan(proj: string, _target?: string, pluginListPath?: string): Promise<any> {
   const args = [hermitDir(proj)];
-  args.push(`--plugin-list-json=${pluginListPath ?? EMPTY_PLUGIN_LIST}`);
-  const r = await runPinnedScript('evolve-plan.ts', hermitDir(proj), args, { env: { CLAUDE_PLUGIN_ROOT: PR } });
+  args.push(`--plugin-list-json=${pluginListPath ?? EMPTY_PLUGIN_LIST}`, `--plugin-root=${PR}`);
+  const r = await runPinnedScript('evolve-plan.ts', hermitDir(proj), args);
   expect(r.exitCode).toBe(0);
   return JSON.parse(r.stdout);
 }
@@ -716,9 +716,7 @@ test('changelog root tokens resolve to each owning plugin install', withProj(asy
     _hermit_versions: { 'hermitd': '1.1.6', 'hermitd-dev': '0.4.1' },
   }));
   const pluginList = writePluginList([{ ...siblingEntry(proj), installPath: siblingRoot }]);
-  const result = await runPinnedScript('evolve-plan.ts', hermitDir(proj), [hermitDir(proj), `--plugin-list-json=${pluginList}`], {
-    env: { CLAUDE_PLUGIN_ROOT: coreRoot },
-  });
+  const result = await runPinnedScript('evolve-plan.ts', hermitDir(proj), [hermitDir(proj), `--plugin-list-json=${pluginList}`, `--plugin-root=${coreRoot}`]);
   expect(result.exitCode).toBe(0);
   const plan = JSON.parse(result.stdout);
   expect(plan.errors).toEqual([]);

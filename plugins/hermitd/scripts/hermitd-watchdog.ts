@@ -2593,12 +2593,19 @@ export async function awaitQuietRestart(hermitRoot: string, expected: Record<str
   return boot !== null && String(runtime?.session_pid ?? '') !== boot ? { status: 'replaced' } : ready;
 }
 
+/** Whether a dropped quiet restart asks the operator to restart. Not for a replaced session, and
+ *  not for an upgrade that never stamped: its own report already says why, and a restart would
+ *  only rerun the same upgrade; `hermitd doctor` reports one that stalled. */
+export function droppedRestartNotifies(outcome: QuietRestart): boolean {
+  return outcome.status === 'timeout' && outcome.reason !== 'evolve_pending';
+}
+
 /** A restart requested from inside the session: wait for the versions and a quiet moment first. */
 async function cmdQuietRestart(reason: string, expected: Record<string, string>, boot: string | null): Promise<void> {
   const outcome = await awaitQuietRestart(HERMIT_ROOT, expected, boot);
   if (outcome.status === 'ready') return cmdRestart(reason);
   appendEvent('restart-dropped', outcome.status === 'timeout' ? outcome.reason : 'session_replaced');
-  if (outcome.status === 'replaced') return;
+  if (!droppedRestartNotifies(outcome)) return;
   const config: Json = readSettledConfig(HERMIT_ROOT);
   OPERATOR_MESSAGES = loadMessages(HERMIT_ROOT, config.language);
   pushOperatorMessage(composeRestartDroppedMessage(config.timezone ?? 'UTC'));
