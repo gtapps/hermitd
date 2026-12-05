@@ -8,7 +8,7 @@
  *   release <name>                 Refuses while an open record or a live helper uses it
  *   unlink <config-dir>            Restores the folder's own session registry
  *   list                           Configured accounts
- *   run <name> <claude args...>    Runs `claude` as that account
+ *   run <name> [--cwd <dir>] <claude args...>  Runs `claude` as that account, in <dir>
  *
  * Saving or removing `accounts.<name>` goes through settings-edit, behind the
  * native permission prompt; this script never writes config.json. It never
@@ -34,6 +34,7 @@ function claude(configDir: string, args: string[]) {
 
 function requireSignedIn(configDir: string): void {
   const { state } = loginStatus(configDir);
+  if (state === 'unknown') refuse('login_unknown', { login: state });
   if (state !== 'usable') refuse('signed_out', { login: state, sign_in: `CLAUDE_CONFIG_DIR='${configDir}' claude`, then: '/login' });
 }
 
@@ -85,7 +86,10 @@ if (verb === 'check') {
   requireSignedIn(configDir);
   if (!sessionsLinked(configDir) && liveSessions(configDir).length) refuse('live_sessions');
   let link: string;
-  try { link = linkSessions(configDir); } catch (error) { refuse((error as Error).message); }
+  try { link = linkSessions(configDir); } catch (error) {
+    const message = (error as Error).message;
+    refuse(message === 'backup_exists' ? message : 'link_failed', message === 'backup_exists' ? {} : { detail: message });
+  }
   emitJson({ status: 'ok', config_dir: configDir, sessions: link! });
 }
 
@@ -95,11 +99,13 @@ if (verb === 'release') {
   const configDir = configured(dir, name);
   const records = readTasks(dir).filter(record => record.status === 'open' && record.account === name).map(record => record.id);
   let helpers: string[] = [];
+  // An unreadable list is not an empty one: removing the account would cut off a live helper.
   const listed = claude(configDir, ['agents', '--json']);
   try {
+    if (listed.exitCode !== 0) throw new Error();
     helpers = (JSON.parse(listed.stdout.toString()) as { id?: string | null; name?: string }[])
       .filter(row => row.id).map(row => row.name ?? row.id!);
-  } catch {}
+  } catch { refuse('agents_unreadable'); }
   if (records.length || helpers.length) refuse('in_use', { records, helpers });
   emitJson({ status: 'ok', config_dir: configDir });
 }
@@ -116,10 +122,17 @@ if (verb === 'list') {
 }
 
 if (verb === 'run') {
-  const [name, ...rest] = args;
+  let [name, ...rest] = args;
+  // The launch folder travels as a flag: a `cd` away from the project first would break the state-dir pin.
+  let cwd: string | undefined;
+  if (rest[0] === '--cwd') {
+    cwd = rest[1];
+    if (!cwd || !path.isAbsolute(cwd) || !fs.existsSync(cwd)) exitError('invalid_cwd');
+    rest = rest.slice(2);
+  }
   if (!name || !rest.length) exitError();
   const configDir = configured(dir, name);
-  const result = Bun.spawnSync(['claude', ...rest], { env: accountEnv(configDir), stdio: ['inherit', 'inherit', 'inherit'] });
+  const result = Bun.spawnSync(['claude', ...rest], { cwd, env: accountEnv(configDir), stdio: ['inherit', 'inherit', 'inherit'] });
   process.exit(result.exitCode ?? 1);
 }
 

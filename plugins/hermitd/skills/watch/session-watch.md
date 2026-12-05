@@ -77,7 +77,7 @@ section; after a caller has already armed a subscription, use
 
 ### Registering an existing idle subscription
 
-Inputs: the target name, note, optional record/purpose/retry metadata and bg id, the
+Inputs: the target name, note, optional record/purpose/retry/account metadata and bg id, the
 sent message text when the send carried one, and the
 result of a successful `SendMessage` with `notify_when_idle: true`. This section
 only records that subscription; do not send another message or subscribe again.

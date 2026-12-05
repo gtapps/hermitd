@@ -157,8 +157,8 @@ alternate invocation, or weaker permission mode. The exceptions are
    does reach the operator. With `--cwd`, then `cd <abs>` as the next call
    whatever the launch returned: the task calls below
    resolve the relative `.hermit` against the Bash tool's
-   persisted directory. With `--account`, the launch is the same command with
-   `account-run <name>` in place of `claude`, per § Accounts. Print the returned bg id and `claude logs <id>`,
+   persisted directory. With `--account`, skip that `cd`: the launch is the same command with
+   `account-run <name> --cwd <dir>` in place of `claude`, per § Accounts. Print the returned bg id and `claude logs <id>`,
    `claude attach <id>`, `claude stop <id>` hints. For a `Workspace not trusted. Run`
    refusal, follow [untrusted-folder.md](untrusted-folder.md). Home-directory
    and unresolvable refusals are reported without that branch. If the spawn is declined or
@@ -204,7 +204,12 @@ A record bound with an account carries `account` in `task list --json`, and
 that names it (`agents --json`, `logs`, `stop`, `attach`, `--bg --resume`) as
 `account-run <account>` (Commands) followed by the same arguments: its jobs,
 logs and transcript live in that account's config folder. Messages and idle
-notices need nothing extra. Bind any other record to that helper with the same
+notices need nothing extra. Run `account-run` from the project root: where a
+step would `cd` to a folder first (the launch, a switch), skip that `cd` and
+pass the folder as `--cwd <folder>` right after the account name. In the `claude logs`, `attach` and `stop` hints shown to
+the operator, prefix each with `CLAUDE_CONFIG_DIR='<config_dir>'` from
+`account-check`, or the operator's own `claude` cannot find the helper.
+Bind any other record to that helper with the same
 `--account`, and pass `--account <account>` to `helper-switch`
 and to `/hermitd:watch session`. When `account-run` prints `refused` with
 `unknown_account`, the account was removed: treat the helper as gone, note that

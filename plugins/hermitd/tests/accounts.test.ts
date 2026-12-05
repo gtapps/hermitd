@@ -15,7 +15,7 @@ function fixture(root: string, accounts: object = {}) {
 const fs = require('node:fs'), path = require('node:path');
 const dir = process.env.CLAUDE_CONFIG_DIR;
 const args = process.argv.slice(2);
-fs.appendFileSync(${JSON.stringify(path.join(root, 'claude.log'))}, JSON.stringify({ args, dir, oauth: process.env.CLAUDE_CODE_OAUTH_TOKEN ?? null, key: process.env.ANTHROPIC_API_KEY ?? null }) + '\\n');
+fs.appendFileSync(${JSON.stringify(path.join(root, 'claude.log'))}, JSON.stringify({ args, cwd: process.cwd(), dir, oauth: process.env.CLAUDE_CODE_OAUTH_TOKEN ?? null, key: process.env.ANTHROPIC_API_KEY ?? null }) + '\\n');
 if (args[0] === 'auth') { const loggedIn = fs.existsSync(path.join(dir, 'signed-in')); console.log(JSON.stringify(loggedIn ? { loggedIn, authMethod: 'claude.ai', orgName: 'Example Org', subscriptionType: 'team' } : { loggedIn })); process.exit(loggedIn ? 0 : 1); }
 else if (args[0] === 'agents') console.log(fs.existsSync(path.join(dir, 'agents.json')) ? fs.readFileSync(path.join(dir, 'agents.json'), 'utf8') : '[]');
 `, { mode: 0o755 });
@@ -109,8 +109,12 @@ test('check links a configured account and run uses its folder without agent cre
   expect(fs.realpathSync(path.join(work, 'sessions'))).toBe(fs.realpathSync(path.join(agent, 'sessions')));
   const launched = await run('run', 'work', '--bg', '--name', 'helper', 'do the work');
   expect(launched.exitCode).toBe(0);
-  expect(log().at(-1)).toEqual({ args: ['--bg', '--name', 'helper', 'do the work'], dir: work, oauth: null, key: null });
+  expect(log().at(-1)).toMatchObject({ args: ['--bg', '--name', 'helper', 'do the work'], cwd: dir, dir: work, oauth: null, key: null });
   expect((await run('run', 'gone', 'agents', '--json')).json).toMatchObject({ status: 'refused', reason: 'unknown_account' });
+  const elsewhere = fs.realpathSync(fs.mkdtempSync(path.join(dir, 'launch-')));
+  expect((await run('run', 'work', '--cwd', elsewhere, '--bg', 'x')).exitCode).toBe(0);
+  expect(log().at(-1)).toMatchObject({ args: ['--bg', 'x'], cwd: elsewhere });
+  expect((await run('run', 'work', '--cwd', 'relative', 'agents')).json).toEqual({ error: 'invalid_cwd' });
 }));
 
 test('release refuses while a record or helper uses the account, and unlink restores', withDir(async dir => {
