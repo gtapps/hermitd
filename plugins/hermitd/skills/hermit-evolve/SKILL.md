@@ -82,7 +82,7 @@ Deferred for operator: <none | one or more verbatim blocks, each:>
 
 **Sibling report integrity:** parse the finalizer JSON `siblings_confirmed` and `siblings_skipped`. Only names in `siblings_confirmed` may be reported as `vOLD->vNEW`. Any name in `siblings_skipped` must be reported as `SKIPPED-by-finalizer` — never as upgraded, even if Step 7 said it ran.
 
-**Failure fallback.** If the runner's completion reports a failure, carries no report, or its report's first line does not start with `Upgrade:`, Read [lost-report.md](lost-report.md) whole and follow it.
+**Failure fallback.** If the runner's completion reports a failure, carries no report, or its report's first line, after any opening code fence, does not start with `Upgrade:`, Read [lost-report.md](lost-report.md) whole and follow it.
 
 **Print the summary** from the report fields. Omit lines where nothing changed. End with "Run /hermitd:hermit-settings to adjust any settings." if settings were added.
 
