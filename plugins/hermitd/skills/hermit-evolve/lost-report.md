@@ -1,0 +1,9 @@
+# Lost runner report
+
+1. `SendMessage` the runner's agent id once: ask it to resend the report without rerunning anything, or to reply exactly `report lost` if this run's step 9 finalizer output is not in its context. Wait for its next hand-back or completion notification; a refused send ends the wait at once. A hand-back whose first line starts with `Upgrade:` is the report: continue SKILL.md step 10 with it. Otherwise go on.
+2. Run `settings-get` (Commands) `_hermit_versions` and compare it with the value recorded in step 3 before dispatch. Only the finalizer at the end of the runner's step 9 advances these stamps. If the recorded value is no longer in your context, treat it as unchanged.
+3. **Unchanged**, including a finalize that re-stamped the same versions: report "evolve delegation failed: type `/hermitd:hermit-evolve` in a terminal or the Claude app". In automated-maintainer delivery, send it as a maintainer-only notice; in inline delivery, return it only to the invoking conversation. Stop.
+4. **An entry changed:** the upgrade applied and only its report is gone.
+   - Arm the doctor later-check as the opening paragraph of SKILL.md § 10 says, naming the new core version, or the changed sibling versions when core did not change.
+   - Follow SKILL.md § "Reconcile routines after a successful always-on upgrade", except that on `arm` you invoke nothing and append the manual `/hermitd:hermit-routines load` next action: the lost report may have held a `restart_required` note.
+   - Deliver through SKILL.md § "Deliver the result": one line per changed entry (`<name> vOLD -> vNEW`), then that the runner's report was lost, so which settings, templates and permissions changed is unknown. Point to the plugin CHANGELOG for those versions: their operator notes, and any `### Upgrade Instructions` step offering a choice with no default, which may not have been applied and is not replayed by a rerun. Never suggest rerunning evolve.
