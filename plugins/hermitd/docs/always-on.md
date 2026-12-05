@@ -258,7 +258,7 @@ NAME       RUNTIME  TRANSPORT  EXECUTION  AGE  OPEN  WAITING  WORKING ON
 myproject  docker   up         idle       10   1     0        Add input validation
 ```
 
-Use `hermitd attach` to connect, `hermitd status --json` for one JSON document, and `hermitd list` for all registered or discovered hermits. A running sidecar without the `hermit` service reports transport `down`; a failed Docker inspection reports `unknown`.
+Use `hermitd attach` to connect, `hermitd status --json` for one JSON document, and `hermitd list` for all registered or discovered hermits. A running sidecar without the `hermit` service reports transport `down`; a failed Docker inspection reports `unknown`. The JSON also carries `docker_inputs`, the Docker inputs as the last host lifecycle command left them: `approval_required`, `approved_not_deployed`, `deployed`, or null on a host agent or before any approval. `deployed` means the approved file set started, not that the image was rebuilt; read it with `transport`. `evolve_stamp` is the core version that hatch or the last upgrade recorded, not proof that an upgrade finished.
 
 ---
 

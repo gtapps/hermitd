@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `hermitd status --json` reports `docker_inputs` (approval required, approved but not started, or deployed) and `evolve_stamp`.
+- `hermitd approve` says when nothing changed since the last approval and what starts an approved set that has not started yet.
+- An update that stops after a plugin update ran records a history row with the reason, whether the restart happened, and whether the new versions were read back.
+
+### Fixed
+
+- Doctor reports approved Docker changes that have not started for every Docker agent, not only those with a security posture, and stays quiet while an update runs.
+- Answering N at the Docker approval prompt now records the change as waiting, without a chat notice.
+- Reverting a waiting Docker change no longer reports the running set as not started.
+
 ## [1.4.51] - 2026-12-05
 
 ### Fixed
