@@ -9,6 +9,7 @@
 - The connector gateway supports MCP 2026-07-28 discovery and tool calls with routing header validation alongside the legacy handshake.
 - Connector sign-in supports Client ID Metadata Documents alongside dynamic client registration.
 - MCP elicitation forms relayed as task decisions, with sign-in links and background-job input notices sent to the admin chat in the agent's language.
+- Browser tasks can be recorded on request, with a contact sheet image sent first and sign-in and secret steps left out of the recording.
 - `/hermitd:spawn-session --account <name>` runs a helper on another Claude account the operator configured with `/hermitd:hermit-settings accounts`; the agent watches, steers and resumes it like any other helper.
 
 ### Changed

@@ -59,6 +59,8 @@ For public, anonymous work use a unique `--session <name>` (letters, numbers, hy
 
 Read upstream command guidance with `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-agent.ts --session <name> skills get core`; do not guess command syntax. Use a named session for this read because the shared profile requires a claim. Substitute `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-agent.ts` for every `agent-browser` executable in upstream’s `skills get core` text, including command examples; its flags still pass through this wrapper.
 
+When the operator asks for a recording of a task in the agent's browser, or to see how one went, follow [recording.md](recording.md). While a recording runs, stop it before any sign-in, Take over link or `browser-store-copied` step.
+
 After a browser restart or an idle close, the next command lands on a blank page. Reopen the task URL and check the page before continuing; the profile keeps sign-ins. A hard kill within about 30 seconds of login can lose the sign-in.
 
 When a page fails at a canvas, editor, map or upload step without a clear error, check WebGL with `eval '!!document.createElement("canvas").getContext("webgl")'` on the same browser. If it prints `false`, report that WebGL is off in the agent's browser and name the `browser.software_webgl` setting; leave any settings change to the operator.
