@@ -66,7 +66,7 @@ function formContext(dir: string, payload: any, question: Extract<PendingQuestio
   return [
     introduction, who,
     'Present the fields and constraints from the decision form below. Decline is always an answer. Never send a password or key.',
-    'Use --reply for a listed choice or decline, or --content with a JSON object containing the supplied values.',
+    'Use --reply for a listed choice or decline, or --content with a single-quoted JSON object containing the supplied values; write an apostrophe inside a value as \\u0027.',
     command,
   ].join('\n');
 }

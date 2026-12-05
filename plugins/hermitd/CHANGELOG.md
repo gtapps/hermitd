@@ -9,6 +9,10 @@
 - Connector sign-in supports Client ID Metadata Documents alongside dynamic client registration.
 - MCP elicitation forms relayed as task decisions, with sign-in links routed to the admin chat.
 
+### Changed
+
+- Claude Code 2.1.336 or newer is required.
+
 ### Fixed
 
 - A watchdog restart or `--resume` start resumes the same Claude Code session instead of forking it, so MCP tasks still running on a remote server deliver their result after the restart.

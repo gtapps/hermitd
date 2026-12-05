@@ -841,7 +841,8 @@ function localAnswerAsks(command: string): string[] {
     const id = tokens.slice(at + 2).find(token => /^T-\d{8}-\d{6}(?:-[a-z0-9])?$/.test(token));
     if (tokens[at + 1] === 'close') return [`close ${id ?? 'the pending decision'} as admin`];
     const replyAt = tokens.indexOf('--reply');
-    const reply = replyAt < 0 ? '?' : tokens[replyAt + 1] ?? '?';
+    const contentAt = tokens.indexOf('--content');
+    const reply = contentAt >= 0 ? tokens[contentAt + 1] ?? '?' : replyAt < 0 ? '?' : tokens[replyAt + 1] ?? '?';
     return [`answer ${id ?? 'the pending decision'} ${JSON.stringify(reply)} as admin`];
   });
   // A form the parser cannot read (`bash -c '...'`, split quoting) stays opaque and asks.
