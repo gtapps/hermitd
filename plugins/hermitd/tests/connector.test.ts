@@ -54,6 +54,20 @@ describe('enable', () => {
     expect(await f.cmd('enable', '--rate-per-hour', '5')).toMatchObject({ status: 'updated', port: 8790, wait_seconds: 40, rate_per_hour: 5 });
   });
 
+  test('event hosts: exact DNS names, repeatable, kept when unspecified, cleared with none', async () => {
+    const f = fixture();
+    expect(await f.cmd(...ENABLE)).toMatchObject({ event_hosts: [] });
+    expect(await f.cmd('enable', '--event-host', 'hooks.example.com', '--event-host', 'a.b.example.org', '--event-host', 'hooks.example.com'))
+      .toMatchObject({ status: 'updated', event_hosts: ['hooks.example.com', 'a.b.example.org'] });
+    expect(await f.cmd('enable', '--rate-per-hour', '5')).toMatchObject({ event_hosts: ['hooks.example.com', 'a.b.example.org'] });
+    for (const host of ['localhost', 'app.localhost', 'example', '*.example.com', 'https://hooks.example.com', 'hooks.example.com:443',
+      'hooks.example.com/in', '10.0.0.1', '[::1]', 'Hooks.Example.com', '-bad.example.com', '', 'none.example.com x']) {
+      await expect(f.cmd('enable', '--event-host', host)).rejects.toThrow('invalid_event_host');
+    }
+    await expect(f.cmd('enable', '--event-host', 'none', '--event-host', 'hooks.example.com')).rejects.toThrow('invalid_event_host');
+    expect(await f.cmd('enable', '--event-host', 'none')).toMatchObject({ event_hosts: [] });
+  });
+
   test('picks the first unclaimed port the probe can bind', async () => {
     const f = fixture(undefined, (port) => port !== 8790);
     claimSibling(f.store, 8791);

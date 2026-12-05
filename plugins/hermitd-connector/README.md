@@ -66,7 +66,7 @@ hermitd connector <agent-name> disable        # stop at the next restart, pairin
 
 Use `status` to see whether the server is running, the channel is polling, and any dispatched messages are still unanswered. If something looks wrong, see [Recovery](docs/setup.md#recovery).
 
-`enable` also takes `--wait-seconds` (how long a call waits for the agent, default 25, at most 200) and `--rate-per-hour` (per person, default 60). Run it again and restart the agent to change either.
+`enable` also takes `--wait-seconds` (how long a call waits for the agent, default 25, at most 200), `--rate-per-hour` (per person, default 60), and repeatable `--event-host <host>` for exact webhook host names. Use `--event-host none` to clear the added hosts. Run `enable` again and restart the agent to apply changes.
 
 Limits and the security model: [connector guide](../hermitd/docs/connector.md). On Docker the server runs as its own service: [Docker security](../hermitd/docs/docker-security.md#connector).
 

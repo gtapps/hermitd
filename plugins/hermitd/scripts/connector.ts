@@ -3,7 +3,7 @@
  * Host-only connector commands, run by `hermitd connector` from the installed plugin
  * (never a project wrapper) and by the host lifecycle.
  *
- *   connector.ts enable <project> --public-url <https url> [--port n] [--wait-seconds n] [--rate-per-hour n]
+ *   connector.ts enable <project> --public-url <https url> [--port n] [--wait-seconds n] [--rate-per-hour n] [--event-host host]...
  *   connector.ts disable <project>
  *   connector.ts status <project>
  *   connector.ts pair <project> <code> [--name <label>]
@@ -46,6 +46,25 @@ function publicUrl(raw: string | undefined): string {
     throw new Error('invalid_public_url');
   }
   return url.origin;
+}
+
+// Hosts allowed to receive event webhooks, besides the built-in AI app hosts: exact DNS names only,
+// so a pattern or an address can never widen where the trusted server posts.
+function eventHosts(args: string[], saved: string[]): string[] {
+  const values = args.flatMap((arg, i) => arg === '--event-host' ? [args[i + 1] ?? ''] : []);
+  if (!values.length) return saved;
+  if (values.includes('none')) {
+    if (values.length > 1) throw new Error('invalid_event_host');
+    return [];
+  }
+  const label = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
+  const dns = new RegExp(`^${label}(?:\\.${label})+$`);
+  for (const host of values) {
+    // A letters-only top label rules out IP literals; loopback names are refused outright.
+    const top = host.split('.').at(-1)!;
+    if (host.length > 253 || !dns.test(host) || !/^[a-z]+$/.test(top) || top === 'localhost') throw new Error('invalid_event_host');
+  }
+  return [...new Set(values)];
 }
 
 function portFree(port: number): boolean {
@@ -106,6 +125,7 @@ export async function run(argv: string[], container = isContainer, configRoot?: 
       const url = publicUrl(flagValue(args, '--public-url') ?? previous?.public_url);
       const wait = intFlag(args, '--wait-seconds', 1, MAX_WAIT_SECONDS, previous?.wait_seconds ?? DEFAULT_WAIT_SECONDS);
       const rate = intFlag(args, '--rate-per-hour', 1, 10000, previous?.rate_per_hour ?? DEFAULT_RATE_PER_HOUR);
+      const hosts = eventHosts(args, previous?.event_hosts ?? []);
       const { ports, origins } = siblingClaims(root, store);
       // This store's own running server holds its port; one that predates `port` in status holds the saved one.
       const ownPort = server ? server.port ?? previous?.port : undefined;
@@ -124,7 +144,7 @@ export async function run(argv: string[], container = isContainer, configRoot?: 
         }
         if (port === undefined) throw new Error('no_free_port');
       }
-      const config = { port, public_url: url, wait_seconds: wait, rate_per_hour: rate };
+      const config = { port, public_url: url, wait_seconds: wait, rate_per_hour: rate, event_hosts: hosts };
       writeConfig(store, config);
       render(store, GATEWAY);
       return { status: previous ? 'updated' : 'enabled', ...config, apply: APPLY };

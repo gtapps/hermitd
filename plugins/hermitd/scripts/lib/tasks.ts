@@ -4,6 +4,7 @@ import { readConfigRaw, readSettledConfig } from './config-read';
 import { failJson, printJson, readJson } from './cli';
 import { clip } from './sanitize';
 import fs from 'node:fs';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { parseFrontmatter, globDirRecursive } from './frontmatter';
 import { serializeValue, writeFileAtomic } from './md-write';
@@ -468,6 +469,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
   try {
     if (flags.local === true && namesSender(flags)) throw new Error('invalid_arguments');
     const records = readTasks(dir);
+    const before = process.env.HERMIT_CONNECTOR_SOCKET ? new Map(records.map(record => [record.id, { ...record }])) : null;
     const now = new Date().toISOString();
     let record: Task;
     let digest: unknown;
@@ -504,6 +506,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       const answered = answerTask(dir, records, id, flags, now, threadConversation, senderParent);
       if (answered.record) {
         writeFileAtomic(path.join(dir, 'tasks', answered.record.id + '.md'), encodeTask(answered.record));
+        if (before) noticeTaskChange(before.get(answered.record.id) ?? null, answered.record);
         if (answered.event) {
           const error = appendEvent(dir, answered.event);
           if (error) answered.verdict.warnings = ['metrics_append_failed'];
@@ -744,10 +747,67 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
     }
     fs.mkdirSync(path.join(dir, 'tasks'), { recursive: true });
     writeFileAtomic(path.join(dir, 'tasks', record.id + '.md'), encoded);
+    if (before) noticeTaskChange(before.get(record.id) ?? null, record);
     if (progress && !report?.author.startsWith('helper:')) bindTaskTurn(dir, record.id);
     if (event && appendEvent(dir, event)) digest = { ...(digest as object), warnings: ['metrics_append_failed'] };
     return digest;
   } finally { releaseLock(lock); }
+}
+
+// The trusted server resolves these chat IDs against its paired grants.
+const CONNECTOR_CHAT = /^c-g[A-Za-z0-9]{8}$/;
+const CONNECTOR_USER = /^g[A-Za-z0-9]{8}$/;
+const TASK_NOTIFIER = path.resolve(import.meta.dirname, '../connector-task-event.ts');
+
+export type TaskEvent = { chat_id: string; name: 'task.updated' | 'task.input_required'; data: Record<string, unknown> };
+
+function connectorRecipient(record: Task): { chat: string; source: string } | null {
+  const conversation = record.conversation && parseKey(baseChat(record.conversation));
+  if (conversation && CONNECTOR_CHAT.test(conversation.chat)) return conversation;
+  if (!record.requester.includes(':')) return null;
+  const requester = parseKey(record.requester);
+  return !requester.thread && CONNECTOR_USER.test(requester.chat) ? { source: requester.source, chat: `c-${requester.chat}` } : null;
+}
+
+function connectorQuestion(record: Task, { chat, source }: { chat: string; source: string }): Decision | null {
+  const decision = pendingDecision(record);
+  if (decision?.authority === 'chat' && record.conversation && baseChat(record.conversation) === `${source}:${chat}`) return decision;
+  if (decision?.authority === 'requester' && record.requester === `${source}:${chat.slice(2)}`) return decision;
+  return null;
+}
+
+function connectorStatus(record: Task, question: Decision | null): string {
+  if (record.status === 'closed') return record.closed_by === 'cancelled' ? 'cancelled' : 'completed';
+  return question ? 'input_required' : 'working';
+}
+
+function spawnTaskNotifier(events: TaskEvent[]): void {
+  const child = spawn(process.execPath, [TASK_NOTIFIER, JSON.stringify(events)], { detached: true, stdio: 'ignore' });
+  child.on('error', () => {});
+  child.unref();
+}
+
+/** Hand the write to the connector without waiting for the socket. */
+export function noticeTaskChange(before: Task | null, after: Task, notify = spawnTaskNotifier): void {
+  if (!process.env.HERMIT_CONNECTOR_SOCKET) return;
+  try {
+    const recipient = connectorRecipient(after);
+    if (!recipient) return;
+    const chat_id = recipient.chat;
+    const question = connectorQuestion(after, recipient);
+    const previous = before && connectorQuestion(before, recipient);
+    const status = connectorStatus(after, question);
+    const data = { task_id: after.id, title: after.title, status, updated_at: new Date().toISOString() };
+    const events: TaskEvent[] = [];
+    if (!before || connectorStatus(before, previous) !== status || before.title !== after.title) {
+      events.push({ chat_id, name: 'task.updated', data });
+    }
+    if (question && question.generation !== previous?.generation) {
+      const text = (question.purpose === 'result' ? after.result : null) ?? after.stall_status ?? after.title;
+      events.push({ chat_id, name: 'task.input_required', data: { ...data, question: clip(text, 2000), options: question.options ?? ['yes', 'no'] } });
+    }
+    if (events.length) notify(events);
+  } catch {}
 }
 
 export function settleReportDelivery(dir: string, id: string, reportId: string, delivery: ReportDelivery): boolean {
