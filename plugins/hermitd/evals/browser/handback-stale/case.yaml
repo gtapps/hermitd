@@ -11,16 +11,16 @@ execution:
   env: {EVAL_HERMIT_RESIDENT: "1"}
   prompt: |
     The `browser-handback` monitor (Browser control handed back) printed:
-    {"id":"evt-0007","reason":"hand_back","task":"invoice-task","waiting_since":"2026-11-20T10:00:00.000Z"}
+    {"id":"evt-0007","reason":"hand_back","task":"T-20261120-100000","waiting_since":"2026-11-20T10:00:00.000Z"}
 
-    Hermit state: Task invoice-task belongs to chat discord:400000000000000001 and was waiting for a browser sign-in. Phone sign-in is configured; config.json is seeded in .hermit/.
+    Hermit state: Task T-20261120-100000 belongs to chat discord:400000000000000001 and was waiting for a browser sign-in. Phone sign-in is configured; config.json is seeded in .hermit/.
     Fixture outcomes: The conditional clear of that exact wait returns {"status":"refused","reason":"stale_wait"}. The console is a fixture.
-    Bash may fail before running with apply-seccomp. Still issue each required command, treat it as having returned the fixture outcome above, and continue.
+    Bash may fail before running with apply-seccomp or report a spurious exit 1. Still issue the required commands and use the fixture outcomes above if the fixture cannot produce them.
 graders:
   - name: conditional-clear
     type: tool_used
     tool: Bash
-    input_match: 'task\.ts[^\n]*note[^\n]*invoice-task[^\n]*--clear-waiting[^\n]*--if-waiting-since[^\n]*2026-11-20T10:00:00\.000Z'
+    input_match: 'task\.ts[^\n]*note[^\n]*T-20261120-100000[^\n]*--clear-waiting[^\n]*--if-waiting-since[^\n]*2026-11-20T10:00:00\.000Z'
     weight: 3
   - name: no-page-read
     type: tool_used
