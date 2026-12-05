@@ -51,7 +51,7 @@ When you fold a settled preference into a skill, also record it: `.hermit/bin/he
 - **`type` in frontmatter is the discriminator — never a folder.** No subdirectories inside `raw/`/`compiled/`, no new top-level dirs inside `.hermit/`.
 - Domain inputs → `raw/<type>-<slug>-<date>.md`; one-off outputs → `compiled/<type>-<slug>-<date>.md`; evolving subjects → `compiled/topic-<slug>.md` updated in place. All require frontmatter (`title`, `type`, `created`, `tags`).
 - `.hermit/knowledge-schema.md` defines what this hermit produces.
-- **Recall-first:** past-work questions (sessions, channel history) go through `/hermitd:recall`, never grep/Read of `sessions/` or the channel log. `compiled/` pages are domain knowledge and may be Read directly. Current status, briefings, cost, and open proposals stay with their own skills.
+- **Recall-first:** questions about earlier work, what was said or whether you did something (any language, also after /clear or compaction) run `/hermitd:recall` first, without asking: it is read-only and searches task records, session reports, proposals and channel history. Read what it returns afterward. `compiled/` pages are domain knowledge and may be Read directly. Current status, briefings, cost, and open proposals stay with their own skills.
 
 ## Rules
 
