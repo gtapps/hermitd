@@ -8,7 +8,7 @@
 - Connector messages return background tasks in apps that support them, so the reply can arrive after the initial call returns. Multiple-choice replies appear as forms in apps that follow tasks, and submitted answers reach the agent in the same chat.
 - The connector gateway supports MCP 2026-07-28 discovery and tool calls with routing header validation alongside the legacy handshake.
 - Connector sign-in supports Client ID Metadata Documents alongside dynamic client registration.
-- MCP elicitation forms relayed as task decisions, with sign-in links routed to the admin chat.
+- MCP elicitation forms relayed as task decisions, with sign-in links and background-job input notices sent to the admin chat in the agent's language.
 
 ### Changed
 
@@ -20,8 +20,6 @@
 - A watchdog restart or `--resume` start resumes the same Claude Code session instead of forking it, so MCP tasks still running on a remote server deliver their result after the restart.
 - In Docker, a crashed agent restarts in place and resumes its conversation instead of the container rebooting into a fresh session with a false orphan notice; a second crash within the hour still exits the container as before.
 - A planned restart (a manual restart, a login renewal, an upgrade or an auto-mode rules change) no longer makes a crash in the following hour start fresh, and a rules or upgrade restart soon after a crash resumes too; more than five planned restarts in an hour start fresh instead.
-- Relayed MCP forms too large for hook context send the admin to the agent's terminal instead of a task command Claude Code would cut off.
-- MCP sign-in links and background-job input notices use the agent's language, and the sign-in message asks the admin to reply once signed in instead of with a fixed English word.
 
 ### Upgrade Instructions
 

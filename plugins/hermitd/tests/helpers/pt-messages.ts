@@ -84,6 +84,7 @@ const PT_TEXT: Record<MessageKey, string> = {
   shutdown_in_progress: 'A desligar — volto assim que o reinício terminar.',
   elicitation_background_input: 'O servidor MCP {server} pediu dados para uma tarefa em segundo plano: "{message}". Reinicie a tarefa para continuar.',
   elicitation_sign_in: 'O servidor MCP {server} pede início de sessão em {host}: "{message}"\n{url}\nResponda aqui depois de iniciar sessão.',
+  elicitation_link_omitted: '[ligação de início de sessão omitida]',
   owned_chat_thread_unreachable: '(o tópico original já não está acessível)',
 };
 

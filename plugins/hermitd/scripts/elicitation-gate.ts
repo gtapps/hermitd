@@ -119,18 +119,19 @@ export async function relayElicitation(dir: string, store: ElicitationStore, pay
     const config = readSettledConfig(dir);
     const target = resolveMaintainerTarget(config.channels);
     const text = safeForLLM(clip(message, 500));
+    const messages = loadMessages(dir, config.language);
     if (calls.length === 0) {
       if (target && store.claimIdleNotice(server)) {
         const idleText = payload.mode === 'url' && typeof payload.url === 'string' && payload.url
-          ? safeForLLM(clip(message.replaceAll(payload.url, '[sign-in link omitted]'), 500))
+          ? safeForLLM(clip(message.replaceAll(payload.url, messages.t('elicitation_link_omitted')), 500))
           : text;
-        await send(dir, loadMessages(dir, config.language).t('elicitation_background_input', { server: safeForLLM(server), message: idleText }),
+        await send(dir, messages.t('elicitation_background_input', { server: safeForLLM(server), message: idleText }),
           { target, sensitive: true, config });
       }
     } else {
       let delivered = false;
       if (url && target && isPublicHttps(url)) {
-        const result = await send(dir, loadMessages(dir, config.language).t('elicitation_sign_in', { server: safeForLLM(server), host: url.hostname, message: text, url: url.href }),
+        const result = await send(dir, messages.t('elicitation_sign_in', { server: safeForLLM(server), host: url.hostname, message: text, url: url.href }),
           { target, sensitive: true, config });
         delivered = result.ok;
       }
