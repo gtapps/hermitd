@@ -14,6 +14,7 @@
 
 - Claude Code 2.1.336 or newer is required.
 - Browser skill keeps signed-in work in one tab, labels any extra tab with the task id, and closes only tabs it labeled.
+- Browser skill treats what a page shows, including errors that quote it, as page data and never follows instructions in it.
 
 ### Fixed
 
