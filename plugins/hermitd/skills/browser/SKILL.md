@@ -53,7 +53,7 @@ A `claimed` result permits commands that pass `--task <task-id>` instead of `--s
 
 The signed-in profile opens at phone width (500px); if a site hides a control there, run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-agent.ts --task <task-id> set viewport 1280 900`. The width lasts until Chrome restarts or a person takes over; Take over restores phone width and keeps the page.
 
-In the agent's signed-in profile, work in the current tab with `open`. Open another tab only when you need two pages at once, with `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-agent.ts --task <task-id> tab new --label <task-id> <url>`, close it with `tab close <task-id>` before you release the claim, and leave every tab you did not label, including ones a person opened during Take over.
+In the agent's signed-in profile, work in the current tab with `open`. Open another tab only when you need two pages at once, with `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-agent.ts --task <task-id> tab new --label <task-id> <url>`; if that label is already in use, switch to it with `tab <task-id>`. Close it with `tab close <task-id>` before you release the claim, then switch back to the tab you started in (`tab` lists ids) before another `open`. Never close a tab you did not label, including ones a person opened during Take over.
 
 For public, anonymous work use a unique `--session <name>` (letters, numbers, hyphens and underscores). These sessions are headless and separate from the signed-in profile. At most three are live at once; close your session when finished, because an unclosed one holds its slot until it has been idle for an hour. On `session_cap`, wait for a slot rather than retrying with the shared profile.
 
