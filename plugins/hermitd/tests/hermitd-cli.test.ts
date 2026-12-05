@@ -115,6 +115,22 @@ test('Docker update stops before the host update when approval is pending', asyn
   // No host update; the lifecycle's own notice handler runs, as for a stopped `hermitd restart`.
   expect(f.calls()).toBe(`old|${f.p}|notify-approval\n`);
 });
+test('approve says what changed and how to start an approved set; the update check stays quiet', async () => {
+  const f = fixture();
+  write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
+  fs.mkdirSync(path.join(f.p, '.hermit/state'), { recursive: true });
+  const first = await f.run(['approve', 'demo']);
+  expect(first.exitCode).toBe(0);
+  expect(first.stdout).toContain('`hermitd restart --build`');
+  expect(first.stdout).not.toContain('No changes since the last approval.');
+  const again = await f.run(['approve', 'demo']);
+  expect(again.stdout).toContain('No changes since the last approval.');
+  expect(again.stdout).toContain('The approved set has not started yet.');
+  const update = await f.run(['update', 'demo'], f.root, { HERMIT_APPROVE_SUMMARY: '1' });
+  expect(update.exitCode).toBe(0);
+  expect(update.stdout).not.toContain('No changes since the last approval.');
+  expect(update.stdout).not.toContain('has not started yet');
+});
 test('Docker update of a core without approve.ts skips the early check and updates the host', async () => {
   const f = fixture();
   write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');

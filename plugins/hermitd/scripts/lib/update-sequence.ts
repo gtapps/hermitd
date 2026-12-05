@@ -133,9 +133,12 @@ const SCOPE_RANK: Record<string, number> = { local: 0, project: 1, user: 2 };
 /** How long the restart waits for a quiet agent before it goes ahead. */
 const QUIET_WAIT_SECS = 120;
 
-/** Ends the update early with this exit code; the marker is still removed. */
+/**
+ * Ends the update early with this exit code; the marker is still removed. `reason` is the
+ * snake_case token a stopped update records in its history row.
+ */
 export class UpdateExit extends Error {
-  constructor(readonly code: number, readonly interrupted = false) { super(`exit ${code}`); }
+  constructor(readonly code: number, readonly interrupted = false, readonly reason?: string) { super(`exit ${code}`); }
 }
 
 // A signal that arrives while a command runs waits for it to finish, as a shell trap does.
@@ -314,14 +317,36 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
     try { target.stampMarker(); } catch {
       if (!required) return;
       err('[hermit] Could not safely write the update marker.');
-      throw new UpdateExit(1);
+      throw new UpdateExit(1, false, 'marker_failed');
+    }
+  };
+
+  // What the history row records, also for an update that stops partway.
+  let rows: PluginRow[] = [];
+  let anyOk = false;
+  const failed = new Set<string>();
+  let rowsAfter: PluginRow[] = [];
+  let errorsAfter = new Map<string, string>();
+  let pinsVerified = false;
+  let restarted = false;
+  let historyWritten = false;
+  // One row per run, success or stop; a failed write only warns.
+  const writeHistory = (row: (stateDir: string) => object) => {
+    if (historyWritten) return;
+    historyWritten = true;
+    try {
+      const stateDir = target.stateDir();
+      appendHistory(path.join(stateDir, 'update-history.jsonl'), row(stateDir));
+    } catch {
+      err('[hermit] Warning: could not write update log');
     }
   };
 
   try {
     const listBefore = target.updatesPlugins ? await listPlugins() : [];
     await target.prepare?.(listBefore);
-    const { update: rows, skipped } = classifyPlugins(listBefore, projectDir, target.includeUserScope);
+    let skipped: PluginRow[];
+    ({ update: rows, skipped } = classifyPlugins(listBefore, projectDir, target.includeUserScope));
     target.printPlan(rows, skipped);
 
     if (opts.dryRun) { out('[hermit] --dry-run: no changes made.'); return 0; }
@@ -339,17 +364,15 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
 
     await target.updateClaudeCode?.();
 
-    let anyOk = false;
-    const failed = new Set<string>();
     const held: PluginRow[] = [];
     let listAfter: unknown[] = [];
-    let rowsAfter: PluginRow[] = [];
-    let errorsAfter = new Map<string, string>();
     const readPinsAfter = async () => {
       // The pin moves at update time, before any reload, so this read is reliable.
       listAfter = await listPlugins();
       rowsAfter = classifyPlugins(listAfter, projectDir, target.includeUserScope).update;
       errorsAfter = pluginErrors(listAfter, projectDir);
+      // A failed or unparseable list reads as empty, which verifies nothing.
+      pinsVerified = rowsAfter.length > 0;
     };
 
     if (rows.length > 0) {
@@ -374,7 +397,6 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
       if (coreVersion(rowsAfter) && coreVersion(rowsAfter) !== coreVersion(rows)) await syncPermissions();
     }
 
-    let restarted = false;
     let restartRequested = false;
     let selfRun = false;
     let awaitStatus = 'ready' as UpdateOutcome['awaitStatus'];
@@ -412,11 +434,11 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
       anyOk, restarted, restartRequested, awaitStatus, awaitReason,
     };
     const fields = await target.historyFields(outcome);
-    try {
-      const stateDir = target.stateDir();
+    // A stop after this point (a signal during the CLI install) adds no second row.
+    writeHistory(stateDir => {
       const doctor = selfRun ? { status: 'skipped', reason: 'self_run' } : doctorResult(stateDir, doctorStart, doctorEnd);
       if (doctor.status === 'error') err('[hermit] doctor check could not run; run `hermitd doctor`');
-      appendHistory(path.join(stateDir, 'update-history.jsonl'), {
+      return {
         doctor,
         ts: utcISOStamp(),
         trigger: target.trigger,
@@ -424,10 +446,8 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
         plugins: outcome.plugins,
         ...(selfRun ? { restart_requested: restartRequested } : {}),
         ...fields,
-      });
-    } catch {
-      err('[hermit] Warning: could not write update log');
-    }
+      };
+    });
 
     target.printSummary(outcome);
     await target.installHostCli();
@@ -537,6 +557,23 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
   } catch (e) {
     if (!(e instanceof UpdateExit)) throw e;
     if (e.interrupted) noteInterrupt();
+    // A stop after a plugin update ran still leaves a row. It records only what this run saw and
+    // starts no subprocess, which could stop again or reach a container that is down. A stop inside
+    // the plugin loop lists every plugin as unchanged, with pins_verified false. Not covered:
+    // a --cc-only build failure (no plugin update ran) and a signal exit outside a command.
+    if (anyOk) {
+      const reason = e.reason ?? (e.interrupted ? 'interrupted' : null);
+      writeHistory(() => ({
+        doctor: { status: 'skipped', reason: 'stopped' },
+        ts: utcISOStamp(),
+        trigger: target.trigger,
+        mode: target.mode,
+        plugins: pluginOutcomes(rows, rowsAfter, failed, errorsAfter),
+        pins_verified: pinsVerified,
+        restarted,
+        await: { status: 'stopped', reason },
+      }));
+    }
     removeMarker();
     return e.code;
   } finally {

@@ -121,7 +121,7 @@ export function hostTarget(projectDir: string, options: { ccUpdate: boolean } = 
         return false;
       }
       const start = await run([hermitBin('hermitd-start'), '--resume'], terminal);
-      if (start.code !== 0) throw new UpdateExit(start.code);
+      if (start.code !== 0) throw new UpdateExit(start.code, false, 'host_start_failed');
       return true;
     },
 

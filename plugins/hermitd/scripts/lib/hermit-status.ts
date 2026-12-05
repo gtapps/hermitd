@@ -7,6 +7,7 @@ import { readExecution } from './turn-state';
 import { findResident, residentInOtherPidNamespace } from './session-registry';
 import { readConfigRaw } from './config-read';
 import { isDockerProject } from './host-registry';
+import { deploymentState } from './approval';
 
 export type Transport = 'up' | 'down' | 'unknown';
 export function inspect(command: string, args: string[], cwd: string) {
@@ -54,6 +55,10 @@ export function projectStatus(project: string, docker = isDockerProject(project)
     open: records.filter(r => r.status === 'open').length, waiting: records.filter(r => r.status === 'open' && r.waiting_on && r.requester !== 'agent').length,
     agent_waiting: records.filter(r => r.status === 'open' && r.waiting_on && r.requester === 'agent').length,
     working_on: currentWork(records)?.title ?? null,
+    // As the host's last lifecycle check left the inputs; read with transport for liveness.
+    docker_inputs: docker ? deploymentState(project) : null,
+    // The core version hatch or the last evolve recorded, not proof that an upgrade finished.
+    evolve_stamp: typeof config._hermit_versions?.hermitd === 'string' ? config._hermit_versions.hermitd : null,
   };
 }
 export function renderStatus(rows: Record<string, unknown>[], json = false): string {

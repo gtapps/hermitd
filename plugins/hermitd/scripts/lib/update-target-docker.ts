@@ -136,13 +136,13 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
       const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-update-'));
       try {
         const approved = path.join(scratch, 'files-set');
-        if ((await step(['approve', approved])).code !== 0) throw new UpdateExit(1);
+        if ((await step(['approve', approved])).code !== 0) throw new UpdateExit(1, false, 'approval_failed');
         filesSet = fs.readFileSync(approved, 'utf8');
       } finally { fs.rmSync(scratch, { recursive: true, force: true }); }
       if (pluginsOnly) return;
       buildVersion = ['', 'unknown'].includes(ccLatest) ? 'latest' : ccLatest;
       const build = await step(['build', filesSet, buildVersion]);
-      if (build.code !== 0) throw new UpdateExit(build.code);
+      if (build.code !== 0) throw new UpdateExit(build.code, false, 'image_build_failed');
     },
 
     // A one-off container shares the config volume, so the pin moves on the rebuilt image.
@@ -154,7 +154,7 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
 
     async bounce() {
       const r = await step(['bounce', filesSet, String(pluginsOnly)]);
-      if (r.code !== 0) throw new UpdateExit(r.code);
+      if (r.code !== 0) throw new UpdateExit(r.code, false, 'container_bounce_failed');
       return true;
     },
 

@@ -23,6 +23,10 @@ interface Scenario {
   held?: string;
   startFails?: boolean;
   approveFails?: boolean;
+  ccFails?: boolean;
+  badListAfter?: boolean;
+  stopIn?: 'doctor' | 'install';
+  stateDirFails?: boolean;
 }
 
 function recorder(proj: string, s: Scenario = {}) {
@@ -38,7 +42,10 @@ function recorder(proj: string, s: Scenario = {}) {
   ]);
   const reply = (argv: string[]): RunResult => {
     const cmd = argv.join(' ');
-    if (cmd === 'claude plugin list --json') return { code: 0, out: list(lists++ === 0 ? '1.2.0' : '1.3.0') };
+    if (cmd === 'claude plugin list --json') {
+      if (lists++ > 0 && s.badListAfter) return { code: 1, out: 'not json' };
+      return { code: 0, out: list(lists === 1 ? '1.2.0' : '1.3.0') };
+    }
     if (argv[0] === 'cat') return { code: 0, out: JSON.stringify({ engines: { 'claude-code': '>=2.1.300' } }) };
     if (argv[1] === 'await-upgrade') return s.await === null ? { code: 1, out: '' } : { code: 0, out: JSON.stringify(s.await ?? { status: 'ready' }) };
     if (argv[1] === 'await-quiet') return { code: 0, out: JSON.stringify(s.quiet ?? { status: 'ready' }) };
@@ -59,12 +66,18 @@ function recorder(proj: string, s: Scenario = {}) {
     markerAtStart: !!s.docker,
     run,
     printPlan() { calls.push('plan'); },
-    async updateClaudeCode() { calls.push(`cc-update marker=${hasMarker()}`); },
+    async updateClaudeCode() {
+      calls.push(`cc-update marker=${hasMarker()}`);
+      if (s.ccFails) throw new UpdateExit(1, false, 'cc_failed');
+    },
     async updatePlugin({ id, scope }) {
       await run(['claude', 'plugin', 'update', id, '--scope', scope, `marker=${hasMarker()}`]);
       return id === s.failUpdate ? 'failed' : id === s.held ? 'held' : 'ok';
     },
-    stateDir: () => hermit(proj, 'state'),
+    stateDir: () => {
+      if (s.stateDirFails && calls.includes('before-bounce')) throw new Error('unsafe_state_dir');
+      return hermit(proj, 'state');
+    },
     stampMarker() { write(marker, '{}'); },
     clearMarker() { fs.rmSync(marker, { force: true }); },
     async live(anyOk) { return s.live ?? (s.docker ? true : anyOk); },
@@ -76,21 +89,25 @@ function recorder(proj: string, s: Scenario = {}) {
     },
     async bounce() {
       calls.push(`bounce marker=${hasMarker()}`);
-      if (s.startFails) throw new UpdateExit(3);
+      if (s.startFails) throw new UpdateExit(3, false, 'host_start_failed');
       return true;
     },
     async doctor(args) {
       calls.push(`doctor ${args.join(' ')} marker=${hasMarker()}`);
       write(hermit(proj, 'state', 'doctor-report.json'), JSON.stringify({ ts: new Date().toISOString(), checks: [{ id: 'runtime', status: 'ok' }] }));
+      if (s.stopIn === 'doctor') throw new UpdateExit(143, true);
     },
     historyFields: async o => ({ restarted: o.restarted, await: o.awaitStatus, reason: o.awaitReason }),
     printSummary() { calls.push('summary'); },
-    async installHostCli() { calls.push('install-cli'); },
+    async installHostCli() {
+      calls.push('install-cli');
+      if (s.stopIn === 'install') throw new UpdateExit(143, true);
+    },
   };
   if (s.docker) {
     target.beforeBounce = async () => {
       calls.push('before-bounce');
-      if (s.approveFails) throw new UpdateExit(1);
+      if (s.approveFails) throw new UpdateExit(1, false, 'approval_failed');
     };
     target.updateHeld = async ({ id }) => { calls.push(`update-held ${id}`); return true; };
   }
@@ -105,8 +122,9 @@ async function update(s: Scenario = {}, opts: { dryRun?: boolean } = {}) {
     const { target, calls } = recorder(proj, s);
     const code = await runUpdate(target, { projectDir: proj, dryRun: opts.dryRun ?? false, assumeYes: true });
     const historyFile = hermit(proj, 'state', 'update-history.jsonl');
-    const history = fs.existsSync(historyFile) ? JSON.parse(fs.readFileSync(historyFile, 'utf8').trim()) : null;
-    return { code, calls, history, marker: fs.existsSync(hermit(proj, 'state', 'update-in-progress.json')) };
+    const rows = fs.existsSync(historyFile) ? fs.readFileSync(historyFile, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
+    const history = rows.at(-1) ?? null;
+    return { code, calls, history, rows: rows.length, marker: fs.existsSync(hermit(proj, 'state', 'update-in-progress.json')) };
   } finally { wd.cleanup(); }
 }
 
@@ -209,11 +227,44 @@ describe('update sequence order (host shape)', () => {
     expect(r.calls.filter(x => x.startsWith('bounce'))).toHaveLength(1);
   });
 
-  test('a failed start ends the update with its code and removes the marker', async () => {
+  test('a failed start ends the update with its code, removes the marker and records the stop', async () => {
     const r = await update({ startFails: true });
     expect(r.code).toBe(3);
     expect(r.marker).toBe(false);
-    expect(r.history).toBeNull();
+    expect(r.rows).toBe(1);
+    expect(r.history).toEqual({
+      doctor: { status: 'skipped', reason: 'stopped' }, ts: expect.any(String), trigger: 'test', mode: 'test-mode',
+      plugins: [
+        { id: 'hermitd@hermitd', scope: 'project', before: '1.2.0', after: '1.3.0', status: 'updated' },
+        { id: 'hermitd-scribe@hermitd', scope: 'project', before: '0.0.5', after: '0.0.5', status: 'unchanged' },
+      ],
+      pins_verified: true, restarted: false, await: { status: 'stopped', reason: 'host_start_failed' },
+    });
+  });
+
+  test('a stop before any plugin update writes no row', async () => {
+    const r = await update({ ccFails: true });
+    expect(r.code).toBe(1);
+    expect(r.rows).toBe(0);
+  });
+
+  test('a signal during doctor after the restart records that the restart happened', async () => {
+    const r = await update({ stopIn: 'doctor' });
+    expect(r.code).toBe(143);
+    expect(r.rows).toBe(1);
+    expect(r.history).toMatchObject({ restarted: true, await: { status: 'stopped', reason: 'interrupted' } });
+  });
+
+  test('a signal after the row was written adds no second row', async () => {
+    const r = await update({ stopIn: 'install' });
+    expect(r.code).toBe(143);
+    expect(r.rows).toBe(1);
+    expect(r.history).toMatchObject({ restarted: true, doctor: { status: 'ran' } });
+  });
+
+  test('an unreadable plugin list after the update leaves the pins unverified', async () => {
+    const r = await update({ startFails: true, badListAfter: true });
+    expect(r.history).toMatchObject({ pins_verified: false, await: { status: 'stopped', reason: 'host_start_failed' } });
   });
 
   test('no live agent: Claude Code and pins move, nothing restarts, doctor still runs', async () => {
@@ -259,12 +310,20 @@ describe('update sequence order (Docker shape)', () => {
     expect(r.history).toMatchObject({ await: 'blocked', reason: 'rebuild_required' });
   });
 
-  test('a refused approval ends with exit 1, removes the marker and writes no history', async () => {
+  test('a refused approval ends with exit 1, removes the marker and records why it stopped', async () => {
     const r = await update({ docker: true, approveFails: true });
     expect(r.code).toBe(1);
     expect(r.calls.some(x => x.startsWith('bounce'))).toBe(false);
     expect(r.marker).toBe(false);
-    expect(r.history).toBeNull();
+    expect(r.rows).toBe(1);
+    expect(r.history).toMatchObject({ pins_verified: true, restarted: false, await: { status: 'stopped', reason: 'approval_failed' } });
+  });
+
+  test('a history write that fails keeps the exit code and removes the marker', async () => {
+    const r = await update({ docker: true, approveFails: true, stateDirFails: true });
+    expect(r.code).toBe(1);
+    expect(r.marker).toBe(false);
+    expect(r.rows).toBe(0);
   });
 });
 

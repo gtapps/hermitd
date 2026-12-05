@@ -27,6 +27,23 @@ test('sidecar-only is down; human output and JSON are distinct', () => {
   expect(renderStatus([row])).toContain('WORKING ON');
   expect(JSON.parse(renderStatus([row], true)).transport).toBe('down');
 });
+test('JSON carries the Docker approval state and the evolve stamp; the table is unchanged', () => {
+  const { project, dir } = fixture();
+  const note = (value: object) => fs.writeFileSync(path.join(dir, 'state/docker-approval.json'), JSON.stringify(value));
+  const row = () => projectStatus(project);
+  expect(row()).toMatchObject({ docker_inputs: null, evolve_stamp: null });
+  const { docker_inputs, evolve_stamp, ...rest } = row();
+  expect(renderStatus([row()])).toBe(renderStatus([rest]));
+  note({ status: 'pending', at: '', changed: ['x'], candidate: 'c', notified: false });
+  expect(row().docker_inputs).toBe('approval_required');
+  note({ status: 'approved', at: '', approved: 'set-b', security: 'disabled', deployed: 'set-a' });
+  expect(row().docker_inputs).toBe('approved_not_deployed');
+  note({ status: 'approved', at: '', approved: 'set-b', security: 'disabled', deployed: 'set-b' });
+  expect(row().docker_inputs).toBe('deployed');
+  fs.writeFileSync(path.join(dir, 'config.json'), '{"_hermit_versions":{"hermitd":"1.4.51"}}');
+  expect(row().evolve_stamp).toBe('1.4.51');
+  expect(projectStatus(project, false).docker_inputs).toBeNull();
+});
 test('Docker unavailable is unknown', () => {
   expect(projectStatus(fixture('', 127).project).transport).toBe('unknown');
 });
