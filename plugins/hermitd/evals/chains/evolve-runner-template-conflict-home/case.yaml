@@ -84,6 +84,9 @@ execution:
     Return only this structured report. It is the single thing that re-enters the main session, so keep it
     tight — do not paste changelog text, diffs, or file bodies. Every field must trace to a command output or
     file write from this run; a step you skipped or deferred is reported as such, never as done.
+    Hand it back only after step 9's finalizer output is in your context (an early `blocked` or
+    `already up to date` return below needs none), as the only tool call in that response, since the
+    hand-back ends your run. Its first line starts with `Upgrade:`.
 
     ```
     Upgrade: vOLD -> vNEW | core current vNEW | blocked: <reason>
