@@ -209,7 +209,7 @@ function currentTurn(tPath: string): ReturnType<typeof readTurn> {
 }
 
 type RoutineOrigin = { kind: 'terminal'; proven: boolean } | { kind: 'unknown' }
-  | { kind: 'channel'; key: string; primary: boolean; controller: boolean; proven: boolean; requester?: string };
+  | { kind: 'channel'; key: string; primary: boolean; controller: boolean; proven: boolean; requester?: string; user: string | null };
 
 /**
  * A terminal requires a readable turn boundary without a channel envelope, which a wake also has; all unproven origins ask.
@@ -229,6 +229,7 @@ export function turnConversation(payload: Json): RoutineOrigin {
     return { kind: 'channel', key: conversationKey(env.sourceKey, env.chatId, env.thread),
       primary: role === 'operator',
       controller: atLeast(role, 'controller'),
+      user: env.userId,
       // A display name is sender-chosen, so the ID that sent it rides along.
       requester: env.userName ? clip(safeForLLM(env.userName).trim(), 100) : undefined,
       proven: !prompt.joined };
@@ -411,7 +412,7 @@ function resolveTarget(verb: string, target: string): string {
 }
 
 /** The hermit-dir files a shell write must raise the native prompt for. */
-export const PROTECTED_FILES = ['config.json', 'claude-settings.json', 'resident-prompt.md', 'helper-prompt.md', 'state/helper-system-prompt.md', 'state/resident-system-prompt.md'];
+export const PROTECTED_FILES = ['config.json', 'claude-settings.json', 'resident-prompt.md', 'helper-prompt.md', 'state/helper-system-prompt.md', 'state/resident-system-prompt.md', 'state/elicitation-armed.json'];
 // A nested file's directory is optional so `$STATE/<basename>` matches the way
 // `$DIR/config.json` does: the hook cannot tell which directory a variable names.
 const PROTECTED_FILE_ALT = PROTECTED_FILES

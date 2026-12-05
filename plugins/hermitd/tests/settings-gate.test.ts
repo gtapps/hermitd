@@ -472,7 +472,7 @@ describe('settings-gate silent paths', () => {
 
 test('resident instructions and operator overlay are protected for every write tool', async () => {
   const dir = fixture();
-  for (const name of ['claude-settings.json', 'resident-prompt.md', 'helper-prompt.md', 'state/helper-system-prompt.md', 'state/resident-system-prompt.md']) {
+  for (const name of ['claude-settings.json', 'resident-prompt.md', 'helper-prompt.md', 'state/helper-system-prompt.md', 'state/resident-system-prompt.md', 'state/elicitation-armed.json']) {
     const file = `.hermit/${name}`;
     for (const tool of ['Edit', 'Write'] as const) {
       const result = await runGate(payload({ dir, tool, input: { file_path: file, content: '{}' } }), dir);
@@ -1543,4 +1543,14 @@ describe('management commands run only on their own typed command', () => {
       "task note .hermit T-1 --stdin <<'EOF'\nran .hermit/bin/hermitd-run doctor-fix .hermit\nEOF",
     ]) expectSilent(await gate(command, 'hello'));
   });
+});
+
+test('task answer with JSON content does not ask to change Hermit settings', async () => {
+  const dir = fixture();
+  const result = await runGate(payload({ dir, tool: 'Bash', input: {
+    command: `hermitd-run task answer .hermit --local --content '{"answer":true}'`,
+  } }), dir);
+  expect(result.exitCode).toBe(0);
+  expect(result.stdout).toContain('Admin decision:');
+  expect(result.stdout).not.toContain('Hermit setting:');
 });

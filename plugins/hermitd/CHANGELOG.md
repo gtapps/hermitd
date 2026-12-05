@@ -7,6 +7,7 @@
 - Connector messages return background tasks in apps that support them, so the reply can arrive after the initial call returns. Multiple-choice replies appear as forms in apps that follow tasks, and submitted answers reach the agent in the same chat.
 - The connector gateway supports MCP 2026-07-28 discovery and tool calls with routing header validation alongside the legacy handshake.
 - Connector sign-in supports Client ID Metadata Documents alongside dynamic client registration.
+- MCP elicitation forms relayed as task decisions, with sign-in links routed to the admin chat.
 
 ### Fixed
 
