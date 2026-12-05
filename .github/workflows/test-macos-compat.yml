@@ -51,8 +51,8 @@ jobs:
     runs-on: macos-latest
     # Sequential across seven suites, and 20+ core test files spawn real tmux: a wedged pane
     # would otherwise sit on the 6h job default and the weekly run reports
-    # nothing at all. Green runs take about 2m; 5m fails a hung run fast.
-    timeout-minutes: 5
+    # nothing at all. Green runs take about 2-5m; 10m still fails a hung run fast.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
