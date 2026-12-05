@@ -12,6 +12,7 @@ export const PROTECTED_PATHS: readonly string[] = [
   'backup',
   'remote',
   'remote_environments',
+  'accounts',
   'chrome',
   'auth_mode',
   'voice.prose',

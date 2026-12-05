@@ -11,7 +11,7 @@ notice, and relay the report through `/hermitd:watch`.
 ## Usage
 
 ```
-/hermitd:spawn-session <prompt-or-/skill> [--cwd <abs-dir>] [--worktree] [--name <n>] [--model <m>] [--effort <e>] [--background <abs-file>] [--task <id>] [--strict-mcp-config] [--environment <name>]
+/hermitd:spawn-session <prompt-or-/skill> [--cwd <abs-dir>] [--worktree] [--name <n>] [--model <m>] [--effort <e>] [--background <abs-file>] [--task <id>] [--strict-mcp-config] [--environment <name>] [--account <name>]
 /hermitd:spawn-session --switch <n> --record <T-id> [--model <m>] [--effort <e>]
 ```
 
@@ -90,6 +90,8 @@ alternate invocation, or weaker permission mode. The exceptions are
 
 ## Commands
 
+- `account-check`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/accounts.ts check .hermit`
+- `account-run`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/accounts.ts run .hermit`
 - `helper-switch`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/helper-switch.ts`
 - `trust-workspace`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/trust-workspace.ts`
 - `task-note`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts note .hermit`
@@ -98,9 +100,9 @@ alternate invocation, or weaker permission mode. The exceptions are
 
 ## Plan
 
-1. If the invocation includes `--environment <name>`, follow [cloud-environment.md](cloud-environment.md) for the entire launch instead of the local procedure below.
+1. If the invocation includes both `--environment` and `--account`, refuse with one line: a cloud environment runs on the agent's own account. If it includes `--environment <name>`, follow [cloud-environment.md](cloud-environment.md) for the entire launch instead of the local procedure below.
 
-   Otherwise parse `--cwd`, `--worktree`, `--name`, `--model`, `--effort`, `--background`, `--task`, and `--strict-mcp-config` from the invocation. `--cwd` must be an absolute path to an existing directory. `--background` must name an existing absolute file; append it to the prompt as an `@<abs-path>` mention. `--task <id>` is resolved in step 2 before any launch.
+   Otherwise parse `--cwd`, `--worktree`, `--name`, `--model`, `--effort`, `--background`, `--task`, `--strict-mcp-config` and `--account` from the invocation. `--cwd` must be an absolute path to an existing directory. `--background` must name an existing absolute file; append it to the prompt as an `@<abs-path>` mention. `--task <id>` is resolved in step 2 before any launch.
    Remaining text is the prompt. Empty prompt: stop with a one-line ask for
    the work to run.
 
@@ -143,16 +145,20 @@ alternate invocation, or weaker permission mode. The exceptions are
    alone if it does not. Check that
    `<abs>/.hermit/state/helper-system-prompt.md` exists; boot
    writes it. If it is missing, refuse with one line: restart with hermitd-start
-   so boot writes the helper system-prompt file.
+   so boot writes the helper system-prompt file. With `--account <name>`, run
+   `account-check <name>` (Commands) and stop on `refused`, saying its `reason` in
+   plain words: `unknown_account` lists the configured `accounts`, and
+   `signed_out` gives the account owner its `sign_in` command, then `then`.
 
-   Before `claude --bg`, bind a record. With `--task`, open or reuse the named source task's helper-work record using `--dedupe-key "helper:<task-id>"` and the authorized requester. Otherwise bind the current open record or open a helper-work record with a title naming the work, requester and definition of done. If opening it without a source task and without a conversation, pass `--tags '["task","<requester>","auto-close"]'` with the actual requester. It closes on a decision-free result; a report with decisions waits for the operator. Bind with `task.ts note <abs>/.hermit <T-id> --owner helper:<n>` and honor any refusal before launch. Read the record's `report_id` via `task list --id <T-id> --json` as `prior_report`. Include the task id, `helper:<n>` and operator language in the brief. The helper submits once and ends on the same report per the helper prompt. Never reopen a closed record; route later work as a new record.
+   Before `claude --bg`, bind a record. With `--task`, open or reuse the named source task's helper-work record using `--dedupe-key "helper:<task-id>"` and the authorized requester. Otherwise bind the current open record or open a helper-work record with a title naming the work, requester and definition of done. If opening it without a source task and without a conversation, pass `--tags '["task","<requester>","auto-close"]'` with the actual requester. It closes on a decision-free result; a report with decisions waits for the operator. Bind with `task.ts note <abs>/.hermit <T-id> --owner helper:<n>`, adding `--account <name>` with `--account`, and honor any refusal before launch. Read the record's `report_id` via `task list --id <T-id> --json` as `prior_report`. Include the task id, `helper:<n>` and operator language in the brief. The helper submits once and ends on the same report per the helper prompt. Never reopen a closed record; route later work as a new record.
 
 3. `cd <dir>` as its own Bash call, then run the command in Usage as the next
    one, so the launch stands alone in the transcript and in any approval that
    does reach the operator. With `--cwd`, then `cd <abs>` as the next call
    whatever the launch returned: the task calls below
    resolve the relative `.hermit` against the Bash tool's
-   persisted directory. Print the returned bg id and `claude logs <id>`,
+   persisted directory. With `--account`, skip that `cd`: the launch is the same command with
+   `account-run <name> --cwd <dir>` in place of `claude`, per § Accounts. Print the returned bg id and `claude logs <id>`,
    `claude attach <id>`, `claude stop <id>` hints. For a `Workspace not trusted. Run`
    refusal, follow [untrusted-folder.md](untrusted-folder.md). Home-directory
    and unresolvable refusals are reported without that branch. If the spawn is declined or
@@ -171,7 +177,7 @@ alternate invocation, or weaker permission mode. The exceptions are
    timestamped for you).
    Ownership was bound before launch. On a failed launch, return the bound record to `--owner resident`; do not leave it assigned to an absent helper. With `--task`, note `Handed to helper <n> (<sid>); helper record <helper-task-id>.` on the source task after launch.
 
-4. Invoke `/hermitd:watch session <n> "<first 40 chars of the operator prompt>" --id <bg-id> --fresh-launch --record <T-id> --prior-report <id|null>`. Use the baseline read by `task list --id <T-id> --json` before launch.
+4. Invoke `/hermitd:watch session <n> "<first 40 chars of the operator prompt>" --id <bg-id> --fresh-launch --record <T-id> --prior-report <id|null>`, adding `--account <name>` with `--account`. Use the baseline read by `task list --id <T-id> --json` before launch.
    When the watch reports the helper blocked on its `waitingFor`, add nothing:
    the watch's helper poll announces it in chat.
    That skill owns the subscription (`watch/session-watch.md` § Starting a session watch)
@@ -185,6 +191,29 @@ alternate invocation, or weaker permission mode. The exceptions are
    ANSI-stripped lines; name the state those lines show (a boot dialog it
    cannot answer, a crash, a finished turn) rather than one they do not. A
    declined subscription writes no registry entry. Check the record with `task list --all --id <T-id> --json --with-decisions`; if it already has a new report, handle it per `watch/notices.md` § New report. Otherwise say the helper is unwatched and whether the logs show it running, blocked or gone. Preserve the record for reconciliation.
+
+## Accounts
+
+`--account <name>` runs the helper on another Claude account the operator
+configured with `/hermitd:hermit-settings accounts`. Only an explicit name
+selects one; never pick an account from usage, limits, errors or cost, and
+report a usage limit as it is rather than retrying on another account.
+
+A record bound with an account carries `account` in `task list --json`, and
+`helper-eligible` returns it. For such a helper, run every `claude` command
+that names it (`agents --json`, `logs`, `stop`, `attach`, `--bg --resume`) as
+`account-run <account>` (Commands) followed by the same arguments: its jobs,
+logs and transcript live in that account's config folder. Messages and idle
+notices need nothing extra. Run `account-run` from the project root: where a
+step would `cd` to a folder first (the launch, a switch), skip that `cd` and
+pass the folder as `--cwd <folder>` right after the account name. In the `claude logs`, `attach` and `stop` hints shown to
+the operator, prefix each with `CLAUDE_CONFIG_DIR='<config_dir>'` from
+`account-check`, or the operator's own `claude` cannot find the helper.
+Bind any other record to that helper with the same
+`--account`, and pass `--account <account>` to `helper-switch`
+and to `/hermitd:watch session`. When `account-run` prints `refused` with
+`unknown_account`, the account was removed: treat the helper as gone, note that
+on the record, and never fall back to the agent's own account.
 
 ## Follow-ups
 
