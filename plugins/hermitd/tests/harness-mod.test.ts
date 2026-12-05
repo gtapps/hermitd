@@ -1,5 +1,6 @@
 import { afterAll, expect, test } from 'bun:test';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { runScript } from './helpers/run';
 import { setupWorkdir, type Workdir } from './helpers/workdir';
@@ -326,6 +327,21 @@ test('loaded queues the upgrade once and a managed session requests a quiet rest
   expect(queued).toHaveLength(1);
   expect(queued[0]).toMatchObject({ source: 'update', purpose: 'upgrade', expect_version: VERSION, commands: [{ command: '/hermitd:hermit-evolve', arg: 'unattended' }] });
   expect(await restarts()).toEqual([`restart requested --when-quiet --boot 4242 --expect hermitd=${VERSION}`]);
+});
+
+test('loaded applies no upgrade from a core copy the project does not pin', async () => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-profile-'));
+  try {
+    const { wd, dir, restarts } = startUpgradeFixture({ _hermit_versions: { hermitd: '0.0.1' } }, { session_pid: 4242, runtime_mode: 'tmux', config_dir: profile });
+    // A sibling's dependency or a /plugin session loaded this copy; the project still pins another.
+    fs.mkdirSync(path.join(profile, 'plugins'), { recursive: true });
+    fs.writeFileSync(path.join(profile, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: {
+      'hermitd@hermitd': [{ scope: 'project', projectPath: wd.dir, installPath: path.join(profile, 'cache', '0.0.1'), version: '0.0.1' }],
+    } }));
+    await call(wd, 'loaded');
+    expect(queuedUpgrades(dir)).toEqual([]);
+    expect(await restarts()).toEqual([]);
+  } finally { fs.rmSync(profile, { recursive: true, force: true }); }
 });
 
 test('loaded queues no upgrade without a version gap', async () => {

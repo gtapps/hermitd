@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readConfigRaw, readSettledConfig } from './lib/config-read';
 import { cmpSemver } from './lib/semver';
+import { loadedCoreUnpinned } from './lib/core-pin';
 import { requestRestart } from './lib/request-restart';
 import { hermitDir, transcriptDirFor } from './lib/cc-compat';
 import { readJson } from './lib/cli';
@@ -33,6 +34,8 @@ function queueStartUpgrade(dir: string): void {
   const config = readConfigRaw(dir);
   const version = ownVersion();
   if (cmpSemver(version, String(config?._hermit_versions?.hermitd ?? '0.0.0')) <= 0) return;
+  // A copy the next start does not load must not be applied: its stamp would loop restarts.
+  if (loadedCoreUnpinned(dir, path.join(import.meta.dir, '..'))) return;
   if (upgradePending(dir, version)) return;
   const queued = enqueue(dir, {
     source: 'update', purpose: 'upgrade', expect_version: version,
