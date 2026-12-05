@@ -35,6 +35,9 @@ export function pinnedCoreRoots(hermitDir: string): string[] {
 /** True only when this project has a core pin and none of them is the loaded copy. No file,
  *  no entry (a `--plugin-dir` or development install) and a matching pin all mean false. */
 export function loadedCoreUnpinned(hermitDir: string, pluginRoot: string): boolean {
-  const roots = pinnedCoreRoots(hermitDir);
-  return roots.length > 0 && !roots.includes(path.resolve(pluginRoot));
+  // Compare real paths: Bun resolves symlinks in a script's own path, while install
+  // paths keep the configured spelling.
+  const real = (p: string) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+  const roots = pinnedCoreRoots(hermitDir).map(real);
+  return roots.length > 0 && !roots.includes(real(pluginRoot));
 }

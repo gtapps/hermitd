@@ -5718,7 +5718,7 @@ describe('await-upgrade', () => {
       boundary: () => ({ ok: false, reason: 'worker-running' }),
     })).toEqual({ status: 'timeout', reason: 'worker_running' });
   }));
-  test('an upgrade that never stamps drops the restart without asking the operator to restart', withHermit(async (h) => {
+  test('an upgrade that ran without stamping drops the restart without asking the operator to restart', withHermit(async (h) => {
     const root = path.join(h.dir, '.hermit');
     writeConfig(h);
     let clock = 0;
@@ -5726,9 +5726,11 @@ describe('await-upgrade', () => {
       now: () => clock, sleep: async (ms) => { clock += ms; }, evolveCapMs: 30, pollMs: 15,
     });
     expect(blocked).toEqual({ status: 'timeout', reason: 'evolve_pending' });
-    expect(droppedRestartNotifies(blocked)).toBe(false);
-    expect(droppedRestartNotifies({ status: 'replaced' })).toBe(false);
-    expect(droppedRestartNotifies({ status: 'timeout', reason: 'worker_running' })).toBe(true);
+    expect(droppedRestartNotifies(blocked, false)).toBe(false);
+    // An upgrade still queued or running never reported, so the operator still hears about it.
+    expect(droppedRestartNotifies(blocked, true)).toBe(true);
+    expect(droppedRestartNotifies({ status: 'replaced' }, true)).toBe(false);
+    expect(droppedRestartNotifies({ status: 'timeout', reason: 'worker_running' }, false)).toBe(true);
   }));
   test('the dropped-restart notice names the typed command', () => {
     expect(composeRestartDroppedMessage('UTC', EN_MESSAGES)).toContain('`/hermitd:hermit-restart`');

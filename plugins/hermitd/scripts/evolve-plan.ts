@@ -12,11 +12,13 @@
 // (skill-invoked, like doctor-check.ts / resolve-outbound-channel.ts).
 //
 // Usage: bun evolve-plan.ts [hermit-dir]
-//                           [--plugin-list-json=<path>]
+//                           [--plugin-list-json=<path>] [--plugin-root=<path>]
 //
 // --plugin-list-json: inject claude plugin list --json output from a file (for
 //   tests / when the main loop pre-resolves it). When absent, the script spawns
 //   `claude plugin list --json` itself.
+// --plugin-root: plan against another core copy (tests). When absent, the plan
+//   judges and reads the copy this file runs from.
 //
 // Plan mode also records the gap's `**Leftover check:**` lines in
 // state/leftover-declarations.json for Step 7b, removing the record when there are none.
@@ -665,8 +667,9 @@ export type { ClassifiedFile, FileClass };
 
 if (import.meta.main) {
   // The copy this file runs from is the loaded core. Never take CLAUDE_PLUGIN_ROOT from the
-  // environment: a managed session exports the marketplace checkout there, which no pin names,
-  // so the pin check would block every upgrade and the plan would read another copy's files.
+  // environment: a session an older hermitd-start launched carries the marketplace checkout there,
+  // which no pin names, so the pin check would block every upgrade and the plan would read
+  // another copy's files.
   const ownRoot = path.resolve(import.meta.dir, '..');
   const args = process.argv.slice(2);
   if (args[1] === 'apply') {

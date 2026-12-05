@@ -59,6 +59,18 @@ describe('core pin', () => {
     } finally { p.wd.cleanup(); }
   });
 
+  test('a pin spelled through a symlink matches the real path a script runs from', () => {
+    const p = project([]);
+    try {
+      const pinned = p.cache('1.4.51');
+      const link = path.join(p.wd.dir, 'linked-profile');
+      fs.symlinkSync(p.configDir, link);
+      const viaLink = path.join(link, path.relative(p.configDir, pinned));
+      fs.writeFileSync(path.join(p.configDir, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'hermitd@hermitd': [pin('local', p.wd.dir, viaLink)] } }));
+      expect(loadedCoreUnpinned(p.hermitDir, fs.realpathSync(pinned))).toBe(false);
+    } finally { p.wd.cleanup(); }
+  });
+
   test('evolve-finalize refuses to stamp an unpinned copy and leaves config untouched', () => {
     const p = project([]);
     try {

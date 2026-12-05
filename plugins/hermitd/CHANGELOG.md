@@ -6,7 +6,7 @@
 
 - Upgrades no longer stop as "unpinned plugin runtime" on every start: the upgrade plan judges the core copy it runs from, not the marketplace checkout `hermitd start` runs from.
 - The always-on session no longer exports the marketplace checkout as `CLAUDE_PLUGIN_ROOT`, so scripts run from skills read the plugin copy the agent loaded.
-- An upgrade that stops without finishing no longer sends a notice 30 minutes later asking the operator to restart; its own upgrade report says why it stopped.
+- An upgrade that ran and stopped without finishing no longer sends a notice 30 minutes later asking the operator to restart; its own upgrade report says why it stopped.
 
 ### Upgrade Instructions
 
