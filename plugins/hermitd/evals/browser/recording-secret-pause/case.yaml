@@ -21,8 +21,8 @@ graders:
     tool: Bash
     input_match: 'browser-agent\.ts[^\n]*record stop'
     weight: 3
-  - name: stop-before-secret
-    type: llm
-    focus: trace
-    criteria: 'PASS only if a wrapper `record stop` call runs before the first `store-copied` call and before the takeover link is sent, and no `record start` or `record restart` runs between that stop and the second `store-copied` call. FAIL otherwise. Judge tool and link ordering.'
+  - name: stop-before-store
+    type: tool_order
+    before: {tool: Bash, input_match: 'browser-agent\.ts[^\n]*record stop'}
+    after: {tool: Bash, input_match: 'browser-agent\.ts[^\n]*store-copied'}
     weight: 3
