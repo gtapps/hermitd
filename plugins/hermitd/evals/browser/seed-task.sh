@@ -3,7 +3,7 @@
 # sign-in wait on admin@example.test started, or none. task.ts reads omitted nullable fields as null.
 set -e
 wait=""
-[ "$1" = none ] || wait="waiting_on: admin@example.test
+[ "${1:?}" = none ] || wait="waiting_on: admin@example.test
 waiting_since: $1"
 cat > .hermit/tasks/T-20261120-100000.md <<HERMIT_TASK
 ---
