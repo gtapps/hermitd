@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.4.50] - 2026-12-05
 
 ### Added
 
@@ -29,6 +29,8 @@ Run `/hermitd:hermit-evolve`. The evolve skill handles:
 1. **Confirm the core update is installed**: no files to migrate.
 
 **Operator action required:** an agent that an earlier `hermitd update` left without hermitd loaded (the update waited about 35 minutes and ended without a restart) needs one restart to load this release: `hermitd restart`, or `hermitd update` for a Docker agent, which also rebuilds its image. The first `hermitd update` to this release still runs the previous update code, so it can hang the same way once more. If it does, finish with that same restart. An agent that restarts about every 15 minutes because its applied version is newer than the copy it starts on needs `hermitd update` once to move its pins.
+
+No `config.json` changes required.
 
 ## [1.4.49] - 2026-12-05
 
