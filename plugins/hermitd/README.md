@@ -132,6 +132,21 @@ Optional [Docker security controls](docs/docker-security.md) cover local-network
 
 **Work that belongs to a chat.** Routines, watches, and reminders created from a chat report back to that chat. A team chat lists and edits its own routines, and changing one it does not own asks for approval. [Third-party channel plugins](docs/channel-plugins.md) can join in: a small send script gives them proactive notices and routine chats, and Docker approves them for you.
 
+## Ask it from your chat
+
+| Ask | What it does |
+|-----|--------------|
+| “Start X in `~/code/api` on Opus at high effort, in its own worktree.” | Starts a session in any project, on your model and effort. |
+| “Tell me when my session in `~/code/web` finishes.” | Watches your other Claude Code sessions. |
+| `!pause` · `!snooze 2h` · `!model sonnet` · `!effort high` | Claude Code controls, straight from chat. |
+| `!status` · `!scheduled` | See work in progress, what’s waiting on you, and this chat’s routines and watches without a model turn. |
+| Voice messages | The agent transcribes it and replies in text in the same chat. See [voice-note requirements and controls](docs/voice-notes.md). |
+| “`/later` check tomorrow whether those errors have returned.” | Checks whether a fix held up over time. |
+| “remind me Monday at 14:00 to pay the invoice” | Delivers a durable reminder at the due minute in monitor mode, even after a restart. |
+| “Download last month's invoices from the supplier portal.” | Uses its [own managed browser](docs/how-to-use.md#browser-tasks) by default and offers phone Take over and Hand back on Docker and Linux/WSL2 tmux. The operator's Chrome is opt-in for their account. |
+| “When I ask for a status update, include blockers.” | Remembers instructions for that channel. |
+| “What else could you be doing for me?” | [Make me proactive](skills/make-me-proactive/SKILL.md) offers standing jobs such as reminders and watches. Say yes to set one up, or ask to “brainstorm capabilities” for new capability ideas. |
+
 <a id="configure-it"></a>
 
 ## Configure
@@ -241,21 +256,6 @@ a learned skill           Remember  Note it  Candidate
 
 Reflection runs daily when something is due, after routines configured to reflect, and on scheduled skill checks. Suggestion paths check memory first, so nothing memory already records is proposed again. Close-time learning reviews delegated and longer tasks and edits only learned skills; a needed routine or agent becomes a proposal. Proposals are [task records](docs/task-records.md) waiting for admin consent.
 
-## Ask it from your chat
-
-| Ask | What it does |
-|-----|--------------|
-| “Start X in `~/code/api` on Opus at high effort, in its own worktree.” | Starts a session in any project, on your model and effort. |
-| “Tell me when my session in `~/code/web` finishes.” | Watches your other Claude Code sessions. |
-| `!pause` · `!snooze 2h` · `!model sonnet` · `!effort high` | Claude Code controls, straight from chat. |
-| `!status` · `!scheduled` | See work in progress, what’s waiting on you, and this chat’s routines and watches without a model turn. |
-| Voice messages | The agent transcribes it and replies in text in the same chat. See [voice-note requirements and controls](docs/voice-notes.md). |
-| “`/later` check tomorrow whether those errors have returned.” | Checks whether a fix held up over time. |
-| “remind me Monday at 14:00 to pay the invoice” | Delivers a durable reminder at the due minute in monitor mode, even after a restart. |
-| “Download last month's invoices from the supplier portal.” | Uses its [own managed browser](docs/how-to-use.md#browser-tasks) by default and offers phone Take over and Hand back on Docker and Linux/WSL2 tmux. The operator's Chrome is opt-in for their account. |
-| “When I ask for a status update, include blockers.” | Remembers instructions for that channel. |
-| “What else could you be doing for me?” | [Make me proactive](plugins/hermitd/skills/make-me-proactive/SKILL.md) offers standing jobs such as reminders and watches. Say yes to set one up, or ask to “brainstorm capabilities” for new capability ideas. |
-
 ## Cost
 
 Quiet heartbeat checks, skipped routines, and passive chat capture use no model tokens. Work, evaluations, and replies consume usage; context management keeps conversation history bounded.
@@ -285,19 +285,11 @@ See [budgets](docs/config-reference.md#budget) and [routine scheduling](docs/rou
 
 ## Remote work
 
-**Live chat & voice through your AI app.** Reach your running agent from a conversation in Claude, ChatGPT, Grok, or Gemini with [hermitd-connector](../hermitd-connector/README.md).
-
-Reach the running agent through your connected channels or Claude Code Remote Control. You can also start separate sessions for additional work:
-
-- **Background sessions with follow-up.** Through [`/spawn-session`](plugins/hermitd/skills/spawn-session/SKILL.md), the agent launches a local Claude Code helper in the project, or in another folder with `--cwd`, and relays its status when it becomes idle. Claude Code isolates the helper's edits in a Git worktree unless the project sets `worktree.bgIsolation` to `none`; pass `--worktree` to give it one from the start. Set the helper’s model and effort with options such as `--model sonnet --effort high`.
-- **Task threads for helpers.** Helpers end on their full report, and the resident handles the receipt after the idle notice. Chat tasks receive their reports in the task conversation. Reply-only channels and terminal sessions get a short report-back with the full report available on request. Related new work can return to the same idle helper in the same chat and folder. Use `!model` or `!effort` in a bound thread to switch the helper, and `!status` to see results ready for review.
-- **Local [Remote Control](https://code.claude.com/docs/en/remote-control) gate.** Through [`/rc-gate`](plugins/hermitd/skills/rc-gate/SKILL.md), the agent manages a Remote Control server on your machine or server. While the gate is open, you can spawn new Claude Code sessions from the Claude app, using your local files and tools. Each session gets its own Git worktree, while the agent keeps running.
-
-Both session-spawning paths require a Git workspace. Remote Control requires a Claude sign-in through `/login` on the machine running the agent.
-
-**Watch other sessions.** Through [Claude Code cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging), ask the agent to watch a local Claude Code session, including one you started interactively, and notify you when it next becomes idle.
-
-**Claude Code controls from chat.** Use `!model sonnet`, `!effort high`, `!advisor opus`, `!compact`, `!clear`, `!doctor` (alias `!checkup`), and `!permission-mode auto` directly from your connected chat. Control the agent’s work with `!pause`, `!resume`, and `!snooze 2h`. Use [`/when-done-switch-to --model sonnet`](plugins/hermitd/skills/when-done-switch-to/SKILL.md) to switch automatically at the end of the current turn.
+- **Reach your agent.** Use a connected channel or open the running session in the Claude app with [Remote Control](https://code.claude.com/docs/en/remote-control). With [hermitd-connector](../hermitd-connector/README.md), paired users can ask for work by voice or text in Claude, ChatGPT, Grok, or Gemini. They can receive files, and apps that support background tasks can follow longer replies.
+- **Delegate across projects.** [`/spawn-session`](skills/spawn-session/SKILL.md) starts a Claude Code helper in a Git project. Choose a folder, model, and effort. Local helpers use worktree isolation by default. Pass `--worktree` to create one at launch. You can also send a helper to a [remote-controlled machine](https://code.claude.com/docs/en/remote-control) or run one locally under another configured Claude account.
+- **Get results and follow up.** Helpers report back in the task conversation, or give you a summary with the full report on request in the terminal and reply-only channels. Continue related work with the same helper. Use `!model` or `!effort` in its thread to switch it. Ask the agent to watch another local Claude Code session and tell you when it goes idle. [Session watching](skills/watch/SKILL.md)
+- **Start a new session from the Claude app.** [`/rc-gate`](skills/rc-gate/SKILL.md) opens a Remote Control server for the current Git project. Each new session gets its own worktree. Sign in with `/login` on the agent’s machine first.
+- **Steer from chat.** Operators can use `!pause`, `!resume`, `!snooze`, `!model`, `!effort`, `!advisor`, `!compact`, `!clear`, `!doctor` (or `!checkup`), and `!permission-mode`. Use [`/when-done-switch-to`](skills/when-done-switch-to/SKILL.md) to switch model or effort after the current turn. [Who can use controls](docs/access-model.md#control-commands)
 
 ## Extensions
 
@@ -317,29 +309,25 @@ You can run separate agents for different responsibilities, each with its own wo
 
 ## Maintenance
 
-**Sign-in renewal from chat.** When your agent’s Claude sign-in needs renewing, use `/relogin` from your connected chat. Open the link in your browser, sign in, and send the code back in chat.
-
-**Tool sign-ins.** Anyone admitted may ask to reconnect a tool or claude.ai connector; the agent tells an admin, who finishes the sign-in with `/mcp` at the agent's terminal. The account used serves every chat and routine, so prefer a dedicated account over a personal login, and forward the link `/mcp` shows if the tool belongs to someone else's account.
-
-**Scheduled backups.** Optional backups preserve the agent’s knowledge, session reports, settings, and Claude Code memory in Git, with an optional private remote copy. Backups run without model tokens.
-
-**Instruction file audit.** Claude Code's `/doctor prompt-audit`, typed in the agent's terminal or the Claude app, checks the agent's CLAUDE.md, rules, skills and subagents for outdated, redundant or conflicting instructions and proposes edits. It can't be started from chat.
+- **Check the agent.** Run `hermitd status` for current work, `hermitd list` for other agents on the host, or `hermitd doctor` for health findings. Use `hermitd doctor --fix` to apply safe repairs. [Troubleshooting](docs/troubleshooting.md)
+- **Manage it from the host.** Start, stop, restart, or attach with the `hermitd` CLI. Use `hermitd agents` to open Claude Code’s agent view and `hermitd skills --help` to see how to manage learned skills. Run `hermitd --help` for the full command list. [Host operations](docs/always-on-ops.md)
+- **Renew sign-ins.** Use `/relogin` from your connected chat to renew the agent’s Claude sign-in. An admin reconnects tools and Claude connectors with `/mcp` in the agent’s terminal. The agent uses that account across chats and routines. [Login renewal](docs/always-on-ops.md#6-login-renewal)
+- **Back up its state.** Optional scheduled backups save knowledge, session reports, settings, and Claude Code memory to Git, with an optional private remote copy. Backups use no model tokens. [Backup guide](docs/backup.md)
+- **Audit instructions.** Type `/doctor prompt-audit` in the agent’s terminal or the Claude app to check its instructions, skills, and subagents for outdated or conflicting guidance.
 
 ## Upgrading
 
-Run `hermitd update` from the project folder, or `hermitd update <name>` from anywhere. On a host agent the update first runs `claude update` under the agent's Claude Code profile (skip it with `--no-cc-update`); Docker updates refresh the host core first, then rebuild the container with the latest Claude Code. The update restarts the agent once and resumes the conversation, and the agent applies migrations when it starts. External updates finish with a `hermitd doctor --fix` pass and record its result in update history. Run `hermitd doctor [--fix]` to list health findings and their commands, or apply safe repairs and re-check; queued upgrades remain pending until the agent applies them.
+```bash
+hermitd update
+```
 
-Without a host terminal, type `/hermitd:hermit-update`, `/hermitd:hermit-restart` or `/hermitd:doctor-fix` into a host agent's session from the Claude app (or a terminal). These management commands run only when typed: chat cannot start them, and the agent never starts them on its own. A Docker agent takes the restart; its update and repair stay on the host.
+Or name the agent from anywhere on its host.
 
-`hermitd list` shows registered and discovered agents on this host, including stopped and missing projects. `hermitd status [name]` shows transport, execution and its age, open and waiting tasks, and the task in progress, including one a worker or helper runs. Both support `--json`. Listing never removes entries; `hermitd prune [name]` removes missing projects, or the named one, with their host stores (approved Docker copies, which include a copy of `.env`, and credential proxy data), keeping them while a container of the project still runs.
+```text
+hermitd update <name>
+```
 
-Use `hermitd start|stop|restart|attach [name]` for lifecycle commands, `hermitd pause [name] on|off|snooze <duration>|status`, `hermitd watchdog [name] run|install|uninstall`, or `hermitd run [name] <script> [args]` for maintenance. Names match the project folder or agent name; with no name, the nearest project above the current folder is used.
-
-`hermitd agents [name]` opens Claude Code's agent view (`claude agents`) where the agent runs: inside the container for Docker agents, on the host under the agent's Claude config folder otherwise. On the host that view lists every session in the config folder, so pass `--cwd <path>` to narrow it. Extra flags pass through, and `--json` works from scripts.
-
-`hermitd skills [name] status|pin|unpin|rollback|archive|restore [skill]` inspects or controls learned skills. Use `status --skill <skill>` for one bounded history and its last use. Mutations run inside the container when the Docker agent is up. A task close can save a reusable procedure automatically; "keep this skill" pins it and "stop doing it that way" about a named learned skill rolls back its latest revision.
-
-See the [Upgrade guide](docs/upgrading.md) for details.
+[Upgrade guide](docs/upgrading.md)
 
 <a id="tips--tuning"></a>
 
@@ -356,7 +344,7 @@ See the [Upgrade guide](docs/upgrading.md) for details.
 
 ## Community
 
-Join the [Discord community](https://discord.gg/54sJqAxhUh) for setup help and discussion. See [CONTRIBUTING.md](CONTRIBUTING.md) for reporting bugs or contributing.
+Join the [Discord community](https://discord.gg/54sJqAxhUh) for setup help and discussion. See [CONTRIBUTING.md](../../CONTRIBUTING.md) for reporting bugs or contributing.
 
 ## Credits
 

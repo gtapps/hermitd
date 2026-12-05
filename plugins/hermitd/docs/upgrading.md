@@ -8,12 +8,9 @@ Hermit is backwards compatible — nothing breaks if you don't upgrade. But upgr
 
 ### One command (recommended)
 
-From the project root, run `hermitd update`. On a host agent it first updates Claude Code with `claude update`, under the same Claude Code profile the agent runs with (its `CLAUDE_CONFIG_DIR`). It then moves the durable plugin pins. A Docker agent's image is rebuilt with the latest Claude Code instead. The update then restarts the resident once, with resume requested, and `hermit-evolve` runs when the agent starts. Nothing is reloaded into the running session, because a newer core can require a newer Claude Code than that session runs. A changed resident prompt starts a fresh conversation.
+From the project root, run `hermitd update`. From anywhere on the host, use `hermitd update <name>` with a name from `hermitd list`. On a host agent the update first runs `claude update` under the agent's Claude Code profile (its `CLAUDE_CONFIG_DIR`), then moves the durable plugin pins. A Docker update refreshes the host plugin and rebuilds the container with the latest Claude Code. The update restarts the resident with resume requested, and `hermit-evolve` applies pending migrations at startup. An always-on agent restarts again when quiet after applying them. A changed resident prompt starts a fresh conversation.
 
 ```bash
-# Docker hermits:
-hermitd update
-# Local / tmux hermits:
 hermitd update
 ```
 
