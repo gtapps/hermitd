@@ -24,6 +24,7 @@ import { readHelperJob } from './helper-job';
 import { REPORT_ID, reportAttachments, reportSummary, type ReportDelivery } from './helper-reports';
 import { TASK_ID } from './task-decide-args';
 import { readExecution } from './turn-state';
+import { normalizeForm, quickOptions, singleChoices, validateContent, type ElicitationContent, type ElicitationForm } from './elicitation-form';
 
 export { TASK_ID } from './task-decide-args';
 // What a correct call can still meet in the record's state (a replay, a race, a busy owner).
@@ -136,6 +137,7 @@ export type Decision = {
   options?: string[];
   generation: number;
   resume?: string;
+  form?: ElicitationForm;
 };
 
 export function decodeDecision(value: string): Decision {
@@ -145,7 +147,8 @@ export function decodeDecision(value: string): Decision {
     || !Number.isInteger(decision.generation) || decision.generation < 1
     || (decision.options !== undefined && (!Array.isArray(decision.options) || decision.options.some((x: unknown) => typeof x !== 'string')))
     || (decision.resume !== undefined && typeof decision.resume !== 'string')
-    || Object.keys(decision).some(key => !['purpose', 'authority', 'options', 'generation', 'resume'].includes(key))) throw new Error('invalid_decision');
+    || (decision.form !== undefined && normalizeForm(decision.form) === 'unsupported')
+    || Object.keys(decision).some(key => !['purpose', 'authority', 'options', 'generation', 'resume', 'form'].includes(key))) throw new Error('invalid_decision');
   return decision;
 }
 
@@ -391,7 +394,8 @@ function answerTask(dir: string, records: Task[], id: string | undefined, flags:
   const local = flags.local === true;
   const chat = local ? null : required(flags, 'chat');
   if (!local) { required(flags, 'user'); checkKey(chat!); }
-  const reply = required(flags, 'reply').toLowerCase();
+  const json = flag(flags, 'content');
+  const reply = json === undefined ? required(flags, 'reply').toLowerCase() : '';
   const unboundAdmin = (record: Task, decision = pendingDecision(record)) => record.conversation === null && decision?.authority === 'admin';
   const candidates = records.filter(record => {
     const decision = pendingDecision(record);
@@ -410,30 +414,56 @@ function answerTask(dir: string, records: Task[], id: string | undefined, flags:
   const record = target ?? permitted[0];
   const decision = pendingDecision(record)!;
   if (flags.generation !== undefined && Number(flags.generation) !== decision.generation) return { verdict: { status: 'stale' } };
+  const form = decision.form;
+  if (json !== undefined && !form) return { verdict: { status: 'refused', reason: 'no_form' } };
+  const options = form ? quickOptions(form) : decision.options;
   let answer: string;
-  // An exact label wins over yes/no, number and prefix readings of the same reply.
-  const exact = decision.options?.find(label => label.toLowerCase() === reply);
-  if (decision.options === undefined) {
-    if (reply !== 'yes' && reply !== 'no') return { verdict: { status: 'none', reason: 'no_match' } };
+  let content: ElicitationContent | undefined;
+  let submitted: unknown;
+  if (json !== undefined) {
+    try { submitted = JSON.parse(json); }
+    catch { return { verdict: { status: 'invalid', field: '', reason: 'wrong_type' } }; }
+    answer = 'accept';
+  } else if (form && reply === 'decline') {
+    answer = 'decline';
+  } else if (options === undefined) {
+    if (form || (reply !== 'yes' && reply !== 'no')) return { verdict: { status: 'none', reason: 'no_match' } };
     answer = reply;
-  } else if (exact !== undefined) {
-    answer = exact;
   } else {
-    if (reply === 'yes' || reply === 'no') return ambiguous('options_require_choice', [record]);
-    if (/^[+-]?\d+$/.test(reply)) {
+    // An exact label wins over yes/no, number and prefix readings of the same reply.
+    const exact = options.filter(label => label.toLowerCase() === reply);
+    if (form && exact.length > 1) return ambiguous('multiple_labels', [record]);
+    if (exact.length) answer = exact[0];
+    else if (reply === 'yes' || reply === 'no') return ambiguous('options_require_choice', [record]);
+    else if (/^[+-]?\d+$/.test(reply)) {
       const index = Number(reply) - 1;
-      if (!Number.isSafeInteger(index) || index < 0 || index >= decision.options.length) return ambiguous('number_out_of_range', [record]);
-      answer = decision.options[index];
+      if (!Number.isSafeInteger(index) || index < 0 || index >= options.length) return ambiguous('number_out_of_range', [record]);
+      answer = options[index];
     } else {
-      const matches = decision.options.filter(label => label.toLowerCase().startsWith(reply));
+      const matches = options.filter(label => label.toLowerCase().startsWith(reply));
       if (!matches.length) return { verdict: { status: 'none', reason: 'no_match' } };
       if (matches.length > 1) return ambiguous('multiple_labels', [record]);
       answer = matches[0];
     }
+    if (form && answer !== 'decline') {
+      const [name, field] = Object.entries(form.properties)[0];
+      if (field.type === 'boolean' && answer === 'no') answer = 'decline';
+      else {
+        const choices = singleChoices(field)?.filter(choice => choice.title === answer);
+        if (choices && choices.length !== 1) return ambiguous('multiple_labels', [record]);
+        submitted = { [name]: field.type === 'boolean' ? true : choices![0].const };
+      }
+    }
+  }
+  if (form && answer !== 'decline') {
+    const checked = validateContent(form, submitted);
+    if (!checked.ok) return { verdict: { status: 'invalid', field: checked.field, reason: checked.reason } };
+    content = checked.content;
   }
   const actor = local ? 'operator' : required(flags, 'user');
   let event: Record<string, unknown> | undefined;
-  if (decision.purpose === 'consent') {
+  if (form) append(record, 'Decisions', actor, content === undefined ? 'decline' : JSON.stringify(content), now);
+  else if (decision.purpose === 'consent') {
     if (answer !== 'yes' && answer !== 'no') return { verdict: { status: 'none', reason: 'no_match' } };
     if (answer === 'no') finish(record, 'cancelled', actor, 'Consent declined: ' + answer, now);
     else { record.approved_rev = String(record.result_rev); record.approved_by = actor; }
@@ -448,7 +478,10 @@ function answerTask(dir: string, records: Task[], id: string | undefined, flags:
   } else append(record, 'Decisions', actor, answer, now);
   record.waiting_on = null;
   record.waiting_since = null;
-  return { record, event, verdict: { status: 'match', id: record.id, answer, generation: decision.generation, resume: decision.resume ?? null } };
+  return { record, event, verdict: {
+    status: 'match', id: record.id, answer, generation: decision.generation, resume: decision.resume ?? null,
+    ...(content === undefined ? {} : { content }),
+  } };
 }
 
 function closeLearning(dir: string, record: Task): { next?: string } {

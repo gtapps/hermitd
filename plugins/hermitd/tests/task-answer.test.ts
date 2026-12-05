@@ -412,3 +412,62 @@ test('decide CLI treats extra shell text as invalid data and empty args as usage
     expect(fs.existsSync(path.join(path.dirname(f.dir), 'pwned'))).toBe(false);
   } finally { f.cleanup(); }
 });
+
+test('form content is validated before recording and only the admitted admin-chat sender can arm it', async () => {
+  const f = fixture();
+  try {
+    const form = { type: 'object', properties: {
+      name: { type: 'string', minLength: 2 },
+      count: { type: 'integer', default: 1 },
+    }, required: ['name'] };
+    const decision = { purpose: 'input', authority: 'chat', generation: 1, form, resume: 'elicit:form-key' };
+    const { id } = f.openRecord(decision, { kind: false, conversation: 'discord:maintainer' });
+    const answer = (value: string, user = 'member', extra: string[] = []) =>
+      f.ok('answer', [id, '--chat', 'discord:maintainer', '--user', user, '--content', value, ...extra]);
+    const file = path.join(f.dir, 'state/elicitation-armed.json');
+    const before = f.text(id);
+    expect(await answer('{"name":"Sam"}', 'unknown')).toEqual({ status: 'refused', reason: 'not_decider' });
+    expect(await answer('{"name":"Sam"}', 'member', ['--generation', '2'])).toEqual({ status: 'stale' });
+    expect(await answer('{"name":"x"}')).toEqual({ status: 'invalid', field: 'name', reason: 'too_short' });
+    expect(await answer('{')).toEqual({ status: 'invalid', field: '', reason: 'wrong_type' });
+    expect(f.text(id)).toBe(before);
+    expect(fs.existsSync(file)).toBe(false);
+    expect(await answer('{"name":"Sam"}')).toMatchObject({
+      status: 'match', answer: 'accept', content: { name: 'Sam', count: 1 },
+      next: 'Retry the same MCP tool with the same arguments.',
+    });
+    const arms = fs.readFileSync(file, 'utf8');
+    expect(JSON.parse(arms)['form-key'].answer).toEqual({ name: 'Sam', count: 1 });
+    expect(f.read(id).waiting_on).toBeNull();
+    expect(await answer('{"name":"Other"}')).toMatchObject({ status: 'none' });
+    expect(fs.readFileSync(file, 'utf8')).toBe(arms);
+  } finally { f.cleanup(); }
+});
+
+test('quick form answers arm through answer and decide, including decline', async () => {
+  const f = fixture();
+  try {
+    const base = { purpose: 'input', authority: 'chat', generation: 1 };
+    const open = (key: string, field: unknown, options?: string[]) => f.openRecord({
+      ...base, resume: 'elicit:' + key, options,
+      form: { type: 'object', properties: { value: field } },
+    }, { kind: false }).id;
+    const bool = { type: 'boolean' };
+    const decline = open('no', bool);
+    expect(await f.ok('answer', [decline, '--local', '--reply', 'no'])).toMatchObject({ status: 'match', answer: 'decline' });
+    const confirm = open('yes', bool);
+    expect(await f.ok('decide', [confirm, 'yes'])).toMatchObject({ status: 'match', content: { value: true } });
+    const select = open('select', { type: 'string', oneOf: [{ const: 'red', title: 'Bright Red' }] }, ['Bright Red', 'decline']);
+    expect(await f.ok('decide', [select, '1'])).toMatchObject({ status: 'match', answer: 'Bright Red', content: { value: 'red' } });
+    const text = open('text', { type: 'string' });
+    expect(await f.ok('answer', [text, '--local', '--reply', 'decline'])).toMatchObject({ status: 'match', answer: 'decline' });
+    const arms = JSON.parse(fs.readFileSync(path.join(f.dir, 'state/elicitation-armed.json'), 'utf8'));
+    expect(arms).toMatchObject({
+      no: { answer: 'decline' }, yes: { answer: { value: true } },
+      select: { answer: { value: 'red' } }, text: { answer: 'decline' },
+    });
+    const conventional = f.openRecord(base, { kind: false }).id;
+    expect(await f.ok('answer', [conventional, '--local', '--content', '{}'])).toEqual({ status: 'refused', reason: 'no_form' });
+    expect(() => f.openRecord({ ...base, unexpected: true }, { kind: false })).toThrow('invalid_decision');
+  } finally { f.cleanup(); }
+});

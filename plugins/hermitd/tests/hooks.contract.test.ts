@@ -1488,6 +1488,7 @@ describe('doctor-check', () => {
     expect(skillLintMatchers).toEqual(['Bash|Edit|Write']);
     expect(names.sort()).toEqual([
       'skill-guard', 'skill-lint', 'dream-fence', 'mcp-auth-gate', 'mcp-auth-gate',
+      'elicitation-gate', 'elicitation-gate', 'elicitation-gate', 'elicitation-gate', 'elicitation-gate',
       'cache-edit-guard', 'settings-gate', 'artifact-backend-guard', 'channel-hook',
       'channel-responder-invoked', 'permission-gate', 'model-switch-gate',
       'validate-config', 'generate-summary', 'usage-track', 'user-prompt-pipeline',
@@ -1506,6 +1507,28 @@ describe('doctor-check', () => {
       }] }]);
     });
   }
+
+  test('hooks: elicitation gate exits cleanly on empty input and a valid non-resident request', withDir(async (dir) => {
+    for (const stdin of ['', JSON.stringify({ hook_event_name: 'Elicitation', mcp_server_name: 'example', message: 'Continue?' })]) {
+      const result = await runScript('elicitation-gate.ts', { stdin, cwd: dir, env: { HERMIT_MANAGED: '0' } });
+      expect(result).toEqual({ exitCode: 0, stdout: '', stderr: '' });
+    }
+  }));
+
+  test('hooks: elicitation gate matches the intended events and timeouts', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, 'hooks/hooks.json'), 'utf8'));
+    for (const event of ['Elicitation', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionDenied']) {
+      const entries = manifest.hooks[event].filter((entry: any) =>
+        entry.hooks.some((hook: any) => hook.args.at(-1).endsWith('/elicitation-gate.ts')));
+      expect(entries).toEqual([{
+        ...(event === 'Elicitation' ? {} : { matcher: '^mcp__' }),
+        hooks: [{
+          type: 'command', command: 'bun', args: ['--no-install', '${CLAUDE_PLUGIN_ROOT}/scripts/elicitation-gate.ts'],
+          timeout: event === 'Elicitation' ? 20 : 5,
+        }],
+      }]);
+    }
+  });
 
   test('hooks: user-prompt-pipeline runs on UserPromptSubmit', () => {
     // The pause, status and reply-reminder stages only run from this event.

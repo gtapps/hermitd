@@ -2,6 +2,44 @@
   "description": "Core hermit guardrails and session lifecycle hooks.",
   "modules": ["../mod/register.ts"],
   "hooks": {
+    "Elicitation": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun",
+            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/elicitation-gate.ts"],
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "^mcp__",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun",
+            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/elicitation-gate.ts"],
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PermissionDenied": [
+      {
+        "matcher": "^mcp__",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun",
+            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/elicitation-gate.ts"],
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "PreModelSwitch": [
       {
         "matcher": "",
@@ -29,6 +67,17 @@
       }
     ],
     "PreToolUse": [
+      {
+        "matcher": "^mcp__",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun",
+            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/elicitation-gate.ts"],
+            "timeout": 5
+          }
+        ]
+      },
       {
         "matcher": "^mcp__.*__complete_authentication$",
         "hooks": [
@@ -90,6 +139,17 @@
       }
     ],
     "PostToolUse": [
+      {
+        "matcher": "^mcp__",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun",
+            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/elicitation-gate.ts"],
+            "timeout": 5
+          }
+        ]
+      },
       {
         "matcher": "^mcp__.*__authenticate$",
         "hooks": [

@@ -7,6 +7,18 @@ import { readSettledConfig } from './lib/config-read';
 import { exitError } from './lib/cli';
 import { claimReportReceipt, eligibleHelper, listTasks, mutateTask, reportTaskError, taskStandup, TASK_ID, type TaskFlags } from './lib/tasks';
 
+import { armAnswer } from './lib/elicitation-store';
+import type { ElicitationContent } from './lib/elicitation-form';
+
+function armElicitation(dir: string, result: unknown): void {
+  const match = result as { status?: string; resume?: string | null; answer?: string; content?: ElicitationContent };
+  if (match.status !== 'match' || !match.resume?.startsWith('elicit:')) return;
+  const answer = match.answer === 'decline' ? 'decline' : match.content;
+  if (answer === undefined) return;
+  armAnswer(dir, match.resume.slice('elicit:'.length), answer);
+  Object.assign(match, { next: 'Retry the same MCP tool with the same arguments.' });
+}
+
 async function main(): Promise<void> {
   const [verb, dirArg, ...args] = process.argv.slice(2);
   if (!dirArg) exitError();
@@ -15,13 +27,14 @@ async function main(): Promise<void> {
     const parsed = parseDecideArgs(args);
     const result = parsed ? mutateTask(dir, 'decide', parsed.id, { token: parsed.token }, '')
       : { status: 'refused', reason: 'usage', usage: '[<id>] yes|no|<n>|close|cancel' };
+    armElicitation(dir, result);
     console.log(JSON.stringify(result));
     return;
   }
   const allowed: Record<string, string[]> = {
     report: ['as', 'kind', 'file'],
     open: ['source', 'category', 'tags', 'waiting-on', 'decision', 'body-stdin', 'kind', 'note-stdin', 'title', 'requester', 'done', 'requester-name', 'origin-message-id', 'due', 'conversation', 'card', 'owner', 'muted', 'approver', 'dedupe-key', 'claim', 'check'],
-    answer: ['local', 'chat', 'user', 'reply', 'generation', 'result-rev'],
+    answer: ['local', 'chat', 'user', 'reply', 'content', 'generation', 'result-rev'],
     note: ['chat', 'user', 'actor', 'due', 'card', 'decision', 'approval', 'done', 'clear-waiting', 'if-waiting-since', 'check', 'owner', 'muted'],
     lesson: ['actor'], 'check-snapshot': [],
     block: ['decision', 'waiting-on', 'result-stdin', 'status-line', 'next'],
@@ -82,6 +95,7 @@ async function main(): Promise<void> {
       if (parent.status === 'public') senderParent = parent.parent;
     }
     result = mutateTask(dir, verb, id, flags, input, threadConversation, senderParent);
+    if (verb === 'answer') armElicitation(dir, result);
   }
   console.log(JSON.stringify(result));
 }
