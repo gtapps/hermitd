@@ -13,7 +13,7 @@ The installer below provisions the rest: [Claude Code](https://code.claude.com) 
 ## Install
 
 ```bash
-cd /path/to/your/project   # or any folder — even an empty one
+cd /path/to/your/project   # or any folder, even an empty one
 curl -fsSL https://gtapps.github.io/hermitd/install.sh | bash
 ```
 
@@ -58,7 +58,7 @@ Quick asks four core questions covering setup mode, deployment, chat and who the
 
 ### OPERATOR.md
 
-Hermit reads this at startup, `/clear` and after compaction. Be specific — the more precise you are, the better it performs.
+Hermit reads this at startup, `/clear` and after compaction. The more precise you are, the better it performs.
 
 Good:
 
@@ -122,6 +122,16 @@ Before you cut anything:
 
 ---
 
+## Import from another agent
+
+Type `/hermitd:import-agent` to get an export prompt and paste it into your old agent. To review the export, pass the path to its folder or zip, point the command at a chat attachment with `from chat`, or paste the export as one code block with the command.
+
+The agent stages the export under `.claude.local/imports/`, outside both backup modes. Review the mapping and approve the categories, skills, and schedules you want to carry over. Changes can be applied only in the agent's own session, from an attached terminal or the Claude app.
+
+The import can carry over the name, tone, standing instructions, checklist, user notes, memory, and eligible skills. Eligible schedules become disabled routines. MCP entries and channel pairing instructions are handed back for manual setup. Blocked secret files are reported by name.
+
+If you are moving this same agent to another host, follow the [machine move instructions](faq.md#how-do-i-move-my-hermit-to-another-machine).
+
 ## Your First Task
 
 Tell the hermit what outcome you need, for example: "Add request validation to the API and verify invalid payloads are rejected." Your `TASKS.md` policy determines when an assignment gets a record.
@@ -151,16 +161,16 @@ Hermit isn't just a work engine. During any session, you can ask it to reflect a
 - **"From now on, always X"** about an output updates the skill that owns it, and the reply names the change and offers a revert. A complaint alone, such as "the brief is too long", is only remembered.
 - **"Can you understand voice notes?"** Transcription is enabled by default. See [Voice Notes](voice-notes.md) for platform requirements and how to turn off transcription or transcript echoes.
 - **Review documents in a dedicated chat:** [Review channel](review-channel.md) covers setup, protected instructions, fixes and sign-off.
-- **"What slowed you down recently?"** — Reviews its experience and tells you what caused delays.
-- **"What permissions do you keep getting blocked on?"** — Suggests the exact `settings.json` entries to add so it stops getting prompted.
-- **"Suggest specialized agents for this project."** — Proposes new [sub-agents](https://code.claude.com/docs/en/sub-agents) based on the kind of work you've been doing. You approve, it creates them.
-- **"How can you be more efficient?"** — Suggests workflow improvements, configuration tweaks, or structural changes.
+- **"What slowed you down recently?"** Reviews its experience and tells you what caused delays.
+- **"What permissions do you keep getting blocked on?"** Suggests the exact `settings.json` entries to add so it stops getting prompted.
+- **"Suggest specialized agents for this project."** Proposes new [sub-agents](https://code.claude.com/docs/en/sub-agents) based on the kind of work you've been doing. You approve, it creates them.
+- **"How can you be more efficient?"** Suggests workflow improvements, configuration tweaks, or structural changes.
 - **"Make me proactive."** [Make me proactive](../skills/make-me-proactive/SKILL.md) offers up to three jobs based on work you already do. Say yes to set up an offer or no to dismiss it. The default routine checks for offers on the 15th of each month at 10:00 in your configured timezone. Ask to “brainstorm capabilities” for capability ideas.
-- **"Create a self-improvement proposal."** — Formalizes what it's learned into a proposal you can accept or reject.
+- **"Create a self-improvement proposal."** Formalizes what it's learned into a proposal you can accept or reject.
 
 You're always in control. Hermit suggests. You decide.
 
-**Handing this off to a non-developer owner?** Give them the [Owner's Guide](owners-guide.md) (talk, approve, pause, spend, who to call) and [What Your Assistant Can and Cannot Do](what-your-assistant-can-do.md) — both written for someone who'll never open a terminal.
+**Handing this off to a non-developer owner?** Give them the [Owner's Guide](owners-guide.md) (talk, approve, pause, spend, who to call) and [What Your Assistant Can and Cannot Do](what-your-assistant-can-do.md), both written for someone who'll never open a terminal.
 
 ---
 
@@ -187,7 +197,7 @@ For a helper-owned conversation, use `{ "name": "issues", "session": "helper" }`
 ## Tips
 
 - **Don't create session/proposal files by hand.** Skills handle lifecycle tracking.
-- **Manage the agent by typing.** In a terminal or the Claude app, type `/hermitd:hermit-update`, `/hermitd:hermit-restart`, `/hermitd:doctor-fix` or `/hermitd:hermit-evolve`. Chat cannot start them.
+- **Manage the agent by typing.** In a terminal or the Claude app, type `/hermitd:hermit-update`, `/hermitd:hermit-restart`, `/hermitd:doctor-fix`, `/hermitd:hermit-evolve` or `/hermitd:import-agent`. Chat cannot start them.
 - **Talk to your hermit.** Ask how it can improve. It gets better when you tell it what you need.
 
 ---
@@ -196,8 +206,8 @@ For a helper-owned conversation, use `{ "name": "issues", "session": "helper" }`
 
 If daily routines are enabled (default: yes), Hermit follows a schedule tied to your active hours:
 
-- **Morning** — `brief --morning` at the configured time (default: active hours start + 30m): reviews what happened overnight, checks pending proposals, surfaces priorities. Sends a brief via channel if configured.
-- **Evening** — `brief --evening` at the configured time (default: active hours end - 30m): summarizes the day's task outcomes and flags tomorrow's priorities.
+- **Morning.** `brief --morning` at the configured time (default: active hours start + 30m): reviews what happened overnight, checks pending proposals, surfaces priorities. Sends a brief via channel if configured.
+- **Evening.** `brief --evening` at the configured time (default: active hours end - 30m): summarizes the day's task outcomes and flags tomorrow's priorities.
 
 Both fire once per day from the routine monitor. Configure with `/hermitd:hermit-settings routines`.
 
@@ -205,13 +215,13 @@ Both fire once per day from the routine monitor. Configure with `/hermitd:hermit
 
 ## Going Always-On
 
-Docker is the guided way to run your hermit autonomously: container isolation, a reproducible environment, and a container that restarts itself. tmux runs the same hermit on the host with no image build — see [Always-On Setup](always-on.md) for how to pick. The default `auto` mode works either way; use `bypassPermissions` as an explicit opt-in if you need zero prompts for fully unattended operation.
+Docker is the guided way to run your hermit autonomously: container isolation, a reproducible environment, and a container that restarts itself. tmux runs the same hermit on the host with no image build. See [Always-On Setup](always-on.md) for how to pick. The default `auto` mode works either way; use `bypassPermissions` as an explicit opt-in if you need zero prompts for fully unattended operation.
 
 ```bash
 /hermitd:docker-setup    # generates hermit Docker files, walks you through deployment
 ```
 
-See [Always-On Setup](always-on.md) for the full guide — auth, channels, pausing the hermit, cost management.
+See [Always-On Setup](always-on.md) for authentication, channels, pausing the agent, and cost management.
 
 **Without Docker?** You can run directly in tmux:
 
@@ -257,13 +267,13 @@ The Linux phone test is a manual pre-merge gate. macOS host browsing and WSL2 ta
 
 ## Common Workflows
 
-**Disconnected?** — Restart Claude Code. Hermit detects the active session and shows where you left off. Type "continue."
+**Disconnected?** Restart Claude Code. Hermit detects the active session and shows where you left off. Type "continue."
 
-**What's next?** — When it finishes, just tell it what's next. It records the outcome and continues the next runnable commitment.
+**What's next?** When it finishes, just tell it what's next. It records the outcome and continues the next runnable commitment.
 
-**Found an improvement?** — `/hermitd:proposal-create` captures it without interrupting the current work.
+**Found an improvement?** `/hermitd:proposal-create` captures it without interrupting the current work.
 
-**What's Hermit been struggling with?** — `/hermitd:task` shows auto-detected patterns. Or just ask.
+**What's Hermit been struggling with?** `/hermitd:task` shows auto-detected patterns. Or just ask.
 
 ---
 
@@ -308,9 +318,9 @@ Work the hermit hands off can run at its own effort. A task assignment can name 
 
 Use [`/when-done-switch-to`](../skills/when-done-switch-to/SKILL.md) inside a task turn to queue a model and effort switch that runs once the session is idle.
 
-**`CLAUDE_CODE_EFFORT_LEVEL`** (optional) sets the reasoning effort level. Add it to `config.env` if you want to override the model default — note the env var takes highest priority over a runtime `/effort`, though a chat `!effort` still overrides it for the resident's own requests, so omit it for interactive sessions where you want per-turn control. Valid values and defaults: [CC model-config docs](https://code.claude.com/docs/en/model-config#adjust-effort-level).
+**`CLAUDE_CODE_EFFORT_LEVEL`** (optional) sets the reasoning effort level. Add it to `config.env` if you want to override the model default. The env var takes highest priority over a runtime `/effort`, though a chat `!effort` still overrides it for the resident's own requests, so omit it for interactive sessions where you want per-turn control. Valid values and defaults: [CC model-config docs](https://code.claude.com/docs/en/model-config#adjust-effort-level).
 
-A trusted channel sender can also pair the main model with an experimental [advisor model](https://code.claude.com/docs/en/advisor) mid-session via `!advisor <model>` (and clear it with `!advisor off`) — unlike `model`/`effort` above, this selection is not re-asserted at boot. Claude Code writes it to its own user-level settings, so it persists across restarts, applies to every session sharing that config directory, and keeps adding spend until a trusted sender sends `!advisor off`.
+A trusted channel sender can also pair the main model with an experimental [advisor model](https://code.claude.com/docs/en/advisor) mid-session via `!advisor <model>` (and clear it with `!advisor off`). This selection is not re-asserted at boot. Claude Code writes it to its own user-level settings, so it persists across restarts, applies to every session sharing that config directory, and keeps adding spend until a trusted sender sends `!advisor off`.
 
 ---
 
@@ -346,7 +356,7 @@ See [Security](security.md) for the full rule list and defense-in-depth model.
 
 ## Permissions
 
-The init wizard adds the required permissions to `.claude/settings.json` automatically — including a `Bash(bun */scripts/*.ts*)` entry per hermit script. A representative subset:
+The init wizard adds the required permissions to `.claude/settings.json` automatically, including a `Bash(bun */scripts/*.ts*)` entry per hermit script. A representative subset:
 
 ```json
 {
@@ -362,13 +372,13 @@ The init wizard adds the required permissions to `.claude/settings.json` automat
 }
 ```
 
-Or just ask Hermit: "What permissions do you need?" — it'll tell you exactly what to add.
+Or just ask Hermit: "What permissions do you need?" It'll tell you exactly what to add.
 
 ---
 
 ## Skills at a Glance
 
-Most common actions auto-trigger from natural language — just say what you mean. Slash commands (`/hermitd:*`) are the precision fallback for when auto-triggers don't fire.
+Most common actions auto-trigger from natural language. Slash commands (`/hermitd:*`) are the precision fallback for when auto-triggers don't fire.
 
 | Category       | Skills                                                             |
 | -------------- | ------------------------------------------------------------------ |
@@ -377,7 +387,7 @@ Most common actions auto-trigger from natural language — just say what you mea
 | **Monitoring** | `watch`, `heartbeat`                                               |
 | **Proactive offers** | `make-me-proactive` |
 | **Learning**   | `proposal-create`, `reflect`, `dream`      |
-| **Config**     | `hermit-settings`, `hatch`; `hermit-update`, `hermit-restart`, `doctor-fix`, `hermit-evolve` (typed only) |
+| **Config**     | `hermit-settings`, `hatch`; `hermit-update`, `hermit-restart`, `doctor-fix`, `hermit-evolve`, `import-agent` (typed only) |
 | **Docker**     | `docker-customize`; `docker-setup`, `docker-security` (type the last two; they never auto-trigger) |
 | **Channels**   | `channel-responder`, `voice-notes`                                 |
 | **Summaries**  | `hermit-evolution`, `hermit-health`, `weekly-review`              |

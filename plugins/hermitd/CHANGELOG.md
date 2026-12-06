@@ -4,6 +4,7 @@
 
 ### Added
 
+- `/hermitd:import-agent` reviews an export with `import-scan` and imports approved items, with routines disabled.
 - `hermitd status --json` reports `docker_inputs` (approval required, approved but not started, or deployed) and `evolve_stamp`.
 - `hermitd approve` says when nothing changed since the last approval and what starts an approved set that has not started yet.
 - An update that stops after a plugin update ran records a history row with the reason, whether the restart happened, and whether the new versions were read back.

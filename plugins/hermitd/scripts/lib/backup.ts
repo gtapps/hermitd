@@ -39,7 +39,7 @@ export const WORKSPACE_MARKER = '# .hermit state is tracked here (backup: worksp
 // Refusal screen, not a secret boundary — see docs/backup.md. Filename shapes
 // only: `*TOKEN*`-style content globs were removed from deny-patterns.json as
 // trivially bypassable and noisy, and the same reasoning applies here.
-const SECRET_NAME_RES: RegExp[] = [
+export const SECRET_NAME_RES: RegExp[] = [
   /^\.env$/,
   /^\.env\..+$/,
   /\.pem$/,

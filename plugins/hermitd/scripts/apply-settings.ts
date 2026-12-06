@@ -242,6 +242,7 @@ const HERMIT_ALLOW = [
   'Bash(.hermit/bin/hermitd-run backup status*)',
   'Bash(bun */scripts/memory-dir.ts*)',
   'Bash(.hermit/bin/hermitd-run memory-dir*)',
+  'Bash(.hermit/bin/hermitd-run import-scan*)',
   "Bash(bash -c 'AGENT_DIR=\".hermit\"*)",
   'Edit(.hermit/**)',
   // The hermit reading its own installed plugin tree (docs/, skills/, reference.md,
