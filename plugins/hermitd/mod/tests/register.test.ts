@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing';
 import { classifyStdout, isCommandPrompt } from '../register';
-import type { ProcessRunResult } from 'claude-code';
+import type { ModelForkResult, ProcessRunResult } from 'claude-code';
 
 // Complete event inputs, so each test states only the fields the mod reads.
 const ran = (stdout: string): { value: ProcessRunResult } => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } });
@@ -503,12 +503,12 @@ test('keep-alive runs one fork per request and settles each result without creat
   const r = rig(on);
   r.files['/state/effort-override.json'] = JSON.stringify({ level: 'high' });
   const usage = { input_tokens: 41, cache_read_input_tokens: 130700, cache_creation_input_tokens: 4, output_tokens: 4 };
-  const results = [
+  const results: ModelForkResult[] = [
     { isAnswered: true, text: 'OK', usage, effort: 'medium' },
     { isAnswered: false, reason: 'empty-reply', usage },
     { isAnswered: false, reason: 'nothing-to-fork' },
-    { isAnswered: false, reason: 'api-error' },
-    { isAnswered: false, reason: 'aborted' },
+    { isAnswered: false, reason: 'api-error', status: 500, error: 'unknown', usage },
+    { isAnswered: false, reason: 'aborted', usage },
   ];
   const forks: unknown[] = [];
   let commands = 0;
