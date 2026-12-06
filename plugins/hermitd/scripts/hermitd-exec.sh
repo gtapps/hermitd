@@ -7,7 +7,8 @@
 # bin/ shims never embed the language a script happens to be written in —
 # future runtime changes need no wrapper refresh.
 # Upgrade and evolve verbs hand off to the loaded core when it is pinned,
-# or to the highest-ranked pin when there is no fresh loaded root.
+# stay on this copy when the loaded core is unpinned, and hand off to the
+# highest-ranked pin when no loaded root is fresh.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

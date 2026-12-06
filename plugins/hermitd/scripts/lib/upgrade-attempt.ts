@@ -482,7 +482,7 @@ export function summary(dir: string, id: string) {
     attempt_id: id,
     state: attempt.state,
     reason: stop?.reason ?? null,
-    detail: stop?.detail ?? null,
+    detail: stop?.detail ?? stop?.errors ?? null,
     stage: attempt.stage,
     runner_end: runnerEnd(events),
     last_event: events.at(-1)?.event ?? null,
