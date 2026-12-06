@@ -180,6 +180,8 @@ function report(rawArgs: string[]) {
   let hasTypeSplit = false;
   let coldStartTurns = 0;
   let coldStartCost = 0;
+  let turns = 0;
+  let total = 0;
   const sessionMap: Record<string, Json> = {}; // session_id -> { cost, turns, byType }
   const sourceMap: Record<string, number> = {};
   const modelMap: Record<string, { cost: number; byType: { input: number; cacheWrite: number; cacheRead: number; output: number } }> = {};
@@ -189,8 +191,11 @@ function report(rawArgs: string[]) {
     const cw   = e.cache_write_tokens  || 0;
     const cr   = e.cache_read_tokens   || 0;
     const out  = e.output_tokens       || 0;
+    const isTurn = !e.subagent && e.keepalive !== true;
+    if (isTurn) turns++;
 
     const entryCost = storedCost(e);
+    total += entryCost;
     const types = storedByType(e);
     if (types) {
       hasTypeSplit = true;
@@ -200,8 +205,8 @@ function report(rawArgs: string[]) {
       totals.output     += types.output;
     }
 
-    // Subagent lines contribute to cost totals but not to turn counts or cold-start detection.
-    if (!e.subagent && cw > 0 && cr === 0 && out < COLD_START_OUTPUT_MAX) {
+    // Subagents and keep-alives only contribute to cost totals.
+    if (isTurn && cw > 0 && cr === 0 && out < COLD_START_OUTPUT_MAX) {
       coldStartTurns++;
       coldStartCost += entryCost;
     }
@@ -214,7 +219,7 @@ function report(rawArgs: string[]) {
       }
       const s = sessionMap[sid];
       s.cost += entryCost;
-      if (!e.subagent) s.turns++;
+      if (isTurn) s.turns++;
       if (types) {
         s.byType.input      += types.input;
         s.byType.cacheWrite += types.cacheWrite;
@@ -239,9 +244,7 @@ function report(rawArgs: string[]) {
     }
   }
 
-  const total = window.reduce((sum, e) => sum + storedCost(e), 0);
   const sessions = Object.keys(sessionMap).length;
-  const turns = window.filter(e => !e.subagent).length;
 
   const topSessions = Object.entries(sessionMap)
     .sort((a, b) => b[1].cost - a[1].cost)

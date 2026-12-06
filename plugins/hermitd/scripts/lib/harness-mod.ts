@@ -36,6 +36,7 @@ export const QUEUE_DIR = 'harness-queue';
 export const INFLIGHT_DIR = 'harness-inflight';
 export const OUTCOMES_DIR = 'harness-outcomes';
 const OUTCOME_RETENTION_MS = 24 * 3600 * 1000;
+const KEEPALIVE_MAX_AGE_MS = 3 * 60 * 1000;
 
 export type QueueSource = 'chat' | 'terminal' | 'watchdog' | 'stop' | 'update' | 'pause' | 'recovery';
 export type LegStatus = 'ok' | 'failed' | 'unknown' | 'skipped';
@@ -196,7 +197,9 @@ export function upgradePending(dir: string, version: string, now = Date.now()): 
 /** Validates and appends one request. Never runs anything itself. */
 export function enqueue(dir: string, request: QueueRequest, now = Date.now()): EnqueueResult {
   if (!Array.isArray(request.commands)
-    || !request.commands.every(command => validCommand(command) || (request.source === 'stop' && isShutdownSkill(dir, command)))
+    || !request.commands.every(command => command?.command === '/keepalive'
+      ? request.source === 'watchdog' && command.arg === null
+      : validCommand(command) || (request.source === 'stop' && isShutdownSkill(dir, command)))
     || (request.source !== 'pause' && request.commands.length === 0)) throw new Error('invalid_command');
   return withQueueLock(dir, () => {
     const runtime = readRuntimeJson(path.join(dir, 'state'));
@@ -258,14 +261,20 @@ export function readInflight(dir: string, id: string): QueueEntry | null {
   return listEntries(dir, INFLIGHT_DIR).find(({ entry }) => entry.id === id)?.entry ?? null;
 }
 
-/** Idempotent: a second call returns the outcome already written. */
-export function finalize(dir: string, id: string, outcome: { legs: Leg[] }, now = Date.now()): QueueOutcome | null {
+/** An existing outcome is returned directly. The callback runs under the queue lock before writing a new outcome. */
+export function finalize(
+  dir: string, id: string, outcome: { legs: Leg[] }, now = Date.now(),
+  beforeFinalize?: (entry: QueueEntry, legs: Leg[], now: number) => void,
+): QueueOutcome | null {
   return withQueueLock(dir, () => {
     const existing = readOutcome(dir, id);
     if (existing) return existing;
     const found = findEntry(dir, id);
+    if (!found) return null;
     // Legs after the one that stopped the request never ran.
-    return found ? writeOutcome(dir, found.entry, padLegs(found.entry, outcome.legs), [found.file], now) : null;
+    const legs = padLegs(found.entry, outcome.legs);
+    beforeFinalize?.(found.entry, legs, now);
+    return writeOutcome(dir, found.entry, legs, [found.file], now);
   });
 }
 
@@ -289,8 +298,12 @@ function settle(dir: string, listed: Listed, legs: Leg[], unanswered: Unanswered
 function sweep(dir: string, now: number, unanswered: Unanswered[]): Listed[] {
   const live: Listed[] = [];
   for (const listed of listEntries(dir, QUEUE_DIR)) {
-    const at = Date.parse(listed.entry.requested_at);
-    if (!Number.isFinite(at) || now - at > COMMAND_MARKER_TTL_SECS * 1000) {
+    const { entry } = listed;
+    const at = Date.parse(entry.requested_at);
+    if (entry.source === 'watchdog' && entry.commands.some(command => command.command === '/keepalive')
+      && now - at > KEEPALIVE_MAX_AGE_MS) {
+      settle(dir, listed, legsFor(entry, 'skipped', 'stale'), unanswered, now);
+    } else if (!Number.isFinite(at) || now - at > COMMAND_MARKER_TTL_SECS * 1000) {
       settle(dir, listed, legsFor(listed.entry, 'skipped', 'expired'), unanswered, now);
     } else live.push(listed);
   }

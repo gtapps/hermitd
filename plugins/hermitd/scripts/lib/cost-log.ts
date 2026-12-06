@@ -36,6 +36,8 @@ import { writeFileAtomic } from './md-write';
 import fs from 'node:fs';
 import path from 'node:path';
 import { todayYMD, thisWeekKey, thisMonthYYYYMM } from './time';
+import { CACHE_READ, CACHE_WRITE_1H, calculateCost, resolvePricing, toPricingTokens, type UsageTokens } from './pricing';
+import { isOwnTurn, promptTokensOf } from './context-signal';
 
 type Json = any;
 
@@ -379,6 +381,7 @@ type MainCostObservation = {
   model: string;
   inputTokens: number;
   cacheWriteTokens: number;
+  cacheTtl?: '1h' | '5m';
   cacheReadTokens: number;
   outputTokens: number;
   totalTokens: number;
@@ -427,6 +430,7 @@ function buildMainCostRow(o: MainCostObservation): Json {
     model: o.model,
     input_tokens: o.inputTokens,
     cache_write_tokens: o.cacheWriteTokens,
+    ...(o.cacheTtl ? { cache_ttl: o.cacheTtl } : {}),
     cache_read_tokens: o.cacheReadTokens,
     output_tokens: o.outputTokens,
     total_tokens: o.totalTokens,
@@ -493,6 +497,90 @@ function appendCostRows(costLogFile: string, rows: Json[]): void {
   }
 }
 
+export function parseKeepaliveUsage(text: string): UsageTokens {
+  let usage;
+  try { usage = JSON.parse(text)?.usage; } catch { /* Missing usage counts as zero. */ }
+  const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+  return {
+    inputTokens: count(usage?.input_tokens),
+    cacheWriteTokens: count(usage?.cache_creation_input_tokens),
+    cacheWrite1hTokens: count(usage?.cache_creation?.ephemeral_1h_input_tokens),
+    cacheReadTokens: count(usage?.cache_read_input_tokens),
+    outputTokens: count(usage?.output_tokens),
+    fast: usage?.speed === 'fast',
+  };
+}
+
+export function buildKeepaliveCostRow(id: string, timestamp: string, model: string, usage: UsageTokens): Json {
+  const { inputTokens, cacheWriteTokens, cacheReadTokens, outputTokens } = usage;
+  const promptTokens = inputTokens + cacheWriteTokens + cacheReadTokens;
+  const { total, byType } = calculateCost(model, { ...toPricingTokens(usage), promptTokens });
+  return {
+    timestamp,
+    task_id: null,
+    bucket: 'duties',
+    attribution: 'source',
+    source: 'keepalive',
+    keepalive: true,
+    keepalive_id: id,
+    model,
+    input_tokens: inputTokens,
+    cache_write_tokens: cacheWriteTokens,
+    cache_read_tokens: cacheReadTokens,
+    output_tokens: outputTokens,
+    total_tokens: promptTokens + outputTokens,
+    api_calls: 1,
+    estimated_cost_usd: total,
+    model_unpriced: !resolvePricing(model).exact,
+    source_attribution_version: SOURCE_ATTRIBUTION_VERSION,
+    cost_by_type: { input: byType.input, cache_write: byType.cacheWrite, cache_read: byType.cacheRead, output: byType.output },
+  };
+}
+
+function* readCostRows(costLogFile: string): Iterable<Json> {
+  let contents: string;
+  try { contents = fs.readFileSync(costLogFile, 'utf8'); } catch { return; }
+  for (const line of contents.split('\n')) {
+    if (!line.trim()) continue;
+    try { yield JSON.parse(line); } catch { /* checkCost reports corrupt lines. */ }
+  }
+}
+
+export function scanKeepaliveWindow(costLogFile: string, sinceMs: number, asOfMs: number) {
+  const result = { count: 0, spend: 0, rewrites: 0, avoided: 0, misses: 0 };
+  let lastOwn: Json = null;
+  let gapHasKeepalive = false;
+  for (const row of readCostRows(costLogFile)) {
+    const ts = Date.parse(row?.timestamp ?? '');
+    if (ts > asOfMs) continue;
+    const inWindow = ts >= sinceMs;
+    if (row?.keepalive === true) {
+      if (!inWindow) continue;
+      result.count++;
+      result.spend += row.estimated_cost_usd || 0;
+      if (lastOwn) {
+        gapHasKeepalive = true;
+        if ((row.cache_read_tokens ?? 0) < promptTokensOf(lastOwn) / 2) result.misses++;
+      }
+      continue;
+    }
+
+    const sessionId = row?.cc_session_id;
+    if (typeof sessionId !== 'string' || !sessionId || !isOwnTurn(row, sessionId)) continue;
+    // Several forks may extend the same gap. The following resident turn
+    // accounts for the gap once, and only within the same conversation.
+    if (inWindow && gapHasKeepalive && sessionId === lastOwn?.cc_session_id && row.cache_read_tokens > 0) {
+      const { rates } = resolvePricing(row.model || 'sonnet');
+      const tier = rates.longContext && promptTokensOf(row) > rates.longContext.above ? rates.longContext : rates;
+      result.rewrites++;
+      result.avoided += (row.cache_read_tokens / 1_000_000) * tier.input * (CACHE_WRITE_1H - (rates.cacheReadMult ?? CACHE_READ));
+    }
+    lastOwn = row;
+    gapHasKeepalive = false;
+  }
+  return result;
+}
+
 // Per-routine cost inside a time window, for the routine-health digest.
 //
 // Distinct from scanRoutineLedger, which is lifetime-scoped and covers every source
@@ -510,27 +598,16 @@ function scanRoutineCostWindow(costLogFile: string, sinceMs: number, asOfMs: num
 } {
   const perRoutine = new Map<string, number>();
   let multi = 0;
-  if (!fs.existsSync(costLogFile)) return { perRoutine, multi };
-  let lines: string[];
-  try {
-    lines = fs.readFileSync(costLogFile, 'utf8').split('\n');
-  } catch {
-    return { perRoutine, multi };
-  }
-  for (const line of lines) {
-    if (!line.trim()) continue;
-    try {
-      const e = JSON.parse(line);
-      if (e.source_attribution_version !== SOURCE_ATTRIBUTION_VERSION) continue;
-      const src = e.source;
-      if (typeof src !== 'string' || !src.startsWith('routine:')) continue;
-      const ts = typeof e.timestamp === 'string' ? Date.parse(e.timestamp) : NaN;
-      if (isNaN(ts) || ts < sinceMs || ts > asOfMs) continue;
-      const cost = e.estimated_cost_usd || 0;
-      if (src === 'routine:multi') { multi += cost; continue; }
-      const id = src.slice('routine:'.length);
-      perRoutine.set(id, (perRoutine.get(id) || 0) + cost);
-    } catch { /* skip corrupt lines — checkCost already surfaces corruption */ }
+  for (const e of readCostRows(costLogFile)) {
+    if (e?.source_attribution_version !== SOURCE_ATTRIBUTION_VERSION) continue;
+    const src = e.source;
+    if (typeof src !== 'string' || !src.startsWith('routine:')) continue;
+    const ts = typeof e.timestamp === 'string' ? Date.parse(e.timestamp) : NaN;
+    if (isNaN(ts) || ts < sinceMs || ts > asOfMs) continue;
+    const cost = e.estimated_cost_usd || 0;
+    if (src === 'routine:multi') { multi += cost; continue; }
+    const id = src.slice('routine:'.length);
+    perRoutine.set(id, (perRoutine.get(id) || 0) + cost);
   }
   return { perRoutine, multi };
 }

@@ -10,9 +10,11 @@ import { inboundSince } from '../scripts/lib/channel-log';
 import { startHttpStub } from './helpers/http-stub';
 import { appendEvent, current, mint, readReceipt } from '../scripts/lib/upgrade-attempt';
 import { resumeUpgrade } from '../scripts/lib/upgrade-resume';
+import { costLogPath } from '../scripts/lib/cc-compat';
+import { costIndexPath, readCostIndex } from '../scripts/lib/cost-log';
 import {
   approvalReason, claim, enqueue, finalize, legReason, outcomeStatus, parseSkill, pendingPurpose, readOutcome, recover, recordLegs, validCommand,
-  INFLIGHT_DIR, OUTCOMES_DIR, QUEUE_DIR, QUEUE_PROTOCOL, type QueueEntry, type Unanswered,
+  INFLIGHT_DIR, OUTCOMES_DIR, QUEUE_DIR, QUEUE_PROTOCOL, type QueueEntry, type QueueSource, type Unanswered,
 } from '../scripts/lib/harness-mod';
 
 const VERSION = JSON.parse(fs.readFileSync(path.resolve(import.meta.dir, '../.claude-plugin/plugin.json'), 'utf8')).version;
@@ -77,6 +79,33 @@ test('claims in FIFO order and a pause goes first', () => {
   expect(ids).toEqual([p, a, b].map(r => (r as { id: string }).id));
   expect(claim(dir, 'resident', VERSION)).toBeNull();
   expect(listing(dir, INFLIGHT_DIR)).toHaveLength(3);
+});
+
+test('/keepalive is valid only without an argument and only from the watchdog', () => {
+  const { dir } = fixture();
+  const command = { command: '/keepalive', arg: null };
+  const sources: QueueSource[] = ['chat', 'terminal', 'stop', 'update', 'pause', 'recovery'];
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ shutdown_skill: '/keepalive' }));
+  expect(validCommand(command)).toBe(false);
+  for (const source of sources) {
+    expect(() => enqueue(dir, { source, commands: [command] })).toThrow('invalid_command');
+  }
+  expect(() => enqueue(dir, { source: 'watchdog', commands: [{ ...command, arg: 'ping' }] })).toThrow('invalid_command');
+  expect(enqueue(dir, { source: 'watchdog', commands: [command] }).status).toBe('queued');
+});
+
+test('claim skips a keep-alive only after three minutes have elapsed', () => {
+  const { dir } = fixture();
+  idleExecution(dir);
+  const now = Date.now();
+  const request = { source: 'watchdog' as const, commands: [{ command: '/keepalive', arg: null }] };
+  for (const age of [180001, 3600001]) {
+    const { id } = enqueue(dir, request, now - age) as { id: string };
+    expect(claim(dir, 'resident', VERSION, {}, now)).toBeNull();
+    expect(readOutcome(dir, id)?.legs).toEqual([{ command: '/keepalive', status: 'skipped', text: 'stale' }]);
+  }
+  const { id } = enqueue(dir, request, now - 180000) as { id: string };
+  expect(claim(dir, 'resident', VERSION, {}, now)?.id).toBe(id);
 });
 
 test('pause-only claim leaves ordinary work queued', () => {
@@ -459,6 +488,49 @@ test('bridge claim returns the entry with the caller version', async () => {
   const { id } = enqueue(dir, chat()) as { id: string };
   expect(await call(wd, 'claim', 'pause')).toEqual({ decision: 'pass' });
   expect(await call(wd, 'claim')).toMatchObject({ decision: 'run', id, claimer_version: VERSION });
+});
+
+test('bridge finalizes keep-alive spend once, without a resident turn', async () => {
+  const { wd, dir } = fixture();
+  idleExecution(dir);
+  const log = costLogPath(dir);
+  fs.mkdirSync(path.dirname(log), { recursive: true });
+  fs.writeFileSync(log, [
+    { cc_session_id: 'resident', model: 'claude-sonnet-5-5' },
+    { cc_session_id: 'resident', model: 'claude-opus-5-5', subagent: true },
+    { cc_session_id: 'guest', model: 'claude-haiku-5-5', guest: true },
+  ].map(row => JSON.stringify(row)).join('\n') + '\n');
+  const command = '/keepalive';
+  const request = { source: 'watchdog' as const, commands: [{ command, arg: null }] };
+  const text = JSON.stringify({ answered: true, reason: null, usage: {
+    input_tokens: 41, cache_read_input_tokens: 130700, cache_creation_input_tokens: 4, output_tokens: 4,
+  } });
+  const queue = async () => {
+    const { id } = enqueue(dir, request) as { id: string };
+    expect(await call(wd, 'claim')).toMatchObject({ decision: 'run', id });
+    return id;
+  };
+  const id = await queue();
+  const payload = JSON.stringify({ id, legs: [{ command, status: 'ok', text }] });
+  await Promise.all([call(wd, 'finalize', payload), call(wd, 'finalize', payload)]);
+  for (const status of ['failed', 'skipped']) {
+    const id = await queue();
+    await call(wd, 'finalize', JSON.stringify({ id, legs: [{ command, status, text }] }));
+  }
+  const rows = fs.readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  expect(rows).toHaveLength(4);
+  const row = rows.at(-1);
+  expect(row).toMatchObject({
+    source: 'keepalive', bucket: 'duties', attribution: 'source', keepalive: true, keepalive_id: id,
+    model: 'claude-sonnet-5-5', input_tokens: 41, cache_read_tokens: 130700, cache_write_tokens: 4, output_tokens: 4,
+    total_tokens: 130749,
+  });
+  expect(row).not.toHaveProperty('cc_session_id');
+  expect(row).not.toHaveProperty('observed_at');
+  expect(row.estimated_cost_usd).toBeCloseTo(0.013202, 7);
+  const index = readCostIndex(costIndexPath(dir));
+  expect(index.by_source.keepalive).toEqual({ cost: row.estimated_cost_usd, tokens: row.total_tokens });
+  expect(Object.values(index.by_week)).toEqual([{ cost: row.estimated_cost_usd, tokens: row.total_tokens }]);
 });
 
 test('missing hermit directory is a no-op for all verbs', async () => {

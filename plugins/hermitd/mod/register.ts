@@ -31,6 +31,7 @@ const TICK_MS = 2000;
 const deadlineFor = (command: Command) => command.command === '/compact' ? 300_000 : 120_000;
 const SKILL_RE = /^\/[a-z0-9][a-z0-9-]*:[a-z0-9][a-z0-9-]*$/i;
 const EFFORT_LEVELS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
+const KEEPALIVE_PROMPT = 'Reply with the single word OK. Do not deliberate.';
 
 // Only a cheap shape filter here. The bridge owns envelope parsing, addressing,
 // authorization and residency; prompts that do not start with `!<word>` never start a process.
@@ -149,6 +150,7 @@ async function dispatch($: EngineInterface) {
   if (!command) return;
   if (command.command === '/doctor') return runDoctor($, request);
   if (command.command === '/effort') return setEffort($, command.arg ?? '');
+  if (command.command === '/keepalive') return runKeepalive($);
   const current = {
     command, resolved: false, stdoutStarted: false,
     startedAt: Date.now(),
@@ -192,6 +194,29 @@ async function runDoctor($: EngineInterface, doctor: Entry) {
     leg = { command: '/doctor', status: 'ok', text: 'submitted', submitted_at: new Date().toISOString() };
   } catch (error) {
     leg = { command: '/doctor', status: 'failed', text: errorText(error) };
+  } finally {
+    running = false;
+  }
+  await settle($, leg).catch(() => undefined);
+}
+
+async function runKeepalive($: EngineInterface) {
+  running = true;
+  const command = '/keepalive';
+  let leg: Leg;
+  try {
+    const result = await $.model.fork({ prompt: KEEPALIVE_PROMPT });
+    if (!result.isAnswered && result.reason !== 'empty-reply') {
+      leg = { command, status: 'failed', text: result.reason };
+    } else {
+      leg = { command, status: 'ok', text: JSON.stringify({
+        answered: result.isAnswered,
+        reason: result.isAnswered ? null : result.reason,
+        usage: result.usage ?? null,
+      }) };
+    }
+  } catch (error) {
+    leg = { command, status: 'failed', text: errorText(error) };
   } finally {
     running = false;
   }

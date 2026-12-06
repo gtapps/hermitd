@@ -2,7 +2,7 @@ import { test, expect } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { taskFixture } from './helpers/tasks';
-import { maybeStandaloneClear, readHarnessOutcomes, type World } from '../scripts/hermitd-watchdog';
+import { maybeStandaloneClear, readHarnessOutcomes, standaloneClearEligibility, type World } from '../scripts/hermitd-watchdog';
 import { contextPolicyHash } from '../scripts/lib/context-policy';
 import { costLogPath } from '../scripts/lib/cc-compat';
 import { procStartOf, localPidDomain } from './helpers/registry-fixture';
@@ -66,6 +66,38 @@ function fixture() {
   return { ...f, runtime, world, requests, sent, now, mod, read, finish };
 }
 const events = (dir: string) => fs.readFileSync(path.join(dir, 'state/watchdog-events.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+
+test('clear lookahead includes quiet and max-age at the horizon edge', () => {
+  const f = fixture();
+  try {
+    const minute = 60000;
+    f.put('state/last-operator-action.json', { at: new Date(f.now - 45 * minute).toISOString() });
+    const config = { context_hygiene: { clear: { max_age: '135m' } } };
+    const eligibility = (horizon: number, settings = config) => standaloneClearEligibility(settings, f.runtime, horizon, f.world);
+    expect(eligibility(14 * minute)).toEqual({ due: false, reason: null });
+    expect(eligibility(15 * minute)).toMatchObject({ due: true, reason: 'max-age' });
+    expect(eligibility(15 * minute, { context_hygiene: { clear: { max_age: '24h' } } }))
+      .toMatchObject({ due: true, reason: 'quiet' });
+    expect(f.sent()).toEqual([]);
+    expect(f.read('state/context-clear.json')).toBeNull();
+  } finally { f.cleanup(); }
+});
+
+test('clear lookahead honors policy, disabled, the quiet latch and the token floor', () => {
+  const f = fixture();
+  try {
+    const eligibility = (config = {}) => standaloneClearEligibility(config, f.runtime, 15 * 60000, f.world);
+    f.put('state/context-clear.json', { policy_hash: contextPolicyHash(f.dir), last_trigger: { reset_at: f.runtime.last_context_reset_at } });
+    expect(eligibility()).toEqual({ due: false, reason: 'already-triggered' });
+    fs.writeFileSync(path.join(f.dir, 'TASKS.md'), 'New clear policy');
+    expect(eligibility()).toMatchObject({ due: true, reason: 'policy' });
+    expect(eligibility({ context_hygiene: { clear: { enabled: false } } }))
+      .toEqual({ due: false, reason: 'disabled' });
+    fs.writeFileSync(f.world.paths.costLog, '');
+    expect(eligibility()).toEqual({ due: false, reason: 'under-token-floor' });
+    expect(f.sent()).toEqual([]);
+  } finally { f.cleanup(); }
+});
 
 test('a policy edit before the first clear survives an ineligible tick and clears once', async () => {
   const f = fixture();

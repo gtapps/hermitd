@@ -6,7 +6,7 @@
  * Can't hang or leak — the OS scheduler drives recurrence.
  *
  * Decision flow (declared ids, in order):
- *   harness-outcomes → pause-abort → standalone-clear → context-compact → telemetry-export → state-backup
+ *   harness-outcomes → pause-abort → standalone-clear → context-compact → keep-alive → telemetry-export → state-backup
  *   Config/runtime gates and snapshot
  *   dead-session → auth → stall-question → queue-wedge → api-failure
  *   → pending-question-stop → heartbeat-wedge → monitor-rearm
@@ -43,6 +43,7 @@ import { residentLiveness, REAL_LIVENESS_DEPS, type LivenessVerdict } from './li
 import { postToSession } from './lib/peer-post';
 import { findResident, type SessionEntry } from './lib/session-registry';
 import { costLogPath, transcriptDirFor } from './lib/cc-compat';
+import { parseKeepaliveUsage } from './lib/cost-log';
 import { getEnabledChannels } from './lib/channel-config';
 import { channelStateDir } from './lib/channel-token';
 import { readConfigRaw, readSettledConfig } from './lib/config-read';
@@ -587,12 +588,12 @@ export function classifyStopFailureStamp(stamp: Json): ApiFailureVerdict | null 
 
 /** Tail of the active harness transcript, or null when it cannot be located/read.
  *  Takes the transcript UUID recorded in runtime.json, already read by main(). */
-function readTranscriptTail(transcriptId: string | null, world: World = REAL_WORLD): string | null {
+function readTranscriptTail(transcriptId: string | null, world: World = REAL_WORLD, configDir?: string): string | null {
   if (!transcriptId) return null; // no transcript recorded yet — nothing to judge
   // hermitRoot is repo-relative ('.hermit'), and CC keys transcript dirs by
   // ABSOLUTE project path — resolve against cwd rather than path.dirname (which yields '.').
   const projectRoot = path.resolve(world.paths.hermitRoot, '..');
-  const file = path.join(transcriptDirFor(projectRoot), `${transcriptId}.jsonl`);
+  const file = path.join(transcriptDirFor(projectRoot, configDir), `${transcriptId}.jsonl`);
   try {
     const size = fs.statSync(file).size;
     const fd = fs.openSync(file, 'r');
@@ -717,6 +718,7 @@ function writeWatchdogState(state: Json, world: World = REAL_WORLD): void {
 const HARNESS_RESULT_EVENTS = {
   compact: 'context-compact-result',
   clear: 'context-clear-result',
+  keep_alive: 'context-keepalive-result',
   rearm: 'monitor-rearm-result',
   nudge: 'nudge-result',
   pause: 'pause-abort-result',
@@ -763,12 +765,36 @@ export function readHarnessOutcomes(world: World): void {
         world.files.rm(path.join(world.paths.stateDir, 'compact-requested.json'));
       }
     }
+    if (kind === 'keep_alive') settleKeepalive(ws, request, outcome);
     delete pending[kind];
     changed = true;
   }
   if (changed) {
     ws.harness_requests = pending;
     writeWatchdogState(ws, world);
+  }
+}
+
+type KeepaliveState = {
+  session_id: string;
+  reset_at: string | null;
+  gap_at: number;
+  finished_at?: string;
+  failed_at?: string;
+  cache_miss?: true;
+};
+
+function settleKeepalive(ws: Json, request: Json, outcome: QueueOutcome | null): void {
+  const state: KeepaliveState | undefined = ws.keep_alive;
+  if (!state || state.session_id !== request.session_id || state.reset_at !== request.reset_at
+    || state.gap_at !== request.gap_at) return;
+  const leg = outcome?.legs.find(leg => leg.command === '/keepalive');
+  if (outcome && leg?.status === 'ok') {
+    const { cacheReadTokens } = parseKeepaliveUsage(leg.text);
+    if (cacheReadTokens >= request.prompt_tokens / 2) state.finished_at = outcome.finished_at;
+    else state.cache_miss = true;
+  } else {
+    state.failed_at = request.own_at;
   }
 }
 
@@ -1552,30 +1578,45 @@ async function maybeMonitorRearm(config: Json, sessionName: string, sessionAlive
   process.stderr.write(`[watchdog] monitor re-arm "${sessionName}" (${targets})\n`);
 }
 
-export function maybeStandaloneClear(config: Json, world: World = REAL_WORLD): string | null {
+type StandaloneClearEligibility =
+  | { due: true; reason: 'policy' | 'max-age' | 'quiet'; previous: Json }
+  | { due: false; reason: BoundaryReason | 'disabled' | 'already-triggered' | null };
+
+export function standaloneClearEligibility(
+  config: Json, runtime: Json, horizonMs: number, world: World = REAL_WORLD,
+): StandaloneClearEligibility {
   const clear = config.context_hygiene?.clear ?? {};
-  if (clear.enabled === false) return 'disabled';
+  if (clear.enabled === false) return { due: false, reason: 'disabled' };
+  const boundary = passesExecutionBoundary(world.paths.hermitRoot, { minTokens: clear.min_tokens ?? 20000 });
+  if (!boundary.ok) return { due: false, reason: boundary.reason };
+  const previous = world.files.readJson(path.join(world.paths.stateDir, 'context-clear.json'));
+  const policyHash = contextPolicyHash(world.paths.hermitRoot);
+  const now = world.clock.nowMs();
+  const quietAge = getOperatorLastActionAgeSecs(world);
+  if (previous?.policy_hash && previous.policy_hash !== policyHash) return { due: true, reason: 'policy', previous };
+  if (runtime.last_context_reset_at
+    && now + horizonMs - Date.parse(runtime.last_context_reset_at) >= parseDurationMs(clear.max_age ?? '24h', 86400000)) {
+    return { due: true, reason: 'max-age', previous };
+  }
+  if (quietAge !== null && quietAge * 1000 + horizonMs >= parseDurationMs(clear.quiet ?? '1h', 3600000)) {
+    // Quiet still holds after any clear until the operator acts again.
+    if (typeof previous?.last_trigger?.reset_at === 'string'
+      && previous.last_trigger.reset_at === runtime.last_context_reset_at
+      && quietAge * 1000 >= now - Date.parse(runtime.last_context_reset_at)) return { due: false, reason: 'already-triggered' };
+    return { due: true, reason: 'quiet', previous };
+  }
+  return { due: false, reason: null };
+}
+
+export function maybeStandaloneClear(config: Json, world: World = REAL_WORLD): string | null {
+  if (config.context_hygiene?.clear?.enabled === false) return 'disabled';
   const runtime = readRuntimeJson(world.paths.stateDir);
   if (!runtime) return 'no-runtime';
   const guard = passesLifecycleGuards(runtime, world);
   if (!guard.ok) return `lifecycle:${guard.reason}`;
-  const boundary = passesExecutionBoundary(world.paths.hermitRoot, { minTokens: clear.min_tokens ?? 20000 });
-  if (!boundary.ok) return boundary.reason;
-  const file = path.join(world.paths.stateDir, 'context-clear.json');
-  const previous = world.files.readJson(file);
-  const policyHash = contextPolicyHash(world.paths.hermitRoot);
-  const now = world.clock.nowMs();
-  const quietAge = getOperatorLastActionAgeSecs(world);
-  const reason = previous?.policy_hash && previous.policy_hash !== policyHash ? 'policy'
-    : runtime.last_context_reset_at && now - Date.parse(runtime.last_context_reset_at) >= parseDurationMs(clear.max_age ?? '24h', 86400000) ? 'max-age'
-    : quietAge !== null && quietAge * 1000 >= parseDurationMs(clear.quiet ?? '1h', 3600000) ? 'quiet' : null;
-  // Only quiet still holds right after a clear, whichever reason fired it, until the
-  // operator acts again. A clear moves reset_at past max-age and records the new
-  // policy hash, so guarding those would latch them.
-  if (reason === 'quiet' && typeof previous?.last_trigger?.reset_at === 'string'
-    && previous.last_trigger.reset_at === runtime.last_context_reset_at
-    && quietAge! * 1000 >= now - Date.parse(runtime.last_context_reset_at)) return 'already-triggered';
-  if (!reason) return null;
+  const eligibility = standaloneClearEligibility(config, runtime, 0, world);
+  if (!eligibility.due) return eligibility.reason;
+  const { reason, previous } = eligibility;
   const state = readWatchdogState(world);
   if (harnessRequests(state).clear) return 'request-pending';
   if (!tryAcquireLifecycleLock(world)) return 'lock-held';
@@ -1588,7 +1629,7 @@ export function maybeStandaloneClear(config: Json, world: World = REAL_WORLD): s
   if (!queued.ok) return queued.reason === 'mod-not-loaded' ? 'mod-not-loaded' : `lifecycle:${queued.reason}`;
   writeWatchdogState(state, world);
   // The resident's SessionStart fills reset_at once the clear has actually happened.
-  world.files.writeJson(file, { ...(previous ?? {}), last_trigger: { reason } });
+  world.files.writeJson(path.join(world.paths.stateDir, 'context-clear.json'), { ...(previous ?? {}), last_trigger: { reason } });
   appendEvent('context-clear', `clear:${reason}`, world);
   return `clear:${reason}`;
 }
@@ -1648,22 +1689,30 @@ async function maybeRulesRestart(config: Json, runtime: Json, sessionName: strin
   appendEvent('rules-restart', 'operator auto-mode changed', world);
 }
 
-// maybeContextCompact needs "the last cost-log entry for this session" on every tick.
 function getLastCostLogEntry(sessionId: string, world: World = REAL_WORLD): Json {
-  let lastEntry: Json = null; // stays null when the cost-log is absent — fail safe
+  return getLastCostLogEntries(sessionId, world, false).own;
+}
+
+function getLastCostLogEntries(sessionId: string, world: World, needTtl: boolean): { own: Json; withTtl: Json } {
+  let own: Json = null;
+  let withTtl: Json = null;
   const raw = world.files.readText(world.paths.costLog);
-  for (const rawLine of raw?.split('\n') ?? []) {
-    const line = rawLine.trim();
+  const lines = raw?.split('\n') ?? [];
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i].trim();
     if (!line) continue;
     try {
       const e = JSON.parse(line);
       // isOwnTurn (lib/context-signal.ts) owns the match rule, shared with
       // doctor-check.ts's mirror of this scan so the two cannot drift on what
       // counts as this session's own turn.
-      if (isOwnTurn(e, sessionId)) lastEntry = e;
+      if (!isOwnTurn(e, sessionId)) continue;
+      own ??= e;
+      if (e.cache_ttl != null) withTtl = e;
+      if (!needTtl || withTtl) break;
     } catch {}
   }
-  return lastEntry;
+  return { own, withTtl };
 }
 
 // promptTokens (context size from a cost-log entry) and
@@ -1785,10 +1834,80 @@ export function stampHygieneEval(world: World, outcome: HygieneOutcome, promptTo
  *  keeps refusing is diagnosable from state alone. Latest-only: fired clears are
  *  already in the event log. Not `clear`, which a retired tier left behind. */
 function stampStandaloneClearEval(world: World, outcome: string): void {
-  const ws = readWatchdogState(world);
+  stampLatestHygieneEval(world, readWatchdogState(world), 'standalone_clear', outcome);
+}
+
+function stampLatestHygieneEval(world: World, ws: Json, kind: 'standalone_clear' | 'keep_alive', outcome: string): void {
   if (!ws.last_hygiene_eval || typeof ws.last_hygiene_eval !== 'object') ws.last_hygiene_eval = {};
-  ws.last_hygiene_eval.standalone_clear = { ts: worldStamp(world), outcome };
+  ws.last_hygiene_eval[kind] = { ts: worldStamp(world), outcome };
   writeWatchdogState(ws, world);
+}
+
+const MINUTE_MS = 60_000;
+
+function maybeKeepalive(config: Json, world: World): void {
+  const stamp = (outcome: string, ws = readWatchdogState(world)) =>
+    stampLatestHygieneEval(world, ws, 'keep_alive', outcome);
+  const keepAlive = config.context_hygiene?.keep_alive;
+  if (keepAlive?.enabled !== true) return stamp('skip:disabled');
+  const runtime = readRuntimeJson(world.paths.stateDir);
+  if (!runtime) return stamp('skip:no-runtime');
+  const sessionId = typeof runtime.cc_session_id === 'string' ? runtime.cc_session_id : '';
+  if (!sessionId) return stamp('skip:no-session-id');
+  const { own, withTtl } = getLastCostLogEntries(sessionId, world, true);
+  if (!own) return stamp('skip:no-cost-entry');
+  if (withTtl?.cache_ttl !== '1h') return stamp('skip:cache-ttl');
+  const poisoned = poisonedEntrySkip(own, runtime);
+  if (poisoned) return stamp(`skip:${poisoned}`);
+  const observedMs = typeof own.observed_at === 'string' ? Date.parse(own.observed_at) : NaN;
+  if (!Number.isFinite(observedMs)) return stamp('skip:no-observed-at');
+  const now = world.clock.nowMs();
+  if (now - observedMs >= parseDurationMs(keepAlive.idle_budget, 8 * 60 * MINUTE_MS)) return stamp('skip:idle-budget');
+
+  const guard = passesLifecycleGuards(runtime, world);
+  if (!guard.ok) return stamp(`skip:lifecycle:${guard.reason}`);
+  if (world.registry.resident(runtime)?.status === 'waiting') return stamp('skip:pending-question');
+  const boundary = passesExecutionBoundary(world.paths.hermitRoot);
+  if (!boundary.ok) return stamp(`skip:boundary:${boundary.reason}`);
+  if (readStopFailureStamp(world)) return stamp('skip:stop-failure');
+  if (world.files.readJson(path.join(world.paths.stateDir, 'effort-override.json'))?.level) return stamp('skip:effort-override');
+  if (!tryAcquireLifecycleLock(world)) return stamp('skip:lock-held');
+  try {
+    const ws = readWatchdogState(world);
+    const pending = harnessRequests(ws);
+    if (pending.compact || pending.clear || pending.keep_alive) return stamp('skip:request-pending', ws);
+
+    const resetAt = runtime.last_context_reset_at ?? null;
+    const saved: KeepaliveState | undefined = ws.keep_alive;
+    const state = saved && saved.session_id === sessionId && saved.reset_at === resetAt ? saved : undefined;
+    if (state?.cache_miss) return stamp('skip:cache-miss', ws);
+    if (state?.failed_at === own.observed_at) return stamp('skip:failed', ws);
+    const gapAt = Math.max(observedMs, Date.parse(state?.finished_at ?? '') || 0);
+    if (state?.gap_at === gapAt) return stamp('skip:already-queued', ws);
+    const gapAge = now - gapAt;
+    if (gapAge < 45 * MINUTE_MS || gapAge > 52 * MINUTE_MS) return stamp('skip:outside-window', ws);
+    if (standaloneClearEligibility(config, runtime, 15 * MINUTE_MS, world).due) return stamp('skip:clear-due', ws);
+    const configDir = typeof runtime.config_dir === 'string' && runtime.config_dir ? runtime.config_dir : undefined;
+    const transcript = readTranscriptTail(sessionId, world, configDir);
+    if (transcript && classifyApiFailureTail(transcript)?.kind === 'usage-limit') return stamp('skip:usage-limit', ws);
+
+    // Reserve the gap before publishing the request: an interrupted tick must
+    // not queue another fork after the first one has already settled.
+    const next: KeepaliveState = { ...state, session_id: sessionId, reset_at: resetAt, gap_at: gapAt };
+    ws.keep_alive = next;
+    writeWatchdogState(ws, world);
+    const queued = queueHarness(world, ws, 'keep_alive', {
+      source: 'watchdog', purpose: 'watchdog-keepalive', session_id: sessionId,
+      commands: [{ command: '/keepalive', arg: null }],
+    }, { session_id: sessionId, reset_at: resetAt, gap_at: gapAt, own_at: own.observed_at, prompt_tokens: promptTokens(own) });
+    if (!queued.ok) {
+      ws.keep_alive = state;
+      return stamp(queued.reason === 'mod-not-loaded' ? 'skip:mod-not-loaded' : `skip:lifecycle:${queued.reason}`, ws);
+    }
+    stamp('fired', ws);
+  } finally {
+    releaseLock(lifecycleLockPath(world));
+  }
 }
 
 /** stamped() for a branch that already holds a loaded watchdogState. Not stamped()
@@ -2107,6 +2226,10 @@ const MAINTENANCE: Decision<TickContext>[] = [
   } },
   { id: 'context-compact', run: ({ world, config }) =>
     maybeContextCompact(config, world) === 'fired' ? 'stop' : 'continue' },
+  { id: 'keep-alive', run: ({ world, config }) => {
+    maybeKeepalive(config, world);
+    return 'continue';
+  } },
   { id: 'telemetry-export', run: telemetryExport },
   { id: 'state-backup', run: ({ config }) => {
     maybeSpawnBackup(config);

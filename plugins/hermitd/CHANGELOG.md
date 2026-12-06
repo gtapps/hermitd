@@ -8,6 +8,7 @@
 - `hermitd status --json` reports `docker_inputs` (approval required, approved but not started, or deployed) and `evolve_stamp`.
 - `hermitd approve` says when nothing changed since the last approval and what starts an approved set that has not started yet.
 - An update that stops after a plugin update ran records a history row with the reason, whether the restart happened, and whether the new versions were read back.
+- Idle residents refresh their 1-hour prompt cache within an eight-hour budget, with spend and estimated savings reported in doctor.
 
 ### Changed
 
@@ -35,6 +36,7 @@
    run: state-tmp-sweep .hermit
    verify: state-tmp-sweep .hermit --check
 3. Tell the operator that the first update from an older core runs the previous updater code.
+4. To turn off prompt cache keep-alives, run `.hermit/bin/hermitd-run settings-edit .hermit/config.json set context_hygiene.keep_alive.enabled false`.
 
 ## [1.4.51] - 2026-12-05
 

@@ -542,6 +542,36 @@ describe('cost-tracker: same requestId billed once', () => {
   });
 });
 
+describe('cost-tracker: cache lifetime of the newest write', () => {
+  const cases = [
+    { name: '1h-only', earlier: { cacheWrite: 100 }, newest: { cacheWrite: 50, cacheWrite1h: 50 }, ttl: '1h' },
+    { name: 'mixed', earlier: { cacheWrite: 100, cacheWrite1h: 100 }, newest: { cacheWrite: 50, cacheWrite1h: 40 }, ttl: '5m' },
+    { name: 'read-only', earlier: { cacheRead: 100 }, newest: { cacheRead: 50 }, ttl: undefined },
+  ];
+  for (const { name, earlier, newest, ttl } of cases) {
+    test(name, withTmpdir(async dir => {
+      const stateDir = path.join(dir, '.hermit', 'state');
+      fs.mkdirSync(stateDir, { recursive: true });
+      fs.mkdirSync(path.join(dir, '.claude'));
+      fs.writeFileSync(path.join(stateDir, 'runtime.json'), JSON.stringify({ cc_session_id: 'test-session' }));
+      const transcriptPath = path.join(dir, 'transcript.jsonl');
+      fs.writeFileSync(transcriptPath, [
+        triggerPrompt('Hello'),
+        assistantEntryFull(earlier),
+        assistantEntryFull(newest),
+        assistantEntryFull({ cacheRead: 150 }),
+      ].join('\n') + '\n');
+
+      const stdin = JSON.stringify({ session_id: 'test-session', transcript_path: transcriptPath });
+      const result = await runScript('cost-tracker.ts', { stdin, cwd: dir, env: { CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT } });
+      expect(result.exitCode).toBe(0);
+      const row = JSON.parse(fs.readFileSync(path.join(dir, '.claude', 'cost-log.jsonl'), 'utf8'));
+      if (ttl === undefined) expect(row).not.toHaveProperty('cache_ttl');
+      else expect(row.cache_ttl).toBe(ttl);
+    }));
+  }
+});
+
 describe('cost-tracker classifySource / resolveTurnSource', () => {
   // cost-tracker.ts freezes CWD-relative state paths at import time (see the
   // chdir-guarded import in hooks.contract.test.ts). classifySource and

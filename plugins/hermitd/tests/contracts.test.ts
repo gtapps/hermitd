@@ -28,7 +28,7 @@ import { triggerPrompt } from './helpers/transcript';
 import { frontmatterBlock, isModelInvocationDisabled } from './helpers/skill-frontmatter';
 import { validateCronSchedule, validate } from '../scripts/validate-config';
 import { resolve, resolveMaintainerTarget } from '../scripts/resolve-outbound-channel';
-import { resolvePaths, checkConfig, checkVersionCurrency, escalate } from '../scripts/doctor-check';
+import { resolvePaths, checkConfig, checkKeepalive, checkVersionCurrency, escalate } from '../scripts/doctor-check';
 import { PRICING_VERIFIED } from '../scripts/lib/pricing';
 
 const SCRIPTS = path.join(PLUGIN_ROOT, 'scripts');
@@ -2207,7 +2207,7 @@ describe('reflect routine gating contract (token efficiency)', () => {
 // ============================================================
 
 const DOCTOR_CHECK_IDS = [
-  'runtime', 'config', 'accounts', 'hooks', 'state', 'cost', 'proposals', 'dependencies', 'version-currency',
+  'runtime', 'config', 'accounts', 'hooks', 'state', 'cost', 'keep-alive', 'proposals', 'dependencies', 'version-currency',
   'permission-rules', 'docker-security', 'docker-approval', 'reflect', 'scheduler', 'watchdog', 'context-age',
   'routine-cost', 'heartbeat', 'routine-monitor', 'routine-precheck', 'raw-size', 'credential-expiry', 'chrome-auth', 'browser', 'transcription', 'model-pricing-known',
   'memory-size', 'passive-chats', 'context-scan', 'voice-carrier', 'message-catalog', 'overlay-hooks', 'harness-mod', 'classifier-denials', 'channel-liveness', 'peer-inbox', 'connector',
@@ -2220,6 +2220,53 @@ describe('doctor report contract (PROP-018 count pin)', () => {
     const report = await runDoctorCheck(dir);
     expect((report.checks ?? []).map((c: any) => c.id)).toEqual(DOCTOR_CHECK_IDS);
   }), 20000);
+});
+
+describe('doctor keep-alive check', () => {
+  const check = (dir: string) => checkKeepalive(resolvePaths(path.join(dir, '.hermit'), PLUGIN_ROOT));
+  const own = (patch: object = {}) => ({
+    cc_session_id: 'resident', model: 'claude-sonnet-5-5', last_call_prompt_tokens: 200000, ...patch,
+  });
+  const ping = (cost: number, read = 200000) => ({
+    keepalive: true, source: 'keepalive', estimated_cost_usd: cost, cache_read_tokens: read,
+  });
+  const writeLog = (dir: string, rows: object[]) => {
+    const now = Date.now();
+    const lines = rows.map((row, i) => JSON.stringify({
+      timestamp: new Date(now - (rows.length - i) * 3600000).toISOString(), ...row,
+    }));
+    fs.writeFileSync(path.join(dir, '.claude', 'cost-log.jsonl'), lines.join('\n') + '\n');
+  };
+
+  test('no keep-alives in the last seven days is ok', withTmpdir(dir => {
+    writeLog(dir, [own(), { ...ping(9), timestamp: new Date(Date.now() - 8 * 86400000).toISOString() }]);
+    expect(check(dir)).toMatchObject({ status: 'ok', detail: 'No keep-alives in the last 7 days' });
+  }));
+
+  test('two forks in one gap credit the next resident cache read once at list price', withTmpdir(dir => {
+    const next = own({ cache_read_tokens: 200000 });
+    writeLog(dir, [own(), ping(0.02), own({ guest: true, cc_session_id: 'guest' }), ping(0.02), next, next]);
+    const verdict = check(dir);
+    expect(verdict.status).toBe('ok');
+    expect(verdict.detail).toContain('2 keep-alive(s), $0.04 spent, 1 estimated rewrite(s) avoided worth $0.78 at list price');
+  }));
+
+  test('spend above the estimate warns only above the configured floor', withTmpdir(dir => {
+    writeLog(dir, [own(), ping(1), own({ cache_read_tokens: 200000 })]);
+    expect(check(dir).status).toBe('ok');
+    writeConfig(dir, { doctor: { routine_cost_floor_usd: 0.9 } });
+    const verdict = check(dir);
+    expect(verdict.status).toBe('warn');
+    expect(verdict.detail).toContain('spend exceeds estimated savings');
+  }));
+
+  test('a cache miss warns below the floor, and a new session earns no credit', withTmpdir(dir => {
+    writeLog(dir, [own(), ping(0.01, 99999), own({ cc_session_id: 'next', cache_read_tokens: 200000 })]);
+    const verdict = check(dir);
+    expect(verdict.status).toBe('warn');
+    expect(verdict.detail).toContain('0 estimated rewrite(s) avoided');
+    expect(verdict.detail).toContain('1 cache miss(es)');
+  }));
 });
 
 describe('hermit-doctor reference.md doc-sync (no drift between JSON checks and docs)', () => {

@@ -736,6 +736,7 @@ async function run(data: Json): Promise<string | null> {
     // hop rather than this turn's own prompt. Both are absent, not false, when they
     // do not apply.
     const taskAttribution = resolveTaskAttribution(HERMIT_DIR, sessionId, source, lastRow?.observed_at ?? null);
+    const newestWrite = requests.find((request: UsageTokens) => request.cacheWriteTokens > 0);
     const logEntry = buildMainCostRow({
       taskAttribution,
       ccSessionId: sessionId,
@@ -744,6 +745,9 @@ async function run(data: Json): Promise<string | null> {
       model,
       inputTokens,
       cacheWriteTokens,
+      cacheTtl: newestWrite
+        ? (newestWrite.cacheWriteTokens === newestWrite.cacheWrite1hTokens ? '1h' : '5m')
+        : undefined,
       cacheReadTokens,
       outputTokens,
       totalTokens,

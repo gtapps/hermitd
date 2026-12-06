@@ -17,7 +17,7 @@ import { execFileSync } from 'node:child_process';
 import { globDir, readFrontmatter } from './lib/frontmatter';
 import { validate } from './validate-config';
 import { kStr } from './lib/format';
-import { costIndexPath, readCostIndex, scanRoutineLedger } from './lib/cost-log';
+import { costIndexPath, readCostIndex, scanKeepaliveWindow, scanRoutineLedger } from './lib/cost-log';
 import { costLogPath, resolveProjection, transcriptDirFor, memoryDirFor } from './lib/cc-compat';
 import { readSettledConfig, readConfigRaw, configExists } from './lib/config-read';
 import { resolvePricing, PRICING_VERIFIED } from './lib/pricing';
@@ -2043,6 +2043,26 @@ function checkRoutineCost(p: DoctorPaths = PATHS) {
   }
 }
 
+function checkKeepalive(p: DoctorPaths = PATHS) {
+  const id = 'keep-alive';
+  try {
+    const now = Date.now();
+    const { count, spend, rewrites, avoided, misses } = scanKeepaliveWindow(p.costLog, now - 7 * 86400000, now);
+    if (count === 0) return { id, status: 'ok', detail: 'No keep-alives in the last 7 days' };
+    const config = readSettledConfig(p.hermitDir);
+    const floor = config.doctor.routine_cost_floor_usd ?? 2;
+    const overEstimate = spend > avoided && spend > floor;
+    const details = [
+      `Last 7 days: ${count} keep-alive(s), $${spend.toFixed(2)} spent, ${rewrites} estimated rewrite(s) avoided worth $${avoided.toFixed(2)} at list price`,
+    ];
+    if (misses) details.push(`${misses} cache miss(es)`);
+    if (overEstimate) details.push('spend exceeds estimated savings');
+    return { id, status: misses || overEstimate ? 'warn' : 'ok', detail: details.join('. ') };
+  } catch (e: any) {
+    return { id, status: 'fail', detail: `check failed: ${e.message}` };
+  }
+}
+
 // ----------------- Channel liveness -----------------
 // Core's first direct outward egress: one token-authed liveness call per
 // enabled channel. Never surface fetch error messages or probe URLs in
@@ -2565,6 +2585,7 @@ async function runAllChecks(p: DoctorPaths = PATHS, repair = true) {
     checkHooks(p),
     checkStateFiles(p, repair),
     checkCost(p),
+    checkKeepalive(p),
     checkProposals(p),
     checkDependencies(p),
     checkVersionCurrency(p),
@@ -2796,7 +2817,7 @@ export {
   checkRuntime, checkConfig, checkAccounts, checkHooks, checkStateFiles,
   checkCost, checkProposals, checkDependencies, checkVersionCurrency,
   checkDockerSecurity, checkDockerApproval, checkReflectLoop, checkScheduler,
-  checkWatchdog, checkContextAge, checkRoutineCost, checkHeartbeat, checkRoutineMonitor,
+  checkWatchdog, checkContextAge, checkRoutineCost, checkKeepalive, checkHeartbeat, checkRoutineMonitor,
   checkRoutinePrecheck, checkRawSize,
   checkCredentialExpiry, checkChromeAuth, checkBrowser, checkTranscription, checkModelPricingKnown, checkMemorySize, checkContextScan, checkVoiceCarrier, checkMessageCatalog, checkOverlayHooks, checkHarnessMod, upgradeStalled, checkClassifierDenials, checkChannelLiveness, checkPeerInbox, checkConnector, checkBackup,
   satisfiesRange, cidrOverlap,

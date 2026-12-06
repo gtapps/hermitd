@@ -416,6 +416,13 @@ Measured across seven installs from 2026-09-10 to 2026-09-24, the tier fired 6 t
 
 Routine compaction keeps its own operator-quiet, execution-boundary and token guards, and has a hard 60,000-token floor. It counts as done, for `min_interval` and the boundary marker, only when the core mod reports the compaction finished; a failed or uncertain one stays due. One request is outstanding at a time, and none is queued behind a pending clear. Context size uses the peak prompt tokens for one API call, not the sum of every call in a turn. A clear discards the conversation; compaction summarizes it. Neither closes task records.
 
+### Prompt cache keep-alive
+
+| Full field path | Type | Default | Description |
+|-----|------|---------|-------------|
+| `context_hygiene.keep_alive.enabled` | boolean | `true` | Allow the watchdog to refresh an idle resident's 1-hour prompt cache with a model fork. |
+| `context_hygiene.keep_alive.idle_budget` | duration string | `"8h"` | Maximum time since the last resident turn during which keep-alives can run. Units are `s`, `m` or `h`. |
+
 Ask the hermit to change a full field path, for example: "Set context_hygiene.clear.quiet to 2h." The existing `/hermit-settings watchdog` route covers context hygiene.
 
 ## `tasks`

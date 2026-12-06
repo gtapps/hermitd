@@ -27,6 +27,11 @@ function tmpRoot(): string {
 }
 
 describe('parseHarnessCommand grammar', () => {
+  test('does not parse the watchdog-only keep-alive command', () => {
+    expect(parseHarnessCommand('/keepalive')).toBeNull();
+    expect(parseHarnessCommand('/keepalive ping')).toBeNull();
+  });
+
   test('accepts the six bare/arg forms', () => {
     expect(parseHarnessCommand('/clear')).toEqual({ command: '/clear', arg: null });
     expect(parseHarnessCommand('/compact')).toEqual({ command: '/compact', arg: null });
