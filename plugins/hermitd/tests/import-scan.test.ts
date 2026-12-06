@@ -150,7 +150,7 @@ test('skips a regular file whose realpath resolves outside the bundle', () => {
   }
 });
 
-test('caps inventory arrays and refuses more than 50 secrets or skips', async () => {
+test('caps inventory arrays, including secrets and skips, without refusing', async () => {
   const f = fixture();
   for (let i = 0; i < 51; i++) {
     f.put(`other-${i}.md`, 'text');
@@ -162,11 +162,17 @@ test('caps inventory arrays and refuses more than 50 secrets or skips', async ()
     expect(out[`${key}_truncated`]).toBe(true);
   }
   for (let i = 0; i < 51; i++) fs.symlinkSync('missing', path.join(f.folder, `link-${i}`));
-  expect((await f.run()).out).toEqual({ status: 'refused', reason: 'too_many_flagged' });
+  const skips = (await f.run()).out;
+  expect(skips.status).toBe('ok');
+  expect(skips.skipped).toHaveLength(50);
+  expect(skips.skipped_truncated).toBe(true);
 
   const other = fixture();
   for (let i = 0; i < 51; i++) other.put(`memory/${i}.pem`, 'text');
-  expect((await other.run()).out).toEqual({ status: 'refused', reason: 'too_many_flagged' });
+  const secrets = (await other.run()).out;
+  expect(secrets.status).toBe('ok');
+  expect(secrets.secrets).toHaveLength(50);
+  expect(secrets.secrets_truncated).toBe(true);
 });
 
 test('refuses an inventory over 2,000 files or 50 MiB', async () => {

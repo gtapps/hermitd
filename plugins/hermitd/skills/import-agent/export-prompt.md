@@ -30,9 +30,10 @@ Collect
 9. HANDOVER.md    your advice to the next agent: which instructions
                   are my intent and which are your own plumbing, what
                   each schedule is for, what should not carry over
-10. MANIFEST.md   format: 1, your product and version, model, date,
-                  each file with its source path, and "complete: yes"
-                  or what is missing
+10. MANIFEST.md   start with the lines "format: 1" and "complete: yes"
+                  (or "complete: no"), then your product and version,
+                  model, date, each file with its source path, and
+                  what is missing
 
 Deliver
 - If you can only reply in chat: reply in one code block, each file

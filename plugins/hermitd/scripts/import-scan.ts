@@ -33,7 +33,7 @@ const UTF8 = new TextDecoder('utf-8', { fatal: true });
 type Flag = { path: string; reason: string };
 type FileRow = { path: string; category: string; large: boolean; reason?: 'injection_marker' };
 type Candidate = { path: string; kind: 'zip' | 'folder'; mtime: number };
-type Refusal = 'outside_import_dir' | 'not_found' | 'empty' | 'too_many_flagged' | 'too_big';
+type Refusal = 'outside_import_dir' | 'not_found' | 'empty' | 'too_big';
 
 function refused(reason: Refusal) {
   return { status: 'refused', reason } as const;
@@ -176,8 +176,6 @@ export function scanImport(dir: string, folder: string) {
       } else {
         inspect(file, relative, stat);
       }
-
-      if (secrets.length > MAX_ROWS || skipped.length > MAX_ROWS) return 'too_many_flagged';
     }
   }
 
@@ -233,10 +231,10 @@ export function scanImport(dir: string, folder: string) {
     categories_truncated: categoryRows.length > MAX_ROWS,
     files: files.slice(0, MAX_ROWS),
     files_truncated: files.length > MAX_ROWS,
-    skipped,
-    skipped_truncated: false,
-    secrets,
-    secrets_truncated: false,
+    skipped: skipped.slice(0, MAX_ROWS),
+    skipped_truncated: skipped.length > MAX_ROWS,
+    secrets: secrets.slice(0, MAX_ROWS),
+    secrets_truncated: secrets.length > MAX_ROWS,
     unknown: unknown.slice(0, MAX_ROWS),
     unknown_truncated: unknown.length > MAX_ROWS,
     skill_refusals: skillRefusals.slice(0, MAX_ROWS),
