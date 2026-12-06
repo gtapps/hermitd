@@ -550,6 +550,7 @@ export function scanKeepaliveWindow(costLogFile: string, sinceMs: number, asOfMs
   const result = { count: 0, spend: 0, rewrites: 0, avoided: 0, misses: 0 };
   let lastOwn: Json = null;
   let gapHasKeepalive = false;
+  let lastRefreshMs = NaN;
   for (const row of readCostRows(costLogFile)) {
     const ts = Date.parse(row?.timestamp ?? '');
     if (ts > asOfMs) continue;
@@ -561,6 +562,7 @@ export function scanKeepaliveWindow(costLogFile: string, sinceMs: number, asOfMs
       if (lastOwn) {
         gapHasKeepalive = true;
         if ((row.cache_read_tokens ?? 0) < promptTokensOf(lastOwn) / 2) result.misses++;
+        else lastRefreshMs = ts;
       }
       continue;
     }
@@ -569,9 +571,13 @@ export function scanKeepaliveWindow(costLogFile: string, sinceMs: number, asOfMs
     if (typeof sessionId !== 'string' || !sessionId || !isOwnTurn(row, sessionId)) continue;
     // Several forks may extend the same gap. The following resident turn
     // accounts for the gap once, and only within the same conversation. A turn
-    // within the hour would have found the cache warm without any fork.
-    const gapMs = Date.parse(row.observed_at ?? row.timestamp ?? '') - Date.parse(lastOwn?.observed_at ?? lastOwn?.timestamp ?? '');
-    if (inWindow && gapHasKeepalive && sessionId === lastOwn?.cc_session_id && row.cache_read_tokens > 0 && gapMs >= 3600_000) {
+    // within the hour would have found the cache warm without any fork, and one
+    // more than an hour after the last refresh found it expired anyway. The row
+    // time is the turn's last call, so this never credits a turn that started cold.
+    const turnMs = Date.parse(row.observed_at ?? row.timestamp ?? '');
+    const gapMs = turnMs - Date.parse(lastOwn?.observed_at ?? lastOwn?.timestamp ?? '');
+    if (inWindow && gapHasKeepalive && sessionId === lastOwn?.cc_session_id && row.cache_read_tokens > 0
+      && gapMs >= 3600_000 && turnMs - lastRefreshMs < 3600_000) {
       const { rates } = resolvePricing(row.model || 'sonnet');
       const tier = rates.longContext && promptTokensOf(row) > rates.longContext.above ? rates.longContext : rates;
       // cache_read_tokens sums every call in the turn; the rewrite avoided is one prefix.
@@ -581,6 +587,7 @@ export function scanKeepaliveWindow(costLogFile: string, sinceMs: number, asOfMs
     }
     lastOwn = row;
     gapHasKeepalive = false;
+    lastRefreshMs = NaN;
   }
   return result;
 }

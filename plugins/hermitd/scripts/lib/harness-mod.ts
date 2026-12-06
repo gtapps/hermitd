@@ -374,6 +374,11 @@ export function claim(
         if (verdict !== 'run') continue;
       }
       if (entry.source === 'watchdog') {
+        // A keep-alive is a paid fork; one queued before a pause must not run during it.
+        if (entry.commands.some(command => command.command === '/keepalive') && isPaused(dir).paused) {
+          settle(dir, listed, legsFor(entry, 'skipped', 'paused'), unanswered, now);
+          continue;
+        }
         const boundary = passesExecutionBoundary(dir);
         if (!boundary.ok) {
           settle(dir, listed, legsFor(entry, 'skipped', boundary.reason), unanswered, now);

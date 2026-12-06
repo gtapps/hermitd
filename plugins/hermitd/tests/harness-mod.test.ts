@@ -108,6 +108,16 @@ test('claim skips a keep-alive only after three minutes have elapsed', () => {
   expect(claim(dir, 'resident', VERSION, {}, now)?.id).toBe(id);
 });
 
+test('claim skips a keep-alive queued before a pause', () => {
+  const { dir } = fixture();
+  idleExecution(dir);
+  const now = Date.now();
+  const { id } = enqueue(dir, { source: 'watchdog', commands: [{ command: '/keepalive', arg: null }] }, now) as { id: string };
+  fs.writeFileSync(path.join(dir, 'state/pause.json'), JSON.stringify({ paused: true, reason: 'operator' }));
+  expect(claim(dir, 'resident', VERSION, {}, now)).toBeNull();
+  expect(readOutcome(dir, id)?.legs).toEqual([{ command: '/keepalive', status: 'skipped', text: 'paused' }]);
+});
+
 test('pause-only claim leaves ordinary work queued', () => {
   const { dir } = fixture();
   enqueue(dir, chat());
@@ -513,13 +523,17 @@ test('bridge finalizes keep-alive spend once, without a resident turn', async ()
   const id = await queue();
   const payload = JSON.stringify({ id, legs: [{ command, status: 'ok', text }] });
   await Promise.all([call(wd, 'finalize', payload), call(wd, 'finalize', payload)]);
-  for (const status of ['failed', 'skipped']) {
+  // A failed fork with usage is billed; one without usage and a skipped leg are not.
+  const failedId = await queue();
+  await call(wd, 'finalize', JSON.stringify({ id: failedId, legs: [{ command, status: 'failed', text }] }));
+  for (const leg of [{ status: 'failed', text: 'nothing-to-fork' }, { status: 'skipped', text }]) {
     const id = await queue();
-    await call(wd, 'finalize', JSON.stringify({ id, legs: [{ command, status, text }] }));
+    await call(wd, 'finalize', JSON.stringify({ id, legs: [{ command, ...leg }] }));
   }
   const rows = fs.readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line));
-  expect(rows).toHaveLength(4);
-  const row = rows.at(-1);
+  expect(rows).toHaveLength(5);
+  expect(rows[4]).toMatchObject({ keepalive_id: failedId, cache_read_tokens: 130700 });
+  const row = rows[3];
   expect(row).toMatchObject({
     source: 'keepalive', bucket: 'duties', attribution: 'source', keepalive: true, keepalive_id: id,
     model: 'claude-sonnet-5-5', input_tokens: 41, cache_read_tokens: 130700, cache_write_tokens: 4, output_tokens: 4,
@@ -529,8 +543,9 @@ test('bridge finalizes keep-alive spend once, without a resident turn', async ()
   expect(row).not.toHaveProperty('observed_at');
   expect(row.estimated_cost_usd).toBeCloseTo(0.013202, 7);
   const index = readCostIndex(costIndexPath(dir));
-  expect(index.by_source.keepalive).toEqual({ cost: row.estimated_cost_usd, tokens: row.total_tokens });
-  expect(Object.values(index.by_week)).toEqual([{ cost: row.estimated_cost_usd, tokens: row.total_tokens }]);
+  const total = { cost: row.estimated_cost_usd + rows[4].estimated_cost_usd, tokens: row.total_tokens + rows[4].total_tokens };
+  expect(index.by_source.keepalive).toEqual(total);
+  expect(Object.values(index.by_week)).toEqual([total]);
 });
 
 test('missing hermit directory is a no-op for all verbs', async () => {

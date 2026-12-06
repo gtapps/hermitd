@@ -36,7 +36,10 @@ function recordKeepaliveCost(dir: string, entry: QueueEntry, legs: Leg[], now: n
   if (entry.source !== 'watchdog' || !sessionId) return;
   const index = entry.commands.findIndex(command => command.command === '/keepalive');
   const leg = legs[index];
-  if (leg?.command !== '/keepalive' || leg.status !== 'ok') return;
+  if (leg?.command !== '/keepalive' || (leg.status !== 'ok' && leg.status !== 'failed')) return;
+  // A failed fork can still have spent tokens; one that reports none writes no row.
+  const usage = parseKeepaliveUsage(leg.text);
+  if (leg.status === 'failed' && usage.inputTokens + usage.cacheWriteTokens + usage.cacheReadTokens + usage.outputTokens === 0) return;
 
   const log = costLogPath(dir);
   const rows = readTaskCostRows(dir);
@@ -45,7 +48,7 @@ function recordKeepaliveCost(dir: string, entry: QueueEntry, legs: Leg[], now: n
   if (!rows.some(row => row?.keepalive_id === entry.id)) {
     const model = rows.findLast(row => isOwnTurn(row, sessionId))?.model || 'sonnet';
     fs.mkdirSync(path.dirname(log), { recursive: true });
-    appendCostRows(log, [buildKeepaliveCostRow(entry.id, new Date(now).toISOString(), model, parseKeepaliveUsage(leg.text))]);
+    appendCostRows(log, [buildKeepaliveCostRow(entry.id, new Date(now).toISOString(), model, usage)]);
   }
   updateCostIndex(log, costIndexPath(dir), readSettledConfig(dir).timezone ?? 'UTC');
 }

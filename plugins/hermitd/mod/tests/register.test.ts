@@ -532,7 +532,9 @@ test('keep-alive runs one fork per request and settles each result without creat
   expect(finalized(r).map(f => f.legs[0])).toEqual([
     { command, status: 'ok', text: JSON.stringify({ answered: true, reason: null, usage }) },
     { command, status: 'ok', text: JSON.stringify({ answered: false, reason: 'empty-reply', usage }) },
-    ...['nothing-to-fork', 'api-error', 'aborted', 'no implementation for model.fork'].map(text => ({ command, status: 'failed', text })),
+    { command, status: 'failed', text: 'nothing-to-fork' },
+    ...['api-error', 'aborted'].map(reason => ({ command, status: 'failed', text: JSON.stringify({ answered: false, reason, usage }) })),
+    { command, status: 'failed', text: 'no implementation for model.fork' },
   ]);
 });
 

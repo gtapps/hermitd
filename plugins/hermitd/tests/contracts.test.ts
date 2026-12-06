@@ -2245,10 +2245,21 @@ describe('doctor keep-alive check', () => {
 
   test('two forks in one gap credit the next resident cache read once at list price', withTmpdir(dir => {
     const next = own({ cache_read_tokens: 200000 });
-    writeLog(dir, [own(), ping(0.02), own({ guest: true, cc_session_id: 'guest' }), ping(0.02), next, next]);
+    // The first resident turn lands 30 minutes after the last refresh, inside its hour.
+    const warm = { ...next, timestamp: new Date(Date.now() - 2.5 * 3600000).toISOString() };
+    writeLog(dir, [own(), ping(0.02), own({ guest: true, cc_session_id: 'guest' }), ping(0.02), warm, next]);
     const verdict = check(dir);
     expect(verdict.status).toBe('ok');
     expect(verdict.detail).toContain('2 keep-alive(s), $0.04 spent, 1 estimated rewrite(s) avoided worth $0.78 at list price');
+  }));
+
+  test('a resident turn more than an hour after the last refresh earns no credit', withTmpdir(dir => {
+    const at = (hours: number) => new Date(Date.now() - hours * 3600000).toISOString();
+    const late = { ...own({ cache_read_tokens: 200000 }), timestamp: at(1) };
+    writeLog(dir, [{ ...own(), timestamp: at(5) }, { ...ping(0.02), timestamp: at(4) }, late]);
+    expect(check(dir).detail).toContain('1 keep-alive(s), $0.02 spent, 0 estimated rewrite(s) avoided');
+    writeLog(dir, [{ ...own(), timestamp: at(5) }, { ...ping(0.02), timestamp: at(1.5) }, late]);
+    expect(check(dir).detail).toContain('1 estimated rewrite(s) avoided');
   }));
 
   test('spend above the estimate warns only above the configured floor', withTmpdir(dir => {

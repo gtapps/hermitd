@@ -207,7 +207,9 @@ async function runKeepalive($: EngineInterface) {
   try {
     const result = await $.model.fork({ prompt: KEEPALIVE_PROMPT });
     if (!result.isAnswered && result.reason !== 'empty-reply') {
-      leg = { command, status: 'failed', text: result.reason };
+      // A failed fork can still have spent tokens; keep its usage for the cost row.
+      const usage = 'usage' in result ? result.usage : null;
+      leg = { command, status: 'failed', text: usage ? JSON.stringify({ answered: false, reason: result.reason, usage }) : result.reason };
     } else {
       leg = { command, status: 'ok', text: JSON.stringify({
         answered: result.isAnswered,
