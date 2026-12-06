@@ -204,7 +204,7 @@ test('returns the effective memory directory, residency and time zone', async ()
 });
 
 test('finds the five newest folders and zip files across root and configured inboxes', async () => {
-  const f = fixture({ channels: { sample: { state_dir: 'sample-state' } } });
+  const f = fixture({ channels: { sample: { state_dir: 'sample-state' }, broken: { state_dir: 5 } } });
   const inbox = path.join(f.root, 'sample-state', 'inbox');
   fs.mkdirSync(inbox, { recursive: true });
   const candidates = [

@@ -2,8 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { SECRET_NAME_RES } from './lib/backup';
 import { hermitDir, resolvedMemoryDir } from './lib/cc-compat';
-import { iterChannelConfigs } from './lib/channel-config';
-import { channelStateDir } from './lib/channel-token';
+import { channelStateDirs } from './lib/channel-config';
 import { exitError, failJson, printJson } from './lib/cli';
 import { readSettledConfig } from './lib/config-read';
 import { isGuest } from './lib/guest-marker';
@@ -261,9 +260,9 @@ function findCandidates(dir: string): Candidate[] {
     }
   }
   collect(path.dirname(dir), 'hermitd-import');
-  for (const [channel, config] of iterChannelConfigs(readSettledConfig(dir))) {
+  for (const [channel, stateDir] of channelStateDirs(dir, readSettledConfig(dir))) {
     if (!/^[a-zA-Z0-9_-]+$/.test(channel)) continue;
-    collect(path.join(channelStateDir(dir, channel, config), 'inbox'), '');
+    collect(path.join(stateDir, 'inbox'), '');
   }
   return [...candidates.values()].sort((a, b) => b.mtime - a.mtime || a.path.localeCompare(b.path)).slice(0, 5);
 }

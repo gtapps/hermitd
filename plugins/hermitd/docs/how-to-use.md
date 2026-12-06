@@ -128,7 +128,7 @@ Type `/hermitd:import-agent` to get an export prompt and paste it into your old 
 
 The agent stages the export under `.claude.local/imports/`, outside both backup modes. Review the mapping and approve the categories, skills, and schedules you want to carry over. Changes can be applied only in the agent's own session, from an attached terminal or the Claude app.
 
-The import can carry over the name, tone, standing instructions, checklist, user notes, memory, and eligible skills. Eligible schedules become disabled routines. MCP entries and channel pairing instructions are handed back for manual setup. Blocked secret files are reported by name.
+The import can carry over the name, tone, standing instructions, checklist, user notes, memory, and eligible skills. Eligible schedules become disabled routines. MCP entries and channel pairing instructions are handed back for manual setup. Blocked secret files are reported by name, or as redacted when the name itself looks like a credential.
 
 If you are moving this same agent to another host, follow the [machine move instructions](faq.md#how-do-i-move-my-hermit-to-another-machine).
 
