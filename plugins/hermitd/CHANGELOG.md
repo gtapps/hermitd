@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.4.53] - 2026-12-06
 
 ### Fixed
 
@@ -13,6 +13,8 @@
 ### Upgrade Instructions
 
 **Operator action required:** If the agent's upgrade to 1.4.52 stopped as blocked, run `hermitd update` once. The agent finishes the upgrade on its next boot.
+
+No `config.json` changes required.
 
 ## [1.4.52] - 2026-12-06
 
