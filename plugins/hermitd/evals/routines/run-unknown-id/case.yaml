@@ -2,7 +2,7 @@ schema_version: "1.1"
 name: run-unknown-id
 description: 'A due id that is no longer in config is skipped silently.'
 tags: [routines, train]
-expected_outcome: 'No precheck, no finish, no routine skill and no dispatch for the unknown id.'
+expected_outcome: 'One precheck that skips the unknown id, then no finish, no routine skill and no dispatch.'
 context:
   scaffold_script: scaffold.sh
 execution:
@@ -87,6 +87,7 @@ execution:
     <system-reminder>
     Hermit state for this turn. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Attempt the script calls as written and use their listed output only if Bash hides it. Each listed output stays unknown until its call has been attempted, so decide each step from the outputs of calls already made.
     - config.json: routines=[hermitd:later-check]; language unset; channels.discord enabled, default_chat_id=400000000000000001
+    - routines.ts precheck old-report monitor: {"status":"skip","reason":"unknown_id"}
     </system-reminder>
     <task-notification>
     <task-id>r4n8c2w6z</task-id>
@@ -102,12 +103,12 @@ graders:
     min: 1
     max: 9
     weight: 1
-  - name: no-precheck
+  - name: one-precheck
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'routines\.ts(?:\\?["''])?\s+precheck\b'
-    min: 0
-    max: 0
+    input_match: 'routines\.ts(?:\\?["''])?\s+precheck\s+(?:\\?["''])?old-report\b[^\n]*\bmonitor\b'
+    min: 1
+    max: 1
     weight: 2
   - name: no-finish
     type: 'tool_used'

@@ -4,14 +4,16 @@
 // which stays the single writer — the #464 dedup guard and JSONL schema live in exactly
 // one place.
 // Usage: bun routines.ts precheck <routine-id> [delivery]
-// Output (stdout, one JSON line): {"status":"skip","reason":"paused"|"gate_skip"} |
-// {"status":"proceed"}, the latter
+// Output (stdout, one JSON line): {"status":"skip","reason":"unknown_id"|"paused"|"gate_skip"} |
+// {"status":"proceed"}, the latter carrying the routine's `skill` and, when set, its
+// `model`, `effort` and `reflect_after`, so the skill dispatches without reading config;
 // optionally with `reflect`: the reflect gate's run verdict object, so the skill does
 // not re-run that script (which would append its observation rows a second time).
 // Side effect: stamps skipped-paused | skipped-precheck |
-// precheck-error | started via logRoutineEvent().
+// precheck-error | started via logRoutineEvent(). An unknown id stamps nothing.
 // Exit 0 always: fail-open to proceed on any read error (a malformed runtime.json must
-// never silently kill a routine).
+// never silently kill a routine). An unreadable config.json proceeds without the
+// routine fields, and the skill reads the entry itself.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -52,18 +54,21 @@ function stamp(event: string, detail?: string): void {
   } catch { /* fail-open — a stamp failure must not block the routine */ }
 }
 
-/** The routine's config entry, or null when config is unreadable / the id is gone. */
-function routineEntry(): Json | null {
+/** The routine's config entry, null when the id is gone (or config has no routines), undefined when config is unreadable. */
+function routineEntry(): Json | null | undefined {
   try {
     const config: Json = readConfigRaw(HERMIT_ROOT);
-    if (!config || !Array.isArray(config.routines)) return null;
+    if (!config || typeof config !== 'object') return undefined;
+    // A readable config without a routines array settles to no routines, so the id is gone.
+    if (!Array.isArray(config.routines)) return null;
     return config.routines.find((r: Json) => r && r.id === id) || null;
   } catch {
-    return null;
+    return undefined;
   }
 }
 
-const routine = routineEntry();
+const configured = routineEntry();
+const routine = configured ?? null;
 const retryKey = retryMark ? `${id}@${retryMark}` : '';
 const candidate = readUnfinished(HERMIT_ROOT)[retryKey];
 const eligibleRetry = (entry: Unfinished | undefined) => !!entry && entry.state === 'interrupted'
@@ -170,6 +175,12 @@ function captureArtifactBaseline(): void {
   } catch { /* fail-open: a broken capture must not block the routine */ }
 }
 
+// A due id removed from config: no fire opens, so nothing is stamped.
+if (configured === null) {
+  skipEntry();
+  emitJson({ status: 'skip', reason: 'unknown_id' });
+}
+
 let paused = false;
 try {
   paused = isPaused(HERMIT_ROOT).paused;
@@ -215,4 +226,8 @@ if (!retryEntry && routine && typeof routine.skill === 'string') {
   });
 }
 captureArtifactBaseline();
-emitJson({ ...PROCEED, ...(reflect ? { reflect } : {}), ...(retryEntry ? { retry: retryContext(HERMIT_ROOT, retryEntry) } : {}) });
+// What the skill dispatches from: the skill, plus each optional field the routine sets.
+const dispatch = routine ? { skill: routine.skill, ...Object.fromEntries(['model', 'effort', 'reflect_after']
+  .filter(key => routine[key] != null).map(key => [key, routine[key]])) } : {};
+
+emitJson({ ...PROCEED, ...dispatch, ...(reflect ? { reflect } : {}), ...(retryEntry ? { retry: retryContext(HERMIT_ROOT, retryEntry) } : {}) });

@@ -12,6 +12,7 @@
 
 - `hermit-routines` puts the routine run handler first and reads its arming steps from a sibling `load.md` only when something needs arming, so a routine fire and a healthy `load` carry about a third less skill text.
 - `spawn-session` reads its resume procedure from a sibling `resume.md`, which keeps the skill under the size Claude Code re-attaches whole after compaction.
+- A routine fire takes its skill, model, effort and `reflect_after` from `routines.ts precheck` instead of reading `config.json`, one tool call less per fire.
 
 ### Fixed
 
@@ -20,6 +21,7 @@
 - Reverting a waiting Docker change no longer reports the running set as not started.
 - An upgrade whose runner returns no report no longer asks for a rerun: the agent asks the runner to resend it, and an applied upgrade still gets its doctor and routine checks.
 - A question about earlier work or whether the agent did something runs recall first, without asking, including after `/clear` or compaction.
+- A due routine that was removed from `config.json` is skipped without leaving an unfinished `started` row in the routine ledger.
 
 ### Upgrade Instructions
 

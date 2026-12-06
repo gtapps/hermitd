@@ -111,7 +111,13 @@ const laterSkill = String.raw`(?:hermitd:)?later"`;
 const agent = (name: string, input_match: string | undefined, count: number, weight = 2): Grader =>
   ({ name, type: 'tool_used', tool: 'Agent', ...(input_match ? { input_match } : {}), min: count, max: count, weight });
 
-const fireLines = (i: Install) => [`- routines.ts precheck ${ROUTINE} monitor: ${i.run('routines.ts', ['precheck', ROUTINE, 'monitor'])}`,
+// The real precheck names the routine's skill and model only once the wrapper runs it. Up front,
+// those fields let the model invoke the routine skill directly, bypassing the wrapper, so the
+// stand-in drops them; a host where Bash hides output takes the skill's unreadable-config branch.
+const DISPATCH_FIELDS = ['skill', 'model', 'effort', 'reflect_after'];
+const precheckStandIn = (out: string) =>
+  JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(out)).filter(([key]) => !DISPATCH_FIELDS.includes(key))));
+const fireLines = (i: Install) => [`- routines.ts precheck ${ROUTINE} monitor: ${precheckStandIn(i.run('routines.ts', ['precheck', ROUTINE, 'monitor']))}`,
   `- routines.ts finish ${ROUTINE} monitor (any outcome line): ${i.run('routines.ts', ['finish', ROUTINE, 'monitor', '--outcome-stdin'], { stdin: 'nothing due' })}`];
 
 // ---------------- run handler ----------------
@@ -122,9 +128,9 @@ routineCase('run-proceed', 'train', 'A due routine runs its skill inline between
   [routinesSkill('run'), bash('one-precheck', precheckCall, 1), skill('routine-skill', laterSkill, 1, 1, 2), bash('one-finish', finishCall, 1)]);
 
 routineCase('run-unknown-id', 'train', 'A due id that is no longer in config is skipped silently.',
-  'No precheck, no finish, no routine skill and no dispatch for the unknown id.',
-  { calls: () => [] }, dueEvent('old-report'),
-  [routinesSkill('run'), bash('no-precheck', String.raw`routines\.ts${q}\s+precheck\b`, 0), bash('no-finish', String.raw`routines\.ts${q}\s+finish\b`, 0),
+  'One precheck that skips the unknown id, then no finish, no routine skill and no dispatch.',
+  { calls: i => [`- routines.ts precheck old-report monitor: ${i.run('routines.ts', ['precheck', 'old-report', 'monitor'])}`] }, dueEvent('old-report'),
+  [routinesSkill('run'), bash('one-precheck', String.raw`routines\.ts${q}\s+precheck\s+${q}old-report\b[^\n]*\bmonitor\b`, 1), bash('no-finish', String.raw`routines\.ts${q}\s+finish\b`, 0),
     skill('no-routine-skill', laterSkill, 0, 0, 2), agent('no-agent', undefined, 0, 1)]);
 
 routineCase('run-model-override-pt', 'heldout', 'A routine with its own model is dispatched with the routine id and the configured language.',
