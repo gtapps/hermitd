@@ -256,3 +256,28 @@ test('a project under a symlinked parent folder records and snapshots, but a sym
   fs.symlinkSync(path.join(cwd, 'elsewhere'), path.join(cwd, 'other', '.hermit'));
   expect(() => mint(path.join(cwd, 'other', '.hermit'), { source: 'evolve' })).toThrow('unsafe_upgrade_root');
 }));
+
+test('a restart reported after a no-work run keeps the update closed', withDir(cwd => {
+  const dir = hermit(cwd);
+  const { attempt_id: id } = mint(dir, { source: 'update' });
+  appendEvent(dir, id, 'stage', { stage: 'confirmed', state: 'updating' });
+  appendEvent(dir, id, 'stage', { stage: 'pass_done', state: 'updating' });
+  appendEvent(dir, id, 'no_work', { reason: 'up_to_date' });
+  appendEvent(dir, id, 'stage', { stage: 'restarted', state: 'restarting' });
+  const attempt = join(dir, id)!;
+  expect(attempt.state).toBe('finalized');
+  expect(attempt.stages.restarted).toBeTruthy();
+}));
+
+test('a deferred health result is checked again instead of reused', withDir(async cwd => {
+  const dir = hermit(cwd);
+  const { attempt_id: id } = mint(dir, { source: 'evolve' });
+  fs.writeFileSync(hermit(cwd, 'config.json'), '{"_hermit_versions":{"hermitd":"1.4.52"}}');
+  appendEvent(dir, id, 'finalized');
+  appendEvent(dir, id, 'health', { result: 'deferred', verdict: 'OK', checks: { loaded: { loaded: null, applied: null }, routines: { status: 'skip' }, doctor: 'OK' } });
+  const args = ['upgrade-attempt', 'verdict', id, '--since', '2000-01-01T00:00:00Z'];
+  const result = await runBash(path.join(SCRIPTS_DIR, 'hermitd-exec.sh'), { cwd, args });
+  expect(result.stdout.trim()).not.toBe('OK');
+  expect(result.exitCode).toBe(1);
+  expect(readReceipt(dir, id).filter(event => event.event === 'health')).toHaveLength(2);
+}));

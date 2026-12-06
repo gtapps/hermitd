@@ -107,7 +107,7 @@ function normTrailing(s: string): string {
   return s.replace(/\s+$/, '');
 }
 
-function resolveChangelogRoot(slice: string, pluginRoot: string): string {
+export function resolveChangelogRoot(slice: string, pluginRoot: string): string {
   return slice.replace(/\$\{CLAUDE_PLUGIN_ROOT\}|<plugin_root>/g, () => pluginRoot);
 }
 

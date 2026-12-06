@@ -175,19 +175,31 @@ function present(set: string, name: string): boolean {
   return (linkText(path.join(set, name)) ?? fileBytes(path.join(set, name))) !== undefined;
 }
 
-function digestSet(set: string): string {
-  const names = [...composeNames, dockerfile, entrypoint, buildHook, configName, '.env', ...netguardFiles(set)];
-  return sha256(JSON.stringify(names.map(name => {
+function fileDigests(set: string, names: string[]): [string, string | null][] {
+  return names.map(name => {
     const file = path.join(set, name);
     const data = linkText(file) ?? fileBytes(file);
     return [name, data === undefined ? null : sha256(data)];
-  })));
+  });
+}
+
+function digestSet(set: string): string {
+  return sha256(JSON.stringify(fileDigests(set, [...composeNames, dockerfile, entrypoint, buildHook, configName, '.env', ...netguardFiles(set)])));
+}
+
+/** Build inputs only: the config counts through its tracked values, so a version stamp alone is no change. */
+function buildInputsDigest(set: string): string {
+  const file = path.join(set, configName);
+  const bytes = fileBytes(file);
+  const values = bytes === undefined ? null : trackedValues(JSON.parse(bytes.toString()) ?? {}, deriveRenderInputs(file));
+  return sha256(JSON.stringify([fileDigests(set, [...composeNames, dockerfile, entrypoint, buildHook, '.env', ...netguardFiles(set)]), values]));
 }
 
 export function liveInputsMatch(project: string, approved: string): boolean {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-inputs-'));
   try {
-    return collect(project, scratch, () => {}).digest === digestSet(approved);
+    collect(project, scratch, () => {});
+    return buildInputsDigest(scratch) === buildInputsDigest(approved);
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }

@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { appliedSet, approvalStore, approveProject, contextsName, deploymentState, markApprovalNote, readApprovalNote, unannouncedCandidate } from '../scripts/lib/approval';
+import { appliedSet, approvalStore, approveProject, contextsName, deploymentState, liveInputsMatch, markApprovalNote, readApprovalNote, unannouncedCandidate } from '../scripts/lib/approval';
 import { freshDirFactory } from './helpers/workdir';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-approval-');
@@ -381,4 +381,14 @@ test('a legacy approval without an entrypoint hash uses the frozen entrypoint by
   fs.writeFileSync(file, JSON.stringify(record));
   f.write('.env', 'UNREFERENCED=changed\n');
   expect((await f.approve(() => { throw new Error('unexpected approval prompt'); })).code).toBe(0);
+});
+
+test('live build inputs ignore a config change outside the tracked Docker values', async () => {
+  const f = fixture(true);
+  const result = await f.approve();
+  expect(result.code).toBe(0);
+  f.write('.hermit/config.json', JSON.stringify({ channels: {}, docker: { packages: [] }, _hermit_versions: { hermitd: '9.9.9' } }));
+  expect(liveInputsMatch(f.project, result.applied!)).toBe(true);
+  f.write('.hermit/config.json', JSON.stringify({ channels: {}, docker: { packages: ['jq'] } }));
+  expect(liveInputsMatch(f.project, result.applied!)).toBe(false);
 });

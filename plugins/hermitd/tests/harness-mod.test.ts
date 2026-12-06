@@ -906,3 +906,14 @@ test('peer-name works for a guest and no-id finalize clips its reply', async () 
   expect(result.text.length).toBeLessThanOrEqual(4000);
   expect(result.text).toStartWith('xxx');
 });
+
+test('a sibling-only update queues its evolve run although the core stamp is current', async () => {
+  const { wd, dir } = startUpgradeFixture({ _hermit_versions: { hermitd: VERSION } }, { session_pid: 4242, runtime_mode: 'tmux' });
+  fs.writeFileSync(path.join(dir, 'state/.boot-id'), 'boot-1\n');
+  const { attempt_id: id } = mint(dir, {
+    source: 'update', targets: [{ plugin: 'hermitd', from: VERSION, to: VERSION }, { plugin: 'hermitd-feed', from: '1.0.0', to: '1.1.0' }],
+  });
+  appendEvent(dir, id, 'stage', { stage: 'confirmed', state: 'updating' });
+  await call(wd, 'loaded');
+  expect(queuedUpgrades(dir)[0].commands).toEqual([{ command: '/hermitd:hermit-evolve', arg: `unattended ${id}` }]);
+});

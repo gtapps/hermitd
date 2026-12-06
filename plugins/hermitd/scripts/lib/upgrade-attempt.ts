@@ -359,7 +359,9 @@ export function appendEvent(
     const row = { ...fields, ts, attempt_id: id, event, actor: actor ?? actorName(attempt.requested_by) };
     const previous = attempt.runner_end;
     if (event === 'stage') {
-      const lateRestart = fields.stage === 'restarted' && ['evolve_started', 'finalized', 'second_restart'].includes(attempt.stage);
+      // A restart reported after the runner already ended must not reopen the attempt.
+      const lateRestart = fields.stage === 'restarted' && (['evolve_started', 'finalized', 'second_restart'].includes(attempt.stage)
+        || previous === 'finalized' || previous === 'no_work');
       if (typeof fields.stage === 'string') {
         if (!lateRestart) attempt.stage = fields.stage;
         attempt.stages[fields.stage] ??= ts;

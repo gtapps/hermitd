@@ -47,7 +47,7 @@ test('a protected settings write is claimed as prose', withDir(async cwd => {
   const protectedStep = { ...step, run: 'settings-edit .hermit/config.json set permission_mode auto' };
   expect(scriptDisposition(cwd, protectedStep)).toBe('prose');
   expect(await runScriptStep(dir, id, protectedStep, pluginRoot)).toEqual({ status: 'prose' });
-  expect(nextStep(dir, id, [protectedStep])).toEqual({ id: step.id, text: step.text, touches: [], interrupted: false });
+  expect(nextStep(dir, id, [protectedStep])).toEqual({ id: step.id, text: step.text, plugin_root: pluginRoot, touches: [], interrupted: false });
 }));
 
 test('an interrupted step verifies before it tries to repeat the effect', withDir(async cwd => {
@@ -125,4 +125,20 @@ test('reverting OPERATOR.md requires a separate Edit before resolving the step',
   expect(fs.readFileSync(file, 'utf8')).toBe('outside scope');
   fs.writeFileSync(file, 'standing instructions');
   expect(resumeStep(dir, id, step.id)).toMatchObject({ status: 'reverted' });
+}));
+
+test('a step reads its own plugin root, not the runner core', withDir(cwd => {
+  const { dir, id, pluginRoot, step } = fixture(cwd);
+  const prose: PendingStep = { ...step, kind: 'prose', run: undefined, verify: undefined, text: 'Read ${CLAUDE_PLUGIN_ROOT}/skills/hatch/SKILL.md and <plugin_root>/x' };
+  expect(nextStep(dir, id, [prose])).toMatchObject({ text: `Read ${pluginRoot}/skills/hatch/SKILL.md and ${pluginRoot}/x`, plugin_root: pluginRoot });
+}));
+
+test('a prose step written before the step grammar records operator edits without a scope violation', withDir(cwd => {
+  const { dir, id, step } = fixture(cwd);
+  const legacy: PendingStep = { ...step, kind: 'prose', run: undefined, verify: undefined, legacy_scope: true, text: 'Edit the operator rules' };
+  nextStep(dir, id, [legacy]);
+  fs.writeFileSync(hermit(cwd, 'OPERATOR.md'), 'edited by the migration');
+  expect(recordStep(dir, id, legacy, 'done')).toBe('done');
+  expect(readLedger(dir).at(-1)).toMatchObject({ status: 'done', touched: ['.hermit/OPERATOR.md'] });
+  expect(readReceipt(dir, id).some(event => event.event === 'scope_violation')).toBe(false);
 }));

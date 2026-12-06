@@ -39,7 +39,10 @@ function queueStartUpgrade(dir: string): void {
   const installed = active?.installed.hermitd ?? active?.targets.find(entry => entry.plugin === 'hermitd')?.to;
   const attempt = active && !isTerminal(active) && installed === version ? active : null;
   const applied = String(config?._hermit_versions?.hermitd ?? '0.0.0');
-  if (cmpSemver(version, applied) <= 0) {
+  // A sibling-only update leaves the core stamp current but still needs its evolve run.
+  const siblingPending = attempt !== null && applied === version && (attempt.runner_end === null || attempt.runner_end === 'partial') &&
+    attempt.targets.some(target => target.plugin !== 'hermitd' && target.from !== target.to);
+  if (cmpSemver(version, applied) <= 0 && !siblingPending) {
     if (attempt && applied === version && (attempt.runner_end === null || attempt.runner_end === 'partial') &&
         !attempt.targets.some(target => target.plugin !== 'hermitd' && target.from !== target.to)) {
       appendEvent(dir, attempt.attempt_id, 'no_work', { reason: 'up_to_date' });

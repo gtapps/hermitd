@@ -224,7 +224,7 @@ Declare renamed or removed names and changed output with one `**Leftover check:*
 **Leftover check:** The operator's own files may still invoke the removed skill `old-status`. Find those invocations, ask once before changing anything, and replace each with `/my-plugin:status`.
 ```
 
-Use prose for work that needs the operator's judgment or interpretation of their files. Declare its writable operator files on an indented `touches:` line, as project-relative paths or globs separated by spaces or commas. A prose step without `touches:` leaves operator files unchanged.
+Use prose for work that needs the operator's judgment or interpretation of their files. Declare its writable operator files on an indented `touches:` line, as project-relative paths or globs separated by spaces or commas. A prose step without `touches:` leaves operator files unchanged. An entry with no `touches:` line and no `[script]` item is treated as written before this grammar: its prose steps record the operator files they change without a scope check.
 
 A deterministic core migration uses an unindented numbered or bulleted `[script]` item with one `run:` and one `verify:` line. Both commands take literal arguments and run without a shell or a model. The verbs are `settings-edit`, `state-tmp-sweep`, `manifest-seed`, `messages`, and `task`. Make the effect idempotent and make verification distinguish a completed step from a pending one. Recovery checks `verify:` before repeating an interrupted effect. A write covered by the settings ask list runs as prose. A sibling plugin's tagged item also runs as prose.
 

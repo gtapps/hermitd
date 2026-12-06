@@ -23,6 +23,8 @@ export interface UpgradeStep {
   text: string;
   hash: string;
   touches: string[];
+  /** Written before the step grammar: prose records operator edits without a scope check. */
+  legacy_scope?: true;
   marker?: 'leftover_check' | 'operator_action';
   tagged_script?: true;
   run?: string;
@@ -117,6 +119,10 @@ export function parseSteps(plugin: string, version: string, entryText: string): 
     lines.push(line);
   }
   commit();
+  // An entry with no touches: or [script] item predates the grammar, so its prose declares no scope.
+  if (!steps.some(step => step.touches.length || step.tagged_script)) {
+    for (const step of steps) if (step.kind === 'prose') step.legacy_scope = true;
+  }
   return steps;
 }
 

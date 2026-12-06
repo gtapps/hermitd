@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { protectedMutation } from './settings-gate';
-import { buildPlan } from './evolve-plan';
+import { buildPlan, resolveChangelogRoot } from './evolve-plan';
 import { hermitDir } from './lib/cc-compat';
 import { emitJson, exitError, failJson } from './lib/cli';
 import { readTasks } from './lib/tasks';
@@ -111,8 +111,8 @@ export function recordStep(
     let touched = options.touched ?? [];
     if (!options.scopeResolved) {
       const scope = auditScope(dir, id, step.id, stepTouches(dir, id, step), step.kind);
-      touched = scope.touched;
-      if (scope.files.length) {
+      touched = step.legacy_scope ? [...scope.touched, ...scope.files] : scope.touched;
+      if (scope.files.length && !step.legacy_scope) {
         status = 'failed';
         appendEvent(dir, id, 'scope_violation', { step_id: step.id, files: scope.files, saved_to: scope.saved_to });
         const options = ['Keep changes', 'Revert changes'];
@@ -127,7 +127,7 @@ export function recordStep(
     if (status === 'deferred') {
       appendEvent(dir, id, 'deferred', {
         source: `${step.plugin}@${step.version}`, step_id: step.id,
-        instruction: deferred!.instruction ?? step.text, options: deferred!.options,
+        instruction: deferred!.instruction ?? resolveChangelogRoot(step.text, step.plugin_root), options: deferred!.options,
         skipped: deferred!.skipped ?? 'skipped pending operator',
         task_id: deferred!.task_id, generation: deferred!.generation ?? 1,
       });
@@ -175,7 +175,10 @@ export function nextStep(dir: string, id: string, steps: PendingStep[]) {
       if (!claimStep(dir, id, step.id, owner)) return { status: 'claimed' };
       snapshotOperatorFiles(dir, id);
       if (!step.interrupted) appendEvent(dir, id, 'step_started', { step_id: step.id, kind: 'prose' });
-      return { id: step.id, text: step.text, touches: stepTouches(dir, id, step), interrupted: !!step.interrupted };
+      return {
+        id: step.id, text: resolveChangelogRoot(step.text, step.plugin_root), plugin_root: step.plugin_root,
+        touches: stepTouches(dir, id, step), interrupted: !!step.interrupted,
+      };
     }
     return { status: 'none' };
   }, { attemptId: id });

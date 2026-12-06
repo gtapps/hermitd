@@ -19,7 +19,8 @@ async function fields(args: string[]): Promise<Record<string, unknown>> {
 
 function upgradeVerdict(dir: string, id: string, since: string) {
   return withLock(dir, 'verdict', async () => {
-    const previous = readReceipt(dir, id).findLast(event => event.event === 'health' && typeof event.verdict === 'string');
+    // A deferred check lacked evidence, so it is retried rather than reused.
+    const previous = readReceipt(dir, id).findLast(event => event.event === 'health' && typeof event.verdict === 'string' && event.result !== 'deferred');
     if (previous) return previous;
     const cmd = Bun.spawn([process.execPath, path.join(import.meta.dir, 'doctor-check.ts'), dir, '--verdict', '--since', since], {
       stdout: 'pipe', stderr: 'inherit',
@@ -39,7 +40,8 @@ function upgradeVerdict(dir: string, id: string, since: string) {
     if (loaded && applied && loaded !== applied) failures.push('loaded_version');
     if (restartRequired) failures.push('routines_restart_required');
     else if (routines.status === 'arm') failures.push('routines_unarmed');
-    const verdict = failures.length ? 'FAIL ' + [...new Set(failures)].join(', ') : 'OK';
+    const missing = [!loaded && 'loaded_unknown', !applied && 'applied_unknown', routines.status === 'skip' && 'routines_paused'].filter(Boolean);
+    const verdict = failures.length ? 'FAIL ' + [...new Set(failures)].join(', ') : deferred ? 'DEFERRED ' + missing.join(', ') : 'OK';
     const result = restartRequired ? 'restart_required' : failures.length ? 'unhealthy' : deferred ? 'deferred' : 'healthy';
     return appendEvent(dir, id, 'health', { result, checks: { loaded: { loaded, applied }, routines, doctor }, verdict });
   }, { attemptId: id, refreshMs: 30_000 });
