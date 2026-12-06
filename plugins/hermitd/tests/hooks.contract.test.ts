@@ -1132,6 +1132,24 @@ Rota body.
     expect(r.stdout).toContain(`${record.id}.md`);
   }));
 
+  test('startup-context (source=clear only → recall line before Last Task)', withDir(async (dir) => {
+    await seedTask(dir);
+    const clear = await runScript('startup-context.ts', {
+      cwd: dir, env: ENV, stdin: JSON.stringify({ source: 'clear', session_id: 'x' }),
+    });
+    expect(clear.exitCode).toBe(0);
+    const at = clear.stdout.indexOf('---Context cleared---');
+    expect(at).toBeGreaterThan(-1);
+    expect(clear.stdout.indexOf('---Last Task---')).toBeGreaterThan(at);
+    expect(clear.stdout).toContain('runs /hermitd:recall first');
+    for (const source of ['startup', 'resume']) {
+      const r = await runScript('startup-context.ts', {
+        cwd: dir, env: ENV, stdin: JSON.stringify({ source, session_id: 'x' }),
+      });
+      expect(r.stdout).not.toContain('---Context cleared---');
+    }
+  }));
+
   test('startup-context (source=startup and source-less → task adapter summary emitted)', withDir(async (dir) => {
     await seedTask(dir);
     for (const stdin of [JSON.stringify({ source: 'startup', session_id: 'x' }), undefined]) {
