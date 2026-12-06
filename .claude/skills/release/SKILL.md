@@ -183,11 +183,9 @@ Update the version string in:
 | `[MIT](LICENSE)`                                 | `[MIT](../../LICENSE)`                         |
 | `href="plugins/hermitd/CHANGELOG.md"` | `href="CHANGELOG.md"`                          |
 | `src="plugins/hermitd/assets/`        | `src="assets/`                                 |
-| `](plugins/hermitd/docs/`             | `](docs/`                                      |
-| `](plugins/hermitd-dev/`              | `](../hermitd-dev/`                 |
-| `](plugins/hermitd-homeassistant/`    | `](../hermitd-homeassistant/`       |
-| `](plugins/hermitd-fitness/`          | `](../hermitd-fitness/`             |
-| `](plugins/hermitd-laravel-forge/`                | `](../hermitd-laravel-forge/`                   |
+| `](CONTRIBUTING.md)`                             | `](../../CONTRIBUTING.md)`                     |
+| `](plugins/hermitd/`                             | `](`                                           |
+| `](plugins/hermitd-<name>/` (every sibling)      | `](../hermitd-<name>/`                         |
 
 Write the result to `plugins/hermitd/README.md`.
 
