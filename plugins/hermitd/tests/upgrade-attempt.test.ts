@@ -240,3 +240,19 @@ test('the one-day verdict keeps stdout in claim grammar and records boot-current
   expect(health).toMatchObject([{ result: 'unhealthy', checks: { loaded: { loaded: '1.4.51', applied: '1.4.52' } } }]);
   expect(join(dir, id)?.state).toBe('unhealthy');
 }));
+
+test('a project under a symlinked parent folder records and snapshots, but a symlinked state folder is refused', withDir(cwd => {
+  const real = path.join(cwd, 'real');
+  fs.mkdirSync(path.join(real, 'project', '.hermit', 'state'), { recursive: true });
+  fs.symlinkSync(real, path.join(cwd, 'linked'));
+  const dir = path.join(cwd, 'linked', 'project', '.hermit');
+  fs.writeFileSync(path.join(dir, 'OPERATOR.md'), 'operator rules');
+  const { attempt_id: id } = mint(dir, { source: 'evolve' });
+  const manifest = JSON.parse(fs.readFileSync(path.join(snapshotOperatorFiles(dir, id), 'manifest.json'), 'utf8'));
+  expect(Object.keys(manifest)).toContain('.hermit/OPERATOR.md');
+
+  fs.mkdirSync(path.join(cwd, 'elsewhere', 'state'), { recursive: true });
+  fs.mkdirSync(path.join(cwd, 'other'));
+  fs.symlinkSync(path.join(cwd, 'elsewhere'), path.join(cwd, 'other', '.hermit'));
+  expect(() => mint(path.join(cwd, 'other', '.hermit'), { source: 'evolve' })).toThrow('unsafe_upgrade_root');
+}));

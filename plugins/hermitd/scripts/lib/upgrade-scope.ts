@@ -25,7 +25,7 @@ function checkedPath(root: string, file: string): string {
 }
 
 function ensureDirectories(root: string, file: string, mode = 0o700): void {
-  if (fs.realpathSync(root) !== root) throw new Error('unsafe_upgrade_path');
+  if (fs.lstatSync(root).isSymbolicLink()) throw new Error('unsafe_upgrade_path');
   let dir = root;
   for (const component of path.dirname(file).split(path.sep)) {
     if (component === '.') continue;
@@ -39,7 +39,8 @@ function ensureDirectories(root: string, file: string, mode = 0o700): void {
 function capture(root: string, file: string): Capture | null {
   const full = checkedPath(root, file);
   const info = fs.lstatSync(full, { throwIfNoEntry: false });
-  if (!info || !info.isFile() || fs.realpathSync(full) !== full) return null;
+  // A file whose path leaves the project through a symlinked folder is not captured.
+  if (!info || !info.isFile() || fs.realpathSync(full) !== path.join(fs.realpathSync(root), file)) return null;
   const bytes = fs.readFileSync(full);
   return { bytes, state: { hash: sha256(bytes), mode: info.mode & 0o777 } };
 }

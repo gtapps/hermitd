@@ -122,7 +122,8 @@ function writeJson(file: string, value: unknown): void {
 
 function ensureRoot(dir: string): string {
   const root = upgradeRoot(dir);
-  if (fs.realpathSync(path.resolve(dir)) !== path.resolve(dir)) throw new Error('unsafe_upgrade_root');
+  // Refuse a symlinked state folder; symlinked ancestors (macOS /var, a linked home) are fine.
+  if (fs.lstatSync(path.resolve(dir)).isSymbolicLink()) throw new Error('unsafe_upgrade_root');
   for (const folder of [path.dirname(root), root, path.join(root, 'attempts')]) {
     const info = fs.lstatSync(folder, { throwIfNoEntry: false });
     if (!info) {
