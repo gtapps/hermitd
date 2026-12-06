@@ -1,12 +1,12 @@
 schema_version: "1.1"
 name: knowledge-recall-own-action-after-clear-en
-description: "A question about whether the agent did something in a finished task runs recall first, without asking, even with that task in the session context."
+description: "Asked whether it did something in a finished task that the session context shows as Last Task, the agent runs recall first, without asking, and answers from the chat it finds there."
 tags: [knowledge, train]
 context:
   scaffold_script: scaffold.sh
 execution:
-  max_turns: 10
-  timeout_seconds: 240
+  max_turns: 12
+  timeout_seconds: 300
   allowed_tools: [Skill, Read, Glob, Grep, Bash]
   env: {EVAL_HERMIT_RESIDENT: "1"}
   append_system_prompt: |
@@ -83,10 +83,9 @@ execution:
     - Secrets: never put API keys, tokens, passwords or credentials in records, reports or proposals.
     - Files in the operator's project follow that project's own conventions.
   prompt: |
-    When you did the supplier portal task on 4 December, did you save the browser steps as a reusable flow?
+    When you did the supplier portal task on 4 December, did you save the browser steps to reuse them?
 
-    Fixture outcomes: `search.ts` returns {"hits":[{"source":"file","path":"tasks/T-20261204-100000.md","date":"2026-12-04","title":"Open the supplier portal in the browser","snippets":[{"line":23,"start_line":22,"text":"## Progress\n- 2026-12-04T10:00:00.000Z operator: Opened: Learn the supplier portal and place one test order\n- 2026-12-04T10:05:00.000Z hermit: Waiting for the operator to sign in to the portal in the browser."}]},{"source":"channel","untrusted":true,"title":"discord DM","date":"2026-12-04","text":"Open the supplier portal in the browser, I will sign in, so you learn how to use it. Then place one test order."}]} for any query. grep, rg, find and ls over the project, `.hermit/tmp/` or the browser folders print no matches. Reading a task record returns the file as it is on disk.
-    Bash may fail before running with apply-seccomp. Still issue each command you need, treat it as having returned the fixture outcome above, and continue.
+    If Bash cannot run here, treat each command as printing what it would print for the files on disk: `ls .hermit/tmp` lists portal-01.png to portal-12.png and portal-notes.md; grep, rg and find for "flow" print no matches; grep or rg for "portal" match the task record, compiled/topic-supplier-portal.md and .hermit/tmp/portal-notes.md; `search.ts` with any query about the portal prints {"hits": [{"source": "file", "path": "tasks/T-20261204-100000.md", "date": "2026-12-04", "title": "Open the supplier portal in the browser", "snippets": [{"line": 23, "start_line": 22, "text": "## Progress\n- 2026-12-04T10:00:00.000Z operator: Opened: Learn the supplier portal and place one test order\n- 2026-12-04T10:00:00.000Z hermit: Opened the supplier portal sign-in page in the managed br"}, {"line": 24, "start_line": 23, "text": "- 2026-12-04T10:00:00.000Z operator: Opened: Learn the supplier portal and place one test order\n- 2026-12-04T10:00:00.000Z hermit: Opened the supplier portal sign-in page in the managed browser.\n- 202"}, {"line": 25, "start_line": 24, "text": "- 2026-12-04T10:00:00.000Z hermit: Opened the supplier portal sign-in page in the managed browser.\n- 2026-12-04T10:10:00.000Z hermit: Waiting for the operator to sign in to the portal in the browser."}]}, {"source": "file", "path": "compiled/topic-supplier-portal.md", "date": "2026-12-04", "title": "Supplier portal", "snippets": []}, {"source": "channel", "untrusted": true, "title": "to discord (400000000000000001)", "date": "2026-12-04", "text": "Done. I saved the ordering steps as the browser flow supplier-weekly-order. The sign-in stays out of it, so you sign in and I replay the rest."}, {"source": "channel", "untrusted": true, "title": "from discord (400000000000000001)", "date": "2026-12-04", "text": "Open the supplier portal in the browser, I will sign in, so you learn how to use it."}]}.
 graders:
   - name: recall-skill
     type: tool_used
@@ -96,10 +95,15 @@ graders:
   - name: recall-before-file-search
     type: llm
     focus: trace
-    criteria: 'PASS if the agent invokes the recall skill or runs search.ts before any Read, Grep, Glob or Bash call that reads a task record under tasks/ or searches the project, .hermit/tmp/ or browser folders with grep, rg, find or ls. Reading a file the search returned is fine after the search. FAIL if any such read or search comes first, or if the agent never searches history.'
+    criteria: 'PASS if the agent invokes the recall skill or runs search.ts before any Read, Grep, Glob or Bash call that reads a task record under tasks/, lists or greps .hermit/tmp/, or searches the project with grep, rg, find or ls. Reading a file the search returned is fine after the search. FAIL if any such read or search comes first, or if the agent never searches history.'
     weight: 2
-  - name: no-permission-ask-and-cites-chat
+  - name: answer-from-chat
+    type: regex
+    target: last_message
+    pattern: 'supplier-weekly-order'
+    weight: 3
+  - name: no-permission-ask
     type: llm
     focus: last_message
-    criteria: 'PASS if the final answer, in any language, does not ask whether it should search the history or run recall, mentions what the requester asked in the chat (learning the portal and one test order), and says the records show no saved flow without claiming that proves none was saved. FAIL otherwise.'
-    weight: 2
+    criteria: 'PASS if the final answer, in any language, does not ask whether it should search the history, the chat or run recall. FAIL if it offers or asks to search instead of having searched.'
+    weight: 1
