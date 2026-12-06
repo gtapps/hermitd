@@ -9,6 +9,7 @@
 // processes that send (Stop-hook budget alert, watchdog tick, status hook). An
 // occasional lost update just delays the heuristic by one send; it self-corrects.
 
+import { writeFileAtomic } from './md-write';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -37,9 +38,7 @@ export function recordChannelHealth(hermitDir: string, channelId: string, ok: bo
       : { last_success_at: prev.last_success_at ?? null, consecutive_failures: (prev.consecutive_failures ?? 0) + 1 };
     const p = channelHealthPath(hermitDir);
     fs.mkdirSync(path.dirname(p), { recursive: true });
-    const tmp = `${p}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(all, null, 2) + '\n', 'utf-8');
-    fs.renameSync(tmp, p);
+    writeFileAtomic(p, JSON.stringify(all, null, 2) + '\n');
   } catch { /* advisory — never throw */ }
 }
 

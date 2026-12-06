@@ -39,7 +39,7 @@ describe('held upgrade turn', () => {
 describe('host update: Claude Code', () => {
   // A child process, so the stub `claude` on PATH is what the adapter's spawn finds. The stub
   // records the profile it ran under and answers --version from a file `update` rewrites.
-  async function ccUpdate(opts: { fails?: boolean; optOut?: boolean; configDir?: string } = {}) {
+  async function ccUpdate(opts: { fails?: boolean; optOut?: boolean; configDir?: string; holdPlugin?: boolean } = {}) {
     const wd = setupWorkdir();
     try {
       writeConfig(wd.dir, { tmux_session_name: 'hermit-test' });
@@ -54,6 +54,7 @@ echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "${log}"
 case "$1" in
   --version) echo "$(cat "${version}") (Claude Code)" ;;
   update) ${opts.fails ? 'exit 1' : `echo 2.1.337 > "${version}"`} ;;
+  plugin) printf '%s\\n' '{"skipReason":"engine_range"}' ;;
 esac
 `, { mode: 0o755 });
       const script = path.join(wd.dir, 'cc.ts');
@@ -62,7 +63,8 @@ const target = hostTarget(${JSON.stringify(wd.dir)}, { ccUpdate: ${!opts.optOut}
 await target.updateClaudeCode!();
 const fields = await target.historyFields({ plugins: [], anyOk: true, restarted: false, restartRequested: false, awaitStatus: 'ready', awaitReason: '' });
 const blocked = await target.preflight('2.1.337', false);
-process.stdout.write('\\n' + JSON.stringify({ ...fields, blocked }));`);
+const update = ${opts.holdPlugin ? "await target.updatePlugin({ id: 'hermitd@mp', scope: 'local', version: '1.4.51' })" : 'undefined'};
+process.stdout.write('\\n' + JSON.stringify({ ...fields, blocked, update }));`);
       // Other files in the same test process set CLAUDE_CONFIG_DIR; the child starts without it.
       const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, CLAUDE_CONFIG_DIR: undefined };
       const proc = Bun.spawn({ cmd: [process.execPath, script], cwd: wd.dir, env, stdout: 'pipe', stderr: 'pipe' });
@@ -94,5 +96,11 @@ process.stdout.write('\\n' + JSON.stringify({ ...fields, blocked }));`);
     const r = await ccUpdate({ optOut: true });
     expect(r.calls.some(line => line.endsWith(' update'))).toBe(false);
     expect(r.result.cc_update).toEqual({ status: 'skipped', before: null, after: null });
+  });
+
+  test('an out-of-range plugin update returns held using the Claude Code JSON reply', async () => {
+    const r = await ccUpdate({ optOut: true, holdPlugin: true });
+    expect(r.result.update).toBe('held');
+    expect(r.calls).toContain('default plugin update hermitd@mp --scope local --json');
   });
 });

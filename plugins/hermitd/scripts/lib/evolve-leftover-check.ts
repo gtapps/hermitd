@@ -7,6 +7,8 @@ import { readConfigRaw } from './config-read';
 import { resolveGate } from './routines/gate';
 import { writeFileAtomic } from './md-write';
 import { clip } from './sanitize';
+import { changelogEntries, parseSteps } from './upgrade-steps';
+export { CHANGELOG_HEADER } from './upgrade-steps';
 
 interface Subject { id: string; terms: string[]; kind: 'routine_id' | 'name'; to?: string }
 interface Candidate { subject: string; file: string; line: number; text: string; tracked: boolean }
@@ -25,19 +27,12 @@ function validSubjects(value: any): Subject[] {
   return expandSubjects(value.subjects);
 }
 
-export const CHANGELOG_HEADER = /^## \[(\d+\.\d+\.\d+)\]/;
-
 /** Every `**Leftover check:**` line in each plugin's changelog slice, verbatim, with the version it ships in. */
 export function leftoverDeclarations(slices: { plugin: string; slice?: string }[]): Declaration[] {
-  const declarations: Declaration[] = [];
-  for (const { plugin, slice } of slices) {
-    let version = '';
-    for (const line of (slice ?? '').split('\n')) {
-      version = line.match(CHANGELOG_HEADER)?.[1] ?? version;
-      if (/^\s*(?:\d+\.\s+)?\*\*Leftover check:\*\*/.test(line)) declarations.push({ plugin, version, text: line });
-    }
-  }
-  return declarations;
+  return slices.flatMap(({ plugin, slice }) => changelogEntries(slice ?? '').flatMap(({ version, text }) =>
+    parseSteps(plugin, version, text)
+      .filter(step => step.marker === 'leftover_check')
+      .map(step => ({ plugin, version, text: step.text.split('\n')[0] }))));
 }
 
 const declarationsPath = (hermitDir: string) => path.join(hermitDir, 'state', 'leftover-declarations.json');

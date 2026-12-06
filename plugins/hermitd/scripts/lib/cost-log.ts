@@ -32,6 +32,7 @@ import type { TaskAttribution } from './tasks';
 // self-consistent {byte_offset, totals} pair, never a torn file or a double count.
 // Readers: cost-tracker.ts (getCumulativeCost fallback), doctor-check.ts.
 
+import { writeFileAtomic } from './md-write';
 import fs from 'node:fs';
 import path from 'node:path';
 import { todayYMD, thisWeekKey, thisMonthYYYYMM } from './time';
@@ -96,9 +97,7 @@ function _writeIndex(indexPath: string, index: Json): Json {
   // pid-suffixed tmp so two overlapping writers (e.g. a manual cost-tracker run
   // racing the live session's Stop hook) can't torn-promote each other's
   // half-written tmp — matches lib/pause.ts and lib/alert-state.ts.
-  const tmp = `${indexPath}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(index, null, 2) + '\n', 'utf-8');
-  fs.renameSync(tmp, indexPath);
+  writeFileAtomic(indexPath, JSON.stringify(index, null, 2) + '\n');
   return index;
 }
 

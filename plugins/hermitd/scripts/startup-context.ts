@@ -630,9 +630,7 @@ function persistScanRecord(source: string | null): void {
         hits = hits.concat(prevHits.filter(h => !seen.has(`${h.source}\0${h.reason}`)));
       } catch {}
     }
-    const tmp = scanPath + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify({ ts: new Date().toISOString(), hits }, null, 2) + '\n', { encoding: 'utf-8', mode: 0o600 });
-    fs.renameSync(tmp, scanPath);
+    writeFileAtomic(scanPath, JSON.stringify({ ts: new Date().toISOString(), hits }, null, 2) + '\n', 0o600, { temporary: `${scanPath}.tmp` });
   } catch {}
 }
 

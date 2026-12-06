@@ -2,52 +2,7 @@ Record notes only inside an open record's turn, using `task-note` (Commands) wit
 
 # Hermit Evolve — Upgrade Steps Reference
 
-This file is the instruction spec for the isolated-context subagent dispatched by `hermit-evolve/SKILL.md`'s `## Execution routing` section (`evolve-runner`). The subagent reads this file directly — not `SKILL.md`, which stays a thin routing stub — and executes steps 0 through 9 exactly as written below. Step 10 (report handling) lives in `SKILL.md` and runs in the main loop after the subagent returns its report.
-
-The evolve-runner body supplies the absolute plugin root for non-command files and the Commands entries used below. Run those entries verbatim with the stated arguments.
-
-### 0. Verify Claude Code CLI version
-
-- Read `engines["claude-code"]` from `.claude-plugin/plugin.json` under the
-  plugin root. If it is not set, skip this step.
-- Run `claude --version` and parse the leading semver (format:
-  `X.Y.Z (Claude Code)`). If the command fails or the version cannot be parsed,
-  report: "Could not detect Claude Code CLI version — proceeding anyway." and
-  skip the comparison.
-- Compare the detected version against that range (supports
-  `>=X.Y.Z` or bare `X.Y.Z`, treated as `>=`). If the CLI version is below the
-  minimum, report:
-
-  ```
-  This hermit version requires Claude Code >=<min> (you have <detected>).
-
-  Upgrade Claude Code (`claude update` or your package manager) and re-run
-  /hermitd:hermit-evolve.
-  ```
-
-  Substitute `<min>` with the range's version and
-  `<detected>` with the parsed CLI version. Then stop. Do not prompt to bypass.
-
-### 0b. Verify the bun runtime (hard gate)
-
-- Read `required_bun_version` from `.claude-plugin/hermit-meta.json`. If not set, skip
-  this step.
-- Run `bun --version`. If the command fails (bun not installed) or the version is
-  below the requirement, report:
-
-  ```
-  This hermit version requires bun <required> — hooks and scripts run on it.
-  You have: <detected or "not installed">.
-
-  Install:  curl -fsSL https://bun.sh/install | bash
-  Upgrade:  bun upgrade
-
-  Then type /hermitd:hermit-evolve again.
-  ```
-
-  Then **stop. Do not prompt to bypass and do not continue the upgrade** — completing
-  it without bun would leave every hook fire erroring at spawn. (Docker operators are
-  unaffected: the image bakes bun in.)
+Follow steps 1 through 9 using the attempt id passed by the caller. Use the Commands entries from the runner body. Record operator notes, deferrals and findings through `upgrade-attempt` as described there.
 
 ### 1. Resolve hatch target, then run the pre-pass
 
@@ -59,47 +14,22 @@ If it returns `needs_target_question: true` the project has no stamped target. U
 
 Then run the deterministic pre-pass, a single analyzer that computes the version gap, the bounded CHANGELOG slice, new config keys, and changed templates/bin, so the steps below act on its output instead of reading and diffing whole files. It also records the gap's `**Leftover check:**` lines for Step 7b:
 
-Run `evolve-plan` (Commands).
-
-Parse stdout as JSON (the "plan"). The plan's `errors` array is the **sole error channel** — objects of `{code, message}`:
-
-- If `errors` contains an entry with `code == "no_config"` → report "No config found — type `/hermitd:hatch` first, in a terminal or the Claude app." and stop.
-- Else if `errors` is non-empty (any other code) **or** stdout is not valid JSON → report "evolve-plan failed: <joined messages> — re-run or report." and stop. Do not fall back to reading and diffing the files by hand.
-
-**Unpinned-runtime check (before everything else):** if the plan's `loaded_core_unpinned` is `true`, this session runs a core copy that this project's next start does not load (a sibling's dependency or a `/plugin` session fetched it). Report: "This session runs plugin v<to>, but the project's installed core is a different copy, so applying it would stamp a version that never starts. Run `hermitd update` on the host to move the project's core pins, then the upgrade runs at the next start." **Stop there**, for the same reason as the stale-runtime check below.
-
-**Stale-runtime check (before everything else):** if the plan's `loaded_core_older_than_applied` is `true`, this session loaded an older plugin copy (v`to`) than the version this hermit has already applied (v`from`) — a stale install, not a pending upgrade. Report: "This session is running plugin v<to>, older than this hermit's applied state v<from> — a stale plugin install. hermit-evolve cannot fix it: run `hermitd update` on the host to move the project's core pins, then re-run." **Stop there.** Do not run any other step: Step 7's sibling migrations would apply while Step 9 refuses to stamp, leaving siblings migrated but unstamped and replaying on the next run. Sibling work waits until the install is fixed — sibling stamps stay where they are and re-plan cleanly.
-
-**Version check:** the plan reports `from`, `to`, `up_to_date`, and `work_pending`. If `work_pending` is `false` (core current AND no sibling gap, path-unresolved, or warnings), report "You're up to date (v<to>). Nothing to upgrade." and stop. If `up_to_date` is `true` but `work_pending` is `true` (sibling-only work), run only Steps 7, 7b, 8, 9, and 10; the core-content steps (2 through 6) have no pending work when core is current. (Sibling migrations happen inside Step 7.) Otherwise (core has a gap) run all steps.
+Run `evolve-plan` (Commands) with `--attempt <id>` and parse its JSON. If `blocked` is set or `errors` is non-empty, stop and hand back the receipt id. If `work_pending` is false, hand back the receipt id. If the core is current and sibling work is pending, continue with Steps 7, 7b, 8 and 9.
 
 **Snapshot the config for the audit ledger.** Once the version check above has decided the run proceeds (so a stop-here run writes nothing), record what `config.json` looked like before any migration touches it:
 
-Run `evolve-snapshot` (Commands) with arguments `--core=<to>`.
+Run `evolve-snapshot` (Commands) with arguments `--attempt <id> --core=<to>`.
 
 Step 2b migrations write `config.json` (through settings-edit) before the finalizer runs; without this snapshot, the finalizer's audit `before` is taken after those writes and the ledger could only ever show the version stamp and its own defaults merge. It always exits 0; on a `skip` status, continue the upgrade anyway. The finalizer reports which happened as `audit_scope` in Step 9.
 
 ### 2. Read the changelog
 
-Read the plan's `changelog_slice`. It already contains only the entries in `(from, to]`, oldest-first — no full-file read. It is input for Step 2b, not output: the report contract has no changelog field.
+Read the plan's `changelog_slice`. It already contains only the entries in `(from, to]`, oldest-first — no full-file read. It is input for Step 2b, not output: keep changelog text out of the receipt except for recorded deferrals.
 
 ### 2b. Execute version migrations
 
-Within `changelog_slice` (already ordered oldest-first), each version entry may contain a `### Upgrade Instructions` section:
+Use `evolve-steps next` to claim the next prose instruction. Execute only the claimed instruction and write only the listed touches. Use settings-edit for config changes. Record the outcome with `evolve-steps record`. For a choice without a safe default, record it as deferred with the original instruction and options. The coordinator handles script instructions and operator-only notes.
 
-1. Find the `### Upgrade Instructions` section within each version's entry
-2. If found, execute every instruction in that section — these are the authoritative migration steps
-3. Collect any version-specific operator notes for the step-10 report (delegated mode has no operator to present to live). A migration command whose JSON receipt carries `note` adds that text verbatim as one Operator note; collect the same note only once per run.
-4. A line beginning `**Leftover check:**` (numbered or not) is collected verbatim with its source plugin for Step 7b, never executed or deferred. **Delegated mode:** if a step is interactive (poses an either/or), do not ask. Apply the non-destructive default (e.g. a delete/cleanup offer → keep the file; a single command such as `deny ask-only`) and note the outcome for step 10. If the step has **no safe default**, **defer**: skip it and record a verbatim deferred-migration block per the Delegated mode rules. A step or line whose text begins with `**Operator action required:**` (numbered or not) is a third category: never execute it and never record it as a deferred-migration block; copy its text verbatim, marker included, into the Operator notes collected for step 10.
-
-The CHANGELOG.md `### Upgrade Instructions` sections are the single source of truth for migrations — do not skip or merely display them. The same pattern applies to sibling-hermit upgrades in Step 7.
-
-**Any instruction that changes `.hermit/config.json` is applied with settings-edit verbs — never the Edit or Write tool**, whatever wording the instruction uses ("read config.json and set…", "edit config.json", "add the key"). Read with `get`, then write one key per call:
-
-Run `settings-get` (Commands) with arguments `<dotted.path>`.
-Run `settings-set` (Commands) with arguments `<dotted.path> <json-value>`.
-Run `settings-unset` (Commands) with arguments `<dotted.path>`.
-
-Use the absolute Commands entries. This keeps every migration validated and recorded in the settings ledger, and it is what the strict profile requires — there, a tool write to `config.json` is hook-blocked. A conditional instruction ("if it is exactly X, change it to Y") is evaluated from the `get` output first; if the condition does not hold, make no call. If a verb refuses a write, treat that step as a deferred migration (record it verbatim per the Delegated mode rules) rather than falling back to a direct edit.
 
 ### 3. New config keys
 
@@ -123,11 +53,11 @@ Special-default keys — the **only** keys this step writes, because their value
 
 ### 5. Update templates
 
-Run `evolve-apply` (Commands) **first**, once for Steps 5 through 5c. Parse its JSON receipt: `applied` and `remaining`. On an error, report the error and stop this upgrade rather than claiming files were refreshed.
+Run `evolve-apply` (Commands) with `--attempt <id>` first, once for Steps 5 through 5c. Parse its JSON receipt: `applied` and `remaining`. On an error, report the error and stop this upgrade rather than claiming files were refreshed.
 
 The script copies missing/unmodified templates and wrappers, parks template conflicts as `<name>.new`, backs up and replaces boot-wrapper conflicts, refreshes unmodified entrypoints, and seeds the corresponding pristine baselines. Resolve only `remaining` entries in Steps 5b–5c; preserve customized files unless that procedure resolves their entrypoint sidecar migration.
 
-On Docker installs, run `.hermit/bin/hermitd-run render-docker-templates <project-root>` after `evolve-apply` and report its status. Generated Docker files are header-gated. `skipped(newer_renderer)` needs a newer host plugin. `skipped(not_converted)` means the installed Docker files stay as they are, so a rebuild applies nothing from this release: report `Docker rebuild: no` even when a release's Upgrade Instructions say the next `hermitd update` rebuilds. The Docker rebuild notice in SKILL.md gives the operator the Convert step instead.
+On Docker installs, run `.hermit/bin/hermitd-run render-docker-templates <project-root> --attempt <id>` after `evolve-apply`. Generated Docker files are header-gated. `skipped(newer_renderer)` needs a newer host plugin. `skipped(not_converted)` means the installed Docker files stay as they are, so a rebuild applies nothing from this release: record the Convert procedure for the maintainer through `upgrade-attempt note` with `host_command: true`.
 
 Keep the receipt for Step 10:
 - Templates: `restored`/`refreshed` from `applied`; `parked-new` counts as `conflicts-parked-N`; untouched `remaining` templates count as kept.
@@ -170,7 +100,7 @@ After a migration the operator's next upgrade sees `unmodified` and Step 5c is a
 
 The script already saves the bootstrap recovery backup before refreshing an unmodified entrypoint. Do not repeat that backup.
 
-The replaced entrypoint takes effect after a rebuild. An update-launched evolve leaves that build and restart to the waiting update; Step 10 requests `hermitd update` only when evolve runs separately.
+The update refreshes an unmodified entrypoint in its pre-build pass before launching evolve. Step 10 requests `hermitd update` when evolve runs separately or the update reports `deploy_pending`.
 
 **Baselines after manual entrypoint resolutions.** After replacing or migrating a remaining entrypoint, run `manifest-seed` (Commands) with `{ "plugin_version": "<plan.to>", "entries": [{ "key": "docker/docker-entrypoint.hermit.sh", "file": "<project-root>/docker-entrypoint.hermit.sh" }] }` on stdin. Never seed an unresolved or kept file.
 
@@ -178,24 +108,10 @@ The replaced entrypoint takes effect after a rebuild. An update-launched evolve 
 
 Remove every resolved Hermit env key and every `*_BOT_TOKEN` from `.claude/settings.local.json`'s env object; remove `language`, and remove `outputStyle` only when it equals `outputStyleFor(config.voice)`. The resolved keys are config.env without AGENT_HOOK_PROFILE plus each channel's state-dir key; also remove the legacy AGENT_HOOK_PROFILE key. Preserve unrelated settings and a null-voice operator style. Leave malformed JSON intact and report it.
 
-### 7. Hermit upgrades
+### 7. Upgrade registered sibling agents
 
-The plan's `siblings[]` array is the authoritative list (registry-driven from `_hermit_versions`; path-resolved by `evolve-plan.ts` with the project-scope + realpath filter). Do not re-run `claude plugin list --json` here.
+Sibling Upgrade Instructions arrive in the same `evolve-steps next` loop in version order. Use the sibling code and deployed project files named in the instruction. Record each step’s outcome. Record unresolved installations as receipt notes for the maintainer. Leave detected but unregistered plugins for their typed hatch.
 
-For each entry in `plan.siblings`:
-
-- **Version gap (`up_to_date == false`):**
-  - Read the sibling's `changelog_slice` (already bounded to the gap range, oldest-first).
-  - **Execute migrations**: within `changelog_slice`, find each version's `### Upgrade Instructions` section and execute every instruction in version order. Collect `**Leftover check:**` lines verbatim with their source plugin for Step 7b, never execute or defer them. Same rules as Step 2b: non-interactive default on ambiguous steps; defer if no safe default; a receipt's `note` becomes one Operator note; a step or line whose text begins with `**Operator action required:**` is copied verbatim into Operator notes, never executed and never deferred.
-  - Collect the sibling name for the `--sibling=<name>=<to>` flag in Step 9.
-
-- **No version gap (`up_to_date == true`):** report `<name> current`, skip.
-
-If `plan.siblings_path_unresolved` is non-empty, report each as `<name> path-unresolved` (registered in `_hermit_versions` but not found in the project-effective plugin list).
-
-If `plan.siblings_detected_unregistered` is non-empty, report each as "detected but not activated: <name> — run `/<name>:hatch` to register." Never auto-activate; the opt-in gate stays.
-
-If `plan.siblings_warnings` is non-empty, surface each warning (e.g. plugin-list unavailable, CHANGELOG unreadable).
 
 ### 7b. Leftover check
 
@@ -205,7 +121,7 @@ Collect the declarations from Steps 2b and 7 into one batch and turn them into s
 
 Pass `{"subjects":[...]}` on stdin to `leftover-check` (Commands). The command changes no operator file: it enumerates candidate references once and records the subjects, with the declarations the plan recorded verbatim, for a later Fix. Subjects in `not_live` have nothing to fix: leave them out of Findings. Judge whether each candidate actually invokes the subject and depends on the declared change: prose and references already in the new form are not hits. Open `context_filtered` example lines when they could be real references; use its counts to check remaining filtered lines in the scoped files when needed. Search further only when a declaration calls for it. A `truncated` result means the check is incomplete: report that, never report none. Do not edit any files in this step. With no real hits, say nothing.
 
-For real hits, write one `Findings:` line per subject with replacement(s), hit count, file:line examples and a shared marker for tracked files. Record exactly one deferred-migration block for the whole batch: `source: leftover-check`, as its `instruction` each declaration with a hit, verbatim, options `Fix them` / `Leave them`, no `decision.resume`, and `skipped: Leave them`. Step 10 queues and fixes it per [leftover-check.md](leftover-check.md).
+For real hits, record each subject with `upgrade-attempt finding`, supplying its replacement, count, file examples and whether the files are shared. Record one `upgrade-attempt defer` choice for the batch, with `source: leftover-check`, the declarations as instructions, options `Fix them` and `Leave them`, and `skipped: Leave them`. Step 10 routes the choice through [leftover-check.md](leftover-check.md).
 
 ### 8. Ensure plugin permissions in settings file
 
@@ -221,14 +137,4 @@ Run `messages-scaffold` (Commands) with the language. Its `todo` holds only the 
 
 ### 9. Write updated config
 
-- **Do not merge `new_config_keys` by hand, and never Edit/Write `config.json`.** The finalizer below re-reads config from disk and applies every still-missing template default itself, in the same atomic write as the version stamp. Operator values and anything Step 2b or Step 4 already wrote are present by then, so they are never revisited. (Under the strict profile a tool write to `config.json` is hook-blocked outright.)
-- **Bump `_hermit_versions` deterministically — do NOT hand-edit this key.** Run the finalizer. It writes the merged defaults and the version bumps atomically, then prints the confirmed on-disk values:
-
-  Run `evolve-finalize` (Commands) with arguments `--core=<to> --plugin-root=<absolute plugin root from the runner body> [--sibling=<name>=<vNEW> ...]`.
-
-  - `<to>` is the plan's `to`. Add one `--sibling=<name>=<vNEW>` for each sibling hermit with a **version gap** that was upgraded in Step 7 (where `name` is the sibling's plugin name and `vNEW` is its `sibling.to`). Omit `--sibling` for no-gap siblings (no version to bump). Omit `--sibling` entirely if no siblings had a gap.
-  - **When `plan.up_to_date` is `true` (core current, sibling-only run):** the plan's `to` is still used as `--core=<to>`. Here `to` equals the on-disk stamp, so evolve-finalize re-stamps the same version — a genuine no-op that keeps the finalizer as the single atomic writer. (This is only reached when core is *current*; the config-ahead case never gets here, because the stale-runtime check above stops the run before Step 2. The finalizer independently refuses a lower `--core` with `core_version_regression`.)
-  - Parse stdout as JSON. The finalizer's `core.confirmed` is the **authoritative on-disk version** — use it as `vNEW` in the Step 10 report, NOT `plan.to`.
-  - `settings_added` lists the dotted paths it actually added, confirmed against its re-read. Report those as the added settings in Step 10 — not the keys Step 4 recorded, which are only what the plan expected.
-  - `audit_scope` reports whether the Step 1 snapshot was usable: `whole_run` means this upgrade's config changes are attributed in the settings ledger, `version_only` means only the version stamp was recorded. Carry it into the Step 10 report. It is never a failure: a `version_only` upgrade succeeded, it just left less history behind.
-  - If it prints `error`, the bump did not land: set the `Upgrade:` line in the Step 10 report to `blocked: config version bump failed (<joined errors>)` and stop.
+Run `upgrade-run --context full` through the Commands entry with the attempt id. It re-reads live config, merges missing defaults, confirms the applied versions and records the result. If it still needs prose work, return to `evolve-steps next`. Hand back the receipt id after a terminal outcome.

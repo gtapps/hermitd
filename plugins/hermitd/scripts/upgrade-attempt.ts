@@ -1,0 +1,97 @@
+import path from 'node:path';
+import { readConfigRaw } from './lib/config-read';
+import { readRoutineArmState } from './lib/routines/arm';
+import { restoreUpgradeFiles } from './lib/upgrade-scope';
+import { hermitDir } from './lib/cc-compat';
+import { emitJson, exitError, failJson, readStdin } from './lib/cli';
+import { appendEvent, current, EVENTS, join, loadedUpgradeVersion, mint, parseActor, readReceipt, summary, withLock, type ReceiptEvent } from './lib/upgrade-attempt';
+
+async function fields(args: string[]): Promise<Record<string, unknown>> {
+  if (args.length > 1) exitError('usage');
+  const raw = args[0] === '--stdin' ? await readStdin() : args[0];
+  if (!raw) return {};
+  try {
+    const value = JSON.parse(raw);
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+  } catch { /* Invalid payload. */ }
+  exitError('invalid_json');
+}
+
+function upgradeVerdict(dir: string, id: string, since: string) {
+  return withLock(dir, 'verdict', async () => {
+    // A deferred check lacked evidence, so it is retried rather than reused.
+    const previous = readReceipt(dir, id).findLast(event => event.event === 'health' && typeof event.verdict === 'string' && event.result !== 'deferred');
+    if (previous) return previous;
+    const cmd = Bun.spawn([process.execPath, path.join(import.meta.dir, 'doctor-check.ts'), dir, '--verdict', '--since', since], {
+      stdout: 'pipe', stderr: 'inherit',
+    });
+    const [stdout, exitCode] = await Promise.all([new Response(cmd.stdout).text(), cmd.exited]);
+    const doctorLine = stdout.trim();
+    const doctorPassed = doctorLine === 'OK' && exitCode === 0;
+    const doctorReportedFailures = /^FAIL [\w-]+(?:, [\w-]+)*$/.test(doctorLine);
+    const doctor = doctorPassed || doctorReportedFailures ? doctorLine : 'FAIL doctor';
+    const failures = doctor === 'OK' ? [] : doctor.slice(5).split(', ');
+    const config = readConfigRaw(dir);
+    const loaded = loadedUpgradeVersion(dir);
+    const applied = typeof config?._hermit_versions?.hermitd === 'string' ? config._hermit_versions.hermitd : null;
+    const routines = readRoutineArmState(dir);
+    const restartRequired = routines.status === 'restart_required';
+    const deferred = routines.status === 'skip' || !loaded || !applied;
+    if (loaded && applied && loaded !== applied) failures.push('loaded_version');
+    if (restartRequired) failures.push('routines_restart_required');
+    else if (routines.status === 'arm') failures.push('routines_unarmed');
+    const missing = [!loaded && 'loaded_unknown', !applied && 'applied_unknown', routines.status === 'skip' && 'routines_paused'].filter(Boolean);
+    const verdict = failures.length ? 'FAIL ' + [...new Set(failures)].join(', ') : deferred ? 'DEFERRED ' + missing.join(', ') : 'OK';
+    const result = restartRequired ? 'restart_required' : failures.length ? 'unhealthy' : deferred ? 'deferred' : 'healthy';
+    return appendEvent(dir, id, 'health', { result, checks: { loaded: { loaded, applied }, routines, doctor }, verdict });
+  }, { attemptId: id, refreshMs: 30_000 });
+}
+
+async function main(): Promise<void> {
+  const [verb, ...args] = process.argv.slice(2);
+  const dir = hermitDir();
+  if (verb === 'mint') {
+    let source: 'evolve' | 'update' = 'evolve';
+    let actor = process.env.HERMIT_UPGRADE_ACTOR ?? 'cli';
+    for (let i = 0; i < args.length; i += 2) {
+      const value = args[i + 1];
+      if (args[i] === '--source' && (value === 'update' || value === 'evolve')) source = value;
+      else if (args[i] === '--actor' && value) actor = value;
+      else exitError('usage');
+    }
+    const requested_by = parseActor(actor) ?? exitError('invalid_actor');
+    emitJson(mint(dir, { source, requested_by }));
+  }
+
+  if (verb === 'show' || verb === 'summary') {
+    const positional = args.filter(arg => arg !== '--json');
+    if (positional.length > 1) exitError('usage');
+    const attempt = positional[0] ? join(dir, positional[0]) : current(dir);
+    if (!attempt) exitError('unknown_attempt');
+    emitJson(verb === 'show' ? attempt : summary(dir, attempt.attempt_id));
+  }
+
+  const [id, ...rest] = args;
+  if (!id || !join(dir, id)) exitError('unknown_attempt');
+  if (verb === 'restore' && rest.length === 0) emitJson(restoreUpgradeFiles(dir, id));
+  if (verb === 'verdict') {
+    if (rest.length !== 2 || rest[0] !== '--since' || !Number.isFinite(Date.parse(rest[1]))) exitError('usage');
+    const health = await upgradeVerdict(dir, id, rest[1]);
+    const checks = health.checks as { loaded: { loaded: string | null; applied: string | null }; routines: { status: string }; doctor: string };
+    process.stderr.write(`Doctor: ${checks.doctor}. Loaded: ${checks.loaded.loaded ?? 'unknown'}. Applied: ${checks.loaded.applied ?? 'unknown'}. Routine arm: ${checks.routines.status}.\n`);
+    process.stdout.write(health.verdict + '\n');
+    process.exitCode = health.verdict === 'OK' ? 0 : 1;
+    return;
+  }
+  if (verb === 'event') {
+    const [name, ...payload] = rest;
+    if (!EVENTS.includes(name as ReceiptEvent['event'])) exitError('unknown_event');
+    emitJson(appendEvent(dir, id, name as ReceiptEvent['event'], await fields(payload)));
+  }
+  if (verb === 'note' || verb === 'defer' || verb === 'finding') {
+    emitJson(appendEvent(dir, id, verb === 'defer' ? 'deferred' : verb, await fields(rest)));
+  }
+  exitError('usage');
+}
+
+main().catch(error => failJson(error, 'upgrade_attempt_failed'));

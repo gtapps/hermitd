@@ -14,6 +14,7 @@ import { turnEnded } from './lib/turn-state';
 //
 // Fail-open and side-effect-only: every path exits 0 with empty stdout.
 
+import { writeFileAtomic } from './lib/md-write';
 import fs from 'node:fs';
 import path from 'node:path';
 import { backgroundTasks, hermitDir, sessionId } from './lib/cc-compat';
@@ -56,9 +57,7 @@ function main(payload: Json): void {
   // and creating it there is what lib/cc-compat.ts's projection check forbids.
   const file = path.join(stateDir, 'stop-failure.json');
   try {
-    const tmp = file + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(stamp) + '\n', 'utf-8');
-    fs.renameSync(tmp, file);
+    writeFileAtomic(file, JSON.stringify(stamp) + '\n', undefined, { temporary: `${file}.tmp` });
     stampInterrupted(hermitDir(), 'api', sessionId(payload) ?? undefined);
   } catch { /* fail-open */ }
 }

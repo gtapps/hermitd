@@ -153,6 +153,8 @@ describe('read-path gate', () => {
     'docker-preflight.ts', // existence check, never parses
     'lib/config-audit.ts', // audit ledger: the literal is a row's target label, never a path it reads
     'settings-gate.ts', // PreToolUse gate: the literal is a path suffix it matches tool calls against, never a file it reads
+    'lib/settings/protected-files.ts', // protected path list, never reads config
+    'evolve-steps.ts', // checks the settings-edit target path, never reads config
     'browser-agent.ts', // agent-browser's own empty config, never the hermit's
     'browser-install.ts', // agent-browser's own empty config, never the hermit's
     'lib/heartbeat-items.ts', // hands the path to settings-edit record-file, never reads it

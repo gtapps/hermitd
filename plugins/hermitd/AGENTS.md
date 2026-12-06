@@ -18,6 +18,7 @@ The continuously running layer inside Claude Code owns lifecycle, scheduling, ch
 - `bin/hermitd-run` resolves shipped verbs through `scripts/hermitd-exec.sh`. Its bare-name/path rejection is part of the permission boundary. Do not introduce local-verb fallbacks or an operator-extensible dispatch table.
 - Before exposing script arguments through a sealed permission grant, read [Script Argument Trust](docs/security.md#script-argument-trust). Bind state targets to the current project and preserve path containment checks. Native auto-mode classification is separate from the sealed allow-list.
 - Template changes alone do not migrate operator-editable files. Document the installed-state migration and preservation behavior in Upgrade Instructions.
+- Use `[script]` with `run:` and `verify:` for idempotent core migration verbs. Declare prose edit scope with `touches:`. Follow the [upgrade instruction grammar](docs/creating-your-own-hermit.md#upgrade-steps-that-change-or-remove-what-operators-call).
 
 ## Shipped agent workflows
 
@@ -26,7 +27,7 @@ The resident handles operator contact. Isolated workers return a verdict or comp
 ## Runtime and Docker changes
 
 - Read the Bun floor from `.claude-plugin/hermit-meta.json` (`required_bun_version`). Keep the Docker template's `BUN_VERSION` aligned when raising it.
-- `hermitd-docker up`, `restart` and `update` regenerate header-marked Dockerfile and base compose from config before validation and builds. Update renders after evolve; the Claude Code floor path renders before its early build. Operator work belongs in `docker.packages`, `docker-build.hermit-local.sh`, `docker-entrypoint.hermit-local.sh` and `docker-compose.override.yml`; the plugin never writes the three operator files. Compose order is base, security overlay, then operator override. Keep entrypoint classification separate.
+- `hermitd-docker up`, `restart` and `update` regenerate header-marked Dockerfile and base compose from config before validation and builds. Update renders in its pre-build pass. Operator work belongs in `docker.packages`, `docker-build.hermit-local.sh`, `docker-entrypoint.hermit-local.sh` and `docker-compose.override.yml`; the plugin never writes the three operator files. Compose order is base, security overlay, then operator override. Keep entrypoint classification separate.
 - Do not reintroduce container `read_only: true` without proving Claude's credential-refresh writes work with the volume/tmpfs layout.
 - Netguard log-only mode forwards unmatched DNS; enforce mode blocks it. Preserve that distinction and static allowlist records when changing the entrypoint. See [Docker security](docs/docker-security.md).
 

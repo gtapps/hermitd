@@ -68,6 +68,17 @@
     ],
     "PreToolUse": [
       {
+        "matcher": "^SubagentHandback$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun",
+            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/evolve-handback-gate.ts"],
+            "timeout": 3
+          }
+        ]
+      },
+      {
         "matcher": "^mcp__",
         "hooks": [
           {

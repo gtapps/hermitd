@@ -2,6 +2,7 @@
 // Tool ownership stays in the skill: this module plans Monitor, TaskStop and Cron*
 // calls, but never attempts to perform them itself.
 
+import { writeFileAtomic } from '../md-write';
 import fs from 'node:fs';
 import path from 'node:path';
 import { failJson, printJson, readJson, snakeToken } from '../cli';
@@ -44,9 +45,7 @@ type Context = {
 
 function writeJson(file: string, value: Json): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', 'utf8');
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, JSON.stringify(value, null, 2) + '\n');
 }
 
 function context(hermitDirArg: string, pluginRootArg: string): Context {
@@ -199,6 +198,10 @@ function armVerdict(ctx: Context): { body: Json; healthy: boolean; paused: boole
   const legs = [!routines.healthy ? 'routines' : null, !heartbeat.healthy ? 'heartbeat' : null].filter(Boolean);
   const reasons = [!routines.healthy ? `routines:${snakeToken(routines.reason)}` : null, !heartbeat.healthy ? `heartbeat:${snakeToken(heartbeat.reason)}` : null].filter(Boolean);
   return { body: { status: 'arm', legs, reasons }, healthy: false, paused: false };
+}
+
+export function readRoutineArmState(hermitDir: string): Json {
+  return armVerdict(context(hermitDir, PLUGIN_ROOT)).body;
 }
 
 function cmdAnchor(ctx: Context): void {

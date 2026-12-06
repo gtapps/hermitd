@@ -224,7 +224,11 @@ Declare renamed or removed names and changed output with one `**Leftover check:*
 **Leftover check:** The operator's own files may still invoke the removed skill `old-status`. Find those invocations, ask once before changing anything, and replace each with `/my-plugin:status`.
 ```
 
-Executable steps state the desired outcome plus constraints the model cannot infer. Name migration verbs exactly, including their required arguments. A migration verb rewrites data the same way on every install; work depending on the operator's files or intent belongs to the evolve model. An entry never references another entry: include the information it needs within that entry.
+Use prose for work that needs the operator's judgment or interpretation of their files. Declare its writable operator files on an indented `touches:` line, as project-relative paths or globs separated by spaces or commas. A prose step without `touches:` leaves operator files unchanged. An entry with no `touches:` line and no `[script]` item is treated as written before this grammar: its prose steps record the operator files they change without a scope check.
+
+A deterministic core migration uses an unindented numbered or bulleted `[script]` item with one `run:` and one `verify:` line. Both commands take literal arguments and run without a shell or a model. The verbs are `settings-edit`, `state-tmp-sweep`, `manifest-seed`, `messages`, and `task`. Make the effect idempotent and make verification distinguish a completed step from a pending one. Recovery checks `verify:` before repeating an interrupted effect. A write covered by the settings ask list runs as prose. A sibling plugin's tagged item also runs as prose.
+
+An instruction's id is `<plugin>@<version>#<ordinal>`, counted from one across the version's Upgrade Instructions sections. Consecutive prose items share an id. Each tagged item and each marker gets its own. Keep released instruction text and order stable because the ledger uses the id and its text hash. Include the information each instruction needs in its own version entry.
 
 Do not copy check mechanics into the changelog. [The evolve reference, Step 7b](../skills/hermit-evolve/reference.md#7b-leftover-check) owns discovery, liveness and grouped findings; [the leftover-check guide](../skills/hermit-evolve/leftover-check.md) owns the operator question and the fix procedure. When a step follows an existing procedure, link it by path and section and stop; do not restate its fallbacks, preservation rules or refusal handling.
 

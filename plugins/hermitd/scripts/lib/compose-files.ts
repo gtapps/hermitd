@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { appliedSet, approveProject, composeNames, contextsName } from './approval';
 import { failJson, printJson } from './cli';
 import { isContainer } from './container';
+import { UPDATE_PROMPT_TIMEOUT_MS } from './terminal-prompt';
 
 /** Select the stack in precedence order; operator overrides win. */
 export function composeFiles(projectRoot: string, set = isContainer() ? undefined : appliedSet(projectRoot)): string[] {
@@ -25,7 +26,7 @@ if (import.meta.main) {
       process.exitCode = 1;
     } else {
       try {
-        const result = await approveProject(project);
+        const result = await approveProject(project, { timeoutMs: UPDATE_PROMPT_TIMEOUT_MS });
         if (result.applied) fs.writeSync(3, result.applied);
         process.exitCode = result.code;
       } catch (error) { failJson(error, 'approval_failed'); }

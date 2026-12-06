@@ -1,6 +1,7 @@
 // Deterministic heartbeat activation, registration, interval and stop commands.
 // The skill invokes the native activation skill between start-check and start-commit.
 
+import { writeFileAtomic } from '../md-write';
 import fs from 'node:fs';
 import path from 'node:path';
 import { emit, exitError, printJson, readJson, snakeToken } from '../cli';
@@ -16,9 +17,7 @@ type Json = any;
 
 function writeJson(file: string, value: Json): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', 'utf8');
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, JSON.stringify(value, null, 2) + '\n');
 }
 
 const runtimePath = (hermitDir: string) =>

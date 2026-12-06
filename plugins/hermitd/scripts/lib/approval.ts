@@ -1,17 +1,19 @@
+import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parseEnv } from 'node:util';
-import { createInterface } from 'node:readline/promises';
 import { assertOutside, storeDir } from './credproxy';
 import { deriveRenderInputs } from './derive-render-inputs';
 import { sha256 } from './hash';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
 import { SECURITY_FILES, writeExclusive } from './security-files';
+import { askTerminal, askWithTimeout, UPDATE_PROMPT_TIMEOUT_MS } from './terminal-prompt';
 
 export const composeNames: readonly string[] = ['docker-compose.hermit.yml', 'docker-compose.security.yml', 'docker-compose.override.yml'];
 const dockerfile = 'Dockerfile.hermit';
+const entrypoint = 'docker-entrypoint.hermit.sh';
 const configName = '.hermit/config.json';
 const buildHook = 'docker-build.hermit-local.sh';
 const netguardDir = '.hermit/docker';
@@ -28,10 +30,12 @@ type RecordFile = {
 type ApprovalOptions = {
   configRoot?: string;
   waitMs?: number;
-  prompt?: (question: string) => string | Promise<string>;
+  timeoutMs?: number;
+  prompt?: (question: string, signal: AbortSignal) => string | Promise<string>;
   report?: (message: string) => void;
 };
-export type ApprovalResult = { code: 0 | 1; applied?: string; unchanged?: true };
+export type ApprovalResult = { code: 0; applied?: string; unchanged?: true } |
+  { code: 1; reason: 'declined' | 'timeout' | 'no_tty' | 'lock_busy'; applied?: undefined; unchanged?: undefined };
 
 export function approvalStore(project: string, configRoot?: string): string {
   const credentials = storeDir(project, configRoot);
@@ -171,10 +175,40 @@ function present(set: string, name: string): boolean {
   return (linkText(path.join(set, name)) ?? fileBytes(path.join(set, name))) !== undefined;
 }
 
+function fileDigests(set: string, names: string[]): [string, string | null][] {
+  return names.map(name => {
+    const file = path.join(set, name);
+    const data = linkText(file) ?? fileBytes(file);
+    return [name, data === undefined ? null : sha256(data)];
+  });
+}
+
+function digestSet(set: string): string {
+  return sha256(JSON.stringify(fileDigests(set, [...composeNames, dockerfile, entrypoint, buildHook, configName, '.env', ...netguardFiles(set)])));
+}
+
+/** Build inputs only: the config counts through its tracked values, so a version stamp alone is no change. */
+function buildInputsDigest(set: string): string {
+  const file = path.join(set, configName);
+  const bytes = fileBytes(file);
+  const values = bytes === undefined ? null : trackedValues(JSON.parse(bytes.toString()) ?? {}, deriveRenderInputs(file));
+  return sha256(JSON.stringify([fileDigests(set, [...composeNames, dockerfile, entrypoint, buildHook, '.env', ...netguardFiles(set)]), values]));
+}
+
+export function liveInputsMatch(project: string, approved: string): boolean {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-inputs-'));
+  try {
+    collect(project, scratch, () => {});
+    return buildInputsDigest(scratch) === buildInputsDigest(approved);
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 function collect(project: string, set: string, warn: (message: string) => void): RecordFile & { security: SecurityRender; reason?: string } {
   const netguard = netguardFiles(project);
-  const names = [...composeNames, dockerfile, 'docker-entrypoint.hermit.sh', buildHook, configName, '.env', ...netguard];
-  const buildOnly = new Set(['docker-entrypoint.hermit.sh', buildHook, ...netguard]);
+  const names = [...composeNames, dockerfile, entrypoint, buildHook, configName, '.env', ...netguard];
+  const buildOnly = new Set([entrypoint, buildHook, ...netguard]);
   const bytes = new Map<string, Buffer>();
   for (const name of names) {
     const source = path.join(project, name);
@@ -205,20 +239,14 @@ function collect(project: string, set: string, warn: (message: string) => void):
   writeCopy(set, contextsName, JSON.stringify(Object.keys(contexts).length ? { services: contexts } : {}, null, 2) + '\n');
 
   // Rendered files are tracked through their config inputs; the operator's own files by bytes.
-  const tracked = [composeNames[1], composeNames[2], buildHook, ...netguard].filter(name => !generated.has(name));
+  const tracked = [composeNames[1], composeNames[2], entrypoint, buildHook, ...netguard].filter(name => !generated.has(name));
   if (!rendered) tracked.push(dockerfile, composeNames[0]);
   const files = Object.fromEntries(tracked.flatMap(name => {
     const data = bytes.get(name);
     return data === undefined ? [] : [[name, sha256(data)]];
   }));
-  const compose: string[] = [];
-  const digests: Array<[string, string | null]> = [];
-  for (const name of [...names.filter(name => !name.startsWith(netguardDir + '/')), ...netguardFiles(set)]) {
-    const data = linkText(path.join(set, name)) ?? fileBytes(path.join(set, name));
-    if (composeNames.includes(name)) compose.push(data?.toString('utf8') ?? '');
-    digests.push([name, data === undefined ? null : sha256(data)]);
-  }
-  const digest = sha256(JSON.stringify(digests));
+  const compose = composeNames.map(name => fileBytes(path.join(set, name))?.toString('utf8') ?? '');
+  const digest = digestSet(set);
   return { applied: path.basename(set), digest, files, env: trackEnvironment(env, compose), values: trackedValues(config, inputs), security: security.status, reason: security.reason };
 }
 
@@ -355,12 +383,6 @@ function pendingNote(project: string, changed: string[], candidate: string, refu
   });
 }
 
-async function ask(question: string): Promise<string> {
-  const terminal = createInterface({ input: process.stdin, output: process.stdout });
-  try { return await terminal.question(question); }
-  finally { terminal.close(); }
-}
-
 export async function approveProject(project: string, options: ApprovalOptions = {}): Promise<ApprovalResult> {
   project = fs.realpathSync(project);
   const report = (message: string) => (options.report ?? console.log)(visible(message));
@@ -375,7 +397,7 @@ export async function approveProject(project: string, options: ApprovalOptions =
   const lock = path.join(store, 'approval.lock');
   if (!acquireLockWithWait(lock, options.waitMs ?? 3000)) {
     report('[hermit] Another Docker lifecycle command or hermitd approve is checking ' + project + '.');
-    return { code: 1 };
+    return { code: 1, reason: 'lock_busy' };
   }
 
   let candidate: string | undefined;
@@ -388,16 +410,21 @@ export async function approveProject(project: string, options: ApprovalOptions =
       approvedNote(project, previous.applied, security, reason);
       return { code: 0, applied: path.join(store, previous.applied), unchanged: true };
     }
+    if (previous && !Object.hasOwn(previous.files, entrypoint)) {
+      const file = path.join(store, previous.applied, entrypoint);
+      const data = linkText(file) ?? fileBytes(file);
+      if (data !== undefined) previous.files[entrypoint] = sha256(data);
+    }
     const files = previous ? changedKeys(previous.files, next.files) : Object.keys(next.files);
     const env = previous ? changedKeys(previous.env, next.env) : Object.keys(next.env);
     const values = previous ? changedKeys(previous.values, next.values) : Object.keys(next.values).filter(key => next.values[key] !== undefined);
     const names = [...files, ...env.map(key => '.env ' + key), ...values];
     if (previous && names.length) {
-      const prompt = options.prompt ?? (process.stdin.isTTY && process.stdout.isTTY ? ask : undefined);
+      const prompt = options.prompt ?? (process.stdin.isTTY && process.stdout.isTTY ? askTerminal : undefined);
       if (!prompt) {
         report('Changed: ' + names.join(', ') + '. Run hermitd approve in a terminal.');
         pendingNote(project, names, next.digest, false);
-        return { code: 1 };
+        return { code: 1, reason: 'no_tty' };
       }
       const oldSet = path.join(store, previous.applied);
       // A changed security value changes the rendered rules and overlay, which are not tracked by bytes.
@@ -406,11 +433,12 @@ export async function approveProject(project: string, options: ApprovalOptions =
       showFiles([...files, ...rules], oldSet, candidate, report);
       for (const key of values) report(key + ': ' + (JSON.stringify(previous.values[key]) ?? '(unset)') + ' -> ' + (JSON.stringify(next.values[key]) ?? '(unset)'));
       for (const key of env) report('.env ' + key + ' changed');
-      const answer = await prompt('Apply these changes? [y/N] ');
-      if (answer.trim().toLowerCase() !== 'y') {
+      const answer = await askWithTimeout(signal => prompt('Apply these changes? [y/N] ', signal),
+        options.timeoutMs ?? UPDATE_PROMPT_TIMEOUT_MS);
+      if (answer?.trim().toLowerCase() !== 'y') {
         report('Nothing was applied. Last approved copies: ' + oldSet);
         pendingNote(project, names, next.digest, true);
-        return { code: 1 };
+        return { code: 1, reason: answer === undefined ? 'timeout' : 'declined' };
       }
     }
 

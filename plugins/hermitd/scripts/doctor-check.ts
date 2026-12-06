@@ -7,6 +7,7 @@ import { readAccess } from './channel-access';
 // Fail-open: a failing check records "fail" in its own entry; the orchestrator
 // never crashes and the process always exits 0.
 
+import { writeFileAtomic } from './lib/md-write';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -27,6 +28,7 @@ import { overlayHooks } from './lib/settings/overlay-hooks';
 import { getEnabledChannels, isDict } from './lib/channel-config';
 import { APPLY_APPROVED, deploymentState, readApprovalNote } from './lib/approval';
 import { expectedAllowlist } from './render-security-overlay';
+import { current as currentUpgrade, stalled as upgradeAttemptStalled } from './lib/upgrade-attempt';
 import { browserDeployment, browserEnabled, browserHostPlatform, browserHostPrerequisite, browserImageProbe, browserRuntimeMode, type BrowserPrerequisiteOptions } from './lib/browser-runtime';
 import { readiness, type ReadinessOptions } from './lib/transcription';
 import { isContainer, managedFloorApplies, MANAGED_SECURITY_SETTINGS } from './lib/container';
@@ -269,10 +271,8 @@ function checkStateFiles(p: DoctorPaths = PATHS, repair = true) {
           const mode = fs.statSync(file).mode & 0o777;
           fs.copyFileSync(file, `${file}.bak`);
           fs.chmodSync(`${file}.bak`, mode);
-          const tmp = `${file}.${process.pid}.tmp`;
           // Bytes, not text: a torn multi-byte character in the unterminated last line must survive as is.
-          fs.writeFileSync(tmp, fs.readFileSync(file).filter(b => b !== 0), { mode });
-          fs.renameSync(tmp, file);
+          writeFileAtomic(file, fs.readFileSync(file).filter(b => b !== 0), mode);
         } catch (e: any) {
           failed.push(`${name} (${e?.code ?? e?.message ?? 'error'})`);
         }
@@ -548,6 +548,13 @@ function checkVersionCurrency(p: DoctorPaths = PATHS) {
     const markerState = updateMarkerState(p.stateDir);
     const versions = `installed ${installedVersion}, applied stamp ${stamp}; update marker ${markerState}`;
     const row = { id: 'version-currency', installed_version: installedVersion };
+    const attempt = currentUpgrade(p.hermitDir);
+    if (attempt && upgradeAttemptStalled(p.hermitDir, attempt)) {
+      return {
+        ...row, status: 'warn',
+        detail: `${versions}. Upgrade ${attempt.attempt_id} is stalled. Type \`/hermitd:hermit-evolve unattended ${attempt.attempt_id}\` to resume.`,
+      };
+    }
     if (relation > 0) {
       const pending = pendingPurpose(p.hermitDir, 'upgrade');
       if (pending && upgradeStalled(pending)) {
@@ -2764,11 +2771,7 @@ function writeReport(checks: Json[], escalation?: DoctorEscalation, p: DoctorPat
   try {
     if (!fs.existsSync(stateDir)) fs.mkdirSync(stateDir, { recursive: true });
     const report = { ts: new Date().toISOString(), checks, ...(escalation ? { escalation } : {}) };
-    // PID-specific tmp so two overlapping runs can't interleave into one file
-    // (matches lib/alert-state.ts's writeAlertState).
-    const tmp = `${reportPath}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(report, null, 2) + '\n', { encoding: 'utf-8', mode: 0o600 });
-    fs.renameSync(tmp, reportPath);
+    writeFileAtomic(reportPath, JSON.stringify(report, null, 2) + '\n', 0o600);
     return report;
   } catch (e: any) {
     process.stderr.write(`[doctor-check] write failed: ${e.message}\n`);

@@ -173,8 +173,14 @@ function lockHeld(lockPath: string, staleMs: number = DEFAULT_STALE_MS): boolean
  * Stale locks (dead PID, empty/unparseable content, or mtime older than
  * staleMs) are removed and re-acquired.
  */
-function acquireLock(lockPath: string, staleMs: number = DEFAULT_STALE_MS): boolean {
-  if (tryCreate(lockPath)) return true;
+interface LockProtocol {
+  create(): boolean;
+  held(content: string, mtimeMs: number): boolean;
+}
+
+function acquireLock(lockPath: string, staleMs: number = DEFAULT_STALE_MS, protocol?: LockProtocol): boolean {
+  const create = protocol?.create ?? (() => tryCreate(lockPath));
+  if (create()) return true;
 
   let content = '';
   let mtimeMs = 0;
@@ -191,7 +197,7 @@ function acquireLock(lockPath: string, staleMs: number = DEFAULT_STALE_MS): bool
     content = fs.readFileSync(fd, 'utf-8').trim();
   } catch {
     // Vanished between create-attempt and read — retry once.
-    return tryCreate(lockPath);
+    return create();
   } finally {
     if (fd !== null) {
       try {
@@ -200,7 +206,7 @@ function acquireLock(lockPath: string, staleMs: number = DEFAULT_STALE_MS): bool
     }
   }
 
-  if (heldByOther(content, mtimeMs, staleMs)) return false; // genuinely held
+  if (protocol ? protocol.held(content, mtimeMs) : heldByOther(content, mtimeMs, staleMs)) return false;
 
   // Stale: dead holder, no/garbage PID (legacy empty flock file), expired
   // mtime, or a cross-namespace holder past CROSS_NS_HOLD_MS. Two racers that
@@ -220,7 +226,7 @@ function acquireLock(lockPath: string, staleMs: number = DEFAULT_STALE_MS): bool
     } catch {
       // Vanished — fall through to the create.
     }
-    return tryCreate(lockPath);
+    return create();
   } finally {
     try {
       fs.unlinkSync(claim);
@@ -248,10 +254,10 @@ function acquireLockWithWait(lockPath: string, waitMs: number, staleMs: number =
 }
 
 /** Release the lock if this process holds it. */
-function releaseLock(lockPath: string): void {
+function releaseLock(lockPath: string, owns: (content: string) => boolean = content => content === ownIdentity()): void {
   try {
     const content = fs.readFileSync(lockPath, 'utf-8').trim();
-    if (content === ownIdentity()) fs.unlinkSync(lockPath);
+    if (owns(content)) fs.unlinkSync(lockPath);
   } catch {}
 }
 

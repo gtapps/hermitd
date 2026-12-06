@@ -18,6 +18,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { utcISOStamp } from './time';
+import { appendEvent, join, mint, parseActor, type Attempt, type ReceiptEvent } from './upgrade-attempt';
+import { UPDATE_PROMPT_TIMEOUT_MS } from './terminal-prompt';
 
 export interface RunOptions {
   /** Where stdout goes; 'pipe' captures it. Default 'pipe'. */
@@ -64,6 +66,12 @@ export interface UpdateOutcome {
   awaitReason: string;
 }
 
+export type OfflineUpgrade = {
+  argv: string[];
+  failed(detail: string): void;
+  inputsChanged(detail: string): void;
+};
+
 export interface UpdateTarget {
   /** History `trigger` and `mode`. */
   readonly trigger: string;
@@ -103,11 +111,12 @@ export interface UpdateTarget {
    */
   preflight(floor: string, held: boolean): Promise<string | null>;
   /** Work before the restart, such as an image rebuild; the evolve-turn wait follows it. */
-  beforeBounce?(): Promise<void>;
+  beforeBounce?(coreHeld: boolean): Promise<void>;
+  finishHeldCore?(argv: string[]): Promise<boolean>;
   /** Move a held plugin's pin once the newer Claude Code is in place. */
   updateHeld?(row: PluginRow): Promise<boolean>;
   /** Restart the agent once; true when it restarted. Throw UpdateExit to end with that code. */
-  bounce(): Promise<boolean>;
+  bounce(offline?: OfflineUpgrade): Promise<boolean>;
   /** Run doctor on the agent; its exit status is not an error. */
   doctor(args: string[]): Promise<void>;
   /** Adapter fields for the history row. */
@@ -123,6 +132,7 @@ export interface UpdateOptions {
   assumeYes: boolean;
   /** Install SIGINT/SIGTERM/SIGHUP handlers and exit on interrupt (the CLI does; tests do not). */
   handleSignals?: boolean;
+  confirmationTimeoutMs?: number;
 }
 
 /** Operator terminal lines, written synchronously so they interleave with child output in order. */
@@ -274,6 +284,15 @@ function doctorResult(stateDir: string, start: number, end: number): { status: s
 
 export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Promise<number> {
   const { projectDir } = opts;
+  const dir = path.join(projectDir, '.hermit');
+  let attempt: Attempt | null = null;
+  // The booting agent can hold the upgrade lock; a missed receipt row must not abort the update.
+  const record = (event: ReceiptEvent['event'], fields: Record<string, unknown> = {}) => {
+    if (!attempt) return;
+    try { appendEvent(dir, attempt.attempt_id, event, fields); }
+    catch (error) { err(`[hermit] Warning: could not record the upgrade ${event} event: ${(error as Error).message}`); }
+  };
+  const fail = (stage: string, reason: string, detail: unknown = null) => record('failed', { stage, reason, detail });
   let markerOwned = false;
   // Before the restart an interrupt tells the operator to rerun; after it, it just exits.
   let interruptMessage = false;
@@ -288,6 +307,7 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
   pendingExit = 0;
   const onSignal = (code: number) => () => {
     if (commandsRunning > 0) { pendingExit = code; return; }
+    try { fail('update', 'interrupted', { exit_code: code }); } catch {}
     noteInterrupt();
     removeMarker();
     process.exit(code);
@@ -295,7 +315,7 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
   const onSigint = onSignal(130);
   const onSigterm = onSignal(143);
   // A closed terminal has nowhere to print; the marker still goes, as the shell's EXIT trap did.
-  const onSighup = () => { removeMarker(); process.exit(129); };
+  const onSighup = onSignal(129);
   if (opts.handleSignals) {
     process.on('SIGINT', onSigint);
     process.on('SIGTERM', onSigterm);
@@ -336,7 +356,7 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
     historyWritten = true;
     try {
       const stateDir = target.stateDir();
-      appendHistory(path.join(stateDir, 'update-history.jsonl'), row(stateDir));
+      appendHistory(path.join(stateDir, 'update-history.jsonl'), { ...row(stateDir), attempt_id: attempt?.attempt_id ?? null });
     } catch {
       err('[hermit] Warning: could not write update log');
     }
@@ -350,13 +370,35 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
     target.printPlan(rows, skipped);
 
     if (opts.dryRun) { out('[hermit] --dry-run: no changes made.'); return 0; }
-    if (target.needsPlugins && rows.length === 0) { out('[hermit] Nothing to update.'); return 0; }
-    if (!opts.assumeYes) {
-      const ans = await askLine('Continue? [y/N] ');
-      // End of input with no newline fails, as `read` under `set -e` did.
-      if (ans === null) return 1;
-      if (!/^(y|yes)$/i.test(ans.trim())) { out('[hermit] Aborted.'); return 0; }
+    if ((target.needsPlugins || target.mode === 'plugins-only') && rows.length === 0) {
+      out('[hermit] Nothing to update.');
+      return 0;
     }
+    const id = process.env.HERMIT_UPGRADE_ATTEMPT;
+    if (id) {
+      attempt = join(dir, id);
+      if (!attempt) throw new UpdateExit(1, false, 'unknown_attempt');
+    } else {
+      const actor = parseActor(process.env.HERMIT_UPGRADE_ACTOR ?? (process.stdin.isTTY ? 'operator:terminal' : 'cli'));
+      attempt = mint(dir, {
+        source: 'update', requested_by: actor ?? undefined,
+        targets: rows.map(row => ({ plugin: row.id.split('@')[0], from: row.version, to: row.version })),
+      });
+    }
+    if (!opts.assumeYes) {
+      const ans = await askLine('Continue? [y/N] ', opts.confirmationTimeoutMs ?? UPDATE_PROMPT_TIMEOUT_MS);
+      if (ans === undefined || (ans !== null && !/^(y|yes)$/i.test(ans.trim()))) {
+        record('cancelled', { reason: ans === undefined ? 'confirmation_timeout' : 'declined' });
+        out('[hermit] Aborted.');
+        return 0;
+      }
+      // End of input with no newline fails, as `read` under `set -e` did.
+      if (ans === null) {
+        record('cancelled', { reason: 'declined' });
+        return 1;
+      }
+    }
+    if (!attempt.stages.confirmed) record('stage', { stage: 'confirmed', state: 'updating' });
     if (target.markerAtStart) {
       stampMarker(true);
       interruptMessage = true;
@@ -373,6 +415,11 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
       errorsAfter = pluginErrors(listAfter, projectDir);
       // A failed or unparseable list reads as empty, which verifies nothing.
       pinsVerified = rowsAfter.length > 0;
+      if (pinsVerified) {
+        const effective = [...rowsAfter].sort((a, b) => SCOPE_RANK[b.scope] - SCOPE_RANK[a.scope]);
+        const installed = Object.fromEntries(effective.map(row => [row.id.split('@')[0], row.version]));
+        record('stage', { stage: 'pins_moved', state: 'updating', installed });
+      }
     };
 
     if (rows.length > 0) {
@@ -415,6 +462,7 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
       await applyLive();
     } else {
       target.printNotLive?.();
+      if (!anyOk && failed.size > 0) fail('pins', 'plugin_update_failed', [...failed]);
     }
 
     // Remove the update deferral before checking the resulting health.
@@ -471,11 +519,18 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
     }
 
     async function applyLive(): Promise<void> {
+      if (target.mode === 'plugins-only' || target.mode === 'cc-only') {
+        record('deploy_pending', { reason: target.mode === 'plugins-only' ? 'plugins_only' : 'cc_only', detail: null });
+      }
       if (anyOk) {
         const blocked = await target.preflight(await coreCcFloor(), held.length > 0);
         if (blocked) {
           awaitStatus = 'blocked';
           awaitReason = blocked;
+          record('blocked', {
+            reason: blocked === 'cc_below_floor' ? 'claude_code_below_floor' : 'plan_error',
+            detail: blocked,
+          });
           return;
         }
       }
@@ -486,23 +541,65 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
         out("[hermit] Run from the resident's own session: the restart waits until this turn ends and the agent is quiet.");
         const r = await run(['.hermit/bin/hermitd-run', 'request-restart', '.hermit', '--when-quiet']);
         restartRequested = r.out.includes('"status":"requested"');
-        if (restartRequested) out('[hermit] A restart follows once the agent is quiet; hermit-evolve runs at boot.');
-        else err('[hermit] Warning: the restart was not requested; restart the agent when it is idle.');
+        if (restartRequested) {
+          record('stage', { stage: 'restarting', state: 'restarting' });
+          out('[hermit] A restart follows once the agent is quiet; hermit-evolve runs at boot.');
+        } else {
+          fail('restart', 'restart_request_failed');
+          err('[hermit] Warning: the restart was not requested; restart the agent when it is idle.');
+        }
         return;
       }
 
+      const preBuild = !!target.beforeBounce && target.mode !== 'cc-only' && target.mode !== 'plugins-only' && !held.length;
+      if (preBuild) {
+        if (!await awaitUpgrade()) return;
+        const install = coreInstallPath(listAfter, projectDir);
+        if (install && attempt) {
+          const pass = await run(['bun', `${install}/scripts/upgrade-run.ts`, '--attempt', attempt.attempt_id, '--context', 'pre-build']);
+          if (pass.code !== 0) throw new UpdateExit(pass.code, false, 'pre_build_failed');
+        }
+      }
+      const coreHeld = held.some(row => row.id.startsWith('hermitd@'));
+      let offlineAllowed = true;
       if (target.beforeBounce) {
-        await target.beforeBounce();
-        if (held.length > 0 && target.updateHeld) await updateHeld(target.updateHeld.bind(target));
+        await target.beforeBounce(coreHeld);
+        if (held.length > 0 && target.updateHeld) {
+          const coreBefore = coreVersion(rowsAfter);
+          await updateHeld(target.updateHeld.bind(target));
+          if (coreHeld) {
+            const install = coreInstallPath(listAfter, projectDir);
+            if (!install || !coreVersion(rowsAfter) || coreVersion(rowsAfter) === coreBefore) {
+              offlineAllowed = false;
+              record('deploy_pending', { reason: 'core_held', detail: 'The core pin did not move on the rebuilt image' });
+            } else if (target.finishHeldCore && attempt) {
+              const approved = await target.finishHeldCore(['bun', `${install}/scripts/upgrade-run.ts`, '--attempt', attempt.attempt_id, '--context', 'pre-build']);
+              if (!approved) {
+                record('blocked', { reason: 'approval_required', detail: 'Using the first image and its approved inputs' });
+                record('deploy_pending', { reason: 'approval_required', detail: null });
+              }
+            }
+          }
+        }
       }
       // A hermit-evolve turn still running, typed or left from an earlier upgrade, ends first.
-      if (!await awaitUpgrade()) return;
+      if (!preBuild && !await awaitUpgrade()) return;
       await awaitQuiet();
       // The marker defers the agent's own restarts during the update; the boot after this one runs evolve.
       removeMarker();
       markerOwned = false;
       interruptMessage = false;
-      restarted = await target.bounce();
+      const install = coreInstallPath(listAfter, projectDir);
+      const offline: OfflineUpgrade | undefined = offlineAllowed && attempt && install && target.mode !== 'cc-only' && target.mode !== 'plugins-only' ? {
+        argv: ['bun', `${install}/scripts/upgrade-run.ts`, '--attempt', attempt.attempt_id, '--context', 'offline'],
+        failed: detail => fail('offline', 'offline_upgrade_failed', { detail }),
+        inputsChanged: detail => record('deploy_pending', { reason: 'inputs_changed_after_build', detail }),
+      } : undefined;
+      restarted = await target.bounce(offline);
+      if (restarted) record('stage', { stage: 'restarted', state: 'restarting' });
+      else fail('restart', 'restart_failed');
+      // No plugin moved, so no evolve runs at boot to close the attempt.
+      if (restarted && target.mode === 'cc-only') record('no_work', { reason: 'cc_only' });
     }
 
     // The rebuilt image's Claude Code meets the held plugins' ranges, so their pins move now.
@@ -541,6 +638,7 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
         err(`[hermit] Update wait timed out: ${reply.reason}; rerun \`hermitd update\`.`);
         awaitStatus = 'timeout';
         awaitReason = reply.reason;
+        fail('await_upgrade', reply.reason);
         return false;
       }
       err('[hermit] Note: await-upgrade unavailable or invalid output; proceeding without its guard.');
@@ -555,14 +653,19 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
       if (reply.status === 'timeout') out(`[hermit] The agent is still busy (${reply.reason}); restarting now, and the conversation resumes.`);
     }
   } catch (e) {
-    if (!(e instanceof UpdateExit)) throw e;
+    if (!(e instanceof UpdateExit)) {
+      try { fail('update', 'unexpected_failure', (e as Error).message); } catch {}
+      throw e;
+    }
     if (e.interrupted) noteInterrupt();
+    const reason = e.reason ?? (e.interrupted ? 'interrupted' : 'update_stopped');
+    if (reason === 'approval_failed') record('blocked', { reason: 'approval_required', detail: reason });
+    else fail('update', reason, { exit_code: e.code });
     // A stop after a plugin update ran still leaves a row. It records only what this run saw and
     // starts no subprocess, which could stop again or reach a container that is down. A stop inside
     // the plugin loop lists every plugin as unchanged, with pins_verified false. Not covered:
     // a --cc-only build failure (no plugin update ran) and a signal exit outside a command.
     if (anyOk) {
-      const reason = e.reason ?? (e.interrupted ? 'interrupted' : null);
       writeHistory(() => ({
         doctor: { status: 'skipped', reason: 'stopped' },
         ts: utcISOStamp(),
@@ -571,7 +674,7 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
         plugins: pluginOutcomes(rows, rowsAfter, failed, errorsAfter),
         pins_verified: pinsVerified,
         restarted,
-        await: { status: 'stopped', reason },
+        await: { status: 'stopped', reason: e.reason ?? (e.interrupted ? 'interrupted' : null) },
       }));
     }
     removeMarker();
@@ -590,12 +693,13 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
  * a terminal, as `read -p` does, and the read leaves the event loop free so Ctrl-C at the
  * prompt reaches the SIGINT handler.
  */
-async function askLine(prompt: string): Promise<string | null> {
+async function askLine(prompt: string, timeoutMs: number): Promise<string | null | undefined> {
   if (process.stdin.isTTY) fs.writeSync(2, prompt);
   const stdin = process.stdin;
   return new Promise(resolve => {
     let buf = '';
-    const done = (line: string | null) => {
+    const done = (line: string | null | undefined) => {
+      clearTimeout(timer);
       stdin.off('data', onData);
       stdin.off('end', onEnd);
       stdin.off('error', onEnd);
@@ -608,6 +712,7 @@ async function askLine(prompt: string): Promise<string | null> {
       if (i >= 0) done(buf.slice(0, i));
     };
     const onEnd = () => done(null);
+    const timer = setTimeout(() => done(undefined), timeoutMs);
     stdin.on('data', onData);
     stdin.on('end', onEnd);
     stdin.on('error', onEnd);

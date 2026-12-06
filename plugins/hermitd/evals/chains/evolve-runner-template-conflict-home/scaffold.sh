@@ -23,10 +23,6 @@ cat > .hermit/config.json <<HERMIT_CONFIG
 HERMIT_CONFIG
 mkdir -p "spec/plugin/skills/hermit-evolve"
 cp "$here/../../../skills/hermit-evolve/reference.md" "spec/plugin/skills/hermit-evolve/reference.md"
-mkdir -p "spec/plugin/state-templates"
-cp "$here/../../../state-templates/TASKS.md.template" "spec/plugin/state-templates/TASKS.md.template"
-mkdir -p ".hermit/templates"
-cp "$here/../../../state-templates/TASKS.md.template" ".hermit/templates/TASKS.md.template.new"
 mkdir -p ".hermit"
 cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
 # Operator
@@ -34,17 +30,14 @@ cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
 Runs a small online tea shop alone. Prefers short messages.
 HERMIT_FIXTURE
 mkdir -p ".hermit/templates"
-cat > '.hermit/templates/TASKS.md.template' <<'HERMIT_FIXTURE'
-# Proposal: {{title}}
+cat > '.hermit/templates/PROPOSAL.md.template' <<'HERMIT_FIXTURE'
+# Proposal template
 
-## Problem
-{{problem}}
-
-## What I would change
-{{solution}}
-
-## House rule
-Never touch the door locks.
+Keep the shop policy.
+HERMIT_FIXTURE
+mkdir -p ".hermit/templates"
+cat > '.hermit/templates/PROPOSAL.md.template.new' <<'HERMIT_FIXTURE'
+# Upstream proposal template
 HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'

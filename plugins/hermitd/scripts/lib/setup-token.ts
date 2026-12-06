@@ -23,6 +23,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import { writeFileAtomic } from './md-write';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -152,12 +153,8 @@ export function installToken(hermitDir: string, configDir: string, token: string
 
   fs.mkdirSync(configDir, { recursive: true });
   const dest = tokenFilePath(configDir);
-  const tmp = `${dest}.tmp`;
-  // Create with 0600 up front rather than write-then-chmod, so the secret is
-  // never briefly world-readable.
-  fs.writeFileSync(tmp, `${value}\n`, { mode: 0o600 });
-  fs.chmodSync(tmp, 0o600);
-  fs.renameSync(tmp, dest);
+  // Create with 0600 and enforce it when reusing the temporary file.
+  writeFileAtomic(dest, `${value}\n`, 0o600, { temporary: `${dest}.tmp`, enforceMode: true });
 
   const now = new Date();
   const record: TokenRecord = {
@@ -166,8 +163,7 @@ export function installToken(hermitDir: string, configDir: string, token: string
   };
   fs.mkdirSync(path.join(hermitDir, 'state'), { recursive: true });
   const recPath = tokenRecordPath(hermitDir);
-  fs.writeFileSync(`${recPath}.tmp`, JSON.stringify(record, null, 2) + '\n');
-  fs.renameSync(`${recPath}.tmp`, recPath);
+  writeFileAtomic(recPath, JSON.stringify(record, null, 2) + '\n', undefined, { temporary: `${recPath}.tmp` });
 
   return record;
 }

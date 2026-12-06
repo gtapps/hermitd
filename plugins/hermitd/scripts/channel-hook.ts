@@ -5,6 +5,8 @@ import { safe } from './lib/sanitize';
 import { hermitDir, transcriptPath, readTurn } from './lib/cc-compat';
 import { readConfigRaw } from './lib/config-read';
 import { auditConfigChange } from './lib/config-audit';
+import { withConfigLock } from './lib/config-write';
+import { writeFileAtomic } from './lib/md-write';
 import { parseChannelEnvelope } from './lib/channel-envelope';
 import { logMessage, isLoggingEnabled } from './lib/channel-log';
 import { ensureLedgerFile } from './lib/append-jsonl';
@@ -43,9 +45,17 @@ function readConfig(): Json | null {
   return readConfigRaw(HERMIT_DIR);
 }
 
-function writeConfig(config: Json, before: Json): void {
-  fs.writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2) + '\n');
-  auditConfigChange(HERMIT_DIR, before, config, 'channel-hook');
+function seedHome(event: Json, toolName: string, input: Json): void {
+  withConfigLock(HERMIT_DIR, () => {
+    const config = readConfig();
+    const channelKey = replyToolChannel(toolName, config);
+    if (!channelKey || !config?.channels?.[channelKey]) return;
+    const chatId = input[config.channels[channelKey].attributes?.chat_id ?? 'chat_id'];
+    const before = structuredClone(config);
+    if (!seedDefaultChatId(config, channelKey, chatId, isEligibleInboundReply(event, channelKey, chatId, config))) return;
+    writeFileAtomic(CONFIG_PATH, JSON.stringify(config, null, 2) + '\n');
+    auditConfigChange(HERMIT_DIR, before, config, 'channel-hook');
+  });
 }
 
 export function seedDefaultChatId(config: Json, channelKey: string, chatId: Json, isInboundReply: boolean): boolean {
@@ -171,12 +181,7 @@ function main() {
       if (!config || !config.channels || !config.channels[channelKey]) return;
 
       const home = config.channels[channelKey].default_chat_id;
-      if (home == null || home === '') {
-        // Snapshot before seeding so the audit attributes the home to this hook.
-        const configBefore = structuredClone(config);
-        const isInboundReply = isEligibleInboundReply(event, channelKey, chatId, config);
-        if (seedDefaultChatId(config, channelKey, chatId, isInboundReply)) writeConfig(config, configBefore);
-      }
+      if (home == null || home === '') seedHome(event, toolName, input);
 
       const ts = new Date().toISOString();
       updateLastReplyAt(channelKey, ts);

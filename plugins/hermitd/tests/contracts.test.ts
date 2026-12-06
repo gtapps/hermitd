@@ -1726,7 +1726,7 @@ describe('gate-agent memory contract', () => {
 // ============================================================
 // hermit-evolve delegation contract (TestEvolveRunnerRoutingContract)
 //
-// hermit-evolve delegates steps 0–9 to the evolve-runner subagent. Guards
+// hermit-evolve delegates steps 1–9 to the evolve-runner subagent. Guards
 // against: the agent reference losing its namespace (bare names fail with
 // "Agent type not found") and evolve-runner gaining tools it must not have (Agent →
 // recursion; web/channel → the subagent must not notify, step 10 owns that).
@@ -1761,18 +1761,21 @@ describe('hermit-evolve delegation contract', () => {
     expect(agentFrontmatter('evolve-runner')).not.toContain('memory:');
   });
 
-  test('report contract is identical in evolve-runner.md and SKILL.md', () => {
-    // The report format is duplicated: the agent emits it, step 10 parses it.
-    // Drift between the two copies would desync producer and consumer.
-    const block = (text: string) => extractBlock(text, 'Upgrade: vOLD -> vNEW', '--- end ---');
+  test('runner writes receipt events and Step 10 reads the summary', () => {
     const agent = read(path.join(AGENTS, 'evolve-runner.md'));
-    expect(block(agent)).toBe(block(skill));
+    for (const verb of ['note', 'defer', 'finding']) expect(agent).toContain(`upgrade-attempt ${verb}`);
+    expect(agent).toContain('Upgrade receipt: <attempt_id>');
+    expect(skill).toContain('upgrade-attempt summary <id> --json');
+    expect(skill).toContain('runner_agent_id');
+    expect(skill).toContain('upgrade-attempt event <id> reported');
+    expect(skill).toContain('request-restart --when-quiet --expect hermitd=<target-version>');
+    expect(skill).toContain('"fallback":"findings"');
+    expect(skill).not.toContain('lost-report.md');
   });
 
-  test('evolve-runner retains leftover check command and sibling-only step', () => {
+  test('evolve-runner retains leftover check command', () => {
     const agent = read(path.join(AGENTS, 'evolve-runner.md'));
     expect(agent).toContain('- `leftover-check`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/evolve-plan.ts .hermit leftover-check`');
-    expect(agent).toContain('Steps 3, 4, 7, 7b, 8, 9');
   });
 
   test('leftover check runs between sibling upgrades and permission sync', () => {
@@ -1781,7 +1784,7 @@ describe('hermit-evolve delegation contract', () => {
     expect(headings).toEqual(['7', '7b', '8']);
   });
 
-  test('evolve-runner reads reference.md, not SKILL.md, for steps 0-9', () => {
+  test('evolve-runner reads reference.md, not SKILL.md, for steps 1-9', () => {
     // Unlike the generic skill-eval-runner dispatchers (reflect/brief/weekly-review),
     // evolve-runner is a dedicated agent that hard-codes the file it reads — so this
     // guards the one place a stale "Read .../SKILL.md" instruction would silently
@@ -3541,6 +3544,20 @@ describe('proposal lifecycle: no tool-mediated state writes', () => {
 // already drifted (15 of the canonical entries) and instructed a Write rule the
 // writer strips; removals live in the script's sealed HERMIT_OBSOLETE registry.
 describe('hermit-evolve permission delegation contract', () => {
+  test('upgrade grants name the allowed subcommands and leave restore behind the native ask', () => {
+    const source = read(path.join(PLUGIN_ROOT, 'scripts/apply-settings.ts'));
+    const prefix = 'Bash(.hermit/bin/hermitd-run ';
+    for (const verb of ['mint', 'event', 'note', 'defer', 'finding', 'show', 'summary', 'verdict']) {
+      expect(source).toContain(`${prefix}upgrade-attempt ${verb} *)`);
+    }
+    for (const verb of ['run', 'next', 'record', 'resume', 'status']) {
+      expect(source).toContain(`${prefix}evolve-steps ${verb} *)`);
+    }
+    expect(source).toContain(`${prefix}upgrade-run --attempt *)`);
+    expect(source).toContain(`${prefix}state-tmp-sweep .hermit --check)`);
+    expect(source).not.toMatch(/upgrade-attempt (?:restore|\*)|upgrade-attempt\.ts\*/);
+    expect(read(path.join(PLUGIN_ROOT, 'scripts/settings-gate.ts'))).toContain("ask('Restore operator files from the upgrade snapshot')");
+  });
   const evolveRef = fs.readFileSync(path.join(SKILLS, 'hermit-evolve', 'reference.md'), 'utf-8');
   const step8 = evolveRef.slice(
     evolveRef.indexOf('### 8. Ensure plugin permissions'),

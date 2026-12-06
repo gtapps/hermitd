@@ -17,6 +17,7 @@
  */
 
 import crypto from 'node:crypto';
+import { writeFileAtomic } from './lib/md-write';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readCostIndex, costIndexPath } from './lib/cost-log';
@@ -55,9 +56,7 @@ function readJson(p: string): Json | null {
 
 function writeJsonAtomic(p: string, data: Json): void {
   fs.mkdirSync(path.dirname(p), { recursive: true });
-  const tmp = `${p}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf-8');
-  fs.renameSync(tmp, p);
+  writeFileAtomic(p, JSON.stringify(data, null, 2) + '\n');
 }
 
 function ageSecs(ts: string | null | undefined, ref: Date): number | null {

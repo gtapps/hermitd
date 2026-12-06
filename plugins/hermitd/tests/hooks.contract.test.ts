@@ -1507,7 +1507,7 @@ describe('doctor-check', () => {
     expect(names.sort()).toEqual([
       'skill-guard', 'skill-lint', 'dream-fence', 'mcp-auth-gate', 'mcp-auth-gate',
       'elicitation-gate', 'elicitation-gate', 'elicitation-gate', 'elicitation-gate', 'elicitation-gate',
-      'cache-edit-guard', 'settings-gate', 'artifact-backend-guard', 'channel-hook',
+      'cache-edit-guard', 'settings-gate', 'evolve-handback-gate', 'artifact-backend-guard', 'channel-hook',
       'channel-responder-invoked', 'permission-gate', 'model-switch-gate',
       'validate-config', 'generate-summary', 'usage-track', 'user-prompt-pipeline',
       'startup-context', 'stop-pipeline', 'stop-failure-stamp', 'subagent-cost', 'precompact-stamp',

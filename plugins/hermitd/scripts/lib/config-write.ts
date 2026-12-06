@@ -2,33 +2,50 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { validate } from '../validate-config';
 import { auditConfigChange } from './config-audit';
+import { acquireLockWithWait, releaseLock } from './lockfile';
+import { writeFileAtomic } from './md-write';
 
-export function persistConfig({ hermitDir, before, after, actor, priorErrors }: {
-  hermitDir: string;
-  before: any;
-  after: any;
-  actor: string;
-  priorErrors?: string[];
-}): { newErrors: string[]; keptErrors: string[]; newWarnings: string[] } {
-  const prior = before === undefined ? { errors: [], warnings: [] } : validate(before);
-  const acceptedErrors = priorErrors ?? prior.errors;
-  const report = validate(after);
-  const result = {
-    newErrors: report.errors.filter(e => !acceptedErrors.includes(e)),
-    keptErrors: report.errors.filter(e => acceptedErrors.includes(e)),
-    newWarnings: report.warnings.filter(w => !prior.warnings.includes(w)),
-  };
-  if (result.newErrors.length > 0) return result;
-  const file = path.join(hermitDir, 'config.json');
+export function withConfigLock<T>(hermitDir: string, operation: () => T): T {
+  const lock = path.join(hermitDir, 'config.json.lock');
   fs.mkdirSync(hermitDir, { recursive: true });
-  const tmp = file + '.tmp';
-  try {
-    fs.writeFileSync(tmp, JSON.stringify(after, null, 2) + '\n', 'utf8');
-    fs.renameSync(tmp, file);
-  } catch (error) {
-    try { fs.unlinkSync(tmp); } catch {}
-    throw error;
-  }
-  auditConfigChange(hermitDir, before, after, actor);
-  return result;
+  if (!acquireLockWithWait(lock, 5000)) throw new Error('config_locked');
+  try { return operation(); }
+  finally { releaseLock(lock); }
+}
+
+export function persistConfig({ hermitDir, actor, mutate, allowEmpty = false }: {
+  hermitDir: string;
+  actor: string;
+  mutate: (config: any, exists: boolean) => { after: any; actor?: string; priorErrors?: string[] } | null;
+  allowEmpty?: boolean;
+}): { newErrors: string[]; keptErrors: string[]; newWarnings: string[] } {
+  return withConfigLock(hermitDir, () => {
+    const file = path.join(hermitDir, 'config.json');
+    let raw: string | undefined;
+    try { raw = fs.readFileSync(file, 'utf8'); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+    let before;
+    if (raw !== undefined) {
+      if (!raw.trim() && !allowEmpty) throw new Error(`config_empty:${file}`);
+      try { before = raw.trim() ? JSON.parse(raw) : {}; }
+      catch (error) { throw new Error(`config_json_invalid:${(error as Error).message}`); }
+    }
+
+    const mutation = mutate(structuredClone(before), raw !== undefined);
+    if (!mutation) return { newErrors: [], keptErrors: [], newWarnings: [] };
+    const prior = before === undefined ? { errors: [], warnings: [] } : validate(before);
+    const acceptedErrors = mutation.priorErrors ?? prior.errors;
+    const report = validate(mutation.after);
+    const result = {
+      newErrors: report.errors.filter(e => !acceptedErrors.includes(e)),
+      keptErrors: report.errors.filter(e => acceptedErrors.includes(e)),
+      newWarnings: report.warnings.filter(w => !prior.warnings.includes(w)),
+    };
+    if (result.newErrors.length > 0) return result;
+    writeFileAtomic(file, JSON.stringify(mutation.after, null, 2) + '\n');
+    auditConfigChange(hermitDir, before, mutation.after, mutation.actor ?? actor);
+    return result;
+  });
 }

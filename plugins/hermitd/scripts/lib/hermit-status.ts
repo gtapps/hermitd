@@ -8,6 +8,8 @@ import { findResident, residentInOtherPidNamespace } from './session-registry';
 import { readConfigRaw } from './config-read';
 import { isDockerProject } from './host-registry';
 import { deploymentState } from './approval';
+import { isContainer } from './container';
+import { current, isTerminal, loadedUpgradeVersion, readReceipt, stalled } from './upgrade-attempt';
 
 export type Transport = 'up' | 'down' | 'unknown';
 export function inspect(command: string, args: string[], cwd: string) {
@@ -47,6 +49,10 @@ export function projectStatus(project: string, docker = isDockerProject(project)
   const records = readTasks(dir);
   const transport = docker ? dockerTransport(project, docker) : runtime.runtime_mode === 'interactive'
     ? interactiveTransport(runtime) : tmuxTransport(project, runtime.tmux_session);
+  const applied = typeof config._hermit_versions?.hermitd === 'string' ? config._hermit_versions.hermitd : null;
+  const attempt = current(dir);
+  const events = attempt ? readReceipt(dir, attempt.attempt_id) : [];
+  const openTasks = new Set(records.filter(record => record.status === 'open').map(record => record.id));
   return {
     project_dir: project, name: path.basename(project), agent_name: config.agent_name ?? path.basename(project),
     runtime: runtime.runtime_mode ?? (docker ? 'docker' : 'tmux'), transport,
@@ -58,7 +64,24 @@ export function projectStatus(project: string, docker = isDockerProject(project)
     // As the host's last lifecycle check left the inputs; read with transport for liveness.
     docker_inputs: docker ? deploymentState(project) : null,
     // The core version hatch or the last evolve recorded, not proof that an upgrade finished.
-    evolve_stamp: typeof config._hermit_versions?.hermitd === 'string' ? config._hermit_versions.hermitd : null,
+    evolve_stamp: applied,
+    upgrade: attempt ? {
+      attempt_id: attempt.attempt_id,
+      state: attempt.state,
+      stage: attempt.stage,
+      stalled: stalled(dir, attempt),
+      terminal: isTerminal(attempt),
+      requested_by: attempt.requested_by,
+      installed: attempt.installed.hermitd ?? null,
+      loaded: docker && !isContainer() ? null : loadedUpgradeVersion(dir),
+      applied,
+      open_decisions: events.filter(event => event.event === 'deferred' &&
+        typeof event.task_id === 'string' && openTasks.has(event.task_id)).length,
+      runner_end: attempt.runner_end,
+      last_event: events.at(-1)?.event ?? null,
+      started_at: attempt.created_at,
+      updated_at: attempt.updated_at,
+    } : null,
   };
 }
 export function renderStatus(rows: Record<string, unknown>[], json = false): string {

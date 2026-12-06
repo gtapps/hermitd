@@ -4,6 +4,7 @@
  * callers run from the project root, like the Python originals did.
  */
 
+import { writeFileAtomic } from './md-write';
 import fs from 'node:fs';
 import path from 'node:path';
 import { localISOStamp } from './time';
@@ -39,9 +40,9 @@ function writeRuntimeJson(data: Json, stateDir?: string): void {
   const dir = stateDir ?? STATE_DIR;
   fs.mkdirSync(dir, { recursive: true });
   data.updated_at = localISOStamp();
-  const tmp = runtimeTmpPath(dir);
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n');
-  fs.renameSync(tmp, path.join(dir, 'runtime.json'));
+  writeFileAtomic(path.join(dir, 'runtime.json'), JSON.stringify(data, null, 2) + '\n', undefined, {
+    temporary: runtimeTmpPath(dir),
+  });
 }
 
 /** Read state/runtime.json; null when missing or invalid. Pass an absolute

@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { appliedSet, approvalStore, approveProject, contextsName, deploymentState, markApprovalNote, unannouncedCandidate } from '../scripts/lib/approval';
+import { appliedSet, approvalStore, approveProject, contextsName, deploymentState, liveInputsMatch, markApprovalNote, readApprovalNote, unannouncedCandidate } from '../scripts/lib/approval';
 import { freshDirFactory } from './helpers/workdir';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-approval-');
@@ -50,11 +50,11 @@ test('without a terminal a changed file is named and the applied set stays uncha
   const before = fs.readFileSync(record);
   f.write('docker-compose.override.yml', 'services: {hermit: {privileged: true}}\n');
   f.messages.length = 0;
-  expect(await f.approve()).toEqual({ code: 1 });
+  expect(await f.approve()).toEqual({ code: 1, reason: 'no_tty' });
   expect(f.messages.join('\n')).toContain('docker-compose.override.yml');
   expect(f.messages.join('\n')).toContain('Run hermitd approve in a terminal');
   f.messages.length = 0;
-  expect(await f.approve(() => 'n')).toEqual({ code: 1 });
+  expect(await f.approve(() => 'n')).toEqual({ code: 1, reason: 'declined' });
   expect(f.messages.join('\n')).toContain('+services:');
   expect(f.messages.at(-1)).toContain(first);
   expect(appliedSet(f.project, f.configRoot)).toBe(first);
@@ -75,7 +75,7 @@ test('terminal approval freezes the reviewed bytes and the next unchanged invoca
   expect(fs.readFileSync(path.join(result.applied!, 'docker-compose.override.yml'), 'utf8')).toBe(override);
   f.write('docker-compose.override.yml', override);
   f.messages.length = 0;
-  expect(await f.approve()).toEqual({ ...result, unchanged: true });
+  expect(await f.approve()).toEqual({ code: 0, applied: result.applied, unchanged: true });
   expect(f.messages).toEqual([]);
 });
 
@@ -310,7 +310,7 @@ describe('netguard rendered in the approved copy', () => {
     expect(f.messages).toEqual([]);
     expect(fs.readFileSync(path.join(quiet.applied!, 'docker-compose.security.yml'), 'utf8')).not.toContain('privileged');
     f.write('.hermit/docker/dnsmasq.hermit-local.conf', 'address=/nas.lan/192.168.1.9\n');
-    expect(await f.approve()).toEqual({ code: 1 });
+    expect(await f.approve()).toEqual({ code: 1, reason: 'no_tty' });
     expect(f.messages.join('\n')).toContain('.hermit/docker/dnsmasq.hermit-local.conf');
     const applied = (await f.approve(() => 'y')).applied!;
     expect(fs.readFileSync(path.join(applied, '.hermit/docker/dnsmasq.allowlist'), 'utf8')).toContain('address=/nas.lan/192.168.1.9');
@@ -331,4 +331,64 @@ describe('netguard rendered in the approved copy', () => {
     const record = JSON.parse(fs.readFileSync(path.join(f.store, 'record.json'), 'utf8'));
     expect(Object.keys(record.files)).toContain('docker-compose.security.yml');
   });
+});
+
+test('approval timeout aborts the prompt, removes its candidate and records a refusal', async () => {
+  const f = fixture();
+  fs.mkdirSync(path.join(f.project, '.hermit', 'state'));
+  const baseline = (await f.approve()).applied!;
+  f.write('docker-entrypoint.hermit.sh', 'new entrypoint\n');
+  let promptSignal: AbortSignal | undefined;
+  const result = await approveProject(f.project, {
+    configRoot: f.configRoot,
+    timeoutMs: 10,
+    report: message => f.messages.push(message),
+    prompt: (_question, signal) => {
+      promptSignal = signal;
+      return new Promise<string>(() => {});
+    },
+  });
+  expect(result).toEqual({ code: 1, reason: 'timeout' });
+  expect(promptSignal?.aborted).toBe(true);
+  expect(readApprovalNote(f.project)).toMatchObject({
+    status: 'pending', notified: true, changed: ['docker-entrypoint.hermit.sh'],
+  });
+  expect(appliedSet(f.project, f.configRoot)).toBe(baseline);
+  expect(fs.readdirSync(f.store).sort()).toEqual(['record.json', path.basename(baseline)].sort());
+});
+
+test('entrypoint-only changes prompt and show the reviewed bytes', async () => {
+  const f = fixture();
+  await f.approve();
+  f.messages.length = 0;
+  f.write('docker-entrypoint.hermit.sh', 'updated entrypoint\n');
+  let asked = false;
+  const result = await f.approve(() => {
+    asked = true;
+    expect(f.messages.join('\n')).toContain('+updated entrypoint');
+    return 'y';
+  });
+  expect(asked).toBe(true);
+  expect(fs.readFileSync(path.join(result.applied!, 'docker-entrypoint.hermit.sh'), 'utf8')).toBe('updated entrypoint\n');
+});
+
+test('a legacy approval without an entrypoint hash uses the frozen entrypoint bytes', async () => {
+  const f = fixture();
+  await f.approve();
+  const file = path.join(f.store, 'record.json');
+  const record = JSON.parse(fs.readFileSync(file, 'utf8'));
+  delete record.files['docker-entrypoint.hermit.sh'];
+  fs.writeFileSync(file, JSON.stringify(record));
+  f.write('.env', 'UNREFERENCED=changed\n');
+  expect((await f.approve(() => { throw new Error('unexpected approval prompt'); })).code).toBe(0);
+});
+
+test('live build inputs ignore a config change outside the tracked Docker values', async () => {
+  const f = fixture(true);
+  const result = await f.approve();
+  expect(result.code).toBe(0);
+  f.write('.hermit/config.json', JSON.stringify({ channels: {}, docker: { packages: [] }, _hermit_versions: { hermitd: '9.9.9' } }));
+  expect(liveInputsMatch(f.project, result.applied!)).toBe(true);
+  f.write('.hermit/config.json', JSON.stringify({ channels: {}, docker: { packages: ['jq'] } }));
+  expect(liveInputsMatch(f.project, result.applied!)).toBe(false);
 });

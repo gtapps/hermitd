@@ -41,7 +41,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CHANGELOG_HEADER, leftoverCheck, leftoverDeclarations, parseSubjects, readSavedCheck, recordDeclarations, saveCheck, savedInputPath } from './lib/evolve-leftover-check';
+import { leftoverCheck, leftoverDeclarations, parseSubjects, readSavedCheck, recordDeclarations, saveCheck, savedInputPath } from './lib/evolve-leftover-check';
 import { emitJson, exitError, readStdin, writeStdout } from './lib/cli';
 import { assertStateDir, pinStateDirOrExit } from './lib/cc-compat';
 
@@ -50,6 +50,12 @@ import { cmpSemver } from './lib/semver';
 import { loadedCoreUnpinned } from './lib/core-pin';
 import { newConfigKeys, isPlainObject } from './lib/evolve-config';
 import { seedTemplateManifest, type PristineBaseline } from './lib/pristine-baseline';
+import { appendEvent, current, isTerminal, join, mint, parseActor, pendingFinalize, readReceipt, updateAttempt } from './lib/upgrade-attempt';
+import { finalize, writeSnapshot } from './evolve-finalize';
+import { changelogEntries } from './lib/upgrade-steps';
+import { planLedger, type StepSource } from './lib/upgrade-ledger';
+import { auditMessages, isEnglish, readMessagesFile } from './lib/messages';
+import { writeFileAtomic } from './lib/md-write';
 
 type Json = any;
 
@@ -101,7 +107,7 @@ function normTrailing(s: string): string {
   return s.replace(/\s+$/, '');
 }
 
-function resolveChangelogRoot(slice: string, pluginRoot: string): string {
+export function resolveChangelogRoot(slice: string, pluginRoot: string): string {
   return slice.replace(/\$\{CLAUDE_PLUGIN_ROOT\}|<plugin_root>/g, () => pluginRoot);
 }
 
@@ -110,30 +116,10 @@ function resolveChangelogRoot(slice: string, pluginRoot: string): string {
 // to the line before the next header. This is the read that replaces a full
 // 47K-token CHANGELOG read and dodges the Read tool's 2000-line truncation.
 function changelogSlice(text: string, from: string, to: string | null) {
-  const lines = text.split('\n');
-  const entries: Json[] = [];
-  let cur: Json = null;
-  for (let i = 0; i < lines.length; i++) {
-    const m = lines[i].match(CHANGELOG_HEADER);
-    if (m) {
-      if (cur) {
-        cur.end = i;
-        entries.push(cur);
-      }
-      cur = { version: m[1], start: i, end: lines.length };
-    }
-  }
-  if (cur) entries.push(cur);
-
-  const inRange = entries.filter(
-    (e: Json) => cmpSemver(from, e.version) < 0 && (to == null || cmpSemver(e.version, to) <= 0)
-  );
-  inRange.sort((a: Json, b: Json) => cmpSemver(a.version, b.version));
-
-  const slice = inRange
-    .map((e: Json) => normTrailing(lines.slice(e.start, e.end).join('\n')))
-    .join('\n\n');
-  return { slice, versions: inRange.map((e: Json) => e.version) };
+  const inRange = changelogEntries(text).filter(({ version }) =>
+    version !== 'Unreleased' && cmpSemver(from, version) < 0 && (to === null || cmpSemver(version, to) <= 0));
+  inRange.sort((a, b) => cmpSemver(a.version, b.version));
+  return { slice: inRange.map(entry => entry.text).join('\n\n'), versions: inRange.map(entry => entry.version) };
 }
 
 // 3-way classify a single file (already-read buffers) against the manifest
@@ -360,7 +346,8 @@ function computeSiblings(
   pluginList: any[],
   projectRoot: string,
   siblingWarnings: string[],
-): { siblings: SiblingPlanEntry[]; siblings_path_unresolved: string[]; siblings_detected_unregistered: string[] } {
+): { siblings: SiblingPlanEntry[]; siblings_path_unresolved: string[]; siblings_detected_unregistered: string[]; stepSources: StepSource[] } {
+  const stepSources: StepSource[] = [];
   const siblings: SiblingPlanEntry[] = [];
   const siblings_path_unresolved: string[] = [];
   const siblings_detected_unregistered: string[] = [];
@@ -416,16 +403,17 @@ function computeSiblings(
 
     const sibling: SiblingPlanEntry = { name, install_path: installPath, from, to, up_to_date: upToDate };
 
-    // CHANGELOG slice — only needed when there's a version gap
-    if (!upToDate) {
-      try {
-        const cl = fs.readFileSync(path.join(installPath, 'CHANGELOG.md'), 'utf8');
+    // A settled sibling's entries can still supply an answered deferral.
+    try {
+      const cl = fs.readFileSync(path.join(installPath, 'CHANGELOG.md'), 'utf8');
+      stepSources.push({ plugin: name, root: installPath, from, to, changelog: cl });
+      if (!upToDate) {
         const { slice, versions: vers } = changelogSlice(cl, from, to);
         sibling.changelog_slice = resolveChangelogRoot(slice, installPath);
         sibling.changelog_versions = vers;
-      } catch {
-        siblingWarnings.push(`${name}: CHANGELOG.md unreadable at ${installPath}`);
       }
+    } catch {
+      if (!upToDate) siblingWarnings.push(`${name}: CHANGELOG.md unreadable at ${installPath}`);
     }
 
     siblings.push(sibling);
@@ -447,7 +435,27 @@ function computeSiblings(
     }
   }
 
-  return { siblings, siblings_path_unresolved, siblings_detected_unregistered };
+  return { siblings, siblings_path_unresolved, siblings_detected_unregistered, stepSources };
+}
+
+function runtimeBlock(pluginRoot: string, plugin: Json): { reason: string; detail: object } | undefined {
+  const claudeRange = plugin?.engines?.['claude-code'];
+  if (typeof claudeRange === 'string') {
+    let version: string | undefined;
+    try {
+      const result = Bun.spawnSync(['claude', '--version'], { stderr: 'ignore' });
+      if (result.exitCode === 0) version = result.stdout.toString().trim().match(/^v?(\d+\.\d+\.\d+)/)?.[1];
+    } catch { /* An unknown host version does not block a plan. */ }
+    if (version && !Bun.semver.satisfies(version, claudeRange)) {
+      return { reason: 'claude_code_below_floor', detail: { version, required: claudeRange } };
+    }
+  }
+  let bunRange: unknown;
+  try { bunRange = readJSON(path.join(pluginRoot, '.claude-plugin', 'hermit-meta.json')).required_bun_version; }
+  catch { /* Older plugin copies may omit the metadata. */ }
+  if (typeof bunRange === 'string' && !Bun.semver.satisfies(Bun.version, bunRange)) {
+    return { reason: 'bun_below_floor', detail: { version: Bun.version, required: bunRange } };
+  }
 }
 
 function buildPlan({ hermitDir, pluginRoot, pluginListJsonPath }: {
@@ -456,7 +464,8 @@ function buildPlan({ hermitDir, pluginRoot, pluginListJsonPath }: {
   pluginListJsonPath?: string | null;
 }): Json {
   const errors: Json[] = [];
-  const plan: Json = { errors };
+  const plan: Json = { errors, steps: [], needs_model: false };
+  const sources: StepSource[] = [];
 
   const configPath = path.join(hermitDir, 'config.json');
   let config: Json;
@@ -474,8 +483,10 @@ function buildPlan({ hermitDir, pluginRoot, pluginListJsonPath }: {
   }
 
   let to: string | null = null;
+  let plugin: Json;
   try {
-    to = readJSON(path.join(pluginRoot, '.claude-plugin', 'plugin.json')).version || null;
+    plugin = readJSON(path.join(pluginRoot, '.claude-plugin', 'plugin.json'));
+    to = plugin.version || null;
   } catch (e: any) {
     errors.push({ code: 'plugin_json_unreadable', message: e.message });
   }
@@ -497,6 +508,7 @@ function buildPlan({ hermitDir, pluginRoot, pluginListJsonPath }: {
 
   try {
     const cl = fs.readFileSync(path.join(pluginRoot, 'CHANGELOG.md'), 'utf8');
+    sources.push({ plugin: 'hermitd', root: pluginRoot, from, to, changelog: cl });
     const { slice, versions } = changelogSlice(cl, from, to);
     plan.changelog_slice = resolveChangelogRoot(slice, pluginRoot);
     plan.changelog_versions = versions;
@@ -568,13 +580,30 @@ function buildPlan({ hermitDir, pluginRoot, pluginListJsonPath }: {
     plan.siblings_path_unresolved.length > 0 || (plan.siblings_warnings?.length ?? 0) > 0;
   plan.work_pending = !plan.up_to_date || siblingWorkNeeded || siblingsUnassessed;
 
+  const { steps, hashDrift } = planLedger(hermitDir, [...sources, ...siblingResult.stepSources]);
+  plan.steps = steps;
+  if (hashDrift.length) plan.step_hash_drift = hashDrift.map(step => step.id);
+  if (steps.length) plan.work_pending = true;
+  const remaining = [...plan.templates_changed, ...plan.bin_changed].some(entry => entry.class === 'customized-kept') ||
+    (plan.docker_entrypoint && plan.docker_entrypoint.class !== 'unmodified');
+  const messages = isEnglish(config.language) ? null : auditMessages(readMessagesFile(hermitDir), config.language);
+  plan.messages_pending = !!(messages && (messages.missing.length + messages.stale.length + messages.invalid.length));
+  plan.needs_model = steps.some(step => step.kind === 'prose' || step.marker === 'leftover_check') ||
+    !!remaining || plan.messages_pending;
+
+  const runtime = runtimeBlock(pluginRoot, plugin);
+  if (runtime) {
+    plan.blocked = runtime.reason;
+    plan.blocked_detail = runtime.detail;
+  }
   return plan;
 }
 
-function writeChanged(file: string, bytes: Buffer): boolean {
+function writeChanged(file: string, bytes: Buffer, mode?: number): boolean {
   try { if (fs.readFileSync(file).equals(bytes)) return false; } catch (error: any) { if (error.code !== 'ENOENT') throw error; }
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, bytes);
+  const existing = fs.statSync(file, { throwIfNoEntry: false });
+  writeFileAtomic(file, bytes, mode ?? (existing ? existing.mode & 0o777 : undefined));
   return true;
 }
 
@@ -582,8 +611,9 @@ interface ApplyReceipt {
   applied: { file: string; outcome: string }[];
   remaining: { file: string; class: string; base_path: string | null; theirs_path: string | null; merged_path: string | null; bak: string | null }[];
 }
-export function applyEvolve(dir: string, pluginRoot: string, pluginListJsonPath?: string): ApplyReceipt {
-  const plan = buildPlan({ hermitDir: dir, pluginRoot, pluginListJsonPath });
+export function applyEvolve(dir: string, pluginRoot: string, pluginListJsonPath?: string,
+  plan = buildPlan({ hermitDir: dir, pluginRoot, pluginListJsonPath }), only?: 'entrypoint',
+): ApplyReceipt {
   if (plan.errors.length) throw new Error(plan.errors.map((error: Json) => error.code + ':' + error.message).join('; '));
   const stDir = path.join(pluginRoot, 'state-templates'), project = path.dirname(dir);
   const manifestPath = path.join(dir, 'state/template-manifest.json');
@@ -605,7 +635,7 @@ export function applyEvolve(dir: string, pluginRoot: string, pluginListJsonPath?
     theirs_path: entry.theirs_path ?? null, merged_path: null, bak: null,
   });
   for (const [prefix, entries] of [['templates', plan.templates_changed], ['bin', plan.bin_changed]] as const) {
-    for (const entry of entries) {
+    for (const entry of only ? [] : entries) {
       const key = prefix + '/' + entry.name, dest = path.join(dir, key);
       const upstream = fs.readFileSync(path.join(stDir, prefix === 'bin' ? 'bin' : '', entry.name));
       if (entry.class === 'customized-kept') { remain(entry, key); continue; }
@@ -614,7 +644,7 @@ export function applyEvolve(dir: string, pluginRoot: string, pluginListJsonPath?
         continue;
       }
       if (fs.existsSync(dest) && (plan.manifest_bootstrap || entry.class === 'conflict')) writeChanged(dest + '.bak', fs.readFileSync(dest));
-      if (writeChanged(dest, upstream)) note(key, entry.class === 'missing' ? 'restored' : 'refreshed');
+      if (writeChanged(dest, upstream, prefix === 'bin' ? 0o755 : undefined)) note(key, entry.class === 'missing' ? 'restored' : 'refreshed');
       if (prefix === 'bin') fs.chmodSync(dest, 0o755);
       seed(key, upstream);
     }
@@ -626,16 +656,18 @@ export function applyEvolve(dir: string, pluginRoot: string, pluginListJsonPath?
     else {
       if (entrypoint.bootstrap || plan.manifest_bootstrap) backup(name, dest);
       const upstream = fs.readFileSync(path.join(stDir, 'docker', name + '.template'));
-      if (writeChanged(dest, upstream)) note(name, 'refreshed');
+      if (writeChanged(dest, upstream, 0o755)) note(name, 'refreshed');
       fs.chmodSync(dest, 0o755);
       seed('docker/' + name, upstream);
     }
   }
   // Raw copies can already equal upstream after an interrupted seed.
   const raw = [
-    ...TEMPLATE_FILES.map(name => ({ key: 'templates/' + name, source: path.join(stDir, name), dest: path.join(dir, 'templates', name) })),
-    ...fs.readdirSync(path.join(stDir, 'bin'), { withFileTypes: true }).filter(file => file.isFile())
-      .map(file => ({ key: 'bin/' + file.name, source: path.join(stDir, 'bin', file.name), dest: path.join(dir, 'bin', file.name) })),
+    ...(only ? [] : [
+      ...TEMPLATE_FILES.map(name => ({ key: 'templates/' + name, source: path.join(stDir, name), dest: path.join(dir, 'templates', name) })),
+      ...(fs.existsSync(path.join(stDir, 'bin')) ? fs.readdirSync(path.join(stDir, 'bin'), { withFileTypes: true }).filter(file => file.isFile())
+        .map(file => ({ key: 'bin/' + file.name, source: path.join(stDir, 'bin', file.name), dest: path.join(dir, 'bin', file.name) })) : []),
+    ]),
     { key: 'docker/docker-entrypoint.hermit.sh', source: path.join(stDir, 'docker/docker-entrypoint.hermit.sh.template'), dest: path.join(project, 'docker-entrypoint.hermit.sh') },
   ];
   for (const file of raw) {
@@ -662,7 +694,64 @@ function parseArgs(argv: string[]) {
   return { hermitDir: hermitDir || '.hermit', pluginListJsonPath, pluginRoot };
 }
 
-export { buildPlan, cmpSemver, changelogSlice, newConfigKeys, classifyFiles, classifyDockerEntrypoint };
+function selectAttempt(dir: string, id?: string): string {
+  if (id) return join(dir, id)?.attempt_id ?? exitError('unknown_attempt');
+  const attempt = current(dir);
+  if (attempt && !isTerminal(attempt)) return attempt.attempt_id;
+  return mint(dir, { source: 'evolve', requested_by: parseActor(process.env.HERMIT_UPGRADE_ACTOR) ?? undefined }).attempt_id;
+}
+
+function recordPlan(dir: string, id: string, plan: Json): void {
+  plan.attempt_id = id;
+  if (typeof plan.from === 'string' && typeof plan.to === 'string') {
+    updateAttempt(dir, id, attempt => {
+      if (!attempt.targets.some(target => target.plugin === 'hermitd')) {
+        attempt.targets.push({ plugin: 'hermitd', from: plan.from, to: plan.to });
+      }
+    });
+  }
+  const blocked = plan.blocked ?? (plan.errors.length ? 'plan_error'
+    : plan.loaded_core_unpinned ? 'loaded_core_unpinned'
+      : plan.loaded_core_older_than_applied ? 'loaded_core_older_than_applied' : null);
+  if (blocked) {
+    plan.blocked = blocked;
+    appendEvent(dir, id, 'blocked', { reason: blocked, detail: plan.blocked_detail ?? plan.errors });
+  } else {
+    if (plan.work_pending) {
+      const snapshot = writeSnapshot(dir, plan.to, id);
+      if (snapshot.reason === 'snapshot_failed') {
+        plan.blocked = 'plan_error';
+        appendEvent(dir, id, 'blocked', { reason: 'plan_error', detail: 'upgrade_snapshot_failed' });
+        return;
+      }
+    }
+    const notes = new Set(readReceipt(dir, id).filter(event => event.event === 'note').map(event => event.text));
+    for (const stepId of plan.step_hash_drift ?? []) {
+      const text = `The completed upgrade instruction ${stepId} changed in the changelog.`;
+      if (notes.has(text)) continue;
+      appendEvent(dir, id, 'note', {
+        source: stepId.split('#')[0], text, operator_action: false, host_command: false, maintainer_only: true,
+      });
+    }
+    if (!plan.work_pending) appendEvent(dir, id, 'no_work', { reason: 'up_to_date' });
+    else appendEvent(dir, id, 'plan', {
+      from: plan.from, to: plan.to, work_pending: plan.work_pending,
+      needs_model: plan.needs_model, steps_pending: plan.steps.length,
+    });
+  }
+}
+
+function reconcileFinalize(dir: string, id: string, pluginRoot: string, plan: Json): boolean {
+  const pending = pendingFinalize(readReceipt(dir, id));
+  if (!pending || plan.from !== pending.requested || plan.to !== pending.requested ||
+      plan.errors.length || plan.blocked || plan.loaded_core_unpinned || plan.loaded_core_older_than_applied) return false;
+  const result = finalize({ hermitDir: dir, core: pending.requested, pluginRoot, attemptId: id, siblings: [] });
+  plan.attempt_id = id;
+  if (!result.ok) plan.blocked = 'finalize_failed';
+  return true;
+}
+
+export { buildPlan, recordPlan, reconcileFinalize, cmpSemver, changelogSlice, newConfigKeys, classifyFiles, classifyDockerEntrypoint };
 export type { ClassifiedFile, FileClass };
 
 if (import.meta.main) {
@@ -672,14 +761,23 @@ if (import.meta.main) {
   // another copy's files.
   const ownRoot = path.resolve(import.meta.dir, '..');
   const args = process.argv.slice(2);
+  const attemptFlag = args.indexOf('--attempt');
+  const explicitAttempt = attemptFlag < 0 ? undefined : args.splice(attemptFlag, 2)[1];
+  if (attemptFlag >= 0 && !explicitAttempt) exitError('missing_attempt');
   if (args[1] === 'apply') {
-    if (args.length !== 2) exitError('unexpected_args');
+    const only = args.length === 4 && args[2] === '--only' && args[3] === 'entrypoint' ? 'entrypoint' : undefined;
+    if (args.length !== 2 && !only) exitError('unexpected_args');
     const dir = pinStateDirOrExit(args[0]);
-    try { emitJson(applyEvolve(dir, ownRoot)); }
+    try {
+      const id = selectAttempt(dir, explicitAttempt);
+      const result = applyEvolve(dir, ownRoot, undefined, undefined, only);
+      appendEvent(dir, id, 'apply', { applied: result.applied, remaining: result.remaining, ...(only ? { only } : {}) });
+      emitJson(result);
+    }
     catch (error) { exitError(error instanceof Error ? error.message : String(error)); }
   }
-  const { hermitDir: hermitArg, pluginListJsonPath, pluginRoot: pluginRootArg } = parseArgs(process.argv.slice(2));
-  if (process.argv.slice(2).filter(a => !a.startsWith('--'))[1] === 'leftover-check') {
+  const { hermitDir: hermitArg, pluginListJsonPath, pluginRoot: pluginRootArg } = parseArgs(args);
+  if (args.filter(a => !a.startsWith('--'))[1] === 'leftover-check') {
     const hermitDir = pinStateDirOrExit(hermitArg);
     if (process.argv.includes('--saved')) {
       if (!fs.existsSync(savedInputPath(hermitDir))) emitJson({ status: 'none', reason: 'no_saved_subjects' });
@@ -702,11 +800,13 @@ if (import.meta.main) {
   if (!hermitDir) {
     plan = { errors: [{ code: 'foreign_state_dir', message: `state dir must be this project's; got ${hermitArg}` }] };
   } else {
+    const id = selectAttempt(hermitDir, explicitAttempt);
     try {
       plan = buildPlan({ hermitDir, pluginRoot, pluginListJsonPath });
     } catch (e: any) {
       plan = { errors: [{ code: 'fatal', message: e.message }] };
     }
+    if (!reconcileFinalize(hermitDir, id, pluginRoot, plan)) recordPlan(hermitDir, id, plan);
     // Step 7b reads the gap's declarations from state, so the runner never copies them.
     try {
       recordDeclarations(hermitDir, plan.errors.length ? [] : leftoverDeclarations([{ plugin: 'hermitd', slice: plan.changelog_slice },

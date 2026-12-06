@@ -76,6 +76,12 @@ const SPECS: Spec[] = [
     failExit: 0, // Denies through JSON on exit 0; non-dream callers get no output.
   },
   {
+    name: 'core/evolve-handback-gate',
+    script: 'plugins/hermitd/scripts/evolve-handback-gate.ts',
+    benign: { tool_name: 'SubagentHandback', agent_type: 'hermitd:other', agent_id: 'fixture' },
+    failExit: 0,
+  },
+  {
     name: 'core/artifact-backend-guard',
     script: 'plugins/hermitd/scripts/artifact-backend-guard.ts',
     // Bash, not Artifact: the guard returns on any non-Artifact tool_name, so

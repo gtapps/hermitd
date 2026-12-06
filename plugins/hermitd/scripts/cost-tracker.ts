@@ -3,6 +3,7 @@ import { resolveTaskAttribution, consumeTaskBinding } from './lib/tasks';
 // Original: scripts/hooks/cost-tracker.js — MIT License
 // Tracks usage and cost with Hermit attribution.
 
+import { writeFileAtomic } from './lib/md-write';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -469,8 +470,7 @@ function writeRuntimeFields(fields: Record<string, Json>): void {
     return;
   }
   Object.assign(runtime, fields);
-  fs.writeFileSync(RUNTIME_JSON_TMP, JSON.stringify(runtime, null, 2) + '\n', 'utf-8');
-  fs.renameSync(RUNTIME_JSON_TMP, RUNTIME_JSON);
+  writeFileAtomic(RUNTIME_JSON, JSON.stringify(runtime, null, 2) + '\n', undefined, { temporary: RUNTIME_JSON_TMP });
 }
 
 // Bound on the budget push, kept well under the Stop pipeline's 15s hook budget

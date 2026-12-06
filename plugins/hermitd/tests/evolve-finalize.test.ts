@@ -13,6 +13,9 @@ import { finalize, writeSnapshot } from '../scripts/evolve-finalize';
 import { auditConfigChange } from '../scripts/lib/config-audit';
 import { applyMissingDefaults } from '../scripts/lib/evolve-config';
 import { machineTimeZone } from '../scripts/lib/time';
+import { recordLedgerRow } from '../scripts/lib/upgrade-ledger';
+import { readTasks } from '../scripts/lib/tasks';
+import { appendEvent, mint, readReceipt } from '../scripts/lib/upgrade-attempt';
 import { runScript, runPinnedScript } from './helpers/run';
 
 // Fake plugin root with plugin.json version "1.2.6" (shared, read-only across tests).
@@ -22,6 +25,7 @@ beforeAll(() => {
   PR = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-finalize-pr-'));
   fs.mkdirSync(path.join(PR, '.claude-plugin'), { recursive: true });
   fs.writeFileSync(path.join(PR, '.claude-plugin', 'plugin.json'), '{"version":"1.2.6"}\n');
+  fs.writeFileSync(path.join(PR, 'CHANGELOG.md'), '# Changelog\n');
 });
 
 afterAll(() => {
@@ -535,8 +539,8 @@ test('a write that never lands records nothing at all', withProj(async (dir) => 
   writeConfig(dir, '{"heartbeat":{"every":"2h"},"_hermit_versions":{"hermitd":"1.2.5"}}');
   writeSnapshot(dir, '1.2.6');
   writeConfig(dir, '{"heartbeat":{"every":"30m"},"_hermit_versions":{"hermitd":"1.2.5"}}');
-  // Block the atomic write: config.json.tmp already exists as a directory.
-  fs.mkdirSync(path.join(dir, 'config.json.tmp'));
+  // Block the atomic write: the PID-specific temp path already exists as a directory.
+  fs.mkdirSync(path.join(dir, `config.json.${process.pid}.tmp`));
 
   const result = finalize({ hermitDir: dir, core: '1.2.6', pluginRoot: PR, siblings: [] });
 
@@ -553,11 +557,11 @@ test('a failed run keeps the snapshot, so the retry still attributes the migrati
   writeConfig(dir, '{"heartbeat":{"every":"2h"},"_hermit_versions":{"hermitd":"1.2.5"}}');
   writeSnapshot(dir, '1.2.6');
   writeConfig(dir, '{"heartbeat":{"every":"30m"},"_hermit_versions":{"hermitd":"1.2.5"}}');
-  fs.mkdirSync(path.join(dir, 'config.json.tmp'));
+  fs.mkdirSync(path.join(dir, `config.json.${process.pid}.tmp`));
 
   expect(finalize({ hermitDir: dir, core: '1.2.6', pluginRoot: PR, siblings: [] }).ok).toBe(false);
 
-  fs.rmdirSync(path.join(dir, 'config.json.tmp'));
+  fs.rmdirSync(path.join(dir, `config.json.${process.pid}.tmp`));
   const retry = finalize({ hermitDir: dir, core: '1.2.6', pluginRoot: PR, siblings: [] });
 
   expect(retry.ok).toBe(true);
@@ -721,4 +725,60 @@ test('secrets stay redacted through a whole_run diff', withProj(async (dir) => {
   expect(row.old).toBe('[set]');
   expect(row.new).toBe('[set]');
   expect(JSON.stringify(ledgerRows(dir))).not.toContain('new-value');
+}));
+
+test('named finalize records its intent and real post-write result', withProj(dir => {
+  writeConfig(dir, '{"_hermit_versions":{"hermitd":"1.2.5"}}');
+  const { attempt_id: id } = mint(dir, { source: 'evolve' });
+  const result = finalize({ hermitDir: dir, core: '1.2.6', pluginRoot: PR, siblings: [], attemptId: id });
+  expect(result.ok).toBe(true);
+  expect(readReceipt(dir, id).slice(-2)).toMatchObject([
+    { event: 'finalize_started', requested: '1.2.6', from: '1.2.5' },
+    { event: 'finalized', ...result, from: '1.2.5' },
+  ]);
+}));
+
+test('next plan reconciles an interrupted finalize after the stamp landed', withProj(async dir => {
+  const pluginRoot = path.join(dir, 'fake-core');
+  fs.cpSync(PR, pluginRoot, { recursive: true });
+  fs.writeFileSync(path.join(pluginRoot, 'CHANGELOG.md'), '# Changelog\n');
+  fs.mkdirSync(path.join(pluginRoot, 'state-templates'));
+  fs.writeFileSync(path.join(pluginRoot, 'state-templates', 'config.json.template'), '{}');
+  const list = path.join(dir, 'plugins.json');
+  fs.writeFileSync(list, '[]');
+  writeConfig(dir, '{"_hermit_versions":{"hermitd":"1.2.6"}}');
+  const { attempt_id: id } = mint(dir, { source: 'evolve' });
+  appendEvent(dir, id, 'finalize_started', { requested: '1.2.6', from: '1.2.5' });
+  const plan = await runPinnedScript('evolve-plan.ts', dir, [
+    dir, '--attempt', id, `--plugin-root=${pluginRoot}`, `--plugin-list-json=${list}`,
+  ]);
+  expect(plan.exitCode).toBe(0);
+  expect(JSON.parse(plan.stdout)).toMatchObject({ attempt_id: id, from: '1.2.6', to: '1.2.6' });
+  expect(readReceipt(dir, id).at(-1)).toMatchObject({
+    event: 'finalized', from: '1.2.5', core: { requested: '1.2.6', confirmed: '1.2.6', matched: true },
+  });
+}));
+
+test('finalize requires terminal steps and opens only one recovery decision per failure', withProj(dir => {
+  const pluginRoot = path.join(dir, 'fake-core');
+  fs.cpSync(PR, pluginRoot, { recursive: true });
+  fs.writeFileSync(path.join(pluginRoot, 'CHANGELOG.md'), '## [1.2.6]\n\n### Upgrade Instructions\n\n1. Review the prompt.\n');
+  writeConfig(dir, '{"_hermit_versions":{"hermitd":"1.2.5"}}');
+  const { attempt_id: id } = mint(dir, { source: 'evolve' });
+  const finalizeNamed = () => finalize({ hermitDir: dir, core: '1.2.6', pluginRoot, siblings: [], attemptId: id });
+
+  expect(finalizeNamed().errors).toContainEqual({ code: 'steps_open', message: 'hermitd@1.2.6#1' });
+  expect(readReceipt(dir, id).at(-1)).toMatchObject({ event: 'blocked', reason: 'steps_open' });
+  const row = {
+    step_id: 'hermitd@1.2.6#1', kind: 'prose' as const, hash: 'hash', touched: [],
+    attempt_id: id, at: new Date().toISOString(),
+  };
+  recordLedgerRow(dir, { ...row, status: 'failed' });
+  for (let i = 0; i < 2; i++) expect(finalizeNamed().errors[0].code).toBe('steps_failed');
+  expect(readConfig(dir)._hermit_versions.hermitd).toBe('1.2.5');
+  expect(readTasks(dir)).toHaveLength(1);
+  expect(readReceipt(dir, id).filter(event => event.event === 'deferred')).toHaveLength(1);
+  recordLedgerRow(dir, { ...row, status: 'deferred' });
+  expect(finalizeNamed().ok).toBe(true);
+  expect(readConfig(dir)._hermit_versions.hermitd).toBe('1.2.6');
 }));

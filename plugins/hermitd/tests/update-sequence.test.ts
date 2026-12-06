@@ -2,6 +2,7 @@ import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setupWorkdir, hermit, write } from './helpers/workdir';
+import { current, readReceipt } from '../scripts/lib/upgrade-attempt';
 import {
   runUpdate, pluginOutcomes, classifyPlugins,
   UpdateExit, type UpdateTarget, type RunResult,
@@ -23,6 +24,7 @@ interface Scenario {
   held?: string;
   startFails?: boolean;
   approveFails?: boolean;
+  heldApprovalDeclines?: boolean;
   ccFails?: boolean;
   badListAfter?: boolean;
   stopIn?: 'doctor' | 'install';
@@ -32,6 +34,7 @@ interface Scenario {
 function recorder(proj: string, s: Scenario = {}) {
   const calls: string[] = [];
   let lists = 0;
+  let heldMoved = false;
   const marker = hermit(proj, 'state', 'update-in-progress.json');
   const hasMarker = () => fs.existsSync(marker);
   const install = path.join(proj, 'cache', 'hermitd');
@@ -44,7 +47,7 @@ function recorder(proj: string, s: Scenario = {}) {
     const cmd = argv.join(' ');
     if (cmd === 'claude plugin list --json') {
       if (lists++ > 0 && s.badListAfter) return { code: 1, out: 'not json' };
-      return { code: 0, out: list(lists === 1 ? '1.2.0' : '1.3.0') };
+      return { code: 0, out: list(lists === 1 || (s.held && !heldMoved) ? '1.2.0' : '1.3.0') };
     }
     if (argv[0] === 'cat') return { code: 0, out: JSON.stringify({ engines: { 'claude-code': '>=2.1.300' } }) };
     if (argv[1] === 'await-upgrade') return s.await === null ? { code: 1, out: '' } : { code: 0, out: JSON.stringify(s.await ?? { status: 'ready' }) };
@@ -105,11 +108,22 @@ function recorder(proj: string, s: Scenario = {}) {
     },
   };
   if (s.docker) {
-    target.beforeBounce = async () => {
+    target.beforeBounce = async coreHeld => {
+      if (coreHeld) calls.push('find-set');
       calls.push('before-bounce');
       if (s.approveFails) throw new UpdateExit(1, false, 'approval_failed');
     };
-    target.updateHeld = async ({ id }) => { calls.push(`update-held ${id}`); return true; };
+    target.updateHeld = async ({ id }) => {
+      calls.push(`update-held ${id}`);
+      heldMoved = true;
+      return true;
+    };
+    target.finishHeldCore = async argv => {
+      calls.push(argv.join(' '), 'approve-held');
+      if (s.heldApprovalDeclines) return false;
+      calls.push('build-cached');
+      return true;
+    };
   }
   return { target, calls };
 }
@@ -124,7 +138,13 @@ async function update(s: Scenario = {}, opts: { dryRun?: boolean } = {}) {
     const historyFile = hermit(proj, 'state', 'update-history.jsonl');
     const rows = fs.existsSync(historyFile) ? fs.readFileSync(historyFile, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
     const history = rows.at(-1) ?? null;
-    return { code, calls, history, rows: rows.length, marker: fs.existsSync(hermit(proj, 'state', 'update-in-progress.json')) };
+    const dir = hermit(proj);
+    const attempt = current(dir);
+    return {
+      code, calls, history, rows: rows.length, attempt,
+      events: attempt ? readReceipt(dir, attempt.attempt_id) : [],
+      marker: fs.existsSync(hermit(proj, 'state', 'update-in-progress.json')),
+    };
   } finally { wd.cleanup(); }
 }
 
@@ -156,6 +176,9 @@ describe('update sequence order (host shape)', () => {
     expect(c.slice(-2)).toEqual(['summary', 'install-cli']);
     expect(r.marker).toBe(false);
     expect(r.history).toMatchObject({ trigger: 'test', mode: 'test-mode', restarted: true, doctor: { status: 'ran', issues: [] } });
+    expect(r.history.attempt_id).toBe(r.attempt?.attempt_id);
+    expect(r.events.filter(row => row.event === 'stage').map(row => row.stage)).toEqual(['confirmed', 'pins_moved', 'restarted']);
+    expect(r.attempt?.installed).toMatchObject({ hermitd: '1.3.0' });
     expect(r.history.reload_plugins_sent).toBeUndefined();
   });
 
@@ -207,6 +230,15 @@ describe('update sequence order (host shape)', () => {
     }
   });
 
+  test('a declined held-core approval restarts on the first image', async () => {
+    const r = await update({ docker: true, held: 'hermitd@hermitd', heldApprovalDeclines: true });
+    expect(r.calls.filter(x => x === 'approve-held')).toHaveLength(1);
+    expect(r.calls).not.toContain('build-cached');
+    expect(r.calls.filter(x => x.startsWith('bounce'))).toHaveLength(1);
+    expect(r.events).toContainEqual(expect.objectContaining({ event: 'blocked', reason: 'approval_required' }));
+    expect(r.events).toContainEqual(expect.objectContaining({ event: 'deploy_pending', reason: 'approval_required' }));
+  });
+
   test('a blocking preflight: nothing waits or restarts, doctor without --fix, reason in history', async () => {
     const r = await update({ blocked: 'cc_below_floor' });
     expect(r.calls.some(x => x.includes('hermitd-watchdog') || x.startsWith('bounce'))).toBe(false);
@@ -234,6 +266,7 @@ describe('update sequence order (host shape)', () => {
     expect(r.rows).toBe(1);
     expect(r.history).toEqual({
       doctor: { status: 'skipped', reason: 'stopped' }, ts: expect.any(String), trigger: 'test', mode: 'test-mode',
+      attempt_id: expect.any(String),
       plugins: [
         { id: 'hermitd@hermitd', scope: 'project', before: '1.2.0', after: '1.3.0', status: 'updated' },
         { id: 'hermitd-scribe@hermitd', scope: 'project', before: '0.0.5', after: '0.0.5', status: 'unchanged' },
@@ -283,13 +316,16 @@ describe('update sequence order (host shape)', () => {
 });
 
 describe('update sequence order (Docker shape)', () => {
-  test('marker before the pins, approve and build, evolve-turn wait, quiet wait, one restart', async () => {
+  test('marker before pins, then wait for evolve, refresh entrypoint, approve, and restart', async () => {
     const r = await update({ docker: true });
     const c = r.calls;
     expect(c.find(x => x.startsWith('claude plugin update hermitd@'))).toContain('marker=true');
     expect(c.some(x => x.startsWith('claude plugin update shared@other'))).toBe(true);
     expect(awaits(c)).toEqual(WAITS);
-    expect(idx(c, 'before-bounce')).toBeLessThan(idx(c, '.hermit/bin/hermitd-watchdog await-upgrade'));
+    const pass = c.findIndex(x => x.includes('upgrade-run.ts') && x.endsWith('--context pre-build'));
+    expect(idx(c, '.hermit/bin/hermitd-watchdog await-upgrade')).toBeLessThan(pass);
+    expect(pass).toBeLessThan(idx(c, 'before-bounce'));
+    expect(idx(c, 'before-bounce')).toBeLessThan(idx(c, '.hermit/bin/hermitd-watchdog await-quiet'));
     expect(c.filter(x => x.startsWith('bounce'))).toEqual(['bounce marker=false']);
     expect(r.marker).toBe(false);
   });
@@ -299,7 +335,12 @@ describe('update sequence order (Docker shape)', () => {
     const c = r.calls;
     expect(c).toContain('preflight floor=2.1.300 held=true');
     expect(idx(c, 'before-bounce')).toBeLessThan(idx(c, 'update-held hermitd@hermitd'));
-    expect(idx(c, 'update-held hermitd@hermitd')).toBeLessThan(idx(c, '.hermit/bin/hermitd-watchdog'));
+    expect(idx(c, 'find-set')).toBeLessThan(idx(c, 'before-bounce'));
+    const pass = c.findIndex(x => x.endsWith('--context pre-build'));
+    expect(idx(c, 'update-held hermitd@hermitd')).toBeLessThan(pass);
+    expect(pass).toBeLessThan(idx(c, 'approve-held'));
+    expect(idx(c, 'approve-held')).toBeLessThan(idx(c, 'build-cached'));
+    expect(idx(c, 'build-cached')).toBeLessThan(idx(c, 'bounce'));
     expect(c.filter(x => x.startsWith('bounce'))).toHaveLength(1);
   });
 

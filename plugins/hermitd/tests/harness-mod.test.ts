@@ -8,6 +8,8 @@ import { openTask } from './helpers/tasks';
 import { markGuest } from '../scripts/lib/guest-marker';
 import { inboundSince } from '../scripts/lib/channel-log';
 import { startHttpStub } from './helpers/http-stub';
+import { appendEvent, current, mint, readReceipt } from '../scripts/lib/upgrade-attempt';
+import { resumeUpgrade } from '../scripts/lib/upgrade-resume';
 import {
   approvalReason, claim, enqueue, finalize, legReason, outcomeStatus, parseSkill, pendingPurpose, readOutcome, recover, recordLegs, validCommand,
   INFLIGHT_DIR, OUTCOMES_DIR, QUEUE_DIR, QUEUE_PROTOCOL, type QueueEntry, type Unanswered,
@@ -301,7 +303,9 @@ test('loaded stamps the marker and names the state directory', async () => {
   const { wd, dir } = fixture();
   fs.rmSync(path.join(dir, 'state/harness-mod-loaded.json'));
   expect(await call(wd, 'loaded')).toEqual({ decision: 'ok', state: path.join(dir, 'state'), session_id: 'resident', approvals: 'personal' });
-  expect(JSON.parse(fs.readFileSync(path.join(dir, 'state/harness-mod-loaded.json'), 'utf8'))).toEqual({ session_id: 'resident', queue: QUEUE_PROTOCOL, approvals: 'personal' });
+  expect(JSON.parse(fs.readFileSync(path.join(dir, 'state/harness-mod-loaded.json'), 'utf8'))).toEqual({
+    session_id: 'resident', queue: QUEUE_PROTOCOL, approvals: 'personal', version: VERSION, boot_id: null,
+  });
 });
 
 function startUpgradeFixture(config: object, runtime: object = { session_pid: 4242 }) {
@@ -310,10 +314,11 @@ function startUpgradeFixture(config: object, runtime: object = { session_pid: 42
   fs.mkdirSync(path.join(dir, 'bin'), { recursive: true });
   const receipt = path.join(wd.dir, 'restart.receipt');
   fs.writeFileSync(path.join(dir, 'bin', 'hermitd-watchdog'), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${receipt}"\n`, { mode: 0o700 });
-  const restarts = async () => {
+  const restarts = async (count = 1) => {
     // The restart request is detached; give its stub a moment to write.
-    for (let i = 0; i < 100 && !fs.existsSync(receipt); i++) await Bun.sleep(20);
-    return fs.existsSync(receipt) ? fs.readFileSync(receipt, 'utf8').trim().split('\n') : [];
+    const read = () => fs.existsSync(receipt) ? fs.readFileSync(receipt, 'utf8').trim().split('\n') : [];
+    for (let i = 0; i < 100 && read().length < count; i++) await Bun.sleep(20);
+    return read();
   };
   return { wd, dir, restarts };
 }
@@ -327,6 +332,52 @@ test('loaded queues the upgrade once and a managed session requests a quiet rest
   expect(queued).toHaveLength(1);
   expect(queued[0]).toMatchObject({ source: 'update', purpose: 'upgrade', expect_version: VERSION, commands: [{ command: '/hermitd:hermit-evolve', arg: 'unattended' }] });
   expect(await restarts()).toEqual([`restart requested --when-quiet --boot 4242 --expect hermitd=${VERSION}`]);
+});
+
+test('loaded joins the matching attempt and records the post-finalize boot only once', async () => {
+  const { wd, dir, restarts } = startUpgradeFixture({ _hermit_versions: { hermitd: '0.0.1' } }, { session_pid: 4242, runtime_mode: 'tmux' });
+  const bootFile = path.join(dir, 'state/.boot-id');
+  fs.writeFileSync(bootFile, 'boot-1\n');
+  const { attempt_id: id } = mint(dir, {
+    source: 'update', targets: [{ plugin: 'hermitd', from: '0.0.1', to: VERSION }],
+  });
+  appendEvent(dir, id, 'stage', { stage: 'confirmed', state: 'updating' });
+  await call(wd, 'loaded');
+  expect(queuedUpgrades(dir)[0].commands).toEqual([{ command: '/hermitd:hermit-evolve', arg: `unattended ${id}` }]);
+  expect(await restarts()).toEqual([`restart requested --when-quiet --boot 4242 --expect hermitd=${VERSION}`]);
+  expect(current(dir)?.restart_requested_boot_id).toBe('boot-1');
+  appendEvent(dir, id, 'stage', { stage: 'evolve_started', state: 'migrating' });
+  appendEvent(dir, id, 'finalized');
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ _hermit_versions: { hermitd: VERSION } }));
+  setRuntime(dir, { cc_session_id: 'resumed', runtime_mode: 'tmux' });
+  await call(wd, 'loaded', '', 'resumed');
+  expect(current(dir)?.stages.second_restart).toBeUndefined();
+  fs.writeFileSync(bootFile, 'boot-2\n');
+  await call(wd, 'loaded', '', 'resumed');
+  await call(wd, 'loaded', '', 'resumed');
+  const stages = readReceipt(dir, id).filter(event => event.event === 'stage' && event.stage === 'second_restart');
+  expect(stages).toHaveLength(1);
+  expect(stages[0].boot_id).toBe('boot-2');
+  expect(current(dir)?.state).toBe('finalized');
+});
+
+test('a partial runner queues one same-boot resume and refreshes the quiet restart request', async () => {
+  const { wd, dir, restarts } = startUpgradeFixture({ _hermit_versions: { hermitd: '0.0.1' } }, { session_pid: 4242, runtime_mode: 'tmux' });
+  fs.writeFileSync(path.join(dir, 'state/.boot-id'), 'boot-1\n');
+  const { attempt_id: id } = mint(dir, {
+    source: 'update', targets: [{ plugin: 'hermitd', from: '0.0.1', to: VERSION }],
+  });
+  appendEvent(dir, id, 'stage', { stage: 'confirmed', state: 'updating' });
+  await call(wd, 'loaded');
+  const queued = claim(dir, 'resident', VERSION)!;
+  finalize(dir, queued.id, { legs: [{ command: '/hermitd:hermit-evolve', status: 'ok', text: 'submitted' }] });
+  appendEvent(dir, id, 'stage', { stage: 'evolve_started', state: 'migrating' });
+  const resume = resumeUpgrade(dir, id, VERSION);
+  expect(resume.status).toBe('queued');
+  expect(resumeUpgrade(dir, id, VERSION)).toMatchObject({ status: 'skipped', reason: 'already_queued' });
+  expect(queuedUpgrades(dir)).toHaveLength(1);
+  expect(queuedUpgrades(dir)[0]).toMatchObject({ boot_id: 'boot-1', commands: [{ arg: `unattended ${id}` }] });
+  expect(await restarts(2)).toEqual(Array(2).fill(`restart requested --when-quiet --boot 4242 --expect hermitd=${VERSION}`));
 });
 
 test('loaded applies no upgrade from a core copy the project does not pin', async () => {
@@ -854,4 +905,15 @@ test('peer-name works for a guest and no-id finalize clips its reply', async () 
   expect(result.decision).toBe('send_failed');
   expect(result.text.length).toBeLessThanOrEqual(4000);
   expect(result.text).toStartWith('xxx');
+});
+
+test('a sibling-only update queues its evolve run although the core stamp is current', async () => {
+  const { wd, dir } = startUpgradeFixture({ _hermit_versions: { hermitd: VERSION } }, { session_pid: 4242, runtime_mode: 'tmux' });
+  fs.writeFileSync(path.join(dir, 'state/.boot-id'), 'boot-1\n');
+  const { attempt_id: id } = mint(dir, {
+    source: 'update', targets: [{ plugin: 'hermitd', from: VERSION, to: VERSION }, { plugin: 'hermitd-feed', from: '1.0.0', to: '1.1.0' }],
+  });
+  appendEvent(dir, id, 'stage', { stage: 'confirmed', state: 'updating' });
+  await call(wd, 'loaded');
+  expect(queuedUpgrades(dir)[0].commands).toEqual([{ command: '/hermitd:hermit-evolve', arg: `unattended ${id}` }]);
 });

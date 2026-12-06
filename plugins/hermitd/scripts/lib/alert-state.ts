@@ -23,6 +23,7 @@
 // readMergedAlerts() to union the four files (keyspaces are disjoint by
 // construction: checklist / budget-* / telemetry:* / doctor:*).
 
+import { writeFileAtomic } from './md-write';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -72,12 +73,8 @@ export function quarantineAlertState(p: string, stamp: number): void {
 // never emit for a change that didn't durably persist.
 export function writeAlertState(p: string, obj: Json): boolean {
   try {
-    const tmp = `${p}.${process.pid}.tmp`;
-    // 0600 like doctor-check's writeReport: these files are rewritten on every tick, so a
-    // default 0644 creation would undo any chmod the operator applies.
-    fs.writeFileSync(tmp, JSON.stringify(obj, null, 2) + '\n', { encoding: 'utf-8', mode: 0o600 });
-    fs.chmodSync(tmp, 0o600); // mode is only honored on create; a reused tmp path would keep its old bits
-    fs.renameSync(tmp, p);
+    // Enforce 0600 even if a stale temporary file already exists.
+    writeFileAtomic(p, JSON.stringify(obj, null, 2) + '\n', 0o600, { enforceMode: true });
     return true;
   } catch { return false; /* fail-open */ }
 }

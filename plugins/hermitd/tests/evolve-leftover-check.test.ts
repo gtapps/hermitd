@@ -29,7 +29,7 @@ function run(root: string, input = JSON.stringify(subjects), args = ['leftover-c
   });
 }
 const runSaved = (root: string) => run(root, '', ['leftover-check', '--saved']);
-const plan = (root: string) => run(root, '', planArgs);
+const plan = (root: string, attempt?: string) => run(root, '', attempt ? [...planArgs, '--attempt', attempt] : planArgs);
 function snapshot(root: string): Record<string, string> {
   const result: Record<string, string> = {};
   function walk(dir: string) {
@@ -269,7 +269,7 @@ test('no-mode output is unchanged by scanner calls', () => fixture(false, (root,
   write('.hermit/config.json', JSON.stringify({ _hermit_versions: { hermitd: version } }));
   const before = plan(root);
   run(root);
-  const after = plan(root);
+  const after = plan(root, JSON.parse(before.stdout.toString()).attempt_id);
   expect(after.exitCode).toBe(before.exitCode);
   expect(after.stdout.toString()).toBe(before.stdout.toString());
 }));

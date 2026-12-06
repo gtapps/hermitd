@@ -37,6 +37,7 @@ import { utcISOStamp as utcStamp, currentHHMM, currentHHMMOrUTC, friendlyBoundar
 import { writeRuntimeJson, readRuntimeJson, refuseProjectionRoot, STATE_DIR } from './lib/runtime';
 import { tmuxSessionAlive, getSessionName as deriveSessionName } from './lib/tmux';
 import { enqueue, failedLeg, readOutcome, upgradePending, type EnqueueResult, type QueueOutcome, type QueueRequest } from './lib/harness-mod';
+import { appendEvent as appendUpgradeEvent, current as currentUpgrade, isTerminal as upgradeTerminal } from './lib/upgrade-attempt';
 import { paneRootPids, collectTree, verifyTreeExited, claudeAlive } from './lib/proc';
 import { residentLiveness, REAL_LIVENESS_DEPS, type LivenessVerdict } from './lib/resident-liveness';
 import { postToSession } from './lib/peer-post';
@@ -194,10 +195,8 @@ function readJson(p: string): Json | null {
 
 /** Atomic write via tmp + rename. */
 function writeJson(p: string, data: Json): void {
-  const tmp = `${p}.tmp`;
   try {
-    fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n');
-    fs.renameSync(tmp, p);
+    writeFileAtomic(p, JSON.stringify(data, null, 2) + '\n', undefined, { temporary: `${p}.tmp` });
   } catch (e) {
     process.stderr.write(`[watchdog] write ${path.basename(p)}: ${e}\n`);
   }
@@ -2604,7 +2603,14 @@ export function droppedRestartNotifies(outcome: QuietRestart, upgradeQueued: boo
 async function cmdQuietRestart(reason: string, expected: Record<string, string>, boot: string | null): Promise<void> {
   const outcome = await awaitQuietRestart(HERMIT_ROOT, expected, boot);
   if (outcome.status === 'ready') return cmdRestart(reason);
-  appendEvent('restart-dropped', outcome.status === 'timeout' ? outcome.reason : 'session_replaced');
+  const dropReason = outcome.status === 'timeout' ? outcome.reason : 'session_replaced';
+  appendEvent('restart-dropped', dropReason);
+  try {
+    const attempt = currentUpgrade(HERMIT_ROOT);
+    if (attempt && !upgradeTerminal(attempt)) {
+      appendUpgradeEvent(HERMIT_ROOT, attempt.attempt_id, 'restart_dropped', { reason: dropReason, expected });
+    }
+  } catch { /* The restart result is still recorded in the watchdog log. */ }
   if (!droppedRestartNotifies(outcome, upgradePending(HERMIT_ROOT, expected.hermitd ?? ''))) return;
   const config: Json = readSettledConfig(HERMIT_ROOT);
   OPERATOR_MESSAGES = loadMessages(HERMIT_ROOT, config.language);

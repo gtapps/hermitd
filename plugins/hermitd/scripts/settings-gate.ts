@@ -14,6 +14,7 @@
 // chat). What the text does show is judged strictly: a target the shell would
 // expand at run time is asked, because the hook cannot know what it names.
 
+import { PROTECTED_FILES } from './lib/settings/protected-files';
 import { parseDecideArgs, canonicalDecideCommand } from './lib/task-decide-args';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -411,8 +412,7 @@ function resolveTarget(verb: string, target: string): string {
   return verb === 'apply-known' ? (byArg(target)?.path ?? target) : target;
 }
 
-/** The hermit-dir files a shell write must raise the native prompt for. */
-export const PROTECTED_FILES = ['config.json', 'claude-settings.json', 'resident-prompt.md', 'helper-prompt.md', 'state/helper-system-prompt.md', 'state/resident-system-prompt.md', 'state/elicitation-armed.json'];
+export { PROTECTED_FILES };
 // A nested file's directory is optional so `$STATE/<basename>` matches the way
 // `$DIR/config.json` does: the hook cannot tell which directory a variable names.
 const PROTECTED_FILE_ALT = PROTECTED_FILES
@@ -1040,6 +1040,11 @@ function main(payload: any): void {
 
   if (tool === 'Bash') {
     const command = typeof input.command === 'string' ? input.command : '';
+    if (/\b(?:hermitd-run\s+upgrade-attempt|bun\s+[^\n]*?\/scripts\/upgrade-attempt\.ts)\s+restore\b/
+      .test(literalShellText(command).replace(/['"\\]/g, ''))) {
+      ask('Restore operator files from the upgrade snapshot');
+      return;
+    }
     if (MANAGEMENT_MENTION.test(command)) {
       const managed = MANAGEMENT_RUN.exec(literalShellText(command).replace(/['"\\]/g, ''))?.[1];
       if (managed) {

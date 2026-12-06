@@ -640,59 +640,49 @@ if (import.meta.main) {
     emitJson({ status: previous === current ? 'unchanged' : 'recorded', fingerprint: current });
   }
 
-  const config = readTargetJson(targetFile);
-  // Snapshot before any mutation — setPath and friends mutate in place, so a
-  // reference would diff against itself and report nothing.
-  const before: Json = structuredClone(config);
-  // A file that doesn't exist yet reads as {}; tell the audit ledger so it records
-  // one "config created" row instead of a row per template default.
-  const existedBefore = fs.existsSync(targetFile);
-
-  /**
-   * Persist a mutation: refuse it if it would introduce NEW validation errors,
-   * then write and audit. Pre-existing errors in the operator's config are not
-   * this command's business — blocking on them would lock the operator out of
-   * the very edits that fix them. Rerouting the hermit-settings array branches
-   * through this path removes the validate-config PostToolUse hook (fs writes
-   * never trip it), which is why the check lives here.
-   */
-  const persist = (actor = 'settings-edit'): string[] => {
-    const { newErrors, newWarnings } = persistConfig({
-      hermitDir: stateDir, before: existedBefore ? before : undefined, after: config, actor,
-      // A new file forgives what an empty config already fails (missing required keys).
-      priorErrors: existedBefore ? undefined : validate({}).errors,
-    });
-    if (newErrors.length > 0) emitJson({ error: 'invalid_config', errors: newErrors });
-    // Warnings don't block, but they must still be seen: the branches rerouted
-    // through this path used to write via Edit/Write, where the validate-config
-    // PostToolUse hook surfaced them. Dropping them silently would be a regression.
-    return newWarnings.map((w) => safeForLLM(w));
-  };
   /** A write's receipt: `OK`, or its validation warnings. */
   const done = (warnings: string[]): never => (warnings.length ? emitJson({ warnings }) : emit('OK'));
 
   switch (op) {
     case 'get': {
-      const value = getPath(config, rest[0]);
+      const value = getPath(readTargetJson(targetFile), rest[0]);
       emitJson(value === undefined ? { status: 'none', reason: 'not_set' } : { value });
       break;
     }
 
     case 'show': {
-      emitJson(showData(config, targetFile));
+      emitJson(showData(readTargetJson(targetFile), targetFile));
       break;
     }
 
     default: {
-      let outcome: EditOutcome;
+      let outcome!: EditOutcome;
+      let warnings: string[];
       try {
-        outcome = applyEdit(config, op, rest, stateDir);
-      } catch (err) {
-        failJson(err);
+        const { newErrors, newWarnings } = persistConfig({
+          hermitDir: stateDir,
+          actor: 'settings-edit',
+          allowEmpty: true,
+          mutate(before, exists) {
+            const config = exists ? before : {};
+            outcome = applyEdit(config, op, rest, stateDir);
+            if ('stop' in outcome || !outcome.write) return null;
+            return {
+              after: config,
+              actor: outcome.actor,
+              // A new file forgives missing keys already reported against {}.
+              priorErrors: exists ? undefined : validate({}).errors,
+            };
+          },
+        });
+        if (newErrors.length > 0) emitJson({ error: 'invalid_config', errors: newErrors });
+        warnings = newWarnings.map(w => safeForLLM(w));
+      } catch (error) {
+        if ((error as Error).message.startsWith('config_json_invalid:')) exitError('invalid_json');
+        failJson(error);
         process.exit();
       }
       if ('stop' in outcome) emitJson(outcome.stop);
-      const warnings = outcome.write ? persist(outcome.actor) : [];
       outcome.afterPersist?.();
       if (outcome.reply && Object.keys(outcome.reply).length) emitJson({ ...outcome.reply, ...(warnings.length ? { warnings } : {}) });
       done(warnings);

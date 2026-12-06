@@ -15,6 +15,8 @@ import path from 'node:path';
 import { runPinnedScript, PLUGIN_ROOT } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
 import { applyEvolve } from '../scripts/evolve-plan';
+import { appendEvent, mint, readReceipt } from '../scripts/lib/upgrade-attempt';
+import { recordLedgerRow } from '../scripts/lib/upgrade-ledger';
 
 const MARKER = '<!-- hermitd: Session Discipline -->';
 const SIBLING_MARKER = '<!-- hermitd-dev: Dev Workflow -->';
@@ -44,6 +46,10 @@ beforeAll(() => {
 
 ### Upgrade Instructions
 Run the evolve skill.
+
+1. [script] Check stale temporary files.
+   run: state-tmp-sweep .hermit
+   verify: state-tmp-sweep .hermit --check
 
 ## [1.1.6] - 2026-05-28
 ### Added
@@ -815,6 +821,26 @@ test('apply never changes entrypoint conflicts or customized-kept with a base', 
   }
 }));
 
+test('entrypoint-only apply refreshes the entrypoint and leaves other files alone', withProj((proj) => {
+  const apply = applyFixture(proj);
+  deployDocker(proj, { entrypoint: 'old entrypoint' });
+  apply();
+  const dir = hermitDir(proj), entrypoint = path.join(proj, 'docker-entrypoint.hermit.sh');
+  const template = path.join(dir, 'templates/PROPOSAL.md.template'), bin = path.join(dir, 'bin/hermitd-run');
+  fs.unlinkSync(template);
+  fs.unlinkSync(bin);
+  fs.writeFileSync(entrypoint, 'old entrypoint');
+  const manifest = path.join(dir, 'state/template-manifest.json');
+  const data = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+  data.files['docker/docker-entrypoint.hermit.sh'].sha256 = sha256(Buffer.from('old entrypoint'));
+  fs.writeFileSync(manifest, JSON.stringify(data));
+  applyEvolve(dir, PR, EMPTY_PLUGIN_LIST, undefined, 'entrypoint');
+  expect(fs.readFileSync(entrypoint, 'utf8')).toBe('ENTRYPOINT UPSTREAM\n');
+  expect(fs.statSync(entrypoint).mode & 0o777).toBe(0o755);
+  expect(fs.existsSync(template)).toBe(false);
+  expect(fs.existsSync(bin)).toBe(false);
+}));
+
 test('apply re-seeds raw identical copies without seeding rendered Docker copies', withProj((proj) => {
   const apply = applyFixture(proj); apply();
   const dir = hermitDir(proj), manifest = path.join(dir, 'state/template-manifest.json');
@@ -841,4 +867,61 @@ test('apply leaves generated Docker files and old candidates untouched', withPro
   expect(receipt).not.toHaveProperty('parked');
   expect(receipt).not.toHaveProperty('own_browser');
   expect(receipt.remaining.some(entry => ['Dockerfile.hermit', 'docker-compose.hermit.yml'].includes(entry.file))).toBe(false);
+}));
+
+test('plan joins a named attempt and records version gates and no work', withProj(async proj => {
+  const root = path.join(proj, 'plugin');
+  fs.cpSync(PR, root, { recursive: true });
+  const dir = hermitDir(proj);
+  writeConfig(proj, '{"_hermit_versions":{"hermitd":"1.1.7"}}');
+  const { attempt_id: id } = mint(dir, { source: 'evolve' });
+  const bin = path.join(proj, 'fake-bin');
+  fs.mkdirSync(bin);
+  const claude = path.join(bin, 'claude');
+  fs.writeFileSync(claude, '#!/bin/sh\nprintf "2.1.337 (Claude Code)\\n"\n', { mode: 0o755 });
+  const manifest = path.join(root, '.claude-plugin', 'plugin.json');
+  fs.writeFileSync(manifest, JSON.stringify({ version: '1.1.7', engines: { 'claude-code': '>=2.1.338' } }));
+  const run = async () => {
+    const result = await runPinnedScript('evolve-plan.ts', dir, [
+      dir, '--attempt', id, `--plugin-root=${root}`, `--plugin-list-json=${EMPTY_PLUGIN_LIST}`,
+    ], { env: { PATH: `${bin}:${process.env.PATH}` } });
+    expect(result.exitCode).toBe(0);
+    return JSON.parse(result.stdout);
+  };
+  expect(await run()).toMatchObject({ attempt_id: id, blocked: 'claude_code_below_floor' });
+  expect(readReceipt(dir, id).at(-1)).toMatchObject({ event: 'blocked', reason: 'claude_code_below_floor' });
+
+  fs.writeFileSync(claude, '#!/bin/sh\nprintf "unknown\\n"\n');
+  const meta = path.join(root, '.claude-plugin', 'hermit-meta.json');
+  fs.writeFileSync(meta, '{"required_bun_version":">=99.0.0"}');
+  expect(await run()).toMatchObject({ attempt_id: id, blocked: 'bun_below_floor' });
+  fs.unlinkSync(meta);
+  expect(await run()).toMatchObject({ attempt_id: id, work_pending: false });
+  expect(readReceipt(dir, id).at(-1)).toMatchObject({ event: 'no_work', reason: 'up_to_date' });
+
+  writeConfig(proj, '{"_hermit_versions":{"hermitd":"1.1.6"}}');
+  expect(await run()).toMatchObject({ attempt_id: id, work_pending: true });
+  expect(readReceipt(dir, id).at(-1)).toMatchObject({ event: 'plan', from: '1.1.6', to: '1.1.7' });
+}));
+
+test('plan lists only pending steps and reports completed hash drift to the maintainer', withProj(async proj => {
+  const dir = hermitDir(proj);
+  writeConfig(proj, '{"_hermit_versions":{"hermitd":"1.1.6"}}');
+  const initial = await runPlan(proj);
+  expect(initial.needs_model).toBe(false);
+  expect(initial.steps).toHaveLength(1);
+  const step = initial.steps[0];
+  expect(step).toMatchObject({ id: 'hermitd@1.1.7#1', kind: 'script' });
+  appendEvent(dir, initial.attempt_id, 'step_started', { step_id: step.id, kind: step.kind });
+  expect((await runPlan(proj)).steps[0].interrupted).toBe(true);
+  recordLedgerRow(dir, {
+    step_id: step.id, kind: 'script', status: 'done', verify: 'OK', touched: [],
+    hash: '0'.repeat(64), attempt_id: initial.attempt_id, at: new Date().toISOString(),
+  });
+  const planned = await runPlan(proj);
+  expect(planned.steps).toEqual([]);
+  expect(planned.needs_model).toBe(false);
+  expect(readReceipt(dir, planned.attempt_id)).toContainEqual(expect.objectContaining({
+    event: 'note', source: 'hermitd@1.1.7', maintainer_only: true,
+  }));
 }));

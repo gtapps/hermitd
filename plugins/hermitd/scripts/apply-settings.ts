@@ -115,6 +115,22 @@ const HERMIT_ALLOW = [
   'Bash(bash */scripts/routine-monitor.sh *)',
   'Bash(bun */scripts/evolve-plan.ts*)',
   'Bash(bun */scripts/evolve-finalize.ts*)',
+  'Bash(.hermit/bin/hermitd-run upgrade-run --attempt *)',
+  'Bash(.hermit/bin/hermitd-run upgrade-attempt mint *)',
+  'Bash(.hermit/bin/hermitd-run upgrade-attempt event *)',
+  'Bash(.hermit/bin/hermitd-run upgrade-attempt note *)',
+  'Bash(.hermit/bin/hermitd-run upgrade-attempt defer *)',
+  'Bash(.hermit/bin/hermitd-run upgrade-attempt finding *)',
+  'Bash(.hermit/bin/hermitd-run upgrade-attempt show *)',
+  'Bash(.hermit/bin/hermitd-run upgrade-attempt summary *)',
+  'Bash(.hermit/bin/hermitd-run upgrade-attempt verdict *)',
+  'Bash(.hermit/bin/hermitd-run evolve-steps run *)',
+  'Bash(.hermit/bin/hermitd-run evolve-steps next *)',
+  'Bash(.hermit/bin/hermitd-run evolve-steps record *)',
+  'Bash(.hermit/bin/hermitd-run evolve-steps resume *)',
+  'Bash(.hermit/bin/hermitd-run evolve-steps status *)',
+  'Bash(.hermit/bin/hermitd-run state-tmp-sweep .hermit)',
+  'Bash(.hermit/bin/hermitd-run state-tmp-sweep .hermit --check)',
   // The only sanctioned config.json writer an unattended run reaches by hand:
   // hermit-evolve's step 2b migrations and its language write go
   // through it, and the strict profile hook-blocks the Edit/Write route they

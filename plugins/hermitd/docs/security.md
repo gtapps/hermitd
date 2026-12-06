@@ -179,6 +179,8 @@ For tmux, the operator may use `sudo` to create the same root-owned, mode 644 fi
 
 ---
 
+`hermitd run upgrade-attempt restore <id>` uses the attempt's saved copies for operator-owned files whose upgrade-time contents still match. It reports an `OPERATOR.md` copy for the agent to apply through Edit, where the normal approval rule applies. The upgrade stamp and plugin pins stay in place.
+
 ## Defense in Depth
 
 Allowed senders in an open task thread can steer its worker, including a task started by another allowed sender. Thread ownership separates tasks, not filesystem permissions or operator authority. The resident owns the task records and every channel send; a worker edits only the progress card it was dispatched with and never opens or closes a record. A worker runs in the resident's project checkout with the resident's own tool reach, so it is not a permission boundary.

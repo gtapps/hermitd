@@ -13,6 +13,9 @@
 
 - `hermit-routines` puts the routine run handler first and reads its arming steps from a sibling `load.md` only when something needs arming, so a routine fire and a healthy `load` carry about a third less skill text.
 - `spawn-session` reads its resume procedure from a sibling `resume.md`, which keeps the skill under the size Claude Code re-attaches whole after compaction.
+- `hermitd update` and `hermitd approve` prompts cancel after 10 minutes without an answer; `hermitd update --actor kind:id` names who requested the update.
+- A host `hermitd update` stops before the restart when a plugin update needs a different Claude Code version.
+- `hermitd status --json` reports the current upgrade attempt, and doctor warns when one has stalled.
 - A routine fire takes its skill, model, effort and `reflect_after` from `routines.ts precheck` instead of reading `config.json`, one tool call less per fire.
 
 ### Fixed
@@ -20,13 +23,18 @@
 - Doctor reports approved Docker changes that have not started for every Docker agent, not only those with a security posture, and stays quiet while an update runs.
 - Answering N at the Docker approval prompt now records the change as waiting, without a chat notice.
 - Reverting a waiting Docker change no longer reports the running set as not started.
-- An upgrade whose runner returns no report no longer asks for a rerun: the agent asks the runner to resend it, and an applied upgrade still gets its doctor and routine checks.
+- Upgrade summaries use the recorded receipt, including when a runner stops partway through.
 - A question about earlier work or whether the agent did something runs recall first, without asking, including after `/clear` or compaction.
 - A due routine that was removed from `config.json` is skipped without leaving an unfinished `started` row in the routine ledger.
 
 ### Upgrade Instructions
 
 1. If `.hermit/resident-prompt.md` is non-empty and still has the line that starts with ``- **Recall-first:** past-work questions (sessions, channel history)``, replace only that line with the shipped `Recall-first` line from `prompts/resident.md`. If the same file still has the `Calibration:` line containing `check available task records and action logs;`, replace only that line with the shipped `Calibration:` line from `prompts/rules.md`. Preserve every other line and tell the operator what changed. Skip an empty, absent or already-updated file.
+   touches: `.hermit/resident-prompt.md`
+2. [script] Removal of empty state temporary files older than one day.
+   run: state-tmp-sweep .hermit
+   verify: state-tmp-sweep .hermit --check
+3. Tell the operator that the first update from an older core runs the previous updater code.
 
 ## [1.4.51] - 2026-12-05
 

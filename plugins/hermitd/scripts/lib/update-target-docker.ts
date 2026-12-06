@@ -13,6 +13,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { liveInputsMatch } from './approval';
 import { cmpSemver } from './semver';
 import { reportHostCliInstall } from './update-target-host';
 import {
@@ -56,6 +57,25 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
     return dir;
   }
 
+  function oneOff([entrypoint, ...args]: string[]) {
+    return compose(['run', '--rm', '--no-deps', '-T', '--entrypoint', entrypoint, SERVICE, ...args]);
+  }
+
+  async function approveInputs(): Promise<boolean> {
+    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-update-'));
+    try {
+      const approved = path.join(scratch, 'files-set');
+      if ((await step(['approve', approved])).code !== 0) return false;
+      filesSet = fs.readFileSync(approved, 'utf8');
+      return true;
+    } finally { fs.rmSync(scratch, { recursive: true, force: true }); }
+  }
+
+  async function build(action: 'build' | 'build-cached'): Promise<void> {
+    const result = await step([action, filesSet, buildVersion]);
+    if (result.code !== 0) throw new UpdateExit(result.code, false, 'image_build_failed');
+  }
+
   return {
     trigger: 'hermitd-docker update',
     mode: ccOnly ? 'cc-only' : pluginsOnly ? 'plugins-only' : 'full',
@@ -64,7 +84,7 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
     includeUserScope: true,
     // A Claude Code rebuild has work to do with no plugin listed.
     needsPlugins: false,
-    // The marker tells an update-launched evolve whether this run rebuilds the image.
+    // Mark the update in progress before moving the pins.
     markerAtStart: true,
     run,
 
@@ -103,10 +123,9 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
     stateDir,
     stampMarker() {
       const dir = stateDir();
-      // `build` tells an update-launched evolve whether this run rebuilds the image.
       const temporary = path.join(dir, `.update-marker-${crypto.randomUUID()}`);
       try {
-        fs.writeFileSync(temporary, JSON.stringify({ at: new Date().toISOString(), build: !pluginsOnly }) + '\n', { flag: 'wx', mode: 0o600 });
+        fs.writeFileSync(temporary, JSON.stringify({ at: new Date().toISOString() }) + '\n', { flag: 'wx', mode: 0o600 });
         fs.renameSync(temporary, path.join(dir, MARKER));
       } finally { fs.rmSync(temporary, { force: true }); }
     },
@@ -132,17 +151,25 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
       return 'rebuild_required';
     },
 
-    async beforeBounce() {
-      const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-update-'));
-      try {
-        const approved = path.join(scratch, 'files-set');
-        if ((await step(['approve', approved])).code !== 0) throw new UpdateExit(1, false, 'approval_failed');
-        filesSet = fs.readFileSync(approved, 'utf8');
-      } finally { fs.rmSync(scratch, { recursive: true, force: true }); }
+    async beforeBounce(coreHeld) {
+      if (coreHeld) {
+        const applied = await compose(['--find-set']);
+        if (applied.code !== 0) throw new UpdateExit(1, false, 'approval_failed');
+        filesSet = applied.out.trim();
+      }
+      // A direct wrapper invocation can start without a baseline.
+      if ((!coreHeld || !filesSet) && !await approveInputs()) throw new UpdateExit(1, false, 'approval_failed');
       if (pluginsOnly) return;
       buildVersion = ['', 'unknown'].includes(ccLatest) ? 'latest' : ccLatest;
-      const build = await step(['build', filesSet, buildVersion]);
-      if (build.code !== 0) throw new UpdateExit(build.code, false, 'image_build_failed');
+      await build('build');
+    },
+
+    async finishHeldCore(argv) {
+      const result = await oneOff(argv);
+      if (result.code !== 0) throw new UpdateExit(result.code, false, 'pre_build_failed');
+      if (!await approveInputs()) return false;
+      await build('build-cached');
+      return true;
     },
 
     // A one-off container shares the config volume, so the pin moves on the rebuilt image.
@@ -152,9 +179,26 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
       return r.code === 0;
     },
 
-    async bounce() {
-      const r = await step(['bounce', filesSet, String(pluginsOnly)]);
-      if (r.code !== 0) throw new UpdateExit(r.code, false, 'container_bounce_failed');
+    async bounce(offline) {
+      const down = await step(['bounce-down', filesSet, String(pluginsOnly)]);
+      if (down.code !== 0) throw new UpdateExit(down.code, false, 'container_bounce_failed');
+      if (offline) {
+        try {
+          const result = await oneOff(offline.argv);
+          if (result.code !== 0) offline.failed(result.out);
+        } catch (error) {
+          offline.failed(String(error));
+        }
+        if (filesSet) {
+          try {
+            if (!liveInputsMatch(projectDir, filesSet)) offline.inputsChanged('Docker inputs changed after the image build');
+          } catch (error) {
+            offline.inputsChanged(String(error));
+          }
+        }
+      }
+      const up = await step(['bounce-up', filesSet, String(pluginsOnly)]);
+      if (up.code !== 0) throw new UpdateExit(up.code, false, 'container_bounce_failed');
       return true;
     },
 
