@@ -8,6 +8,7 @@
 // pattern's full history alive so graduation can cite every sighting).
 // Unparseable lines are kept verbatim — never destroy data we can't read.
 
+import { writeFileAtomic } from './lib/md-write';
 import fs from 'node:fs';
 import path from 'node:path';
 import { emitJson, exitError } from './lib/cli';
@@ -48,9 +49,7 @@ const parsed = lines.map((line): Json => {
 const kept = parsed.filter(p => p.keep || p.fresh || freshPatterns.has(p.pattern));
 
 if (kept.length < lines.length) {
-  const tmp = ledgerPath + '.tmp';
-  fs.writeFileSync(tmp, kept.map(p => p.line).join('\n') + (kept.length ? '\n' : ''), 'utf-8');
-  fs.renameSync(tmp, ledgerPath);
+  writeFileAtomic(ledgerPath, kept.map(p => p.line).join('\n') + (kept.length ? '\n' : ''), undefined, { temporary: `${ledgerPath}.tmp` });
 }
 
 emitJson({ pruned: lines.length - kept.length, kept: kept.length });

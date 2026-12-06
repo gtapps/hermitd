@@ -12,6 +12,9 @@ import { verdictLine } from './doctor-check';
 import { printJson } from './lib/cli';
 import { inside } from './lib/credproxy';
 import { resolveProjection } from './lib/cc-compat';
+import { classifyPlugins, type PluginRow } from './lib/update-sequence';
+import { actorName, appendEvent, mint, parseActor } from './lib/upgrade-attempt';
+import { askTerminal, askWithTimeout, UPDATE_PROMPT_TIMEOUT_MS } from './lib/terminal-prompt';
 
 const coreRoot = path.resolve(import.meta.dir, '..');
 const bunIsolation = '--config=/dev/null --no-env-file';
@@ -68,7 +71,7 @@ const USAGE = 'Usage: hermitd list|status|start|stop|restart|attach|agents|updat
 const VERB_USAGE: Record<string, string> = {
   list: 'hermitd list [--json]', status: 'hermitd status [name] [--json]', prune: 'hermitd prune [name]',
   start: 'hermitd start [name] [--resume] [--build]', restart: 'hermitd restart [name] [--fresh] [--build]',
-  update: 'hermitd update [name] [--dry-run] [--yes] [--no-cc-update] [--plugins-only | --cc-only]', doctor: 'hermitd doctor [name] [--fix]', setup: 'hermitd setup [skill]',
+  update: 'hermitd update [name] [--actor kind:id] [--dry-run] [--yes] [--no-cc-update] [--plugins-only | --cc-only]', doctor: 'hermitd doctor [name] [--fix]', setup: 'hermitd setup [skill]',
   mcp: 'hermitd mcp serve [--roots <dir,dir>]', approve: 'hermitd approve [name]', run: 'hermitd run [name] <script> [args]',
 };
 const HELP = ['--help', '-h'];
@@ -88,11 +91,15 @@ function target(args: string[], verb: string, cwd: string, root: string): string
   if (!project) throw new Error('No hermit project here. Pass a registered name.');
   return project;
 }
-export function hostInstall(project: string) {
+function hostPlugins(project: string): any[] {
   const result = inspect('claude', ['plugin', 'list', '--json'], project);
   if (result.error || result.status !== 0) throw new Error('Could not read claude plugin list --json');
   const list = JSON.parse(result.stdout);
   if (!Array.isArray(list)) throw new Error('Invalid claude plugin list --json');
+  return list;
+}
+
+export function hostInstall(project: string, list = hostPlugins(project)) {
   // `project` is a realpath; compare Claude Code's projectPath the same way (macOS /var -> /private/var, symlinked folders).
   const canonical = (p: unknown) => { if (typeof p !== 'string') return p; try { return fs.realpathSync(p); } catch { return p; } };
   const resolved = resolvePlugin(list.map(p => ({ ...p, projectPath: canonical(p?.projectPath) })), 'hermitd', project);
@@ -103,33 +110,95 @@ export function hostInstall(project: string) {
   if (!entry) throw new Error('Core installation binding is unavailable');
   return { id: entry.id as string, scope: entry.scope as string, projectPath: entry.projectPath as string | undefined, installPath: resolved.installPath };
 }
-function dockerScript(project: string, args: string[], root: string): number {
-  return execute('bash', [path.join(root, 'scripts/hermitd-docker.sh'), ...args], project);
+function dockerScript(project: string, args: string[], root: string, env: Record<string, string> = {}): number {
+  return execute('bash', [path.join(root, 'scripts/hermitd-docker.sh'), ...args], project, env);
 }
-function updateProject(project: string, args: string[], docker: boolean): number {
-  const host = hostInstall(project);
-  if (!docker) return execute('bash', [path.join(host.installPath, 'scripts/hermitd-update.sh'), ...args], project);
+
+function dockerInstalledRows(project: string): PluginRow[] {
+  // Read the running container by its Docker labels. Loading a pending Compose
+  // file just to show the plan would read inputs before terminal approval.
+  const listing = inspect('docker', [
+    'ps', '--filter', 'label=com.docker.compose.service=hermit',
+    '--filter', `label=com.docker.compose.project.working_dir=${project}`, '--format', '{{.ID}}',
+  ], project);
+  const ids = listing.stdout.trim().split(/\s+/).filter(Boolean);
+  if (listing.status !== 0 || ids.length !== 1 || !/^[0-9a-f]{12,64}$/.test(ids[0])) {
+    throw new Error('The project needs one running Docker agent to plan the update.');
+  }
+  const result = inspect('docker', ['exec', '--workdir', project, ids[0], 'claude', 'plugin', 'list', '--json'], project);
+  if (result.status !== 0) throw new Error('Could not read the Docker agent’s installed plugins.');
+  const list: unknown = JSON.parse(result.stdout);
+  if (!Array.isArray(list)) throw new Error('Invalid Docker agent plugin list.');
+  return classifyPlugins(list, project, true).update;
+}
+
+async function updateProject(project: string, args: string[], docker: boolean, timeoutMs: number): Promise<number> {
+  const actorIdx = args.indexOf('--actor');
+  const actorArg = actorIdx < 0 ? undefined : args.splice(actorIdx, 2)[1];
+  if (actorIdx >= 0 && !actorArg) throw new Error(usage('update'));
+  const actor = parseActor(actorArg ?? process.env.HERMIT_UPGRADE_ACTOR ?? (process.stdin.isTTY ? 'operator:terminal' : 'cli'));
+  if (!actor) throw new Error('Invalid update actor.');
+  const list = hostPlugins(project);
+  const host = hostInstall(project, list);
   if (args.includes('--dry-run')) {
+    if (!docker) return execute('bash', [path.join(host.installPath, 'scripts/hermitd-update.sh'), ...args], project);
     console.log('[hermit] Dry run: skipping the host core update.');
     return dockerScript(project, ['update', ...args], host.installPath);
   }
+  const pluginsOnly = args.includes('--plugins-only');
+  const ccOnly = args.includes('--cc-only');
+  const allowed = docker ? ['--yes', '-y', '--plugins-only', '--cc-only'] : ['--yes', '-y', '--no-cc-update'];
+  if (args.some(arg => !allowed.includes(arg))) throw new Error(usage('update'));
+  if (docker && pluginsOnly && ccOnly) throw new Error('--cc-only and --plugins-only are mutually exclusive.');
+  const rows = docker ? (ccOnly ? [] : dockerInstalledRows(project)) : classifyPlugins(list, project).update;
+  if (docker) {
+    console.log('[hermit] Update plan (installed versions):');
+    for (const row of rows) console.log(`  - ${row.id} (${row.scope}, v${row.version})`);
+    if (!pluginsOnly) console.log('  Claude Code: rebuild the Docker image.');
+  }
+  if (!rows.length && (!docker || pluginsOnly)) {
+    console.log('[hermit] Nothing to update.');
+    return 0;
+  }
+  const dir = path.join(project, '.hermit');
+  const { attempt_id: id } = mint(dir, {
+    source: 'update', requested_by: actor,
+    targets: rows.map(row => ({ plugin: row.id.split('@')[0], from: row.version, to: row.version })),
+  });
+  const env = { HERMIT_UPGRADE_ATTEMPT: id, HERMIT_UPGRADE_ACTOR: actorName(actor) };
+  if (!docker) return execute('bash', [path.join(host.installPath, 'scripts/hermitd-update.sh'), ...args], project, env);
+  if (!args.includes('--yes') && !args.includes('-y')) {
+    const answer = await askWithTimeout(signal => askTerminal('Continue? [y/N] ', signal), timeoutMs);
+    if (!answer || !/^(y|yes)$/i.test(answer.trim())) {
+      appendEvent(dir, id, 'cancelled', { reason: answer === undefined ? 'confirmation_timeout' : 'declined' });
+      console.log('[hermit] Aborted.');
+      return 0;
+    }
+  }
+  appendEvent(dir, id, 'stage', { stage: 'confirmed', state: 'updating' });
   // A core older than Docker approval has no checker; the updated install's lifecycle records the baseline after the host update.
   const approve = path.join(host.installPath, 'scripts/approve.ts');
   if (fs.existsSync(approve)) {
-    const approval = execute(process.execPath, [approve, project], '/', { BUN_OPTIONS: bunIsolation, HERMIT_APPROVE_SUMMARY: '' });
+    appendEvent(dir, id, 'stage', { stage: 'awaiting_approval', state: 'awaiting_approval' });
+    const approval = execute(process.execPath, [approve, project], '/', {
+      ...env, BUN_OPTIONS: bunIsolation, HERMIT_APPROVE_SUMMARY: '',
+    });
     if (approval !== 0) {
-      console.error('[hermit] Nothing was applied.');
-      dockerScript(project, ['notify-approval'], host.installPath);
+      console.error('[hermit] Nothing was applied. A pending approval stays recorded as waiting.');
+      dockerScript(project, ['notify-approval'], host.installPath, env);
       return approval;
     }
   }
   if (host.scope === 'user') console.error(`[hermit] Skipping shared user-scope host update: ${host.id}`);
   else {
-    const code = execute('claude', ['plugin', 'update', host.id, '--scope', host.scope], project);
-    if (code !== 0) return code;
+    const code = execute('claude', ['plugin', 'update', host.id, '--scope', host.scope], project, env);
+    if (code !== 0) {
+      appendEvent(dir, id, 'failed', { stage: 'host_pin', reason: 'host_update_failed', detail: { exit_code: code } });
+      return code;
+    }
   }
   const fresh = hostInstall(project);
-  return dockerScript(project, ['update', ...args], fresh.installPath);
+  return dockerScript(project, ['update', ...args.filter(arg => arg !== '-y' && arg !== '--yes'), '--yes'], fresh.installPath, env);
 }
 type DoctorCheck = { id: string; status: 'ok' | 'warn' | 'fail'; detail: string; fix?: string; installed_version?: string };
 function doctorProject(project: string, args: string[], useDocker: boolean, up: boolean): number {
@@ -256,7 +325,7 @@ function list(root: string, cwd: string, json: boolean): void {
   const missing = entries.filter(entry => entry.state === 'missing').length;
   if (missing && !json) console.log(`${missing} missing — run hermitd prune`);
 }
-export function main(argv = process.argv.slice(2), cwd = process.cwd(), root = coreRoot): number {
+export async function main(argv = process.argv.slice(2), cwd = process.cwd(), root = coreRoot, timeoutMs = UPDATE_PROMPT_TIMEOUT_MS): Promise<number> {
   const [verb, ...args] = argv;
   // Help never resolves a project or runs a verb. `run` and `agents` pass later arguments on.
   if (HELP.includes(verb)) { console.log(USAGE); return 0; }
@@ -360,7 +429,7 @@ export function main(argv = process.argv.slice(2), cwd = process.cwd(), root = c
     const script = channelToken ? 'channel-token' : verb;
     return execute(process.execPath, [path.join(install, `scripts/${script}.ts`), sub ?? '', project, ...rest], '/', { BUN_OPTIONS: bunIsolation });
   }
-  if (verb === 'docker') return args[0] === 'update' ? updateProject(project, args.slice(1), true) : dockerScript(project, args, hostInstall(project).installPath);
+  if (verb === 'docker') return args[0] === 'update' ? updateProject(project, args.slice(1), true, timeoutMs) : dockerScript(project, args, hostInstall(project).installPath);
   const docker = dockerTransport(project, useDocker);
   // A live conflict still deserves a diagnostic; Docker routing never falls back to tmux.
   const runtime = !useDocker || docker === 'up' ? readRuntime(project) : {};
@@ -369,7 +438,7 @@ export function main(argv = process.argv.slice(2), cwd = process.cwd(), root = c
   if (docker === 'unknown' || tmux === 'unknown') throw new Error('Owner inspection failed: runtime is unknown');
   const interactive = !useDocker && runtime.runtime_mode === 'interactive' && tmux !== 'up';
   if (verb === 'doctor') return doctorProject(project, args, useDocker, useDocker ? docker === 'up' : tmux === 'up');
-  if (verb === 'update') return updateProject(project, args, useDocker);
+  if (verb === 'update') return updateProject(project, args, useDocker, timeoutMs);
   if (verb === 'agents') {
     if (useDocker) return dockerScript(project, ['agents', ...args], hostInstall(project).installPath);
     return execute('claude', ['agents', ...args], project, runtime.config_dir ? { CLAUDE_CONFIG_DIR: runtime.config_dir } : {});
@@ -387,6 +456,6 @@ export function main(argv = process.argv.slice(2), cwd = process.cwd(), root = c
   return wrapper(project, `hermitd-${verb}`, args);
 }
 if (import.meta.main) {
-  try { process.exitCode = main(); }
+  try { process.exitCode = await main(); }
   catch (error) { console.error(`[hermit] ${error instanceof Error ? error.message : error}`); process.exitCode = 1; }
 }

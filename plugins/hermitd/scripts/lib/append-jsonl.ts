@@ -2,6 +2,7 @@
 // goes through here so the validate-then-append contract is defined once: the typed
 // constructors in lib/observations.ts and lib/proposals/event.ts, and the gate and
 
+import { writeFileAtomic } from './md-write';
 import fs from 'node:fs';
 
 /**
@@ -48,9 +49,7 @@ function pruneStale(filePath: string, retentionMs: number, now: Date): void {
         return true; // unparseable lines are kept verbatim, per house rule
       }
     });
-  const tmp = `${filePath}.tmp`;
-  fs.writeFileSync(tmp, kept.length ? kept.join('\n') + '\n' : '', { encoding: 'utf-8', mode: 0o600 });
-  fs.renameSync(tmp, filePath);
+  writeFileAtomic(filePath, kept.length ? kept.join('\n') + '\n' : '', 0o600, { temporary: `${filePath}.tmp` });
 }
 
 /**

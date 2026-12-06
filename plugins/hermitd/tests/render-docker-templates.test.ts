@@ -12,6 +12,7 @@ import { freshDirFactory } from './helpers/workdir';
 import { renderSources } from '../scripts/render-docker-templates';
 import { deriveRenderInputs } from '../scripts/lib/derive-render-inputs';
 import { BROWSER_PINS } from '../scripts/lib/browser-pins';
+import { mint, readReceipt } from '../scripts/lib/upgrade-attempt';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-rdt-');
 afterAll(cleanup);
@@ -491,4 +492,17 @@ test('managed security drop-in contains the seed deny floor and conditional bypa
     expect(df.indexOf('hermitd-security.json')).toBeLessThan(df.lastIndexOf('USER claude'));
     expect(df.indexOf('hermitd-security.json')).toBeGreaterThan(df.indexOf('npm install -g @anthropic-ai/claude-code'));
   }
+});
+
+test('render records the outcome on a named attempt', async () => {
+  const dir = freshDir();
+  config(dir);
+  const state = path.join(dir, '.hermit');
+  const { attempt_id: id } = mint(state, { source: 'update' });
+  const run = () => runScript('render-docker-templates.ts', { args: [dir, '--attempt', id], cwd: dir });
+  expect((await run()).exitCode).toBe(0);
+  expect(readReceipt(state, id).at(-1)).toMatchObject({ event: 'render', status: 'written' });
+  fs.writeFileSync(path.join(dir, 'Dockerfile.hermit'), 'FROM ubuntu\n');
+  expect((await run()).exitCode).toBe(0);
+  expect(readReceipt(state, id).at(-1)).toMatchObject({ event: 'render', status: 'skipped', reason: 'not_converted' });
 });

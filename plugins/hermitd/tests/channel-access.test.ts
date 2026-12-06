@@ -58,6 +58,15 @@ function rows(dir: string): any[] {
 
 const groupArgs = ['123', '--mention', 'no', '--allow', 'none', '--shared', 'no', '--passive', 'yes'];
 
+function blockConfigWrite(configFile: string): Record<string, string> {
+  const preload = path.join(path.dirname(configFile), 'block-config-write.ts');
+  fs.writeFileSync(preload, [
+    "import fs from 'node:fs';",
+    `fs.mkdirSync(${JSON.stringify(configFile)} + '.' + process.pid + '.tmp');`,
+  ].join('\n'));
+  return { BUN_OPTIONS: `--preload=${preload}` };
+}
+
 function peopleFixture(channel = 'custom') {
   const f = fixture(channel);
   const data = {
@@ -149,16 +158,13 @@ for (const [verb, args, error] of [
 test('group-remove drops access before config and completes on a retry after partial persistence', async () => {
   const f = peopleFixture();
   const config = fs.readFileSync(f.configFile);
-  fs.mkdirSync(`${f.configFile}.tmp`);
-  try {
-    const failed = await f.run('group-remove', ['456']);
-    expect(failed.exitCode).toBe(1);
-    expect(JSON.parse(failed.stdout)).toEqual({ error: 'partial_access_written' });
-    expect(failed.stderr).toContain('re-run the same command');
-    expect(fs.readFileSync(f.configFile)).toEqual(config);
-    expect(JSON.parse(fs.readFileSync(f.file, 'utf8')).groups['456']).toBeUndefined();
-    expect(rows(f.dir).map(row => row.path)).toEqual(['groups.456']);
-  } finally { fs.rmdirSync(`${f.configFile}.tmp`); }
+  const failed = await f.run('group-remove', ['456'], blockConfigWrite(f.configFile));
+  expect(failed.exitCode).toBe(1);
+  expect(JSON.parse(failed.stdout)).toEqual({ error: 'partial_access_written' });
+  expect(failed.stderr).toContain('re-run the same command');
+  expect(fs.readFileSync(f.configFile)).toEqual(config);
+  expect(JSON.parse(fs.readFileSync(f.file, 'utf8')).groups['456']).toBeUndefined();
+  expect(rows(f.dir).map(row => row.path)).toEqual(['groups.456']);
   const result = await f.run('group-remove', ['456']);
   expect(result.exitCode).toBe(0);
   expect(JSON.parse(result.stdout)).toEqual({ changed: true, channel: 'custom', chat_id: '456' });
@@ -286,10 +292,9 @@ for (const channel of ['discord', 'telegram']) {
 
   test(`${channel} pair still succeeds when the home chat cannot be written`, async () => {
     const f = fixture(channel);
-    fs.mkdirSync(`${f.configFile}.tmp`);
     fs.writeFileSync(f.file, JSON.stringify({ ...access, pending: { ABC123: { senderId: '7', chatId: '8', expiresAt: Date.now() + 60000 } } }));
     const configBytes = fs.readFileSync(f.configFile);
-    const result = await f.run('pair', ['ABC123']);
+    const result = await f.run('pair', ['ABC123'], blockConfigWrite(f.configFile));
     expect(result.exitCode).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual({ channel, sender_id: '7', file: 'state', home: 'failed' });
     expect(result.stderr).toContain('home chat not set');

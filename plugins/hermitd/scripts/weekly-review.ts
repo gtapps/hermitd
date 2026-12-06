@@ -600,8 +600,6 @@ try {
   ];
 
   if (kept.length < ledgerLines.length) {
-    const tmp = usageLedgerPath + '.tmp';
-    fs.writeFileSync(tmp, kept.join('\n') + (kept.length ? '\n' : ''), 'utf-8');
-    fs.renameSync(tmp, usageLedgerPath);
+    writeFileAtomic(usageLedgerPath, kept.join('\n') + (kept.length ? '\n' : ''), undefined, { temporary: `${usageLedgerPath}.tmp` });
   }
 } catch { /* fail-open — no ledger yet, or unreadable */ }

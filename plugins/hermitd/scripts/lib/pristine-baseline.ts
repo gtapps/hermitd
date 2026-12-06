@@ -1,3 +1,4 @@
+import { writeFileAtomic } from './md-write';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sha256 } from './hash';
@@ -71,9 +72,7 @@ export function seedTemplateManifest(stateDir: string, pluginVersion: string, pr
   const out = { version: 1, files: { ...baseFiles, ...seeded } };
 
   fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
-  const tmp = manifestPath + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(out, null, 2) + '\n', 'utf8');
-  fs.renameSync(tmp, manifestPath);
+  writeFileAtomic(manifestPath, JSON.stringify(out, null, 2) + '\n', undefined, { temporary: `${manifestPath}.tmp` });
 
   // Keep the baseline CONTENT next to its hash. The hash tells hermit-evolve
   // *that* a file diverged; only the bytes tell it *how*, which is what the

@@ -352,9 +352,9 @@ printf 'printf "bootstrapped\\n"\\n' > "$HERMIT_PLUGIN_ROOT/scripts/hermitd-upda
       await runBash(hermit(f.proj, 'bin', 'hermitd-update'), { args: ['--yes'], cwd: f.proj, env: f.env });
       const rec = fs.existsSync(f.recFile) ? fs.readFileSync(f.recFile, 'utf8').trim().split('\n') : [];
       // every sibling gets a durable pin move with its own id and scope
-      expect(rec.some(l => l === 'plugin update hermitd@hermitd --scope project')).toBe(true);
-      expect(rec.some(l => l === 'plugin update hermitd-dev@hermitd --scope project')).toBe(true);
-      expect(rec.some(l => l === 'plugin update hermitd-scribe@hermitd --scope project')).toBe(true);
+      expect(rec.some(l => l === 'plugin update hermitd@hermitd --scope project --json')).toBe(true);
+      expect(rec.some(l => l === 'plugin update hermitd-dev@hermitd --scope project --json')).toBe(true);
+      expect(rec.some(l => l === 'plugin update hermitd-scribe@hermitd --scope project --json')).toBe(true);
       // core is updated before either sibling, regardless of source list order
       const coreIdx = rec.findIndex(l => l.includes('hermitd@hermitd'));
       const devIdx = rec.findIndex(l => l.includes('hermitd-dev@hermitd'));

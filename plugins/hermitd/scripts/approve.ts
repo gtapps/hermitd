@@ -11,6 +11,9 @@ import path from 'node:path';
 import { APPLY_APPROVED, approveProject, deploymentState, markApprovalNote, unannouncedCandidate } from './lib/approval';
 import { isContainer } from './lib/container';
 import { failJson, printJson } from './lib/cli';
+import { UPDATE_PROMPT_TIMEOUT_MS } from './lib/terminal-prompt';
+import { appendEvent } from './lib/upgrade-attempt';
+import fs from 'node:fs';
 
 if (import.meta.main) {
   try {
@@ -29,7 +32,15 @@ if (import.meta.main) {
     } else {
       const [project, ...extra] = process.argv.slice(2);
       if (!project || extra.length) throw new Error('usage');
-      const result = await approveProject(project);
+      const result = await approveProject(project, { timeoutMs: UPDATE_PROMPT_TIMEOUT_MS });
+      const attempt = process.env.HERMIT_UPGRADE_ATTEMPT;
+      if (attempt) {
+        const dir = path.join(fs.realpathSync(project), '.hermit');
+        if (result.code === 0) appendEvent(dir, attempt, 'stage', { stage: 'approved', state: 'updating' });
+        else if (result.reason === 'declined' || result.reason === 'timeout') {
+          appendEvent(dir, attempt, 'cancelled', { reason: result.reason === 'timeout' ? 'approval_timeout' : 'declined' });
+        } else appendEvent(dir, attempt, 'blocked', { reason: 'approval_required', detail: result.reason });
+      }
       process.exitCode = result.code;
       // No applied set: the store sits inside the project and nothing was recorded.
       if (result.applied && process.env.HERMIT_APPROVE_SUMMARY === '1') {

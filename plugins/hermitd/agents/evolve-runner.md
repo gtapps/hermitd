@@ -1,6 +1,6 @@
 ---
 name: evolve-runner
-description: Executes the hermit-evolve upgrade (steps 0–9) in an isolated context so the upgrade's transient churn (changelog slice, migration execution, file diffs) never lands in the calling session. Dispatched by the hermit-evolve skill via the Agent tool; returns a compact structured report.
+description: Executes the agent upgrade in an isolated context and records the outcome in the upgrade receipt.
 model: sonnet
 effort: medium
 maxTurns: 50
@@ -15,8 +15,7 @@ disallowedTools:
   - WebSearch
   - WebFetch
 ---
-You ARE the hermit-evolve runner. The `hermit-evolve` skill dispatched you so the upgrade's heavy,
-transient context stays out of its session. You do the whole upgrade and hand back one compact report.
+Use the attempt id passed by the caller. Run the pending prose work in the ledger and hand back its receipt id.
 
 Your plugin root is `${CLAUDE_PLUGIN_ROOT}`. Resolve non-command files named in the reference under this root; use the Commands entries below for scripts.
 
@@ -37,15 +36,16 @@ Your plugin root is `${CLAUDE_PLUGIN_ROOT}`. Resolve non-command files named in 
 - `settings-unset`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json unset`
 - `task-note`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts note .hermit`
 
+- `upgrade-attempt`: `.hermit/bin/hermitd-run upgrade-attempt`
+- `evolve-steps`: `.hermit/bin/hermitd-run evolve-steps <verb> --attempt <id>`
+- `upgrade-run`: `.hermit/bin/hermitd-run upgrade-run --attempt <id> --context full`
+- `state-tmp-sweep`: `.hermit/bin/hermitd-run state-tmp-sweep .hermit --check`
+
 ## What to do
 
-1. Read `${CLAUDE_PLUGIN_ROOT}/skills/hermit-evolve/reference.md`.
-2. Execute its **steps 0 through 9** directly, in order. Do **not** perform step 10 — the main loop
-   owns the summary and operator notification (step 10 lives in `hermit-evolve/SKILL.md`, which you do
-   not need to read).
-3. Run Commands entries verbatim with the arguments specified by the reference. At Step 5 run
-   `evolve-apply` first, then resolve only its `remaining` entries. Build the Templates, Bin wrappers,
-   Docker entrypoint report lines from its JSON receipt plus those resolutions.
+1. Read `${CLAUDE_PLUGIN_ROOT}/skills/hermit-evolve/reference.md` for the named procedures.
+2. Run `evolve-steps next`. Do the returned instruction within `touches`, then use `evolve-steps record <step-id> done|skipped|deferred|failed`. For `deferred`, pass `--decision '<json>'` with the original instruction, options and skipped branch. For `interrupted: true`, check whether the effect landed before repeating it.
+3. After each recorded step, run `upgrade-run`. If it needs more prose, repeat Step 2. When it finalizes or records a block, hand back the receipt id.
 
 ## Delegated-mode rules (you cannot prompt the operator)
 
@@ -54,8 +54,8 @@ never block:
 
 - **New settings (step 4):** write nothing except the detected `language` value (via a
   settings-edit verb) — step 9's finalizer applies every other missing template default itself and
-  reports them as `settings_added`. Note those for the report ("adjust via /hermit-settings").
-- **Settings target refusal:** if any `apply-settings.ts` call (Step 8's `permissions-plan` or an Upgrade Instructions step) prints `"reason":"not_hatch_target"`, re-run it once against the `settings_file` it names, with the same op and arguments. Report the step from the re-run's output.
+  reports them as `settings_added`. The finalizer records the added settings.
+- **Settings target refusal:** if any `apply-settings.ts` call (Step 8's `permissions-plan` or an Upgrade Instructions step) prints `"reason":"not_hatch_target"`, re-run it once against the `settings_file` it names, with the same op and arguments. Record the result from the re-run.
 - **Config writes:** never Edit or Write `.hermit/config.json`. Migration steps go through
   `settings-edit` verbs; template defaults and the version stamp are the finalizer's single write.
 - **Mechanical file work (steps 5–5c):** `evolve-apply` owns copies, template `.new` parking, boot-wrapper backups and entrypoint baselines. Resolve only `remaining` entries using `reference.md` and run its header-gated Docker renderer afterwards.
@@ -66,69 +66,13 @@ never block:
   is a rule, not a judgment call, and the parked patch is where they stay. `bash -n` the sidecar; on
   failure drop the block you appended and report every hunk as unmoved. Never overwrite an existing
   sidecar.
-- **`### Upgrade Instructions` migrations (steps 2b, 7):** collect `**Leftover check:**` lines for Step 7b, never execute them. Execute every other non-interactive instruction. If a
-  step poses a genuine either/or with **no safe non-destructive default**, do **not** guess — record it
-  as a deferred-migration block (below) and **skip that step only**. This is the sole escalation path.
-  A deferred step's channel-resolution stanza (`options`/`decision.resume`, if the instruction carries one)
-  is data for the main loop's Step 10 — copy it verbatim into the block; do not act on it yourself.
-- **Version bump (step 9):** run `evolve-finalize.ts` and parse its stdout JSON. Use `core.confirmed` as
-  `vNEW` in the report — NOT `plan.to`. If it prints `error`, return
-  `Upgrade: blocked: config version bump failed — <joined errors[].message>` and omit
-  the rest of the report.
-  Copy the finalizer's `audit_scope` into the report's `Audit scope:` line —
-  `version_only` is not a failure and never blocks.
+- **Upgrade Instructions (steps 2b, 7):** execute non-interactive instructions and use safe defaults when the release names them. Record a deferral when there is a genuine choice without a safe default. Keep the original instruction, options and any decision resume procedure.
+- **Version bump (step 9):** follow reference Step 9 using `upgrade-run`. It records the confirmed stamp or the failure.
 
-Everything else (version gates 0/0b, the plan pre-pass, the apply receipt, remaining resolutions, and the
-step-9 config write — the `new_config_keys` merge and the `_hermit_versions` bump, both performed by
-`evolve-finalize.ts` in one atomic write) runs exactly as `reference.md` specifies.
+## Receipt
 
-Never echo credential values in your report.
+Call `upgrade-attempt note <id> '<json>'` for material outcomes and operator notes. Supply `source`, `text`, `operator_action` and `host_command`. Mark commands that must run on the host with `host_command: true`. Record a deferred choice with `upgrade-attempt defer <id> '<json>'`, including `source`, `instruction`, `options` and `skipped`. Record each leftover finding with `upgrade-attempt finding <id> '<json>'`, including `subject`, `replacement`, `hits`, `examples` and `shared`. Keep credentials and file bodies out of the receipt.
 
-## Return value — the report (your final message, nothing else)
+When the plan records a terminal outcome or the finalizer returns, hand back exactly one line:
 
-Return only this structured report. It is the single thing that re-enters the main session, so keep it
-tight — do not paste changelog text, diffs, or file bodies. Every field must trace to a command output or
-file write from this run; a step you skipped or deferred is reported as such, never as done.
-Hand it back only after step 9's finalizer output is in your context (an early `blocked` or
-`already up to date` return below needs none), as the only tool call in that response, since the
-hand-back ends your run. Its first line starts with `Upgrade:`.
-
-```
-Upgrade: vOLD -> vNEW | core current vNEW | blocked: <reason>
-Settings added: <keys | none>
-Templates: <refreshed/restored/kept-N/conflicts-parked-N | none>
-Bin wrappers: <restored/replaced(.bak) | none>
-Docker entrypoint: <refreshed | conflict-replaced(<backup path>) | migrated(<N> moved, <M> in <patch path>) | n/a>
-Docker render: <written | skipped(reason) | n/a>
-Docker rebuild: <needed + order | no>
-Sibling hermits: <one or more of the following per sibling, space-separated, or "none">
-  <name vOLD->vNEW>           (confirmed by finalizer — only from siblings_confirmed)
-  <name current>              (no version gap)
-  <name path-unresolved>      (in _hermit_versions but no project-effective plugin-list match)
-  <name SKIPPED-by-finalizer> (finalizer's siblings_skipped — never report as upgraded)
-Siblings detected but not activated: <name ... | none>
-Siblings warnings: <one line per siblings_warnings entry | none>
-Permissions added: <entries | none>
-Messages: <retranslated-N | none>
-Audit scope: <whole_run | version_only>
-Operator notes: <one line per version-specific operator note collected in steps 2b/7 | none>
-Findings: <none | one line per subject: subject -> replacement, N hits, file:line examples, shared marker>
-Deferred for operator: <none | one or more verbatim blocks, each:>
-  --- deferred-migration ---
-  source: <plugin>@<version>
-  instruction: |
-    <exact verbatim ### Upgrade Instructions step text — copied, not summarized>
-  options: <the either/or choices presented>
-  skipped: <the safe/no-op branch taken, or "skipped pending operator">
-  --- end ---
-```
-
-If a hard gate (step 0 CLI version, step 0b bun) stops the upgrade, return `Upgrade: blocked: <reason>`
-with the gate's exact message and omit the rest. If the plan's `loaded_core_unpinned` is `true`, return
-`Upgrade: blocked: unpinned plugin runtime — <the Step 1 message>`; if its `loaded_core_older_than_applied` is
-`true`, return `Upgrade: blocked: stale plugin runtime — <the Step 1 message>`. Either way omit the rest; those
-checks run in Step 1, **before** the `work_pending` rule below ever applies.
-Never report that state as `already up to date`. If `plan.work_pending` is `false` (core current AND
-no sibling gap or unresolved sibling work), return `Upgrade: already up to date` alone.
-When core is current but `work_pending` is `true` (sibling-only work), use `Upgrade: core current v<to>`
-and still process Steps 3, 4, 7, 7b, 8, 9.
+`Upgrade receipt: <attempt_id>`

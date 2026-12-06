@@ -19,10 +19,11 @@
 // The bot token never reaches stdout: Telegram embeds it in the probe URL, so
 // no URL and no fetch error message is ever printed — only a fixed reason.
 
-import fs from 'node:fs';
 import path from 'node:path';
 import { readConfigRaw } from './lib/config-read';
 import { auditConfigChange } from './lib/config-audit';
+import { withConfigLock } from './lib/config-write';
+import { writeFileAtomic } from './lib/md-write';
 import { readChannelToken } from './lib/channel-token';
 import { CHANNEL_PROBES, extractBotIdentity } from './lib/channel-probe';
 import { emitJson, exitError } from './lib/cli';
@@ -74,25 +75,23 @@ async function main(): Promise<void> {
     // Merge into the existing entry — never replace it. Re-running setup after
     // a bot swap must overwrite a stale id, so this is write-always, not
     // write-once.
-    const before = structuredClone(config);
-    entry.bot_user_id = id;
-    if (username) entry.bot_username = username;
-    else delete entry.bot_username;
-    // Atomic write, matching every other config.json writer (hatch-config.ts,
-    // evolve-finalize.ts, settings-edit.ts): a torn write must never leave the
-    // file unparseable for every later run.
-    const configPath = path.join(hermitDir, 'config.json');
-    const tmp = configPath + '.tmp';
     try {
-      fs.writeFileSync(tmp, JSON.stringify(config, null, 2) + '\n', 'utf8');
-      fs.renameSync(tmp, configPath);
+      withConfigLock(hermitDir, () => {
+        const latest = readConfigRaw(hermitDir);
+        const target = latest?.channels?.[channel];
+        if (!target || typeof target !== 'object' || readChannelToken(hermitDir, channel, target) !== token) {
+          throw new Error('channel_identity_changed');
+        }
+        const before = structuredClone(latest);
+        target.bot_user_id = id;
+        if (username) target.bot_username = username;
+        else delete target.bot_username;
+        writeFileAtomic(path.join(hermitDir, 'config.json'), JSON.stringify(latest, null, 2) + '\n');
+        auditConfigChange(hermitDir, before, latest, 'channel-bot-id');
+      });
     } catch {
-      // Same cleanup the sibling writers do: a failed write must not leave a
-      // half-written config.json.tmp behind in the state dir.
-      try { fs.unlinkSync(tmp); } catch {}
       skip(channel, 'config_write_failed');
     }
-    auditConfigChange(hermitDir, before, config, 'channel-bot-id');
     written = true;
   }
 

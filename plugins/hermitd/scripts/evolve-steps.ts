@@ -1,0 +1,276 @@
+import path from 'node:path';
+import { protectedMutation } from './settings-gate';
+import { buildPlan } from './evolve-plan';
+import { hermitDir } from './lib/cc-compat';
+import { emitJson, exitError, failJson } from './lib/cli';
+import { readTasks } from './lib/tasks';
+import {
+  actorName, appendEvent, CLAIM_STALE_MS, claimStep, join, listAttempts, readReceipt, releaseClaim, withLock,
+  type ReceiptEvent,
+} from './lib/upgrade-attempt';
+import { STEP_STATUSES, openStepDecision, latestLedgerRows, readLedger, recordLedgerRow, recordedAnswer, type PendingStep, type StepStatus } from './lib/upgrade-ledger';
+import { stepArgv } from './lib/upgrade-steps';
+import { auditScope, resolveScope, snapshotOperatorFiles } from './lib/upgrade-scope';
+import { sha256 } from './lib/hash';
+
+const ownRoot = path.resolve(import.meta.dir, '..');
+const REFRESH_MS = 30_000;
+
+export function pendingStepWork(dir: string, plan: ReturnType<typeof buildPlan>, pluginRoot: string): PendingStep[] {
+  const steps = [...plan.steps] as PendingStep[];
+  const latest = latestLedgerRows(dir);
+  const add = (name: string, text: string) => {
+    const id = `hermitd@${plan.to}#${name}`;
+    const status = latest.get(id)?.status;
+    if (status && status !== 'failed') return;
+    steps.push({ id, plugin: 'hermitd', version: plan.to, kind: 'prose', text, hash: sha256(text), touches: [], plugin_root: pluginRoot });
+  };
+  if (!plan.up_to_date && plan.docker_entrypoint && plan.docker_entrypoint.class !== 'unmodified') {
+    add('docker-entrypoint', 'Follow reference.md Step 5c for this entrypoint: ' + JSON.stringify(plan.docker_entrypoint));
+  }
+  if (!plan.up_to_date) {
+    const kept = [...plan.templates_changed, ...plan.bin_changed].filter(entry => entry.class === 'customized-kept');
+    if (kept.length) add('remaining-files', 'Follow reference.md Steps 5a and 5b for the customized files: ' + JSON.stringify(kept));
+  }
+  if (plan.messages_pending) add('messages', 'Translate pending operator notices using reference.md Step 8b.');
+  return steps;
+}
+
+type Deferral = { instruction?: string; options: string[]; skipped?: string; task_id?: string; generation?: number };
+type ExecResult = { exit_code: number; output: string; ok: boolean };
+function stepTouches(dir: string, id: string, step: PendingStep): string[] {
+  if (step.id.endsWith('#docker-entrypoint')) return [...step.touches, 'docker-entrypoint.hermit-local.sh'];
+  if (step.marker !== 'leftover_check') return step.touches;
+  const files = readReceipt(dir, id).filter(event => event.event === 'finding')
+    .flatMap(event => Array.isArray(event.examples) ? event.examples : [])
+    .flatMap(example => typeof example === 'string' ? [example.replace(/:\d+$/, '')]
+      : typeof example?.file === 'string' ? [example.file] : []);
+  return [...new Set([...step.touches, ...files])];
+}
+
+function attemptActor(dir: string, id: string): string {
+  const attempt = join(dir, id);
+  if (!attempt) throw new Error('unknown_attempt');
+  return actorName(attempt.requested_by);
+}
+
+function refreshClaim(dir: string, id: string): void {
+  const attempt = join(dir, id);
+  if (attempt?.claim && Date.now() - Date.parse(attempt.claim.refreshed_at) <= CLAIM_STALE_MS) {
+    claimStep(dir, id, attempt.claim.step_id, attemptActor(dir, id));
+  }
+}
+
+function quotedArg(arg: string): string {
+  return /^[\w./:@=-]+$/.test(arg) ? arg : "'" + arg.replaceAll("'", "'\\''") + "'";
+}
+
+function mustAsk(argv: string[], project: string): boolean {
+  const [verb, file] = argv;
+  if (verb === 'task' && (['answer', 'decide', 'dismiss'].includes(file) || argv.includes('--local'))) return true;
+  if (verb !== 'settings-edit') return false;
+  if (!file || path.resolve(project, file) !== path.join(project, '.hermit', 'config.json')) throw new Error('foreign_config_file');
+  const command = ['.hermit/bin/hermitd-run', ...argv].map(quotedArg).join(' ');
+  return !!protectedMutation(command, project, () => ({ kind: 'unknown' }), '');
+}
+
+export function scriptDisposition(project: string, step: PendingStep): 'script' | 'prose' {
+  if (step.kind !== 'script') return 'prose';
+  const run = stepArgv(step.run ?? '');
+  const verify = stepArgv(step.verify ?? '');
+  return mustAsk(run, project) || mustAsk(verify, project) ? 'prose' : 'script';
+}
+
+async function execute(dir: string, pluginRoot: string, argv: string[]): Promise<ExecResult> {
+  const [verb, ...args] = argv;
+  const proc = Bun.spawn([process.execPath, path.join(pluginRoot, 'scripts', verb + '.ts'), ...args], {
+    cwd: path.dirname(dir), stdin: 'ignore', stdout: 'pipe', stderr: 'ignore',
+    env: { ...process.env, AGENT_DIR: dir, CLAUDE_PLUGIN_ROOT: pluginRoot },
+  });
+  const [raw, exit_code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+  const output = raw.trim();
+  let refused = false;
+  try {
+    const verdict = JSON.parse(output);
+    refused = !!verdict?.error || ['pending', 'refused', 'failed', 'blocked'].includes(verdict?.status);
+  } catch { refused = /^(?:FAIL|REFUSED)(?:\s|$)/.test(output); }
+  return { exit_code, output: output.slice(0, 1000), ok: exit_code === 0 && !refused };
+}
+
+export function recordStep(
+  dir: string, id: string, step: PendingStep, status: StepStatus,
+  options: { verify?: string; deferred?: Deferral; touched?: string[]; scopeResolved?: boolean } = {},
+): StepStatus {
+  return withLock(dir, 'step_record', () => {
+    const owner = attemptActor(dir, id);
+    const claim = join(dir, id)?.claim;
+    if (claim && Date.now() - Date.parse(claim.refreshed_at) <= CLAIM_STALE_MS &&
+        (claim.actor !== owner || claim.step_id !== step.id)) throw new Error('step_claimed');
+    const deferred = options.deferred;
+    if (status === 'deferred' && (!deferred || deferred.options.length < 2)) throw new Error('missing_decision');
+    let touched = options.touched ?? [];
+    if (!options.scopeResolved) {
+      const scope = auditScope(dir, id, step.id, stepTouches(dir, id, step), step.kind);
+      touched = scope.touched;
+      if (scope.files.length) {
+        status = 'failed';
+        appendEvent(dir, id, 'scope_violation', { step_id: step.id, files: scope.files, saved_to: scope.saved_to });
+        const options = ['Keep changes', 'Revert changes'];
+        const instruction = `Keep or revert the upgrade’s changes to ${scope.files.join(', ')}?`;
+        const task_id = openStepDecision(dir, id, step.id, 'scope', instruction, options);
+        appendEvent(dir, id, 'deferred', {
+          source: `${step.plugin}@${step.version}`, step_id: step.id, instruction, options, task_id,
+          generation: 1, skipped: 'changes retained pending the operator’s decision', decision_kind: 'scope',
+        });
+      }
+    }
+    if (status === 'deferred') {
+      appendEvent(dir, id, 'deferred', {
+        source: `${step.plugin}@${step.version}`, step_id: step.id,
+        instruction: deferred!.instruction ?? step.text, options: deferred!.options,
+        skipped: deferred!.skipped ?? 'skipped pending operator',
+        task_id: deferred!.task_id, generation: deferred!.generation ?? 1,
+      });
+    }
+    const fields = {
+      step_id: step.id, kind: step.kind, status, verify: options.verify,
+      hash: step.hash, touched,
+    };
+    recordLedgerRow(dir, { ...fields, attempt_id: id, at: new Date().toISOString() });
+    appendEvent(dir, id, 'step', fields);
+    if (claim) releaseClaim(dir, id, owner);
+    return status;
+  }, { attemptId: id });
+}
+
+export async function runScriptStep(dir: string, id: string, step: PendingStep, pluginRoot = ownRoot) {
+  return withLock(dir, 'step_run', async () => {
+    refreshClaim(dir, id);
+    if (scriptDisposition(path.dirname(dir), step) === 'prose') return { status: 'prose' as const };
+    const previous = readLedger(dir).findLast(row => row.step_id === step.id);
+    if (previous && ['done', 'skipped', 'deferred', 'reverted'].includes(previous.status)) return { status: previous.status };
+    snapshotOperatorFiles(dir, id);
+    const verify = () => execute(dir, pluginRoot, stepArgv(step.verify!));
+    if (step.interrupted) {
+      const result = await verify();
+      if (result.ok) {
+        recordStep(dir, id, step, 'done', { verify: result.output });
+        return { status: 'done' as const };
+      }
+    } else appendEvent(dir, id, 'step_started', { step_id: step.id, kind: step.kind });
+    const run = await execute(dir, pluginRoot, stepArgv(step.run!));
+    const result = run.ok ? await verify() : run;
+    const status = result.ok ? 'done' : 'failed';
+    recordStep(dir, id, step, status, { verify: result.output || `exit ${result.exit_code}` });
+    return { status };
+  }, { attemptId: id, refreshMs: REFRESH_MS });
+}
+
+export function nextStep(dir: string, id: string, steps: PendingStep[]) {
+  return withLock(dir, 'step_next', () => {
+    refreshClaim(dir, id);
+    for (const step of steps) {
+      if (step.kind === 'script' && scriptDisposition(path.dirname(dir), step) === 'script') continue;
+      const owner = attemptActor(dir, id);
+      if (!claimStep(dir, id, step.id, owner)) return { status: 'claimed' };
+      snapshotOperatorFiles(dir, id);
+      if (!step.interrupted) appendEvent(dir, id, 'step_started', { step_id: step.id, kind: 'prose' });
+      return { id: step.id, text: step.text, touches: stepTouches(dir, id, step), interrupted: !!step.interrupted };
+    }
+    return { status: 'none' };
+  }, { attemptId: id });
+}
+
+export function stepDeferral(dir: string, stepId: string): ReceiptEvent | undefined {
+  for (const attempt of listAttempts(dir)) {
+    const deferred = readReceipt(dir, attempt.attempt_id).findLast(event =>
+      event.event === 'deferred' && event.step_id === stepId && typeof event.task_id === 'string');
+    if (deferred) return deferred;
+  }
+}
+
+export function resumeStep(dir: string, id: string, stepId: string) {
+  return withLock(dir, 'step_resume', () => {
+    refreshClaim(dir, id);
+    const event = stepDeferral(dir, stepId);
+    if (!event) throw new Error('decision_not_recorded');
+    const task = readTasks(dir).find(record => record.id === event.task_id);
+    const generation = typeof event.generation === 'number' ? event.generation : 1;
+    const answer = task ? recordedAnswer(task, generation, event.ts) : null;
+    if (answer === null) throw new Error('decision_not_recorded');
+    if (event.decision_kind === 'failure' && answer === 'Skip') {
+      const latest = readLedger(dir).findLast(row => row.step_id === stepId);
+      if (latest?.status !== 'failed') throw new Error('step_not_failed');
+      const [plugin, version] = String(event.source).split('@');
+      recordStep(dir, id, {
+        id: stepId, kind: latest.kind, plugin, version, text: '', hash: latest.hash, touches: [], plugin_root: ownRoot,
+      }, 'skipped', { touched: latest.touched, scopeResolved: true });
+      return { id: stepId, task_id: event.task_id, status: 'skipped' };
+    }
+    if (event.decision_kind === 'scope') {
+      const latest = readLedger(dir).findLast(row => row.step_id === stepId);
+      if (latest?.status !== 'failed') throw new Error('step_not_failed');
+      if (!['Keep changes', 'Revert changes'].includes(answer)) throw new Error('decision_not_recorded');
+      const resolution = resolveScope(dir, id, stepId, answer === 'Keep changes', event.attempt_id);
+      if (resolution.status !== 'operator_edit_required') {
+        const [plugin, version] = String(event.source).split('@');
+        const step: PendingStep = {
+          id: stepId, kind: latest.kind, plugin, version, text: '', hash: latest.hash, touches: [], plugin_root: ownRoot,
+        };
+        recordStep(dir, id, step, resolution.status, {
+          touched: [...new Set([...latest.touched, ...resolution.files])], scopeResolved: true,
+        });
+      }
+      return { id: stepId, task_id: event.task_id, ...resolution };
+    }
+    return { id: stepId, task_id: event.task_id, generation, answer, instruction: event.instruction };
+  }, { attemptId: id });
+}
+
+async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+  const flag = args.indexOf('--attempt');
+  const id = flag < 0 ? undefined : args.splice(flag, 2)[1];
+  const [verb, stepId, outcome, option, decision, ...extra] = args;
+  const dir = hermitDir();
+  if (!id || !join(dir, id)) exitError('unknown_attempt');
+  if (verb === 'status' && args.length === 1) {
+    refreshClaim(dir, id);
+    const rows = readLedger(dir).filter(row => row.attempt_id === id);
+    emitJson({ attempt_id: id, count: rows.length, rows: rows.slice(-32), claim: join(dir, id)?.claim ?? null });
+  }
+  if (verb === 'resume' && stepId && args.length === 2) emitJson(resumeStep(dir, id, stepId));
+  const plan = buildPlan({ hermitDir: dir, pluginRoot: ownRoot });
+  if (plan.errors.length || plan.blocked || plan.loaded_core_unpinned || plan.loaded_core_older_than_applied) exitError('plan_blocked');
+  const steps = pendingStepWork(dir, plan, ownRoot);
+  if (verb === 'next' && args.length === 1) emitJson(nextStep(dir, id, steps));
+  if (verb === 'run') {
+    const selected = stepId === '--all' && outcome === '--scripts-only' && args.length === 3
+      ? steps.filter(step => step.kind === 'script')
+      : stepId && args.length === 2 ? steps.filter(step => step.id === stepId) : null;
+    if (!selected) exitError('usage');
+    if (stepId !== '--all' && selected.length === 0) exitError('unknown_step');
+    const outcomes = [];
+    for (const step of selected) {
+      const result = await runScriptStep(dir, id, step);
+      outcomes.push({ id: step.id, ...result });
+      if (result.status === 'failed') break;
+    }
+    emitJson({ attempt_id: id, outcomes });
+  }
+  if (verb === 'record' && stepId && STEP_STATUSES.includes(outcome as StepStatus) && !extra.length) {
+    const step = steps.find(step => step.id === stepId);
+    if (!step) exitError('unknown_step');
+    let deferred: Deferral | undefined;
+    if (option === '--decision' && decision) {
+      deferred = JSON.parse(decision);
+      if (!Array.isArray(deferred?.options) || deferred.options.some(value => typeof value !== 'string')) exitError('invalid_decision');
+    } else if (option !== undefined) exitError('usage');
+    const effective = step.kind === 'script' && scriptDisposition(path.dirname(dir), step) === 'prose' ? { ...step, kind: 'prose' as const } : step;
+    const status = recordStep(dir, id, effective, outcome as StepStatus, { deferred });
+    emitJson({ id: stepId, status });
+  }
+  exitError('usage');
+}
+
+if (import.meta.main) main().catch(error => failJson(error, 'evolve_steps_failed'));

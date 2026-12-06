@@ -17,6 +17,7 @@ import { isGuest } from './lib/guest-marker';
 import { intakeBlockReason } from './lib/intake-checkpoint';
 import { replyBlockReason } from './lib/reply-checkpoint';
 import { resolveHermitNowMs } from './lib/time';
+import { writeFileAtomic } from './lib/md-write';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -164,9 +165,7 @@ async function main(): Promise<void> {
       session_crons:    { state: crons.state, count: crons.count },
       background_tasks: { state: tasks.state, count: tasks.count },
     };
-    const tmp = SNAPSHOT_FILE + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(snapshot, null, 2) + '\n', 'utf-8');
-    fs.renameSync(tmp, SNAPSHOT_FILE);
+    writeFileAtomic(SNAPSHOT_FILE, JSON.stringify(snapshot, null, 2) + '\n', undefined, { temporary: `${SNAPSHOT_FILE}.tmp` });
   } catch {}
 }
 

@@ -1,0 +1,140 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { appendJsonlLine } from './append-jsonl';
+import { extractSection } from './md-write';
+import { cmpSemver } from './semver';
+import { decodeDecision, mutateTask, readTasks, type Task } from './tasks';
+import { listAttempts, readReceipt, upgradeRoot, withLock, type ReceiptEvent } from './upgrade-attempt';
+import { changelogEntries, parseSteps, type UpgradeStep } from './upgrade-steps';
+
+export const STEP_STATUSES = ['done', 'skipped', 'deferred', 'failed', 'reverted'] as const;
+export type StepStatus = typeof STEP_STATUSES[number];
+export interface LedgerRow {
+  step_id: string;
+  kind: UpgradeStep['kind'];
+  status: StepStatus;
+  verify?: string;
+  hash: string;
+  attempt_id: string;
+  touched: string[];
+  at: string;
+}
+
+export type PendingStep = UpgradeStep & { interrupted?: true; resume_task_id?: string; plugin_root: string };
+export type StepSource = { plugin: string; from: string; to: string | null; root: string; changelog: string };
+
+export const ledgerPath = (dir: string) => path.join(upgradeRoot(dir), 'ledger.jsonl');
+
+export function readLedger(dir: string): LedgerRow[] {
+  let text: string;
+  try { text = fs.readFileSync(ledgerPath(dir), 'utf8'); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+  return text.split('\n').filter(Boolean).map(line => {
+    const row = JSON.parse(line) as LedgerRow;
+    if (!row || typeof row.step_id !== 'string' || typeof row.hash !== 'string' || !STEP_STATUSES.includes(row.status)) {
+      throw new Error('invalid_upgrade_ledger');
+    }
+    return row;
+  });
+}
+
+export function latestLedgerRows(dir: string): Map<string, LedgerRow> {
+  return new Map(readLedger(dir).map(row => [row.step_id, row]));
+}
+
+export function recordLedgerRow(dir: string, row: LedgerRow): void {
+  withLock(dir, 'ledger', () => {
+    const error = appendJsonlLine(ledgerPath(dir), JSON.stringify(row));
+    if (error) throw new Error(error);
+  }, { attemptId: row.attempt_id });
+}
+
+export function recordedAnswer(task: Task, generation: number, since?: string): string | null {
+  if (task.waiting_on || !task.decision || decodeDecision(task.decision).generation !== generation) return null;
+  const lines = extractSection(task.body, 'Decisions')?.split('\n') ?? [];
+  for (const line of lines.reverse()) {
+    const match = /^- (\S+) \S+: (.+)$/.exec(line);
+    if (match && (!since || Date.parse(match[1]) >= Date.parse(since))) return match[2];
+  }
+  return null;
+}
+
+function interruptedSteps(receipts: ReceiptEvent[][], latest: Map<string, LedgerRow>): Set<string> {
+  const interrupted = new Set<string>();
+  for (const events of receipts) {
+    const started = new Map<string, ReceiptEvent>();
+    for (const event of events) {
+      if (typeof event.step_id !== 'string') continue;
+      if (event.event === 'step_started') started.set(event.step_id, event);
+      else if (event.event === 'step') started.delete(event.step_id);
+    }
+    for (const [id, intent] of started) {
+      const row = latest.get(id);
+      if (!row || row.at < intent.ts) interrupted.add(id);
+    }
+  }
+  return interrupted;
+}
+
+export function planLedger(dir: string, sources: StepSource[]) {
+  const latest = latestLedgerRows(dir);
+  const receipts = listAttempts(dir).map(attempt => readReceipt(dir, attempt.attempt_id));
+  const interrupted = interruptedSteps(receipts, latest);
+  const resumed = new Map<string, string>();
+  const deferred = receipts.flat().filter(event => event.event === 'deferred' &&
+    typeof event.step_id === 'string' && typeof event.task_id === 'string');
+  if (deferred.length) {
+    const tasks = new Map(readTasks(dir).map(task => [task.id, task]));
+    for (const event of deferred) {
+      const id = event.step_id as string;
+      const task = tasks.get(event.task_id as string);
+      const generation = typeof event.generation === 'number' ? event.generation : 1;
+      if (latest.get(id)?.status === 'deferred' && task && recordedAnswer(task, generation, event.ts) !== null) {
+        resumed.set(id, task.id);
+      }
+    }
+  }
+
+  const steps: PendingStep[] = [];
+  const hashDrift: UpgradeStep[] = [];
+  const carryForward = [...interrupted, ...resumed.keys()];
+  for (const source of sources) {
+    const entries = changelogEntries(source.changelog).filter(({ version }) => version !== 'Unreleased' &&
+      (source.to === null || cmpSemver(version, source.to) <= 0));
+    entries.sort((a, b) => cmpSemver(a.version, b.version));
+    for (const entry of entries) {
+      const inSlice = cmpSemver(source.from, entry.version) < 0;
+      const prefix = `${source.plugin}@${entry.version}#`;
+      if (!inSlice && !carryForward.some(id => id.startsWith(prefix))) continue;
+      for (const step of parseSteps(source.plugin, entry.version, entry.text)) {
+        const wasInterrupted = interrupted.has(step.id);
+        const resume = resumed.get(step.id);
+        if (!inSlice && !wasInterrupted && !resume) continue;
+        const row = latest.get(step.id);
+        if (row?.status === 'done' && row.hash !== step.hash) hashDrift.push(step);
+        if (row && row.status !== 'failed' && !resume) continue;
+        steps.push({
+          ...step, plugin_root: source.root,
+          ...(wasInterrupted ? { interrupted: true } : {}),
+          ...(resume ? { resume_task_id: resume } : {}),
+        });
+      }
+    }
+  }
+  return { steps, hashDrift };
+}
+
+type StepDecisionKind = 'scope' | 'failure';
+
+export function openStepDecision(dir: string, id: string, stepId: string, kind: StepDecisionKind, question: string, options: string[]): string {
+  const result = mutateTask(dir, 'open', undefined, {
+    title: question, done: 'Answer recorded and upgrade instruction resolved', requester: 'agent',
+    'waiting-on': 'admin', 'dedupe-key': `upgrade:${id}:${stepId}:${kind}`,
+    decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, options,
+      resume: 'hermit-evolve/deferred-step.md#resume' }),
+  }, '') as { id: string };
+  return result.id;
+}

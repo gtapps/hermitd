@@ -18,12 +18,17 @@
 - Doctor reports approved Docker changes that have not started for every Docker agent, not only those with a security posture, and stays quiet while an update runs.
 - Answering N at the Docker approval prompt now records the change as waiting, without a chat notice.
 - Reverting a waiting Docker change no longer reports the running set as not started.
-- An upgrade whose runner returns no report no longer asks for a rerun: the agent asks the runner to resend it, and an applied upgrade still gets its doctor and routine checks.
+- Upgrade summaries use the recorded receipt, including when a runner stops partway through.
 - A question about earlier work or whether the agent did something runs recall first, without asking, including after `/clear` or compaction.
 
 ### Upgrade Instructions
 
 1. If `.hermit/resident-prompt.md` is non-empty and still has the line that starts with ``- **Recall-first:** past-work questions (sessions, channel history)``, replace only that line with the shipped `Recall-first` line from `prompts/resident.md`. If the same file still has the `Calibration:` line containing `check available task records and action logs;`, replace only that line with the shipped `Calibration:` line from `prompts/rules.md`. Preserve every other line and tell the operator what changed. Skip an empty, absent or already-updated file.
+   touches: `.hermit/resident-prompt.md`
+2. [script] Removal of empty state temporary files older than one day.
+   run: state-tmp-sweep .hermit
+   verify: state-tmp-sweep .hermit --check
+3. Tell the operator that the first update from an older core runs the previous updater code.
 
 ## [1.4.51] - 2026-12-05
 

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { approveProject } from '../scripts/lib/approval';
+import { current, readReceipt } from '../scripts/lib/upgrade-attempt';
 
 const roots: string[] = [];
 afterAll(() => { for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true }); });
@@ -39,10 +40,14 @@ exit \${WRAPPER_EXIT:-0}
     fs.symlinkSync(path.resolve(import.meta.dir, '../scripts/lib'), lib, 'dir');
   }
   write(path.join(core, 'state-templates/host/hermitd'), fs.readFileSync(path.resolve(import.meta.dir, '../state-templates/host/hermitd'), 'utf8'));
-  const listing = (dir: string) => JSON.stringify([{ id: 'hermitd@mp', scope: 'project', enabled: true, projectPath: p, installPath: dir }]);
+  const listing = (dir: string) => JSON.stringify([{ id: 'hermitd@mp', scope: 'project', enabled: true, projectPath: p, installPath: dir, version: '1.4.51' }]);
   write(env.LIST, listing(core)); write(env.FRESH_LIST, listing(fresh));
   write(path.join(bin, 'tmux'), '#!/bin/sh\nif [ "$1" = list-sessions ]; then printf "%s\\n" "$PROJECTS"; exit 0; fi\nexit "$TMUX_LIVE"\n');
-  write(path.join(bin, 'docker'), '#!/bin/sh\nif [ "$1" = ps ]; then printf "%s\\n" "$PROJECTS"; else printf "%s\\n" "$DOCKER_LIVE"; fi\n');
+  write(path.join(bin, 'docker'), `#!/bin/sh
+if [ "$1" = ps ] && [ "$2" = --filter ]; then printf '%s\\n' aabbccddeeff; exit 0; fi
+if [ "$1" = exec ]; then cat "$LIST"; exit 0; fi
+if [ "$1" = ps ]; then printf "%s\\n" "$PROJECTS"; else printf "%s\\n" "$DOCKER_LIVE"; fi
+`);
   write(path.join(bin, 'claude'), `#!/bin/sh
 if [ "$1" = agents ]; then printf "claude|%s|%s|%s\\n" "$PWD" "$CLAUDE_CONFIG_DIR" "$*" >> "$CALLS"; exit "\${AGENTS_EXIT:-0}"; fi
 if [ "$1" = --setting-sources ]; then printf 'setup|%s|%s|%s\\n' "$PWD" "$BUN_OPTIONS" "$*" >> "$CALLS"; exit 0; fi
@@ -50,9 +55,12 @@ if [ "$2" = list ]; then cat "$LIST"; else printf "update-host\\n" >> "$CALLS"; 
 `);
   const register = (projects = [p], runtimeHint = 'tmux') => write(path.join(root, 'plugins/data/hermitd-mp/instances.json'), JSON.stringify(projects.map(project_dir => ({ project_dir, name: path.basename(project_dir), agent_name: JSON.parse(fs.readFileSync(path.join(project_dir, '.hermit/config.json'), 'utf8')).agent_name, runtime_hint: runtimeHint, registered_at: new Date().toISOString() }))));
   register();
-  const run = async (args: string[], cwd = root, extra: Record<string, string> = {}) => {
-    const code = `import { main } from ${JSON.stringify(cli)}; try { process.exitCode = main(${JSON.stringify(args)}, ${JSON.stringify(cwd)}, ${JSON.stringify(core)}); } catch (e) { console.error(String(e)); process.exitCode = 1; }`;
-    const proc = Bun.spawn([process.execPath, '-e', code], { cwd, env: { ...env, ...extra }, stdout: 'pipe', stderr: 'pipe' });
+  const run = async (args: string[], cwd = root, extra: Record<string, string> = {}, prompt?: { input?: string; timeoutMs: number }) => {
+    const code = `import { main } from ${JSON.stringify(cli)}; try { process.exitCode = await main(${JSON.stringify(args)}, ${JSON.stringify(cwd)}, ${JSON.stringify(core)}, ${prompt?.timeoutMs ?? 'undefined'}); } catch (e) { console.error(String(e)); process.exitCode = 1; }`;
+    const proc = Bun.spawn([process.execPath, '-e', code], {
+      cwd, env: { ...env, ...extra }, stdout: 'pipe', stderr: 'pipe',
+      ...(prompt ? { stdin: prompt.input === undefined ? 'pipe' : Buffer.from(prompt.input) } : {}),
+    });
     const [stdout, stderr, exitCode] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
     return { stdout, stderr, exitCode };
   };
@@ -98,8 +106,8 @@ test('live-owner conflict refuses both owners', async () => {
 });
 test('Docker updates host first then runs fresh script; dry-run skips host', async () => {
   const f = fixture(); write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
-  expect((await f.run(['update', 'demo'])).exitCode).toBe(0);
-  expect(f.calls()).toBe(`update-host\nfresh|${f.p}|update\n`);
+  expect((await f.run(['update', 'demo', '--yes'])).exitCode).toBe(0);
+  expect(f.calls()).toBe(`update-host\nfresh|${f.p}|update --yes\n`);
   fs.unlinkSync(f.env.CALLS);
   expect((await f.run(['update', 'demo', '--dry-run'])).stdout).toContain('skipping the host');
   expect(f.calls()).toBe(`fresh|${f.p}|update --dry-run\n`);
@@ -126,7 +134,7 @@ test('approve says what changed and how to start an approved set; the update che
   const again = await f.run(['approve', 'demo']);
   expect(again.stdout).toContain('No changes since the last approval.');
   expect(again.stdout).toContain('The approved set has not started yet.');
-  const update = await f.run(['update', 'demo'], f.root, { HERMIT_APPROVE_SUMMARY: '1' });
+  const update = await f.run(['update', 'demo', '--yes'], f.root, { HERMIT_APPROVE_SUMMARY: '1' });
   expect(update.exitCode).toBe(0);
   expect(update.stdout).not.toContain('No changes since the last approval.');
   expect(update.stdout).not.toContain('has not started yet');
@@ -135,14 +143,14 @@ test('Docker update of a core without approve.ts skips the early check and updat
   const f = fixture();
   write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
   fs.unlinkSync(path.join(f.core, 'scripts/approve.ts'));
-  const r = await f.run(['update', 'demo']);
+  const r = await f.run(['update', 'demo', '--yes']);
   expect(r.exitCode).toBe(0);
   expect(r.stderr).not.toContain('Nothing was applied');
-  expect(f.calls()).toBe(`update-host\nfresh|${f.p}|update\n`);
+  expect(f.calls()).toBe(`update-host\nfresh|${f.p}|update --yes\n`);
   const failed = fixture();
   write(path.join(failed.p, 'docker-compose.hermit.yml'), 'services: {}');
   fs.unlinkSync(path.join(failed.core, 'scripts/approve.ts'));
-  expect((await failed.run(['update', 'demo'], failed.root, { UPDATE_EXIT: '1' })).exitCode).not.toBe(0);
+  expect((await failed.run(['update', 'demo', '--yes'], failed.root, { UPDATE_EXIT: '1' })).exitCode).not.toBe(0);
   expect(failed.calls()).toBe('update-host\n');
 });
 test('Docker stop and status load only applied Compose inputs after approval', async () => {
@@ -207,7 +215,7 @@ async function launcher(f: ReturnType<typeof fixture>) {
   expect((await f.run(['install'], f.p)).exitCode).toBe(0);
   write(path.join(f.core, 'scripts/hermitd-exec.sh'), fs.readFileSync(path.join(path.dirname(cli), 'hermitd-exec.sh'), 'utf8'));
   write(path.join(f.core, 'scripts/hermitd-cli.ts'), `import { main } from ${JSON.stringify(cli)};
-process.exitCode = main(process.argv.slice(2), process.cwd(), ${JSON.stringify(f.core)});`);
+process.exitCode = await main(process.argv.slice(2), process.cwd(), ${JSON.stringify(f.core)});`);
   return async (args: string[], extra: Record<string, string> = {}) => {
     const shim = path.join(f.root, '.local/bin/hermitd');
     const child = Bun.spawn(['bash', shim, ...args], { cwd: f.p, env: { ...f.env, ...extra }, stdout: 'pipe', stderr: 'pipe' });
@@ -355,7 +363,7 @@ test('Docker verbs dispatch through the installed plugin without invoking projec
     [['stop', 'demo'], 'old', 'down'],
     [['start', 'demo'], 'old', 'up'],
     [['restart', 'demo'], 'old', 'restart'],
-    [['update', 'demo'], 'fresh', 'update'],
+    [['update', 'demo', '--yes'], 'fresh', 'update --yes'],
   ] as const;
   for (const [args] of calls) expect((await f.run([...args])).exitCode).toBe(0);
   expect(f.calls()).toBe(calls.map(([args, install, command]) =>
@@ -634,4 +642,52 @@ test('setup is host-only before resolving a project or skill', async () => {
   expect(result.exitCode).toBe(1);
   expect(JSON.parse(result.stdout)).toEqual({ error: 'host_only' });
   expect(f.calls()).toBe('');
+});
+
+test('Docker Continue precedes approval and passes the attempt and actor only through the environment', async () => {
+  const f = fixture();
+  write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
+  const envFile = path.join(f.root, 'update-env');
+  write(path.join(f.fresh, 'scripts/hermitd-docker.sh'), `#!/bin/sh
+printf '%s|%s|%s\\n' "$HERMIT_UPGRADE_ATTEMPT" "$HERMIT_UPGRADE_ACTOR" "$*" > "$UPDATE_ENV"
+`);
+  const result = await f.run(['update', 'demo', '--actor', 'fleet:observer'], f.root,
+    { UPDATE_ENV: envFile }, { input: 'yes\n', timeoutMs: 2000 });
+  expect(result.exitCode).toBe(0);
+  expect(result.stdout.indexOf('Update plan (installed versions)')).toBeLessThan(result.stdout.indexOf('Continue?'));
+  expect(result.stdout.indexOf('Continue?')).toBeLessThan(result.stdout.indexOf('Recorded Docker approval baseline'));
+  const dir = path.join(f.p, '.hermit');
+  const attempt = current(dir)!;
+  expect(attempt.requested_by).toEqual({ kind: 'fleet', id: 'observer' });
+  expect(readReceipt(dir, attempt.attempt_id).filter(event => event.event === 'stage').map(event => event.stage))
+    .toEqual(['confirmed', 'awaiting_approval', 'approved']);
+  expect(fs.readFileSync(envFile, 'utf8')).toBe(`${attempt.attempt_id}|fleet:observer|update --yes\n`);
+  expect(f.calls()).toContain('update-host');
+});
+
+test('Docker Continue timeout records cancellation and never moves the host pin', async () => {
+  const f = fixture();
+  write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
+  const result = await f.run(['update', 'demo'], f.root, {}, { timeoutMs: 20 });
+  expect(result.exitCode).toBe(0);
+  expect(result.stdout).toContain('Aborted');
+  expect(f.calls()).toBe('');
+  const dir = path.join(f.p, '.hermit');
+  const attempt = current(dir)!;
+  expect(readReceipt(dir, attempt.attempt_id).at(-1)).toMatchObject({ event: 'cancelled', reason: 'confirmation_timeout' });
+});
+
+test('dry runs and updates without eligible host pins do not mint an attempt', async () => {
+  const f = fixture();
+  const dir = path.join(f.p, '.hermit');
+  expect((await f.run(['update', 'demo', '--dry-run'])).exitCode).toBe(0);
+  expect(current(dir)).toBeNull();
+  const list = JSON.parse(fs.readFileSync(f.env.LIST, 'utf8'));
+  list[0].scope = 'user';
+  delete list[0].projectPath;
+  fs.writeFileSync(f.env.LIST, JSON.stringify(list));
+  const result = await f.run(['update', 'demo', '--yes']);
+  expect(result.exitCode).toBe(0);
+  expect(result.stdout).toContain('Nothing to update');
+  expect(current(dir)).toBeNull();
 });

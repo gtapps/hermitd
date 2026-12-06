@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { projectStatus, renderStatus } from '../scripts/lib/hermit-status';
-import { mutateTask } from '../scripts/lib/tasks';
+import { appendEvent, mint } from '../scripts/lib/upgrade-attempt';
+import { mutateTask, readTasks } from '../scripts/lib/tasks';
 import { isDockerProject, registerProject } from '../scripts/lib/host-registry';
 import { writeRegistryEntry } from './helpers/registry-fixture';
 const dirs: string[] = [];
@@ -32,7 +33,7 @@ test('JSON carries the Docker approval state and the evolve stamp; the table is 
   const note = (value: object) => fs.writeFileSync(path.join(dir, 'state/docker-approval.json'), JSON.stringify(value));
   const row = () => projectStatus(project);
   expect(row()).toMatchObject({ docker_inputs: null, evolve_stamp: null });
-  const { docker_inputs, evolve_stamp, ...rest } = row();
+  const { docker_inputs, evolve_stamp, upgrade, ...rest } = row();
   expect(renderStatus([row()])).toBe(renderStatus([rest]));
   note({ status: 'pending', at: '', changed: ['x'], candidate: 'c', notified: false });
   expect(row().docker_inputs).toBe('approval_required');
@@ -96,4 +97,26 @@ test('the resident\'s own runnable work wins over an older helper record', () =>
   mutateTask(dir, 'open', undefined, { title: 'Helper draft', requester: 'operator', done: 'Verified', owner: 'helper:report' }, '');
   mutateTask(dir, 'open', undefined, { title: 'Resident fix', requester: 'operator', done: 'Verified' }, '');
   expect(projectStatus(project).working_on).toBe('Resident fix');
+});
+
+test('upgrade JSON reports distinct installed, current boot and applied versions', () => {
+  const { project, dir } = fixture('hermit');
+  expect(projectStatus(project, false).upgrade).toBeNull();
+  fs.writeFileSync(path.join(dir, 'config.json'), '{"_hermit_versions":{"hermitd":"1.4.50"}}');
+  fs.writeFileSync(path.join(dir, 'state/.boot-id'), 'boot-a\n');
+  const loaded = path.join(dir, 'state/harness-mod-loaded.json');
+  fs.writeFileSync(loaded, '{"version":"1.4.51","boot_id":"boot-a"}');
+  const { attempt_id: id } = mint(dir, { source: 'update', requested_by: { kind: 'fleet', id: 'ops' } });
+  appendEvent(dir, id, 'stage', { stage: 'pins_moved', state: 'updating', installed: { hermitd: '1.4.52' } });
+  mutateTask(dir, 'open', undefined, { title: 'Choose a migration', requester: 'agent', done: 'Choice recorded' }, '');
+  appendEvent(dir, id, 'deferred', { task_id: readTasks(dir)[0].id });
+  appendEvent(dir, id, 'deferred', { task_id: 'T-missing' });
+  expect(projectStatus(project, false).upgrade).toMatchObject({
+    attempt_id: id, installed: '1.4.52', loaded: '1.4.51', applied: '1.4.50',
+    open_decisions: 1, stage: 'pins_moved', last_event: 'deferred', runner_end: 'partial',
+    terminal: false, stalled: false, requested_by: { kind: 'fleet', id: 'ops' },
+  });
+  fs.writeFileSync(loaded, '{"version":"1.4.51","boot_id":"boot-old"}');
+  expect(projectStatus(project, false).upgrade?.loaded).toBeNull();
+  expect(projectStatus(project, true).upgrade?.loaded).toBeNull();
 });

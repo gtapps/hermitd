@@ -78,6 +78,7 @@ report_id: null
 report_kind: null
 delivery: null
 receipt_report_id: null
+account: null
 muted: false
 delegated: false
 tags: "[]"
@@ -137,6 +138,7 @@ report_id: null
 report_kind: null
 delivery: null
 receipt_report_id: null
+account: null
 muted: false
 delegated: false
 tags: "[]"
@@ -196,6 +198,7 @@ report_id: null
 report_kind: null
 delivery: null
 receipt_report_id: null
+account: null
 muted: false
 delegated: false
 tags: "[]"
@@ -255,6 +258,7 @@ report_id: null
 report_kind: null
 delivery: null
 receipt_report_id: null
+account: null
 muted: false
 delegated: false
 tags: "[]"
@@ -314,6 +318,7 @@ report_id: null
 report_kind: null
 delivery: null
 receipt_report_id: null
+account: null
 muted: false
 delegated: false
 tags: "[]"

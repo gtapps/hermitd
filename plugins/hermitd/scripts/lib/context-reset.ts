@@ -14,6 +14,7 @@
 // threshold, so they are the watchdog's business, not this lib's. Callers also own
 // their own keystroke and event-log line, which legitimately differ per trigger.
 
+import { writeFileAtomic } from './md-write';
 import fs from 'node:fs';
 import path from 'node:path';
 import { writeRuntimeJson, readRuntimeJson, runtimeTmpPath } from './runtime';
@@ -42,9 +43,9 @@ export function stampContextReset(hermitRoot: string): void {
     // Not writeRuntimeJson: that stamps updated_at, and this runs from the PreCompact
     // hook, where refreshing the liveness marker would tell checkStaleRuntime the
     // runtime is fresh on the strength of a compaction alone.
-    const tmpPath = runtimeTmpPath(stateDir);
-    fs.writeFileSync(tmpPath, JSON.stringify(runtime, null, 2) + '\n', 'utf-8');
-    fs.renameSync(tmpPath, path.join(stateDir, 'runtime.json'));
+    writeFileAtomic(path.join(stateDir, 'runtime.json'), JSON.stringify(runtime, null, 2) + '\n', undefined, {
+      temporary: runtimeTmpPath(stateDir),
+    });
   } catch { /* fail-open */ }
 }
 

@@ -14,10 +14,20 @@ type Json = any;
 export const PATCH_KEY_RE = /^\w[\w_]*$/;
 const BARE_VALUE_RE = /^[A-Za-z0-9][\w./:+-]*$/;
 
-export function writeFileAtomic(p: string, content: string, mode?: number): void {
-  const tmp = `${p}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, content, { encoding: 'utf-8', mode });
-  fs.renameSync(tmp, p);
+export function writeFileAtomic(
+  p: string,
+  content: string | Uint8Array,
+  mode?: number,
+  options?: { temporary?: string; enforceMode?: boolean },
+): void {
+  const tmp = options?.temporary ?? `${p}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmp, content, { encoding: 'utf-8', mode });
+    if (options?.enforceMode && mode !== undefined) fs.chmodSync(tmp, mode);
+    fs.renameSync(tmp, p);
+  } finally {
+    try { fs.unlinkSync(tmp); } catch {}
+  }
 }
 
 // Scalars serialize bare when safe, else JSON-quoted. Arrays of scalars

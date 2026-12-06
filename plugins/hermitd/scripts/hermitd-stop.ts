@@ -19,6 +19,8 @@ import { gracefulShutdown } from './lib/shutdown';
 import { acquireLock, releaseLock } from './lib/lockfile';
 import { settleConfig, readConfigRaw } from './lib/config-read';
 import { auditConfigChange } from './lib/config-audit';
+import { withConfigLock } from './lib/config-write';
+import { writeFileAtomic } from './lib/md-write';
 import { localISOStamp } from './lib/time';
 import { readRuntimeJson, updateRuntimeField, refuseProjectionRoot, STATE_DIR, LIFECYCLE_LOCK } from './lib/runtime';
 import { tmuxSessionAlive, getSessionName } from './lib/tmux';
@@ -36,18 +38,14 @@ function stopHelpers(sessionName: string): void {
 const CONFIG_PATH = '.hermit/config.json';
 const DEFAULT_TIMEOUT = 60; // seconds to wait for graceful close
 
-function loadConfig(): { config: Json; raw: Json } {
+function loadConfig(): Json {
   if (!fs.existsSync(CONFIG_PATH)) {
     console.log('[hermit] No config found. Is this a hermit project?');
     process.exit(1);
   }
   // Malformed JSON no longer aborts the stop — settle to defaults so a broken
-  // config can't strand a running session. The exact on-disk object travels
-  // beside the settled read-view so saveConfig() never persists settling
-  // artifacts (see saveConfig). raw === null means unparseable. Both views come
-  // from one read, so they always describe the same snapshot.
-  const raw = readConfigRaw(path.dirname(CONFIG_PATH));
-  return { config: settleConfig(raw ?? undefined), raw };
+  // config can't strand a running session. saveConfig re-reads the raw file.
+  return settleConfig(readConfigRaw(path.dirname(CONFIG_PATH)) ?? undefined);
 }
 
 // `always_on` is the only field the stop flow mutates, so it is patched onto the
@@ -56,13 +54,16 @@ function loadConfig(): { config: Json; raw: Json } {
 // non-array `routines` would be written back as `[]` (every routine gone), a
 // mistyped `budget.daily_usd: "5"` as `null`, and an unparseable config as a
 // full set of template defaults. A config we could not parse is left untouched.
-function saveConfig(config: Json, raw: Json): void {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
-  const before = structuredClone(raw);
-  raw.always_on = config.always_on;
+function saveConfig(config: Json): void {
+  const dir = path.dirname(CONFIG_PATH);
   try {
-    fs.writeFileSync(CONFIG_PATH, JSON.stringify(raw, null, 2) + '\n');
-    auditConfigChange(path.dirname(CONFIG_PATH), before, raw, 'hermitd-stop');
+    withConfigLock(dir, () => {
+      const before = readConfigRaw(dir);
+      if (!before || typeof before !== 'object' || Array.isArray(before)) return;
+      const after = { ...before, always_on: config.always_on };
+      writeFileAtomic(CONFIG_PATH, JSON.stringify(after, null, 2) + '\n');
+      auditConfigChange(dir, before, after, 'hermitd-stop');
+    });
   } catch {}
 }
 
@@ -92,7 +93,7 @@ async function main(): Promise<void> {
   const force = process.argv.includes('--force');
 
   refuseProjectionRoot('hermitd-stop');
-  const { config, raw } = loadConfig();
+  const config = loadConfig();
   acquireLifecycleLock();
   const sessionName = getSessionName(config);
 
@@ -105,7 +106,7 @@ async function main(): Promise<void> {
       console.log('[hermit] Hermit is running in interactive mode.');
       console.log('[hermit] Terminate the Claude process in your terminal (Ctrl+C).');
       config.always_on = false;
-      saveConfig(config, raw);
+      saveConfig(config);
       releaseLifecycleLock();
       process.exit(0);
     }
@@ -126,7 +127,7 @@ async function main(): Promise<void> {
     stopHelpers(sessionName);
     console.log(`[hermit] No running session: ${sessionName}`);
     config.always_on = false;
-    saveConfig(config, raw);
+    saveConfig(config);
     updateRuntimeField({
       shutdown_completed_at: localISOStamp(),
       transition: null,
@@ -141,7 +142,7 @@ async function main(): Promise<void> {
     stopHelpers(sessionName);
     console.log(`[hermit] Force-killing session: ${sessionName}`);
     config.always_on = false;
-    saveConfig(config, raw);
+    saveConfig(config);
     // Capture the pane's process tree BEFORE killing the session so we can
     // verify the claude process actually died rather than orphaning.
     const tree = collectTree(paneRootPids(sessionName));
@@ -195,7 +196,7 @@ async function main(): Promise<void> {
 
   // Reset always_on flag
   config.always_on = false;
-  saveConfig(config, raw);
+  saveConfig(config);
 
   stopHelpers(sessionName);
 

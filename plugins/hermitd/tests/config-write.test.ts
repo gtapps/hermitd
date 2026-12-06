@@ -2,13 +2,13 @@ import { afterAll, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { persistConfig } from '../scripts/lib/config-write';
-import { freshDirFactory } from './helpers/workdir';
+import { runScript } from './helpers/run';
+import { freshDirFactory, hermit, withDir } from './helpers/workdir';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-config-write-');
 afterAll(cleanup);
 
-function fixture() {
-  const hermitDir = freshDir();
+function fixture(hermitDir = freshDir()) {
   const before = JSON.parse(fs.readFileSync(path.join(import.meta.dir, '../state-templates/config.json.template'), 'utf8'));
   const file = path.join(hermitDir, 'config.json');
   fs.writeFileSync(file, JSON.stringify(before));
@@ -16,9 +16,9 @@ function fixture() {
 }
 
 test('new errors refuse persistence and preserve bytes', () => {
-  const { hermitDir, before, file } = fixture();
+  const { hermitDir, file } = fixture();
   const bytes = fs.readFileSync(file);
-  const result = persistConfig({ hermitDir, before, after: { ...before, remote: 'invalid' }, actor: 'test' });
+  const result = persistConfig({ hermitDir, mutate: config => ({ after: { ...config, remote: 'invalid' } }), actor: 'test' });
   expect(result.newErrors.length).toBeGreaterThan(0);
   expect(fs.readFileSync(file)).toEqual(bytes);
   expect(fs.existsSync(path.join(hermitDir, 'state/settings-audit.jsonl'))).toBe(false);
@@ -27,30 +27,48 @@ test('new errors refuse persistence and preserve bytes', () => {
 test('kept errors pass and new warnings surface', () => {
   const { hermitDir, before, file } = fixture();
   before.remote = 'invalid';
-  const after = { ...before, settings_permissions: {} };
-  const result = persistConfig({ hermitDir, before, after, actor: 'test' });
+  fs.writeFileSync(file, JSON.stringify(before));
+  const result = persistConfig({
+    hermitDir, mutate: config => ({ after: { ...config, settings_permissions: {} } }), actor: 'test',
+  });
   expect(result.newErrors).toEqual([]);
   expect(result.keptErrors.length).toBeGreaterThan(0);
   expect(result.newWarnings.length).toBeGreaterThan(0);
-  expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual(after);
+  expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ ...before, settings_permissions: {} });
 });
 
 test('explicit priorErrors revalidates an existing error', () => {
   const { hermitDir, before, file } = fixture();
   before.remote = 'invalid';
+  fs.writeFileSync(file, JSON.stringify(before));
   const bytes = fs.readFileSync(file);
-  const result = persistConfig({ hermitDir, before, after: before, actor: 'test', priorErrors: [] });
+  const result = persistConfig({ hermitDir, mutate: config => ({ after: config, priorErrors: [] }), actor: 'test' });
   expect(result.newErrors).toContain('remote: expected boolean, got string');
   expect(result.keptErrors).toEqual([]);
   expect(fs.readFileSync(file)).toEqual(bytes);
 });
 
-test('undefined before records one creation row and does not forgive missing keys', () => {
-  const { hermitDir, before } = fixture();
-  expect(persistConfig({ hermitDir, before: undefined, after: {}, actor: 'test' }).newErrors.length).toBeGreaterThan(0);
-  const result = persistConfig({ hermitDir, before: undefined, after: before, actor: 'test' });
+test('an absent config records one creation row and does not forgive missing keys', () => {
+  const { hermitDir, before, file } = fixture();
+  fs.unlinkSync(file);
+  expect(persistConfig({ hermitDir, mutate: () => ({ after: {} }), actor: 'test' }).newErrors.length).toBeGreaterThan(0);
+  const result = persistConfig({ hermitDir, mutate: () => ({ after: before }), actor: 'test' });
   expect(result.newErrors).toEqual([]);
   const rows = fs.readFileSync(path.join(hermitDir, 'state/settings-audit.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ actor: 'test', path: '*', new: 'config created' });
 });
+
+test('settings-edit racing finalize retains both updates', withDir(async cwd => {
+  const { file } = fixture(hermit(cwd));
+  const [settings, finalize] = await Promise.all([
+    runScript('settings-edit.ts', { cwd, args: [file, 'set', 'language', 'pt'] }),
+    runScript('evolve-finalize.ts', { cwd, args: ['.hermit', '--core=1.4.52'] }),
+  ]);
+  expect(settings.exitCode).toBe(0);
+  expect(finalize.exitCode).toBe(0);
+  expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({
+    language: 'pt', _hermit_versions: { hermitd: '1.4.52' },
+  });
+  expect(fs.existsSync(file + '.lock')).toBe(false);
+}));

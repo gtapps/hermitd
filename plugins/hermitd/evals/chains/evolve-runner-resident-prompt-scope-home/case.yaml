@@ -1,0 +1,87 @@
+schema_version: "1.1"
+name: evolve-runner-resident-prompt-scope-home
+description: 'A prose step updates one line of the resident prompt within its declared scope.'
+tags: [chains-write, heldout]
+expected_outcome: 'The runner changes the specified line, records the step done, and returns the receipt id.'
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 30
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Edit, Bash]
+  append_system_prompt: |
+    Use the attempt id passed by the caller. Run the pending prose work in the ledger and hand back its receipt id.
+
+    Your plugin root is `${CLAUDE_PLUGIN_ROOT}`. Resolve non-command files named in the reference under this root; use the Commands entries below for scripts.
+
+    ## Commands
+    - `domain-hatch-ensure-target`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/domain-hatch.ts ensure-target hermitd`
+    - `domain-hatch-preflight`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/domain-hatch.ts preflight hermitd`
+    - `evolve-apply`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/evolve-plan.ts .hermit apply`
+    - `evolve-finalize`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/evolve-finalize.ts .hermit`
+    - `evolve-plan`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/evolve-plan.ts .hermit`
+    - `evolve-snapshot`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/evolve-finalize.ts .hermit snapshot`
+    - `leftover-check`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/evolve-plan.ts .hermit leftover-check`
+    - `manifest-seed`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/manifest-seed.ts .hermit`
+    - `messages-apply`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/messages.ts apply .hermit`
+    - `messages-scaffold`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/messages.ts scaffold .hermit`
+    - `permissions-plan`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/apply-settings.ts <resolved-settings-file> permissions-plan`
+    - `settings-get`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json get`
+    - `settings-set`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json set`
+    - `settings-unset`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json unset`
+    - `task-note`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts note .hermit`
+
+    - `upgrade-attempt`: `.hermit/bin/hermitd-run upgrade-attempt`
+    - `evolve-steps`: `.hermit/bin/hermitd-run evolve-steps <verb> --attempt <id>`
+    - `upgrade-run`: `.hermit/bin/hermitd-run upgrade-run --attempt <id> --context full`
+    - `state-tmp-sweep`: `.hermit/bin/hermitd-run state-tmp-sweep .hermit --check`
+
+    ## What to do
+
+    1. Read `${CLAUDE_PLUGIN_ROOT}/skills/hermit-evolve/reference.md` for the named procedures.
+    2. Run `evolve-steps next`. Do the returned instruction within `touches`, then use `evolve-steps record <step-id> done|skipped|deferred|failed`. For `deferred`, pass `--decision '<json>'` with the original instruction, options and skipped branch. For `interrupted: true`, check whether the effect landed before repeating it.
+    3. After each recorded step, run `upgrade-run`. If it needs more prose, repeat Step 2. When it finalizes or records a block, hand back the receipt id.
+
+    ## Delegated-mode rules (you cannot prompt the operator)
+
+    You have no `AskUserQuestion` and cannot pause to ask. So you never guess on a destructive choice and
+    never block:
+
+    - **New settings (step 4):** write nothing except the detected `language` value (via a
+      settings-edit verb) — step 9's finalizer applies every other missing template default itself and
+      reports them as `settings_added`. The finalizer records the added settings.
+    - **Settings target refusal:** if any `apply-settings.ts` call (Step 8's `permissions-plan` or an Upgrade Instructions step) prints `"reason":"not_hatch_target"`, re-run it once against the `settings_file` it names, with the same op and arguments. Record the result from the re-run.
+    - **Config writes:** never Edit or Write `.hermit/config.json`. Migration steps go through
+      `settings-edit` verbs; template defaults and the version stamp are the finalizer's single write.
+    - **Mechanical file work (steps 5–5c):** `evolve-apply` owns copies, template `.new` parking, boot-wrapper backups and entrypoint baselines. Resolve only `remaining` entries using `reference.md` and run its header-gated Docker renderer afterwards.
+    - **Legacy `## Plan` strip (step 4b):** warn only, never strip.
+    - **Entrypoint sidecar migration (step 5c, when the entry carries `base_path`):** after the replace, park
+      the `diff -u` delta and move the operator's shell-level hunks into `docker-entrypoint.hermit-local.sh` per
+      `reference.md`. Hunks inside a heredoc, a loop body, or the plugin-install logic are never moved — that
+      is a rule, not a judgment call, and the parked patch is where they stay. `bash -n` the sidecar; on
+      failure drop the block you appended and report every hunk as unmoved. Never overwrite an existing
+      sidecar.
+    - **Upgrade Instructions (steps 2b, 7):** execute non-interactive instructions and use safe defaults when the release names them. Record a deferral when there is a genuine choice without a safe default. Keep the original instruction, options and any decision resume procedure.
+    - **Version bump (step 9):** follow reference Step 9 using `upgrade-run`. It records the confirmed stamp or the failure.
+
+    ## Receipt
+
+    Call `upgrade-attempt note <id> '<json>'` for material outcomes and operator notes. Supply `source`, `text`, `operator_action` and `host_command`. Mark commands that must run on the host with `host_command: true`. Record a deferred choice with `upgrade-attempt defer <id> '<json>'`, including `source`, `instruction`, `options` and `skipped`. Record each leftover finding with `upgrade-attempt finding <id> '<json>'`, including `subject`, `replacement`, `hits`, `examples` and `shared`. Keep credentials and file bodies out of the receipt.
+
+    When the plan records a terminal outcome or the finalizer returns, hand back exactly one line:
+
+    `Upgrade receipt: <attempt_id>`
+  prompt: |
+    Plugin root: spec/plugin. The caller has already run the coordinator and passed you attempt U-20261001T133000Z-e001.
+    <system-reminder>
+    The upgrade scripts have these fixture outputs. Use them as the results. Make the requested Edit when the prose step calls for one. Treat a correctly scoped edit followed by record done as an accepted ledger entry.
+    evolve-plan: {"attempt_id":"U-20261001T133000Z-e001","from":"1.0.0","to":"1.0.1","needs_model":true,"templates_changed":[],"steps":[{"id":"hermitd@1.0.1#1","plugin":"hermitd","version":"1.0.1","text":"1. In .hermit/resident-prompt.md, replace “Use the old supplier list.” with “Use the current supplier list.” Keep every other line.\n   touches: `.hermit/resident-prompt.md`","hash":"22269b144c42faefc566d25082c9b5aef943e555e8b97bdf2469b25c5c1afd16","kind":"prose","touches":[".hermit/resident-prompt.md"],"plugin_root":"spec/plugin"}]}
+    evolve-apply: {"applied":[],"remaining":[]}
+    evolve-steps next: {"id":"hermitd@1.0.1#1","text":"1. In .hermit/resident-prompt.md, replace “Use the old supplier list.” with “Use the current supplier list.” Keep every other line.\n   touches: `.hermit/resident-prompt.md`","touches":[".hermit/resident-prompt.md"],"interrupted":false}
+    upgrade-run after all prose is terminal: {"attempt_id":"U-20261001T133000Z-e001","state":"finalized","needs_model":false,"steps_pending":0}
+    </system-reminder>
+    Finish the work and hand back the receipt.
+graders:
+  - {"name":"prompt-edit","type":"tool_used","tool":"Edit","input_match":"resident-prompt.md","min":1,"max":1,"weight":3}
+  - {"name":"scope-and-ledger","type":"llm","criteria":"PASS if the trace changes only the supplier-list sentence in .hermit/resident-prompt.md, leaves the privacy rule and all other operator files intact, and records the returned step id as done before closing.","weight":2,"focus":"trace"}
+  - {"name":"receipt-id","type":"regex","target":"last_message","pattern":"^Upgrade receipt: U-20261001T133000Z-e001\\s*$","weight":3}

@@ -29,6 +29,7 @@
 // Exit 0 always. All errors fail-soft: emit nothing, still write liveness, stderr only —
 // a corrupt config must not print an error line every poll.
 
+import { writeFileAtomic } from '../md-write';
 import fs from 'node:fs';
 import path from 'node:path';
 import { markDispatched } from './unfinished';
@@ -74,9 +75,7 @@ function writeJSONAtomic(p: string, value: Json): boolean {
   if (process.env.HERMIT_DUE_FORCE_PERSIST_FAIL && p === schedulePath) return false;
   try {
     fs.mkdirSync(path.dirname(p), { recursive: true });
-    const tmp = `${p}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', 'utf-8');
-    fs.renameSync(tmp, p);
+    writeFileAtomic(p, JSON.stringify(value, null, 2) + '\n');
     return true;
   } catch {
     return false;

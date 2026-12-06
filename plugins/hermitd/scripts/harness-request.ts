@@ -5,6 +5,7 @@
 import { hermitDir } from './lib/cc-compat';
 import { exitError, failJson, printJson } from './lib/cli';
 import { enqueue, failedLeg, legReason, readOutcome, type QueueSource } from './lib/harness-mod';
+import { resumeUpgrade } from './lib/upgrade-resume';
 
 const SOURCES: QueueSource[] = ['terminal', 'update'];
 const commands: { command: string; arg: string | null }[] = [];
@@ -12,11 +13,12 @@ let source: QueueSource = 'terminal';
 let expectVersion: string | undefined;
 let purpose: string | undefined;
 let wait: number | undefined;
+let resumeAttempt: string | undefined;
 const args = process.argv.slice(2);
 for (let i = 0; i < args.length; i++) {
   const token = args[i];
   if (token === '--then') continue;
-  if (token === '--source' || token === '--expect-version' || token === '--wait' || token === '--purpose') {
+  if (token === '--source' || token === '--expect-version' || token === '--wait' || token === '--purpose' || token === '--resume-attempt') {
     const value = args[++i];
     if (!value || value.startsWith('--')) exitError('invalid_flag');
     if (token === '--source') {
@@ -24,6 +26,7 @@ for (let i = 0; i < args.length; i++) {
       source = value as QueueSource;
     } else if (token === '--expect-version') expectVersion = value;
     else if (token === '--purpose') purpose = value;
+    else if (token === '--resume-attempt') resumeAttempt = value;
     else {
       if (!/^\d+$/.test(value)) exitError('invalid_wait');
       wait = Number(value);
@@ -41,6 +44,13 @@ if (commands.length === 0) exitError('missing_command');
 const dir = hermitDir();
 let id = '';
 try {
+  if (resumeAttempt) {
+    if (source !== 'update' || purpose !== 'upgrade' || !expectVersion || wait !== undefined ||
+        commands.length !== 1 || commands[0].command !== '/hermitd:hermit-evolve' ||
+        commands[0].arg !== `unattended ${resumeAttempt}`) exitError('invalid_upgrade_resume');
+    printJson(resumeUpgrade(dir, resumeAttempt, expectVersion));
+    process.exit(0);
+  }
   const queued = enqueue(dir, { source, commands, ...(purpose ? { purpose } : {}), ...(expectVersion ? { expect_version: expectVersion } : {}) });
   if (queued.status !== 'queued' || wait === undefined) {
     printJson(queued);

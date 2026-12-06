@@ -21,6 +21,7 @@
 // Auto-expiry is evaluated by READERS: a `paused_until` in the past reads as
 // unpaused, so a snooze needs no unpause writer — see isPaused().
 
+import { writeFileAtomic } from './md-write';
 import fs from 'node:fs';
 import path from 'node:path';
 import { EN_MESSAGES, type Messages } from './messages';
@@ -110,9 +111,7 @@ export function isPaused(stateDir: string): PauseStatus {
 function writeFlagAt(p: string, flag: PauseFlag): void {
   try {
     fs.mkdirSync(path.dirname(p), { recursive: true });
-    const tmp = `${p}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(flag, null, 2) + '\n', 'utf-8');
-    fs.renameSync(tmp, p);
+    writeFileAtomic(p, JSON.stringify(flag, null, 2) + '\n');
   } catch { /* fail-open */ }
 }
 

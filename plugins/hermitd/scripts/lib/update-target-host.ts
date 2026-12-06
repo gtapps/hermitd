@@ -75,7 +75,11 @@ export function hostTarget(projectDir: string, options: { ccUpdate: boolean } = 
     },
 
     async updatePlugin({ id, scope }: PluginRow) {
-      const r = await run(['claude', 'plugin', 'update', id, '--scope', scope], { stdout: 'inherit', stderr: 'inherit' });
+      const r = await run(['claude', 'plugin', 'update', id, '--scope', scope, '--json'], { stderr: 'inherit' });
+      let reply: { message?: unknown; skipReason?: unknown } = {};
+      try { reply = JSON.parse(r.out.trim().split('\n').pop() ?? ''); } catch {}
+      if (typeof reply.message === 'string') out(reply.message);
+      if (reply.skipReason === 'engine_range') return 'held';
       if (r.code === 0) return 'ok';
       err(`[hermit] Warning: update failed for ${id} — run manually:`);
       err(`[hermit]          claude plugin update ${id} --scope ${scope}`);
@@ -107,18 +111,30 @@ export function hostTarget(projectDir: string, options: { ccUpdate: boolean } = 
     },
 
     // The restart loads the Claude Code on disk; below core's minimum the core would not load.
-    async preflight(floor: string) {
+    async preflight(floor: string, held: boolean) {
       const installed = await claudeVersion();
+      if (held) {
+        err('[hermit] A plugin update requires a different Claude Code version. Update Claude Code, then rerun `hermitd update`.');
+        return 'cc_below_floor';
+      }
       if (!floor || !installed || cmpSemver(installed, floor) >= 0) return null;
       err(`[hermit] Claude Code ${installed} is below hermitd's minimum ${floor}: update Claude Code (\`claude update\` or your package manager), then rerun \`hermitd update\`.`);
       return 'cc_below_floor';
     },
 
-    async bounce() {
+    async bounce(offline) {
       const stop = await run([hermitBin('hermitd-stop')], terminal);
       if (stop.code !== 0) {
         err('[hermit] Stop failed; resident was not restarted.');
         return false;
+      }
+      if (offline) {
+        try {
+          const result = await run(offline.argv);
+          if (result.code !== 0) offline.failed(result.out);
+        } catch (error) {
+          offline.failed(String(error));
+        }
       }
       const start = await run([hermitBin('hermitd-start'), '--resume'], terminal);
       if (start.code !== 0) throw new UpdateExit(start.code, false, 'host_start_failed');

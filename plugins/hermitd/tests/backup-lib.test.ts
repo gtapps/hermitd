@@ -233,6 +233,23 @@ describe('scanRefusedPaths', () => {
     expect(scanRefusedPaths(dir, rels).map(r => r.reason)).toEqual(['transient', 'transient', 'transient']);
   });
 
+  test('excludes upgrade file copies and the lease from state backups', () => {
+    const root = freshDir();
+    const upgrade = '.hermit/state/upgrade';
+    const attempt = `${upgrade}/attempts/U-20261206T000000Z-0000`;
+    const files = ['before', 'last', 'violations'].map(dir => `${attempt}/${dir}/resident-prompt.md`);
+    const receipt = `${attempt}/receipt.jsonl`;
+    for (const file of [...files, receipt]) {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), 'test');
+    }
+    const lock = `${upgrade}/upgrade.lock`;
+    expect(scanRefusedPaths(root, [...files, receipt, lock])).toEqual([
+      ...files.map(file => ({ path: file, reason: 'upgrade-copy' })),
+      { path: lock, reason: 'transient' },
+    ]);
+  });
+
   test('refuses a file over the size ceiling and skips content-scanning a large one', () => {
     const dir = freshDir();
     fs.writeFileSync(path.join(dir, 'huge.bin'), Buffer.alloc(1024));

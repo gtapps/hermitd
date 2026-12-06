@@ -1,105 +1,41 @@
 ---
 name: hermit-evolve
-description: Evolves hermit configuration and templates after a plugin update. Detects version gaps and runs the upgrade (migrations, templates, new settings) in an isolated subagent. Run after updating the plugin.
+description: Upgrades agent configuration and templates after a plugin update and reports the recorded outcome.
 disable-model-invocation: true
 ---
 
-# Evolve Hermit
+# Evolve the agent
 
 Upgrade the project's hermit configuration after a plugin update.
 
 ## Commands
-- `evolve-apply`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/evolve-plan.ts .hermit apply`
+
 - `leftover-check`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/evolve-plan.ts .hermit leftover-check`
-- `settings-get`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json get`
 
 ## Execution routing
 
-Every run of this skill (interactive or unattended) delegates steps 0–9 to the `hermitd:evolve-runner` subagent, so the upgrade's transient churn (changelog slice, migration execution, file diffs) never lands in the calling session. The main loop keeps only step 10 (summary + operator notification).
-
-> **Tool note:** `hermitd:evolve-runner` is a **subagent** — invoke it via the Agent tool, never the Skill tool. The `plugin:name` form it shares with skills does not imply the Skill tool.
-
-- **If you are running AS the `evolve-runner` subagent**, skip this section and execute steps 0–9 directly (you are the delegate — do not re-dispatch).
-- **Otherwise (main loop, any mode):**
-  1. **Determine execution and delivery separately** and remember both for step 10:
-     - Positional argument `unattended` ⇒ execution *unattended*, delivery *automated-maintainer*.
-     - Otherwise ⇒ execution *interactive*, delivery *inline*.
-     Only the explicit `unattended` argument authorizes a proactive maintainer notification.
-  2. **Check the runner reference:** run `test -f "${CLAUDE_PLUGIN_ROOT}/skills/hermit-evolve/reference.md"`. If it fails, **abort** — log `"hermit-evolve aborted: plugin root unresolved; cannot dispatch evolve-runner."` and stop. Do not dispatch with a broken path.
-  3. **Record `<now>` and the applied versions** for step 10 in one Bash call: the current UTC time (`date -u +%FT%TZ`) and `settings-get` (Commands) `_hermit_versions`. Then **dispatch** the `hermitd:evolve-runner` subagent via the Agent tool, and remember the agent id its launch returns for step 10. Pass the report contract (below); the runner body supplies its own plugin root and Commands entries. Do **not** execute steps 0–9 yourself. The runner works in the background: end the turn after dispatch. The launch acknowledgment is not the report, so do not poll or wait for it.
-  4. **Run step 10** when the runner's completion notification arrives, with the report it returns. If the Agent call returned the report itself, run step 10 with it in this turn.
-
-## Delegated mode
-
-Steps 0–9 (in `reference.md`, read only by the `evolve-runner` subagent) are executed with no `AskUserQuestion` — the subagent cannot pause to ask. Each step's **"Delegated mode:"** note states the non-interactive behavior. The rule in every case: never guess on a destructive choice, never block.
-
-- For any interactive choice with a safe non-destructive default (new settings, file deletions, `## Plan` strip, template conflicts, an `### Upgrade Instructions` step that names a single non-destructive command such as `deny ask-only`), take the default silently and report the outcome.
-- For a genuine either/or with **no safe default** (an `### Upgrade Instructions` migration step in 2b/7 that poses a choice and names no default), **defer**: skip that step and record a verbatim deferred-migration block in the report (see the report contract in step 10). Never guess. Step 10 resolves it — interactive asks the operator; automated-maintainer execution relays it through its delivery route. Never apply a deferred instruction that would write `.claude/settings*.json` from a channel session.
+1. **Determine execution and delivery.** `unattended [<attempt-id>]` authorizes automated delivery through the maintainer leg. A typed invocation otherwise delivers in the session.
+2. **Check the runner reference.** Run `test -f "${CLAUDE_PLUGIN_ROOT}/skills/hermit-evolve/reference.md"`. On failure, stop and log that the plugin root is unresolved.
+3. **Join or mint an attempt.** Use `.hermit/bin/hermitd-run upgrade-attempt show <attempt-id>` when the invocation supplies an id. Otherwise run `.hermit/bin/hermitd-run upgrade-attempt mint --source evolve --actor agent:self`. Record the current UTC time with `date -u +%FT%TZ`. Run `.hermit/bin/hermitd-run upgrade-run --attempt <id> --context full`. If it returns finalized or blocked, run Step 10 now. If it returns `needs_model: true`, append `upgrade-attempt event <id> stage '{"stage":"evolve_started","state":"migrating"}'` and dispatch the `hermitd:evolve-runner` subagent with the Agent tool, passing the attempt id. Record its launch id in `runner_agent_id` on the same stage when available.
+4. On completion, run Step 10 for the attempt id. Use the same step if the Agent tool returns immediately.
 
 ### 10. Report
 
-After a successful upgrade, arm `/hermitd:later add 1d "doctor has no new failures after upgrading to <version>" | .hermit/bin/hermitd-run doctor-check .hermit --verdict --since <now>` (hermit origin, `--timeout-s 120`: the doctor run probes credentials and docker and gets the same budget as its routine). `<now>` is the time recorded before dispatch, so a failure that already existed before the upgrade does not count against it while one first seen during the runner's steps still does. The resolver form survives the next plugin update; a baked plugin path points at a cache directory that may be gone by the time the claim is checked.
+Read `.hermit/bin/hermitd-run upgrade-attempt summary <id> --json`. Use the receipt as the source for outcomes. Ignore the runner's returned text and completion status. Read the configured language through `settings-edit .hermit/config.json get language` and compose the result in that language, retaining command names and paths.
 
-**Step 10 runs in the main loop** (not the subagent), consuming the `evolve-runner`'s returned report. The subagent's report is the single source for what follows.
+- `finalized`: give the confirmed core version, any confirmed sibling versions and settings added. Use `finalized.audit_scope` to explain if settings history only covers the version stamp.
+- `blocked`: say the upgrade stopped. Include the last event and give the maintainer `hermitd doctor` for diagnosis.
+- `no_work`: say the agent is up to date.
+- `partial`: name `last_event`. Get the core target version from `upgrade-attempt show <id>`. Run `.hermit/bin/hermitd-run harness-request /hermitd:hermit-evolve "unattended <id>" --source update --purpose upgrade --expect-version <target-version> --resume-attempt <id>`. It records `resume_queued` once and issues a fresh `request-restart --when-quiet --expect hermitd=<target-version>` for a managed agent. If the resume is queued, tell the operator the agent is finishing the upgrade by itself. The resume runs in the current boot, and the restart waits for finalize.
+- `none` or a missing receipt: say the upgrade left no record because its scripts did not start. Give the maintainer `hermitd doctor`.
 
-Build the Templates, Bin wrappers, Docker entrypoint lines from the runner's `evolve-apply` JSON receipt plus its completed `remaining` resolutions.
+After a finalized upgrade, arm `/hermitd:later add 1d "doctor has no new failures after upgrading to <version>" | .hermit/bin/hermitd-run upgrade-attempt verdict <id> --since <now>` (agent origin, `--timeout-s 120`). Use the UTC timestamp from Step 3 so the check covers failures first seen during the upgrade.
 
-**Report contract** — the subagent's final message is exactly this; non-deferred runs carry no deferred block, so the common payload is tiny:
+**Notes and findings.** Compose each receipt note in the configured language. Preserve the operator action marker when `operator_action` is set. Send notes marked `host_command: true` or `maintainer_only: true` only through the maintainer leg. Summarize findings with the proposed replacement, hit count and representative file locations. When `deploy_pending` is set, give the maintainer the command `hermitd update`. Give the same instruction after a separately typed evolve that changed the Docker entrypoint.
 
-```
-Upgrade: vOLD -> vNEW | core current vNEW | blocked: <reason>
-Settings added: <keys | none>
-Templates: <refreshed/restored/kept-N/conflicts-parked-N | none>
-Bin wrappers: <restored/replaced(.bak) | none>
-Docker entrypoint: <refreshed | conflict-replaced(<backup path>) | migrated(<N> moved, <M> in <patch path>) | n/a>
-Docker render: <written | skipped(reason) | n/a>
-Docker rebuild: <needed + order | no>
-Sibling hermits: <one or more of the following per sibling, space-separated, or "none">
-  <name vOLD->vNEW>           (confirmed by finalizer — only from siblings_confirmed)
-  <name current>              (no version gap)
-  <name path-unresolved>      (in _hermit_versions but no project-effective plugin-list match)
-  <name SKIPPED-by-finalizer> (finalizer's siblings_skipped — never report as upgraded)
-Siblings detected but not activated: <name ... | none>
-Siblings warnings: <one line per siblings_warnings entry | none>
-Permissions added: <entries | none>
-Messages: <retranslated-N | none>
-Audit scope: <whole_run | version_only>
-Operator notes: <one line per version-specific operator note collected in steps 2b/7 | none>
-Findings: <none | one line per subject: subject -> replacement, N hits, file:line examples, shared marker>
-Deferred for operator: <none | one or more verbatim blocks, each:>
-  --- deferred-migration ---
-  source: <plugin>@<version>
-  instruction: |
-    <exact verbatim ### Upgrade Instructions step text — copied, not summarized>
-  options: <the either/or choices presented>
-  skipped: <the safe/no-op branch taken, or "skipped pending operator">
-  --- end ---
-```
+**Deferrals.** For an interactive run, ask about each deferred instruction and its options. For an unattended run, follow [channel-responder/questions.md](../channel-responder/questions.md). If the receipt already has a task id, use that task. Otherwise open the task with `--requester agent`, `--waiting-on admin`, the receipt’s explicit options in `--decision`, and `--dedupe-key 'upgrade:<attempt-id>:<step-id>'`. The decision uses `purpose: input`, `authority: admin`, and [the deferred step’s Resume procedure](deferred-step.md#resume). Append a deferred receipt entry with the task id and generation after opening it. Send the question through `channel-send.ts --notice` with `decision` on the maintainer leg. A leftover-check decision uses the [Fix procedure](leftover-check.md#fix-procedure). Resume only after `task answer` records a matching decision. If a branch is declined or cannot be applied, name the instruction and version that remain pending.
 
-**Audit scope.** `whole_run` needs no mention; say nothing. On `version_only`, tell the operator once that this upgrade's config changes were not recorded in the settings history (the upgrade itself succeeded; only the attribution is missing), so a later "why did this setting change?" gets an honest answer instead of a confident wrong one.
-
-**Operator notes.** If `Operator notes` is not `none`, append every line to the delivered result as its own line, in every delivery mode (inline, automated-maintainer). These are the CHANGELOG's version-specific notes for the operator and the report is their only route out of the subagent. Relay each line verbatim: a line starting with `**Operator action required:**` keeps that marker so it renders bold. Never fold these lines into the one-line summary and never merge them with deferred-migration text. Omit the section when `none`.
-
-**Sibling report integrity:** parse the finalizer JSON `siblings_confirmed` and `siblings_skipped`. Only names in `siblings_confirmed` may be reported as `vOLD->vNEW`. Any name in `siblings_skipped` must be reported as `SKIPPED-by-finalizer` — never as upgraded, even if Step 7 said it ran.
-
-**Failure fallback.** If the runner's completion reports a failure, carries no report, or its report's first line, after any opening code fence, does not start with `Upgrade:`, Read [lost-report.md](lost-report.md) whole and follow it.
-
-**Print the summary** from the report fields. Omit lines where nothing changed. End with "Run /hermitd:hermit-settings to adjust any settings." if settings were added.
-
-
-**Resolve deferrals by execution and delivery mode.** If "Deferred for operator" is non-empty:
-- **Interactive execution:** for a `source: leftover-check` block, present the grouped Findings and `Fix them` / `Leave them` options; `Fix them` follows the Fix procedure in [leftover-check.md](leftover-check.md), read whole once with `Read`. For each other deferred-migration block, present its `instruction` + `options` to the operator via `AskUserQuestion`, then apply the chosen branch inline (this is the only place changelog/migration text re-enters the main loop, and only for the rare deferred step). **A branch that changes `.hermit/config.json` is applied with settings-edit verbs, never the Edit or Write tool**: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json get|set|unset <dotted.path> [value]`, using the harness-substituted path. That keeps the change validated and in the settings ledger, and under the strict profile a tool write to `config.json` is hook-blocked outright. If a verb refuses, treat the branch as not applied and fall through to the version-bump caveat below.
-- **Unattended execution:** relay deferred blocks verbatim through the selected delivery route. Open or block a task with an admin `input` decision, its explicit options, and `decision.resume` naming the existing channel `--answer` entry point. With no such entry point, name the original deferred migration procedure; for leftover-check name [leftover-check.md § Fix procedure](leftover-check.md#fix-procedure). Use [channel-responder/questions.md](../channel-responder/questions.md); no inferred default authorizes a deferred write. Resume only after `task answer` records a match. Settings and native permission writes keep their existing gates; never write `.claude/settings*.json` from a channel session.
-
-- **Version-bump caveat (all delivery modes):** the subagent already bumped `_hermit_versions` to `<to>` in step 9, having *skipped* the deferred migration. We keep that bump — withholding it would replay the whole oldest-first slice next evolve and double-apply non-idempotent migrations. So if an interactive apply **fails or the operator declines**, report loudly through the selected delivery route: "version already bumped to v`<to>`; migration `<source>` was NOT applied; apply manually: `<instruction>`" — otherwise a rerun-says-up-to-date would silently hide it. On success, report it applied.
-
-**Docker rebuild notice.** When the report has `Docker render: skipped(not_converted)`, the `Docker:` section holds only "The image still builds from the project folder. Run `hermitd setup docker-customize` in a host terminal, then ask for Convert." It replaces every rebuild line, including the Step 10 one. Otherwise, from the report's `Docker entrypoint` / `Docker rebuild` fields, append a `Docker:` section when a rebuild is needed:
-- Entrypoint refreshed → "Docker entrypoint refreshed. Rebuild to apply: `hermitd update`."
-- `Docker entrypoint: migrated(...)` → "Your entrypoint customizations moved to `docker-entrypoint.hermit-local.sh`, where upgrades no longer touch them (`<N>` moved). Rebuild to apply the new entrypoint: `hermitd update`." Add, only when `<M>` is non-zero: "`<M>` change(s) could not be moved automatically — they are in `<patch path>` for you to re-apply."
-- Never auto-rebuild.
-
-**Reconcile routines after a successful always-on upgrade.** If the report represents a completed
-upgrade (not blocked or already up to date) and the refreshed `config.json` has `always_on: true`,
+**Reconcile routines after a successful always-on upgrade.** If the receipt has `runner_end: finalized` and the refreshed `config.json` has `always_on: true`,
 ask what actually needs re-arming before loading anything:
 
 ```
@@ -113,24 +49,14 @@ bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts arm check .hermit ${CLAUDE_PLUGIN_
   makes exact-match routine migrations active immediately in CronCreate fallback mode (a migration
   that changed routines shows up in `reasons` as `fallback_drift`) and re-arms the heartbeat leg with it.
 - `arm` with only `heartbeat`: invoke `/hermitd:heartbeat start`.
-- `skip`, reason `paused`: the hermit is paused and fires nothing until resumed. Log it; invoke nothing.
-- `restart_required`: arm nothing, then continue to delivery. Append this as its own line, delivered through the same route as Operator notes: the monitors still run the previous version. An always-on hermit with its watchdog running restarts itself at its next idle moment; without it, the operator types `/hermitd:hermit-restart` in a terminal or the Claude app.
+- `skip`, reason `paused`: the agent is paused and fires nothing until resumed. Log it; invoke nothing.
+- `restart_required`: arm nothing, then continue to delivery. Append this as its own line, delivered through the maintainer leg: the monitors still run the previous version. An always-on agent with its watchdog running restarts itself at its next idle moment; without it, the operator types `/hermitd:hermit-restart` in a terminal or the Claude app.
 - An `error` (`check_error:<reason>`): state was unreadable, so nothing is safe to re-arm. Append
-  it and the manual `hermit-routines load` next action to the report.
+  it and the manual `hermit-routines load` next action to the operator summary.
 
 If reconciliation fails, append that failure and the manual `hermit-routines load` next action to
 the report.
 
-If Upgrade Instructions reported `restart_required` in Operator notes, use that route even when reconciliation reports healthy; do not re-arm against the previous resident prompt.
+If Upgrade Instructions reported `restart_required` in receipt notes, use that route even when reconciliation reports healthy; do not re-arm against the previous resident prompt.
 
-**Deliver the result.** Compose a condensed one-line message such as `"Hermit upgraded: vOLD → vNEW.
-N settings added, M templates refreshed."` Omit segments where nothing changed. **Append the
-deferred/auto-applied segments**: settings set to defaults (Step 4), permission entries added (Step
-8), template conflicts parked as `.new` (Step 5), any deferred migrations, so the operator can follow up via `/hermit-settings`. **Append each
-non-`none` Operator notes line after that list**, one line each. Put each pending task question after those lines and all receipts, ending the result with the plain options.
-
-- **Automated-maintainer:** deliver through `channel-send.ts --notice` with
-  `{"maintainer":"<complete condensed result>"}` on stdin and no `client` leg. Follow prompts/resident.md
-  § Operator Notification fallback behavior.
-- **Inline:** return the result only to the invoking conversation. Do not
-  send a second proactive notice.
+**Deliver the result.** Return the inline summary in the invoking conversation for a typed run, keeping host commands for the maintainer. For an unattended run, send the summary through `channel-send.ts --notice` on the maintainer leg. For both, send maintainer content as `{"maintainer":{"text":"<message>","fallback":"findings"}}` on stdin. Put saved questions after the relevant receipt and notes. Append `reported` with `runner_end` and `last_event` through `upgrade-attempt event <id> reported`.

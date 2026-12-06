@@ -20,7 +20,7 @@ async function uninstall(remaining: boolean, foreign = false, docker = false, la
   const shim = path.join(root, '.local/bin/hermitd');
   write(shim, foreign ? '#!/bin/sh\necho foreign\n' : '#!/bin/sh\n# hermitd: managed host CLI\n');
   const cli = path.join(repo, 'plugins/hermitd/scripts/hermitd-cli.ts');
-  const code = `import { main } from ${JSON.stringify(cli)}; process.exitCode = main(process.argv.slice(2), process.cwd(), process.env.TEST_CORE_ROOT);`;
+  const code = `import { main } from ${JSON.stringify(cli)}; process.exitCode = await main(process.argv.slice(2), process.cwd(), process.env.TEST_CORE_ROOT);`;
   write(path.join(root, 'prune.ts'), code);
   write(path.join(state, 'bin/hermitd-run'), '#!/bin/sh\nshift\nexec "$TEST_BUN" "$HOME/prune.ts" "$@"\n');
   if (docker) {

@@ -683,13 +683,24 @@ case "$CMD" in
           exit 1
         fi
         ;;
-      bounce)
+      build-cached)
+        DOCKER_FILES_SET="${1:-}"
+        CC_BUILD_VERSION="${2:?build-cached needs a Claude Code version}"
+        _validate_compose
+        (cd "$PROJECT_DIR" && _build_netguard_cached && _dc build --build-arg "CLAUDE_CODE_VERSION=${CC_BUILD_VERSION}")
+        ;;
+      bounce-down)
         DOCKER_FILES_SET="${1:-}"
         PLUGINS_ONLY="${2:-false}"
         _validate_compose
         if [ "$PLUGINS_ONLY" = true ]; then _build_netguard_cached; fi
         echo "[hermit] Bouncing container..."
         (cd "$PROJECT_DIR" && _dc down)
+        ;;
+      bounce-up)
+        DOCKER_FILES_SET="${1:-}"
+        PLUGINS_ONLY="${2:-false}"
+        _validate_compose
         export HERMIT_RESUME=1
         _start_stack
 

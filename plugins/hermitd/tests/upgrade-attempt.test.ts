@@ -1,0 +1,215 @@
+import { expect, test } from 'bun:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  appendEvent, attemptDir, claimStep, current, join, listAttempts, mint, readReceipt,
+  releaseClaim, runnerEnd, stalled, updateAttempt, upgradeRoot, withLock,
+} from '../scripts/lib/upgrade-attempt';
+import { auditScope, snapshotOperatorFiles } from '../scripts/lib/upgrade-scope';
+import { readLedger, recordLedgerRow } from '../scripts/lib/upgrade-ledger';
+import { runBash, SCRIPTS_DIR } from './helpers/run';
+import { hermit, withDir } from './helpers/workdir';
+
+test('mint records the actor, attempt and receipt with private modes', withDir((cwd) => {
+  const dir = hermit(cwd);
+  const requested_by = { kind: 'agent:self', id: 'resident' } as const;
+  const attempt = mint(dir, { source: 'update', requested_by });
+  expect(attempt.attempt_id).toMatch(/^U-\d{8}T\d{6}Z-[a-f0-9]{4}$/);
+  expect(attempt.state).toBe('awaiting_confirmation');
+  expect(join(dir, attempt.attempt_id)).toEqual(attempt);
+  expect(current(dir)).toEqual(attempt);
+  const folder = attemptDir(dir, attempt.attempt_id);
+  const root = upgradeRoot(dir);
+  const mode = (file: string) => fs.statSync(file).mode & 0o777;
+  for (const dir of [root, path.dirname(folder), folder]) expect(mode(dir)).toBe(0o700);
+  for (const file of [path.join(root, 'current.json'), path.join(folder, 'attempt.json'), path.join(folder, 'receipt.jsonl')]) {
+    expect(mode(file)).toBe(0o600);
+  }
+  expect(readReceipt(dir, attempt.attempt_id)[0]).toMatchObject({ event: 'attempt_started', requested_by });
+  expect(join(dir, '../foreign')).toBeNull();
+}));
+
+test('runner outcomes come from the receipt, including an intent-only interruption', withDir((cwd) => {
+  const dir = hermit(cwd);
+  const result = (id: string) => runnerEnd(readReceipt(dir, id));
+  expect(result('U-20261206T000000Z-0000')).toBe('none');
+  for (const outcome of ['finalized', 'blocked', 'no_work'] as const) {
+    const { attempt_id: id } = mint(dir, { source: 'evolve' });
+    expect(result(id)).toBe('none');
+    appendEvent(dir, id, 'finalize_started', { requested: '1.4.52', from: '1.4.51' });
+    expect(result(id)).toBe('partial');
+    appendEvent(dir, id, outcome);
+    appendEvent(dir, id, 'reported');
+    expect(result(id)).toBe(outcome);
+  }
+}));
+
+test('a requested quiet restart keeps the attempt open until the next boot', withDir(cwd => {
+  const dir = hermit(cwd);
+  const { attempt_id: id } = mint(dir, { source: 'evolve' });
+  appendEvent(dir, id, 'restart_requested', { boot_id: null });
+  appendEvent(dir, id, 'finalized');
+  expect(join(dir, id)?.state).toBe('migrating');
+  appendEvent(dir, id, 'stage', { stage: 'second_restart' });
+  expect(join(dir, id)?.state).toBe('finalized');
+}));
+
+test('fresh leases block other acquisition and stale leases are replaced', withDir((cwd) => {
+  const dir = hermit(cwd);
+  const { attempt_id } = mint(dir, { source: 'evolve' });
+  const file = path.join(upgradeRoot(dir), 'upgrade.lock');
+  const held = { attempt_id, pid: process.pid, refreshed_at: new Date().toISOString() };
+  fs.writeFileSync(file, JSON.stringify(held), { mode: 0o600 });
+  expect(() => withLock(dir, 'refresh', () => {})).toThrow('upgrade_locked');
+  fs.writeFileSync(file, JSON.stringify({ ...held, refreshed_at: new Date(Date.now() - 121_000).toISOString() }));
+  withLock(dir, 'refresh', () => {
+    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({ attempt_id, verb: 'refresh' });
+  });
+  expect(fs.existsSync(file)).toBe(false);
+}));
+
+test('an asynchronous holder refreshes its lease before releasing it', withDir(async (cwd) => {
+  const dir = hermit(cwd);
+  mint(dir, { source: 'evolve' });
+  const file = path.join(upgradeRoot(dir), 'upgrade.lock');
+  const readStamp = () => JSON.parse(fs.readFileSync(file, 'utf8')).refreshed_at as string;
+  await withLock(dir, 'long', async () => {
+    const initial = readStamp();
+    const refreshed = await new Promise<boolean>(resolve => {
+      const interval = setInterval(() => {
+        if (readStamp() <= initial) return;
+        clearInterval(interval);
+        clearTimeout(timeout);
+        resolve(true);
+      }, 5);
+      const timeout = setTimeout(() => {
+        clearInterval(interval);
+        resolve(false);
+      }, 1000);
+    });
+    expect(refreshed).toBe(true);
+  }, { refreshMs: 10 });
+  expect(fs.existsSync(file)).toBe(false);
+}));
+
+test('fresh claims prevent a stalled verdict until they expire', withDir((cwd) => {
+  const dir = hermit(cwd);
+  const { attempt_id: id } = mint(dir, { source: 'update' });
+  const start = Date.now();
+  expect(claimStep(dir, id, 'one', 'agent:a', start)?.step_id).toBe('one');
+  expect(claimStep(dir, id, 'one', 'agent:b', start + 60_000)).toBeNull();
+  const afterExpiry = start + 31 * 60_000;
+  expect(claimStep(dir, id, 'two', 'agent:b', afterExpiry)?.step_id).toBe('two');
+  const updated = current(dir)!;
+  const past = new Date(start - 61 * 60_000).toISOString();
+  expect(stalled(dir, { ...updated, updated_at: past }, afterExpiry)).toBe(false);
+  releaseClaim(dir, id, 'agent:b');
+  expect(stalled(dir, { ...current(dir)!, updated_at: past }, afterExpiry)).toBe(true);
+  appendEvent(dir, id, 'cancelled');
+  expect(stalled(dir, { ...current(dir)!, updated_at: past }, afterExpiry)).toBe(false);
+}));
+
+test('retention trims attempt folders and old snapshots of earlier terminal attempts', withDir((cwd) => {
+  const dir = hermit(cwd);
+  const oldest = mint(dir, { source: 'evolve' });
+  updateAttempt(dir, oldest.attempt_id, attempt => { attempt.created_at = '2020-01-01T00:00:00Z'; });
+  const pastTerminal = (number: number) => {
+    const stamp = `2020-01-0${number}T00:00:00Z`;
+    const { attempt_id } = mint(dir, { source: 'evolve' });
+    appendEvent(dir, attempt_id, 'finalized');
+    const folder = attemptDir(dir, attempt_id);
+    const file = path.join(folder, 'attempt.json');
+    fs.writeFileSync(file, JSON.stringify({ ...join(dir, attempt_id), created_at: stamp, updated_at: stamp }));
+    for (const name of ['before', 'last', 'violations']) fs.mkdirSync(path.join(folder, name));
+    return folder;
+  };
+  const earlier = pastTerminal(2);
+  const latest = pastTerminal(3);
+  mint(dir, { source: 'evolve' });
+  expect(fs.existsSync(path.join(earlier, 'before'))).toBe(false);
+  expect(fs.existsSync(path.join(earlier, 'last'))).toBe(false);
+  expect(fs.existsSync(path.join(earlier, 'violations'))).toBe(false);
+  expect(fs.existsSync(path.join(latest, 'before'))).toBe(true);
+  expect(fs.existsSync(path.join(latest, 'last'))).toBe(true);
+  for (let i = 0; i < 17; i++) mint(dir, { source: 'evolve' });
+  expect(listAttempts(dir)).toHaveLength(20);
+  expect(join(dir, oldest.attempt_id)).toBeNull();
+}));
+
+test('dispatcher exposes upgrade-attempt and summary bounds its notes', withDir(async (cwd) => {
+  const run = (...args: string[]) =>
+    runBash(path.join(SCRIPTS_DIR, 'hermitd-exec.sh'), { cwd, args: ['upgrade-attempt', ...args] });
+  const result = await run('mint', '--source', 'update', '--actor', 'operator:terminal');
+  expect(result.exitCode).toBe(0);
+  const id = JSON.parse(result.stdout).attempt_id as string;
+  expect(JSON.parse((await run('show', id)).stdout)).toMatchObject({
+    attempt_id: id, requested_by: { kind: 'operator:terminal', id: null }, source: 'update',
+  });
+  const stage = await run('event', id, 'stage', '{"stage":"confirmed","state":"updating"}');
+  expect(stage.exitCode).toBe(0);
+  expect((await run('note', id, JSON.stringify({
+    source: 'hermitd@1.4.52', text: 'a'.repeat(1600), operator_action: true, host_command: false,
+  }))).exitCode).toBe(0);
+  expect((await run('defer', id, '{"instruction":"Select an option","options":["Yes","No"]}')).exitCode).toBe(0);
+  expect((await run('finding', id, '{"subject":"old","replacement":"new","hits":1}')).exitCode).toBe(0);
+  const summary = await run('summary', '--json');
+  expect(summary.exitCode).toBe(0);
+  const parsed = JSON.parse(summary.stdout);
+  expect(parsed).toMatchObject({
+    attempt_id: id, stage: 'confirmed', state: 'updating', runner_end: 'partial',
+    last_event: 'finding', deploy_pending: false, finalized: null,
+  });
+  expect(parsed.notes[0].text).toHaveLength(1200);
+  expect(parsed.deferred[0].options).toEqual(['Yes', 'No']);
+  expect(parsed.findings[0].hits).toBe(1);
+  expect((await run('event', id, 'arbitrary')).exitCode).toBe(1);
+}));
+
+test('restore keeps newer edits, protects the config and lists the operator rules for Edit', withDir(async cwd => {
+  const dir = hermit(cwd);
+  const { attempt_id: id } = mint(dir, { source: 'evolve' });
+  const fixtures = ['resident-prompt.md', 'helper-prompt.md', 'OPERATOR.md', 'config.json'];
+  for (const name of fixtures) fs.writeFileSync(hermit(cwd, name), 'before');
+  snapshotOperatorFiles(dir, id);
+  for (const name of fixtures) fs.writeFileSync(hermit(cwd, name), 'upgraded');
+  const step = 'hermitd@1.4.52#1';
+  const scope = auditScope(dir, id, step, fixtures.map(name => '.hermit/' + name), 'prose');
+  recordLedgerRow(dir, { step_id: step, kind: 'prose', status: 'done', hash: 'fixture', attempt_id: id, touched: scope.touched, at: new Date().toISOString() });
+  fs.writeFileSync(hermit(cwd, 'helper-prompt.md'), 'new operator edit');
+  const run = () => runBash(path.join(SCRIPTS_DIR, 'hermitd-exec.sh'), { cwd, args: ['upgrade-attempt', 'restore', id] });
+  const result = await run();
+  expect(result.exitCode).toBe(0);
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    files: ['.hermit/resident-prompt.md'], skipped: ['.hermit/helper-prompt.md'],
+    operator_edits: [{ file: '.hermit/OPERATOR.md', source: path.join(attemptDir(dir, id), 'before/.hermit/OPERATOR.md') }],
+  });
+  const read = (file: string) => fs.readFileSync(hermit(cwd, file), 'utf8');
+  expect(read('resident-prompt.md')).toBe('before');
+  expect(read('helper-prompt.md')).toBe('new operator edit');
+  expect(read('OPERATOR.md')).toBe('upgraded');
+  expect(read('config.json')).toBe('upgraded');
+  expect(readLedger(dir).at(-1)?.status).toBe('reverted');
+  expect(join(dir, id)?.state).toBe('restored');
+  expect((await run()).stdout).toBe(result.stdout);
+  expect(readReceipt(dir, id).filter(event => event.event === 'restored')).toHaveLength(1);
+}));
+
+test('the one-day verdict keeps stdout in claim grammar and records boot-current facts once', withDir(async cwd => {
+  const dir = hermit(cwd);
+  const { attempt_id: id } = mint(dir, { source: 'evolve' });
+  fs.writeFileSync(hermit(cwd, 'config.json'), '{"_hermit_versions":{"hermitd":"1.4.52"}}');
+  fs.writeFileSync(hermit(cwd, 'state/.boot-id'), 'this-boot');
+  fs.writeFileSync(hermit(cwd, 'state/harness-mod-loaded.json'), '{"version":"1.4.51","boot_id":"this-boot"}');
+  appendEvent(dir, id, 'finalized');
+  const args = ['upgrade-attempt', 'verdict', id, '--since', '2000-01-01T00:00:00Z'];
+  const run = () => runBash(path.join(SCRIPTS_DIR, 'hermitd-exec.sh'), { cwd, args });
+  const result = await run();
+  expect(result.stdout.trim()).toMatch(/^FAIL .*loaded_version/);
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr).toContain('Loaded: 1.4.51. Applied: 1.4.52.');
+  expect((await run()).stdout).toBe(result.stdout);
+  const health = readReceipt(dir, id).filter(event => event.event === 'health');
+  expect(health).toMatchObject([{ result: 'unhealthy', checks: { loaded: { loaded: '1.4.51', applied: '1.4.52' } } }]);
+  expect(join(dir, id)?.state).toBe('unhealthy');
+}));

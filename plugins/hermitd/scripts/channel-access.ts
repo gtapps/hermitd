@@ -110,8 +110,8 @@ function writeAccess(dir: string, channel: string, file: string, before: Access,
   auditConfigChange(dir, before, after, 'channel-access', `${channel}/access.json`);
 }
 
-function persistGroupConfig(dir: string, before: unknown, after: unknown): void {
-  const result = persistConfig({ hermitDir: dir, before, after, actor: 'channel-access' });
+function persistGroupConfig(dir: string, mutate: Parameters<typeof persistConfig>[0]['mutate']): void {
+  const result = persistConfig({ hermitDir: dir, mutate, actor: 'channel-access' });
   if (result.newErrors.length > 0) throw new Error('invalid_config');
   for (const warning of result.newWarnings) console.error(`Warning: ${warning}`);
 }
@@ -179,15 +179,22 @@ async function main(): Promise<void> {
     const channelConfig = config.channels?.[channel];
     let home = 'kept';
     if (channelConfig && homeSeedBlock(channelConfig, pending.chatId) === null) {
-      const after = structuredClone(config);
-      after.channels[channel].default_chat_id = pending.chatId;
-      // The code is already consumed, so a failed seed must not fail the pairing;
-      // channel-hook still seeds the home on the first inbound reply.
+      // The code is already consumed, so a failed seed must not fail the pairing.
       try {
-        const result = persistConfig({ hermitDir: dir, before: config, after, actor: 'channel-access' });
+        let changed = false;
+        const result = persistConfig({
+          hermitDir: dir, actor: 'channel-access',
+          mutate(config) {
+            const nextChannel = config?.channels?.[channel];
+            if (!nextChannel || homeSeedBlock(nextChannel, pending.chatId) !== null) return null;
+            nextChannel.default_chat_id = pending.chatId;
+            changed = true;
+            return { after: config };
+          },
+        });
         if (result.newErrors.length > 0) throw new Error('invalid_config');
         for (const warning of result.newWarnings) console.error(`Warning: ${warning}`);
-        home = 'set';
+        if (changed) home = 'set';
       } catch (error) {
         console.error(`Warning: home chat not set: ${(error as Error).message}`);
         home = 'failed';
@@ -294,15 +301,15 @@ async function main(): Promise<void> {
       }
       if (passive || shared) {
         try {
-          const before = readConfigRaw(dir);
-          if (before === null) throw new Error('no_config');
-          const after = structuredClone(before);
-          const nextChannel = after.channels?.[channel];
-          if (!isDict(nextChannel)) throw new Error('no_channel_config');
-          for (const key of ['passive_chats', 'shared_chats']) {
-            if (Array.isArray(nextChannel[key])) nextChannel[key] = nextChannel[key].filter((id: unknown) => id !== value);
-          }
-          persistGroupConfig(dir, before, after);
+          persistGroupConfig(dir, (config) => {
+            if (config == null) throw new Error('no_config');
+            const nextChannel = config.channels?.[channel];
+            if (!isDict(nextChannel)) throw new Error('no_channel_config');
+            for (const key of ['passive_chats', 'shared_chats']) {
+              if (Array.isArray(nextChannel[key])) nextChannel[key] = nextChannel[key].filter((id: unknown) => id !== value);
+            }
+            return { after: config };
+          });
         } catch {
           console.error('re-run the same command');
           throw new Error('partial_access_written');
@@ -351,16 +358,18 @@ async function main(): Promise<void> {
   const { entry, shared, passive, nicknames, ackOff } = options(args);
   if (config.channels?.[channel]?.maintainer_channel_id === value) throw new Error('maintainer_chat');
   if (readAccess(file).dmPolicy === 'disabled') throw new Error('policy_disabled');
-  const before = readConfigRaw(dir);
-  if (before === null) throw new Error('no_config');
-  const after = structuredClone(before);
-  const channelConfig = after.channels?.[channel];
-  if (!channelConfig) throw new Error('no_channel_config');
-  for (const [key, include] of [['passive_chats', passive], ['shared_chats', shared]] as const) {
-    const ids: string[] = channelConfig[key] ?? [];
-    channelConfig[key] = include ? [...new Set([...ids, value])] : ids.filter(id => id !== value);
-  }
-  persistGroupConfig(dir, before, after);
+  const chatId = value;
+  persistGroupConfig(dir, (config) => {
+    if (config == null) throw new Error('no_config');
+    const channelConfig = config.channels?.[channel];
+    if (!channelConfig) throw new Error('no_channel_config');
+    if (channelConfig.maintainer_channel_id === chatId) throw new Error('maintainer_chat');
+    for (const [key, include] of [['passive_chats', passive], ['shared_chats', shared]] as const) {
+      const ids: string[] = channelConfig[key] ?? [];
+      channelConfig[key] = include ? [...new Set([...ids, chatId])] : ids.filter(id => id !== chatId);
+    }
+    return { after: config };
+  });
   let next: Access;
   try {
     const access = readAccess(file);

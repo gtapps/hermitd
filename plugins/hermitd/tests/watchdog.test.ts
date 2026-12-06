@@ -5732,6 +5732,27 @@ describe('await-upgrade', () => {
     expect(droppedRestartNotifies({ status: 'replaced' }, true)).toBe(false);
     expect(droppedRestartNotifies({ status: 'timeout', reason: 'worker_running' }, false)).toBe(true);
   }));
+  test('a fresh restart can follow an upgrade resumed in the same boot', withHermit(async h => {
+    const root = path.join(h.dir, '.hermit');
+    writeConfig(h);
+    patchRuntime(h, { session_pid: '4242' });
+    const expected = { hermitd: '9.9.9' };
+    let clock = 0;
+    const boundary = () => ({ ok: true } as const);
+    expect(await awaitQuietRestart(root, expected, '4242', {
+      now: () => clock, sleep: async ms => { clock += ms; }, evolveCapMs: 30, pollMs: 15, boundary,
+    })).toEqual({ status: 'timeout', reason: 'evolve_pending' });
+
+    expect(await awaitQuietRestart(root, expected, '4242', {
+      now: () => clock, evolveCapMs: 30, pollMs: 15, boundary,
+      sleep: async ms => {
+        clock += ms;
+        const file = path.join(root, 'config.json');
+        fs.writeFileSync(file, JSON.stringify({ ...readJson(file), _hermit_versions: expected }));
+      },
+    })).toEqual({ status: 'ready' });
+    expect(clock).toBe(45);
+  }));
   test('the dropped-restart notice names the typed command', () => {
     expect(composeRestartDroppedMessage('UTC', EN_MESSAGES)).toContain('`/hermitd:hermit-restart`');
   });

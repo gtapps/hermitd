@@ -10,6 +10,8 @@ import { requestRestart } from './lib/request-restart';
 import { hermitDir, transcriptDirFor } from './lib/cc-compat';
 import { readJson } from './lib/cli';
 import { readRuntimeJson } from './lib/runtime';
+import { readBootId } from './lib/routines/registry';
+import { appendEvent, current, isTerminal, withLock } from './lib/upgrade-attempt';
 import { residentPeerName } from './lib/session-registry';
 import { readCloudBindings } from './lib/cloud-bindings';
 import { readTasks, HELPER_OWNER } from './lib/tasks';
@@ -33,18 +35,49 @@ function ownVersion(): string {
 function queueStartUpgrade(dir: string): void {
   const config = readConfigRaw(dir);
   const version = ownVersion();
-  if (cmpSemver(version, String(config?._hermit_versions?.hermitd ?? '0.0.0')) <= 0) return;
+  const active = current(dir);
+  const installed = active?.installed.hermitd ?? active?.targets.find(entry => entry.plugin === 'hermitd')?.to;
+  const attempt = active && !isTerminal(active) && installed === version ? active : null;
+  const applied = String(config?._hermit_versions?.hermitd ?? '0.0.0');
+  if (cmpSemver(version, applied) <= 0) {
+    if (attempt && applied === version && (attempt.runner_end === null || attempt.runner_end === 'partial') &&
+        !attempt.targets.some(target => target.plugin !== 'hermitd' && target.from !== target.to)) {
+      appendEvent(dir, attempt.attempt_id, 'no_work', { reason: 'up_to_date' });
+    }
+    return;
+  }
   // A copy the next start does not load must not be applied: its stamp would loop restarts.
   if (loadedCoreUnpinned(dir, path.join(import.meta.dir, '..'))) return;
-  if (upgradePending(dir, version)) return;
-  const queued = enqueue(dir, {
-    source: 'update', purpose: 'upgrade', expect_version: version,
-    commands: [{ command: '/hermitd:hermit-evolve', arg: 'unattended' }],
-  });
-  if (queued.status !== 'queued') return;
-  const runtime = readRuntimeJson(path.join(dir, 'state'));
-  if (runtime?.runtime_mode !== 'tmux' && runtime?.runtime_mode !== 'docker') return;
-  requestRestart(dir, 'requested', { expect: { hermitd: version }, boot: runtime.session_pid });
+  const queue = () => {
+    if (upgradePending(dir, version)) return;
+    const queued = enqueue(dir, {
+      source: 'update', purpose: 'upgrade', expect_version: version,
+      commands: [{ command: '/hermitd:hermit-evolve', arg: attempt ? `unattended ${attempt.attempt_id}` : 'unattended' }],
+    });
+    if (queued.status !== 'queued') return;
+    const runtime = readRuntimeJson(path.join(dir, 'state'));
+    if (runtime?.runtime_mode !== 'tmux' && runtime?.runtime_mode !== 'docker') return;
+    if (requestRestart(dir, 'requested', { expect: { hermitd: version }, boot: runtime.session_pid }) && attempt) {
+      appendEvent(dir, attempt.attempt_id, 'restart_requested', { boot_id: readBootId(dir), expected: { hermitd: version } });
+    }
+  };
+  if (attempt) withLock(dir, 'boot_queue', queue, { attemptId: attempt.attempt_id });
+  else queue();
+}
+
+function recordUpgradeBoot(dir: string, version: string, bootId: string | null): void {
+  const attempt = current(dir);
+  if (!attempt || isTerminal(attempt) || !bootId) return;
+  withLock(dir, 'loaded', () => {
+    const active = current(dir);
+    if (active?.attempt_id !== attempt.attempt_id || isTerminal(active)) return;
+    if (active.state === 'restarting' && !active.stages.restarted && active.installed.hermitd === version) {
+      appendEvent(dir, active.attempt_id, 'stage', { stage: 'restarted', state: 'restarting' });
+    }
+    if (active.restart_requested_boot_id && active.restart_requested_boot_id !== bootId && !active.stages.second_restart) {
+      appendEvent(dir, active.attempt_id, 'stage', { stage: 'second_restart', state: active.state, boot_id: bootId });
+    }
+  }, { attemptId: attempt.attempt_id });
 }
 
 const REFUSALS: Record<string, string> = {
@@ -142,7 +175,10 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
     }
     case 'loaded': {
       const { approvals } = readSettledConfig(dir);
-      writeModState(dir, MOD_LOADED_FILE, { session_id: sessionId, queue: QUEUE_PROTOCOL, approvals });
+      const version = ownVersion();
+      const bootId = readBootId(dir);
+      writeModState(dir, MOD_LOADED_FILE, { session_id: sessionId, queue: QUEUE_PROTOCOL, approvals, version, boot_id: bootId });
+      try { recordUpgradeBoot(dir, version, bootId); } catch { /* A later load can record the boot. */ }
       try { queueStartUpgrade(dir); } catch { /* doctor reports a version gap that stays */ }
       return { decision: 'ok', state: path.join(dir, 'state'), session_id: sessionId, approvals };
     }

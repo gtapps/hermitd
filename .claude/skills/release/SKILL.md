@@ -208,6 +208,8 @@ jq -e . .claude-plugin/marketplace.json > /dev/null
 git status --short
 ```
 
+Run `bun test tests/cross-plugin/upgrade-instructions-lint.test.ts`. Then run `bun tests/lib/upgrade-instructions-lint.ts <slug> <last-reachable-plugin-tag>` using the previous release tag for this plugin. Omit the tag when this is the first release. The command lints the pre-release Unreleased entry from HEAD and checks that every released step at the prior tag keeps its id and hash in the candidate changelog.
+
 Both `jq` checks must succeed and `git status` must show only the files this release touched (CHANGELOG, plugin.json, marketplace.json, optional CLAUDE.md / README badge / state-templates updates). Any unexpected entry → investigate before committing.
 
 ### 7. Commit and push

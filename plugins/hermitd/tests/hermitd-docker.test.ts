@@ -20,6 +20,15 @@ describe('static file checks', () => {
     expect(update.indexOf('_refuse_if_host_tmux_owner')).toBeLessThan(update.indexOf('exec bun "$HOST_SCRIPTS/lib/update-sequence.ts" docker'));
   });
 
+  test('the held-core second build uses the same version argument and cached netguard', () => {
+    const src = fs.readFileSync(path.join(SCRIPTS_DIR, 'hermitd-docker.sh'), 'utf8');
+    const cached = src.slice(src.indexOf('      build-cached)'), src.indexOf('      bounce-down)'));
+    expect(cached).toContain('_build_netguard_cached');
+    expect(cached).toContain('build --build-arg "CLAUDE_CODE_VERSION=${CC_BUILD_VERSION}"');
+    expect(cached).not.toContain('--pull');
+    expect(cached).not.toContain('--no-cache');
+  });
+
   test('hermitd-docker warns when the container runs a stale baked entrypoint', () => {
     const src = fs.readFileSync(path.join(PLUGIN_ROOT, 'scripts', 'hermitd-docker.sh'), 'utf8');
     // The guard content-hashes the on-disk entrypoint against the image's baked copy.
@@ -337,7 +346,7 @@ esac
 `);
       fs.chmodSync(path.join(stub, 'bun'), 0o755);
       const list = JSON.parse(listDuplicateScopes(proj));
-      if (scenario === 'plugins-only-below-floor') for (const p of list) p.installPath = `/cache/${p.id.split('@')[0]}/${p.version}`;
+      if (scenario === 'plugins-only-below-floor' || scenario === 'full') for (const p of list) p.installPath = `/cache/${p.id.split('@')[0]}/${p.version}`;
       write(path.join(stub, 'list.json'), JSON.stringify(list));
       write(path.join(stub, 'docker'), `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$DOCKER_STUB_CALLS"
@@ -428,7 +437,7 @@ exit 0
       expect(r.stderr.includes('doctor check could not run; run `hermitd doctor`')).toBe(scenario.startsWith('doctor-'));
       expect(entry.restarted).toBe(!timeout && !blocked);
       expect(entry.await.status).toBe(timeout ? 'timeout' : blocked ? 'blocked' : 'ready');
-      expect(entry.image_built).toBe(!scenario.startsWith('plugins-only') && !blocked);
+      expect(entry.image_built).toBe(!scenario.startsWith('plugins-only') && !blocked && !timeout);
       expect(idx(' down') >= 0).toBe(!timeout && !blocked);
       expect(idx(' up -d') >= 0).toBe(!timeout && !blocked);
       // Nothing reloads into the running session: the restart loads the update and evolve runs at boot.
@@ -453,7 +462,11 @@ exit 0
           expect(calls.filter(l => l.includes('hermitd-watchdog await-')).map(l => l.slice(l.indexOf('await-')))).toEqual(['await-upgrade', 'await-quiet 120']);
           expect(idx('await-quiet')).toBeLessThan(idx(' down'));
         }
-        if (!scenario.startsWith('plugins-only') && scenario !== 'cc-only') expect(idx(' build ')).toBeLessThan(idx('await-upgrade'));
+        if (scenario === 'engine-held' || scenario === 'cc-only') {
+          expect(idx(' build ')).toBeLessThan(idx('await-upgrade'));
+        } else if (!scenario.startsWith('plugins-only')) {
+          expect(idx('await-upgrade')).toBeLessThan(idx(' build '));
+        }
         expect(idx(' down')).toBeLessThan(idx(' up -d'));
       }
       if (scenario === 'busy') expect(r.stdout).toContain('still busy (execution_not_idle); restarting now');
@@ -474,6 +487,10 @@ exit 0
       }
       if (scenario === 'full') {
         expect(r.stderr).not.toContain('Update interrupted');
+        const offline = idx('--context offline');
+        expect(idx(' down')).toBeLessThan(offline);
+        expect(offline).toBeLessThan(idx(' up -d'));
+        expect(calls[offline]).toContain('run --rm --no-deps -T --entrypoint bun hermit');
         expect(idx('claude plugin marketplace update')).toBeLessThan(idx(' build '));
       }
       expect(calls.some(l => l.includes('send-keys') || l.includes('capture-pane'))).toBe(false);

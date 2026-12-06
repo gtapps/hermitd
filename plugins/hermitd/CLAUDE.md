@@ -41,6 +41,8 @@ Changes that must reach existing hermits (not just the template for new ones) go
 
 New features ship enabled: set the default in `state-templates/config.json.template` so `hatch` gives it to new hermits, and write the Upgrade Instructions so `hermit-evolve` turns it on for existing ones, noting how to disable it. When you choose opt-in instead (credential, per-invocation spend, destructive), say why in the CHANGELOG.
 
+Tag deterministic core steps `[script]` and give each `run:` and `verify:`. The runner handles prose and uses `touches:` for operator file edits.
+
 ## Authorship layers
 
 An installed hermit belongs to its operator; they rewrite it and the plugin keeps working underneath. Two layers, different rules.
@@ -87,4 +89,4 @@ Constraints:
 - The hermit Ubuntu image has no `strace`, and `apt install` is blocked while `read_only: true` is on. For fs/network tracing inside hermit use `NODE_DEBUG=fs,http,https,net,tls claude ...`.
 - Netguard enforce mode is authoritative (verified live, dnsmasq 2.92): with `no-resolv` + `--conf-file`, unmatched queries NXDOMAIN and are never forwarded. The `forwarded <host> to 127.0.0.11` lines in `docker logs <stack>-hermit-netguard-1` come from log-only mode, which forwards everything by design. Static `address=/host/ip` records from `dnsmasq.hermit-local.conf` are honored in both modes (`dnsmasq.allowlist.template`).
 - `grep` with no match breaks `&&` chains in diagnostic one-liners and silently truncates the rest; use `; grep ... || true` when continuation matters.
-- `hermitd-docker up`, `restart` and `update` regenerate header-marked Dockerfile and base compose from config before validation and builds, and render the security overlay and netguard files from `docker.security` in the approved copy; hand edits to those generated files do not apply. Update renders after evolve; the Claude Code floor path renders before its early build. Operator work belongs in `docker.packages`, `docker-build.hermit-local.sh`, `docker-entrypoint.hermit-local.sh`, `docker-compose.override.yml` and `.hermit/docker/dnsmasq.hermit-local.conf`; the plugin never rewrites the operator files. Compose order is base, security overlay, then operator override. Keep entrypoint classification separate.
+- `hermitd-docker up`, `restart` and `update` regenerate header-marked Dockerfile and base compose from config before validation and builds, and render the security overlay and netguard files from `docker.security` in the approved copy; hand edits to those generated files do not apply. Update renders in its pre-build pass. Operator work belongs in `docker.packages`, `docker-build.hermit-local.sh`, `docker-entrypoint.hermit-local.sh`, `docker-compose.override.yml` and `.hermit/docker/dnsmasq.hermit-local.conf`; the plugin never rewrites the operator files. Compose order is base, security overlay, then operator override. Keep entrypoint classification separate.
