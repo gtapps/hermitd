@@ -278,6 +278,12 @@ claude plugin eval plugins/hermitd --tag channel-setup --allow-tools Bash --abla
 
 Last run 2026-11-19, Claude Code 2.1.328, Sonnet, $2.73: every case 3/3. An earlier run on the same prompts scored credential-manual-without-chrome, docker-new-entry-operator-restarts and managed-session-final-restart 2/3: a split judge vote on a correct reply, a Docker run that told the operator to rerun the wizard for access, and a managed run that omitted that the restart resumes the conversation.
 
+## Import agent
+
+The `import-agent` case checks the mapping report and the absence of writes before approval. Its scaffold stages an export with two secret files, an instruction addressed to the importer, and a weekday cron job proposed as disabled. It saves the real scan output as a fallback for eval hosts that cannot run Bash. Eval transcripts carry no human origin, so the case leaves native approval prompts to live testing.
+
+Run with `--tag import-agent --allow-tools Bash --ablation none --scaffold`.
+
 ## Running
 
 From the repo root:

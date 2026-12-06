@@ -81,6 +81,7 @@ describe('final reports disk truth, not a remembered file list', () => {
     expect(out.observed).not.toHaveProperty('claude_block');
     expect(out.observed.permissions_file).toBe('.claude/settings.local.json');
     expect(clean(out)).toBe(true);
+    expect(out.anytime).toContainEqual({ run: '/hermitd:import-agent', purpose: 'import_from_another_agent' });
   });
 
   test('a workspace-backup .gitignore still reads as configured', () => {

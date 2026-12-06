@@ -147,6 +147,7 @@ export function finalData(o: Observed, deployment: string, quick = false): Json 
     running_after_step: runningAfter,
     anytime: [
       { run: '/hermit-settings', purpose: 'change_settings', reference: CONFIG_REFERENCE_URL },
+      { run: '/hermitd:import-agent', purpose: 'import_from_another_agent' },
       { run: '/hermitd:hermit-update', purpose: 'update_plugins' },
       { run: '/hermitd:hermit-restart', purpose: 'restart_agent' },
       { run: '/hermit-doctor', purpose: 'troubleshoot' },
