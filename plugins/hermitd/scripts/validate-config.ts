@@ -908,12 +908,15 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
     }
   }
 
+  // validateTable skips context_hygiene (LEGACY_OWNED), so the block is checked here.
   const keepAlive = config.context_hygiene?.keep_alive;
   if (keepAlive !== undefined) {
     if (!keepAlive || typeof keepAlive !== 'object' || Array.isArray(keepAlive)) errors.push('context_hygiene.keep_alive: must be an object');
     else {
       if (keepAlive.enabled !== undefined && typeof keepAlive.enabled !== 'boolean') errors.push('context_hygiene.keep_alive.enabled: must be a boolean');
-      if (keepAlive.idle_budget !== undefined && (typeof keepAlive.idle_budget !== 'string' || !/^\d+(?:\.\d+)?[smhd]$/.test(keepAlive.idle_budget))) errors.push('context_hygiene.keep_alive.idle_budget: must be a duration string');
+      if (keepAlive.idle_budget !== undefined && (typeof keepAlive.idle_budget !== 'string' || Number.isNaN(parseDuration(keepAlive.idle_budget, NaN)))) {
+        errors.push('context_hygiene.keep_alive.idle_budget: must be a duration string (e.g. "8h")');
+      }
     }
   }
 

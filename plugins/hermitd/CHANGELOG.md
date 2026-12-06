@@ -36,7 +36,7 @@
    run: state-tmp-sweep .hermit
    verify: state-tmp-sweep .hermit --check
 3. Tell the operator that the first update from an older core runs the previous updater code.
-4. To turn off prompt cache keep-alives, run `.hermit/bin/hermitd-run settings-edit .hermit/config.json set context_hygiene.keep_alive.enabled false`.
+4. Tell the operator that idle prompt cache keep-alives are on, and that `.hermit/bin/hermitd-run settings-edit .hermit/config.json set context_hygiene.keep_alive.enabled false` turns them off.
 
 ## [1.4.51] - 2026-12-05
 

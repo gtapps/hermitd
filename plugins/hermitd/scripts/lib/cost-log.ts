@@ -568,12 +568,16 @@ export function scanKeepaliveWindow(costLogFile: string, sinceMs: number, asOfMs
     const sessionId = row?.cc_session_id;
     if (typeof sessionId !== 'string' || !sessionId || !isOwnTurn(row, sessionId)) continue;
     // Several forks may extend the same gap. The following resident turn
-    // accounts for the gap once, and only within the same conversation.
-    if (inWindow && gapHasKeepalive && sessionId === lastOwn?.cc_session_id && row.cache_read_tokens > 0) {
+    // accounts for the gap once, and only within the same conversation. A turn
+    // within the hour would have found the cache warm without any fork.
+    const gapMs = Date.parse(row.observed_at ?? row.timestamp ?? '') - Date.parse(lastOwn?.observed_at ?? lastOwn?.timestamp ?? '');
+    if (inWindow && gapHasKeepalive && sessionId === lastOwn?.cc_session_id && row.cache_read_tokens > 0 && gapMs >= 3600_000) {
       const { rates } = resolvePricing(row.model || 'sonnet');
       const tier = rates.longContext && promptTokensOf(row) > rates.longContext.above ? rates.longContext : rates;
+      // cache_read_tokens sums every call in the turn; the rewrite avoided is one prefix.
+      const prefix = Math.min(row.cache_read_tokens, promptTokensOf(lastOwn));
       result.rewrites++;
-      result.avoided += (row.cache_read_tokens / 1_000_000) * tier.input * (CACHE_WRITE_1H - (rates.cacheReadMult ?? CACHE_READ));
+      result.avoided += (prefix / 1_000_000) * tier.input * (CACHE_WRITE_1H - (rates.cacheReadMult ?? CACHE_READ));
     }
     lastOwn = row;
     gapHasKeepalive = false;

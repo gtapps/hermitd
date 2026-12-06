@@ -245,7 +245,10 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
       if (!input.id) return input.reply_to && input.reason ? reply(dir, clip(input.reason, 4000), input.reply_to) : { decision: 'ok' };
       const entry = readInflight(dir, input.id);
       const outcome = finalize(dir, input.id, { legs: input.legs ?? [] }, undefined,
-        (queued, legs, now) => recordKeepaliveCost(dir, queued, legs, now));
+        (queued, legs, now) => {
+          // Cost bookkeeping must never keep the outcome from being written.
+          try { recordKeepaliveCost(dir, queued, legs, now); } catch { /* the fork still settles */ }
+        });
       if (!entry || !outcome) return { decision: 'ok' };
       const legs = outcome.legs;
       legs.forEach((leg, i) => {
