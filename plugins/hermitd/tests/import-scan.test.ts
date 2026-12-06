@@ -152,27 +152,37 @@ test('skips a regular file whose realpath resolves outside the bundle', () => {
 
 test('caps inventory arrays, including secrets and skips, without refusing', async () => {
   const f = fixture();
-  for (let i = 0; i < 51; i++) {
+  for (let i = 0; i < 76; i++) {
     f.put(`other-${i}.md`, 'text');
     f.put(`skills/example/scripts/${i}.sh`, 'text');
   }
   const { out } = await f.run();
   for (const key of ['files', 'unknown', 'skill_refusals']) {
-    expect(out[key]).toHaveLength(50);
+    expect(out[key]).toHaveLength(75);
     expect(out[`${key}_truncated`]).toBe(true);
   }
-  for (let i = 0; i < 51; i++) fs.symlinkSync('missing', path.join(f.folder, `link-${i}`));
+  for (let i = 0; i < 76; i++) fs.symlinkSync('missing', path.join(f.folder, `link-${i}`));
   const skips = (await f.run()).out;
   expect(skips.status).toBe('ok');
-  expect(skips.skipped).toHaveLength(50);
+  expect(skips.skipped).toHaveLength(75);
   expect(skips.skipped_truncated).toBe(true);
 
   const other = fixture();
-  for (let i = 0; i < 51; i++) other.put(`memory/${i}.pem`, 'text');
+  for (let i = 0; i < 76; i++) other.put(`memory/${i}.pem`, 'text');
   const secrets = (await other.run()).out;
   expect(secrets.status).toBe('ok');
-  expect(secrets.secrets).toHaveLength(50);
+  expect(secrets.secrets).toHaveLength(75);
   expect(secrets.secrets_truncated).toBe(true);
+});
+
+test('lists files outside skills before skill files in the capped list', async () => {
+  const f = fixture();
+  for (let i = 0; i < 80; i++) f.put(`skills/example/references/${i}.md`, 'text');
+  f.put('user/USER.md', 'notes');
+  const { out } = await f.run();
+  expect(out.files[0]).toMatchObject({ path: 'user/USER.md', category: 'user' });
+  expect(out.files).toHaveLength(75);
+  expect(out.files_truncated).toBe(true);
 });
 
 test('refuses an inventory over 2,000 files or 50 MiB', async () => {

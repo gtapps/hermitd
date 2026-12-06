@@ -10,7 +10,7 @@ import { sha256 } from './lib/hash';
 import { checkWrite } from './lib/learned-skills';
 import { scanCredentials, scanInjected, scanWith } from './lib/sanitize';
 
-const MAX_ROWS = 50;
+const MAX_ROWS = 75;
 const MAX_FILES = 2_000;
 const MAX_TOTAL_BYTES = 50 * 1024 * 1024;
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -219,6 +219,8 @@ export function scanImport(dir: string, folder: string) {
 
   const sessionId = process.env.CLAUDE_CODE_SESSION_ID;
   const categoryRows = [...categories].sort();
+  // Skill files have their own refusal list, so the capped list shows everything else first.
+  const fileRows = [...files.filter(row => row.category !== 'skills'), ...files.filter(row => row.category === 'skills')];
   return {
     status: 'ok',
     manifest: hashes.has('MANIFEST.md'),
@@ -229,7 +231,7 @@ export function scanImport(dir: string, folder: string) {
     guest: !sessionId || isGuest(path.join(dir, 'state'), sessionId),
     categories: categoryRows.slice(0, MAX_ROWS),
     categories_truncated: categoryRows.length > MAX_ROWS,
-    files: files.slice(0, MAX_ROWS),
+    files: fileRows.slice(0, MAX_ROWS),
     files_truncated: files.length > MAX_ROWS,
     skipped: skipped.slice(0, MAX_ROWS),
     skipped_truncated: skipped.length > MAX_ROWS,
