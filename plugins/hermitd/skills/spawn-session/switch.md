@@ -9,8 +9,8 @@ For a record with an `account` (`task list --id <T-id> --json`), run every
 "The thread" is the record's conversation.
 
 1. Read the helper's `claude agents --json` row by `name`, taking `id`,
-   `status` and `state`. Apply the readiness rule in § Follow-ups,
-   "Resume with new instructions" step 1 to a listed row. A listed helper
+   `status` and `state`. Apply the readiness rule in [resume.md](resume.md)
+   step 1 to a listed row. A listed helper
    that is not ready is queued: read `.hermit/state/monitors.runtime.json`
    and take the live `peer-idle` entry whose `target` is `<n>`. With none,
    first read the record’s current `report_id` as `prior_report` via `task list --id <T-id> --json`, then run `/hermitd:watch session <n> "<note>" --id <bg-id> --record <T-id> --prior-report <id|null>`;
@@ -32,7 +32,7 @@ For a record with an `account` (`task list --id <T-id> --json`), run every
 3. Remove any live `peer-idle` entry whose `target` is `<n>` and write the
    registry as in `/hermitd:watch` § Stopping a watch.
 4. If listed, run `claude stop <bg-id>` and the bounded stop-and-poll from
-   § Follow-ups, "Resume with new instructions" step 2. Still listed at the
+   [resume.md](resume.md) step 2. Still listed at the
    deadline: report that outcome and end. `cd` to the script's `cwd` (the
    helper's worktree when it has one) as its own Bash call. As the next call, run
    `claude --bg --resume <sid> <flags> '<continuation>'`, then `cd` back to

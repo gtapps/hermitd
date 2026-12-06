@@ -93,6 +93,8 @@ export function residentScaffold(config: object, fixtures: Record<string, string
 const GEN_NOW = '2026-10-01T13:30:00.000Z';
 
 export interface Install {
+  /** The install's absolute project root, for fixtures that record absolute paths. */
+  root: string;
   /** Run a plugin script in the install under a frozen clock; returns its trimmed stdout. */
   run(script: string, args: string[], opts?: { stdin?: string; now?: string }): string;
   /** A file the scripts wrote, relative to the install root. */
@@ -113,6 +115,7 @@ export function withInstall<T>(files: Record<string, string>, fn: (install: Inst
     }
     for (const dir of ['tasks', 'state']) fs.mkdirSync(path.join(root, '.hermit', dir), { recursive: true });
     return fn({
+      root,
       run(script, args, { stdin, now = GEN_NOW } = {}) {
         const r = Bun.spawnSync([process.execPath, '--preload', path.join(import.meta.dir, 'fixed-clock.ts'), path.join(PLUGIN, 'scripts', script), ...args], {
           cwd: root, stdin: stdin === undefined ? 'ignore' : Buffer.from(stdin),

@@ -21,13 +21,20 @@ const approvals = fs.readFileSync(path.join(path.dirname(SKILL_PATH), 'approvals
 // records a 20,000-character rendered retention limit; leave room for growth.
 // The Commands block costs ~700 rendered chars.
 // channel-responder carries the chat-boundary and sign-in-link rules every reply needs, so its cap is higher.
-for (const [name, budget] of [['channel-responder', 19_500], ['task', 18_800], ['proposal-create', 18_500]] as const) {
+for (const [name, budget] of [['channel-responder', 19_500], ['task', 18_800], ['proposal-create', 18_500], ['spawn-session', 19_500], ['hermit-routines', 15_000]] as const) {
   test(`${name} fits the rendered retention budget`, () => {
     const text = fs.readFileSync(path.join(PLUGIN_ROOT, 'skills', name, 'SKILL.md'), 'utf-8');
     const rendered = text.replaceAll('${CLAUDE_PLUGIN_ROOT}', '/' + 'p'.repeat(99));
     expect(rendered.length).toBeLessThanOrEqual(budget);
   });
 }
+
+// Truncation keeps the start of a re-attached skill, so the handler every routine fire runs comes first.
+test('hermit-routines puts the run handler near the top', () => {
+  const routines = fs.readFileSync(path.join(PLUGIN_ROOT, 'skills', 'hermit-routines', 'SKILL.md'), 'utf-8');
+  expect(routines.indexOf('### run')).toBeGreaterThan(0);
+  expect(routines.indexOf('### run')).toBeLessThan(3_000);
+});
 
 test('responder sibling procedure references exist', () => {
   const siblings = [...skill.matchAll(/`([a-z][a-z0-9-]*\.md)`/g)].map(match => match[1]);

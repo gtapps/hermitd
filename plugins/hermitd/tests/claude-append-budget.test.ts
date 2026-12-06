@@ -144,7 +144,7 @@ describe('watch progressive disclosure', () => {
   test('watch supporting procedures need no plugin-root substitution by Read', () => {
     // Scoped to executable procedures changed here: other support files may
     // legitimately mention the placeholder in warnings against using it.
-    for (const file of ['watch/session-watch.md', 'watch/notices.md', 'spawn-session/reuse-spawned-helper.md']) {
+    for (const file of ['watch/session-watch.md', 'watch/notices.md', 'spawn-session/reuse-spawned-helper.md', 'spawn-session/resume.md']) {
       const body = fs.readFileSync(path.join(SKILLS_DIR, file), 'utf8');
       expect(body).not.toContain('${CLAUDE_PLUGIN_ROOT}');
     }

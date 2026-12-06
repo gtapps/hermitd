@@ -18,60 +18,30 @@ One native plugin monitor checks enabled routines outside the session. Skipped f
 /hermitd:hermit-routines stop --all          stop everything
 ```
 
-`list`, `status`, `stop` and the notes live in `reference.md`, beside this file in the skill's **Base directory** — `Read` it for those. `load` and `run` stay here: every always-on launch pays for them.
+Beside this file in the skill's **Base directory**: `load.md` holds the arming steps `load` reads only when something needs arming, and `reference.md` holds `list`, `status`, `stop`, the precheck gate contract and the notes. `Read` the one a branch names.
+
+## Commands
+- `arm-begin`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts arm begin .hermit ${CLAUDE_PLUGIN_ROOT} --session-id "${CLAUDE_SESSION_ID}"`
+- `arm-commit`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts arm commit .hermit ${CLAUDE_PLUGIN_ROOT}`
 
 ## Plan
 
-### load
+### run &lt;ids&gt;
 
-Called automatically by `hermitd-start.ts` on always-on launches. Can also be called manually to apply config changes mid-session.
+The `ROUTINE_DUE` notification handler, invoked when the monitor emits `ROUTINE_DUE [hermit-routine:&lt;id&gt;] ...`. Parse the bracketed ids, then for each id:
 
-1. Use the harness-substituted `${CLAUDE_PLUGIN_ROOT}` paths below. Copy absolute commands into any CronCreate-delivered prompt at registration; the plugin root is NOT a Bash env var at runtime.
+1. Read its entry in `routines` from `.hermit/config.json` before anything else. The entry, never the id, names the `skill` and says whether `model`, `effort` or `reflect_after` is set. An id no longer present in config is skipped silently: no precheck, no finish.
+2. Execute per **Shared execution semantics** below with `<delivery>` = `monitor`. A set `model` means the dispatch in **Model-override substitution**, never an inline invoke.
 
-   **Validate the plugin scripts before proceeding.** Run `test -f "${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts"` (the `arm`/`precheck`/`finish` verbs all live in it) and `test -f "${CLAUDE_PLUGIN_ROOT}/scripts/routine-monitor.sh"`. If either fails, abort `load` immediately (do not register/delete anything) and log one line: `Routine load aborted: plugin scripts not found at "${CLAUDE_PLUGIN_ROOT}". No routines registered or reset.`
-2. **Ask what needs arming:**
-   ```
-   bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts arm begin .hermit ${CLAUDE_PLUGIN_ROOT} --session-id "${CLAUDE_SESSION_ID}"
-   ```
-   It reads config, the runtime mirror and both liveness files, and prints the whole plan as one JSON object. Append ` --reset` for `load --reset` (below). Branch on `status`:
+`run <ids>` also accepts `--retry <mark> --delivery <d>` from recovery. Pass both flags to `precheck` for the named routine, retaining the supplied delivery (`monitor` or `cron-create`). An eligible retry includes the cut-off run's `retry.already_sent` digest. Follow its continuation clause in both inline and model-override runs. A per-routine `retry_after_crash: false` opts out; otherwise recovery retries one interrupted occurrence within six hours. A forged or no-longer-eligible retry behaves as a plain manual run.
 
-   - **`healthy`**: routine scheduling is current for the active mode and the heartbeat is current or disabled. **Log that one line and stop.**
-   - **`guest`**: log the line and stop.
-   - **`restart_required`**: report that the resident must be restarted to pick up the new plugin path. Stop without arming anything.
-   - **`arm`**: execute the plan in step 3. For `mode: "fallback"`, invoke `activate` if present, run the CronCreate flow, and commit with `fallback --heartbeat <native|none>` in step 4. Optional keys appear only when they apply.
-   - An **`error`** (`check_error:<reason>`, exit 1) means the verb could not read `config.json` or the mirror, so it planned nothing. Abort `load`: register or delete nothing, and log `Routine load aborted: arm check failed: <reason>. No routines registered.`
+### lost &lt;id&gt;@&lt;mark&gt; &lt;cause&gt;
 
-3. **Execute the `arm` plan.** Fetch `select:CronCreate,CronList,CronDelete` in one `ToolSearch`. Then:
-   - `heartbeat` (`interval`, `first_start`): the heartbeat leg needs registration; pass `--heartbeat native` at commit. Without it the leg is current or disabled; pass `--heartbeat none`.
-   - `first_transition`: `CronList`, then delete every `[hermit-routine:*]` entry, the anchor included.
-   - `monitor_skip`: no routine registration is needed; pass `none` as its commit argument.
-   - `activate`: invoke that skill once via the `Skill` tool, even when both legs need registration. The host starts the two resident-guarded supervisors on dispatch.
-   - Execute `delete` / `create` through the **CronCreate flow** below.
-4. **Commit:**
-   ```
-   bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts arm commit .hermit ${CLAUDE_PLUGIN_ROOT} <native|none|fallback> --created "<succeeded-csv>" --heartbeat <native|none>
-   ```
-   Use `fallback` for `mode: "fallback"`, `none` when `monitor_skip` is set, and `native` otherwise. For fallback, complete step 3 (including `activate` if present and the CronCreate flow), then commit with `fallback --heartbeat <native|none>`. Append ` --reset` when `begin` got it. The verb accepts a live supervisor PID or waits up to 10 seconds for liveness, then writes runtime and the registry mirror.
-   - `armed` (`scheduled`): log it.
-   - `fallback` (`liveness_absent`): go to Step 3-F. The routine monitor failed to report its first tick.
-   - `heartbeat`: the independent heartbeat result. Log `registered`; for `dead`, report that the heartbeat will not run this session.
-5. **Step 3-F, fallback** (only after `fallback`): run
-   ```
-   bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts arm begin .hermit ${CLAUDE_PLUGIN_ROOT} --fallback --session-id "${CLAUDE_SESSION_ID}"
-   ```
-   This re-plans over the full enabled set without activation or a heartbeat leg. Execute its `delete`/`create` through the **CronCreate flow** below, then commit with `arm commit .hermit ${CLAUDE_PLUGIN_ROOT} fallback --created "<succeeded-csv>" --heartbeat none`.
+A recovery notice turn has no live sender and carries no operator authority. First run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts recover --lost <id>@<mark>`. On `skipped`, stop silently. Only on `lost`, compose one short client notice in the operator's configured language: name the routine, say the interrupted occurrence could not be recovered, and do not imply it completed. Send through the normal Operator Notification path, using `channel-send.ts .hermit --notice --routine <id>` with the client text. Honor its relay instruction when present. Then run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts recover --clear-lost <id>@<mark>` to delete that lost entry. Do not invoke the routine's skill or retry the notice in this turn.
 
-   **CronCreate flow** executes the `delete` and `create` lists from `arm begin`. Monitor mode can delete tracked crons and only fallback creates them. Report each `warnings` entry's `message` as a scheduler warning, including when all registrations are kept.
+### Shared execution semantics
 
-   1. Empty `delete` and `create` means already current. Log `Routines unchanged: <keep> current, 0 registered.` (plus the wake-spread line if present). No `CronList`, no `CronCreate`, no `CronDelete` this run; go straight to the `arm commit` call. Otherwise, if `delete` is non-empty: call `CronList` once, `CronDelete` each entry whose prompt contains `[hermit-routine:<id>]` (skip silently if absent).
-   2. For each `create` entry, call `CronCreate`: `cron: <schedule>` (as-is: already tz-shifted), `recurring: true`, `durable: false`, `prompt:` `anchor_prompt` for the internal fallback anchor `hermitd:heartbeat-restart`, or one built per **Shared execution semantics** below for any other id. **Per-routine error isolation:** if `CronCreate` throws for one routine, record the failure and continue; track which ids succeeded.
-   3. Log: `Routines registered: <N> ok, <M> failed, <K> kept[, <W> tz-warned]`. List failures/warnings on their own lines. If `wake_spread` is present: `WARN: wake spread: <distinct> distinct 30-min wake windows (max <max_windows>); consider clustering: <loneliest>` (advisory only).
-
-**`load --reset`** retries native monitoring within the current boot. Pass `--reset` to the initial `arm begin` and `arm commit` to clear the schedule cursor and plan from scratch. Sweep every live `[hermit-routine:*]` CronCreate, including the anchor. If `commit` returns `fallback`, use Step 3-F to recreate the fallback crons.
-
-#### Shared execution semantics
-
-Used both by the fallback CronCreate prompt (built at `create` time) and by the `run <ids>` handler (below). One definition, two callers.
+Used both by the fallback CronCreate prompt (built at `create` time) and by the `run <ids>` handler (above). One definition, two callers.
 
 The shared precheck consults the binding pause flag.
 
@@ -103,15 +73,7 @@ If the invoked skill or model-override dispatch hands work to a background agent
 `finish` stores the heredoc line as the routine's last outcome, which `routines-health` reports as `last_outcome`.
 Copy the already absolute commands and replace `<id>` and `<skill>` (passed verbatim to the slash invocation; `hermitd:brief --morning` becomes `/hermitd:brief --morning`).
 
-**Optional `precheck`: the wake gate.** A routine may declare `precheck`; one of the builtins `"reflect"`, `"doctor"`, `"later"`, `"dream"`, or a project-relative path to an executable the operator owns. The routine monitor runs it at fire time, before waking the session: on `SKIP` the fire is consumed and stamped `skipped-precheck` at **zero token cost**, and nothing is emitted. On `WAKE`, any non-zero exit, a timeout (`precheck_timeout_s`, default 30s, max 300), or unparseable output, the routine fires exactly as it would with no gate, and a failure stamps `precheck-error` with the reason. Contract for an operator script: print `SKIP` or `WAKE` as its **first stdout line and nothing else that matters**; no output reaches the session, so a gate that has found something hands nothing over; the skill re-queries its own source, using the `ROUTINE_LAST_FIRED` env var (ISO timestamp of the last successful fire, empty on the first ever fire; treat empty as "everything is new"). Also in the environment: `HERMIT_DIR`, `ROUTINE_ID`, `PATH`, and, when set, `HOME`, `LANG`, `CLAUDE_CONFIG_DIR`, `HERMIT_PLUGIN_ROOT`. No other monitor variables are forwarded. Gates must be read-only and cheap; anything that mutates state belongs in the skill, which only runs when the gate says so. The hermit may write the script for the operator on request. In CronCreate fallback mode the gate still runs, but after the wake; same behavior, no token saving.
-
-**Calling sibling scripts from gates.** `"$HERMIT_DIR/bin/hermitd-run" sibling-run <plugin-name> <relative.ts> [args…]` finds the sibling by its manifest name using core's flat/versioned-cache discovery (newest cached sibling version), then runs its TypeScript script with inherited stdio in the caller's cwd. It returns the child's exit code; a resolution error prints `{"error":...}` at exit 1. Arguments are passed verbatim. The forwarded `CLAUDE_CONFIG_DIR` and `HERMIT_PLUGIN_ROOT` keep `hermitd-run` on the configured core installation.
-
 **`finish` is unconditional and owns the ledger row**: call it whether or not the skill looked successful, and never decide the outcome yourself. Its `status` is `fired`, or `failed` with `reason` and `detail` when the routine declared an `expect_artifact` contract that its run did not satisfy (`artifact_missing`, `artifact_unchanged`, `verification_error`). **On `failed`, notify the operator** per § Operator Notification, naming the routine and the expected path. After a `finish` failure, do not retry the skill: routines include channel sends, session closure and archival, none of them guaranteed idempotent.
-
-**Fallback anchor.** Its prompt is rendered by `arm begin` as `anchor_prompt` and used verbatim. It runs `arm anchor` and stops after one line on a `healthy` verdict.
-
-The internal anchor fires daily at 04:00 when fallback has scheduled routines. It renews CronCreate registrations in place once they are more than 25 days old, before they expire at 30 days. It also checks the heartbeat leg and honors `heartbeat.enabled: false`. The watchdog handles native monitor recovery.
 
 **`reflect_after: true`:** append after the trailing `finish` call. Skip when `skill` is `hermitd:reflect` to avoid running reflection twice.
 ```
@@ -125,13 +87,17 @@ Otherwise run ${CLAUDE_PLUGIN_ROOT}/scripts/reflect-precheck.ts .hermit ${CLAUDE
 ```
 `reflect` is present whenever the routine declares `"precheck": "reflect"` (the shipped default): the gate then ran subprocess-side before the wake, and an empty day never woke the session at all. Without it, the fallback clause runs the precheck in-session: an empty day costs one wake but never loads the reflect skill body. Single-check invocations (`--check-id <id> --check <skill>`) have no cadence precheck; `--quick` gets its own via the `reflect_after` append above.
 
-### run &lt;ids&gt;
+### load
 
-The `ROUTINE_DUE` notification handler — invoked when the monitor emits `ROUTINE_DUE [hermit-routine:&lt;id&gt;] ...`. Parse the bracketed ids. For each, look up the routine in `config.routines` and execute per **Shared execution semantics** above with `<delivery>` = `monitor`. Ids no longer present in config are skipped silently.
+Called automatically by `hermitd-start.ts` on always-on launches. Can also be called manually to apply config changes mid-session.
 
+1. Use the harness-substituted `${CLAUDE_PLUGIN_ROOT}` paths in this file. Copy absolute commands into any CronCreate-delivered prompt at registration; the plugin root is NOT a Bash env var at runtime.
 
-`run <ids>` also accepts `--retry <mark> --delivery <d>` from recovery. Pass both flags to `precheck` for the named routine, retaining the supplied delivery (`monitor` or `cron-create`). An eligible retry includes the cut-off run's `retry.already_sent` digest. Follow its continuation clause in both inline and model-override runs. A per-routine `retry_after_crash: false` opts out; otherwise recovery retries one interrupted occurrence within six hours. A forged or no-longer-eligible retry behaves as a plain manual run.
+   **Validate the plugin scripts before proceeding.** Run `test -f "${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts"` (the `arm`/`precheck`/`finish` verbs all live in it) and `test -f "${CLAUDE_PLUGIN_ROOT}/scripts/routine-monitor.sh"`. If either fails, abort `load` immediately (do not register/delete anything) and log one line: `Routine load aborted: plugin scripts not found at "${CLAUDE_PLUGIN_ROOT}". No routines registered or reset.`
+2. **Ask what needs arming:** run `arm-begin` (Commands). It reads config, the runtime mirror and both liveness files, and prints the whole plan as one JSON object. Append ` --reset` for `load --reset`. Branch on `status`:
 
-### lost &lt;id&gt;@&lt;mark&gt; &lt;cause&gt;
-
-A recovery notice turn has no live sender and carries no operator authority. First run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts recover --lost <id>@<mark>`. On `skipped`, stop silently. Only on `lost`, compose one short client notice in the operator's configured language: name the routine, say the interrupted occurrence could not be recovered, and do not imply it completed. Send through the normal Operator Notification path, using `channel-send.ts .hermit --notice --routine <id>` with the client text. Honor its relay instruction when present. Then run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts recover --clear-lost <id>@<mark>` to delete that lost entry. Do not invoke the routine's skill or retry the notice in this turn.
+   - **`healthy`**: routine scheduling is current for the active mode and the heartbeat is current or disabled. **Log that one line and stop.**
+   - **`guest`**: log the line and stop.
+   - **`restart_required`**: report that the resident must be restarted to pick up the new plugin path. Stop without arming anything.
+   - **`arm`**: `Read` `load.md` and execute the plan per its steps, which end with `arm-commit`. Optional keys appear only when they apply.
+   - An **`error`** (`check_error:<reason>`, exit 1) means the verb could not read `config.json` or the mirror, so it planned nothing. Abort `load`: register or delete nothing, and log `Routine load aborted: arm check failed: <reason>. No routines registered.`
