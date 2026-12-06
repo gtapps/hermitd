@@ -44,7 +44,7 @@ Periodic plugin checks are ordinary routines. For example, a weekly check uses `
 
 ## `$CLAUDE_PLUGIN_ROOT` in Skill Bash Calls
 
-Claude Code sets `CLAUDE_PLUGIN_ROOT` for hooks and substitutes `${CLAUDE_PLUGIN_ROOT}` in skill and agent text with the plugin copy the session loaded. A Bash tool call gets no `$CLAUDE_PLUGIN_ROOT` variable, and the always-on session clears any inherited value at launch: `hermitd start` runs from the marketplace checkout, which no install pin names, so an exported value would point scripts at the wrong copy.
+Claude Code sets `CLAUDE_PLUGIN_ROOT` for hooks and substitutes `${CLAUDE_PLUGIN_ROOT}` in skill and agent text with the plugin copy the session loaded. A Bash tool call gets no `$CLAUDE_PLUGIN_ROOT` variable, and the always-on session clears any inherited value at launch because `hermitd start` runs from the marketplace checkout. Upgrade and evolve verbs launched through `hermitd-run` run from the pinned core the project loads.
 
 Skills therefore use the braced `${CLAUDE_PLUGIN_ROOT}` form in their command text, never a shell lookup such as `echo $CLAUDE_PLUGIN_ROOT`.
 

@@ -2,7 +2,7 @@ import { afterAll, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { runScript } from './helpers/run';
+import { PLUGIN_ROOT, runScript } from './helpers/run';
 import { setupWorkdir, type Workdir } from './helpers/workdir';
 import { openTask } from './helpers/tasks';
 import { markGuest } from '../scripts/lib/guest-marker';
@@ -343,7 +343,7 @@ test('loaded stamps the marker and names the state directory', async () => {
   fs.rmSync(path.join(dir, 'state/harness-mod-loaded.json'));
   expect(await call(wd, 'loaded')).toEqual({ decision: 'ok', state: path.join(dir, 'state'), session_id: 'resident', approvals: 'personal' });
   expect(JSON.parse(fs.readFileSync(path.join(dir, 'state/harness-mod-loaded.json'), 'utf8'))).toEqual({
-    session_id: 'resident', queue: QUEUE_PROTOCOL, approvals: 'personal', version: VERSION, boot_id: null,
+    session_id: 'resident', queue: QUEUE_PROTOCOL, approvals: 'personal', version: VERSION, boot_id: null, root: fs.realpathSync(PLUGIN_ROOT),
   });
 });
 

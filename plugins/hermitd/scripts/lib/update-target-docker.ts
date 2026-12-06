@@ -57,8 +57,8 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
     return dir;
   }
 
-  function oneOff([entrypoint, ...args]: string[]) {
-    return compose(['run', '--rm', '--no-deps', '-T', '--entrypoint', entrypoint, SERVICE, ...args]);
+  function oneOff([entrypoint, ...args]: string[], opts?: RunOptions) {
+    return compose(['run', '--rm', '--no-deps', '-T', '--entrypoint', entrypoint, SERVICE, ...args], opts);
   }
 
   async function approveInputs(): Promise<boolean> {
@@ -184,8 +184,8 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
       if (down.code !== 0) throw new UpdateExit(down.code, false, 'container_bounce_failed');
       if (offline) {
         try {
-          const result = await oneOff(offline.argv);
-          if (result.code !== 0) offline.failed(result.out);
+          const result = await oneOff(offline.argv, { stderr: 'pipe' });
+          if (result.code !== 0) offline.failed(result.out || `Offline upgrade exited with code ${result.code}`);
         } catch (error) {
           offline.failed(String(error));
         }

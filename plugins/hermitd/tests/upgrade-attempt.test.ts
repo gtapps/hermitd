@@ -165,8 +165,9 @@ test('retention trims attempt folders and old snapshots of earlier terminal atte
 }));
 
 test('dispatcher exposes upgrade-attempt and summary bounds its notes', withDir(async (cwd) => {
+  const env = { CLAUDE_CONFIG_DIR: fs.mkdtempSync(path.join(cwd, 'profile-')) };
   const run = (...args: string[]) =>
-    runBash(path.join(SCRIPTS_DIR, 'hermitd-exec.sh'), { cwd, args: ['upgrade-attempt', ...args] });
+    runBash(path.join(SCRIPTS_DIR, 'hermitd-exec.sh'), { cwd, env, args: ['upgrade-attempt', ...args] });
   const result = await run('mint', '--source', 'update', '--actor', 'operator:terminal');
   expect(result.exitCode).toBe(0);
   const id = JSON.parse(result.stdout).attempt_id as string;
@@ -193,6 +194,26 @@ test('dispatcher exposes upgrade-attempt and summary bounds its notes', withDir(
   expect((await run('event', id, 'arbitrary')).exitCode).toBe(1);
 }));
 
+test('summary JSON reports the latest bounded stop and clears a failure after finalizing', withDir(async cwd => {
+  const dir = hermit(cwd);
+  const { attempt_id: id } = mint(dir, { source: 'update' });
+  appendEvent(dir, id, 'stage', { stage: 'confirmed', state: 'updating' });
+  const env = { CLAUDE_CONFIG_DIR: fs.mkdtempSync(path.join(cwd, 'profile-')) };
+  const readSummary = async () => {
+    const r = await runBash(path.join(SCRIPTS_DIR, 'hermitd-exec.sh'), { cwd, env, args: ['upgrade-attempt', 'summary', '--json'] });
+    expect(r.exitCode).toBe(0);
+    return JSON.parse(r.stdout);
+  };
+  appendEvent(dir, id, 'blocked', { reason: 'plan_error' });
+  appendEvent(dir, id, 'blocked', { reason: 'loaded_core_unpinned', detail: 'x'.repeat(1600) });
+  appendEvent(dir, id, 'note', { text: 'Follow-up' });
+  expect(await readSummary()).toMatchObject({ state: 'blocked', reason: 'loaded_core_unpinned', detail: 'x'.repeat(1200) });
+  appendEvent(dir, id, 'failed', { reason: 'offline_upgrade_failed', detail: 'exit 1' });
+  expect(await readSummary()).toMatchObject({ state: 'failed', reason: 'offline_upgrade_failed', detail: 'exit 1' });
+  appendEvent(dir, id, 'finalized');
+  expect(await readSummary()).toMatchObject({ state: 'finalized', reason: null, detail: null });
+}));
+
 test('restore keeps newer edits, protects the config and lists the operator rules for Edit', withDir(async cwd => {
   const dir = hermit(cwd);
   const { attempt_id: id } = mint(dir, { source: 'evolve' });
@@ -204,7 +225,8 @@ test('restore keeps newer edits, protects the config and lists the operator rule
   const scope = auditScope(dir, id, step, fixtures.map(name => '.hermit/' + name), 'prose');
   recordLedgerRow(dir, { step_id: step, kind: 'prose', status: 'done', hash: 'fixture', attempt_id: id, touched: scope.touched, at: new Date().toISOString() });
   fs.writeFileSync(hermit(cwd, 'helper-prompt.md'), 'new operator edit');
-  const run = () => runBash(path.join(SCRIPTS_DIR, 'hermitd-exec.sh'), { cwd, args: ['upgrade-attempt', 'restore', id] });
+  const env = { CLAUDE_CONFIG_DIR: fs.mkdtempSync(path.join(cwd, 'profile-')) };
+  const run = () => runBash(path.join(SCRIPTS_DIR, 'hermitd-exec.sh'), { cwd, env, args: ['upgrade-attempt', 'restore', id] });
   const result = await run();
   expect(result.exitCode).toBe(0);
   expect(JSON.parse(result.stdout)).toMatchObject({

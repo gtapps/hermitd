@@ -1,9 +1,11 @@
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { setupWorkdir, writeConfig } from './helpers/workdir';
+import { setupWorkdir, withDir, writeConfig } from './helpers/workdir';
+import { SCRIPTS_DIR } from './helpers/run';
 import { upgradeStalled } from '../scripts/doctor-check';
 import { evolveTurnRunning, readExecution, turnEnded, turnStarted } from '../scripts/lib/turn-state';
+import { current, readReceipt } from '../scripts/lib/upgrade-attempt';
 
 describe('doctor stalled upgrade', () => {
   const now = Date.parse('2026-12-05T14:40:00Z');
@@ -35,6 +37,62 @@ describe('held upgrade turn', () => {
     }
   });
 });
+
+test('Docker offline one-off failure records stderr or the exit code in the receipt', withDir(async cwd => {
+  writeConfig(cwd, {});
+  const bin = path.join(cwd, 'bin');
+  fs.mkdirSync(bin);
+  fs.symlinkSync(process.execPath, path.join(bin, 'bun'));
+  // Stub the shell bounce steps and Docker while keeping the one-off subprocess pipeline.
+  fs.writeFileSync(path.join(bin, 'bash'), '#!/bin/sh\ncase "$2 $3" in "update-step bounce-down"|"update-step bounce-up") exit 0;; esac\nexit 1\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'docker'), [
+    '#!/bin/sh',
+    'case " $* " in *" run "*" --context offline "*) ;; *) exit 1 ;; esac',
+    '[ "$OFFLINE_STDERR" = "" ] || echo "$OFFLINE_STDERR" >&2',
+    'exit 7',
+  ].join('\n'), { mode: 0o755 });
+  const script = path.join(cwd, 'offline.ts');
+  fs.writeFileSync(script, `
+import fs from 'node:fs';
+import { dockerTarget } from ${JSON.stringify(path.join(SCRIPTS_DIR, 'lib/update-target-docker.ts'))};
+import { runUpdate } from ${JSON.stringify(path.join(SCRIPTS_DIR, 'lib/update-sequence.ts'))};
+const projectDir = process.cwd();
+const target = dockerTarget(projectDir, { ccOnly: false, pluginsOnly: false });
+const pin = { id: 'hermitd@mp', scope: 'local', enabled: true, version: '1.0.1', projectPath: projectDir, installPath: '/fixture' };
+Object.assign(target, {
+  run: async argv => ({
+    code: 0,
+    out: argv[0] === 'claude' && argv[2] === 'list' ? JSON.stringify([pin]) : '{"status":"ready"}',
+  }),
+  prepare: undefined,
+  printPlan() {},
+  updatePlugin: async () => 'ok',
+  live: async () => true,
+  preflight: async () => null,
+  beforeBounce: undefined,
+  doctor: async () => fs.writeFileSync('.hermit/state/doctor-report.json', JSON.stringify({ ts: new Date().toISOString(), checks: [] })),
+  historyFields: async () => ({}),
+  printSummary() {},
+  installHostCli: async () => {},
+});
+process.exitCode = await runUpdate(target, { projectDir, assumeYes: true, dryRun: false });
+`);
+  for (const [stderr, detail] of [
+    ['offline migration failed', 'offline migration failed\n'],
+    ['', 'Offline upgrade exited with code 7'],
+  ]) {
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}`, OFFLINE_STDERR: stderr, HERMIT_UPGRADE_ATTEMPT: undefined };
+    const proc = Bun.spawn([process.execPath, script], { cwd, env, stdout: 'ignore', stderr: 'pipe' });
+    const [errors, code] = await Promise.all([new Response(proc.stderr).text(), proc.exited]);
+    expect(errors).toBe('');
+    expect(code).toBe(0);
+    const dir = path.join(cwd, '.hermit');
+    const attempt = current(dir)!;
+    expect(readReceipt(dir, attempt.attempt_id).find(event => event.event === 'failed')).toMatchObject({
+      stage: 'offline', reason: 'offline_upgrade_failed', detail: { detail },
+    });
+  }
+}));
 
 describe('host update: Claude Code', () => {
   // A child process, so the stub `claude` on PATH is what the adapter's spawn finds. The stub
