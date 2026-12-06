@@ -121,3 +121,16 @@ test('upgrade JSON reports distinct installed, current boot and applied versions
   expect(projectStatus(project, false).upgrade?.loaded).toBeNull();
   expect(projectStatus(project, true).upgrade?.loaded).toBeNull();
 });
+
+test('upgrade JSON names the current stop and clears the reason after finalizing', () => {
+  const { project, dir } = fixture();
+  const { attempt_id: id } = mint(dir, { source: 'update' });
+  appendEvent(dir, id, 'stage', { stage: 'confirmed', state: 'updating' });
+  const upgrade = () => JSON.parse(renderStatus([projectStatus(project, false)], true)).upgrade;
+  appendEvent(dir, id, 'blocked', { reason: 'loaded_core_unpinned' });
+  expect(upgrade()).toMatchObject({ state: 'blocked', reason: 'loaded_core_unpinned' });
+  appendEvent(dir, id, 'failed', { reason: 'offline_upgrade_failed' });
+  expect(upgrade()).toMatchObject({ state: 'failed', reason: 'offline_upgrade_failed' });
+  appendEvent(dir, id, 'finalized');
+  expect(upgrade()).toMatchObject({ state: 'finalized', reason: null });
+});

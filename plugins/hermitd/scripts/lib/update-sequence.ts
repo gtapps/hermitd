@@ -17,6 +17,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { SCOPE_RANK } from './core-pin';
 import { utcISOStamp } from './time';
 import { appendEvent, join, mint, parseActor, type Attempt, type ReceiptEvent } from './upgrade-attempt';
 import { UPDATE_PROMPT_TIMEOUT_MS } from './terminal-prompt';
@@ -139,7 +140,6 @@ export interface UpdateOptions {
 export const out = (line = '') => { fs.writeSync(1, line + '\n'); };
 export const err = (line: string) => { fs.writeSync(2, line + '\n'); };
 
-const SCOPE_RANK: Record<string, number> = { local: 0, project: 1, user: 2 };
 /** How long the restart waits for a quiet agent before it goes ahead. */
 const QUIET_WAIT_SECS = 120;
 

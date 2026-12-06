@@ -204,7 +204,8 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
       const { approvals } = readSettledConfig(dir);
       const version = ownVersion();
       const bootId = readBootId(dir);
-      writeModState(dir, MOD_LOADED_FILE, { session_id: sessionId, queue: QUEUE_PROTOCOL, approvals, version, boot_id: bootId });
+      const root = fs.realpathSync(path.resolve(import.meta.dir, '..'));
+      writeModState(dir, MOD_LOADED_FILE, { session_id: sessionId, queue: QUEUE_PROTOCOL, approvals, version, boot_id: bootId, root });
       try { recordUpgradeBoot(dir, version, bootId); } catch { /* A later load can record the boot. */ }
       try { queueStartUpgrade(dir); } catch { /* doctor reports a version gap that stays */ }
       return { decision: 'ok', state: path.join(dir, 'state'), session_id: sessionId, approvals };

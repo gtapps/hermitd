@@ -130,8 +130,8 @@ export function hostTarget(projectDir: string, options: { ccUpdate: boolean } = 
       }
       if (offline) {
         try {
-          const result = await run(offline.argv);
-          if (result.code !== 0) offline.failed(result.out);
+          const result = await run(offline.argv, { stderr: 'pipe' });
+          if (result.code !== 0) offline.failed(result.out || `Offline upgrade exited with code ${result.code}`);
         } catch (error) {
           offline.failed(String(error));
         }

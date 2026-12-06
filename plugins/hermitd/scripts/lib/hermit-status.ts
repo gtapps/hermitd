@@ -9,7 +9,7 @@ import { readConfigRaw } from './config-read';
 import { isDockerProject } from './host-registry';
 import { deploymentState } from './approval';
 import { isContainer } from './container';
-import { current, isTerminal, loadedUpgradeVersion, readReceipt, stalled } from './upgrade-attempt';
+import { current, isTerminal, latestStopEvent, loadedUpgradeVersion, readReceipt, stalled } from './upgrade-attempt';
 
 export type Transport = 'up' | 'down' | 'unknown';
 export function inspect(command: string, args: string[], cwd: string) {
@@ -68,6 +68,7 @@ export function projectStatus(project: string, docker = isDockerProject(project)
     upgrade: attempt ? {
       attempt_id: attempt.attempt_id,
       state: attempt.state,
+      reason: latestStopEvent(attempt.state, events)?.reason ?? null,
       stage: attempt.stage,
       stalled: stalled(dir, attempt),
       terminal: isTerminal(attempt),

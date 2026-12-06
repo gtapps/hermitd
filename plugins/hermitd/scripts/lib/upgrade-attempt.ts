@@ -466,14 +466,23 @@ function boundedEvent(row: ReceiptEvent): ReceiptEvent {
   return trim(row, 0) as ReceiptEvent;
 }
 
+export function latestStopEvent(state: AttemptState, events: ReceiptEvent[]): ReceiptEvent | null {
+  if (state !== 'blocked' && state !== 'failed') return null;
+  const event = events.findLast(row => row.event === state);
+  return event ? boundedEvent(event) : null;
+}
+
 export function summary(dir: string, id: string) {
   const attempt = requireAttempt(dir, id);
   const events = readReceipt(dir, id);
   const select = (name: EventName) => events.filter(row => row.event === name).slice(-12).map(boundedEvent);
   const finalized = events.findLast(row => row.event === 'finalized');
+  const stop = latestStopEvent(attempt.state, events);
   return {
     attempt_id: id,
     state: attempt.state,
+    reason: stop?.reason ?? null,
+    detail: stop?.detail ?? null,
     stage: attempt.stage,
     runner_end: runnerEnd(events),
     last_event: events.at(-1)?.event ?? null,

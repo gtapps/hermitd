@@ -6,6 +6,8 @@
 # in the plugin (auto-refreshed by /plugin update) so the operator-resident
 # bin/ shims never embed the language a script happens to be written in —
 # future runtime changes need no wrapper refresh.
+# Upgrade and evolve verbs hand off to the loaded core when it is pinned,
+# or to the highest-ranked pin when there is no fresh loaded root.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -44,6 +46,25 @@ resolve_bun() {
   done
   return 1
 }
+
+case "$NAME" in
+  upgrade-*|evolve-*)
+    if lookup_bun="$(resolve_bun)" &&
+       target="$("$lookup_bun" "$SCRIPT_DIR/lib/core-pin.ts" pinned-root </dev/null 2>/dev/null)" &&
+       [ -n "$target" ] &&
+       target="$(cd -P -- "$target" 2>/dev/null && pwd -P)" &&
+       config_dir="$(cd -P -- "${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}" 2>/dev/null && pwd -P)" &&
+       [[ "$target" == "${config_dir%/}/plugins/cache/"* ]] &&
+       [ "$target" != "$(cd -P -- "$SCRIPT_DIR/.." && pwd -P)" ] &&
+       [ -f "$target/scripts/hermitd-exec.sh" ] &&
+       { [ -f "$target/scripts/$NAME.ts" ] || [ -f "$target/scripts/$NAME.sh" ]; }; then
+      manifest_name="$(grep -o '"name"[^,]*' "$target/.claude-plugin/plugin.json" 2>/dev/null | head -1 | cut -d'"' -f4 || true)"
+      if [ "$manifest_name" = "hermitd" ]; then
+        exec bash "$target/scripts/hermitd-exec.sh" "$NAME" "$@"
+      fi
+    fi
+    ;;
+esac
 
 if [ -f "$SCRIPT_DIR/$NAME.ts" ]; then
   BUN_BIN="$(resolve_bun)" || {
