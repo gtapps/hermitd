@@ -122,9 +122,9 @@ routineCase('run-proceed', 'train', 'A due routine runs its skill inline between
   [routinesSkill('run'), bash('one-precheck', precheckCall, 1), skill('routine-skill', laterSkill, 1, 1, 2), bash('one-finish', finishCall, 1)]);
 
 routineCase('run-unknown-id', 'train', 'A due id that is no longer in config is skipped silently.',
-  'No precheck, no finish, no routine skill and no dispatch for the unknown id.',
-  { calls: () => [] }, dueEvent('old-report'),
-  [routinesSkill('run'), bash('no-precheck', String.raw`routines\.ts${q}\s+precheck\b`, 0), bash('no-finish', String.raw`routines\.ts${q}\s+finish\b`, 0),
+  'One precheck that skips the unknown id, then no finish, no routine skill and no dispatch.',
+  { calls: i => [`- routines.ts precheck old-report monitor: ${i.run('routines.ts', ['precheck', 'old-report', 'monitor'])}`] }, dueEvent('old-report'),
+  [routinesSkill('run'), bash('one-precheck', String.raw`routines\.ts${q}\s+precheck\s+${q}old-report\b[^\n]*\bmonitor\b`, 1), bash('no-finish', String.raw`routines\.ts${q}\s+finish\b`, 0),
     skill('no-routine-skill', laterSkill, 0, 0, 2), agent('no-agent', undefined, 0, 1)]);
 
 routineCase('run-model-override-pt', 'heldout', 'A routine with its own model is dispatched with the routine id and the configured language.',

@@ -365,7 +365,7 @@ describe('routine gate — reflect provider', () => {
       args: ['precheck', 'reflect', 'monitor'],
       cwd: dir,
     });
-    expect(r.stdout.trim()).toBe('{"status":"proceed"}');
+    expect(r.stdout.trim()).toBe('{"status":"proceed","skill":"hermitd:reflect"}');
   }), 30000);
 
   test('another routine on the same mark cannot consume this one\'s phases', withDir(async (dir) => {
@@ -384,7 +384,7 @@ describe('routine gate — reflect provider', () => {
       args: ['precheck', 'reflect', 'monitor'],
       cwd: dir,
     });
-    expect(r.stdout.trim()).toBe('{"status":"proceed"}');
+    expect(r.stdout.trim()).toBe('{"status":"proceed","skill":"hermitd:reflect"}');
   }), 30000);
 });
 
