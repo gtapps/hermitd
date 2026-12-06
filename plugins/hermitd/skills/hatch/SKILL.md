@@ -693,7 +693,7 @@ Use each sibling's `plugin` field for `<slug>`: the bare plugin name, not `id`, 
     /<slug>:hatch
 
 I can't run setup wizards for you (they're operator-run by design).
-After it finishes, that hermit's setup is complete.
+After it finishes, that plugin's setup is complete.
 ```
 
-These blocks are terminal output. Print nothing after the final block.
+These lines and the block are terminal output. Print nothing after the last of them.

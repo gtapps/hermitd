@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- Hatch no longer tells the operator to run the hatch of a domain plugin they skipped at activation; it notes that plugin as installed but not set up yet.
+- Hatch tells the operator to run only the domain hatch they picked at activation, and notes any other pending domain plugin as installed but not set up yet.
 
 ## [1.4.52] - 2026-12-06
 
