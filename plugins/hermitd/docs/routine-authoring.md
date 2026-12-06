@@ -190,7 +190,7 @@ Artifact retries resolve `{date}` from the original run's start (its schedule ma
 
 - [Config Reference § Routines](config-reference.md#routines) — the `routines` array
   schema, cron rules, and the `model` field this pattern relies on.
-- `skills/hermit-routines/SKILL.md` — the registration mechanism (`load`/`run`; `list`/`status`/`stop` live in the sibling `reference.md`)
+- `skills/hermit-routines/SKILL.md` — the registration mechanism (`run` and the start of `load`; the arming steps live in the sibling `load.md`, and `list`/`status`/`stop` and the precheck gate contract in `reference.md`)
   and the model-override dispatch behavior cited above.
 - `scripts/heartbeat.ts precheck`, `scripts/reflect-precheck.ts` — the shipped precheck
   archetypes to copy the shape of, not reinvent.

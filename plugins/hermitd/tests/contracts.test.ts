@@ -1623,6 +1623,7 @@ describe('hermit-routines plugin-root resolution contract', () => {
 
 describe('hermit-routines diff-registration contract', () => {
   const skillContent = read(path.join(SKILLS, 'hermit-routines', 'SKILL.md'));
+  const loadSteps = read(path.join(SKILLS, 'hermit-routines', 'load.md'));
 
   test('SKILL.md wires the arm verbs into load\'s success path', () => {
     expect(skillContent).toContain('routines.ts arm begin');
@@ -1636,9 +1637,9 @@ describe('hermit-routines diff-registration contract', () => {
     expect(skillContent).toContain('**Log that one line and stop.**');
   });
 
-  test('SKILL.md documents the keep-only fast path (no CronList/CronCreate/CronDelete)', () => {
-    expect(skillContent).toContain('Empty `delete` and `create`');
-    expect(skillContent).toContain('No `CronList`, no `CronCreate`, no `CronDelete` this run');
+  test('load.md documents the keep-only fast path (no CronList/CronCreate/CronDelete)', () => {
+    expect(loadSteps).toContain('Empty `delete` and `create`');
+    expect(loadSteps).toContain('No `CronList`, no `CronCreate`, no `CronDelete` this run');
   });
 
   test('SKILL.md documents load --reset as the unconditional escape hatch', () => {
@@ -1649,9 +1650,19 @@ describe('hermit-routines diff-registration contract', () => {
   // The anchor's prompt is what makes tomorrow's fire short-circuit, and the
   // planner's promptHash is computed over the rendered text — a model-composed
   // one drifts and re-registers the anchor every day.
-  test('SKILL.md uses the script-rendered anchor prompt verbatim', () => {
-    expect(skillContent).toContain('`anchor_prompt`');
-    expect(skillContent).toContain('used verbatim');
+  test('load.md uses the script-rendered anchor prompt verbatim', () => {
+    expect(loadSteps).toContain('`anchor_prompt`');
+    expect(loadSteps).toContain('used verbatim');
+  });
+
+  // Supporting files get no plugin-root substitution, so the arming steps name the
+  // commands SKILL.md carries instead of spelling a path.
+  test('load.md runs the arm verbs by their SKILL.md command names', () => {
+    expect(skillContent).toContain('- `arm-begin`:');
+    expect(skillContent).toContain('- `arm-commit`:');
+    expect(skillContent).toContain('`Read` `load.md`');
+    expect(loadSteps).toContain('[SKILL.md](SKILL.md) § Commands');
+    expect(loadSteps).not.toContain('${CLAUDE_PLUGIN_ROOT}');
   });
 
   // Fallback-mode operational detail lives in reference.md, which `load` does not

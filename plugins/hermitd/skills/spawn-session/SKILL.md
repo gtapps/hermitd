@@ -84,7 +84,7 @@ Use only the launch options documented here. Never add bypass flags, tool
 preapprovals, or settings overrides to widen the helper's permissions. If launch
 or execution is blocked, report the blocker; do not retry through a script,
 alternate invocation, or weaker permission mode. The exceptions are
-§ Follow-ups, "Resume with new instructions", for an operator follow-up,
+[resume.md](resume.md) for an operator follow-up,
 § Switch a running helper for a model or effort switch, and
 [untrusted-folder.md](untrusted-folder.md) for a refused workspace.
 
@@ -220,37 +220,7 @@ on the record, and never fall back to the agent's own account.
 Send follow-ups using [reuse-spawned-helper.md](reuse-spawned-helper.md). Capture `prior_report` before dispatch and include the task id, `helper:<n>` and operator language. The watch relay
 retries a blocked or declined follow-up once with that stored request.
 
-### Resume with new instructions
-
-Inputs: helper name, instructions, watch note and flags, and optional
-blocked-reply input from watch's helper poll handler. Return the outcome to
-the caller so it can handle a resume that could not start.
-
-1. Read the helper's row in `claude agents --json`. Ready means `status` is
-   `idle` and `state` is neither `working`, `blocked` nor `scheduled`. With
-   the blocked-reply input, also accept `status` `waiting` with `state`
-   `blocked`: a helper stuck on a prompt or question, which a message cannot
-   reach. Take its `id` as the bg id and its `sessionId` as the resume handle. Not ready or no
-   row: end without resuming; never stop a busy helper.
-2. Run `claude stop <bg-id>`, then in one bounded Bash call poll
-   `claude agents --json` every 2s for up to 30s until no row has that `id`.
-   Still listed at the deadline: end without resuming and report that outcome.
-   Then call `TaskStop` on the old watch entry's `poll_task_id` when present;
-   an error means it already exited.
-3. Read each affected record’s current `report_id` with `task list --all --id <T-id> --json` as its baseline. Include the task id, `helper:<n>` and operator language in the instructions. From the project root, run
-   `claude --bg --resume <sessionId> '<instructions>'` with no other flag.
-   Apply the launch limits' `'\''` quoting rule to every apostrophe in the
-   instructions. The saved options include the helper system prompt; extra
-   flags start a copy instead. Launch failure or any output other than a normal
-   resume (for example "started a copy"): do not try again; tell the operator
-   what it printed and end with that outcome.
-4. Remove the helper's old watch entry if still live and write the registry,
-   then invoke `/hermitd:watch session <name> "<note>" --id <bg-id>` plus the
-   given flags and `--prior-report <id|null>` for the record. Restore the other watched records with their own baselines. Use the resumed session's bg id (the first 8 characters of its
-   session id). Do not store these prompt instructions as `followup`: they
-   were delivered by resume, not by message. If the watch declines, return
-   that the resumed helper runs unwatched; a launched resume counts as
-   reached even so.
+For new instructions that need a resume rather than a message (an operator follow-up, or a blocked helper the watch relay names), follow [resume.md](resume.md).
 
 ## Switch a running helper
 
@@ -261,7 +231,7 @@ the launch Plan. It preserves the helper's conversation, name and thread binding
 
 `claude logs <id>`, `claude stop <id>`, and the watch expiry notice. Never tmux.
 Idle is not stuck: watch's idle-notice relay leaves an idle helper running,
-except for § Follow-ups, "Resume with new instructions", and § Switch a running helper.
+except for [resume.md](resume.md) and § Switch a running helper.
 A boot dialog in `claude logs <id>` is handled as in this terminal: relaunch
 with the option that makes the dialog moot when one exists, otherwise give
 the operator `claude attach <id>` (for a hermit in Docker,
