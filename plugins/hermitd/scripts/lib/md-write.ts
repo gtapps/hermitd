@@ -25,8 +25,10 @@ export function writeFileAtomic(
     fs.writeFileSync(tmp, content, { encoding: 'utf-8', mode });
     if (options?.enforceMode && mode !== undefined) fs.chmodSync(tmp, mode);
     fs.renameSync(tmp, p);
-  } finally {
+  } catch (error) {
+    // Only on failure: after a rename, a shared temporary path may already be another writer's.
     try { fs.unlinkSync(tmp); } catch {}
+    throw error;
   }
 }
 

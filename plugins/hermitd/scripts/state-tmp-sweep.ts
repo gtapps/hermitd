@@ -1,20 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { assertStateDir } from './lib/cc-compat';
-import { printJson } from './lib/cli';
+import { exitError, printJson } from './lib/cli';
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
 function sweep(): void {
   const [root, flag, ...extra] = process.argv.slice(2);
   if (!root || (flag !== undefined && flag !== '--check') || extra.length > 0) {
-    printJson({ error: 'usage' });
-    return;
+    exitError('usage');
   }
   const hermit = assertStateDir(root);
   if (!hermit) {
-    printJson({ error: 'foreign_state_dir' });
-    return;
+    exitError('foreign_state_dir');
   }
   const check = flag === '--check';
   const state = path.join(hermit, 'state');
@@ -33,8 +31,7 @@ function sweep(): void {
     }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      printJson({ error: 'sweep_failed' });
-      return;
+      exitError('sweep_failed');
     }
   }
   if (!check) printJson({ status: 'done', removed: count });

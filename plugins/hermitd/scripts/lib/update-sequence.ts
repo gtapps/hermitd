@@ -286,8 +286,11 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
   const { projectDir } = opts;
   const dir = path.join(projectDir, '.hermit');
   let attempt: Attempt | null = null;
+  // The booting agent can hold the upgrade lock; a missed receipt row must not abort the update.
   const record = (event: ReceiptEvent['event'], fields: Record<string, unknown> = {}) => {
-    if (attempt) appendEvent(dir, attempt.attempt_id, event, fields);
+    if (!attempt) return;
+    try { appendEvent(dir, attempt.attempt_id, event, fields); }
+    catch (error) { err(`[hermit] Warning: could not record the upgrade ${event} event: ${(error as Error).message}`); }
   };
   const fail = (stage: string, reason: string, detail: unknown = null) => record('failed', { stage, reason, detail });
   let markerOwned = false;
@@ -595,6 +598,8 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
       restarted = await target.bounce(offline);
       if (restarted) record('stage', { stage: 'restarted', state: 'restarting' });
       else fail('restart', 'restart_failed');
+      // No plugin moved, so no evolve runs at boot to close the attempt.
+      if (restarted && target.mode === 'cc-only') record('no_work', { reason: 'cc_only' });
     }
 
     // The rebuilt image's Claude Code meets the held plugins' ranges, so their pins move now.

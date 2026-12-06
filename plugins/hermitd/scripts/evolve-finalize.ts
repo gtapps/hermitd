@@ -200,7 +200,7 @@ function stepBlock(opts: FinalizeOptions, id: string): FinalizeResult['errors'][
   if (failed.length) {
     for (const step of failed) {
       const prior = latest.get(step.id)!;
-      const events = readReceipt(dir, prior.attempt_id);
+      const events = [...readReceipt(dir, prior.attempt_id), ...(prior.attempt_id === id ? [] : readReceipt(dir, id))];
       if (events.some(event => event.step_id === step.id && (event.event === 'scope_violation' ||
           (event.event === 'deferred' && event.decision_kind === 'failure')))) continue;
       const options = ['Retry', 'Skip'];

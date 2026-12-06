@@ -12,7 +12,7 @@ export const OPERATOR_OWNED_FILES = [
   '.hermit/OPERATOR.md', '.hermit/HEARTBEAT.md', '.hermit/knowledge-schema.md',
   '.hermit/skills/**', '.claude/skills/**', '.claude/commands/**', '.claude/agents/**', '.claude/rules/**',
   'docker-entrypoint.hermit-local.sh', 'docker-build.hermit-local.sh',
-  'docker.packages', 'docker-compose.override.yml',
+  '.hermit/docker/dnsmasq.hermit-local.conf', 'docker-compose.override.yml',
 ] as const;
 
 export interface UpgradeStep {

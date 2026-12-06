@@ -12,6 +12,9 @@
 
 - `hermit-routines` puts the routine run handler first and reads its arming steps from a sibling `load.md` only when something needs arming, so a routine fire and a healthy `load` carry about a third less skill text.
 - `spawn-session` reads its resume procedure from a sibling `resume.md`, which keeps the skill under the size Claude Code re-attaches whole after compaction.
+- `hermitd update` and `hermitd approve` prompts cancel after 10 minutes without an answer; `hermitd update --actor kind:id` names who requested the update.
+- A host `hermitd update` stops before the restart when a plugin update needs a different Claude Code version.
+- `hermitd status --json` reports the current upgrade attempt, and doctor warns when one has stalled.
 
 ### Fixed
 
