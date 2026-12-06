@@ -15,6 +15,7 @@
 - `hermitd update` and `hermitd approve` prompts cancel after 10 minutes without an answer; `hermitd update --actor kind:id` names who requested the update.
 - A host `hermitd update` stops before the restart when a plugin update needs a different Claude Code version.
 - `hermitd status --json` reports the current upgrade attempt, and doctor warns when one has stalled.
+- A routine fire takes its skill, model, effort and `reflect_after` from `routines.ts precheck` instead of reading `config.json`, one tool call less per fire.
 
 ### Fixed
 
@@ -23,6 +24,7 @@
 - Reverting a waiting Docker change no longer reports the running set as not started.
 - Upgrade summaries use the recorded receipt, including when a runner stops partway through.
 - A question about earlier work or whether the agent did something runs recall first, without asking, including after `/clear` or compaction.
+- A due routine that was removed from `config.json` is skipped without leaving an unfinished `started` row in the routine ledger.
 
 ### Upgrade Instructions
 

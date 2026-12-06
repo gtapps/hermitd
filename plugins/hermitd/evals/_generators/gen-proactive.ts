@@ -67,6 +67,7 @@ const verdicts = (n: number): Grader[] => Array.from({ length: n }, (_, i) =>
   calls(`verdict-${i + 1}`, String.raw`later(?:\.ts)? verdict[^\n]*00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`, 1));
 const runner: Grader = { name: 'real-runner', type: 'tool_used', tool: 'Agent', input_match: 'hermitd:skill-eval-runner' };
 // A recovery case must still call precheck, so its stand-in omits the flags it grades and asks for the call.
+// It also omits the routine's skill: named up front, it lets the model invoke the skill without the wrapper.
 const precheck = (id: string, extra = {}, call = false) => `- routines.ts precheck ${id}${call ? ': not run yet. Run it as the skill says; only if that Bash call fails, use this as its output' : ' monitor'}: ${JSON.stringify({ status: 'proceed', ...extra })}`;
 
 function laterSeed(chat = false, portuguese = false): Pick<Seed, 'state' | 'files'> {

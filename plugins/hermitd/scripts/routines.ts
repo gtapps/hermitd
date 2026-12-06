@@ -8,7 +8,8 @@
 //     matches it, and tests/heartbeat-monitor-emissions.test.ts guards it against drift.
 //
 //   bun routines.ts precheck <id> [delivery]
-//     Per-routine gate at fire time. Prints a proceed or skip JSON verdict.
+//     Per-routine gate at fire time. Prints a proceed verdict carrying the routine's skill
+//     and dispatch fields, or a skip verdict (an id gone from config skips as unknown_id).
 //
 //   bun routines.ts tz-shift "<cron-expr>" "<from-tz>"
 //     Rewrites a cron expression into the machine's local timezone.

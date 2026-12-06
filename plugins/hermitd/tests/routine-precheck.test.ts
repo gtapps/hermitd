@@ -76,14 +76,14 @@ describe('routine-precheck', () => {
     // Mirrors the log-routine-event.sh "subdir resolves to ancestor" case: hermitDir()'s
     // walk-up branch requires config.json to exist (setupWorkdir() doesn't seed one, so
     // the root-cwd cases above rely on the fail-open branch instead — see file header).
-    fs.writeFileSync(hermit(dir, 'config.json'), '{}');
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ routines: [{ id: 'nested-routine', schedule: '0 9 * * *', skill: 'x:y' }] }));
     fs.mkdirSync(path.join(dir, 'app', 'sub'), { recursive: true });
     const r = await runScript('routines.ts', {
       args: ['precheck', 'nested-routine'],
       cwd: path.join(dir, 'app', 'sub'),
     });
     expect(r.exitCode).toBe(0);
-    expect(r.stdout.trim()).toBe('{"status":"proceed"}');
+    expect(r.stdout.trim()).toBe('{"status":"proceed","skill":"x:y"}');
     const rows = readMetricsRows(dir);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ routine_id: 'nested-routine', event: 'started' });
@@ -102,6 +102,42 @@ describe('routine-precheck', () => {
     const rows = readMetricsRows(dir);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ routine_id: 'test-routine', event: 'started', delivery: 'monitor' });
+  }));
+
+  test('proceed carries the routine skill and its set dispatch fields', withDir(async (dir) => {
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ routines: [
+      { id: 'heavy', schedule: '0 9 * * *', skill: 'my-plugin:thing', enabled: true, model: 'haiku', effort: 'low', reflect_after: true },
+      { id: 'plain', schedule: '0 9 * * *', skill: 'my-plugin:other', enabled: true, model: null },
+    ] }));
+    const heavy = await runScript('routines.ts', { args: ['precheck', 'heavy', 'monitor'], cwd: dir });
+    expect(JSON.parse(heavy.stdout)).toEqual({ status: 'proceed', skill: 'my-plugin:thing', model: 'haiku', effort: 'low', reflect_after: true });
+    const plain = await runScript('routines.ts', { args: ['precheck', 'plain', 'monitor'], cwd: dir });
+    expect(JSON.parse(plain.stdout)).toEqual({ status: 'proceed', skill: 'my-plugin:other' });
+  }));
+
+  test('an id gone from config skips as unknown_id with no row and drops its dispatch', withDir(async (dir) => {
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ routines: [{ id: 'kept', schedule: '0 9 * * *', skill: 'x:y' }] }));
+    markDispatched(hermit(dir), { routine_id: 'old-report', skill: 'x:z', mark: '2026-11-14T10:00:00Z', delivery: 'monitor' });
+    const r = await runScript('routines.ts', { args: ['precheck', 'old-report', 'monitor'], cwd: dir });
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout.trim()).toBe('{"status":"skip","reason":"unknown_id"}');
+    expect(readMetricsRows(dir)).toHaveLength(0);
+    expect(readUnfinished(hermit(dir))).toEqual({});
+  }));
+
+  test('a readable config without a routines array skips as unknown_id', withDir(async (dir) => {
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ agent_name: 'x' }));
+    const r = await runScript('routines.ts', { args: ['precheck', 'old-report', 'monitor'], cwd: dir });
+    expect(r.stdout.trim()).toBe('{"status":"skip","reason":"unknown_id"}');
+    expect(readMetricsRows(dir)).toHaveLength(0);
+  }));
+
+  test('unreadable config.json → fail-open PROCEED without dispatch fields', withDir(async (dir) => {
+    fs.writeFileSync(hermit(dir, 'config.json'), '{not valid json');
+    const r = await runScript('routines.ts', { args: ['precheck', 'any-routine', 'monitor'], cwd: dir });
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout.trim()).toBe('{"status":"proceed"}');
+    expect(readMetricsRows(dir)[0]).toMatchObject({ routine_id: 'any-routine', event: 'started' });
   }));
 
   test('no delivery arg defaults to delivery: cron-create (unchanged)', withDir(async (dir) => {
@@ -141,14 +177,14 @@ describe('routine-precheck — wake gate in fallback delivery', () => {
   test('WAKE proceeds and opens the attempt', withDir(async (dir) => {
     writeGatedConfig(dir, writeGate(dir, '#!/usr/bin/env bash\necho WAKE\n'));
     const r = await runScript('routines.ts', { args: ['precheck', 'gated', 'cron-create'], cwd: dir });
-    expect(r.stdout.trim()).toBe('{"status":"proceed"}');
+    expect(r.stdout.trim()).toBe('{"status":"proceed","skill":"my-plugin:thing"}');
     expect(readMetricsRows(dir).map((x: any) => x.event)).toEqual(['started']);
   }), 20000);
 
   test('a failing gate proceeds and records why', withDir(async (dir) => {
     writeGatedConfig(dir, writeGate(dir, '#!/usr/bin/env bash\nexit 2\n'));
     const r = await runScript('routines.ts', { args: ['precheck', 'gated', 'cron-create'], cwd: dir });
-    expect(r.stdout.trim()).toBe('{"status":"proceed"}');
+    expect(r.stdout.trim()).toBe('{"status":"proceed","skill":"my-plugin:thing"}');
     const rows = readMetricsRows(dir);
     expect(rows.map((x: any) => x.event)).toEqual(['precheck-error', 'started']);
     expect(rows[0].detail).toBe('exit:2');
@@ -172,7 +208,7 @@ describe('routine-precheck — wake gate in fallback delivery', () => {
       '',
     ].join('\n')));
     const r = await runScript('routines.ts', { args: ['precheck', 'gated', 'monitor'], cwd: dir });
-    expect(r.stdout.trim()).toBe('{"status":"proceed"}');
+    expect(r.stdout.trim()).toBe('{"status":"proceed","skill":"my-plugin:thing"}');
     expect(fs.existsSync(hermit(dir, 'state', 'gate-calls.txt'))).toBe(false);
   }), 20000);
 });
