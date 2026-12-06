@@ -47,7 +47,7 @@ Tag deterministic core steps `[script]` and give each `run:` and `verify:`. The 
 
 An installed hermit belongs to its operator; they rewrite it and the plugin keeps working underneath. Two layers, different rules.
 
-**Contracts (plugin owns, stay strict).** State-file schemas, hook exit codes and fail-open, the `hermitd-run` → `hermitd-exec.sh` verb path, hatch target stamping, deny patterns, the token/script-mediation boundary. Customization works because these are rigid. `hermitd-exec.sh` resolves a bare name to `$PLUGIN_ROOT/scripts/<name>.ts` or `<name>.sh` only, rejecting `*/*` and `*..*`, so a permission glob spanning `/` cannot drive it outside `scripts/`; that guard is load-bearing for the allow-list. There is deliberately no local-verb fallback: `bin/hermitd-run` is a resolver, not an operator-extensible table, and it is a state-template copy that `hermit-evolve` refreshes.
+**Contracts (plugin owns, stay strict).** State-file schemas, hook exit codes and fail-open, the `hermitd-run` → `hermitd-exec.sh` verb path, hatch target stamping, deny patterns, the token/script-mediation boundary. Customization works because these are rigid. `hermitd-exec.sh` resolves a bare name to `scripts/<name>.ts` or `scripts/<name>.sh` under the launched plugin root. The `upgrade-*` and `evolve-*` verbs can hand off to the pinned core the project loads. The dispatcher rejects `*/*` and `*..*` so a permission glob spanning `/` cannot drive it outside `scripts/`. There is deliberately no local-verb fallback: `bin/hermitd-run` is a resolver, not an operator-extensible table, and it is a state-template copy that `hermit-evolve` refreshes.
 
 **Core depends on nothing downstream.** Sibling discovery is generic (`resolve-siblings.ts` matches name-contains-`hermit`) and core consumes generic metadata from each sibling's `hermit-meta.json`. Startup skill selection belongs to the operator; siblings never declare or set it. Naming a plugin as an example in a comment, doc, or `docker.recommended_plugins` entry is fine; conditioning behavior on it is not.
 
@@ -69,7 +69,7 @@ Above the contract line, give skills data + goal + voice and let the model compo
 
 ## Development
 
-Test locally against a target project from the repo root with `bun run dev <target-project>`, then `/hermitd:hatch`. `HERMIT_PLUGIN_ROOT` makes `hermitd-run` dispatch to the checkout. Unit tests: `bun test` from this directory; fixtures and hook checks in [docs/testing.md](docs/testing.md).
+Test locally against a target project from the repo root with `bun run dev <target-project>`, then `/hermitd:hatch`. `HERMIT_PLUGIN_ROOT` makes `hermitd-run` dispatch to the checkout, with `upgrade-*` and `evolve-*` still eligible to hand off to the pinned core. Unit tests: `bun test` from this directory; fixtures and hook checks in [docs/testing.md](docs/testing.md).
 
 Preserve subprocess coverage for stdin, environment, exit-code, and side-effect contracts. Use explicit readiness/completion signals for process synchronization instead of fixed sleeps.
 

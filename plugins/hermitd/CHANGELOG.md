@@ -5,6 +5,14 @@
 ### Fixed
 
 - Hatch tells the operator to run only the domain hatch they picked at activation, and notes any other pending domain plugin as installed but not set up yet.
+- Upgrade and evolve verbs run from the loaded core when the project pins it.
+- Blocked and failed upgrade reasons appear in `upgrade-attempt summary --json` and `hermitd status --json`.
+- Upgrade notices use the maintainer payload accepted by the channel sender.
+- Offline upgrade failures report command output or the exit code.
+
+### Upgrade Instructions
+
+**Operator action required:** If the agent's upgrade to 1.4.52 stopped as blocked, run `hermitd update` once. The agent finishes the upgrade on its next boot.
 
 ## [1.4.52] - 2026-12-06
 

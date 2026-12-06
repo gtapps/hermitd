@@ -13,10 +13,11 @@ import { PLUGIN_ROOT, RunResult } from './helpers/run';
 const HERMIT_RUN = path.join(PLUGIN_ROOT, 'state-templates', 'bin', 'hermitd-run');
 const HERMIT_EXEC = path.join(PLUGIN_ROOT, 'scripts', 'hermitd-exec.sh');
 
-async function bash(script: string, args: string[], env: Record<string, string>): Promise<RunResult> {
+async function bash(script: string, args: string[], env: Record<string, string>, stdin?: string): Promise<RunResult> {
   const proc = Bun.spawn({
     cmd: ['bash', script, ...args],
     env: { PATH: process.env.PATH ?? '', ...env },
+    stdin: stdin === undefined ? 'ignore' : new Blob([stdin]),
     stdout: 'pipe',
     stderr: 'pipe',
   });
@@ -160,6 +161,9 @@ describe('hermitd-exec.sh name guard', () => {
 // via /plugin update, so the probe is what repairs installs whose unit was baked
 // before the PATH fix — there is no live session to run a repair in when both the
 // hermit and its watchdog are down.
+// Only meaningful where the last-resort candidates are genuinely absent.
+const noSystemBun = !['/usr/local/bin/bun', '/opt/homebrew/bin/bun'].some(p => fs.existsSync(p));
+
 describe('hermitd-exec bun resolution', () => {
   // A copy of the shipped dispatcher beside a trivial script, so the test can
   // control PATH without running a real hermit script.
@@ -197,13 +201,80 @@ describe('hermitd-exec bun resolution', () => {
     expect(r.stdout).toContain('PONG');
   });
 
-  // Only meaningful where the last-resort candidates are genuinely absent.
-  const noSystemBun = !['/usr/local/bin/bun', '/opt/homebrew/bin/bun'].some((p) => fs.existsSync(p));
   test.if(noSystemBun)('bun nowhere → names bun instead of a bare 127', async () => {
     const { script } = mkExecFixture();
     const r = await bash(script, ['ping'], { PATH: '/usr/bin:/bin', HOME: tmp('hx-home-') });
     expect(r.exitCode).toBe(127);
     expect(r.stderr).toContain('bun not found');
+  });
+});
+
+describe('hermitd-exec upgrade routing', () => {
+  function fixture(where: 'cache' | 'outside' | 'same' | 'none' = 'cache') {
+    const project = tmp('hx-project-');
+    const run = mkProject(project);
+    const cfg = tmp('hx-profile-');
+    const cache = path.join(cfg, 'plugins', 'cache');
+    const launched = mkCoreRoot(where === 'same' ? path.join(cache, 'launched') : tmp('hx-launched-'));
+    const target = where === 'same' ? launched : mkCoreRoot(where === 'outside' ? tmp('hx-outside-') : path.join(cache, 'pinned'));
+    const scripts = path.join(launched, 'scripts');
+    fs.copyFileSync(HERMIT_EXEC, path.join(scripts, 'hermitd-exec.sh'));
+    fs.mkdirSync(path.join(scripts, 'lib'));
+    const lookedUp = path.join(project, 'looked-up');
+    fs.writeFileSync(path.join(scripts, 'lib', 'core-pin.ts'), [
+      `await Bun.write(${JSON.stringify(lookedUp)}, await Bun.stdin.text());`,
+      where === 'none' ? '' : `console.log(${JSON.stringify(target)});`,
+    ].join('\n'));
+    fs.writeFileSync(path.join(scripts, 'upgrade-probe.sh'), 'echo launched\n');
+    fs.writeFileSync(path.join(scripts, 'hermitd-start.sh'), 'echo launched\n');
+    if (where !== 'same') {
+      fs.writeFileSync(path.join(target, 'scripts', 'upgrade-probe.sh'), '');
+      fs.writeFileSync(path.join(target, 'scripts', 'hermitd-start.sh'), '');
+      fs.writeFileSync(path.join(target, 'scripts', 'hermitd-exec.sh'),
+        'printf "pinned %s\\n" "$@"\ncat\necho pinned-stderr >&2\nexit 7\n');
+    }
+    return { run, target, lookedUp, env: { AGENT_DIR: path.join(project, '.hermit'), CLAUDE_CONFIG_DIR: cfg, HERMIT_PLUGIN_ROOT: launched } };
+  }
+
+  test('hands off the verb, arguments and stdin and preserves output and exit code', async () => {
+    const f = fixture();
+    expect(await bash(f.run, ['upgrade-probe', 'two words', '--flag'], f.env, 'payload\n')).toEqual({
+      stdout: 'pinned upgrade-probe\npinned two words\npinned --flag\npayload\n',
+      stderr: 'pinned-stderr\n',
+      exitCode: 7,
+    });
+    expect(fs.readFileSync(f.lookedUp, 'utf8')).toBe('');
+  });
+
+  test.each(['outside', 'same', 'none'] as const)('falls through when the lookup target is %s', async where => {
+    const f = fixture(where);
+    expect(await bash(f.run, ['upgrade-probe'], f.env)).toEqual({ stdout: 'launched\n', stderr: '', exitCode: 0 });
+  });
+
+  test('falls through when the pinned copy lacks the requested script', async () => {
+    const f = fixture();
+    fs.unlinkSync(path.join(f.target, 'scripts', 'upgrade-probe.sh'));
+    expect(await bash(f.run, ['upgrade-probe'], f.env)).toEqual({ stdout: 'launched\n', stderr: '', exitCode: 0 });
+  });
+
+  test('falls through when a sibling manifest mentions hermitd as a dependency', async () => {
+    const f = fixture();
+    fs.writeFileSync(path.join(f.target, '.claude-plugin', 'plugin.json'),
+      JSON.stringify({ name: 'sibling', dependencies: [{ name: 'hermitd' }] }));
+    expect(await bash(f.run, ['upgrade-probe'], f.env)).toEqual({ stdout: 'launched\n', stderr: '', exitCode: 0 });
+  });
+
+  test.if(noSystemBun)('falls through to the launched shell script without bun', async () => {
+    const f = fixture();
+    const env = { ...f.env, PATH: '/usr/bin:/bin', HOME: tmp('hx-home-') };
+    expect(await bash(f.run, ['upgrade-probe'], env)).toEqual({ stdout: 'launched\n', stderr: '', exitCode: 0 });
+    expect(fs.existsSync(f.lookedUp)).toBe(false);
+  });
+
+  test('hermitd-start never consults the lookup', async () => {
+    const f = fixture();
+    expect(await bash(f.run, ['hermitd-start'], f.env)).toEqual({ stdout: 'launched\n', stderr: '', exitCode: 0 });
+    expect(fs.existsSync(f.lookedUp)).toBe(false);
   });
 });
 

@@ -2,8 +2,10 @@ import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setupWorkdir } from './helpers/workdir';
-import { runPinnedScript, PLUGIN_ROOT } from './helpers/run';
-import { loadedCoreUnpinned, pinnedCoreRoots } from '../scripts/lib/core-pin';
+import { runPinnedScript, runScript, PLUGIN_ROOT } from './helpers/run';
+import { loadedCoreUnpinned, pinnedCoreRoot, pinnedCoreRoots, targetCoreRoot } from '../scripts/lib/core-pin';
+import { coreInstallPath } from '../scripts/lib/update-sequence';
+import { MOD_LOADED_FILE } from '../scripts/lib/harness-mod';
 import { finalize } from '../scripts/evolve-finalize';
 
 /** A project whose agent records `configDir` as its Claude Code profile, with the given core pins. */
@@ -12,17 +14,18 @@ function project(pins: object[] | null) {
   const hermitDir = path.join(wd.dir, '.hermit');
   const configDir = path.join(wd.dir, 'profile');
   fs.writeFileSync(path.join(hermitDir, 'state', 'runtime.json'), JSON.stringify({ config_dir: configDir }));
-  if (pins) {
+  const writePins = (pins: readonly object[]) => {
     fs.mkdirSync(path.join(configDir, 'plugins'), { recursive: true });
     fs.writeFileSync(path.join(configDir, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'hermitd@hermitd': pins } }));
-  }
+  };
+  if (pins) writePins(pins);
   const cache = (version: string) => {
     const root = path.join(configDir, 'plugins', 'cache', 'hermitd', 'hermitd', version);
     fs.mkdirSync(path.join(root, '.claude-plugin'), { recursive: true });
     fs.writeFileSync(path.join(root, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'hermitd', version }));
     return root;
   };
-  return { wd, hermitDir, configDir, cache };
+  return { wd, hermitDir, configDir, cache, writePins };
 }
 
 const pin = (scope: string, projectPath: string | undefined, installPath: string) =>
@@ -68,6 +71,84 @@ describe('core pin', () => {
       const viaLink = path.join(link, path.relative(p.configDir, pinned));
       fs.writeFileSync(path.join(p.configDir, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'hermitd@hermitd': [pin('local', p.wd.dir, viaLink)] } }));
       expect(loadedCoreUnpinned(p.hermitDir, fs.realpathSync(pinned))).toBe(false);
+    } finally { p.wd.cleanup(); }
+  });
+
+  test('ranks applicable pins using the update sequence scope order', () => {
+    const p = project([]);
+    try {
+      const local = p.cache('local');
+      const projectRoot = p.cache('project');
+      const user = p.cache('user');
+      const pins = [
+        pin('user', undefined, user),
+        pin('project', p.wd.dir, projectRoot),
+        pin('local', p.wd.dir, local),
+        { scope: 'local', projectPath: p.wd.dir },
+      ];
+      for (const [entries, expected] of [[pins, local], [pins.slice(0, 2), projectRoot], [pins.slice(0, 1), user]] as const) {
+        p.writePins(entries);
+        expect(pinnedCoreRoot(p.hermitDir)).toBe(expected);
+        expect(coreInstallPath(entries.map(entry => ({ ...entry, id: 'hermitd@hermitd', enabled: true })), p.wd.dir)).toBe(expected);
+      }
+    } finally { p.wd.cleanup(); }
+  });
+
+  test('matches a symlink-spelled project path', () => {
+    const p = project([]);
+    try {
+      const root = p.cache('local');
+      const linkedProject = path.join(p.wd.dir, 'linked-project');
+      fs.symlinkSync(p.wd.dir, linkedProject);
+      p.writePins([pin('local', linkedProject, root)]);
+      expect(pinnedCoreRoots(p.hermitDir)).toEqual([root]);
+      expect(pinnedCoreRoot(p.hermitDir)).toBe(root);
+    } finally { p.wd.cleanup(); }
+  });
+
+  test('prefers the fresh loaded root and ranks pins only without a fresh root', () => {
+    const p = project([]);
+    try {
+      const local = p.cache('local');
+      const user = p.cache('user');
+      p.writePins([pin('local', p.wd.dir, local), pin('user', undefined, user)]);
+      const state = path.join(p.hermitDir, 'state');
+      fs.writeFileSync(path.join(p.hermitDir, 'config.json'), '{}');
+      fs.writeFileSync(path.join(state, '.boot-id'), 'boot');
+      fs.writeFileSync(path.join(state, 'runtime.json'), JSON.stringify({ config_dir: p.configDir, cc_session_id: 'session' }));
+      const record = path.join(state, MOD_LOADED_FILE);
+      expect(targetCoreRoot(p.hermitDir)).toBe(local);
+      const fresh = { session_id: 'session', boot_id: 'boot', root: user };
+      for (const [loaded, expected] of [
+        [fresh, user],
+        [{ ...fresh, root: p.cache('unpinned') }, null],
+        [{ ...fresh, session_id: 'old-session' }, local],
+        [{ ...fresh, boot_id: 'old-boot' }, local],
+        [{ ...fresh, root: undefined }, local],
+      ] as const) {
+        fs.writeFileSync(record, JSON.stringify(loaded));
+        expect(targetCoreRoot(p.hermitDir)).toBe(expected);
+      }
+    } finally { p.wd.cleanup(); }
+  });
+
+  test('requires config.json even when the profile has a user pin', () => {
+    const p = project([]);
+    try {
+      p.writePins([pin('user', undefined, p.cache('user'))]);
+      expect(targetCoreRoot(p.hermitDir)).toBeNull();
+    } finally { p.wd.cleanup(); }
+  });
+
+  test('pinned-root prints nothing and exits zero without a hermit directory', async () => {
+    const p = project(null);
+    try {
+      const r = await runScript('lib/core-pin.ts', {
+        cwd: p.wd.dir,
+        args: ['pinned-root'],
+        env: { AGENT_DIR: path.join(p.wd.dir, 'missing', '.hermit') },
+      });
+      expect(r).toEqual({ exitCode: 0, stdout: '', stderr: '' });
     } finally { p.wd.cleanup(); }
   });
 
