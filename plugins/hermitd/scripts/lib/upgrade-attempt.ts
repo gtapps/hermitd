@@ -289,7 +289,8 @@ export function mint(dir: string, options: MintOptions): Attempt {
       runner_end: null, claim: null, runner_agent_id: null, restart_requested_boot_id: null, deploy_pending: false,
     };
     fs.mkdirSync(attemptDir(dir, id), { mode: 0o700 });
-    save(dir, attempt, true);
+    // An update becomes current only once confirmed, so a declined one never displaces an open attempt.
+    save(dir, attempt, options.source !== 'update');
     appendEvent(dir, id, 'attempt_started', {
       requested_by: actor, source: attempt.source, targets: attempt.targets,
     });
@@ -370,6 +371,8 @@ export function appendEvent(
       if (typeof fields.runner_agent_id === 'string') attempt.runner_agent_id = fields.runner_agent_id;
       if (fields.stage === 'second_restart' && (previous === 'finalized' || previous === 'no_work')) attempt.state = 'finalized';
     }
+    // The work is done; only the restart was dropped, so nothing is left to resume.
+    if (event === 'restart_dropped' && (previous === 'finalized' || previous === 'no_work')) attempt.state = 'finalized';
     if (event === 'restart_requested' && (typeof fields.boot_id === 'string' || fields.boot_id === null)) {
       attempt.restart_requested_boot_id = fields.boot_id;
     }
@@ -396,7 +399,7 @@ export function appendEvent(
 
     fs.appendFileSync(path.join(attemptDir(dir, id), 'receipt.jsonl'), JSON.stringify(row) + '\n', { mode: 0o600 });
     attempt.updated_at = ts;
-    save(dir, attempt);
+    save(dir, attempt, event === 'stage' && fields.stage === 'confirmed');
     return row;
   }, { attemptId: id, actor });
 }

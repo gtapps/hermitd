@@ -107,6 +107,7 @@ test('upgrade JSON reports distinct installed, current boot and applied versions
   const loaded = path.join(dir, 'state/harness-mod-loaded.json');
   fs.writeFileSync(loaded, '{"version":"1.4.51","boot_id":"boot-a"}');
   const { attempt_id: id } = mint(dir, { source: 'update', requested_by: { kind: 'fleet', id: 'ops' } });
+  appendEvent(dir, id, 'stage', { stage: 'confirmed', state: 'updating' });
   appendEvent(dir, id, 'stage', { stage: 'pins_moved', state: 'updating', installed: { hermitd: '1.4.52' } });
   mutateTask(dir, 'open', undefined, { title: 'Choose a migration', requester: 'agent', done: 'Choice recorded' }, '');
   appendEvent(dir, id, 'deferred', { task_id: readTasks(dir)[0].id });

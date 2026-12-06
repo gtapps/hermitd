@@ -341,6 +341,7 @@ test('loaded joins the matching attempt and records the post-finalize boot only 
   const { attempt_id: id } = mint(dir, {
     source: 'update', targets: [{ plugin: 'hermitd', from: '0.0.1', to: VERSION }],
   });
+  appendEvent(dir, id, 'stage', { stage: 'confirmed', state: 'updating' });
   await call(wd, 'loaded');
   expect(queuedUpgrades(dir)[0].commands).toEqual([{ command: '/hermitd:hermit-evolve', arg: `unattended ${id}` }]);
   expect(await restarts()).toEqual([`restart requested --when-quiet --boot 4242 --expect hermitd=${VERSION}`]);
@@ -366,6 +367,7 @@ test('a partial runner queues one same-boot resume and refreshes the quiet resta
   const { attempt_id: id } = mint(dir, {
     source: 'update', targets: [{ plugin: 'hermitd', from: '0.0.1', to: VERSION }],
   });
+  appendEvent(dir, id, 'stage', { stage: 'confirmed', state: 'updating' });
   await call(wd, 'loaded');
   const queued = claim(dir, 'resident', VERSION)!;
   finalize(dir, queued.id, { legs: [{ command: '/hermitd:hermit-evolve', status: 'ok', text: 'submitted' }] });

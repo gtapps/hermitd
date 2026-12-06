@@ -17,7 +17,9 @@ test('mint records the actor, attempt and receipt with private modes', withDir((
   expect(attempt.attempt_id).toMatch(/^U-\d{8}T\d{6}Z-[a-f0-9]{4}$/);
   expect(attempt.state).toBe('awaiting_confirmation');
   expect(join(dir, attempt.attempt_id)).toEqual(attempt);
-  expect(current(dir)).toEqual(attempt);
+  expect(current(dir)).toBeFalsy();
+  appendEvent(dir, attempt.attempt_id, 'stage', { stage: 'confirmed', state: 'updating' });
+  expect(current(dir)?.attempt_id).toBe(attempt.attempt_id);
   const folder = attemptDir(dir, attempt.attempt_id);
   const root = upgradeRoot(dir);
   const mode = (file: string) => fs.statSync(file).mode & 0o777;
@@ -52,6 +54,30 @@ test('a requested quiet restart keeps the attempt open until the next boot', wit
   expect(join(dir, id)?.state).toBe('migrating');
   appendEvent(dir, id, 'stage', { stage: 'second_restart' });
   expect(join(dir, id)?.state).toBe('finalized');
+}));
+
+test('a dropped restart closes an attempt whose runner already finalized, but not a partial one', withDir(cwd => {
+  const dir = hermit(cwd);
+  const { attempt_id: done } = mint(dir, { source: 'evolve' });
+  appendEvent(dir, done, 'restart_requested', { boot_id: null });
+  appendEvent(dir, done, 'finalized');
+  appendEvent(dir, done, 'restart_dropped', { reason: 'evolve_pending' });
+  expect(join(dir, done)?.state).toBe('finalized');
+  expect(stalled(dir, join(dir, done)!, Date.now() + 2 * 60 * 60_000)).toBe(false);
+  const { attempt_id: partial } = mint(dir, { source: 'evolve' });
+  appendEvent(dir, partial, 'finalize_started', { requested: '1.4.52', from: '1.4.51' });
+  appendEvent(dir, partial, 'restart_dropped', { reason: 'evolve_pending' });
+  expect(join(dir, partial)?.state).toBe('migrating');
+}));
+
+test('a declined update leaves the open attempt current', withDir(cwd => {
+  const dir = hermit(cwd);
+  const { attempt_id: open } = mint(dir, { source: 'evolve' });
+  appendEvent(dir, open, 'stage', { stage: 'evolve_started', state: 'migrating' });
+  const { attempt_id: declined } = mint(dir, { source: 'update' });
+  appendEvent(dir, declined, 'cancelled', { reason: 'declined' });
+  expect(current(dir)?.attempt_id).toBe(open);
+  expect(join(dir, declined)?.state).toBe('cancelled');
 }));
 
 test('fresh leases block other acquisition and stale leases are replaced', withDir((cwd) => {
@@ -96,6 +122,7 @@ test('an asynchronous holder refreshes its lease before releasing it', withDir(a
 test('fresh claims prevent a stalled verdict until they expire', withDir((cwd) => {
   const dir = hermit(cwd);
   const { attempt_id: id } = mint(dir, { source: 'update' });
+  appendEvent(dir, id, 'stage', { stage: 'confirmed', state: 'updating' });
   const start = Date.now();
   expect(claimStep(dir, id, 'one', 'agent:a', start)?.step_id).toBe('one');
   expect(claimStep(dir, id, 'one', 'agent:b', start + 60_000)).toBeNull();

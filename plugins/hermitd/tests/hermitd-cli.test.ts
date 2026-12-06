@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { approveProject } from '../scripts/lib/approval';
-import { current, readReceipt } from '../scripts/lib/upgrade-attempt';
+import { current, listAttempts, readReceipt } from '../scripts/lib/upgrade-attempt';
 
 const roots: string[] = [];
 afterAll(() => { for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true }); });
@@ -673,7 +673,8 @@ test('Docker Continue timeout records cancellation and never moves the host pin'
   expect(result.stdout).toContain('Aborted');
   expect(f.calls()).toBe('');
   const dir = path.join(f.p, '.hermit');
-  const attempt = current(dir)!;
+  expect(current(dir)).toBeFalsy();
+  const attempt = listAttempts(dir)[0];
   expect(readReceipt(dir, attempt.attempt_id).at(-1)).toMatchObject({ event: 'cancelled', reason: 'confirmation_timeout' });
 });
 
