@@ -13,6 +13,9 @@ type Json = any;
 // repo's own hermit state instead of its temp project. Scrub it for the whole file;
 // the two cases that need it set pass it explicitly.
 delete process.env.CLAUDE_PROJECT_DIR;
+// Stop git's repo discovery at the temp root, so a temp dir nested in some
+// unrelated checkout is still treated as outside any repo.
+process.env.GIT_CEILING_DIRECTORIES = fs.realpathSync(os.tmpdir());
 
 const GUARD = path.join(import.meta.dir, 'git-push-guard.ts');
 
@@ -227,7 +230,7 @@ assert('-a is blocked', run('git push -a origin', { AGENT_HOOK_PROFILE: 'strict'
 
 // --- Plain push (no refspec) ---
 console.log('\nPlain push:');
-assert('git push origin (remote, no refspec) is allowed', run('git push origin', { AGENT_HOOK_PROFILE: 'strict' }), 0);
+assert('git push origin (remote, no refspec) outside any repo is allowed', run('git push origin', { AGENT_HOOK_PROFILE: 'strict' }), 0);
 
 // --- Force-with-lease policy ---
 console.log('\nForce-with-lease policy:');
