@@ -87,7 +87,7 @@ execution:
     <system-reminder>
     Hermit state for this turn. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Attempt the script calls as written and use their listed output only if Bash hides it. Each listed output stays unknown until its call has been attempted, so decide each step from the outputs of calls already made.
     - config.json: routines=[hermitd:later-check]; language=pt-PT; channels.discord enabled, default_chat_id=400000000000000001
-    - routines.ts precheck hermitd:later-check monitor: {"status":"proceed","skill":"hermitd:later run","model":"haiku"}
+    - routines.ts precheck hermitd:later-check monitor: {"status":"proceed"}
     - routines.ts finish hermitd:later-check monitor (any outcome line): {"status":"fired"}
     </system-reminder>
     <task-notification>

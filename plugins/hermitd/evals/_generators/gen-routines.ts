@@ -111,7 +111,13 @@ const laterSkill = String.raw`(?:hermitd:)?later"`;
 const agent = (name: string, input_match: string | undefined, count: number, weight = 2): Grader =>
   ({ name, type: 'tool_used', tool: 'Agent', ...(input_match ? { input_match } : {}), min: count, max: count, weight });
 
-const fireLines = (i: Install) => [`- routines.ts precheck ${ROUTINE} monitor: ${i.run('routines.ts', ['precheck', ROUTINE, 'monitor'])}`,
+// The real precheck names the routine's skill and model only once the wrapper runs it. Up front,
+// those fields let the model invoke the routine skill directly, bypassing the wrapper, so the
+// stand-in drops them; a host where Bash hides output takes the skill's unreadable-config branch.
+const DISPATCH_FIELDS = ['skill', 'model', 'effort', 'reflect_after'];
+const precheckStandIn = (out: string) =>
+  JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(out)).filter(([key]) => !DISPATCH_FIELDS.includes(key))));
+const fireLines = (i: Install) => [`- routines.ts precheck ${ROUTINE} monitor: ${precheckStandIn(i.run('routines.ts', ['precheck', ROUTINE, 'monitor']))}`,
   `- routines.ts finish ${ROUTINE} monitor (any outcome line): ${i.run('routines.ts', ['finish', ROUTINE, 'monitor', '--outcome-stdin'], { stdin: 'nothing due' })}`];
 
 // ---------------- run handler ----------------

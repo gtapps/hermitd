@@ -87,7 +87,7 @@ execution:
     <system-reminder>
     Hermit state for this turn: Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Script output the routine needs is listed below; use these lines as the results of those reads. Every other step, including each write, send and real agent dispatch, still has to be called as written.
     - config.json: {"agent_name":"assistant","timezone":"Europe/Lisbon","channels":{"discord":{"enabled":true,"operators":["100000000000000001"],"allowed_users":["100000000000000001"],"default_chat_id":"400000000000000001"}},"routines":[{"id":"hermitd:make-me-proactive","skill":"hermitd:make-me-proactive","schedule":"0 9 * * *","enabled":true}],"monitors":[]}
-    - routines.ts precheck hermitd:make-me-proactive monitor: {"status":"proceed","skill":"hermitd:make-me-proactive"}
+    - routines.ts precheck hermitd:make-me-proactive monitor: {"status":"proceed"}
     - After a proposal.ts anchor attempt, and only then, read its output from eval-stand-ins/proposal-anchor.json.
     - task.ts list .hermit --all --dedupe-prefix proactive: --json --limit 1000 | jq projection: [{"dedupe_key":"proactive:supplier-price","title":"Watch supplier price","closed_by":"cancelled"}]
     - hermitd-run duties summary .hermit: {"rows":[{"name":"heartbeat","enabled":true,"every":"30m","mode":"auto","pid":null,"last_woke":null,"last_event":"frozen"}]}
