@@ -292,6 +292,7 @@ The morning brief is the `hermitd:morning` routine, delivered to the outbound ch
     min_interval           — minimum time between compacts, avoids summary-of-summary loss (e.g. 4h) [current]
   ```
   Then ask each field in sequence. Write each changed field through `settings-edit ... set context_hygiene.compact.<field> <value>` (`context_hygiene.compact.enabled`, `context_hygiene.compact.min_context_tokens`, `context_hygiene.compact.min_interval`). No restart/reconcile step needed — the watchdog reads config.json fresh on every scheduler tick.
+- **Prompt cache keep-alive**. Show `context_hygiene.keep_alive.enabled` and `context_hygiene.keep_alive.idle_budget` with their current values. Ask whether to refresh the 1-hour cache during idle periods and how long after the last resident turn to keep refreshing it. Write changed fields through `settings-edit ... set context_hygiene.keep_alive.<field> <value>`. Changes apply on the next scheduler tick.
 
 **If argument is "routines":**
 - Show current routines from `config.routines` array:

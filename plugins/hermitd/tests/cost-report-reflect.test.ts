@@ -35,6 +35,7 @@ interface LogEntry {
   estimatedCostUsd?: number;
   /** `null` omits the field so mixed-window tests can include legacy rows. */
   costByType?: { input: number; cache_write: number; cache_read: number; output: number } | null;
+  keepalive?: boolean;
 }
 
 function priced(e: LogEntry) {
@@ -68,7 +69,7 @@ function setup(budget: object | null, entries: LogEntry[]): { dir: string; cchDi
     })();
     return JSON.stringify({
       timestamp: ts,
-      session_id: `sess-${i}`,
+      ...(e.keepalive ? { keepalive: true } : { session_id: `sess-${i}` }),
       source: e.source,
       model: e.model || 'sonnet',
       input_tokens: e.input ?? 500,
@@ -203,6 +204,18 @@ describe('cost-reflect table mode: unaffected by --plain', () => {
     const out = JSON.parse(result.stdout);
     expect(out.window_days).toBe(7);
     expect(out.by_type.cache_read).toBeDefined();
+  });
+
+  test('keep-alive spend contributes to totals without adding turns or cold starts', async () => {
+    const { cchDir } = setup(null, [
+      { daysAgo: 0, source: 'other', estimatedCostUsd: 1 },
+      { daysAgo: 0, source: 'keepalive', keepalive: true, cacheRead: 0, cacheWrite: 10000, estimatedCostUsd: 0.25 },
+    ]);
+    const result = await runScript('cost-report.ts', { args: ['reflect', cchDir, '7'] });
+    expect(result.exitCode).toBe(0);
+    const out = JSON.parse(result.stdout);
+    expect(out).toMatchObject({ turns: 1, sessions: 1, cold_starts: null, total_usd: 1.25 });
+    expect(out.by_source).toContainEqual({ source: 'keepalive', cost_usd: 0.25, pct: 20 });
   });
 });
 

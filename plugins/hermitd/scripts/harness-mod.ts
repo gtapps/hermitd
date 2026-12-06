@@ -7,14 +7,16 @@ import { readConfigRaw, readSettledConfig } from './lib/config-read';
 import { cmpSemver } from './lib/semver';
 import { loadedCoreUnpinned } from './lib/core-pin';
 import { requestRestart } from './lib/request-restart';
-import { hermitDir, transcriptDirFor } from './lib/cc-compat';
+import { costLogPath, hermitDir, transcriptDirFor } from './lib/cc-compat';
 import { readJson } from './lib/cli';
 import { readRuntimeJson } from './lib/runtime';
 import { readBootId } from './lib/routines/registry';
 import { appendEvent, current, isTerminal, withLock } from './lib/upgrade-attempt';
 import { residentPeerName } from './lib/session-registry';
 import { readCloudBindings } from './lib/cloud-bindings';
-import { readTasks, HELPER_OWNER } from './lib/tasks';
+import { readTaskCostRows, readTasks, HELPER_OWNER } from './lib/tasks';
+import { appendCostRows, buildKeepaliveCostRow, costIndexPath, parseKeepaliveUsage, updateCostIndex } from './lib/cost-log';
+import { isOwnTurn } from './lib/context-signal';
 import { clip } from './lib/sanitize';
 import { clearSkillRelay, renderCommand, writeSkillRelay, writeSwitchVerify } from './lib/harness-command';
 import { sendToChannel } from './lib/channel-send';
@@ -27,6 +29,28 @@ import {
 // in the same copy, so a reload that replaced the mod also replaced this file.
 function ownVersion(): string {
   return readJson(path.join(import.meta.dir, '..', '.claude-plugin', 'plugin.json'))?.version ?? 'unknown';
+}
+
+function recordKeepaliveCost(dir: string, entry: QueueEntry, legs: Leg[], now: number): void {
+  const sessionId = entry.session_id;
+  if (entry.source !== 'watchdog' || !sessionId) return;
+  const index = entry.commands.findIndex(command => command.command === '/keepalive');
+  const leg = legs[index];
+  if (leg?.command !== '/keepalive' || (leg.status !== 'ok' && leg.status !== 'failed')) return;
+  // A failed fork can still have spent tokens; one that reports none writes no row.
+  const usage = parseKeepaliveUsage(leg.text);
+  if (leg.status === 'failed' && usage.inputTokens + usage.cacheWriteTokens + usage.cacheReadTokens + usage.outputTokens === 0) return;
+
+  const log = costLogPath(dir);
+  const rows = readTaskCostRows(dir);
+  // The queue lock serializes finalization, and the ledger id covers a retry
+  // after append succeeded but finalization was interrupted.
+  if (!rows.some(row => row?.keepalive_id === entry.id)) {
+    const model = rows.findLast(row => isOwnTurn(row, sessionId))?.model || 'sonnet';
+    fs.mkdirSync(path.dirname(log), { recursive: true });
+    appendCostRows(log, [buildKeepaliveCostRow(entry.id, new Date(now).toISOString(), model, usage)]);
+  }
+  updateCostIndex(log, costIndexPath(dir), readSettledConfig(dir).timezone ?? 'UTC');
 }
 
 /** An agent that starts with a version gap migrates from the queue after its boot turn. A
@@ -223,7 +247,11 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
       const input = JSON.parse(payload) as { id?: string; legs?: Leg[]; reason?: string; reply_to?: ReplyTarget };
       if (!input.id) return input.reply_to && input.reason ? reply(dir, clip(input.reason, 4000), input.reply_to) : { decision: 'ok' };
       const entry = readInflight(dir, input.id);
-      const outcome = finalize(dir, input.id, { legs: input.legs ?? [] });
+      const outcome = finalize(dir, input.id, { legs: input.legs ?? [] }, undefined,
+        (queued, legs, now) => {
+          // Cost bookkeeping must never keep the outcome from being written.
+          try { recordKeepaliveCost(dir, queued, legs, now); } catch { /* the fork still settles */ }
+        });
       if (!entry || !outcome) return { decision: 'ok' };
       const legs = outcome.legs;
       legs.forEach((leg, i) => {

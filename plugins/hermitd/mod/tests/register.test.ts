@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing';
 import { classifyStdout, isCommandPrompt } from '../register';
-import type { ProcessRunResult } from 'claude-code';
+import type { ModelForkResult, ProcessRunResult } from 'claude-code';
 
 // Complete event inputs, so each test states only the fields the mod reads.
 const ran = (stdout: string): { value: ProcessRunResult } => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } });
@@ -496,6 +496,46 @@ test('doctor writes the relay before running and reports a started or failed run
   await clock.advance(2000);
   expect(r.calls.slice(-3)).toEqual(['claim', 'relay', 'finalize']);
   expect(finalized(r)[2].legs[0]).toMatchObject({ command: '/doctor', status: 'failed' });
+});
+
+test('keep-alive runs one fork per request and settles each result without creating a turn', async ($, on) => {
+  const clock = mock.clock(on);
+  const r = rig(on);
+  r.files['/state/effort-override.json'] = JSON.stringify({ level: 'high' });
+  const usage = { input_tokens: 41, cache_read_input_tokens: 130700, cache_creation_input_tokens: 4, output_tokens: 4 };
+  const results: ModelForkResult[] = [
+    { isAnswered: true, text: 'OK', usage, effort: 'medium' },
+    { isAnswered: false, reason: 'empty-reply', usage },
+    { isAnswered: false, reason: 'nothing-to-fork' },
+    { isAnswered: false, reason: 'api-error', status: 500, error: 'unknown', usage },
+    { isAnswered: false, reason: 'aborted', usage },
+  ];
+  const forks: unknown[] = [];
+  let commands = 0;
+  let prompts = 0;
+  on('command.run', () => { commands++; return {}; });
+  on('prompt.submit', ($, e) => { prompts++; return { text: e.text }; });
+  on('model.fork', ($, request) => {
+    forks.push(request);
+    const result = results.shift();
+    if (!result) throw new Error('fork threw');
+    return { value: result };
+  });
+  const command = '/keepalive';
+  for (let i = 0; i < 6; i++) r.queue.push({ id: String(i), source: 'watchdog', commands: [{ command, arg: null }] });
+  await boot($);
+  for (let i = 0; i < 7; i++) await clock.advance(2000);
+
+  expect(forks).toEqual(Array(6).fill({ prompt: 'Reply with the single word OK. Do not deliberate.' }));
+  expect(commands).toBe(0);
+  expect(prompts).toBe(0);
+  expect(finalized(r).map(f => f.legs[0])).toEqual([
+    { command, status: 'ok', text: JSON.stringify({ answered: true, reason: null, usage }) },
+    { command, status: 'ok', text: JSON.stringify({ answered: false, reason: 'empty-reply', usage }) },
+    { command, status: 'failed', text: 'nothing-to-fork' },
+    ...['api-error', 'aborted'].map(reason => ({ command, status: 'failed', text: JSON.stringify({ answered: false, reason, usage }) })),
+    { command, status: 'failed', text: 'no implementation for model.fork' },
+  ]);
 });
 
 test('/effort sets a per-request override for main-thread steps without running the command', async ($, on) => {

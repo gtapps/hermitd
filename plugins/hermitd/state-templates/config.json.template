@@ -154,6 +154,10 @@
       "enabled": true,
       "min_context_tokens": 100000,
       "min_interval": "4h"
+    },
+    "keep_alive": {
+      "enabled": true,
+      "idle_budget": "8h"
     }
   },
   "skills": {

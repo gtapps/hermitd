@@ -150,6 +150,7 @@ export const TABLE: Record<string, Spec> = {
   context_hygiene: shape({
     clear: shape({ enabled: bool(true), quiet: str('1h'), max_age: str('24h'), min_tokens: num(20000) }),
     compact: shape({ enabled: bool(true), min_context_tokens: num(100000), min_interval: str('4h') }),
+    keep_alive: shape({ enabled: bool(true), idle_budget: str('8h', { pattern: 'duration' }) }),
   }),
   skills: shape({ learning: bool(true), notify: str('on', { enum: ['off', 'on', 'verbose'] }) }),
   reflection: shape({ graduation_min_sessions: num(1) }),
