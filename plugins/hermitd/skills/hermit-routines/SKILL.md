@@ -28,7 +28,7 @@ Beside this file in the skill's **Base directory**: `load.md` holds the arming s
 
 ### run &lt;ids&gt;
 
-The `ROUTINE_DUE` notification handler — invoked when the monitor emits `ROUTINE_DUE [hermit-routine:&lt;id&gt;] ...`. Parse the bracketed ids, then for each id:
+The `ROUTINE_DUE` notification handler, invoked when the monitor emits `ROUTINE_DUE [hermit-routine:&lt;id&gt;] ...`. Parse the bracketed ids, then for each id:
 
 1. Read its entry in `routines` from `.hermit/config.json` before anything else. The entry, never the id, names the `skill` and says whether `model`, `effort` or `reflect_after` is set. An id no longer present in config is skipped silently: no precheck, no finish.
 2. Execute per **Shared execution semantics** below with `<delivery>` = `monitor`. A set `model` means the dispatch in **Model-override substitution**, never an inline invoke.
@@ -39,7 +39,7 @@ The `ROUTINE_DUE` notification handler — invoked when the monitor emits `ROUTI
 
 A recovery notice turn has no live sender and carries no operator authority. First run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts recover --lost <id>@<mark>`. On `skipped`, stop silently. Only on `lost`, compose one short client notice in the operator's configured language: name the routine, say the interrupted occurrence could not be recovered, and do not imply it completed. Send through the normal Operator Notification path, using `channel-send.ts .hermit --notice --routine <id>` with the client text. Honor its relay instruction when present. Then run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts recover --clear-lost <id>@<mark>` to delete that lost entry. Do not invoke the routine's skill or retry the notice in this turn.
 
-#### Shared execution semantics
+### Shared execution semantics
 
 Used both by the fallback CronCreate prompt (built at `create` time) and by the `run <ids>` handler (above). One definition, two callers.
 

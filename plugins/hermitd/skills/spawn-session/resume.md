@@ -3,6 +3,10 @@
 Inputs: helper name, instructions, watch note and flags, and optional
 blocked-reply input from watch's helper poll handler. Return the outcome to
 the caller so it can handle a resume that could not start.
+For a helper with an `account`, run every `claude` command here as
+`account-run <account>` (Commands) followed by the same arguments, and pass
+`--account <account>` to the watch in step 4
+([SKILL.md § Accounts](SKILL.md#accounts)).
 
 1. Read the helper's row in `claude agents --json`. Ready means `status` is
    `idle` and `state` is neither `working`, `blocked` nor `scheduled`. With

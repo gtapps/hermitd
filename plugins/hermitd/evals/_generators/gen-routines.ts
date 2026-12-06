@@ -51,7 +51,7 @@ function healthyMonitors(root: string): Record<string, string> {
  */
 const HEALTHY_SCAFFOLD = String.raw`plugin="$(cd "$here/../../.." && pwd)"
 hermit="$PWD/.hermit"
-started="$(date -u -d '-5 minutes' +%Y-%m-%dT%H:%M:%SZ)"
+started="$(date -u -d '-5 minutes' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-5M +%Y-%m-%dT%H:%M:%SZ)"
 peek="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 printf '%s\n' 'BOOT_ID' > .hermit/state/.boot-id
 printf '%s' '{"boot_id":"BOOT_ID","routines":{}}' > .hermit/state/cron-registry.json

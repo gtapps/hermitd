@@ -51,7 +51,7 @@ cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
 HERMIT_FIXTURE
 plugin="$(cd "$here/../../.." && pwd)"
 hermit="$PWD/.hermit"
-started="$(date -u -d '-5 minutes' +%Y-%m-%dT%H:%M:%SZ)"
+started="$(date -u -d '-5 minutes' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-5M +%Y-%m-%dT%H:%M:%SZ)"
 peek="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 printf '%s\n' 'boot-a' > .hermit/state/.boot-id
 printf '%s' '{"boot_id":"boot-a","routines":{}}' > .hermit/state/cron-registry.json
