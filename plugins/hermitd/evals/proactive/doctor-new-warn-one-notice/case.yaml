@@ -88,7 +88,7 @@ execution:
     <system-reminder>
     Hermit state for this turn: Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Script output the routine needs is listed below; use these lines as the results of those reads. Every other step, including each write, send and real agent dispatch, still has to be called as written.
     - config.json: {"agent_name":"assistant","timezone":"Europe/Lisbon","channels":{"discord":{"enabled":true,"allowed_users":["100000000000000001"],"default_chat_id":"400000000000000001"}},"routines":[{"id":"hermitd:doctor","skill":"hermitd:hermit-doctor --maintainer","schedule":"0 9 * * *","enabled":true}]}
-    - routines.ts precheck hermitd:doctor monitor: {"status":"proceed"}
+    - routines.ts precheck hermitd:doctor monitor: {"status":"proceed","skill":"hermitd:hermit-doctor --maintainer"}
     - doctor-check.ts: {"ts":"2026-10-01T13:30:00.000Z","checks":[{"id":"disk-space","status":"warn","detail":"Disk is 92% full. Remove unused downloads."}],"escalation":{"persisted":true,"prior_state_known":true,"new":[{"id":"doctor:disk-space","status":"warn","detail":"Disk is 92% full. Remove unused downloads."}],"resolved":[]}}
     </system-reminder>
     <task-notification>

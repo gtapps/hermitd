@@ -37,7 +37,7 @@ function proactiveCase(name: string, description: string, seed: Seed): void {
   const envelope = '<task-notification>\n<task-id>r0ut1n3q2x</task-id>\n<summary>Monitor event: "routine-monitor"</summary>\n'
     + `<event>ROUTINE_DUE [hermit-routine:${seed.id}]</event>\n</task-notification>`;
   const state = '<system-reminder>\n' + STATE + '\n- config.json: ' + JSON.stringify(config) + '\n'
-    + [precheck(seed.id, seed.precheck, !!seed.retryMark), ...seed.state].join('\n') + '\n</system-reminder>';
+    + [precheck(seed.id, { skill, ...seed.precheck }, !!seed.retryMark), ...seed.state].join('\n') + '\n</system-reminder>';
   // Recovery submits the bare command; its stand-ins follow it, since the prompt must start with the slash command.
   const body = seed.retryMark ? `/hermitd:hermit-routines run ${seed.id} --retry ${seed.retryMark} --delivery monitor\n` + state : state + '\n' + envelope;
   // precheck falls back to cron-create delivery without `--delivery`, so grade both flags.

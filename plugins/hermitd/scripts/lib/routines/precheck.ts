@@ -54,11 +54,13 @@ function stamp(event: string, detail?: string): void {
   } catch { /* fail-open — a stamp failure must not block the routine */ }
 }
 
-/** The routine's config entry, null when the id is gone, undefined when config is unreadable. */
+/** The routine's config entry, null when the id is gone (or config has no routines), undefined when config is unreadable. */
 function routineEntry(): Json | null | undefined {
   try {
     const config: Json = readConfigRaw(HERMIT_ROOT);
-    if (!config || !Array.isArray(config.routines)) return undefined;
+    if (!config || typeof config !== 'object') return undefined;
+    // A readable config without a routines array settles to no routines, so the id is gone.
+    if (!Array.isArray(config.routines)) return null;
     return config.routines.find((r: Json) => r && r.id === id) || null;
   } catch {
     return undefined;

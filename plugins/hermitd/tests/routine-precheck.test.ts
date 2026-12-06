@@ -76,14 +76,14 @@ describe('routine-precheck', () => {
     // Mirrors the log-routine-event.sh "subdir resolves to ancestor" case: hermitDir()'s
     // walk-up branch requires config.json to exist (setupWorkdir() doesn't seed one, so
     // the root-cwd cases above rely on the fail-open branch instead — see file header).
-    fs.writeFileSync(hermit(dir, 'config.json'), '{}');
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ routines: [{ id: 'nested-routine', schedule: '0 9 * * *', skill: 'x:y' }] }));
     fs.mkdirSync(path.join(dir, 'app', 'sub'), { recursive: true });
     const r = await runScript('routines.ts', {
       args: ['precheck', 'nested-routine'],
       cwd: path.join(dir, 'app', 'sub'),
     });
     expect(r.exitCode).toBe(0);
-    expect(r.stdout.trim()).toBe('{"status":"proceed"}');
+    expect(r.stdout.trim()).toBe('{"status":"proceed","skill":"x:y"}');
     const rows = readMetricsRows(dir);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ routine_id: 'nested-routine', event: 'started' });
@@ -123,6 +123,13 @@ describe('routine-precheck', () => {
     expect(r.stdout.trim()).toBe('{"status":"skip","reason":"unknown_id"}');
     expect(readMetricsRows(dir)).toHaveLength(0);
     expect(readUnfinished(hermit(dir))).toEqual({});
+  }));
+
+  test('a readable config without a routines array skips as unknown_id', withDir(async (dir) => {
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ agent_name: 'x' }));
+    const r = await runScript('routines.ts', { args: ['precheck', 'old-report', 'monitor'], cwd: dir });
+    expect(r.stdout.trim()).toBe('{"status":"skip","reason":"unknown_id"}');
+    expect(readMetricsRows(dir)).toHaveLength(0);
   }));
 
   test('unreadable config.json → fail-open PROCEED without dispatch fields', withDir(async (dir) => {
