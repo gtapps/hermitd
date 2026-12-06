@@ -50,6 +50,15 @@ describe('eval case copies of live text', () => {
     expect(stale).toEqual([]);
   });
 
+  test('every copied clear note matches the line startup-context emits on clear', () => {
+    const source = fs.readFileSync(path.join(PLUGIN, 'scripts', 'startup-context.ts'), 'utf-8');
+    const note = source.match(/^const CLEARED_NOTE = '([^']+)';$/m)?.[1];
+    expect(note).toBeDefined();
+    const copies = CASES.filter(c => c.prompt.includes('---Context cleared---'));
+    expect(copies.length).toBeGreaterThan(0);
+    for (const c of copies) expect(c.prompt).toContain(`---Context cleared---\n${note}`);
+  });
+
   test('channel reminder and nudge in every channel case match the UserPromptSubmit pipeline', async () => {
     const routed = CASES.filter(c => c.prompt.includes('<channel '));
     expect(routed.length).toBeGreaterThan(0);

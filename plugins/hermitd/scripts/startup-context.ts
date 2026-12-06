@@ -566,6 +566,8 @@ function emitFullContext(source: string | null) {
   // -------------------------------------------------------
   // 6. Latest task record (priority 4, budget 1500).
   // -------------------------------------------------------
+  // After /clear the task card below is the nearest evidence of earlier work, so say where the rest is.
+  if (source === 'clear') emit('Context cleared', CLEARED_NOTE);
   if (totalChars < HARD_CAP) {
     try {
       const reports = readTaskReports(AGENT_DIR);
@@ -633,6 +635,9 @@ function persistScanRecord(source: string | null): void {
     fs.renameSync(tmp, scanPath);
   } catch {}
 }
+
+// The one line a clear adds. Eval cases copy it; tests/evals-drift.test.ts reads this literal to keep the copies current.
+const CLEARED_NOTE = 'Earlier turns are not in this context. A question about them, or about whether you did something, runs /hermitd:recall first, before any file search.';
 
 if (import.meta.main) {
   // main() must run exactly once. It runs when stdin reaches EOF (the normal hook
