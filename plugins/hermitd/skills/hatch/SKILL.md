@@ -574,7 +574,7 @@ Quick asks four core questions covering setup mode, deployment, chat and who the
 
 Only fires if `detected_hermits` from Step 1.5 is non-empty. Same prompt shape as Step 3 of the Advanced branch — uses the cached candidate list, does not re-glob. If multiple hermits detected, list all + Skip. If none, this turn is skipped entirely.
 
-If a hermit is selected: record the full entry from `detected_hermits` as `activated_hermit` (carries `plugin`, `id`, `marketplace_name`, `installPath`). Pass only its plugin slug in Step 5’s `hatch-config.ts` answers payload.
+If a hermit is selected: record the full entry from `detected_hermits` as `activated_hermit` (carries `plugin`, `id`, `marketplace_name`, `installPath`). Pass only its plugin slug in Step 5’s `hatch-config.ts` answers payload. On Skip, record no `activated_hermit`.
 
 ### Quick Turn 2 — Deployment + Chat batch
 
@@ -682,7 +682,10 @@ Report the file actually created and who sees it: "Created `CLAUDE.local.md` wit
 
 Applies on **both** Quick and Advanced paths and is the **last** action of the skill. After the report, build the pending set from `detected_hermits` (Step 1.5). A sibling is **pending** when a file exists at `<installPath>/skills/hatch/SKILL.md` and its `plugin` was **not** already present in `config.json._hermit_versions` when Step 1 read the config. An activated hermit is never stamped by core, so the generic rule covers it.
 
-For each pending sibling, print the block below with its `plugin` field substituted for `<slug>` — the bare plugin name, not `id`, which carries an `@marketplace` suffix. Repeat the complete block once per pending sibling. Do not invoke the Skill tool. If none are pending, stop after the report.
+Use each sibling's `plugin` field for `<slug>`: the bare plugin name, not `id`, which carries an `@marketplace` suffix. Do not invoke the Skill tool. If none are pending, stop after the report.
+
+- For each pending sibling other than `activated_hermit`, print one line saying it is installed but not set up yet and that `/<slug>:hatch` sets it up whenever they want it. Do not present it as a next step.
+- If `activated_hermit` is pending, print the block below last.
 
 ```markdown
 ## ▶ Next step — type this now
@@ -690,7 +693,7 @@ For each pending sibling, print the block below with its `plugin` field substitu
     /<slug>:hatch
 
 I can't run setup wizards for you (they're operator-run by design).
-After it finishes, that hermit's setup is complete; then type the next printed domain-hatch command, if any.
+After it finishes, that plugin's setup is complete.
 ```
 
-These blocks are terminal output. Print nothing after the final block.
+These lines and the block are terminal output. Print nothing after the last of them.

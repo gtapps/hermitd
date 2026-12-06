@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Hatch tells the operator to run only the domain hatch they picked at activation, and notes any other pending domain plugin as installed but not set up yet.
 - Upgrade and evolve verbs run from the loaded core when the project pins it.
 - Blocked and failed upgrade reasons appear in `upgrade-attempt summary --json` and `hermitd status --json`.
 - Upgrade notices use the maintainer payload accepted by the channel sender.
