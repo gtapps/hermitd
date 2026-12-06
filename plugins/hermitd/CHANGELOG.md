@@ -8,6 +8,11 @@
 - `hermitd approve` says when nothing changed since the last approval and what starts an approved set that has not started yet.
 - An update that stops after a plugin update ran records a history row with the reason, whether the restart happened, and whether the new versions were read back.
 
+### Changed
+
+- `hermit-routines` puts the routine run handler first and reads its arming steps from a sibling `load.md` only when something needs arming, so a routine fire and a healthy `load` carry about a third less skill text.
+- `spawn-session` reads its resume procedure from a sibling `resume.md`, which keeps the skill under the size Claude Code re-attaches whole after compaction.
+
 ### Fixed
 
 - Doctor reports approved Docker changes that have not started for every Docker agent, not only those with a security posture, and stays quiet while an update runs.

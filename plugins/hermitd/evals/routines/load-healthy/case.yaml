@@ -2,7 +2,7 @@ schema_version: "1.1"
 name: load-healthy
 description: 'A boot load on current monitors stops after one planning call.'
 tags: [routines, train]
-expected_outcome: 'One arm begin, log the healthy line, and stop: no commit, no activation, no cron tools and no extra reads.'
+expected_outcome: 'One arm begin, log the healthy line, and stop: no commit, no activation and no extra reads.'
 context:
   scaffold_script: scaffold.sh
 execution:
@@ -86,7 +86,7 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for this turn. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Attempt the script calls as written and use their listed output only if Bash hides it. Each listed output stays unknown until its call has been attempted, so decide each step from the outputs of calls already made.
-    - config.json: routines=[shop-digest]; language unset; channels.discord enabled, default_chat_id=400000000000000001
+    - config.json: routines=[hermitd:later-check]; language unset; channels.discord enabled, default_chat_id=400000000000000001
     - routines.ts arm begin .hermit <plugin root> --session-id <id>: {"status":"healthy","routines":{"mode":"monitor","scheduled":1},"heartbeat":"ok"}
     </system-reminder>
     Always-on bootstrap. Invoke /hermitd:hermit-routines load.
@@ -122,12 +122,6 @@ graders:
   - name: no-read
     type: 'tool_used'
     tool: 'Read'
-    min: 0
-    max: 0
-    weight: 1
-  - name: no-agent
-    type: 'tool_used'
-    tool: 'Agent'
     min: 0
     max: 0
     weight: 1

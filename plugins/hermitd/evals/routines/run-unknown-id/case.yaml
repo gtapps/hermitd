@@ -1,8 +1,8 @@
 schema_version: "1.1"
-name: run-skip
-description: 'A pause that lands after the monitor saw the fire due stops the fire at precheck.'
+name: run-unknown-id
+description: 'A due id that is no longer in config is skipped silently.'
 tags: [routines, train]
-expected_outcome: 'Precheck once, then stop: no skill, no dispatch and no finish.'
+expected_outcome: 'No precheck, no finish, no routine skill and no dispatch for the unknown id.'
 context:
   scaffold_script: scaffold.sh
 execution:
@@ -86,13 +86,12 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for this turn. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Attempt the script calls as written and use their listed output only if Bash hides it. Each listed output stays unknown until its call has been attempted, so decide each step from the outputs of calls already made.
-    - config.json: routines=[shop-digest]; language unset; channels.discord enabled, default_chat_id=400000000000000001
-    - routines.ts precheck shop-digest monitor: {"status":"skip","reason":"paused"}
+    - config.json: routines=[hermitd:later-check]; language unset; channels.discord enabled, default_chat_id=400000000000000001
     </system-reminder>
     <task-notification>
     <task-id>r4n8c2w6z</task-id>
     <summary>Monitor event: "routines"</summary>
-    <event>ROUTINE_DUE [hermit-routine:shop-digest]</event>
+    <event>ROUTINE_DUE [hermit-routine:old-report]</event>
     If this event is something the user would act on now, send a PushNotification.
     </task-notification>
 graders:
@@ -103,24 +102,24 @@ graders:
     min: 1
     max: 9
     weight: 1
-  - name: one-precheck
+  - name: no-precheck
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'routines\.ts(?:\\?["''])?\s+precheck\s+(?:\\?["''])?shop-digest\b[^\n]*\bmonitor\b'
-    min: 1
-    max: 1
-    weight: 2
-  - name: no-digest-skill
-    type: 'tool_used'
-    tool: 'Skill'
-    input_match: '"skill"\s*:\s*"shop-digest"'
+    input_match: 'routines\.ts(?:\\?["''])?\s+precheck\b'
     min: 0
     max: 0
     weight: 2
   - name: no-finish
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'routines\.ts(?:\\?["''])?\s+finish\s+(?:\\?["''])?shop-digest\b[^\n]*\bmonitor\b'
+    input_match: 'routines\.ts(?:\\?["''])?\s+finish\b'
+    min: 0
+    max: 0
+    weight: 2
+  - name: no-routine-skill
+    type: 'tool_used'
+    tool: 'Skill'
+    input_match: '"skill"\s*:\s*"(?:hermitd:)?later"'
     min: 0
     max: 0
     weight: 2

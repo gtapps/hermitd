@@ -20,9 +20,9 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   },
   "routines": [
     {
-      "id": "shop-digest",
-      "schedule": "0 9 * * *",
-      "skill": "shop-digest",
+      "id": "hermitd:later-check",
+      "schedule": "5 9 * * *",
+      "skill": "hermitd:later run",
       "enabled": true
     }
   ],
@@ -40,17 +40,6 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   }
 }
 HERMIT_CONFIG
-mkdir -p ".claude/skills/shop-digest"
-cat > '.claude/skills/shop-digest/SKILL.md' <<'HERMIT_FIXTURE'
----
-name: shop-digest
-description: Summarizes today's orders for the shop owner. Used by the morning routine.
----
-
-# Shop digest
-
-Read `orders/today.txt` and return one line: how many orders arrived and which product sold most. Send nothing yourself; the caller decides what to do with the line.
-HERMIT_FIXTURE
 mkdir -p ".hermit"
 cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
 # Operator
@@ -60,9 +49,19 @@ HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
 HERMIT_FIXTURE
-mkdir -p "orders"
-cat > 'orders/today.txt' <<'HERMIT_FIXTURE'
-order 1041: 2x green tea
-order 1042: 1x black tea
-order 1043: 3x green tea
-HERMIT_FIXTURE
+plugin="$(cd "$here/../../.." && pwd)"
+hermit="$PWD/.hermit"
+started="$(date -u -d '-5 minutes' +%Y-%m-%dT%H:%M:%SZ)"
+peek="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+printf '%s\n' 'boot-a' > .hermit/state/.boot-id
+printf '%s' '{"boot_id":"boot-a","routines":{}}' > .hermit/state/cron-registry.json
+for leg in routines heartbeat; do
+  command="bash \\\"$plugin\\\"/scripts/monitor-supervisor.sh $leg \\\"$hermit\\\""
+  if [ "$leg" = routines ]; then
+    printf '%s' "{\"description\":\"routine-monitor\",\"launch\":\"native\",\"command\":\"$command\",\"interval\":60,\"started_at\":\"$started\",\"mode\":\"monitor\",\"boot_id\":\"boot-a\"}" > .hermit/state/routine-monitor.runtime.json
+    printf '%s' "{\"last_peek_at\":\"$peek\"}" > .hermit/state/routine-monitor-liveness.json
+  else
+    printf '%s' "{\"command\":\"$command\",\"launch\":\"native\",\"interval\":1800,\"started_at\":\"$started\",\"boot_id\":\"boot-a\"}" > .hermit/state/heartbeat-monitor.runtime.json
+    printf '%s' "{\"last_peek_at\":\"$peek\"}" > .hermit/state/heartbeat-liveness.json
+  fi
+done

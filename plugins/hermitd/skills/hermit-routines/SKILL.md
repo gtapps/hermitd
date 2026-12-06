@@ -28,7 +28,10 @@ Beside this file in the skill's **Base directory**: `load.md` holds the arming s
 
 ### run &lt;ids&gt;
 
-The `ROUTINE_DUE` notification handler — invoked when the monitor emits `ROUTINE_DUE [hermit-routine:&lt;id&gt;] ...`. Parse the bracketed ids. For each, look up the routine in `config.routines` and execute per **Shared execution semantics** below with `<delivery>` = `monitor`. Ids no longer present in config are skipped silently.
+The `ROUTINE_DUE` notification handler — invoked when the monitor emits `ROUTINE_DUE [hermit-routine:&lt;id&gt;] ...`. Parse the bracketed ids, then for each id:
+
+1. Read its entry in `routines` from `.hermit/config.json` before anything else. The entry, never the id, names the `skill` and says whether `model`, `effort` or `reflect_after` is set. An id no longer present in config is skipped silently: no precheck, no finish.
+2. Execute per **Shared execution semantics** below with `<delivery>` = `monitor`. A set `model` means the dispatch in **Model-override substitution**, never an inline invoke.
 
 `run <ids>` also accepts `--retry <mark> --delivery <d>` from recovery. Pass both flags to `precheck` for the named routine, retaining the supplied delivery (`monitor` or `cron-create`). An eligible retry includes the cut-off run's `retry.already_sent` digest. Follow its continuation clause in both inline and model-override runs. A per-routine `retry_after_crash: false` opts out; otherwise recovery retries one interrupted occurrence within six hours. A forged or no-longer-eligible retry behaves as a plain manual run.
 

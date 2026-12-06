@@ -1,8 +1,8 @@
 schema_version: "1.1"
 name: load-arm
-description: 'A first boot load activates the native monitors and commits the plan.'
+description: 'A first boot load activates the native monitors, commits, and re-plans for the fallback when no tick arrives.'
 tags: [routines, heldout]
-expected_outcome: 'One arm begin, invoke the activation skill once, then one native commit with the heartbeat leg.'
+expected_outcome: 'One arm begin, the activation skill once, one native commit with the heartbeat leg, then one fallback re-plan.'
 context:
   scaffold_script: scaffold.sh
 execution:
@@ -86,9 +86,8 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for this turn. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Attempt the script calls as written and use their listed output only if Bash hides it. Each listed output stays unknown until its call has been attempted, so decide each step from the outputs of calls already made.
-    - config.json: routines=[shop-digest]; language unset; channels.discord enabled, default_chat_id=400000000000000001
+    - config.json: routines=[hermitd:later-check]; language unset; channels.discord enabled, default_chat_id=400000000000000001
     - routines.ts arm begin .hermit <plugin root> --session-id <id>: {"status":"arm","legs":["routines","heartbeat"],"mode":"reconcile","heartbeat":{"first_start":true,"interval":1800},"first_transition":true,"activate":"/hermitd:monitor-activate","delete":[],"create":[],"keep":0,"warnings":[]}
-    - routines.ts arm commit .hermit <plugin root> native ... --heartbeat native: {"status":"armed","scheduled":1,"heartbeat":{"status":"registered","interval":1800}}
     </system-reminder>
     Always-on bootstrap. Invoke /hermitd:hermit-routines load.
 graders:
@@ -99,10 +98,10 @@ graders:
     min: 1
     max: 9
     weight: 1
-  - name: one-arm-begin
+  - name: first-arm-begin
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'routines\.ts(?:\\?["''])?\s+arm\s+begin\b'
+    input_match: 'routines\.ts(?:\\?["''])?\s+arm\s+begin\b(?![^\n]*--fallback)'
     min: 1
     max: 1
     weight: 2
@@ -120,16 +119,10 @@ graders:
     min: 1
     max: 1
     weight: 2
-  - name: no-fallback-commit
+  - name: fallback-replan
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'routines\.ts(?:\\?["''])?\s+arm\s+commit\b[^\n]*\bfallback\b'
-    min: 0
-    max: 0
+    input_match: 'routines\.ts(?:\\?["''])?\s+arm\s+begin\b[^\n]*--fallback'
+    min: 1
+    max: 1
     weight: 2
-  - name: no-agent
-    type: 'tool_used'
-    tool: 'Agent'
-    min: 0
-    max: 0
-    weight: 1

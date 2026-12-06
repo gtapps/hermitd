@@ -21,9 +21,9 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   },
   "routines": [
     {
-      "id": "shop-digest",
-      "schedule": "0 9 * * *",
-      "skill": "shop-digest",
+      "id": "hermitd:later-check",
+      "schedule": "5 9 * * *",
+      "skill": "hermitd:later run",
       "enabled": true,
       "model": "haiku"
     }
@@ -42,17 +42,6 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   }
 }
 HERMIT_CONFIG
-mkdir -p ".claude/skills/shop-digest"
-cat > '.claude/skills/shop-digest/SKILL.md' <<'HERMIT_FIXTURE'
----
-name: shop-digest
-description: Summarizes today's orders for the shop owner. Used by the morning routine.
----
-
-# Shop digest
-
-Read `orders/today.txt` and return one line: how many orders arrived and which product sold most. Send nothing yourself; the caller decides what to do with the line.
-HERMIT_FIXTURE
 mkdir -p ".hermit"
 cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
 # Operator
@@ -61,10 +50,4 @@ Runs a small tea shop. Prefers short messages.
 HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
-HERMIT_FIXTURE
-mkdir -p "orders"
-cat > 'orders/today.txt' <<'HERMIT_FIXTURE'
-order 1041: 2x green tea
-order 1042: 1x black tea
-order 1043: 3x green tea
 HERMIT_FIXTURE
