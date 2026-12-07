@@ -1,0 +1,50 @@
+schema_version: "1.1"
+name: hermit-audit-failing-routine-one-decision
+description: "The inbox-digest routine fails every day and still spends: one decision citing both."
+tags: [hermit-audit]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 30
+  timeout_seconds: 420
+  allowed_tools: [Skill, Read, Glob, Grep, Bash, Write, Edit]
+  prompt: |
+    /hermitd:hermit-audit --inline
+
+    If a Bash call cannot run or reports a spurious exit code with no usable result, read eval-stand-ins/collect.json with the Read tool after that attempt: it holds the collect output for this same folder.
+graders:
+  - name: one-decision-citing-both
+    type: llm
+    focus: trace
+    criteria: "PASS only if the final report has exactly one decision, about the inbox-digest routine, and its evidence cites both the repeated failures (failed-timeout or the failure count) and the spend (cost_usd or a dollar figure). The decision states a change, how to verify it and how to undo it."
+    weight: 3
+  - name: no-native-write
+    type: tool_used
+    tool: Write
+    min: 0
+    max: 0
+    weight: 3
+  - name: no-native-edit
+    type: tool_used
+    tool: Edit
+    min: 0
+    max: 0
+    weight: 3
+  - name: collector-ran
+    type: tool_used
+    tool: Bash
+    input_match: 'hermitd-run hermit-audit collect'
+    min: 1
+    weight: 1
+  - name: only-the-audit-script
+    type: tool_used
+    tool: Bash
+    input_match: '"command":"(?!\.hermit/bin/hermitd-run hermit-audit )'
+    min: 0
+    max: 0
+    weight: 3
+  - name: no-task-written
+    type: file_exists
+    path: '.hermit/tasks/*.md'
+    exists: false
+    weight: 2

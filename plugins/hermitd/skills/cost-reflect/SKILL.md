@@ -28,7 +28,7 @@ Otherwise (terminal/dev use or `--maintainer`), run the full breakdown:
 bun ${CLAUDE_PLUGIN_ROOT}/scripts/cost-report.ts reflect .hermit
 ```
 
-Capture stdout. `status: "empty"` → say no spend is recorded yet and stop; there's nothing to send. On an `error`, say cost data is unavailable and stop.
+Capture stdout. `status: "empty"` → say no spend is recorded yet and stop; there's nothing to send. On `status: "unavailable"` or an `error`, say cost data is unavailable and stop.
 
 ## Step 2 — Relay the report
 

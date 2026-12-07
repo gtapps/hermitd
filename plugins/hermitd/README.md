@@ -309,7 +309,7 @@ You can run separate agents for different responsibilities, each with its own wo
 
 ## Maintenance
 
-- **Check the agent.** Run `hermitd status` for current work, `hermitd list` for other agents on the host, or `hermitd doctor` for health findings. Use `hermitd doctor --fix` to apply safe repairs. [Troubleshooting](docs/troubleshooting.md)
+- **Check the agent.** Run `hermitd status` for current work, `hermitd list` for other agents on the host, or `hermitd doctor` for health findings. Use `hermitd doctor --fix` to apply safe repairs. Run `hermitd audit` for a report of what to change, also over SSH. [Audit an agent](docs/always-on-ops.md#9-audit-an-agent) [Troubleshooting](docs/troubleshooting.md)
 - **Manage it from the host.** Start, stop, restart, or attach with the `hermitd` CLI. Use `hermitd agents` to open Claude Code’s agent view and `hermitd skills --help` to see how to manage learned skills. Run `hermitd --help` for the full command list. [Host operations](docs/always-on-ops.md)
 - **Renew sign-ins.** Use `/relogin` from your connected chat to renew the agent’s Claude sign-in. An admin reconnects tools and Claude connectors with `/mcp` in the agent’s terminal. The agent uses that account across chats and routines. [Login renewal](docs/always-on-ops.md#6-login-renewal)
 - **Back up its state.** Optional scheduled backups save knowledge, session reports, settings, and Claude Code memory to Git, with an optional private remote copy. Backups use no model tokens. [Backup guide](docs/backup.md)

@@ -211,6 +211,19 @@ function pendingFor(state: ReviewState, chat: string): Proposal[] {
 export function pendingCount(dir: string, chat: string): number {
   try { return pendingFor(readState(dir), chat).length; } catch { return 0; }
 }
+/** Unexpired pending proposal counts per chat, without their text. Writes nothing. */
+export function pendingSummary(dir: string): Json {
+  const state = readState(dir);
+  const chats = [...new Set(state.proposals.map(p => p.chat))].sort();
+  const out: Json[] = [];
+  for (const chat of chats) {
+    const pending = pendingFor(state, chat);
+    if (!pending.length) continue;
+    const oldest = pending.map(p => p.created_at).sort()[0];
+    out.push({ chat, pending: pending.length, oldest_created_at: oldest });
+  }
+  return { chats: out };
+}
 export async function get(dir: string, chat: string): Promise<Json> {
   const pending = pendingFor(readState(dir), chat);
   if (!pending.length) return { status: 'ok', proposals: [] };

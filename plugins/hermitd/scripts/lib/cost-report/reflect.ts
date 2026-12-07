@@ -42,17 +42,22 @@ function workOf(src: string): string {
   return 'conversations';
 }
 
-function parseLogEntries(costLog: string): Json[] {
+const UNAVAILABLE = { status: 'unavailable', reason: 'cost_log_unreadable' };
+
+// null when the log exists but cannot be read: a missing log is no spend, an
+// unreadable one is unknown spend.
+function parseLogEntries(costLog: string): Json[] | null {
+  let content: string;
   try {
-    const content = fs.readFileSync(costLog, 'utf-8').trim();
-    if (!content) return [];
-    return content.split('\n').reduce((acc: Json[], line) => {
-      try { acc.push(JSON.parse(line)); } catch {}
-      return acc;
-    }, []);
-  } catch {
-    return [];
+    content = fs.readFileSync(costLog, 'utf-8').trim();
+  } catch (e: any) {
+    return e?.code === 'ENOENT' ? [] : null;
   }
+  if (!content) return [];
+  return content.split('\n').reduce((acc: Json[], line) => {
+    try { acc.push(JSON.parse(line)); } catch {}
+    return acc;
+  }, []);
 }
 
 function pct(part: number, total: number): number {
@@ -109,6 +114,7 @@ function buildPlainData(stateDir: string, costLog: string): object {
   };
 
   const entries = parseLogEntries(costLog);
+  if (!entries) return UNAVAILABLE;
   const cutoffDate = todayYMD(timezone, new Date(Date.now() - PLAIN_LOOKBACK_DAYS * 86400000));
   const recent = entries.filter(e => {
     const d = entryDate(e);
@@ -165,6 +171,10 @@ function report(rawArgs: string[]) {
   const cutoffDate = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
 
   const entries = parseLogEntries(costLog);
+  if (!entries) {
+    printJson(UNAVAILABLE);
+    return;
+  }
 
   const window = entries.filter(e => {
     const d = (e.timestamp || '').slice(0, 10);

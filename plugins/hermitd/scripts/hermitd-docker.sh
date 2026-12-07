@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Docker management CLI for hermit containers.
 # Usage: hermitd-docker <command> [args...]
-# Commands: up, down, attach, agents, bash, login, setup-token, logs, restart [--build] [--fresh], update, doctor
+# Commands: up, down, attach, agents, bash, login, setup-token, logs, restart [--build] [--fresh], update, doctor, audit
 set -euo pipefail
 export BUN_OPTIONS="--config=/dev/null --no-env-file"
 
 SCRIPT_DIR="$PWD/.hermit/bin"
 CONFIG="$SCRIPT_DIR/../config.json"
-CMD="${1:?Usage: hermitd docker <up|down|attach|agents|bash|login|setup-token|logs|restart [--build] [--fresh]|update|doctor> [args...]}"
+CMD="${1:?Usage: hermitd docker <up|down|attach|agents|bash|login|setup-token|logs|restart [--build] [--fresh]|update|doctor|audit> [args...]}"
 shift
 
 if [ ! -f "$CONFIG" ]; then
@@ -375,6 +375,47 @@ case "$CMD" in
       exit 1
     fi
     ;;
+  # Internal: `hermitd audit` passes only path-free options; the paths are the container's.
+  audit)
+    DAYS=14; JSON=; MODEL=; EFFORT=; SETTINGS=
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --days) DAYS="${2:?}"; shift 2 ;;
+        --json) JSON=1; shift ;;
+        --model) MODEL="${2:?}"; shift 2 ;;
+        --effort) EFFORT="${2:?}"; shift 2 ;;
+        --settings) SETTINGS="${2:?}"; shift 2 ;;
+        *) echo 'Usage: hermitd-docker audit [--days N] [--json] [--model M] [--effort E] --settings JSON' >&2; exit 1 ;;
+      esac
+    done
+    [ -n "$SETTINGS" ] || { echo '[hermit] audit needs --settings.' >&2; exit 1; }
+    _require_running
+    install="${HERMIT_PLUGIN_ROOT:-$(_core_install)}"
+    if [ -z "$install" ]; then echo '[hermit] Could not find installed core.' >&2; exit 1; fi
+    cd "$PROJECT_DIR"
+    if ! _dc exec -T "$SERVICE" test -f "$install/skills/hermit-audit/SKILL.md"; then
+      echo '{"error":"core_predates_audit"}'
+      echo "[hermit] This agent's installed core predates hermitd audit. Run hermitd update first." >&2
+      exit 1
+    fi
+    PROMPT="/hermitd:hermit-audit --inline --days $DAYS"
+    [ -n "$JSON" ] && PROMPT="$PROMPT --json"
+    LINE=(claude -p "$PROMPT"
+      --restricted --plugin-dir "$install" --add-dir "$install/skills/hermit-audit"
+      --permission-mode dontAsk
+      --tools "Read,Grep,Glob,Bash"
+      --allowedTools "Bash(.hermit/bin/hermitd-run hermit-audit *)"
+      --strict-mcp-config --no-session-persistence
+      --settings "$SETTINGS"
+      --max-turns 40 --output-format json)
+    [ -n "$MODEL" ] && LINE+=(--model "$MODEL")
+    [ -n "$EFFORT" ] && LINE+=(--effort "$EFFORT")
+    if [ -n "$JSON" ]; then
+      SCHEMA="$(_dc exec -T "$SERVICE" cat "$install/skills/hermit-audit/report.schema.json")"
+      LINE+=(--json-schema "$SCHEMA")
+    fi
+    _dc exec -T -e HERMIT_PLUGIN_ROOT="$install" "$SERVICE" env -u HERMIT_RESIDENT -u HERMIT_MANAGED "${LINE[@]}"
+    ;;
   run|pause|skills|watchdog)
     if [ "$CMD" = watchdog ] && { [ "${1:-}" = install ] || [ "${1:-}" = uninstall ]; }; then
       echo "[hermit] The container runs its own watchdog." >&2
@@ -727,7 +768,7 @@ case "$CMD" in
     ;;
 
   *)
-    echo "Usage: hermitd docker <up|down|attach|agents|bash|login|setup-token|logs|restart [--build] [--fresh]|update|doctor> [args...]" >&2
+    echo "Usage: hermitd docker <up|down|attach|agents|bash|login|setup-token|logs|restart [--build] [--fresh]|update|doctor|audit> [args...]" >&2
     exit 1
     ;;
 esac
