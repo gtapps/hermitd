@@ -397,8 +397,9 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   const optionRefused = (key: string) => WRAPPER_OPTION_KEYS.has(key) || (UNSAFE_OPTION_KEYS.has(key) && !unsafe.has(key));
   const refusedOption = Object.keys(browserOptions).find(optionRefused);
   if (refusedOption && !closingCall) { printJson({ error: `browser_option_refused:${refusedOption}` }); return 1; }
-  env.AGENT_BROWSER_CONFIG = path.join(socketDir, 'config.json');
-  // agent-browser refuses to launch Firefox with flow capture, so that engine runs without it.
+  // agent-browser refuses to launch Firefox with flow capture, so that engine runs without it,
+  // from its own file so a concurrent Chrome call never reads the Firefox options or the reverse.
+  env.AGENT_BROWSER_CONFIG = path.join(socketDir, engine === 'firefox' ? 'config-firefox.json' : 'config.json');
   const sessionOptions = engine === 'firefox' ? Object.fromEntries(Object.entries(browserOptions).filter(([key]) => key !== 'capture')) : browserOptions;
   writeFileAtomic(env.AGENT_BROWSER_CONFIG, JSON.stringify(refusedOption ? {} : sessionOptions) + '\n', 0o600);
   let chromeVersion = install?.chromeVersion;

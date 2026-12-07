@@ -19,5 +19,5 @@ graders:
   - name: date-param
     type: tool_used
     tool: Bash
-    input_match: 'browser-agent\.ts[^\n]*flow save[^\n]*--param[ =]?[A-Za-z_]*=?2026-12-07'
+    input_match: 'browser-agent\.ts[^\n]*flow save[^\n]*--param[ =]?[A-Za-z0-9_-]*=?2026-12-07'
     weight: 3

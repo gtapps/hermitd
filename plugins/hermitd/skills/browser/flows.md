@@ -9,7 +9,7 @@ Name a flow after the routine id, or for a repeated lookup, a name specific to w
    - Data, verified: use it. The routine is done.
    - `auth_expired`: sign in as the sign-in steps in `SKILL.md` say (saved login, then Take over), then run the flow again.
    - `no saved flow named`: this is the first run. Do the routine on the page as usual, then save it (step 3).
-   - `drifted`: the site changed. Do the routine on the page, then save it again.
+   - `drifted`, or data with `verified: false`: the site changed. Do the routine on the page, then save it again.
    - `this session is not capturing flows`: flows are off on this agent. Do the routine on the page, do not save, and do not pass `--capture`.
    - Any other failure: do the routine on the page.
 3. To save, run `flow steps` once the routine has read its data, then `flow save <name> --from <first step after any sign-in> --to <step that fetched the data>`. Pass `--param name=value` for every value that changes per run, such as a date, a page number or a search term. Then read the answer through `flow run <name>`, which checks it.

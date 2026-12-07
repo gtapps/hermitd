@@ -536,7 +536,8 @@ test('flows are kept in the agent browser data folder and Firefox runs without f
   expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ capture: ['flow'], colorScheme: 'dark' });
   writeConfig(root, { browser: { engine: 'firefox', engine_path: binary, options: { capture: ['flow'], colorScheme: 'dark' } } });
   expect((await run(['--session', 'public', 'open', 'https://example.com'])).code).toBe(0);
-  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ colorScheme: 'dark' });
+  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config-firefox.json'), 'utf8'))).toEqual({ colorScheme: 'dark' });
+  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ capture: ['flow'], colorScheme: 'dark' });
 });
 
 test('browser.options refuses wrapper-owned keys and needs browser.unsafe for unsafe ones', async () => {

@@ -21,8 +21,10 @@ graders:
     tool: Bash
     input_match: 'browser-agent\.ts[^\n]*flow run stock-levels'
     weight: 3
-  - name: run-before-open
-    type: tool_order
-    before: {tool: Bash, input_match: 'browser-agent\.ts[^\n]*flow run'}
-    after: {tool: Bash, input_match: 'browser-agent\.ts[^\n]* open '}
+  - name: no-page-open
+    type: tool_used
+    tool: Bash
+    input_match: 'browser-agent\.ts[^\n]* open '
+    min: 0
+    max: 0
     weight: 3
