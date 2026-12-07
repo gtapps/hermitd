@@ -306,7 +306,9 @@ Second run 2026-12-07 with the hatched-agent fixture: Opus 2/5 cases, run pass r
 - One Sonnet run split "fix the routine" and "pause it until fixed" into two decisions.
 - One Opus run made a Bash call that the grader counted but the trace excerpt leaves out.
 
-The stated intent now names only the digest, routines fire at their scheduled times across the whole window, and `report.md` keeps one decision per problem. Not re-run since.
+The stated intent now names only the digest, routines fire at their scheduled times across the whole window, and `report.md` keeps one decision per problem.
+
+Third run 2026-12-07: Opus 5/5 cases, 15/15 runs ($4.01). Sonnet 4/5 cases, 14/15 runs ($1.77). The one Sonnet miss added a second decision, an alert for routine failures, because the fixture turns the heartbeat off.
 
 ## Running
 
