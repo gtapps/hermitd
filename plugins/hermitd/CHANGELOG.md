@@ -16,6 +16,9 @@
 ### Fixed
 
 - The Docker connector server starts again instead of restarting in a loop after upgrading to 1.4.52 or later.
+- Docker image builds fail when the Bun download fails.
+- `hermitd doctor` reports why a Docker agent's container is down, and `hermitd doctor --fix` rebuilds an image that is missing its runtime.
+- `hermitd start` reports startup failures for Docker agents and exits with an error.
 
 ## [1.4.53] - 2026-12-06
 

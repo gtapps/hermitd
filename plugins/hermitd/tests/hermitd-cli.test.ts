@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { approveProject } from '../scripts/lib/approval';
-import { current, listAttempts, readReceipt } from '../scripts/lib/upgrade-attempt';
+import { appendEvent, current, listAttempts, mint, readReceipt } from '../scripts/lib/upgrade-attempt';
 
 const roots: string[] = [];
 afterAll(() => { for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true }); });
@@ -61,10 +61,19 @@ if [ "$2" = list ]; then cat "$LIST"; else printf "update-host\\n" >> "$CALLS"; 
 `);
   const register = (projects = [p], runtimeHint = 'tmux') => write(path.join(root, 'plugins/data/hermitd-mp/instances.json'), JSON.stringify(projects.map(project_dir => ({ project_dir, name: path.basename(project_dir), agent_name: JSON.parse(fs.readFileSync(path.join(project_dir, '.hermit/config.json'), 'utf8')).agent_name, runtime_hint: runtimeHint, registered_at: new Date().toISOString() }))));
   register();
-  const run = async (args: string[], cwd = root, extra: Record<string, string> = {}, prompt?: { input?: string; timeoutMs: number }) => {
+  const run = async (args: string[], cwd = root, extra: Record<string, string> = {}, prompt?: { input?: string; timeoutMs: number }, tty = false) => {
     const code = `import { main } from ${JSON.stringify(cli)}; try { process.exitCode = await main(${JSON.stringify(args)}, ${JSON.stringify(cwd)}, ${JSON.stringify(core)}, ${prompt?.timeoutMs ?? 'undefined'}); } catch (e) { console.error(String(e)); process.exitCode = 1; }`;
-    const proc = Bun.spawn([process.execPath, '-e', code], {
-      cwd, env: { ...env, ...extra }, stdout: 'pipe', stderr: 'pipe',
+    const cmd = [process.execPath, '-e', code];
+    const options = { cwd, env: { ...env, ...extra } };
+    if (tty) {
+      const chunks: Buffer[] = [];
+      const proc = Bun.spawn(cmd, { ...options, terminal: { data: (_, chunk) => chunks.push(Buffer.from(chunk)) } });
+      const exitCode = await proc.exited;
+      proc.terminal?.close();
+      return { stdout: Buffer.concat(chunks).toString().replaceAll('\r\n', '\n'), stderr: '', exitCode };
+    }
+    const proc = Bun.spawn(cmd, {
+      ...options, stdout: 'pipe', stderr: 'pipe',
       ...(prompt ? { stdin: prompt.input === undefined ? 'pipe' : Buffer.from(prompt.input) } : {}),
     });
     const [stdout, stderr, exitCode] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
@@ -479,6 +488,11 @@ test('doctor watchdog failure and stopped tmux guidance', async () => {
   expect(r.stdout).toContain('watchdog-install: failed: exit 9');
   expect(f.calls()).not.toContain('queue|');
 });
+const downContainer = { id: 'container', status: 'fail', detail: 'Container is restarting (exit 127, 4 restarts)' };
+const badImage = {
+  id: 'image', status: 'fail', detail: 'bun: command not found', fix: 'rebuild', installed_version: '2.1.336',
+};
+
 test('doctor Docker transport and stopped guidance', async () => {
   const f = doctorFixture([gap]);
   write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
@@ -488,9 +502,93 @@ if [ "$2" = evolve ]; then echo '{"status":"queued","id":"q"}'; else cat doctor.
   const up = await f.run(['doctor', '--fix'], f.p, { DOCKER_LIVE: 'hermit' });
   expect(up.exitCode).toBe(0); expect(up.stdout).toContain('evolve: queued');
   expect(f.calls()).toContain('docker|doctor evolve 1.4.30');
+  write(f.report, JSON.stringify({ checks: [downContainer, badImage] }));
   const down = await f.run(['doctor'], f.p);
   expect(down.exitCode).toBe(1);
-  expect(down.stdout).toContain('start it with `hermitd start`, then rerun `hermitd doctor`');
+  expect(down.stdout).toContain('fail container: Container is restarting (exit 127, 4 restarts)');
+  expect(down.stdout).toContain('fail image: bun: command not found');
+  expect(f.calls()).not.toContain('docker|doctor rebuild');
+});
+
+function dockerDoctorFixture(image: object = badImage) {
+  const f = doctorFixture([downContainer, image]);
+  write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
+  write(path.join(f.core, 'scripts/hermitd-docker.sh'), `printf 'docker|%s\\n' "$*" >> "$CALLS"
+if [ "$2" = rebuild ]; then
+  [ -t 0 ] || exit 99
+  case "$REBUILD_RESULT" in
+    fail) exit 9 ;;
+    bad-report) printf 'bad json' > doctor.json ;;
+    *) printf '%s' '{"checks":[{"id":"runtime","status":"ok","detail":"ready"}]}' > doctor.json ;;
+  esac
+else
+  cat doctor.json
+fi
+`);
+  return f;
+}
+
+test.each([
+  ['applied', 0, 'All checks passed.'],
+  ['bad-report', 0, '1. warn recheck: malformed doctor output; rerun `hermitd doctor` once the agent has started'],
+  ['fail', 1, 'rebuild: failed: exit 9'],
+] as const)('doctor --fix Docker rebuild %s', async (result, code, message) => {
+  const f = dockerDoctorFixture();
+  const r = await f.run(['doctor', '--fix'], f.p, { REBUILD_RESULT: result }, undefined, true);
+  expect(r.exitCode).toBe(code);
+  expect(r.stdout).toContain(message);
+  expect(r.stdout).toContain("Rebuilding the agent's image (a few minutes)...");
+  expect(f.calls()).toContain('docker|doctor rebuild 2.1.336\n');
+  if (code === 0) {
+    expect(r.stdout).toContain('rebuild: applied; the container stayed up, the agent may still be starting');
+    expect(r.stdout).toContain('Fixed 1');
+    expect(r.stdout).not.toContain('fail container');
+    expect(r.stdout).not.toContain('fail image');
+  } else {
+    expect(r.stdout).toContain('Fixed 0');
+    expect(r.stdout).toContain('fail image: bun: command not found');
+  }
+});
+
+test('doctor --fix reports a healthy image without rebuilding it', async () => {
+  const f = dockerDoctorFixture({ id: 'image', status: 'ok', detail: 'bun 1.4.5; claude 2.1.336' });
+  const r = await f.run(['doctor', '--fix'], f.p);
+  expect(r.exitCode).toBe(1);
+  expect(r.stdout).toContain('ok image: bun 1.4.5; claude 2.1.336');
+  expect(r.stdout).toContain('Fixed 0');
+  expect(f.calls()).not.toContain('docker|doctor rebuild');
+});
+
+test.each([
+  ['a running update', true],
+  ['no terminal', false],
+] as const)('doctor --fix skips a Docker rebuild with %s', async (_, tty) => {
+  const f = dockerDoctorFixture();
+  const id = tty ? mint(path.join(f.p, '.hermit'), { source: 'update' }).attempt_id : undefined;
+  const r = await f.run(['doctor', '--fix'], f.p, id ? { HERMIT_UPGRADE_ATTEMPT: id } : {}, undefined, tty);
+  expect(r.exitCode).toBe(1);
+  expect(r.stdout).toContain(`rebuild: skipped: ${tty ? 'rebuild skipped during update' : 'rebuild needs a terminal'}`);
+  expect(r.stdout).toContain('Fixed 0');
+  expect(f.calls()).not.toContain('docker|doctor rebuild');
+});
+
+test.each(['finished', 'cancelled', 'stale', 'unknown'] as const)('doctor --fix rebuilds despite a leaked %s update attempt', async (kind) => {
+  const f = dockerDoctorFixture();
+  const dir = path.join(f.p, '.hermit');
+  let id = 'U-20261207T120000Z-abcd';
+  if (kind !== 'unknown') {
+    id = mint(dir, { source: 'update' }).attempt_id;
+    if (kind === 'cancelled') appendEvent(dir, id, 'cancelled', { reason: 'declined' });
+    else if (kind === 'stale') {
+      const file = path.join(dir, 'state', 'upgrade', 'attempts', id, 'attempt.json');
+      fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), updated_at: '2026-01-01T00:00:00.000Z' }));
+    }
+    else write(path.join(dir, 'state', 'update-history.jsonl'), JSON.stringify({ ts: 'x', attempt_id: id }) + '\n');
+  }
+  const r = await f.run(['doctor', '--fix'], f.p, { HERMIT_UPGRADE_ATTEMPT: id, HERMIT_UPGRADE_ACTOR: 'operator:terminal' }, undefined, true);
+  expect(r.exitCode).toBe(0);
+  expect(f.calls()).toContain('docker|doctor rebuild 2.1.336\n');
+  expect(r.stdout).toContain('Fixed 1');
 });
 test('doctor explains failed install lookup and rejects malformed checks and flags', async () => {
   const f = doctorFixture([gap]);

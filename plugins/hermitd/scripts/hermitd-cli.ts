@@ -13,7 +13,7 @@ import { printJson } from './lib/cli';
 import { inside } from './lib/credproxy';
 import { resolveProjection } from './lib/cc-compat';
 import { classifyPlugins, type PluginRow } from './lib/update-sequence';
-import { actorName, appendEvent, mint, parseActor } from './lib/upgrade-attempt';
+import { actorName, appendEvent, join, mint, parseActor } from './lib/upgrade-attempt';
 import { askTerminal, askWithTimeout, UPDATE_PROMPT_TIMEOUT_MS } from './lib/terminal-prompt';
 
 const coreRoot = path.resolve(import.meta.dir, '..');
@@ -201,13 +201,28 @@ async function updateProject(project: string, args: string[], docker: boolean, t
   return dockerScript(project, ['update', ...args.filter(arg => arg !== '-y' && arg !== '--yes'), '--yes'], fresh.installPath, env);
 }
 type DoctorCheck = { id: string; status: 'ok' | 'warn' | 'fail'; detail: string; fix?: string; installed_version?: string };
+/**
+ * An update passes its attempt id to the doctor --fix it runs, and the value can outlive the update
+ * in a terminal's environment. The update writes its history row after that doctor run, so an
+ * attempt with a row, a cancelled one, or an unknown id is not a running update. A stop before
+ * any plugin update leaves no row, so an attempt untouched for two hours is not running either;
+ * a running update's longest quiet stretch is its upgrade wait (30 + 15 minute caps).
+ */
+function updateRunning(project: string, id: string | undefined): boolean {
+  if (!id) return false;
+  const dir = path.join(project, '.hermit');
+  const attempt = join(dir, id);
+  if (!attempt || attempt.state === 'cancelled' || !(Date.now() - Date.parse(attempt.updated_at) <= 2 * 60 * 60_000)) return false;
+  let history = '';
+  try { history = fs.readFileSync(path.join(dir, 'state', 'update-history.jsonl'), 'utf8'); } catch {}
+  return !history.split('\n').some(line => {
+    try { return JSON.parse(line).attempt_id === id; } catch { return false; }
+  });
+}
+
 function doctorProject(project: string, args: string[], useDocker: boolean, up: boolean): number {
   const fix = args[0] === '--fix';
   if (args.length > (fix ? 1 : 0)) throw new Error(usage('doctor'));
-  if (useDocker && !up) {
-    console.log('start it with `hermitd start`, then rerun `hermitd doctor`');
-    return 1;
-  }
   let host: ReturnType<typeof hostInstall>;
   try { host = hostInstall(project); }
   catch (error) {
@@ -256,21 +271,43 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
             const code = wrapper(project, 'hermitd-watchdog', ['install']);
             outcomes.set(row.fix, code === 0 ? 'applied' : `failed: exit ${code}`);
           }
+        } else if (row.fix === 'rebuild') {
+          if (!useDocker) outcomes.set(row.fix, 'skipped: rebuild needs a Docker agent');
+          else if (updateRunning(project, process.env.HERMIT_UPGRADE_ATTEMPT)) outcomes.set(row.fix, 'skipped: rebuild skipped during update; run `hermitd doctor --fix`');
+          else if (!process.stdin.isTTY) outcomes.set(row.fix, 'skipped: rebuild needs a terminal; run `hermitd doctor --fix` on the host');
+          else {
+            console.log("Rebuilding the agent's image (a few minutes)...");
+            const code = dockerScript(project, ['doctor', 'rebuild', ...(row.installed_version ? [row.installed_version] : [])], host.installPath);
+            outcomes.set(row.fix, code === 0 ? 'applied' : `failed: exit ${code}`);
+          }
         } else outcomes.set(row.fix, 'skipped: unknown repair');
       } catch (error) { outcomes.set(row.fix, `failed: ${error instanceof Error ? error.message : error}`); }
     }
-    if ([...outcomes.values()].some(outcome => outcome === 'applied' || outcome === 'queued')) after = checks();
-    for (const [repair, outcome] of outcomes) {
-      const confirm = repair === 'watchdog-install' && outcome === 'applied'
-        && before.some(row => row.fix === repair && after.some(check => check.id === row.id && check.status !== 'ok'));
-      console.log(`${repair}: ${outcome}${confirm ? '; the next scheduled run (within 5 minutes) confirms it' : ''}`);
+    const rebuilt = outcomes.get('rebuild') === 'applied';
+    if ([...outcomes.values()].some(outcome => outcome === 'applied' || outcome === 'queued')) {
+      try { after = checks(); }
+      catch (error) {
+        if (!rebuilt) throw error;
+        after = [{ id: 'recheck', status: 'warn', detail: `${error instanceof Error ? error.message : error}; rerun \`hermitd doctor\` once the agent has started` }];
+      }
     }
-    const fixed = before.filter(row => row.fix && row.fix !== 'evolve' && row.status !== 'ok'
-      && after.some(check => check.id === row.id && check.status === 'ok')).length;
+    for (const [repair, outcome] of outcomes) {
+      let suffix = '';
+      if (repair === 'watchdog-install' && outcome === 'applied'
+        && before.some(row => row.fix === repair && after.some(check => check.id === row.id && check.status !== 'ok'))) {
+        suffix = '; the next scheduled run (within 5 minutes) confirms it';
+      } else if (repair === 'rebuild' && rebuilt) {
+        suffix = '; the container stayed up, the agent may still be starting';
+      }
+      console.log(`${repair}: ${outcome}${suffix}`);
+    }
+    const fixed = before.filter(row => row.fix && row.fix !== 'evolve' && row.fix !== 'rebuild' && row.status !== 'ok'
+      && after.some(check => check.id === row.id && check.status === 'ok')).length + Number(rebuilt);
     console.log(`Fixed ${fixed}`);
   }
   const remaining = after.filter(row => row.status !== 'ok');
-  remaining.forEach((row, i) => console.log(`${i + 1}. ${row.status} ${row.id}: ${row.detail}`));
+  const visible = after.filter(row => row.status !== 'ok' || (useDocker && row.id === 'image'));
+  visible.forEach((row, i) => console.log(`${i + 1}. ${row.status} ${row.id}: ${row.detail}`));
   if (!remaining.length) console.log('All checks passed.');
   else if (!remaining.some(row => row.status === 'fail')) console.log(`No failures; ${remaining.length} warning(s).`);
   if (!fix) {

@@ -115,6 +115,8 @@ describe('Dockerfile: Python retired, bun pinned', () => {
 
   test('Dockerfile: bun installed via native installer with BUN_VERSION pin', () => {
     expect(dockerfile).toContain('curl -fsSL https://bun.sh/install | bash -s "bun-v${BUN_VERSION}"');
+    expect(dockerfile).toContain('FROM ubuntu:26.04\nSHELL ["/bin/bash", "-o", "pipefail", "-c"]\n');
+    expect(dockerfile).toContain('RUN curl -fsSL https://bun.sh/install | bash -s "bun-v${BUN_VERSION}" && bun --version\n');
   });
 
   test('Dockerfile: BUN_VERSION build arg pinned to a concrete version', () => {
