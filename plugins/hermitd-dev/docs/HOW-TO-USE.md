@@ -4,7 +4,7 @@
 
 - [Claude Code](https://code.claude.com) v2.1.318+
 - [hermitd](https://github.com/gtapps/hermitd) core, installed and hatched; `/hermitd-dev:hatch` enforces the required version from `.claude-plugin/hermit-meta.json`
-- Node.js 24+ (for the `git-push-guard` hook at strict profile)
+- [Bun](https://bun.sh) (the Bun version hermitd core requires; it runs the hook scripts)
 
 ---
 

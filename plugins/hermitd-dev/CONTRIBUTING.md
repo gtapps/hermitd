@@ -6,11 +6,11 @@ Thanks for wanting to contribute! This plugin extends [hermitd](https://github.c
 
 These are non-negotiable. Read them before making any changes.
 
-- **No dependencies.** No `package.json`, no `node_modules`. Hook scripts use Node.js stdlib only.
-- **No build step.** Skills are plain markdown. Hooks are standalone `.js` scripts.
+- **No dependencies.** No `package.json`, no `node_modules`. Hook scripts use only runtime built-ins (`node:` modules under Bun).
+- **No build step.** Skills are plain markdown. Hooks are standalone `.ts` scripts that Bun runs directly.
 - **Hooks fail open.** A hook must never block Claude Code. Catch errors, `process.exit(0)`. Never exit non-zero on transient failures.
 - **Consume stdin.** Every hook must read stdin to completion even if unused, to avoid broken pipe errors from Claude Code.
-- **No test framework.** Tests are plain Node.js scripts. Don't add Jest, Vitest, or anything else.
+- **No test framework.** Tests are plain Bun scripts. Don't add Jest, Vitest, or anything else.
 - **Don't reinvent.** Before building something, check if Claude Code already has it natively (built-in skills, Explore subagent, Task API, etc.). If it does, delegate — don't build.
 - **Profile-gate hooks.** Safety hooks go at `strict` only. Quality hooks at `standard,strict`. Never block at `minimal`.
 - **`scripts/lib/` must be pure.** Helpers in `scripts/lib/` must be importable with no side effects — no top-level `process.exit`, no Monitor entrypoint behavior, no I/O at load time. Process entrypoints (scripts spawned by the Monitor or hooks.json) belong in `scripts/`.
@@ -30,7 +30,7 @@ Then run `/hermitd-dev:hatch` to activate. Edits to skills, hooks, and scripts t
 
 - [Claude Code](https://code.claude.com) v2.1.318+
 - [hermitd](https://github.com/gtapps/hermitd) core, installed in the target project; `/hermitd-dev:hatch` enforces the required version from `.claude-plugin/hermit-meta.json`
-- Node.js 24+
+- [Bun](https://bun.sh), the Bun version hermitd core requires
 
 ## Testing
 
