@@ -26,7 +26,7 @@
 
 ### Upgrade Instructions
 
-- Tell the operator that the agent now saves and reuses browser flows for routines that read the same page, and that `"capture": []` in `browser.options` turns this off.
+- Tell the operator that the agent now saves and reuses browser flows for routines that read the same page, and that `"capture": []` in `browser.options` turns this off. The agent's browser restarts once, keeping its sign-ins, the next time it is used after the upgrade.
 
 ## [1.4.53] - 2026-12-06
 
