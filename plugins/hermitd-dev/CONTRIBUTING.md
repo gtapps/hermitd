@@ -7,7 +7,7 @@ Thanks for wanting to contribute! This plugin extends [hermitd](https://github.c
 These are non-negotiable. Read them before making any changes.
 
 - **No dependencies.** No `package.json`, no `node_modules`. Hook scripts use only runtime built-ins (`node:` modules under Bun).
-- **No build step.** Skills are plain markdown. Hooks are standalone `.ts` scripts that Bun runs directly.
+- **No build step.** Skills are plain markdown. Hooks are `.ts` scripts that Bun runs directly.
 - **Hooks fail open.** A hook must never block Claude Code. Catch errors, `process.exit(0)`. Never exit non-zero on transient failures.
 - **Consume stdin.** Every hook must read stdin to completion even if unused, to avoid broken pipe errors from Claude Code.
 - **No test framework.** Tests are plain Bun scripts. Don't add Jest, Vitest, or anything else.
