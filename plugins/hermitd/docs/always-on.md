@@ -56,7 +56,7 @@ The wizard scans your project for dependencies, asks about auth, and generates f
 
 | File                          | Purpose                                               |
 | ----------------------------- | ----------------------------------------------------- |
-| `Dockerfile.hermit`           | Ubuntu 26.04, Node 24, Bun, Claude Code, managed browser unless disabled, project packages, host UID matching |
+| `Dockerfile.hermit`           | Ubuntu 26.04, Node 26, Bun, Claude Code, managed browser unless disabled, project packages, host UID matching |
 | `docker-entrypoint.hermit.sh` | Onboarding bypass, workspace trust seed, channel MCP enable, permission patch, channel symlinks, graceful SIGTERM handling, PID 1 keepalive |
 | `docker-compose.hermit.yml`   | Named volume, bind mounts, env vars, healthcheck, restart policy, kernel-enforced hardening (`no-new-privileges`, `cap_drop: ALL`, `pids_limit`) |
 | `.env`                        | Auth token (appended if file already exists)           |

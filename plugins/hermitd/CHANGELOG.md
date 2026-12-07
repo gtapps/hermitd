@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Docker images install Node.js 26 LTS instead of Node.js 24 on the next image rebuild.
+
 ## [1.4.53] - 2026-12-06
 
 ### Fixed
