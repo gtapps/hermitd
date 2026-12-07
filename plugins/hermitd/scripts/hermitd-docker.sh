@@ -568,10 +568,25 @@ case "$CMD" in
     ;;
 
   attach)
+    IGNORE_SIZE=""
+    for arg in "$@"; do
+      case "$arg" in
+        --ignore-size) IGNORE_SIZE=1 ;;
+        *) echo "Usage: hermitd attach [name] [--ignore-size]" >&2; exit 1 ;;
+      esac
+    done
     _require_running
+    # Docker keeps an exec's process running after its client disconnects, so a closed
+    # terminal would leave this tmux client attached. The reaper ends the client tagged
+    # with this attach's id once this script exits; other clients carry no such tag.
+    ATTACH_ID="$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+    CID="$(_agent_container_id)"
+    if [ -n "$CID" ]; then
+      bun "$HOST_SCRIPTS/lib/attach-reaper.ts" "$$" "$CID" "$ATTACH_ID" </dev/null >/dev/null 2>&1 || true
+    fi
     echo "[hermit] Attaching to tmux session: $TMUX_SESSION"
     echo "[hermit] Detach with: Ctrl+B then D"
-    cd "$PROJECT_DIR" && _dc exec "$SERVICE" tmux -u attach -t "$TMUX_SESSION"
+    cd "$PROJECT_DIR" && _dc exec -e "HERMIT_ATTACH_ID=$ATTACH_ID" "$SERVICE" tmux -u attach -t "$TMUX_SESSION" ${IGNORE_SIZE:+-f ignore-size}
     ;;
 
   agents)
