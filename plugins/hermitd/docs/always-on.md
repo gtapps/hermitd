@@ -265,7 +265,7 @@ Use `hermitd attach` to connect, `hermitd status --json` for one JSON document, 
 
 A tool that keeps a live view of each agent, such as one terminal pane per agent, uses two supported commands and never reads `.hermit/` files or Docker labels:
 
-- `hermitd list --json` finds agents. These row fields are stable: `name`, `project_dir`, `state`, `agent_name`, `runtime`, `transport`, `execution`, `working_on`, `open` and `waiting`. Changes are additive only: new fields and new values (for example of `transport` or `execution`) may appear, and listed fields keep their name, type and meaning. A row whose `state` is not `present` carries only `name`, `state`, `project_dir`, `transport` and `execution`. Other fields, and `hermitd status --json`, carry no such promise.
+- `hermitd list --json` finds agents. These row fields are stable: `name`, `project_dir`, `state`, `agent_name`, `runtime`, `transport`, `execution`, `working_on`, `open` and `waiting`. Changes are additive only: new fields and new values (for example of `transport` or `execution`) may appear, and listed fields keep their name, type and meaning. A row whose `state` is not `present` carries, of these, only `name`, `state`, `project_dir` and `transport`, plus `execution` unless `state` is `error`. Other fields, and `hermitd status --json`, carry no such promise.
 - `hermitd attach <name> --ignore-size` attaches read-write without resizing the window for other clients, so an operator attached from a real terminal keeps their size. It needs tmux 3.2 or newer where the session runs. On a Docker agent, the attach ends its own client inside the container about a second after the host side exits, even when the terminal is killed; other clients are untouched.
 
 ---
