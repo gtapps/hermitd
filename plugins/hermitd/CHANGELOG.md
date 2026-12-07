@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.4.54] - 2026-12-07
 
 ### Added
 
