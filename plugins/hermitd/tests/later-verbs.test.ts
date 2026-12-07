@@ -362,3 +362,22 @@ for (const scenario of ['chat', 'parent', 'both_fail', 'no_chat', 'no_send_path'
     } finally { server.stop(true); }
   }));
 }
+
+test('list --claim-prefix returns every matching row in any state, uncapped, without cmd or output', withDir(async dir => {
+  const file = path.join(dir, '.hermit/state/hypotheses.jsonl');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const row = (id: string, claim: string, state: string) => JSON.stringify({
+    id, claim, cmd: 'printf x', output: 'x', due: NOW, origin: 'operator', session: null, created_at: NOW, state,
+  });
+  const lines = [row('old-audit', 'audit:A-20260901-0800#1 fix held', 'held')];
+  for (let n = 0; n < 12; n++) lines.push(row(`other-${n}`, 'unrelated', 'held'));
+  lines.push(row('new-audit', 'audit:A-20260905-0800#2 check', 'pending'));
+  fs.writeFileSync(file, lines.join('\n') + '\n');
+  const before = fs.readFileSync(file, 'utf8');
+  const defaultRows = JSON.parse((await call(dir, 'list')).stdout).rows.map((r: any) => r.id);
+  expect(defaultRows).not.toContain('old-audit');
+  const filtered = JSON.parse((await call(dir, 'list', ['--claim-prefix', 'audit:'])).stdout).rows;
+  expect(filtered.map((r: any) => r.id)).toEqual(['old-audit', 'new-audit']);
+  for (const r of filtered) { expect(r).not.toHaveProperty('cmd'); expect(r).not.toHaveProperty('output'); }
+  expect(fs.readFileSync(file, 'utf8')).toBe(before);
+}));

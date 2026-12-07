@@ -173,6 +173,7 @@ if [[ " $* " == *" ps --status running "* ]]; then
       ;;
   esac
 fi
+if [[ "$*" == *" test -f "* ]] && [ -n "\${DOCKER_STUB_NO_AUDIT:-}" ]; then exit 1; fi
 case "$*" in
   *" build "*)
     if [ -n "\${DOCKER_STUB_BUILD_EXIT:-}" ]; then exit "$DOCKER_STUB_BUILD_EXIT"; fi ;;
@@ -192,6 +193,8 @@ case "$*" in
     printf 'bun: not found\\n' >&2; exit 127 ;;
   'run --rm --pull never --network none --entrypoint sh sha256:agent -c claude --version')
     printf '2.1.336 (Claude Code)\\n' ;;
+  *"report.schema.json"*) printf '{"type":"object"}' ;;
+  *" claude -p "*) printf '{"type":"result","subtype":"success","is_error":false,"result":"report"}\\n' ;;
   *"claude plugin list --json"*) printf '[{"id":"hermitd@mp","enabled":true,"scope":"user","installPath":"/installed/core"}]\\n' ;;
   *"doctor-check.ts"*) printf '{"checks":[{"id":"runtime","status":"ok","detail":"ready"}]}\\n' ;;
   *"harness-request"*) printf '{"status":"queued","id":"upgrade"}\\n' ;;
@@ -298,6 +301,60 @@ exit 0
       expect(calls.includes('resume=1')).toBe(!buildExit);
       if (mode === 'restarting') expect(r.stderr).toContain('Run: hermitd doctor');
     } finally { f.wd.cleanup(); }
+  });
+
+  const auditSettings = '{"disableAllHooks":true,"permissions":{"deny":["Read(.env*)"]}}';
+  const auditLine = (install: string, prompt: string, tail = '') =>
+    `exec -T -e HERMIT_PLUGIN_ROOT=${install} hermit env -u HERMIT_RESIDENT -u HERMIT_MANAGED claude -p ${prompt}`
+    + ` --restricted --plugin-dir ${install} --add-dir ${install}/skills/hermit-audit --permission-mode dontAsk`
+    + ` --tools Read,Grep,Glob,Bash --allowedTools Bash(.hermit/bin/hermitd-run hermit-audit *)`
+    + ` --strict-mcp-config --no-session-persistence --settings ${auditSettings} --max-turns 40 --output-format json${tail}`;
+  const runAudit = (f: ReturnType<typeof fixture>, args: string[], env: Record<string, string> = {}) => {
+    const { HERMIT_PLUGIN_ROOT: _, ...rest } = f.env;
+    return runBash(path.join(SCRIPTS_DIR, 'hermitd-docker.sh'), { args: ['audit', ...args, '--settings', auditSettings], cwd: f.proj, env: { ...rest, ...env } });
+  };
+
+  test('audit runs the read-only launch line in a running container from its installed core', async () => {
+    const f = fixture('running');
+    try {
+      const r = await runAudit(f, ['--days', '7']);
+      expect(r.exitCode).toBe(0);
+      expect(JSON.parse(r.stdout).result).toBe('report');
+      const calls = fs.readFileSync(f.callsFile, 'utf8');
+      expect(calls).toContain('exec -T hermit test -f /installed/core/skills/hermit-audit/SKILL.md');
+      expect(calls).toContain(auditLine('/installed/core', '/hermitd:hermit-audit --inline --days 7') + '\n');
+      expect(calls).not.toContain('report.schema.json');
+    } finally { f.wd.cleanup(); }
+  });
+
+  test('audit --json in a container adds the model, effort and schema read inside it, and honors HERMIT_PLUGIN_ROOT', async () => {
+    const f = fixture('running');
+    try {
+      const r = await runAudit(f, ['--json', '--model', 'haiku', '--effort', 'high'], { HERMIT_PLUGIN_ROOT: '/branch/core' });
+      expect(r.exitCode).toBe(0);
+      const calls = fs.readFileSync(f.callsFile, 'utf8');
+      expect(calls).toContain('exec -T hermit cat /branch/core/skills/hermit-audit/report.schema.json');
+      expect(calls).toContain(auditLine('/branch/core', '/hermitd:hermit-audit --inline --days 14 --json',
+        ' --model haiku --effort high --json-schema {"type":"object"}') + '\n');
+    } finally { f.wd.cleanup(); }
+  });
+
+  test('audit refuses a stopped container and an older core in the container', async () => {
+    const stopped = fixture('stopped');
+    try {
+      const r = await runAudit(stopped, []);
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain('hermitd start');
+      expect(fs.readFileSync(stopped.callsFile, 'utf8')).not.toContain('exec -T');
+    } finally { stopped.wd.cleanup(); }
+    const old = fixture('running');
+    try {
+      const r = await runAudit(old, [], { DOCKER_STUB_NO_AUDIT: '1' });
+      expect(r.exitCode).toBe(1);
+      expect(JSON.parse(r.stdout)).toEqual({ error: 'core_predates_audit' });
+      expect(r.stderr).toContain('hermitd update');
+      expect(fs.readFileSync(old.callsFile, 'utf8')).not.toContain('claude -p');
+    } finally { old.wd.cleanup(); }
   });
 
   test('running service reaches the configured tmux session', async () => {

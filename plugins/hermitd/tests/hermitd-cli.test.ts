@@ -49,6 +49,12 @@ if [ "$1" = exec ]; then cat "$LIST"; exit 0; fi
 if [ "$1" = ps ]; then printf "%s\\n" "$PROJECTS"; else printf "%s\\n" "$DOCKER_LIVE"; fi
 `);
   write(path.join(bin, 'claude'), `#!/bin/sh
+if [ "$1" = -p ]; then
+  for a in "$@"; do printf 'arg:%s\\n' "$a" >> "$CALLS"; done
+  printf 'env:%s|%s|%s|%s|%s\\n' "$PWD" "\${HERMIT_PLUGIN_ROOT-unset}" "\${CLAUDE_CONFIG_DIR-unset}" "\${HERMIT_RESIDENT-unset}" "\${DOTENV_MARK-unset}" >> "$CALLS"
+  [ -n "\${ENVELOPE:-}" ] && cat "$ENVELOPE"
+  exit "\${CLAUDE_EXIT:-0}"
+fi
 if [ "$1" = agents ]; then printf "claude|%s|%s|%s\\n" "$PWD" "$CLAUDE_CONFIG_DIR" "$*" >> "$CALLS"; exit "\${AGENTS_EXIT:-0}"; fi
 if [ "$1" = --setting-sources ]; then printf 'setup|%s|%s|%s\\n' "$PWD" "$BUN_OPTIONS" "$*" >> "$CALLS"; exit 0; fi
 if [ "$2" = list ]; then cat "$LIST"; else printf "update-host\\n" >> "$CALLS"; [ "\${UPDATE_EXIT:-0}" = 0 ] || exit "$UPDATE_EXIT"; cp "$FRESH_LIST" "$LIST"; fi
@@ -769,4 +775,115 @@ test('dry runs and updates without eligible host pins do not mint an attempt', a
   expect(result.exitCode).toBe(0);
   expect(result.stdout).toContain('Nothing to update');
   expect(current(dir)).toBeNull();
+});
+
+// hermitd audit: a fresh headless session that cannot write, launched from the installed core.
+const AUDIT_SCHEMA = '{"type":"object"}';
+function auditFixture() {
+  const f = fixture();
+  write(path.join(f.core, 'skills/hermit-audit/SKILL.md'), '---\nname: hermit-audit\n---\n');
+  write(path.join(f.core, 'skills/hermit-audit/report.schema.json'), AUDIT_SCHEMA);
+  write(path.join(f.p, '.claude/settings.json'), JSON.stringify({ permissions: { deny: ['Bash(rm *)', 'Read(secrets/**)'] } }));
+  write(path.join(f.p, '.claude/settings.local.json'), JSON.stringify({ permissions: { deny: ['WebFetch', 'Bash(rm *)'] } }));
+  write(path.join(f.p, '.env'), 'DOTENV_MARK=from-dotenv\n');
+  write(path.join(f.p, '.hermit/state/runtime.json'), JSON.stringify({ config_dir: path.join(f.root, 'agent-config') }));
+  const envelope = (body: object) => { const file = path.join(f.root, 'envelope.json'); write(file, JSON.stringify(body)); return file; };
+  const args = () => f.calls().split('\n').filter(l => l.startsWith('arg:')).map(l => l.slice(4));
+  const envLine = () => f.calls().split('\n').find(l => l.startsWith('env:'))?.slice(4);
+  return { ...f, envelope, args, envLine };
+}
+const auditSettings = JSON.stringify({ disableAllHooks: true, permissions: { deny: [
+  'Bash(rm *)', 'Read(secrets/**)', 'WebFetch',
+  'Read(.env*)', 'Read(.claude.local/**)', 'Grep(.env*)', 'Grep(.claude.local/**)', 'Glob(.env*)', 'Glob(.claude.local/**)',
+] } });
+const launchLine = (install: string, prompt: string, tail: string[] = []) => [
+  '-p', prompt,
+  '--restricted', '--plugin-dir', install, '--add-dir', path.join(install, 'skills/hermit-audit'),
+  '--permission-mode', 'dontAsk',
+  '--tools', 'Read,Grep,Glob,Bash',
+  '--allowedTools', 'Bash(.hermit/bin/hermitd-run hermit-audit *)',
+  '--strict-mcp-config', '--no-session-persistence',
+  '--settings', auditSettings,
+  '--max-turns', '40', '--output-format', 'json',
+  ...tail,
+];
+
+test('audit launches the exact read-only line for a host agent, without the project .env', async () => {
+  const f = auditFixture();
+  const env = { ENVELOPE: f.envelope({ type: 'result', subtype: 'success', is_error: false, result: 'Audit report text' }), HERMIT_RESIDENT: '1' };
+  const result = await f.run(['audit', 'demo'], f.root, env);
+  expect(result).toMatchObject({ exitCode: 0, stdout: 'Audit report text\n' });
+  expect(f.args()).toEqual(launchLine(f.core, '/hermitd:hermit-audit --inline --days 14'));
+  expect(f.envLine()).toBe(`${f.p}|${f.core}|${path.join(f.root, 'agent-config')}|unset|unset`);
+});
+
+test('audit adds --model, --effort and the schema only when given', async () => {
+  const f = auditFixture();
+  const env = { ENVELOPE: f.envelope({ type: 'result', subtype: 'success', is_error: false, structured_output: { verdict: 'ok' } }) };
+  const result = await f.run(['audit', 'demo', '--days', '7', '--json', '--model', 'opus', '--effort', 'high'], f.root, env);
+  expect(result).toMatchObject({ exitCode: 0 });
+  expect(JSON.parse(result.stdout)).toEqual({ verdict: 'ok' });
+  expect(f.args()).toEqual(launchLine(f.core, '/hermitd:hermit-audit --inline --days 7 --json',
+    ['--model', 'opus', '--effort', 'high', '--json-schema', AUDIT_SCHEMA]));
+});
+
+test('audit honors a HERMIT_PLUGIN_ROOT that names a core plugin root', async () => {
+  const f = auditFixture();
+  const branch = path.join(f.root, 'branch-core');
+  write(path.join(branch, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'hermitd' }));
+  write(path.join(branch, 'skills/hermit-audit/SKILL.md'), 'x');
+  const env = { ENVELOPE: f.envelope({ type: 'result', subtype: 'success', is_error: false, result: 'ok' }), HERMIT_PLUGIN_ROOT: branch };
+  expect((await f.run(['audit'], f.p, env)).exitCode).toBe(0);
+  expect(f.args()).toEqual(launchLine(branch, '/hermitd:hermit-audit --inline --days 14'));
+  expect(f.envLine()?.split('|')[1]).toBe(branch);
+});
+
+for (const [name, body, extra, token] of [
+  ['max turns', { type: 'result', subtype: 'error_max_turns', is_error: true }, { CLAUDE_EXIT: '1' }, 'audit_max_turns'],
+  ['is_error', { type: 'result', subtype: 'success', is_error: true, result: 'x' }, {}, 'audit_failed'],
+  ['non-zero exit', { type: 'result', subtype: 'success', is_error: false, result: 'x' }, { CLAUDE_EXIT: '2' }, 'audit_failed'],
+] as const) {
+  test(`audit fails without a report on ${name}`, async () => {
+    const f = auditFixture();
+    const result = await f.run(['audit', 'demo'], f.root, { ENVELOPE: f.envelope(body), ...extra });
+    expect(result.exitCode).toBe(1);
+    expect(JSON.parse(result.stdout)).toEqual({ error: token });
+  });
+}
+
+test('audit --json fails when structured_output is missing, and on an unparseable envelope', async () => {
+  const f = auditFixture();
+  const missing = await f.run(['audit', 'demo', '--json'], f.root, { ENVELOPE: f.envelope({ type: 'result', subtype: 'success', is_error: false, result: 'text' }) });
+  expect(missing.exitCode).toBe(1);
+  expect(JSON.parse(missing.stdout)).toEqual({ error: 'audit_no_structured_output' });
+  const garbled = path.join(f.root, 'garbled');
+  write(garbled, 'not json');
+  const bad = await f.run(['audit', 'demo'], f.root, { ENVELOPE: garbled });
+  expect(bad.exitCode).toBe(1);
+  expect(JSON.parse(bad.stdout)).toEqual({ error: 'audit_output_unparseable' });
+});
+
+test('audit refuses an older core and an unknown agent', async () => {
+  const f = auditFixture();
+  fs.rmSync(path.join(f.core, 'skills/hermit-audit'), { recursive: true });
+  const old = await f.run(['audit', 'demo'], f.root);
+  expect(old.exitCode).toBe(1);
+  expect(JSON.parse(old.stdout)).toEqual({ error: 'core_predates_audit' });
+  expect(old.stderr).toContain('hermitd update');
+  const unknown = await f.run(['audit', 'nobody'], f.root);
+  expect(unknown.exitCode).toBe(1);
+  expect(unknown.stderr).toContain('Unknown hermit: nobody');
+  expect(f.args()).toEqual([]);
+});
+
+test('audit hands a Docker agent path-free options and unwraps the envelope', async () => {
+  const f = auditFixture();
+  write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
+  write(path.join(f.core, 'scripts/hermitd-docker.sh'), `for a in "$@"; do printf 'docker-arg:%s\\n' "$a" >> "$CALLS"; done\ncat "$ENVELOPE"\n`);
+  const env = { ENVELOPE: f.envelope({ type: 'result', subtype: 'success', is_error: false, result: 'Docker report' }) };
+  const result = await f.run(['audit', 'demo', '--model', 'haiku'], f.root, env);
+  expect(result).toMatchObject({ exitCode: 0, stdout: 'Docker report\n' });
+  const dockerArgs = f.calls().split('\n').filter(l => l.startsWith('docker-arg:')).map(l => l.slice('docker-arg:'.length));
+  expect(dockerArgs).toEqual(['audit', '--days', '14', '--model', 'haiku', '--settings', auditSettings]);
+  expect(f.args()).toEqual([]);
 });

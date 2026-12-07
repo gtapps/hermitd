@@ -2,8 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- `/hermitd:hermit-audit`, typed by the maintainer, audits how the agent has been doing and lists the changes worth approving; it changes nothing.
+- `hermitd audit [name]` runs the same audit from the host in a fresh session that cannot write, with `--json`, `--model` and `--effort`.
+
 ### Changed
 
+- `cost-report.ts reflect` reports an unreadable cost log as unavailable instead of as no spend.
 - Generated `Dockerfile.hermit` installs Node.js 26 LTS instead of Node.js 24 on the next image rebuild.
 - `hermitd update` on a Docker agent with a user-scope core names the command that updates it.
 

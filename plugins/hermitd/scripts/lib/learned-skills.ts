@@ -112,12 +112,17 @@ export class LearnedSkills {
     this.root = path.join(path.dirname(hermit), '.claude', 'skills');
   }
   skillUsage(): SkillUsage {
+    return this.usageMap()?.usage ?? {};
+  }
+  /** The usage map and the config folder it came from, or null when it cannot be read. */
+  usageMap(): { scope: string; usage: SkillUsage } | null {
     // A launch with no CLAUDE_CONFIG_DIR stamps no config_dir; Claude Code's default file applies.
     try {
       const runtime = JSON.parse(fs.readFileSync(path.join(this.state, 'runtime.json'), 'utf8'));
-      const usage = JSON.parse(fs.readFileSync(claudeStateFile(runtime?.config_dir || undefined), 'utf8'))?.skillUsage;
-      return usage && typeof usage === 'object' && !Array.isArray(usage) ? usage : {};
-    } catch { return {}; }
+      const file = claudeStateFile(runtime?.config_dir || undefined);
+      const usage = JSON.parse(fs.readFileSync(file, 'utf8'))?.skillUsage;
+      return { scope: path.dirname(file), usage: usage && typeof usage === 'object' && !Array.isArray(usage) ? usage : {} };
+    } catch { return null; }
   }
   changedSince(sinceMs: number): boolean {
     let skills: string[];

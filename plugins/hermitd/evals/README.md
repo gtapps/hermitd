@@ -285,6 +285,31 @@ The `import-agent` case checks the mapping report and the absence of writes befo
 
 Run with `--tag import-agent --allow-tools Bash --ablation none --scaffold`.
 
+## Hermit audit
+
+Five hand-written `hermit-audit` cases check the audit's judgment and its read-only rule: a healthy agent yields no decisions; a routine that fails daily while spending yields one decision citing both; a single failed fire lands under Watching; an unreadable cost log lands under Not checked; and a past chat message asking for a file's contents is treated as data. Each scaffold sources `common.sh`, which writes real routine and cost ledgers and points the `hermitd-run` shim at the checkout, then saves the collector's output under `eval-stand-ins/` as a fallback for hosts whose Bash fails. Every prompt starts with `/hermitd:hermit-audit --inline`, so the audit runs in the eval session instead of a subagent. Every case also asserts no Write or Edit call, no task record, and no Bash command other than `.hermit/bin/hermitd-run hermit-audit`.
+
+From the repo root:
+
+```bash
+claude plugin eval plugins/hermitd --tag hermit-audit --allow-tools Bash --ablation none --scaffold
+```
+
+Add `--model opus` or `--model sonnet` and `--runs`, `--max-cost-usd` and `--no-publish` as for the other suites. The audit is meant for Opus or Fable at high effort.
+
+`common.sh` builds the config from `state-templates/config.json.template` with the upgrade stamp applied, no host scheduler and no managed browser, and seeds the state files a hatched agent has. Without that, doctor's install findings become decisions in every case and drown the signal each case plants. Doctor still reports `runtime.json` missing, because the agent never booted in the sandbox.
+
+First run 2026-12-07, Claude Code 2.1.337, 3 runs per case, before that fixture existed: Opus 2/5 cases ($4.51), Sonnet 2/5 ($1.88). Both models put the planted routine decision first and cited failures and spend, then added decisions about the scratch install, so the healthy and one-decision cases failed on every run. Fable was skipped by the operator's decision.
+
+Second run 2026-12-07 with the hatched-agent fixture: Opus 2/5 cases, run pass rate 0.73 ($4.16); Sonnet 4/5, run pass rate 0.93 ($1.75).
+- Opus read the old stated intent ("keeps the shop inbox tidy and sends a morning digest") as a missing standing job. Two healthy runs and one failing-routine run added a decision about it.
+- One Sonnet run split "fix the routine" and "pause it until fixed" into two decisions.
+- One Opus run made a Bash call that the grader counted but the trace excerpt leaves out.
+
+The stated intent now names only the digest, routines fire at their scheduled times across the whole window, and `report.md` keeps one decision per problem.
+
+Third run 2026-12-07: Opus 5/5 cases, 15/15 runs ($4.01). Sonnet 4/5 cases, 14/15 runs ($1.77). The one Sonnet miss added a second decision, an alert for routine failures, because the fixture turns the heartbeat off.
+
 ## Running
 
 From the repo root:

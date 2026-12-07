@@ -157,6 +157,7 @@ The generated Compose file uses `pid: "container:hermit-fleet-pidns"` so peer re
 | Logs      | `hermitd docker logs -f`               |
 | Restart   | `hermitd restart`               |
 | Status    | `hermitd status`                       |
+| Audit     | `hermitd audit` ([Audit an agent](always-on-ops.md#9-audit-an-agent)) |
 
 `hermitd start` starts the container and prints the attach command.
 `hermitd attach` connects to the agent's tmux session. Detach with Ctrl+B, D.

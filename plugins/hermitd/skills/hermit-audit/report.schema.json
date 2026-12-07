@@ -1,0 +1,110 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["run_id", "window", "where", "verdict", "applied", "follow_ups", "decisions", "watching", "working_well", "limits", "not_checked", "questions", "footprint"],
+  "properties": {
+    "run_id": { "type": "string" },
+    "window": {
+      "type": "object",
+      "required": ["days", "since", "as_of"],
+      "properties": {
+        "days": { "type": "integer" },
+        "since": { "type": "string" },
+        "as_of": { "type": "string" }
+      }
+    },
+    "where": {
+      "type": "object",
+      "required": ["session"],
+      "properties": {
+        "session": { "type": "string", "enum": ["agent_session", "separate_session"] },
+        "model": { "type": ["string", "null"] },
+        "effort": { "type": ["string", "null"] },
+        "sources_by_status": {
+          "type": "object",
+          "properties": {
+            "ok": { "type": "integer" },
+            "unavailable": { "type": "integer" },
+            "error": { "type": "integer" }
+          }
+        }
+      }
+    },
+    "verdict": { "type": "string" },
+    "applied": { "type": "array", "maxItems": 0 },
+    "follow_ups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["claim", "outcome"],
+        "properties": {
+          "claim": { "type": "string" },
+          "outcome": { "type": "string" }
+        }
+      }
+    },
+    "decisions": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": ["title", "layer", "evidence", "cost_today", "change", "approval", "verify", "undo", "confidence"],
+        "properties": {
+          "title": { "type": "string" },
+          "layer": { "type": "string", "enum": ["agent_config", "agent_knowledge", "operator_policy", "plugin", "model_or_harness", "process"] },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["key", "value"],
+              "properties": {
+                "key": { "type": "string" },
+                "value": {}
+              }
+            }
+          },
+          "cost_today": { "type": "string" },
+          "change": { "type": "string" },
+          "agent_instruction": { "type": ["string", "null"] },
+          "approval": { "type": "string" },
+          "verify": { "type": "string" },
+          "undo": { "type": "string" },
+          "confidence": {
+            "type": "object",
+            "required": ["level", "would_change_it"],
+            "properties": {
+              "level": { "type": "string", "enum": ["low", "medium", "high"] },
+              "would_change_it": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "watching": { "type": "array", "items": { "type": "string" } },
+    "working_well": { "type": "array", "maxItems": 3, "items": { "type": "string" } },
+    "limits": { "type": "array", "items": { "type": "string" } },
+    "not_checked": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["source", "status"],
+        "properties": {
+          "source": { "type": "string" },
+          "status": { "type": "string" }
+        }
+      }
+    },
+    "questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["to", "question"],
+        "properties": {
+          "to": { "type": "string", "enum": ["operator", "agent"] },
+          "question": { "type": "string" }
+        }
+      }
+    },
+    "footprint": { "type": "string" }
+  }
+}

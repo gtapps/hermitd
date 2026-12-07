@@ -52,3 +52,29 @@ test('skill status reports the newest matching use and null for unknown use', as
   const fallback = await runScript('skills.ts', { args: ['status', '--skill', 'sample'], cwd: dir, env: { AGENT_DIR: hermit, CLAUDE_CONFIG_DIR: configDir } });
   expect(JSON.parse(fallback.stdout).last_used_at).toBe(newest);
 });
+
+test('skills usage lists every learned skill and says when the usage map is unreadable', async () => {
+  const dir = freshDir(); const hermit = path.join(dir, '.hermit');
+  const state = path.join(hermit, 'state'); const configDir = path.join(dir, 'test-claude');
+  fs.mkdirSync(state, { recursive: true }); fs.mkdirSync(configDir);
+  fs.writeFileSync(path.join(state, 'runtime.json'), JSON.stringify({ config_dir: configDir }));
+  const lib = new LearnedSkills(hermit);
+  fs.mkdirSync(lib.skillDir('used'), { recursive: true });
+  lib.record('used', 'create'); lib.record('used', 'pin'); lib.record('idle', 'create');
+  const run = () => runScript('skills.ts', { args: ['usage'], cwd: dir, env: { AGENT_DIR: hermit } });
+  const ledgerBefore = fs.readFileSync(path.join(state, 'skill-ledger.jsonl'), 'utf8');
+
+  expect(JSON.parse((await run()).stdout)).toEqual({ status: 'unavailable', reason: 'usage_map_unreadable' });
+  fs.writeFileSync(path.join(configDir, '.claude.json'), '{');
+  expect(JSON.parse((await run()).stdout)).toEqual({ status: 'unavailable', reason: 'usage_map_unreadable' });
+
+  const used = '2026-03-04T05:06:07.000Z';
+  fs.writeFileSync(path.join(configDir, '.claude.json'), JSON.stringify({ skillUsage: { 'plugin:used': { lastUsedAt: used } } }));
+  const res = await run();
+  expect(res.exitCode).toBe(0);
+  expect(JSON.parse(res.stdout)).toEqual({ scope: configDir, skills: [
+    { name: 'used', pinned: true, active: true, last_used_at: used },
+    { name: 'idle', pinned: false, active: false, last_used_at: null },
+  ] });
+  expect(fs.readFileSync(path.join(state, 'skill-ledger.jsonl'), 'utf8')).toBe(ledgerBefore);
+});

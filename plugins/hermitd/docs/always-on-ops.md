@@ -321,3 +321,25 @@ Alongside `ExecStart=`, add `ExecStop=/home/your-username/my-project/.hermit/bin
 **Docker:** `restart: unless-stopped` handles it automatically — see [Always-On Setup](always-on.md). The entrypoint's SIGTERM trap ensures graceful session close on system shutdown.
 
 A manual `claude --resume` or a new Claude session launched from a shell opened through `hermitd-attach` is a guest. Guests ignore channel messages, including sessions that inherit the resident's environment. The verdict is taken at session start and never revisited, so a guest keeps leaving channel messages alone even after the resident stops. Recognising an environment-inheriting session needs the resident's `session_pid` stamp in `state/runtime.json`, and a session already running when the plugin update lands is only classified at its next start. Use `hermitd start --resume` to bring an old transcript back as the resident.
+
+---
+
+## 9. Audit an agent
+
+An audit reads the agent's own records (health checks, spend, routines, tasks, learning and what is set up) and returns a report: where the agent falls short, and at most five changes worth approving, each with its evidence, the exact change, how to verify it and how to undo it. The audit changes nothing; you decide and apply. There are two entry points to the same audit.
+
+**Inside the agent's session.** Type `/hermitd:hermit-audit` in the agent's terminal or the Claude app (chat cannot start it). A subagent with only Read, Grep, Glob and Bash collects the data and returns the report. Its footprint is an ordinary turn of that session: the turn's normal cost and usage accounting. That subagent runs under the session's permission mode and allow rules, and hooks fire; its read-only rule rests on its tool list and its instructions. The one command it runs, `.hermit/bin/hermitd-run hermit-audit`, is not in the sealed allow list, so depending on the permission mode you may be asked to approve it; a denied collect ends as a failed audit.
+
+**From outside, over SSH.** Run on the agent's host:
+
+```bash
+ssh <host> hermitd audit <name> [--days N] [--json] [--model <m>] [--effort <e>]
+```
+
+This starts a fresh headless Claude Code session with the same instructions that cannot write: four tools, one allowed script, no MCP servers, no hooks, no transcript, and the agent's deny rules plus denies for `.env*` and `.claude.local/**`. On a host agent the project's `.env` is not loaded. It writes nothing in the agent's folder and leaves the agent's chats untouched. The report goes to stdout, or one JSON document with `--json`; a failed audit prints `{"error":"<token>"}` and exits non-zero, and never an empty report. `hermitd run <name> hermit-audit collect .hermit` returns the model-free data on its own.
+
+Run the audit on Opus or Fable at high effort for specific, correct decisions. The model and effort are yours to choose with `--model` and `--effort`.
+
+The Docker path was checked on a real agent with a plugin copy inside the agent's folder. The host (non-Docker) path is covered by tests only.
+
+Both entry points may leave two SQLite side files, `channel-log.sqlite-shm` and `channel-log.sqlite-wal`, next to the chat log when the audit searches it.
