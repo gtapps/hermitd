@@ -295,7 +295,11 @@ From the repo root:
 claude plugin eval plugins/hermitd --tag hermit-audit --allow-tools Bash --ablation none --scaffold
 ```
 
-Add `--model opus` or `--model fable` and `--runs`, `--max-cost-usd` and `--no-publish` as for the other suites. The audit is meant for Opus or Fable at high effort.
+Add `--model opus` or `--model sonnet` and `--runs`, `--max-cost-usd` and `--no-publish` as for the other suites. The audit is meant for Opus or Fable at high effort.
+
+`common.sh` builds the config from `state-templates/config.json.template` with the upgrade stamp applied, no host scheduler and no managed browser, and seeds the state files a hatched agent has. Without that, doctor's install findings become decisions in every case and drown the signal each case plants. Doctor still reports `runtime.json` missing, because the agent never booted in the sandbox.
+
+First run 2026-12-07, Claude Code 2.1.337, 3 runs per case, before that fixture existed: Opus 2/5 cases ($4.51), Sonnet 2/5 ($1.88). Both models put the planted routine decision first and cited failures and spend, then added decisions about the scratch install, so the healthy and one-decision cases failed on every run. Fable was skipped by the operator's decision.
 
 ## Running
 

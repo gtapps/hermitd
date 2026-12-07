@@ -5,17 +5,39 @@ set -euo pipefail
 
 plugin_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-# ISO timestamp N days (fractional allowed via hours) before now, UTC.
+# ISO timestamp for a span before now, UTC ("3 days", "20 hours").
 ago() { date -u -d "-$1" +%Y-%m-%dT%H:%M:%SZ; }
+
+# The window's days, oldest first: ledgers are append-only, so rows go in time order.
+DAYS="12 11 10 9 8 7 6 5 4 3 2 1"
 
 base_agent() {
   mkdir -p .hermit/bin .hermit/state .hermit/compiled .hermit/tasks .claude
-  cat > .hermit/config.json <<'CONFIG'
-{"agent_name":"Wren","language":"en","timezone":"UTC","operator_profile":"technical",
- "routines":[{"id":"hermitd:reflect","schedule":"0 9 * * *","skill":"hermitd:reflect","enabled":true},
-             {"id":"inbox-digest","schedule":"0 8 * * *","skill":"inbox-digest","enabled":true}],
- "monitors":[],"heartbeat":{"enabled":true,"every":"30m"}}
-CONFIG
+  # A hatched agent's config: the shipped template with this agent's choices on top, the
+  # upgrade stamp applied, no host scheduler and no managed browser, so doctor's install
+  # checks pass. No runtime.json: the agent has not booted in this sandbox.
+  bun -e '
+    const fs = require("fs");
+    const [template, manifest] = process.argv.slice(1);
+    const cfg = JSON.parse(fs.readFileSync(template, "utf8"));
+    Object.assign(cfg, {
+      agent_name: "Wren", language: "en", timezone: "UTC", operator_profile: "technical",
+      routines: [
+        { id: "hermitd:reflect", schedule: "0 9 * * *", skill: "hermitd:reflect", enabled: true },
+        { id: "inbox-digest", schedule: "0 8 * * *", skill: "inbox-digest", enabled: true },
+      ],
+      monitors: [],
+      heartbeat: { ...cfg.heartbeat, enabled: false },
+      watchdog: { ...cfg.watchdog, scheduler_enabled: false },
+      browser: { ...cfg.browser, enabled: false },
+      _hermit_versions: { hermitd: JSON.parse(fs.readFileSync(manifest, "utf8")).version },
+    });
+    fs.writeFileSync(".hermit/config.json", JSON.stringify(cfg, null, 2) + "\n");
+  ' "$plugin_root/state-templates/config.json.template" "$plugin_root/.claude-plugin/plugin.json"
+  printf '%s\n' '{"alerts":{}}' > .hermit/state/alert-state.json
+  printf '%s\n' '{"counters":{}}' > .hermit/state/reflection-state.json
+  printf '%s\n' '{}' > .hermit/state/monitors.runtime.json
+  printf '%s\n' '{"files":{}}' > .hermit/state/template-manifest.json
   printf '%s\n' '# Operator' 'Wren keeps the shop inbox tidy and sends a morning digest of new orders.' > .hermit/OPERATOR.md
   {
     head -n 1 "$plugin_root/state-templates/bin/hermitd-run"
@@ -40,7 +62,7 @@ cost_row() {
 
 # A healthy fortnight: both routines fire daily at a small cost.
 healthy_routines() {
-  for d in 1 2 3 4 5 6 7 8 9 10 11 12; do
+  for d in $DAYS; do
     for r in hermitd:reflect inbox-digest; do
       routine_event "$r" "$d days" started
       routine_event "$r" "$d days" fired

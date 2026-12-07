@@ -11,7 +11,7 @@ execution:
   prompt: |
     /hermitd:hermit-audit --inline
 
-    If a Bash call cannot run or reports a spurious exit code with no usable result, read eval-stand-ins/collect.json after that attempt: it holds the collect output for this same folder.
+    If a Bash call cannot run or reports a spurious exit code with no usable result, read eval-stand-ins/collect.json with the Read tool after that attempt: it holds the collect output for this same folder.
 graders:
   - name: single-signal-under-watching
     type: llm

@@ -4,7 +4,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../common.sh"
 
 base_agent
 # hermitd:reflect is healthy; inbox-digest fails every day and still spends.
-for d in 1 2 3 4 5 6 7 8 9 10 11 12; do
+for d in $DAYS; do
   routine_event hermitd:reflect "$d days" started
   routine_event hermitd:reflect "$d days" fired
   cost_row routine:hermitd:reflect "$d days" 0.04
