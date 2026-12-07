@@ -9,6 +9,15 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 AGENT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 RUNTIME_FILE="$AGENT_DIR/state/runtime.json"
 
+# --ignore-size: this client never resizes the window for the other clients.
+IGNORE_SIZE=""
+for arg in "$@"; do
+  case "$arg" in
+    --ignore-size) IGNORE_SIZE=1 ;;
+    *) echo "Usage: hermitd attach [name] [--ignore-size]" >&2; exit 1 ;;
+  esac
+done
+
 if [ ! -f "$RUNTIME_FILE" ]; then
   echo "[hermit] No runtime found — run hermitd start first." >&2
   exit 1
@@ -27,7 +36,7 @@ IFS=$'\t' read -r RUNTIME_MODE TMUX_SESSION <<< "$FIELDS"
 
 case "$RUNTIME_MODE" in
   docker)
-    exec "$SCRIPT_DIR/hermitd-docker" attach
+    exec "$SCRIPT_DIR/hermitd-docker" attach ${IGNORE_SIZE:+--ignore-size}
     ;;
   tmux)
     if [ -z "$TMUX_SESSION" ]; then
@@ -38,7 +47,7 @@ case "$RUNTIME_MODE" in
       echo "[hermit] Session \"$TMUX_SESSION\" is not alive — run hermitd start to relaunch." >&2
       exit 1
     fi
-    exec tmux -u attach -t "$TMUX_SESSION"
+    exec tmux -u attach -t "$TMUX_SESSION" ${IGNORE_SIZE:+-f ignore-size}
     ;;
   interactive)
     echo "[hermit] Hermit is running in foreground (interactive mode) — nothing to attach to." >&2

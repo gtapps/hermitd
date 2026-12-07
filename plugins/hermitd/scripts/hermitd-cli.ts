@@ -70,7 +70,7 @@ const VERBS = ['status', 'start', 'stop', 'restart', 'attach', 'agents', 'update
 const USAGE = 'Usage: hermitd list|status|start|stop|restart|attach|agents|update|doctor|prune|docker|pause|watchdog|skills|run|credproxy|connector|approve|setup|mcp|audit [name] [args]';
 const VERB_USAGE: Record<string, string> = {
   list: 'hermitd list [--json]', status: 'hermitd status [name] [--json]', prune: 'hermitd prune [name]',
-  start: 'hermitd start [name] [--resume] [--build]', restart: 'hermitd restart [name] [--fresh] [--build]',
+  start: 'hermitd start [name] [--resume] [--build]', attach: 'hermitd attach [name] [--ignore-size]', restart: 'hermitd restart [name] [--fresh] [--build]',
   update: 'hermitd update [name] [--actor kind:id] [--dry-run] [--yes] [--no-cc-update] [--plugins-only | --cc-only]', doctor: 'hermitd doctor [name] [--fix]', setup: 'hermitd setup [skill]',
   mcp: 'hermitd mcp serve [--roots <dir,dir>]', approve: 'hermitd approve [name]', audit: 'hermitd audit [name] [--days N] [--json] [--model <m>] [--effort <e>]', run: 'hermitd run [name] <script> [args]',
 };
