@@ -189,7 +189,7 @@ async function updateProject(project: string, args: string[], docker: boolean, t
       return approval;
     }
   }
-  if (host.scope === 'user') console.error(`[hermit] Skipping shared user-scope host update: ${host.id}`);
+  if (host.scope === 'user') console.error(`[hermit] Skipping shared user-scope host update: run \`claude plugin update ${host.id} --scope user\`, then \`hermitd update\`.`);
   else {
     const code = execute('claude', ['plugin', 'update', host.id, '--scope', host.scope], project, env);
     if (code !== 0) {

@@ -16,7 +16,6 @@
  * into the store and runs the copy.
  */
 
-import { writeFileAtomic } from './lib/md-write';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -1217,7 +1216,8 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
       let result: object;
       try { result = applyAdmin(JSON.parse(fs.readFileSync(file, 'utf8'))); } catch { result = { status: 'refused', reason: 'unreadable_request' }; }
       const out = path.join(adminDir, name.replace('.request.json', '.result.json'));
-      writeFileAtomic(out, JSON.stringify(result), 0o600, { temporary: `${out}.tmp` });
+      fs.writeFileSync(`${out}.tmp`, JSON.stringify(result), { mode: 0o600 });
+      fs.renameSync(`${out}.tmp`, out);
       fs.rmSync(file, { force: true });
     }
   }

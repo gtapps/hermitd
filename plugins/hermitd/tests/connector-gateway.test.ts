@@ -1190,3 +1190,9 @@ describe('events', () => {
     expect(rows(env, 'SELECT * FROM subscriptions')).toEqual([]);
   });
 });
+
+test('the server imports only Bun built-ins, because the store runs a lone copy of it', async () => {
+  const source = (await Bun.file(path.join(import.meta.dir, '../scripts/connector-gateway.ts')).text()).replace(/^#!.*\n/, '');
+  const imports = new Bun.Transpiler({ loader: 'ts' }).scanImports(source).map(i => i.path);
+  expect(imports.filter(p => !p.startsWith('node:') && !p.startsWith('bun:'))).toEqual([]);
+});
