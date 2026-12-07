@@ -108,4 +108,36 @@ jobs:
             server.stop();
           }
           BROWSER_SMOKE
+          bun - <<'FLOW_SMOKE'
+          const page = '<title>Hermit flow CI</title><button id="b" onclick="fetch(\'/api/items\').then(r => r.json()).then(d => document.body.append(d.items.length))">Load</button>';
+          const server = Bun.serve({
+            port: 0,
+            hostname: '127.0.0.1',
+            fetch: req => new URL(req.url).pathname === '/api/items'
+              ? Response.json({ items: [{ id: 1 }, { id: 2 }] })
+              : new Response(page, { headers: { 'content-type': 'text/html' } }),
+          });
+          const fs = await import('node:fs');
+          const agent = '/tmp/ci-agent/.hermit';
+          fs.mkdirSync(`${agent}/state`, { recursive: true });
+          const run = async (args: string[]) => {
+            const child = Bun.spawn(['agent-browser', '--session', 'ciflow', ...args], { stdout: 'pipe', stderr: 'pipe', env: { ...process.env, AGENT_DIR: agent } });
+            const output = (await new Response(child.stdout).text()) + (await new Response(child.stderr).text());
+            console.log(output);
+            return { code: await child.exited, output };
+          };
+          try {
+            for (const [capture, expected] of [[['flow'], "Saved flow 'ci'"], [[], 'not capturing flows']] as const) {
+              fs.writeFileSync(`${agent}/config.json`, JSON.stringify({ browser: { options: { capture } } }));
+              for (const args of [['open', server.url.href], ['click', '#b'], ['wait', '800']]) {
+                if ((await run(args)).code !== 0) throw new Error(`Browser command failed: ${args[0]}`);
+              }
+              const saved = await run(['flow', 'save', 'ci']);
+              await run(['close']);
+              if (!saved.output.includes(expected)) throw new Error(`flow save with capture ${JSON.stringify(capture)} did not report: ${expected}`);
+            }
+          } finally {
+            server.stop();
+          }
+          FLOW_SMOKE
           BROWSER_CHECK

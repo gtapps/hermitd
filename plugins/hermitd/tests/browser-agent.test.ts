@@ -523,6 +523,22 @@ test('every inherited AGENT_BROWSER_ variable is stripped and only browser.optio
   expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ proxy: 'http://p:1', idleTimeout: '10m', colorScheme: 'dark' });
 });
 
+test('flows are kept in the agent browser data folder and Firefox runs without flow capture', async () => {
+  const { dir, root, socket, binary, run } = fixture();
+  const flows = path.join(root, 'browser-data', 'flows');
+  writeConfig(root, { browser: { options: { capture: ['flow'], colorScheme: 'dark' } } });
+  const anonymous = await run(['--session', 'public', 'snapshot'], { AGENT_BROWSER_FLOWS_DIR: '/elsewhere' });
+  expect(anonymous.data.env.AGENT_BROWSER_FLOWS_DIR).toBe(flows);
+  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ capture: ['flow'], colorScheme: 'dark' });
+  browserLease('claim', 'task', dir);
+  const persistent = await run(['--task', 'task', 'snapshot']);
+  expect(persistent.data.env.AGENT_BROWSER_FLOWS_DIR).toBe(flows);
+  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ capture: ['flow'], colorScheme: 'dark' });
+  writeConfig(root, { browser: { engine: 'firefox', engine_path: binary, options: { capture: ['flow'], colorScheme: 'dark' } } });
+  expect((await run(['--session', 'public', 'open', 'https://example.com'])).code).toBe(0);
+  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ colorScheme: 'dark' });
+});
+
 test('browser.options refuses wrapper-owned keys and needs browser.unsafe for unsafe ones', async () => {
   for (const key of ['actionPolicy', 'profile', 'headed', 'cdp', 'args', 'engine', 'executablePath']) {
     const { root, run, calls } = fixture();

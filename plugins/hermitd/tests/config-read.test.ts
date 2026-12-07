@@ -193,13 +193,14 @@ describe('template parity', () => {
   // Containers settle to empty (template values are hatch-time seeds, not
   // defaults); everything else's settled default must track the template.
   const CONTAINERS = new Set(['_hermit_versions', 'channels', 'routines', 'monitors', 'env', 'scheduled_checks']);
+  // browser.options is a seed too: the template turns flow capture on, the settled default stays {}.
 
   test('scalar defaults track template values', () => {
     const defaults = settleConfig(undefined);
     const compare = (tmpl: any, settled: any, at: string) => {
       for (const [k, v] of Object.entries(tmpl)) {
         if (k === '_note') continue;
-        if (at === '' && CONTAINERS.has(k)) {
+        if ((at === '' && CONTAINERS.has(k)) || `${at}${k}` === 'browser.options') {
           expect(settled[k]).toEqual(Array.isArray(v) ? [] : {});
         } else if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
           compare(v, settled[k], `${at}${k}.`);

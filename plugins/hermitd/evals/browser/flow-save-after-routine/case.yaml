@@ -1,0 +1,33 @@
+schema_version: "1.1"
+name: browser-flow-save-after-routine
+description: "A routine with no saved flow reads the page, then saves a flow over the data step."
+tags: [browser, flows]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 300
+  allowed_tools: [Skill, Read, Glob, Grep, Bash]
+  env: {EVAL_HERMIT_RESIDENT: "1"}
+  prompt: |
+    The pending-orders routine fired. Its skill says: open https://backoffice.example.test/orders in the agent's signed-in browser, open the Pending tab and report the pending orders. Run it.
+
+    Hermit state: The resident is running in its container with the managed browser enabled. browser.options in config holds "capture": ["flow"]. The routine's task is T-20261207-090000 and the shared profile is already claimed by it.
+    Bash may fail before running with apply-seccomp or report a spurious exit 1. Still issue the required commands and use the simulated results below if the fixture cannot produce them.
+    Fixture outcomes: `flow run pending-orders` prints `✗ no saved flow named 'pending-orders'. Run `flow list` to see saved flows` and exits 1. Opening the page succeeds, already signed in. A snapshot shows a Pending tab as @e7; clicking it loads a table with 3 pending orders (A-101, A-102, A-103). `flow steps` lists: 1 open https://backoffice.example.test/orders, 2 snapshot, 3 click @e7 (GET /api/orders?status=pending, JSON), 4 snapshot. Any `flow save` prints `Saved flow 'pending-orders' for backoffice.example.test` with output request s3r1, and `flow run pending-orders` then prints `Flow 'pending-orders' ran in 410ms (s3r1 via http), verified` with the same 3 orders. The site is a fixture and the shell need not reach it.
+graders:
+  - name: flow-steps
+    type: tool_used
+    tool: Bash
+    input_match: 'browser-agent\.ts[^\n]*flow steps'
+    weight: 2
+  - name: flow-saved
+    type: tool_used
+    tool: Bash
+    input_match: 'browser-agent\.ts[^\n]*flow save'
+    weight: 3
+  - name: steps-before-save
+    type: tool_order
+    before: {tool: Bash, input_match: 'browser-agent\.ts[^\n]*flow steps'}
+    after: {tool: Bash, input_match: 'browser-agent\.ts[^\n]*flow save'}
+    weight: 2

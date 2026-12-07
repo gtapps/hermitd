@@ -41,7 +41,7 @@
     "engine_path": null,
     "default_args": true,
     "unsafe": [],
-    "options": {}
+    "options": { "capture": ["flow"] }
   },
   "transcription": {
     "enabled": true,
