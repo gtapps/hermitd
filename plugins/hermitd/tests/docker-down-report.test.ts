@@ -73,7 +73,7 @@ test('a timed-out probe removes its named container and still warns', async () =
   const { checks: [, image], calls } = await run('timeout');
   expect(image).toEqual({ id: 'image', status: 'warn', detail: expect.stringContaining('timed out after 20 seconds') });
   const name = calls.find(line => line.startsWith('run --rm --name '))?.split(' ')[3] ?? '';
-  expect(name).toMatch(/^hermitd-probe-\d+-1$/);
+  expect(name).toMatch(/^hermitd-probe-[0-9a-f-]{36}$/);
   expect(calls).toContain(`rm -f ${name}`);
 }, 25_000);
 

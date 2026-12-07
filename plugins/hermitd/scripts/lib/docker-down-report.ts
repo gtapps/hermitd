@@ -43,10 +43,9 @@ function imageCheck(cid: string): DoctorCheck {
     const image = inspect(cid, '{{.Image}}');
     if (!image) return { id, status: 'warn', detail: 'No image ID found for the container' };
 
-    let probes = 0;
     const probe = (command: string) => {
       // The timeout kills only the docker client, so a hung probe's container is removed by name.
-      const name = `hermitd-probe-${process.pid}-${++probes}`;
+      const name = `hermitd-probe-${crypto.randomUUID()}`;
       let result;
       try {
         result = docker(['run', '--rm', '--name', name, '--pull', 'never', '--network', 'none', '--entrypoint', 'sh', image, '-c', command]);

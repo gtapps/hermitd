@@ -204,13 +204,15 @@ type DoctorCheck = { id: string; status: 'ok' | 'warn' | 'fail'; detail: string;
 /**
  * An update passes its attempt id to the doctor --fix it runs, and the value can outlive the update
  * in a terminal's environment. The update writes its history row after that doctor run, so an
- * attempt with a row, a cancelled one, or an unknown id is not a running update.
+ * attempt with a row, a cancelled one, or an unknown id is not a running update. A stop before
+ * any plugin update leaves no row, so an attempt untouched for two hours is not running either;
+ * a running update's longest quiet stretch is its upgrade wait (30 + 15 minute caps).
  */
 function updateRunning(project: string, id: string | undefined): boolean {
   if (!id) return false;
   const dir = path.join(project, '.hermit');
   const attempt = join(dir, id);
-  if (!attempt || attempt.state === 'cancelled') return false;
+  if (!attempt || attempt.state === 'cancelled' || !(Date.now() - Date.parse(attempt.updated_at) <= 2 * 60 * 60_000)) return false;
   let history = '';
   try { history = fs.readFileSync(path.join(dir, 'state', 'update-history.jsonl'), 'utf8'); } catch {}
   return !history.split('\n').some(line => {

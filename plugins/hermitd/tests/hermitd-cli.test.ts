@@ -572,13 +572,17 @@ test.each([
   expect(f.calls()).not.toContain('docker|doctor rebuild');
 });
 
-test.each(['finished', 'cancelled', 'unknown'] as const)('doctor --fix rebuilds despite a leaked %s update attempt', async (kind) => {
+test.each(['finished', 'cancelled', 'stale', 'unknown'] as const)('doctor --fix rebuilds despite a leaked %s update attempt', async (kind) => {
   const f = dockerDoctorFixture();
   const dir = path.join(f.p, '.hermit');
   let id = 'U-20261207T120000Z-abcd';
   if (kind !== 'unknown') {
     id = mint(dir, { source: 'update' }).attempt_id;
     if (kind === 'cancelled') appendEvent(dir, id, 'cancelled', { reason: 'declined' });
+    else if (kind === 'stale') {
+      const file = path.join(dir, 'state', 'upgrade', 'attempts', id, 'attempt.json');
+      fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), updated_at: '2026-01-01T00:00:00.000Z' }));
+    }
     else write(path.join(dir, 'state', 'update-history.jsonl'), JSON.stringify({ ts: 'x', attempt_id: id }) + '\n');
   }
   const r = await f.run(['doctor', '--fix'], f.p, { HERMIT_UPGRADE_ATTEMPT: id, HERMIT_UPGRADE_ACTOR: 'operator:terminal' }, undefined, true);
