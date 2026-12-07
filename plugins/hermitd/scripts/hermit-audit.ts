@@ -78,7 +78,9 @@ function memoryStats(dir: string): Json {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const full = path.join(d, e.name);
       if (e.isDirectory()) { walk(full); continue; }
-      const st = fs.statSync(full);
+      let st: fs.Stats;
+      try { st = fs.statSync(full); } catch { continue; }
+      if (!st.isFile()) continue;
       files++;
       bytes += st.size;
       if (st.mtimeMs > newest) newest = st.mtimeMs;
@@ -205,7 +207,7 @@ function sourcesSummary(stateDir: string, memory: Source | undefined): Json {
     cost_log: { present: fs.existsSync(costLog), readable },
     doctor_report_ts: doctorTs,
     chat_log: { present: dbExists(stateDir) },
-    memory_dir: { present: memory?.status === 'ok' },
+    ...(memory ? { memory_dir: { present: memory.status === 'ok' } } : {}),
   };
 }
 
@@ -239,6 +241,16 @@ function dropResultBodies(work: Record<string, Source>): void {
   }
 }
 
+// The overview lists only the checks that are not ok, so a failing check is never cut by
+// the row limit; `ok_count` counts the rest.
+function keepFlaggedChecks(health: Record<string, Source>): void {
+  const checks = health.checks?.data?.checks;
+  if (health.checks?.status === 'ok' && Array.isArray(checks)) {
+    const flagged = checks.filter((c: Json) => c?.status !== 'ok');
+    health.checks.data = { ...health.checks.data, checks: flagged, ok_count: checks.length - flagged.length };
+  }
+}
+
 function utcStamp(date: Date): string {
   const iso = date.toISOString();
   return `A-${iso.slice(0, 10).replaceAll('-', '')}-${iso.slice(11, 13)}${iso.slice(14, 16)}`;
@@ -251,7 +263,7 @@ async function collect(stateDir: string, args: string[]): Promise<void> {
     const arg = args.shift();
     if (arg === '--days') {
       days = Number(args.shift());
-      if (!Number.isInteger(days) || days < 1) exitError('invalid_days');
+      if (!Number.isInteger(days) || days < 1 || days > 365) exitError('invalid_days');
     } else if (arg === '--section') {
       const name = args.shift() as Section;
       if (!SECTIONS.includes(name)) exitError('invalid_section');
@@ -274,6 +286,7 @@ async function collect(stateDir: string, args: string[]): Promise<void> {
     return;
   }
   dropResultBodies(sections.work);
+  keepFlaggedChecks(sections.health);
   printJson(bounded({ ...head, sources, ...sections }, 8, 400));
 }
 

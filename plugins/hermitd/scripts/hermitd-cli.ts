@@ -318,7 +318,7 @@ function auditOptions(args: string[]): AuditOptions {
     if (arg === '--json') options.json = true;
     else if (arg === '--days') {
       options.days = Number(value());
-      if (!Number.isInteger(options.days) || options.days < 1) throw new Error(usage('audit'));
+      if (!Number.isInteger(options.days) || options.days < 1 || options.days > 365) throw new Error(usage('audit'));
     } else if (arg === '--model') options.model = value();
     else if (arg === '--effort') options.effort = value();
     else throw new Error(usage('audit'));
@@ -373,7 +373,12 @@ function auditProject(project: string, args: string[], root: string): number {
     const dockerArgs = ['audit', '--days', String(options.days), ...(options.json ? ['--json'] : []),
       ...(options.model ? ['--model', options.model] : []), ...(options.effort ? ['--effort', options.effort] : []),
       '--settings', settings];
-    const result = spawnSync('bash', [path.join(auditInstall(project), 'scripts/hermitd-docker.sh'), ...dockerArgs], { ...capture, env: process.env });
+    // The script runs on the host from this CLI's own core, never from a caller-named root the
+    // container can write. HERMIT_PLUGIN_ROOT reaches the container only when the shared mount
+    // makes it a path there too.
+    const env = { ...process.env };
+    if (env.HERMIT_PLUGIN_ROOT && !inside(path.resolve(env.HERMIT_PLUGIN_ROOT), project)) delete env.HERMIT_PLUGIN_ROOT;
+    const result = spawnSync('bash', [path.join(root, 'scripts/hermitd-docker.sh'), ...dockerArgs], { ...capture, env });
     return auditOutput(result, options.json);
   }
   const install = auditInstall(project);
@@ -383,7 +388,8 @@ function auditProject(project: string, args: string[], root: string): number {
     return 1;
   }
   const schema = options.json ? fs.readFileSync(path.join(install, 'skills/hermit-audit/report.schema.json'), 'utf8') : undefined;
-  const env: Record<string, string | undefined> = { ...process.env, HERMIT_PLUGIN_ROOT: install };
+  // BUN_OPTIONS keeps the collector's bun from loading the project's .env and bunfig.toml.
+  const env: Record<string, string | undefined> = { ...process.env, HERMIT_PLUGIN_ROOT: install, BUN_OPTIONS: bunIsolation };
   delete env.HERMIT_RESIDENT;
   delete env.HERMIT_MANAGED;
   const configDir = readRuntime(project).config_dir;
