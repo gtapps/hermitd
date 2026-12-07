@@ -417,7 +417,7 @@ _up_and_verify() {
   _crash_check "$cid" "$baseline"
   _warn_if_entrypoint_stale
   echo ""
-  echo "Container is up. To attach to the hermit's tmux session:"
+  echo "Container is up. To attach to the agent's tmux session:"
   echo ""
   echo "  hermitd attach"
   echo ""
@@ -459,6 +459,8 @@ case "$CMD" in
         build_args+=(--build-arg "CLAUDE_CODE_VERSION=$2")
       fi
       _dc "${build_args[@]}" "$SERVICE"
+      # The approval above may have changed the netguard rules baked into its image.
+      _build_netguard_cached
       export HERMIT_RESUME=1
       _up_and_verify --no-build
     else
