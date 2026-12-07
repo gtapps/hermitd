@@ -261,6 +261,13 @@ myproject  docker   up         idle       10   1     0        Add input validati
 
 Use `hermitd attach` to connect, `hermitd status --json` for one JSON document, and `hermitd list` for all registered or discovered agents. A running sidecar without the `hermit` service reports transport `down`; a failed Docker inspection reports `unknown`. The JSON also carries `docker_inputs`, the Docker inputs as the last host lifecycle command left them: `approval_required`, `approved_not_deployed`, `deployed`, or null on a host agent or before any approval. `deployed` means the approved file set started, not that the image was rebuilt; read it with `transport`. `evolve_stamp` is the core version that hatch or the last upgrade recorded, not proof that an upgrade finished.
 
+### For terminal tools
+
+A tool that keeps a live view of each agent, such as one terminal pane per agent, uses two supported commands and never reads `.hermit/` files or Docker labels:
+
+- `hermitd list --json` finds agents. These row fields are stable: `name`, `project_dir`, `state`, `agent_name`, `runtime`, `transport`, `execution`, `working_on`, `open` and `waiting`. Changes are additive only: new fields and new values (for example of `transport` or `execution`) may appear, and listed fields keep their name, type and meaning. A row whose `state` is not `present` carries only `name`, `state`, `project_dir`, `transport` and `execution`. Other fields, and `hermitd status --json`, carry no such promise.
+- `hermitd attach <name> --ignore-size` attaches read-write without resizing the window for other clients, so an operator attached from a real terminal keeps their size. It needs tmux 3.2 or newer where the session runs. On a Docker agent, the attach ends its own client inside the container about a second after the host side exits, even when the terminal is killed; other clients are untouched.
+
 ---
 
 ## Graceful Shutdown

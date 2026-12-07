@@ -6,6 +6,7 @@
 
 - `/hermitd:hermit-audit`, typed by the maintainer, audits how the agent has been doing and lists the changes worth approving; it changes nothing.
 - `hermitd audit [name]` runs the same audit from the host in a fresh session that cannot write, with `--json`, `--model` and `--effort`.
+- `hermitd attach --ignore-size` attaches without resizing the window for other clients, for terminal tools that keep a viewer pane per agent.
 
 ### Changed
 
@@ -15,6 +16,7 @@
 
 ### Fixed
 
+- Closing a terminal attached to a Docker agent no longer leaves its tmux client running inside the container.
 - The Docker connector server starts again instead of restarting in a loop after upgrading to 1.4.52 or later.
 - Docker image builds fail when the Bun download fails.
 - `hermitd doctor` reports why a Docker agent's container is down, and `hermitd doctor --fix` rebuilds an image that is missing its runtime.

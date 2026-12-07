@@ -3,7 +3,9 @@
 Read-mostly adapter so an orchestrator (OpenClaw, another hermit, a script) can
 discover, observe, and wake hermits on this box without reading
 `.hermit/` internals. Those files stay internal. This MCP server is
-the only supported integration point.
+the supported integration point for orchestrators. Terminal tools that keep a
+live view of each agent use `hermitd list --json` and `hermitd attach <name>
+--ignore-size` instead; see [For terminal tools](always-on.md#for-terminal-tools).
 
 v1 is stable and additive-only: new tools or fields may appear; existing field
 names, types, and semantics will not change meaning.

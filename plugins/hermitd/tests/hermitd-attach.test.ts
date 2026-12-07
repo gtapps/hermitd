@@ -21,9 +21,20 @@ describe('hermitd-attach host tmux', () => {
       write(path.join(stubDir, 'tmux'), `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "${callsFile}"\nexit 0\n`);
       fs.chmodSync(path.join(stubDir, 'tmux'), 0o755);
 
-      const r = await runBash(dest, { cwd: proj, env: { PATH: `${stubDir}:${process.env.PATH}` } });
+      const env = { PATH: `${stubDir}:${process.env.PATH}` };
+      const r = await runBash(dest, { cwd: proj, env });
       expect(r.exitCode).toBe(0);
       expect(fs.readFileSync(callsFile, 'utf8').split('\n')).toContain('-u attach -t hermit-demo');
+
+      const flagged = await runBash(dest, { cwd: proj, args: ['--ignore-size'], env });
+      expect(flagged.exitCode).toBe(0);
+      expect(fs.readFileSync(callsFile, 'utf8').split('\n')).toContain('-u attach -t hermit-demo -f ignore-size');
+
+      const before = fs.readFileSync(callsFile, 'utf8');
+      const unknown = await runBash(dest, { cwd: proj, args: ['--read-only'], env });
+      expect(unknown.exitCode).toBe(1);
+      expect(unknown.stderr).toContain('Usage: hermitd attach [name] [--ignore-size]');
+      expect(fs.readFileSync(callsFile, 'utf8')).toBe(before);
     } finally {
       wd.cleanup();
     }
