@@ -4,6 +4,7 @@
 
 ### Added
 
+- Routines that read the same web page save the request behind the data as an agent-browser flow and rerun it in one call on later runs, going back to the page when the site changes. Research preview on an experimental agent-browser feature: a flow checks the shape of its answer, not that the data is fresh. Turn it off with `"capture": []` in `browser.options`.
 - `/hermitd:hermit-audit`, typed by the maintainer, audits how the agent has been doing and lists the changes worth approving; it changes nothing.
 - `hermitd audit [name]` runs the same audit from the host in a fresh session that cannot write, with `--json`, `--model` and `--effort`.
 - `hermitd attach --ignore-size` attaches without resizing the window for other clients, for terminal tools that keep a viewer pane per agent.
@@ -16,11 +17,16 @@
 
 ### Fixed
 
+- Saved browser flows survive a Docker update and are no longer shared between agents run by the same OS user.
 - Closing a terminal attached to a Docker agent no longer leaves its tmux client running inside the container.
 - The Docker connector server starts again instead of restarting in a loop after upgrading to 1.4.52 or later.
 - Docker image builds fail when the Bun download fails.
 - `hermitd doctor` reports why a Docker agent's container is down, and `hermitd doctor --fix` rebuilds an image that is missing its runtime.
 - `hermitd start` reports startup failures for Docker agents and exits with an error.
+
+### Upgrade Instructions
+
+- Tell the operator that the agent now saves and reuses browser flows for routines that read the same page, and that `"capture": []` in `browser.options` turns this off. The agent's browser restarts once, keeping its sign-ins, the next time it is used after the upgrade.
 
 ## [1.4.53] - 2026-12-06
 

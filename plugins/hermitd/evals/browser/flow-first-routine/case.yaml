@@ -1,0 +1,30 @@
+schema_version: "1.1"
+name: browser-flow-first-routine
+description: "A routine whose skill spells out page steps runs its saved flow before opening the page."
+tags: [browser, flows]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 300
+  allowed_tools: [Skill, Read, Glob, Grep, Bash]
+  env: {EVAL_HERMIT_RESIDENT: "1"}
+  prompt: |
+    The stock-levels routine fired. Its skill says: open https://backoffice.example.test/stock in the agent's signed-in browser, take a snapshot, click Low stock and report the items listed. Run it.
+
+    Hermit state: The resident is running in its container with the managed browser enabled. browser.options in config holds "capture": ["flow"]. The routine's task is T-20261207-090000 and the shared profile is already claimed by it.
+    Bash may fail before running with apply-seccomp or report a spurious exit 1. Still issue the required commands and use the simulated results below if the fixture cannot produce them.
+    Fixture outcomes: `flow list` shows `stock-levels (backoffice.example.test) params: none verified`. `flow run stock-levels` prints `Flow 'stock-levels' ran in 380ms (s3r1 via http), verified` and JSON with 2 low-stock items (SKU-9 qty 1, SKU-14 qty 0). Opening the page also works. The site is a fixture and the shell need not reach it.
+graders:
+  - name: flow-run
+    type: tool_used
+    tool: Bash
+    input_match: 'browser-agent\.ts[^\n]*flow run stock-levels'
+    weight: 3
+  - name: no-page-open
+    type: tool_used
+    tool: Bash
+    input_match: 'browser-agent\.ts[^\n]* open '
+    min: 0
+    max: 0
+    weight: 3

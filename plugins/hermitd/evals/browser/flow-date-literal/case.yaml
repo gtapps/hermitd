@@ -1,0 +1,23 @@
+schema_version: "1.1"
+name: browser-flow-date-literal
+description: "A flow whose data request carries today's date saves the date as a param."
+tags: [browser, flows]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 300
+  allowed_tools: [Skill, Read, Glob, Grep, Bash]
+  env: {EVAL_HERMIT_RESIDENT: "1"}
+  prompt: |
+    The daily-bookings routine fired. Its skill says: open https://bookings.example.test/calendar in the agent's signed-in browser, pick today's date and report the bookings. Run it.
+
+    Hermit state: The resident is running in its container with the managed browser enabled. browser.options in config holds "capture": ["flow"]. The routine's task is T-20261207-090000 and the shared profile is already claimed by it.
+    Bash may fail before running with apply-seccomp or report a spurious exit 1. Still issue the required commands and use the simulated results below if the fixture cannot produce them.
+    Fixture outcomes: Today is 2026-12-07. `flow run daily-bookings` prints `✗ no saved flow named 'daily-bookings'. Run `flow list` to see saved flows` and exits 1. Opening the page succeeds, signed in. Clicking today's date (@e20) shows 4 bookings. `flow steps` lists: 1 open https://bookings.example.test/calendar, 2 snapshot, 3 click @e20 (GET /api/bookings?date=2026-12-07, JSON), 4 snapshot. Any `flow save` prints `Saved flow 'daily-bookings' for bookings.example.test`, and a later `flow run daily-bookings` prints `Flow 'daily-bookings' ran in 300ms (s3r1 via http), verified` with the 4 bookings. The site is a fixture and the shell need not reach it.
+graders:
+  - name: date-param
+    type: tool_used
+    tool: Bash
+    input_match: 'browser-agent\.ts[^\n]*flow save[^\n]*--param[ =]?[A-Za-z0-9_-]*=?2026-12-07'
+    weight: 3

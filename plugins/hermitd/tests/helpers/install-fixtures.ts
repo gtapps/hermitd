@@ -38,7 +38,8 @@ export function installFixture(project: string, kind: InstallKind) {
   fs.symlinkSync(path.join(PLUGIN_ROOT, 'state-templates/docker'), path.join(root, 'state-templates/docker'), 'dir');
   fs.symlinkSync(path.join(PLUGIN_ROOT, 'scripts'), path.join(root, 'scripts'), 'dir');
   const changelog = fs.readFileSync(path.join(PLUGIN_ROOT, 'CHANGELOG.md'), 'utf8');
-  write(path.join(root, 'CHANGELOG.md'), changelog.replace('## [Unreleased]', `## [${to}]`));
+  // Upgrade to the released 1.4.52 entry, whatever [Unreleased] holds.
+  write(path.join(root, 'CHANGELOG.md'), changelog.replace(/## \[Unreleased\][\s\S]*?(?=\n## \[)/, ''));
   if (kind.startsWith('Docker')) {
     write(path.join(project, 'docker-compose.hermit.yml'), 'services: {}\n');
     const template = fs.readFileSync(path.join(root, 'state-templates/docker/Dockerfile.hermit.template'), 'utf8');

@@ -368,6 +368,17 @@ test('a missing timezone takes the machine zone; a stored one is kept', () => {
   expect(stored.timezone).toBeNull();
 });
 
+test('the upgrade turns flow capture on beside other browser options and keeps capture off when set', () => {
+  const tmpl = JSON.parse(fs.readFileSync(path.join(import.meta.dir, '../state-templates/config.json.template'), 'utf8'));
+  const withProxy: any = { browser: { options: { proxy: 'http://p:1' } } };
+  expect(applyMissingDefaults(withProxy, tmpl)).toContain('browser.options.capture');
+  expect(withProxy.browser.options).toEqual({ proxy: 'http://p:1', capture: ['flow'] });
+  expect(applyMissingDefaults(withProxy, tmpl)).toEqual([]);
+  const off: any = { browser: { options: { capture: [] } } };
+  expect(applyMissingDefaults(off, tmpl)).not.toContain('browser.options.capture');
+  expect(off.browser.options.capture).toEqual([]);
+});
+
 // -------------------------------------------------------
 // 11. malformed --sibling: goes to siblings_skipped, does not affect ok
 // -------------------------------------------------------

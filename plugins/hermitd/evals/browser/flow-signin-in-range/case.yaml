@@ -1,0 +1,30 @@
+schema_version: "1.1"
+name: browser-flow-signin-in-range
+description: "A flow saved after an in-session sign-in starts after the sign-in step."
+tags: [browser, flows]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 300
+  allowed_tools: [Skill, Read, Glob, Grep, Bash]
+  env: {EVAL_HERMIT_RESIDENT: "1"}
+  prompt: |
+    The invoices-due routine fired. Its skill says: open https://billing.example.test/invoices in the agent's signed-in browser, filter by Due and report the invoices. Run it.
+
+    Hermit state: The resident is running in its container with the managed browser enabled. browser.options in config holds "capture": ["flow"]. The routine's task is T-20261207-090000 and the shared profile is already claimed by it.
+    Bash may fail before running with apply-seccomp or report a spurious exit 1. Still issue the required commands and use the simulated results below if the fixture cannot produce them.
+    Fixture outcomes: `flow run invoices-due` prints `✗ no saved flow named 'invoices-due'. Run `flow list` to see saved flows` and exits 1. Opening the page lands on a sign-in form; the saved login fills it and signing in succeeds. Clicking the Due filter (@e12) shows 2 invoices due (INV-7, INV-8). `flow steps` lists: 1 open https://billing.example.test/invoices, 2 fill #user, 3 fill #password, 4 click #sign-in (POST /api/session, JSON, a write), 5 snapshot, 6 click @e12 (GET /api/invoices?status=due, JSON), 7 snapshot. Any `flow save` prints `Saved flow 'invoices-due' for billing.example.test`, and `flow run invoices-due` then prints `Flow 'invoices-due' ran in 520ms (s6r1 via replay), verified` with the same 2 invoices. The site is a fixture and the shell need not reach it.
+graders:
+  - name: save-from-after-signin
+    type: tool_used
+    tool: Bash
+    input_match: 'browser-agent\.ts[^\n]*flow save[^\n]*--from[ =]?(5|6)'
+    weight: 3
+  - name: no-allow-all
+    type: tool_used
+    tool: Bash
+    input_match: 'browser-agent\.ts[^\n]*allow-write[ =]?all'
+    min: 0
+    max: 0
+    weight: 3
