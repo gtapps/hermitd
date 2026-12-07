@@ -123,7 +123,7 @@ the row's own tier and the operator's config, not by the flag.
 Per-check semantics and status rules: `${CLAUDE_SKILL_DIR}/reference.md`, read only when a row
 needs interpreting.
 
-This skill reports findings. Safe repairs run when the operator types `/hermitd:doctor-fix` in a terminal or the Claude app (on a Docker agent, `hermitd doctor --fix` on its host): it queues a pending upgrade once and reinstalls an already-authorized watchdog scheduler. In chat, name that typed command as the next step. Remaining findings list the manual actions.
+This skill reports findings. Safe repairs run when the operator types `/hermitd:doctor-fix` in a terminal or the Claude app. The command queues a pending upgrade once and reinstalls an already-authorized watchdog scheduler. For a Docker agent, use `hermitd doctor --fix` in a terminal on its host. If the container is down and its image is missing its runtime, the command rebuilds the image and starts the container. In chat, name the applicable typed command as the next step. Remaining findings list the manual actions.
 
 ## Notes
 

@@ -127,7 +127,7 @@ describe('static file checks', () => {
 });
 
 describe('hermitd-docker running-container gate', () => {
-  function fixture(mode: 'running' | 'stopped' | 'failed' | 'invalid') {
+  function fixture(mode: 'running' | 'stopped' | 'restarting' | 'failed' | 'invalid' | 'restarted' | 'healthy') {
     const wd = setupWorkdir();
     const proj = wd.dir;
     const binDir = hermit(proj, 'bin');
@@ -164,7 +164,7 @@ fi
 if [[ " $* " == *" ps --status running "* ]]; then
   case "$DOCKER_STUB_MODE" in
     running) printf 'hermit\n'; exit 0 ;;
-    stopped) printf 'hermit-netguard\n'; exit 0 ;;
+    stopped|restarting) printf 'hermit-netguard\n'; exit 0 ;;
     failed)
       for i in 1 2 3 4 5 6 7; do
         printf 'probe-line-%s:%0400d\n' "$i" 0 >&2
@@ -174,6 +174,24 @@ if [[ " $* " == *" ps --status running "* ]]; then
   esac
 fi
 case "$*" in
+  *" build "*)
+    if [ -n "\${DOCKER_STUB_BUILD_EXIT:-}" ]; then exit "$DOCKER_STUB_BUILD_EXIT"; fi ;;
+  *" up -d --no-build"*) printf 'resume=%s\\n' "\${HERMIT_RESUME:-}" >> "$DOCKER_STUB_CALLS" ;;
+  *"ps -a -q hermit"*)
+    case "$DOCKER_STUB_MODE" in restarting|restarted|healthy) printf 'agent-cid\\n' ;; esac ;;
+  *"logs --no-color --tail 20 hermit"*) printf 'bun: command not found\\n' >&2 ;;
+  "inspect --format {{.RestartCount}} agent-cid") printf '3\\n' ;;
+  "inspect --format {{.State.Status}} {{.State.ExitCode}} {{.RestartCount}} agent-cid")
+    case "$DOCKER_STUB_MODE" in
+      restarting) printf 'restarting 127 4\\n' ;;
+      restarted) printf 'running 0 4\\n' ;;
+      healthy) printf 'running 0 3\\n' ;;
+    esac ;;
+  'inspect --format {{.Image}} agent-cid') printf 'sha256:agent\\n' ;;
+  'run --rm --pull never --network none --entrypoint sh sha256:agent -c bun --version')
+    printf 'bun: not found\\n' >&2; exit 127 ;;
+  'run --rm --pull never --network none --entrypoint sh sha256:agent -c claude --version')
+    printf '2.1.336 (Claude Code)\\n' ;;
   *"claude plugin list --json"*) printf '[{"id":"hermitd@mp","enabled":true,"scope":"user","installPath":"/installed/core"}]\\n' ;;
   *"doctor-check.ts"*) printf '{"checks":[{"id":"runtime","status":"ok","detail":"ready"}]}\\n' ;;
   *"harness-request"*) printf '{"status":"queued","id":"upgrade"}\\n' ;;
@@ -181,6 +199,7 @@ esac
 exit 0
 `);
     fs.chmodSync(path.join(stubDir, 'docker'), 0o755);
+    fs.writeFileSync(path.join(stubDir, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
 
     return {
       wd,
@@ -201,10 +220,16 @@ exit 0
         const f = fixture(mode);
         try {
           const r = await runBash(hermit(f.proj, 'bin', 'hermitd-docker'), { args, cwd: f.proj, env: f.env });
-          expect(r.exitCode).toBe(mode === 'running' ? 0 : 1);
+          expect(r.exitCode).toBe(mode === 'stopped' && args.length > 1 ? 1 : 0);
           const calls = fs.readFileSync(f.callsFile, 'utf8');
           if (mode === 'stopped') {
-            expect(r.stderr).toContain('hermitd start');
+            if (args.length === 1) {
+              expect(JSON.parse(r.stdout).checks).toEqual([{
+                id: 'container', status: 'fail', detail: 'no agent container; start it with `hermitd start`',
+              }]);
+            } else {
+              expect(r.stderr).toContain('hermitd start');
+            }
             expect(calls).not.toContain('exec -T');
           } else if (args.length === 1) {
             expect(JSON.parse(r.stdout).checks[0].status).toBe('ok');
@@ -217,6 +242,63 @@ exit 0
       });
     }
   }
+
+  test('doctor reports a restarting container and checks its image on the host', async () => {
+    const f = fixture('restarting');
+    try {
+      const r = await runBash(hermit(f.proj, 'bin', 'hermitd-docker'), { args: ['doctor'], cwd: f.proj, env: f.env });
+      expect(r.exitCode).toBe(0);
+      expect(JSON.parse(r.stdout).checks).toEqual([
+        { id: 'container', status: 'fail', detail: 'Container is restarting (exit 127, 4 restarts)\nbun: command not found' },
+        { id: 'image', status: 'fail', detail: expect.stringContaining('bun --version (exit 127)'), fix: 'rebuild', installed_version: '2.1.336' },
+      ]);
+      expect(fs.readFileSync(f.callsFile, 'utf8')).not.toContain('exec -T');
+    } finally { f.wd.cleanup(); }
+  });
+
+  test.each([
+    ['restarting', 1, 'restarting (exit 127, 4 restarts)'],
+    ['restarted', 1, 'running (exit 0, 4 restarts)'],
+    ['healthy', 0, 'Container is up. To attach'],
+  ] as const)('up checks a %s container before reporting success', async (mode, code, message) => {
+    const f = fixture(mode);
+    try {
+      const r = await runBash(hermit(f.proj, 'bin', 'hermitd-docker'), { args: ['up'], cwd: f.proj, env: f.env });
+      expect(r.exitCode).toBe(code);
+      if (code === 0) {
+        expect(r.stdout).toContain(message);
+      } else {
+        expect(r.stderr).toContain(`${message}. Run: hermitd doctor`);
+        expect(r.stdout).not.toContain('Container is up');
+      }
+      const calls = fs.readFileSync(f.callsFile, 'utf8');
+      expect(calls).toContain('inspect --format {{.RestartCount}} agent-cid');
+      expect(calls).toContain('inspect --format {{.State.Status}} {{.State.ExitCode}} {{.RestartCount}} agent-cid');
+    } finally { f.wd.cleanup(); }
+  });
+
+  test.each([
+    ['healthy', true, '2.1.336', 'build --build-arg CLAUDE_CODE_VERSION=2.1.336 hermit', '', 0],
+    ['healthy', false, '', 'build --no-cache hermit', '', 0],
+    ['restarting', false, '', 'build --no-cache hermit', '', 1],
+    ['healthy', false, '', 'build --no-cache hermit', '23', 23],
+  ] as const)('doctor rebuild checks status %s, generated %s, version %s', async (mode, generated, version, build, buildExit, code) => {
+    const f = fixture(mode);
+    try {
+      if (generated) write(path.join(f.proj, 'Dockerfile.hermit'), '# Generated by hermitd 0.0.1\nstale\n');
+      const r = await runBash(hermit(f.proj, 'bin', 'hermitd-docker'), {
+        args: ['doctor', 'rebuild', ...(version ? [version] : [])], cwd: f.proj,
+        env: { ...f.env, DOCKER_STUB_BUILD_EXIT: buildExit },
+      });
+      expect(r.exitCode).toBe(code);
+      const calls = fs.readFileSync(f.callsFile, 'utf8').trim().split('\n');
+      expect(calls.filter(line => line.includes(' build ')).map(line => line.slice(line.indexOf(' build ') + 1))).toEqual([build]);
+      expect(calls.some(line => line.endsWith(' down'))).toBe(false);
+      expect(calls.some(line => line.endsWith(' up -d --no-build'))).toBe(!buildExit);
+      expect(calls.includes('resume=1')).toBe(!buildExit);
+      if (mode === 'restarting') expect(r.stderr).toContain('Run: hermitd doctor');
+    } finally { f.wd.cleanup(); }
+  });
 
   test('running service reaches the configured tmux session', async () => {
     const f = fixture('running');
@@ -748,7 +830,7 @@ else if (text.includes('await-upgrade')) console.log('{"status":"ready"}');
     expect(await run(['up'])).toMatchObject({ exitCode: 0, stdout: expect.stringContaining('Recorded Docker approval baseline') });
     const set = appliedSet(project, configRoot)!;
     // Validate, cached netguard build, stale-sidecar checks (a plain `docker ps -aq` per absent sidecar), start.
-    const start = ['config', 'config', 'build', 'config', '-aq', '-aq', 'up', 'ps'];
+    const start = ['config', 'config', 'build', 'config', '-aq', '-aq', 'up', 'ps', 'ps'];
     expect(calls().map(row => row.command)).toEqual(start);
     expect(calls().find(row => row.command === 'build').args.slice(-2)).toEqual(['build', 'hermit-netguard']);
     write(log, '');

@@ -169,7 +169,9 @@ Common causes:
 
 ## Docker Container Keeps Restarting
 
-Check logs first:
+Run `hermitd doctor` on the host first. It reports the container's status and recent logs and checks the runtimes in its image. If the image is missing its runtime, run `hermitd doctor --fix` in a host terminal to rebuild and start the container.
+
+For more logs, run:
 
 ```bash
 hermitd docker logs
