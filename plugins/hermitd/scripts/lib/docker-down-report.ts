@@ -43,8 +43,17 @@ function imageCheck(cid: string): DoctorCheck {
     const image = inspect(cid, '{{.Image}}');
     if (!image) return { id, status: 'warn', detail: 'No image ID found for the container' };
 
+    let probes = 0;
     const probe = (command: string) => {
-      const result = docker(['run', '--rm', '--pull', 'never', '--network', 'none', '--entrypoint', 'sh', image, '-c', command]);
+      // The timeout kills only the docker client, so a hung probe's container is removed by name.
+      const name = `hermitd-probe-${process.pid}-${++probes}`;
+      let result;
+      try {
+        result = docker(['run', '--rm', '--name', name, '--pull', 'never', '--network', 'none', '--entrypoint', 'sh', image, '-c', command]);
+      } catch (error) {
+        Bun.spawnSync(['docker', 'rm', '-f', name], { timeout: 20_000, stdout: 'ignore', stderr: 'ignore' });
+        throw error;
+      }
       if (result.exitCode === 125 || result.exitCode === null) {
         throw new Error(`${command}: ${result.output.slice(0, 300) || `docker run exited ${result.exitCode}`}`);
       }

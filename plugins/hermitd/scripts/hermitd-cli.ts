@@ -13,7 +13,7 @@ import { printJson } from './lib/cli';
 import { inside } from './lib/credproxy';
 import { resolveProjection } from './lib/cc-compat';
 import { classifyPlugins, type PluginRow } from './lib/update-sequence';
-import { actorName, appendEvent, mint, parseActor } from './lib/upgrade-attempt';
+import { actorName, appendEvent, join, mint, parseActor } from './lib/upgrade-attempt';
 import { askTerminal, askWithTimeout, UPDATE_PROMPT_TIMEOUT_MS } from './lib/terminal-prompt';
 
 const coreRoot = path.resolve(import.meta.dir, '..');
@@ -201,6 +201,23 @@ async function updateProject(project: string, args: string[], docker: boolean, t
   return dockerScript(project, ['update', ...args.filter(arg => arg !== '-y' && arg !== '--yes'), '--yes'], fresh.installPath, env);
 }
 type DoctorCheck = { id: string; status: 'ok' | 'warn' | 'fail'; detail: string; fix?: string; installed_version?: string };
+/**
+ * An update passes its attempt id to the doctor --fix it runs, and the value can outlive the update
+ * in a terminal's environment. The update writes its history row after that doctor run, so an
+ * attempt with a row, a cancelled one, or an unknown id is not a running update.
+ */
+function updateRunning(project: string, id: string | undefined): boolean {
+  if (!id) return false;
+  const dir = path.join(project, '.hermit');
+  const attempt = join(dir, id);
+  if (!attempt || attempt.state === 'cancelled') return false;
+  let history = '';
+  try { history = fs.readFileSync(path.join(dir, 'state', 'update-history.jsonl'), 'utf8'); } catch {}
+  return !history.split('\n').some(line => {
+    try { return JSON.parse(line).attempt_id === id; } catch { return false; }
+  });
+}
+
 function doctorProject(project: string, args: string[], useDocker: boolean, up: boolean): number {
   const fix = args[0] === '--fix';
   if (args.length > (fix ? 1 : 0)) throw new Error(usage('doctor'));
@@ -254,7 +271,7 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
           }
         } else if (row.fix === 'rebuild') {
           if (!useDocker) outcomes.set(row.fix, 'skipped: rebuild needs a Docker agent');
-          else if (process.env.HERMIT_UPGRADE_ATTEMPT !== undefined) outcomes.set(row.fix, 'skipped: rebuild skipped during update; run `hermitd doctor --fix`');
+          else if (updateRunning(project, process.env.HERMIT_UPGRADE_ATTEMPT)) outcomes.set(row.fix, 'skipped: rebuild skipped during update; run `hermitd doctor --fix`');
           else if (!process.stdin.isTTY) outcomes.set(row.fix, 'skipped: rebuild needs a terminal; run `hermitd doctor --fix` on the host');
           else {
             console.log("Rebuilding the agent's image (a few minutes)...");

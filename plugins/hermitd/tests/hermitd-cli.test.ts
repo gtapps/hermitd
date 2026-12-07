@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { approveProject } from '../scripts/lib/approval';
-import { current, listAttempts, readReceipt } from '../scripts/lib/upgrade-attempt';
+import { appendEvent, current, listAttempts, mint, readReceipt } from '../scripts/lib/upgrade-attempt';
 
 const roots: string[] = [];
 afterAll(() => { for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true }); });
@@ -560,15 +560,31 @@ test('doctor --fix reports a healthy image without rebuilding it', async () => {
 });
 
 test.each([
-  [{ HERMIT_UPGRADE_ATTEMPT: 'upgrade-id' }, 'rebuild skipped during update'],
-  [{}, 'rebuild needs a terminal'],
-] as Array<[Record<string, string>, string]>)('doctor --fix skips a Docker rebuild with %j', async (env, message) => {
+  ['a running update', true],
+  ['no terminal', false],
+] as const)('doctor --fix skips a Docker rebuild with %s', async (_, tty) => {
   const f = dockerDoctorFixture();
-  const r = await f.run(['doctor', '--fix'], f.p, env);
+  const id = tty ? mint(path.join(f.p, '.hermit'), { source: 'update' }).attempt_id : undefined;
+  const r = await f.run(['doctor', '--fix'], f.p, id ? { HERMIT_UPGRADE_ATTEMPT: id } : {}, undefined, tty);
   expect(r.exitCode).toBe(1);
-  expect(r.stdout).toContain(`rebuild: skipped: ${message}`);
+  expect(r.stdout).toContain(`rebuild: skipped: ${tty ? 'rebuild skipped during update' : 'rebuild needs a terminal'}`);
   expect(r.stdout).toContain('Fixed 0');
   expect(f.calls()).not.toContain('docker|doctor rebuild');
+});
+
+test.each(['finished', 'cancelled', 'unknown'] as const)('doctor --fix rebuilds despite a leaked %s update attempt', async (kind) => {
+  const f = dockerDoctorFixture();
+  const dir = path.join(f.p, '.hermit');
+  let id = 'U-20261207T120000Z-abcd';
+  if (kind !== 'unknown') {
+    id = mint(dir, { source: 'update' }).attempt_id;
+    if (kind === 'cancelled') appendEvent(dir, id, 'cancelled', { reason: 'declined' });
+    else write(path.join(dir, 'state', 'update-history.jsonl'), JSON.stringify({ ts: 'x', attempt_id: id }) + '\n');
+  }
+  const r = await f.run(['doctor', '--fix'], f.p, { HERMIT_UPGRADE_ATTEMPT: id, HERMIT_UPGRADE_ACTOR: 'operator:terminal' }, undefined, true);
+  expect(r.exitCode).toBe(0);
+  expect(f.calls()).toContain('docker|doctor rebuild 2.1.336\n');
+  expect(r.stdout).toContain('Fixed 1');
 });
 test('doctor explains failed install lookup and rejects malformed checks and flags', async () => {
   const f = doctorFixture([gap]);

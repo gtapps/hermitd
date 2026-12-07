@@ -189,9 +189,9 @@ case "$*" in
       healthy) printf 'running 0 3\\n' ;;
     esac ;;
   'inspect --format {{.Image}} agent-cid') printf 'sha256:agent\\n' ;;
-  'run --rm --pull never --network none --entrypoint sh sha256:agent -c bun --version')
+  'run --rm --name '"hermitd-probe-"*' --pull never --network none --entrypoint sh sha256:agent -c bun --version')
     printf 'bun: not found\\n' >&2; exit 127 ;;
-  'run --rm --pull never --network none --entrypoint sh sha256:agent -c claude --version')
+  'run --rm --name '"hermitd-probe-"*' --pull never --network none --entrypoint sh sha256:agent -c claude --version')
     printf '2.1.336 (Claude Code)\\n' ;;
   *"report.schema.json"*) printf '{"type":"object"}' ;;
   *" claude -p "*) printf '{"type":"result","subtype":"success","is_error":false,"result":"report"}\\n' ;;

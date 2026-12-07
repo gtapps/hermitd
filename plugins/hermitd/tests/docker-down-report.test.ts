@@ -7,35 +7,39 @@ import { freshDirFactory, write } from './helpers/workdir';
 const { freshDir, cleanup } = freshDirFactory('hermit-docker-report-');
 afterAll(cleanup);
 
-async function report(mode: string, stdin = '') {
+async function run(mode: string, stdin = '') {
   const bin = freshDir();
   const stub = path.join(bin, 'docker');
   write(stub, `#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "$DOCKER_CALLS"
 case "$*" in
+  'rm -f hermitd-probe-'*) ;;
   "inspect --format {{.State.Status}} {{.State.ExitCode}} {{.RestartCount}} cid")
     printf 'restarting 127 4\\n' ;;
   'inspect --format {{.Image}} cid')
     if [ "$DOCKER_MODE" != missing ]; then printf 'sha256:image\\n'; fi ;;
-  'run --rm --pull never --network none --entrypoint sh sha256:image -c bun --version')
+  'run --rm --name '"hermitd-probe-"*' --pull never --network none --entrypoint sh sha256:image -c bun --version')
     case "$DOCKER_MODE" in
       missing-bun) printf '%0301dEND\\n' 0 >&2; exit 127 ;;
       unavailable) printf 'No such image\\n' >&2; exit 125 ;;
       timeout) exec tail -f /dev/null ;;
       *) printf '1.4.5\\n' ;;
     esac ;;
-  'run --rm --pull never --network none --entrypoint sh sha256:image -c claude --version')
+  'run --rm --name '"hermitd-probe-"*' --pull never --network none --entrypoint sh sha256:image -c claude --version')
     printf '2.1.336 (Claude Code)\\n' ;;
   *) exit 125 ;;
 esac
 `);
   fs.chmodSync(stub, 0o755);
   const result = await runScript('lib/docker-down-report.ts', {
-    args: ['cid'], stdin, env: { PATH: `${bin}:${process.env.PATH}`, DOCKER_MODE: mode },
+    args: ['cid'], stdin, env: { PATH: `${bin}:${process.env.PATH}`, DOCKER_MODE: mode, DOCKER_CALLS: path.join(bin, 'calls') },
   });
   expect(result.exitCode).toBe(0);
   expect(result.stderr).toBe('');
-  return JSON.parse(result.stdout).checks;
+  return { checks: JSON.parse(result.stdout).checks, calls: fs.readFileSync(path.join(bin, 'calls'), 'utf8').trim().split('\n') };
 }
+
+const report = async (mode: string, stdin = '') => (await run(mode, stdin)).checks;
 
 test('reports container status and both runtime versions with bounded log lines', async () => {
   const log = Array.from({ length: 22 }, (_, i) => `line ${i} ${'x'.repeat(310)}`);
@@ -64,3 +68,17 @@ test.each([
   const [, image] = await report(mode);
   expect(image).toEqual({ id: 'image', status: 'warn', detail: expect.stringContaining(reason) });
 }, 25_000);
+
+test('a timed-out probe removes its named container and still warns', async () => {
+  const { checks: [, image], calls } = await run('timeout');
+  expect(image).toEqual({ id: 'image', status: 'warn', detail: expect.stringContaining('timed out after 20 seconds') });
+  const name = calls.find(line => line.startsWith('run --rm --name '))?.split(' ')[3] ?? '';
+  expect(name).toMatch(/^hermitd-probe-\d+-1$/);
+  expect(calls).toContain(`rm -f ${name}`);
+}, 25_000);
+
+test('a probe that finishes removes nothing by name', async () => {
+  const { calls } = await run('ok');
+  expect(calls.filter(line => line.startsWith('run --rm --name hermitd-probe-'))).toHaveLength(2);
+  expect(calls.some(line => line.startsWith('rm -f'))).toBe(false);
+});
