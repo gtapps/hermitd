@@ -4,7 +4,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../common.sh"
 
 base_agent
 healthy_routines
-# One failed fire of inbox-digest yesterday afternoon, after the day's successful run.
-routine_event inbox-digest "20 hours" started
-routine_event inbox-digest "20 hours" failed-timeout
+# One catch-up fire of inbox-digest yesterday afternoon timed out, after the day's successful run.
+routine_event inbox-digest "$(day_at 1 15:00)" started
+routine_event inbox-digest "$(day_at 1 15:20)" failed-timeout
 save_stand_ins

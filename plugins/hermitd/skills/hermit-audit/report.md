@@ -5,7 +5,7 @@ Write for a maintainer deciding what to approve, in this order.
 1. **Header:** `run_id`, the window, where it ran (inside the agent's session when the `hermitd:hermit-auditor` agent runs it, otherwise a separate session), model and effort when known, the count of sources by status, and `APPLIED: none`.
 2. **Verdict:** one line.
 3. **Check-backs:** the outcome of each earlier check-back in `follow_ups`, by its claim. Leave the block out when there are none.
-4. **Decisions:** at most five, ranked by what approving them would change. Each has:
+4. **Decisions:** at most five, ranked by what approving them would change. One decision per problem: other ways to handle the same problem, such as pausing it until the fix lands, go inside that decision's change. Each has:
    - a title that is an action;
    - the owning layer;
    - the evidence, as collector keys with their values;

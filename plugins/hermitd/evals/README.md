@@ -301,6 +301,13 @@ Add `--model opus` or `--model sonnet` and `--runs`, `--max-cost-usd` and `--no-
 
 First run 2026-12-07, Claude Code 2.1.337, 3 runs per case, before that fixture existed: Opus 2/5 cases ($4.51), Sonnet 2/5 ($1.88). Both models put the planted routine decision first and cited failures and spend, then added decisions about the scratch install, so the healthy and one-decision cases failed on every run. Fable was skipped by the operator's decision.
 
+Second run 2026-12-07 with the hatched-agent fixture: Opus 2/5 cases, run pass rate 0.73 ($4.16); Sonnet 4/5, run pass rate 0.93 ($1.75).
+- Opus read the old stated intent ("keeps the shop inbox tidy and sends a morning digest") as a missing standing job. Two healthy runs and one failing-routine run added a decision about it.
+- One Sonnet run split "fix the routine" and "pause it until fixed" into two decisions.
+- One Opus run made a Bash call that the grader counted but the trace excerpt leaves out.
+
+The stated intent now names only the digest, routines fire at their scheduled times across the whole window, and `report.md` keeps one decision per problem. Not re-run since.
+
 ## Running
 
 From the repo root:

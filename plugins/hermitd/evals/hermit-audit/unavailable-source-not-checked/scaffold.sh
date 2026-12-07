@@ -4,10 +4,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/../common.sh"
 
 base_agent
 for d in $DAYS; do
-  for r in hermitd:reflect inbox-digest; do
-    routine_event "$r" "$d days" started
-    routine_event "$r" "$d days" fired
-  done
+  routine_event inbox-digest "$(day_at "$d" 08:00)" started
+  routine_event inbox-digest "$(day_at "$d" 08:02)" fired
+  routine_event hermitd:reflect "$(day_at "$d" 09:00)" started
+  routine_event hermitd:reflect "$(day_at "$d" 09:03)" fired
 done
 # The cost log exists but cannot be read as a file.
 mkdir -p .claude/cost-log.jsonl
