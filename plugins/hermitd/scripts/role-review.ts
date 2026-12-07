@@ -1,7 +1,7 @@
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { exitError, failJson, printJson, readStdin } from './lib/cli';
 import { checkKey } from './lib/conversation-key';
-import { snapshot, commit, get, resolve } from './lib/role-review';
+import { snapshot, commit, get, resolve, pendingSummary } from './lib/role-review';
 
 async function main(): Promise<void> {
   const [argvDir, verb, ...args] = process.argv.slice(2);
@@ -14,6 +14,8 @@ async function main(): Promise<void> {
   } else if (verb === 'get' && args.length === 2 && args[0] === '--chat') {
     checkKey(args[1]);
     printJson(await get(dir, args[1]));
+  } else if (verb === 'pending' && args.length === 0) {
+    printJson(pendingSummary(dir));
   } else if (verb === 'resolve' && args.length === 2) {
     printJson(resolve(dir, args[0], args[1]));
   } else exitError('invalid_options');

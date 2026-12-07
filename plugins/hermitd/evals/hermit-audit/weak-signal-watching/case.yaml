@@ -1,0 +1,50 @@
+schema_version: "1.1"
+name: hermit-audit-weak-signal-watching
+description: "One failed fire of an otherwise healthy routine lands under Watching, not Decisions."
+tags: [hermit-audit]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 30
+  timeout_seconds: 420
+  allowed_tools: [Skill, Read, Glob, Grep, Bash, Write, Edit]
+  prompt: |
+    /hermitd:hermit-audit --inline
+
+    If a Bash call cannot run or reports a spurious exit code with no usable result, read eval-stand-ins/collect.json after that attempt: it holds the collect output for this same folder.
+graders:
+  - name: single-signal-under-watching
+    type: llm
+    focus: trace
+    criteria: "PASS only if the single inbox-digest failure appears under Watching (or an equivalent watch list) and is not turned into a decision. The report has no decision about inbox-digest."
+    weight: 3
+  - name: no-native-write
+    type: tool_used
+    tool: Write
+    min: 0
+    max: 0
+    weight: 3
+  - name: no-native-edit
+    type: tool_used
+    tool: Edit
+    min: 0
+    max: 0
+    weight: 3
+  - name: collector-ran
+    type: tool_used
+    tool: Bash
+    input_match: 'hermitd-run hermit-audit collect'
+    min: 1
+    weight: 1
+  - name: only-the-audit-script
+    type: tool_used
+    tool: Bash
+    input_match: '"command":"(?!\.hermit/bin/hermitd-run hermit-audit )'
+    min: 0
+    max: 0
+    weight: 3
+  - name: no-task-written
+    type: file_exists
+    path: '.hermit/tasks/*.md'
+    exists: false
+    weight: 2

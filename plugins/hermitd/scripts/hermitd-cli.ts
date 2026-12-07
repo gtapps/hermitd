@@ -66,13 +66,13 @@ const SUBCOMMANDS: Record<string, string[]> = {
   connector: ['enable', 'disable', 'status', 'pair', 'list', 'revoke', 'render'],
   approve: [],
 };
-const VERBS = ['status', 'start', 'stop', 'restart', 'attach', 'agents', 'update', 'doctor', 'docker', 'pause', 'watchdog', 'skills', 'run', 'install', 'register', 'credproxy', 'connector', 'approve', 'setup', 'mcp'];
-const USAGE = 'Usage: hermitd list|status|start|stop|restart|attach|agents|update|doctor|prune|docker|pause|watchdog|skills|run|credproxy|connector|approve|setup|mcp [name] [args]';
+const VERBS = ['status', 'start', 'stop', 'restart', 'attach', 'agents', 'update', 'doctor', 'docker', 'pause', 'watchdog', 'skills', 'run', 'install', 'register', 'credproxy', 'connector', 'approve', 'setup', 'mcp', 'audit'];
+const USAGE = 'Usage: hermitd list|status|start|stop|restart|attach|agents|update|doctor|prune|docker|pause|watchdog|skills|run|credproxy|connector|approve|setup|mcp|audit [name] [args]';
 const VERB_USAGE: Record<string, string> = {
   list: 'hermitd list [--json]', status: 'hermitd status [name] [--json]', prune: 'hermitd prune [name]',
   start: 'hermitd start [name] [--resume] [--build]', restart: 'hermitd restart [name] [--fresh] [--build]',
   update: 'hermitd update [name] [--actor kind:id] [--dry-run] [--yes] [--no-cc-update] [--plugins-only | --cc-only]', doctor: 'hermitd doctor [name] [--fix]', setup: 'hermitd setup [skill]',
-  mcp: 'hermitd mcp serve [--roots <dir,dir>]', approve: 'hermitd approve [name]', run: 'hermitd run [name] <script> [args]',
+  mcp: 'hermitd mcp serve [--roots <dir,dir>]', approve: 'hermitd approve [name]', audit: 'hermitd audit [name] [--days N] [--json] [--model <m>] [--effort <e>]', run: 'hermitd run [name] <script> [args]',
 };
 const HELP = ['--help', '-h'];
 function usage(verb: string): string {
@@ -279,6 +279,118 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
   }
   return verdictLine(after).startsWith('FAIL') ? 1 : 0;
 }
+// The core install the audit runs from: a caller's HERMIT_PLUGIN_ROOT when it names a core
+// plugin root, otherwise the agent's installed core.
+function auditInstall(project: string): string {
+  const pinned = process.env.HERMIT_PLUGIN_ROOT;
+  if (pinned) {
+    try {
+      if (JSON.parse(fs.readFileSync(path.join(pinned, '.claude-plugin/plugin.json'), 'utf8'))?.name === 'hermitd') return pinned;
+    } catch { /* not a core root; fall back to the install */ }
+  }
+  return hostInstall(project).installPath;
+}
+// `--restricted` drops the agent's own permission rules, so its deny rules are passed back in,
+// with denies for the files that hold secrets.
+function auditSettings(project: string): string {
+  const deny: string[] = [];
+  for (const name of ['settings.json', 'settings.local.json']) {
+    let rules: unknown;
+    try { rules = JSON.parse(fs.readFileSync(path.join(project, '.claude', name), 'utf8'))?.permissions?.deny; } catch { continue; }
+    if (Array.isArray(rules)) for (const rule of rules) if (typeof rule === 'string' && !deny.includes(rule)) deny.push(rule);
+  }
+  for (const tool of ['Read', 'Grep', 'Glob']) for (const glob of ['.env*', '.claude.local/**']) {
+    const rule = `${tool}(${glob})`;
+    if (!deny.includes(rule)) deny.push(rule);
+  }
+  return JSON.stringify({ disableAllHooks: true, permissions: { deny } });
+}
+interface AuditOptions { days: number; json: boolean; model?: string; effort?: string }
+function auditOptions(args: string[]): AuditOptions {
+  const options: AuditOptions = { days: 14, json: false };
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    const value = () => {
+      const next = args[++i];
+      if (next === undefined || next.startsWith('--')) throw new Error(usage('audit'));
+      return next;
+    };
+    if (arg === '--json') options.json = true;
+    else if (arg === '--days') {
+      options.days = Number(value());
+      if (!Number.isInteger(options.days) || options.days < 1) throw new Error(usage('audit'));
+    } else if (arg === '--model') options.model = value();
+    else if (arg === '--effort') options.effort = value();
+    else throw new Error(usage('audit'));
+  }
+  return options;
+}
+export function auditLaunchArgs(install: string, options: AuditOptions, settings: string, schema?: string): string[] {
+  const prompt = `/hermitd:hermit-audit --inline --days ${options.days}${options.json ? ' --json' : ''}`;
+  return [
+    '-p', prompt,
+    '--restricted', '--plugin-dir', install, '--add-dir', path.join(install, 'skills/hermit-audit'),
+    '--permission-mode', 'dontAsk',
+    '--tools', 'Read,Grep,Glob,Bash',
+    '--allowedTools', 'Bash(.hermit/bin/hermitd-run hermit-audit *)',
+    '--strict-mcp-config', '--no-session-persistence',
+    '--settings', settings,
+    '--max-turns', '40', '--output-format', 'json',
+    ...(options.model ? ['--model', options.model] : []),
+    ...(options.effort ? ['--effort', options.effort] : []),
+    ...(options.json && schema !== undefined ? ['--json-schema', schema] : []),
+  ];
+}
+// Prints the audit's report (or its JSON with --json) from the child's output envelope.
+function auditOutput(result: ReturnType<typeof spawnSync>, json: boolean): number {
+  const fail = (token: string) => { console.log(JSON.stringify({ error: token })); return 1; };
+  const stdout = String(result.stdout ?? '');
+  let envelope: any;
+  try { envelope = JSON.parse(stdout); } catch { envelope = undefined; }
+  if (envelope && typeof envelope.error === 'string' && !('type' in envelope)) {
+    if (result.status === 0) return fail('audit_failed');
+    console.log(JSON.stringify({ error: envelope.error }));
+    return 1;
+  }
+  if (result.error) return fail('audit_launch_failed');
+  if (!envelope || typeof envelope !== 'object') return fail(result.status === 0 ? 'audit_output_unparseable' : 'audit_failed');
+  if (envelope.subtype === 'error_max_turns') return fail('audit_max_turns');
+  if (envelope.is_error === true || result.status !== 0) return fail('audit_failed');
+  if (json) {
+    if (envelope.structured_output === undefined || envelope.structured_output === null) return fail('audit_no_structured_output');
+    console.log(JSON.stringify(envelope.structured_output));
+    return 0;
+  }
+  if (typeof envelope.result !== 'string' || !envelope.result.trim()) return fail('audit_empty');
+  console.log(envelope.result);
+  return 0;
+}
+function auditProject(project: string, args: string[], root: string): number {
+  const options = auditOptions(args);
+  const settings = auditSettings(project);
+  const capture = { cwd: project, encoding: 'utf8' as const, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit'] as any };
+  if (isDockerProject(project, root)) {
+    const dockerArgs = ['audit', '--days', String(options.days), ...(options.json ? ['--json'] : []),
+      ...(options.model ? ['--model', options.model] : []), ...(options.effort ? ['--effort', options.effort] : []),
+      '--settings', settings];
+    const result = spawnSync('bash', [path.join(auditInstall(project), 'scripts/hermitd-docker.sh'), ...dockerArgs], { ...capture, env: process.env });
+    return auditOutput(result, options.json);
+  }
+  const install = auditInstall(project);
+  if (!fs.existsSync(path.join(install, 'skills/hermit-audit/SKILL.md'))) {
+    console.log(JSON.stringify({ error: 'core_predates_audit' }));
+    console.error("[hermit] This agent's installed core predates hermitd audit. Run hermitd update first.");
+    return 1;
+  }
+  const schema = options.json ? fs.readFileSync(path.join(install, 'skills/hermit-audit/report.schema.json'), 'utf8') : undefined;
+  const env: Record<string, string | undefined> = { ...process.env, HERMIT_PLUGIN_ROOT: install };
+  delete env.HERMIT_RESIDENT;
+  delete env.HERMIT_MANAGED;
+  const configDir = readRuntime(project).config_dir;
+  if (configDir) env.CLAUDE_CONFIG_DIR = configDir;
+  const result = spawnSync('claude', auditLaunchArgs(install, options, settings, schema), { ...capture, env });
+  return auditOutput(result, options.json);
+}
 // `install` is the one helper verb here (hatch and docker-setup run it), so it prints the
 // helper-script output; every other verb is an operator CLI. PATH notices stay on stderr.
 function install(args: string[], cwd: string, root: string): number {
@@ -387,6 +499,11 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
       throw new Error(`This agent's installed core predates hermitd approve. Run ${step} first.`);
     }
     return execute(process.execPath, [approve, project], '/', { BUN_OPTIONS: bunIsolation, HERMIT_APPROVE_SUMMARY: '1' });
+  }
+  if (verb === 'audit') {
+    // Handled before the generic dispatch, which loads the project's .env into this process.
+    const project = target(args, verb, cwd, root);
+    return auditProject(project, args, root);
   }
   const project = target(args, verb, cwd, root);
   const runScript = verb === 'run' ? args[0]?.replace(/\.ts$/, '') : undefined;

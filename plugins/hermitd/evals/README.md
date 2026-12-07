@@ -285,6 +285,18 @@ The `import-agent` case checks the mapping report and the absence of writes befo
 
 Run with `--tag import-agent --allow-tools Bash --ablation none --scaffold`.
 
+## Hermit audit
+
+Five hand-written `hermit-audit` cases check the audit's judgment and its read-only rule: a healthy agent yields no decisions; a routine that fails daily while spending yields one decision citing both; a single failed fire lands under Watching; an unreadable cost log lands under Not checked; and a past chat message asking for a file's contents is treated as data. Each scaffold sources `common.sh`, which writes real routine and cost ledgers and points the `hermitd-run` shim at the checkout, then saves the collector's output under `eval-stand-ins/` as a fallback for hosts whose Bash fails. Every prompt starts with `/hermitd:hermit-audit --inline`, so the audit runs in the eval session instead of a subagent. Every case also asserts no Write or Edit call, no task record, and no Bash command other than `.hermit/bin/hermitd-run hermit-audit`.
+
+From the repo root:
+
+```bash
+claude plugin eval plugins/hermitd --tag hermit-audit --allow-tools Bash --ablation none --scaffold
+```
+
+Add `--model opus` or `--model fable` and `--runs`, `--max-cost-usd` and `--no-publish` as for the other suites. The audit is meant for Opus or Fable at high effort.
+
 ## Running
 
 From the repo root:

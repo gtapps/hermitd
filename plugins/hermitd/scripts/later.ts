@@ -118,7 +118,13 @@ async function main() {
   if (verb === 'list') {
     const chat = chatFlag(args);
     const visible = chat === undefined ? rows : rows.filter(row => row.chat === chat);
-    const listed = [...visible.filter(row => row.state === 'pending'), ...visible.filter(row => row.state !== 'pending').slice(-10)];
+    // `--claim-prefix <text>`: every row whose claim starts with it, in any state, uncapped.
+    const prefixed = args.includes('--claim-prefix');
+    const prefix = flagValue(args, '--claim-prefix') ?? '';
+    if (prefixed && !prefix) throw new Error('invalid_claim_prefix');
+    const listed = prefixed
+      ? visible.filter(row => typeof row.claim === 'string' && row.claim.startsWith(prefix))
+      : [...visible.filter(row => row.state === 'pending'), ...visible.filter(row => row.state !== 'pending').slice(-10)];
     printJson({ rows: listed.map(({ cmd, output, ...summary }) => summary) });
     return;
   }

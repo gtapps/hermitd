@@ -2577,7 +2577,9 @@ function checkMessageCatalog(p: DoctorPaths = PATHS) {
 
 // ----------------- Orchestration -----------------
 
-async function runAllChecks(p: DoctorPaths = PATHS, repair = true) {
+// `outbound = false` leaves out the checks that reach a channel, the peer socket, the
+// connector or a credential probe, for a caller that must not touch anything outside.
+async function runAllChecks(p: DoctorPaths = PATHS, repair = true, outbound = true) {
   return [
     checkRuntime(p),
     checkConfig(p),
@@ -2601,7 +2603,7 @@ async function runAllChecks(p: DoctorPaths = PATHS, repair = true) {
     checkRoutineMonitor(p),
     checkRoutinePrecheck(p),
     checkRawSize(p),
-    checkCredentialExpiry(p),
+    ...(outbound ? [checkCredentialExpiry(p)] : []),
     checkChromeAuth(p),
     checkBrowser(p),
     checkTranscription(p),
@@ -2618,7 +2620,7 @@ async function runAllChecks(p: DoctorPaths = PATHS, repair = true) {
     // peer socket connect) and share no state, so they run concurrently rather
     // than adding both timeouts to every doctor run. Promise.all preserves
     // order, so the pinned check-id sequence is unchanged.
-    ...(await Promise.all([checkChannelLiveness(p), checkPeerInbox(p), checkConnector(p)])),
+    ...(outbound ? await Promise.all([checkChannelLiveness(p), checkPeerInbox(p), checkConnector(p)]) : []),
     checkBackup(p),
   ];
 }
@@ -2834,6 +2836,13 @@ if (import.meta.main) {
     if (process.argv[3] === '--mark-notified') {
       const ok = markNotified(process.argv.slice(4));
       process.stdout.write(JSON.stringify({ marked: ok }) + '\n');
+      process.exit(0);
+    }
+    // `doctor-check.ts <dir> --report-only`: run the local checks and print them, with no
+    // repair, no outbound check, no ledger and no saved report.
+    if (process.argv[3] === '--report-only') {
+      const checks = await runAllChecks(PATHS, false, false);
+      writeStdout(JSON.stringify({ ts: new Date().toISOString(), checks }) + '\n');
       process.exit(0);
     }
     const checks = await runAllChecks(PATHS, process.argv[3] !== '--gate' && process.argv[3] !== '--verdict');

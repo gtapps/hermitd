@@ -226,3 +226,25 @@ test('range query orders ids, bounds the upper id and distinguishes broken DB', 
   fs.writeFileSync(path.join(broken.dir, 'state', 'channel-log.sqlite'), 'broken');
   expect(roleReviewHistory(broken.dir, 'fakechat', { cursor: 0 }).status).toBe('error');
 });
+
+test('pending counts unexpired pending proposals per chat, without text, and writes nothing', async () => {
+  const f = fixture();
+  const file = path.join(f.dir, 'state', 'role-review.json');
+  expect((await f.call(['pending'])).value).toEqual({ chats: [] });
+  expect(fs.existsSync(file)).toBe(false);
+  const iso = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+  const base = { kind: 'memory', target: 'x.md', current_text: 'SECRET_CURRENT', proposed_text: 'SECRET_PROPOSED', evidence_ids: [1, 2], base_hash: 'h' };
+  const older = iso(10);
+  const body = JSON.stringify({ routines: {}, proposals: [
+    { ...base, id: 'a', chat: 'fakechat:100', created_at: iso(3), state: 'pending' },
+    { ...base, id: 'b', chat: 'fakechat:100', created_at: older, state: 'pending' },
+    { ...base, id: 'c', chat: 'fakechat:100', created_at: iso(1), state: 'applied' },
+    { ...base, id: 'd', chat: 'fakechat:200', created_at: iso(31), state: 'pending' },
+  ] });
+  fs.writeFileSync(file, body);
+  const r = await f.call(['pending']);
+  expect(r.code).toBe(0);
+  expect(r.value).toEqual({ chats: [{ chat: 'fakechat:100', pending: 2, oldest_created_at: older }] });
+  expect(JSON.stringify(r.value)).not.toContain('SECRET');
+  expect(fs.readFileSync(file, 'utf8')).toBe(body);
+});

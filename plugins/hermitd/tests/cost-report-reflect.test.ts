@@ -102,6 +102,23 @@ describe('cost-reflect --plain: no data', () => {
   });
 });
 
+describe('cost-reflect: unreadable log', () => {
+  test('both modes say unavailable when the log exists but cannot be read; a missing log stays empty', async () => {
+    const { dir, cchDir } = setup(null, []);
+    const log = path.join(dir, '.claude', 'cost-log.jsonl');
+    fs.rmSync(log);
+    fs.mkdirSync(log); // a directory in its place: present, unreadable as a file
+    for (const args of [['reflect', cchDir, '--plain'], ['reflect', cchDir, '7']]) {
+      const result = await runScript('cost-report.ts', { args });
+      expect(result.exitCode).toBe(0);
+      expect(JSON.parse(result.stdout)).toEqual({ status: 'unavailable', reason: 'cost_log_unreadable' });
+    }
+    fs.rmdirSync(log);
+    const missing = await runScript('cost-report.ts', { args: ['reflect', cchDir, '7'] });
+    expect(JSON.parse(missing.stdout)).toEqual({ status: 'empty', reason: 'no_cost_data', window_days: 7 });
+  });
+});
+
 describe('cost-reflect --plain: composition', () => {
   test('today, drivers, and cap status all carry their figures', async () => {
     const { cchDir } = setup(

@@ -3,6 +3,8 @@ import { hermitDir } from './lib/cc-compat';
 import { failJson, printJson } from './lib/cli';
 import { LearnedSkills, lastSkillUse } from './lib/learned-skills';
 
+const isoOrNull = (ms: number) => Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+
 export function main(args = process.argv.slice(2), dir = hermitDir()): void {
   const [verb, ...rest] = args;
   const lib = new LearnedSkills(dir);
@@ -19,7 +21,17 @@ export function main(args = process.argv.slice(2), dir = hermitDir()): void {
       active: [...learned].filter(name => fs.existsSync(lib.skillDir(name))).length,
       archived_once: [...lib.archivedOnce()].filter(name => !skill || name === skill).length,
       recent: ledger.slice(-10), ...(skill ? { skill, is_learned: lib.isLearned(skill), is_pinned: pins.has(skill),
-        last_used_at: Number.isFinite(lastUse) ? new Date(lastUse).toISOString() : null } : {}) });
+        last_used_at: isoOrNull(lastUse) } : {}) });
+    return;
+  }
+  if (verb === 'usage') {
+    if (rest.length) throw new Error('usage');
+    const map = lib.usageMap();
+    if (!map) { printJson({ status: 'unavailable', reason: 'usage_map_unreadable' }); return; }
+    const pins = lib.pins();
+    const learned = [...new Set(lib.ledger().filter(row => row.action === 'create').map(row => row.skill))];
+    printJson({ scope: map.scope, skills: learned.map(name => ({ name, pinned: pins.has(name),
+      active: fs.existsSync(lib.skillDir(name)), last_used_at: isoOrNull(lastSkillUse(map.usage, name)) })) });
     return;
   }
   if (!['restore', 'archive', 'pin', 'unpin', 'rollback'].includes(verb)) throw new Error('usage');

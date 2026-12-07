@@ -197,7 +197,7 @@ For a helper-owned conversation, use `{ "name": "issues", "session": "helper" }`
 ## Tips
 
 - **Don't create session/proposal files by hand.** Skills handle lifecycle tracking.
-- **Manage the agent by typing.** In a terminal or the Claude app, type `/hermitd:hermit-update`, `/hermitd:hermit-restart`, `/hermitd:doctor-fix`, `/hermitd:hermit-evolve` or `/hermitd:import-agent`. Chat cannot start them.
+- **Manage the agent by typing.** In a terminal or the Claude app, type `/hermitd:hermit-update`, `/hermitd:hermit-restart`, `/hermitd:doctor-fix`, `/hermitd:hermit-audit`, `/hermitd:hermit-evolve` or `/hermitd:import-agent`. Chat cannot start them.
 - **Talk to your hermit.** Ask how it can improve. It gets better when you tell it what you need.
 
 ---
@@ -387,7 +387,7 @@ Most common actions auto-trigger from natural language. Slash commands (`/hermit
 | **Monitoring** | `watch`, `heartbeat`                                               |
 | **Proactive offers** | `make-me-proactive` |
 | **Learning**   | `proposal-create`, `reflect`, `dream`      |
-| **Config**     | `hermit-settings`, `hatch`; `hermit-update`, `hermit-restart`, `doctor-fix`, `hermit-evolve`, `import-agent` (typed only) |
+| **Config**     | `hermit-settings`, `hatch`; `hermit-update`, `hermit-restart`, `doctor-fix`, `hermit-audit`, `hermit-evolve`, `import-agent` (typed only) |
 | **Docker**     | `docker-customize`; `docker-setup`, `docker-security` (type the last two; they never auto-trigger) |
 | **Channels**   | `channel-responder`, `voice-notes`                                 |
 | **Summaries**  | `hermit-evolution`, `hermit-health`, `weekly-review`              |
