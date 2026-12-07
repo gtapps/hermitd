@@ -174,6 +174,7 @@ if [[ " $* " == *" ps --status running "* ]]; then
   esac
 fi
 if [[ "$*" == *" test -f "* ]] && [ -n "\${DOCKER_STUB_NO_AUDIT:-}" ]; then exit 1; fi
+if [[ "$*" == *"ps -a -q hermit"* ]] && [ -n "\${DOCKER_STUB_CID:-}" ]; then printf '%s\\n' "$DOCKER_STUB_CID"; exit 0; fi
 case "$*" in
   *" build "*)
     if [ -n "\${DOCKER_STUB_BUILD_EXIT:-}" ]; then exit "$DOCKER_STUB_BUILD_EXIT"; fi ;;
@@ -369,7 +370,56 @@ exit 0
       expect(r.stdout).toContain(`[hermit] Attaching to tmux session: hermit-${path.basename(f.proj)}`);
       const calls = fs.readFileSync(f.callsFile, 'utf8');
       expect(calls).toContain('ps --status running --format {{.Service}}');
-      expect(calls).toContain(`exec hermit tmux -u attach -t hermit-${path.basename(f.proj)}`);
+      expect(calls).toMatch(new RegExp(`exec -e HERMIT_ATTACH_ID=[0-9a-f]{16} hermit tmux -u attach -t hermit-${path.basename(f.proj)}\\n`));
+    } finally {
+      f.wd.cleanup();
+    }
+  });
+
+  test('attach --ignore-size reaches tmux with the client flag and the attach id', async () => {
+    const f = fixture('running');
+    try {
+      for (const [name, args] of [['hermitd-docker', ['attach', '--ignore-size']], ['hermitd-attach', ['--ignore-size']]] as const) {
+        const r = await runBash(hermit(f.proj, 'bin', name), { args: [...args], cwd: f.proj, env: f.env });
+        expect(r.exitCode).toBe(0);
+      }
+      const execs = fs.readFileSync(f.callsFile, 'utf8').split('\n').filter(line => line.includes(' exec -e HERMIT_ATTACH_ID='));
+      expect(execs).toHaveLength(2);
+      for (const line of execs) {
+        expect(line).toMatch(new RegExp(`exec -e HERMIT_ATTACH_ID=[0-9a-f]{16} hermit tmux -u attach -t hermit-${path.basename(f.proj)} -f ignore-size$`));
+      }
+    } finally {
+      f.wd.cleanup();
+    }
+  });
+
+  test('attach refuses an unknown flag before reaching Docker', async () => {
+    const f = fixture('running');
+    try {
+      const r = await runBash(hermit(f.proj, 'bin', 'hermitd-docker'), { args: ['attach', '--read-only'], cwd: f.proj, env: f.env });
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain('Usage: hermitd attach [name] [--ignore-size]');
+      expect(fs.existsSync(f.callsFile) ? fs.readFileSync(f.callsFile, 'utf8') : '').not.toContain('tmux -u attach');
+    } finally {
+      f.wd.cleanup();
+    }
+  });
+
+  test('a finished attach hangs up only its own client inside the container', async () => {
+    const f = fixture('running');
+    const cid = 'a'.repeat(64);
+    try {
+      const r = await runBash(hermit(f.proj, 'bin', 'hermitd-docker'), { args: ['attach'], cwd: f.proj, env: { ...f.env, DOCKER_STUB_CID: cid } });
+      expect(r.exitCode).toBe(0);
+      const id = fs.readFileSync(f.callsFile, 'utf8').match(/exec -e HERMIT_ATTACH_ID=([0-9a-f]{16}) /)?.[1];
+      expect(id).toBeDefined();
+      const cleanup = `exec ${cid} sh -c `;
+      const deadline = Date.now() + 10_000;
+      let line: string | undefined;
+      while (!(line = fs.readFileSync(f.callsFile, 'utf8').split('\n').find(l => l.startsWith(cleanup))) && Date.now() < deadline) await Bun.sleep(100);
+      expect(line).toBeDefined();
+      expect(line!.endsWith(` sh ${id}`)).toBe(true);
+      expect(line).toContain('HERMIT_ATTACH_ID=$1');
     } finally {
       f.wd.cleanup();
     }
