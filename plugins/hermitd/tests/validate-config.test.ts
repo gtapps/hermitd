@@ -121,6 +121,14 @@ test('retry_after_crash is optional boolean and does not change the registered p
   expect(promptHash(routine, routine.schedule, '/plugin')).toBe(promptHash({ ...routine, retry_after_crash: false }, routine.schedule, '/plugin'));
 });
 
+test('max_consecutive_failures is an optional non-negative integer', () => {
+  const routine = { id: 'r', skill: 'test:run', schedule: '0 9 * * *', enabled: true };
+  const errs = (value: unknown) => validate({ routines: [{ ...routine, max_consecutive_failures: value }] })
+    .errors.filter(e => e.includes('max_consecutive_failures'));
+  for (const value of [0, 3, undefined]) expect(errs(value)).toEqual([]);
+  for (const value of [-1, 1.5, '3', null]) expect(errs(value)).toHaveLength(1);
+});
+
  test('approvals accepts only the two modes', () => {
   for (const approvals of ['personal', 'team']) expect(validate({ approvals }).errors.filter(e => e.startsWith('approvals:'))).toEqual([]);
   for (const approvals of ['', null, 1, 'custom']) expect(validate({ approvals }).errors.some(e => e.startsWith('approvals:'))).toBe(true);

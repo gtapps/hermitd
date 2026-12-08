@@ -75,6 +75,8 @@ are excluded from `incomplete`; interrupted closures are excluded from `failure_
 `verification-error`). If `failure_total >= 2`, produce the same entry shape naming the dominant
 reason — "routine '<id>' ran but its output did not land (artifact-missing) N× in the last 14
 days" — not the generic errored wording. These are not crashes and the fix is different.
+`failures.reported` is the run itself saying it could not do its job; `last_outcome` carries its
+reason as evidence.
 
 `orphan_terminals` (a terminal row with no matching start) and `open_attempt` (an attempt still
 running at the window edge) are diagnostic context, not candidates on their own. `unhandled_open`

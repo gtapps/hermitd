@@ -6,7 +6,10 @@
 // `skipped-*` (due.ts gates, which open no attempt at all), and `precheck-error`
 // (a declared wake gate that could not answer, so the fire woke anyway — the one
 // non-terminal row that means the opposite of a skip), and `chat-undelivered`
-// (channel-send could not reach a routine's owning chat; only counted). Counting
+// (channel-send could not reach a routine's owning chat; only counted). `finish`
+// also writes `failed-reported` (the run said it could not do its job), `due` and
+// precheck write `skipped-auto-paused` (paused after consecutive failures), and
+// `routines.ts resume` writes `resumed`, which resets the failure streak. Counting
 // those independently — the `errored = started − fired` arithmetic this replaces — is
 // wrong in three ways the fold below fixes:
 //
@@ -244,10 +247,10 @@ export function foldRoutineHistory(
       continue;
     }
 
-    // `skipped-waiting` / `skipped-paused` consume a fire without a wake, so they
+    // `skipped-waiting` / `skipped-paused` / `skipped-auto-paused` consume a fire without a wake, so they
     // close a dangling dispatch. `skipped-precheck` and `precheck-error` do not:
     // a skip-precheck never emits, and a gate error is the inverse of a skip.
-    if (row.event === 'skipped-waiting' || row.event === 'skipped-paused') {
+    if (row.event === 'skipped-waiting' || row.event === 'skipped-paused' || row.event === 'skipped-auto-paused') {
       dispatchedOpen.delete(row.id);
     }
 
@@ -343,6 +346,22 @@ function lastMatching(
 export function lastRoutineFire(metricsPath: string, routineId: string): string | null {
   return lastMatching(metricsPath, routineId, (e) =>
     (e.event === 'fired' && typeof e.ts === 'string' ? e.ts : undefined));
+}
+
+/**
+ * Consecutive failed runs ending at the routine's newest terminal: `fired` or
+ * `resumed` resets it, any `failed-*` except recovery's `failed-interrupted` adds
+ * one, every other row leaves it alone. Lifetime, not windowed: a weekly routine's
+ * streak spans weeks.
+ */
+export function failureStreak(metricsPath: string, routineId: string): number {
+  let streak = 0;
+  lastMatching(metricsPath, routineId, (e) => {
+    if (e.event === 'fired' || e.event === 'resumed') streak = 0;
+    else if (typeof e.event === 'string' && e.event.startsWith('failed-') && e.event !== 'failed-interrupted') streak += 1;
+    return undefined;
+  });
+  return streak;
 }
 
 /**

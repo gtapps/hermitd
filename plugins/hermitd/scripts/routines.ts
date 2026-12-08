@@ -14,11 +14,18 @@
 //   bun routines.ts tz-shift "<cron-expr>" "<from-tz>"
 //     Rewrites a cron expression into the machine's local timezone.
 //
-//   bun routines.ts finish <routine-id> [delivery] [--outcome-stdin]
+//   bun routines.ts finish <routine-id> [delivery] [--failed] [--outcome-stdin]
 //     Terminal gate for a fire. Verifies any declared `expect_artifact` contract
 //     against the baseline `precheck` froze, writes the one terminal ledger row,
 //     and prints a `fired` or `failed` JSON verdict. With --outcome-stdin the
-//     first non-empty line of stdin is stored as that row's `detail`.
+//     first non-empty line of stdin is stored as that row's `detail`. --failed
+//     records the run as one that could not do its job; consecutive failures
+//     pause the routine (lib/routines/failure-pause.ts).
+//
+//   bun routines.ts resume [hermit-dir] <routine-id>
+//     Lifts a routine's failure pause and resets its streak. Prints `OK`, or
+//     {"status":"skipped","reason":"not_paused"}. The optional dir matches
+//     `health`'s; only an absolute one is used, as there.
 //
 //   bun routines.ts log-event <routine-id> <event> [delivery]
 //     Appends one line to state/routine-metrics.jsonl.
@@ -75,6 +82,20 @@ switch (verb) {
   case 'health': {
     const { run } = await import('./lib/routines/health');
     run(rest);
+    break;
+  }
+  case 'resume': {
+    const { hermitDir } = await import('./lib/cc-compat');
+    const { emit, emitJson } = await import('./lib/cli');
+    const { clearPause } = await import('./lib/routines/failure-pause');
+    const path = await import('node:path');
+    const { logRoutineEvent } = await import('./lib/routines/event');
+    if (rest.length < 1 || rest.length > 2) exitError();
+    const id = rest[rest.length - 1];
+    const dir = rest.length === 2 && path.isAbsolute(rest[0]) ? rest[0] : hermitDir();
+    if (!clearPause(dir, id)) emitJson({ status: 'skipped', reason: 'not_paused' });
+    if (logRoutineEvent(id, 'resumed', dir)) exitError('append_failed');
+    emit('OK');
     break;
   }
   case 'recover': {

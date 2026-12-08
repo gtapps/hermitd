@@ -12,6 +12,7 @@ import { withDir, writeConfig } from './helpers/workdir';
 import { runScript } from './helpers/run';
 import { foldRoutineHistory, readRoutineHistory, lastRoutineFire, lastRoutineEvent, lastRoutineEventWithTimestamp } from '../scripts/lib/routines/history';
 import { buildRoutineHealth } from '../scripts/lib/routines/health';
+import { setPause as setFailurePause } from '../scripts/lib/routines/failure-pause';
 
 const NOW = Date.parse('2026-08-14T00:00:00.000Z');
 const DAY = 86400000;
@@ -370,6 +371,27 @@ describe('buildRoutineHealth — cost join', () => {
     const report = buildRoutineHealth(hermitOf(dir), 14, new Date(NOW));
     expect(report.routines[0].cost_usd).toBe(0);
     expect(report.source).toBe('ok');
+  }));
+});
+
+describe('buildRoutineHealth — failure pause', () => {
+  const routine = { id: 'digest', skill: 'x', schedule: '0 9 * * *', enabled: true };
+
+  test('a paused routine is listed with its pause, even with no event in the window', withDir((dir) => {
+    writeConfig(dir, { routines: [routine] });
+    setFailurePause(hermitOf(dir), routine, 3);
+    const rows = buildRoutineHealth(hermitOf(dir), 14, new Date(NOW)).routines;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: 'digest', paused: { failures: 3 } });
+    expect(typeof rows[0].paused?.since).toBe('string');
+  }));
+
+  test('a pause against an edited config entry reports null', withDir((dir) => {
+    writeConfig(dir, { routines: [{ ...routine, schedule: '0 10 * * *' }] });
+    setFailurePause(hermitOf(dir), routine, 3);
+    writeMetrics(dir, [row('digest', 'failed-reported', daysAgo(1))]);
+    const rows = buildRoutineHealth(hermitOf(dir), 14, new Date(NOW)).routines;
+    expect(rows[0]).toMatchObject({ id: 'digest', paused: null, failures: { reported: 1 } });
   }));
 });
 

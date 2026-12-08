@@ -93,7 +93,7 @@ describe('routines.ts finish — declared artifact contract', () => {
     writeConfig(dir, declared());
     await precheck(dir, 'cal');
     const r = await finish(dir, 'cal');
-    expect(JSON.parse(r.stdout)).toEqual({ status: 'failed', reason: 'artifact_missing', detail: `raw/snapshot-calendar-${todayUTC()}.md` });
+    expect(JSON.parse(r.stdout)).toEqual({ status: 'failed', reason: 'artifact_missing', detail: `raw/snapshot-calendar-${todayUTC()}.md`, failures: 1 });
     expect(events(dir, 'cal')).toEqual(['started', 'failed-artifact-missing']);
     expect(events(dir, 'cal')).not.toContain('fired');
   }));
@@ -105,7 +105,7 @@ describe('routines.ts finish — declared artifact contract', () => {
     writeArtifact(dir, `raw/snapshot-calendar-${todayUTC()}.md`, 'yesterday-ish content\n');
     await precheck(dir, 'cal');
     const r = await finish(dir, 'cal');
-    expect(JSON.parse(r.stdout)).toEqual({ status: 'failed', reason: 'artifact_unchanged', detail: `raw/snapshot-calendar-${todayUTC()}.md` });
+    expect(JSON.parse(r.stdout)).toEqual({ status: 'failed', reason: 'artifact_unchanged', detail: `raw/snapshot-calendar-${todayUTC()}.md`, failures: 1 });
     expect(events(dir, 'cal')).toEqual(['started', 'failed-artifact-unchanged']);
   }));
 
@@ -340,3 +340,100 @@ test('finish without a routine id is a usage failure', withDir(async (dir) => {
   expect(r.exitCode).toBe(1);
   expect(JSON.parse(r.stdout)).toEqual({ error: 'usage' });
 }));
+
+describe('routines.ts finish --failed and the failure pause', () => {
+  const started = (dir: string, id: string) =>
+    runScript('routines.ts', { args: ['log-event', id, 'started'], cwd: dir });
+  const finishFailed = async (dir: string, id: string, line = '') =>
+    JSON.parse((await runScript('routines.ts', { args: ['finish', id, '--failed', '--outcome-stdin'], cwd: dir, stdin: line })).stdout);
+  const failRun = async (dir: string, id: string, line = 'credential rejected') => {
+    await started(dir, id);
+    return finishFailed(dir, id, line);
+  };
+  const pauses = (dir: string) => {
+    try { return JSON.parse(fs.readFileSync(hermit(dir, 'state', 'routine-paused.json'), 'utf-8')); } catch { return {}; }
+  };
+  const plain = (extra: Record<string, unknown> = {}) =>
+    [{ id: 'dig', schedule: '0 9 * * *', skill: 'x', enabled: true, ...extra }];
+
+  test('records failed-reported with the outcome line as detail', withDir(async (dir) => {
+    writeConfig(dir, plain());
+    expect(await failRun(dir, 'dig', 'inbox credential rejected'))
+      .toEqual({ status: 'failed', reason: 'reported', detail: 'inbox credential rejected', failures: 1 });
+    expect(readMetricsRows(dir).at(-1)).toMatchObject({ event: 'failed-reported', detail: 'inbox credential rejected' });
+  }));
+
+  test('--failed wins over a declared contract', withDir(async (dir) => {
+    writeConfig(dir, [{ id: 'cal', schedule: '0 6 * * *', skill: 'x', enabled: true, expect_artifact: 'raw/s-{date}.md' }]);
+    await precheck(dir, 'cal');
+    expect(await finishFailed(dir, 'cal', 'source down')).toMatchObject({ status: 'failed', reason: 'reported', failures: 1 });
+    expect(events(dir, 'cal')).toEqual(['started', 'failed-reported']);
+  }));
+
+  test('the third failure in a row pauses once; precheck then skips', withDir(async (dir) => {
+    writeConfig(dir, plain());
+    expect((await failRun(dir, 'dig')).failures).toBe(1);
+    expect((await failRun(dir, 'dig')).paused).toBeUndefined();
+    expect(await failRun(dir, 'dig')).toMatchObject({ failures: 3, paused: true });
+    expect(pauses(dir).dig).toMatchObject({ failures: 3 });
+    expect(JSON.parse((await precheck(dir, 'dig')).stdout)).toEqual({ status: 'skip', reason: 'auto_paused' });
+    expect(events(dir, 'dig').at(-1)).toBe('skipped-auto-paused');
+  }));
+
+  test('a fired run resets the streak and lifts the pause', withDir(async (dir) => {
+    writeConfig(dir, plain());
+    for (let i = 0; i < 3; i++) await failRun(dir, 'dig');
+    expect(pauses(dir).dig).toBeDefined();
+    await started(dir, 'dig');
+    expect((await finish(dir, 'dig')).stdout.trim()).toBe('{"status":"fired"}');
+    expect(pauses(dir).dig).toBeUndefined();
+    expect((await failRun(dir, 'dig')).failures).toBe(1);
+  }));
+
+  test('max_consecutive_failures 0 never pauses; 5 pauses at five', withDir(async (dir) => {
+    writeConfig(dir, plain({ max_consecutive_failures: 0 }));
+    for (let i = 0; i < 4; i++) expect((await failRun(dir, 'dig')).paused).toBeUndefined();
+    writeConfig(dir, [{ id: 'five', schedule: '0 9 * * *', skill: 'x', enabled: true, max_consecutive_failures: 5 }]);
+    for (let i = 0; i < 4; i++) expect((await failRun(dir, 'five')).paused).toBeUndefined();
+    expect(await failRun(dir, 'five')).toMatchObject({ failures: 5, paused: true });
+  }));
+
+  test('unreadable config never pauses', withDir(async (dir) => {
+    fs.writeFileSync(hermit(dir, 'config.json'), '{not json');
+    for (let i = 0; i < 4; i++) expect((await failRun(dir, 'dig')).paused).toBeUndefined();
+    expect(pauses(dir)).toEqual({});
+  }));
+
+  test('a duplicate finish --failed adds no row and no second pause', withDir(async (dir) => {
+    writeConfig(dir, plain());
+    for (let i = 0; i < 3; i++) await failRun(dir, 'dig');
+    const again = await finishFailed(dir, 'dig');
+    expect(again).toMatchObject({ failures: 3 });
+    expect(again.paused).toBeUndefined();
+    expect(events(dir, 'dig').filter(e => e === 'failed-reported')).toHaveLength(3);
+  }));
+
+  test('a repeated no-record contract failure adds one row and counts once', withDir(async (dir) => {
+    writeConfig(dir, [{ id: 'cal', schedule: '0 6 * * *', skill: 'x', enabled: true, expect_artifact: 'raw/s-{date}.md' }]);
+    await finish(dir, 'cal');
+    expect(JSON.parse((await finish(dir, 'cal')).stdout)).toMatchObject({ reason: 'verification_error', failures: 1 });
+    expect(events(dir, 'cal')).toEqual(['failed-verification-error']);
+  }));
+
+  test('interrupted runs neither count nor reset; contract and reported failures count together', withDir(async (dir) => {
+    writeConfig(dir, [{ id: 'cal', schedule: '0 6 * * *', skill: 'x', enabled: true, expect_artifact: 'raw/s-{date}.md' }]);
+    await precheck(dir, 'cal');
+    expect(JSON.parse((await finish(dir, 'cal')).stdout)).toMatchObject({ reason: 'artifact_missing', failures: 1 });
+    await runScript('routines.ts', { args: ['log-event', 'cal', 'failed-interrupted'], cwd: dir });
+    await precheck(dir, 'cal');
+    expect(await finishFailed(dir, 'cal')).toMatchObject({ reason: 'reported', failures: 2 });
+  }));
+
+  test('editing the routine lifts the pause but keeps the streak', withDir(async (dir) => {
+    writeConfig(dir, plain());
+    for (let i = 0; i < 3; i++) await failRun(dir, 'dig');
+    writeConfig(dir, plain({ schedule: '0 10 * * *' }));
+    expect(JSON.parse((await precheck(dir, 'dig')).stdout).status).toBe('proceed');
+    expect(await finishFailed(dir, 'dig')).toMatchObject({ failures: 4, paused: true });
+  }));
+});

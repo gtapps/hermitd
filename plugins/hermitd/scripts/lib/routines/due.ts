@@ -17,8 +17,8 @@
 // does not count while a gap the monitor did not observe (downtime) still does. It is
 // re-stamped on every held poll and dropped by any consume, which rewrites the entry.
 // A routine is due when a cron-matching minute mark exists in (last_consumed_mark, now],
-// lower-bounded at now-24h. Gate order per due routine: paused →
-// lateness (consume, no emit when expired) → operator-turn-open (defer, no consume) →
+// lower-bounded at now-24h. Gate order per due routine: paused → auto-paused
+// (failure-pause.ts; consume, no emit) → lateness (consume, no emit when expired) → operator-turn-open (defer, no consume) →
 // precheck (consume, no emit on SKIP) → emit
 // (consume). Missing entry inits to now, fires nothing — exact CronCreate-death parity,
 // no catch-up (operator-confirmed). The precheck is the routine's declared world-state
@@ -35,6 +35,7 @@ import path from 'node:path';
 import { markDispatched } from './unfinished';
 import { maxLatenessMinutes } from './lateness';
 import { isPaused } from '../pause';
+import { pauseFor, readPauses } from './failure-pause';
 import { validateCronSchedule, ROUTINE_ID_RE } from '../../validate-config';
 import { latestFires } from '../cron';
 import { readJson as readJSON } from '../cli';
@@ -128,6 +129,8 @@ try {
 } catch {
   paused = false; // fail-open: unresolvable pause state reads as unpaused
 }
+// Read on the first due occurrence only: most polls find nothing due.
+let routinePauses: ReturnType<typeof readPauses> | undefined;
 
 const schedule: Json = readJSON(schedulePath) || {};
 let scheduleChanged = false;
@@ -194,6 +197,12 @@ for (const routine of eligible) {
     schedule[id] = { last_consumed_mark: latestMatch.toISOString() };
     scheduleChanged = true;
     pendingStamps.push([id, 'skipped-paused']);
+    continue;
+  }
+  if (pauseFor(routinePauses ??= readPauses(hermitDir), routine)) {
+    schedule[id] = { last_consumed_mark: latestMatch.toISOString() };
+    scheduleChanged = true;
+    pendingStamps.push([id, 'skipped-auto-paused']);
     continue;
   }
   // Expire before deferring: a busy turn must not keep a stale occurrence pending

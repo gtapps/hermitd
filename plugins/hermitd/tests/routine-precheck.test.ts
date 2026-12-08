@@ -14,6 +14,7 @@ import path from 'node:path';
 import { runScript } from './helpers/run';
 import { setupWorkdir, type Workdir } from './helpers/workdir';
 import { setPause } from '../scripts/lib/pause';
+import { setPause as setFailurePause } from '../scripts/lib/routines/failure-pause';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
 const metricsPath = (dir: string) => hermit(dir, 'state', 'routine-metrics.jsonl');
@@ -55,6 +56,17 @@ describe('routine-precheck', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ routine_id: 'weekly-review', event: 'skipped-paused' });
   }));
+
+  for (const delivery of ['cron-create', 'monitor']) {
+    test(`auto-paused after failures → SKIP auto_paused, no started row (${delivery})`, withDir(async (dir) => {
+      const routine = { id: 'digest', skill: 'x', schedule: '0 9 * * *', enabled: true };
+      fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ routines: [routine] }));
+      setFailurePause(hermit(dir), routine, 3);
+      const r = await runScript('routines.ts', { args: ['precheck', 'digest', delivery], cwd: dir });
+      expect(r.stdout.trim()).toBe('{"status":"skip","reason":"auto_paused"}');
+      expect(readMetricsRows(dir)).toEqual([expect.objectContaining({ event: 'skipped-auto-paused', delivery })]);
+    }));
+  }
 
   test('malformed runtime.json → fail-open PROCEED, no crash', withDir(async (dir) => {
     fs.writeFileSync(hermit(dir, 'state', 'runtime.json'), '{not valid json');

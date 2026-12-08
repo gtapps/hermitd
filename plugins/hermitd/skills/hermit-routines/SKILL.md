@@ -1,6 +1,6 @@
 ---
 name: hermit-routines
-description: Schedules routines through one native plugin monitor, with zero-token skips and a CronCreate fallback when the monitor misses its first tick.
+description: Schedules routines through one native plugin monitor, with zero-token skips and a CronCreate fallback when the monitor misses its first tick. Also resumes a routine paused after consecutive failed runs.
 ---
 # Routines
 
@@ -16,13 +16,15 @@ One native plugin monitor checks enabled routines outside the session. Skipped f
 /hermitd:hermit-routines status              show monitor liveness or fallback CronCreate registrations
 /hermitd:hermit-routines stop [id]           stop the monitor (or a specific fallback-mode CronCreate)
 /hermitd:hermit-routines stop --all          stop everything
+/hermitd:hermit-routines resume <id>         resume a routine paused after failed runs
 ```
 
-Beside this file in the skill's **Base directory**: `load.md` holds the arming steps `load` reads only when something needs arming, and `reference.md` holds `list`, `status`, `stop`, the precheck gate contract and the notes. `Read` the one a branch names.
+Beside this file in the skill's **Base directory**: `load.md` holds the arming steps `load` reads only when something needs arming, and `reference.md` holds `list`, `status`, `stop`, `resume`, the precheck gate contract and the notes. `Read` the one a branch names.
 
 ## Commands
 - `arm-begin`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts arm begin .hermit ${CLAUDE_PLUGIN_ROOT} --session-id "${CLAUDE_SESSION_ID}"`
 - `arm-commit`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts arm commit .hermit ${CLAUDE_PLUGIN_ROOT}`
+- `resume`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts resume .hermit <id>`
 
 ## Plan
 
@@ -62,7 +64,7 @@ If its status is "skip", stop silently: no finish. If "proceed", its output carr
 - Invoke /<skill>, or dispatch per the model-override rule above (the worker receives its own formatting reference and routine id).
 - Pass `--routine <id>` to every `channel-send --notice` this fire makes that does not pass `--watch`.
 After it completes, run:
-bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts finish <id> <delivery> --outcome-stdin <<'HERMIT_LINE'
+bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts finish <id> <delivery> [--failed] --outcome-stdin <<'HERMIT_LINE'
 <one short status line: what the fire actually did or found, not message content>
 HERMIT_LINE
 If the invoked skill or model-override dispatch hands work to a background agent and the turn ends before the skill's final step, the routine stays open: run `finish` exactly once per fire in the turn that completes that final step after the agent's hand-back, never at dispatch.
@@ -70,7 +72,7 @@ If the invoked skill or model-override dispatch hands work to a background agent
 `finish` stores the heredoc line as the routine's last outcome, which `routines-health` reports as `last_outcome`.
 Copy the already absolute commands and replace `<id>` and `<skill>` (passed verbatim to the slash invocation; `hermitd:brief --morning` becomes `/hermitd:brief --morning`).
 
-**`finish` is unconditional and owns the ledger row**: call it whether or not the skill looked successful, and never decide the outcome yourself. Its `status` is `fired`, or `failed` with `reason` and `detail` when the routine declared an `expect_artifact` contract that its run did not satisfy (`artifact_missing`, `artifact_unchanged`, `verification_error`). **On `failed`, notify the operator** per § Operator Notification, naming the routine and the expected path. After a `finish` failure, do not retry the skill: routines include channel sends, session closure and archival, none of them guaranteed idempotent.
+**`finish` is unconditional and owns the ledger row**: call it whether or not the skill looked successful. Add `--failed` when the run could not do its job (missing skill, rejected credential, unreachable source), and say why in the status line; a run that worked and found nothing is not a failure. Its `status` is `fired`, or `failed` with `reason` and `detail`: `reported` for `--failed`, or an unmet `expect_artifact` contract (`artifact_missing`, `artifact_unchanged`, `verification_error`). **On `failed`, notify the operator** per § Operator Notification, naming the routine and the problem, unless this run already said so. When the verdict carries `paused`, that one notice also says the routine is paused after `failures` failed runs in a row, why in plain words, and that a reply resumes it. After a `finish` failure, do not retry the skill: routines include channel sends, session closure and archival, none of them guaranteed idempotent.
 
 **`reflect_after: true`:** append after the trailing `finish` call. Skip when `skill` is `hermitd:reflect` to avoid running reflection twice.
 ```

@@ -318,6 +318,10 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
       if (r.retry_after_crash !== undefined && typeof r.retry_after_crash !== 'boolean') {
         errors.push(`routines[${i}]: retry_after_crash must be boolean`);
       }
+      if (r.max_consecutive_failures !== undefined
+        && !(Number.isInteger(r.max_consecutive_failures) && r.max_consecutive_failures >= 0)) {
+        errors.push(`routines[${i}]: max_consecutive_failures must be a non-negative integer`);
+      }
       if (r.expect_artifact !== undefined && r.expect_artifact !== null) {
         const artErr = validateExpectArtifact(r.expect_artifact);
         if (artErr) {
