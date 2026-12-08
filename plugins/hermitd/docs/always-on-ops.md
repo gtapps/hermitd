@@ -115,7 +115,7 @@ Reflection is not driven by idleness; it runs on the `reflect` schedule under `/
 
 ## Routines
 
-Routines are time-triggered skills managed by `/hermitd:hermit-routines`. One native plugin monitor evaluates enabled schedules outside the session, so skips cost zero model tokens and routines due in the same poll share a wake. If the monitor misses its first tick, `load` registers one per-session CronCreate job per enabled routine. Scheduled work that needs only a github.com repository can use Claude Code's native [`/schedule`](https://code.claude.com/docs/en/routines), which runs in the cloud on a one-hour minimum interval and requires a claude.ai subscription login.
+Routines are time-triggered skills managed by `/hermitd:hermit-routines`. One native plugin monitor evaluates enabled schedules outside the session, so skips cost zero model tokens and routines due in the same poll share a wake. If the monitor misses its first tick, `load` registers one per-session CronCreate job per enabled routine. Scheduled work that needs only a GitHub repository can run as a native cloud task instead: see [Cloud scheduled tasks](#cloud-scheduled-tasks).
 
 ### Config
 
@@ -172,6 +172,36 @@ Run `/hermitd:hermit-routines status` to inspect monitor liveness or the fallbac
 **Hybrid model:** Monitors handle reactive event streams (interrupt-OK). Routines handle scheduled work, gated outside the session for near-zero cost. Heartbeat handles continuous health checks. Neither replaces the others.
 
 Requested watches are saved until stopped under the background watch monitor: it starts at boot, applies config edits live, and restarts commands on exit. `/hermitd:watch stop <id>` sets `enabled: false`. `watch-poll` saves the last successful observation across restarts and emits only the initial state, changes, failures and recovery. A watch that is a step toward another outcome stays session-scoped. Monitor runtime is `.hermit/state/watch-monitor.runtime.json`; temporary watches stay in `.hermit/state/monitors.runtime.json`.
+
+### Cloud scheduled tasks
+
+Claude Code's native [scheduled tasks](https://code.claude.com/docs/en/routines) run in Anthropic's cloud on a fresh clone of a GitHub repository, so they keep running while the agent's machine is off. Use a routine when the job needs the agent's own files, skills or chat. Use a cloud task when a GitHub repository is all it needs.
+
+Ask in chat, in two parts:
+
+- **"Every Monday, check `owner/repo` for outdated dependencies in the cloud and open a pull request."** The agent creates the task with the native `/schedule` skill and replies with its claude.ai link. The task belongs to your claude.ai account. hermitd keeps no copy of it. If you name no connectors, the task gets every connector connected to your account. Name the ones it needs, or ask the agent to remove the rest with `/schedule update`.
+- **"Watch that repository for the task's pull requests and tell me here."** The agent saves a watch owned by this chat; one asked for by a member other than an admin waits for an admin's yes. Quiet polls cost zero tokens and `!scheduled` lists it. Say how often to check; the default is every five minutes.
+
+A check that works for the watch:
+
+```bash
+gh pr list -R owner/repo --state all --json number,url,headRefName -q 'map(select(.headRefName | startswith("claude/"))) | .[0] // empty | "\(.number) \(.url)"'
+```
+
+It prints the newest `claude/` pull request, or nothing until one exists. Without `// empty`, an empty list prints `null` and reports a result that is not there. Checks run under `pipefail`, so keep the filter in `-q` rather than piping to `head`, which can fail the check. Any `claude/` pull request counts, including one opened before the watch or by another cloud session, so the first poll reports it.
+
+"Run the Monday task now", "why did the nightly task do nothing?" and "turn the Monday task off" also work from chat. Deleting a task is done on claude.ai. When you delete one, tell the agent to stop its watch.
+
+Requirements and limits:
+
+- A claude.ai subscription login, a GitHub connection on claude.ai, and a schedule of one hour or longer. The native docs cover plans, run limits, connectors and [what a cloud session can see](https://code.claude.com/docs/en/cloud-environments).
+- The watch needs `gh` to read the repository: see [GitHub CLI authentication](docker-security.md#gh-cli-authentication).
+- Every run is a full session against your plan limits. There is no zero-token skip.
+- Runs act as you on GitHub, not as the agent's own GitHub identity.
+- A run that stops on an approval prompt in claude.ai opens no pull request, so the watch stays quiet. Ask the agent about the task to find it.
+- Results that never reach GitHub are not relayed. The claude.ai link is the way to read them.
+
+To push events instead of polling, run your own gated [webhook channel](https://code.claude.com/docs/en/channels-reference).
 
 ---
 
