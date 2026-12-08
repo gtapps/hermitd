@@ -8,9 +8,9 @@
   <a href="https://discord.gg/54sJqAxhUh"><img src="https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white" alt="Join" /></a>
 </p>
 
-# Like Claude Tag, but local.
+# Always-on Claude Code agent, local, fully customizable.
 
-Run an **always-on Claude Code agent** on your own machine, for **you** or **your team**.
+Run it on your own machine, for **you** or **your team**.
 
 **Multi-project orchestration**: The agent can start and orchestrate sessions from any projects it can reach. Take over the same session in the Claude app or the CLI. Tasks, saved watches, and pending decisions survive a restart.
 
