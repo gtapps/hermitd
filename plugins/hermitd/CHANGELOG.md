@@ -10,6 +10,7 @@
 ### Fixed
 
 - Host `hermitd` commands no longer print Bun's "ignores these settings in its environment" warning.
+- The heartbeat's credential check uses the live credential probe instead of the weekly doctor report, so a renewed login stops re-alerting and an expiry is no longer hidden by an older clean report.
 
 ## [1.4.54] - 2026-12-07
 

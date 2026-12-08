@@ -335,6 +335,50 @@ describe('default credential-expiry resolution', () => {
   });
 });
 
+// The evaluator judges the credential item from the tick's live probe verdict, never
+// from state/doctor-report.json, which only the weekly doctor routine refreshes.
+describe('tick credential_check carries the live probe verdict', () => {
+  const credKey = normalizeItemKey(CREDENTIAL_BULLET)!;
+  const doctorReport = (status: string) => (dir: string) => fs.writeFileSync(
+    hermit(dir, 'state', 'doctor-report.json'),
+    JSON.stringify({ checks: [{ id: 'credential-expiry', status, detail: 'stale' }] }),
+  );
+  async function tickJson(dir: string, pluginRoot: string): Promise<any> {
+    const r = await runScript('heartbeat.ts', {
+      args: ['tick', '.hermit'], cwd: dir, env: { HERMIT_NOW: NOW, CLAUDE_PLUGIN_ROOT: pluginRoot },
+    });
+    expect(r.exitCode).toBe(0);
+    return JSON.parse(r.stdout.trim());
+  }
+
+  test('healthy probe, stale warn report, lingering alert: evaluates with firing false', async () => {
+    const dir = build({
+      heartbeat: HEARTBEAT_BOTH,
+      alertState: { alerts: { [credKey]: { suppressed: true, consecutive_clean: 0, count: 6 } } },
+    });
+    doctorReport('warn')(dir);
+    const out = await tickJson(dir, fakePluginRoot('echo OK'));
+    expect(out.status).toBe('evaluate');
+    expect(out.credential_check).toEqual({ item: CREDENTIAL_BULLET, firing: false, detail: '' });
+  });
+
+  test('expired probe, stale ok report: firing true with the probe note', async () => {
+    const dir = build({ heartbeat: HEARTBEAT_BOTH });
+    doctorReport('ok')(dir);
+    const out = await tickJson(dir, fakePluginRoot('echo EXPIRED'));
+    expect(out.status).toBe('evaluate');
+    expect(out.credential_check.firing).toBe(true);
+    expect(out.credential_check.detail).toContain('hermitd/claude-subscription EXPIRED');
+  });
+
+  test('no credential item in HEARTBEAT.md: no credential_check', async () => {
+    const dir = build({ heartbeat: HEARTBEAT_DEFAULT + '- Check disk usage\n' });
+    const out = await tickJson(dir, fakePluginRoot('echo EXPIRED'));
+    expect(out.status).toBe('evaluate');
+    expect(out.credential_check).toBeUndefined();
+  });
+});
+
 // Coherence guard: the whole optimization hinges on isProposalScanItem matching
 // the item shipped in HEARTBEAT.md.template. If a future template reword drops the
 // `proposed` keyword (or the `proposals/` reference), the classifier stops matching

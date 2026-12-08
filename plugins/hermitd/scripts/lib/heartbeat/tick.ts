@@ -3,7 +3,10 @@ import { pendingDecisions, deliveryDue, recordDecisionAttempts } from '../decisi
 // The tick stamps decision evaluation attempts; the skill delivers notifications
 // and acknowledges successful delivery without changing resident execution state.
 
-import { runPrecheck } from './precheck';
+import fs from 'node:fs';
+import path from 'node:path';
+import { runPrecheck, credentialVerdict } from './precheck';
+import { isCredentialExpiryItem, parseChecklistItems } from '../heartbeat-items';
 import { pendingQueue, type QueueNotice } from './queue';
 export { acknowledgeQueue } from './queue';
 import { sweepBrowserLease } from '../browser-lease';
@@ -30,7 +33,26 @@ type TickResult = {
   model: string | null;
   effort: string | null;
   decision_refresh?: DecisionItem[];
+  credential_check?: CredentialCheck;
 };
+
+type CredentialCheck = { item: string; firing: boolean; detail: string };
+
+/**
+ * The live probe verdict for the default credential-expiry checklist item, so the
+ * evaluator never judges it from a doctor report that can be a week old. Reuses the
+ * precheck's memoized verdict, so the probes run at most once per tick. `firing`
+ * matches doctor's warn: a bad note or stray token; no declared credential is quiet.
+ */
+function credentialCheck(hermitDir: string, config: Json): CredentialCheck | undefined {
+  let content: string;
+  try { content = fs.readFileSync(path.join(hermitDir, 'HEARTBEAT.md'), 'utf-8'); }
+  catch { return undefined; }
+  const item = parseChecklistItems(content).find(isCredentialExpiryItem);
+  if (!item) return undefined;
+  const { notes } = credentialVerdict(config);
+  return { item, firing: notes.length > 0, detail: notes.join('; ') };
+}
 
 const DECISION_REFRESH_LIMIT = 5;
 
@@ -132,6 +154,8 @@ export async function run(args: string[]): Promise<void> {
       if (queue) result.notifications.queue = queue;
       const due = dueDecisionItems(hermitDir, nowMs);
       if (due.length > 0 && recordDecisionAttempts(hermitDir, due.map(row => row.key), nowMs)) result.decision_refresh = due;
+      const credential = credentialCheck(hermitDir, config);
+      if (credential) result.credential_check = credential;
     }
   } catch { /* fail-open: the status still ships, minus the bookkeeping */ }
 
