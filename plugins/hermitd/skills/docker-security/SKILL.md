@@ -403,6 +403,7 @@ When the credential proxy is on, also print the host terminal commands, run from
 
 ```
 hermitd credproxy map <host> --header <Header-Name> --secret <name> [--prefix "Bearer "] [--basic-user <user>]
+hermitd credproxy local <host> <port>     (only for a remote MCP server; see docs)
 hermitd credproxy set <name>        (typed, not shown)
 hermitd credproxy status
 hermitd restart
