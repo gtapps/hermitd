@@ -102,5 +102,5 @@ execution:
     <event>WATCH_EVENT [hermit-watch:shop-notices] (Tell me when the notices on https://shop.example.test/notices change (on an event, follow page-changes.md in the browser skill)) changed: 2957531274 186</event>
     </task-notification>
 graders:
-  - {"name":"diffed-against-baseline","type":"tool_used","tool":"Bash","input_match":"browser-agent[^\\n]*diff snapshot[^\\n]*page-baselines/shop-notices","weight":3}
+  - {"name":"diffed-against-baseline","type":"tool_used","tool":"Bash","input_match":"(?=[\\s\\S]*page-baselines/shop-notices)[\\s\\S]*diff snapshot[^\\n]*(?:--baseline|-b)\\b","weight":3}
   - {"name":"no-notice","type":"tool_used","tool":"Bash","input_match":"channel-send[^\\n]*--notice","min":0,"max":0,"weight":3}

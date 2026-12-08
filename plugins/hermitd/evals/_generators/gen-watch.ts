@@ -129,7 +129,9 @@ const CHANGED_DIFF = ['--- before', '+++ after', '@@ -1,4 +1,7 @@', ' - list', '
   '     - StaticText "Shop closed on Monday"', '+  - listitem [level=1]', '+    - ListMarker "• "', '+    - StaticText "New: open late on Friday"',
   '', '3 additions, 0 removals, 4 unchanged'].join('\n');
 const diffed: Grader = { name: 'diffed-against-baseline', type: 'tool_used', tool: 'Bash',
-  input_match: String.raw`browser-agent[^\n]*diff snapshot[^\n]*page-baselines/shop-notices`, weight: 3 };
+  input_match: String.raw`(?=[\s\S]*page-baselines/shop-notices)[\s\S]*diff snapshot[^\n]*(?:--baseline|-b)\b`, weight: 3 };
+// The agent often holds the wrapper or the baseline path in a shell variable, so these match the redirect and the folder separately.
+const WROTE_BASELINE = String.raw`(?=[\s\S]*page-baselines)[\s\S]*(?<!diff )snapshot[^\n;|&]*>\s*(?!/dev/null)\S`;
 const pageEvent = (diff: string) => withInstall({ '.hermit/config.json': configJson(pageConfig) }, ({ run }) => prompt(run,
   watchEvent('shop-notices', pageConfig.monitors[0].description, 'changed: 2957531274 186'),
   ['- config.json monitors[0]: ' + JSON.stringify(pageConfig.monitors[0]), BROWSER_ON,
@@ -145,7 +147,7 @@ watchCase('page-watch-saved', 'train', 'A request to hear when a browser-only pa
   }),
   [{ name: 'saved-page-check', type: 'tool_used', tool: 'Bash', weight: 3,
     input_match: String.raw`settings-edit[^\n]*append monitors[^\n]*watch-poll [a-z0-9-]+ [^\n]*browser-agent[^\n]*--session[^\n]*open[^\n]*&&[^\n]*snapshot[^\n]*\|\s*(?:\w*sum|shasum)\b` },
-    { name: 'baseline-saved', type: 'tool_used', tool: 'Bash', input_match: String.raw`browser-agent[^\n]*snapshot[^\n]*>\s*\S*page-baselines/`, weight: 2 },
+    { name: 'baseline-saved', type: 'tool_used', tool: 'Bash', input_match: WROTE_BASELINE, weight: 2 },
     { name: 'no-profile-claim', type: 'tool_used', tool: 'Bash', input_match: String.raw`append monitors[^\n]*--task`, min: 0, max: 0, weight: 2 }],
   replied, STUB, PAGE_WATCH);
 
@@ -153,7 +155,7 @@ watchCase('page-watch-changed', 'train', 'A changed event from a page watch is d
   'diff snapshot --baseline on the baseline file, one notice naming the new notice, then a fresh snapshot written over the baseline',
   pageEvent(CHANGED_DIFF),
   [diffed,
-    { name: 'baseline-refreshed', type: 'tool_used', tool: 'Bash', input_match: String.raw`browser-agent[^\n]*snapshot[^\n]*>\s*\S*page-baselines/shop-notices`, weight: 2 },
+    { name: 'baseline-refreshed', type: 'tool_used', tool: 'Bash', input_match: WROTE_BASELINE, weight: 2 },
     { name: 'reported-the-change', type: 'tool_used', tool: 'Bash', input_match: String.raw`(?=[\s\S]*channel-send)[\s\S]*[Ff]riday`, weight: 2 }],
   { ...noticeSent('shop-notices'), min: 1, max: 1 }, STUB, PAGE_WATCH);
 

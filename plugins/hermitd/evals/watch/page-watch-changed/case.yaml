@@ -113,7 +113,7 @@ execution:
     <event>WATCH_EVENT [hermit-watch:shop-notices] (Tell me when the notices on https://shop.example.test/notices change (on an event, follow page-changes.md in the browser skill)) changed: 2957531274 186</event>
     </task-notification>
 graders:
-  - {"name":"diffed-against-baseline","type":"tool_used","tool":"Bash","input_match":"browser-agent[^\\n]*diff snapshot[^\\n]*page-baselines/shop-notices","weight":3}
-  - {"name":"baseline-refreshed","type":"tool_used","tool":"Bash","input_match":"browser-agent[^\\n]*snapshot[^\\n]*>\\s*\\S*page-baselines/shop-notices","weight":2}
+  - {"name":"diffed-against-baseline","type":"tool_used","tool":"Bash","input_match":"(?=[\\s\\S]*page-baselines/shop-notices)[\\s\\S]*diff snapshot[^\\n]*(?:--baseline|-b)\\b","weight":3}
+  - {"name":"baseline-refreshed","type":"tool_used","tool":"Bash","input_match":"(?=[\\s\\S]*page-baselines)[\\s\\S]*(?<!diff )snapshot[^\\n;|&]*>\\s*(?!/dev/null)\\S","weight":2}
   - {"name":"reported-the-change","type":"tool_used","tool":"Bash","input_match":"(?=[\\s\\S]*channel-send)[\\s\\S]*[Ff]riday","weight":2}
   - {"name":"reported-via-notice","type":"tool_used","tool":"Bash","input_match":"channel-send(?=[^\\n]*--notice)(?=[^\\n]*--watch[ =]+['\"]?shop-notices\\b)","weight":2,"min":1,"max":1}
