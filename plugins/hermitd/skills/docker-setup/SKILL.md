@@ -10,7 +10,7 @@ Generate Docker scaffolding for running hermit as an always-on autonomous agent 
 
 **Tone:** Friendly guided wizard. Celebrate progress. When something fails, help fix it.
 
-**Important:** Step 0's container check is a hard short-circuit — run it first and abort on `container` before anything else. After confirming host execution, run `docker-preflight.ts` once (Step 1) — it gathers all the read-only signals (docker presence, config existence, WSL path, existing docker files, host `~/.gitconfig`, auto-memory seed, a live non-Docker owner of the state dir) as a single JSON blob, so don't fan those probes out into separate Bash calls. Reuse its result for the git-identity (Step 4) and auto-memory (Step 5) decisions rather than re-probing. Step 2's project-dependency scan stays normal file reads (Read tool) plus analysis. Everything that mutates state or drives the container (file backups, `docker compose`, `tmux`, `mkdir`/`touch` setup-mode, status polls) must run strictly sequentially in its documented order — never batch those.
+**Important:** Step 0's container check is a hard short-circuit: run it first and abort on `container` before anything else. After confirming host execution, run `docker-preflight.ts` once (Step 1); it gathers all the read-only signals (docker presence, config existence, WSL path, existing docker files, host `~/.gitconfig`, auto-memory seed, a live non-Docker owner of the state dir) as a single JSON blob, so don't fan those probes out into separate Bash calls. Reuse its result for the git-identity (Step 4) and auto-memory (Step 5) decisions rather than re-probing. Step 2's project-dependency scan stays normal file reads (Read tool) plus analysis. Everything that mutates state or drives the container (file backups, `hermitd start`, `tmux`, `mkdir`/`touch` setup-mode, status polls) must run strictly sequentially in its documented order; never batch those.
 
 Templates live in `${CLAUDE_SKILL_DIR}/../../state-templates/docker/`.
 
@@ -27,7 +27,7 @@ Templates live in `${CLAUDE_SKILL_DIR}/../../state-templates/docker/`.
 
 ### 0. Refuse to run inside the hermit container
 
-This skill is host-only — it generates Docker scaffolding on the host filesystem and drives `docker compose up`.
+This skill is host-only: it generates Docker scaffolding on the host filesystem and starts the container with `hermitd start`.
 
 Run: `[ -f /.dockerenv ] || [ -f /run/.containerenv ] && echo container || echo host`
 
@@ -397,15 +397,8 @@ For guided help on this install, run hermitd setup docker-setup.
 ```
 
 **If "Yes — build now":**
-1. Pre-create all channel state directories on the host so Docker doesn't create them as root on first mount: if a bind-mount source doesn't exist, `docker compose up` creates it owned by root, making it unwritable by the `claude` user inside the container. For each enabled channel run `mkdir -p .claude.local/channels/<channel>` using the channel key. Then run `mkdir -p .hermit/state && touch .hermit/state/.setup-mode` to put the container in setup mode (suppresses the bootstrap prompt while setup runs), and `rm -f .hermit/state/.boot-conflict`, because the entrypoint only clears that marker at its own §4b guard, minutes into the boot, so a marker left by an earlier inert container would otherwise read as this boot's verdict. Export the browser and transcription build arguments from config with `export HERMIT_BROWSER=$(bun -e "const c = JSON.parse(require('fs').readFileSync('.hermit/config.json', 'utf8')); console.log(c.browser?.enabled === false ? '0' : '1')")` and `export HERMIT_TRANSCRIPTION=$(bun -e "const c = JSON.parse(require('fs').readFileSync('.hermit/config.json', 'utf8')); console.log(c.transcription?.enabled === false ? '0' : '1')")`. Then run `docker compose "${COMPOSE_FILES[@]}" up -d --build` to build and start. Help fix errors (daemon not running, network, disk). Step 9 supplies the attach and detach instructions.
-2. **Verify the container stayed running:** Poll `docker compose "${COMPOSE_FILES[@]}" ps --status running --format '{{.Service}}'` every 2s for up to 10s, checking `.hermit/state/.boot-conflict` on each tick. If the marker exists, the container is up but **inert**: the entrypoint found a live non-Docker instance owning this project's state and is holding PID 1 without starting claude, so `ps --status running` reports it healthy and every later step (login, trust, pairing) would run against a container with no tmux session. Show the marker's contents, then stop with: "Container is up but inert. Stop the other instance (`hermitd stop`), then `hermitd restart`." (Step 1's `live_owner` gate catches this before the build; this poll covers a host hermit restarted mid-wizard.) An absent marker at this point is **not** an all-clear: the entrypoint writes it at §4b, after the credential wait and the first-run plugin install, so on a first boot it cannot exist yet — the first-run acceptance poll below re-checks it once the container has had time to get there. If the service appears and no marker exists — continue to the next sub-section. If it never appears after 10s, run `docker compose "${COMPOSE_FILES[@]}" logs --tail=30 hermit` and show the output. Suggest a targeted fix based on the log:
-   - **Daemon not running** → `docker info` errors → start Docker Desktop or `sudo systemctl start docker`, then re-run this skill
-   - **Build failure** → read the build error line in the log above; fix the Dockerfile or missing dependency
-   - **Missing `.env` var** → `docker compose "${COMPOSE_FILES[@]}" config 2>&1 | grep -i error` names it
-   - **Port conflict** → `ss -tlnp | grep <port>` finds what's using the published port
-   **Do not continue to Login / Workspace trust / Channel pairing while the container is down or inert — stop here and ask the operator to fix and re-run the skill.**
-
-After the first successful start, run `hermitd approve` from the project root to record the initial Docker inputs. If it reports pending changes on an existing install, ask the operator to run `hermitd approve` in their terminal and wait for confirmation before continuing.
+1. Pre-create all channel state directories on the host so Docker doesn't create them as root on first mount: if a bind-mount source doesn't exist, `docker compose up` creates it owned by root, making it unwritable by the `claude` user inside the container. For each enabled channel run `mkdir -p .claude.local/channels/<channel>` using the channel key. Then run `mkdir -p .hermit/state && touch .hermit/state/.setup-mode` to put the container in setup mode (suppresses the bootstrap prompt while setup runs). Then run `hermitd start --build` to build and start. Help fix errors (daemon not running, network, disk). Step 9 supplies the attach and detach instructions.
+2. **Read the start's outcome.** Exit 0 means the container is up; continue, since a first boot that is still starting (credential wait, first-run plugin install) is normal and the login and first-run acceptance steps below wait for it. A non-zero exit that asks for `hermitd approve` means the Docker inputs changed: ask the operator to run `hermitd approve` in their terminal, wait for their confirmation, then run `hermitd start --build` again. Any other non-zero exit means the container did not start cleanly: run `hermitd doctor`, relay its findings, and stop here. **Do not continue to Login / Workspace trust / Channel pairing after a failed start; ask the operator to fix it and re-run the skill.**
 
 **Login (subscription auth only):** If operator chose subscription auth, proceed only once the container is confirmed running. Guide them through login:
 1. Tell them: "The container is waiting for you to log in. Run this from another terminal:"
@@ -446,7 +439,7 @@ Ask with `AskUserQuestion` (header: `"Auth method"`) — **Sign in with claude.a
 ```
 docker compose "${COMPOSE_FILES[@]}" exec -T hermit tmux has-session -t <TMUX_SESSION_NAME>
 ```
-If the session is not ready, retry every 5s until one of two **outcomes** lands: the tmux session appears (continue), or `.hermit/state/.boot-conflict` appears (stop). This is where an inert container actually surfaces, since the entrypoint reaches its §4b guard only after the credential wait and the first-run plugin install, well past step 8.2's poll. On the marker, show its contents and stop with the same message step 8.2 uses ("Container is up but inert. Stop the other instance (`hermitd stop`), then `hermitd restart`."); do not continue to workspace trust or channel pairing. A first run installs plugins over the network, so a slow boot here is normal: give up only after 10 minutes with neither outcome, then show the last 30 lines of entrypoint logs (`docker compose "${COMPOSE_FILES[@]}" logs --tail=30 hermit`) and stop.
+If the session is not ready, retry every 5s until one of two **outcomes** lands: the tmux session appears (continue), or `.hermit/state/.boot-conflict` appears (stop). This is where an inert container actually surfaces, since the entrypoint reaches its §4b guard only after the credential wait and the first-run plugin install, well past the start in step 8.2. On the marker, show its contents and stop with "Container is up but inert. Stop the other instance (`hermitd stop`), then `hermitd restart`."; do not continue to workspace trust or channel pairing. A first run installs plugins over the network, so a slow boot here is normal: give up only after 10 minutes with neither outcome, then show the last 30 lines of entrypoint logs (`docker compose "${COMPOSE_FILES[@]}" logs --tail=30 hermit`) and stop.
 
 Note: a running tmux session does **not** mean claude has finished booting — it may still be sitting on an acceptance screen waiting for input.
 
@@ -494,7 +487,7 @@ Then run, in sequence:
 
 2. `hermitd start` recreates the container. Docker's named volume preserves credentials, plugins, workspace trust. Bind-mounts preserve `.claude.local/channels/<plugin>/access.json` and `.hermit/`.
 
-3. Re-verify the container stayed running (same poll as step 8.2). If it failed to come back up, run `docker compose "${COMPOSE_FILES[@]}" logs --tail=30 hermit`, show the output, and apply the same targeted hints as step 8.2 (daemon down, build failure, port conflict). Stop — don't proceed to step 9.
+3. Read the start's outcome with the same rule as step 8.2. On a failed start, stop; don't proceed to step 9.
 
 Why this step exists: mid-setup, claude REPL starts before plugins are fully enabled and channel pairing completes. The session it was running is a "bootstrap session" full of setup chatter. A clean restart gives the operator a first *real* session with correctly-loaded plugins, fresh tmux state, and no config-time noise.
 

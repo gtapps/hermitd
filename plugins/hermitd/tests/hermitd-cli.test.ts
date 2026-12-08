@@ -159,6 +159,19 @@ test('approve says what changed and how to start an approved set; the update che
   expect(update.stdout).not.toContain('No changes since the last approval.');
   expect(update.stdout).not.toContain('has not started yet');
 });
+test('Docker update points to doctor when it cannot read the agent to plan', async () => {
+  for (const [stub, message] of [
+    ['if [ "$1" = ps ] && [ "$2" = --filter ]; then exit 0; fi', 'needs one running Docker agent to plan the update. Run: hermitd doctor'],
+    ['if [ "$1" = exec ] && [ "$5" = claude ]; then exit 1; fi', 'installed plugins. Run: hermitd doctor'],
+  ]) {
+    const f = fixture();
+    write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
+    fs.unlinkSync(path.join(f.core, 'scripts/approve.ts'));
+    const docker = path.join(f.bin, 'docker');
+    write(docker, fs.readFileSync(docker, 'utf8').replace('#!/bin/sh\n', `#!/bin/sh\n${stub}\n`));
+    expect(await f.run(['update', 'demo', '--yes'])).toMatchObject({ exitCode: 1, stderr: expect.stringContaining(message) });
+  }
+});
 test('Docker update of a core without approve.ts skips the early check and updates the host', async () => {
   const f = fixture();
   write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');

@@ -13,9 +13,14 @@
 - The agent's browser allows `--cdp`, `--auto-connect`, `--provider`, `--restore`, `--state`, `connect`, `state load`, `--extension`, `--init-script`, `--enable`, `--allow-file-access`, `--ignore-https-errors` and `--ca-cert` on commands only when their `browser.unsafe` token is listed; `cdp`, `autoConnect`, `provider`, `restore` and `state` are new tokens that also unlock those `browser.options` keys
 - `skills`, `session id` and `session list` in the agent's browser need no claim or session slot; `doctor` needs a named session and `doctor --fix` is refused
 - Browser skill hand-back checks use upstream's own page checks, anonymous sessions are named per task, and saved flows are found by site and return only the fields a routine reads
+- `hermitd start`, `restart` and `update` wait up to 40 seconds for a Docker agent's session and say when it is still starting or its healthcheck reports unhealthy; Docker agents need Docker Compose v2.17 or newer
+- Guided Docker setup starts the container with `hermitd start --build`
 - The agent's browser uses Chrome for Testing 158.0.8127.107 instead of 158.0.8127.88; Docker agents get it on the next image rebuild
 ### Fixed
 
+- `hermitd restart` and `hermitd update` report a Docker agent whose container fails at startup instead of reporting success
+- Commands that need a running Docker agent point to `hermitd doctor` when its container is crash-looping
+- `hermitd doctor --fix` builds a missing image for a Docker service with its own `build:` instead of failing to start it
 - The credential proxy reaches mapped hosts whose certificate key is on P-384 (Docker)
 - Host `hermitd` commands no longer print Bun's "ignores these settings in its environment" warning.
 - The heartbeat's credential check uses the live credential probe instead of the weekly doctor report, so a renewed login stops re-alerting and an expiry is no longer hidden by an older clean report.
