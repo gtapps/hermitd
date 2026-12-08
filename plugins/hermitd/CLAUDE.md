@@ -1,6 +1,6 @@
 # hermitd
 
-A personal assistant that lives in your project: memory-driven learning, daily rhythm, idle agency, and operational hygiene for Claude Code.
+An always-on Claude Code agent that lives in your project: memory-driven learning, daily rhythm, idle agency, and operational hygiene for Claude Code.
 
 This directory is a Claude Code plugin, not a standalone project. Operators install it from the marketplace (commands in `README.md`) and run `/hermitd:hatch` in the target project to create the state directory.
 

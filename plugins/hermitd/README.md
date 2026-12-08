@@ -12,15 +12,15 @@
 
 Run it on your own machine and your **Claude subscription**, for **you** or **your team**.
 
-**Multi-project orchestration**: The agent can start and orchestrate sessions in any project it can reach. Take over the same session in the Claude app or the CLI. Tasks, saved watches, and pending decisions survive a restart.
+**Multi-project orchestration**: The agent can start and orchestrate sessions in any project it can reach. Tasks, saved watches, and pending decisions survive a restart.
 
-Connect **Discord, Telegram, iMessage, or a custom Claude Code [channel](https://code.claude.com/docs/en/channels)**. Use the Claude app via [Remote Control](https://code.claude.com/docs/en/remote-control), or your terminal.
+Connect **Discord, Telegram, iMessage, or a custom Claude Code [channel](https://code.claude.com/docs/en/channels)**. Take over the same session in the Claude app via [Remote Control](https://code.claude.com/docs/en/remote-control), or your terminal.
 
 The agent has its **own browser ([agent-browser](https://github.com/vercel-labs/agent-browser))**. Take over and Hand back when you want, for example a login. Or use [Chrome on your laptop](https://code.claude.com/docs/en/chrome), including when the agent runs on another machine.
 
 Give it ongoing responsibilities: maintain research, monitor systems, run routines, and follow up on unfinished work. Between requests, it checks those responsibilities, carries progress across sessions, and reaches you when something needs attention.
 
-Make it yours: change its prompt and container, and add your own skills, plugins, hooks, and MCP servers.
+Make it yours: change its [prompt](docs/how-to-use.md#replacing-the-resident-prompt) and [container](docs/always-on.md#customizing-the-container), and add your own [skills, plugins, hooks, and MCP servers](docs/creating-your-own-hermit.md).
 
 **It's Claude Code.** hermitd is a plugin for Claude Code, no new harness, no wrapper around Claude Code. You get all of Claude Code.
 
@@ -40,7 +40,7 @@ https://github.com/user-attachments/assets/84012a4d-4ca1-475e-b82d-1db45634a5e3
 
 ## Set up
 
-**Choose one installation method below.** Run it from the folder where you want your agent, empty or existing. Uses your Claude subscription on Linux, macOS, or Windows via WSL2. See [prerequisites](docs/how-to-use.md#prerequisites).
+**Choose one installation method below.** Run it from the folder where you want your agent, empty or existing. Runs on Linux, macOS, or Windows via WSL2, with your Claude subscription or an API key. See [prerequisites](docs/how-to-use.md#prerequisites).
 
 <details open>
 <summary>Already run Claude Code? Install the plugin</summary>
@@ -303,7 +303,7 @@ Optional plugins that add domain tools and workflows to your agent.
 - [hermitd-laravel-forge](../hermitd-laravel-forge/README.md): Laravel Forge deployments, logs, and server management.
 - [hermitd-scribe](../hermitd-scribe/README.md): GitHub issues and comments from proposals through a dedicated bot identity.
 
-You can run separate agents for different responsibilities, each with its own working state, knowledge, and routines. See [Creating Your Own Hermit](docs/creating-your-own-hermit.md).
+You can run separate agents for different responsibilities, each with its own working state, knowledge, and routines. See [Build your own agent](docs/creating-your-own-hermit.md).
 
 **External orchestration.** Other agents and tools can check the agent’s status, health, and recent work through its [MCP interface](docs/external-control-surface.md), and request a wake when needed.
 

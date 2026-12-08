@@ -1,6 +1,6 @@
 # Architecture
 
-A Claude Code plugin that turns any Claude Code instance into a self-improving personal assistant. No custom runtime, no server. Just markdown and JavaScript files on top of everything [Claude Code already provides](https://code.claude.com/docs/en/plugins).
+A Claude Code plugin that turns any Claude Code instance into an always-on, self-improving agent. No custom runtime, no server. Just markdown and JavaScript files on top of everything [Claude Code already provides](https://code.claude.com/docs/en/plugins).
 
 ---
 
