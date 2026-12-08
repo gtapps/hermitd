@@ -16,6 +16,7 @@ import { privateEnvPath, upsertEnvVar } from './lib/env-file';
 import { readSettledConfig } from './lib/config-read';
 import { isUsableTimeZone } from './lib/time';
 import { BROWSER_FLAGS, type BrowserSetting } from './lib/browser-pins';
+import { recordFlowFailure } from './lib/flow-failures';
 
 const REAL_BINARY = `/usr/lib/node_modules/agent-browser/bin/agent-browser-linux-${process.arch}`;
 // browser.chrome_args flags that would take over the wrapper's profile, debugging port, user agent
@@ -604,6 +605,11 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
     const [stdout, stderr, code] = await Promise.all([
       new Response(child.stdout).arrayBuffer(), new Response(child.stderr).arrayBuffer(), child.exited,
     ]);
+    // agent-browser keeps only a flow's last good run, so each failed one is recorded for the audit.
+    if (verb === 'flow' && operand === 'run' && code !== 0) {
+      const decode = (buffer: ArrayBuffer) => new TextDecoder().decode(buffer);
+      recordFlowFailure(dir, args[args.indexOf(verb) + 2], path.join(browserData, 'flows'), decode(stdout), decode(stderr));
+    }
     // A restart drops the override; a wider layout would be clipped in the phone-width takeover.
     if (!session && !options.takeoverReset && code === 0) {
       if (closing) fs.rmSync(viewportOverrideMarker(dir), { force: true });

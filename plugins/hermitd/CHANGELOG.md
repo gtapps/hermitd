@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `/hermitd:hermit-audit` reports saved browser flows that fail, with failed runs by cause and the last good run
+
 ### Changed
 
 - The agent's browser allows `--cdp`, `--auto-connect`, `--provider`, `--restore`, `--state`, `connect`, `state load`, `--extension`, `--init-script`, `--enable`, `--allow-file-access`, `--ignore-https-errors` and `--ca-cert` on commands only when their `browser.unsafe` token is listed; `cdp`, `autoConnect`, `provider`, `restore` and `state` are new tokens that also unlock those `browser.options` keys

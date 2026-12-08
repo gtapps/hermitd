@@ -51,6 +51,22 @@ function fixture(opts: { tasks?: number; bigTasks?: boolean } = {}): Fixture {
   }
   expect(logMessage(hermit, { source: 'fakechat', chat_id: '100', direction: 'in', sender_id: 'u1', text: 'watering schedule question' }).ok).toBe(true);
   const env = { AGENT_DIR: hermit, CLAUDE_CONFIG_DIR: configDir, CLAUDE_CODE_PROJECT_DIR_NAME: '' };
+  // Saved flows, one failing on every run, and failures for a name that never kept a file.
+  const flows = path.join(root, '.claude.local', 'browser', 'flows', 'shop.example');
+  fs.mkdirSync(flows, { recursive: true });
+  const flow = (name: string, verifiedAt: string | null) => fs.writeFileSync(path.join(flows, `${name}.json`), JSON.stringify({
+    version: 1, name, origin: 'shop.example', createdAt: '2026-11-01T08:00:00Z', verifiedAt,
+    startUrl: 'https://shop.example/private-start?token=planted', steps: [],
+  }));
+  flow('orders', '2026-11-02T08:00:00Z');
+  flow('stock', new Date().toISOString());
+  fs.writeFileSync(path.join(flows, 'broken.json'), '{');
+  const now = Date.now();
+  const failure = (name: string, code: string | null, ago: number) => JSON.stringify({ ts: new Date(now - ago).toISOString(), name, ...(code ? { code } : {}) });
+  fs.writeFileSync(path.join(hermit, 'state', 'browser-flow-failures.jsonl'), [
+    failure('orders', 'auth_expired', 3 * 86_400_000), failure('orders', 'auth_expired', 2 * 86_400_000),
+    failure('orders', null, 86_400_000), failure('digest', 'missing', 3_600_000), 'torn', '',
+  ].join('\n'));
   return { root, hermit, configDir, memory, env };
 }
 
@@ -81,7 +97,7 @@ test('collect, collect --section and search write nothing beyond the chat log si
   const memBefore = tree(f.memory);
   const overview = await audit(f, ['collect', f.hermit]);
   expect(overview.exitCode).toBe(0);
-  for (const section of ['health', 'learning', 'work']) {
+  for (const section of ['health', 'learning', 'work', 'routines']) {
     expect((await audit(f, ['collect', f.hermit, '--section', section])).exitCode).toBe(0);
   }
   const s = await audit(f, ['search', f.hermit, 'watering']);
@@ -194,6 +210,28 @@ test('search reports coverage and the chat log state', async () => {
   expect(JSON.parse((await audit(broken, ['search', broken.hermit, 'watering'])).stdout).chat_log).toBe('absent');
   const chatFlag = await audit(f, ['search', f.hermit, 'watering', '--chat=fakechat:100']);
   expect(chatFlag.exitCode).toBe(1);
+}, 240_000);
+
+test('routines lists saved flows by failures, never their recorded URLs, and drops them with the browser off', async () => {
+  const f = fixture();
+  const res = await audit(f, ['collect', f.hermit, '--days', '7']);
+  expect(res.stdout).not.toContain('planted');
+  const flows = JSON.parse(res.stdout).routines.flows;
+  expect(flows).toMatchObject({ status: 'ok', from: 'browser flows' });
+  expect(flows.data.flows).toEqual([
+    { name: 'orders', origin: 'shop.example', created_at: '2026-11-01T08:00:00Z', verified_at: '2026-11-02T08:00:00Z',
+      failed: { auth_expired: 2, other: 1 }, failed_total: 3, last_failure: expect.any(String) },
+    { name: 'stock', origin: 'shop.example', created_at: '2026-11-01T08:00:00Z', verified_at: expect.any(String),
+      failed: {}, failed_total: 0, last_failure: null },
+  ]);
+  expect(flows.data.no_file).toEqual([{ name: 'digest', failed: { missing: 1 }, failed_total: 1, last_failure: expect.any(String) }]);
+  expect(flows.data).toMatchObject({ unreadable: ['shop.example/broken.json'], malformed_rows: 1 });
+  const narrow = JSON.parse((await audit(f, ['collect', f.hermit, '--days', '1', '--section', 'routines'])).stdout);
+  expect(narrow.routines.flows.data.flows[0]).toMatchObject({ name: 'orders', failed_total: 0 });
+  const cfg = JSON.parse(fs.readFileSync(path.join(f.hermit, 'config.json'), 'utf8'));
+  fs.writeFileSync(path.join(f.hermit, 'config.json'), JSON.stringify({ ...cfg, browser: { enabled: false } }));
+  const off = JSON.parse((await audit(f, ['collect', f.hermit, '--section', 'routines'])).stdout);
+  expect(off.routines).not.toHaveProperty('flows');
 }, 240_000);
 
 test('a state folder that is not this project\'s is refused', async () => {

@@ -326,7 +326,7 @@ A manual `claude --resume` or a new Claude session launched from a shell opened 
 
 ## 9. Audit an agent
 
-An audit reads the agent's own records (health checks, spend, routines, tasks, learning and what is set up) and returns a report: where the agent falls short, and at most five changes worth approving, each with its evidence, the exact change, how to verify it and how to undo it. The audit changes nothing; you decide and apply. There are two entry points to the same audit.
+An audit reads the agent's own records (health checks, spend, routines and their saved browser flows, tasks, learning and what is set up) and returns a report: where the agent falls short, and at most five changes worth approving, each with its evidence, the exact change, how to verify it and how to undo it. The audit changes nothing; you decide and apply. There are two entry points to the same audit.
 
 **Inside the agent's session.** Type `/hermitd:hermit-audit` in the agent's terminal or the Claude app (chat cannot start it). A subagent with only Read, Grep, Glob and Bash collects the data and returns the report. Its footprint is an ordinary turn of that session: the turn's normal cost and usage accounting. That subagent runs under the session's permission mode and allow rules, and hooks fire; its read-only rule rests on its tool list and its instructions. The one command it runs, `.hermit/bin/hermitd-run hermit-audit`, is not in the sealed allow list, so depending on the permission mode you may be asked to approve it; a denied collect ends as a failed audit.
 
