@@ -226,7 +226,7 @@ A tool shell in the container can still read the Claude login, channel bot token
 - For a remote MCP server that authenticates with a fixed header, map its host as above, then run `hermitd credproxy local <host> <port>` and `hermitd restart`.
 - Point the server at the printed URL plus its path, with no auth header, using [`claude mcp add --transport http`](https://code.claude.com/docs/en/mcp) or `.mcp.json`. Approval stays as in [MCP servers](always-on.md#mcp-servers).
 - HTTPS upstreams on port 443 only. Not for servers that sign in with OAuth, local (stdio) servers, or channel bot tokens.
-- The listener accepts only `127.0.0.1:<port>` and `localhost:<port>` as Host, and the mapped host always receives its own name.
+- The listener accepts only `127.0.0.1:<port>` and `localhost:<port>` as Host, refuses requests that carry an `Origin` header (a web page in the agent's browser), and the mapped host always receives its own name.
 - Pick a port nothing else in the container listens on. If the sidecar cannot bind it, the whole proxy is down and `/hermitd:hermit-doctor` warns that the proxy does not answer.
 
 ### Limits

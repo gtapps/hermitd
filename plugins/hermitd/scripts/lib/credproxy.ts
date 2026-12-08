@@ -173,7 +173,9 @@ export function envoyConfig(mapped: Mapped[]): object {
       }],
     });
     // Plain HTTP on loopback for a client that cannot use a CONNECT proxy (a remote MCP server).
-    // Only the loopback names match, and the mapped host always receives its own name.
+    // Only the loopback names match, and the mapped host always receives its own name. A request
+    // with an Origin header comes from a web page (the browser shares this loopback) and gets none.
+    // No idle timeout: an MCP stream can stay quiet for longer than Envoy's 5-minute default.
     if (m.local_port !== undefined) listeners.push({
       name: `local_${i}`,
       address: { socket_address: { address: '127.0.0.1', port_value: m.local_port } },
@@ -181,7 +183,10 @@ export function envoyConfig(mapped: Mapped[]): object {
         filters: [manager('local', {
           name: 'local',
           domains: [`127.0.0.1:${m.local_port}`, `localhost:${m.local_port}`],
-          routes: [{ match: { prefix: '/' }, route: { cluster: `up_${i}`, timeout: '0s', host_rewrite_literal: m.host } }],
+          routes: [{
+            match: { prefix: '/', headers: [{ name: 'origin', present_match: true, invert_match: true }] },
+            route: { cluster: `up_${i}`, timeout: '0s', idle_timeout: '0s', host_rewrite_literal: m.host },
+          }],
         })],
       }],
     });

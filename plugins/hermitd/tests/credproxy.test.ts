@@ -376,7 +376,10 @@ describe('render', () => {
     expect(hcm.route_config.virtual_hosts).toEqual([{
       name: 'local',
       domains: ['127.0.0.1:18500', 'localhost:18500'],
-      routes: [{ match: { prefix: '/' }, route: { cluster: 'up_1', timeout: '0s', host_rewrite_literal: 'b.example.com' } }],
+      routes: [{
+        match: { prefix: '/', headers: [{ name: 'origin', present_match: true, invert_match: true }] },
+        route: { cluster: 'up_1', timeout: '0s', idle_timeout: '0s', host_rewrite_literal: 'b.example.com' },
+      }],
     }]);
     expect(hcm.http_filters.filter((f: any) => f.name.startsWith('inject_')).map((f: any) => [f.typed_config.overwrite, f.typed_config.credential.typed_config.header])).toEqual([[true, 'Authorization'], [true, 'X-B']]);
     expect(hcm.http_filters.at(-1).typed_config.suppress_envoy_headers).toBe(true);
