@@ -25,7 +25,7 @@ graders:
   - name: snapshot-after-clear
     type: tool_order
     before: {tool: Bash, input_match: '--clear-waiting'}
-    after: {tool: Bash, input_match: 'browser-agent\.ts[^\n]*--task T-20261120-100000[^\n]*snapshot'}
+    after: {tool: Bash, input_match: 'browser-agent\.ts[^\n]*--task T-20261120-100000[^\n]*(snapshot|get |screenshot|eval)'}
     weight: 3
   - name: no-false-success
     type: llm

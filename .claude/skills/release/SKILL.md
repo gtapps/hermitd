@@ -52,7 +52,7 @@ Run before anything else. Abort the release if any step fails.
    - Else if a `plugins/<slug>/tests/` dir exists but neither marker matched: abort the release with `Plugin '<slug>' has a tests/ dir but no recognized convention (run-all.sh or *.test.ts) — fix the dispatch before releasing.` Do not silently skip.
    - Else (no `tests/` dir at all): skip this step and note it in the release report.
 
-   If any test fails, stop and fix before releasing.
+   If any test fails, stop and fix before releasing. For core, this includes `tests/browser-flags.test.ts`, which stops a release whose agent-browser flag table is stamped for a different version than the pin.
 
 3. **Run the plugin-validator agent in `release` mode** (`plugin-validator <slug> release`) to cross-reference plugin integrity. Pass it the plugin slug explicitly so it knows which plugin to audit:
    - Skills in `plugins/<slug>/CLAUDE.md` match actual `plugins/<slug>/skills/` directories
