@@ -127,7 +127,7 @@ describe('static file checks', () => {
 });
 
 describe('hermitd-docker running-container gate', () => {
-  function fixture(mode: 'running' | 'stopped' | 'restarting' | 'failed' | 'invalid' | 'restarted' | 'healthy' | 'starting') {
+  function fixture(mode: 'running' | 'stopped' | 'restarting' | 'failed' | 'invalid' | 'restarted' | 'healthy' | 'starting' | 'unhealthy' | 'nohealthcheck') {
     const wd = setupWorkdir();
     const proj = wd.dir;
     const binDir = hermit(proj, 'bin');
@@ -180,9 +180,9 @@ case "$*" in
   *" build "*)
     if [ -n "\${DOCKER_STUB_BUILD_EXIT:-}" ]; then exit "$DOCKER_STUB_BUILD_EXIT"; fi ;;
   *" --wait --wait-timeout 40"*) exit "\${DOCKER_STUB_GATE_EXIT:-0}" ;;
-  *" up -d --no-build"*) printf 'resume=%s\\n' "\${HERMIT_RESUME:-}" >> "$DOCKER_STUB_CALLS" ;;
+  *" up -d") printf 'resume=%s\\n' "\${HERMIT_RESUME:-}" >> "$DOCKER_STUB_CALLS" ;;
   *"ps -a -q hermit"*)
-    case "$DOCKER_STUB_MODE" in restarting|restarted|healthy|starting) printf 'agent-cid\\n' ;; esac ;;
+    case "$DOCKER_STUB_MODE" in restarting|restarted|healthy|starting|unhealthy|nohealthcheck) printf 'agent-cid\\n' ;; esac ;;
   *"logs --no-color --tail 20 hermit"*) printf 'bun: command not found\\n' >&2 ;;
   "inspect --format {{if .State.Running}}{{.RestartCount}}{{else}}0{{end}} agent-cid") printf '3\\n' ;;
   "inspect --format {{.State.Status}} {{.State.ExitCode}} {{.RestartCount}} agent-cid")
@@ -193,6 +193,8 @@ case "$*" in
       restarted) printf 'running 0 4 healthy\\n' ;;
       healthy) printf 'running 0 3 healthy\\n' ;;
       starting) printf 'running 0 3 starting\\n' ;;
+      unhealthy) printf 'running 0 3 unhealthy\\n' ;;
+      nohealthcheck) printf 'running 0 3 none\\n' ;;
     esac ;;
   'inspect --format {{.Image}} agent-cid') printf 'sha256:agent\\n' ;;
   'run --rm --name '"hermitd-probe-"*' --pull never --network none --entrypoint sh sha256:agent -c bun --version')
@@ -271,13 +273,17 @@ exit 0
     ['restarted', 1, 'running (exit 0, 4 restarts)'],
     ['healthy', 0, 'Container is up. To attach'],
     ['starting', 0, STILL_STARTING],
+    // The healthcheck may be the operator's own: an unhealthy agent is reported, and
+    // an override that disables it counts as started once the container runs.
+    ['unhealthy', 0, 'its healthcheck reports unhealthy. Run: hermitd doctor'],
+    ['nohealthcheck', 0, 'Container is up. To attach'],
   ] as const;
 
   function expectStartVerdict(r: { exitCode: number; stdout: string; stderr: string }, code: number, message: string) {
     expect(r.exitCode).toBe(code);
     if (code === 0) {
       expect(r.stdout).toContain(message);
-      if (message === STILL_STARTING) expect(r.stdout).not.toContain('Container is up');
+      if (!message.startsWith('Container is up')) expect(r.stdout).not.toContain('Container is up');
     } else {
       expect(r.stderr).toContain(`${message}. Run: hermitd doctor`);
       expect(r.stdout).not.toContain('Container is up');
@@ -292,7 +298,8 @@ exit 0
       const calls = fs.readFileSync(f.callsFile, 'utf8').split('\n');
       const baseline = calls.findIndex(line => line === 'inspect --format {{if .State.Running}}{{.RestartCount}}{{else}}0{{end}} agent-cid');
       const apply = calls.findIndex(line => line.endsWith(' up -d'));
-      const gate = calls.findIndex(line => line.endsWith(' up -d --no-build --no-recreate --wait --wait-timeout 40'));
+      // Scoped to the agent's service: an operator's one-shot or failing sidecar would end a project-wide wait early.
+      const gate = calls.findIndex(line => line.endsWith(' up -d --no-build --no-recreate --wait --wait-timeout 40 hermit'));
       const verdict = calls.findIndex(line => line.includes('{{.State.Health.Status}}'));
       expect(baseline).toBeGreaterThan(-1);
       expect(apply).toBeGreaterThan(baseline);
@@ -302,7 +309,7 @@ exit 0
   });
 
   // restart and the update bounce share the start check that `up` covers in full above.
-  const bounceCases = startCases.filter(([mode]) => mode !== 'restarted');
+  const bounceCases = startCases.filter(([mode]) => ['restarting', 'healthy', 'starting'].includes(mode));
 
   test.each(bounceCases)('restart checks a %s container before reporting success', async (mode, code, message) => {
     const f = fixture(mode);
@@ -311,6 +318,10 @@ exit 0
       const r = await runBash(hermit(f.proj, 'bin', 'hermitd-docker'), { args: ['restart'], cwd: f.proj, env: { ...f.env, DOCKER_STUB_RUNNING: '1' } });
       expectStartVerdict(r, code, message);
       expect(r.stdout).not.toContain('Container restarted.');
+      // No --no-build after the down, so an operator service with its own build: gets a missing image.
+      const lines = fs.readFileSync(f.callsFile, 'utf8').split('\n');
+      expect(lines.some(line => line.endsWith(' up -d'))).toBe(true);
+      expect(lines.some(line => line.endsWith(' up -d --no-build'))).toBe(false);
     } finally { f.wd.cleanup(); }
   });
 
@@ -367,7 +378,8 @@ exit 0
       const calls = fs.readFileSync(f.callsFile, 'utf8').trim().split('\n');
       expect(calls.filter(line => line.includes(' build ')).map(line => line.slice(line.indexOf(' build ') + 1))).toEqual([build]);
       expect(calls.some(line => line.endsWith(' down'))).toBe(false);
-      expect(calls.some(line => line.endsWith(' up -d --no-build'))).toBe(!buildExit);
+      // No --no-build, so an operator service with its own build: gets a missing image.
+      expect(calls.some(line => line.endsWith(' up -d'))).toBe(!buildExit);
       expect(calls.includes('resume=1')).toBe(!buildExit);
       if (mode === 'restarting') expect(r.stderr).toContain('Run: hermitd doctor');
     } finally { f.wd.cleanup(); }
@@ -1160,7 +1172,7 @@ describe('Docker lifecycle renders the credential proxy from the host-only store
       const lines = p.calls().split('\n');
       const removed = lines.findIndex(line => line === 'rm -f abc123');
       expect(removed).toBeGreaterThan(lines.findIndex(line => line.endsWith(' down')));
-      expect(removed).toBeLessThan(lines.findIndex(line => line.endsWith(' up -d --no-build')));
+      expect(removed).toBeLessThan(lines.findIndex(line => line.endsWith(' up -d')));
       expect(lines.find(line => line.startsWith('ps -aq'))).toContain(`label=com.docker.compose.project.working_dir=${p.proj}`);
       expect(p.calls()).not.toContain('--remove-orphans');
     } finally { p.cleanup(); }

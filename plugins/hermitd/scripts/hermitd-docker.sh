@@ -400,7 +400,9 @@ _container_failed() {
   echo "[hermit] The agent's container is $1 (exit $2, $3 restarts). Run: hermitd doctor" >&2
 }
 
-# Applies the stack, waits once on Compose's own health gate, then judges the
+# Applies the stack, waits once on Compose's own health gate for the agent's
+# service only (an operator's one-shot or failing sidecar would end a
+# project-wide wait early), then judges the
 # agent container from `docker inspect`, never from the gate's exit code (it can
 # return 0 at its timeout with health still `starting`). Sets START_VERDICT to
 # started, starting or failed, printing the failure. Call it bare, never in an
@@ -419,7 +421,7 @@ _start_and_verify() {
   _start_stack "$@"
   cid="$(_agent_container_id)"
   { [ -n "$cid" ] && [ "$cid" = "$base_cid" ]; } || base_restarts=0
-  gate_out="$(cd "$PROJECT_DIR" && _dc up -d --no-build --no-recreate --wait --wait-timeout "$START_WAIT_SECONDS" 2>&1 >/dev/null)" || true
+  gate_out="$(cd "$PROJECT_DIR" && _dc up -d --no-build --no-recreate --wait --wait-timeout "$START_WAIT_SECONDS" "$SERVICE" 2>&1 >/dev/null)" || true
   case "$gate_out" in
     *'unknown flag'*wait-timeout*) echo "[hermit] Warning: this Docker Compose cannot wait for the agent's start. Update Docker Compose to v2.17 or newer." >&2 ;;
   esac
@@ -434,18 +436,25 @@ _start_and_verify() {
     START_VERDICT=failed
   elif [ "$health" = healthy ] || { [ "$health" = none ] && [ "$status" = running ]; }; then
     START_VERDICT=started
+  elif [ "$health" = unhealthy ]; then
+    START_VERDICT=unhealthy
   else
     START_VERDICT=starting
   fi
 }
 
-_still_starting() {
-  echo "[hermit] The container is up, but the agent has not started yet. Check progress with: hermitd status"
+# A running agent that is not healthy yet is reported, never failed: the
+# healthcheck may be the operator's own.
+_report_not_started() {
+  if [ "$START_VERDICT" = unhealthy ]; then
+    echo "[hermit] The container is up, but its healthcheck reports unhealthy. Run: hermitd doctor"
+  else
+    echo "[hermit] The container is up, but the agent has not started yet. Check progress with: hermitd status"
+  fi
 }
 
 _up_and_verify() {
   echo "[hermit] Starting Docker container..."
-  case " $* " in *' --no-build '*) ;; *) _build_netguard_cached ;; esac
   _start_and_verify "$@"
   [ "$START_VERDICT" != failed ] || exit 1
   _warn_if_entrypoint_stale
@@ -458,7 +467,7 @@ _up_and_verify() {
     echo "Detach with: Ctrl+B then D"
     echo "Status: hermitd status"
   else
-    _still_starting
+    _report_not_started
   fi
   _oauth_hint
   _install_host_cli
@@ -499,7 +508,7 @@ case "$CMD" in
       # The approval above may have changed the netguard rules baked into its image.
       _build_netguard_cached
       export HERMIT_RESUME=1
-      _up_and_verify --no-build
+      _up_and_verify
     else
       echo 'Usage: hermitd-docker doctor [evolve <version> | rebuild [<version>]]' >&2
       exit 1
@@ -576,6 +585,7 @@ case "$CMD" in
     _approve_docker_inputs
     _validate_compose
     _refuse_if_host_tmux_owner
+    case " $* " in *' --no-build '*) ;; *) _build_netguard_cached ;; esac
     _up_and_verify "$@"
     ;;
 
@@ -784,7 +794,8 @@ case "$CMD" in
     fi
     echo "[hermit] Restarting container..."
     (cd "$PROJECT_DIR" && _dc down)
-    _up_and_verify --no-build
+    # No --no-build: an operator service with its own build: still gets a missing image built.
+    _up_and_verify
     ;;
 
   update)
@@ -859,7 +870,7 @@ case "$CMD" in
           cd "$PROJECT_DIR" && _dc logs --tail=30 "$SERVICE" >&2
           exit 1
         fi
-        [ "$START_VERDICT" = started ] || _still_starting
+        [ "$START_VERDICT" = started ] || _report_not_started
 
         [ "$PLUGINS_ONLY" = true ] && _warn_if_entrypoint_stale
         exit 0
