@@ -19,6 +19,7 @@
 - `hermitd start`, `restart` and `update` wait up to 40 seconds for a Docker agent's session and say when it is still starting or its healthcheck reports unhealthy; Docker agents need Docker Compose v2.17 or newer
 - Guided Docker setup starts the container with `hermitd start --build`
 - The agent's browser uses Chrome for Testing 158.0.8127.107 instead of 158.0.8127.88; Docker agents get it on the next image rebuild
+- `settings-edit set` and `append` read the value from stdin with `--value-stdin`, and the agent saves watches that way, so a check holding single quotes (a `jq` filter, a page selector) is saved without a permission prompt
 ### Fixed
 
 - `hermitd restart` and `hermitd update` report a Docker agent whose container fails at startup instead of reporting success

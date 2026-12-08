@@ -694,6 +694,20 @@ describe('settings-edit append', () => {
     }
   });
 
+  test('--value-stdin takes the value from stdin unchanged', async () => {
+    const dir = freshDir();
+    const file = seedConfig(dir, validConfig());
+    const watch = {
+      id: 'tag', description: 'release tag', class: 'poll', enabled: true,
+      command: `.hermit/bin/hermitd-run watch-poll tag -- "jq -r '.tag' rel.json | grep -v \\"\\$WATCH_LAST_STATE\\""`,
+    };
+    const result = await runScript('settings-edit.ts', {
+      args: [file, 'append', 'monitors', '--value-stdin'], stdin: `${JSON.stringify(watch)}\n`,
+    });
+    expect(result.exitCode).toBe(0);
+    expect(readConfig(file).monitors).toEqual([watch]);
+  });
+
   test('duplicate id refuses the write without changing the file or audit ledger', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, validConfig({ routines: [routine('first')] }));

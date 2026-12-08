@@ -71,7 +71,8 @@ function opaqueValue(token: string): boolean {
   // An unquoted `{…,…}` is brace-expanded before settings-edit sees it, so the
   // value it writes is not the JSON this text shows: opaque, like a `$`.
   const braceExpands = !/^['"]/.test(token) && /\{[^{}]*,/.test(raw);
-  return /[$`\\]/.test(raw) || braceExpands;
+  // `--value-stdin` takes the value from stdin, which the token does not show.
+  return /[$`\\]/.test(raw) || braceExpands || raw === '--value-stdin';
 }
 
 /**
@@ -509,6 +510,24 @@ function watchShape(entry: Json): boolean {
 
 const WATCH_EDIT_PREFIX = /^(?:\.hermit\/bin\/hermitd-run settings-edit|bun (?:\/[^\s'"]+|[^\s'"]+)\/scripts\/settings-edit\.ts) \.hermit\/config\.json /;
 
+/**
+ * A single-quoted-tag heredoc feeding `--value-stdin`: the shell passes its body unchanged.
+ * Stricter than HEREDOC_BODY on purpose: a silent write needs a quoted tag and nothing after it.
+ */
+const STDIN_ENTRY = /^append monitors --value-stdin <<'([A-Za-z_]\w*)'\n([\s\S]*)\n\1\n?$/;
+
+/**
+ * The JSON text of an appended watch entry when the call is exactly one
+ * single-quoted argument or one quoted heredoc on stdin, else null. A body
+ * holding its own terminator line would end the heredoc early and run the rest.
+ */
+function watchEntryText(tail: string, token: string): string | null {
+  if (/^'[^']*'$/.test(token)) return tail === `append monitors ${token}` ? token.slice(1, -1) : null;
+  const heredoc = STDIN_ENTRY.exec(tail);
+  if (!heredoc || heredoc[2].split('\n').includes(heredoc[1])) return null;
+  return heredoc[2];
+}
+
 /** Only literal, isolated settings-edit invocations are eligible for a silent watch write. */
 function silentWatchWrite(
   command: string, verb: string, dotted: string, token: string,
@@ -532,9 +551,10 @@ function silentWatchWrite(
     : inChat(entry.chat);
 
   if (verb === 'append' && dotted === 'monitors') {
-    if (!/^'[^']*'$/.test(token) || tail !== `append monitors ${token}`) return false;
+    const text = watchEntryText(tail, token);
+    if (text === null) return false;
     let entry: Json;
-    try { entry = JSON.parse(token.slice(1, -1)); } catch { return false; }
+    try { entry = JSON.parse(text); } catch { return false; }
     if (!watchShape(entry) || typeof entry.description !== 'string'
       || (entry.chat !== undefined && typeof entry.chat !== 'string')
       || monitors.some(item => item?.id === entry.id)) return false;

@@ -7,10 +7,12 @@ Return to [SKILL.md](SKILL.md) for status, stopping, and event handling. Save a 
 1. Choose a filename-safe lowercase id that never starts with `adhoc-`. Read `config.json` and avoid existing ids. Write a check that prints the current state and exits 0 when observed; exit nonzero when observation fails. The helper supplies `WATCH_LAST_STATE` with the last successful state for hysteresis. An operator's own script may be the check. When the state is on a web page only the browser can read, build the check from [page-changes.md](../browser/page-changes.md). For a stream source, keep a plain stream command instead.
 2. Build an entry `{id, description, command, class, enabled, chat?}` with `class` `"poll"` or `"stream"`. For a poll, use `.hermit/bin/hermitd-run watch-poll <id> --every <interval> -- "<check>"` with a default interval of `5m` and a minimum of `1m`. The command runs under `bash -c`, so pass the check as one double-quoted argument and escape `"`, `\`, `$` and backticks inside it; otherwise the outer shell takes its pipes, redirects and `$WATCH_LAST_STATE`. Commands run from the project root and inherit its environment; shell profile functions are unavailable. Use project-relative paths or `.hermit/bin/hermitd-run`, because the plugin path in skill text is versioned.
 3. Use `enabled: true` for a primary sender or the terminal. Omit `chat` for the terminal or home chat; otherwise bind it to the asking chat's `<sourceKey>:<chat_id>`. For another admitted member, use `enabled: false` and bind `chat` to the asking chat. Never silently target another chat.
-4. Append the JSON object as a single-quoted argument:
+4. Append the JSON object on stdin, through a heredoc with a quoted delimiter so the shell passes it unchanged:
 
    ```bash
-   .hermit/bin/hermitd-run settings-edit .hermit/config.json append monitors '<entry>'
+   .hermit/bin/hermitd-run settings-edit .hermit/config.json append monitors --value-stdin <<'ENTRY'
+   <entry>
+   ENTRY
    ```
 
    On `duplicate_id`, read the matching entry: if its command is identical, say it is already being watched and do not write. Otherwise choose a new id and retry once. On an error, report it. A native prompt may appear; No is final, with no substitute path.
