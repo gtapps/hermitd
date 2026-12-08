@@ -7,7 +7,8 @@ UPDATE_ID=__HERMIT_UPDATE_ID__
 # Prefer the install recorded at `hermitd-cli install`; when that one is gone (its
 # project uninstalled or deleted), fall back to any other core install. `enabled`
 # is ignored: Claude Code reports it from the caller's folder settings.
-if ! INSTALL_PATH=$(claude plugin list --json | bun -e '
+# Claude Code ignores BUN_OPTIONS and warns about it on a terminal; the bun below keeps it.
+if ! INSTALL_PATH=$(BUN_OPTIONS= claude plugin list --json | bun -e '
 const fs = require("fs");
 try {
   let binding = {};
