@@ -26,11 +26,10 @@ describe('hatch-scaffold.ts', () => {
     expect(out.operator_existed).toBe(false);
 
     // dirs
-    for (const d of ['tasks', 'proposals', 'templates', 'state', 'raw/.archive', 'compiled', 'bin']) {
+    for (const d of ['tasks', 'proposals', 'state', 'raw/.archive', 'compiled', 'bin']) {
       expect(fs.existsSync(path.join(hermit, d))).toBe(true);
     }
-    // pristine templates
-    expect(fs.existsSync(path.join(hermit, 'templates', 'PROPOSAL.md.template'))).toBe(false);
+    expect(fs.existsSync(path.join(hermit, 'templates'))).toBe(false);
     expect(fs.existsSync(path.join(hermit, 'state', 'micro-proposals.json'))).toBe(false);
     // bin/ enumerated + executable
     const binNames = fs.readdirSync(path.join(TEMPLATES, 'bin'));
@@ -45,9 +44,6 @@ describe('hatch-scaffold.ts', () => {
       expect(fs.existsSync(path.join(hermit, f))).toBe(true);
     }
     expect(fs.existsSync(path.join(hermit, 'sessions'))).toBe(false);
-    for (const name of ['SHELL.md.template', 'SESSION-REPORT.md.template']) {
-      expect(fs.existsSync(path.join(hermit, 'templates', name))).toBe(false);
-    }
     for (const f of [
       'alert-state.json', 'reflection-state.json',
       'routine-metrics.jsonl', 'proposal-metrics.jsonl', 'observations.jsonl',

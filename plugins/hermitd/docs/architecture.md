@@ -239,7 +239,6 @@ Per-file update policies for managed files under `.hermit/`:
 
 - **bot-owned-overwrite**: `state/` runtime files, `config.json` keys added by upgrade — written by the hermit, overwritten on upgrade with no review.
 - **operator-owned-never**: `OPERATOR.md`, `HEARTBEAT.md`, `sessions/`, archived proposals, hermit never overwrites.
-- **managed-with-merge-gate** (`templates/`): on upgrade, classified against `template-manifest.json` baseline; conflicts parked as `.new` for operator review; `customized-kept` files left untouched.
 - **boot-critical-replace** (`bin/`): conflicts replace with the upstream version (`chmod +x`); operator's copy preserved as `.bak`; stale wrappers can dead-end the hermit so keeping them is never safe.
 
 ---

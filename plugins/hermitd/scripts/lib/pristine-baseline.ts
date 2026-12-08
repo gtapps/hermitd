@@ -63,8 +63,8 @@ export function seedTemplateManifest(stateDir: string, pluginVersion: string, pr
     baseFiles = existing.files;
   }
 
-  // Merge: foreign keys preserved, re-seeded keys overwritten.
-  for (const key of ['templates/SHELL.md.template', 'templates/SESSION-REPORT.md.template']) {
+  // Merge: foreign keys preserved, re-seeded keys overwritten, retired templates dropped.
+  for (const key of ['templates/SHELL.md.template', 'templates/SESSION-REPORT.md.template', 'templates/PROPOSAL.md.template']) {
     delete baseFiles[key];
     delete seeded[key];
   }

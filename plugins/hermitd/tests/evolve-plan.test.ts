@@ -67,9 +67,6 @@ Run the evolve skill.
   "heartbeat": {"enabled": true, "waiting_timeout": null}
 }
 `);
-  fs.writeFileSync(path.join(PR, 'state-templates', 'SHELL.md.template'), 'SHELL TEMPLATE V1\n');
-  fs.writeFileSync(path.join(PR, 'state-templates', 'SESSION-REPORT.md.template'), 'REPORT TEMPLATE\n');
-  fs.writeFileSync(path.join(PR, 'state-templates', 'PROPOSAL.md.template'), 'PROPOSAL TEMPLATE\n');
   fs.writeFileSync(path.join(PR, 'state-templates', 'bin', 'hermitd-run'), '#!/bin/sh\necho run\n');
   fs.mkdirSync(path.join(PR, 'state-templates', 'docker'), { recursive: true });
   fs.writeFileSync(path.join(PR, 'state-templates', 'docker', 'docker-entrypoint.hermit.sh.template'), 'ENTRYPOINT UPSTREAM\n');
@@ -232,33 +229,17 @@ test('new_config_keys: reports quality_gate + heartbeat.waiting_timeout, omits p
 }));
 
 // -------------------------------------------------------
-// 4. templates_changed / bin_changed: only differing/absent files
+// 4. bin_changed: only differing/absent files
 // -------------------------------------------------------
 
-test('bootstrap (no manifest): diff + absent reported, identical skipped, manifest_bootstrap=true', withProj(async (proj) => {
+test('bootstrap (no manifest): diff reported as unmodified, manifest_bootstrap=true', withProj(async (proj) => {
   writeConfig(proj, '{"_hermit_versions":{"hermitd":"1.1.6"}}');
-  fs.mkdirSync(path.join(hermitDir(proj), 'templates'), { recursive: true });
   fs.mkdirSync(path.join(hermitDir(proj), 'bin'), { recursive: true });
-  fs.writeFileSync(path.join(hermitDir(proj), 'templates', 'SHELL.md.template'), 'DIFFERENT CONTENT\n');
-  fs.writeFileSync(path.join(hermitDir(proj), 'templates', 'SESSION-REPORT.md.template'), 'REPORT TEMPLATE\n'); // identical to upstream
-  // PROPOSAL.md.template absent -> class=missing
   fs.writeFileSync(path.join(hermitDir(proj), 'bin', 'hermitd-run'), '#!/bin/sh\necho CHANGED\n'); // differs
   const d = await runPlan(proj, 'local');
 
   expect(d.manifest_bootstrap).toBe(true);
-
-  const tNames = d.templates_changed.map((f: any) => f.name);
-  expect(tNames).not.toContain('SHELL.md.template');
-  expect(tNames).toContain('PROPOSAL.md.template');
-  expect(tNames).not.toContain('SESSION-REPORT.md.template'); // identical -> excluded
-
-  const shell = d.templates_changed.find((f: any) => f.name === 'SHELL.md.template');
-  expect(shell).toBeUndefined();
-  expect(fs.readFileSync(path.join(hermitDir(proj), 'templates', 'SHELL.md.template'), 'utf8')).toBe('DIFFERENT CONTENT\n');
-
-  const proposal = d.templates_changed.find((f: any) => f.name === 'PROPOSAL.md.template');
-  expect(proposal.class).toBe('missing');
-
+  expect('templates_changed' in d).toBe(false);
   expect(d.bin_changed).toHaveLength(1);
   expect(d.bin_changed[0].name).toBe('hermitd-run');
   expect(d.bin_changed[0].class).toBe('unmodified'); // bootstrap
@@ -285,55 +266,31 @@ function writeRawManifest(proj: string, content: string) {
 // Use real sha256 for fixtures — import the lib helper
 import { sha256 } from '../scripts/lib/hash';
 
-test('manifest: unmodified (on-disk == baseline, upstream changed) -> overwrite', withProj(async (proj) => {
+const UPSTREAM_RUN = '#!/bin/sh\necho run\n';
+
+/** Plan with bin/hermitd-run on disk at `onDisk` and its manifest baseline at `baseline` (no entry when null). */
+async function classifyRun(proj: string, onDisk: string, baseline: string | null) {
   writeConfig(proj, '{"_hermit_versions":{"hermitd":"1.1.6"}}');
-  fs.mkdirSync(path.join(hermitDir(proj), 'templates'), { recursive: true });
-  const onDisk = 'OLD TEMPLATE\n';
-  fs.writeFileSync(path.join(hermitDir(proj), 'templates', 'PROPOSAL.md.template'), onDisk);
-  // SESSION-REPORT identical to upstream -> excluded
-  fs.writeFileSync(path.join(hermitDir(proj), 'templates', 'SESSION-REPORT.md.template'), 'REPORT TEMPLATE\n');
-  // Manifest records the current on-disk hash as baseline (operator never touched it)
-  writeManifest(proj, {
-    'templates/PROPOSAL.md.template': { sha256: sha256(Buffer.from(onDisk)), plugin_version: '1.1.5' },
+  fs.mkdirSync(path.join(hermitDir(proj), 'bin'), { recursive: true });
+  fs.writeFileSync(path.join(hermitDir(proj), 'bin', 'hermitd-run'), onDisk);
+  writeManifest(proj, baseline === null ? {} : {
+    'bin/hermitd-run': { sha256: sha256(Buffer.from(baseline)), plugin_version: '1.1.5' },
   });
   const d = await runPlan(proj, 'local');
   expect(d.manifest_bootstrap).toBeUndefined();
-  const shell = d.templates_changed.find((f: any) => f.name === 'PROPOSAL.md.template');
-  expect(shell).toBeDefined();
-  expect(shell.class).toBe('unmodified');
+  return d.bin_changed.find((f: any) => f.name === 'hermitd-run');
+}
+
+test('manifest: unmodified (on-disk == baseline, upstream changed) -> overwrite', withProj(async (proj) => {
+  expect((await classifyRun(proj, 'OLD WRAPPER\n', 'OLD WRAPPER\n')).class).toBe('unmodified');
 }));
 
 test('manifest: customized-kept (on-disk != baseline, upstream == baseline) -> kept', withProj(async (proj) => {
-  writeConfig(proj, '{"_hermit_versions":{"hermitd":"1.1.6"}}');
-  fs.mkdirSync(path.join(hermitDir(proj), 'templates'), { recursive: true });
-  // Upstream template content (from the fake plugin root)
-  const upstream = 'PROPOSAL TEMPLATE\n';
-  // Operator edited on-disk
-  const onDisk = 'OPERATOR CUSTOMIZED\n';
-  fs.writeFileSync(path.join(hermitDir(proj), 'templates', 'PROPOSAL.md.template'), onDisk);
-  // Manifest baseline == upstream (template hasn't changed since hatch)
-  writeManifest(proj, {
-    'templates/PROPOSAL.md.template': { sha256: sha256(Buffer.from(upstream)), plugin_version: '1.1.6' },
-  });
-  const d = await runPlan(proj, 'local');
-  const shell = d.templates_changed.find((f: any) => f.name === 'PROPOSAL.md.template');
-  expect(shell).toBeDefined();
-  expect(shell.class).toBe('customized-kept');
+  expect((await classifyRun(proj, 'OPERATOR CUSTOMIZED\n', UPSTREAM_RUN)).class).toBe('customized-kept');
 }));
 
 test('manifest: conflict (on-disk != baseline, upstream != baseline) -> conflict', withProj(async (proj) => {
-  writeConfig(proj, '{"_hermit_versions":{"hermitd":"1.1.6"}}');
-  fs.mkdirSync(path.join(hermitDir(proj), 'templates'), { recursive: true });
-  const onDisk = 'OPERATOR EDIT\n';
-  const originalBaseline = 'OLD TEMPLATE V0\n'; // neither upstream nor on-disk
-  fs.writeFileSync(path.join(hermitDir(proj), 'templates', 'PROPOSAL.md.template'), onDisk);
-  writeManifest(proj, {
-    'templates/PROPOSAL.md.template': { sha256: sha256(Buffer.from(originalBaseline)), plugin_version: '1.1.0' },
-  });
-  const d = await runPlan(proj, 'local');
-  const shell = d.templates_changed.find((f: any) => f.name === 'PROPOSAL.md.template');
-  expect(shell).toBeDefined();
-  expect(shell.class).toBe('conflict');
+  expect((await classifyRun(proj, 'OPERATOR EDIT\n', 'OLD WRAPPER V0\n')).class).toBe('conflict');
 }));
 
 test('manifest: missing (on-disk absent) -> missing regardless of manifest', withProj(async (proj) => {
@@ -351,23 +308,13 @@ test('manifest: missing (on-disk absent) -> missing regardless of manifest', wit
 }));
 
 test('manifest-entry-absent: file on-disk but no manifest entry -> unmodified', withProj(async (proj) => {
-  writeConfig(proj, '{"_hermit_versions":{"hermitd":"1.1.6"}}');
-  fs.mkdirSync(path.join(hermitDir(proj), 'templates'), { recursive: true });
-  // PROPOSAL.md.template differs from upstream but has no manifest entry
-  fs.writeFileSync(path.join(hermitDir(proj), 'templates', 'PROPOSAL.md.template'), 'SOME CONTENT\n');
-  writeManifest(proj, {}); // empty manifest (has entries for nothing)
-  const d = await runPlan(proj, 'local');
-  expect(d.manifest_bootstrap).toBeUndefined(); // manifest exists, just no entry
-  const shell = d.templates_changed.find((f: any) => f.name === 'PROPOSAL.md.template');
-  expect(shell).toBeDefined();
-  expect(shell.class).toBe('unmodified'); // no manifest entry -> seed-as-unmodified
+  // differs from upstream, empty manifest -> seed-as-unmodified
+  expect((await classifyRun(proj, 'SOME CONTENT\n', null)).class).toBe('unmodified');
 }));
 
-test('invalid manifest shape -> error before template/bin classification', withProj(async (proj) => {
+test('invalid manifest shape -> error before bin classification', withProj(async (proj) => {
   writeConfig(proj, '{"_hermit_versions":{"hermitd":"1.1.6"}}');
-  fs.mkdirSync(path.join(hermitDir(proj), 'templates'), { recursive: true });
   fs.mkdirSync(path.join(hermitDir(proj), 'bin'), { recursive: true });
-  fs.writeFileSync(path.join(hermitDir(proj), 'templates', 'SHELL.md.template'), 'OPERATOR CUSTOMIZED\n');
   fs.writeFileSync(path.join(hermitDir(proj), 'bin', 'hermitd-run'), '#!/bin/sh\necho customized\n');
   writeRawManifest(proj, '{"version":1}');
 
@@ -375,19 +322,17 @@ test('invalid manifest shape -> error before template/bin classification', withP
   expect(d.errors.map((e: any) => e.code)).toContain('manifest_invalid');
   expect(d.errors[0].message).toContain('files');
   expect(d.manifest_bootstrap).toBeUndefined();
-  expect('templates_changed' in d).toBe(false);
   expect('bin_changed' in d).toBe(false);
 }));
 
-test('invalid manifest sha256 -> error before template/bin classification', withProj(async (proj) => {
+test('invalid manifest sha256 -> error before bin classification', withProj(async (proj) => {
   writeConfig(proj, '{"_hermit_versions":{"hermitd":"1.1.6"}}');
-  writeRawManifest(proj, '{"version":1,"files":{"templates/SHELL.md.template":{"sha256":"abcdef"}}}');
+  writeRawManifest(proj, '{"version":1,"files":{"bin/hermitd-run":{"sha256":"abcdef"}}}');
 
   const d = await runPlan(proj, 'local');
   expect(d.errors.map((e: any) => e.code)).toContain('manifest_invalid');
-  expect(d.errors[0].message).toContain('templates/SHELL.md.template');
+  expect(d.errors[0].message).toContain('bin/hermitd-run');
   expect(d.manifest_bootstrap).toBeUndefined();
-  expect('templates_changed' in d).toBe(false);
   expect('bin_changed' in d).toBe(false);
 }));
 
@@ -485,9 +430,9 @@ test('Docker generated files are absent from the evolve plan', withProj(async (p
 test('docker entrypoint per-file bootstrap: manifest present but NO docker key + customized entrypoint -> unmodified + bootstrap (forces .bak)', withProj(async (proj) => {
   writeConfig(proj, '{"_hermit_versions":{"hermitd":"1.1.6"}}');
   deployDocker(proj, { entrypoint: 'ENTRYPOINT OPERATOR EDIT\n' }); // differs from upstream
-  // Manifest exists (templates key) but has NO docker/ entrypoint baseline — the
+  // Manifest exists (bin key) but has NO docker/ entrypoint baseline — the
   // exact data-loss scenario: an existing operator who never re-ran /docker-setup.
-  dockerManifest(proj, { 'templates/SHELL.md.template': sha256(Buffer.from('x')) });
+  dockerManifest(proj, { 'bin/hermitd-run': sha256(Buffer.from('x')) });
   const d = await runPlan(proj, 'local');
   expect(d.manifest_bootstrap).toBeUndefined(); // global bootstrap is FALSE (manifest present)
   expect(d.docker_entrypoint.class).toBe('unmodified');
@@ -760,26 +705,21 @@ test('apply restores missing raw files, seeds upstream and repeats without write
   const apply = applyFixture(proj);
   const receipt = apply();
   expect(receipt.applied).toContainEqual({ file: 'bin/hermitd-run', outcome: 'restored' });
-  expect(receipt.applied).toContainEqual({ file: 'templates/PROPOSAL.md.template', outcome: 'restored' });
   expect(fs.statSync(path.join(hermitDir(proj), 'bin/hermitd-run')).mode & 0o111).toBe(0o111);
   const before = diskSnapshot(proj);
   expect(apply().applied).toEqual([]);
   expect(diskSnapshot(proj)).toEqual(before);
 }));
 
-test('apply handles unmodified, template conflict, boot conflict and customized-kept', withProj((proj) => {
+test('apply handles unmodified, boot conflict and customized-kept', withProj((proj) => {
   const apply = applyFixture(proj); apply();
-  const dir = hermitDir(proj), template = path.join(dir, 'templates/PROPOSAL.md.template'), bin = path.join(dir, 'bin/hermitd-run');
-  fs.writeFileSync(template, 'operator template');
+  const dir = hermitDir(proj), bin = path.join(dir, 'bin/hermitd-run');
   fs.writeFileSync(bin, 'operator wrapper');
   const manifest = path.join(dir, 'state/template-manifest.json');
   const data = JSON.parse(fs.readFileSync(manifest, 'utf8'));
-  data.files['templates/PROPOSAL.md.template'].sha256 = sha256(Buffer.from('old template'));
   data.files['bin/hermitd-run'].sha256 = sha256(Buffer.from('old wrapper'));
   fs.writeFileSync(manifest, JSON.stringify(data));
   const receipt = apply();
-  expect(fs.readFileSync(template, 'utf8')).toBe('operator template');
-  expect(fs.readFileSync(template + '.new', 'utf8')).toBe('PROPOSAL TEMPLATE\n');
   expect(fs.readFileSync(bin + '.bak', 'utf8')).toBe('operator wrapper');
   expect(receipt.applied).toContainEqual({ file: 'bin/hermitd-run', outcome: 'refreshed' });
   expect(apply().applied).toEqual([]);
@@ -794,11 +734,11 @@ test('apply handles unmodified, template conflict, boot conflict and customized-
 
 test('apply bootstrap backups preserve existing raw content', withProj((proj) => {
   const apply = applyFixture(proj), dir = hermitDir(proj);
-  fs.mkdirSync(path.join(dir, 'templates'));
-  fs.writeFileSync(path.join(dir, 'templates/PROPOSAL.md.template'), 'operator original');
+  fs.mkdirSync(path.join(dir, 'bin'));
+  fs.writeFileSync(path.join(dir, 'bin/hermitd-run'), 'operator original');
   deployDocker(proj, { entrypoint: 'old entrypoint' });
   apply();
-  expect(fs.readFileSync(path.join(dir, 'templates/PROPOSAL.md.template.bak'), 'utf8')).toBe('operator original');
+  expect(fs.readFileSync(path.join(dir, 'bin/hermitd-run.bak'), 'utf8')).toBe('operator original');
   const backups = fs.readdirSync(path.join(dir, 'state')).filter(name => name.startsWith('docker-entrypoint.hermit.sh.') && name.endsWith('.bak'));
   expect(backups).toHaveLength(1);
   expect(fs.readFileSync(path.join(dir, 'state', backups[0]), 'utf8')).toBe('old entrypoint');
@@ -826,8 +766,7 @@ test('entrypoint-only apply refreshes the entrypoint and leaves other files alon
   deployDocker(proj, { entrypoint: 'old entrypoint' });
   apply();
   const dir = hermitDir(proj), entrypoint = path.join(proj, 'docker-entrypoint.hermit.sh');
-  const template = path.join(dir, 'templates/PROPOSAL.md.template'), bin = path.join(dir, 'bin/hermitd-run');
-  fs.unlinkSync(template);
+  const bin = path.join(dir, 'bin/hermitd-run');
   fs.unlinkSync(bin);
   fs.writeFileSync(entrypoint, 'old entrypoint');
   const manifest = path.join(dir, 'state/template-manifest.json');
@@ -837,7 +776,6 @@ test('entrypoint-only apply refreshes the entrypoint and leaves other files alon
   applyEvolve(dir, PR, EMPTY_PLUGIN_LIST, undefined, 'entrypoint');
   expect(fs.readFileSync(entrypoint, 'utf8')).toBe('ENTRYPOINT UPSTREAM\n');
   expect(fs.statSync(entrypoint).mode & 0o777).toBe(0o755);
-  expect(fs.existsSync(template)).toBe(false);
   expect(fs.existsSync(bin)).toBe(false);
 }));
 

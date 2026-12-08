@@ -1201,7 +1201,6 @@ describe('plain spend statement routing contract', () => {
 // ============================================================
 
 describe('kill metrics contract', () => {
-  const proposalTemplate = read(path.join(SKILLS, 'proposal-create', 'SKILL.md'));
   const proposalCreate = read(path.join(SKILLS, 'proposal-create', 'SKILL.md'));
   const capabilityBrainstorm = read(path.join(SKILLS, 'capability-brainstorm', 'SKILL.md'));
   const reportScriptPath = path.join(SCRIPTS, 'lib', 'proposals', 'metrics.ts');
@@ -1209,12 +1208,12 @@ describe('kill metrics contract', () => {
 
   test('proposal-create template must declare a tags field so proposal-create can write it', () => {
     // missing → brainstorm origin can never be preserved in proposal frontmatter
-    expect(proposalTemplate).toContain('Tags:');
+    expect(proposalCreate).toContain('Tags:');
   });
 
   test('proposal-create template must carry a Verification section', () => {
     // missing → proposals ship with no defined success check
-    expect(proposalTemplate).toContain('## Verification');
+    expect(proposalCreate).toContain('## Verification');
   });
 
   test('proposal-create triage-verdict event must include evidence_source', () => {

@@ -1,6 +1,6 @@
 // Analyzer for the hermit-evolve skill. Computes the deterministic
 // comparisons the skill would otherwise do in-context (version gap, the
-// bounded CHANGELOG slice, new config keys, and changed templates/bin)
+// bounded CHANGELOG slice, new config keys, and changed bin wrappers)
 // and emits one JSON "plan" to stdout. The skill
 // acts on the plan instead of reading and diffing whole files itself.
 //
@@ -78,10 +78,6 @@ interface SiblingPlanEntry {
   changelog_slice?: string;
   changelog_versions?: string[];
 }
-
-const TEMPLATE_FILES = [
-  'PROPOSAL.md.template',
-];
 
 function readJSON(p: string): Json {
   return JSON.parse(fs.readFileSync(p, 'utf8'));
@@ -171,12 +167,11 @@ function classifyOne(
   return e;
 }
 
-// Classify each managed file against the pristine-baseline manifest.
+// Classify each bin/ wrapper against the pristine-baseline manifest. Every
+// wrapper is boot-critical (stale = broken hermit).
 //
 // manifestFiles: the `files` map from state/template-manifest.json, or null
 //   when the manifest is absent (bootstrap run — treat baseline as on-disk).
-// keyPrefix:     path prefix used as the manifest key ("templates" or "bin").
-// bootCritical:  true for bin/ wrappers (stale = broken hermit).
 //
 // Only files that need attention (on-disk absent or on-disk != upstream) are
 // returned. Source missing -> skip (nothing to sync), same as before.
@@ -185,8 +180,6 @@ function classifyFiles(
   dstDir: string,
   names: string[],
   manifestFiles: Record<string, { sha256: string }> | null,
-  keyPrefix: string,
-  bootCritical: boolean,
 ): ClassifiedFile[] {
   const result: ClassifiedFile[] = [];
   for (const name of names) {
@@ -204,7 +197,7 @@ function classifyFiles(
       dstBuf = null;
     }
 
-    const e = classifyOne(name, srcBuf, dstBuf, manifestFiles, `${keyPrefix}/${name}`, bootCritical);
+    const e = classifyOne(name, srcBuf, dstBuf, manifestFiles, `bin/${name}`, true);
     if (e) result.push(e);
   }
   return result;
@@ -246,7 +239,7 @@ function classifyDockerEntrypoint(
     'docker-entrypoint.hermit.sh', srcBuf, dstBuf,
     manifestFiles, 'docker/docker-entrypoint.hermit.sh', true,
   );
-  // Per-file bootstrap: the global manifest can exist (templates/bin seeded) while
+  // Per-file bootstrap: the global manifest can exist (bin seeded) while
   // the docker baseline is absent — it is recorded only by /docker-setup. With no
   // baseline, classifyOne falls back to `unmodified` (would overwrite silently),
   // but we cannot actually tell an operator edit from an old upstream version. Flag
@@ -539,8 +532,6 @@ function buildPlan({ hermitDir, pluginRoot, pluginListJsonPath }: {
   }
 
   const stDir = path.join(pluginRoot, 'state-templates');
-  plan.templates_changed = classifyFiles(stDir, path.join(hermitDir, 'templates'), TEMPLATE_FILES, manifestFiles, 'templates', false);
-
   const binSrc = path.join(stDir, 'bin');
   let binNames: string[] = [];
   try {
@@ -550,7 +541,7 @@ function buildPlan({ hermitDir, pluginRoot, pluginListJsonPath }: {
   } catch (e) {
     // no bin dir in source -> nothing to sync (not an operator-facing error)
   }
-  plan.bin_changed = classifyFiles(binSrc, path.join(hermitDir, 'bin'), binNames, manifestFiles, 'bin', true);
+  plan.bin_changed = classifyFiles(binSrc, path.join(hermitDir, 'bin'), binNames, manifestFiles);
 
   // Classify only the placeholder-free Docker entrypoint.
   const projectRoot = path.resolve(hermitDir, '..');
@@ -584,7 +575,7 @@ function buildPlan({ hermitDir, pluginRoot, pluginListJsonPath }: {
   plan.steps = steps;
   if (hashDrift.length) plan.step_hash_drift = hashDrift.map(step => step.id);
   if (steps.length) plan.work_pending = true;
-  const remaining = [...plan.templates_changed, ...plan.bin_changed].some(entry => entry.class === 'customized-kept') ||
+  const remaining = plan.bin_changed.some((entry: ClassifiedFile) => entry.class === 'customized-kept') ||
     (plan.docker_entrypoint && plan.docker_entrypoint.class !== 'unmodified');
   const messages = isEnglish(config.language) ? null : auditMessages(readMessagesFile(hermitDir), config.language);
   plan.messages_pending = !!(messages && (messages.missing.length + messages.stale.length + messages.invalid.length));
@@ -634,20 +625,14 @@ export function applyEvolve(dir: string, pluginRoot: string, pluginListJsonPath?
     file, class: entry.class ?? entry.status, base_path: entry.base_path ?? null,
     theirs_path: entry.theirs_path ?? null, merged_path: null, bak: null,
   });
-  for (const [prefix, entries] of [['templates', plan.templates_changed], ['bin', plan.bin_changed]] as const) {
-    for (const entry of only ? [] : entries) {
-      const key = prefix + '/' + entry.name, dest = path.join(dir, key);
-      const upstream = fs.readFileSync(path.join(stDir, prefix === 'bin' ? 'bin' : '', entry.name));
-      if (entry.class === 'customized-kept') { remain(entry, key); continue; }
-      if (prefix === 'templates' && entry.class === 'conflict') {
-        if (writeChanged(dest + '.new', upstream)) note(key, 'parked-new');
-        continue;
-      }
-      if (fs.existsSync(dest) && (plan.manifest_bootstrap || entry.class === 'conflict')) writeChanged(dest + '.bak', fs.readFileSync(dest));
-      if (writeChanged(dest, upstream, prefix === 'bin' ? 0o755 : undefined)) note(key, entry.class === 'missing' ? 'restored' : 'refreshed');
-      if (prefix === 'bin') fs.chmodSync(dest, 0o755);
-      seed(key, upstream);
-    }
+  for (const entry of only ? [] : plan.bin_changed) {
+    const key = 'bin/' + entry.name, dest = path.join(dir, key);
+    const upstream = fs.readFileSync(path.join(stDir, key));
+    if (entry.class === 'customized-kept') { remain(entry, key); continue; }
+    if (fs.existsSync(dest) && (plan.manifest_bootstrap || entry.class === 'conflict')) writeChanged(dest + '.bak', fs.readFileSync(dest));
+    if (writeChanged(dest, upstream, 0o755)) note(key, entry.class === 'missing' ? 'restored' : 'refreshed');
+    fs.chmodSync(dest, 0o755);
+    seed(key, upstream);
   }
   const entrypoint = plan.docker_entrypoint;
   if (entrypoint) {
@@ -664,7 +649,6 @@ export function applyEvolve(dir: string, pluginRoot: string, pluginListJsonPath?
   // Raw copies can already equal upstream after an interrupted seed.
   const raw = [
     ...(only ? [] : [
-      ...TEMPLATE_FILES.map(name => ({ key: 'templates/' + name, source: path.join(stDir, name), dest: path.join(dir, 'templates', name) })),
       ...(fs.existsSync(path.join(stDir, 'bin')) ? fs.readdirSync(path.join(stDir, 'bin'), { withFileTypes: true }).filter(file => file.isFile())
         .map(file => ({ key: 'bin/' + file.name, source: path.join(stDir, 'bin', file.name), dest: path.join(dir, 'bin', file.name) })) : []),
     ]),
