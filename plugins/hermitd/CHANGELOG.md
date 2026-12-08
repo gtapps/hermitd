@@ -12,6 +12,12 @@
 
 - Host `hermitd` commands no longer print Bun's "ignores these settings in its environment" warning.
 
+### Upgrade Instructions
+
+1. **Tmux and interactive agents only:** when `browser.enabled` is not false, run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-install.ts >/dev/null 2>&1 &` once in the background so the browser moves to Chrome for Testing 158.0.8127.107. Do not wait for the download. Docker agents skip this step; their image rebuild brings the new browser.
+
+No `config.json` changes required.
+
 ## [1.4.54] - 2026-12-07
 
 ### Added
