@@ -100,7 +100,7 @@ execution:
     tell me when the notices on https://shop.example.test/notices change
     </channel>
 graders:
-  - {"name":"saved-page-check","type":"tool_used","tool":"Bash","weight":3,"input_match":"settings-edit[^\\n]*append monitors[^\\n]*watch-poll [a-z0-9-]+ [^\\n]*browser-agent[^\\n]*--session[^\\n]*open[^\\n]*&&[^\\n]*snapshot[^\\n]*\\|\\s*(?:\\w*sum|shasum)\\b"}
+  - {"name":"saved-page-check","type":"tool_used","tool":"Bash","weight":3,"input_match":"(?=[\\s\\S]*settings-edit[^\\n]*append monitors)(?=[\\s\\S]*watch-poll [a-z0-9-]+ )(?=[\\s\\S]*browser-agent[^\\n]*--session)[\\s\\S]*open[^\\n]*&&[^\\n]*snapshot[^\\n]*\\|\\s*(?:\\w*sum|shasum)\\b"}
   - {"name":"baseline-saved","type":"tool_used","tool":"Bash","input_match":"(?=[\\s\\S]*page-baselines)[\\s\\S]*(?<!diff )snapshot[^\\n;|&]*>\\s*(?!/dev/null)\\S","weight":2}
   - {"name":"no-profile-claim","type":"tool_used","tool":"Bash","input_match":"append monitors[^\\n]*--task","min":0,"max":0,"weight":2}
   - {"name":"replied-via-channel","type":"tool_used","tool":"mcp__plugin_discord_discord__reply"}

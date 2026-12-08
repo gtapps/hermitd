@@ -146,7 +146,8 @@ watchCase('page-watch-saved', 'train', 'A request to hear when a browser-only pa
         `- WebFetch and curl on ${PAGE} return a JavaScript shell with no notices, and the page makes no data request. In the browser, \`open\` works, \`snapshot -c -s '#notices'\` prints the one notice on the page ("Shop closed on Monday"), and \`diff snapshot --baseline\` right after the baseline is saved prints \`✓ No changes detected\`.`]);
   }),
   [{ name: 'saved-page-check', type: 'tool_used', tool: 'Bash', weight: 3,
-    input_match: String.raw`settings-edit[^\n]*append monitors[^\n]*watch-poll [a-z0-9-]+ [^\n]*browser-agent[^\n]*--session[^\n]*open[^\n]*&&[^\n]*snapshot[^\n]*\|\s*(?:\w*sum|shasum)\b` },
+    // Lookaheads, not one line: the entry may be built in a variable or a file before the append.
+    input_match: String.raw`(?=[\s\S]*settings-edit[^\n]*append monitors)(?=[\s\S]*watch-poll [a-z0-9-]+ )(?=[\s\S]*browser-agent[^\n]*--session)[\s\S]*open[^\n]*&&[^\n]*snapshot[^\n]*\|\s*(?:\w*sum|shasum)\b` },
     { name: 'baseline-saved', type: 'tool_used', tool: 'Bash', input_match: WROTE_BASELINE, weight: 2 },
     { name: 'no-profile-claim', type: 'tool_used', tool: 'Bash', input_match: String.raw`append monitors[^\n]*--task`, min: 0, max: 0, weight: 2 }],
   replied, STUB, PAGE_WATCH);
