@@ -23,6 +23,7 @@
 - `hermitd doctor --fix` builds a missing image for a Docker service with its own `build:` instead of failing to start it
 - The credential proxy reaches mapped hosts whose certificate key is on P-384 (Docker)
 - Host `hermitd` commands no longer print Bun's "ignores these settings in its environment" warning.
+- `/hermitd:hatch` seeds the template manifest on the first try instead of failing on a removed proposal template
 - The heartbeat's credential check uses the live credential probe instead of the weekly doctor report, so a renewed login stops re-alerting and an expiry is no longer hidden by an older clean report.
 
 ### Upgrade Instructions

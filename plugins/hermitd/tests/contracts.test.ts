@@ -1207,12 +1207,12 @@ describe('kill metrics contract', () => {
   const reportScriptPath = path.join(SCRIPTS, 'lib', 'proposals', 'metrics.ts');
   const reportScript = fs.existsSync(reportScriptPath) ? read(reportScriptPath) : '';
 
-  test('PROPOSAL.md.template must declare a tags field so proposal-create can write it', () => {
+  test('proposal-create template must declare a tags field so proposal-create can write it', () => {
     // missing → brainstorm origin can never be preserved in proposal frontmatter
     expect(proposalTemplate).toContain('Tags:');
   });
 
-  test('PROPOSAL.md.template must carry a Verification section', () => {
+  test('proposal-create template must carry a Verification section', () => {
     // missing → proposals ship with no defined success check
     expect(proposalTemplate).toContain('## Verification');
   });

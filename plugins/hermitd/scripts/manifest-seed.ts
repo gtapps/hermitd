@@ -5,7 +5,7 @@
 //
 // Usage: bun manifest-seed.ts <hermit-state-dir>     # e.g. .hermit
 //   stdin: { "plugin_version": "1.2.9", "entries": [
-//     { "key": "templates/PROPOSAL.md.template", "file": "/abs/path/to/file" },
+//     { "key": "docker/docker-entrypoint.hermit.sh", "file": "/abs/path/to/file" },
 //     { "key_prefix": "bin", "dir": "/abs/state-templates/bin" }
 //   ] }
 //
