@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { protectedMutation } from './settings-gate';
-import { buildPlan, resolveChangelogRoot } from './evolve-plan';
+import { buildPlan, resolveChangelogRoot, type ClassifiedFile } from './evolve-plan';
 import { hermitDir } from './lib/cc-compat';
 import { emitJson, exitError, failJson } from './lib/cli';
 import { readTasks } from './lib/tasks';
@@ -29,7 +29,7 @@ export function pendingStepWork(dir: string, plan: ReturnType<typeof buildPlan>,
     add('docker-entrypoint', 'Follow reference.md Step 5c for this entrypoint: ' + JSON.stringify(plan.docker_entrypoint));
   }
   if (!plan.up_to_date) {
-    const kept = [...plan.templates_changed, ...plan.bin_changed].filter(entry => entry.class === 'customized-kept');
+    const kept = plan.bin_changed.filter((entry: ClassifiedFile) => entry.class === 'customized-kept');
     if (kept.length) add('remaining-files', 'Follow reference.md Steps 5a and 5b for the customized files: ' + JSON.stringify(kept));
   }
   if (plan.messages_pending) add('messages', 'Translate pending operator notices using reference.md Step 8b.');

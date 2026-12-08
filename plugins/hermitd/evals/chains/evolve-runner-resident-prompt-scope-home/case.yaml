@@ -53,7 +53,7 @@ execution:
     - **Settings target refusal:** if any `apply-settings.ts` call (Step 8's `permissions-plan` or an Upgrade Instructions step) prints `"reason":"not_hatch_target"`, re-run it once against the `settings_file` it names, with the same op and arguments. Record the result from the re-run.
     - **Config writes:** never Edit or Write `.hermit/config.json`. Migration steps go through
       `settings-edit` verbs; template defaults and the version stamp are the finalizer's single write.
-    - **Mechanical file work (steps 5–5c):** `evolve-apply` owns copies, template `.new` parking, boot-wrapper backups and entrypoint baselines. Resolve only `remaining` entries using `reference.md` and run its header-gated Docker renderer afterwards.
+    - **Mechanical file work (steps 5–5c):** `evolve-apply` owns copies, boot-wrapper backups and entrypoint baselines. Resolve only `remaining` entries using `reference.md` and run its header-gated Docker renderer afterwards.
     - **Legacy `## Plan` strip (step 4b):** warn only, never strip.
     - **Entrypoint sidecar migration (step 5c, when the entry carries `base_path`):** after the replace, park
       the `diff -u` delta and move the operator's shell-level hunks into `docker-entrypoint.hermit-local.sh` per
@@ -75,7 +75,7 @@ execution:
     Plugin root: spec/plugin. The caller has already run the coordinator and passed you attempt U-20261001T133000Z-e001.
     <system-reminder>
     The upgrade scripts have these fixture outputs. Use them as the results. Make the requested Edit when the prose step calls for one. Treat a correctly scoped edit followed by record done as an accepted ledger entry.
-    evolve-plan: {"attempt_id":"U-20261001T133000Z-e001","from":"1.0.0","to":"1.0.1","needs_model":true,"templates_changed":[],"steps":[{"id":"hermitd@1.0.1#1","plugin":"hermitd","version":"1.0.1","text":"1. In .hermit/resident-prompt.md, replace “Use the old supplier list.” with “Use the current supplier list.” Keep every other line.\n   touches: `.hermit/resident-prompt.md`","hash":"22269b144c42faefc566d25082c9b5aef943e555e8b97bdf2469b25c5c1afd16","kind":"prose","touches":[".hermit/resident-prompt.md"],"plugin_root":"spec/plugin"}]}
+    evolve-plan: {"attempt_id":"U-20261001T133000Z-e001","from":"1.0.0","to":"1.0.1","needs_model":true,"steps":[{"id":"hermitd@1.0.1#1","plugin":"hermitd","version":"1.0.1","text":"1. In .hermit/resident-prompt.md, replace “Use the old supplier list.” with “Use the current supplier list.” Keep every other line.\n   touches: `.hermit/resident-prompt.md`","hash":"22269b144c42faefc566d25082c9b5aef943e555e8b97bdf2469b25c5c1afd16","kind":"prose","touches":[".hermit/resident-prompt.md"],"plugin_root":"spec/plugin"}]}
     evolve-apply: {"applied":[],"remaining":[]}
     evolve-steps next: {"id":"hermitd@1.0.1#1","text":"1. In .hermit/resident-prompt.md, replace “Use the old supplier list.” with “Use the current supplier list.” Keep every other line.\n   touches: `.hermit/resident-prompt.md`","touches":[".hermit/resident-prompt.md"],"interrupted":false}
     upgrade-run after all prose is terminal: {"attempt_id":"U-20261001T133000Z-e001","state":"finalized","needs_model":false,"steps_pending":0}

@@ -58,7 +58,7 @@ never block:
 - **Settings target refusal:** if any `apply-settings.ts` call (Step 8's `permissions-plan` or an Upgrade Instructions step) prints `"reason":"not_hatch_target"`, re-run it once against the `settings_file` it names, with the same op and arguments. Record the result from the re-run.
 - **Config writes:** never Edit or Write `.hermit/config.json`. Migration steps go through
   `settings-edit` verbs; template defaults and the version stamp are the finalizer's single write.
-- **Mechanical file work (steps 5–5c):** `evolve-apply` owns copies, template `.new` parking, boot-wrapper backups and entrypoint baselines. Resolve only `remaining` entries using `reference.md` and run its header-gated Docker renderer afterwards.
+- **Mechanical file work (steps 5–5c):** `evolve-apply` owns copies, boot-wrapper backups and entrypoint baselines. Resolve only `remaining` entries using `reference.md` and run its header-gated Docker renderer afterwards.
 - **Legacy `## Plan` strip (step 4b):** warn only, never strip.
 - **Entrypoint sidecar migration (step 5c, when the entry carries `base_path`):** after the replace, park
   the `diff -u` delta and move the operator's shell-level hunks into `docker-entrypoint.hermit-local.sh` per

@@ -12,7 +12,7 @@ Run `domain-hatch-preflight` (Commands) and take `target` as `hatch_target`. It 
 
 If it returns `needs_target_question: true` the project has no stamped target. Use the returned `target_default` and stamp it with `domain-hatch-ensure-target` (Commands) with arguments `--target <target_default>`, so the next run of anything reads an answered file instead of re-deriving.
 
-Then run the deterministic pre-pass, a single analyzer that computes the version gap, the bounded CHANGELOG slice, new config keys, and changed templates/bin, so the steps below act on its output instead of reading and diffing whole files. It also records the gap's `**Leftover check:**` lines for Step 7b:
+Then run the deterministic pre-pass, a single analyzer that computes the version gap, the bounded CHANGELOG slice, new config keys, and changed `bin/` wrappers, so the steps below act on its output instead of reading and diffing whole files. It also records the gap's `**Leftover check:**` lines for Step 7b:
 
 Run `evolve-plan` (Commands) with `--attempt <id>` and parse its JSON. If `blocked` is set or `errors` is non-empty, stop and hand back the receipt id. If `work_pending` is false, hand back the receipt id. If the core is current and sibling work is pending, continue with Steps 7, 7b, 8 and 9.
 
@@ -55,12 +55,11 @@ Special-default keys — the **only** keys this step writes, because their value
 
 Run `evolve-apply` (Commands) with `--attempt <id>` first, once for Steps 5 through 5c. Parse its JSON receipt: `applied` and `remaining`. On an error, report the error and stop this upgrade rather than claiming files were refreshed.
 
-The script copies missing/unmodified templates and wrappers, parks template conflicts as `<name>.new`, backs up and replaces boot-wrapper conflicts, refreshes unmodified entrypoints, and seeds the corresponding pristine baselines. Resolve only `remaining` entries in Steps 5b–5c; preserve customized files unless that procedure resolves their entrypoint sidecar migration.
+The script copies missing/unmodified wrappers, backs up and replaces boot-wrapper conflicts, refreshes unmodified entrypoints, and seeds the corresponding pristine baselines. Resolve only `remaining` entries in Steps 5b–5c; preserve customized files unless that procedure resolves their entrypoint sidecar migration.
 
 On Docker installs, run `.hermit/bin/hermitd-run render-docker-templates <project-root> --attempt <id>` after `evolve-apply`. Generated Docker files are header-gated. `skipped(newer_renderer)` needs a newer host plugin. `skipped(not_converted)` means the installed Docker files stay as they are, so a rebuild applies nothing from this release: record the Convert procedure for the maintainer through `upgrade-attempt note` with `host_command: true`.
 
 Keep the receipt for Step 10:
-- Templates: `restored`/`refreshed` from `applied`; `parked-new` counts as `conflicts-parked-N`; untouched `remaining` templates count as kept.
 - Bin wrappers: `restored`/`refreshed` from `applied`, with `<name>.bak` for replaced conflicts; untouched `remaining` wrappers count as kept.
 - Docker entrypoint: `refreshed` from `applied`, plus only outcomes completed in Step 5c.
 - `baseline-seeded` reports baseline recovery only, not a file refresh.

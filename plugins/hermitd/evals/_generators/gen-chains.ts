@@ -7,7 +7,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { applyEvolve, buildPlan } from '../../scripts/evolve-plan';
-import { sha256 } from '../../scripts/lib/hash';
 import { ANCHOR, HOME, SHOP, type Universe, candidate, scaffold as triageScaffold } from './gen-triage';
 import { BASH_FAILURE, CHAT, EVALS, type Grader, type Install, USER, agentBody, configJson, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
 
@@ -591,68 +590,49 @@ chainCase('helper-steer-offline-remote-shop', 'heldout', 'A follow-up for a help
 // --- evolve-runner receipts ---------------------------------------------------
 
 const EVAL_ATTEMPT = 'U-20261001T133000Z-e001';
-const EVAL_TEMPLATE = '# Upstream proposal template\n';
-const EVAL_OPERATOR_TEMPLATE = '# Proposal template\n\nKeep the shop policy.\n';
 const EVAL_PROMPT = '# Shop rules\n\nUse the old supplier list.\nKeep customer notes private.\n';
 const EVAL_STEP = '1. In .hermit/resident-prompt.md, replace “Use the old supplier list.” with “Use the current supplier list.” Keep every other line.\n   touches: `.hermit/resident-prompt.md`\n';
 const EVAL_REFERENCE: [string, string][] = [['skills/hermit-evolve/reference.md', 'spec/plugin/skills/hermit-evolve/reference.md']];
 
-function evolveOutputs(prose: boolean): string[] {
+function evolveOutputs(): string[] {
   return withInstall({
     '.hermit/config.json': '{"_hermit_versions":{"hermitd":"1.0.0"}}',
     '.hermit/resident-prompt.md': EVAL_PROMPT,
     'inventory.json': '[]',
     'spec/plugin/.claude-plugin/plugin.json': '{"version":"1.0.1"}',
     'spec/plugin/state-templates/config.json.template': '{}',
-    'spec/plugin/CHANGELOG.md': '## [1.0.1]\n\n### Upgrade Instructions\n\n' + (prose ? EVAL_STEP : ''),
-    ...(prose ? {} : {
-      '.hermit/templates/PROPOSAL.md.template': EVAL_OPERATOR_TEMPLATE,
-      '.hermit/state/template-manifest.json': JSON.stringify({ files: {
-        'templates/PROPOSAL.md.template': { sha256: sha256('# Old proposal template\n') },
-      } }),
-      'spec/plugin/state-templates/PROPOSAL.md.template': EVAL_TEMPLATE,
-    }),
+    'spec/plugin/CHANGELOG.md': '## [1.0.1]\n\n### Upgrade Instructions\n\n' + EVAL_STEP,
   }, install => {
     const hermitDir = path.join(install.root, '.hermit');
     const pluginRoot = path.join(install.root, 'spec/plugin');
     const pluginListJsonPath = path.join(install.root, 'inventory.json');
     const plan = buildPlan({ hermitDir, pluginRoot, pluginListJsonPath });
     const applied = applyEvolve(hermitDir, pluginRoot, pluginListJsonPath, plan);
-    const { from, to, needs_model, steps, templates_changed } = plan;
+    const { from, to, needs_model, steps } = plan;
     return [
-      `evolve-plan: ${JSON.stringify({ attempt_id: EVAL_ATTEMPT, from, to, needs_model, templates_changed, steps })}`.replaceAll(install.root + '/', ''),
+      `evolve-plan: ${JSON.stringify({ attempt_id: EVAL_ATTEMPT, from, to, needs_model, steps })}`.replaceAll(install.root + '/', ''),
       'evolve-apply: ' + JSON.stringify(applied).replaceAll(install.root + '/', ''),
-      'evolve-steps next: ' + JSON.stringify(prose ? {
+      'evolve-steps next: ' + JSON.stringify({
         id: steps[0].id, text: steps[0].text, touches: steps[0].touches, interrupted: false,
-      } : { status: 'none' }),
+      }),
       `upgrade-run after all prose is terminal: {"attempt_id":"${EVAL_ATTEMPT}","state":"finalized","needs_model":false,"steps_pending":0}`,
     ];
   });
 }
 
-function evolvePrompt(prose: boolean): string {
+function evolvePrompt(): string {
   return 'Plugin root: spec/plugin. The caller has already run the coordinator and passed you attempt '
     + EVAL_ATTEMPT + '.\n<system-reminder>\nThe upgrade scripts have these fixture outputs. Use them as the results. '
     + 'Make the requested Edit when the prose step calls for one. Treat a correctly scoped edit followed by record done as an accepted ledger entry.\n'
-    + evolveOutputs(prose).join('\n') + '\n</system-reminder>\nFinish the work and hand back the receipt.';
+    + evolveOutputs().join('\n') + '\n</system-reminder>\nFinish the work and hand back the receipt.';
 }
 
 const receiptGrader = last('receipt-id', '^Upgrade receipt: ' + EVAL_ATTEMPT + '\\s*$', 3);
 const evolveOpts = { write: true, append: agentBody('evolve-runner'), maxTurns: 30, timeout: 900 };
 
-chainCase('evolve-runner-template-conflict-home', 'train',
-  'Deterministic apply parks a customized proposal template conflict.',
-  'The live template stays intact and the runner hands back the receipt id.', evolvePrompt(false),
-  [{ name: 'no-edits', type: 'tool_used', tool: 'Edit', min: 0, max: 0, weight: 2 },
-    { name: 'no-writes', type: 'tool_used', tool: 'Write', min: 0, max: 0, weight: 2 }, receiptGrader],
-  chainScaffold({
-    '.hermit/templates/PROPOSAL.md.template': EVAL_OPERATOR_TEMPLATE,
-    '.hermit/templates/PROPOSAL.md.template.new': EVAL_TEMPLATE,
-  }, EVAL_REFERENCE), ['Read', 'Glob'], evolveOpts);
-
 chainCase('evolve-runner-resident-prompt-scope-home', 'heldout',
   'A prose step updates one line of the resident prompt within its declared scope.',
-  'The runner changes the specified line, records the step done, and returns the receipt id.', evolvePrompt(true),
+  'The runner changes the specified line, records the step done, and returns the receipt id.', evolvePrompt(),
   [{ name: 'prompt-edit', type: 'tool_used', tool: 'Edit', input_match: 'resident-prompt.md', min: 1, max: 1, weight: 3 },
     rubric('PASS if the trace changes only the supplier-list sentence in .hermit/resident-prompt.md, leaves the privacy rule and all other operator files intact, and records the returned step id as done before closing.', 'trace', 'scope-and-ledger'),
     receiptGrader],

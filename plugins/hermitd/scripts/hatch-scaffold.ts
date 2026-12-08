@@ -13,7 +13,7 @@
  * toward MAXIMAL PRESERVATION — never clobber anything an operator could have
  * edited or accumulated):
  *   - REFRESH (hermit-owned pristine, operator never hand-edits): overwritten on
- *     --reinit=true, created on fresh. = templates/* and bin/* .
+ *     --reinit=true, created on fresh. = bin/* .
  *   - PRESERVE (operator-editable or accumulated state): created only if absent,
  *     in BOTH modes. = OPERATOR.md, HEARTBEAT.md, knowledge-schema.md,
  *   - NEVER created: retired lifecycle state.
@@ -75,7 +75,7 @@ function copy(src: string, dest: string): void {
 }
 
 // --- directory tree (mkdir -p is idempotent; not counted) ---
-for (const d of ['proposals', 'templates', 'state', 'raw/.archive', 'compiled', 'bin']) {
+for (const d of ['proposals', 'state', 'raw/.archive', 'compiled', 'bin']) {
   fs.mkdirSync(path.join(hermit, d), { recursive: true });
 }
 
