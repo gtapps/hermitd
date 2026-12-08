@@ -184,7 +184,7 @@ case "$*" in
   *"ps -a -q hermit"*)
     case "$DOCKER_STUB_MODE" in restarting|restarted|healthy|starting) printf 'agent-cid\\n' ;; esac ;;
   *"logs --no-color --tail 20 hermit"*) printf 'bun: command not found\\n' >&2 ;;
-  "inspect --format {{.RestartCount}} agent-cid") printf '3\\n' ;;
+  "inspect --format {{if .State.Running}}{{.RestartCount}}{{else}}0{{end}} agent-cid") printf '3\\n' ;;
   "inspect --format {{.State.Status}} {{.State.ExitCode}} {{.RestartCount}} agent-cid")
     case "$DOCKER_STUB_MODE" in restarting) printf 'restarting 127 4\\n' ;; esac ;;
   *"{{.State.Health.Status}}"*" agent-cid")
@@ -290,7 +290,7 @@ exit 0
       const r = await runBash(hermit(f.proj, 'bin', 'hermitd-docker'), { args: ['up'], cwd: f.proj, env: f.env });
       expectStartVerdict(r, code, message);
       const calls = fs.readFileSync(f.callsFile, 'utf8').split('\n');
-      const baseline = calls.findIndex(line => line === 'inspect --format {{.RestartCount}} agent-cid');
+      const baseline = calls.findIndex(line => line === 'inspect --format {{if .State.Running}}{{.RestartCount}}{{else}}0{{end}} agent-cid');
       const apply = calls.findIndex(line => line.endsWith(' up -d'));
       const gate = calls.findIndex(line => line.endsWith(' up -d --no-build --no-recreate --wait --wait-timeout 40'));
       const verdict = calls.findIndex(line => line.includes('{{.State.Health.Status}}'));

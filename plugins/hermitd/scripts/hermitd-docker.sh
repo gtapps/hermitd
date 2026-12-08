@@ -109,7 +109,7 @@ _require_running() {
     if [ -n "$cid" ]; then
       read -r status code restarts _ <<< "$(_container_state "$cid")"
       # A clean exit is a stopped agent; only a crash points to doctor.
-      if [ "$status" = restarting ] || { [ "$status" = exited ] && [ "$code" != 0 ]; }; then
+      if [ "$status" = restarting ] || [ "$status" = dead ] || { [ "$status" = exited ] && [ "$code" != 0 ]; }; then
         _container_failed "$status" "$code" "$restarts"
         exit 1
       fi
@@ -386,7 +386,9 @@ _enumerate_plugins() {
 }
 
 # How long the start check lets Compose wait on the agent's healthcheck: past the
-# template's 30s start_period, so every start-period probe gets its turn.
+# template's 30s start_period, so every start-period probe gets its turn. Probes run
+# during start_period only at Docker Engine 25's default start interval; an older
+# engine probes first at the 60s interval, so its start always reads as starting.
 START_WAIT_SECONDS=40
 
 # Prints "<status> <exit code> <restarts> <health, or none>", or nothing.
@@ -404,19 +406,23 @@ _container_failed() {
 # started, starting or failed, printing the failure. Call it bare, never in an
 # `||` list: that would switch off `set -e` for the apply inside it.
 _start_and_verify() {
-  local base_cid base_restarts=0 cid status code restarts health
+  local base_cid base_restarts=0 cid gate_out status code restarts health
   START_VERDICT=''
   # The entrypoint clears this marker only at its own boot guard, so a marker
   # left by an earlier inert boot would otherwise read as this boot's verdict.
   _remove_state_file .boot-conflict 2>/dev/null || true
   base_cid="$(_agent_container_id)"
   if [ -n "$base_cid" ]; then
-    base_restarts="$(docker inspect --format '{{.RestartCount}}' "$base_cid" 2>/dev/null)" || base_restarts=0
+    # Starting a stopped container resets its count, so only a running one keeps a baseline.
+    base_restarts="$(docker inspect --format '{{if .State.Running}}{{.RestartCount}}{{else}}0{{end}}' "$base_cid" 2>/dev/null)" || base_restarts=0
   fi
   _start_stack "$@"
   cid="$(_agent_container_id)"
   { [ -n "$cid" ] && [ "$cid" = "$base_cid" ]; } || base_restarts=0
-  (cd "$PROJECT_DIR" && _dc up -d --no-build --no-recreate --wait --wait-timeout "$START_WAIT_SECONDS" >/dev/null 2>&1) || true
+  gate_out="$(cd "$PROJECT_DIR" && _dc up -d --no-build --no-recreate --wait --wait-timeout "$START_WAIT_SECONDS" 2>&1 >/dev/null)" || true
+  case "$gate_out" in
+    *'unknown flag'*wait-timeout*) echo "[hermit] Warning: this Docker Compose cannot wait for the agent's start. Update Docker Compose to v2.17 or newer." >&2 ;;
+  esac
   read -r status code restarts health <<< "$(_container_state "$cid")"
   if [ "$status" = restarting ] || [ "$status" = exited ] || [ "$status" = dead ] ||
     { [[ "$base_restarts" =~ ^[0-9]+$ && "$restarts" =~ ^[0-9]+$ ]] && [ "$restarts" -gt "$base_restarts" ]; }; then

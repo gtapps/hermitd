@@ -10,7 +10,7 @@ Generate Docker scaffolding for running hermit as an always-on autonomous agent 
 
 **Tone:** Friendly guided wizard. Celebrate progress. When something fails, help fix it.
 
-**Important:** Step 0's container check is a hard short-circuit — run it first and abort on `container` before anything else. After confirming host execution, run `docker-preflight.ts` once (Step 1) — it gathers all the read-only signals (docker presence, config existence, WSL path, existing docker files, host `~/.gitconfig`, auto-memory seed, a live non-Docker owner of the state dir) as a single JSON blob, so don't fan those probes out into separate Bash calls. Reuse its result for the git-identity (Step 4) and auto-memory (Step 5) decisions rather than re-probing. Step 2's project-dependency scan stays normal file reads (Read tool) plus analysis. Everything that mutates state or drives the container (file backups, `hermitd start`, `tmux`, `mkdir`/`touch` setup-mode, status polls) must run strictly sequentially in its documented order — never batch those.
+**Important:** Step 0's container check is a hard short-circuit: run it first and abort on `container` before anything else. After confirming host execution, run `docker-preflight.ts` once (Step 1); it gathers all the read-only signals (docker presence, config existence, WSL path, existing docker files, host `~/.gitconfig`, auto-memory seed, a live non-Docker owner of the state dir) as a single JSON blob, so don't fan those probes out into separate Bash calls. Reuse its result for the git-identity (Step 4) and auto-memory (Step 5) decisions rather than re-probing. Step 2's project-dependency scan stays normal file reads (Read tool) plus analysis. Everything that mutates state or drives the container (file backups, `hermitd start`, `tmux`, `mkdir`/`touch` setup-mode, status polls) must run strictly sequentially in its documented order; never batch those.
 
 Templates live in `${CLAUDE_SKILL_DIR}/../../state-templates/docker/`.
 
@@ -27,7 +27,7 @@ Templates live in `${CLAUDE_SKILL_DIR}/../../state-templates/docker/`.
 
 ### 0. Refuse to run inside the hermit container
 
-This skill is host-only — it generates Docker scaffolding on the host filesystem and starts the container with `hermitd start`.
+This skill is host-only: it generates Docker scaffolding on the host filesystem and starts the container with `hermitd start`.
 
 Run: `[ -f /.dockerenv ] || [ -f /run/.containerenv ] && echo container || echo host`
 
