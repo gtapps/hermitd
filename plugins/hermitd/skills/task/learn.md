@@ -1,12 +1,12 @@
 # Close-time skill learning
 
-Review once in the main session after a qualifying task closes, before the close reply. This is best effort: a lost review is simply gone. Review only where learning can write (`permission_mode` `auto` or `bypassPermissions`).
+Review once in the main session after a qualifying task closes, before the close reply. This is best effort: a lost review is simply gone.
 
 ## Input and decision
 
 Always read the closed task record, including `## Progress`, `## Outcome`, `## Lessons` and `## Decisions`, and the worker's `.hermit/helper-reports/<id>.procedure.md` when present (the report id comes from its WORKER completion). Also read helper `.hermit/helper-reports/<id>.procedure.md` files whose matching `<id>.json` bindings name this task. Include every matching procedure even when a later report replaced the current receipt. Use the conversation still in context too. Delegated work or an earlier session may not be in context, so the record is required even when the conversation seems sufficient. Keep reads bounded.
 
-Act on a reusable technique or workaround, a used learned skill that proved wrong or missing a step, or a general correction from the primary operator. Otherwise `nothing` is a normal result. Check relevant existing skill names, descriptions and procedures before writing; the review itself checks fit and duplication.
+Act on a reusable technique or workaround, a used learned skill that proved wrong or missing a step, or a general correction from the primary operator. A web page the agent read by hand in its browser in this task and in an earlier closed task (search the task records once for the site) is a reusable technique: the skill names the site, what is read and a flow name, and sends the reader to the saved flows in `/hermitd:browser`, with no page steps. Otherwise `nothing` is a normal result. Check relevant existing skill names, descriptions and procedures before writing; the review itself checks fit and duplication.
 
 ## Choose the smallest home
 

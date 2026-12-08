@@ -62,6 +62,8 @@ Records persist `delegated` (default `false`). Ownership by a worker or helper s
 
 The close or check digest carries `next`, naming the absolute path of the review guide. The resident follows it once in the main session before replying. Nothing is persisted on the task, a lost review is not resumed, and the skill ledger alone records changes. Old review fields are ignored and dropped on the next record write. With `skills.notify: on`, the close reply mentions learning only when a skill changed; `verbose` adds a short preview and `off` adds nothing.
 
+When the closed task read a web page by hand in the agent's browser and an earlier closed task read the same page, the review saves a learned skill that names the site and a flow and points later requests for that lookup to a [saved flow](how-to-use.md#browser-tasks).
+
 Helpers and workers submit once with the body on stdin:
 
 ```bash

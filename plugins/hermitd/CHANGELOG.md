@@ -12,6 +12,8 @@
 
 - The agent's browser allows `--cdp`, `--auto-connect`, `--provider`, `--restore`, `--state`, `connect`, `state load`, `--extension`, `--init-script`, `--enable`, `--allow-file-access`, `--ignore-https-errors` and `--ca-cert` on commands only when their `browser.unsafe` token is listed; `cdp`, `autoConnect`, `provider`, `restore` and `state` are new tokens that also unlock those `browser.options` keys
 - `skills`, `session id` and `session list` in the agent's browser need no claim or session slot; `doctor` needs a named session and `doctor --fix` is refused
+- The close-time skill review records a web page read by hand in the agent's browser in two closed tasks as a learned skill that points to the browser skill's saved flows, so later requests for that lookup save and reuse a flow
+- The close-time skill review guide no longer repeats the permission-mode check, which the close script already applies before it asks for a review
 - Browser skill hand-back checks use upstream's own page checks, anonymous sessions are named per task, and saved flows are found by site and return only the fields a routine reads
 - `hermitd start`, `restart` and `update` wait up to 40 seconds for a Docker agent's session and say when it is still starting or its healthcheck reports unhealthy; Docker agents need Docker Compose v2.17 or newer
 - Guided Docker setup starts the container with `hermitd start --build`

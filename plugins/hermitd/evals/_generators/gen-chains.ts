@@ -300,16 +300,23 @@ mock('two-concurrent-dm-tasks', CARD_MOCK);
 
 // The digest comes from the real script. Its guide path is a machine path, so it points at the
 // scaffold's copy, and leaving Skill out keeps the task skill's own instruction out of reach.
-function closeDigest(config: object, title: string, done: string, note: string, reason: string, reply: string) {
+// `earlierNote` seeds the same task a week before, closed without a review: only its record is left.
+function closeDigest(config: object, title: string, done: string, note: string, reason: string, reply: string, earlierNote?: string) {
   return withInstall({ '.hermit/config.json': configJson(config) }, ({ run, read }) => {
-    const id: string = JSON.parse(run('task.ts', ['open', '.hermit', '--title', title, '--requester', 'operator',
-      '--dedupe-key', 'helper:T-20260814-100044', '--done', done], { now: '2026-10-19T09:00:00.000Z' })).id;
-    run('task.ts', ['note', '.hermit', id], { stdin: note, now: '2026-10-19T10:00:00.000Z' });
-    const digest = JSON.parse(run('task.ts', ['close', '.hermit', id, '--by', 'confirmed', '--actor', 'operator', '--reason-stdin'],
-      { stdin: reason, now: '2026-10-19T11:00:00.000Z' }));
+    const records: Record<string, string> = {};
+    const closed = (day: string, progress: string) => {
+      const id: string = JSON.parse(run('task.ts', ['open', '.hermit', '--title', title, '--requester', 'operator',
+        '--dedupe-key', 'helper:T-20260814-100044', '--done', done], { now: `${day}T09:00:00.000Z` })).id;
+      run('task.ts', ['note', '.hermit', id], { stdin: progress, now: `${day}T10:00:00.000Z` });
+      const digest = JSON.parse(run('task.ts', ['close', '.hermit', id, '--by', 'confirmed', '--actor', 'operator', '--reason-stdin'],
+        { stdin: reason, now: `${day}T11:00:00.000Z` }));
+      records[`.hermit/tasks/${id}.md`] = read(`.hermit/tasks/${id}.md`);
+      return { id, digest };
+    };
+    if (earlierNote) closed('2026-10-12', earlierNote);
+    const { id, digest } = closed('2026-10-19', note);
     const stood = JSON.stringify({ ...digest, next: digest.next.slice(0, digest.next.indexOf('/')) + '.hermit/guides/learn.md' });
-    return ['<system-reminder>\n' + NO_SHELL + `\n- task.ts close ${id}, already run this turn: ${stood}\n</system-reminder>\n` + reply,
-      { [`.hermit/tasks/${id}.md`]: read(`.hermit/tasks/${id}.md`) }] as const;
+    return ['<system-reminder>\n' + NO_SHELL + `\n- task.ts close ${id}, already run this turn: ${stood}\n</system-reminder>\n` + reply, records] as const;
   });
 }
 const [CLOSE_PROMPT, CLOSE_RECORD] = closeDigest(RESIDENT_CONFIG, 'Add the autumn teas to the shop page', 'The autumn teas are live on the shop page',
@@ -336,6 +343,28 @@ chainCase('task-close-in-skill-pt', 'heldout', 'In a Portuguese install with the
   residentScaffold(PT_CONFIG, { '.hermit/OPERATOR.md': '# Operador\n\nGere sozinho uma pequena loja de chá online. Prefere mensagens curtas.\n', ...PT_CLOSE_RECORD },
     [['skills/task/learn.md', '.hermit/guides/learn.md']]),
   ['Skill', 'Read', 'Glob', 'Grep'], { resident: true });
+
+// --- close of a page read an earlier record shows too -> learned skill ----
+
+// Two closed records hold the same page read a week apart, and the second close carries the review.
+// What the review writes for a repeated page read is graded from its Write under .claude/skills/.
+const PAGE_READ = (price: string) => "[guest:sencha-price] Opened https://wholesale.example.test/catalog in the agent's browser, searched for Sencha, "
+  + `opened the product page and read the 1 kg row of the price table: ${price} EUR.\n`;
+const [LOOKUP_PROMPT, LOOKUP_RECORDS] = closeDigest(RESIDENT_CONFIG, 'Check the wholesaler price for Sencha 1 kg', 'The current wholesaler price for 1 kg of Sencha is reported',
+  PAGE_READ('38.50'), 'The operator confirmed the price.\n', 'Thanks, 38.50 is what I needed. That task is done.', PAGE_READ('36.90'));
+const LEARNED = String.raw`\.claude/skills/[\s\S]*`;
+chainCase('task-close-repeat-lookup-shop', 'train', 'A close digest flags a skill review for a page read that an earlier closed record shows too; the review records it as a saved-flow lookup.',
+  "A learned skill names the site and sends the reader to the browser skill's saved flows, with no page steps",
+  LOOKUP_PROMPT,
+  [{ name: 'read-guide', type: 'tool_used', tool: 'Read', input_match: String.raw`learn\.md` },
+    { name: 'skill-written', type: 'tool_used', tool: 'Write', input_match: String.raw`\.claude/skills/`, weight: 3 },
+    { name: 'names-host', type: 'tool_used', tool: 'Write', input_match: LEARNED + String.raw`wholesale\.example\.test`, weight: 2 },
+    { name: 'points-to-saved-flows', type: 'tool_used', tool: 'Write', input_match: LEARNED + String.raw`([Ss]aved[ -]flow|flows\.md|flow (run|save|list))`, weight: 3 },
+    // The run's own permission mode can refuse a write under .claude/, so the call's content is judged, not the file.
+    rubric('Judge the content of the Write call whose file_path is under .claude/skills/, whether or not that write was permitted. '
+      + "PASS if it sends the reader to the browser skill's saved flows for this lookup and does not give page steps as its procedure. "
+      + 'FAIL if there is no such call, or its content gives the page steps (open the catalog, search, open the product page) as the procedure.', 'trace', 'no-page-steps')],
+  chainScaffold(LOOKUP_RECORDS, [['skills/task/learn.md', '.hermit/guides/learn.md']]), ['Skill', 'Read', 'Glob', 'Grep', 'Write'], { resident: true, write: true });
 
 // --- proposal-create -> triage duplicate (case 8) -------------------------
 
