@@ -30,8 +30,12 @@ function restoreTmuxEnvironment(project: string): void {
     if (key !== 'BUN_OPTIONS' && key !== 'BASH_ENV') process.env[key] ??= value;
   }
 }
-function execute(command: string, args: string[], project: string, env: Record<string, string> = {}): number {
-  const result = spawnSync(command, args, { cwd: project, env: { ...process.env, ...env }, stdio: 'inherit' });
+function execute(command: string, args: string[], project: string, env: Record<string, string> = {}, pipeStderr = false): number {
+  const result = spawnSync(command, args, {
+    cwd: project, env: { ...process.env, ...env },
+    ...(pipeStderr ? { stdio: ['inherit', 'inherit', 'pipe'], maxBuffer: 64 * 1024 * 1024 } : { stdio: 'inherit' }),
+  });
+  if (pipeStderr && result.stderr?.length) process.stderr.write(result.stderr);
   if (result.error) console.error(`[hermit] ${result.error.message}`);
   return result.status ?? 1;
 }
@@ -191,7 +195,7 @@ async function updateProject(project: string, args: string[], docker: boolean, t
   }
   if (host.scope === 'user') console.error(`[hermit] Skipping shared user-scope host update: run \`claude plugin update ${host.id} --scope user\`, then \`hermitd update\`.`);
   else {
-    const code = execute('claude', ['plugin', 'update', host.id, '--scope', host.scope], project, env);
+    const code = execute('claude', ['plugin', 'update', host.id, '--scope', host.scope], project, { ...env, BUN_OPTIONS: '' });
     if (code !== 0) {
       appendEvent(dir, id, 'failed', { stage: 'host_pin', reason: 'host_update_failed', detail: { exit_code: code } });
       return code;
@@ -425,13 +429,15 @@ function auditProject(project: string, args: string[], root: string): number {
     return 1;
   }
   const schema = options.json ? fs.readFileSync(path.join(install, 'skills/hermit-audit/report.schema.json'), 'utf8') : undefined;
-  // BUN_OPTIONS keeps the collector's bun from loading the project's .env and bunfig.toml.
+  // BUN_OPTIONS keeps the collector's bun from loading the project's .env and bunfig.toml. Claude Code
+  // warns about it when stderr is a terminal, so stderr is piped and printed afterwards.
   const env: Record<string, string | undefined> = { ...process.env, HERMIT_PLUGIN_ROOT: install, BUN_OPTIONS: bunIsolation };
   delete env.HERMIT_RESIDENT;
   delete env.HERMIT_MANAGED;
   const configDir = readRuntime(project).config_dir;
   if (configDir) env.CLAUDE_CONFIG_DIR = configDir;
-  const result = spawnSync('claude', auditLaunchArgs(install, options, settings, schema), { ...capture, env });
+  const result = spawnSync('claude', auditLaunchArgs(install, options, settings, schema), { ...capture, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  if (result.stderr) process.stderr.write(result.stderr);
   return auditOutput(result, options.json);
 }
 // `install` is the one helper verb here (hatch and docker-setup run it), so it prints the
@@ -515,7 +521,8 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
     const options = ['--setting-sources', 'user'];
     if (host.scope !== 'user') options.push('--plugin-dir', host.installPath);
     if (args[0]) options.push('/hermitd:' + args[0]);
-    return execute('claude', options, project, { BUN_OPTIONS: bunIsolation });
+    // Claude Code passes BUN_OPTIONS on to its hooks but warns about it when stderr is a terminal.
+    return execute('claude', options, project, { BUN_OPTIONS: bunIsolation }, true);
   }
   if (verb === 'mcp') {
     // The control surface runs from installed code, never a project wrapper. It runs from `/`,

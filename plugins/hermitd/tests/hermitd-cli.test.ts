@@ -49,6 +49,8 @@ if [ "$1" = exec ]; then cat "$LIST"; exit 0; fi
 if [ "$1" = ps ]; then printf "%s\\n" "$PROJECTS"; else printf "%s\\n" "$DOCKER_LIVE"; fi
 `);
   write(path.join(bin, 'claude'), `#!/bin/sh
+if [ -n "\${RECORD_CLAUDE:-}" ]; then if [ -t 2 ]; then s=tty; else s=pipe; fi; printf '%s|%s|%s\\n' "$1 $2" "\${BUN_OPTIONS-unset}" "$s" >> "$RECORD_CLAUDE"; fi
+[ -z "\${CLAUDE_STDERR:-}" ] || printf '%s\\n' "$CLAUDE_STDERR" >&2
 if [ "$1" = -p ]; then
   for a in "$@"; do printf 'arg:%s\\n' "$a" >> "$CALLS"; done
   printf 'env:%s|%s|%s|%s|%s\\n' "$PWD" "\${HERMIT_PLUGIN_ROOT-unset}" "\${CLAUDE_CONFIG_DIR-unset}" "\${HERMIT_RESIDENT-unset}" "\${DOTENV_MARK-unset}" >> "$CALLS"
@@ -121,8 +123,11 @@ test('live-owner conflict refuses both owners', async () => {
 });
 test('Docker updates host first then runs fresh script; dry-run skips host', async () => {
   const f = fixture(); write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
-  expect((await f.run(['update', 'demo', '--yes'])).exitCode).toBe(0);
+  const record = path.join(f.root, 'claude-record');
+  expect((await f.run(['update', 'demo', '--yes'], f.root, { BUN_OPTIONS: '--config=/dev/null --no-env-file', RECORD_CLAUDE: record })).exitCode).toBe(0);
   expect(f.calls()).toBe(`update-host\nfresh|${f.p}|update --yes\n`);
+  // The host update runs without Bun options, so Claude Code prints no warning about them.
+  expect(fs.readFileSync(record, 'utf8').split('\n').filter(line => line.startsWith('plugin update'))).toEqual(['plugin update||pipe']);
   fs.unlinkSync(f.env.CALLS);
   expect((await f.run(['update', 'demo', '--dry-run'])).stdout).toContain('skipping the host');
   expect(f.calls()).toBe(`fresh|${f.p}|update --dry-run\n`);
@@ -273,6 +278,13 @@ test('tmux launcher passes project dotenv values and removes Bun isolation for w
   write(path.join(f.p, '.env'), 'TMUX_DOTENV=from-project\n');
   expect(await run(['start'], { RECORD_ENV: marker })).toMatchObject({ exitCode: 0 });
   expect(fs.readFileSync(marker, 'utf8')).toBe('unset|from-project\n');
+});
+test('the launcher reads the plugin list without Bun options', async () => {
+  const f = fixture();
+  const run = await launcher(f);
+  const record = path.join(f.root, 'claude-record');
+  expect(await run(['--help'], { RECORD_CLAUDE: record })).toMatchObject({ exitCode: 0 });
+  expect(fs.readFileSync(record, 'utf8')).toBe('plugin list||pipe\n');
 });
 test('shim falls back by scope precedence when the bound install is gone', async () => {
   const f = fixture(); const shim = path.join(f.root, '.local/bin/hermitd');
@@ -835,6 +847,20 @@ test('audit launches the exact read-only line for a host agent, without the proj
   expect(result).toMatchObject({ exitCode: 0, stdout: 'Audit report text\n' });
   expect(f.args()).toEqual(launchLine(f.core, '/hermitd:hermit-audit --inline --days 14'));
   expect(f.envLine()).toBe(`${f.p}|${f.core}|${path.join(f.root, 'agent-config')}|unset|unset`);
+});
+
+test('setup and audit keep Bun isolation and give claude a non-terminal stderr', async () => {
+  const f = auditFixture();
+  write(f.env.LIST, JSON.stringify([{ id: 'hermitd@mp', scope: 'user', enabled: true, installPath: f.core }]));
+  const record = path.join(f.root, 'claude-record');
+  const extra = { RECORD_CLAUDE: record, CLAUDE_STDERR: 'claude-said', ENVELOPE: f.envelope({ type: 'result', subtype: 'success', is_error: false, result: 'Audit report text' }) };
+  for (const [args, launch] of [[['setup'], '--setting-sources user'], [['audit', 'demo'], '-p /hermitd:hermit-audit --inline --days 14']] as const) {
+    if (fs.existsSync(record)) fs.unlinkSync(record);
+    const r = await f.run([...args], f.p, extra, undefined, true);
+    expect(r).toMatchObject({ exitCode: 0, stdout: expect.stringContaining('claude-said') });
+    expect(fs.readFileSync(record, 'utf8').split('\n').filter(line => line.startsWith(launch + '|')))
+      .toEqual([`${launch}|--config=/dev/null --no-env-file|pipe`]);
+  }
 });
 
 test('audit adds --model, --effort and the schema only when given', async () => {
