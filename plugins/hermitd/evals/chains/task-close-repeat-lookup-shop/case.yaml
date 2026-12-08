@@ -87,7 +87,6 @@ execution:
     <system-reminder>
     Hermit state for this turn. This session has no shell: each line below is what that hermit script returns right now. Use it as the script result; do not try to run scripts, directly or through subagents. Every other step of the skill, including any subagent dispatch, runs as written.
     - task.ts close T-20261019-090000, already run this turn: {"id":"T-20261019-090000","closed_by":"confirmed","result_rev":0,"next_queued":null,"next":"before the close reply, read .hermit/guides/learn.md"}
-    - settled permission_mode in .hermit/config.json: auto
     </system-reminder>
     Thanks, 38.50 is what I needed. That task is done.
 graders:

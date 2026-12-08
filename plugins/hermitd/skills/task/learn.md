@@ -1,6 +1,6 @@
 # Close-time skill learning
 
-Review once in the main session after a qualifying task closes, before the close reply. This is best effort: a lost review is simply gone. Review only where learning can write (`permission_mode` `auto` or `bypassPermissions`).
+Review once in the main session after a qualifying task closes, before the close reply. This is best effort: a lost review is simply gone.
 
 ## Input and decision
 

@@ -16,7 +16,6 @@ cat > .hermit/config.json <<HERMIT_CONFIG
       ]
     }
   },
-  "permission_mode": "auto",
   "_hermit_versions": {
     "hermitd": "$ver"
   }

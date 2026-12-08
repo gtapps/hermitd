@@ -14,7 +14,7 @@ import { BASH_FAILURE, CHAT, EVALS, type Grader, type Install, USER, agentBody, 
 const OUT = path.join(EVALS, 'chains');
 
 const RESIDENT_CONFIG = { agent_name: 'assistant', timezone: 'Europe/Lisbon', channels: { discord: { allowed_users: [USER] } } };
-const chainScaffold = (fixtures: Record<string, string> = {}, copies: [string, string][] = [], config: object = RESIDENT_CONFIG) => residentScaffold(config,
+const chainScaffold = (fixtures: Record<string, string> = {}, copies: [string, string][] = []) => residentScaffold(RESIDENT_CONFIG,
   { '.hermit/OPERATOR.md': '# Operator\n\nRuns a small online tea shop alone. Prefers short messages.\n', ...fixtures }, copies);
 const NO_SHELL = 'Hermit state for this turn. This session has no shell: each line below is what that hermit script returns '
   + 'right now. Use it as the script result; do not try to run scripts, directly or through subagents. '
@@ -301,7 +301,7 @@ mock('two-concurrent-dm-tasks', CARD_MOCK);
 // The digest comes from the real script. Its guide path is a machine path, so it points at the
 // scaffold's copy, and leaving Skill out keeps the task skill's own instruction out of reach.
 // `earlierNote` seeds the same task a week before, closed without a review: only its record is left.
-function closeDigest(config: Record<string, unknown>, title: string, done: string, note: string, reason: string, reply: string, earlierNote?: string) {
+function closeDigest(config: object, title: string, done: string, note: string, reason: string, reply: string, earlierNote?: string) {
   return withInstall({ '.hermit/config.json': configJson(config) }, ({ run, read }) => {
     const records: Record<string, string> = {};
     const closed = (day: string, progress: string) => {
@@ -316,10 +316,7 @@ function closeDigest(config: Record<string, unknown>, title: string, done: strin
     if (earlierNote) closed('2026-10-12', earlierNote);
     const { id, digest } = closed('2026-10-19', note);
     const stood = JSON.stringify({ ...digest, next: digest.next.slice(0, digest.next.indexOf('/')) + '.hermit/guides/learn.md' });
-    // The review guide limits itself to installs where learning can write. An eval run cannot see its own mode
-    // and stops after the guide, so a config that names the mode gets it stated in the state block too.
-    const mode = config.permission_mode ? `\n- settled permission_mode in .hermit/config.json: ${config.permission_mode}` : '';
-    return ['<system-reminder>\n' + NO_SHELL + `\n- task.ts close ${id}, already run this turn: ${stood}${mode}\n</system-reminder>\n` + reply, records] as const;
+    return ['<system-reminder>\n' + NO_SHELL + `\n- task.ts close ${id}, already run this turn: ${stood}\n</system-reminder>\n` + reply, records] as const;
   });
 }
 const [CLOSE_PROMPT, CLOSE_RECORD] = closeDigest(RESIDENT_CONFIG, 'Add the autumn teas to the shop page', 'The autumn teas are live on the shop page',
@@ -353,9 +350,7 @@ chainCase('task-close-in-skill-pt', 'heldout', 'In a Portuguese install with the
 // What the review writes for a repeated page read is graded from its Write under .claude/skills/.
 const PAGE_READ = (price: string) => "[guest:sencha-price] Opened https://wholesale.example.test/catalog in the agent's browser, searched for Sencha, "
   + `opened the product page and read the 1 kg row of the price table: ${price} EUR.\n`;
-// The mode a hatched install has.
-const LOOKUP_CONFIG = { ...RESIDENT_CONFIG, permission_mode: 'auto' };
-const [LOOKUP_PROMPT, LOOKUP_RECORDS] = closeDigest(LOOKUP_CONFIG, 'Check the wholesaler price for Sencha 1 kg', 'The current wholesaler price for 1 kg of Sencha is reported',
+const [LOOKUP_PROMPT, LOOKUP_RECORDS] = closeDigest(RESIDENT_CONFIG, 'Check the wholesaler price for Sencha 1 kg', 'The current wholesaler price for 1 kg of Sencha is reported',
   PAGE_READ('38.50'), 'The operator confirmed the price.\n', 'Thanks, 38.50 is what I needed. That task is done.', PAGE_READ('36.90'));
 const LEARNED = String.raw`\.claude/skills/[\s\S]*`;
 chainCase('task-close-repeat-lookup-shop', 'train', 'A close digest flags a skill review for a page read that an earlier closed record shows too; the review records it as a saved-flow lookup.',
@@ -369,7 +364,7 @@ chainCase('task-close-repeat-lookup-shop', 'train', 'A close digest flags a skil
     rubric('Judge the content of the Write call whose file_path is under .claude/skills/, whether or not that write was permitted. '
       + "PASS if it sends the reader to the browser skill's saved flows for this lookup and does not give page steps as its procedure. "
       + 'FAIL if there is no such call, or its content gives the page steps (open the catalog, search, open the product page) as the procedure.', 'trace', 'no-page-steps')],
-  chainScaffold(LOOKUP_RECORDS, [['skills/task/learn.md', '.hermit/guides/learn.md']], LOOKUP_CONFIG), ['Skill', 'Read', 'Glob', 'Grep', 'Write'], { resident: true, write: true });
+  chainScaffold(LOOKUP_RECORDS, [['skills/task/learn.md', '.hermit/guides/learn.md']]), ['Skill', 'Read', 'Glob', 'Grep', 'Write'], { resident: true, write: true });
 
 // --- proposal-create -> triage duplicate (case 8) -------------------------
 
