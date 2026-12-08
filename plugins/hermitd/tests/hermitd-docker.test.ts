@@ -965,7 +965,7 @@ esac
       expect(fs.readFileSync(path.join(proj, 'Dockerfile.hermit'), 'utf8')).toContain('stale');
     }
   } finally { wd.cleanup(); }
-}, 15000);
+});
 
 test('Docker lifecycle pins approved inputs through build and refuses pending changes without a terminal', async () => {
   const wd = setupWorkdir();
