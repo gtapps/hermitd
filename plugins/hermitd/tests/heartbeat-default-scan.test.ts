@@ -117,7 +117,8 @@ async function verdict(dir: string, peek = false, now = NOW, pluginRoot?: string
   const r = await runScript('heartbeat.ts', {
     args: ['precheck', ...(peek ? ['--peek'] : []), '.hermit'],
     cwd: dir,
-    env: { HERMIT_NOW: now, ...(pluginRoot ? { CLAUDE_PLUGIN_ROOT: pluginRoot } : {}) },
+    // A fresh config dir keeps the host's own stray token file out of the verdict.
+    env: { HERMIT_NOW: now, ...(pluginRoot ? { CLAUDE_PLUGIN_ROOT: pluginRoot, CLAUDE_CONFIG_DIR: freshCredRoot() } : {}) },
   });
   return r.stdout.trim();
 }
@@ -345,7 +346,8 @@ describe('tick credential_check carries the live probe verdict', () => {
   );
   async function tickJson(dir: string, pluginRoot: string): Promise<any> {
     const r = await runScript('heartbeat.ts', {
-      args: ['tick', '.hermit'], cwd: dir, env: { HERMIT_NOW: NOW, CLAUDE_PLUGIN_ROOT: pluginRoot },
+      // A fresh config dir keeps the host's own stray token file out of `detail`.
+      args: ['tick', '.hermit'], cwd: dir, env: { HERMIT_NOW: NOW, CLAUDE_PLUGIN_ROOT: pluginRoot, CLAUDE_CONFIG_DIR: freshCredRoot() },
     });
     expect(r.exitCode).toBe(0);
     return JSON.parse(r.stdout.trim());

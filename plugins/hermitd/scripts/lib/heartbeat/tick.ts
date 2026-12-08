@@ -143,6 +143,15 @@ export async function run(args: string[]): Promise<void> {
 
   try { sweepBrowserLease(hermitDir); } catch { /* fail-open: the next tick retries */ }
 
+  // Own try: a bookkeeping throw below (a malformed task record) must not drop it and
+  // send the evaluator back to the stale doctor report.
+  if (result.status === 'evaluate') {
+    try {
+      const credential = credentialCheck(hermitDir, config);
+      if (credential) result.credential_check = credential;
+    } catch { /* fail-open: the evaluator reads the item as written */ }
+  }
+
   try {
     const nowMs = resolveHermitNowMs();
 
@@ -154,8 +163,6 @@ export async function run(args: string[]): Promise<void> {
       if (queue) result.notifications.queue = queue;
       const due = dueDecisionItems(hermitDir, nowMs);
       if (due.length > 0 && recordDecisionAttempts(hermitDir, due.map(row => row.key), nowMs)) result.decision_refresh = due;
-      const credential = credentialCheck(hermitDir, config);
-      if (credential) result.credential_check = credential;
     }
   } catch { /* fail-open: the status still ships, minus the bookkeeping */ }
 
