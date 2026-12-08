@@ -134,6 +134,7 @@ jobs:
                 if ((await run(args)).code !== 0) throw new Error(`Browser command failed: ${args[0]}`);
               }
               const saved = await run(['flow', 'save', 'ci']);
+              if (!saved.output.includes(expected)) throw new Error(`flow save with capture ${JSON.stringify(capture)} did not report: ${expected}`);
               if (capture.length) {
                 // The wrapper records each failed run with agent-browser's own code, and nothing for a good one.
                 if ((await run(['flow', 'run', 'ci'])).code !== 0) throw new Error('flow run ci failed');
@@ -145,7 +146,6 @@ jobs:
                 if (got !== JSON.stringify([['nosuch', 'missing'], ['ci', 'drifted']])) throw new Error(`flow failure rows: ${got}`);
               }
               await run(['close']);
-              if (!saved.output.includes(expected)) throw new Error(`flow save with capture ${JSON.stringify(capture)} did not report: ${expected}`);
             }
           } finally {
             server.stop();

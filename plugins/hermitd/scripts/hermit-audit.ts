@@ -112,8 +112,8 @@ function agentFacts(stateDir: string): Json {
 }
 
 // Saved agent-browser flows with the failed runs the browser wrapper recorded, most
-// failures first so the overview's row cut never drops a failing flow. Absent when the
-// browser is off.
+// failures first so the overview's row cut drops the flows with the fewest failures.
+// Absent when the browser is off.
 function browserFlows(stateDir: string, days: number): Source | null {
   const from = 'browser flows';
   let deployment: BrowserDeployment;
