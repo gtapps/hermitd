@@ -38,17 +38,7 @@ Routines (config.json):
 
 ### resume
 
-A routine pauses itself after `max_consecutive_failures` failed runs in a row (default 3, `0` never). Only the terminal or a primary operator resumes a routine: lifting the pause restores something the agent set aside. Another admitted member's request to resume goes to an admin decision instead. Editing the routine's config entry also lifts the pause.
-
-- From the terminal or a primary operator ([channel-responder](../channel-responder/SKILL.md) § Primary operator): run `.hermit/bin/hermitd-run routines resume .hermit <id>`. `OK` means it fires at its next scheduled time; `{"status":"skipped","reason":"not_paused"}` means it was not paused.
-- From another admitted member: leave it paused. Open one durable admin input decision and ask the same neutral yes/no question in the asking chat, in the chat's language, naming the routine and why it paused. Replace the placeholders and run:
-
-  ```bash
-  .hermit/bin/hermitd-run task open .hermit --title '<question>' --done 'Answer recorded' --requester agent --conversation '<sourceKey>:<chat_id>' --waiting-on admin --dedupe-key 'routine-resume:<id>' --decision '{"purpose":"input","authority":"admin","generation":1,"resume":"/hermitd:hermit-routines resume <id> --answer {answer}"}'
-  ```
-
-  If queuing fails, report it and leave the routine paused.
-- `resume <id> --answer <answer>` is that decision's answer: on yes, run the resume command above; a no is final and the routine stays paused.
+A routine pauses itself after `max_consecutive_failures` failed runs in a row (default 3, `0` never). Run `resume` from [SKILL.md](SKILL.md) § Commands with the routine's id. `OK` means it fires at its next scheduled time; `{"status":"skipped","reason":"not_paused"}` means it was not paused. Editing the routine's config entry also lifts the pause.
 
 ## Precheck gates
 

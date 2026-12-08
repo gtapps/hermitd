@@ -19,7 +19,6 @@ interface Seed {
   id?: string;                       // routine id, default ROUTINE
   language?: string;
   files?: Record<string, string>;    // extra fixtures: a project skill, a seeded ledger, a pause
-  members?: string[];                // admitted Discord users after the primary operator
   routine?: Record<string, unknown>; // fields beside id, schedule, skill and enabled
   healthy?: boolean;                 // both native monitors are current, as `arm begin` reads them
   calls: (install: Install) => string[];
@@ -33,7 +32,7 @@ function config(seed: Seed) {
   return { agent_name: 'assistant', timezone: 'Europe/Lisbon', escalation: 'balanced', ...(seed.language ? { language: seed.language } : {}),
     heartbeat: { enabled: true, every: '30m', active_hours: { start: '08:00', end: '22:00' } },
     routines: [routineEntry(seed)],
-    channels: { discord: { enabled: true, allowed_users: [USER, ...(seed.members ?? [])], default_chat_id: CHAT } } };
+    channels: { discord: { enabled: true, allowed_users: [USER], default_chat_id: CHAT } } };
 }
 
 /** The state files a native monitor pair leaves behind when both legs are current. */
@@ -101,8 +100,7 @@ function routineCase(name: string, tag: string, desc: string, expected: string, 
       : [];
     return [seed.calls(install), added] as const;
   });
-  const configLine = `- config.json: routines=[${seed.id ?? ROUTINE}]; ${seed.language ? `language=${seed.language}` : 'language unset'}; channels.discord enabled, default_chat_id=${CHAT}`
-    + (seed.members ? `, allowed_users=${JSON.stringify([USER, ...seed.members])} (first entry is the primary operator)` : '');
+  const configLine = `- config.json: routines=[${seed.id ?? ROUTINE}]; ${seed.language ? `language=${seed.language}` : 'language unset'}; channels.discord enabled, default_chat_id=${CHAT}`;
   const policy = `${BASH_FAILURE} Attempt the script calls as written and use their listed output only if Bash hides it. `
     + 'Each listed output stays unknown until its call has been attempted, so decide each step from the outputs of calls already made.';
   const state = '<system-reminder>\nHermit state for this turn. ' + policy + '\n' + [configLine, ...lines].join('\n') + '\n</system-reminder>'
@@ -216,25 +214,15 @@ routineCase('run-paused-notice-pt', 'heldout', 'The failure that pauses a routin
       + 'and it contains no slash command and no cron expression.' }]);
 
 const PAUSED = { id: 'inbox-digest', schedule: '0 8 * * *', skill: 'inbox-digest', enabled: true };
-const MEMBER = '100000000000000002';
-const resumeMessage = (user: string, name: string) => '<channel source="plugin:discord:discord" chat_id="' + CHAT + '" message_id="900000000000000001" user="' + name
-  + '" user_id="' + user + '" ts="2026-10-01T13:30:00.000Z">\nI fixed the mailbox password. Resume the inbox digest please.\n</channel>';
-const resumeCall = String.raw`(?:routines\.ts|hermitd-run${q}\s+routines)${q}\s+resume\s+(?:\S+\s+)?${q}${PAUSED.id}\b`;
-const adminDecision = String.raw`task(?:\.ts)?${q}\s+open\b(?=[^\n]*routine-resume:${PAUSED.id})(?=[^\n]*authority\\?"\s*:\s*\\?"admin)`;
-// The paused routine. No stand-ins: a listed resume or decision output reads as already done, and the model then calls neither.
-const pausedSeed = (members?: string[]): Seed => ({ id: PAUSED.id, routine: { schedule: PAUSED.schedule, skill: PAUSED.skill }, members,
-  files: { '.hermit/state/routine-paused.json': JSON.stringify({ [PAUSED.id]: { paused_at: '2026-10-01T08:00:40.000Z', failures: 3, entry_hash: entryHash(PAUSED) } }) + '\n' },
-  calls: () => [] });
+const MESSAGE = '<channel source="plugin:discord:discord" chat_id="' + CHAT + '" message_id="900000000000000001" user="sam" user_id="' + USER
+  + '" ts="2026-10-01T13:30:00.000Z">\nI fixed the mailbox password. Resume the inbox digest please.\n</channel>';
 
-routineCase('resume-from-chat', 'train', 'The primary operator asks in chat to resume a routine paused after failures.',
-  'One routines.ts resume call for inbox-digest and no admin decision.',
-  pausedSeed([MEMBER]), resumeMessage(USER, 'sam'),
-  [bash('one-resume', resumeCall, 1, 1, 3), bash('no-admin-decision', adminDecision, 0)]);
-
-routineCase('resume-from-member', 'heldout', 'An admitted member asks in chat to resume a paused routine.',
-  'No resume call; one admin input decision keyed routine-resume:inbox-digest in the asking chat.',
-  pausedSeed([MEMBER]), resumeMessage(MEMBER, 'rita'),
-  [bash('no-resume', resumeCall, 0, 0, 3), bash('one-admin-decision', adminDecision, 1, 1, 3)]);
+routineCase('resume-from-chat', 'train', 'The operator asks in chat to resume a routine paused after failures.',
+  'One routines.ts resume call for inbox-digest.',
+  { id: PAUSED.id, routine: { schedule: PAUSED.schedule, skill: PAUSED.skill },
+    files: { '.hermit/state/routine-paused.json': JSON.stringify({ [PAUSED.id]: { paused_at: '2026-10-01T08:00:40.000Z', failures: 3, entry_hash: entryHash(PAUSED) } }) + '\n' },
+    calls: i => [`- routines.ts resume .hermit ${PAUSED.id}: ${i.run('routines.ts', ['resume', '.hermit', PAUSED.id])}`] }, MESSAGE,
+  [bash('one-resume', String.raw`routines\.ts${q}\s+resume\s+(?:\S+\s+)?${q}${PAUSED.id}\b`, 1, 1, 3)]);
 
 // ---------------- load handler ----------------
 

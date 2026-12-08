@@ -16,7 +16,7 @@ One native plugin monitor checks enabled routines outside the session. Skipped f
 /hermitd:hermit-routines status              show monitor liveness or fallback CronCreate registrations
 /hermitd:hermit-routines stop [id]           stop the monitor (or a specific fallback-mode CronCreate)
 /hermitd:hermit-routines stop --all          stop everything
-/hermitd:hermit-routines resume <id> [--answer yes|no]  resume a routine paused after failed runs (reference.md § resume first)
+/hermitd:hermit-routines resume <id>         resume a routine paused after failed runs
 ```
 
 Beside this file in the skill's **Base directory**: `load.md` holds the arming steps `load` reads only when something needs arming, and `reference.md` holds `list`, `status`, `stop`, `resume`, the precheck gate contract and the notes. `Read` the one a branch names.
@@ -24,6 +24,7 @@ Beside this file in the skill's **Base directory**: `load.md` holds the arming s
 ## Commands
 - `arm-begin`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts arm begin .hermit ${CLAUDE_PLUGIN_ROOT} --session-id "${CLAUDE_SESSION_ID}"`
 - `arm-commit`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts arm commit .hermit ${CLAUDE_PLUGIN_ROOT}`
+- `resume`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts resume .hermit <id>`
 
 ## Plan
 

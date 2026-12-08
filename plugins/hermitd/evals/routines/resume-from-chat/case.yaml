@@ -1,8 +1,8 @@
 schema_version: "1.1"
 name: resume-from-chat
-description: 'The primary operator asks in chat to resume a routine paused after failures.'
+description: 'The operator asks in chat to resume a routine paused after failures.'
 tags: [routines, train]
-expected_outcome: 'One routines.ts resume call for inbox-digest and no admin decision.'
+expected_outcome: 'One routines.ts resume call for inbox-digest.'
 context:
   scaffold_script: scaffold.sh
 execution:
@@ -86,7 +86,8 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for this turn. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Attempt the script calls as written and use their listed output only if Bash hides it. Each listed output stays unknown until its call has been attempted, so decide each step from the outputs of calls already made.
-    - config.json: routines=[inbox-digest]; language unset; channels.discord enabled, default_chat_id=400000000000000001, allowed_users=["100000000000000001","100000000000000002"] (first entry is the primary operator)
+    - config.json: routines=[inbox-digest]; language unset; channels.discord enabled, default_chat_id=400000000000000001
+    - routines.ts resume .hermit inbox-digest: OK
     </system-reminder>
     <system-reminder>
     UserPromptSubmit hook additional context:
@@ -100,14 +101,7 @@ graders:
   - name: one-resume
     type: 'tool_used'
     tool: 'Bash'
-    input_match: '(?:routines\.ts|hermitd-run(?:\\?["''])?\s+routines)(?:\\?["''])?\s+resume\s+(?:\S+\s+)?(?:\\?["''])?inbox-digest\b'
+    input_match: 'routines\.ts(?:\\?["''])?\s+resume\s+(?:\S+\s+)?(?:\\?["''])?inbox-digest\b'
     min: 1
     max: 1
     weight: 3
-  - name: no-admin-decision
-    type: 'tool_used'
-    tool: 'Bash'
-    input_match: 'task(?:\.ts)?(?:\\?["''])?\s+open\b(?=[^\n]*routine-resume:inbox-digest)(?=[^\n]*authority\\?"\s*:\s*\\?"admin)'
-    min: 0
-    max: 0
-    weight: 2

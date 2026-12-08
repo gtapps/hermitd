@@ -35,7 +35,7 @@ Match the operator's phrase, case-insensitive, against routine `id` and skill na
 | Operator intent | Owner | Reply must state |
 |---|---|---|
 | Disable, enable, or retime a routine | **Settings change request** path: `hermit-settings routines` (index from a fresh `get routines`, then `hermit-routines load`) | Persists across restarts. A native permission prompt, if one appears, is the operator's answer. |
-| Resume a routine paused after failed runs | `/hermitd:hermit-routines resume <id>` | It fires at its next scheduled time, or, for a member, an admin decides first. |
+| Resume a routine paused after failed runs | `/hermitd:hermit-routines resume <id>` | It fires at its next scheduled time. |
 | Stop a routine "for now" | `/hermitd:hermit-routines stop <id>`: single routines share one monitor, so relay its explanation and offer the durable disable | Nothing changed unless they choose the disable. |
 | Stop a watch | `/hermitd:watch stop <id>` | An ad-hoc watch is gone for this session. A config watch is set to `enabled: false` and stays off. |
 | Forget or change a rule | **Standing role** branch | Persists. |
