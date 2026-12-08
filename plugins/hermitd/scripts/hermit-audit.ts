@@ -26,6 +26,8 @@ import { sharedLivenessAgeSecs } from './lib/liveness';
 import { globDir, readFrontmatter } from './lib/frontmatter';
 import { search } from './lib/search';
 import { dbExists, dbPath } from './lib/channel-log';
+import { browserDeployment, browserEnabled, browserProfile, type BrowserDeployment } from './lib/browser-runtime';
+import { summarizeFlows } from './lib/flow-failures';
 
 type Json = any;
 type Status = 'ok' | 'unavailable' | 'error';
@@ -109,6 +111,21 @@ function agentFacts(stateDir: string): Json {
   };
 }
 
+// Saved agent-browser flows with the failed runs the browser wrapper recorded, most
+// failures first so the overview's row cut drops the flows with the fewest failures.
+// Absent when the browser is off.
+function browserFlows(stateDir: string, days: number): Source | null {
+  const from = 'browser flows';
+  let deployment: BrowserDeployment;
+  try {
+    if (!browserEnabled(stateDir)) return null;
+    deployment = browserDeployment(stateDir);
+  } catch { return { status: 'unavailable', from, data: null }; }
+  if (deployment === 'docker_host') return { status: 'unavailable', from, data: { reason: 'docker_host' } };
+  const flowsDir = path.join(path.dirname(browserProfile(stateDir, deployment)), 'flows');
+  return file(from, () => summarizeFlows(stateDir, flowsDir, Date.now() - days * 86_400_000));
+}
+
 async function buildSection(name: Section, stateDir: string, days: number): Promise<Record<string, Source>> {
   const d = stateDir;
   const n = String(days);
@@ -129,7 +146,8 @@ async function buildSection(name: Section, stateDir: string, days: number): Prom
     case 'routines': {
       const health = await verb(d, 'routines health', 'routines.ts', ['health', d, '--days', n]);
       health.note = 'per-routine cost counts rows of the current attribution version only';
-      return { health };
+      const flows = browserFlows(d, days);
+      return flows ? { health, flows } : { health };
     }
     case 'work': {
       const [open, outcomes] = await Promise.all([

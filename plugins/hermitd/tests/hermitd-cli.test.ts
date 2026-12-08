@@ -278,6 +278,7 @@ echo "docker $1"
     [['start'], 'docker up'],
     [['restart'], 'docker restart'],
     [['credproxy', 'status'], 'status'],
+    [['credproxy', 'local'], 'local'],
   ] as const) {
     const result = await run([...args], { HERM_TEST_MARKER: marker });
     expect(result).toMatchObject({ exitCode: 0, stdout: expect.stringContaining(expected) });

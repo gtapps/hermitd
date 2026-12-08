@@ -102,19 +102,10 @@ test('an asynchronous holder refreshes its lease before releasing it', withDir(a
   const readStamp = () => JSON.parse(fs.readFileSync(file, 'utf8')).refreshed_at as string;
   await withLock(dir, 'long', async () => {
     const initial = readStamp();
-    const refreshed = await new Promise<boolean>(resolve => {
-      const interval = setInterval(() => {
-        if (readStamp() <= initial) return;
-        clearInterval(interval);
-        clearTimeout(timeout);
-        resolve(true);
-      }, 5);
-      const timeout = setTimeout(() => {
-        clearInterval(interval);
-        resolve(false);
-      }, 1000);
-    });
-    expect(refreshed).toBe(true);
+    // Concurrent synchronous tests in this file can block the event loop for
+    // over a second on slow runners, so wait on the stamp, not a wall clock.
+    // A broken refresh fails on the test timeout.
+    while (readStamp() <= initial) await Bun.sleep(5);
   }, { refreshMs: 10 });
   expect(fs.existsSync(file)).toBe(false);
 }));

@@ -5,6 +5,7 @@
  *
  *   credproxy.ts map <project> <host> --header <name> --secret <name> [--prefix <text>] [--basic-user <user>]
  *   credproxy.ts unmap <project> <host> [--header <name>]
+ *   credproxy.ts local <project> <host> <port|off>
  *   credproxy.ts status <project>
  *   credproxy.ts set <project> <secret>     value from the terminal (echo off) or stdin
  *   credproxy.ts unset <project> <secret>
@@ -19,7 +20,7 @@ import { isContainer } from './lib/container';
 import { failJson, flagValue, printJson, readHidden, readStdin } from './lib/cli';
 import {
   type Binding, assertOutside, deleteSecret, hasValue, normalizeHost, readBindings, removeBindings, render,
-  scrubConfig, storeDir, upsertBinding, validHeader, validSecretName, validText, writeBindings, writeSecret,
+  scrubConfig, setLocalPort, storeDir, upsertBinding, validLocalPort, validHeader, validSecretName, validText, writeBindings, writeSecret,
 } from './lib/credproxy';
 
 const APPLY = 'hermitd restart';
@@ -38,7 +39,10 @@ export async function run(argv: string[], container = isContainer): Promise<obje
   const store = storeDir(project);
 
   if (sub === 'status') {
-    return { bindings: readBindings(store).map(b => ({ host: b.host, header: b.header, secret: b.secret, has_value: hasValue(store, b.secret) })) };
+    return { bindings: readBindings(store).map(b => ({
+      host: b.host, header: b.header, secret: b.secret, has_value: hasValue(store, b.secret),
+      ...(b.local_port !== undefined ? { local_url: `http://127.0.0.1:${b.local_port}` } : {}),
+    })) };
   }
   if (sub === 'map') {
     const host = normalizeHost(args[0]);
@@ -56,6 +60,21 @@ export async function run(argv: string[], container = isContainer): Promise<obje
     writeBindings(store, project, upsertBinding(readBindings(store), binding));
     scrubConfig(store);
     return { status: 'mapped', host, header, secret, has_value: hasValue(store, secret), apply: APPLY };
+  }
+  if (sub === 'local') {
+    const host = normalizeHost(args[0]);
+    if (!host) throw new Error('invalid_host');
+    const bindings = readBindings(store);
+    if (!bindings.some(b => b.host === host)) throw new Error('host_not_mapped');
+    const port = args[1] === 'off' ? undefined : Number(/^\d+$/.test(args[1] ?? '') ? args[1] : NaN);
+    if (port !== undefined && !validLocalPort(port)) throw new Error('invalid_port');
+    if (port !== undefined && bindings.some(b => b.host !== host && b.local_port === port)) throw new Error('port_in_use');
+    assertOutside(store, project);
+    writeBindings(store, project, setLocalPort(bindings, host, port));
+    scrubConfig(store);
+    return port === undefined
+      ? { status: 'local_cleared', host, apply: APPLY }
+      : { status: 'local_set', host, local_url: `http://127.0.0.1:${port}`, apply: APPLY };
   }
   if (sub === 'unmap') {
     const host = normalizeHost(args[0]);
