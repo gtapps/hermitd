@@ -29,6 +29,9 @@ const UNSAFE_CHROME_ARGS = new Set(['--load-extension', '--disable-extensions-ex
 // browser.options keys and command-line flags, one verdict each (see BROWSER_FLAGS).
 const SETTING_BY_KEY = new Map(BROWSER_FLAGS.settings.flatMap(setting => setting.key ? [[setting.key, setting] as const] : []));
 const SETTING_BY_FLAG = new Map(BROWSER_FLAGS.settings.flatMap(setting => setting.flags.map(flag => [flag, setting] as const)));
+const OPTIONAL_BOOL_FLAGS = new Set(['--headed', '--hide-scrollbars', '--auto-connect']);
+// Commands whose detection a gate depends on.
+const GATED_VERBS = new Set(['connect', 'doctor', 'skills', 'session', 'close', 'wait', 'set', 'save-login', 'delete-login', 'store-copied']);
 
 /** An absolute path or a bare command name on PATH; Bun.which refuses directories and non-executables. */
 function findExecutable(value: string, PATH: string): string | null {
@@ -391,7 +394,7 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   const engine = engineAllowed ? requestedEngine : 'chrome';
   // An explicit config replaces upstream discovery, so only browser.options reaches agent-browser.
   const browserOptions: Record<string, unknown> = config.browser.options ?? {};
-  const settingRefused = (setting: BrowserSetting | undefined) => !!setting && (setting.verdict !== 'unsafe' || !unsafe.has(setting.key));
+  const settingRefused = (setting: BrowserSetting | undefined) => !!setting && setting.verdict !== 'pass' && (setting.verdict !== 'unsafe' || !unsafe.has(setting.key));
   const refusedOption = Object.keys(browserOptions).find(key => settingRefused(SETTING_BY_KEY.get(key)));
   if (refusedOption && !closingCall) { printJson({ error: `browser_option_refused:${refusedOption}` }); return 1; }
   // agent-browser refuses to launch Firefox with flow capture, so that engine runs without it,
@@ -446,13 +449,14 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
     const flag = token.startsWith('-') && token.includes('=') ? token.slice(0, token.indexOf('=')) : token;
     const inline = flag !== token;
     if (flag === '--task') { if (!inline) i++; continue; }
-    if (flag === '--headed') {
-      if (!inline && ['true', 'false'].includes(argv[i + 1])) i++;
-      continue;
-    }
     // `wait <selector> --state hidden` is a wait option; the global --state <file> comes before the verb.
     const setting = flag === '--state' && verb === 'wait' ? undefined : SETTING_BY_FLAG.get(flag);
-    const ownValue = setting?.value && !inline;
+    // Optional values, as upstream reads them: a bool after these flags, and a --restore name unless
+    // the next token is a command.
+    const next = argv[i + 1];
+    const ownValue = !inline && (OPTIONAL_BOOL_FLAGS.has(flag) ? next === 'true' || next === 'false'
+      : flag === '--restore' ? next !== undefined && !next.startsWith('-') && !GATED_VERBS.has(next)
+      : !!setting?.value);
     const refused = setting?.verdict !== 'strip' && settingRefused(setting);
     if (refused) flagRefusal ??= { flag, ...setting?.verdict === 'unsafe' ? { unsafe: setting.key } : {} };
     if (refused || setting?.verdict === 'strip') {
@@ -472,11 +476,11 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
     return changeLogin(verb, argv.slice(1), realBinary, env, socketDir);
   }
   // connect attaches like --cdp; doctor --fix reinstalls Chrome and purges state the wrapper manages.
-  if (verb === 'connect') flagRefusal ??= { flag: 'connect' };
+  if (verb === 'connect' && !unsafe.has('cdp')) flagRefusal ??= { flag: 'connect', unsafe: 'cdp' };
   if (verb === 'doctor') flagRefusal ??= !session ? { flag: 'doctor' } : argv.includes('--fix') ? { flag: '--fix' } : undefined;
   // A close drops refused flags instead, so it never leaves a browser running.
   if (flagRefusal && !closingCall) { printJson({ error: `browser_flag_refused:${flagRefusal.flag}`, ...flagRefusal.unsafe ? { unsafe: flagRefusal.unsafe } : {} }); return 1; }
-  const deny = ['auth_save', 'auth_delete', 'credentials_set', 'credentials_delete', 'state_load'];
+  const deny = ['auth_save', 'auth_delete', 'credentials_set', 'credentials_delete', ...unsafe.has('state') ? [] : ['state_load']];
   if (!config.browser.saved_logins) deny.push('auth_login');
   env.AGENT_BROWSER_ACTION_POLICY = path.join(socketDir, 'policy.json');
   writeFileAtomic(env.AGENT_BROWSER_ACTION_POLICY, JSON.stringify({ default: 'allow', deny }) + '\n', 0o600);
@@ -488,11 +492,12 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   let storeRequest: StoreRequest | undefined;
   if (verb === 'store-copied') {
     if (session) return refuseBrowserCommand('persistent_only');
-    const [, name, file] = args;
-    if (name === '--cancel' && args.length === 2) storeRequest = 'cancel';
+    const command = args.slice(args.indexOf(verb));
+    const [, name, file] = command;
+    if (name === '--cancel' && command.length === 2) storeRequest = 'cancel';
     else if (!name || !/^[A-Z_][A-Z0-9_]*$/.test(name)) storeRequest = 'bad_name';
     else {
-      const destination = file && args.length === 3 ? privateEnvPath(projectRoot, file) : null;
+      const destination = file && command.length === 3 ? privateEnvPath(projectRoot, file) : null;
       storeRequest = destination ? { name, file: destination } : 'bad_destination';
     }
   }
@@ -602,7 +607,7 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
     // A restart drops the override; a wider layout would be clipped in the phone-width takeover.
     if (!session && !options.takeoverReset && code === 0) {
       if (closing) fs.rmSync(viewportOverrideMarker(dir), { force: true });
-      else if (verb === 'set' && ['viewport', 'device'].includes(args[1])) fs.writeFileSync(viewportOverrideMarker(dir), '');
+      else if (verb === 'set' && ['viewport', 'device'].includes(operand ?? '')) fs.writeFileSync(viewportOverrideMarker(dir), '');
     }
     if (host && new TextDecoder().decode(stderr).includes('No usable sandbox')) {
       printJson({ error: 'browser_sandbox_blocked', detail: 'Run hermitd run browser-host. For Claude Code /sandbox set sandbox.excludedCommands to include: bun */scripts/browser-agent.ts *' }); return 1;
