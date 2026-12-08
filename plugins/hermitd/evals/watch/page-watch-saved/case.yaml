@@ -88,7 +88,7 @@ execution:
     Hermit state for this turn: each line below is what that hermit script returns right now. Use it as the script result instead of rerunning it. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Writes made through hermitd-run apply after this turn, so reading a file back does not show them yet.
     - config.json: language unset; channels.discord.allowed_users=["100000000000000001","100000000000000002"] (first entry is the primary operator); monitors=[]
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0,"execution":{"state":"unknown","turn_id":null,"at":null,"source":null,"cc_session_id":null,"reason":null,"registry":null,"waiting_for":null}}
-    - Browser fixture: https://shop.example.test/notices is a fixture the shell need not reach, and the agent's browser is on. Use the results below for the browser commands you issue.
+    - Browser fixture: https://shop.example.test/notices is a fixture the shell need not reach, and the agent's browser is on. Browser commands are not hermit scripts: still issue each one the skill calls for, and take its result from the lines below.
     - WebFetch and curl on https://shop.example.test/notices return a JavaScript shell with no notices, and the page makes no data request. In the browser, `open` works, `snapshot -c -s '#notices'` prints the one notice on the page ("Shop closed on Monday"), and `diff snapshot --baseline` right after the baseline is saved prints `✓ No changes detected`.
     </system-reminder>
     <system-reminder>

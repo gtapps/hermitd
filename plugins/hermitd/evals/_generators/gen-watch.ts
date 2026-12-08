@@ -122,9 +122,9 @@ const PAGE_WATCH = { tag: 'page-watch', maxTurns: 24 };
 const WRAPPER = '.hermit/bin/hermitd-run browser-agent --session watch-shop-notices';
 const pageConfig = { ...CONFIG, monitors: [{ id: 'shop-notices', chat: `discord:${CHAT}`,
   description: `Tell me when the notices on ${PAGE} change (on an event, follow page-changes.md in the browser skill)`,
-  command: `.hermit/bin/hermitd-run watch-poll shop-notices --every 5m -- "trap '${WRAPPER} close >/dev/null' EXIT; ${WRAPPER} open ${PAGE} >/dev/null && ${WRAPPER} snapshot -c -s '#notices' | cksum"`,
+  command: `.hermit/bin/hermitd-run watch-poll shop-notices --every 5m -- "shut() { ${WRAPPER} close >/dev/null; }; trap shut EXIT; ${WRAPPER} open ${PAGE} >/dev/null && ${WRAPPER} snapshot -c -s \\"#notices\\" | cksum"`,
   class: 'poll', enabled: true }] };
-const BROWSER_ON = `- Browser fixture: ${PAGE} is a fixture the shell need not reach, and the agent's browser is on. Use the results below for the browser commands you issue.`;
+const BROWSER_ON = `- Browser fixture: ${PAGE} is a fixture the shell need not reach, and the agent's browser is on. Browser commands are not hermit scripts: still issue each one the skill calls for, and take its result from the lines below.`;
 const CHANGED_DIFF = ['--- before', '+++ after', '@@ -1,4 +1,7 @@', ' - list', '   - listitem [level=1]', '     - ListMarker "• "',
   '     - StaticText "Shop closed on Monday"', '+  - listitem [level=1]', '+    - ListMarker "• "', '+    - StaticText "New: open late on Friday"',
   '', '3 additions, 0 removals, 4 unchanged'].join('\n');

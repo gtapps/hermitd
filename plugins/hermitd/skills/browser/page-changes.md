@@ -15,10 +15,10 @@ The baseline is `.hermit/state/page-baselines/<id>.txt`, where `<id>` is the wat
 Save the watch through `/hermitd:watch`. Its check prints a checksum of the snapshot, so the watch stays silent until the page differs:
 
 ```bash
-trap '.hermit/bin/hermitd-run browser-agent --session watch-<id> close >/dev/null' EXIT; .hermit/bin/hermitd-run browser-agent --session watch-<id> open <url> >/dev/null && .hermit/bin/hermitd-run browser-agent --session watch-<id> snapshot <options> | cksum
+shut() { .hermit/bin/hermitd-run browser-agent --session watch-<id> close >/dev/null; }; trap shut EXIT; .hermit/bin/hermitd-run browser-agent --session watch-<id> open <url> >/dev/null && .hermit/bin/hermitd-run browser-agent --session watch-<id> snapshot <options> | cksum
 ```
 
-Keep `open` chained to `snapshot` with `&&`: after a failed load the snapshot is the browser's error page, which would read as a change. End the watch's `description` with `(on an event, follow page-changes.md in the browser skill)`: the description is all an event shows.
+Keep `open` chained to `snapshot` with `&&`: after a failed load the snapshot is the browser's error page, which would read as a change. Write the check with no single quotes, and a selector in double quotes: the entry is appended as one single-quoted argument. A check is stopped after 30 seconds; when the page needs longer, add `--timeout <seconds>` (300 at most) after `--every <interval>`. End the watch's `description` with `(on an event, follow page-changes.md in the browser skill)`: the description is all an event shows.
 
 Only the saved check uses `.hermit/bin/hermitd-run browser-agent`; your own commands use the wrapper as the browser skill gives it.
 
