@@ -120,6 +120,8 @@ describe('settings-gate ask list', () => {
       ['set shutdown_skill /x:stop', 'Hermit setting: shutdown_skill=/x:stop'],
       ['set backup.enabled true', 'Hermit setting: backup.enabled=true'],
       ['set voice.prose \'"be brief"\'', 'Hermit setting: voice.prose="be brief"'],
+      ['set env --value-stdin <<\'V\'\n{"A":"x"}\nV', 'Hermit setting: env.A=[set]'],
+      ['set channels.discord.allowed_users --value-stdin <<\'V\'\n["u"]\nV', 'Hermit setting: channels.discord.allowed_users=["u"]'],
     ];
     for (const [rest, reason] of cases) {
       const r = await runGate(payload({ dir, tool: 'Bash', input: { command: cmd(rest) } }), dir);

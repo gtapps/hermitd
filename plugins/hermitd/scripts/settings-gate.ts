@@ -516,6 +516,9 @@ const WATCH_EDIT_PREFIX = /^(?:\.hermit\/bin\/hermitd-run settings-edit|bun (?:\
  */
 const STDIN_ENTRY = /^append monitors --value-stdin <<'([A-Za-z_]\w*)'\n([\s\S]*)\n\1\n?$/;
 
+/** A heredoc that directly follows a `--value-stdin` token, for the prompt label only. */
+const STDIN_HEREDOC = /^[ \t]*<<[ \t]*(['"]?)([A-Za-z_]\w*)\1[ \t]*\n([\s\S]*?)\n\2(?:\n|$)/;
+
 /**
  * The JSON text of an appended watch entry when the call is exactly one
  * single-quoted argument or one quoted heredoc on stdin, else null. A body
@@ -1036,7 +1039,10 @@ export function protectedMutation(
       || (verb === 'set' && ROUTINE_CHAT_LEAF.test(dotted) && chatLeafChanged(dotted, value, turn))
       || routineScopeAsks(scopePath, turn);
     if (!needsAsk) continue;
-    const label = value ? displayFor(dotted, value) : dotted;
+    // A heredoc right after `--value-stdin` is the value settings-edit writes: show it, not the flag.
+    const shownValue = value === '--value-stdin'
+      ? (STDIN_HEREDOC.exec(command.slice(m.index + m[0].length))?.[3] ?? value) : value;
+    const label = shownValue ? displayFor(dotted, shownValue) : dotted;
     if (!shown.includes(label)) shown.push(label);
   }
   if (shown.length === 0) return null;

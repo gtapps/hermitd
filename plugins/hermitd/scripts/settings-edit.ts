@@ -22,7 +22,7 @@
  * Value parsing for `set` and `append`: 'none'/'clear' → null; otherwise JSON.parse first
  * (so true, 42, "x", {...} work), falling back to the raw string on parse failure.
  * A value of `--value-stdin` reads the value from stdin instead (one trailing newline
- * dropped), so a value holding quotes needs no shell quoting.
+ * dropped), so a value holding quotes needs no shell quoting; an empty stdin is a usage error.
  *
  * Rules:
  * - Changes only the target leaf; all sibling keys are preserved (read-modify-write).
@@ -659,7 +659,9 @@ if (import.meta.main) {
 
     default: {
       if ((op === 'set' || op === 'append') && rest[1] === '--value-stdin') {
-        rest[1] = fs.readFileSync(0, 'utf8').replace(/\r?\n$/, '');
+        // A TTY would block until Ctrl-D, and an empty stdin means the value was never piped.
+        rest[1] = process.stdin.isTTY ? '' : fs.readFileSync(0, 'utf8').replace(/\r?\n$/, '');
+        if (rest[1] === '') exitError();
       }
       let outcome!: EditOutcome;
       let warnings: string[];
