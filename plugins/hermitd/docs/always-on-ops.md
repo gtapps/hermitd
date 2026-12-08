@@ -179,7 +179,7 @@ Claude Code's native [scheduled tasks](https://code.claude.com/docs/en/routines)
 
 Ask in chat, in two parts:
 
-- **"Every Monday, check `owner/repo` for outdated dependencies in the cloud and open a pull request."** The agent creates the task with the native `/schedule` skill and replies with its claude.ai link. The task belongs to your claude.ai account. hermitd keeps no copy of it. If you name no connectors, the task gets every connector on your account, so the agent tells you which ones it attached and offers to remove those the task does not need.
+- **"Every Monday, check `owner/repo` for outdated dependencies in the cloud and open a pull request."** The agent creates the task with the native `/schedule` skill and replies with its claude.ai link. The task belongs to your claude.ai account. hermitd keeps no copy of it. If you name no connectors, the task gets every connector connected to your account. Name the ones it needs, or ask the agent to remove the rest with `/schedule update`.
 - **"Watch that repository for the task's pull requests and tell me here."** The agent saves a watch owned by this chat; one asked for by a member other than an admin waits for an admin's yes. Quiet polls cost zero tokens and `!scheduled` lists it. Say how often to check; the default is every five minutes.
 
 A check that works for the watch:
