@@ -500,7 +500,6 @@ sealed entries the target lacks, and any entries from retired plugin versions it
 {
   "plugin_version": "<version>",
   "entries": [
-    { "key": "templates/PROPOSAL.md.template", "file": "${CLAUDE_PLUGIN_ROOT}/state-templates/PROPOSAL.md.template" },
     { "key_prefix": "bin", "dir": "${CLAUDE_PLUGIN_ROOT}/state-templates/bin" }
   ]
 }

@@ -237,6 +237,21 @@ describe('manifest-seed: skill-call source-path contract', () => {
     expect(hatch).toContain('state-templates/bin');
   });
 
+  test('every hatch manifest entry points at a source that exists', () => {
+    // manifest-seed exits 1 on an unreadable entry, so a removed template left
+    // in this block fails every fresh hatch.
+    const hatch = read('skills/hatch/SKILL.md');
+    const block = hatch.match(/```json\n(\{\s*"plugin_version"[\s\S]*?)```/);
+    expect(block).not.toBeNull();
+    const { entries } = JSON.parse(block![1]);
+    expect(entries.length).toBeGreaterThan(0);
+    for (const e of entries) {
+      expect(typeof (e.file ?? e.dir), JSON.stringify(e)).toBe('string');
+      const src = (e.file ?? e.dir).replace('${CLAUDE_PLUGIN_ROOT}', PLUGIN_ROOT);
+      expect(fs.existsSync(src), src).toBe(true);
+    }
+  });
+
   test('docker-setup delegates rendering + pipes the emitted manifest_seed', () => {
     // The upstream-.template-vs-on-disk-entrypoint source-path contract now lives
     // in render-docker-templates.ts, which emits the manifest_seed payload; it is
