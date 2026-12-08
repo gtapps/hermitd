@@ -180,15 +180,15 @@ Claude Code's native [scheduled tasks](https://code.claude.com/docs/en/routines)
 Ask in chat, in two parts:
 
 - **"Every Monday, check `owner/repo` for outdated dependencies in the cloud and open a pull request."** The agent creates the task with the native `/schedule` skill and replies with its claude.ai link. The task belongs to your claude.ai account. hermitd keeps no copy of it.
-- **"Watch that repository for the task's pull requests and tell me here."** The agent saves a watch owned by this chat. Quiet polls cost zero tokens and `!scheduled` lists it. Say how often to check; the default is every five minutes.
+- **"Watch that repository for the task's pull requests and tell me here."** The agent saves a watch owned by this chat; one asked for by a member other than an admin waits for an admin's yes. Quiet polls cost zero tokens and `!scheduled` lists it. Say how often to check; the default is every five minutes.
 
 A check that works for the watch:
 
 ```bash
-gh pr list -R owner/repo --state all --json number,url,headRefName -q '.[] | select(.headRefName | startswith("claude/")) | "\(.number) \(.url)"' | head -1
+gh pr list -R owner/repo --state all --json number,url,headRefName -q 'map(select(.headRefName | startswith("claude/"))) | .[0] // empty | "\(.number) \(.url)"'
 ```
 
-It prints nothing until a `claude/` pull request exists. A filter that starts with `.[0]` prints `null` for an empty list and reports a result that is not there.
+It prints the newest `claude/` pull request, or nothing until one exists. Without `// empty`, an empty list prints `null` and reports a result that is not there. Checks run under `pipefail`, so keep the filter in `-q` rather than piping to `head`, which can fail the check. Any `claude/` pull request counts, including one opened before the watch or by another cloud session, so the first poll reports it.
 
 "Run the Monday task now", "why did the nightly task do nothing?" and "turn the Monday task off" also work from chat. Deleting a task is done on claude.ai. When you delete one, tell the agent to stop its watch.
 
