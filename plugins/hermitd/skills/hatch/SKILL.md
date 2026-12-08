@@ -1,6 +1,6 @@
 ---
 name: hatch
-description: Initializes the autonomous agent in the current project. Creates the state directory, templates, OPERATOR.md, and config.json. Detects installed hermits. Run once per project, like git init.
+description: Initializes the autonomous agent in the current project. Creates the state directory, OPERATOR.md, and config.json. Detects installed hermits. Run once per project, like git init.
 disable-model-invocation: true
 ---
 
