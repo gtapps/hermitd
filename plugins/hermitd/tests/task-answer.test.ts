@@ -241,6 +241,16 @@ test('an answered agent question closes without a decider check, and a later que
   } finally { f.cleanup(); }
 });
 
+test('a member asking to resume a paused routine waits for an admin yes', () => {
+  const f = fixture(); try {
+    const resume = '/hermitd:hermit-routines resume digest --answer {answer}';
+    const { id } = mutateTask(f.dir, 'open', undefined, { requester: 'agent', title: 'Resume the digest?', done: 'Answer recorded', conversation: chat,
+      'waiting-on': 'admin', 'dedupe-key': 'routine-resume:digest', decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, resume }) }, '') as { id: string };
+    expect(f.answer(id, 'yes', 'member')).toEqual({ status: 'refused', reason: 'not_decider' });
+    expect(f.answer(id)).toMatchObject({ status: 'match', answer: 'yes', resume });
+  } finally { f.cleanup(); }
+});
+
 test('a plain wait clears without a decider, and a proposal may block on a non-decision wait that never names agent', () => {
   const f = fixture(); try {
     const plain = mutateTask(f.dir, 'open', undefined, { requester: 'agent', title: 'Browser work', done: 'Done' }, '') as { id: string };

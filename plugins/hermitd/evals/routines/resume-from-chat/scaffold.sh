@@ -30,7 +30,8 @@ cat > .hermit/config.json <<HERMIT_CONFIG
     "discord": {
       "enabled": true,
       "allowed_users": [
-        "100000000000000001"
+        "100000000000000001",
+        "100000000000000002"
       ],
       "default_chat_id": "400000000000000001"
     }

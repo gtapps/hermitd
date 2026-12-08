@@ -4,7 +4,7 @@
 
 ### Added
 
-- A routine run that cannot do its job (missing skill, rejected credential, unreachable source) is recorded as a failure with the agent's own reason, and the operator is told. After 3 failed runs in a row the routine pauses (at zero tokens under the routine monitor) and the agent sends one notice saying why; a reply asking to resume it, `/hermitd:hermit-routines resume <id>` or an edit to the routine starts it again. Set the count per routine with `max_consecutive_failures`; `0` turns the pause off. `routines.ts health` shows `paused`.
+- A routine run that cannot do its job (missing skill, rejected credential, unreachable source) is recorded as a failure with the agent's own reason, and the operator is told. After 3 failed runs in a row the routine pauses (at zero tokens under the routine monitor) and the agent sends one notice saying why; the operator's reply asking to resume it, `/hermitd:hermit-routines resume <id>` or an edit to the routine starts it again, and a chat member's request waits for an admin's yes. Set the count per routine with `max_consecutive_failures`; `0` turns the pause off. `routines.ts health` shows `paused`.
 
 ### Changed
 

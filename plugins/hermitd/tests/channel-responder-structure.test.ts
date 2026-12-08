@@ -36,6 +36,13 @@ test('hermit-routines puts the run handler near the top', () => {
   expect(routines.indexOf('### run')).toBeLessThan(3_000);
 });
 
+// Lifting a failure pause waits for the operator: a member's request becomes an admin decision.
+test('hermit-routines resume routes a member through an admin decision', () => {
+  const reference = fs.readFileSync(path.join(PLUGIN_ROOT, 'skills', 'hermit-routines', 'reference.md'), 'utf-8');
+  expect(reference).toContain(`--dedupe-key 'routine-resume:<id>'`);
+  expect(reference).toContain('"authority":"admin"');
+});
+
 test('responder sibling procedure references exist', () => {
   const siblings = [...skill.matchAll(/`([a-z][a-z0-9-]*\.md)`/g)].map(match => match[1]);
   expect(siblings).toContain('reference.md');
