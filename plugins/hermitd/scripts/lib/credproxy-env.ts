@@ -13,7 +13,7 @@ import { writeFileAtomic } from './md-write';
 export const CREDPROXY_MOUNT = '/run/hermit-credproxy';
 const SYSTEM_ROOTS = ['/etc/ssl/certs/ca-certificates.crt', '/etc/pki/tls/certs/ca-bundle.crt', '/etc/ssl/cert.pem'];
 
-export type ProxyInfo = { address: string; hosts: { host: string; headers: string[] }[] };
+export type ProxyInfo = { address: string; hosts: { host: string; headers: string[]; local_port?: number }[] };
 
 /** The mount the agent reads; HERMIT_CREDPROXY_DIR points tests at a scratch folder. */
 export const credproxyDir = () => process.env.HERMIT_CREDPROXY_DIR || CREDPROXY_MOUNT;

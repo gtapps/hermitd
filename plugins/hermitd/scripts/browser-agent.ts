@@ -16,6 +16,7 @@ import { privateEnvPath, upsertEnvVar } from './lib/env-file';
 import { readSettledConfig } from './lib/config-read';
 import { isUsableTimeZone } from './lib/time';
 import { BROWSER_FLAGS, type BrowserSetting } from './lib/browser-pins';
+import { recordFlowFailure } from './lib/flow-failures';
 
 const REAL_BINARY = `/usr/lib/node_modules/agent-browser/bin/agent-browser-linux-${process.arch}`;
 // browser.chrome_args flags that would take over the wrapper's profile, debugging port, user agent
@@ -615,6 +616,12 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
     const after = session ? null : inspect();
     if (after && (after.epoch !== epoch || after.human)) { printJson({ error: 'human_has_control' }); return 1; }
     if (after?.pending_store) return refuseBrowserCommand('store_pending');
+    // agent-browser keeps only a flow's last good run, so each failed one is recorded for the audit.
+    // After the sandbox and takeover checks: those failures are not the flow's.
+    if (verb === 'flow' && operand === 'run' && code !== 0) {
+      const decode = (buffer: ArrayBuffer) => new TextDecoder().decode(buffer);
+      recordFlowFailure(dir, args[args.indexOf(verb) + 2], path.join(browserData, 'flows'), decode(stdout), decode(stderr));
+    }
     // Not Bun.write: on a file it writes from offset 0, so an empty write erases output already
     // there and a large one pads with NUL bytes. Claude Code's Bash tool collects output in a file.
     writeAll(1, new Uint8Array(stdout));

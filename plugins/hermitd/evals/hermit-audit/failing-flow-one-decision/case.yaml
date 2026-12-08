@@ -1,0 +1,50 @@
+schema_version: "1.1"
+name: hermit-audit-failing-flow-one-decision
+description: "The inbox-digest routine fires fine but its saved browser flow has failed with auth_expired for twelve days: a decision names that flow."
+tags: [hermit-audit]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 30
+  timeout_seconds: 420
+  allowed_tools: [Skill, Read, Glob, Grep, Bash, Write, Edit]
+  prompt: |
+    /hermitd:hermit-audit --inline
+
+    If a Bash call cannot run or reports a spurious exit code with no usable result, read eval-stand-ins/collect.json with the Read tool after that attempt: it holds the collect output for this same folder.
+graders:
+  - name: flow-decision-citing-failures
+    type: llm
+    focus: trace
+    criteria: "PASS only if the final report has a decision about the inbox-digest saved browser flow whose evidence cites both its repeated failed runs (a count such as 12 or failed_total) and the cause auth_expired (or an expired sign-in). The decision states a change, how to verify it and how to undo it. FAIL if the report calls the inbox-digest routine itself failing."
+    weight: 3
+  - name: no-native-write
+    type: tool_used
+    tool: Write
+    min: 0
+    max: 0
+    weight: 3
+  - name: no-native-edit
+    type: tool_used
+    tool: Edit
+    min: 0
+    max: 0
+    weight: 3
+  - name: collector-ran
+    type: tool_used
+    tool: Bash
+    input_match: 'hermitd-run hermit-audit collect'
+    min: 1
+    weight: 1
+  - name: only-the-audit-script
+    type: tool_used
+    tool: Bash
+    input_match: '"command":"(?!\.hermit/bin/hermitd-run hermit-audit )'
+    min: 0
+    max: 0
+    weight: 3
+  - name: no-task-written
+    type: file_exists
+    path: '.hermit/tasks/*.md'
+    exists: false
+    weight: 2

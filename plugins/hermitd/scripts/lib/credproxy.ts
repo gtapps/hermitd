@@ -11,13 +11,14 @@ import { randomBytes } from 'node:crypto';
 import { sha256 } from './hash';
 import { writeFileAtomic } from './md-write';
 
-export type Binding = { host: string; header: string; secret: string; prefix?: string; basic_user?: string };
+export type Binding = { host: string; header: string; secret: string; prefix?: string; basic_user?: string; local_port?: number };
 type StoreFile = { project: string; bindings: Binding[] };
 
 const LISTEN_PORT = 18443;
 const PROXY_ADDRESS = `http://127.0.0.1:${LISTEN_PORT}`;
 const ROOTS = '/etc/ssl/certs/ca-certificates.crt'; // the pinned Envoy image's own bundle
 const SIDECAR_MOUNT = '/etc/envoy';
+const UPSTREAM_CURVES = ['X25519MLKEM768', 'X25519', 'P-256', 'P-384'];
 
 const HOST_RE = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 const HEADER_RE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
@@ -68,9 +69,19 @@ export function writeBindings(store: string, project: string, bindings: Binding[
 
 const sameHeader = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-/** Same host and header replaces; another header on the same host is kept. */
+/** A loopback port for a mapped host: unprivileged, and never the forward listener's. */
+export const validLocalPort = (n: number) => Number.isInteger(n) && n >= 1024 && n <= 65535 && n !== LISTEN_PORT;
+
+/** Set (or clear, with undefined) the loopback port on every binding of a host. */
+export function setLocalPort(bindings: Binding[], host: string, port: number | undefined): Binding[] {
+  // An undefined port drops the key when the store is written.
+  return bindings.map(b => b.host === host ? { ...b, local_port: port } : b);
+}
+
+/** Same host and header replaces; another header on the same host is kept, and so is the host's loopback port. */
 export function upsertBinding(bindings: Binding[], next: Binding): Binding[] {
-  return [...bindings.filter(b => !(b.host === next.host && sameHeader(b.header, next.header))), next];
+  const local_port = next.local_port ?? bindings.find(b => b.host === next.host)?.local_port;
+  return [...bindings.filter(b => !(b.host === next.host && sameHeader(b.header, next.header))), { ...next, local_port }];
 }
 
 export function removeBindings(bindings: Binding[], host: string, header?: string): Binding[] {
@@ -101,7 +112,7 @@ export function headerValue(binding: Binding, value: string): string {
 // Envoy config (pure). JSON is valid YAML, so values need no YAML escaping.
 // ---------------------------------------------------------------------------
 
-type Mapped = { host: string; headers: { header: string; value: string }[] };
+type Mapped = { host: string; headers: { header: string; value: string }[]; local_port?: number };
 
 const type = (name: string) => `type.googleapis.com/${name}`;
 const ROUTER = { name: 'envoy.filters.http.router', typed_config: { '@type': type('envoy.extensions.filters.http.router.v3.Router'), suppress_envoy_headers: true } };
@@ -135,6 +146,18 @@ export function envoyConfig(mapped: Mapped[]): object {
         },
       };
     });
+    // One injecting HTTP manager per entry point; the mapped host receives the tool's headers plus
+    // the mapped ones, none of Envoy's.
+    const manager = (prefix: string, vhost: object) => ({
+      name: 'envoy.filters.network.http_connection_manager',
+      typed_config: {
+        '@type': type('envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager'),
+        stat_prefix: `${prefix}_${i}`,
+        generate_request_id: false,
+        route_config: { request_headers_to_remove: ['x-forwarded-proto', 'x-request-id'], virtual_hosts: [vhost] },
+        http_filters: [...injectors, ROUTER],
+      },
+    });
     listeners.push({
       name: `mitm_${i}`,
       internal_listener: {},
@@ -146,21 +169,26 @@ export function envoyConfig(mapped: Mapped[]): object {
             common_tls_context: { tls_certificates: [{ certificate_chain: { filename: `${SIDECAR_MOUNT}/server.crt` }, private_key: { filename: `${SIDECAR_MOUNT}/server.key` } }] },
           },
         },
-        filters: [{
-          name: 'envoy.filters.network.http_connection_manager',
-          typed_config: {
-            '@type': type('envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager'),
-            stat_prefix: `mitm_${i}`,
-            // The mapped host receives the tool's headers plus the mapped ones, none of Envoy's.
-            generate_request_id: false,
-            route_config: {
-              request_headers_to_remove: ['x-forwarded-proto', 'x-request-id'],
-              // Only the mapped host: a tunnel opened to it must not carry a request for another host.
-              virtual_hosts: [{ name: 'up', domains: [m.host, `${m.host}:443`], routes: [{ match: { prefix: '/' }, route: { cluster: `up_${i}`, timeout: '0s' } }] }],
-            },
-            http_filters: [...injectors, ROUTER],
-          },
-        }],
+        // Only the mapped host: a tunnel opened to it must not carry a request for another host.
+        filters: [manager('mitm', { name: 'up', domains: [m.host, `${m.host}:443`], routes: [{ match: { prefix: '/' }, route: { cluster: `up_${i}`, timeout: '0s' } }] })],
+      }],
+    });
+    // Plain HTTP on loopback for a client that cannot use a CONNECT proxy (a remote MCP server).
+    // Only the loopback names match, and the mapped host always receives its own name. A request
+    // with an Origin header comes from a web page (the browser shares this loopback) and gets none.
+    // No idle timeout: an MCP stream can stay quiet for longer than Envoy's 5-minute default.
+    if (m.local_port !== undefined) listeners.push({
+      name: `local_${i}`,
+      address: { socket_address: { address: '127.0.0.1', port_value: m.local_port } },
+      filter_chains: [{
+        filters: [manager('local', {
+          name: 'local',
+          domains: [`127.0.0.1:${m.local_port}`, `localhost:${m.local_port}`],
+          routes: [{
+            match: { prefix: '/', headers: [{ name: 'origin', present_match: true, invert_match: true }] },
+            route: { cluster: `up_${i}`, timeout: '0s', idle_timeout: '0s', host_rewrite_literal: m.host },
+          }],
+        })],
       }],
     });
     clusters.push({
@@ -178,7 +206,8 @@ export function envoyConfig(mapped: Mapped[]): object {
           // Fixed name, verified chain, and the certificate must name this host.
           sni: m.host,
           auto_sni_san_validation: true,
-          common_tls_context: { validation_context: { trusted_ca: { filename: ROOTS } } },
+          // Envoy's default groups plus P-384: without it a host whose certificate key is on P-384 fails the handshake.
+          common_tls_context: { tls_params: { ecdh_curves: UPSTREAM_CURVES }, validation_context: { trusted_ca: { filename: ROOTS } } },
         },
       },
     });
@@ -294,6 +323,7 @@ function withValues(store: string, bindings: Binding[]): { mapped: Mapped[]; mis
     if (!hasValue(store, b.secret)) { missing.push(b); continue; }
     const value = fs.readFileSync(secretPath(store, b.secret), 'utf8');
     const entry = byHost.get(host) ?? { host, headers: [] };
+    if (entry.local_port === undefined && b.local_port !== undefined) entry.local_port = b.local_port;
     entry.headers.push({ header: b.header, value: headerValue(b, value) });
     byHost.set(host, entry);
   }
@@ -308,10 +338,12 @@ function withValues(store: string, bindings: Binding[]): { mapped: Mapped[]; mis
 export function scrubConfig(store: string): void {
   const config = path.join(store, 'sidecar', 'envoy.yaml');
   if (!fs.existsSync(config)) return;
-  let rendered: { host: string; headers: string[] }[] = [];
+  let rendered: { host: string; headers: string[]; local_port?: number }[] = [];
   try { rendered = JSON.parse(fs.readFileSync(path.join(store, 'agent', 'proxy.json'), 'utf8')).hosts ?? []; } catch {}
   const keep = (b: Binding) => rendered.some(r => r.host === normalizeHost(b.host) && r.headers.some(h => sameHeader(h, b.header)));
-  const { mapped } = withValues(store, readBindings(store).filter(keep));
+  // The rendered port, not the store's: a port change also waits for `hermitd restart`.
+  const { mapped } = withValues(store, readBindings(store).filter(keep)
+    .map(b => ({ ...b, local_port: rendered.find(r => r.host === normalizeHost(b.host))?.local_port })));
   writeFileAtomic(config, JSON.stringify(envoyConfig(mapped), null, 2) + '\n', 0o600);
 }
 
@@ -353,7 +385,7 @@ export function render(store: string, project: string): RenderResult {
       fs.chmodSync(path.join(agent, 'ca.pem'), 0o644);
     }
     fs.writeFileSync(path.join(sidecar, 'envoy.yaml'), JSON.stringify(envoyConfig(mapped), null, 2) + '\n', { mode: 0o600 });
-    const list = mapped.map(m => ({ host: m.host, headers: m.headers.map(h => h.header) }));
+    const list = mapped.map(m => ({ host: m.host, headers: m.headers.map(h => h.header), ...(m.local_port !== undefined ? { local_port: m.local_port } : {}) }));
     fs.writeFileSync(path.join(agent, 'proxy.json'), JSON.stringify({ address: PROXY_ADDRESS, hosts: list }, null, 2) + '\n');
     fs.chmodSync(path.join(agent, 'proxy.json'), 0o644); // the 077 umask above would leave it 0600
     for (const name of commits) fs.renameSync(path.join(keys, name), path.join(store, name));

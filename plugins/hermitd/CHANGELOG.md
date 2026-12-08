@@ -5,15 +5,26 @@
 ### Added
 
 - A routine run that cannot do its job (missing skill, rejected credential, unreachable source) is recorded as a failure with the agent's own reason, and the operator is told. After 3 failed runs in a row the routine pauses (at zero tokens under the routine monitor) and the agent sends one notice saying why; the operator's reply asking to resume it, `/hermitd:hermit-routines resume <id>` or an edit to the routine starts it again, and a chat member's request waits for an admin's yes. Set the count per routine with `max_consecutive_failures`; `0` turns the pause off. `routines.ts health` shows `paused`.
+- `/hermitd:hermit-audit` reports saved browser flows that fail, with failed runs by cause and the last good run
+- `hermitd credproxy local <host> <port>` serves a mapped credential proxy host on a loopback port, so a remote MCP server pointed at it gets the mapped header without its token in the container (Docker)
 
 ### Changed
 
 - The agent's browser allows `--cdp`, `--auto-connect`, `--provider`, `--restore`, `--state`, `connect`, `state load`, `--extension`, `--init-script`, `--enable`, `--allow-file-access`, `--ignore-https-errors` and `--ca-cert` on commands only when their `browser.unsafe` token is listed; `cdp`, `autoConnect`, `provider`, `restore` and `state` are new tokens that also unlock those `browser.options` keys
 - `skills`, `session id` and `session list` in the agent's browser need no claim or session slot; `doctor` needs a named session and `doctor --fix` is refused
 - Browser skill hand-back checks use upstream's own page checks, anonymous sessions are named per task, and saved flows are found by site and return only the fields a routine reads
+- The agent's browser uses Chrome for Testing 158.0.8127.107 instead of 158.0.8127.88; Docker agents get it on the next image rebuild
 ### Fixed
 
+- The credential proxy reaches mapped hosts whose certificate key is on P-384 (Docker)
 - Host `hermitd` commands no longer print Bun's "ignores these settings in its environment" warning.
+- The heartbeat's credential check uses the live credential probe instead of the weekly doctor report, so a renewed login stops re-alerting and an expiry is no longer hidden by an older clean report.
+
+### Upgrade Instructions
+
+1. **Tmux and interactive agents only:** when `browser.enabled` is not false, run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-install.ts >/dev/null 2>&1 &` once in the background so the browser moves to Chrome for Testing 158.0.8127.107. Do not wait for the download. Docker agents skip this step; their image rebuild brings the new browser.
+
+No `config.json` changes required.
 
 ## [1.4.54] - 2026-12-07
 

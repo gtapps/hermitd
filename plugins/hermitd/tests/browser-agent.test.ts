@@ -46,6 +46,7 @@ if (argv[2] === 'auth' && argv[3] === 'list') {
 } else {
   console.log(JSON.stringify({ argv, env }));
 }
+if (env.TEST_STDERR) console.error(env.TEST_STDERR);
 process.exit(Number((argv[3] === 'save' ? env.TEST_SAVE_EXIT : undefined) ?? env.TEST_EXIT ?? 0));
 `, { mode: 0o755 });
   type RunOptions = { deployment?: 'host' | 'container'; data?: string; platform?: NodeJS.Platform; takeoverReset?: boolean };
@@ -538,6 +539,30 @@ test('flows are kept in the agent browser data folder and Firefox runs without f
   expect((await run(['--session', 'public', 'open', 'https://example.com'])).code).toBe(0);
   expect(JSON.parse(fs.readFileSync(path.join(socket, 'config-firefox.json'), 'utf8'))).toEqual({ colorScheme: 'dark' });
   expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ capture: ['flow'], colorScheme: 'dark' });
+});
+
+test('a failed flow run is recorded with its code and leaves output and exit code alone', async () => {
+  const { dir, root, run, runCaptured } = fixture();
+  const ledger = path.join(dir, 'state', 'browser-flow-failures.jsonl');
+  const rows = () => fs.existsSync(ledger) ? fs.readFileSync(ledger, 'utf8').trimEnd().split('\n').map(line => JSON.parse(line)) : [];
+  fs.mkdirSync(path.join(root, 'browser-data', 'flows', 'example.com'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'browser-data', 'flows', 'example.com', 'prices.json'), '{"version":1}');
+  expect((await run(['--session', 'public', 'flow', 'run', 'prices'])).code).toBe(0);
+  expect(rows()).toEqual([]);
+  const drifted = "✗ drifted: flow 'prices' step 1 (http: response shape changed)";
+  const failed = await runCaptured(['--session', 'public', 'flow', 'run', 'prices'], { TEST_EXIT: '1', TEST_STDERR: drifted });
+  expect(failed.code).toBe(1);
+  expect(failed.stderr.trimEnd()).toBe(drifted);
+  expect(failed.data.argv).toEqual(['--session', 'public', 'flow', 'run', 'prices']);
+  browserLease('claim', 'task', dir);
+  expect((await run(['--task', 'task', 'flow', 'run', 'orders', '--json'], { TEST_EXIT: '1' })).code).toBe(1);
+  expect((await run(['--session', 'public', 'flow', 'run', 'prices'], { TEST_EXIT: '1' })).code).toBe(1);
+  expect((await run(['--session', 'public', 'flow', 'save', 'prices'], { TEST_EXIT: '1', TEST_STDERR: drifted })).code).toBe(1);
+  expect((await run(['--session', 'public', 'flow', 'run', '--json'], { TEST_EXIT: '1' })).code).toBe(1);
+  expect(rows().map(({ name, code }) => ({ name, code }))).toEqual([
+    { name: 'prices', code: 'drifted' }, { name: 'orders', code: 'missing' }, { name: 'prices', code: undefined },
+  ]);
+  expect(fs.statSync(ledger).mode & 0o777).toBe(0o600);
 });
 
 test('browser.options refuses wrapper-owned keys and needs browser.unsafe for unsafe ones', async () => {

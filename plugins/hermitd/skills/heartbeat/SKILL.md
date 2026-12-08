@@ -54,6 +54,8 @@ This subcommand is the handler for `HEARTBEAT_EVALUATE` notifications emitted by
 
    When the tick JSON carries `decision_refresh`, those task decisions have an unspent delivery budget. Add to the instructions: also read `${CLAUDE_PLUGIN_ROOT}/skills/heartbeat/decision-refresh.md` for these `decision_items`, followed by the array verbatim and `plugin_root` (resolved absolute path).
 
+   When the tick JSON carries `credential_check`, add to the instructions: `credential_check`, followed by the object verbatim.
+
    Receive the structured JSON back from the subagent. For each still-pending `decision_refresh` item, use its matching refresh text (or the original text on missing/unusable refresh), and send a notice with its task id and generation through `channel-send.ts .hermit --notice` as described in `decision-refresh.md`. A done observation is offered as evidence to the decider, never resolved automatically. The script validates the generation, routes the notice and counts confirmed delivery; no model step records a delivery. Do not send these asks through the generic alert notifications or daily digest.
 6. **Apply writes** in the main session (to preserve cost attribution and channel/file access). Pass the subagent return to the dedicated script as-is, on **stdin**, via a quoted heredoc so free-text `text` values (which may contain apostrophes) can't break the command — the script is the validator, not this step:
      ```
