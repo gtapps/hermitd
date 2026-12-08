@@ -401,11 +401,11 @@ _container_failed() {
 }
 
 # Applies the stack, waits once on Compose's own health gate for the agent's
-# service only (an operator's one-shot or failing sidecar would end a
-# project-wide wait early), then judges the
+# service and its dependencies (an unrelated operator one-shot or failing
+# sidecar would end a project-wide wait early), then judges the
 # agent container from `docker inspect`, never from the gate's exit code (it can
 # return 0 at its timeout with health still `starting`). Sets START_VERDICT to
-# started, starting or failed, printing the failure. Call it bare, never in an
+# started, starting, unhealthy or failed, printing the failure. Call it bare, never in an
 # `||` list: that would switch off `set -e` for the apply inside it.
 _start_and_verify() {
   local base_cid base_restarts=0 cid gate_out status code restarts health
@@ -447,7 +447,7 @@ _start_and_verify() {
 # healthcheck may be the operator's own.
 _report_not_started() {
   if [ "$START_VERDICT" = unhealthy ]; then
-    echo "[hermit] The container is up, but its healthcheck reports unhealthy. Run: hermitd doctor"
+    echo "[hermit] The container is up, but its healthcheck reports unhealthy. Check its logs: hermitd docker logs"
   else
     echo "[hermit] The container is up, but the agent has not started yet. Check progress with: hermitd status"
   fi

@@ -275,7 +275,7 @@ exit 0
     ['starting', 0, STILL_STARTING],
     // The healthcheck may be the operator's own: an unhealthy agent is reported, and
     // an override that disables it counts as started once the container runs.
-    ['unhealthy', 0, 'its healthcheck reports unhealthy. Run: hermitd doctor'],
+    ['unhealthy', 0, 'its healthcheck reports unhealthy. Check its logs: hermitd docker logs'],
     ['nohealthcheck', 0, 'Container is up. To attach'],
   ] as const;
 
@@ -309,7 +309,7 @@ exit 0
   });
 
   // restart and the update bounce share the start check that `up` covers in full above.
-  const bounceCases = startCases.filter(([mode]) => ['restarting', 'healthy', 'starting'].includes(mode));
+  const bounceCases = startCases.filter(([mode]) => ['restarting', 'healthy', 'starting', 'unhealthy'].includes(mode));
 
   test.each(bounceCases)('restart checks a %s container before reporting success', async (mode, code, message) => {
     const f = fixture(mode);
