@@ -13,6 +13,7 @@
 - Browser skill hand-back checks use upstream's own page checks, anonymous sessions are named per task, and saved flows are found by site and return only the fields a routine reads
 ### Fixed
 
+- The credential proxy reaches mapped hosts whose certificate key is on P-384 (Docker)
 - Host `hermitd` commands no longer print Bun's "ignores these settings in its environment" warning.
 
 ## [1.4.54] - 2026-12-07

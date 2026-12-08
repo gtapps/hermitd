@@ -350,6 +350,8 @@ describe('render', () => {
     expect(vhosts.map((v: any) => v.domains)).toEqual([['a.example.com:443'], ['b.example.com:443'], ['*']]);
     const upstreams = config.static_resources.clusters.filter((c: any) => c.name.startsWith('up_'));
     expect(upstreams.map((c: any) => [c.transport_socket.typed_config.sni, c.transport_socket.typed_config.auto_sni_san_validation])).toEqual([['a.example.com', true], ['b.example.com', true]]);
+    // A mapped host whose certificate key is on P-384 must still complete the handshake.
+    expect(upstreams.every((c: any) => c.transport_socket.typed_config.common_tls_context.tls_params.ecdh_curves.includes('P-384'))).toBe(true);
     const hcm = internal[0].filter_chains[0].filters[0].typed_config;
     expect(hcm.http_filters.filter((f: any) => f.name.startsWith('inject_')).map((f: any) => [f.typed_config.overwrite, f.typed_config.credential.typed_config.header])).toEqual([[true, 'X-A'], [true, 'X-B']]);
     expect(hcm.generate_request_id).toBe(false);

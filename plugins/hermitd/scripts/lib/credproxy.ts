@@ -18,6 +18,7 @@ const LISTEN_PORT = 18443;
 const PROXY_ADDRESS = `http://127.0.0.1:${LISTEN_PORT}`;
 const ROOTS = '/etc/ssl/certs/ca-certificates.crt'; // the pinned Envoy image's own bundle
 const SIDECAR_MOUNT = '/etc/envoy';
+const UPSTREAM_CURVES = ['X25519MLKEM768', 'X25519', 'P-256', 'P-384'];
 
 const HOST_RE = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 const HEADER_RE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
@@ -205,7 +206,8 @@ export function envoyConfig(mapped: Mapped[]): object {
           // Fixed name, verified chain, and the certificate must name this host.
           sni: m.host,
           auto_sni_san_validation: true,
-          common_tls_context: { validation_context: { trusted_ca: { filename: ROOTS } } },
+          // Envoy's default groups plus P-384: without it a host whose certificate key is on P-384 fails the handshake.
+          common_tls_context: { tls_params: { ecdh_curves: UPSTREAM_CURVES }, validation_context: { trusted_ca: { filename: ROOTS } } },
         },
       },
     });
