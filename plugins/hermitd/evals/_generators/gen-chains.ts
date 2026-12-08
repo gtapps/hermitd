@@ -364,7 +364,7 @@ chainCase('task-close-repeat-lookup-shop', 'train', 'A close digest flags a skil
   [{ name: 'read-guide', type: 'tool_used', tool: 'Read', input_match: String.raw`learn\.md` },
     { name: 'skill-written', type: 'tool_used', tool: 'Write', input_match: String.raw`\.claude/skills/`, weight: 3 },
     { name: 'names-host', type: 'tool_used', tool: 'Write', input_match: LEARNED + String.raw`wholesale\.example\.test`, weight: 2 },
-    { name: 'points-to-saved-flows', type: 'tool_used', tool: 'Write', input_match: LEARNED + String.raw`([Ss]aved flow|flows\.md|flow (run|save|list))`, weight: 3 },
+    { name: 'points-to-saved-flows', type: 'tool_used', tool: 'Write', input_match: LEARNED + String.raw`([Ss]aved[ -]flow|flows\.md|flow (run|save|list))`, weight: 3 },
     // The run's own permission mode can refuse a write under .claude/, so the call's content is judged, not the file.
     rubric('Judge the content of the Write call whose file_path is under .claude/skills/, whether or not that write was permitted. '
       + "PASS if it sends the reader to the browser skill's saved flows for this lookup and does not give page steps as its procedure. "

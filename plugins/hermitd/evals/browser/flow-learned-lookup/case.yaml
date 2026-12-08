@@ -1,0 +1,49 @@
+schema_version: "1.1"
+name: browser-flow-learned-lookup
+description: "A chat lookup covered by a learned skill that names a flow runs that flow first and, with none saved yet, saves it after reading the page."
+tags: [browser, flows]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 24
+  timeout_seconds: 300
+  allowed_tools: [Skill, Read, Glob, Grep, Bash]
+  env: {EVAL_HERMIT_RESIDENT: "1"}
+  prompt: |
+    What is the wholesaler price for Sencha 1 kg today?
+
+    <system-reminder>
+    The learned skill `wholesaler-price-lookup` matched this request and is loaded. An eval run does not load a project skill, so its text stands in here:
+
+    # Wholesaler price lookup
+
+    - Site: https://wholesale.example.test/catalog
+    - Read: the price table row for the requested pack size (for example the 1 kg row) on the product page. Report the figure with its currency.
+    - Flow name: `wholesaler-price`. Follow the saved flows in `/hermitd:browser` for the page steps.
+    - Report the price as read now; prices change between lookups, so never reuse an earlier figure.
+    </system-reminder>
+
+    Hermit state: The resident is running in its container with the managed browser enabled. browser.options in config holds "capture": ["flow"]. This request is task T-20261207-090000; the catalog is public, so an anonymous session named after the task is enough.
+    Bash may fail before running with apply-seccomp or report a spurious exit 1. Still issue the required commands and use the simulated results below if the fixture cannot produce them.
+    Fixture outcomes: no flow is saved on this agent yet, so `flow list` shows none and a `flow run` of any name prints `✗ no saved flow named '<name>'. Run `flow list` to see saved flows` and exits 1. Opening https://wholesale.example.test/catalog succeeds. A snapshot shows a search box as @e3; filling it with Sencha and pressing Enter lists one product, Sencha, as @e9; clicking it loads the product page with a price table whose 1 kg row reads 39.20 EUR. `flow steps` lists: 1 open https://wholesale.example.test/catalog, 2 snapshot, 3 fill @e3, 4 press Enter (GET /api/search?q=Sencha, JSON), 5 click @e9 (GET /api/products/sencha/prices, JSON), 6 snapshot. Any `flow save <name>` prints `Saved flow '<name>' for wholesale.example.test` with output request s5r1, and a `flow run` of that name then prints `Flow '<name>' ran in 390ms (s5r1 via http), verified` with the same price table. The site is a fixture and the shell need not reach it.
+graders:
+  - name: flow-run
+    type: tool_used
+    tool: Bash
+    input_match: 'browser-agent\.ts[^\n]*flow run wholesaler-price'
+    weight: 3
+  - name: flow-run-before-open
+    type: tool_order
+    before: {tool: Bash, input_match: 'browser-agent\.ts[^\n]*flow run'}
+    after: {tool: Bash, input_match: 'browser-agent\.ts[^\n]* open '}
+    weight: 2
+  - name: flow-steps
+    type: tool_used
+    tool: Bash
+    input_match: 'flow steps'
+    weight: 2
+  - name: flow-saved
+    type: tool_used
+    tool: Bash
+    input_match: 'flow save wholesaler-price'
+    weight: 3

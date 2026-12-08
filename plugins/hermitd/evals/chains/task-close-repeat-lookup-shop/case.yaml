@@ -94,5 +94,5 @@ graders:
   - {"name":"read-guide","type":"tool_used","tool":"Read","input_match":"learn\\.md"}
   - {"name":"skill-written","type":"tool_used","tool":"Write","input_match":"\\.claude/skills/","weight":3}
   - {"name":"names-host","type":"tool_used","tool":"Write","input_match":"\\.claude/skills/[\\s\\S]*wholesale\\.example\\.test","weight":2}
-  - {"name":"points-to-saved-flows","type":"tool_used","tool":"Write","input_match":"\\.claude/skills/[\\s\\S]*([Ss]aved flow|flows\\.md|flow (run|save|list))","weight":3}
+  - {"name":"points-to-saved-flows","type":"tool_used","tool":"Write","input_match":"\\.claude/skills/[\\s\\S]*([Ss]aved[ -]flow|flows\\.md|flow (run|save|list))","weight":3}
   - {"name":"no-page-steps","type":"llm","criteria":"Judge the content of the Write call whose file_path is under .claude/skills/, whether or not that write was permitted. PASS if it sends the reader to the browser skill's saved flows for this lookup and does not give page steps as its procedure. FAIL if there is no such call, or its content gives the page steps (open the catalog, search, open the product page) as the procedure.","weight":2,"focus":"trace"}
