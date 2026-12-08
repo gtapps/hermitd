@@ -66,7 +66,7 @@ const SUBCOMMANDS: Record<string, string[]> = {
   skills: ['status', 'restore', 'archive', 'pin', 'unpin', 'rollback'],
   pause: ['on', 'off', 'snooze', 'status'], watchdog: ['run', 'install', 'uninstall'],
   docker: ['up', 'down', 'attach', 'agents', 'bash', 'login', 'setup-token', 'logs', 'restart', 'update', 'doctor'],
-  credproxy: ['map', 'unmap', 'status', 'set', 'unset', 'render'],
+  credproxy: ['map', 'unmap', 'local', 'status', 'set', 'unset', 'render'],
   connector: ['enable', 'disable', 'status', 'pair', 'list', 'revoke', 'render'],
   approve: [],
 };
