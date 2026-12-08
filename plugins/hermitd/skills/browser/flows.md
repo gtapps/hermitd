@@ -2,9 +2,9 @@
 
 A saved flow replays the request a page used to fetch its data, so a repeated read returns the answer in one call without loading the page. agent-browser captures requests from launch on this agent; never pass `--capture`.
 
-Name a flow after the routine id, or for a repeated lookup, a name specific to what it reads. Saving under an existing name on the same site replaces that flow. Save every flow with `--description` saying what it reads. For a repeated lookup, check `flow list --origin <host>` before opening the page.
+Name a flow after the routine id, or for a repeated lookup, a name specific to what it reads. Saving under an existing name on the same site replaces that flow.
 
-1. Run the flow first, before opening any page: `flow run <name>`, with `--param` for any value that changes per run. Pass `--fields` and `--limit` for only what the routine reports.
+1. Run the flow first, before opening any page: `flow run <name>`, with `--param` for any value that changes per run. Pass `--fields` and `--limit` for only what the routine reports. For a repeated lookup with no known name, find it with `flow list --origin <host>`.
 2. Act on the result:
    - Data, verified: use it. The routine is done.
    - `auth_expired`: sign in as the sign-in steps in `SKILL.md` say (saved login, then Take over), then run the flow again.
@@ -12,7 +12,7 @@ Name a flow after the routine id, or for a repeated lookup, a name specific to w
    - `drifted`, or data with `verified: false`: the site changed. Do the routine on the page, then save it again.
    - `this session is not capturing flows`: flows are off on this agent. Do the routine on the page, do not save, and do not pass `--capture`.
    - Any other failure: do the routine on the page.
-3. To save, run `flow steps` once the routine has read its data, then `flow save <name> --from <first step after any sign-in> --to <step that fetched the data>`. Pass `--param name=value` for every value that changes per run, such as a date, a page number or a search term. Then read the answer through `flow run <name>`, which checks it.
+3. To save, run `flow steps` once the routine has read its data, then `flow save <name> --from <first step after any sign-in> --to <step that fetched the data> --description "<what it reads>"`. Pass `--param name=value` for every value that changes per run, such as a date, a page number or a search term. Then read the answer through `flow run <name>`, which checks it.
 
 Do not keep a flow whose output request is a sign-in, or one fixed to items that happened to be on screen. Do not save flows on social networks or sites with bot protection.
 
