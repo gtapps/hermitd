@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.4.55] - 2026-12-08
 
 ### Added
 
@@ -20,6 +20,7 @@
 - Guided Docker setup starts the container with `hermitd start --build`
 - The agent's browser uses Chrome for Testing 158.0.8127.107 instead of 158.0.8127.88; Docker agents get it on the next image rebuild
 - `settings-edit set` and `append` read the value from stdin with `--value-stdin`, and the agent saves watches that way, so a check holding single quotes (a `jq` filter, a page selector) is saved without a permission prompt
+
 ### Fixed
 
 - `hermitd restart` and `hermitd update` report a Docker agent whose container fails at startup instead of reporting success

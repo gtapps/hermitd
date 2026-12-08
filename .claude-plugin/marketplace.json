@@ -11,7 +11,7 @@
       "name": "hermitd",
       "source": "./plugins/hermitd",
       "description": "An always-on Claude Code agent on your own machine, fully customizable. Reach it from the Claude app, Discord, Telegram, or a custom Claude Code channel.",
-      "version": "1.4.54",
+      "version": "1.4.55",
       "category": "productivity",
       "author": {
         "name": "gtapps",
