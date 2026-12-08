@@ -94,8 +94,8 @@ test('concurrent first calls and later calls use one private vault key instead o
   expect(fs.readdirSync(browserData).filter(name => name.startsWith('vault.key'))).toEqual(['vault.key']);
 });
 
-test('passthrough always denies vault writes and also denies login when saved logins are off', async () => {
-  const deny = ['auth_save', 'auth_delete', 'credentials_set', 'credentials_delete'];
+test('passthrough always denies vault writes and state loads, and also denies login when saved logins are off', async () => {
+  const deny = ['auth_save', 'auth_delete', 'credentials_set', 'credentials_delete', 'state_load'];
   for (const config of [undefined, { approvals: 'personal', browser: { saved_logins: true } },
     { approvals: 'team' }, { browser: { saved_logins: false } }]) {
     const { root, socket, run } = fixture();
@@ -596,6 +596,49 @@ test('a non-Chrome engine runs anonymous sessions without Chrome flags', async (
   expect(persistent.data.env.AGENT_BROWSER_ARGS).toContain('--host-resolver-rules=MAP 169.254.* ^NOTFOUND');
   writeConfig(root, { browser: { engine: 'firefox', engine_path: 'missing-firefox' } });
   expect(await run(['--session', 'public', 'snapshot'])).toMatchObject({ code: 1, data: { error: 'browser_executable_missing:missing-firefox' } });
+});
+
+test('command-line flags that attach or keep an unmanaged browser are refused, and unsafe ones need browser.unsafe', async () => {
+  const { root, run, calls } = fixture();
+  for (const argv of [['--cdp', '9222'], ['--cdp=9222'], ['--auto-connect'], ['-p', 'ios'], ['--provider', 'x'], ['--restore'], ['--restore=key'], ['--restore-save', 'always'], ['--state', 'auth.json']]) {
+    const result = await run(['--session', 'public', ...argv, 'open', 'https://example.com']);
+    expect(result).toMatchObject({ code: 1, data: { error: `browser_flag_refused:${argv[0].split('=')[0]}` } });
+    expect(result.data.unsafe).toBeUndefined();
+  }
+  expect(await run(['--session', 'public', '--json', 'connect', '9222'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:connect' } });
+  expect(await run(['--session', 'public', 'state', 'load', 'auth.json', '--state', 'f.json'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:--state' } });
+  expect(await run(['--session', 'public', 'open', 'https://example.com', '--ignore-https-errors'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:--ignore-https-errors', unsafe: 'ignoreHttpsErrors' } });
+  expect(await run(['--session', 'public', '--init-script', 'a.js', 'open', 'https://example.com'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:--init-script', unsafe: 'initScripts' } });
+  expect(calls()).toEqual([]);
+  writeConfig(root, { browser: { unsafe: ['ignoreHttpsErrors', 'cdp'] } });
+  expect((await run(['--session', 'public', '--ignore-https-errors', 'open', 'https://example.com'])).data.argv).toEqual(['--session', 'public', '--ignore-https-errors', 'open', 'https://example.com']);
+  expect(await run(['--session', 'public', '--cdp', '9222', 'snapshot'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:--cdp' } });
+});
+
+test('a wait --state option passes, and a close drops refused flags', async () => {
+  const { run } = fixture();
+  expect((await run(['--session', 'public', 'wait', '#spinner', '--state', 'hidden'])).data.argv).toEqual(['--session', 'public', 'wait', '#spinner', '--state', 'hidden']);
+  expect(await run(['--session', 'public', '--state', 'f.json', 'wait', '#spinner'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:--state' } });
+  expect((await run(['--session', 'public', '--restore', '--cdp', '9222', 'close'])).data.argv).toEqual(['--session', 'public', 'close']);
+});
+
+test('doctor needs a named session and never runs --fix', async () => {
+  const { dir, run } = fixture();
+  browserLease('claim', 'task', dir);
+  expect(await run(['--task', 'task', 'doctor'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:doctor' } });
+  expect(await run(['--json', '--session', 'public', 'doctor', '--fix'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:--fix' } });
+  expect((await run(['--session', 'public', 'doctor', '--quick'])).data.argv).toEqual(['--session', 'public', 'doctor', '--quick']);
+});
+
+test('skills and session list or id take no claim and no session slot', async () => {
+  const { socket, run } = fixture();
+  for (const name of ['one', 'two', 'three']) fs.writeFileSync(path.join(socket, `${name}.pid`), String(process.pid));
+  for (const argv of [['skills', 'get', 'core'], ['--session', 'four', 'skills', 'get', 'core', '--ref', 'commands'], ['session', 'list', '--json'], ['session', 'id', '--scope', 'worktree', '--prefix', 'task']]) {
+    const result = await run(argv);
+    expect(result.code).toBe(0);
+    expect(result.data.argv).toEqual(argv);
+  }
+  expect(await run(['--session', 'four', 'open', 'https://example.com'])).toMatchObject({ code: 1, data: { error: 'session_cap' } });
 });
 
 test('a per-command --engine picks only chrome or the configured engine and never reaches the binary', async () => {

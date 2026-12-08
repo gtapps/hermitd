@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- The agent's browser refuses `--cdp`, `--auto-connect`, `--provider`, `--restore`, `--state`, `connect` and `state load` on commands, and allows `--extension`, `--init-script`, `--enable`, `--allow-file-access`, `--ignore-https-errors` and `--ca-cert` only when their `browser.unsafe` token is listed, matching `browser.options`
+- `skills`, `session id` and `session list` in the agent's browser need no claim or session slot; `doctor` needs a named session and `doctor --fix` is refused
+- Browser skill hand-back checks use upstream's own page checks, anonymous sessions are named per task, and saved flows are found by site and return only the fields a routine reads
+
 ## [1.4.54] - 2026-12-07
 
 ### Added

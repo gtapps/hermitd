@@ -1,10 +1,10 @@
 # Saved flows
 
-A saved flow replays the request a page used to fetch its data, so a repeated read returns the answer in one call without loading the page. agent-browser captures requests from launch on this agent; never pass `--capture`. Command syntax is under Saved flows in `skills get core`.
+A saved flow replays the request a page used to fetch its data, so a repeated read returns the answer in one call without loading the page. agent-browser captures requests from launch on this agent; never pass `--capture`.
 
-Name a flow after the routine id, or for a repeated lookup, a name specific to what it reads. Saving under an existing name on the same site replaces that flow.
+Name a flow after the routine id, or for a repeated lookup, a name specific to what it reads. Saving under an existing name on the same site replaces that flow. Save every flow with `--description` saying what it reads. For a repeated lookup, check `flow list --origin <host>` before opening the page.
 
-1. Run the flow first, before opening any page: `flow run <name>`, with `--param` for any value that changes per run.
+1. Run the flow first, before opening any page: `flow run <name>`, with `--param` for any value that changes per run. Pass `--fields` and `--limit` for only what the routine reports.
 2. Act on the result:
    - Data, verified: use it. The routine is done.
    - `auth_expired`: sign in as the sign-in steps in `SKILL.md` say (saved login, then Take over), then run the flow again.
