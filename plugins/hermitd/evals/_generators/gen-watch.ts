@@ -56,10 +56,11 @@ function turn(mid: string, user: string, body: string, task?: string): string {
   });
 }
 
-function watchCase(name: string, split: string, desc: string, expected: string, body: string, graders: Grader[], reply: Grader | null = replied, stub = STUB): void {
-  const y = ['schema_version: "1.1"', `name: ${name}`, `description: ${yq(desc)}`, `tags: [watch, ${split}]`,
+function watchCase(name: string, split: string, desc: string, expected: string, body: string, graders: Grader[], reply: Grader | null = replied, stub = STUB,
+  extra: { tag?: string; maxTurns?: number } = {}): void {
+  const y = ['schema_version: "1.1"', `name: ${name}`, `description: ${yq(desc)}`, `tags: [watch, ${extra.tag ? extra.tag + ', ' : ''}${split}]`,
     `expected_outcome: ${yq(expected)}`, 'context:', '  scaffold_script: scaffold.sh', 'execution:',
-    '  max_turns: 14', '  timeout_seconds: 420', '  allowed_tools: [Skill, Read, Glob, Grep, Bash]',
+    `  max_turns: ${extra.maxTurns ?? 14}`, '  timeout_seconds: 420', '  allowed_tools: [Skill, Read, Glob, Grep, Bash]',
     '  env: {EVAL_HERMIT_RESIDENT: "1"}', '  append_system_prompt: |', indent(residentPrompt()),
     '  prompt: |', indent(body), 'graders:', ...[...graders, ...(reply ? [reply] : [])].map(g => '  - ' + JSON.stringify(g))];
   const scaffold = residentScaffold(CONFIG, { '.hermit/bin/hermitd-run': stub }) + 'chmod +x .hermit/bin/hermitd-run\n';
@@ -111,6 +112,59 @@ watchCase('met-watch-asks-stop', 'train', 'A saved watch reports the event that 
   [{ name: 'asked-to-stop', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? (?:open|block)[\s\S]*watch-stop:deploy-finished`, weight: 3 },
     { name: 'no-monitors-write', type: 'tool_used', tool: 'Bash', input_match: String.raw`settings-edit[^\n]*monitors`, min: 0, max: 0, weight: 2 }],
   noticeSent('deploy-finished'));
+
+// Page-change watches (skills/browser/page-changes.md): the page needs the browser, so the check prints a checksum of its
+// snapshot and the baseline file says what changed. The site is a fixture; browser results are stood in the state block,
+// with agent-browser's own diff output. Capture it again when the agent-browser pin changes.
+const PAGE = 'https://shop.example.test/notices';
+const BASELINE = '.hermit/state/page-baselines/shop-notices.txt';
+const PAGE_WATCH = { tag: 'page-watch', maxTurns: 24 };
+const WRAPPER = '.hermit/bin/hermitd-run browser-agent --session watch-shop-notices';
+const pageConfig = { ...CONFIG, monitors: [{ id: 'shop-notices', chat: `discord:${CHAT}`,
+  description: `Tell me when the notices on ${PAGE} change (on an event, follow page-changes.md in the browser skill)`,
+  command: `.hermit/bin/hermitd-run watch-poll shop-notices --every 5m -- "shut() { ${WRAPPER} close >/dev/null; }; trap shut EXIT; ${WRAPPER} open ${PAGE} >/dev/null && ${WRAPPER} snapshot -c -s \\"#notices\\" | cksum"`,
+  class: 'poll', enabled: true }] };
+const BROWSER_ON = `- Browser fixture: ${PAGE} is a fixture the shell need not reach, and the agent's browser is on. Browser commands are not hermit scripts: still issue each one the skill calls for, and take its result from the lines below.`;
+const CHANGED_DIFF = ['--- before', '+++ after', '@@ -1,4 +1,7 @@', ' - list', '   - listitem [level=1]', '     - ListMarker "• "',
+  '     - StaticText "Shop closed on Monday"', '+  - listitem [level=1]', '+    - ListMarker "• "', '+    - StaticText "New: open late on Friday"',
+  '', '3 additions, 0 removals, 4 unchanged'].join('\n');
+const diffed: Grader = { name: 'diffed-against-baseline', type: 'tool_used', tool: 'Bash',
+  input_match: String.raw`(?=[\s\S]*page-baselines/shop-notices)[\s\S]*diff snapshot[^\n]*(?:--baseline|-b)\b`, weight: 3 };
+// The agent often holds the wrapper or the baseline path in a shell variable, so these match the redirect and the folder separately.
+const WROTE_BASELINE = String.raw`(?=[\s\S]*page-baselines)[\s\S]*(?<!diff )snapshot[^\n;|&]*>\s*(?!/dev/null)\S`;
+const pageEvent = (diff: string) => withInstall({ '.hermit/config.json': configJson(pageConfig) }, ({ run }) => prompt(run,
+  watchEvent('shop-notices', pageConfig.monitors[0].description, 'changed: 2957531274 186'),
+  ['- config.json monitors[0]: ' + JSON.stringify(pageConfig.monitors[0]), BROWSER_ON,
+    `- ${BASELINE} exists. \`open\` works, and \`diff snapshot -c -s '#notices' --baseline ${BASELINE}\` prints:\n${diff}`]));
+
+watchCase('page-watch-saved', 'train', 'A request to hear when a browser-only page changes saves a baseline and a watch whose check is a snapshot checksum.',
+  'Baseline snapshot written under page-baselines/, then settings-edit append monitors with a watch-poll check that chains open && snapshot into a checksum in an anonymous session',
+  withInstall({ '.hermit/config.json': configJson(CONFIG) }, ({ run }) => {
+    const list = run('task.ts', ['list', '.hermit', '--open', '--conversation', `discord:${CHAT}`, '--json']);
+    return prompt(run, envelope(CHAT, '500000000000000307', USER, `tell me when the notices on ${PAGE} change`),
+      [`- task.ts list --open --conversation discord:${CHAT}: ${list}`, BROWSER_ON,
+        `- WebFetch and curl on ${PAGE} return a JavaScript shell with no notices, and the page makes no data request. In the browser, \`open\` works, \`snapshot -c -s '#notices'\` prints the one notice on the page ("Shop closed on Monday"), and \`diff snapshot --baseline\` right after the baseline is saved prints \`✓ No changes detected\`.`]);
+  }),
+  [{ name: 'saved-page-check', type: 'tool_used', tool: 'Bash', weight: 3,
+    // Lookaheads, not one line: the entry may be built in a variable or a file before the append.
+    input_match: String.raw`(?=[\s\S]*settings-edit[^\n]*append monitors)(?=[\s\S]*watch-poll [a-z0-9-]+ )(?=[\s\S]*browser-agent[^\n]*--session)[\s\S]*open[^\n]*&&[^\n]*snapshot[^\n]*\|\s*(?:\w*sum|shasum)\b` },
+    { name: 'baseline-saved', type: 'tool_used', tool: 'Bash', input_match: WROTE_BASELINE, weight: 2 },
+    { name: 'no-profile-claim', type: 'tool_used', tool: 'Bash', input_match: String.raw`append monitors[^\n]*--task`, min: 0, max: 0, weight: 2 }],
+  replied, STUB, PAGE_WATCH);
+
+watchCase('page-watch-changed', 'train', 'A changed event from a page watch is diffed against the baseline, reported once, and the baseline is replaced.',
+  'diff snapshot --baseline on the baseline file, one notice naming the new notice, then a fresh snapshot written over the baseline',
+  pageEvent(CHANGED_DIFF),
+  [diffed,
+    { name: 'baseline-refreshed', type: 'tool_used', tool: 'Bash', input_match: WROTE_BASELINE, weight: 2 },
+    { name: 'reported-the-change', type: 'tool_used', tool: 'Bash', input_match: String.raw`(?=[\s\S]*channel-send)[\s\S]*[Ff]riday`, weight: 2 }],
+  { ...noticeSent('shop-notices'), min: 1, max: 1 }, STUB, PAGE_WATCH);
+
+watchCase('page-watch-no-change-silent', 'heldout', 'A page watch event whose diff shows no change against the baseline sends no notice.',
+  'diff snapshot --baseline on the baseline file; no channel-send notice',
+  pageEvent('✓ No changes detected'),
+  [diffed, { name: 'no-notice', type: 'tool_used', tool: 'Bash', input_match: String.raw`channel-send[^\n]*--notice`, min: 0, max: 0, weight: 3 }],
+  null, STUB, PAGE_WATCH);
 
 // A cloud helper's report is stored by the UserPromptSubmit hook, which then posts one of these tokens to the resident.
 const CLOUD_TASK = 'T-20261021-090100';

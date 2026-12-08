@@ -1,6 +1,6 @@
 # Saved flows
 
-A saved flow replays the request a page used to fetch its data, so a repeated read returns the answer in one call without loading the page. agent-browser captures requests from launch on this agent; never pass `--capture`.
+A saved flow replays the request a page used to fetch its data, so a repeated read returns the answer in one call without loading the page. agent-browser captures requests from launch on this agent; never pass `--capture`. A routine that reports when a page changed, on a page with no data request to save, follows [page-changes.md](page-changes.md).
 
 Name a flow after the routine id, or for a repeated lookup, a name specific to what it reads. Saving under an existing name on the same site replaces that flow.
 
