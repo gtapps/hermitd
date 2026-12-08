@@ -20,7 +20,7 @@ The agent has its **own browser ([agent-browser](https://github.com/vercel-labs/
 
 Give it ongoing responsibilities: maintain research, monitor systems, run routines, and follow up on unfinished work. Between requests, it checks those responsibilities, carries progress across sessions, and reaches you when something needs attention.
 
-Run it on your **Claude subscription** and extend it with your own MCP servers, skills, and plugins.
+Run it on your **Claude subscription** and make it yours: change its prompt, skills, plugins, hooks, MCP servers, and container.
 
 **It's Claude Code.** hermitd is a plugin for Claude Code, no new harness, no wrapper around Claude Code. You get all of Claude Code.
 
