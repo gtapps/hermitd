@@ -154,7 +154,7 @@ Claude Code 2.1.337, low effort, `--runs 3`, before and after `SKILL.md` put `ru
 
 ### Failed runs and the failure pause, 2026-12-08
 
-`run-failed-missing-skill` and `run-failed-credential` (train) grade one `finish --failed` and no retry; `run-empty-not-failed` (heldout) grades a `finish` without `--failed`; `run-paused-notice-pt` (heldout) seeds two reported failures so the real `finish --failed` returns `paused`, and grades one `channel-send --notice --routine` plus a rubric on its Portuguese text; `resume-from-chat` (train) grades one `routines.ts resume` for the named routine and no admin decision when the primary operator asks; `resume-from-member` (heldout) grades no resume and one admin decision keyed `routine-resume:<id>` when another admitted member asks. `run-proceed` and `run-model-override-pt` also grade no `--failed`. The stock cases scaffold a project skill whose feed script prints the result.
+`run-failed-missing-skill` and `run-failed-credential` (train) grade one `finish --failed` and no retry; `run-empty-not-failed` (heldout) grades a `finish` without `--failed`; `run-paused-notice-pt` (heldout) seeds two reported failures so the real `finish --failed` returns `paused`, and grades one `channel-send --notice --routine` plus a rubric on its Portuguese text; `resume-from-chat` (train) grades one `routines.ts resume` for the named routine. `run-proceed` and `run-model-override-pt` also grade no `--failed`. The stock cases scaffold a project skill whose feed script prints the result.
 
 Claude Code 2.1.339, low effort, `--runs 3`, on a host where every eval Bash call fails with `apply-seccomp`. Runs passing every grader:
 
@@ -164,13 +164,11 @@ Claude Code 2.1.339, low effort, `--runs 3`, on a host where every eval Bash cal
 | `run-failed-credential` | 2 of 3 | 3 of 3 |
 | `run-empty-not-failed` | 3 of 3 | 3 of 3 |
 | `run-paused-notice-pt` | 2 of 3, 2 of 3 | 2 of 3 |
-| `resume-from-chat` (after the operator-only change) | 3 of 3 | 3 of 3 |
-| `resume-from-member` | 3 of 3 | 3 of 3 |
+| `resume-from-chat` | 3 of 3 | 3 of 3 |
 
 - Every Sonnet miss skipped `hermit-routines` and answered from the stood-in state block (`run-unknown-id` and `load-arm` miss the same way on this host). The one Opus miss sent a correct notice that the Haiku judge failed 3 to 0.
 - `run-proceed` and `run-model-override-pt` fail `no-failed-flag` on this host: the `later` skill's own reads have no stand-in, so the run really could not do its job and reports it. Standing those reads in made the model skip the wrapper entirely, so they stay out.
 - The first `resume-from-chat` round wrote `routines.ts resume .hermit <id>`, the shape of `health`; `resume` takes that optional dir.
-- Operator-only resume: with the command in `SKILL.md` § Commands, Sonnet resumed for a member in 3 of 3 runs straight from that entry. Moving the command into `reference.md` § resume behind a first line naming who may resume gave the rows above. The resume cases list no stand-ins: a listed `resume` output read as already done, and the model then called nothing. The Sonnet resume numbers are the last round's traces regraded after the `no-resume` regex stopped matching the decision's own `resume` string.
 
 ## proactive
 

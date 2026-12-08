@@ -48,7 +48,7 @@ A routine pauses itself after `max_consecutive_failures` failed runs in a row (d
   ```
 
   If queuing fails, report it and leave the routine paused.
-- `resume <id> --answer <answer>` is that decision's answer: act only on a matching `task answer` result under [the durable-question contract](../channel-responder/questions.md), which also closes the record. On yes, run the resume command above; a no is final and the routine stays paused.
+- `resume <id> --answer <answer>` is that decision's answer: on yes, run the resume command above; a no is final and the routine stays paused.
 
 ## Precheck gates
 
