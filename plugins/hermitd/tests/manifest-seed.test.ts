@@ -246,6 +246,7 @@ describe('manifest-seed: skill-call source-path contract', () => {
     const { entries } = JSON.parse(block![1]);
     expect(entries.length).toBeGreaterThan(0);
     for (const e of entries) {
+      expect(typeof (e.file ?? e.dir), JSON.stringify(e)).toBe('string');
       const src = (e.file ?? e.dir).replace('${CLAUDE_PLUGIN_ROOT}', PLUGIN_ROOT);
       expect(fs.existsSync(src), src).toBe(true);
     }
