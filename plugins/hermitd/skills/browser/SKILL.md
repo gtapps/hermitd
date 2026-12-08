@@ -59,7 +59,7 @@ For public, anonymous work use a unique `--session <name>` (letters, numbers, hy
 
 Read upstream command guidance with `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-agent.ts skills get core`; do not guess command syntax. Substitute `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-agent.ts` for every `agent-browser` executable in upstream’s `skills get core` text, including command examples; its flags still pass through this wrapper.
 
-In a routine, or a lookup the person says will come back, follow [flows.md](flows.md).
+In a routine, or a lookup the person says will come back, follow [flows.md](flows.md). To tell someone when a page changes, follow [page-changes.md](page-changes.md).
 
 When the operator asks for a recording of a task in the agent's browser, or to see how one went, follow [recording.md](recording.md). While a recording runs, stop it before any sign-in, Take over link or `browser-store-copied` step.
 
