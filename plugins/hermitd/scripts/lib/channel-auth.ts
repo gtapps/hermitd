@@ -106,16 +106,6 @@ export const atLeast = (role: SenderRole, min: SenderRole): boolean => RANK[role
 export const controlRefusal = (command: string): string =>
   `[control] !${command.replace(/^\//, '')} refused: only an operator controls the agent. Tell the sender in one line.\n`;
 
-/** Is `key` (`<channel>:<chat_id>`) the home or maintainer chat of its channel, where the operator talks? A members-only channel has none. */
-export function isOperatorChat(config: Json, key: string): boolean {
-  const at = key.indexOf(':');
-  const ch = config?.channels?.[key.slice(0, at)];
-  if (ch?.members_only === true) return false;
-  const chatId = key.slice(at + 1);
-  return [ch?.default_chat_id, ch?.maintainer_channel_id]
-    .some(id => id != null && String(id) === chatId);
-}
-
 export function senderRole(config: Json, source: string, userId: string | null, chatId: string | null): SenderRole {
   const ch = channelEntry(config, source);
   const allowed = Array.isArray(ch?.allowed_users) ? ch.allowed_users : null;
