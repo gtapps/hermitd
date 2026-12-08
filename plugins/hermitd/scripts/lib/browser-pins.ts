@@ -9,11 +9,11 @@ export const BROWSER_PINS = {
       'darwin-x64': 'sha512-ILY9co+hxsupMFvKsh+qi3+5I2QiDM44eEgf/3S8scKpP4rVX/vXEk6gScJQ9fw4qQyg37A58JLqbVSZbKUsbw==',
       'darwin-arm64': 'sha512-5oXJso0waXDJ4JhRlf0HMFWPfzCVGCDsAmQKrN05cDluqCCUj55ImWK0XEtiFkjwdJDpHJIJV3f6OOJD+K85Bg==',
     } },
-  chrome: { version: '158.0.8127.88', checksums: {
-    linux64: '59e3b43f8b3aaa292238fbdcfb36a93127debd53e212510dcdc2cc8812b4b57e',
-    'linux-arm64': '91669b5de79af808d498037dd974e4b09461776a1b5240b3bb656abd17e5d3ab',
-    'mac-arm64': '6caf16b007aafaf6d4a4db252262be8ebbf0d91a2af005257e388996dbe463d6',
-    'mac-x64': '4529a2bdbea10cf69f79b8b0ff43a5a23e8dc8b033da85cbe873afb81855579a',
+  chrome: { version: '158.0.8127.107', checksums: {
+    linux64: '6cd5523dce2a8fe69e1578f36602afcee2ddda3d89ca8030abe25d60929353f7',
+    'linux-arm64': '18368baabebfa6cef247752a0c2778f431ed03c3940f64befea8b8fe2cee6d10',
+    'mac-arm64': 'e4d6b2ed13ff288fc7500bb6e7398a20c173e74457f8514c0fb930811952f300',
+    'mac-x64': '49db2fdd120d18f9ca856ddffd1c99e4308ae839e52898c44e1652b0b65a686e',
   } },
   novnc: { version: '1.7.0', url: 'https://registry.npmjs.org/@novnc/novnc/-/novnc-1.7.0.tgz', checksum: '32689f18d6abe96bc6530828a6bd0b9ae33bda07c083a6575ed255b5a8f2e903' },
 } as const;

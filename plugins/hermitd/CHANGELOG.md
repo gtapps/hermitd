@@ -7,6 +7,7 @@
 - The agent's browser allows `--cdp`, `--auto-connect`, `--provider`, `--restore`, `--state`, `connect`, `state load`, `--extension`, `--init-script`, `--enable`, `--allow-file-access`, `--ignore-https-errors` and `--ca-cert` on commands only when their `browser.unsafe` token is listed; `cdp`, `autoConnect`, `provider`, `restore` and `state` are new tokens that also unlock those `browser.options` keys
 - `skills`, `session id` and `session list` in the agent's browser need no claim or session slot; `doctor` needs a named session and `doctor --fix` is refused
 - Browser skill hand-back checks use upstream's own page checks, anonymous sessions are named per task, and saved flows are found by site and return only the fields a routine reads
+- The agent's browser uses Chrome for Testing 158.0.8127.107 instead of 158.0.8127.88; Docker agents get it on the next image rebuild
 ### Fixed
 
 - Host `hermitd` commands no longer print Bun's "ignores these settings in its environment" warning.
