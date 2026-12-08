@@ -4,6 +4,7 @@
 
 ### Added
 
+- `/hermitd:hermit-audit` reports saved browser flows that fail, with failed runs by cause and the last good run
 - `hermitd credproxy local <host> <port>` serves a mapped credential proxy host on a loopback port, so a remote MCP server pointed at it gets the mapped header without its token in the container (Docker)
 
 ### Changed

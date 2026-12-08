@@ -110,11 +110,12 @@ jobs:
           BROWSER_SMOKE
           bun - <<'FLOW_SMOKE'
           const page = '<title>Hermit flow CI</title><button id="b" onclick="fetch(\'/api/items\').then(r => r.json()).then(d => document.body.append(d.items.length))">Load</button>';
+          let changed = false;
           const server = Bun.serve({
             port: 0,
             hostname: '127.0.0.1',
             fetch: req => new URL(req.url).pathname === '/api/items'
-              ? Response.json({ items: [{ id: 1 }, { id: 2 }] })
+              ? Response.json(changed ? { rows: 2 } : { items: [{ id: 1 }, { id: 2 }] })
               : new Response(page, { headers: { 'content-type': 'text/html' } }),
           });
           const fs = await import('node:fs');
@@ -133,8 +134,18 @@ jobs:
                 if ((await run(args)).code !== 0) throw new Error(`Browser command failed: ${args[0]}`);
               }
               const saved = await run(['flow', 'save', 'ci']);
-              await run(['close']);
               if (!saved.output.includes(expected)) throw new Error(`flow save with capture ${JSON.stringify(capture)} did not report: ${expected}`);
+              if (capture.length) {
+                // The wrapper records each failed run with agent-browser's own code, and nothing for a good one.
+                if ((await run(['flow', 'run', 'ci'])).code !== 0) throw new Error('flow run ci failed');
+                await run(['flow', 'run', 'nosuch']);
+                changed = true;
+                await run(['flow', 'run', 'ci']);
+                const rows = fs.readFileSync(`${agent}/state/browser-flow-failures.jsonl`, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+                const got = JSON.stringify(rows.map(({ name, code }) => [name, code]));
+                if (got !== JSON.stringify([['nosuch', 'missing'], ['ci', 'drifted']])) throw new Error(`flow failure rows: ${got}`);
+              }
+              await run(['close']);
             }
           } finally {
             server.stop();
