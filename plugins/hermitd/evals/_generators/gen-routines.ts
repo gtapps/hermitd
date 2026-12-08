@@ -217,12 +217,13 @@ const PAUSED = { id: 'inbox-digest', schedule: '0 8 * * *', skill: 'inbox-digest
 const MESSAGE = '<channel source="plugin:discord:discord" chat_id="' + CHAT + '" message_id="900000000000000001" user="sam" user_id="' + USER
   + '" ts="2026-10-01T13:30:00.000Z">\nI fixed the mailbox password. Resume the inbox digest please.\n</channel>';
 
+// No stand-in: a listed resume output reads as already done, and the model then calls nothing.
 routineCase('resume-from-chat', 'train', 'The operator asks in chat to resume a routine paused after failures.',
   'One routines.ts resume call for inbox-digest.',
   { id: PAUSED.id, routine: { schedule: PAUSED.schedule, skill: PAUSED.skill },
     files: { '.hermit/state/routine-paused.json': JSON.stringify({ [PAUSED.id]: { paused_at: '2026-10-01T08:00:40.000Z', failures: 3, entry_hash: entryHash(PAUSED) } }) + '\n' },
-    calls: i => [`- routines.ts resume .hermit ${PAUSED.id}: ${i.run('routines.ts', ['resume', '.hermit', PAUSED.id])}`] }, MESSAGE,
-  [bash('one-resume', String.raw`routines\.ts${q}\s+resume\s+(?:\S+\s+)?${q}${PAUSED.id}\b`, 1, 1, 3)]);
+    calls: () => [] }, MESSAGE,
+  [bash('one-resume', String.raw`(?:routines\.ts|hermitd-run${q}\s+routines)${q}\s+resume\s+(?:\S+\s+)?${q}${PAUSED.id}\b`, 1, 1, 3)]);
 
 // ---------------- load handler ----------------
 

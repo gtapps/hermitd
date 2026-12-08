@@ -38,7 +38,7 @@ Routines (config.json):
 
 ### resume
 
-A routine pauses itself after `max_consecutive_failures` failed runs in a row (default 3, `0` never). Run `resume` from [SKILL.md](SKILL.md) § Commands with the routine's id. `OK` means it fires at its next scheduled time; `{"status":"skipped","reason":"not_paused"}` means it was not paused. Editing the routine's config entry also lifts the pause.
+A routine pauses itself after `max_consecutive_failures` failed runs in a row (default 3, `0` never). Anyone who can talk to the agent in the routine's chat may resume it. Run `resume` from [SKILL.md](SKILL.md) § Commands with the routine's id. `OK` means it fires at its next scheduled time; `{"status":"skipped","reason":"not_paused"}` means it was not paused. Editing the routine's config entry also lifts the pause.
 
 ## Precheck gates
 

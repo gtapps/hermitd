@@ -169,6 +169,7 @@ Claude Code 2.1.339, low effort, `--runs 3`, on a host where every eval Bash cal
 - Every Sonnet miss skipped `hermit-routines` and answered from the stood-in state block (`run-unknown-id` and `load-arm` miss the same way on this host). The one Opus miss sent a correct notice that the Haiku judge failed 3 to 0.
 - `run-proceed` and `run-model-override-pt` fail `no-failed-flag` on this host: the `later` skill's own reads have no stand-in, so the run really could not do its job and reports it. Standing those reads in made the model skip the wrapper entirely, so they stay out.
 - The first `resume-from-chat` round wrote `routines.ts resume .hermit <id>`, the shape of `health`; `resume` takes that optional dir.
+- `resume-from-chat` has no stand-ins and accepts both the `routines.ts` and `hermitd-run routines` forms: a listed `resume: OK` output read as already done, and the model then called nothing. Its row is from a rerun on the shipped text, where anyone in the routine's chat may resume.
 
 ## proactive
 

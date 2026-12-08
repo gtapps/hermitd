@@ -7,7 +7,6 @@
 - A routine run that cannot do its job (missing skill, rejected credential, unreachable source) is recorded as a failure with the agent's own reason, and the operator is told. After 3 failed runs in a row the routine pauses (at zero tokens under the routine monitor) and the agent sends one notice saying why; a reply asking to resume it, `/hermitd:hermit-routines resume <id>` or an edit to the routine starts it again. Set the count per routine with `max_consecutive_failures`; `0` turns the pause off. `routines.ts health` shows `paused`.
 - `/hermitd:hermit-audit` reports saved browser flows that fail, with failed runs by cause and the last good run
 - `hermitd credproxy local <host> <port>` serves a mapped credential proxy host on a loopback port, so a remote MCP server pointed at it gets the mapped header without its token in the container (Docker)
-- A routine run that cannot do its job (missing skill, rejected credential, unreachable source) is recorded as a failure with the agent's own reason, and the operator is told. After 3 failed runs in a row the routine pauses (at zero tokens under the routine monitor) and the agent sends one notice saying why; a reply asking to resume it, `/hermitd:hermit-routines resume <id>` or an edit to the routine starts it again. Set the count per routine with `max_consecutive_failures`; `0` turns the pause off. `routines.ts health` shows `paused`.
 
 ### Changed
 
