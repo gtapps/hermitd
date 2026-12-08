@@ -10,9 +10,9 @@
 
 # Always-on Claude Code agent, local, fully customizable.
 
-Run it on your own machine, for **you** or **your team**.
+Run it on your own machine and your **Claude subscription**, for **you** or **your team**.
 
-**Multi-project orchestration**: The agent can start and orchestrate sessions from any projects it can reach. Take over the same session in the Claude app or the CLI. Tasks, saved watches, and pending decisions survive a restart.
+**Multi-project orchestration**: The agent can start and orchestrate sessions in any project it can reach. Take over the same session in the Claude app or the CLI. Tasks, saved watches, and pending decisions survive a restart.
 
 Connect **Discord, Telegram, iMessage, or a custom Claude Code [channel](https://code.claude.com/docs/en/channels)**. Use the Claude app via [Remote Control](https://code.claude.com/docs/en/remote-control), or your terminal.
 
@@ -20,7 +20,7 @@ The agent has its **own browser ([agent-browser](https://github.com/vercel-labs/
 
 Give it ongoing responsibilities: maintain research, monitor systems, run routines, and follow up on unfinished work. Between requests, it checks those responsibilities, carries progress across sessions, and reaches you when something needs attention.
 
-Run it on your **Claude subscription** and make it yours: change its prompt and container, and add your own skills, plugins, hooks, and MCP servers.
+Make it yours: change its prompt and container, and add your own skills, plugins, hooks, and MCP servers.
 
 **It's Claude Code.** hermitd is a plugin for Claude Code, no new harness, no wrapper around Claude Code. You get all of Claude Code.
 
@@ -30,11 +30,11 @@ https://github.com/user-attachments/assets/84012a4d-4ca1-475e-b82d-1db45634a5e3
 
 | Option | Why hermitd |
 |--------|-------------|
-| [Hermes Agent](https://github.com/NousResearch/hermes-agent), [OpenClaw](https://github.com/openclaw/openclaw) | hermitd runs directly inside Claude Code as a plugin, without a wrapper or separate agent loop. You get Claude.ai, Artifacts, the Claude app, [Remote Control](https://code.claude.com/docs/en/remote-control), and the rest of Claude Code, with your tools, permissions, skills, plugins, and MCP. |
+| [Hermes Agent](https://github.com/NousResearch/hermes-agent), [OpenClaw](https://github.com/openclaw/openclaw) | hermitd runs directly inside Claude Code as a plugin, without a wrapper or separate agent loop. You get Claude.ai, Artifacts, the Claude app, [Remote Control](https://code.claude.com/docs/en/remote-control), and the rest of Claude Code, with your tools, permissions, skills, plugins, and MCP, on your **Claude subscription**. |
 | [Claude Projects](https://code.claude.com/docs/en/claude-projects.md) | **Multi-project orchestration**, with your CLIs and tools. Chat through any Claude Code [channel](https://code.claude.com/docs/en/channels). **Significantly cheaper** on routines: [Monitor](https://code.claude.com/docs/en/tools-reference#monitor-tool) and a [precheck](plugins/hermitd/docs/routine-authoring.md) can skip a run without model tokens. |
-| [Claude Tag](https://claude.com/docs/claude-tag/concepts/how-it-works) | Use any **Claude Code channels: Discord, Telegram, iMessage, or a custom channel**, and continue the same session in the Claude app or terminal. |
+| [Claude Tag](https://claude.com/docs/claude-tag/concepts/how-it-works) | It runs locally, **fully customizable**. Use any **Claude Code channel: Discord, Telegram, iMessage, or a custom channel**, and continue the same session in the Claude app or terminal. |
 | [Claude Duet](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet), [ChatGPT Dots](https://learn.chatgpt.com/docs/dots), [Grok Bot](https://docs.x.ai/grok-bot/overview) | It runs locally, **fully customizable**. Routines can be **significantly cheaper**. |
-| [Self-hosted Claude Managed Agents](https://claude.com/resources/articles/self-hosted-claude-managed-agents) | hermitd runs on **your Claude subscription** rather than API usage, which can be 10x cheaper. |
+| [Self-hosted Claude Managed Agents](https://claude.com/resources/articles/self-hosted-claude-managed-agents) | hermitd runs on **your Claude subscription**, so its work draws on your plan instead of per-token API billing. An [API key](plugins/hermitd/docs/faq.md#can-i-use-an-api-key-instead-of-a-subscription) works too. |
 
 <a id="quick-start"></a>
 
