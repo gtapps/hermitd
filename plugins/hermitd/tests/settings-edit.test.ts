@@ -694,6 +694,30 @@ describe('settings-edit append', () => {
     }
   });
 
+  test('--value-stdin takes the value from stdin unchanged', async () => {
+    const dir = freshDir();
+    const file = seedConfig(dir, validConfig());
+    const watch = {
+      id: 'tag', description: 'release tag', class: 'poll', enabled: true,
+      command: `.hermit/bin/hermitd-run watch-poll tag -- "jq -r '.tag' rel.json | grep -v \\"\\$WATCH_LAST_STATE\\""`,
+    };
+    const result = await runScript('settings-edit.ts', {
+      args: [file, 'append', 'monitors', '--value-stdin'], stdin: `${JSON.stringify(watch)}\n`,
+    });
+    expect(result.exitCode).toBe(0);
+    expect(readConfig(file).monitors).toEqual([watch]);
+  });
+
+  test('--value-stdin with nothing on stdin is a usage error and writes nothing', async () => {
+    const dir = freshDir();
+    const file = seedConfig(dir, validConfig());
+    const before = fs.readFileSync(file, 'utf8');
+    const result = await runScript('settings-edit.ts', { args: [file, 'append', 'monitors', '--value-stdin'], stdin: '' });
+    expect(result.exitCode).toBe(1);
+    expect(JSON.parse(result.stdout)).toEqual({ error: 'usage' });
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+  });
+
   test('duplicate id refuses the write without changing the file or audit ledger', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, validConfig({ routines: [routine('first')] }));

@@ -120,6 +120,8 @@ describe('settings-gate ask list', () => {
       ['set shutdown_skill /x:stop', 'Hermit setting: shutdown_skill=/x:stop'],
       ['set backup.enabled true', 'Hermit setting: backup.enabled=true'],
       ['set voice.prose \'"be brief"\'', 'Hermit setting: voice.prose="be brief"'],
+      ['set env --value-stdin <<\'V\'\n{"A":"x"}\nV', 'Hermit setting: env.A=[set]'],
+      ['set channels.discord.allowed_users --value-stdin <<\'V\'\n["u"]\nV', 'Hermit setting: channels.discord.allowed_users=["u"]'],
     ];
     for (const [rest, reason] of cases) {
       const r = await runGate(payload({ dir, tool: 'Bash', input: { command: cmd(rest) } }), dir);
@@ -857,6 +859,14 @@ describe('routine chat binding', () => {
     }
   });
 
+  test('a value on stdin asks wherever a written value would be judged', async () => {
+    const runner = '.hermit/bin/hermitd-run settings-edit .hermit/config.json';
+    for (const rest of ['append routines', 'set routines.0', 'set channels.slack', 'set docker.packages']) {
+      const command = `${runner} ${rest} --value-stdin <<'V'\n${JSON.stringify(rest.includes('routines') ? { id: 'r', schedule: '0 9 * * *', skill: 'x' } : {})}\nV`;
+      expect(asked(await runFrom('555', '', command))).toBe(true);
+    }
+  });
+
   test('a new routine bound to the asking chat applies without a prompt', async () => {
     expect(asked(await runFrom('555', added('discord:555')))).toBe(false);
   });
@@ -923,6 +933,9 @@ describe('watch mutations', () => {
   const entries = [watch('home'), watch('group', { chat: 'discord:555' }),
     watch('staged', { chat: 'discord:555', enabled: false })];
   const append = (entry: unknown) => `append monitors '${JSON.stringify(entry)}'`;
+  const stdinAppend = (entry: unknown, after = '') =>
+    `append monitors --value-stdin <<'ENTRY'\n${JSON.stringify(entry)}\nENTRY${after}`;
+  const quoted = watch('new', { command: `.hermit/bin/hermitd-run watch-poll new --every 5m -- "jq -r '.tag' rel.json"` });
 
   async function decision(rest: string, mode: string, chat: string | null, sender = 'primary', missing = false, runner = '.hermit/bin/hermitd-run settings-edit') {
     const dir = fixture({
@@ -954,6 +967,15 @@ describe('watch mutations', () => {
     ['non-shape', append(watch('new', { command: 'echo ready' })), '100', 'primary', true],
     ['mismatched id', append(watch('new', { command: '.hermit/bin/hermitd-run watch-poll other -- echo ready' })), '100', 'primary', true],
     ['duplicate id', append(watch('home')), '100', 'primary', true],
+    ['stdin primary add', stdinAppend(watch('new')), '100', 'primary', false],
+    ['stdin check with single quotes', stdinAppend(quoted), '100', 'primary', false],
+    ['stdin member staged add', stdinAppend(watch('new', { enabled: false, chat: 'discord:555' })), '555', 'member', false],
+    ['stdin unquoted tag', `append monitors --value-stdin <<ENTRY\n${JSON.stringify(watch('new'))}\nENTRY`, '100', 'primary', true],
+    ['stdin text after the heredoc', stdinAppend(watch('new'), '\necho ok'), '100', 'primary', true],
+    ['stdin body holds its terminator', `append monitors --value-stdin <<'ENTRY'\n${JSON.stringify(watch('new'))}\nENTRY\necho ok\nENTRY`, '100', 'primary', true],
+    ['stdin from a file', 'append monitors --value-stdin < entry.json', '100', 'primary', true],
+    ['stdin non-shape', stdinAppend(watch('new', { command: 'echo ready' })), '100', 'primary', true],
+    ['spliced single quote', append(quoted).replace(/'\.tag'/, `'\\''.tag'\\''`), '100', 'primary', true],
     ['expanded value', 'append monitors "$ENTRY"', '100', 'primary', true],
     ['expanded index', 'set monitors.$N.enabled false', '555', 'member', true],
     ['another chat', 'unset monitors.1', '999', 'primary', true],
