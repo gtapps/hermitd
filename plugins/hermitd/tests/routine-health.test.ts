@@ -374,7 +374,7 @@ describe('buildRoutineHealth — cost join', () => {
   }));
 });
 
-describe('buildRoutineHealth — failure pause', () => {
+describe('buildRoutineHealth: failure pause', () => {
   const routine = { id: 'digest', skill: 'x', schedule: '0 9 * * *', enabled: true };
 
   test('a paused routine is listed with its pause, even with no event in the window', withDir((dir) => {

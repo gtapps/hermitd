@@ -87,14 +87,26 @@ switch (verb) {
   case 'resume': {
     const { hermitDir } = await import('./lib/cc-compat');
     const { emit, emitJson } = await import('./lib/cli');
-    const { clearPause } = await import('./lib/routines/failure-pause');
+    const { clearPause, readPauses } = await import('./lib/routines/failure-pause');
     const path = await import('node:path');
     const { logRoutineEvent } = await import('./lib/routines/event');
     if (rest.length < 1 || rest.length > 2) exitError();
     const id = rest[rest.length - 1];
-    const dir = rest.length === 2 && path.isAbsolute(rest[0]) ? rest[0] : hermitDir();
-    if (!clearPause(dir, id)) emitJson({ status: 'skipped', reason: 'not_paused' });
+    let dir: string;
+    try {
+      dir = rest.length === 2 && path.isAbsolute(rest[0]) ? rest[0] : hermitDir();
+    } catch {
+      exitError('no_hermit_dir');
+    }
+    if (!Object.hasOwn(readPauses(dir), id)) emitJson({ status: 'skipped', reason: 'not_paused' });
+    // The streak reset lands before the pause lifts: a failed clear can be retried,
+    // while a lifted pause with its old streak would re-pause on the next failure.
     if (logRoutineEvent(id, 'resumed', dir)) exitError('append_failed');
+    try {
+      clearPause(dir, id);
+    } catch {
+      exitError('write_failed');
+    }
     emit('OK');
     break;
   }

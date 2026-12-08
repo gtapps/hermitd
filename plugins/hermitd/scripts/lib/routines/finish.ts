@@ -1,4 +1,4 @@
-// `routines.ts finish <routine-id> [delivery] [--failed] [--outcome-stdin]` — the single
+// `routines.ts finish <routine-id> [delivery] [--failed] [--outcome-stdin]`: the single
 // owner of a routine fire's terminal ledger row. Called unconditionally after the
 // skill is invoked, replacing the old `log-event <id> fired`.
 //
@@ -70,7 +70,7 @@ function report(outcome: string, detail?: string, extra: Json = {}): never {
 /** The routine's config entry (null when absent), or undefined when config is unreadable. */
 function routineEntry(hermit: string, id: string): Json | null | undefined {
   // Raw, not settled: "config unreadable" must stay distinct from "routine
-  // declares no contract" — see the caller's comment.
+  // declares no contract" (see the caller's comment).
   const config: Json = readConfigRaw(hermit);
   if (!config || !Array.isArray(config.routines)) return undefined;
   return config.routines.find((r: Json) => r && r.id === id) ?? null;

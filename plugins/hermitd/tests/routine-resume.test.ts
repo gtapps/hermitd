@@ -1,4 +1,4 @@
-// Contract tests for `routines.ts resume` — lifts a routine's failure pause and
+// Contract tests for `routines.ts resume`: lifts a routine's failure pause and
 // resets its streak. Exercised as a subprocess, like tests/routine-finish.test.ts.
 //
 // Usage: bun test tests/routine-resume.test.ts   (from the plugin root)
