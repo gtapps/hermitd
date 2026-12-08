@@ -850,6 +850,23 @@ describe('routine chat binding', () => {
     }
   });
 
+  test('routines resume passes for the terminal or a primary sender and asks for a member', async () => {
+    for (const resume of ['.hermit/bin/hermitd-run routines resume .hermit digest', 'bun /p/scripts/routines.ts resume digest']) {
+      const dir = fixture({ routines: ROUTINES });
+      const typed = path.join(dir, 'typed.jsonl');
+      fs.writeFileSync(typed, JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { content: 'resume the digest' } }) + '\n');
+      const base = JSON.parse(payload({ dir, tool: 'Bash', input: { command: resume } }));
+      expect(asked(await runGate(JSON.stringify({ ...base, transcript_path: typed }), dir))).toBe(false);
+      expect(asked(await runFrom(null, '', resume))).toBe(true);
+      expect(asked(await runFrom('100', '', resume, 'u1'))).toBe(false);
+      expect(asked(await runFrom('100', '', resume, 'u2'))).toBe(true);
+    }
+    const dir = fixture({ routines: ROUTINES });
+    const base = JSON.parse(payload({ dir, tool: 'Bash', input: { command: '.hermit/bin/hermitd-run routines resume .hermit digest' } }));
+    expect(asked(await runGate(JSON.stringify({ ...base, transcript_path: path.join(dir, 'missing.jsonl') }), dir))).toBe(true);
+    expect(asked(await runFrom('100', '', '.hermit/bin/hermitd-run routines health .hermit', 'u2'))).toBe(false);
+  });
+
   test('append monitors asks in both invocation forms', async () => {
     const entry = `'${JSON.stringify({ id: 'new', command: 'echo hello' })}'`;
     for (const runner of ['bun /p/scripts/settings-edit.ts', '.hermit/bin/hermitd-run settings-edit']) {

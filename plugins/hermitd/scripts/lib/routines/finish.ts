@@ -28,7 +28,8 @@
 //   {"status":"failed","reason":"verification_error","detail":"<detail>"}
 //   {"status":"failed","reason":"reported","detail":"<outcome line>"}
 // A failure also carries "failures":<streak>, and "paused":true on the run that
-// crosses the threshold. A replayed fire keeps the bare shape.
+// crosses the threshold, plus "resume_by":"admin" when the routine's owning chat
+// is not an operator chat. A replayed fire keeps the bare shape.
 //
 // The failure reason is encoded in the event string (failed-artifact-missing, …)
 // rather than a separate column: routine-metrics.jsonl rows keep four keys plus
@@ -51,6 +52,7 @@ import { clip, safeForLLM } from '../sanitize';
 import { readRunRecord, markOutcome, statIdentity, identityChanged } from './run-record';
 import { failureStreak } from './history';
 import { clearPause, maxConsecutiveFailures, pauseFor, readPauses, setPause } from './failure-pause';
+import { isOperatorChat } from '../channel-auth';
 
 type Json = any;
 
@@ -137,7 +139,10 @@ export function run(args: string[], outcome = ''): void {
         paused = true;
       } catch { /* an unwritable pause file leaves the routine running */ }
     }
-    return report(outcome, detail, paused ? { failures, paused } : { failures });
+    // A routine owned by a member's chat sends its notice there, where a reply only asks an admin.
+    const resumeBy = paused && typeof entry.chat === 'string' && !isOperatorChat(readConfigRaw(hermit), entry.chat)
+      ? { resume_by: 'admin' } : {};
+    return report(outcome, detail, paused ? { failures, paused, ...resumeBy } : { failures });
   };
 
   const fired = (detail?: string): never => {

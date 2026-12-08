@@ -413,6 +413,19 @@ describe('routines.ts finish --failed and the failure pause', () => {
     expect(events(dir, 'dig').filter(e => e === 'failed-reported')).toHaveLength(3);
   }));
 
+  test('the pausing verdict names an admin resume only for a routine owned by a member chat', withDir(async (dir) => {
+    const pauseWith = async (chat?: string) => {
+      const id = `r${chat ?? 'none'}`.replace(/\W/g, '');
+      fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ timezone: 'UTC',
+        channels: { discord: { enabled: true, default_chat_id: '100', allowed_users: ['u1', 'u2'] } },
+        routines: [{ id, schedule: '0 9 * * *', skill: 'x', enabled: true, max_consecutive_failures: 1, ...(chat ? { chat } : {}) }] }));
+      return failRun(dir, id);
+    };
+    expect(await pauseWith('discord:555')).toMatchObject({ paused: true, resume_by: 'admin' });
+    expect((await pauseWith('discord:100')).resume_by).toBeUndefined();
+    expect((await pauseWith()).resume_by).toBeUndefined();
+  }));
+
   test('a repeated no-record contract failure adds one row and counts once', withDir(async (dir) => {
     writeConfig(dir, [{ id: 'cal', schedule: '0 6 * * *', skill: 'x', enabled: true, expect_artifact: 'raw/s-{date}.md' }]);
     await finish(dir, 'cal');

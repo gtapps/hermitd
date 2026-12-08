@@ -25,7 +25,7 @@ import { byArg } from './lib/settings/registry';
 import { askPathRegex } from './lib/settings/protected-paths';
 import { runHook } from './lib/hook-input';
 import { isSecretPath } from './lib/config-audit';
-import { senderRole, atLeast } from './lib/channel-auth';
+import { senderRole, atLeast, isOperatorChat } from './lib/channel-auth';
 import { conversationKey } from './lib/conversation-key';
 import { parseChannelEnvelope } from './lib/channel-envelope';
 import { hermitDir, readTurn, transcriptPath } from './lib/cc-compat';
@@ -336,12 +336,7 @@ const ROUTINE_PATH = /^routines(?:\.(\d+)(?:\..+)?)?$/;
 
 /** Is `key` the home or maintainer chat of its channel, where the operator talks? */
 function operatorChat(key: string): boolean {
-  const at = key.indexOf(':');
-  const ch = readConfigRaw(hermitDir())?.channels?.[key.slice(0, at)];
-  if (ch?.members_only === true) return false;
-  const chatId = key.slice(at + 1);
-  return [ch?.default_chat_id, ch?.maintainer_channel_id]
-    .some(id => id != null && String(id) === chatId);
+  return isOperatorChat(readConfigRaw(hermitDir()), key);
 }
 
 /**
@@ -1044,6 +1039,16 @@ function main(payload: any): void {
       .test(literalShellText(command).replace(/['"\\]/g, ''))) {
       ask('Restore operator files from the upgrade snapshot');
       return;
+    }
+    // Lifting a failure pause restores what the agent set aside: like a member's watch enable,
+    // only a proven terminal turn or a primary operator's chat turn passes without the native ask.
+    if (/\b(?:hermitd-run\s+routines|bun\s+[^\n]*?\/scripts\/routines\.ts)\s+resume\b/
+      .test(literalShellText(command).replace(/['"\\]/g, ''))) {
+      const value = origin();
+      if (!(value.kind === 'terminal' && value.proven) && !(value.kind === 'channel' && value.primary && value.proven)) {
+        ask('Resume a routine paused after failed runs');
+        return;
+      }
     }
     if (MANAGEMENT_MENTION.test(command)) {
       const managed = MANAGEMENT_RUN.exec(literalShellText(command).replace(/['"\\]/g, ''))?.[1];
