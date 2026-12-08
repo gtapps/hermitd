@@ -102,7 +102,7 @@ Run the guided setup in Claude Code:
 /hermitd:docker-setup
 ```
 
-Builds and starts the container, then walks you through authentication and channel pairing. Requires Docker Compose v2.
+Builds and starts the container, then walks you through authentication and channel pairing. Requires Docker Compose v2.17 or newer.
 
 [Docker setup](docs/always-on.md)
 

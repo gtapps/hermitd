@@ -7,8 +7,12 @@
 - The agent's browser allows `--cdp`, `--auto-connect`, `--provider`, `--restore`, `--state`, `connect`, `state load`, `--extension`, `--init-script`, `--enable`, `--allow-file-access`, `--ignore-https-errors` and `--ca-cert` on commands only when their `browser.unsafe` token is listed; `cdp`, `autoConnect`, `provider`, `restore` and `state` are new tokens that also unlock those `browser.options` keys
 - `skills`, `session id` and `session list` in the agent's browser need no claim or session slot; `doctor` needs a named session and `doctor --fix` is refused
 - Browser skill hand-back checks use upstream's own page checks, anonymous sessions are named per task, and saved flows are found by site and return only the fields a routine reads
+- `hermitd start`, `restart` and `update` wait up to 40 seconds for a Docker agent's session and say when it is still starting; Docker agents need Docker Compose v2.17 or newer
+- Guided Docker setup starts the container with `hermitd start --build`
 ### Fixed
 
+- `hermitd restart` and `hermitd update` report a Docker agent whose container fails at startup instead of reporting success
+- Commands that need a running Docker agent point to `hermitd doctor` when its container is crash-looping
 - Host `hermitd` commands no longer print Bun's "ignores these settings in its environment" warning.
 
 ## [1.4.54] - 2026-12-07

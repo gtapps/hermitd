@@ -127,10 +127,10 @@ function dockerInstalledRows(project: string): PluginRow[] {
   ], project);
   const ids = listing.stdout.trim().split(/\s+/).filter(Boolean);
   if (listing.status !== 0 || ids.length !== 1 || !/^[0-9a-f]{12,64}$/.test(ids[0])) {
-    throw new Error('The project needs one running Docker agent to plan the update.');
+    throw new Error('The project needs one running Docker agent to plan the update. Run: hermitd doctor');
   }
   const result = inspect('docker', ['exec', '--workdir', project, ids[0], 'claude', 'plugin', 'list', '--json'], project);
-  if (result.status !== 0) throw new Error('Could not read the Docker agent’s installed plugins.');
+  if (result.status !== 0) throw new Error('Could not read the Docker agent’s installed plugins. Run: hermitd doctor');
   const list: unknown = JSON.parse(result.stdout);
   if (!Array.isArray(list)) throw new Error('Invalid Docker agent plugin list.');
   return classifyPlugins(list, project, true).update;

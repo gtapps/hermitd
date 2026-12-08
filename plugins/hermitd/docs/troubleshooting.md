@@ -169,7 +169,7 @@ Common causes:
 
 ## Docker Container Keeps Restarting
 
-Run `hermitd doctor` on the host first. It reports the container's status and recent logs and checks the runtimes in its image. If the image is missing its runtime, run `hermitd doctor --fix` in a host terminal to rebuild and start the container. On a fresh install with no credentials yet, `hermitd start` can report the container as up even when its image is broken, because the entrypoint waits for credentials before it first runs bun; after you sign in, `hermitd doctor` catches it.
+`hermitd start`, `restart` and `update` point here when the agent's container fails at startup. Run `hermitd doctor` on the host first. It reports the container's status and recent logs and checks the runtimes in its image. If the image is missing its runtime, run `hermitd doctor --fix` in a host terminal to rebuild and start the container. On a fresh install with no credentials yet, `hermitd start` reports the agent as still starting even when its image is broken, because the entrypoint waits for credentials before it first runs bun; after you sign in, `hermitd doctor` catches it.
 
 For more logs, run:
 

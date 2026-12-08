@@ -127,7 +127,7 @@ describe('static file checks', () => {
 });
 
 describe('hermitd-docker running-container gate', () => {
-  function fixture(mode: 'running' | 'stopped' | 'restarting' | 'failed' | 'invalid' | 'restarted' | 'healthy') {
+  function fixture(mode: 'running' | 'stopped' | 'restarting' | 'failed' | 'invalid' | 'restarted' | 'healthy' | 'starting') {
     const wd = setupWorkdir();
     const proj = wd.dir;
     const binDir = hermit(proj, 'bin');
@@ -162,6 +162,7 @@ if [[ " $* " == *" config -q "* ]] && [ "$DOCKER_STUB_MODE" = "invalid" ]; then
   exit 42
 fi
 if [[ " $* " == *" ps --status running "* ]]; then
+  if [ -n "\${DOCKER_STUB_RUNNING:-}" ]; then printf 'hermit\\n'; exit 0; fi
   case "$DOCKER_STUB_MODE" in
     running) printf 'hermit\n'; exit 0 ;;
     stopped|restarting) printf 'hermit-netguard\n'; exit 0 ;;
@@ -178,16 +179,20 @@ if [[ "$*" == *"ps -a -q hermit"* ]] && [ -n "\${DOCKER_STUB_CID:-}" ]; then pri
 case "$*" in
   *" build "*)
     if [ -n "\${DOCKER_STUB_BUILD_EXIT:-}" ]; then exit "$DOCKER_STUB_BUILD_EXIT"; fi ;;
+  *" --wait --wait-timeout 40"*) exit "\${DOCKER_STUB_GATE_EXIT:-0}" ;;
   *" up -d --no-build"*) printf 'resume=%s\\n' "\${HERMIT_RESUME:-}" >> "$DOCKER_STUB_CALLS" ;;
   *"ps -a -q hermit"*)
-    case "$DOCKER_STUB_MODE" in restarting|restarted|healthy) printf 'agent-cid\\n' ;; esac ;;
+    case "$DOCKER_STUB_MODE" in restarting|restarted|healthy|starting) printf 'agent-cid\\n' ;; esac ;;
   *"logs --no-color --tail 20 hermit"*) printf 'bun: command not found\\n' >&2 ;;
   "inspect --format {{.RestartCount}} agent-cid") printf '3\\n' ;;
   "inspect --format {{.State.Status}} {{.State.ExitCode}} {{.RestartCount}} agent-cid")
+    case "$DOCKER_STUB_MODE" in restarting) printf 'restarting 127 4\\n' ;; esac ;;
+  *"{{.State.Health.Status}}"*" agent-cid")
     case "$DOCKER_STUB_MODE" in
-      restarting) printf 'restarting 127 4\\n' ;;
-      restarted) printf 'running 0 4\\n' ;;
-      healthy) printf 'running 0 3\\n' ;;
+      restarting) printf 'restarting 127 4 starting\\n' ;;
+      restarted) printf 'running 0 4 healthy\\n' ;;
+      healthy) printf 'running 0 3 healthy\\n' ;;
+      starting) printf 'running 0 3 starting\\n' ;;
     esac ;;
   'inspect --format {{.Image}} agent-cid') printf 'sha256:agent\\n' ;;
   'run --rm --name '"hermitd-probe-"*' --pull never --network none --entrypoint sh sha256:agent -c bun --version')
@@ -260,24 +265,88 @@ exit 0
     } finally { f.wd.cleanup(); }
   });
 
-  test.each([
+  const STILL_STARTING = 'the agent has not started yet. Check progress with: hermitd status';
+  const startCases = [
     ['restarting', 1, 'restarting (exit 127, 4 restarts)'],
     ['restarted', 1, 'running (exit 0, 4 restarts)'],
     ['healthy', 0, 'Container is up. To attach'],
-  ] as const)('up checks a %s container before reporting success', async (mode, code, message) => {
+    ['starting', 0, STILL_STARTING],
+  ] as const;
+
+  function expectStartVerdict(r: { exitCode: number; stdout: string; stderr: string }, code: number, message: string) {
+    expect(r.exitCode).toBe(code);
+    if (code === 0) {
+      expect(r.stdout).toContain(message);
+      if (message === STILL_STARTING) expect(r.stdout).not.toContain('Container is up');
+    } else {
+      expect(r.stderr).toContain(`${message}. Run: hermitd doctor`);
+      expect(r.stdout).not.toContain('Container is up');
+    }
+  }
+
+  test.each(startCases)('up checks a %s container before reporting success', async (mode, code, message) => {
     const f = fixture(mode);
     try {
       const r = await runBash(hermit(f.proj, 'bin', 'hermitd-docker'), { args: ['up'], cwd: f.proj, env: f.env });
-      expect(r.exitCode).toBe(code);
-      if (code === 0) {
-        expect(r.stdout).toContain(message);
+      expectStartVerdict(r, code, message);
+      const calls = fs.readFileSync(f.callsFile, 'utf8').split('\n');
+      const baseline = calls.findIndex(line => line === 'inspect --format {{.RestartCount}} agent-cid');
+      const apply = calls.findIndex(line => line.endsWith(' up -d'));
+      const gate = calls.findIndex(line => line.endsWith(' up -d --no-build --no-recreate --wait --wait-timeout 40'));
+      const verdict = calls.findIndex(line => line.includes('{{.State.Health.Status}}'));
+      expect(baseline).toBeGreaterThan(-1);
+      expect(apply).toBeGreaterThan(baseline);
+      expect(gate).toBeGreaterThan(apply);
+      expect(verdict).toBeGreaterThan(gate);
+    } finally { f.wd.cleanup(); }
+  });
+
+  // restart and the update bounce share the start check that `up` covers in full above.
+  const bounceCases = startCases.filter(([mode]) => mode !== 'restarted');
+
+  test.each(bounceCases)('restart checks a %s container before reporting success', async (mode, code, message) => {
+    const f = fixture(mode);
+    try {
+      // restart needs a running agent before it bounces it.
+      const r = await runBash(hermit(f.proj, 'bin', 'hermitd-docker'), { args: ['restart'], cwd: f.proj, env: { ...f.env, DOCKER_STUB_RUNNING: '1' } });
+      expectStartVerdict(r, code, message);
+      expect(r.stdout).not.toContain('Container restarted.');
+    } finally { f.wd.cleanup(); }
+  });
+
+  test.each(bounceCases)('update bounce-up checks a %s container', async (mode, code, message) => {
+    const f = fixture(mode);
+    try {
+      const r = await runBash(hermit(f.proj, 'bin', 'hermitd-docker'), { args: ['update-step', 'bounce-up', '', 'false'], cwd: f.proj, env: f.env });
+      if (mode === 'healthy') {
+        expect(r.exitCode).toBe(0);
+        expect(r.stdout).not.toContain(STILL_STARTING);
       } else {
-        expect(r.stderr).toContain(`${message}. Run: hermitd doctor`);
-        expect(r.stdout).not.toContain('Container is up');
+        expectStartVerdict(r, code, message);
       }
-      const calls = fs.readFileSync(f.callsFile, 'utf8');
-      expect(calls).toContain('inspect --format {{.RestartCount}} agent-cid');
-      expect(calls).toContain('inspect --format {{.State.Status}} {{.State.ExitCode}} {{.RestartCount}} agent-cid');
+      expect(r.stdout).not.toContain('hermitd attach');
+      if (code === 1 && mode === 'restarting') expect(fs.readFileSync(f.callsFile, 'utf8')).toContain('logs --tail=30 hermit');
+    } finally { f.wd.cleanup(); }
+  });
+
+  test.each([
+    ['healthy', '1', 0, 'Container is up. To attach'],
+    ['restarting', '0', 1, 'restarting (exit 127, 4 restarts)'],
+  ] as const)('the start verdict for a %s container ignores the gate exit code %s', async (mode, gateExit, code, message) => {
+    const f = fixture(mode);
+    try {
+      const r = await runBash(hermit(f.proj, 'bin', 'hermitd-docker'), { args: ['up'], cwd: f.proj, env: { ...f.env, DOCKER_STUB_GATE_EXIT: gateExit } });
+      expectStartVerdict(r, code, message);
+    } finally { f.wd.cleanup(); }
+  });
+
+  test('a command that needs the agent points a crash-looping container to doctor', async () => {
+    const f = fixture('restarting');
+    try {
+      const r = await runBash(hermit(f.proj, 'bin', 'hermitd-docker'), { args: ['agents'], cwd: f.proj, env: f.env });
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain('restarting (exit 127, 4 restarts). Run: hermitd doctor');
+      expect(r.stderr).not.toContain('Start it first');
     } finally { f.wd.cleanup(); }
   });
 
@@ -843,7 +912,7 @@ describe('hermitd-docker restart build arguments', () => {
         const calls = fs.readFileSync(callsFile, 'utf8').trim().split('\n');
         expect(calls.some(line => line.includes(' build '))).toBe(true);
         // Compose calls only; the stale-sidecar check is a plain `docker ps`.
-        expect(calls.filter(line => !line.includes('ps -aq')).every(line => line.startsWith(enabled === false ? '0 0 ' : '1 1 '))).toBe(true);
+        expect(calls.filter(line => !line.includes('ps -aq') && !line.includes('inspect --format')).every(line => line.startsWith(enabled === false ? '0 0 ' : '1 1 '))).toBe(true);
       } finally { wd.cleanup(); }
     });
   }
@@ -884,7 +953,7 @@ esac
       expect(fs.readFileSync(path.join(proj, 'Dockerfile.hermit'), 'utf8')).toContain('stale');
     }
   } finally { wd.cleanup(); }
-});
+}, 15000);
 
 test('Docker lifecycle pins approved inputs through build and refuses pending changes without a terminal', async () => {
   const wd = setupWorkdir();
@@ -936,8 +1005,9 @@ else if (text.includes('await-upgrade')) console.log('{"status":"ready"}');
     const calls = () => fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
     expect(await run(['up'])).toMatchObject({ exitCode: 0, stdout: expect.stringContaining('Recorded Docker approval baseline') });
     const set = appliedSet(project, configRoot)!;
-    // Validate, cached netguard build, stale-sidecar checks (a plain `docker ps -aq` per absent sidecar), start.
-    const start = ['config', 'config', 'build', 'config', '-aq', '-aq', 'up', 'ps', 'ps'];
+    // Validate, cached netguard build, baseline container read, stale-sidecar checks (a plain
+    // `docker ps -aq` per absent sidecar), start, then the health gate and the verdict inspect.
+    const start = ['config', 'config', 'build', 'ps', 'config', '-aq', '-aq', 'up', 'ps', 'up', '--format', 'ps'];
     expect(calls().map(row => row.command)).toEqual(start);
     expect(calls().find(row => row.command === 'build').args.slice(-2)).toEqual(['build', 'hermit-netguard']);
     write(log, '');
@@ -1090,7 +1160,7 @@ describe('Docker lifecycle renders the credential proxy from the host-only store
       const lines = p.calls().split('\n');
       const removed = lines.findIndex(line => line === 'rm -f abc123');
       expect(removed).toBeGreaterThan(lines.findIndex(line => line.endsWith(' down')));
-      expect(removed).toBeLessThan(lines.findIndex(line => line.endsWith(' up -d')));
+      expect(removed).toBeLessThan(lines.findIndex(line => line.endsWith(' up -d --no-build')));
       expect(lines.find(line => line.startsWith('ps -aq'))).toContain(`label=com.docker.compose.project.working_dir=${p.proj}`);
       expect(p.calls()).not.toContain('--remove-orphans');
     } finally { p.cleanup(); }

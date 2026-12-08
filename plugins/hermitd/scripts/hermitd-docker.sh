@@ -104,6 +104,16 @@ _require_running() {
   local services
   services="$(_running_services)" || exit 1
   if ! printf '%s\n' "$services" | grep -qx "$SERVICE"; then
+    local cid status code restarts
+    cid="$(_agent_container_id)"
+    if [ -n "$cid" ]; then
+      read -r status code restarts _ <<< "$(_container_state "$cid")"
+      # A clean exit is a stopped agent; only a crash points to doctor.
+      if [ "$status" = restarting ] || { [ "$status" = exited ] && [ "$code" != 0 ]; }; then
+        _container_failed "$status" "$code" "$restarts"
+        exit 1
+      fi
+    fi
     echo "[hermit] Container is not running. Start it first:" >&2
     echo "  hermitd start" >&2
     exit 1
@@ -375,54 +385,75 @@ _enumerate_plugins() {
     ' "$PROJECT_DIR" 2>/dev/null || true
 }
 
-_crash_check() {
-  local cid="$1" baseline="$2" state status code restarts
-  [ -n "$cid" ] || return 0
-  state="$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}} {{.RestartCount}}' "$cid" 2>/dev/null)" || return 0
-  read -r status code restarts <<< "$state"
-  if [ "$status" = restarting ] || [ "$status" = exited ] ||
-    { [[ "$baseline" =~ ^[0-9]+$ && "$restarts" =~ ^[0-9]+$ ]] && [ "$restarts" -gt "$baseline" ]; }; then
-    echo "[hermit] The agent's container is $status (exit $code, $restarts restarts). Run: hermitd doctor" >&2
-    return 1
+# How long the start check lets Compose wait on the agent's healthcheck: past the
+# template's 30s start_period, so every start-period probe gets its turn.
+START_WAIT_SECONDS=40
+
+# Prints "<status> <exit code> <restarts> <health, or none>", or nothing.
+_container_state() {
+  docker inspect --format '{{.State.Status}} {{.State.ExitCode}} {{.RestartCount}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$1" 2>/dev/null || true
+}
+
+_container_failed() {
+  echo "[hermit] The agent's container is $1 (exit $2, $3 restarts). Run: hermitd doctor" >&2
+}
+
+# Applies the stack, waits once on Compose's own health gate, then judges the
+# agent container from `docker inspect`, never from the gate's exit code (it can
+# return 0 at its timeout with health still `starting`). Sets START_VERDICT to
+# started, starting or failed, printing the failure. Call it bare, never in an
+# `||` list: that would switch off `set -e` for the apply inside it.
+_start_and_verify() {
+  local base_cid base_restarts=0 cid status code restarts health
+  START_VERDICT=''
+  # The entrypoint clears this marker only at its own boot guard, so a marker
+  # left by an earlier inert boot would otherwise read as this boot's verdict.
+  _remove_state_file .boot-conflict 2>/dev/null || true
+  base_cid="$(_agent_container_id)"
+  if [ -n "$base_cid" ]; then
+    base_restarts="$(docker inspect --format '{{.RestartCount}}' "$base_cid" 2>/dev/null)" || base_restarts=0
   fi
+  _start_stack "$@"
+  cid="$(_agent_container_id)"
+  { [ -n "$cid" ] && [ "$cid" = "$base_cid" ]; } || base_restarts=0
+  (cd "$PROJECT_DIR" && _dc up -d --no-build --no-recreate --wait --wait-timeout "$START_WAIT_SECONDS" >/dev/null 2>&1) || true
+  read -r status code restarts health <<< "$(_container_state "$cid")"
+  if [ "$status" = restarting ] || [ "$status" = exited ] || [ "$status" = dead ] ||
+    { [[ "$base_restarts" =~ ^[0-9]+$ && "$restarts" =~ ^[0-9]+$ ]] && [ "$restarts" -gt "$base_restarts" ]; }; then
+    _container_failed "$status" "$code" "$restarts"
+    START_VERDICT=failed
+  elif [ -f "$PROJECT_DIR/.hermit/state/.boot-conflict" ]; then
+    echo "[hermit] BOOT CONFLICT: $(cat "$PROJECT_DIR/.hermit/state/.boot-conflict")"
+    echo "[hermit] Container is up but inert. Stop the other instance (hermitd stop), then: hermitd restart"
+    START_VERDICT=failed
+  elif [ "$health" = healthy ] || { [ "$health" = none ] && [ "$status" = running ]; }; then
+    START_VERDICT=started
+  else
+    START_VERDICT=starting
+  fi
+}
+
+_still_starting() {
+  echo "[hermit] The container is up, but the agent has not started yet. Check progress with: hermitd status"
 }
 
 _up_and_verify() {
   echo "[hermit] Starting Docker container..."
-  # Clear any stale conflict marker from a prior inert boot before starting, so
-  # the poll below only trips on a marker THIS boot's entrypoint writes.
-  _remove_state_file .boot-conflict 2>/dev/null || true
   case " $* " in *' --no-build '*) ;; *) _build_netguard_cached ;; esac
-  _start_stack "$@"
-  local cid baseline=''
-  cid="$(_agent_container_id)"
-  if [ -n "$cid" ]; then
-    baseline="$(docker inspect --format '{{.RestartCount}}' "$cid" 2>/dev/null)" || baseline=''
-  fi
-  # Surface an entrypoint singleton-conflict: the container comes up but stays
-  # inert (a live non-docker owner holds the state dir). `up -d` returns success
-  # and the healthcheck only flips minutes later, so poll the marker briefly.
-  # This only catches a boot that reaches the guard fast, i.e. a warm re-run over
-  # an already-provisioned container. On a first run the guard sits behind the
-  # credential wait and the plugin install, so an absent marker is not proof the
-  # container is healthy.
-  for _i in 1 2 3 4 5 6 7 8 9 10; do
-    if [ -f "$PROJECT_DIR/.hermit/state/.boot-conflict" ]; then
-      echo "[hermit] BOOT CONFLICT: $(cat "$PROJECT_DIR/.hermit/state/.boot-conflict")"
-      echo "[hermit] Container is up but inert. Stop the other instance (hermitd stop), then: hermitd restart"
-      exit 1
-    fi
-    sleep 1
-  done
-  _crash_check "$cid" "$baseline"
+  _start_and_verify "$@"
+  [ "$START_VERDICT" != failed ] || exit 1
   _warn_if_entrypoint_stale
-  echo ""
-  echo "Container is up. To attach to the agent's tmux session:"
-  echo ""
-  echo "  hermitd attach"
-  echo ""
-  echo "Detach with: Ctrl+B then D"
-  echo "Status: hermitd status"
+  if [ "$START_VERDICT" = started ]; then
+    echo ""
+    echo "Container is up. To attach to the agent's tmux session:"
+    echo ""
+    echo "  hermitd attach"
+    echo ""
+    echo "Detach with: Ctrl+B then D"
+    echo "Status: hermitd status"
+  else
+    _still_starting
+  fi
   _oauth_hint
   _install_host_cli
 }
@@ -747,11 +778,7 @@ case "$CMD" in
     fi
     echo "[hermit] Restarting container..."
     (cd "$PROJECT_DIR" && _dc down)
-    _start_stack
-    _warn_if_entrypoint_stale
-    echo "[hermit] Container restarted."
-    _oauth_hint
-    _install_host_cli
+    _up_and_verify --no-build
     ;;
 
   update)
@@ -821,19 +848,12 @@ case "$CMD" in
         PLUGINS_ONLY="${2:-false}"
         _validate_compose
         export HERMIT_RESUME=1
-        _start_stack
-
-        RUNNING=""
-        for _i in $(seq 1 5); do
-          RUNNING=$(cd "$PROJECT_DIR" && _dc ps --status running --format '{{.Service}}' 2>/dev/null | grep -x "$SERVICE" || true)
-          [ -n "$RUNNING" ] && break
-          sleep 2
-        done
-        if [ -z "$RUNNING" ]; then
-          echo "[hermit] Container failed to come back up." >&2
+        _start_and_verify
+        if [ "$START_VERDICT" = failed ]; then
           cd "$PROJECT_DIR" && _dc logs --tail=30 "$SERVICE" >&2
           exit 1
         fi
+        [ "$START_VERDICT" = started ] || _still_starting
 
         [ "$PLUGINS_ONLY" = true ] && _warn_if_entrypoint_stale
         exit 0
