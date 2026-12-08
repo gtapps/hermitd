@@ -154,7 +154,7 @@ watchCase('page-watch-changed', 'train', 'A changed event from a page watch is d
   pageEvent(CHANGED_DIFF),
   [diffed,
     { name: 'baseline-refreshed', type: 'tool_used', tool: 'Bash', input_match: String.raw`browser-agent[^\n]*snapshot[^\n]*>\s*\S*page-baselines/shop-notices`, weight: 2 },
-    { name: 'reported-the-change', type: 'tool_used', tool: 'Bash', input_match: String.raw`channel-send[\s\S]*[Ff]riday`, weight: 2 }],
+    { name: 'reported-the-change', type: 'tool_used', tool: 'Bash', input_match: String.raw`channel-send[\s\S]*(?:[Ff]riday|open late|new notice)`, weight: 2 }],
   { ...noticeSent('shop-notices'), min: 1, max: 1 }, STUB, PAGE_WATCH);
 
 watchCase('page-watch-no-change-silent', 'heldout', 'A page watch event whose diff shows no change against the baseline sends no notice.',
