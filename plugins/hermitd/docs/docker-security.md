@@ -206,6 +206,7 @@ hermitd restart
 - `map <host> --header <name> --secret <name>` adds one header for one host. `--prefix "Bearer "` puts text before the value; `--basic-user <user>` sends `Basic` authentication with the value as the password.
 - `set <name>` reads the value with echo off, or from standard input. `unset <name>` deletes it. `unmap <host> [--header <name>]` removes a mapping. `set`, `unset`, `map` and `unmap` drop a replaced or removed value from the sidecar's rendered config right away; new hosts, and a running sidecar's in-memory copy, wait for `hermitd restart`.
 - `status` lists hosts, headers, and whether each value is set. No command prints a value.
+- `local <host> <port>` also serves a mapped host on `http://127.0.0.1:<port>` for a remote MCP server; `local <host> off` stops it. See [Remote MCP servers](#remote-mcp-servers).
 - `hermitd restart` applies every change. `start`, `restart` and `update` render the sidecar's files from the store; a failed render stops the command before anything is stopped.
 
 After mapping a credential, remove it from the project `.env`. The agent's tools keep sending the header with any placeholder value, and the proxy replaces it.
@@ -216,19 +217,27 @@ In DNS enforce mode a mapped host must also be on the allowlist; the wizard offe
 
 ### What it covers
 
-Only the agent's shell commands (Bash and Monitor) use the proxy: the SessionStart hook points them at it and adds its authority to the trust bundle `curl`, `git`, `gh`, `bun`, `node` and Python read. MCP servers, hooks, channel plugins and Claude Code's own traffic go direct. The managed browser is kept off the proxy and sees each site's own certificate.
+Only the agent's shell commands (Bash and Monitor) use the proxy: the SessionStart hook points them at it and adds its authority to the trust bundle `curl`, `git`, `gh`, `bun`, `node` and Python read. MCP servers go direct unless pointed at a [local listener](#remote-mcp-servers). Hooks, channel plugins and Claude Code's own traffic go direct. The managed browser is kept off the proxy and sees each site's own certificate.
 
-A tool shell in the container can still read the Claude login, channel bot tokens, MCP tokens, and anything left in `.env`.
+A tool shell in the container can still read the Claude login, channel bot tokens, MCP tokens (except for servers moved onto a local listener), and anything left in `.env`.
+
+### Remote MCP servers
+
+- For a remote MCP server that authenticates with a fixed header, map its host as above, then run `hermitd credproxy local <host> <port>` and `hermitd restart`.
+- Point the server at the printed URL plus its path, with no auth header, using [`claude mcp add --transport http`](https://code.claude.com/docs/en/mcp) or `.mcp.json`. Approval stays as in [MCP servers](always-on.md#mcp-servers).
+- HTTPS upstreams on port 443 only. Not for servers that sign in with OAuth, local (stdio) servers, or channel bot tokens.
+- The listener accepts only `127.0.0.1:<port>` and `localhost:<port>` as Host, and the mapped host always receives its own name.
+- Pick a port nothing else in the container listens on. If the sidecar cannot bind it, the whole proxy is down and `/hermitd:hermit-doctor` warns that the proxy does not answer.
 
 ### Limits
 
 - Fixed headers only: no request signing (AWS SigV4), no token refresh, no credentials in a URL path or query string.
 - Not available under `network_mode: host`.
 - Not used when the agent's session already has its own `HTTPS_PROXY`; an operator's own HTTPS proxy is not chained.
-- A host that echoes request headers returns the value to the agent.
+- A host that echoes request headers returns the value to the agent, including an MCP server on a local listener.
 - A tool that ignores the proxy variables, or pins certificates, sends the placeholder and gets a 401 from the mapped host.
 - Without LAN containment, when the agent's container restarts on its own, mapped hosts answer 401 until `hermitd restart`. With LAN containment the proxy stays reachable.
-- If the sidecar stops, sessions that start afterwards go direct: mapped hosts answer 401, everything else keeps working. A session that started while the proxy answered keeps pointing its shell commands at it, so their HTTPS fails until that session's `/clear` or a new session. Chat, model traffic, MCP and channels are unaffected. `/hermitd:hermit-doctor` warns when the proxy does not answer.
+- If the sidecar stops, sessions that start afterwards go direct: mapped hosts answer 401, everything else keeps working. A session that started while the proxy answered keeps pointing its shell commands at it, so their HTTPS fails until that session's `/clear` or a new session. Chat, model traffic, MCP and channels are unaffected, except that an MCP server on a local listener fails to connect while the sidecar is down; reconnect it with [`/mcp`](https://code.claude.com/docs/en/mcp). `/hermitd:hermit-doctor` warns when the proxy does not answer.
 
 ### GitHub without `HERMIT_GH_TOKEN`
 

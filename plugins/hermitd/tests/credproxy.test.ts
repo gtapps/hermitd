@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { envoyConfig, headerValue, removeBindings, storeDir, upsertBinding } from '../scripts/lib/credproxy';
+import { envoyConfig, headerValue, removeBindings, storeDir, upsertBinding, validLocalPort } from '../scripts/lib/credproxy';
 
 const SCRIPT = path.resolve(import.meta.dir, '../scripts/credproxy.ts');
 const roots: string[] = [];
@@ -89,6 +89,36 @@ describe('store and map', () => {
     expect((await f.run('map', ['h.io', '--header', 'Bad Header', '--secret', 's'])).json).toEqual({ error: 'invalid_header' });
     expect((await f.run('map', ['h.io', '--header', 'X', '--secret', '../x'])).json).toEqual({ error: 'invalid_secret_name' });
     expect((await f.run('map', ['h.io', '--header', 'X', '--secret', 's', '--prefix', 'a', '--basic-user', 'u'])).json).toEqual({ error: 'prefix_and_basic_user' });
+  });
+
+  test('local sets a loopback port on every binding of a host, and map and unmap carry it', async () => {
+    const f = fixture();
+    await f.run('map', ['api.example.com', '--header', 'X-A', '--secret', 'a']);
+    await f.run('map', ['api.example.com', '--header', 'X-B', '--secret', 'b']);
+    const set = await f.run('local', ['api.example.com', '18500']);
+    expect(set).toMatchObject({ code: 0, json: { status: 'local_set', host: 'api.example.com', local_url: 'http://127.0.0.1:18500', apply: 'hermitd restart' } });
+    await f.run('map', ['api.example.com', '--header', 'X-C', '--secret', 'c']);
+    expect((await f.run('status')).json.bindings.map((b: any) => b.local_url)).toEqual(Array(3).fill('http://127.0.0.1:18500'));
+    const ports = () => JSON.parse(fs.readFileSync(path.join(f.store(), 'map.json'), 'utf8')).bindings.map((b: any) => b.local_port);
+    expect(ports()).toEqual([18500, 18500, 18500]);
+    expect((await f.run('local', ['api.example.com', 'off'])).json).toEqual({ status: 'local_cleared', host: 'api.example.com', apply: 'hermitd restart' });
+    expect(ports()).toEqual([undefined, undefined, undefined]);
+    expect((await f.run('status')).json.bindings.some((b: any) => 'local_url' in b)).toBe(false);
+    await f.run('local', ['api.example.com', '18500']);
+    await f.run('unmap', ['api.example.com']);
+    expect(ports()).toEqual([]);
+  });
+
+  test('local refuses an unmapped host, a bad port and a port another host holds', async () => {
+    const f = fixture();
+    expect((await f.run('local', ['api.example.com', '18500'])).json).toEqual({ error: 'host_not_mapped' });
+    await f.run('map', ['api.example.com', '--header', 'X-A', '--secret', 'a']);
+    await f.run('map', ['other.example.com', '--header', 'X-B', '--secret', 'b']);
+    expect([80, 70000, 18443, 1024.5, NaN].some(validLocalPort)).toBe(false);
+    for (const port of ['abc', '']) expect((await f.run('local', ['api.example.com', port])).json).toEqual({ error: 'invalid_port' });
+    await f.run('local', ['other.example.com', '18500']);
+    expect((await f.run('local', ['api.example.com', '18500'])).json).toEqual({ error: 'port_in_use' });
+    expect((await f.run('local', ['not a host', '18501'])).json).toEqual({ error: 'invalid_host' });
   });
 
   test('a tmux project is refused, and so is a container', async () => {
@@ -242,6 +272,22 @@ describe('render', () => {
     expect(config()).not.toContain(f.values.dd_api);
   });
 
+  test('proxy.json records the loopback port, and a port change waits for the next render', async () => {
+    const f = await mapped();
+    await f.run('local', ['api.github.com', '18500']);
+    await f.run('render');
+    const read = (name: string) => fs.readFileSync(path.join(f.store(), name), 'utf8');
+    expect(JSON.parse(read('agent/proxy.json')).hosts.find((h: any) => h.host === 'api.github.com').local_port).toBe(18500);
+    const ports = () => JSON.parse(read('sidecar/envoy.yaml')).static_resources.listeners
+      .filter((l: any) => l.address).map((l: any) => l.address.socket_address.port_value);
+    expect(ports()).toEqual([18443, 18500]);
+    await f.run('local', ['api.github.com', '18501']);
+    await f.run('local', ['api.example.com', '18502']);
+    expect(ports()).toEqual([18443, 18500]);
+    await f.run('render');
+    expect(ports()).toEqual([18443, 18502, 18501]);
+  });
+
   test('a host name longer than 64 characters still renders', async () => {
     const f = fixture();
     const host = 'my-very-long-function-name-abcdef1234567.lambda-url.eu-central-1.on.aws';
@@ -309,7 +355,37 @@ describe('render', () => {
     expect(hcm.generate_request_id).toBe(false);
     expect(hcm.route_config.request_headers_to_remove).toEqual(['x-forwarded-proto', 'x-request-id']);
     expect(hcm.http_filters.at(-1).typed_config.suppress_envoy_headers).toBe(true);
+    expect(config.static_resources.listeners.filter((l: any) => l.address).map((l: any) => l.address.socket_address.address)).toEqual(['127.0.0.1']);
     const b = internal[1].filter_chains[0].filters[0].typed_config.http_filters;
     expect(b.filter((f: any) => f.name.startsWith('inject_')).map((f: any) => f.typed_config.credential.typed_config.header)).toEqual(['Authorization']);
+  });
+
+  test('a host with a loopback port gets a plain HTTP listener that injects and rewrites Host', () => {
+    const config: any = envoyConfig([
+      { host: 'a.example.com', headers: [{ header: 'X-A', value: 'va' }] },
+      { host: 'b.example.com', headers: [{ header: 'Authorization', value: 'Bearer vb' }, { header: 'X-B', value: 'vb' }], local_port: 18500 },
+    ]);
+    const listeners = config.static_resources.listeners;
+    expect(listeners[0].name).toBe('forward');
+    const sockets = listeners.filter((l: any) => l.address);
+    expect(sockets.map((l: any) => [l.name, l.address.socket_address.address, l.address.socket_address.port_value])).toEqual([['forward', '127.0.0.1', 18443], ['local_1', '127.0.0.1', 18500]]);
+    const hcm = sockets[1].filter_chains[0].filters[0].typed_config;
+    expect(sockets[1].filter_chains[0].transport_socket).toBeUndefined();
+    expect(hcm.generate_request_id).toBe(false);
+    expect(hcm.route_config.request_headers_to_remove).toEqual(['x-forwarded-proto', 'x-request-id']);
+    expect(hcm.route_config.virtual_hosts).toEqual([{
+      name: 'local',
+      domains: ['127.0.0.1:18500', 'localhost:18500'],
+      routes: [{ match: { prefix: '/' }, route: { cluster: 'up_1', timeout: '0s', host_rewrite_literal: 'b.example.com' } }],
+    }]);
+    expect(hcm.http_filters.filter((f: any) => f.name.startsWith('inject_')).map((f: any) => [f.typed_config.overwrite, f.typed_config.credential.typed_config.header])).toEqual([[true, 'Authorization'], [true, 'X-B']]);
+    expect(hcm.http_filters.at(-1).typed_config.suppress_envoy_headers).toBe(true);
+    const mitm = listeners.find((l: any) => l.name === 'mitm_1').filter_chains[0].filters[0].typed_config;
+    expect(hcm.http_filters).toEqual(mitm.http_filters);
+  });
+
+  test('a host without a loopback port gets no socket listener', () => {
+    const config: any = envoyConfig([{ host: 'a.example.com', headers: [{ header: 'X-A', value: 'va' }] }]);
+    expect(config.static_resources.listeners.filter((l: any) => l.address).map((l: any) => l.name)).toEqual(['forward']);
   });
 });

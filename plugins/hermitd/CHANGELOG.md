@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `hermitd credproxy local <host> <port>` serves a mapped credential proxy host on a loopback port, so a remote MCP server pointed at it gets the mapped header without its token in the container (Docker)
+
 ### Changed
 
 - The agent's browser allows `--cdp`, `--auto-connect`, `--provider`, `--restore`, `--state`, `connect`, `state load`, `--extension`, `--init-script`, `--enable`, `--allow-file-access`, `--ignore-https-errors` and `--ca-cert` on commands only when their `browser.unsafe` token is listed; `cdp`, `autoConnect`, `provider`, `restore` and `state` are new tokens that also unlock those `browser.options` keys
