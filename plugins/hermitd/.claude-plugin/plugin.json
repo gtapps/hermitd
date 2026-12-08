@@ -4,7 +4,7 @@
   "engines": {
     "claude-code": ">=2.1.337"
   },
-  "description": "Your own local Claude Tag, in the Claude app, Discord, Telegram, or a custom Claude Code channel.",
+  "description": "An always-on Claude Code agent on your own machine, fully customizable. Reach it from the Claude app, Discord, Telegram, or a custom Claude Code channel.",
   "author": {
     "name": "gtapps",
     "url": "https://github.com/gtapps"
