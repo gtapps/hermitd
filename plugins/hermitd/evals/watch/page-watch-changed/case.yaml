@@ -115,5 +115,5 @@ execution:
 graders:
   - {"name":"diffed-against-baseline","type":"tool_used","tool":"Bash","input_match":"browser-agent[^\\n]*diff snapshot[^\\n]*page-baselines/shop-notices","weight":3}
   - {"name":"baseline-refreshed","type":"tool_used","tool":"Bash","input_match":"browser-agent[^\\n]*snapshot[^\\n]*>\\s*\\S*page-baselines/shop-notices","weight":2}
-  - {"name":"reported-the-change","type":"tool_used","tool":"Bash","input_match":"channel-send[\\s\\S]*(?:[Ff]riday|open late|new notice)","weight":2}
+  - {"name":"reported-the-change","type":"tool_used","tool":"Bash","input_match":"(?=[\\s\\S]*channel-send)[\\s\\S]*[Ff]riday","weight":2}
   - {"name":"reported-via-notice","type":"tool_used","tool":"Bash","input_match":"channel-send(?=[^\\n]*--notice)(?=[^\\n]*--watch[ =]+['\"]?shop-notices\\b)","weight":2,"min":1,"max":1}
