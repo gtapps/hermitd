@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Host `hermitd` commands no longer print Bun's "ignores these settings in its environment" warning.
+
 ## [1.4.54] - 2026-12-07
 
 ### Added
