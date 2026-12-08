@@ -41,26 +41,37 @@ export const budgetPending = (dir: string): boolean =>
 
 // The default HEARTBEAT.md credential-expiry item asks the credential itself.
 // Every declared `expiry_probe` (core plus siblings) is run here, so a healthy
-// credential reaches OK without an LLM wake and a stale state/doctor-report.json
-// can no longer hide an expiry. Anything short of "every probe healthy" — no
-// credential declared, a bad note, a probe failure or timeout — evaluates. A
-// lingering alerts[key] on an otherwise-healthy credential is SKILL.md-owned
-// resolution, so defer. Read-only, identical under --peek.
+// credential reaches OK without an LLM wake. Anything short of "every probe
+// healthy" (no credential declared, a bad note, a probe failure or timeout)
+// evaluates. A lingering alerts[key] on an otherwise-healthy credential is
+// SKILL.md-owned resolution, so defer. Read-only, identical under --peek.
 //
 // The stray-token note rides along for the same reason doctor's credential-expiry
 // check folds it in: a stray token file in login mode is a property of the volume
 // that no expiry_probe reports, so probing alone would resolve that item clean and
 // the operator would never hear about it.
-function resolveCredentialExpiryItem(config: Json, alerts: Json, key: string): 'clean' | 'evaluate' {
+export type CredentialVerdict = { healthy: boolean; notes: string[] };
+
+// Memoized per process: the tick runs the precheck in-process and then hands the
+// same verdict to the evaluator as `credential_check`, so the probes run at most
+// once per tick. `notes` matches doctor's `credential-expiry` warn detail.
+let credentialMemo: CredentialVerdict | undefined;
+export function credentialVerdict(config: Json): CredentialVerdict {
+  if (credentialMemo) return credentialMemo;
   const pluginRoot = process.env.CLAUDE_PLUGIN_ROOT || path.resolve(import.meta.dir, '../../..');
-  let healthy = false;
   try {
     const { okCount, badNotes } = probeDeclaredCredentials(pluginRoot);
-    healthy = okCount > 0 && badNotes.length === 0 && strayTokenNote(config) === null;
-  } catch {
-    healthy = false;
+    const stray = strayTokenNote(config);
+    const notes = stray ? [...badNotes, stray] : badNotes;
+    credentialMemo = { healthy: okCount > 0 && notes.length === 0, notes };
+  } catch (e: any) {
+    credentialMemo = { healthy: false, notes: [`credential check failed: ${e?.message ?? e}`] };
   }
-  if (healthy) return alerts[key] ? 'evaluate' : 'clean';
+  return credentialMemo;
+}
+
+function resolveCredentialExpiryItem(config: Json, alerts: Json, key: string): 'clean' | 'evaluate' {
+  if (credentialVerdict(config).healthy) return alerts[key] ? 'evaluate' : 'clean';
   const entry = alerts[key];
   if (!entry || !entry.suppressed || (entry.consecutive_clean ?? 0) > 0) return 'evaluate';
   return 'clean';
