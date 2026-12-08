@@ -8,7 +8,9 @@
 // omits the key, except `started` with detail `retry`, `failed-interrupted`
 // with detail `<planned|optout|superseded|disabled|aborted|lost>:<unclean|planned|api|->`,
 // and the `fired` / `failed-*` terminals finish.ts writes, whose detail is the
-// fire's one-line outcome when the skill supplied one.
+// fire's one-line outcome when the skill supplied one. `failed-reported` is the
+// run saying it could not do its job; `skipped-auto-paused` is a routine paused
+// after consecutive failures; `resumed` is `routines.ts resume` lifting that pause.
 //
 // Ported from log-routine-event.sh, and still emitting the same four keys (plus the optional `detail`) with
 // the same UTC second-precision stamp. The row shape is pinned (tests assert it,
@@ -83,9 +85,12 @@ export function logRoutineEvent(
   const metrics = path.join(hermitRoot, 'state', 'routine-metrics.jsonl');
 
   // The fallback anchor can invoke load from its cron prompt. A duplicate finish
-  // without an intervening started row must not count as a second fire. An
-  // unreadable ledger gives no evidence of a duplicate.
-  if (event === 'fired' && lastRoutineEvent(metrics, id) === 'fired') return null;
+  // without an intervening started row must not count as a second fire, or as a
+  // second failure toward the pause streak. Recovery's `failed-interrupted` closes
+  // separate occurrences back to back, so it is exempt. An unreadable ledger gives
+  // no evidence of a duplicate.
+  const terminal = event === 'fired' || (event.startsWith('failed-') && event !== 'failed-interrupted');
+  if (terminal && lastRoutineEvent(metrics, id) === event) return null;
 
   // appendFileSync throws when the resolved dir has no state/ (a scaffolded-but-
   // unfinished hatch, a worktree's partial copy). Return that as the documented

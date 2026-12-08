@@ -4,12 +4,12 @@
 // which stays the single writer — the #464 dedup guard and JSONL schema live in exactly
 // one place.
 // Usage: bun routines.ts precheck <routine-id> [delivery]
-// Output (stdout, one JSON line): {"status":"skip","reason":"unknown_id"|"paused"|"gate_skip"} |
+// Output (stdout, one JSON line): {"status":"skip","reason":"unknown_id"|"paused"|"auto_paused"|"gate_skip"} |
 // {"status":"proceed"}, the latter carrying the routine's `skill` and, when set, its
 // `model`, `effort` and `reflect_after`, so the skill dispatches without reading config;
 // optionally with `reflect`: the reflect gate's run verdict object, so the skill does
 // not re-run that script (which would append its observation rows a second time).
-// Side effect: stamps skipped-paused | skipped-precheck |
+// Side effect: stamps skipped-paused | skipped-auto-paused | skipped-precheck |
 // precheck-error | started via logRoutineEvent(). An unknown id stamps nothing.
 // Exit 0 always: fail-open to proceed on any read error (a malformed runtime.json must
 // never silently kill a routine). An unreadable config.json proceeds without the
@@ -24,6 +24,7 @@ import { readJson, emitJson, flagValue } from '../cli';
 import { hermitDir } from '../cc-compat';
 import { readConfigRaw } from '../config-read';
 import { isPaused } from '../pause';
+import { pauseFor, readPauses } from './failure-pause';
 import { logRoutineEvent } from './event';
 import { clearRunRecord, readRunRecord, resolveArtifactPath, statIdentity, validateExpectArtifact, writeRunRecord } from './run-record';
 import { utcISOStamp } from '../time';
@@ -191,6 +192,13 @@ if (paused) {
   stamp('skipped-paused');
   skipEntry();
   emitJson({ status: 'skip', reason: 'paused' });
+}
+
+// Paused after consecutive failed runs (failure-pause.ts) until resumed or edited.
+if (routine && pauseFor(readPauses(HERMIT_ROOT), routine)) {
+  stamp('skipped-auto-paused');
+  skipEntry();
+  emitJson({ status: 'skip', reason: 'auto_paused' });
 }
 
 // Runs before the `started` stamp: a gate skip means this fire never opened, so it

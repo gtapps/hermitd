@@ -36,6 +36,10 @@ Routines (config.json):
 - `stop` (no id): `CronList` filtered to `[hermit-routine:*]` — 0 active: report; 1 active: stop without asking; 2+: list and ask (or `--all`).
 - `stop --all`: `CronDelete` every `[hermit-routine:*]` entry.
 
+### resume
+
+A routine pauses itself after `max_consecutive_failures` failed runs in a row (default 3, `0` never). Anyone who can talk to the agent in the routine's chat may resume it. Run `resume` from [SKILL.md](SKILL.md) § Commands with the routine's id. `OK` means it fires at its next scheduled time; `{"status":"skipped","reason":"not_paused"}` means it was not paused. Editing the routine's config entry also lifts the pause.
+
 ## Precheck gates
 
 **Optional `precheck`: the wake gate.** A routine may declare `precheck`; one of the builtins `"reflect"`, `"doctor"`, `"later"`, `"dream"`, or a project-relative path to an executable the operator owns. The routine monitor runs it at fire time, before waking the session: on `SKIP` the fire is consumed and stamped `skipped-precheck` at **zero token cost**, and nothing is emitted. On `WAKE`, any non-zero exit, a timeout (`precheck_timeout_s`, default 30s, max 300), or unparseable output, the routine fires exactly as it would with no gate, and a failure stamps `precheck-error` with the reason. Contract for an operator script: print `SKIP` or `WAKE` as its **first stdout line and nothing else that matters**; no output reaches the session, so a gate that has found something hands nothing over; the skill re-queries its own source, using the `ROUTINE_LAST_FIRED` env var (ISO timestamp of the last successful fire, empty on the first ever fire; treat empty as "everything is new"). Also in the environment: `HERMIT_DIR`, `ROUTINE_ID`, `PATH`, and, when set, `HOME`, `LANG`, `CLAUDE_CONFIG_DIR`, `HERMIT_PLUGIN_ROOT`. No other monitor variables are forwarded. Gates must be read-only and cheap; anything that mutates state belongs in the skill, which only runs when the gate says so. The hermit may write the script for the operator on request. In CronCreate fallback mode the gate still runs, but after the wake; same behavior, no token saving.
@@ -44,7 +48,7 @@ Routines (config.json):
 
 ## Notes
 
-- **Ledger.** The monitor stamps `dispatched` at emit. The session still owns `started` and `fired`.
+- **Ledger.** The monitor stamps `dispatched` at emit. The session still owns `started` and `fired`. `failed-reported` is a run that said it could not do its job, `skipped-auto-paused` a fire consumed while the routine was paused after failures, and `resumed` a `resume`.
 - **Monitor mode defers only while an operator turn is open** (a Stop-cleared marker, 60-min TTL backstop), coarser than CronCreate's turn-level idle gate. A routine wake can still interject mid-conversation (same trade the heartbeat monitor accepts) — CronCreate never fires mid-task. Routines fire while a session is `in_progress` as long as no operator turn is open.
 - **Routine ids** must match `^[A-Za-z0-9._:-]{1,64}$` (enforced by `validate-config.ts`) — ids travel through bracket markers, `--ids` CSVs, and JSONL rows.
 - **Changes take effect immediately.** `hermit-settings routines` invokes `load` after writing config; hand-edited `config.json` needs a manual `load`.

@@ -11,6 +11,7 @@ import path from 'node:path';
 import { runScript } from './helpers/run';
 import { setupWorkdir, type Workdir } from './helpers/workdir';
 import { setPause } from '../scripts/lib/pause';
+import { setPause as setFailurePause } from '../scripts/lib/routines/failure-pause';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
 const metricsPath = (dir: string) => hermit(dir, 'state', 'routine-metrics.jsonl');
@@ -212,6 +213,25 @@ describe('routine-due', () => {
     const rows = readMetricsRows(dir);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ routine_id: 'test-routine', event: 'skipped-paused', delivery: 'monitor' });
+  }));
+
+  test('auto-paused after failures → no emission, mark consumed, skipped-auto-paused row', withDir(async (dir) => {
+    writeConfig(dir, [ROUTINE()]);
+    writeSchedule(dir, { 'test-routine': { last_consumed_mark: '2026-07-15T08:00:00.000Z' } });
+    setFailurePause(hermit(dir), ROUTINE(), 3);
+    const r = await run(dir, '2026-07-15T09:00:00Z');
+    expect(r.stdout.trim()).toBe('');
+    expect(readSchedule(dir)['test-routine'].last_consumed_mark).toBe('2026-07-15T09:00:00.000Z');
+    expect(readMetricsRows(dir)).toEqual([expect.objectContaining({ routine_id: 'test-routine', event: 'skipped-auto-paused' })]);
+  }));
+
+  test('a pause set against an older config entry, or a corrupt pause file, does not hold the routine', withDir(async (dir) => {
+    writeConfig(dir, [ROUTINE()]);
+    writeSchedule(dir, { 'test-routine': { last_consumed_mark: '2026-07-15T08:00:00.000Z' } });
+    setFailurePause(hermit(dir), ROUTINE({ schedule: '0 8 * * *' }), 3);
+    expect((await run(dir, '2026-07-15T09:00:00Z')).stdout.trim()).toBe('ROUTINE_DUE [hermit-routine:test-routine]');
+    fs.writeFileSync(hermit(dir, 'state', 'routine-paused.json'), '{oops');
+    expect((await run(dir, '2026-07-16T09:00:00Z')).stdout.trim()).toBe('ROUTINE_DUE [hermit-routine:test-routine]');
   }));
 
   test('persist failure in skip branch → NO skipped-* row, cursor unchanged; retry writes exactly one', withDir(async (dir) => {

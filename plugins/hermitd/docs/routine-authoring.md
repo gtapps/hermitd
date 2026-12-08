@@ -186,6 +186,12 @@ The retry continues from the cut-off run's chat: `precheck --retry <mark>` retur
 
 Artifact retries resolve `{date}` from the original run's start (its schedule mark when it never started), skip and consume the occurrence when a fallback gate returns `SKIP`, and retain an unfinished matching run record's baseline. Planned restarts, opt-outs, changed skills, disabled or removed routines, newer occurrences and Esc-aborted starts close silently. An occurrence past six hours or a retry interrupted again gets one lost-run notice. `failed-interrupted` has `detail: <planned|optout|superseded|disabled|aborted|lost>:<unclean|planned|api|->`; these closures count in health's `interrupted` map, rather than `failure_total`. Recovery starts carry `detail: retry` and do not count the prior attempt as incomplete.
 
+## Failed runs and the failure pause
+
+A run that could not do its job (the skill is missing, a credential was rejected, a source was unreachable) ends with `routines.ts finish --failed`, its status line saying why. The ledger records `failed-reported` with that line as its detail, and the operator gets a notice. A run that worked and found nothing is not a failure.
+
+Failed runs in a row, reported or contract misses, count toward `max_consecutive_failures` (default 3). The run that reaches it pauses the routine: later fires are consumed as `skipped-auto-paused` (without waking the session under the routine monitor; the CronCreate fallback wakes it to skip), and that run's one notice says the routine is paused and that a reply resumes it. A `fired` run resets the count. `routines.ts resume <id>` (or a reply asking for it in chat) lifts the pause and resets the count. Editing the routine's config entry lifts it too, though the next failure then pauses again. Interrupted runs neither count nor reset. `routines.ts health` shows `paused` per routine. Set `max_consecutive_failures: 0` for a routine that should keep firing however often it fails. Disabling and re-enabling a routine leaves the pause in place; resume it instead.
+
 ## Where this fits
 
 - [Config Reference § Routines](config-reference.md#routines) — the `routines` array
