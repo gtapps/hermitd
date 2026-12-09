@@ -545,6 +545,7 @@ Baseline, 2026-12-09, Claude Code 2.1.340, Sonnet at low effort, `--runs 3`:
 
 - The one miss stopped at a `Grep` result that had cut the long `clean_recheck_cooldown` table row. With the lookup step's note on cut rows, that case passed 6 of 6.
 - Description length against invocation: a 241-byte description was invoked in 36 of 36 runs, a 146-byte one in 17 of 18, the shipped 154-byte one in 35 of 36. The differences are within noise at this sample size; the short one fits `tests/claude-append-budget.test.ts`.
+- With the description dropped from an over-budget skill listing (name only), Sonnet at low effort invoked the skill in 6 of 9 headless runs of `clear-rule`, `update-pt` and `heartbeat-recheck-pt`, missing every `heartbeat-recheck-pt` run. With the resident prompt's "How you work" line it was 9 of 9, and `live-state-stays` stayed clear in 6 of 6. Measured 2026-12-09 on Claude Code 2.1.340 with `SLASH_COMMAND_TOOL_CHAR_BUDGET=1000` on a skills-only plugin copy, not through this suite.
 - Replies run 750 to 1,150 characters on the channel case. Three wordings asking for a shorter answer did not change that, so the skill carries none; reply length stays with channel voice.
 - `typed-command-provider` and `typed-command-terminal` still pass 6 of 6 with the skill loaded.
 - The Haiku judge splits on long `update-pt` answers, failing about one run in six whose answer reads correct. Read the trace before treating a `correct` failure there as a regression.

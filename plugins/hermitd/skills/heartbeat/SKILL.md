@@ -1,6 +1,6 @@
 ---
 name: heartbeat
-description: Executes the heartbeat checklist from HEARTBEAT.md. Reads the checklist, evaluates each item, and reports findings, acknowledges with HEARTBEAT_OK, or acknowledges a rejected evaluation with HEARTBEAT_INDETERMINATE. Supports run/start/stop/status/edit subcommands.
+description: Executes the heartbeat checklist from HEARTBEAT.md and reports findings or acknowledges a quiet or rejected evaluation. Supports run/start/stop/status/edit subcommands.
 ---
 # Heartbeat
 

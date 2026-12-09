@@ -18,6 +18,9 @@ const append = fs.readFileSync(APPEND_PATH, 'utf8');
 describe('Resident prompt size budget', () => {
   test('block stays under the post-trim ceiling', () => {
     // 10,450 held until the Stuck rule named `--option` and `--notice --task` (10,533 B).
+    // The ceiling stays put: a new rule goes in the skill that runs at that moment, or
+    // in the JSON a script the turn already runs prints. Text a skill or script result
+    // carries leaves this file.
     expect(Buffer.byteLength(append, 'utf8')).toBeLessThanOrEqual(10540);
   });
 });
@@ -220,39 +223,35 @@ describe('push-format constant has exactly one owner', () => {
   });
 });
 
-describe('per-skill description tax (creep guard)', () => {
-  test('sum of frontmatter description bytes stays bounded', () => {
+describe('skill listing share (creep guard)', () => {
+  // Claude Code caps the skill listing at 1% of the context window, counted at
+  // 3 characters per token: 30,000 characters on a 1M window, 6,000 on a 200K
+  // one. Over the cap every name stays and the least-used skills lose their
+  // descriptions first; bundled skills keep theirs and still count. Read from
+  // Claude Code 2.1.340's "Skill listing over budget" debug line.
+  // https://code.claude.com/docs/en/skills#skill-descriptions-are-cut-short
+  const LISTING_BUDGET_CHARS = 30_000;
+  // Bundled skills take about a quarter, so 30% for core leaves about 45% for
+  // sibling and channel plugins and the operator's own skills. On a 200K window
+  // bundled skills alone pass the budget, so no share fits there:
+  // docs/creating-your-own-hermit.md § Skill listing budget covers raising it.
+  const CORE_SHARE = 0.3;
+
+  test('core entries stay within their share of the Claude Code listing budget', () => {
     let total = 0;
     for (const dir of fs.readdirSync(SKILLS_DIR)) {
       const skillPath = path.join(SKILLS_DIR, dir, 'SKILL.md');
       if (!fs.existsSync(skillPath)) continue;
       const body = fs.readFileSync(skillPath, 'utf8');
-      // A skill carrying disable-model-invocation is removed from the model's
-      // context entirely, description included, so its bytes are not part of the
-      // tax this guard prices. Counting them would block edits over bytes that
-      // never reach a prompt.
+      // disable-model-invocation removes a skill from the listing, description included.
       if (isModelInvocationDisabled(body)) continue;
       // Parsed as YAML so a folded `description: >-` block counts its text, not `>-`.
-      const description = (Bun.YAML.parse(frontmatterBlock(body)) as { description?: unknown } | null)?.description;
-      if (typeof description === 'string') total += Buffer.byteLength(description, 'utf8');
+      const fm = Bun.YAML.parse(frontmatterBlock(body)) as { name?: unknown; description?: unknown } | null;
+      // One entry as Claude Code writes it.
+      if (typeof fm?.description === 'string') total += `- hermitd:${typeof fm.name === 'string' ? fm.name : dir}: ${fm.description}\n`.length;
     }
-    // Current post-trim total ~7,586 B. Ceiling guards against re-bloating
-    // descriptions (which are always-loaded and inherited by every subagent).
-    // Raised to 8,100 when recall's description grew 214 B -> 734 B to carry
-    // its use-this-instead-of-grep triggers, taking the total to ~7,879 B.
-    // Reverting that one description would put the total back at ~7,359 B and
-    // need no raise; keeping it (and the overlapping APPEND bullet above) is a
-    // deliberate call to state the recall-first rule in both always-loaded
-    // surfaces rather than rely on either alone.
-    // Raised to 8,200 when hermit-dashboard-design shipped: a new skill adds a
-    // new always-loaded description (225 B, already among the leanest here), and
-    // the guard is aimed at existing descriptions re-bloating, not at pricing out
-    // new skills. Trim an existing description before raising this again.
-    // Raised to 8,600 for headroom, same rationale as the APPEND ceiling above:
-    // 8,173 B against 8,200 B left 27 B, so any skill-description edit failed CI
-    // regardless of whether it was creep. The slack is margin, not budget — the
-    // trim-before-raise rule on the line above still stands for the next bump.
-    expect(total).toBeLessThanOrEqual(8600);
+    // The share does not move: trim an existing description before adding one.
+    expect(total).toBeLessThanOrEqual(LISTING_BUDGET_CHARS * CORE_SHARE);
   });
 
   // Which skills the exclusion above covers is pinned once, by the

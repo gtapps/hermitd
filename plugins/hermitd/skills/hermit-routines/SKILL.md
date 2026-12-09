@@ -1,6 +1,6 @@
 ---
 name: hermit-routines
-description: Schedules routines through one native plugin monitor, with zero-token skips and a CronCreate fallback when the monitor misses its first tick. Also resumes a routine paused after consecutive failed runs.
+description: Schedules and runs routines through one native plugin monitor, at no token cost when nothing is due. Also resumes a routine paused after consecutive failed runs.
 ---
 # Routines
 
