@@ -462,7 +462,7 @@ describe('proposal-triage: observations.jsonl artifact exception', () => {
   test('proposal-triage: observations.jsonl artifact satisfies condition 1', () => {
     expect(triage).toContain('state/observations.jsonl');
     // Should not require efficiency/cost-class only
-    expect(triage).toContain('An `Artifact:`, or an `Evidence Source` other than `archived-session` and `current-session`:** recurrence is settled outside this check');
+    expect(triage).toContain('An `Artifact:` and no `Sessions:` line:** recurrence is settled by the caller\'s gate script');
   });
 });
 

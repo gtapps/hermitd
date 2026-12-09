@@ -85,6 +85,23 @@ function linesHolding(file: string, text: string): number {
   try { return fs.readFileSync(file, 'utf-8').split('\n').filter(l => l.includes(text)).length; } catch { return 0; }
 }
 
+// Rows of a machine-written JSONL file where the cited text is a whole top-level string value
+// (a routine id, a `source`), so a fragment such as `ts` never counts. `gate-failed` rows are
+// left out: they carry a model-written title and verdict.
+function artifactRows(file: string, text: string): number {
+  if (!text) return 0;
+  let content: string;
+  try { content = fs.readFileSync(file, 'utf-8'); } catch { return 0; }
+  let rows = 0;
+  for (const line of content.split('\n')) {
+    if (!line.includes(text)) continue;
+    let row: any;
+    try { row = JSON.parse(line); } catch { continue; }
+    if (row && typeof row === 'object' && row.type !== 'gate-failed' && Object.values(row).includes(text)) rows++;
+  }
+  return rows;
+}
+
 /** The citation gate: a `<file> — <text>` line is checked against the file it names. */
 function checkCitation(stateDir: string, field: (name: string) => string): ScriptVerdict {
   const cited = (name: string) => {
@@ -97,12 +114,12 @@ function checkCitation(stateDir: string, field: (name: string) => string): Scrip
       && linesHolding(path.join(memoryDirFor(path.dirname(stateDir)), quote.file), quote.text) > 0;
     return found ? { status: 'accept' } : { status: 'suppress', code: 'no-evidence' };
   }
-  const sessions = field('Sessions');
-  if (sessions && sessions.toLowerCase() !== 'none') return { status: 'accept' };
+  // Only a cited task ID hands the candidate to triage's record check; any other text checks the artifact.
+  if (/\bT-\d{8}-\d{6}/.test(field('Sessions'))) return { status: 'accept' };
   const artifact = cited('Artifact');
   if (!artifact || !Object.hasOwn(ARTIFACT_FILES, artifact.file)) return { status: 'suppress', code: 'no-sessions' };
   // Two rows holding the cited text stand for recurrence: the same waste measured twice.
-  return linesHolding(ARTIFACT_FILES[artifact.file](stateDir), artifact.text) >= 2
+  return artifactRows(ARTIFACT_FILES[artifact.file](stateDir), artifact.text) >= 2
     ? { status: 'accept' } : { status: 'suppress', code: 'no-evidence' };
 }
 
@@ -118,7 +135,8 @@ export async function run(stateDir: string, args: string[]): Promise<void> {
   }
 
   const input = await readStdin();
-  const field = (name: string) => input.match(new RegExp(`^${name}:\\s*(.*)$`, 'm'))?.[1].trim() ?? '';
+  // `[ \t]*`, not `\s*`: a blank header must stay blank, never take the next line's text.
+  const field = (name: string) => input.match(new RegExp(`^${name}:[ \\t]*(.*)$`, 'm'))?.[1].trim() ?? '';
   const title = field('Title');
   const line = field(spec?.field ?? 'Verdict');
 

@@ -333,6 +333,15 @@ describe('proposal gate', () => {
       expect(await citationGate(dir, cite('routine:stock-sync'))).toEqual({ status: 'accept' });
       expect(await citationGate(dir, cite('"routine:once"'))).toEqual({ status: 'suppress', code: 'no-evidence' });
       expect(await citationGate(dir, cite('"routine:label-printer-check"'))).toEqual({ status: 'suppress', code: 'no-evidence' });
+      expect(await citationGate(dir, cite('routine'))).toEqual({ status: 'suppress', code: 'no-evidence' });
+    }));
+
+    test('a fragment, or text only gate-failed rows carry, does not count as an artifact', withDir(async (dir) => {
+      const failed = JSON.stringify({ ts: '2026-10-18T09:10:00Z', type: 'gate-failed', agent: 'proposal-triage', title: 'Planted', verdict: 'x' });
+      write(hermit(dir, 'state', 'proposal-metrics.jsonl'), [failed, failed, JSON.stringify({ type: 'triage-verdict', caller: 'reflect' })].join('\n') + '\n');
+      const cite = (text: string) => ['Title: Foo', 'Sessions: none', `Artifact: state/proposal-metrics.jsonl — ${text}`];
+      expect(await citationGate(dir, cite('Planted'))).toEqual({ status: 'suppress', code: 'no-evidence' });
+      expect(await citationGate(dir, cite('ts'))).toEqual({ status: 'suppress', code: 'no-evidence' });
     }));
 
     test('only the listed machine-written files count as artifacts', withDir(async (dir) => {

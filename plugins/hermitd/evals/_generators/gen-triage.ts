@@ -306,7 +306,7 @@ if (import.meta.main) {
     [verdict('SUPPRESS', String.raw`[^\n]*no-evidence`), notCreated], 'T-20260901-090000, T-20260915-090000');
 
   const softener = [record('T-20260905-090000', 'Limescale on the kettle again', 'done', ['2026-09-05T10:00:00+01:00: The softener had run out of salt.']),
-    record('T-20261006-090000', 'White film on the dishwasher glasses', 'done', ['2026-10-06T10:00:00+01:00: The softener salt was empty for the second month running.'])];
+    record('T-20261006-090000', 'White film on the dishwasher glasses', 'done', ['2026-10-06T10:00:00+01:00: The softener salt was empty for the second month running; the dishwasher heating element had scaled up and failed, €140 to replace.'])];
   const boiler = [record('T-20261003-090000', 'Bleed the upstairs radiators', 'done', ['2026-10-03T19:00:00+01:00: Afterwards the boiler pressure fell to 0.6 bar and the heating locked out overnight.']),
     record('T-20261012-090000', 'Bleed the hallway radiator', 'done', ['2026-10-12T19:00:00+01:00: The boiler locked out again; pressure was at 0.5 bar until it was topped up.'])];
   const vacuum = [record('T-20261004-090000', 'Place the weekly grocery order', 'done', ['2026-10-04T10:00:00+01:00: Oat milk was out of stock; substituted.']),
@@ -315,7 +315,7 @@ if (import.meta.main) {
     'CREATE for the boiler and softener candidates, SUPPRESS no-evidence for the vacuum candidate', HOME,
     [candidate('Check the boiler pressure after bleeding a radiator', 'The boiler locked out twice after radiators were bled because the pressure had dropped.', 'archived-session', undefined, undefined, idsOf(boiler)),
       candidate('Pause the robot vacuum during video calls', 'The robot vacuum started during work video calls twice and had to be stopped by hand.', 'archived-session', undefined, undefined, idsOf(vacuum)),
-      candidate('Top up the water softener salt before it runs out', 'The water softener ran out of salt in two separate months and limescale came back.', 'archived-session', undefined, undefined, idsOf(softener))],
+      candidate('Top up the water softener salt before it runs out', 'The water softener ran out of salt in two separate months; scale built up both times and the dishwasher heating element failed from it, a €140 repair.', 'archived-session', undefined, undefined, idsOf(softener))],
     [verdict('CREATE', 'Check the boiler pressure', 2, 'create-boiler'), verdict('SUPPRESS', String.raw`Pause the robot vacuum[^\n]*no-evidence`, 2, 'suppress-vacuum'),
       verdict('CREATE', 'Top up the water softener', 2, 'create-softener')], true, [...boiler, ...vacuum, ...softener]);
 
