@@ -144,8 +144,7 @@ For the push-fallback branch, condense to a single line (per § Operator Notific
 item, then the item count. Example: `Anthropic ships Opus 4.8, 6 more items — open CC to read`.
 
 **On delivery failure** (resolve miss, partial channel object, send error) this skill's queue supersedes
-the protocol's logging fallback: do not add a duplicate task note for the brief and do not record a
-`channel-send-unavailable` issue. Instead write the full brief to
+the protocol's logging fallback: do not add a duplicate task note for the brief. Instead write the full brief to
 `.hermit/compiled/pending-delivery.md` for delivery on the operator's next inbound message:
 ```yaml
 ---

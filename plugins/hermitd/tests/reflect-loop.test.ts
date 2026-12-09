@@ -133,8 +133,8 @@ describe('observations ledger phrases', () => {
     expect(reflectQuick).toContain('`observations-observe` (Commands) with arguments `quick-deferral`');
   });
 
-  test('reflect: quick-mode Progress Log carries suppressed suffix', () => {
-    expect(reflectQuick).toContain('when suppress>0 add the `; suppressed:` suffix (§ Progress Log Entry).');
+  test('reflect: quick-mode run note carries suppressed suffix', () => {
+    expect(reflectQuick).toContain('when suppress>0 add the `; suppressed:` suffix (§ Run note).');
   });
 
   // The row is written by reflect-precheck.ts, which computes the spike — the skill
@@ -309,7 +309,7 @@ describe('skill-output corrections', () => {
 
   test('Component Health subject reflection-judge is not a candidate', () => {
     expect(reflect).toContain('This flag is audit-only');
-    expect(reflect).toContain('to the Progress Log line and nothing else');
+    expect(reflect).toContain('to the run note and nothing else');
   });
 
   test('proposal apply: Skill Improvement reads no procedure brief', () => {

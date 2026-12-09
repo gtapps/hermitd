@@ -74,8 +74,7 @@ Generates the weekly review for the current ISO week.
    - On `relay`, send the client text through the reply tool per § Operator Notification.
    - If a leg didn't land (`status` not `delivered` or a relayed reply; on an `error`, fix the payload and
      re-run instead), follow § Operator Notification's fallback (push if
-     enabled, log to Findings) rather than a bespoke branch here — weekly-review is a recurring
-     routine, not an alert, so still skip a `channel-send-unavailable` issue for this call.
+     enabled) rather than a bespoke branch here.
    - To set a preferred channel, add `"primary": "<channel-name>"` inside `channels` in `config.json`.
 
 7. Archive expired raw artifacts:
