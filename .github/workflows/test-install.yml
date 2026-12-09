@@ -46,11 +46,20 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/proj" "$RUNNER_TEMP/cfg"
           cd "$RUNNER_TEMP/proj"
-          CLAUDE_CONFIG_DIR="$RUNNER_TEMP/cfg" \
+          # Run from a PATH without the install folders, like a fresh shell, so
+          # the installers' PATH setup step has to be shown. A bash loop, not
+          # tr/paste, so BSD tools on macOS behave the same.
+          fresh=""
+          IFS=:
+          for d in $PATH; do
+            case "$d" in "$HOME/.local/bin"|"$HOME/.bun/bin") ;; *) fresh="${fresh:+$fresh:}$d" ;; esac
+          done
+          unset IFS
+          PATH="$fresh" CLAUDE_CONFIG_DIR="$RUNNER_TEMP/cfg" \
             bash "$GITHUB_WORKSPACE/scripts/install.sh" 2>&1 | tee "$RUNNER_TEMP/out.txt"
 
       # A fresh shell on purpose: the installer's own PATH exports die with it,
-      # which is exactly why the closing block tells the operator to reload.
+      # which is exactly why the closing block shows the installers' PATH setup step.
       - name: Assert the tools are installed and clear their floors
         if: '!cancelled()'
         run: |
@@ -95,15 +104,21 @@ jobs:
           set -euo pipefail
           grep -q 'Prerequisites set' "$RUNNER_TEMP/out.txt"
           grep -q 'hermitd:hatch' "$RUNNER_TEMP/out.txt"
+          # Matches our own header line only, so upstream wording changes can't break it.
+          grep -q "may not find the newly installed tools" "$RUNNER_TEMP/out.txt"
 
       - name: Assert a second run is a no-op that still exits 0
         if: '!cancelled()'
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/proj"
-          CLAUDE_CONFIG_DIR="$RUNNER_TEMP/cfg" \
+          PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH" CLAUDE_CONFIG_DIR="$RUNNER_TEMP/cfg" \
             bash "$GITHUB_WORKSPACE/scripts/install.sh" 2>&1 | tee "$RUNNER_TEMP/out2.txt"
           grep -q 'Prerequisites set' "$RUNNER_TEMP/out2.txt"
+          # Tools already on PATH: no installer setup step to show.
+          if grep -q "may not find the newly installed tools" "$RUNNER_TEMP/out2.txt"; then
+            echo "second run showed an installer PATH step with the tools already on PATH"; exit 1
+          fi
           # The re-run reuses the marketplace rather than registering it again.
           export PATH="$HOME/.local/bin:$PATH"
           n="$(CLAUDE_CONFIG_DIR="$RUNNER_TEMP/cfg" claude plugin marketplace list \

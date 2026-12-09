@@ -27,7 +27,7 @@ After `/hatch`, git safety uses core's approval prompts and the strict push guar
 
 ### 1. Plan
 
-Break the task into ordered steps in the Progress Log. Skip for trivial single-step work.
+Break the task into ordered steps as notes on its task record. Skip for trivial single-step work.
 
 ### 2. Branch and implement
 
@@ -35,7 +35,7 @@ Follow the project's development workflow. Core's approval prompts and, on alway
 
 ### 3. Verify and publish
 
-Follow the project's own tests and workflow. Run `/simplify` for cleanup and verify the final changes. When publishing is authorized, push the feature branch and open a PR through the project's workflow or the forge CLI. Record the PR URL in the Progress Log before archiving the task.
+Follow the project's own tests and workflow. Run `/simplify` for cleanup and verify the final changes. When publishing is authorized, push the feature branch and open a PR through the project's workflow or the forge CLI. Record the PR URL in a note on the task record before archiving the task.
 
 ### 4. Reflect
 
