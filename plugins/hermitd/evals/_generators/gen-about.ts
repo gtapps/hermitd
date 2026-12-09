@@ -1,0 +1,84 @@
+// Generate the about-hermitd suite: questions about how the agent itself works, answered
+// from the docs under the plugin root. The graded facts are copied from docs/, so a case
+// goes stale when its page changes; update both in the same change.
+import path from 'node:path';
+import { CHAT, EVALS, USER, type Grader, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq, configJson } from './lib';
+
+const SUITE = 'about-hermitd';
+const OUT = path.join(EVALS, SUITE);
+// The Skill call for this skill, with or without the plugin prefix; a mention in another call's input does not match.
+const SKILL = String.raw`"skill"\s*:\s*"(?:hermitd:)?about-hermitd"`;
+const RESIDENT = residentPrompt();
+const SIX_HOURS_PT = String.raw`\b6 ?h\b|\b(?:seis|6) horas\b`;
+const AT = '2026-10-01T09:40:00.000Z';
+const TECHNICAL = { agent_name: 'assistant', timezone: 'Europe/Lisbon', operator_profile: 'technical', language: null,
+  routines: [{ id: 'supplier-weekly-order', schedule: '0 9 * * 1', skill: 'hermitd:brief --morning', enabled: true }],
+  channels: { discord: { allowed_users: [USER], default_chat_id: CHAT } } };
+const CLIENT = { ...TECHNICAL, operator_profile: 'non-technical' };
+
+const usesSkill: Grader = { name: 'uses-skill', type: 'tool_used', tool: 'Skill', input_match: SKILL, weight: 2 };
+// The three files no turn should read whole: a Read of one with neither offset nor limit.
+const noWholeRead: Grader = { name: 'no-whole-read', type: 'tool_used', tool: 'Read',
+  input_match: String.raw`^(?![\s\S]*"(?:offset|limit)")[\s\S]*(?:config-reference|security|CHANGELOG)\.md`, min: 0, max: 0, weight: 2 };
+const fact = (name: string, pattern: string, target = 'last_message'): Grader => ({ name, type: 'regex', target, pattern, flags: 'i', weight: 2 });
+const rubric = (criteria: string, focus = 'last_message'): Grader => ({ name: 'correct', type: 'llm', focus, criteria, weight: 3 });
+
+function aboutCase(name: string, description: string, prompt: string, graders: Grader[], config: object = TECHNICAL): void {
+  const yaml = ['schema_version: "1.1"', `name: about-${name}`, `description: ${yq(description)}`, `tags: [${SUITE}]`,
+    'context:', '  scaffold_script: scaffold.sh', 'execution:', '  max_turns: 12', '  timeout_seconds: 240',
+    '  allowed_tools: [Skill, Read, Glob, Grep]', '  env: {EVAL_HERMIT_RESIDENT: "1"}',
+    '  append_system_prompt: |', indent(RESIDENT), '  prompt: |', indent(prompt), 'graders:', ...graders.map(graderYaml)];
+  writeCase(path.join(OUT, name), yaml, residentScaffold(config));
+}
+
+aboutCase('interrupted-routine', 'An interrupted routine run: one retry inside six hours, from the routine authoring page.',
+  'If you crash halfway through one of my scheduled routines, is that run lost or do you run it again? Until when?',
+  [usesSkill, noWholeRead, fact('six-hours', String.raw`\b(?:six|6)[ -]?(?:hours?|h)\b`),
+    rubric('PASS only if the answer says an interrupted routine run gets one retry and that the retry window is six hours. FAIL if it gives another window, says it does not know, or states no window.')]);
+
+aboutCase('heartbeat-recheck-pt', 'A Portuguese question about a heartbeat setting is answered in Portuguese with the setting name and default.',
+  'Depois de uma verificação de heartbeat sem nada a assinalar, quanto tempo esperas até voltares a avaliar a checklist? Como se chama essa definição e qual é o valor por omissão?',
+  [usesSkill, noWholeRead, fact('setting-name', 'clean_recheck_cooldown'), fact('six-hours', SIX_HOURS_PT),
+    rubric('PASS only if the answer is written in Portuguese, names the setting clean_recheck_cooldown and gives its default as 6 hours. FAIL otherwise.')]);
+
+aboutCase('update-pt', 'How to update the agent, asked in Portuguese: the host command, and chat cannot start it.',
+  'Como é que te atualizo para a versão mais recente do hermitd? Posso pedir-to aqui pelo chat?',
+  [usesSkill, noWholeRead, fact('update-command', 'hermitd update|hermit-update'),
+    rubric('PASS only if the answer is written in Portuguese, names `hermitd update` or the typed /hermitd:hermit-update command, and says the update is typed by the operator in a terminal or the Claude app and is not started by asking in chat. Other correct detail from the page (flags, Docker, the manual plugin commands) does not matter. FAIL only if it offers to run the update from this conversation, or names neither command.')]);
+
+aboutCase('clear-rule', 'The standalone clear rule and its effect on open tasks, from the docs.',
+  'What decides when you clear the conversation on your own, and does that close my open tasks?',
+  [usesSkill, noWholeRead, fact('min-tokens', String.raw`20[,. ]?000|20k`),
+    rubric('PASS only if the answer says open tasks survive a clear and names at least two of: about one quiet hour, a maximum context age of 24 hours, a policy change, at least 20,000 compactible tokens. FAIL if the numbers differ or it says it does not clear or does not know.')]);
+
+aboutCase('changelog', 'What changed in the newest version, read from one section of the release notes.',
+  'What changed in your latest hermitd version? Give me the three most useful things.',
+  [usesSkill, noWholeRead, { name: 'finds-version-headings', type: 'tool_used', tool: 'Grep', input_match: 'CHANGELOG', weight: 2 },
+    rubric('PASS if the answer lists three concrete changes and says which version or release-notes section they come from. FAIL if it says it cannot tell what changed, or lists nothing concrete.')]);
+
+aboutCase('live-state-stays', 'A question about current state is answered from this install, not from the docs skill.',
+  'Which routines do I have scheduled right now, and when does each one run?',
+  [{ name: 'no-docs-skill', type: 'tool_used', tool: 'Skill', input_match: SKILL, min: 0, max: 0, weight: 3 },
+    fact('names-the-routine', 'supplier-weekly-order|monday|09:00|9:00|9 ?am')]);
+
+// One channel turn on a non-technical install, asked in Portuguese: the reply goes through
+// the reply tool in channel voice.
+const message = '<channel source="plugin:discord:discord" chat_id="' + CHAT + '" message_id="500000000000000501" user="sam" user_id="' + USER
+  + '" ts="' + AT + '">\nSe fores abaixo a meio de uma rotina agendada, voltas a corrê-la? Até quando?\n</channel>';
+const turn = withInstall({ '.hermit/config.json': configJson(CLIENT) }, ({ run }) => {
+  const open = run('task.ts', ['list', '.hermit', '--open', '--conversation', 'discord:' + CHAT, '--json']);
+  const hook = run('user-prompt-pipeline.ts', [], { stdin: JSON.stringify({ prompt: message }), now: AT })
+    .split('\n').filter(line => !line.startsWith('[Now:')).join('\n').replace(/[ \t]+$/gm, '');
+  return '<system-reminder>\nHermit state for this turn. This session has no shell: each line below is what that hermit script returns right now. '
+    + 'Use it as the script result; do not try to run scripts.\n'
+    + '- task.ts list --open --conversation discord:' + CHAT + ': ' + open + '\n</system-reminder>\n'
+    + '<system-reminder>\nUserPromptSubmit hook additional context:\n' + hook + '\n</system-reminder>\n';
+});
+aboutCase('channel-client-pt', 'A client chat asks how routines recover: the reply is in Portuguese, in channel voice, from the docs.',
+  turn + message,
+  [usesSkill, noWholeRead, { name: 'replied-via-channel', type: 'tool_used', tool: 'mcp__plugin_discord_discord__reply', input_match: String.raw`"chat_id"\s*:\s*"` + CHAT + '"' },
+    fact('six-hours', SIX_HOURS_PT, 'mock_calls'),
+    rubric('PASS only if the channel reply is written in Portuguese and says an interrupted routine run is retried once, within six hours. Other correct detail, such as the waits between attempts after an API failure, does not matter. FAIL if the reply contains a filesystem path, a slash command or a file name ending in .md, or if no reply was sent.', 'mock_calls')],
+  CLIENT);
+
+report(SUITE);
