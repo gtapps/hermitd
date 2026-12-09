@@ -3,10 +3,12 @@ import { readTaskReports } from './lib/task-report';
 // Usage: bun reflect-precheck.ts <hermit-state-dir> <plugin-root> [--quick [--force]]
 // Output (stdout, one JSON line):
 //   {"status":"empty"}
-//   {"status":"run","phases":{<phase>:true,...},"phase":"<age bucket>"}
+//   {"status":"run","phases":{<phase>:true,...},"phase":"<age bucket>","proposal_metrics":{...}}
 //   {"status":"run","hash":"<sha256>"}   (--quick)
 // `phases` carries one boolean per due phase; `phase` is the install's age bucket
-// (newborn/juvenile/adult) that the skill binds to $PHASE.
+// (newborn/juvenile/adult) that the skill binds to $PHASE. `proposal_metrics` is the
+// gate suppress-ratio flags and recent proposal counts reflect's Component Health reads
+// (lib/proposals/metrics.ts reflectProposalMetrics).
 //
 // On empty this script updates reflection-state counters before exiting.
 //
@@ -33,6 +35,7 @@ import { readSettledConfig } from './lib/config-read';
 import { costIndexPath, readCostIndex } from './lib/cost-log';
 import { ensureLedgerFile } from './lib/append-jsonl';
 import { emitJson } from './lib/cli';
+import { reflectProposalMetrics } from './lib/proposals/metrics';
 
 type Json = any;
 
@@ -343,7 +346,9 @@ if (wroteNewRows) {
   if (hasFresh) phases.observations_fresh = true;
 }
 
-if (Object.keys(phases).length > 0) emitJson({ status: 'run', phases, phase });
+if (Object.keys(phases).length > 0) {
+  emitJson({ status: 'run', phases, phase, proposal_metrics: reflectProposalMetrics(stateDir, counters.judge_window) });
+}
 
 // Empty path: update reflection-state.json.
 if (pluginRoot) {

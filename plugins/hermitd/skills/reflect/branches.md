@@ -21,7 +21,7 @@ Invoked from SKILL.md § Single-check mode. Evaluate exactly one supplied skill,
    Evidence: <one-paragraph summary>
    Sessions: none
    ```
-   The check's own run is the evidence, so the candidate skips Evidence Validation and goes straight to the Proposal triage gate (`hermitd:proposal-triage`, a batch of one; pass `--caller scheduled-checks` to the `gate` verb). Obtain this run's `Anchor:` line as described in § Candidate processing and paste it as the first line of the dispatch. On triage `create`, call `/hermitd:proposal-create` with its `Triage-Verdict:` so the verdict is not judged twice. A `suppress` or `duplicate` status drops the candidate. A `gate_failed` status fails closed per § Gate failure handling: do not queue, create, or apply anything. For `empty`, `unavailable`, or `error`, no candidate or proposal is produced.
+   The check's own run is the evidence, so the candidate skips Evidence Validation and goes straight to the Proposal triage gate (`hermitd:proposal-triage`, a batch of one; pass `--caller scheduled-checks --evidence-source scheduled-check` to the `gate` verb). Obtain this run's `Anchor:` line as described in § Candidate processing and paste it as the first line of the dispatch. On triage `create`, call `/hermitd:proposal-create` with its `Triage-Verdict:` so the verdict is not judged twice. A `suppress` or `duplicate` status drops the candidate. A `gate_failed` status fails closed per § Gate failure handling: do not queue, create, or apply anything. For `empty`, `unavailable`, or `error`, no candidate or proposal is produced.
 5. **Task note (when a record is open).** Append exactly one line to the open task record through `task.ts note`: `[HH:MM] reflect (check): <id>: <classification>; outcome: <none|dropped|gate-failed|proposal-created>`. Then stop. Routine scheduling owns future invocations; this mode does not read or write per-check scheduling state.
 
 ## `skill-preference:*` routing
@@ -156,7 +156,7 @@ Artifact: <the candidate's Artifact: line, verbatim, when it has one>
 ```
 
 The gate returns one verdict block per candidate, matched by `<title>`. Line 1 of each block is that candidate's verdict; lines 2+ are additive metadata (`closest_prop`, `aligned`, `operator_excerpt`, `overlap_compiled`, `failed_condition`) — read for context if useful, but do not treat as part of the verdict for branching. For each candidate, record its verdict line (use `"caller":"reflect"` on a normal reflect run, or `"caller":"scheduled-checks"` when invoked via § Scheduled checks):
-Run `proposal-gate` (Commands) with arguments `--gate triage --caller reflect` and the following stdin payload:
+Run `proposal-gate` (Commands) with arguments `--gate triage --caller reflect`, plus `--evidence-source <value>` when the candidate has an Evidence Source, and the following stdin payload:
 ```text
 Title: <title>
 Verdict: <that candidate's line 1, verbatim>

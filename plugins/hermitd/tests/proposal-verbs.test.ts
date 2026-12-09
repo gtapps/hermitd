@@ -166,24 +166,31 @@ describe('proposal gate', () => {
     const lines = ledgerLines(dir);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ type: 'triage-verdict', verdict: 'CREATE', caller: 'proposal-create', evidence_source: 'capability-brainstorm', tags: ['capability-brainstorm'] });
+    expect(lines[0]).not.toHaveProperty('code');
+  }));
+
+  test('gate (triage from reflect records the candidate evidence source)', withDir(async (dir) => {
+    await gate(dir, { gate: 'triage', caller: 'reflect', evidenceSource: 'current-session' }, 'Foo', 'SUPPRESS: Foo — covered-by-memory: already saved');
+    expect(ledgerLines(dir)[0]).toMatchObject({ verdict: 'SUPPRESS', code: 'covered-by-memory', caller: 'reflect', evidence_source: 'current-session' });
   }));
 
   test('gate (triage SUPPRESS -> suppress with code)', withDir(async (dir) => {
     const out = await gate(dir, { gate: 'triage' }, 'Foo', 'SUPPRESS: Foo — weak-recurrence: one-off ("excerpt")');
     expect(out).toEqual({ status: 'suppress', code: 'weak-recurrence' });
-    expect(ledgerLines(dir)[0]).toMatchObject({ type: 'triage-verdict', verdict: 'SUPPRESS' });
+    expect(ledgerLines(dir)[0]).toMatchObject({ type: 'triage-verdict', verdict: 'SUPPRESS', code: 'weak-recurrence' });
   }));
 
   test('gate (triage DUPLICATE -> duplicate with PROP-ID)', withDir(async (dir) => {
     const out = await gate(dir, { gate: 'triage' }, 'Foo', 'DUPLICATE: Foo — PROP-019: same problem');
     expect(out).toEqual({ status: 'duplicate', id: 'PROP-019' });
     expect(ledgerLines(dir)[0]).toMatchObject({ type: 'triage-verdict', verdict: 'DUPLICATE' });
+    expect(ledgerLines(dir)[0]).not.toHaveProperty('code');
   }));
 
   test('gate (triage SUPPRESS with the reason dropped -> suppress with code)', withDir(async (dir) => {
     const out = await gate(dir, { gate: 'triage' }, 'Foo', 'SUPPRESS: Foo — weak-consequence');
     expect(out).toEqual({ status: 'suppress', code: 'weak-consequence' });
-    expect(ledgerLines(dir)[0]).toMatchObject({ type: 'triage-verdict', verdict: 'SUPPRESS' });
+    expect(ledgerLines(dir)[0]).toMatchObject({ type: 'triage-verdict', verdict: 'SUPPRESS', code: 'weak-consequence' });
   }));
 
   test('gate (triage SUPPRESS with only the excerpt kept -> suppress with code)', withDir(async (dir) => {

@@ -18,6 +18,8 @@
 - `reflection-judge` and `proposal-triage` have read-only tools and no private memory
 - Reflect runs `proposal-triage` before `reflection-judge` and judges only the candidates triage would create
 - Reflect records a high `proposal-triage` suppress ratio in the run note instead of raising a proposal candidate
+- Reflect's `proposal-triage` suppress-ratio check counts only reflect's own last 20 triage verdicts, leaves out `covered-by-memory` suppressions, and comes from the reflect precheck instead of a read of `state/proposal-metrics.jsonl`
+- `triage-verdict` rows in `state/proposal-metrics.jsonl` record the suppress `code`, and reflect's rows record each candidate's evidence source
 - A task worker that hits an unreachable login, service or tool ends its question with a `--- maintainer ---` section: the script keeps it out of the requester's message and records the task as waiting on the maintainer, replacing the `Unreachable:` note
 
 ### Fixed

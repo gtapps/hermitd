@@ -111,7 +111,7 @@ export async function run(stateDir: string, args: string[]): Promise<void> {
       emitJson({ status: 'create' });
     }
     if (suppress) {
-      appendJsonlLine(ledger, JSON.stringify({ ts: utcISOStamp(), type: 'triage-verdict', verdict: 'SUPPRESS', caller, evidence_source: evidenceSource, tags }));
+      appendJsonlLine(ledger, JSON.stringify({ ts: utcISOStamp(), type: 'triage-verdict', verdict: 'SUPPRESS', code: suppress[1], caller, evidence_source: evidenceSource, tags }));
       emitJson({ status: 'suppress', code: suppress[1] });
     }
     if (duplicate) {

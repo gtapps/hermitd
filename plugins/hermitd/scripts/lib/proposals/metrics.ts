@@ -8,7 +8,7 @@ import { shortProposalId } from '../prop-id';
 
 type Json = any;
 
-// Kill thresholds (match the values documented in capability-brainstorm and reflect kill criteria)
+// Kill thresholds behind the per-source verdicts in the hermit-evolution report
 const MIN_SAMPLE = 8;
 const KILL_SURVIVAL_PCT = 25;
 const KILL_ACCEPT_PCT = 30;
@@ -144,6 +144,72 @@ function report(rawArgs: string[]): object {
   }
 
   return picked ? segmentFor(picked) : { segments: SEGMENTS.map(segmentFor) };
+}
+
+// Reflect's Component Health reads gate suppress ratios from these: an agent is flagged when its
+// window holds at least FLAG_MIN_VERDICTS verdicts and suppress exceeds FLAG_RATIO x its passes.
+const TRIAGE_WINDOW = 20;
+const FLAG_RATIO = 2;
+const FLAG_MIN_VERDICTS = 5;
+const RECENT_DAYS = 30;
+
+const overRatio = (suppress: number, pass: number, verdicts: number) =>
+  verdicts >= FLAG_MIN_VERDICTS && suppress > FLAG_RATIO * pass;
+
+const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+
+/**
+ * The `proposal_metrics` block of reflect-precheck's run verdict. The triage window holds reflect's
+ * last TRIAGE_WINDOW CREATE/SUPPRESS verdicts, leaving out `covered-by-memory` suppressions (they
+ * track the operator's memory, not gate strictness). `judgeWindow` is `counters.judge_window`
+ * from reflection-state.json; an unreadable one is left out and never flags.
+ */
+export function reflectProposalMetrics(stateDir: string, judgeWindow: Json, now = Date.now()) {
+  let content = '';
+  try {
+    content = fs.readFileSync(path.join(stateDir, 'state', 'proposal-metrics.jsonl'), 'utf-8');
+  } catch { /* missing ledger: zero counts */ }
+
+  const reflectTriage = SEGMENTS.find(s => s.key === 'reflect')!.triage;
+  const since = now - RECENT_DAYS * 86_400_000;
+  const triage: string[] = [];
+  const created: Record<string, number> = {};
+  const responded: Record<string, number> = {};
+  for (const line of content.split('\n')) {
+    let e: Json;
+    try { e = JSON.parse(line); } catch { continue; }
+    if (!e || typeof e !== 'object') continue;
+    if (e.type === 'triage-verdict' && reflectTriage(e)
+      && (e.verdict === 'CREATE' || (e.verdict === 'SUPPRESS' && e.code !== 'covered-by-memory'))) {
+      triage.push(e.verdict);
+      continue;
+    }
+    if (!(Date.parse(e.ts) >= since)) continue;
+    if (e.type === 'created') {
+      const src = e.source || 'unknown';
+      created[src] = (created[src] ?? 0) + 1;
+    }
+    if (e.type === 'responded' && typeof e.action === 'string') responded[e.action] = (responded[e.action] ?? 0) + 1;
+  }
+
+  const window = triage.slice(-TRIAGE_WINDOW);
+  const create = window.filter(v => v === 'CREATE').length;
+  const triageWindow = { create, suppress: window.length - create, verdicts: window.length };
+  const flags: string[] = [];
+  if (overRatio(triageWindow.suppress, create, window.length)) flags.push('proposal-triage');
+
+  const j = judgeWindow;
+  const judge = j && typeof j === 'object' && ['accept', 'downgrade', 'suppress', 'verdicts'].every(k => isCount(j[k]))
+    ? { accept: j.accept, downgrade: j.downgrade, suppress: j.suppress, verdicts: j.verdicts }
+    : null;
+  if (judge && overRatio(judge.suppress, judge.accept, judge.verdicts)) flags.push('reflection-judge');
+
+  return {
+    flags,
+    triage_window: triageWindow,
+    ...(judge ? { judge_window: judge } : {}),
+    last_30d: { created, responded },
+  };
 }
 
 // process.exit inside emitJson ends the process without throwing, so the catch sees only report() failures.
