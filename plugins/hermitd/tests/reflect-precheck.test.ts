@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { runScript, runPinnedScript, PLUGIN_ROOT } from './helpers/run';
 import { withDir, hermit, write, readJson } from './helpers/workdir';
 import { isoSec, daysAgo } from './helpers/fixture-dates';
-import { reflectProposalMetrics } from '../scripts/lib/proposals/metrics';
+import { reflectProposalMetrics, reflectSuppressions } from '../scripts/lib/proposals/metrics';
 
 const runReflectPrecheck = (dir: string, opts: { cwd?: string; env?: Record<string, string> } = {}) =>
   runPinnedScript('reflect-precheck.ts', hermit(dir), [hermit(dir), PLUGIN_ROOT], opts);
@@ -132,7 +132,7 @@ describe('reflect-precheck proposal_metrics', () => {
   const triageRow = (verdict: string, extra: object = {}) => ({ ts: isoSec(new Date()), type: 'triage-verdict', verdict, caller: 'reflect', ...extra });
   const seedLedger = (dir: string, rows: (object | string)[]) =>
     write(hermit(dir, 'state', 'proposal-metrics.jsonl'), rows.map(r => typeof r === 'string' ? r : JSON.stringify(r)).join('\n') + '\n');
-  const metrics = (dir: string, judgeWindow: unknown = undefined) => reflectProposalMetrics(hermit(dir), judgeWindow);
+  const metrics = (dir: string) => reflectProposalMetrics(hermit(dir));
   const repeat = (n: number, row: object) => Array.from({ length: n }, () => row);
 
   test('counts only reflect triage rows', withDir(async (dir) => {
@@ -173,15 +173,26 @@ describe('reflect-precheck proposal_metrics', () => {
     expect(metrics(dir).flags.includes('proposal-triage')).toBe(flagged);
   })());
 
-  test('judge flag comes from counters.judge_window', withDir(async (dir) => {
-    const flagged = metrics(dir, { ring: 'x', accept: 5, downgrade: 0, suppress: 11, verdicts: 16 });
-    expect(flagged.flags).toEqual(['reflection-judge']);
-    expect(flagged.judge_window).toEqual({ accept: 5, downgrade: 0, suppress: 11, verdicts: 16 });
-    for (const absent of [undefined, 'malformed', { accept: 1 }]) {
-      const m = metrics(dir, absent);
-      expect(m.flags).toEqual([]);
-      expect(m).not.toHaveProperty('judge_window');
-    }
+  test('reflectSuppressions counts reflect suppressions from every gate, by code', withDir(async (dir) => {
+    const gateRow = (gate: string, verdict: string, extra: object = {}) => ({ ts: isoSec(new Date()), type: 'gate-verdict', gate, verdict, caller: 'reflect', ...extra });
+    seedLedger(dir, [
+      ...repeat(3, triageRow('SUPPRESS', { code: 'weak-consequence' })),
+      triageRow('SUPPRESS', { code: 'no-evidence' }),
+      triageRow('SUPPRESS'),
+      triageRow('CREATE'),
+      triageRow('DUPLICATE'),
+      triageRow('SUPPRESS', { code: 'weak-consequence', caller: 'proposal-create' }),
+      gateRow('citation', 'SUPPRESS', { code: 'no-sessions' }),
+      gateRow('ledger', 'SUPPRESS', { code: 'no-evidence' }),
+      gateRow('citation', 'ACCEPT'),
+      { ts: isoSec(new Date()), type: 'gate-failed', agent: 'proposal-triage', verdict: 'SUPPRESS' },
+      'not json',
+    ]);
+    expect(reflectSuppressions(hermit(dir))).toEqual({
+      total: 7,
+      by_code: { 'weak-consequence': 3, 'no-evidence': 2, unknown: 1, 'no-sessions': 1 },
+    });
+    expect(reflectSuppressions(hermit(dir, 'absent'))).toEqual({ total: 0, by_code: {} });
   }));
 
   test('last_30d counts created by source and responded by action', withDir(async (dir) => {
@@ -228,19 +239,19 @@ describe('reflect-precheck proposal_metrics', () => {
     const today = isoSec(new Date());
     seedReflect(dir, {
       last_digest_at: today,
-      counters: { total_runs: 5, last_run_at: today, since: isoSec(daysAgo(30)), judge_window: { ring: 'sssss', accept: 0, downgrade: 0, suppress: 5, verdicts: 5 } },
+      counters: { total_runs: 5, last_run_at: today, since: isoSec(daysAgo(30)) },
     });
     seedLedger(dir, repeat(5, triageRow('SUPPRESS')));
     const empty = await runReflectPrecheck(dir);
     expect(empty.stdout.trimEnd()).toBe('{"status":"empty"}');
 
     seedReflect(dir, {
-      counters: { total_runs: 2, last_run_at: '2026-01-01T00:00:00Z', since: isoSec(daysAgo(30)), judge_window: { ring: 'sssss', accept: 0, downgrade: 0, suppress: 5, verdicts: 5 } },
+      counters: { total_runs: 2, last_run_at: '2026-01-01T00:00:00Z', since: isoSec(daysAgo(30)) },
     });
     await seedComputeActivity(dir);
     const run = JSON.parse((await runReflectPrecheck(dir)).stdout);
     expect(run.status).toBe('run');
-    expect(run.proposal_metrics.flags).toEqual(['proposal-triage', 'reflection-judge']);
+    expect(run.proposal_metrics.flags).toEqual(['proposal-triage']);
     expect(run.proposal_metrics.triage_window).toEqual({ create: 0, suppress: 5, verdicts: 5 });
 
     const quick = await runPinnedScript('reflect-precheck.ts', hermit(dir), [hermit(dir), PLUGIN_ROOT, '--quick', '--force']);

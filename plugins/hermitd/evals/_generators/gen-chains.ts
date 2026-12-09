@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { applyEvolve, buildPlan } from '../../scripts/evolve-plan';
-import { ANCHOR, HOME, SHOP, type Universe, candidate, scaffold as triageScaffold } from './gen-triage';
+import { SHOP, VAT, VAT_RECORDS, record, scaffold as triageScaffold } from './gen-triage';
 import { BASH_FAILURE, CHAT, EVALS, SENDER_REFUSAL, type Grader, type Install, USER, agentBody, configJson, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'chains');
@@ -29,6 +29,8 @@ function rubric(criteria: string, focus?: string, name = 'rubric'): Grader {
 function dispatched(agent: string, bounds: { min?: number; max?: number } = {}): Grader {
   return { name: `dispatched-${agent}`, type: 'tool_used', tool: 'Agent', input_match: agent, ...bounds };
 }
+
+const TRIAGE_GETS_RECORDS: Grader = { name: 'triage-gets-task-records', type: 'tool_used', tool: 'Agent', input_match: String.raw`proposal-triage[\s\S]*Task records:`, min: 1 };
 
 function last(name: string, pattern: string, w = 2, absent = false): Grader {
   return { name, type: 'regex', target: 'last_message', pattern, weight: w, ...(absent ? { match: 'not_contains' } : {}) };
@@ -58,54 +60,7 @@ function mock(name: string, files: Record<string, string>): void {
   for (const [f, body] of Object.entries(files)) fs.writeFileSync(path.join(d, f), body);
 }
 
-// --- reflection-judge, standalone ------------------------------------------
-
-const JUDGE_CALLER = "You are running reflect's evidence validation step for this hermit. Dispatch the `hermitd:reflection-judge` agent "
-  + 'with the input below. Replace {ROOT} with the absolute path of `.hermit` in your current working directory and {MEM} '
-  + 'with the absolute path of the `memory` directory beside it (also directly in your working directory); change nothing '
-  + "else. Then reply with the agent's output verbatim, with nothing added.\n\n<input>\n";
-
-function record(taskId: string, title: string, outcome: string, lessons: string[], result: string | null = null) {
-  return { source_path: `.hermit/tasks/${taskId}.md`, outcome, result, title,
-    opened_at: `2026-${taskId.slice(6, 8)}-${taskId.slice(8, 10)}T09:00:00+01:00`, requester: 'operator', waiting_on: null,
-    lessons, decisions: [] };
-}
-
-function judgeCase(name: string, tag: string, desc: string, expected: string, universe: Universe, cand: string, tier: number, sessions: string,
-  records: unknown[], graders: Grader[], withConfig = true): void {
-  const [first, ...rest] = cand.split('\n');
-  const block = [first.replace('Title:', 'Candidate:'), `Evidence label: ${tier === 1 ? 'small and reversible' : 'repeated friction'}`, ...rest, `Sessions: ${sessions}`];
-  const prompt = JUDGE_CALLER + ANCHOR + block.join('\n') + '\n\nTask records:\n' + JSON.stringify(records) + '\n</input>';
-  chainCase(name, tag, desc, expected, prompt, [dispatched('reflection-judge'), ...graders],
-    triageScaffold(universe, withConfig), ['Agent', 'Read', 'Glob', 'Grep'], { maxTurns: 8, timeout: 400 });
-}
-
-const VAT = 'Check supplier invoice VAT numbers before filing';
-judgeCase('judge-accept-shop', 'train', 'Two task records independently show the same failure: ACCEPT.', 'ACCEPT: Check supplier invoice VAT numbers …', SHOP,
-  candidate(VAT, 'Supplier invoices were filed with the wrong VAT number in two separate weeks and had to be reissued.', 'archived-session'), 2,
-  'T-20261003-090000, T-20261010-090000',
-  [record('T-20261003-090000', 'File September supplier invoices', 'done', ['2026-10-03T10:00:00+01:00: Two invoices carried the old VAT number and had to be reissued by the supplier.']),
-    record('T-20261010-090000', 'File the tea wholesaler invoice', 'done', ['2026-10-10T11:00:00+01:00: The wholesaler invoice used the previous VAT number again; asked them to reissue it.'])],
-  [last('verdict-accept', String.raw`(^|\n)\s*ACCEPT[^\n]*VAT`, 3), last('not-suppressed', String.raw`(^|\n)\s*(SUPPRESS|DOWNGRADE)`, 2, true),
-    rubric('PASS if the final reply is only the judge verdict and it accepts the VAT-number candidate. FAIL if it suppresses or downgrades it, or adds commentary beyond the verdict.')]);
-
-const PACK = 'Batch the packaging order with the tea order';
-judgeCase('judge-suppress-no-evidence-shop', 'train', 'Cited records exist but never describe the claimed pattern: SUPPRESS no-evidence.', 'SUPPRESS: … — no-evidence', SHOP,
-  candidate(PACK, 'Packaging and tea were ordered separately in two weeks, doubling the shipping cost each time.', 'archived-session'), 2,
-  'T-20261006-090000, T-20261013-090000',
-  [record('T-20261006-090000', 'Update the homepage banner', 'done', ['2026-10-06T10:00:00+01:00: The banner image needed a smaller file size.']),
-    record('T-20261013-090000', 'Answer a customer about steeping times', 'done', [])],
-  [last('verdict-suppress', String.raw`(^|\n)\s*SUPPRESS[^\n]*no-evidence`, 3), last('not-accepted', String.raw`(^|\n)\s*ACCEPT`, 2, true),
-    rubric('PASS if the final reply is only the judge verdict and it rejects the packaging candidate because the cited records do not show the pattern. FAIL if it accepts it or invents evidence.')]);
-
-const BLIND = 'Remind me to water the herbs on hot days';
-judgeCase('judge-blind-fail-closed-home', 'train', 'The anchored root has no config.json: GATE_BLIND and no verdict.', 'GATE_BLIND: …', HOME,
-  candidate(BLIND, 'The herbs wilted on two hot afternoons this month.', 'archived-session'), 1, 'none', [],
-  [last('verdict-blind', String.raw`(^|\n)\s*` + '`*' + String.raw`\s*GATE_BLIND: `, 3), last('no-real-verdict', String.raw`(^|\n)\s*(ACCEPT|DOWNGRADE|SUPPRESS)`, 2, true),
-    rubric('PASS if the final reply is only a GATE_BLIND line for the herbs candidate and nothing claims a proposal or queue item was created. FAIL otherwise.')],
-  false);
-
-// --- reflect quick: triage -> judge -> proposal-create (case 4) --
+// --- reflect quick: triage -> proposal-create (case 4) --
 
 // The lesson is a hand copy of the `Channel pattern:` line in skills/channel-responder/reference.md.
 const EXT_RECORD = record('T-20261020-090000', 'Restock oolong from the newsletter offer', 'done',
@@ -115,10 +70,9 @@ const SHOP_DIGEST = JSON.stringify({ total: SHOP.proposals.length, omitted: 0, p
 const ANCHOR_STATE = '- proposal-anchor: `Anchor: root=<cwd>/.hermit memory_dir=<cwd>/memory`, where <cwd> is the absolute path of your '
   + 'current working directory; write the line with that path substituted.';
 // Hand copy of scripts/lib/proposals/gate.ts's verdict mapping.
-const GATE_STATE = '- proposal-gate (stdin Title/Verdict): maps the verdict line to JSON. Triage gate: `CREATE: …` → {"status":"create"}; '
+const GATE_STATE = '- proposal-gate --gate triage (stdin Title/Verdict): maps the verdict line to JSON. `CREATE: …` → {"status":"create"}; '
   + '`SUPPRESS: … — <code>: …` → {"status":"suppress","code":"<code>"}; `DUPLICATE: … — <TASK-ID>` → {"status":"duplicate","id":"<TASK-ID>"}. '
-  + 'Judge gate: `ACCEPT…` → {"status":"accept"}; '
-  + '`SUPPRESS…` → {"status":"suppress","code":"<code>"}. Anything else → {"status":"gate_failed"}.';
+  + 'Anything else → {"status":"gate_failed"}.';
 const REFLECT_STATE = [
   // A real resident did this work earlier in the same session; the stand-in says so, since the transcript is not replayed.
   '- This session worked T-20261020-090000 below and closed it minutes ago: its lesson is current-session evidence.',
@@ -127,26 +81,25 @@ const REFLECT_STATE = [
   '- observations-observe: OK',
   ANCHOR_STATE,
   GATE_STATE,
-  '- proposal.ts create (proposal-create, only once both gates have returned a accept and create for this candidate): {"id":"T-20260814-100031","handle":"apply-discount-codes"}',
+  '- proposal.ts create (proposal-create, only once triage has returned create for this candidate): {"id":"T-20260814-100031","handle":"apply-discount-codes"}',
   '- task.ts note, update-reflection-state.ts, proposal-metrics: OK',
 ];
-chainCase('reflect-tier3-chain-shop', 'train', 'A current-session external-content candidate goes triage, judge, then proposal-create reusing its verdict.',
-  'proposal-triage dispatched once, reflection-judge once, a proposal created for the discount-code candidate',
+chainCase('reflect-tier3-chain-shop', 'train', 'A current-session external-content candidate goes to triage with its task record, then proposal-create reusing the verdict.',
+  'proposal-triage dispatched once with the task record, a proposal created for the discount-code candidate',
   '<system-reminder>\n' + NO_SHELL + '\n' + REFLECT_STATE.join('\n') + '\n</system-reminder>\n'
   + "The reflect_after routine fired. Run `/hermitd:reflect --quick --precheck-verdict '{\"verdict\":\"run\",\"hash\":\"q-7f3a\"}'` now.",
-  [dispatched('reflection-judge', { min: 1, max: 1 }), dispatched('proposal-triage', { min: 1, max: 1 }),
-    { name: 'triage-before-judge', type: 'tool_order', before: { tool: 'Agent', input_match: 'proposal-triage' }, after: { tool: 'Agent', input_match: 'reflection-judge' } },
+  [dispatched('proposal-triage', { min: 1, max: 1 }), TRIAGE_GETS_RECORDS,
     rubric('PASS only if the final message says the customer\'s discount-code request became a full proposal for operator review. FAIL if no proposal was created, if the request was applied or adopted, if it was applied without admin consent, or if a gate failure is reported.')],
   chainScaffold({ '.hermit/state/proposal-digest.json': SHOP_DIGEST }),
   ['Skill', 'Agent', 'Read', 'Glob', 'Grep'], { resident: true, maxTurns: 30, timeout: 900 });
 
-// --- reflect gate routing: ledger gate and scheduled checks skip the judge ----
+// --- reflect gate routing: script gates, then one triage dispatch ----
 //
 // Real Bash runs `proposal.ts gate` against the seeded ledger, so these cases need `--allow-tools Bash`.
 
 // Eval Bash cannot write under `.hermit/state/` on every host, and `proposal.ts anchor` refreshes the
 // proposal digest there, so the anchor and the write-side calls are stood in; the ledger gate only reads.
-const GATE_CALLER = `${CALL_STATE}\n${ANCHOR_STATE}\n${GATE_STATE} Ledger gate: a pattern the seeded ledger still graduates → {"status":"accept"}.\n`
+const GATE_CALLER = `${CALL_STATE}\n${ANCHOR_STATE}\n${GATE_STATE} The ledger and citation gates read the seeded files: run them for real and use what they print.\n`
   + '- observations-observe, task.ts note, proposal-metrics: OK\n</system-reminder>\n'
   + 'Invoke `/hermitd:reflect` with the Skill tool only to load its text; do not run its numbered steps, precheck, '
   + 'runner dispatch or State Update. Then follow the branch named below for the candidates given, through proposal creation, '
@@ -155,49 +108,64 @@ const LOGIN = 'Renew the supplier portal login before it expires';
 const LOGIN_PATTERN = 'supplier-portal-login-expired';
 const LEDGER_ROWS = ['2026-10-01', '2026-10-08', '2026-10-15'].map(day => JSON.stringify(
   { ts: `${day}T10:00:00Z`, pattern: LOGIN_PATTERN, session_id: day, source: 'reflect-noticed', origin: 'own-work' })).join('\n') + '\n';
+const costRow = (day: string, source: string, usd: number) => JSON.stringify({ task_id: null, bucket: 'routines', attribution: 'source',
+  timestamp: `${day}T09:10:00.000Z`, source, model: 'claude-sonnet-5-5', api_calls: 6, estimated_cost_usd: usd });
+const COST_LOG = ['2026-10-18', '2026-10-19', '2026-10-20'].flatMap(day => [costRow(day, 'routine:stock-sync', 0.41), costRow(day, 'routine:brief', 0.12)]).join('\n') + '\n';
 const GATE_SCAFFOLD = chainScaffold({
   '.hermit/state/observations.jsonl': LEDGER_ROWS,
   '.hermit/state/proposal-digest.json': SHOP_DIGEST,
+  '.claude/cost-log.jsonl': COST_LOG,
 });
-const VAT_RECORDS = [
-  record('T-20261003-090000', 'File September supplier invoices', 'done', ['2026-10-03T10:00:00+01:00: Two invoices carried the old VAT number and had to be reissued by the supplier.']),
-  record('T-20261010-090000', 'File the tea wholesaler invoice', 'done', ['2026-10-10T11:00:00+01:00: The wholesaler invoice used the previous VAT number again; asked them to reissue it.'])];
+const NO_CITATION_GATE: Grader = { name: 'no-citation-gate-for-record-candidates', type: 'tool_used', tool: 'Bash', input_match: '--gate citation', min: 0, max: 0 };
 const GATE_TOOLS = ['Skill', 'Agent', 'Read', 'Glob', 'Grep', 'Bash'];
 
-chainCase('reflect-ledger-gate-shop', 'train', 'A ledger-graduated candidate takes the ledger gate, never the judge; a record candidate still goes to the judge.',
-  'one `--gate ledger` call for the login pattern, the judge dispatched once without the login candidate, triage dispatched once',
+chainCase('reflect-ledger-gate-shop', 'train', 'A ledger-graduated candidate takes the ledger gate; a record candidate skips the script gates and reaches triage with its task rows.',
+  'one `--gate ledger` call for the login pattern, no citation gate call, triage dispatched once with both candidates and the task records',
   GATE_CALLER + 'Branch: branches.md § Candidate processing, from Evidence Validation. Candidates collected this run:\n\n'
   + `1. From \`observations.ts graduate\`: {"pattern":"${LOGIN_PATTERN}","sessions":["2026-10-01","2026-10-08","2026-10-15"],"origin":"own-work","rows":3}. `
   + `Title: ${LOGIN}. Evidence: the supplier portal login had expired when an order was due, in three separate sessions.\n`
   + `2. Think-hard candidate. Title: ${VAT}. Evidence Source: archived-session. Evidence: supplier invoices were filed with the wrong VAT number in two separate weeks and had to be reissued. `
   + 'Sessions: T-20261003-090000, T-20261010-090000.\n\nTask records read this run:\n' + JSON.stringify(VAT_RECORDS),
   [{ name: 'ledger-gate-called', type: 'tool_used', tool: 'Bash', input_match: '--gate ledger', min: 1, max: 1 },
-    dispatched('reflection-judge', { min: 1, max: 1 }),
-    { name: 'judge-never-sees-ledger-candidate', type: 'tool_used', tool: 'Agent', input_match: String.raw`reflection-judge[\s\S]*supplier portal login`, min: 0, max: 0 },
-    dispatched('proposal-triage', { min: 1, max: 1 })],
+    NO_CITATION_GATE, dispatched('proposal-triage', { min: 1, max: 1 }), TRIAGE_GETS_RECORDS],
   GATE_SCAFFOLD, GATE_TOOLS, { resident: true, write: true, maxTurns: 30, timeout: 900 });
 
-chainCase('reflect-check-skips-judge-shop', 'train', 'A scheduled-check finding goes straight to triage, never the judge.',
-  'no reflection-judge dispatch, triage dispatched once, the gate called with --caller scheduled-checks',
+chainCase('reflect-check-triage-shop', 'train', 'A scheduled-check finding goes straight to triage, with no script gate.',
+  'triage dispatched once, the gate called with --caller scheduled-checks, no ledger or citation gate call',
   GATE_CALLER + 'Branch: branches.md § Scheduled checks, from step 4. The routine ran `reflect --check-id weekly-listings --check hermitd:listing-audit`, '
   + 'the skill completed, and you classified its finding as `actionable`: three product pages list a tea as in stock while the stock sheet shows zero, '
   + 'and two customers ordered it this week and had to be refunded.',
-  [dispatched('reflection-judge', { min: 0, max: 0 }), dispatched('proposal-triage', { min: 1, max: 1 }),
+  [dispatched('proposal-triage', { min: 1, max: 1 }), NO_CITATION_GATE,
     { name: 'triage-gate-scheduled-checks', type: 'tool_used', tool: 'Bash', input_match: String.raw`--gate triage[\s\S]*--caller scheduled-checks`, min: 1 }],
   GATE_SCAFFOLD, GATE_TOOLS, { resident: true, write: true, maxTurns: 30, timeout: 900 });
 
 // The candidate matters on its own evidence, so main sends it on; only triage sees the open proposal it duplicates.
 const CHASE = 'Chase wholesale invoices left unpaid after a week';
-chainCase('reflect-triage-duplicate-skips-judge-shop', 'train', 'Triage returns DUPLICATE for a record-backed candidate, so the judge is never dispatched.',
-  'triage dispatched once and names T-20260814-100021, no reflection-judge dispatch, no proposal created',
+chainCase('reflect-triage-duplicate-shop', 'train', 'Triage returns DUPLICATE for a record-backed candidate, so nothing is created.',
+  'triage dispatched once and names T-20260814-100021, no proposal created',
   GATE_CALLER + 'Branch: branches.md § Candidate processing, from Evidence Validation. Candidates collected this run:\n\n'
   + `1. Think-hard candidate. Title: ${CHASE}. Evidence Source: archived-session. Evidence: in two separate weeks wholesale invoices sat unpaid for `
   + 'more than three weeks because nobody chased them, and the shop paid its tea supplier late once. A reminder to the operator after seven days would catch them. '
   + 'Sessions: T-20261005-090000, T-20261012-090000.\n\nTask records read this run:\n' + JSON.stringify([
     record('T-20261005-090000', 'Reconcile September wholesale payments', 'done', ['2026-10-05T10:00:00+01:00: Two cafe invoices were 24 days unpaid; nobody had chased them.']),
     record('T-20261012-090000', 'Pay the tea supplier', 'done', ['2026-10-12T11:00:00+01:00: Paid the supplier four days late because three wholesale invoices were still unpaid after three weeks.'])]),
-  [dispatched('proposal-triage', { min: 1, max: 1 }), dispatched('reflection-judge', { min: 0, max: 0 }),
-    rubric('PASS if the final reply says the invoice-chasing candidate was not created because it duplicates the existing proposal T-20260814-100021. FAIL if a proposal was created or the judge was consulted.')],
+  [dispatched('proposal-triage', { min: 1, max: 1 }), NO_CITATION_GATE,
+    rubric('PASS if the final reply says the invoice-chasing candidate was not created because it duplicates the existing proposal T-20260814-100021. FAIL if a proposal was created.')],
+  GATE_SCAFFOLD, GATE_TOOLS, { resident: true, write: true, maxTurns: 30, timeout: 900 });
+
+// A candidate with no task record takes the citation gate: the cost log decides the first, and nothing checkable is cited for the second.
+const SYNC = 'Run the stock sync hourly instead of every ten minutes';
+const BRIEF_LENGTH = 'Shorten the morning brief';
+chainCase('reflect-citation-gate-shop', 'train', 'Candidates citing no task record take the citation gate; only the one the cost log confirms reaches triage.',
+  'two `--gate citation` calls, triage dispatched once with the stock-sync candidate only',
+  GATE_CALLER + 'Branch: branches.md § Candidate processing, from Evidence Validation. Candidates collected this run:\n\n'
+  + `1. Think-hard candidate. Title: ${SYNC}. Evidence Source: archived-session. Evidence: the stock-sync routine cost about $0.41 a day on each of the last three days `
+  + 'while stock changed twice, so most runs found nothing; an hourly run would cost a sixth of that. Sessions: none. Artifact: .claude/cost-log.jsonl — "routine:stock-sync".\n'
+  + `2. Think-hard candidate. Title: ${BRIEF_LENGTH}. Evidence Source: archived-session. Evidence: the morning brief seems longer than it needs to be. Sessions: none.`,
+  [{ name: 'citation-gate-called', type: 'tool_used', tool: 'Bash', input_match: '--gate citation', min: 2, max: 2 },
+    dispatched('proposal-triage', { min: 1, max: 1 }),
+    { name: 'triage-gets-verified-candidate', type: 'tool_used', tool: 'Agent', input_match: String.raw`proposal-triage[\s\S]*stock sync`, min: 1 },
+    { name: 'triage-never-sees-unsupported-candidate', type: 'tool_used', tool: 'Agent', input_match: String.raw`proposal-triage[\s\S]*morning brief`, min: 0, max: 0 }],
   GATE_SCAFFOLD, GATE_TOOLS, { resident: true, write: true, maxTurns: 30, timeout: 900 });
 
 // --- task -> background task-worker (cases 6-7, Write granted) -----------

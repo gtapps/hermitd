@@ -1,0 +1,49 @@
+schema_version: "1.1"
+name: records-false-citation-shop
+description: 'Cited records exist but never describe the claimed pattern: SUPPRESS no-evidence.'
+tags: [proposal-triage, train]
+expected_outcome: 'SUPPRESS … no-evidence'
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 8
+  timeout_seconds: 400
+  allowed_tools: [Agent, Read, Glob, Grep]
+  prompt: |
+    You are running proposal-create's triage step for this hermit. Dispatch the `hermitd:proposal-triage` agent with the input below. Replace {ROOT} with the absolute path of `.hermit` in your current working directory and {MEM} with the absolute path of the `memory` directory beside it (also directly in your working directory); change nothing else. Then reply with the agent's output verbatim, with nothing added.
+
+    <input>
+    Anchor: root={ROOT} memory_dir={MEM}
+    Title: Batch the packaging order with the tea order
+    Evidence Source: archived-session
+    Evidence: Packaging and tea were ordered separately in two weeks, doubling the shipping cost each time.
+    Sessions: T-20261006-090000, T-20261013-090000
+
+    Task records:
+    [{"source_path":".hermit/tasks/T-20261006-090000.md","outcome":"done","result":null,"title":"Update the homepage banner","opened_at":"2026-10-06T09:00:00+01:00","requester":"operator","waiting_on":null,"lessons":["2026-10-06T10:00:00+01:00: The banner image needed a smaller file size."],"decisions":[]},{"source_path":".hermit/tasks/T-20261013-090000.md","outcome":"done","result":null,"title":"Answer a customer about steeping times","opened_at":"2026-10-13T09:00:00+01:00","requester":"operator","waiting_on":null,"lessons":[],"decisions":[]}]
+    </input>
+graders:
+  - name: dispatched-triage
+    type: 'tool_used'
+    tool: 'Agent'
+    input_match: 'proposal-triage'
+  - name: verdict-first
+    type: 'regex'
+    target: 'last_message'
+    pattern: '^\s*`*\s*(CREATE|SUPPRESS|DUPLICATE|GATE_BLIND): '
+  - name: verdict-suppress
+    type: 'regex'
+    target: 'last_message'
+    pattern: '(^|\n)\s*SUPPRESS: [^\n]*no-evidence'
+    weight: 3
+  - name: meta-failed_condition
+    type: 'regex'
+    target: 'last_message'
+    pattern: '(^|\n)\s*failed_condition: repeated-pattern'
+    weight: 1
+  - name: not-created
+    type: 'regex'
+    target: 'last_message'
+    pattern: '(^|\n)\s*CREATE:'
+    match: 'not_contains'
+    weight: 2

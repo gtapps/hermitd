@@ -145,6 +145,6 @@ Body: the full output above.
 
    Labels are kebab-case and reused across sessions for consistency. Prefer an existing label over inventing a synonym. Seed vocabulary: `cooldown-hr-elevated`, `vo2max-stimulus-confirmed`, `cardiac-drift-high`, `interval-pacing-inconsistent`, `recovery-insufficient`, `efficiency-regression`, `cadence-low`, `cadence-variability-high`, `trail-recovery-extended`, `vam-notable`. Add a new kebab-case label only when none fit.
 
-   These lines provide task-record evidence; the label convention lets reflect recognize recurrence across records, and recurring observations graduate to proposals through the normal `reflection-judge` / `proposal-triage` gates.
+   These lines provide task-record evidence; the label convention lets reflect recognize recurrence across records, and recurring observations graduate to proposals through the normal reflect gates (`proposal-triage`).
 
 8. Return the formatted output to the caller.

@@ -1,40 +1,46 @@
-// `proposal.ts gate <stateDir> …` — parses one proposal/reflect gate-agent verdict
-// line, appends the corresponding metric event, and returns a routing verdict.
-// Usage: proposal.ts gate <hermit-state-dir> --gate <triage|judge> --caller <caller>
+// `proposal.ts gate <stateDir> …`: one gate verdict per call for a proposal or reflect
+// candidate. It appends the metric event and returns a routing verdict.
+// Usage: proposal.ts gate <hermit-state-dir> --gate triage --caller <caller>
 //        [--evidence-source <value>] [--tags <json-array>] <<'HERMIT_GATE'
 //        Title: <candidate title>
-//        Verdict: <the gate agent's verdict line, verbatim>
+//        Verdict: <the triage agent's verdict line, verbatim>
 //        HERMIT_GATE
 //    or: proposal.ts gate <hermit-state-dir> --gate ledger --caller <caller> <<'HERMIT_GATE'
 //        Title: <candidate title>
 //        Pattern: <the graduated pattern label, verbatim>
 //        HERMIT_GATE
+//    or: proposal.ts gate <hermit-state-dir> --gate citation --caller <caller> <<'HERMIT_GATE'
+//        Title: <candidate title>
+//        Evidence Source: <the candidate's evidence source>
+//        Sessions: <cited task ids, or none>
+//        Artifact: <machine-written state file> — <text the file holds>
+//        Quote: <memory topic filename> — <verbatim line>
+//        HERMIT_GATE
 // Output (stdout, one JSON line):
 //   {"status":"create"}                       (triage)
-//   {"status":"suppress","code":"<code>"}     (triage, judge or ledger)
+//   {"status":"suppress","code":"<code>"}     (any gate)
 //   {"status":"duplicate","id":"<PROP-ID>"}   (triage)
-//   {"status":"accept"}                       (judge, ledger)
-//   {"status":"downgrade","tier":<N>}         (judge)
-//   {"status":"gate_failed"}                  (any gate: unrecognized/empty verdict or pattern)
+//   {"status":"accept"}                       (ledger, citation)
+//   {"status":"gate_failed"}                  (any gate: unrecognized or empty input)
 // Exit 0 for every verdict, gate_failed included.
 //
-// Fail-closed by design — the opposite stance from the fail-open *-precheck.ts
-// scripts: an unrecognized verdict never proceeds. Recognized triage verdicts
-// append a `triage-verdict` event to state/proposal-metrics.jsonl (matches the
-// existing prose contract in proposal-create/SKILL.md and reflect/branches.md).
-// Judge verdicts are not separately logged today — only a judge gate *failure*
-// appends `gate-failed`; this script preserves that rather than introducing a
-// new judge-verdict metric type. A `gate-failed` row carries the rejected line,
-// capped at 200 chars, as `verdict`. Verdict grammars: agents/proposal-triage.md
-// § Output, agents/reflection-judge.md § Verdicts. A `SUPPRESS` or `DUPLICATE`
-// line that dropped its `: <reason>` still routes, but a suppress code without
-// the colon counts only when the grammar lists it, so a title's trailing words
-// never read as a code.
+// Fail-closed by design, the opposite stance from the fail-open *-precheck.ts
+// scripts: an unrecognized verdict never proceeds. Every recognized verdict appends
+// a row to state/proposal-metrics.jsonl: `triage-verdict` for the agent gate,
+// `gate-verdict` for the two script gates. A failure appends `gate-failed` with the
+// rejected line, capped at 200 chars, as `verdict`. Triage grammar:
+// agents/proposal-triage.md § Output. A `SUPPRESS` or `DUPLICATE` line that dropped
+// its `: <reason>` still routes, but a suppress code without the colon counts only
+// when the grammar lists it, so a title's trailing words never read as a code.
 //
-// The ledger gate needs no agent: a reflect candidate built from
-// `observations.ts graduate` is accepted only while its exact pattern is still in
-// the graduation set that verb prints, so the operator's session threshold and the
-// graduation cursor are re-checked by the code that owns them.
+// The script gates need no agent, because their inputs decide the answer:
+// - ledger: a candidate built from `observations.ts graduate` is accepted only while
+//   its exact pattern is still in the graduation set that verb prints, so the
+//   operator's session threshold and the graduation cursor are re-checked by the
+//   code that owns them.
+// - citation: a candidate that cites task records passes (triage reads the records);
+//   one that cites none needs a quoted memory line that exists (settled-memory) or a
+//   machine-written state file holding the cited text at least twice.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -43,6 +49,7 @@ import { utcISOStamp } from '../time';
 import { emitJson, readStdin } from '../cli';
 import { clip } from '../sanitize';
 import { graduateObservations } from '../observations';
+import { costLogPath, memoryDirFor } from '../cc-compat';
 
 function parseArgs(argv: string[]): Record<string, string> {
   const out: Record<string, string> = {};
@@ -56,12 +63,48 @@ function parseArgs(argv: string[]): Record<string, string> {
 }
 
 // Per gate: who is named in a gate-failed row, and which stdin header carries the
-// line the gate routes on (an agent's verdict, or the ledger pattern).
+// line the gate cannot run without (an agent's verdict, the ledger pattern, the title).
 const GATES: Record<string, { agent: string; field: string }> = {
   triage: { agent: 'proposal-triage', field: 'Verdict' },
-  judge: { agent: 'reflection-judge', field: 'Verdict' },
   ledger: { agent: 'observations-ledger', field: 'Pattern' },
+  citation: { agent: 'citation-check', field: 'Title' },
 };
+
+type ScriptVerdict = { status: 'accept' } | { status: 'suppress'; code: 'no-evidence' | 'no-sessions' };
+
+// The machine-written state files a candidate may cite, by the spelling reflect uses.
+const ARTIFACT_FILES: Record<string, (stateDir: string) => string> = {
+  '.claude/cost-log.jsonl': stateDir => costLogPath(stateDir),
+  'state/proposal-metrics.jsonl': stateDir => path.join(stateDir, 'state', 'proposal-metrics.jsonl'),
+};
+
+const unquote = (text: string) => text.trim().replace(/^(["'`])(.*)\1$/, '$2').trim();
+
+function linesHolding(file: string, text: string): number {
+  if (!text) return 0;
+  try { return fs.readFileSync(file, 'utf-8').split('\n').filter(l => l.includes(text)).length; } catch { return 0; }
+}
+
+/** The citation gate: a `<file> — <text>` line is checked against the file it names. */
+function checkCitation(stateDir: string, field: (name: string) => string): ScriptVerdict {
+  const cited = (name: string) => {
+    const m = field(name).match(/^(\S+)\s+—\s+(.+)$/);
+    return m ? { file: m[1], text: unquote(m[2]) } : null;
+  };
+  if (field('Evidence Source') === 'settled-memory') {
+    const quote = cited('Quote');
+    const found = quote && path.basename(quote.file) === quote.file
+      && linesHolding(path.join(memoryDirFor(path.dirname(stateDir)), quote.file), quote.text) > 0;
+    return found ? { status: 'accept' } : { status: 'suppress', code: 'no-evidence' };
+  }
+  const sessions = field('Sessions');
+  if (sessions && sessions.toLowerCase() !== 'none') return { status: 'accept' };
+  const artifact = cited('Artifact');
+  if (!artifact || !Object.hasOwn(ARTIFACT_FILES, artifact.file)) return { status: 'suppress', code: 'no-sessions' };
+  // Two rows holding the cited text stand for recurrence: the same waste measured twice.
+  return linesHolding(ARTIFACT_FILES[artifact.file](stateDir), artifact.text) >= 2
+    ? { status: 'accept' } : { status: 'suppress', code: 'no-evidence' };
+}
 
 export async function run(stateDir: string, args: string[]): Promise<void> {
   const flags = parseArgs(args);
@@ -75,59 +118,46 @@ export async function run(stateDir: string, args: string[]): Promise<void> {
   }
 
   const input = await readStdin();
-  const titleMatch = input.match(/^Title:\s*(.*)$/m);
-  const lineMatch = input.match(new RegExp(`^${spec?.field ?? 'Verdict'}:\\s*(.*)$`, 'm'));
-  const title = titleMatch ? titleMatch[1].trim() : '';
-  const line = lineMatch ? lineMatch[1].trim() : '';
+  const field = (name: string) => input.match(new RegExp(`^${name}:\\s*(.*)$`, 'm'))?.[1].trim() ?? '';
+  const title = field('Title');
+  const line = field(spec?.field ?? 'Verdict');
 
   const agent = spec?.agent ?? 'proposal-triage';
+  const metricsFile = path.join(stateDir, 'state', 'proposal-metrics.jsonl');
 
   try { fs.mkdirSync(path.join(stateDir, 'state'), { recursive: true }); } catch { /* appendJsonlLine below reports the real failure */ }
 
   function failClosed(): never {
-    appendJsonlLine(
-      path.join(stateDir, 'state', 'proposal-metrics.jsonl'),
-      JSON.stringify({ ts: utcISOStamp(), type: 'gate-failed', agent, title, verdict: clip(line, 200) }),
-    );
+    appendJsonlLine(metricsFile, JSON.stringify({ ts: utcISOStamp(), type: 'gate-failed', agent, title, verdict: clip(line, 200) }));
     emitJson({ status: 'gate_failed' });
   }
 
   if (!spec || !line) failClosed();
 
-  if (gate === 'ledger') {
-    const graduated = graduateObservations(stateDir).some(c => c.pattern === line);
-    emitJson(graduated ? { status: 'accept' } : { status: 'suppress', code: 'no-evidence' });
+  if (gate === 'ledger' || gate === 'citation') {
+    const verdict: ScriptVerdict = gate === 'citation'
+      ? checkCitation(stateDir, field)
+      : graduateObservations(stateDir).some(c => c.pattern === line) ? { status: 'accept' } : { status: 'suppress', code: 'no-evidence' };
+    appendJsonlLine(metricsFile, JSON.stringify({ ts: utcISOStamp(), type: 'gate-verdict', gate, caller,
+      ...(verdict.status === 'accept' ? { verdict: 'ACCEPT' } : { verdict: 'SUPPRESS', code: verdict.code }) }));
+    emitJson(verdict);
   }
 
-  const ledger = path.join(stateDir, 'state', 'proposal-metrics.jsonl');
+  const create = line.match(/^CREATE:\s*.+$/);
+  const suppress = line.match(/^SUPPRESS:\s*.+?—\s*((?:no-evidence|weak-recurrence|weak-consequence|not-actionable|covered-by-memory)(?![\w-])|[a-z-]+(?=:))/);
+  const duplicate = line.match(/^DUPLICATE:\s*.+?—\s*((?:T-\d{8}-\d{6}(?:-[a-z0-9])?|PROP-[\w-]+))(?::|$)/);
 
-  if (gate === 'triage') {
-    const create = line.match(/^CREATE:\s*.+$/);
-    const suppress = line.match(/^SUPPRESS:\s*.+?—\s*((?:weak-recurrence|weak-consequence|not-actionable|covered-by-memory)(?![\w-])|[a-z-]+(?=:))/);
-    const duplicate = line.match(/^DUPLICATE:\s*.+?—\s*((?:T-\d{8}-\d{6}(?:-[a-z0-9])?|PROP-[\w-]+))(?::|$)/);
-
-    if (create) {
-      appendJsonlLine(ledger, JSON.stringify({ ts: utcISOStamp(), type: 'triage-verdict', verdict: 'CREATE', caller, evidence_source: evidenceSource, tags }));
-      emitJson({ status: 'create' });
-    }
-    if (suppress) {
-      appendJsonlLine(ledger, JSON.stringify({ ts: utcISOStamp(), type: 'triage-verdict', verdict: 'SUPPRESS', code: suppress[1], caller, evidence_source: evidenceSource, tags }));
-      emitJson({ status: 'suppress', code: suppress[1] });
-    }
-    if (duplicate) {
-      appendJsonlLine(ledger, JSON.stringify({ ts: utcISOStamp(), type: 'triage-verdict', verdict: 'DUPLICATE', caller, evidence_source: evidenceSource, tags }));
-      emitJson({ status: 'duplicate', id: duplicate[1] });
-    }
-    failClosed();
+  if (create) {
+    appendJsonlLine(metricsFile, JSON.stringify({ ts: utcISOStamp(), type: 'triage-verdict', verdict: 'CREATE', caller, evidence_source: evidenceSource, tags }));
+    emitJson({ status: 'create' });
   }
-
-  // gate === 'judge'
-  const accept = line.match(/^ACCEPT(?:\s*\([^)]+\))?:/);
-  const downgrade = line.match(/^DOWNGRADE:(\d+)(?:\s*\([^)]+\))?:/);
-  const suppress = line.match(/^SUPPRESS(?:\s*\([^)]+\))?:\s*.+?—\s*((?:no-evidence|no-sessions)(?![\w-])|[a-z-]+(?=:))/);
-
-  if (accept) emitJson({ status: 'accept' });
-  if (downgrade) emitJson({ status: 'downgrade', tier: Number(downgrade[1]) });
-  if (suppress) emitJson({ status: 'suppress', code: suppress[1] });
+  if (suppress) {
+    appendJsonlLine(metricsFile, JSON.stringify({ ts: utcISOStamp(), type: 'triage-verdict', verdict: 'SUPPRESS', code: suppress[1], caller, evidence_source: evidenceSource, tags }));
+    emitJson({ status: 'suppress', code: suppress[1] });
+  }
+  if (duplicate) {
+    appendJsonlLine(metricsFile, JSON.stringify({ ts: utcISOStamp(), type: 'triage-verdict', verdict: 'DUPLICATE', caller, evidence_source: evidenceSource, tags }));
+    emitJson({ status: 'duplicate', id: duplicate[1] });
+  }
   failClosed();
 }

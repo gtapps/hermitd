@@ -287,6 +287,22 @@ function deferLoopPattern(out: any): string | null {
   return `defer-loop: ${productive}/${wakes} productive wakes, ${from}→${to}`;
 }
 
+// The weekly anomaly checklist, also kept here for the same reason. Labels are stable
+// (no counts or dates) so a recurring anomaly graduates through the ledger.
+const ANOMALY_MIN_TOOL_FAILURES = 5;
+const ANOMALY_MIN_COMPACTIONS = 3;
+
+function anomalyPatterns(out: any): string[] {
+  const c = out?.counters ?? {};
+  const patterns: string[] = [];
+  if ((c.tool_rejections?.['automode-blocked'] ?? 0) > 0) patterns.push('behavior-anomaly: automode-blocked tool calls');
+  for (const [tool, n] of Object.entries(c.tool_failures ?? {})) {
+    if (typeof n === 'number' && n >= ANOMALY_MIN_TOOL_FAILURES) patterns.push(`behavior-anomaly: repeated ${tool} failures`);
+  }
+  if ((c.compaction_events ?? 0) >= ANOMALY_MIN_COMPACTIONS) patterns.push('behavior-anomaly: repeated compactions');
+  return patterns;
+}
+
 function main(argv: string[]): number {
   const args = parseArgs(argv);
   if (!args) exitError();
@@ -335,10 +351,12 @@ function main(argv: string[]): number {
   // costing reflect the whole anomaly checklist, not just one row.
   if (args.record) {
     try {
-      const pattern = deferLoopPattern(out);
-      if (pattern) {
+      const deferLoop = deferLoopPattern(out);
+      const patterns = [...(deferLoop ? [deferLoop] : []), ...anomalyPatterns(out)];
+      if (patterns.length) {
         const root = rootOnce();
-        appendObservation(root, { source: 'behavior-digest', pattern, sessionId: resolveSessionId(root) });
+        const sessionId = resolveSessionId(root);
+        for (const pattern of patterns) appendObservation(root, { source: 'behavior-digest', pattern, sessionId });
       }
     } catch { /* fail-open */ }
   }
@@ -347,7 +365,7 @@ function main(argv: string[]): number {
   return 0;
 }
 
-export { parseArgs, pickTranscripts, readTailWindow, digestLines, mergeDigests, isProductiveTool, isWakeSource };
+export { parseArgs, pickTranscripts, readTailWindow, digestLines, mergeDigests, isProductiveTool, isWakeSource, anomalyPatterns };
 
 if (import.meta.main) {
   process.exit(main(process.argv.slice(2)));

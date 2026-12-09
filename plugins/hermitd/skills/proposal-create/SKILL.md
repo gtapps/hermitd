@@ -22,7 +22,11 @@ A routine invoking `reflect --check-id <id> --check <namespaced skill>` supplies
 
 ## Pre-Creation Gate
 
-A caller may supply `Triage-Verdict: <CREATE | SUPPRESS | DUPLICATE line>` from its batch triage. Preserve that verdict and run it through the gate below; skip a second triage dispatch. A proposal is always admin-decided, including external-content findings. Never apply its change before `task answer` records consent.
+A caller that already triaged the candidate in its own batch supplies the verdict line in one of two forms:
+- `Triage-Recorded: <CREATE line>`: the caller also ran the `gate` verb on that verdict and got `create` (reflect does). Skip this section: no anchor, no dispatch and no `gate` call, since the verdict is already in the metrics.
+- `Triage-Verdict: <CREATE | SUPPRESS | DUPLICATE line>`: the caller recorded nothing. Skip the triage dispatch and run that line through the `gate` call below.
+
+A proposal is always admin-decided, including external-content findings. Never apply its change before `task answer` records consent.
 
 Pin the hermit root before dispatching:
 ```bash
@@ -30,7 +34,7 @@ bun ${CLAUDE_PLUGIN_ROOT}/scripts/proposal.ts anchor .hermit
 ```
 The anchor prints `root` and `memory_dir` and refreshes the proposal digest triage reads. An inventory read error freezes creation rather than implying an empty universe. Compose `Anchor: root=<root> memory_dir=<memory_dir>` from them as the first line of the agent prompt. On an `{"error"}` there is no anchor: do not dispatch, rerun with the absolute state dir the error names in place of `.hermit`.
 
-Without a caller `Triage-Verdict:`, call `hermitd:proposal-triage` before creating the proposal. Pass `Evidence Source:` and `Evidence Origin:` when known:
+With neither form supplied, call `hermitd:proposal-triage` before creating the proposal. Pass `Evidence Source:` and `Evidence Origin:` when known:
 ```
 Anchor: root=<absolute hermit root> memory_dir=<absolute auto-memory dir>
 Title: <proposal title>

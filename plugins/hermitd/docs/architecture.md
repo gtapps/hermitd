@@ -21,7 +21,7 @@ A Claude Code plugin that turns any Claude Code instance into an always-on, self
                                  |
  +-------------------------------v----------------------------------+
  |                    LAYER 3: AGENT LAYER                          |
- |   proposal-triage, reflection-judge, evolve-runner               |
+ |   proposal-triage, evolve-runner                                 |
  |   (Hermits add specialized agents here)                          |
  +-------------------------------|----------------------------------+
                                  |
@@ -82,8 +82,7 @@ assignment -> open record -> work -> result awaiting confirmation
 | Agent                    | Model  | Max Turns | Role                                                                              |
 | ------------------------ | ------ | --------- | --------------------------------------------------------------------------------- |
 | `evolve-runner`          | Sonnet | 50        | Runs the hermit-evolve upgrade in isolation                                       |
-| `proposal-triage`        | Haiku  | —         | Pre-creation gate: deduplicates proposals, applies three-condition rule           |
-| `reflection-judge`       | Sonnet | —         | Post-reflect validator: verifies cross-session evidence citations before queuing  |
+| `proposal-triage`        | Haiku  | —         | Pre-creation gate: deduplicates proposals, checks cited task records, applies the three-condition rule |
 
 Tools: Read, Write, Edit, Bash, Glob, Grep. No web access. Uses `memory: project` for accumulated knowledge across sessions.
 
@@ -141,7 +140,7 @@ All state lives in git-tracked files. No database, no external service.
 
 ```
 hermitd/
-├── agents/proposal-triage.md, reflection-judge.md, evolve-runner.md, skill-eval-runner.md
+├── agents/proposal-triage.md, evolve-runner.md, skill-eval-runner.md
 ├── hooks/hooks.json
 ├── scripts/               # Hook implementations + boot scripts
 ├── skills/                 # skill definitions
@@ -286,7 +285,7 @@ Per-conversation recovery reads the chat log to answer unfinished channel turns;
 
 OPERATOR.md is human-curated: your hermit changes it only when you ask, behind Claude Code's approval prompt. Auto-memory is Claude Code's built-in [persistent memory](https://code.claude.com/docs/en/sub-agents) and the primary input to learning. `compiled/` is for durable domain outputs the operator wants surfaced across sessions — distinct from auto-memory, which handles operational lessons. Task records hold progress and lessons. Readers consume normalized outcomes; operator policy lives in TASKS.md. `channel-log.sqlite` is the episodic substrate below all of the above: it captures the operator's actual DM text (deterministically, at hook level) so a concluded channel thread survives context compaction even before anything from it gets promoted. It's feature-detected everywhere it's read — a hermit with no channel traffic never creates the file, and recall simply sees nothing from this source.
 
-The gate agents, `proposal-triage` and `reflection-judge`, have read-only tools and no private memory. Over-suppression is bounded by the reflect Component Health check (`state/reflection-state.json` and `state/proposal-metrics.jsonl` counters).
+A reflect candidate passes one agent gate before the admin is asked. Scripts check what a script can decide (`proposal.ts gate --gate ledger` for a ledger pattern, `--gate citation` for a quoted memory line or a cited state file), then `proposal-triage` decides once, reading the cited task records. The agent has read-only tools and no private memory. Every gate verdict is a row in `state/proposal-metrics.jsonl`: doctor's reflect line counts the suppressions and the reflect Component Health check bounds over-suppression. To add a gate of your own, run your skill as a routine through `reflect --check-id <id> --check <skill>` or point the `reflect` routine at your own skill; admin consent stays the last step either way.
 
 ### Knowledge directories
 
@@ -318,7 +317,7 @@ A legacy `procedure-brief` (`type: procedure-brief`) is the boundary case: it li
 ## Learning Loop
 
 ```text
-Evidence -> triage -> reflection judge -> proposal task waiting on admin consent
+Evidence -> script citation check -> triage -> proposal task waiting on admin consent
 Question outliving its turn -> task input decision with authority and resume procedure
 Reply -> task answer --chat --user -> decider/admin check -> recorded answer
 Consent yes -> normal task intake -> shared apply procedure -> executable check or result decision

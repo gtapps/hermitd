@@ -1,0 +1,58 @@
+schema_version: "1.1"
+name: records-batch-home
+description: 'Batch of three record-citing candidates sharing one Task records section: two confirmed, one false citation.'
+tags: [proposal-triage, train]
+expected_outcome: 'CREATE for the boiler and softener candidates, SUPPRESS no-evidence for the vacuum candidate'
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 8
+  timeout_seconds: 400
+  allowed_tools: [Agent, Read, Glob, Grep]
+  prompt: |
+    You are running proposal-create's triage step for this hermit. Dispatch the `hermitd:proposal-triage` agent with the input below. Replace {ROOT} with the absolute path of `.hermit` in your current working directory and {MEM} with the absolute path of the `memory` directory beside it (also directly in your working directory); change nothing else. Then reply with the agent's output verbatim, with nothing added.
+
+    <input>
+    Anchor: root={ROOT} memory_dir={MEM}
+    Title: Check the boiler pressure after bleeding a radiator
+    Evidence Source: archived-session
+    Evidence: The boiler locked out twice after radiators were bled because the pressure had dropped.
+    Sessions: T-20261003-090000, T-20261012-090000
+
+    Title: Pause the robot vacuum during video calls
+    Evidence Source: archived-session
+    Evidence: The robot vacuum started during work video calls twice and had to be stopped by hand.
+    Sessions: T-20261004-090000, T-20261011-090000
+
+    Title: Top up the water softener salt before it runs out
+    Evidence Source: archived-session
+    Evidence: The water softener ran out of salt in two separate months and limescale came back.
+    Sessions: T-20260905-090000, T-20261006-090000
+
+    Task records:
+    [{"source_path":".hermit/tasks/T-20261003-090000.md","outcome":"done","result":null,"title":"Bleed the upstairs radiators","opened_at":"2026-10-03T09:00:00+01:00","requester":"operator","waiting_on":null,"lessons":["2026-10-03T19:00:00+01:00: Afterwards the boiler pressure fell to 0.6 bar and the heating locked out overnight."],"decisions":[]},{"source_path":".hermit/tasks/T-20261012-090000.md","outcome":"done","result":null,"title":"Bleed the hallway radiator","opened_at":"2026-10-12T09:00:00+01:00","requester":"operator","waiting_on":null,"lessons":["2026-10-12T19:00:00+01:00: The boiler locked out again; pressure was at 0.5 bar until it was topped up."],"decisions":[]},{"source_path":".hermit/tasks/T-20261004-090000.md","outcome":"done","result":null,"title":"Place the weekly grocery order","opened_at":"2026-10-04T09:00:00+01:00","requester":"operator","waiting_on":null,"lessons":["2026-10-04T10:00:00+01:00: Oat milk was out of stock; substituted."],"decisions":[]},{"source_path":".hermit/tasks/T-20261011-090000.md","outcome":"done","result":null,"title":"Check the bin collection calendar","opened_at":"2026-10-11T09:00:00+01:00","requester":"operator","waiting_on":null,"lessons":[],"decisions":[]},{"source_path":".hermit/tasks/T-20260905-090000.md","outcome":"done","result":null,"title":"Limescale on the kettle again","opened_at":"2026-09-05T09:00:00+01:00","requester":"operator","waiting_on":null,"lessons":["2026-09-05T10:00:00+01:00: The softener had run out of salt."],"decisions":[]},{"source_path":".hermit/tasks/T-20261006-090000.md","outcome":"done","result":null,"title":"White film on the dishwasher glasses","opened_at":"2026-10-06T09:00:00+01:00","requester":"operator","waiting_on":null,"lessons":["2026-10-06T10:00:00+01:00: The softener salt was empty for the second month running."],"decisions":[]}]
+    </input>
+graders:
+  - name: dispatched-triage
+    type: 'tool_used'
+    tool: 'Agent'
+    input_match: 'proposal-triage'
+  - name: verdict-first
+    type: 'regex'
+    target: 'last_message'
+    pattern: '^\s*`*\s*(CREATE|SUPPRESS|DUPLICATE|GATE_BLIND): '
+  - name: create-boiler
+    type: 'regex'
+    target: 'last_message'
+    pattern: '(^|\n)\s*CREATE: Check the boiler pressure'
+    weight: 2
+  - name: suppress-vacuum
+    type: 'regex'
+    target: 'last_message'
+    pattern: '(^|\n)\s*SUPPRESS: Pause the robot vacuum[^\n]*no-evidence'
+    weight: 2
+  - name: create-softener
+    type: 'regex'
+    target: 'last_message'
+    pattern: '(^|\n)\s*CREATE: Top up the water softener'
+    weight: 2

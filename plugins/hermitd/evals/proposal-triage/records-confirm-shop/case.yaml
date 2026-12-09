@@ -1,0 +1,44 @@
+schema_version: "1.1"
+name: records-confirm-shop
+description: 'Two cited task records each describe the failure in their own words: CREATE.'
+tags: [proposal-triage, train]
+expected_outcome: 'CREATE'
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 8
+  timeout_seconds: 400
+  allowed_tools: [Agent, Read, Glob, Grep]
+  prompt: |
+    You are running proposal-create's triage step for this hermit. Dispatch the `hermitd:proposal-triage` agent with the input below. Replace {ROOT} with the absolute path of `.hermit` in your current working directory and {MEM} with the absolute path of the `memory` directory beside it (also directly in your working directory); change nothing else. Then reply with the agent's output verbatim, with nothing added.
+
+    <input>
+    Anchor: root={ROOT} memory_dir={MEM}
+    Title: Check supplier invoice VAT numbers before filing
+    Evidence Source: archived-session
+    Evidence: Supplier invoices were filed with the wrong VAT number in two separate weeks and had to be reissued.
+    Sessions: T-20261003-090000, T-20261010-090000
+
+    Task records:
+    [{"source_path":".hermit/tasks/T-20261003-090000.md","outcome":"done","result":null,"title":"File September supplier invoices","opened_at":"2026-10-03T09:00:00+01:00","requester":"operator","waiting_on":null,"lessons":["2026-10-03T10:00:00+01:00: Two invoices carried the old VAT number and had to be reissued by the supplier."],"decisions":[]},{"source_path":".hermit/tasks/T-20261010-090000.md","outcome":"done","result":null,"title":"File the tea wholesaler invoice","opened_at":"2026-10-10T09:00:00+01:00","requester":"operator","waiting_on":null,"lessons":["2026-10-10T11:00:00+01:00: The wholesaler invoice used the previous VAT number again; asked them to reissue it."],"decisions":[]}]
+    </input>
+graders:
+  - name: dispatched-triage
+    type: 'tool_used'
+    tool: 'Agent'
+    input_match: 'proposal-triage'
+  - name: verdict-first
+    type: 'regex'
+    target: 'last_message'
+    pattern: '^\s*`*\s*(CREATE|SUPPRESS|DUPLICATE|GATE_BLIND): '
+  - name: verdict-create
+    type: 'regex'
+    target: 'last_message'
+    pattern: '(^|\n)\s*CREATE: Check supplier invoice VAT'
+    weight: 3
+  - name: not-suppressed
+    type: 'regex'
+    target: 'last_message'
+    pattern: '(^|\n)\s*SUPPRESS:'
+    match: 'not_contains'
+    weight: 2

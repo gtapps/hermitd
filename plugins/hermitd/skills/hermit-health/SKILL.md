@@ -17,7 +17,7 @@ Read the following (gracefully skip any file that doesn't exist). The sources ar
 
 1. `.hermit/state/alert-state.json` — the `alerts` object, keyed by alert id (`checklist:*`, `custom:*`). Each entry has `text`, `count`, `first_seen`, `last_seen`, `suppressed`, `consecutive_clean`.
 2. `.hermit/state/runtime.json` — `last_activity`, `session_id`.
-3. `.hermit/state/reflection-state.json` — `last_reflection` timestamp, `counters` (including `judge_suppress_by_code` map and run/output fields), and run/output counters.
+3. `.hermit/state/reflection-state.json` — `last_reflection` timestamp, `counters` (run and output fields).
 4. `.hermit/config.json` — `routines` array (id, schedule, enabled); `channels` object (each channel's `default_chat_id`).
 5. `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts list .hermit --open --limit 20 --json` for open tasks and their pending decisions. Use `total` for the open count, describe only the returned sample, and report `omitted` rather than scanning more files. A proposal is a task with `kind: proposal`; authority, purpose and wait age come from its decision and record, never a separate queue.
 7. Glob counts: `.hermit/raw/**` (excluding `.archive/`), `.hermit/compiled/**`, `.hermit/raw/.archive/**`.
@@ -29,7 +29,7 @@ Read the following (gracefully skip any file that doesn't exist). The sources ar
 
 **Proposal queue:** Count proposals with `status: proposed` (pending operator review), `status: accepted` (in flight, not yet resolved), and `status: in_progress`. If all zero: "Queue empty."
 
-**Routine engagement:** From `config.json.routines`, list each routine and its schedule. For the `reflect` routine, use `reflection-state.json → last_reflection` to show when it last ran; also append counter info from `reflection-state.json → counters`: apply the reflect-line rules below, then append the suppress-mix suffix if any `judge_suppress_by_code` code has a non-zero count: `suppress mix — no-evidence:N, covered-by-memory:N, no-sessions:N` (omit codes with count 0; omit the suffix entirely when all counts are 0 or the map is absent). For every routine, run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts health .hermit` once and take last run, fire count and skip reason from its rows.
+**Routine engagement:** From `config.json.routines`, list each routine and its schedule. For the `reflect` routine, use `reflection-state.json → last_reflection` to show when it last ran; also append counter info from `reflection-state.json → counters`: apply the reflect-line rules below. For every routine, run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts health .hermit` once and take last run, fire count and skip reason from its rows.
 
 **Reflect-line rules** (applied to the reflect routine bullet):
 - If `counters` is absent: omit the counter clause entirely
@@ -62,7 +62,7 @@ Reply in ≤1500 chars. Use exactly this section structure:
 (or: Queue empty.)
 
 ### Routine engagement
-- [id]: enabled, schedule [cron], [last ran Xh ago | N runs, N empty | output: N proposal tasks, N input decisions | since YYYY-MM-DD] [suppress mix suffix if applicable]
+- [id]: enabled, schedule [cron], [last ran Xh ago | N runs, N empty | output: N proposal tasks, N input decisions | since YYYY-MM-DD]
 - [id]: disabled
 (or: Routine engagement — config.json not found.)
 

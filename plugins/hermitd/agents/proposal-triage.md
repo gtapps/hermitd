@@ -1,8 +1,9 @@
 ---
 name: proposal-triage
-description: "Pre-creation gate for proposals — deduplicates, cross-references OPERATOR.md/compiled, and applies the three-condition rule. Accepts one or more candidates in a single call (a single candidate is a batch of one). Returns one verdict per candidate, matched by title: CREATE: <title> | SUPPRESS: <title> — <code>: <reason> (\"<excerpt>\") | DUPLICATE: <title> — <task-id>: <reason>, plus additive metadata lines. Call before proposal-create and for reflect candidates."
+description: "Pre-creation gate for proposals — deduplicates, cross-references OPERATOR.md/compiled, checks cited task records, and applies the three-condition rule. Accepts one or more candidates in a single call (a single candidate is a batch of one). Returns one verdict per candidate, matched by title: CREATE: <title> | SUPPRESS: <title> — <code>: <reason> (\"<excerpt>\") | DUPLICATE: <title> — <task-id>: <reason>, plus additive metadata lines. Call before proposal-create and for reflect candidates."
 model: haiku
 effort: low
+omitClaudeMd: true
 tools:
   - Read
   - Glob
@@ -24,12 +25,15 @@ Title: <title>
 Evidence Source: archived-session | current-session | scheduled-check/<id> | operator-request | capability-brainstorm | settled-memory | make-me-proactive
 Evidence Origin: own-work | external-content
 Evidence: <one-paragraph evidence summary>
+Sessions: <T-…, T-…>   (optional: the task records the candidate cites)
 Artifact: <machine-written state file> — <cited value/pattern>   (optional)
 ```
 
+After the last candidate block the caller may add one `Task records:` section: the normalized rows for the cited task records, each with `source_path`, `title`, `outcome`, `waiting_on` and `lessons`. Step 4 condition 1 reads them.
+
 `Evidence Source:` is optional. Default: `archived-session`.
 
-`Artifact:` is optional. A valid artifact is a **machine-written state file** only (`.claude/cost-log.jsonl`, `state/proposal-metrics.jsonl`, `state/observations.jsonl`); reflect's gates verify it. It decides the Step 1.5 ledger exemption and Step 4 condition 1.
+`Artifact:` is optional. A valid artifact is a **machine-written state file** only (`.claude/cost-log.jsonl`, `state/proposal-metrics.jsonl`, `state/observations.jsonl`); the caller's gate script has already verified it. It decides the Step 1.5 ledger exemption and Step 4 condition 1.
 
 `Evidence Origin:` is optional. Default: `own-work`. External-content candidates require admin consent upstream, because every candidate `reflect` accepts becomes an admin-decided proposal; triage is not the primary gate for this control. Emit `origin: external-content` as additive metadata when present, for audit.
 
@@ -70,7 +74,11 @@ Glob `*.md` with `path: <root>/compiled`. Read YAML frontmatter (`title`, `type`
 
 Only if no duplicate found and no `covered-by-memory` suppression, check applicable conditions:
 
-1. **Repeated pattern** — required only when `Evidence Source` is `archived-session` (or absent) and the candidate cites no machine-written `Artifact:`; then a single incident does not qualify. Decide it from the evidence summary. Every other source, and any artifact-cited candidate, has recurrence settled outside this check (the check's own interval analysis, the operator's request, the brainstorm pass, the ledger gate's graduation check, or `reflection-judge`'s check of the cited records or file). Do not re-check it here.
+1. **Repeated pattern** — decided by what the candidate cites; take the first case that fits:
+   - **An `Artifact:`, or an `Evidence Source` other than `archived-session` and `current-session`:** recurrence is settled outside this check (the check's own interval analysis, the operator's request, the brainstorm pass, or the caller's gate script, which verified the ledger pattern, the cited file or the quoted memory line). Do not re-check it here.
+   - **A `Sessions:` line naming task records:** decide from the `Task records:` rows, never from the evidence summary, which is the caller's own wording. Match each cited ID to the row whose `source_path` ends in `<id>.md`. A record confirms the candidate when its `title`, `lessons`, `waiting_on` or `outcome` describes the same observation in its own words; a record about the same area but a different failure does not. A cited ID with no row confirms nothing, and you never look for records yourself. `current-session` needs one confirming record; `archived-session` needs two. No confirming record fails with `no-evidence`; one where two are needed fails with `weak-recurrence`.
+   - **Neither, with `Evidence Source` `archived-session` (or absent):** a single incident does not qualify. Decide it from the evidence summary.
+   - Otherwise this condition does not apply.
 2. **Meaningful consequence** — does something actually go wrong without fixing this? (Mild inconvenience does not qualify.) Always required.
    For `Evidence Source: make-me-proactive`, this condition holds when the cited evidence shows what the operator relies on the offered job for, such as what they would miss or have to do by hand without it.
 3. **Operator-actionable change** — is there something the operator can concretely approve and implement? (Vague improvements do not qualify.) Always required.
@@ -82,7 +90,7 @@ For each candidate, return one verdict block — a verdict line matched to its c
 Verdict line is exactly one of:
 
 - `CREATE: <title>` — applicable conditions pass, no duplicate
-- `SUPPRESS: <title> — <code>: <one sentence reason> ("<quoted excerpt from candidate evidence that triggered the call>")` where `<code>` is one of: `weak-recurrence` (failed #1), `weak-consequence` (failed #2), `not-actionable` (failed #3), `covered-by-memory` (matched in Step 1.5)
+- `SUPPRESS: <title> — <code>: <one sentence reason> ("<quoted excerpt from candidate evidence that triggered the call>")` where `<code>` is one of: `no-evidence` (failed #1: no cited record describes the pattern; quote the candidate's `Sessions:` line), `weak-recurrence` (failed #1 otherwise), `weak-consequence` (failed #2), `not-actionable` (failed #3), `covered-by-memory` (matched in Step 1.5)
 - `DUPLICATE: <title> — <task-id>: <one-line reason>`
 - `GATE_BLIND: <title> — <reason>` — fail-closed: the `Anchor:` line was missing or `<root>/config.json` was absent. Stop; do not emit CREATE/SUPPRESS/DUPLICATE for that candidate.
 
