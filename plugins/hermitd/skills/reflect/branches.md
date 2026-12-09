@@ -90,9 +90,9 @@ Reflect-generated inferences **never** use recurrence-skipping Evidence Sources 
 
 ### Evidence Validation
 
-Before acting on any proposal candidate, validate its evidence. Collect **all** candidates first — including `routine_candidates` and `procedure_candidates` from the eval runner alongside think-hard candidates — and dedup by title-slug (verdicts are matched by title; duplicates would produce ambiguous routing). Then split them:
+Before acting on any proposal candidate, validate its evidence. Collect **all** candidates first, including `routine_candidates` and `procedure_candidates` from the eval runner alongside think-hard candidates, and dedup by title-slug (verdicts are matched by title; duplicates would produce ambiguous routing). Then split them:
 
-- **Ledger-graduated candidates** (SKILL.md step 3b, `Artifact: state/observations.jsonl`) go through the ledger gate below, never the judge.
+- **Ledger-graduated candidates** (built in SKILL.md step 3b from a `graduate` entry, `skill-preference:*` placements on the ledger path included) go through the ledger gate below, never the judge. A runner `settled-memory` candidate is not one of them, even when § `skill-preference:*` routing gave it an `Artifact: state/observations.jsonl` line: it goes to the judge.
 - **Every other candidate** goes to `hermitd:reflection-judge` in a **single** invocation. A single candidate is still passed as a batch of one.
 
 **Ledger gate.** For each ledger-graduated candidate, run `proposal-gate` (Commands) with arguments `--gate ledger --caller reflect` and the following stdin payload, the pattern copied verbatim from the `graduate` entry:

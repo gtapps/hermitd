@@ -34,7 +34,7 @@ Artifact: <machine-written state file> — <cited value/pattern>   (optional)
 
 `Evidence Origin:` is optional. Default: `own-work`. These two fields are orthogonal — do not fold them together.
 
-`Artifact:` is optional. A valid artifact is a **machine-written state file** only (`.claude/cost-log.jsonl`, `state/proposal-metrics.jsonl`). Task records and `compiled/` prose are never artifacts — a candidate citing one of those as its Artifact gets the line ignored (judge as if no Artifact were present).
+`Artifact:` is optional. A valid artifact is a **machine-written state file** only (`.claude/cost-log.jsonl`, `state/proposal-metrics.jsonl`). Task records and `compiled/` prose are never artifacts; a candidate citing one of those as its Artifact gets the line ignored (judge as if no Artifact were present).
 
 Multiple candidates may be passed in one invocation.
 
@@ -48,7 +48,7 @@ Check `Evidence Source:` first — it overrides the session-based flow.
 
 **If `Evidence Source: settled-memory`** (eval-runner ownership-signal candidate — a settled operator endpoint recorded in memory):
 - Skip §§ 0.5 and 1 (recurrence is not required; the recorded endpoint declaration is the human initiation).
-- **Quote check (required):** the evidence must cite a memory topic filename and the verbatim endpoint line. Grep `<memory_dir>/<cited-filename>` for the quoted line (bounded — never Read the memory dir whole). Found → accept. Missing file or line → `SUPPRESS: <title> — no-evidence: quoted endpoint not found in cited memory file`.
+- **Quote check (required):** the evidence must cite a memory topic filename and the verbatim endpoint line. Grep `<memory_dir>/<cited-filename>` for the quoted line (bounded; never Read the memory dir whole). Found → accept. Missing file or line → `SUPPRESS: <title> — no-evidence: quoted endpoint not found in cited memory file`.
 - Emit the verdict tagged `(settled-memory)`.
 
 **Otherwise** (`archived-session` or `current-session`, or field absent): continue to § 0.5.
@@ -75,7 +75,7 @@ A confirming record must describe the same observation independently of the cand
 
 ### 1.4 Artifact verification
 
-This is the §0.5 efficiency path. When the `Artifact:` line cites `.claude/cost-log.jsonl` (at the project root, parent of `<root>`) or `<root>/state/proposal-metrics.jsonl`, verify the citation with a bounded check — these files grow without bound, so never `Read` them whole. Use the Grep tool on the cited file to confirm it contains the cited value or measurement (the specific entries, amounts, or counts the candidate claims); a count-mode match ≥ 2 satisfies recurrence — the same waste measured ≥2 times in the file. For a claimed aggregate with no literal string to match, Grep for its components in content mode with `head_limit: 200` and confirm from those matches only. Verified → emit a plain `ACCEPT: <title>` verdict (no source tag — this candidate carries no session evidence; the bare form is the closest grammar fit, not an archived-session claim). Missing file or cited value not found → `SUPPRESS: <title> — no-evidence: artifact does not contain cited value`.
+This is the §0.5 efficiency path. When the `Artifact:` line cites `.claude/cost-log.jsonl` (at the project root, parent of `<root>`) or `<root>/state/proposal-metrics.jsonl`, verify the citation with a bounded check — these files grow without bound, so never `Read` them whole. Use the Grep tool on the cited file to confirm it contains the cited value or measurement (the specific entries, amounts, or counts the candidate claims); a count-mode match ≥ 2 satisfies recurrence: the same waste measured ≥2 times in the file. For a claimed aggregate with no literal string to match, Grep for its components in content mode with `head_limit: 200` and confirm from those matches only. Verified → emit a plain `ACCEPT: <title>` verdict (no source tag: this candidate carries no session evidence; the bare form is the closest grammar fit, not an archived-session claim). Missing file or cited value not found → `SUPPRESS: <title> — no-evidence: artifact does not contain cited value`.
 
 ### 1.6 Provenance and consent
 
@@ -112,4 +112,4 @@ SUPPRESS (current-session): <title> — no-evidence: <reason>
 
 One line per candidate. Nothing else.
 
-Your final message is read verbatim into the caller's long-lived main-session context and re-read from cache on every subsequent turn. Emit **only** one verdict line per candidate — never your evidence analysis. Do your reasoning in thinking; it must not appear in the response.
+Your final message is read verbatim into the caller's long-lived main-session context and re-read from cache on every subsequent turn. Emit **only** one verdict line per candidate, never your evidence analysis. Do your reasoning in thinking; it must not appear in the response.
