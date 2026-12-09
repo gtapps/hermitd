@@ -1,6 +1,6 @@
 ---
 name: weekly-review
-description: Generate the weekly review report for the current ISO week. Writes to .hermit/compiled/review-weekly-YYYY-Www.md (dev-facing detail) and sends a plain-language channel summary (Delivered / Decisions / Waiting on you / Spend). Runs every Sunday at 23:00 via routine.
+description: Generate the weekly review report for the current ISO week, with dev-facing detail in .hermit/compiled/ and a plain-language channel summary. Runs on its weekly routine.
 ---
 
 Record notes only inside an open record's turn, using `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts note .hermit <id>` with the note on stdin. Otherwise skip record notes. Never edit a task file directly.

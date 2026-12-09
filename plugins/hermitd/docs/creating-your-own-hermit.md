@@ -94,6 +94,14 @@ description: Deploys the current branch to staging or production.
 
 For more on [skills](https://code.claude.com/docs/en/skills), see the Claude Code docs.
 
+### Skill listing budget
+
+Claude Code shows the model a [listing of skill names and descriptions](https://code.claude.com/docs/en/skills#skill-descriptions-are-cut-short), capped at 1% of the context window: 30,000 characters on a 1M window, 6,000 on a 200K one (measured on Claude Code 2.1.340). Over the cap every name stays listed and the skills used least lose their descriptions first, so the agent is less likely to pick one of those on its own. A skill still runs when named.
+
+On a 1M window core's descriptions take under 9,000 characters and Claude Code's bundled skills about 7,500, which leaves about 13,500 for other plugins and your own skills. On a 200K window the bundled skills alone fill the budget and no other description is listed.
+
+To see whether an agent is over, run `/doctor` in its session, or start it with `--debug` and look for `Skill listing over budget`. To list more descriptions, shorten your own or raise [`skillListingBudgetFraction`](https://code.claude.com/docs/en/settings-reference#skilllistingbudgetfraction) in `.claude/settings.local.json`: `0.02` doubles the budget, and `0.05` on a 200K window gives the 1M default. A larger listing is carried in every session.
+
 ### Personal and third-party skills in Docker
 
 You can bring an existing collection or your own skills to a Hermit. Choose a Claude plugin when you want a publisher-maintained bundle, or use the [Skills CLI](https://github.com/vercel-labs/skills) to install selected, editable skills from a Git repository or local folder. Choose one installation method for a collection to avoid duplicates; follow its setup instructions after installing.
