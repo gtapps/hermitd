@@ -16,7 +16,7 @@ import { readContextSurface } from './context-surface';
 import { allocateTaskShares, BY_TASK_RETENTION_DAYS, computeIndex, readCostIndex, costIndexPath } from './cost-log';
 import { todayYMD } from './time';
 import { collectToolUseIds, costLogPath, transcriptDirFor } from './cc-compat';
-import { senderRole, isAllowedSender } from './channel-auth';
+import { senderRole, isAllowedSender, isAdminRoute } from './channel-auth';
 import { appendEvent, respondedEvent } from './proposals/event';
 import { REVIEW_CALLS } from './learned-skills';
 import { readDeliveryBudget } from './decisions';
@@ -30,7 +30,7 @@ import { normalizeForm, quickOptions, singleChoices, validateContent, type Elici
 export { TASK_ID } from './task-decide-args';
 // What a correct call can still meet in the record's state (a replay, a race, a busy owner).
 // Callers branch on these, so the CLIs print them as an exit-0 refusal, not an error.
-const TASK_REFUSALS = new Set(['thread_required', 'thread_busy', 'not_found', 'not_open', 'owner_busy', 'result_rev_required', 'stale_result', 'stale_check', 'stale_wait', 'approver_required', 'check_needs_evidence', 'no_open_check', 'watch_not_found', 'not_decider', 'consent_required', 'not_proposal']);
+const TASK_REFUSALS = new Set(['thread_required', 'thread_busy', 'not_found', 'not_open', 'owner_busy', 'result_rev_required', 'stale_result', 'stale_check', 'stale_wait', 'approver_required', 'check_needs_evidence', 'no_open_check', 'watch_not_found', 'not_decider', 'consent_required', 'answer_required', 'not_proposal']);
 export function reportTaskError(error: unknown): void {
   if (error instanceof Error && TASK_REFUSALS.has(error.message)) printJson({ status: 'refused', reason: error.message, ...('needs' in error ? { needs: error.needs } : {}), ...('result_rev' in error ? { result_rev: error.result_rev } : {}) });
   else failJson(error);
@@ -404,14 +404,19 @@ function answerTask(dir: string, records: Task[], id: string | undefined, flags:
   if (!local) { required(flags, 'user'); checkKey(chat!); }
   const json = flag(flags, 'content');
   const reply = json === undefined ? required(flags, 'reply').toLowerCase() : '';
-  const unboundAdmin = (record: Task, decision = pendingDecision(record)) => record.conversation === null && decision?.authority === 'admin';
+  // An admin decision is asked on the admin route (the home or maintainer chat), so it is answered there
+  // as well as in its own chat; one with no chat is answered wherever an admin speaks.
+  const sender = local ? null : parseKey(chat!);
+  const config = sender && readSettledConfig(dir);
+  const onAdminRoute = !!sender && (isAdminRoute(config, sender.source, sender.chat) || isAdminRoute(config, sender.source, senderParent));
+  const adminRouted = (record: Task, decision = pendingDecision(record)) => decision?.authority === 'admin' && (record.conversation === null || onAdminRoute);
   const candidates = records.filter(record => {
     const decision = pendingDecision(record);
-    return decision && (local || record.conversation === chat || (unboundAdmin(record, decision) && (!threadConversation || id !== undefined) && canDecide(dir, record, flags, decision, senderParent)));
+    return decision && (local || record.conversation === chat || (adminRouted(record, decision) && (!threadConversation || id !== undefined) && canDecide(dir, record, flags, decision, senderParent)));
   });
-  // Naming an unbound admin decision shows it exists, so a non-admin learns it waits for the admin.
+  // Naming an admin decision asked here shows it exists, so a non-admin learns it waits for the admin.
   const named = id && !local ? records.find(record => record.id === id) : undefined;
-  if (named && !candidates.includes(named) && unboundAdmin(named)) return { verdict: { status: 'refused', reason: 'not_decider' } };
+  if (named && !candidates.includes(named) && adminRouted(named)) return { verdict: { status: 'refused', reason: 'not_decider' } };
   if (!candidates.length) return { verdict: { status: 'none', reason: local && id ? 'no_match' : 'no_pending' } };
   const target = id ? candidates.find(record => record.id === id) : undefined;
   if (id && !target) return { verdict: { status: 'none', reason: 'no_match' } };
@@ -635,6 +640,9 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
         if (decision.purpose === 'consent') throw new Error('consent_required');
         if (!decides) throw Object.assign(new Error('not_decider'), { needs: 'chat,user' });
       }
+      // A pending question ends only through its answer (`task answer`), a new block or a cancel, so its reply is recorded.
+      // Consent is guarded above; a result wait still clears, since an approved result finishes by its check.
+      if (verb === 'note' && flags['clear-waiting'] && decision?.purpose === 'input') throw new Error('answer_required');
       // A report may name its own waiting party (the maintainer). Otherwise an agent-requested
       // record (a proposal) cannot wait on `agent`, so its question goes to the admin.
       if (report && verb === 'block' && !flags['result-stdin']) flags = { ...flags, 'waiting-on': flag(flags, 'waiting-on') ?? (record.requester === 'agent' ? 'admin' : record.requester) };

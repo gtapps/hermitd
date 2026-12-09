@@ -5,7 +5,7 @@ import { hermitDir } from './cc-compat';
 import { browserDeployment, browserProfile } from './browser-runtime';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
-import { mutateTask, readTasks } from './tasks';
+import { mutateTask, pendingDecision, readTasks } from './tasks';
 
 export const BROWSER_IDLE_MS = 15 * 60 * 1000;
 interface Waiter { task: string; waiting_on: string }
@@ -251,7 +251,8 @@ function clearNextWaiter(dir: string, lease: BrowserLease): void {
   const open = new Map(readTasks(dir).filter(record => record.status === 'open').map(record => [record.id, record]));
   // An open task not waiting yet stays queued: it may be between `busy` and its block.
   lease.waiters = lease.waiters.filter(waiter => open.has(waiter.task));
-  const next = lease.waiters.find(waiter => open.get(waiter.task)!.waiting_on === waiter.waiting_on);
+  // A waiter whose record now holds a question stays queued: only its answer ends that wait.
+  const next = lease.waiters.find(waiter => open.get(waiter.task)!.waiting_on === waiter.waiting_on && pendingDecision(open.get(waiter.task)!) === null);
   if (!next) return;
   lease.waiters.splice(lease.waiters.indexOf(next), 1);
   mutateTask(dir, 'note', next.task, { 'clear-waiting': true }, '');

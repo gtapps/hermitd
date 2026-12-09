@@ -4,7 +4,7 @@ import { conversationKey } from '../conversation-key';
 import { conversationRecords, agentQuestion, decodeDecision, latestWaitIsStall, readTasks, threadRecords, taskListing, type Task } from '../tasks';
 import { resolveChatCommand } from '../harness-command';
 import { resolveSlashCommand } from '../channel-slash-address';
-import { channelBotIdentity, isAllowedSender, senderRole, isSelfMentioned } from '../channel-auth';
+import { channelBotIdentity, isAdminRoute, isAllowedSender, senderRole, isSelfMentioned } from '../channel-auth';
 import { classifyChat } from '../channel-chats';
 import { safeForLLM } from '../sanitize';
 import { capture } from './channel-reply-reminder';
@@ -84,12 +84,14 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
       const people = inChat.filter(row => row.kind !== 'proposal');
       const proposalCount = inChat.length - people.length;
       const answerHint = `answer with .hermit/bin/hermitd-run task answer .hermit --chat ${safeForLLM(key)} --user ${safeForLLM(env.userId ?? '<user>')} --reply <token>`;
-      // A primary sender also decides admin questions with no chat, counted as `!status` counts them.
+      // A primary sender also decides admin questions with no chat, and on the admin route those of every chat,
+      // counted as `!status` counts them.
       if (senderRole(ctx.config(), env.source, env.userId, env.chatId) === 'operator') {
+        const adminRoute = isAdminRoute(ctx.config(), env.source, env.chatId);
         let admin = 0;
         try {
           admin = readTasks(ctx.dir).filter(task => task.status === 'open' && task.waiting_on !== null && task.decision !== null
-            && (task.conversation === key || task.conversation === null) && decodeDecision(task.decision).authority === 'admin').length;
+            && (task.conversation === key || task.conversation === null || adminRoute) && decodeDecision(task.decision).authority === 'admin').length;
         } catch { /* an unreadable record costs only this count */ }
         if (admin) lines.push(`[admin decisions waiting on you: ${admin}; ${answerHint}]`);
       } else if (proposalCount) lines.push(`[agent proposal waits in this chat: ${proposalCount}; ${answerHint}]`);

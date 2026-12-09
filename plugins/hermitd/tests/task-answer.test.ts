@@ -211,6 +211,52 @@ test('a block --option decision belongs to the admin only for an admin wait or a
   } finally { f.cleanup(); }
 });
 
+// An admin decision on a task with a chat is asked on the admin route, so it is answered there too.
+function teamAdminQuestion(f: ReturnType<typeof fixture>) {
+  const { id } = mutateTask(f.dir, 'open', undefined, { requester: 'discord:requester', title: 'Reorder tea', done: 'Ordered', conversation: 'discord:team' }, '') as { id: string };
+  mutateTask(f.dir, 'block', id, { 'waiting-on': 'operator', 'status-line': 'Which size?', next: 'Pick a size', option: ['100 g', '500 g'] }, '');
+  return id;
+}
+const answerFrom = (f: ReturnType<typeof fixture>, id: string | undefined, chatKey: string, user: string, threadConversation = false, senderParent: string | null = null) =>
+  mutateTask(f.dir, 'answer', id, { chat: chatKey, user, reply: '500 g' }, '', threadConversation, senderParent) as any;
+
+test('an admin decision on a team-chat task is answered from the home chat and refused to others there', () => {
+  const f = fixture(); try {
+    const id = teamAdminQuestion(f);
+    expect(answerFrom(f, id, chat, 'member')).toEqual({ status: 'refused', reason: 'not_decider' });
+    expect(answerFrom(f, undefined, chat, 'member')).toEqual({ status: 'none', reason: 'no_pending' });
+    expect(answerFrom(f, undefined, 'discord:other', 'admin')).toEqual({ status: 'none', reason: 'no_pending' });
+    expect(answerFrom(f, id, 'discord:team', 'requester')).toEqual({ status: 'refused', reason: 'not_decider' });
+    expect(answerFrom(f, undefined, chat, 'admin')).toMatchObject({ status: 'match', id, answer: '500 g' });
+    expect(f.read(id).waiting_on).toBeNull();
+    expect(f.read(id).body).toContain('500 g');
+  } finally { f.cleanup(); }
+});
+
+test('with chat-based roles the admin route is the home chat, or the maintainer chat on a non-technical profile', () => {
+  const f = fixture(); try {
+    f.put('config.json', { channels: { discord: { default_chat_id: 'home' } } });
+    const id = teamAdminQuestion(f);
+    expect(answerFrom(f, id, 'discord:team', 'admin')).toEqual({ status: 'refused', reason: 'not_decider' });
+    expect(answerFrom(f, id, chat, 'admin')).toMatchObject({ status: 'match', id });
+    f.put('config.json', { operator_profile: 'non-technical', channels: { discord: { default_chat_id: 'home', maintainer_channel_id: 'ops' } } });
+    const second = teamAdminQuestion(f);
+    expect(answerFrom(f, second, chat, 'admin')).toEqual({ status: 'refused', reason: 'not_decider' });
+    expect(answerFrom(f, second, 'discord:ops', 'admin')).toMatchObject({ status: 'match', id: second });
+    f.put('config.json', { channels: { discord: { default_chat_id: 'home', members_only: true } } });
+    const third = teamAdminQuestion(f);
+    expect(answerFrom(f, third, chat, 'admin')).toEqual({ status: 'none', reason: 'no_pending' });
+  } finally { f.cleanup(); }
+});
+
+test('an id-less answer from a thread of the home chat does not reach a team-chat admin decision', () => {
+  const f = fixture(); try {
+    const id = teamAdminQuestion(f);
+    expect(answerFrom(f, undefined, 'discord:th', 'admin', true, 'home')).toEqual({ status: 'none', reason: 'no_pending' });
+    expect(answerFrom(f, id, 'discord:th', 'admin', true, 'home')).toMatchObject({ status: 'match', id });
+  } finally { f.cleanup(); }
+});
+
 test('block --option refuses a lone, empty or repeated label and a second decision source', () => {
   const f = fixture(); try {
     const { id } = mutateTask(f.dir, 'open', undefined, { requester: 'discord:requester', title: 'Task', done: 'Done', conversation: chat }, '') as { id: string };
@@ -303,6 +349,23 @@ test('a plain wait clears without a decider, and a proposal may block on a non-d
   } finally { f.cleanup(); }
 });
 
+
+test('a pending question refuses a clear-wait until it is answered', async () => {
+  const f = fixture(); try {
+    const { id } = mutateTask(f.dir, 'open', undefined, { requester: 'discord:requester', title: 'Reorder tea', done: 'Ordered', conversation: chat }, '') as { id: string };
+    mutateTask(f.dir, 'block', id, { 'waiting-on': 'discord:requester', 'status-line': 'Which size?', next: 'Pick a size', option: ['100 g', '500 g'] }, '');
+    const before = f.text(id);
+    expect(() => mutateTask(f.dir, 'note', id, { 'clear-waiting': true }, '')).toThrow('answer_required');
+    expect(await f.ok('note', [id, '--clear-waiting'])).toEqual({ status: 'refused', reason: 'answer_required' });
+    expect(f.text(id)).toBe(before);
+    expect(f.answer(id, '500 g', 'requester')).toMatchObject({ status: 'match' });
+    mutateTask(f.dir, 'note', id, { 'clear-waiting': true }, '');
+    const admin = teamAdminQuestion(f);
+    expect(() => mutateTask(f.dir, 'note', admin, { 'clear-waiting': true, chat, user: 'member' }, '')).toThrow('not_decider');
+    expect(() => mutateTask(f.dir, 'note', admin, { 'clear-waiting': true, chat, user: 'admin' }, '')).toThrow('answer_required');
+    expect(f.read(admin).waiting_on).toBe('operator');
+  } finally { f.cleanup(); }
+});
 
 for (const conversation of [chat, undefined]) test('local answer acts as operator, conversation=' + conversation, () => {
   const f = fixture(); try {

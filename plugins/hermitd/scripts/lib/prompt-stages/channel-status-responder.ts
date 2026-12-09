@@ -15,7 +15,7 @@ export { STATUS_COMMANDS } from './command-names';
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { senderRole, atLeast, channelBotIdentity } from '../channel-auth';
+import { senderRole, atLeast, channelBotIdentity, isAdminRoute } from '../channel-auth';
 import { resolveSlashCommand } from '../channel-slash-address';
 import { isPaused, pauseReasonLabel } from '../pause';
 import { resolveTimezone, budgetLine } from '../spend-status';
@@ -167,11 +167,13 @@ export function composeStatusReply(dir: string, config: Json, opts: {
   senderKey?: string | null;
   chatKey?: string;
   primary?: boolean;
+  /** The chat is the home or maintainer chat, where admin decisions of every chat are asked. */
+  adminRoute?: boolean;
 } = {}): string {
   const timezone = resolveTimezone(config);
   const m = loadMessages(dir, config?.language);
   const records = readRecords(dir);
-  const scoped = records.filter(task => task.conversation === opts.chatKey || (opts.primary && task.conversation === null && task.decision && decodeDecision(task.decision).authority === 'admin'));
+  const scoped = records.filter(task => task.conversation === opts.chatKey || (opts.primary && (task.conversation === null || opts.adminRoute) && task.decision && decodeDecision(task.decision).authority === 'admin'));
   const current = currentWork(opts.redact ? records : records.filter(task => task.conversation === opts.chatKey));
   const lines: string[] = [];
 
@@ -279,6 +281,7 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
     senderKey: envelope.userId === null ? null : `${envelope.sourceKey}:${envelope.userId}`,
     chatKey,
     primary: role === 'operator',
+    adminRoute: isAdminRoute(config, envelope.source, envelope.chatId),
   });
   // Reply to the chat the request arrived on — not the globally-resolved
   // outbound channel — so a status asked in a group or a non-primary channel is
