@@ -30,7 +30,7 @@ import { normalizeForm, quickOptions, singleChoices, validateContent, type Elici
 export { TASK_ID } from './task-decide-args';
 // What a correct call can still meet in the record's state (a replay, a race, a busy owner).
 // Callers branch on these, so the CLIs print them as an exit-0 refusal, not an error.
-const TASK_REFUSALS = new Set(['thread_required', 'thread_busy', 'not_found', 'not_open', 'owner_busy', 'result_rev_required', 'stale_result', 'stale_check', 'stale_wait', 'approver_required', 'check_needs_evidence', 'no_open_check', 'watch_not_found', 'not_decider', 'consent_required', 'not_proposal']);
+const TASK_REFUSALS = new Set(['thread_required', 'thread_busy', 'not_found', 'not_open', 'owner_busy', 'result_rev_required', 'stale_result', 'stale_check', 'stale_wait', 'approver_required', 'check_needs_evidence', 'no_open_check', 'watch_not_found', 'not_decider', 'consent_required', 'answer_required', 'not_proposal']);
 export function reportTaskError(error: unknown): void {
   if (error instanceof Error && TASK_REFUSALS.has(error.message)) printJson({ status: 'refused', reason: error.message, ...('needs' in error ? { needs: error.needs } : {}), ...('result_rev' in error ? { result_rev: error.result_rev } : {}) });
   else failJson(error);
@@ -640,6 +640,9 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
         if (decision.purpose === 'consent') throw new Error('consent_required');
         if (!decides) throw Object.assign(new Error('not_decider'), { needs: 'chat,user' });
       }
+      // A pending question ends only through its answer (`task answer`), a new block or a cancel, so its reply is recorded.
+      // Consent is guarded above; a result wait still clears, since an approved result finishes by its check.
+      if (verb === 'note' && flags['clear-waiting'] && decision?.purpose === 'input') throw new Error('answer_required');
       // A report may name its own waiting party (the maintainer). Otherwise an agent-requested
       // record (a proposal) cannot wait on `agent`, so its question goes to the admin.
       if (report && verb === 'block' && !flags['result-stdin']) flags = { ...flags, 'waiting-on': flag(flags, 'waiting-on') ?? (record.requester === 'agent' ? 'admin' : record.requester) };

@@ -350,6 +350,23 @@ test('a plain wait clears without a decider, and a proposal may block on a non-d
 });
 
 
+test('a pending question refuses a clear-wait until it is answered', async () => {
+  const f = fixture(); try {
+    const { id } = mutateTask(f.dir, 'open', undefined, { requester: 'discord:requester', title: 'Reorder tea', done: 'Ordered', conversation: chat }, '') as { id: string };
+    mutateTask(f.dir, 'block', id, { 'waiting-on': 'discord:requester', 'status-line': 'Which size?', next: 'Pick a size', option: ['100 g', '500 g'] }, '');
+    const before = f.text(id);
+    expect(() => mutateTask(f.dir, 'note', id, { 'clear-waiting': true }, '')).toThrow('answer_required');
+    expect(await f.ok('note', [id, '--clear-waiting'])).toEqual({ status: 'refused', reason: 'answer_required' });
+    expect(f.text(id)).toBe(before);
+    expect(f.answer(id, '500 g', 'requester')).toMatchObject({ status: 'match' });
+    mutateTask(f.dir, 'note', id, { 'clear-waiting': true }, '');
+    const admin = teamAdminQuestion(f);
+    expect(() => mutateTask(f.dir, 'note', admin, { 'clear-waiting': true, chat, user: 'member' }, '')).toThrow('not_decider');
+    expect(() => mutateTask(f.dir, 'note', admin, { 'clear-waiting': true, chat, user: 'admin' }, '')).toThrow('answer_required');
+    expect(f.read(admin).waiting_on).toBe('operator');
+  } finally { f.cleanup(); }
+});
+
 for (const conversation of [chat, undefined]) test('local answer acts as operator, conversation=' + conversation, () => {
   const f = fixture(); try {
     const { id } = f.openRecord(consent, { conversation });
