@@ -139,7 +139,12 @@ export async function briefDigest(dir: string, mode: BriefMode, reference = new 
     else {
       const runnable = open.findIndex(row => row.state === 'runnable' || row.state === 'delegated');
       if (runnable !== -1) { open.splice(runnable, 1); omitted.open++; }
-      else if (decisions_pending.length) { decisions_pending.pop(); omitted.decisions_pending++; }
+      else if (decisions_pending.length) {
+        const dropped = decisions_pending.pop()!;
+        omitted.decisions_pending++;
+        // The row's decision left the digest, so the brief lists it as waiting instead.
+        if (!decisions_pending.some(row => row.id === dropped.id)) for (const row of open) if (row.id === dropped.id) row.decision_pending = false;
+      }
       else if (open.length) { open.shift(); omitted.open++; }
       else if (duties.length) { duties.pop(); omitted.duties++; }
     }

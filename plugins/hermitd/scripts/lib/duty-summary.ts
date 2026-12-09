@@ -2,7 +2,7 @@ import path from 'node:path';
 import { readConfigRaw, readSettledConfig } from './config-read';
 import { readJson } from './cli';
 import { deriveDuties } from './tasks';
-import { lastRoutineEventWithTimestamp, routineHealth } from './routines/history';
+import { lastRoutineEventWithTimestamp, routineEventHealth } from './routines/history';
 import { effectiveHeartbeatMode } from './heartbeat/control';
 
 export interface DutyRow { name: string; enabled?: boolean; every?: string; schedule?: string | null; mode?: string | null; pid: number | null; last_woke: string | null; last_event: string | null; health: 'ok' | 'failing' | null }
@@ -24,7 +24,7 @@ export function dutyRows(dir: string): DutyRow[] {
       ? lastRoutineEventWithTimestamp(path.join(dir, 'state/routine-metrics.jsonl'), routine.id)
       : duty.last_verdict;
     return { name: duty.name, ...requested, pid: typeof live?.pid === 'number' ? live.pid : null, last_woke: duty.last_run ?? null, last_event: lastEvent ?? null,
-      health: routine ? routineHealth(lastEvent?.split('@')[0] ?? null) : null };
+      health: routine ? routineEventHealth(lastEvent?.split('@')[0] ?? null) : null };
   });
 }
 

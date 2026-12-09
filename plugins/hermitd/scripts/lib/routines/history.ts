@@ -384,11 +384,12 @@ export function lastRoutineEvent(metricsPath: string, routineId: string): string
 /**
  * Health of a routine from its most recent event name: a fire or a precheck
  * skip is healthy even though a skip leaves last_woke unchanged, a failed fire
- * (not a recovered interruption) is failing, and anything else is unknown.
+ * (not a recovered interruption) or a pause after repeated failures is failing,
+ * and anything else is unknown.
  */
-export function routineHealth(event: string | null): 'ok' | 'failing' | null {
+export function routineEventHealth(event: string | null): 'ok' | 'failing' | null {
   if (event === 'fired' || event === 'skipped-precheck') return 'ok';
-  if (event?.startsWith('failed-') && event !== 'failed-interrupted') return 'failing';
+  if (event === 'skipped-auto-paused' || (event?.startsWith('failed-') && event !== 'failed-interrupted')) return 'failing';
   return null;
 }
 

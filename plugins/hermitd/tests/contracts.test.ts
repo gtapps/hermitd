@@ -1785,7 +1785,7 @@ describe('hermit-evolve delegation contract', () => {
   });
 
   test('evolve-runner reads reference.md, not SKILL.md, for steps 1-9', () => {
-    // Unlike the generic skill-eval-runner dispatchers (reflect/brief/weekly-review),
+    // Unlike the generic skill-eval-runner dispatchers (reflect/weekly-review),
     // evolve-runner is a dedicated agent that hard-codes the file it reads — so this
     // guards the one place a stale "Read .../SKILL.md" instruction would silently
     // leave the runner executing pre-split steps that no longer live there.
