@@ -15,7 +15,7 @@ try {
     const arg = args.shift();
     if (arg === '--recent') recent = true;
     else if (arg === '--limit') limit = Number(args.shift());
-    else if (arg === '--ids') ids = [...new Set((args.shift() ?? '').split(',').map(id => id.trim()).filter(Boolean))];
+    else if (arg === '--ids' && ids === undefined && !args[0]?.startsWith('-')) ids = [...new Set((args.shift() ?? '').split(',').map(id => id.trim()).filter(Boolean))];
     else throw new Error('invalid_arguments');
   }
   if (ids !== undefined && (!ids.length || recent || limit !== undefined)) throw new Error('invalid_arguments');

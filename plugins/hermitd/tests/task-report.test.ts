@@ -96,7 +96,7 @@ test('CLI --ids reads cited records in any state, in cited order, and lists unkn
     expect(report.rows.map((row: TaskReport) => [path.basename(row.source_path, '.md'), row.outcome])).toEqual([[open.id, 'open'], [closed.id, 'cancelled']]);
     expect(report.rows[0]).toMatchObject({ waiting_on: 'admin', waiting_label: 'the supplier price list', stall_status: 'Price list missing' });
     expect(report.missing).toEqual(['T-20990101-000000']);
-    for (const bad of [['--ids', open.id, '--recent'], ['--ids', open.id, '--limit', '3'], ['--ids', ' , ']]) {
+    for (const bad of [['--ids', open.id, '--recent'], ['--ids', open.id, '--limit', '3'], ['--ids', ' , '], ['--ids', '--recent'], ['--ids', open.id, '--ids', closed.id]]) {
       const refused = await call(bad);
       expect(refused.exitCode).toBe(1);
       expect(JSON.parse(refused.stdout)).toEqual({ error: 'invalid_arguments' });

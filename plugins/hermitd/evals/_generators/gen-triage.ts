@@ -321,9 +321,9 @@ if (import.meta.main) {
       verdict('CREATE', 'Top up the water softener', 2, 'create-softener')], true, [...boiler, ...vacuum, ...softener]);
 
   // Open records: a current-session candidate cites the work in progress, read by ID with its stall line.
-  const VAT_ID = 'Ask wholesale cafes for their VAT number on their first order';
+  const VAT_FIRST = 'Ask wholesale cafes for their VAT number on their first order';
   recordCase('records-open-current-session-shop', 'train', 'A current-session candidate cites two open records whose stall lines show the pattern: CREATE.', 'CREATE', SHOP,
-    VAT_ID, 'Two wholesale invoices stalled today because the cafe VAT number was not on file, and each now waits on the cafe; asking for it with the first order would stop that.', 'current-session',
+    VAT_FIRST, 'Two wholesale invoices stalled today because the cafe VAT number was not on file, and each now waits on the cafe; asking for it with the first order would stop that.', 'current-session',
     [record('T-20261021-090000', 'Invoice Cafe Lua for the October order', 'open', [], null,
       { waiting_on: 'requester', waiting_label: 'Cafe Lua VAT number', stall_status: 'Invoice not raised: the cafe VAT number is not on file' }),
     record('T-20261021-093000', 'Invoice the Rossio cafe order', 'open', [], null,
