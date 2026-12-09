@@ -1,7 +1,7 @@
 // Contract tests for the rc-server spawn-gate verb.
 // Covers gc (the only subcommand with real logic that runs without a live
-// Remote Control server), status against a fake tmux, and argument handling.
-// No live RC server is started here — `start` is exercised manually.
+// Remote Control server), start and status against a fake tmux, and argument
+// handling. No live RC server is started here.
 //
 // Usage: bun test tests/rc-server.test.ts   (from the plugin root)
 
@@ -10,7 +10,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { runScript } from './helpers/run';
-import { setupGitWorkdir } from './helpers/workdir';
+import { hermit, setupGitWorkdir } from './helpers/workdir';
+import { sha256 } from '../scripts/lib/hash';
 
 // A fake `tmux` on PATH so status/gc never touch the real server.
 function fakeTmux(dir: string, exitCode: number): string {
@@ -20,6 +21,37 @@ function fakeTmux(dir: string, exitCode: number): string {
   fs.writeFileSync(tmux, `#!/bin/sh\nexit ${exitCode}\n`);
   fs.chmodSync(tmux, 0o755);
   return `${binDir}:${process.env.PATH ?? ''}`;
+}
+
+// A fake `tmux` that plays an open gate: `new-session` opens it, the pane says
+// Ready, and the session's user option is kept in a file. Every call is logged.
+function fakeGateTmux(dir: string, opts: { open?: boolean; option?: string } = {}): { path: string; calls: () => string[] } {
+  const binDir = path.join(dir, 'fakebin');
+  fs.mkdirSync(binDir, { recursive: true });
+  if (opts.open) fs.writeFileSync(path.join(binDir, 'alive'), '');
+  if (opts.option !== undefined) fs.writeFileSync(path.join(binDir, 'option'), opts.option);
+  fs.writeFileSync(path.join(binDir, 'tmux'), `#!/bin/sh
+echo "$*" >> '${binDir}/calls'
+case "$1" in
+  has-session) [ -f '${binDir}/alive' ];;
+  new-session) : > '${binDir}/alive';;
+  capture-pane) echo 'Ready https://claude.ai/code?environment=env_fake';;
+  show-options) cat '${binDir}/option' 2>/dev/null; exit 0;;
+  set-option) for last; do :; done; printf %s "$last" > '${binDir}/option';;
+esac
+`);
+  fs.chmodSync(path.join(binDir, 'tmux'), 0o755);
+  return {
+    path: `${binDir}:${process.env.PATH ?? ''}`,
+    calls: () => fs.existsSync(path.join(binDir, 'calls')) ? fs.readFileSync(path.join(binDir, 'calls'), 'utf-8').trim().split('\n') : [],
+  };
+}
+
+function writeHelperSettings(dir: string, content = '{"enabledPlugins":{"chat@market":false}}\n'): string {
+  const file = hermit(dir, 'state', 'helper-settings.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, content);
+  return file;
 }
 
 function git(dir: string, ...args: string[]): string {
@@ -226,6 +258,62 @@ describe('rc-server.ts', () => {
       } finally {
         holder.kill();
       }
+    } finally {
+      wd.cleanup();
+    }
+  });
+
+  it('start refuses when boot has not written the helper settings file', async () => {
+    const wd = setupGitWorkdir();
+    try {
+      const tmux = fakeGateTmux(wd.dir);
+      const res = await rcServer(wd.dir, ['start'], tmux.path);
+      expect(res.exitCode).toBe(0);
+      expect(JSON.parse(res.stdout)).toEqual({ status: 'refused', reason: 'helper_settings_missing' });
+      expect(tmux.calls().some(call => call.startsWith('new-session'))).toBe(false);
+    } finally {
+      wd.cleanup();
+    }
+  });
+
+  it('start passes the helper settings file to the server and records what it opened with', async () => {
+    const wd = setupGitWorkdir();
+    try {
+      const file = writeHelperSettings(wd.dir);
+      const tmux = fakeGateTmux(wd.dir);
+      const res = await rcServer(wd.dir, ['start'], tmux.path);
+      expect(res.exitCode).toBe(0);
+      expect(JSON.parse(res.stdout)).toEqual({ status: 'ready', url: 'https://claude.ai/code?environment=env_fake' });
+      const launch = tmux.calls().find(call => call.startsWith('new-session'));
+      expect(launch).toEndWith(`claude remote-control --spawn worktree --no-create-session-in-dir --settings '${fs.realpathSync(file)}'`);
+
+      expect(JSON.parse((await rcServer(wd.dir, ['status'], tmux.path)).stdout)).toEqual({ status: 'ready' });
+    } finally {
+      wd.cleanup();
+    }
+  });
+
+  it('status and start report stale settings once the file no longer matches the open gate', async () => {
+    const wd = setupGitWorkdir();
+    try {
+      writeHelperSettings(wd.dir);
+      const tmux = fakeGateTmux(wd.dir, { open: true, option: sha256('{"enabledPlugins":{}}\n') });
+      expect(JSON.parse((await rcServer(wd.dir, ['status'], tmux.path)).stdout)).toEqual({ status: 'ready', stale_settings: true });
+      expect(JSON.parse((await rcServer(wd.dir, ['start'], tmux.path)).stdout)).toEqual({
+        status: 'ready', stale_settings: true, url: 'https://claude.ai/code?environment=env_fake', already_open: true,
+      });
+    } finally {
+      wd.cleanup();
+    }
+  });
+
+  it('status reports stale settings for a gate opened without the settings file', async () => {
+    const wd = setupGitWorkdir();
+    try {
+      const tmux = fakeGateTmux(wd.dir, { open: true });
+      expect(JSON.parse((await rcServer(wd.dir, ['status'], tmux.path)).stdout)).toEqual({ status: 'ready', stale_settings: true });
+      writeHelperSettings(wd.dir);
+      expect(JSON.parse((await rcServer(wd.dir, ['status'], tmux.path)).stdout)).toEqual({ status: 'ready', stale_settings: true });
     } finally {
       wd.cleanup();
     }

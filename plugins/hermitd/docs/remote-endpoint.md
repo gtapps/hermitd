@@ -94,6 +94,14 @@ status — the server's TUI redraws continuously and floods any follower.
   as a crash to the server and leaves a *locked* worktree behind. The recipe does
   not clean those up; run `hermitd run rc-server gc` in
   the project, or unlock/remove/prune by hand.
+- **In an agent's folder, pass the agent's helper settings.** A spawned session
+  loads the plugins enabled in the folder, the agent's channel plugins included,
+  and a second channel connection can take messages meant for the agent. Add
+  `--settings <project>/.hermit/state/helper-settings.json` to that folder's
+  instance only, through a `systemctl --user edit claude-rc@<escaped-path>`
+  drop-in that clears and resets `ExecStart=`, not the shared template (the gate
+  does this itself). Claude Code reads the file once: after an agent restart
+  that changes its enabled channels, restart the unit, or no new session starts.
 - **Anyone who can reach your Claude account can spawn sessions into an enrolled
   folder** while its instance is running. Enroll deliberately, and
   `systemctl --user disable --now` the instance when you don't need it.
