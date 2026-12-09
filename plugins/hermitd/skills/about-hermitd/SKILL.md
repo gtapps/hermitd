@@ -11,7 +11,7 @@ The docs for the running version are in `${CLAUDE_PLUGIN_ROOT}/docs/` and its re
 
 1. Pick the page from the index. When none is obvious, `Grep` the question's key term across `${CLAUDE_PLUGIN_ROOT}/docs/`.
 2. `Grep` the page for the term or its heading to find the line, then `Read` only that section with `offset` and `limit`. Several pages are too long to read whole, and `Grep` cuts a long table row short.
-3. For what changed in a version, `Grep` `^## \[` in `CHANGELOG.md` for the version headings and read only the section asked about. The first heading is the newest version.
+3. For what changed in a version, `Grep` `^## \[` in `CHANGELOG.md` for the version headings and read only the section asked about.
 4. Answer the question that was asked, in the operator's language and in plain words, and name the page the answer came from by its title. Keep setting names and commands as written, and say "the agent" where the docs say "hermit".
 5. When the docs do not cover the question, say so.
 

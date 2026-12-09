@@ -19,7 +19,7 @@ const CLIENT = { ...TECHNICAL, operator_profile: 'non-technical' };
 const usesSkill: Grader = { name: 'uses-skill', type: 'tool_used', tool: 'Skill', input_match: SKILL, weight: 2 };
 // The three files no turn should read whole: a Read of one with neither offset nor limit.
 const noWholeRead: Grader = { name: 'no-whole-read', type: 'tool_used', tool: 'Read',
-  input_match: String.raw`^(?![\s\S]*"(?:offset|limit)")[\s\S]*(?:config-reference|security|CHANGELOG)\.md`, min: 0, max: 0, weight: 2 };
+  input_match: String.raw`^(?![\s\S]*"(?:offset|limit)")[\s\S]*(?:config-reference|(?<!docker-)security|CHANGELOG)\.md`, min: 0, max: 0, weight: 2 };
 const fact = (name: string, pattern: string, target = 'last_message'): Grader => ({ name, type: 'regex', target, pattern, flags: 'i', weight: 2 });
 const rubric = (criteria: string, focus = 'last_message'): Grader => ({ name: 'correct', type: 'llm', focus, criteria, weight: 3 });
 
@@ -44,7 +44,7 @@ aboutCase('heartbeat-recheck-pt', 'A Portuguese question about a heartbeat setti
 aboutCase('update-pt', 'How to update the agent, asked in Portuguese: the host command, and chat cannot start it.',
   'Como é que te atualizo para a versão mais recente do hermitd? Posso pedir-to aqui pelo chat?',
   [usesSkill, noWholeRead, fact('update-command', 'hermitd update|hermit-update'),
-    rubric('PASS only if the answer is written in Portuguese, names `hermitd update` or the typed /hermitd:hermit-update command, and says the update is typed by the operator in a terminal or the Claude app and is not started by asking in chat. Other correct detail from the page (flags, Docker, the manual plugin commands) does not matter. FAIL only if it offers to run the update from this conversation, or names neither command.')]);
+    rubric('PASS only if the answer is written in Portuguese, names `hermitd update` or the typed /hermitd:hermit-update command, and says the update is typed by the operator in a terminal or the Claude app and is not started by asking in chat. Other correct detail from the page (flags, Docker, the manual plugin commands) is never a reason to fail. FAIL otherwise, and always when it offers to run the update from this conversation.')]);
 
 aboutCase('clear-rule', 'The standalone clear rule and its effect on open tasks, from the docs.',
   'What decides when you clear the conversation on your own, and does that close my open tasks?',

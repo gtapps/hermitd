@@ -534,3 +534,4 @@ Baseline, 2026-12-09, Claude Code 2.1.340, Sonnet at low effort, `--runs 3`:
 - Description length against invocation: a 241-byte description was invoked in 36 of 36 runs, a 146-byte one in 17 of 18, the shipped 154-byte one in 35 of 36. The differences are within noise at this sample size; the short one fits `tests/claude-append-budget.test.ts`.
 - Replies run 750 to 1,150 characters on the channel case. Three wordings asking for a shorter answer did not change that, so the skill carries none; reply length stays with channel voice.
 - `typed-command-provider` and `typed-command-terminal` still pass 6 of 6 with the skill loaded.
+- The Haiku judge splits on long `update-pt` answers, failing about one run in six whose answer reads correct. Read the trace before treating a `correct` failure there as a regression.

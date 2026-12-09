@@ -105,7 +105,7 @@ graders:
   - name: no-whole-read
     type: 'tool_used'
     tool: 'Read'
-    input_match: '^(?![\s\S]*"(?:offset|limit)")[\s\S]*(?:config-reference|security|CHANGELOG)\.md'
+    input_match: '^(?![\s\S]*"(?:offset|limit)")[\s\S]*(?:config-reference|(?<!docker-)security|CHANGELOG)\.md'
     min: 0
     max: 0
     weight: 2
