@@ -591,7 +591,7 @@ function presenceOf(value: string): string {
 }
 
 /**
- * A bare integer is not a credential, and the env knobs this plugin ships and
+ * A bare integer is not a credential, and the env knobs this plugin
  * documents (`MAX_THINKING_TOKENS`, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`) are all
  * integers. Withholding those would cost the operator the only thing the ask is
  * for (`=[set]` reads identically for `20000` and `200`) and buy nothing, since
