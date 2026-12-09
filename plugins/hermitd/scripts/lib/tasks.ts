@@ -30,9 +30,9 @@ import { normalizeForm, quickOptions, singleChoices, validateContent, type Elici
 export { TASK_ID } from './task-decide-args';
 // What a correct call can still meet in the record's state (a replay, a race, a busy owner).
 // Callers branch on these, so the CLIs print them as an exit-0 refusal, not an error.
-const TASK_REFUSALS = new Set(['thread_required', 'thread_busy', 'not_found', 'not_open', 'owner_busy', 'stale_result', 'stale_check', 'stale_wait', 'approver_required', 'check_needs_evidence', 'no_open_check', 'watch_not_found', 'not_decider', 'consent_required', 'not_proposal']);
+const TASK_REFUSALS = new Set(['thread_required', 'thread_busy', 'not_found', 'not_open', 'owner_busy', 'result_rev_required', 'stale_result', 'stale_check', 'stale_wait', 'approver_required', 'check_needs_evidence', 'no_open_check', 'watch_not_found', 'not_decider', 'consent_required', 'not_proposal']);
 export function reportTaskError(error: unknown): void {
-  if (error instanceof Error && TASK_REFUSALS.has(error.message)) printJson({ status: 'refused', reason: error.message, ...('needs' in error ? { needs: error.needs } : {}) });
+  if (error instanceof Error && TASK_REFUSALS.has(error.message)) printJson({ status: 'refused', reason: error.message, ...('needs' in error ? { needs: error.needs } : {}), ...('result_rev' in error ? { result_rev: error.result_rev } : {}) });
   else failJson(error);
 }
 const SLUG = /^[\w.:~+@;=-]+$/;
@@ -747,8 +747,10 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
         let reason = line;
         if (by === 'confirmed') {
           if (record.approver && closer !== record.approver) throw new Error('approver_required');
-          if ((record.result || 'result-rev' in flags) && (!/^\d+$/.test(flag(flags, 'result-rev') ?? '') || Number(flags['result-rev']) !== record.result_rev)) throw new Error('stale_result');
-          if (!flags['reason-stdin']) throw new Error('missing_reason_stdin');
+          // A posted result is confirmed against its revision, so an absent flag refuses with the
+          // revision to pass; only a value that does not match the record is stale.
+          if (record.result && !('result-rev' in flags)) throw Object.assign(new Error('result_rev_required'), { result_rev: record.result_rev });
+          if ('result-rev' in flags && (!/^\d+$/.test(flag(flags, 'result-rev') ?? '') || Number(flags['result-rev']) !== record.result_rev)) throw new Error('stale_result');
           if (!reason) throw new Error('empty_reason');
         } else {
           if (record.approver) throw new Error('approver_required');
@@ -761,14 +763,12 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
         digest = { id, closed_by: by, result_rev: record.result_rev, next_queued: nextQueued(records) };
       } else if (verb === 'cancel') {
         const closer = closeActor(flags);
-        if (!flags['reason-stdin']) throw new Error('missing_reason_stdin');
         if (!line) throw new Error('empty_reason');
         finish(record, 'cancelled', closer, line, now);
         digest = { id, closed_by: 'cancelled', next_queued: nextQueued(records) };
       } else if (verb === 'dismiss') {
         // The operator's terminal drop of an open proposal: it can only cancel, never grant.
         if (record.kind !== 'proposal') throw new Error('not_proposal');
-        if (!flags['reason-stdin']) throw new Error('missing_reason_stdin');
         if (!line) throw new Error('empty_reason');
         const pending = decision?.purpose === 'consent';
         finish(record, 'cancelled', 'operator', pending ? 'Consent declined: ' + line : line, now);
