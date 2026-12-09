@@ -90,17 +90,19 @@ Reflect-generated inferences **never** use recurrence-skipping Evidence Sources 
 
 ### Evidence Validation
 
-Before acting on any proposal candidate, validate its evidence. Collect **all** candidates first, including `routine_candidates` and `procedure_candidates` from the eval runner alongside think-hard candidates, and dedup by title-slug (verdicts are matched by title; duplicates would produce ambiguous routing). Then split them:
+Before acting on any proposal candidate, validate its evidence. Collect **all** candidates first, including `routine_candidates` and `procedure_candidates` from the eval runner alongside think-hard candidates, and dedup by title-slug (verdicts are matched by title; duplicates would produce ambiguous routing). Then gate them in this order, each gate once per run:
 
-- **Ledger-graduated candidates** (built in SKILL.md step 3b from a `graduate` entry, `skill-preference:*` placements on the ledger path included) go through the ledger gate below, never the judge. A runner `settled-memory` candidate is not one of them, even when § `skill-preference:*` routing gave it an `Artifact: state/observations.jsonl` line: it goes to the judge.
-- **Every other candidate** goes to `hermitd:reflection-judge` in a **single** invocation. A single candidate is still passed as a batch of one.
+1. **Ledger gate** for ledger-graduated candidates (built in SKILL.md step 3b from a `graduate` entry, `skill-preference:*` placements on the ledger path included). They never reach the judge. A runner `settled-memory` candidate is not one of them, even when § `skill-preference:*` routing gave it an `Artifact: state/observations.jsonl` line: it goes to the judge.
+2. **Triage** for every candidate still standing, ledger-accepted and the rest together, in one batch (§ Proposal triage gate).
+3. **Judge** for every candidate triage returned `create` for that did not come through the ledger gate (record, artifact, anomaly and `settled-memory` candidates alike), in a **single** `hermitd:reflection-judge` invocation. A single candidate is still passed as a batch of one. When triage leaves none, do not dispatch the judge.
+4. **`/hermitd:proposal-create`** for each candidate that cleared its gates, with its triage line as `Triage-Verdict:`.
 
 **Ledger gate.** For each ledger-graduated candidate, run `proposal-gate` (Commands) with arguments `--gate ledger --caller reflect` and the following stdin payload, the pattern copied verbatim from the `graduate` entry:
 ```text
 Title: <title>
 Pattern: <pattern>
 ```
-It accepts a pattern that still graduates and suppresses one that does not with `no-evidence`; route the result like a judge verdict below.
+It accepts a pattern that still graduates and suppresses one that does not with `no-evidence`. An `accept` goes on to triage (step 2); route `suppress` and `gate_failed` like a judge verdict below.
 
 Pass the judge its candidates as a sequence of blocks separated by a blank line:
 ```
@@ -125,7 +127,7 @@ Run `proposal-gate` (Commands) with arguments `--gate judge --caller reflect` an
 Title: <title>
 Verdict: <the judge's line for this candidate, verbatim>
 ```
-- `accept`: proceed with the candidate through the consent-first path.
+- `accept`: proceed to step 4.
 - `suppress`: if `code` is `no-sessions`, note the candidate in open record notes for future revisit. Otherwise drop silently.
 - `gate_failed`: see § Gate failure handling.
 
@@ -135,7 +137,7 @@ The `gate` verb fails closed by construction: an unrecognized, malformed, or emp
 
 ### Component Health signal ladder
 
-For Component Health findings (SKILL.md § Component Health): a finding whose **subject** is `reflection-judge` is not a candidate and is not sent through the judge: run note only (SKILL.md). Weak signal (one-off or ambiguous) → no action. Moderate (pattern across 2-3 sessions) → create a proposal via `/hermitd:proposal-create` with the evidence (subject to the Three-Condition Rule). Strong (clear, repeated pattern) → create a proposal via `/hermitd:proposal-create` whose body carries a `## Skill Improvement` (or `## Agent Improvement`) section listing the component name, observed failures, and suggested eval criteria; when accepted via the shared apply procedure, the revised skill is authored in-main from that section, or the changes are applied to the component's definition file directly for an agent improvement.
+For Component Health findings (SKILL.md § Component Health): a finding whose **subject** is `reflection-judge` or `proposal-triage` is not a candidate and is not sent through the gates: run note only (SKILL.md). Weak signal (one-off or ambiguous) → no action. Moderate (pattern across 2-3 sessions) → create a proposal via `/hermitd:proposal-create` with the evidence (subject to the Three-Condition Rule). Strong (clear, repeated pattern) → create a proposal via `/hermitd:proposal-create` whose body carries a `## Skill Improvement` (or `## Agent Improvement`) section listing the component name, observed failures, and suggested eval criteria; when accepted via the shared apply procedure, the revised skill is authored in-main from that section, or the changes are applied to the component's definition file directly for an agent improvement.
 
 ### Consent-first proposals
 
@@ -143,7 +145,7 @@ All changes use proposal task records with admin consent, including external-con
 
 ### Proposal triage gate
 
-Before calling `proposal-create`, gate **all** candidates reaching this step with `hermitd:proposal-triage` in a **single batched call** (a single candidate is still passed as a batch of one). Pass `Evidence Source:`, `Evidence Origin:` and `Artifact:` when known, as a sequence of blocks separated by a blank line:
+Gate every candidate left after the ledger gate with `hermitd:proposal-triage` in a **single batched call** (a single candidate is still passed as a batch of one). Pass `Evidence Source:`, `Evidence Origin:` and `Artifact:` when known, as a sequence of blocks separated by a blank line:
 ```
 Anchor: root=<absolute hermit root> memory_dir=<absolute auto-memory dir>
 Title: <title>
@@ -159,9 +161,9 @@ Run `proposal-gate` (Commands) with arguments `--gate triage --caller reflect` a
 Title: <title>
 Verdict: <that candidate's line 1, verbatim>
 ```
-- `create`: proceed
+- `create`: continue per § Evidence Validation
 - `duplicate`: link to the existing proposal `id` in open record notes instead, do not create
-- `suppress`: drop silently
+- `suppress`: drop silently, except a `weak-recurrence` candidate with `Sessions: none`: note it in open record notes for future revisit, as for the judge's `no-sessions`
 - `gate_failed`: see § Gate failure handling, for that candidate only; the rest of the batch proceeds on its own verdicts.
 
 ### Outcomes
@@ -170,7 +172,7 @@ After evidence validation, choose exactly one outcome per observation:
 
 1. **No action** — pattern not strong enough, already handled, or represented by an existing task.
 2. **Memory update** — for **durable lessons** worth remembering for future sessions: operator-stated rules, preferences that recurred, decision rationales that may apply later, workflow patterns that worked (subject to the placement rule — settled task-scoped or multi-step content belongs to the skill owning the task, with memory as the pointer). Issue the standard "remember it" reflection — the trained auto-memory flow handles the write, with its own discipline (concise, MEMORY.md ≤ 200 lines / 25KB, topic files for detail, respect WHAT_NOT_TO_SAVE). Save nothing if nothing rises above noise. Sub-threshold *patterns* do NOT go to memory — they go to the observations ledger; keeping the recurrence store separate from operator memory is what prevents triage's `covered-by-memory` check from suppressing a pattern at the moment it graduates.
-3. **Proposal candidate**: batch candidates through the triage gate, then pass each CREATE verdict as `Triage-Verdict:` to `/hermitd:proposal-create`. Preserve Evidence Source, Evidence Origin and tags. Return the task handle, never apply the proposed change in reflect.
+3. **Proposal candidate**: run the gates in § Evidence Validation, then pass each surviving candidate's triage line as `Triage-Verdict:` to `/hermitd:proposal-create`. Preserve Evidence Source, Evidence Origin and tags. Return the task handle, never apply the proposed change in reflect.
 
 Sub-threshold observations do not surface to the operator in steady state. Before appending, follow SKILL.md's once-per-run `observations-patterns` lookup and reuse the label for the same component and failure. The label goes on stdin, so apostrophes in it are safe:
 Run `observations-observe` (Commands) with arguments `reflect-noticed --origin=own-work` and the following stdin payload:

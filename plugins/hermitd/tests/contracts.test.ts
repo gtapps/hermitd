@@ -1685,40 +1685,19 @@ describe('hermit-routines diff-registration contract', () => {
 // ============================================================
 // Gate-agent memory contract (TestGateAgentMemoryContract)
 //
-// proposal-triage must declare memory: project. Guards against the frontmatter key
-// being accidentally dropped, since it enables persistent heuristic accumulation
-// across invocations. reflection-judge carries no memory and stays read-only.
+// Gate agents carry no private memory: Claude Code's `memory` field adds Write and
+// Edit that work outside the memory folder, leaving prompt text as the only limit.
 // ============================================================
 
 describe('gate-agent memory contract', () => {
-  const GATE_AGENTS = ['proposal-triage'];
+  const GATE_AGENTS = ['proposal-triage', 'reflection-judge'];
 
-  test('gate agents declare memory: project', () => {
-    for (const name of GATE_AGENTS) {
-      expect(agentFrontmatter(name)).toContain('memory: project');
-    }
-  });
-
-  test('memory curation needs Write/Edit granted and out of disallowedTools', () => {
-    // A silent revert of the tool grant breaks curation just as badly as
-    // dropping the memory key, so guard it explicitly.
+  test('gate agents have no memory and cannot write', () => {
     for (const name of GATE_AGENTS) {
       const head = agentFrontmatter(name);
-      expect(head).toContain('disallowedTools:');
-      const idx = head.indexOf('disallowedTools:');
-      const tools = head.slice(0, idx);
-      const disallowed = head.slice(idx + 'disallowedTools:'.length);
-      for (const tool of ['Write', 'Edit']) {
-        expect(tools).toContain(`- ${tool}\n`);
-        expect(disallowed).not.toContain(`- ${tool}\n`);
-      }
+      expect(head).not.toContain('memory:');
+      for (const tool of ['Write', 'Edit']) expect(head).not.toContain(`- ${tool}\n`);
     }
-  });
-
-  test('reflection-judge has no memory and cannot write', () => {
-    const head = agentFrontmatter('reflection-judge');
-    expect(head).not.toContain('memory:');
-    for (const tool of ['Write', 'Edit']) expect(head).not.toContain(`- ${tool}\n`);
   });
 
   // Consumer half of proposal.ts's `Anchor:` line. A relative `.hermit/` path in
@@ -3310,7 +3289,7 @@ describe('proposal-triage batch contract', () => {
     // Routed via the gate verb's JSON status rather than the raw agent
     // grammar directly — the raw `CREATE: <title>` line still flows into the
     // script's stdin (see the gate-verb invocation just above these lines).
-    expect(branches).toContain('- `create`: proceed');
+    expect(branches).toContain('- `create`: continue per § Evidence Validation');
     expect(branches).toContain('- `duplicate`: link to the existing proposal `id`');
     expect(branches).toContain('- `suppress`: drop silently');
     expect(branches).toContain('- `gate_failed`: see § Gate failure handling');

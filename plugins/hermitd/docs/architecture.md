@@ -286,7 +286,7 @@ Per-conversation recovery reads the chat log to answer unfinished channel turns;
 
 OPERATOR.md is human-curated: your hermit changes it only when you ask, behind Claude Code's approval prompt. Auto-memory is Claude Code's built-in [persistent memory](https://code.claude.com/docs/en/sub-agents) and the primary input to learning. `compiled/` is for durable domain outputs the operator wants surfaced across sessions — distinct from auto-memory, which handles operational lessons. Task records hold progress and lessons. Readers consume normalized outcomes; operator policy lives in TASKS.md. `channel-log.sqlite` is the episodic substrate below all of the above: it captures the operator's actual DM text (deterministically, at hook level) so a concluded channel thread survives context compaction even before anything from it gets promoted. It's feature-detected everywhere it's read — a hermit with no channel traffic never creates the file, and recall simply sees nothing from this source.
 
-The `proposal-triage` gate agent carries its own private `memory: project` store (at `.claude/agent-memory/hermitd-proposal-triage/MEMORY.md`), **isolated from the operator's memory**, where it accumulates suppression-pattern heuristics. Private memory sharpens judgment but is never the sole basis for a suppress verdict. `reflection-judge` has read-only tools and no memory. Over-suppression is bounded by the reflect Component Health check (`state/reflection-state.json` and `state/proposal-metrics.jsonl` counters).
+The gate agents, `proposal-triage` and `reflection-judge`, have read-only tools and no private memory. Over-suppression is bounded by the reflect Component Health check (`state/reflection-state.json` and `state/proposal-metrics.jsonl` counters).
 
 ### Knowledge directories
 
@@ -318,7 +318,7 @@ A legacy `procedure-brief` (`type: procedure-brief`) is the boundary case: it li
 ## Learning Loop
 
 ```text
-Evidence -> reflection judge -> triage -> proposal task waiting on admin consent
+Evidence -> triage -> reflection judge -> proposal task waiting on admin consent
 Question outliving its turn -> task input decision with authority and resume procedure
 Reply -> task answer --chat --user -> decider/admin check -> recorded answer
 Consent yes -> normal task intake -> shared apply procedure -> executable check or result decision

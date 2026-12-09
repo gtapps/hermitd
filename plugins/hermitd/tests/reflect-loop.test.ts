@@ -308,7 +308,7 @@ describe('skill-output corrections', () => {
   });
 
   test('Component Health subject reflection-judge is not a candidate', () => {
-    expect(reflect).toContain('This flag is audit-only');
+    expect(reflect).toContain('Both flags are audit-only');
     expect(reflect).toContain('to the run note and nothing else');
   });
 
