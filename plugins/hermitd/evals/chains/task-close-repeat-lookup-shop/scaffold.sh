@@ -55,6 +55,7 @@ conversation: null
 card_chat_id: null
 card_message_id: null
 waiting_on: null
+waiting_label: null
 waiting_since: null
 result: null
 result_at: null
@@ -120,6 +121,7 @@ conversation: null
 card_chat_id: null
 card_message_id: null
 waiting_on: null
+waiting_label: null
 waiting_since: null
 result: null
 result_at: null
