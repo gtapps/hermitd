@@ -845,11 +845,16 @@ export function reconcileEnvKeys(seen: unknown, current: string[], forwarded: st
  * A tmux server keeps the environment of whoever started it and gives it to every later
  * session, another agent's included, so the config keys, setup token, hook profile and
  * connector socket travel only in the agent's own launch file. A sign-in agent also
- * drops an inherited setup token, which would outrank its sign-in.
+ * drops an inherited setup token, which would outrank its sign-in. Started from inside
+ * the agent (a restart it asked for, its own shell), this environment is that launch
+ * file's, so what it exported (`configKeys` included) is dropped too.
  */
-export function tmuxClientEnv(env: NodeJS.ProcessEnv, mode: AuthMode): NodeJS.ProcessEnv {
+export function tmuxClientEnv(env: NodeJS.ProcessEnv, mode: AuthMode, configKeys: string[] = []): NodeJS.ProcessEnv {
   const copy = { ...env };
   if (mode === 'login') delete copy[TOKEN_ENV_VAR];
+  if (copy.HERMIT_RESIDENT) {
+    for (const key of [TOKEN_ENV_VAR, 'AGENT_HOOK_PROFILE', 'HERMIT_CONNECTOR_SOCKET', 'HERMIT_MANAGED', 'HERMIT_RESIDENT', ...configKeys]) delete copy[key];
+  }
   return copy;
 }
 
@@ -1507,7 +1512,8 @@ async function main(): Promise<void> {
   // answer decides whether a token file is read at all.
   const config = loadConfig();
   const authMode = resolveAuthMode(config, defaultConfigDir());
-  const tmuxEnv = tmuxClientEnv(process.env, authMode);
+  const configKeys = Object.keys(resolveHermitEnv(config));
+  const tmuxEnv = tmuxClientEnv(process.env, authMode, configKeys);
   hydrateSetupTokenEnv(authMode);
   acquireLifecycleLock();
   checkForUpgrade(config);
@@ -1666,10 +1672,9 @@ async function main(): Promise<void> {
   // Auth vars must be in shell env before claude launches.
   // *_STATE_DIR vars must be OS env because MCP servers (channel plugins)
   // inherit shell env but don't read settings.local.json.
-  const configKeys = Object.keys(resolveHermitEnv(config));
   const forwardVars = ['CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', TOKEN_ENV_VAR, 'AGENT_HOOK_PROFILE', 'HERMIT_CONNECTOR_SOCKET', ...configKeys];
   // Started from inside the agent (a helper, its own shell), this environment is the
-  // tmux server's copy, stale keys included, so it cannot vouch for any of them.
+  // agent's own launch environment, stale keys included, so it cannot vouch for any of them.
   const ambient = process.env.HERMIT_RESIDENT ? [] : Object.keys(process.env);
   const envKeys = reconcileEnvKeys(readRuntimeJson()?.env_keys_seen, configKeys, forwardVars, ambient);
   const envFile = path.join('/tmp', `.hermit-env-${sessionName}`);

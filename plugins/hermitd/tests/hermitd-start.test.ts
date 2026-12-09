@@ -2826,6 +2826,11 @@ describe('tmux client environment and launch file', () => {
     expect(launcher.CLAUDE_CODE_OAUTH_TOKEN).toBe('inherited');
   });
 
+  test("a start from inside the agent drops what the agent's launch file exported", () => {
+    const inside = { PATH: '/bin', HERMIT_RESIDENT: '1', HERMIT_MANAGED: '1', CLAUDE_CODE_OAUTH_TOKEN: 't', AGENT_HOOK_PROFILE: 'strict', HERMIT_CONNECTOR_SOCKET: '/s', CFG_KEY: 'v' };
+    expect(tmuxClientEnv(inside, 'token', ['CFG_KEY'])).toEqual({ PATH: '/bin' });
+  });
+
   test('everything the start adds is exported to the agent session', () => {
     const content = buildLaunchEnv(['OLD'], FORWARDED, added, 'token');
     for (const [key, value] of Object.entries(added)) expect(content).toContain(`export ${key}=${value}\n`);
@@ -2845,8 +2850,8 @@ describe('tmux client environment and launch file', () => {
   test('main takes the client environment before it adds anything and hands it to both tmux sessions', () => {
     const src = fs.readFileSync(path.join(import.meta.dir, '..', 'scripts', 'hermitd-start.ts'), 'utf-8');
     const main = src.slice(src.indexOf('async function main()'));
-    expect(main.indexOf('tmuxClientEnv(process.env, authMode)')).toBeLessThan(main.indexOf('hydrateSetupTokenEnv(authMode)'));
-    expect(main.indexOf('tmuxClientEnv(process.env, authMode)')).toBeLessThan(main.indexOf('writeSettingsEnv(config'));
+    expect(main.indexOf('tmuxClientEnv(process.env, authMode, configKeys)')).toBeLessThan(main.indexOf('hydrateSetupTokenEnv(authMode)'));
+    expect(main.indexOf('tmuxClientEnv(process.env, authMode, configKeys)')).toBeLessThan(main.indexOf('writeSettingsEnv(config'));
     expect(main).toContain('startConnector(process.cwd(), sessionName, { container: isContainer(), env: tmuxEnv })');
     expect(main).toMatch(/spawnSync\('tmux', \['new-session', '-d', '-s', sessionName, shellCmd\], \{\s*encoding: 'utf-8',\s*env: tmuxEnv,/);
   });
