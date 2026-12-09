@@ -476,31 +476,19 @@ describe('reflect branches: reflect-noticed origin field', () => {
   });
 });
 
-// ── Section 8: reflection-judge §1.4 config-agnostic verification ───────────
+// ── Section 8: ledger candidates take the ledger gate, not the judge ─────────
 
-describe('reflection-judge: §1.4 config-agnostic ledger verification', () => {
+describe('reflect: ledger-graduated candidates skip reflection-judge', () => {
   const judge = fs.readFileSync(path.join(PLUGIN_ROOT, 'agents', 'reflection-judge.md'), 'utf-8');
+  const branches = fs.readFileSync(path.join(PLUGIN_ROOT, 'skills', 'reflect', 'branches.md'), 'utf-8');
 
-  test('judge verifies against cited Sessions list, not hardcoded threshold', () => {
-    // Should reference the Sessions: list from the candidate (backtick-colon form)
-    expect(judge).toContain("cited `Sessions:`");
-    // Should NOT still say "≥2 distinct session_ids" with a hardcoded count
-    expect(judge).not.toContain('≥2 entries whose `pattern`');
+  test('branches routes ledger candidates through proposal-gate --gate ledger', () => {
+    expect(branches).toContain('`--gate ledger --caller reflect`');
+    expect(branches).toContain('Pattern: <pattern>');
   });
 
-  test('judge is config-agnostic (does not re-count threshold)', () => {
-    expect(judge).toContain('config-agnostic');
-  });
-
-  test('judge skips §1 when Artifact cites observations.jsonl', () => {
-    expect(judge).toContain('Skip §§ 0.5, 1, and 1.6');
-    expect(judge).toContain('`state/observations.jsonl`');
-  });
-
-  test('judge §1.4 greps the ledger instead of Reading it whole', () => {
-    expect(judge).toContain('Never `Read` the ledger whole');
-    expect(judge).toContain('head_limit: 200');
-    expect(judge).not.toContain('Glob and Read `.hermit/state/observations.jsonl`');
+  test('the judge no longer verifies the observations ledger', () => {
+    expect(judge).not.toContain('observations.jsonl');
   });
 });
 

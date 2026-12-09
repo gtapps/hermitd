@@ -55,7 +55,7 @@ Before applying a version's migrations, `/hermitd:hermit-evolve` snapshots `conf
 
 ## `env` (Environment Variables)
 
-Resolved at boot by `hermitd-start` into the resident launch overlay and process environment. Truthy ambient values win over config. Exported to hooks, MCP servers, and Bash tool calls.
+Resolved at boot by `hermitd-start` into the resident launch overlay and process environment. Truthy ambient values win over config. Exported to hooks, MCP servers, and Bash tool calls. A key removed from `env` after the agent has started with it is unset for the agent at its next start, unless the environment the agent is started from (a shell, `.env` or the compose file) still provides it.
 
 | Key | Default | Purpose |
 |-----|---------|---------|

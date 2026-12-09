@@ -13,14 +13,20 @@
 - `/hermitd:hermit-settings` loads the steps for channels, routines, heartbeat, voice and its other multi-step settings only when that setting is asked for
 - `settings-edit describe <argument>` prints one setting's choices and current value
 - Morning, evening and daily briefs are composed in the agent's own session from `brief-digest`, without a subagent; the digest labels pending-decision rows, summary sources, the morning record's status and routine duty health. `skills/brief/reference.md` is gone, so a custom runner that pointed at it needs its own spec
+- Reflect confirms a recurring pattern from the observations ledger with `proposal.ts gate --gate ledger` instead of a `reflection-judge` subagent, and sends scheduled-check findings straight to `proposal-triage`
+- `reflection-judge` has read-only tools and no private memory
 - A task worker that hits an unreachable login, service or tool ends its question with a `--- maintainer ---` section: the script keeps it out of the requester's message and records the task as waiting on the maintainer, replacing the `Unreachable:` note
 
 ### Fixed
 
+- A key removed from `config.env` is unset at the agent's next start, so a restarted tmux agent no longer keeps the old value from the tmux server's environment. Covers keys the agent has started with on this version.
 - Helpers started by `/hermitd:spawn-session` no longer load the agent's channel plugins, so a helper cannot take operator messages meant for the agent (seen on Slack). Helpers need the agent to have started once on this version.
 - Turning off the dashboard or weekly-review page now stops its refresh and the page link in briefs and weekly reviews
 - Work stuck on a permission denial, a missing answer or missing access blocks its open task on whoever can unblock it and sends one notice; a rate limit is noted and the work resumes after the reset. Prompt and skill steps no longer write to removed record sections
 - A task that stalls in unattended work asks in the chat it came from, not the home chat
+- Confirming a task whose result was posted without passing `--result-rev` refuses `result_rev_required` and returns the revision to pass, instead of reporting the result as stale; `stale_result` now means only that the revision does not match the record
+- `task close`, `cancel` and `dismiss` read the reason from stdin whether or not `--reason-stdin` is passed, so a piped reason is no longer discarded with `missing_reason_stdin`
+- The terminal and chat close commands in the task skill, `docs/task-records.md` and the settings gate's hint name `--result-rev`, which a record with a posted result requires
 - The nightly dream no longer adds a dated section, line or summary clause to a topic page each time a routine fires or an old session is re-checked with nothing new; it files only what changed, and folds repeated dated sections already on a page into its current state. The first dream after updating may report its fact check as flagged while it folds long pages; the changes stay, and `/hermitd:dream undo` reverts them
 
 ### Upgrade Instructions

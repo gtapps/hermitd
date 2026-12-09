@@ -1131,7 +1131,7 @@ function main(payload: any): void {
         // A deny reason reaches the model, which retries on the sender-attributed path.
         deny(`On a chat turn the sender decides, not the operator: ${[
           ...(answers.length ? ['answer with `task answer [<id>] --chat <key> --user <sender-id> --reply <token>`'] : []),
-          ...(closes ? ['close with `task close <id> --chat <key> --user <sender-id> --by confirmed --reason-stdin`'] : []),
+          ...(closes ? ['close with `task close <id> --chat <key> --user <sender-id> --by confirmed [--result-rev <current>] --reason-stdin`'] : []),
           ...(dismisses ? ['decline a pending proposal with `task answer <id> --chat <key> --user <sender-id> --reply no`, or cancel an accepted one with `task cancel <id> --actor <source>:<user-id> --chat <key> --user <sender-id> --reason-stdin`'] : []),
         ].join('; ')}. If the command only mentions these, reword that text.`);
         return;

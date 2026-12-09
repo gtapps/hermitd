@@ -10,6 +10,10 @@ import { claimReportReceipt, eligibleHelper, listTasks, mutateTask, reportTaskEr
 import { armAnswer } from './lib/elicitation-store';
 import type { ElicitationContent } from './lib/elicitation-form';
 
+// Verbs whose text has no source but stdin: the reason or note is mandatory, so there is nothing
+// for a flag to select.
+const STDIN_VERBS = new Set(['note', 'lesson', 'close', 'cancel', 'dismiss']);
+
 function armElicitation(dir: string, result: unknown): void {
   const match = result as { status?: string; resume?: string | null; answer?: string; content?: ElicitationContent };
   if (match.status !== 'match' || !match.resume?.startsWith('elicit:')) return;
@@ -78,7 +82,10 @@ async function main(): Promise<void> {
     if (!Number.isFinite(days) || days <= 0) throw new Error('invalid_days');
     result = taskStandup(dir, days);
   } else {
-    const input = verb === 'note' || verb === 'lesson' || flags['note-stdin'] || flags['body-stdin'] || flags['result-stdin'] || flags['reason-stdin'] ? await Bun.stdin.text() : '';
+    const reads = STDIN_VERBS.has(verb) || flags['note-stdin'] || flags['body-stdin'] || flags['result-stdin'];
+    // A TTY emits no end of input without Ctrl-D, so an interactive call fails on the empty value
+    // instead of waiting for one.
+    const input = reads && !process.stdin.isTTY ? await Bun.stdin.text() : '';
     let threadConversation = false;
     const routedChat = verb === 'open' ? flags.conversation : verb === 'answer' && !id && !flags.local ? flags.chat : undefined;
     if (isKey(routedChat)) {
