@@ -58,7 +58,7 @@ test('dismiss cancels any open proposal as the operator and logs a decline only 
   const f = fixture(); try {
     const metrics = () => { try { return fs.readFileSync(path.join(f.dir, 'state', 'proposal-metrics.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)); } catch { return []; } };
     const { id } = f.openRecord();
-    expect(() => mutateTask(f.dir, 'dismiss', id, {}, '')).toThrow('missing_reason_stdin');
+    expect(() => mutateTask(f.dir, 'dismiss', id, {}, '')).toThrow('empty_reason');
     expect(() => mutateTask(f.dir, 'dismiss', id, { 'reason-stdin': true }, ' ')).toThrow('empty_reason');
     expect(mutateTask(f.dir, 'dismiss', id, { 'reason-stdin': true }, 'Shipped already')).toMatchObject({ id, closed_by: 'cancelled' });
     expect(f.read(id)).toMatchObject({ status: 'closed', closed_actor: 'operator', closed_reason: 'Consent declined: Shipped already', waiting_on: null });

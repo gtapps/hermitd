@@ -19,6 +19,9 @@
 - Helpers started by `/hermitd:spawn-session` no longer load the agent's channel plugins, so a helper cannot take operator messages meant for the agent (seen on Slack). Helpers need the agent to have started once on this version.
 - Turning off the dashboard or weekly-review page now stops its refresh and the page link in briefs and weekly reviews
 - Work stuck on a permission denial, a missing answer or missing access blocks its open task on whoever can unblock it and sends one notice; a rate limit is noted and the work resumes after the reset. Prompt and skill steps no longer write to removed record sections
+- Confirming a task whose result was posted without passing `--result-rev` refuses `result_rev_required` and returns the revision to pass, instead of reporting the result as stale; `stale_result` now means only that the revision does not match the record
+- `task close`, `cancel` and `dismiss` read the reason from stdin whether or not `--reason-stdin` is passed, so a piped reason is no longer discarded with `missing_reason_stdin`
+- The terminal and chat close commands in the task skill, `docs/task-records.md` and the settings gate's hint name `--result-rev`, which a record with a posted result requires
 - The nightly dream no longer adds a dated section, line or summary clause to a topic page each time a routine fires or an old session is re-checked with nothing new; it files only what changed, and folds repeated dated sections already on a page into its current state. The first dream after updating may report its fact check as flagged while it folds long pages; the changes stay, and `/hermitd:dream undo` reverts them
 
 ### Upgrade Instructions
