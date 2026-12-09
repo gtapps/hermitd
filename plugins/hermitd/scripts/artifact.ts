@@ -8,7 +8,8 @@
 //     Renders the page to disk. Prints {"path":…,"bytes":…,"hash":…} on success,
 //     or {"error":"render_failed:<page>"} (unknown_page, custom_renderer_owns_out_path)
 //     at exit 1. The refresh protocols in docs/artifacts.md treat any failure as
-//     "skip silently".
+//     "skip silently". Prints {"status":"disabled"} at exit 0, writing nothing, when
+//     the page's config.artifacts.* flag is off.
 //
 //   bun artifact.ts scaffold-strings <language> [generatedISO]
 //     Prints the artifact-strings.json scaffold with every chrome key at its
@@ -30,6 +31,7 @@ import { renderWeeklyArtifact } from './lib/weekly-artifact';
 import { DEFAULT_STRINGS } from './lib/artifact-strings';
 import { CSS } from './lib/artifact-theme';
 import { exitError, printJson } from './lib/cli';
+import { readSettledConfig } from './lib/config-read';
 
 interface Rendered { content: string; hash: string }
 
@@ -43,10 +45,11 @@ const CUSTOM_RENDERER = 'dashboard-render.ts';
  *  than re-entering the hand-off forever — a routine-path fork bomb otherwise. */
 const RENDER_GUARD = 'HERMIT_DASHBOARD_RENDER';
 
-// Each page contributes only what actually differs between them: where it lands
-// by default, and how its bytes are produced.
-const PAGES: Record<string, { defaultOut: (dir: string) => string; render: (dir: string) => Rendered }> = {
+// Each page contributes only what actually differs between them: its config.artifacts
+// flag, where it lands by default, and how its bytes are produced.
+const PAGES: Record<string, { configKey: string; defaultOut: (dir: string) => string; render: (dir: string) => Rendered }> = {
   dashboard: {
+    configKey: 'dashboard',
     defaultOut: dir => path.join(dir, 'state', 'dashboard.html'),
     render: dir => {
       const { html, hash } = renderDashboard(loadDashboardState(dir));
@@ -54,6 +57,7 @@ const PAGES: Record<string, { defaultOut: (dir: string) => string; render: (dir:
     },
   },
   weekly: {
+    configKey: 'weekly_review',
     defaultOut: dir => path.join(dir, 'state', 'weekly-review-artifact.md'),
     render: renderWeeklyArtifact,
   },
@@ -94,6 +98,11 @@ function verbRender(page: string | undefined, hermitDir: string | undefined, out
   if (!page || !hermitDir) exitError();
   const spec = PAGES[page];
   if (!spec) exitError(`unknown_page:${page}`);
+  // The page's off switch, checked before any render or custom-renderer hand-off.
+  if (readSettledConfig(hermitDir).artifacts[spec.configKey] !== true) {
+    printJson({ status: 'disabled' });
+    return;
+  }
   if (page === 'dashboard' && !process.env[RENDER_GUARD]) {
     const custom = path.join(hermitDir, CUSTOM_RENDERER);
     if (fs.existsSync(custom)) {

@@ -103,7 +103,7 @@ Before installing it: back up any existing `dashboard-render.ts` (the operator m
 
 ## 4. Publish and hand it over
 
-Publish the rendered page following `${CLAUDE_PLUGIN_ROOT}/docs/artifacts.md` § Shared refresh procedure — same `dashboard` state key, same URL as the default page had, so nothing else changes and the operator's existing link keeps working.
+Publish the rendered page following `${CLAUDE_PLUGIN_ROOT}/docs/artifacts.md` § Shared refresh procedure — same `dashboard` state key, same URL as the default page had, so nothing else changes and the operator's existing link keeps working. If the render reports `{"status":"disabled"}`, the dashboard page is turned off: tell the operator the renderer is installed and that `/hermit-settings artifact-dashboard` turns the page on.
 
 Then give the operator the URL and invite reactions in plain language. Don't present a checklist; show them the page and let them tell you what's wrong with it. "Move X up", "drop the cost card", "add last week's total" are all just edits to the renderer.
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Turning off the dashboard or weekly-review page now stops its refresh and the page link in briefs and weekly reviews
+
 ## [1.4.55] - 2026-12-08
 
 ### Added

@@ -48,7 +48,8 @@ the same five steps; only the render script, `<title>`, and `state/artifacts.jso
 differ per type (called out in each subsection below):
 
 1. Run `artifact-render` (Commands) with the artifact type (e.g. `dashboard`) as `<type>`
-   and parse stdout JSON (`path`, `bytes`, `hash`).
+   and parse stdout JSON (`path`, `bytes`, `hash`). A `{"status":"disabled"}` receipt means the operator
+   turned this page off: stop here, with no publish, no `artifacts.json` write, no note and no URL.
 2. Read `.hermit/state/artifacts.json` (if present). **Compare `<key>.backend`
    against the active backend before anything else** — an entry with **no** `backend` field
    is a pre-existing native record and counts as `"claude"`. A mismatch means the recorded
@@ -150,7 +151,7 @@ notes.
 
 A hermit that has run `/hermit-dashboard-design` owns its dashboard render outright.
 The skill writes `.hermit/dashboard-render.ts`; **the file's presence is the
-switch** (no config flag), and `artifact.ts render dashboard` then hands the whole render
+switch** (`config.artifacts.dashboard` off still skips it), and `artifact.ts render dashboard` then hands the whole render
 to it — `spawnSync`, 60s timeout, the child's stdout receipt relayed verbatim, a non-zero
 child exit surfaced as `{"error":"render_failed:dashboard"}` at exit 1 so step 5's skip-silently rule applies unchanged. An exit-0
 run whose stdout doesn't parse as a `{path,hash}` receipt is failed the same way, since
