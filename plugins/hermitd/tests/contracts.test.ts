@@ -1537,6 +1537,14 @@ describe('stop payload snapshot', () => {
     expect(snap.background_tasks.state).toBe('unsupported_or_unreachable');
   }), 20000);
 
+  test('running background subagent → its id recorded for the execution boundary', withTmpdir(async (dir) => {
+    seedHermitState(dir);
+    const fixture = readJson(path.join(fixturesDir, 'stop-hook-input.json'));
+    const r = await runStopPipeline(dir, { ...fixture, background_tasks: [{ id: 'a3b2c3d4e5f6a7b8c', type: 'subagent', status: 'running', description: 'w', agent_type: 'hermitd:task-worker' }] });
+    expect(r.exitCode).toBe(0);
+    expect(readJson(path.join(dir, '.hermit', 'state', 'background-subagents.json')).ids).toEqual(['a3b2c3d4e5f6a7b8c']);
+  }), 20000);
+
   test('unsupported_or_unreachable must NEVER appear as count-based "0" in doctor', withTmpdir(async (dir) => {
     seedHermitState(dir);
     const snap = {

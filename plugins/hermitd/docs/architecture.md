@@ -176,6 +176,7 @@ your-project/
 │   │   ├── telemetry-alert.json      # Telemetry export-failure alert dedup (telemetry-export-owned)
 │   │   ├── channel-health.json       # Advisory channel send-liveness (channel-send-owned)
 │   │   ├── operator-turn-open.json   # Transient "an operator turn is in flight" marker (opened on operator prompts, cleared at Stop)
+│   │   ├── background-subagents.json # Subagent ids Claude Code listed as running at the resident's last Stop (turn-state-owned)
 │   │   ├── .heartbeat                # Activity marker (heartbeat-touch-owned)
 │   │   └── .lifecycle.lock           # Always-on lifecycle lock (hermitd-start-owned)
 │   ├── bin/hermitd-start, hermitd-stop
@@ -219,6 +220,7 @@ Task mutations and imports share `state/tasks.lock`. Every writer of `state/deci
 | `state/heartbeat-liveness.json` | heartbeat-monitor.sh (every poll iteration)         | doctor-check.ts (heartbeat liveness check), heartbeat status, hermitd-watchdog.ts (`last_wake_at` in the wedge tier)  |
 | `state/cc-stop-snapshot.json`  | stop-pipeline.ts only                               | doctor-check.ts (scheduler/background-task health check)      |
 | `state/operator-turn-open.json` | user-prompt-pipeline.ts (opens at hook exit for a kept, non-blocked prompt) + record-operator-action.ts `--force`; stop-pipeline.ts (clears at Stop) and harness-mod.ts `turn-end` (clears when an interrupt ends the turn). Every write goes through lib/turn-state.ts, which also owns `state/execution.json` and `state/last-operator-action.json` | routines.ts due via the operator-turn guard (defer gate, 60-min TTL backstop against a marker orphaned by a failed Stop); lib/intake-checkpoint.ts (scopes the Stop intake check to the open turn) |
+| `state/background-subagents.json` | lib/turn-state.ts, from the Stop and StopFailure payloads' `background_tasks` (kept across clear and compaction, removed at a new process) | lib/tasks.ts execution boundary (`worker-running` only for an open record whose worker is listed) |
 | `state/stop-failure.json`      | stop-failure-stamp.ts (writer), stop-pipeline.ts (deleter — cleared on the next healthy, non-guest Stop) | hermitd-watchdog.ts (upstream API failure tier, preferred over the transcript scan while the stamp is the newer of the two) |
 | `state/ask-offered.json` | apply-settings.ts (folder-shared install history, after settings writes or migration stamp) | deny standard/ask-only (only previously unoffered ask entries are added) |
 | `state/session-start.json`     | startup-context.ts only (resident SessionStart; source and time) | core mod (confirms a queued `/clear` or `/compact`) |

@@ -24,7 +24,7 @@ import { readHelperJob } from './helper-job';
 import { accountFor, isAccountName } from './accounts';
 import { REPORT_ID, reportAttachments, reportSummary, type ReportDelivery } from './helper-reports';
 import { TASK_ID } from './task-decide-args';
-import { readExecution } from './turn-state';
+import { readExecution, runningSubagentIds } from './turn-state';
 import { normalizeForm, quickOptions, singleChoices, validateContent, type ElicitationContent, type ElicitationForm } from './elicitation-form';
 
 export { TASK_ID } from './task-decide-args';
@@ -992,10 +992,10 @@ export function passesExecutionBoundary(dir: string, options: { minTokens?: numb
   const runtime = readJson(path.join(dir, 'state/runtime.json'));
   if (!execution.cc_session_id || execution.cc_session_id !== runtime?.cc_session_id) return { ok: false, reason: 'stale-identity' };
   if (!execution.at || Date.now() - Date.parse(execution.at) < 60000) return { ok: false, reason: 'idle-too-fresh' };
-  // A worker's result or needs-input report returns the record to the resident, and the
-  // resident takes it back (`note --owner resident`) on any other stop, so ownership
-  // alone says whether a worker still holds it.
-  if (readTasks(dir).some(r => r.status === 'open' && r.owner.startsWith('worker:'))) return { ok: false, reason: 'worker-running' };
+  // A worker holds its record only while Claude Code still lists it as a running subagent:
+  // an owner left behind by a worker that ended without handing back must not block for good.
+  const running = new Set(runningSubagentIds(dir));
+  if (running.size && readTasks(dir).some(r => r.status === 'open' && WORKER_OWNER.test(r.owner) && running.has(r.owner.slice('worker:'.length)))) return { ok: false, reason: 'worker-running' };
   const resident = findResident(runtime, runtime?.config_dir);
   if (resident && !['idle', 'shell'].includes(resident.status)) return { ok: false, reason: 'registry-busy' };
   if (options.minTokens !== undefined) {
