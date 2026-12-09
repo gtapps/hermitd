@@ -469,9 +469,9 @@ function acquireLifecycleLock(): void {
 }
 
 const CHANNEL_PLUGINS: Record<string, string> = {
-  discord: 'plugin:discord@claude-plugins-official',
-  telegram: 'plugin:telegram@claude-plugins-official',
-  imessage: 'plugin:imessage@claude-plugins-official',
+  discord: 'discord@claude-plugins-official',
+  telegram: 'telegram@claude-plugins-official',
+  imessage: 'imessage@claude-plugins-official',
 };
 
 /**
@@ -605,6 +605,28 @@ function writeSystemPrompts(residentName: string): void {
   writeFileAtomic(path.resolve(STATE_DIR, 'resident-system-prompt.md'), resident);
 }
 
+/** `<name>@<marketplace>` for a channel, or undefined when config names none. */
+function channelPluginId(channel: string, chCfg: Json): string | undefined {
+  if (CHANNEL_PLUGINS[channel]) return CHANNEL_PLUGINS[channel];
+  // Third-party channel plugins (custom marketplaces, forks, operator-built channels).
+  const marketplace = chCfg?.marketplace;
+  return pyTruthy(marketplace) ? `${chCfg?.plugin ?? channel}@${marketplace}` : undefined;
+}
+
+// spawn-session passes this file as a helper's --settings. A channel plugin's MCP
+// server starts wherever the plugin is enabled, --channels or not, and a second
+// connection can take the resident's inbound messages (Slack Socket Mode hands
+// each event to one connection), so helpers get every configured channel plugin off.
+function writeHelperSettings(config: Json): void {
+  const enabledPlugins: Record<string, false> = {};
+  const enabled = getEnabledChannels(config);
+  for (const [channel, chCfg] of iterChannelConfigs(config)) {
+    const id = enabled.includes(channel) ? channelPluginId(channel, chCfg) : undefined;
+    if (id) enabledPlugins[id] = false;
+  }
+  writeFileAtomic(path.resolve(STATE_DIR, 'helper-settings.json'), `${JSON.stringify({ enabledPlugins }, null, 2)}\n`);
+}
+
 /** Build the claude launch command from config. */
 function buildClaudeCommand(config: Json, tools: Json, opts?: { resume?: string; managedSettingsPath?: string }): string[] {
   // Claude Code watches new skills live only when this directory exists at launch.
@@ -644,17 +666,9 @@ function buildClaudeCommand(config: Json, tools: Json, opts?: { resume?: string;
 
       const channelArgs: string[] = [];
       for (const channel of activeChannels) {
-        let pluginId: string | undefined = CHANNEL_PLUGINS[channel];
-        if (!pluginId) {
-          // Fall back to channels.<name>.marketplace for third-party channel
-          // plugins (custom marketplaces, forks, operator-built channels).
-          const marketplace = (channelCfgs[channel] ?? {}).marketplace;
-          if (pyTruthy(marketplace)) {
-            pluginId = `plugin:${channelCfgs[channel]?.plugin ?? channel}@${marketplace}`;
-          }
-        }
-
-        if (pluginId) {
+        const id = channelPluginId(channel, channelCfgs[channel]);
+        if (id) {
+          const pluginId = `plugin:${id}`;
           if (registered !== null) {
             const at = pluginId.indexOf('@');
             const marketplaceName = at !== -1 ? pluginId.slice(at + 1) : '';
@@ -731,6 +745,7 @@ function buildClaudeCommand(config: Json, tools: Json, opts?: { resume?: string;
   const overlay = renderLaunchOverlay(config);
   if (!overlay) process.exit(1);
   writeSystemPrompts(name);
+  writeHelperSettings(config);
   cmd.push('--settings', overlay);
   cmd.push('--append-system-prompt-file', path.resolve(STATE_DIR, 'resident-system-prompt.md'));
 

@@ -860,6 +860,24 @@ describe('buildClaudeCommand channel resolution', () => {
     }
   }, 15000);
 
+  test('boot turns every enabled channel plugin off for helpers', async () => {
+    const config = { channels: {
+      discord: { enabled: true, state_dir: stateDirWithEnv('discord') },
+      custom: { enabled: true, state_dir: stateDirWithEnv('custom'), marketplace: 'custom-market', plugin: 'custom-plugin' },
+      telegram: { enabled: false, state_dir: stateDirWithEnv('telegram') },
+      bare: { enabled: true, state_dir: stateDirWithEnv('bare') },
+    } };
+    await runBuildClaudeCommand(config, CLAUDE_FETCH_FAILS);
+    expect(JSON.parse(fs.readFileSync('.hermit/state/helper-settings.json', 'utf8'))).toEqual({
+      enabledPlugins: { 'discord@claude-plugins-official': false, 'custom-plugin@custom-market': false },
+    });
+  }, 15000);
+
+  test('boot writes an empty helper override without channels', async () => {
+    await runBuildClaudeCommand({}, CLAUDE_FETCH_FAILS);
+    expect(JSON.parse(fs.readFileSync('.hermit/state/helper-settings.json', 'utf8'))).toEqual({ enabledPlugins: {} });
+  }, 15000);
+
   test('third-party channel uses its configured plugin name', async () => {
     const stateDir = stateDirWithEnv('custom');
     const { cmd } = await runBuildClaudeCommand({ channels: { custom: {
