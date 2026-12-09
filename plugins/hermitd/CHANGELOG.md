@@ -33,6 +33,7 @@
 
 ### Fixed
 
+- `rc-server start` returns the whole Remote Control link, which was cut off where it wrapped at the gate pane's 80-column edge
 - A `config.env` key that is not a valid variable name is refused on write, reported by doctor, and skipped at start with a warning. Such a key could stop the agent from starting, and shell syntax in its name ran at every start
 - Agents that share a tmux server no longer inherit each other's `config.env` keys, installed setup token, hook profile or connector socket, and an agent on a sign-in ignores a setup token the tmux server holds. Values the agent is started with from a shell or `.env` still reach the tmux server as before
 - A task still owned by a worker that has ended no longer holds off context compaction, context clears, cache keep-alive or watchdog restarts

@@ -24,8 +24,12 @@ function fakeTmux(dir: string, exitCode: number): string {
 }
 
 // A fake `tmux` that plays an open gate: `new-session` opens it, the pane says
-// Ready, and the session's user option is kept in a file. Every call is logged.
-function fakeGateTmux(dir: string, opts: { open?: boolean; option?: string } = {}): { path: string; calls: () => string[] } {
+// Ready with the line wrapped at 80 columns unless `-J` rejoins it, as real tmux
+// does, and the session's user option is kept in a file. Every call is logged.
+function fakeGateTmux(
+  dir: string,
+  opts: { open?: boolean; option?: string; url?: string } = {},
+): { path: string; calls: () => string[] } {
   const binDir = path.join(dir, 'fakebin');
   fs.mkdirSync(binDir, { recursive: true });
   if (opts.open) fs.writeFileSync(path.join(binDir, 'alive'), '');
@@ -35,7 +39,7 @@ echo "$*" >> '${binDir}/calls'
 case "$1" in
   has-session) [ -f '${binDir}/alive' ];;
   new-session) : > '${binDir}/alive';;
-  capture-pane) echo 'Ready https://claude.ai/code?environment=env_fake';;
+  capture-pane) w=80; case " $* " in *" -J "*) w=1000;; esac; echo 'Ready ${opts.url ?? 'https://claude.ai/code?environment=env_fake'}' | fold -w $w;;
   show-options) cat '${binDir}/option' 2>/dev/null; exit 0;;
   set-option) for last; do :; done; printf %s "$last" > '${binDir}/option';;
 esac
@@ -288,6 +292,20 @@ describe('rc-server.ts', () => {
       expect(launch).toEndWith(`claude remote-control --spawn worktree --no-create-session-in-dir --settings '${fs.realpathSync(file)}'`);
 
       expect(JSON.parse((await rcServer(wd.dir, ['status'], tmux.path)).stdout)).toEqual({ status: 'ready' });
+    } finally {
+      wd.cleanup();
+    }
+  });
+
+  it('start reads back a link that tmux wrapped at the pane edge', async () => {
+    const wd = setupGitWorkdir();
+    try {
+      writeHelperSettings(wd.dir);
+      const url = `https://claude.ai/code?environment=env_${'x'.repeat(120)}`;
+      const tmux = fakeGateTmux(wd.dir, { url });
+      const res = await rcServer(wd.dir, ['start'], tmux.path);
+      expect(JSON.parse(res.stdout)).toEqual({ status: 'ready', url });
+      expect(JSON.parse((await rcServer(wd.dir, ['start'], tmux.path)).stdout)).toMatchObject({ url, already_open: true });
     } finally {
       wd.cleanup();
     }
