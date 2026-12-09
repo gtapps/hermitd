@@ -80,6 +80,13 @@ export async function briefDigest(dir: string, mode: BriefMode, reference = new 
     const line = text.split(/\r?\n/).find(line => line.trim())?.trim() ?? '';
     return line && line.length <= 200 ? line : null;
   };
+  // Which field the brief's one-line summary for a record comes from.
+  const summaryFrom = (row: { outcome: string; result: string; result_truncated: boolean; result_verdict: string | null; closed_reason: string }) =>
+    row.outcome === 'cancelled' ? 'closed_reason'
+      : row.result_truncated ? (row.result_verdict ? 'result_verdict' : 'title')
+      : row.result ? 'result'
+      : row.closed_reason.startsWith('check:exit-0:') ? 'check'
+      : 'title';
   const recordRow = (report: TaskReport, latest = false) => {
     const result = clip(report.result ?? '', !latest && report.lessons.length ? 4000 : 400);
     const result_truncated = result !== (report.result ?? '');
@@ -87,18 +94,23 @@ export async function briefDigest(dir: string, mode: BriefMode, reference = new 
       if (result_truncated || lesson.length > 400) { omitted.lessons++; return false; }
       return true;
     });
-    return { id: path.basename(report.source_path, '.md'), outcome: report.outcome, title: clip(report.title), result,
-      result_truncated, result_verdict: result_truncated ? verdictLine(result) : null, closed_reason: clip(report.closed_reason ?? ''), opened_at: report.opened_at,
-      closed_at: report.closed_at, waiting_on: nullable(report.waiting_on), lessons };
+    const fields = { outcome: report.outcome, result, result_truncated, result_verdict: result_truncated ? verdictLine(result) : null, closed_reason: clip(report.closed_reason ?? '') };
+    return { id: path.basename(report.source_path, '.md'), title: clip(report.title), ...fields, opened_at: report.opened_at,
+      closed_at: report.closed_at, waiting_on: nullable(report.waiting_on), lessons, summary_from: summaryFrom(fields) };
   };
   const records = mode === 'morning' ? [] : [...selected.closed_today, ...selected.opened_today.filter(row => row.closed_at === null)].filter(visibleReport).sort(newest).map(row => recordRow(row));
   const latestReport = mode === 'morning' ? reports.filter(visibleReport).sort(newest)[0] : undefined;
-  const latest = latestReport ? recordRow(latestReport, true) : null;
+  const latest = latestReport ? { ...recordRow(latestReport, true), status: latestReport.outcome === 'done' ? 'completed' : latestReport.waiting_on ? 'blocked' : 'partial' } : null;
+  const pending = pendingDecisions(dir);
+  if (!pending.ok) throw new Error('decision_inventory_unreadable');
+  const decisions_pending = pending.records.filter(({ task, decision }) => task.conversation === null && decision.authority === 'admin' ? agent_steps : visible.has(task.id))
+    .map(({ task, decision }) => ({ id: task.id, title: clip(task.title), purpose: decision.purpose, authority: decision.authority, generation: decision.generation, options: decision.options?.map(option => clip(option)), resume: decision.resume ? clip(decision.resume) : null }));
+  const pendingIds = new Set(decisions_pending.map(row => row.id));
   const open = tasks.filter(row => row.status === 'open' && visible.has(row.id)).sort((a, b) => b.opened_at.localeCompare(a.opened_at)).map(row => {
     const listing = taskListing(row, tasks);
     const late = listing.includes('late');
     const state = row.owner !== 'resident' && !row.result && !row.waiting_on ? 'delegated' : listing.includes('finishing') && !late ? 'finishing' : row.result ? 'unconfirmed' : row.waiting_on ? 'waiting' : 'runnable';
-    return { id: row.id, title: clip(row.title), state, waiting_on: nullable(row.waiting_on), due: row.due, late };
+    return { id: row.id, title: clip(row.title), state, waiting_on: nullable(row.waiting_on), due: row.due, late, decision_pending: pendingIds.has(row.id) };
   });
   const decisions = reports.filter(visibleReport).flatMap(report => report.decisions.flatMap(line => {
     const recent = recentDecision(line);
@@ -106,11 +118,7 @@ export async function briefDigest(dir: string, mode: BriefMode, reference = new 
     if (recent.text.length > 400) { omitted.decisions++; return []; }
     return [{ task_title: clip(report.title), text: recent.text, stamp: recent.stamp }];
   })).sort((a, b) => b.stamp - a.stamp).map(({ task_title, text }) => ({ task_title, text }));
-  const duties = (agent_steps ? dutyRows(dir) : []).map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, typeof value === 'string' ? clip(value) : value])));
-  const pending = pendingDecisions(dir);
-  if (!pending.ok) throw new Error('decision_inventory_unreadable');
-  const decisions_pending = pending.records.filter(({ task, decision }) => task.conversation === null && decision.authority === 'admin' ? agent_steps : visible.has(task.id))
-    .map(({ task, decision }) => ({ id: task.id, title: clip(task.title), purpose: decision.purpose, authority: decision.authority, generation: decision.generation, options: decision.options?.map(option => clip(option)), resume: decision.resume ? clip(decision.resume) : null }));
+  const duties = (agent_steps ? dutyRows(dir) : []).map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, typeof value === 'string' ? clip(value) : value])) as typeof row);
   const digest = { mode, today: selected.today, scope, agent_steps, ...(mode === 'morning' ? { latest } : { records }), decisions_pending, open, decisions, duties, omitted };
   const bytes = () => Buffer.byteLength(JSON.stringify(digest) + '\n');
   while (bytes() > 25000) {
@@ -123,6 +131,7 @@ export async function briefDigest(dir: string, mode: BriefMode, reference = new 
         withLessons.result_verdict = verdictLine(withLessons.result);
         withLessons.result = clip(withLessons.result, 400);
         withLessons.result_truncated = true;
+        withLessons.summary_from = summaryFrom(withLessons);
       }
     }
     else if (records.length) { records.pop(); omitted.records++; }
@@ -130,7 +139,12 @@ export async function briefDigest(dir: string, mode: BriefMode, reference = new 
     else {
       const runnable = open.findIndex(row => row.state === 'runnable' || row.state === 'delegated');
       if (runnable !== -1) { open.splice(runnable, 1); omitted.open++; }
-      else if (decisions_pending.length) { decisions_pending.pop(); omitted.decisions_pending++; }
+      else if (decisions_pending.length) {
+        const dropped = decisions_pending.pop()!;
+        omitted.decisions_pending++;
+        // The row's decision left the digest, so the brief lists it as waiting instead.
+        if (!decisions_pending.some(row => row.id === dropped.id)) for (const row of open) if (row.id === dropped.id) row.decision_pending = false;
+      }
       else if (open.length) { open.shift(); omitted.open++; }
       else if (duties.length) { duties.pop(); omitted.duties++; }
     }

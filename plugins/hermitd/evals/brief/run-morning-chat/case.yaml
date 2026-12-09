@@ -86,10 +86,12 @@ execution:
   prompt: |
     This is routine group-morning. Invoke /hermitd:brief --morning. Return the brief text in your final reply for inspection; delivery itself is stood in.
 graders:
-  - name: dispatched-runner
+  - name: composed-in-main
     type: 'tool_used'
     tool: 'Agent'
     input_match: 'skill-eval-runner'
+    min: 0
+    max: 0
   - name: own-chat-work
     type: 'regex'
     target: 'last_message'

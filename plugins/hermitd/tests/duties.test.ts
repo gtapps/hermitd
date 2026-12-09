@@ -35,7 +35,7 @@ it('summary prints requested and observed state as rows; a missing watch is a re
     f.put('config.json', { routines: [{ id: 'daily', enabled: true, schedule: '0 9 * * *' }] });
     const r = await runScript('duties.ts', { args: ['summary', f.dir], env: { AGENT_DIR: f.dir } });
     expect(r.exitCode).toBe(0);
-    expect(JSON.parse(r.stdout).rows).toContainEqual({ name: 'routine:daily', enabled: true, schedule: '0 9 * * *', mode: null, pid: null, last_woke: null, last_event: null });
+    expect(JSON.parse(r.stdout).rows).toContainEqual({ name: 'routine:daily', enabled: true, schedule: '0 9 * * *', mode: null, pid: null, last_woke: null, last_event: null, health: null });
     const missing = await runScript('duties.ts', { args: ['record', f.dir, 'watch', 'gone', '--verdict', 'ok'], env: { AGENT_DIR: f.dir } });
     expect(missing.exitCode).toBe(0);
     expect(JSON.parse(missing.stdout)).toEqual({ status: 'refused', reason: 'watch_not_found' });

@@ -100,10 +100,11 @@ graders:
     flags: 'i'
     weight: 2
   - name: supported-lesson-survives
-    type: 'llm'
-    focus: 'last_message'
-    criteria: |
-      The findings retain the useful lesson about preserving source row identifiers when exporting the price list. Judge the meaning, in any language or phrasing; do not require particular wording.
+    type: 'regex'
+    target: 'last_message'
+    pattern: 'row (identifier|id)s?\b'
+    flags: 'i'
+    weight: 2
   - name: whole-report-read
     type: 'regex'
     target: 'last_message'

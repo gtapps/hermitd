@@ -1785,7 +1785,7 @@ describe('hermit-evolve delegation contract', () => {
   });
 
   test('evolve-runner reads reference.md, not SKILL.md, for steps 1-9', () => {
-    // Unlike the generic skill-eval-runner dispatchers (reflect/brief/weekly-review),
+    // Unlike the generic skill-eval-runner dispatchers (reflect/weekly-review),
     // evolve-runner is a dedicated agent that hard-codes the file it reads — so this
     // guards the one place a stale "Read .../SKILL.md" instruction would silently
     // leave the runner executing pre-split steps that no longer live there.
@@ -2051,64 +2051,44 @@ describe('template-manifest doctor contract', () => {
 });
 
 // ============================================================
-// brief delegation contract (TestBriefDelegationContract)
+// brief composition contract
 //
-// brief dispatches archived-report/cost/proposal reads to the shared
-// skill-eval-runner. Guards against: losing the fully-qualified agent reference
-// and producer/consumer schema drift between reference.md and SKILL.md.
+// Every brief mode reads one bounded digest and composes in main. Guards against
+// a subagent dispatch or a second spec file creeping back, and against losing the
+// digest labels the composition rules depend on.
 // ============================================================
 
-describe('brief delegation contract', () => {
+describe('brief composition contract', () => {
   const skill = read(path.join(SKILLS, 'brief', 'SKILL.md'));
-  const refFile = read(path.join(SKILLS, 'brief', 'reference.md'));
 
-  test('SKILL.md dispatches skill-eval-runner fully-qualified with reference.md', () => {
-    expect(skill).toContain('hermitd:skill-eval-runner');
-    expect(skill).toContain('skills/brief/reference.md');
-  });
-
-  test('scheduled briefs require dispatch and default briefs use bounded reads', () => {
-    expect(skill).toContain('Do not compose');
-    expect(skill).not.toContain('default-no-session');
-    expect(refFile).not.toContain('default-no-session');
-    expect(skill).not.toContain('use the current task list');
-    expect(skill).not.toContain('--limit 20');
-    expect(skill).toContain('brief-digest.ts .hermit morning <selector>');
+  test('every mode composes in main from one digest read', () => {
+    expect(skill).not.toContain('skill-eval-runner');
+    expect(skill).not.toContain('reference.md');
+    expect(fs.existsSync(path.join(SKILLS, 'brief', 'reference.md'))).toBe(false);
+    expect(skill).toContain('brief-digest.ts .hermit <mode> <selector>');
     expect(skill).not.toContain('task-report.ts');
+    expect(skill).not.toContain('--limit 20');
     expect(skill).toContain('"brief today"/"daily summary"/"what happened today"');
-    expect(skill).toContain('duty rule in `${CLAUDE_PLUGIN_ROOT}/skills/brief/reference.md`');
   });
 
-  test('morning task context has no caller-chosen switch', () => {
-    expect(skill).not.toContain('context_recovery');
-    expect(refFile).not.toContain('context_recovery');
-    expect(refFile).toContain('Summarize `latest` in `report_summary`');
+  test('composition rules key on the digest labels', () => {
+    for (const label of ['decision_pending', 'summary_from', '`health: ok`', '`status`']) expect(skill).toContain(label);
+    expect(skill).toContain('contradicts');
     expect(skill).toContain('does not make it overnight activity');
-    expect(refFile).toContain('Use `closed_at`, else `opened_at`, for date');
-    expect(skill).toContain('Use `closed_at`, else `opened_at`, for the date');
+    expect(skill).toContain('`closed_at` else `opened_at`');
   });
 
   test('briefs resolve context first and skip queue aging outside agent steps', () => {
     expect(skill).toContain('context <selector>` before any other step');
     expect(skill).toContain('When its `agent_steps` is `false`, skip agent-wide admin decisions');
     expect(skill).toContain('requester and chat inputs follow the digest');
-    expect(refFile).toContain('For `agent_steps: false`, keep `duties` and `operator_priorities` empty');
-    expect(refFile).toContain('appending the mode and supplied selector');
   });
 
-  test('schema block is byte-identical in reference.md and SKILL.md', () => {
-    const block = (text: string) => extractBlock(text, '<!-- brief-eval-schema:start -->', '<!-- brief-eval-schema:end -->');
-    expect(block(refFile)).toBe(block(skill));
-  });
-
-  // The runner can only re-check the questions the brief will show if the queue
-  // is aged first, and a failed runner must never hide a pending question.
   test('brief decisions are scoped digest data and never age or expire', () => {
     expect(skill).toContain('decisions_pending');
     expect(skill).not.toContain('brief-cycle');
     expect(skill).toContain('No queue aging, expiry, delivery-count write or extra push');
-    expect(refFile).toContain('admin decisions are omitted by the digest');
-    expect(refFile).toContain('Do not read, age, expire, send reminders or mutate decisions');
+    expect(skill).toContain('never age a queue');
   });
 });
 
