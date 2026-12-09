@@ -44,10 +44,11 @@ export function tmuxSessionAlive(name: string, transport: Transport = HOST): boo
   return runTmux(transport, ['has-session', '-t', `=${name}`]).status === 0;
 }
 
-/** Capture the visible pane as text, or null when tmux cannot read it. */
-export function capturePane(name: string, transport: Transport = HOST): string | null {
+/** Capture the visible pane as text, or null when tmux cannot read it. `join` (`-J`)
+ *  rejoins lines tmux wrapped at the pane edge, so a long line reads back whole. */
+export function capturePane(name: string, transport: Transport = HOST, join = false): string | null {
   if (!name) return null;
-  const { cmd, argv } = tmuxArgv(transport, ['capture-pane', '-p', '-t', name]);
+  const { cmd, argv } = tmuxArgv(transport, ['capture-pane', '-p', ...(join ? ['-J'] : []), '-t', name]);
   try {
     const r = spawnSync(cmd, argv, { encoding: 'utf-8', timeout: 5000 });
     if (r.error || r.status !== 0 || typeof r.stdout !== 'string') return null;

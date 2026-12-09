@@ -27,7 +27,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { tmuxSessionAlive, capturePane as tmuxCapturePane } from './lib/tmux';
+import { HOST, tmuxSessionAlive, capturePane as tmuxCapturePane } from './lib/tmux';
 import { emit, emitJson, exitError } from './lib/cli';
 import { sha256 } from './lib/hash';
 
@@ -55,8 +55,11 @@ function sessionAlive(): boolean {
 }
 
 // The shared helper caps the capture at 5s, so a wedged server can't hang a verb.
+// The pane is the only source of the link: `claude remote-control` has no option
+// that prints it, and its screen carries no hyperlink escape. Joined, because the
+// server prints the link on one line that tmux wraps at the pane edge.
 function capturePane(): string {
-  return tmuxCapturePane(TMUX_SESSION) ?? '';
+  return tmuxCapturePane(TMUX_SESSION, HOST, true) ?? '';
 }
 
 function repoRoot(): string {
