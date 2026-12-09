@@ -2,7 +2,7 @@
 
 ## channels
 
-Show current channel configuration from `config.json` → `channels` object. The `channels.primary` key (if set) is a magic pointer to the preferred outbound channel, not a channel itself — display it on its own line above the channel list:
+Show current channel configuration from `get channels`. The `channels.primary` key (if set) is a magic pointer to the preferred outbound channel, not a channel itself: display it on its own line above the channel list:
 ```
 Channels:
   Primary: discord    (or "none — falls back to first eligible channel in config order")

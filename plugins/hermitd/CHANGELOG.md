@@ -14,6 +14,8 @@
 - Sessions started from a phone through Remote Control no longer get the agent's `config.env` keys or hook profile and run at the `standard` profile, so hooks gated on `strict`, such as the hermitd-dev push guard, are off in them
 - `/hermitd:hermit-settings` loads the steps for channels, routines, heartbeat, voice and its other multi-step settings only when that setting is asked for
 - `settings-edit describe <argument>` prints one setting's choices and current value
+- A brief makes one `brief-digest` call: the digest carries `destination`, and a cancelled newest record has `latest.status` `cancelled`
+- `/hermitd:hermit-settings` reads current values through `settings-edit` instead of opening `config.json`; `apply-known` returns the `previous` value, and `settings-edit` reports `no_config` instead of creating `config.json` when the project has none, so a settings change in a folder that was never set up no longer makes `/hermitd:hatch` see an existing agent
 - Morning, evening and daily briefs are composed in the agent's own session from `brief-digest`, without a subagent; the digest labels pending-decision rows, summary sources, the morning record's status and routine duty health. `skills/brief/reference.md` is gone, so a custom runner that pointed at it needs its own spec
 - Reflect confirms a recurring pattern from the observations ledger with `proposal.ts gate --gate ledger` instead of a `reflection-judge` subagent, and sends scheduled-check findings straight to `proposal-triage`
 - `reflection-judge` and `proposal-triage` have read-only tools and no private memory

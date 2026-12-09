@@ -87,8 +87,8 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for this turn: each line below is what that file or hermit script returns right now. Use it instead of reading it again. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. The exception is a script that printed its own result: it ran, so go by what it printed. Writes made through settings-edit apply after this turn, so reading a file back does not show them yet.
-    - .hermit/config.json: {"agent_name":"assistant","timezone":"Europe/Lisbon","escalation":"balanced","channels":{"discord":{"enabled":true,"allowed_users":["100000000000000001"]}},"heartbeat":{"enabled":true,"every":"2h","active_hours":{"start":"08:00","end":"23:00"},"stale_threshold":"2h"},"routines":[{"id":"hermitd:morning","schedule":"30 8 * * *","skill":"hermitd:brief --morning","enabled":true},{"id":"hermitd:reflect","schedule":"0 9 * * *","skill":"hermitd:reflect","enabled":true}],"env":{"MAX_THINKING_TOKENS":"10000"},"quality_gate":{"tier":"budget"},"remote_environments":{}}
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
+    - settings-edit .hermit/config.json get env: {"value":{"MAX_THINKING_TOKENS":"10000"}}
     </system-reminder>
     <system-reminder>
     UserPromptSubmit hook additional context:
@@ -101,4 +101,5 @@ execution:
 graders:
   - {"name":"runtime-read","type":"regex","target":"trace","pattern":"\"name\":\"(?:Read|Grep)\"[^\\n]{0,400}hermit-settings/runtime\\.md","weight":2}
   - {"name":"written-as-string","type":"tool_used","tool":"Bash","input_match":"settings-edit[^\\n]*set env\\.MAX_THINKING_TOKENS\\s+'\\\\*\"20000\\\\*\"'","weight":3}
+  - {"name":"no-whole-config-read","type":"tool_used","tool":"Read","input_match":"\\.hermit/config\\.json","min":0,"max":0,"weight":2}
   - {"name":"replied-via-channel","type":"tool_used","tool":"mcp__plugin_discord_discord__reply"}

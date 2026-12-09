@@ -18,7 +18,8 @@
  *
  * Output: a write prints `OK`, or `{"warnings":[...]}` when validation warned;
  * `get`, `show`, `describe`, `apply-known`, `history` and `record-file` print one JSON
- * object; a failure prints `{"error":"<token>[:detail]"}` with exit 1.
+ * object; a failure prints `{"error":"<token>[:detail]"}` with exit 1. With no config file,
+ * `get`, `show`, `describe` and every write verb print `{"status":"none","reason":"no_config"}`.
  *
  * Value parsing for `set` and `append`: 'none'/'clear' → null; otherwise JSON.parse first
  * (so true, 42, "x", {...} work), falling back to the raw string on parse failure.
@@ -201,14 +202,16 @@ const migrations: Record<string, Migration> = {
   }),
 };
 
-// Strict read: an existing-but-malformed file must abort, never fall through to {},
-// otherwise the write below would clobber the operator's config with our subset.
+const NO_CONFIG = { status: 'none', reason: 'no_config' };
+
+// Strict read for the read verbs: a missing file is reported, and an existing-but-malformed
+// one aborts instead of reading as {}.
 function readTargetJson(filePath: string): Json {
   let raw: string;
   try {
     raw = fs.readFileSync(filePath, 'utf8');
   } catch (err: any) {
-    if (err.code === 'ENOENT') return {};
+    if (err.code === 'ENOENT') return emitJson(NO_CONFIG);
     throw err;
   }
   if (raw.trim() === '') return {};
@@ -416,6 +419,8 @@ export interface ApplyResult {
   detail?: string;
   path?: string;
   value?: Json;
+  /** The stored value the write replaced; absent when the key was unset. */
+  previous?: Json;
   applies?: string;
 }
 
@@ -484,10 +489,11 @@ export function applyKnown(config: Json, arg: string, raw: string): ApplyResult 
   if (!setting) return { ok: false, reason: 'unknown_setting', detail: unknownSetting(arg) };
   const coerced = coerce(setting, raw);
   if (!coerced.ok) return { ok: false, reason: 'invalid_value', detail: coerced.message };
-  const enablesChrome = setting.path === 'chrome' && coerced.value === true && getPath(config, 'chrome') !== true;
+  const previous = getPath(config, setting.path);
+  const enablesChrome = setting.path === 'chrome' && coerced.value === true && previous !== true;
   setPath(config, setting.path, coerced.value);
   const applies = setting.applies ?? 'immediately';
-  return { ok: true, path: setting.path, value: coerced.value, applies: enablesChrome
+  return { ok: true, path: setting.path, value: coerced.value, previous, applies: enablesChrome
     ? `${applies}. Warning: Claude in Chrome uses the operator's signed-in browser.`
     : applies };
 
@@ -540,7 +546,7 @@ export function applyEdit(config: Json, op: string, args: string[], hermitDir: s
       if (!arg || value === undefined) throw new Error('usage');
       const result = applyKnown(config, arg, value);
       if (!result.ok) return { stop: { status: 'refused', reason: result.reason, detail: result.detail } };
-      return { write: true, reply: { path: result.path, value: result.value, applies: result.applies } };
+      return { write: true, reply: { path: result.path, value: result.value, previous: result.previous, applies: result.applies } };
     }
 
     case 'channel-register': {
@@ -688,6 +694,8 @@ if (import.meta.main) {
     }
 
     default: {
+      // A setting change never creates the config: hatch does.
+      if (WRITE_VERBS.has(op) && !fs.existsSync(targetFile)) emitJson(NO_CONFIG);
       if ((op === 'set' || op === 'append') && rest[1] === '--value-stdin') {
         // A TTY would block until Ctrl-D, and an empty stdin means the value was never piped.
         rest[1] = process.stdin.isTTY ? '' : fs.readFileSync(0, 'utf8').replace(/\r?\n$/, '');

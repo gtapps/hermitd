@@ -2071,8 +2071,9 @@ describe('brief composition contract', () => {
     expect(skill).toContain('`closed_at` else `opened_at`');
   });
 
-  test('briefs resolve context first and skip queue aging outside agent steps', () => {
-    expect(skill).toContain('context <selector>` before any other step');
+  test('briefs take scope from the digest and skip queue aging outside agent steps', () => {
+    expect(skill).not.toContain('context <selector>');
+    expect(skill).toContain("a routine uses the digest's `destination`");
     expect(skill).toContain('When its `agent_steps` is `false`, skip agent-wide admin decisions');
     expect(skill).toContain('requester and chat inputs follow the digest');
   });

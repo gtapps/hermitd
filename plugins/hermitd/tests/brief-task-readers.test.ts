@@ -9,7 +9,7 @@ describe('task-based reader instructions', () => {
   test('every brief reads the scoped digest and plain brief reads nothing else', () => {
     const skill = read('skills/brief/SKILL.md');
     expect(skill).toContain('the only task, duty and decision data a brief reads');
-    expect(skill).toContain('context <selector>` before any other step');
+    expect(skill).not.toContain('context <selector>');
     expect(skill).toContain('`morning` for a no-flag brief');
     for (const reader of ['--owner resident', 'task-report.ts', 'task.ts list', 'scripts/duties.ts', 'scan `.hermit/proposals/`']) expect(skill).not.toContain(reader);
     expect(skill).not.toContain('session_state');

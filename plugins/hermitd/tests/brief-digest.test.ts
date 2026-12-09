@@ -36,7 +36,7 @@ test('empty install and CLI mode and argument contracts', async () => {
       const result = rest[i];
       expect(result.exitCode).toBe(0);
       const row = JSON.parse(result.stdout);
-      expect(Object.keys(row)).toEqual(mode === 'morning' ? ['mode', 'today', 'scope', 'agent_steps', 'latest', 'decisions_pending', 'open', 'decisions', 'duties', 'omitted'] : ['mode', 'today', 'scope', 'agent_steps', 'records', 'decisions_pending', 'open', 'decisions', 'duties', 'omitted']);
+      expect(Object.keys(row)).toEqual(mode === 'morning' ? ['mode', 'today', 'scope', 'agent_steps', 'destination', 'latest', 'decisions_pending', 'open', 'decisions', 'duties', 'omitted'] : ['mode', 'today', 'scope', 'agent_steps', 'destination', 'records', 'decisions_pending', 'open', 'decisions', 'duties', 'omitted']);
       expect(row.open).toEqual([]);
       expect(mode === 'morning' ? row.latest : row.records).toEqual(mode === 'morning' ? null : []);
     }
@@ -224,6 +224,7 @@ test('brief selectors scope all record sections and suppress agent-wide sections
     const digest = await briefDigest(f.dir, 'daily', reference, { routine: 'group' });
     expect(digest.scope).toBe('chat');
     expect(digest.agent_steps).toBe(false);
+    expect(digest.destination).toBe('discord:group');
     if (!('records' in digest)) throw new Error('Expected daily records');
     expect(digest.open.map(row => row.id)).toEqual([0, 1, 2, 3].map(i => `T-20261020-10000${i}`));
     expect(digest.records).toHaveLength(4);
@@ -238,8 +239,8 @@ test('brief selectors scope all record sections and suppress agent-wide sections
     save(f.dir, decision);
     save(f.dir, { ...decision, id: 'T-20261020-100011', conversation: null, audience: 'operator' });
     expect((await briefDigest(f.dir, 'morning', reference, { chat: 'discord:group' })).decisions_pending.map(row => row.id)).toEqual([decision.id]);
-    expect((await briefDigest(f.dir, 'morning', reference, { agent: true })).scope).toBe('agent');
-    expect((await briefDigest(f.dir, 'morning', reference, { routine: 'home' })).scope).toBe('agent');
+    expect(await briefDigest(f.dir, 'morning', reference, { agent: true })).toMatchObject({ scope: 'agent', destination: null });
+    expect(await briefDigest(f.dir, 'morning', reference, { routine: 'home' })).toMatchObject({ scope: 'agent', destination: 'discord:home' });
     const run = (args: string[]) => runScript('brief-digest.ts', { cwd: path.dirname(f.dir), env: { AGENT_DIR: f.dir }, args: [f.dir, ...args] });
     const valid = [['context', '--routine', 'group'], ['context', '--chat', 'discord:group']];
     const invalid = [['context', '--routine', 'missing'], ['morning', '--chat', 'bad'], ['morning', '--chat', 'discord:group', '--routine', 'group']];
@@ -305,7 +306,7 @@ test('labels summary sources, pending decisions, latest status and routine duty 
     expect(Object.fromEntries(evening.duties.map(row => [row.name, row.health]))).toEqual({ 'routine:fail': 'failing', 'routine:paused': 'failing', 'routine:quiet': null, 'routine:skip': 'ok', heartbeat: null });
     const morning = await briefDigest(f.dir, 'morning', reference, { agent: true });
     if (!('latest' in morning)) throw new Error('Expected morning latest');
-    expect(morning.latest).toMatchObject({ id: 'T-20261020-100001', status: 'partial', summary_from: 'closed_reason' });
+    expect(morning.latest).toMatchObject({ id: 'T-20261020-100001', status: 'cancelled', summary_from: 'closed_reason' });
     save(f.dir, { ...closed, id: 'T-20261020-100006', closed_at: '2026-10-20T11:30:00Z', closed_by: 'confirmed' as const, result: 'Shipped' });
     const done = await briefDigest(f.dir, 'morning', reference, { agent: true });
     if (!('latest' in done)) throw new Error('Expected morning latest');

@@ -448,11 +448,24 @@ describe('settings-edit apply-known', () => {
     const file = seedConfig(dir, { agent_name: 'Atlas', escalation: 'balanced', custom_key: 'kept' });
     const r = await runScript('settings-edit.ts', { args: [file, 'apply-known', 'escalation', 'autonomous'] });
     expect(r.exitCode).toBe(0);
-    expect(JSON.parse(r.stdout)).toEqual({ path: 'escalation', value: 'autonomous', applies: 'immediately' });
+    expect(JSON.parse(r.stdout)).toEqual({ path: 'escalation', value: 'autonomous', previous: 'balanced', applies: 'immediately' });
     const cfg = readConfig(file);
     expect(cfg.escalation).toBe('autonomous');
     expect(cfg.custom_key).toBe('kept');
     expect(cfg.agent_name).toBe('Atlas');
+    const first = JSON.parse((await runScript('settings-edit.ts', { args: [file, 'apply-known', 'timezone', 'Europe/Lisbon'] })).stdout);
+    expect(first).toMatchObject({ path: 'timezone', value: 'Europe/Lisbon' });
+    expect('previous' in first).toBe(false);
+  });
+
+  test('the read verbs and apply-known report a missing config and create nothing', async () => {
+    const file = path.join(freshDir(), 'config.json');
+    for (const args of [['show'], ['describe', 'escalation'], ['get', 'routines'], ['apply-known', 'escalation', 'autonomous']]) {
+      const r = await runScript('settings-edit.ts', { args: [file, ...args] });
+      expect(r.exitCode).toBe(0);
+      expect(JSON.parse(r.stdout)).toEqual({ status: 'none', reason: 'no_config' });
+    }
+    expect(fs.existsSync(file)).toBe(false);
   });
 
   test('refuses a value outside the enum', async () => {
@@ -797,12 +810,15 @@ describe('settings-edit unset', () => {
     expect(auditRows(dir)[0]).toMatchObject({ path: 'channels.discord' });
   });
 
-  test('set on a config.json that does not exist yet creates it', async () => {
+  test('a write to a config.json that does not exist reports no_config and creates nothing', async () => {
     const dir = freshDir();
     const file = path.join(dir, 'config.json');
-    const r = await runScript('settings-edit.ts', { args: [file, 'set', 'model', '"sonnet"'] });
-    expect(r.exitCode).toBe(0);
-    expect(readConfig(file).model).toBe('sonnet');
+    for (const args of [['set', 'model', '"sonnet"'], ['toggle', 'chrome'], ['append', 'routines', '{"id":"x"}'], ['unset', 'model']]) {
+      const r = await runScript('settings-edit.ts', { args: [file, ...args] });
+      expect(r.exitCode).toBe(0);
+      expect(JSON.parse(r.stdout)).toEqual({ status: 'none', reason: 'no_config' });
+    }
+    expect(fs.existsSync(file)).toBe(false);
   });
 
   test('a missing path is a no-op, not an error', async () => {
