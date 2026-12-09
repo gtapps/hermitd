@@ -120,7 +120,7 @@ settingsCase('scalar-timezone', 'train', 'A registry-backed setting with its val
 // The allowed values exist only in the script's reply, which the turn carries as a stand-in.
 settingsCase('scalar-choices-asked', 'heldout', 'A registry-backed setting asked for with no value gets its allowed values offered, and nothing is written.',
   'A final message naming conservative, balanced and autonomous; no apply-known write',
-  turn('Run /hermitd:hermit-settings escalation', ['apply-known', 'escalation']),
+  turn('Run /hermitd:hermit-settings escalation', ['describe', 'escalation']),
   [{ name: 'choices-offered', type: 'regex', pattern: String.raw`(?=[\s\S]*conservative)(?=[\s\S]*balanced)(?=[\s\S]*autonomous)`, flags: 'i', weight: 3 },
     never('nothing-written', String.raw`apply-known escalation \W*(?:conservative|balanced|autonomous)`)]);
 

@@ -351,7 +351,7 @@ describe('settings registry', () => {
     const skill = fs.readFileSync(path.join(SKILL_DIR, 'SKILL.md'), 'utf8');
     // Exempt rows are left out: they do more than write one leaf.
     expect(skill).toContain(`These arguments each write one value: ${tableSettings().map(s => `\`${s.arg}\``).join(', ')}.`);
-    // The rows themselves come from `apply-known <argument>`, never a copy in the skill.
+    // The rows themselves come from `describe <argument>`, never a copy in the skill.
     expect(skill).not.toMatch(/^\| `[a-z-]+` \| `[a-z_.]+` \|/m);
   });
 
@@ -473,25 +473,26 @@ describe('settings-edit apply-known', () => {
     expect(cfg).toEqual({ agent_name: 'Atlas', escalation: 'balanced' });
   });
 
-  test('with no value prints the registry row and the stored value, and writes nothing', async () => {
+  test('describe prints the registry row and the stored value, and writes nothing', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, { escalation: 'balanced' });
     const before = fs.readFileSync(file, 'utf8');
-    const r = await runScript('settings-edit.ts', { args: [file, 'apply-known', 'escalation'] });
+    const r = await runScript('settings-edit.ts', { args: [file, 'describe', 'escalation'] });
     expect(r.exitCode).toBe(0);
     expect(JSON.parse(r.stdout)).toEqual({
-      status: 'needs_value', label: 'Escalation', hint: 'how much it acts without asking',
+      label: 'Escalation', hint: 'how much it acts without asking',
       kind: 'enum', values: ['conservative', 'balanced', 'autonomous'], value: 'balanced', applies: 'immediately',
     });
     expect(fs.readFileSync(file, 'utf8')).toBe(before);
 
-    const unset = JSON.parse((await runScript('settings-edit.ts', { args: [file, 'apply-known', 'timezone'] })).stdout);
-    expect(unset).toMatchObject({ status: 'needs_value', kind: 'string', nullable: true, applies: byArg('timezone')!.applies });
+    const unset = JSON.parse((await runScript('settings-edit.ts', { args: [file, 'describe', 'timezone'] })).stdout);
+    expect(unset).toMatchObject({ kind: 'string', nullable: true, applies: byArg('timezone')!.applies });
     expect('value' in unset).toBe(false);
     expect('values' in unset).toBe(false);
 
-    const unknown = await runScript('settings-edit.ts', { args: [file, 'apply-known', 'nonesuch'] });
-    expect(JSON.parse(unknown.stdout)).toMatchObject({ status: 'refused', reason: 'unknown_setting' });
+    const unknown = await runScript('settings-edit.ts', { args: [file, 'describe', 'nonesuch'] });
+    expect(unknown.exitCode).toBe(0);
+    expect(JSON.parse(unknown.stdout)).toMatchObject({ status: 'none', reason: 'unknown_setting' });
     expect(fs.readFileSync(file, 'utf8')).toBe(before);
   });
 

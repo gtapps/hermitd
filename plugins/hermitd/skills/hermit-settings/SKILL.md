@@ -110,7 +110,13 @@ bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json apply-kno
 
 Pass the **argument name**, not the dotted path — the script looks the path up, coerces the value by kind, and refuses an out-of-enum value or an unknown argument with `status: refused` and a `detail` to relay (this matters: `settings-edit` writes through `fs`, so the `validate-config.ts` PostToolUse hook never sees the write and a bad value would otherwise land silently). On success relay the new `value` and when it `applies`. `none`/`clear` maps to null where the setting is `nullable`. After a `timezone` write, invoke `/hermitd:hermit-routines load` with the Skill tool so the schedule follows the new zone.
 
-With no value, run the same command without one. It writes nothing and prints `status: needs_value` with the setting's `label`, `hint`, `kind`, allowed `values`, current `value` (absent: unset), whether it is `nullable`, and when a change `applies`. Compose the question from that, then write the answer.
+With no value, read the setting's row first:
+
+```bash
+bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json describe <argument>
+```
+
+It prints the setting's `label`, `hint`, `kind`, allowed `values`, current `value` (absent: unset when `nullable`, else its default), whether it is `nullable`, and when a change `applies`. Compose the question from that, then write the answer.
 
 A change that applies at the next start or restart on a host agent takes effect when the operator types `/hermitd:hermit-restart` in a terminal or the Claude app; say so when relaying it.
 

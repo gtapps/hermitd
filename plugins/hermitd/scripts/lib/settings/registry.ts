@@ -4,7 +4,7 @@
 // It replaces two drifting copies: a ~45-line *example* settings dump in
 // hermit-settings/SKILL.md whose field list went stale every release, and the
 // per-argument prose that spelled out each dotted path by hand. `show` renders
-// live values from these rows, and `apply-known <arg>` with no value prints the
+// live values from these rows, and `describe <arg>` prints the
 // row the skill composes its question from, so a new setting is one entry here
 // plus its name in the skill's list of scalar arguments.
 //

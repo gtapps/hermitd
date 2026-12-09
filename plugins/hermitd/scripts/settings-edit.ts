@@ -11,13 +11,13 @@
  *   unset <dotted.path>      Delete a nested leaf (parents are left in place)
  *   toggle <dotted.path>     Boolean flip (absent → true; errors if current isn't boolean)
  *   show                     Print the settings summary data from live values
+ *   describe <arg>           Print one registry-backed setting's row and its stored value
  *   apply-known <arg> <val>  Write one registry-backed setting, validated by kind/enum
- *   apply-known <arg>        Print that setting's registry row and current value; writes nothing
  *   history [path] [--limit N]  Print recent audited changes, newest last
  *   record-file HEARTBEAT.md    Record the checklist fingerprint in the audit ledger
  *
  * Output: a write prints `OK`, or `{"warnings":[...]}` when validation warned;
- * `get`, `show`, `apply-known`, `history` and `record-file` print one JSON
+ * `get`, `show`, `describe`, `apply-known`, `history` and `record-file` print one JSON
  * object; a failure prints `{"error":"<token>[:detail]"}` with exit 1.
  *
  * Value parsing for `set` and `append`: 'none'/'clear' → null; otherwise JSON.parse first
@@ -464,12 +464,12 @@ export function coerce(setting: Setting, raw: string): { ok: true; value: Json }
 
 const unknownSetting = (arg: string): string => `unknown setting "${arg}": see the scalar arguments in /hermit-settings`;
 
-/** What `apply-known <arg>` prints with no value: the row to compose a question from, and what is stored now. */
+/** What `describe <arg>` prints: the row to compose a question from, and what is stored now. */
 export function describeKnown(config: Json, arg: string): Json {
   const setting = byArg(arg);
-  if (!setting) return { status: 'refused', reason: 'unknown_setting', detail: unknownSetting(arg) };
+  if (!setting) return { status: 'none', reason: 'unknown_setting', detail: unknownSetting(arg) };
   return {
-    status: 'needs_value', label: setting.label, hint: setting.hint, kind: setting.kind,
+    label: setting.label, hint: setting.hint, kind: setting.kind,
     ...(setting.values ? { values: setting.values } : {}), ...(setting.nullable ? { nullable: true } : {}),
     value: getPath(config, setting.path), applies: setting.applies ?? 'immediately',
   };
@@ -665,9 +665,6 @@ if (import.meta.main) {
   /** A write's receipt: `OK`, or its validation warnings. */
   const done = (warnings: string[]): never => (warnings.length ? emitJson({ warnings }) : emit('OK'));
 
-  // `apply-known <arg>` alone is a read, so it takes the read path: no config lock.
-  if (op === 'apply-known' && rest.length === 1) emitJson(describeKnown(readTargetJson(targetFile), rest[0]));
-
   switch (op) {
     case 'get': {
       const value = getPath(readTargetJson(targetFile), rest[0]);
@@ -677,6 +674,12 @@ if (import.meta.main) {
 
     case 'show': {
       emitJson(showData(readTargetJson(targetFile), targetFile));
+      break;
+    }
+
+    case 'describe': {
+      if (rest.length !== 1) exitError();
+      emitJson(describeKnown(readTargetJson(targetFile), rest[0]));
       break;
     }
 

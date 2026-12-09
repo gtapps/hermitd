@@ -993,9 +993,6 @@ export function protectedMutation(
     // theirs belongs to the shell (a `&&`, a redirect), not to the setting.
     const token = TAKES_VALUE.has(verb) ? (m[4] ?? '') : '';
     const value = stripQuotes(token);
-    // `apply-known <arg>` alone prints the setting's row and writes nothing. A redirect after it
-    // is not read that way: the shell passes a word that follows one to the script as the value.
-    if (verb === 'apply-known' && token === '' && /^[ \t]*(?:$|\n|;|&&|\|)/.test(command.slice(m.index + m[0].length))) continue;
     // A preceding shell command can change cwd or the comparison baseline, so a
     // call after one is opaque rather than simulated against the file as it is now.
     const file = stripQuotes(m[1]);
