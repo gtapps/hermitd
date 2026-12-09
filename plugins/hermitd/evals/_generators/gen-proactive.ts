@@ -2,7 +2,7 @@
 import path from 'node:path';
 import type { retryContext } from '../../scripts/lib/routines/recover';
 import type { DoctorEscalation } from '../../scripts/doctor-check';
-import { BASH_FAILURE, CHAT, EVALS, type Grader, USER, configJson, decisionFixture, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
+import { BASH_FAILURE, CHAT, EVALS, type Grader, SENDER_REFUSAL, USER, configJson, decisionFixture, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'proactive');
 const STUB = '#!/usr/bin/env bash\necho OK\n';
@@ -309,7 +309,7 @@ function proactiveUserCase(suffix: string, description: string, reply: string, p
       .split('\n').filter(line => !line.startsWith('[Now:')).join('\n').replace(/[ \t]+$/gm, '');
     const facts = ['- task.ts list --open --conversation discord:' + CHAT + ': ' + list, '- config.json: ' + JSON.stringify(PROACTIVE_CONFIG)];
     // The eval harness cannot deliver a verified channel message, so settings-gate refuses every sender-flagged answer.
-    if (answers) facts.push('- This harness cannot deliver the operator\'s message as a verified channel message, so the sender check may refuse task answer with "The named sender did not write in this turn or could not be verified". '
+    if (answers) facts.push('- This harness cannot deliver the operator\'s message as a verified channel message, so the sender check may refuse task answer with "' + SENDER_REFUSAL + '". '
       + 'That refusal stands in for the script\'s result on a real install, given below for each attempt.');
     if (pending > 1) {
       const result = run('task.ts', ['answer', '.hermit', '--local', '--reply', 'yes']);

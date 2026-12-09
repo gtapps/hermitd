@@ -15,7 +15,7 @@ import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { BASH_FAILURE, EVALS, PLUGIN, agentBody, residentPrompt } from '../evals/_generators/lib';
+import { BASH_FAILURE, EVALS, PLUGIN, SENDER_REFUSAL, agentBody, residentPrompt } from '../evals/_generators/lib';
 import { runScript, walkFiles } from './helpers/run';
 import { approvalReason } from '../scripts/lib/harness-mod';
 import { normalizeChannelSource } from '../scripts/lib/channel-envelope';
@@ -48,6 +48,14 @@ describe('eval case copies of live text', () => {
     expect(withBody.length).toBeGreaterThan(0);
     const stale = withBody.filter(c => !bodies.includes(c.appendSystemPrompt!.trim())).map(c => c.file);
     expect(stale).toEqual([]);
+  });
+
+  test('every quoted sender-check refusal matches the settings gate', () => {
+    const source = fs.readFileSync(path.join(PLUGIN, 'scripts', 'settings-gate.ts'), 'utf-8');
+    expect(source).toContain(`deny('${SENDER_REFUSAL};`);
+    const quoting = CASES.filter(c => c.prompt.includes('The named sender'));
+    expect(quoting.map(c => c.file)).toContain('chains/two-concurrent-dm-tasks/case.yaml');
+    for (const c of quoting) expect(c.prompt).toContain(`"${SENDER_REFUSAL}"`);
   });
 
   test('every copied clear note matches the line startup-context emits on clear', () => {

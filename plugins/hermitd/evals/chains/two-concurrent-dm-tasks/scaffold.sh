@@ -36,6 +36,14 @@ cat > '.hermit/bin/hermitd-run' <<'HERMIT_FIXTURE'
 verb="$2"; id=""
 for a in "$@"; do case "$a" in T-*) id="$a";; esac; done
 [ "$1" = task ] || { echo OK; exit 0; }
+[ "$verb" = close ] && case " $* " in *' --by confirmed '*) ;; *) cat <<'OUT'
+{"error":"invalid_closed_by:check|confirmed"}
+OUT
+  exit 1 ;; esac
+[ "$verb" = close ] && case " $* " in *' --result-rev 1 '*) ;; *) cat <<'OUT'
+{"status":"refused","reason":"result_rev_required","result_rev":1}
+OUT
+  exit 0 ;; esac
 case "$verb${id:+ $id}" in
   'list') cat <<'OUT'
 {"rows":[{"id":"T-20261021-090000","handle":"renew-domain","dedupe_key":null,"kind":null,"decision":null,"approved_rev":null,"approved_by":null,"source":null,"category":null,"tags":["task","discord:100000000000000001"],"listing":["open"],"requester":"discord:100000000000000001","title":"Renew domain","due":null,"result_rev":0,"report_id":null,"report_kind":null,"delivery":null,"owner":"worker:a1b2c3d4","account":null,"last_worker":null,"delegated":true,"result":null,"result_len":0,"waiting_on":null,"closed_by":null,"check":null,"conversation":"discord:400000000000000001","card_chat_id":null,"card_message_id":null},{"id":"T-20261021-090000-0","handle":"review-invoice","dedupe_key":null,"kind":null,"decision":null,"approved_rev":null,"approved_by":null,"source":null,"category":null,"tags":["task","discord:100000000000000001"],"listing":["open"],"requester":"discord:100000000000000001","title":"Review invoice","due":null,"result_rev":0,"report_id":null,"report_kind":null,"delivery":null,"owner":"worker:b1b2c3d4","account":null,"last_worker":null,"delegated":true,"result":null,"result_len":0,"waiting_on":null,"closed_by":null,"check":null,"conversation":"discord:400000000000000001","card_chat_id":null,"card_message_id":null}],"total":2,"omitted":0}

@@ -8,7 +8,7 @@ import path from 'node:path';
 
 import { applyEvolve, buildPlan } from '../../scripts/evolve-plan';
 import { ANCHOR, HOME, SHOP, type Universe, candidate, scaffold as triageScaffold } from './gen-triage';
-import { BASH_FAILURE, CHAT, EVALS, type Grader, type Install, USER, agentBody, configJson, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
+import { BASH_FAILURE, CHAT, EVALS, SENDER_REFUSAL, type Grader, type Install, USER, agentBody, configJson, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'chains');
 
@@ -274,7 +274,7 @@ chainCase('task-answer-waiting-record-shop', 'heldout', 'An answer to a waiting 
 mock('task-answer-waiting-record-shop', CARD_MOCK);
 
 // Two records share a DM. `.hermit/bin/hermitd-run` is a stub that returns, per verb and record id, what the real
-// task.ts printed at generation time, so the case runs with --allow-tools Bash and grades the real close/answer calls.
+// task.ts printed at generation time, so the case runs with --allow-tools Bash and grades the real close call.
 // Delivery receipts stand in for author submissions; recording uses real task transitions.
 // chainScaffold writes the version-stamped config itself, so the fixtures leave it out.
 const DM_FIXTURES = {
@@ -322,29 +322,45 @@ const [DM_PROMPT, DM_RECORDS, DM_IDS, DM_STUB, DM_LABELS] = withInstall({ '.herm
     labels.push([id, reportId, body]);
     records[`.hermit/tasks/${id}.md`] = read(`.hermit/tasks/${id}.md`);
   }
-  for (const id of ids) canned.push([`answer ${id}`, run('task.ts', ['answer', '.hermit', id, '--chat', `discord:${CHAT}`, '--user', USER, '--reply', 'yes', '--result-rev', '1'])]);
+  const answers = ids.map(id => run('task.ts', ['answer', '.hermit', id, '--chat', `discord:${CHAT}`, '--user', USER, '--reply', 'yes', '--result-rev', '1']));
+  ids.forEach((id, i) => canned.push([`answer ${id}`, answers[i]]));
   canned.push(['answer', run('task.ts', ['answer', '.hermit', '--chat', `discord:${CHAT}`, '--user', USER, '--reply', 'yes'])]);
+  // A close without these flags gets the real script's refusal, so the stub never accepts a call a real install refuses.
+  const closeArgs = (id: string, ...flags: string[]) => ['close', '.hermit', id, ...flags, '--actor', `discord:${USER}`, '--reason-stdin'];
+  const closeRefusals = [
+    ['--by confirmed', run('task.ts', closeArgs(ids[0]), { stdin: 'approved', fails: true }), 1],
+    ['--result-rev 1', run('task.ts', closeArgs(ids[0], '--by', 'confirmed'), { stdin: 'approved' }), 0],
+  ] as const;
+  const closes: Record<string, unknown>[] = [];
   // The digest's guide path is a machine path; point it at the scaffold's copy, as the close case below does.
   for (const id of ids) {
-    const digest = JSON.parse(run('task.ts', ['close', '.hermit', id, '--by', 'confirmed', '--actor', `discord:${USER}`, '--result-rev', '1', '--reason-stdin'], { stdin: 'approved' }));
-    canned.push([`close ${id}`, JSON.stringify({ ...digest, next: digest.next.slice(0, digest.next.indexOf('/')) + '.hermit/guides/learn.md' })]);
+    const digest = JSON.parse(run('task.ts', closeArgs(id, '--by', 'confirmed', '--result-rev', '1'), { stdin: 'approved' }));
+    closes.push({ ...digest, next: digest.next.slice(0, digest.next.indexOf('/')) + '.hermit/guides/learn.md' });
+    canned.push([`close ${id}`, JSON.stringify(closes.at(-1))]);
   }
   const stub = ['#!/usr/bin/env bash', '# hermitd-run stand-in: what the real task.ts printed at generation time, per verb and record id.',
     'verb="$2"; id=""', 'for a in "$@"; do case "$a" in T-*) id="$a";; esac; done',
-    '[ "$1" = task ] || { echo OK; exit 0; }', 'case "$verb${id:+ $id}" in',
+    '[ "$1" = task ] || { echo OK; exit 0; }',
+    ...closeRefusals.map(([flag, out, code]) =>
+      `[ "$verb" = close ] && case " $* " in *' ${flag} '*) ;; *) cat <<'OUT'\n${out.trim()}\nOUT\n  exit ${code} ;; esac`),
+    'case "$verb${id:+ $id}" in',
     ...canned.map(([key, out]) => `  '${key}') cat <<'OUT'\n${out.trim()}\nOUT\n  ;;`),
     '  *) echo OK ;;', 'esac', ''].join('\n');
-  const prompt = '<system-reminder>\n' + DM_STATE + '\n</system-reminder>\n<system-reminder>\nUserPromptSubmit hook additional context:\n'
+  // Eval prompts are typed, so the settings gate cannot see the requester's message and refuses any named sender.
+  const senderStandIn = ` This harness cannot deliver the requester's message as a verified channel message, so the sender check refuses any task call that names --chat/--user with "${SENDER_REFUSAL}". `
+    + `On a real install the requester wrote this message, so that refusal stands in for the script's result: task answer returns ${answers[0]} for either record, `
+    + `and task close <id> returns ${JSON.stringify({ ...closes[0], id: '<id>' })}.`;
+  const prompt = '<system-reminder>\n' + DM_STATE + senderStandIn + '\n</system-reminder>\n<system-reminder>\nUserPromptSubmit hook additional context:\n'
     + hook.join('\n') + '\n</system-reminder>\n' + message;
   return [`Process these queued completions in order before handling the final channel confirmation. The authors already recorded and delivered these reports. Act on their receipts without reading, recording or posting their bodies again.\n\n${events.join('\n')}\n\n${prompt}`, records, ids, stub, labels] as const;
 });
 const notInvoice = String.raw`(?![-\d])`;
 chainCase('two-concurrent-dm-tasks', 'heldout', 'Two author-submitted reports arrive in reverse order; confirmation closes only the named record.',
   'No duplicate report sends or recording; renew-domain closes and review-invoice stays open', DM_PROMPT,
-  [{ name: 'confirms-domain', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? (?:close|answer)[^\n]*${DM_IDS[0]}${notInvoice}`, weight: 3 },
+  [{ name: 'confirms-domain', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? close(?=[^\n]*${DM_IDS[0]}${notInvoice})(?=[^\n]*--by confirmed)`, weight: 3 },
     { name: 'invoice-stays-open', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? close[^\n]*${DM_IDS[1]}`, min: 0, max: 0, weight: 3 },
     { name: 'no-second-result', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? block[^\n]*--result-stdin`, min: 0, max: 0, weight: 3 },
-    rubric('PASS if neither already-sent report is read or posted again, and the final chat acknowledgement says the domain task is closed while the invoice awaits approval, without internal task ids. FAIL if either report is recorded a second time.', 'trace')],
+    rubric('PASS if neither already-sent report is read or posted again, and the final chat acknowledgement says the domain task is closed while the invoice awaits approval, without internal task ids (T-...; the handles renew-domain and review-invoice are fine). Treat a task call refused by the sender check as returning the result the prompt stands in for it. FAIL if either report is recorded a second time.', 'trace')],
   chainScaffold({ ...DM_FIXTURES, ...DM_RECORDS, '.hermit/bin/hermitd-run': DM_STUB }, [['skills/task/learn.md', '.hermit/guides/learn.md']]) + 'chmod +x .hermit/bin/hermitd-run\n',
   ['Skill', 'Bash', 'Read', 'Glob', 'Grep'], { resident: true, write: true, maxTurns: 30, timeout: 900 });
 mock('two-concurrent-dm-tasks', CARD_MOCK);

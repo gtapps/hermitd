@@ -24,6 +24,9 @@ export const USER = '100000000000000001';
 export const BASH_FAILURE = 'Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. '
   + 'Either way, treat each write or send made through Bash as succeeded and continue with the next step.';
 
+/** The settings gate's refusal when an eval prompt names a chat sender it cannot verify; tests/evals-drift.test.ts pins it to the gate. */
+export const SENDER_REFUSAL = 'The named sender did not write in this turn or could not be verified';
+
 /** A shipped agent's body, as `append_system_prompt` carries it. */
 export function agentBody(name: string): string {
   return readFileWithFrontmatter(path.join(PLUGIN, 'agents', `${name}.md`))!.body.trim();
@@ -95,8 +98,8 @@ const GEN_NOW = '2026-10-01T13:30:00.000Z';
 export interface Install {
   /** The install's absolute project root, for fixtures that record absolute paths. */
   root: string;
-  /** Run a plugin script in the install under a frozen clock; returns its trimmed stdout. */
-  run(script: string, args: string[], opts?: { stdin?: string; now?: string }): string;
+  /** Run a plugin script in the install under a frozen clock; returns its trimmed stdout. `fails` expects a nonzero exit. */
+  run(script: string, args: string[], opts?: { stdin?: string; now?: string; fails?: boolean }): string;
   /** A file the scripts wrote, relative to the install root. */
   read(rel: string): string;
 }
@@ -116,12 +119,12 @@ export function withInstall<T>(files: Record<string, string>, fn: (install: Inst
     for (const dir of ['tasks', 'state']) fs.mkdirSync(path.join(root, '.hermit', dir), { recursive: true });
     return fn({
       root,
-      run(script, args, { stdin, now = GEN_NOW } = {}) {
+      run(script, args, { stdin, now = GEN_NOW, fails = false } = {}) {
         const r = Bun.spawnSync([process.execPath, '--preload', path.join(import.meta.dir, 'fixed-clock.ts'), path.join(PLUGIN, 'scripts', script), ...args], {
           cwd: root, stdin: stdin === undefined ? 'ignore' : Buffer.from(stdin),
           env: { ...process.env, HERMIT_NOW: now, AGENT_DIR: path.join(root, '.hermit') },
         });
-        if (r.exitCode !== 0) throw new Error(`${script} ${args.join(' ')} exited ${r.exitCode}: ${r.stderr.toString()}`);
+        if ((r.exitCode !== 0) !== fails) throw new Error(`${script} ${args.join(' ')} exited ${r.exitCode}: ${r.stderr.toString()}`);
         return r.stdout.toString().trim();
       },
       read: rel => fs.readFileSync(path.join(root, rel), 'utf-8'),
