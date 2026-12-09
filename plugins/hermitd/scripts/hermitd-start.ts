@@ -823,6 +823,19 @@ function resolveHermitEnv(config: Json): Record<string, string> {
   return env;
 }
 
+/**
+ * Config-derived keys an earlier start exported that the launcher no longer provides.
+ * A tmux server keeps the environment of whoever started it, so a removed key survives
+ * a restart unless the env file unsets it. `seen` is cumulative because a diff against
+ * the previous start alone would let the server's copy back in on the second restart.
+ * Only valid shell names are unset; a bad name would stop the launch line.
+ */
+export function reconcileEnvKeys(seen: unknown, current: string[], forwarded: string[]): { stale: string[]; seen: string[] } {
+  const stored = Array.isArray(seen) ? seen.filter((k): k is string => typeof k === 'string') : [];
+  const stale = stored.filter(k => !forwarded.includes(k) && /^[A-Za-z_][A-Za-z0-9_]*$/.test(k));
+  return { stale, seen: [...new Set([...stored, ...current])] };
+}
+
 function writeSettingsEnv(
   config: Json,
   bootMode: BootMode = 'interactive',
@@ -1605,12 +1618,15 @@ async function main(): Promise<void> {
   // Auth vars must be in shell env before claude launches.
   // *_STATE_DIR vars must be OS env because MCP servers (channel plugins)
   // inherit shell env but don't read settings.local.json.
-  const forwardVars = ['CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', TOKEN_ENV_VAR, 'AGENT_HOOK_PROFILE', 'HERMIT_CONNECTOR_SOCKET', ...Object.keys(resolveHermitEnv(config))];
+  const configKeys = Object.keys(resolveHermitEnv(config));
+  const forwardVars = ['CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', TOKEN_ENV_VAR, 'AGENT_HOOK_PROFILE', 'HERMIT_CONNECTOR_SOCKET', ...configKeys];
+  const envKeys = reconcileEnvKeys(readRuntimeJson()?.env_keys_seen, configKeys, forwardVars);
   const envFile = path.join('/tmp', `.hermit-env-${sessionName}`);
   // Claude Code substitutes the loaded copy's root into skill and agent text and sets it for
   // hooks. This script runs from the marketplace checkout, which no install pin names, so an
   // exported or inherited value would point every Bash call at the wrong copy.
   let envContent = `unset CLAUDE_PLUGIN_ROOT\n`;
+  for (const key of envKeys.stale) envContent += `unset ${key}\n`;
   // HERMIT_MANAGED marks this as THE unattended managed session — the one path
   // ask-gate.ts denies AskUserQuestion on. It rides the process-scoped env-file
   // only (sourced then rm'd by the tmux shell below), never settings.local.json
@@ -1656,11 +1672,13 @@ async function main(): Promise<void> {
       shutdown_completed_at: null,
       last_error: null,
       last_shell_snapshot_at: null,
+      env_keys_seen: envKeys.seen,
     });
   } else {
     // Preserve lifecycle fields for resident-start recovery.
     existing.version = 1;
     existing.runtime_mode = runtimeMode;
+    existing.env_keys_seen = envKeys.seen;
     existing.launch_prompt = willBootstrap ? bootstrap : null;
     existing.tmux_session = sessionName;
     existing.peer_name = peerName(config);

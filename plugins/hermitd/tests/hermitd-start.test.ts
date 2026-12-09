@@ -55,6 +55,7 @@ import {
   resolveResumeTarget,
   bootstrapPrompt,
   shlexJoin,
+  reconcileEnvKeys,
 } from '../scripts/hermitd-start';
 import { transcriptDirFor } from '../scripts/lib/cc-compat';
 import { readRuntimeState } from '../scripts/lib/runtime';
@@ -2273,7 +2274,14 @@ describe('hydrateSetupTokenEnv', () => {
   test('all resolved env keys are forwarded into the tmux env-file', () => {
     const src = fs.readFileSync(path.join(import.meta.dir, '..', 'scripts', 'hermitd-start.ts'), 'utf-8');
     const declaration = src.slice(src.indexOf('const forwardVars =')).split('\n')[0];
-    expect(declaration).toContain('...Object.keys(resolveHermitEnv(config))');
+    expect(declaration).toContain('...configKeys');
+  });
+
+  test('both tmux-path runtime writes record the exported config keys', () => {
+    const src = fs.readFileSync(path.join(import.meta.dir, '..', 'scripts', 'hermitd-start.ts'), 'utf-8');
+    const branch = src.slice(src.indexOf('const forwardVars ='), src.indexOf("spawnSync('tmux', ['new-session'"));
+    expect(branch).toContain('env_keys_seen: envKeys.seen,');
+    expect(branch).toContain('existing.env_keys_seen = envKeys.seen;');
   });
 
   test('the connector socket path is forwarded into the tmux env-file', () => {
@@ -2700,5 +2708,63 @@ describe('managed image bypass lock', () => {
         expect(out).not.toContain('--dangerously-skip-permissions');
       } else expect(out).toContain(mode === 'auto' ? '--permission-mode' : '--dangerously-skip-permissions');
     });
+  }
+});
+
+// A tmux server keeps the environment of whoever started it, so a key removed from
+// config.env survives a restart unless the launch env-file unsets it.
+describe('reconcileEnvKeys', () => {
+  const FORWARDED = ['CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY'];
+  const boot = (seen: unknown, current: string[]) =>
+    reconcileEnvKeys(seen, current, [...FORWARDED, ...current]);
+
+  test('a removed key stays unset on every later start, until it comes back', () => {
+    const first = boot(undefined, ['A', 'B']);
+    expect(first.stale).toEqual([]);
+    const second = boot(first.seen, ['B']);
+    expect(second.stale).toEqual(['A']);
+    // A diff against only the previous start would forget A here.
+    const third = boot(second.seen, ['B']);
+    expect(third.stale).toEqual(['A']);
+    expect(boot(third.seen, ['A', 'B']).stale).toEqual([]);
+  });
+
+  test('a forwarded name is never unset', () => {
+    expect(boot(['ANTHROPIC_API_KEY', 'CLAUDE_CONFIG_DIR'], []).stale).toEqual([]);
+  });
+
+  test('a name that is not a valid shell variable is never emitted', () => {
+    expect(boot(['MY-KEY', 'A;touch x;B', '1X', 'OK_1'], []).stale).toEqual(['OK_1']);
+  });
+
+  test('a missing or malformed record reads as empty', () => {
+    for (const seen of [undefined, null, 'A', { A: 1 }, [1, null]]) {
+      expect(boot(seen, ['B'])).toEqual({ stale: [], seen: ['B'] });
+    }
+  });
+});
+
+const TMUX_BIN = Bun.which('tmux');
+(TMUX_BIN ? bunTest.serial : bunTest.skip)('an unset line hides a key held in the tmux server environment', () => {
+  const socket = `hermit-1781-${process.pid}`;
+  const tmux = (args: string[], env: Record<string, string | undefined> = process.env) =>
+    Bun.spawnSync([TMUX_BIN!, '-L', socket, '-f', '/dev/null', ...args], { env });
+  const out = path.join(tmpdir, 'seen');
+  const envFile = path.join(tmpdir, 'env');
+  const launch = (name: string, content: string) => {
+    fs.writeFileSync(envFile, content);
+    tmux(['new-session', '-d', '-s', name,
+      `. ${envFile} && { printenv STALE_KEY || echo absent; } > ${out}; tmux -L ${socket} wait-for -S ${name}`]);
+    tmux(['wait-for', name]);
+    return fs.readFileSync(out, 'utf8').trim();
+  };
+  try {
+    // The server starts from a client that holds the key, as an earlier start did.
+    tmux(['new-session', '-d', '-s', 'keeper', 'sleep 60'], { ...process.env, STALE_KEY: 'old' });
+    expect(launch('without', 'export HERMIT_MANAGED=1\n')).toBe('old');
+    const unsets = reconcileEnvKeys(['STALE_KEY'], [], []).stale.map((key) => `unset ${key}\n`).join('');
+    expect(launch('with', `${unsets}export HERMIT_MANAGED=1\n`)).toBe('absent');
+  } finally {
+    tmux(['kill-server']);
   }
 });
