@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Asked how it works (what a setting does, how routines, tasks, channels or updates behave, what changed in a version), the agent looks the answer up in the docs installed with it through `/hermitd:about-hermitd` and names the page, in the operator's language. Turn the skill off with a `skillOverrides` entry to answer from your own runbook
+
 ### Changed
 
 - New agents no longer set `MAX_THINKING_TOKENS`, which current models ignore; `effort` controls reasoning cost
