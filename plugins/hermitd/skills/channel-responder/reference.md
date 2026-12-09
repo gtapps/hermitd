@@ -96,7 +96,7 @@ Without an acceptance, leave the proposal pending and the target unchanged. Dire
 
 A durable chat-behavior rule follows **Standing role**, not `task.ts lesson`. One-off corrections remain lessons under the rules below. Task-thread steering and preferences owned by an editable skill keep their existing routes.
 
-**Do not write a lesson** for: one-off questions, research turns with no preference signal, task assignments, status checks, or task decision responses. When in doubt, write nothing — the next scheduled reflect catches genuine recurrence via task-record evidence.
+**Do not write a lesson** for: one-off questions, research turns with no preference signal, task assignments, status checks, or task decision responses. When in doubt, write nothing; the next scheduled reflect catches genuine recurrence via task-record evidence.
 
 Format (one line, piped into `task.ts lesson .hermit <id>`; with no open record, write nothing):
 
