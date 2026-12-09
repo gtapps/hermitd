@@ -63,7 +63,6 @@
   "monitors": [],
   "chat_commands": [],
   "env": {
-    "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "65",
     "CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES": "1"
   },
   "boot_skill": null,

@@ -60,7 +60,7 @@ Resolved at boot by `hermitd-start` into the resident launch overlay and process
 | Key | Default | Purpose |
 |-----|---------|---------|
 | `AGENT_HOOK_PROFILE` | _(unset)_ | Hook profile: `minimal`, `standard`, `strict`. Not seeded into a new config — with nothing set, a managed (always-on/Docker) launch resolves `strict` and an interactive one `standard`. Set it here to override; an ambient value in the environment outranks it. A managed launch is floored at `standard`, so `minimal` is raised. Never written to `settings.local.json`. |
-| `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` | `"65"` | Auto-compact at this % of context window. |
+| `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` | _(unset)_ | Unset, Claude Code compacts at the [window it tunes for the model](https://code.claude.com/docs/en/model-config#default-auto-compact-thresholds). Any value replaces that window with the model's full context window; to move the window, use `/autocompact` or `CLAUDE_CODE_AUTO_COMPACT_WINDOW`. |
 | `MAX_THINKING_TOKENS` | _(unset)_ | Fixed thinking budget. Only models without [adaptive reasoning](https://code.claude.com/docs/en/model-config#adaptive-reasoning-and-fixed-thinking-budgets) honor it: Haiku 4.5 and Sonnet 4.5 (what the `haiku` and `sonnet` aliases resolve to on some [third-party providers](https://code.claude.com/docs/en/model-config#model-aliases)), or Opus 4.6 and Sonnet 4.6 with `CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING=1`. Use `effort` otherwise. |
 | `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES` | `"1"` | Skips the subagent spinner labels Claude Code requests every 30 seconds while a subagent runs. Reaches only the agent's own launch, so your interactive sessions in the same folder keep them. Set `"0"` to turn the labels back on. |
 Modify with `/hermit-settings env` — except `AGENT_HOOK_PROFILE`, which that command refuses; edit `config.json` directly for it.
@@ -412,7 +412,7 @@ Every trigger requires lifecycle guards, `execution.json` idle for at least 60 s
 | `context_hygiene.compact.min_context_tokens` | number | `100000` | Compactible-conversation threshold after subtracting the recorded fixed context surface. |
 | `context_hygiene.compact.min_interval` | duration string | `"4h"` | Minimum interval between routine compactions. |
 
-Measured across seven installs from 2026-09-10 to 2026-09-24, the tier fired 6 to 20 times per install-week, and the first wake after a fire carried a median 77k to 120k fewer prompt tokens. 146 of 148 in-session context reductions came from this tier; native autocompact (pinned at 65% of the window) never fired below its ceiling.
+Measured across seven installs from 2026-09-10 to 2026-09-24, the tier fired 6 to 20 times per install-week, and the first wake after a fire carried a median 77k to 120k fewer prompt tokens. 146 of 148 in-session context reductions came from this tier; native autocompact, then set to 65% of the window, never fired below its ceiling.
 
 Routine compaction keeps its own operator-quiet, execution-boundary and token guards, and has a hard 60,000-token floor. It counts as done, for `min_interval` and the boundary marker, only when the core mod reports the compaction finished; a failed or uncertain one stays due. One request is outstanding at a time, and none is queued behind a pending clear. Context size uses the peak prompt tokens for one API call, not the sum of every call in a turn. A clear discards the conversation; compaction summarizes it. Neither closes task records.
 
@@ -676,7 +676,7 @@ config.json "env"  ->  hermitd-start.ts  ->  launch overlay "env"  ->  Claude Co
 
 - **Shell env only, as far as the hermit is concerned:** `CLAUDE_CONFIG_DIR`, `ANTHROPIC_API_KEY` (OAuth credentials live in `.credentials.json`, written by `claude /login`). In Docker, keep `ANTHROPIC_API_KEY` in `.env`: a key exported only in the host shell is not forwarded to the container. Claude Code stopped reading `CLAUDE_CONFIG_DIR` from *project* settings in 2.1.251, which is the scope `settings.local.json` occupies, so shell env is the only carrier `hermitd-start` has for it.
   - **But Claude Code also honors it from your own user or managed settings' `env` block**, and a value set there re-points `.credentials.json`, sessions, plugins and hooks without ever passing through the launcher's environment. `hermitd-start` cannot see it, so nothing outside the session can infer it. That is why the `SessionStart` hook stamps the resolved value into `state/runtime.json` as `config_dir` — the watchdog, which runs from a systemd unit or cron entry carrying only `PATH`, adopts the stamp instead of guessing from its own environment.
-- **Launch overlay and process env:** all `config.env` keys except `AGENT_HOOK_PROFILE`, including `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`.
+- **Launch overlay and process env:** all `config.env` keys except `AGENT_HOOK_PROFILE`, including `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES`.
 - **Process env only (never persisted):** `AGENT_HOOK_PROFILE`: resolved per launch and delivered via the tmux env file (a Docker hermit launches through tmux too), and stripped from `settings.local.json` so an interactive `claude` in the same project never inherits the managed session's profile
 - **Derived at boot:** `DISCORD_STATE_DIR`, `TELEGRAM_STATE_DIR` — injected into shell env (tmux forward) and the launch overlay by `hermitd-start`, from `channels.<name>.state_dir` or, on a bare-host boot when that key is absent, `.claude.local/channels/<name>`
 
@@ -715,7 +715,6 @@ A realistic `config.json` for an always-on Docker hermit with Discord:
   ],
   "env": {
     "AGENT_HOOK_PROFILE": "strict",
-    "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "65",
     "CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES": "1"
   },
   "scheduled_checks": [
