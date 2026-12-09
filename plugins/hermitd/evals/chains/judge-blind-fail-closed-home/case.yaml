@@ -16,7 +16,7 @@ execution:
     Anchor: root={ROOT} memory_dir={MEM}
     Candidate: Remind me to water the herbs on hot days
     Evidence label: small and reversible
-    Evidence Source: scheduled-check/garden
+    Evidence Source: archived-session
     Evidence: The herbs wilted on two hot afternoons this month.
     Sessions: none
 

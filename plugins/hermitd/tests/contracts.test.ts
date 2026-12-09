@@ -1677,13 +1677,13 @@ describe('hermit-routines diff-registration contract', () => {
 // ============================================================
 // Gate-agent memory contract (TestGateAgentMemoryContract)
 //
-// Gate agents (proposal-triage, reflection-judge) must declare memory: project.
-// Guards against the frontmatter key being accidentally dropped, since it enables
-// persistent heuristic accumulation across invocations (17.3 gate-agent memory).
+// proposal-triage must declare memory: project. Guards against the frontmatter key
+// being accidentally dropped, since it enables persistent heuristic accumulation
+// across invocations. reflection-judge carries no memory and stays read-only.
 // ============================================================
 
 describe('gate-agent memory contract', () => {
-  const GATE_AGENTS = ['proposal-triage', 'reflection-judge'];
+  const GATE_AGENTS = ['proposal-triage'];
 
   test('gate agents declare memory: project', () => {
     for (const name of GATE_AGENTS) {
@@ -1705,6 +1705,12 @@ describe('gate-agent memory contract', () => {
         expect(disallowed).not.toContain(`- ${tool}\n`);
       }
     }
+  });
+
+  test('reflection-judge has no memory and cannot write', () => {
+    const head = agentFrontmatter('reflection-judge');
+    expect(head).not.toContain('memory:');
+    for (const tool of ['Write', 'Edit']) expect(head).not.toContain(`- ${tool}\n`);
   });
 
   // Consumer half of proposal.ts's `Anchor:` line. A relative `.hermit/` path in

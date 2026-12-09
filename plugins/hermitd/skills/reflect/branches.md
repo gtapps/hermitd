@@ -21,8 +21,8 @@ Invoked from SKILL.md § Single-check mode. Evaluate exactly one supplied skill,
    Evidence: <one-paragraph summary>
    Sessions: none
    ```
-   Follow § Candidate processing → Evidence Validation (`hermitd:reflection-judge`), then the Proposal triage gate (`hermitd:proposal-triage`, a batch of one; pass `--caller scheduled-checks` to the `gate` verb). Obtain this run's `Anchor:` line as described in § Candidate processing and paste it as the first line of both dispatches. On judge `accept`, continue to triage. On triage `create`, call `/hermitd:proposal-create` with its `Triage-Verdict:` so the verdict is not judged twice. A `suppress` or `duplicate` status drops the candidate. A `gate_failed` status from either gate fails closed per § Gate failure handling: do not queue, create, or apply anything. For `empty`, `unavailable`, or `error`, no candidate or proposal is produced.
-5. **Task note (when a record is open).** Append exactly one line to the open task record through `task.ts note`: `[HH:MM] reflect (check): <id>: <classification>; verdicts: accept=A downgrade=D suppress=S; outcome: <none|dropped|gate-failed|proposal-created>`. Then stop. Routine scheduling owns future invocations; this mode does not read or write per-check scheduling state.
+   The check's own run is the evidence, so the candidate skips Evidence Validation and goes straight to the Proposal triage gate (`hermitd:proposal-triage`, a batch of one; pass `--caller scheduled-checks` to the `gate` verb). Obtain this run's `Anchor:` line as described in § Candidate processing and paste it as the first line of the dispatch. On triage `create`, call `/hermitd:proposal-create` with its `Triage-Verdict:` so the verdict is not judged twice. A `suppress` or `duplicate` status drops the candidate. A `gate_failed` status fails closed per § Gate failure handling: do not queue, create, or apply anything. For `empty`, `unavailable`, or `error`, no candidate or proposal is produced.
+5. **Task note (when a record is open).** Append exactly one line to the open task record through `task.ts note`: `[HH:MM] reflect (check): <id>: <classification>; outcome: <none|dropped|gate-failed|proposal-created>`. Then stop. Routine scheduling owns future invocations; this mode does not read or write per-check scheduling state.
 
 ## `skill-preference:*` routing
 
@@ -86,30 +86,38 @@ If the pattern is only visible to reflect via inference (cost log, token counter
 - **Artifact-cited (efficiency/cost-class only):** when a machine-written state file already contains the measurement, raise the candidate immediately with `Sessions: none` plus an `Artifact:` line citing the file and the value — the judge verifies the artifact directly (judge §0.5/§1.4) instead of suppressing `no-sessions`.
 - **No qualifying artifact:** keep it sub-threshold — append it to the observations ledger and let it graduate by recurrence (SKILL.md step 3b).
 
-Reflect-generated inferences **never** use bypass Evidence Sources (`scheduled-check/*` or `operator-request`). **One sanctioned exception:** eval-runner ownership-signal candidates carry `Evidence Source: settled-memory` — recurrence-skipping like `operator-request`, but the judge accepts only after verifying the quoted endpoint line exists in the cited memory file (judge § settled-memory quote check).
+Reflect-generated inferences **never** use recurrence-skipping Evidence Sources (`scheduled-check/*`, which only § Scheduled checks emits, or `operator-request`). **One sanctioned exception:** eval-runner ownership-signal candidates carry `Evidence Source: settled-memory`, which skips recurrence, but the judge accepts only after verifying the quoted endpoint line exists in the cited memory file (judge § settled-memory quote check).
 
 ### Evidence Validation
 
-Before acting on any proposal candidate, delegate to `hermitd:reflection-judge`. Collect **all** candidates first — including `routine_candidates` and `procedure_candidates` from the eval runner alongside think-hard candidates — then make a **single** invocation. Dedup by title-slug before passing (reflection-judge matches verdicts by title; duplicates would produce ambiguous routing). A single candidate is still passed as a batch of one. (Quick mode's stated order — one batched triage call first, then one judge batch for the CREATE survivors — is the exception in ordering only, not batching; follow the order the calling mode specifies.)
+Before acting on any proposal candidate, validate its evidence. Collect **all** candidates first — including `routine_candidates` and `procedure_candidates` from the eval runner alongside think-hard candidates — and dedup by title-slug (verdicts are matched by title; duplicates would produce ambiguous routing). Then split them:
 
-Pass candidates as a sequence of blocks separated by a blank line:
+- **Ledger-graduated candidates** (SKILL.md step 3b, `Artifact: state/observations.jsonl`) go through the ledger gate below, never the judge.
+- **Every other candidate** goes to `hermitd:reflection-judge` in a **single** invocation. A single candidate is still passed as a batch of one.
+
+**Ledger gate.** For each ledger-graduated candidate, run `proposal-gate` (Commands) with arguments `--gate ledger --caller reflect` and the following stdin payload, the pattern copied verbatim from the `graduate` entry:
+```text
+Title: <title>
+Pattern: <pattern>
+```
+It accepts a pattern that still graduates and suppresses one that does not with `no-evidence`; route the result like a judge verdict below.
+
+Pass the judge its candidates as a sequence of blocks separated by a blank line:
 ```
 Anchor: root=<absolute hermit root> memory_dir=<absolute auto-memory dir>
 Candidate: <title>
-Evidence Source: archived-session | current-session | scheduled-check/<id> | operator-request
+Evidence Source: archived-session | current-session | settled-memory
 Evidence Origin: own-work | external-content
 Evidence: <summary>
 Sessions: <T-001, T-002, ...> (or "none")
 Artifact: <machine-written state file> — <cited value/pattern>   (optional)
 ```
 
-`Artifact:` is optional. A valid artifact is a **machine-written state file** only (`.claude/cost-log.jsonl`, `state/proposal-metrics.jsonl`, `state/observations.jsonl`); task records and `compiled/` prose are never artifacts. Ledger-graduated candidates always carry it.
+`Artifact:` is optional. For the judge a valid artifact is a **machine-written state file** only (`.claude/cost-log.jsonl`, `state/proposal-metrics.jsonl`); task records and `compiled/` prose are never artifacts.
 
-`Evidence Source:` defaults to `archived-session` if omitted. Plugin-check candidates use `scheduled-check/<id>` with `Sessions: none`. Tier-1 candidates with evidence in a record this session worked use `current-session` with that record's task ID. Efficiency/cost artifact candidates use the default `archived-session` with `Sessions: none` plus an `Artifact:` line; judge §0.5 routes them to §1.4 artifact verification instead of suppressing `no-sessions`.
+`Evidence Source:` defaults to `archived-session` if omitted. Tier-1 candidates with evidence in a record this session worked use `current-session` with that record's task ID. Efficiency/cost artifact candidates use the default `archived-session` with `Sessions: none` plus an `Artifact:` line; judge §0.5 routes them to §1.4 artifact verification instead of suppressing `no-sessions`.
 
 `Evidence Origin:` defaults to `own-work` if omitted. Set to `external-content` when the evidence derives from web fetches, `raw/` third-party captures, or a channel finding with an `[origin: external]` marker. The two fields are orthogonal: a candidate can be `archived-session` + `external-content`.
-
-`scheduled-check/<id>` and `operator-request` share the same bypass policy at every gate (skip recurrence, enforce consequence + actionability).
 
 The judge returns one verdict line per candidate, matched by `<title>`. For each candidate, record its line:
 Run `proposal-gate` (Commands) with arguments `--gate judge --caller reflect` and the following stdin payload:
@@ -123,7 +131,7 @@ Verdict: <the judge's line for this candidate, verbatim>
 
 ### Gate failure handling
 
-The `gate` verb fails closed by construction: an unrecognized, malformed, or empty verdict line always returns `gate_failed` and appends the `gate-failed` metric itself (agent tagged via `--gate triage|judge`); no separate append needed at the call site. On `gate_failed`: do not create or queue the candidate. Note `gate-failed: <agent>; <title>; <the agent's line, verbatim>` in open record notes. The candidate re-surfaces on the next reflect cycle.
+The `gate` verb fails closed by construction: an unrecognized, malformed, or empty verdict line (or a missing `Pattern:` line for the ledger gate) always returns `gate_failed` and appends the `gate-failed` metric itself (agent tagged via `--gate triage|judge|ledger`); no separate append needed at the call site. On `gate_failed`: do not create or queue the candidate. Note `gate-failed: <agent>; <title>; <the agent's line, verbatim>` in open record notes. The candidate re-surfaces on the next reflect cycle.
 
 ### Component Health signal ladder
 
@@ -158,7 +166,7 @@ Verdict: <that candidate's line 1, verbatim>
 
 ### Outcomes
 
-After validating with `hermitd:reflection-judge`, choose exactly one outcome per observation:
+After evidence validation, choose exactly one outcome per observation:
 
 1. **No action** — pattern not strong enough, already handled, or represented by an existing task.
 2. **Memory update** — for **durable lessons** worth remembering for future sessions: operator-stated rules, preferences that recurred, decision rationales that may apply later, workflow patterns that worked (subject to the placement rule — settled task-scoped or multi-step content belongs to the skill owning the task, with memory as the pointer). Issue the standard "remember it" reflection — the trained auto-memory flow handles the write, with its own discipline (concise, MEMORY.md ≤ 200 lines / 25KB, topic files for detail, respect WHAT_NOT_TO_SAVE). Save nothing if nothing rises above noise. Sub-threshold *patterns* do NOT go to memory — they go to the observations ledger; keeping the recurrence store separate from operator memory is what prevents triage's `covered-by-memory` check from suppressing a pattern at the moment it graduates.
