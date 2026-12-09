@@ -7,6 +7,7 @@
 - New agents no longer set `MAX_THINKING_TOKENS`, which current models ignore; `effort` controls reasoning cost
 - `/hermitd:hermit-settings` loads the steps for channels, routines, heartbeat, voice and its other multi-step settings only when that setting is asked for
 - `settings-edit describe <argument>` prints one setting's choices and current value
+- Morning, evening and daily briefs are composed in the agent's own session from `brief-digest`, without a subagent; the digest labels pending-decision rows, summary sources, the morning record's status and routine duty health. `skills/brief/reference.md` is gone, so a custom runner that pointed at it needs its own spec
 
 ### Fixed
 

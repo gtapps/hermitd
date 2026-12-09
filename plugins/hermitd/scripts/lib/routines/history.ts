@@ -381,6 +381,17 @@ export function lastRoutineEvent(metricsPath: string, routineId: string): string
     (deliveryNote(e) ? undefined : typeof e.event === 'string' ? e.event : null));
 }
 
+/**
+ * Health of a routine from its most recent event name: a fire or a precheck
+ * skip is healthy even though a skip leaves last_woke unchanged, a failed fire
+ * (not a recovered interruption) is failing, and anything else is unknown.
+ */
+export function routineHealth(event: string | null): 'ok' | 'failing' | null {
+  if (event === 'fired' || event === 'skipped-precheck') return 'ok';
+  if (event?.startsWith('failed-') && event !== 'failed-interrupted') return 'failing';
+  return null;
+}
+
 /** Event and timestamp of the routine's most recent row, or null. */
 export function lastRoutineEventWithTimestamp(metricsPath: string, routineId: string): string | null {
   return lastMatching(metricsPath, routineId, (e) =>

@@ -14,44 +14,27 @@ Provide a concise executive summary of recent task activity. Designed for mornin
 
 If `config.always_on` is `true`, deliver all operator-facing output per `prompts/resident.md § Operator Notification`. The terminal is unmonitored in always-on mode. For the push-fallback branch, condense the brief to a single line (per § Operator Notification push format): include whichever of waiting decision count and active heartbeat alerts are present and non-zero; omit zero or unavailable fields. Example: `Brief: 16 decisions waiting, 1 alert — open CC to view`. In interactive mode, output to terminal. This applies to all flags below.
 
-## Dispatch
+## Scope and data
 
-Resolve scope before composing or dispatching any brief:
+Resolve scope before reading or composing any brief:
 
 1. Build `<selector>`: when told `This is routine <id>.`, use `--routine <id>`; otherwise, when asked in a chat, use `--chat <source>:<chat_id>` from that message's conversation key, including its `~<thread>` suffix when the channel maps threads; otherwise, from the terminal or Remote Control, use `--agent`.
 2. Run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/brief-digest.ts .hermit context <selector>` before any other step. Its `scope` decides which records the brief covers. When its `agent_steps` is `false`, skip agent-wide admin decisions, duties, the upgrade check, `last-brief.json` writes, dashboard refresh and `OPERATOR.md` priorities. Deliver to the answering chat; a routine uses its resolved `destination`.
 3. Resolve the active flag (`--morning`, `--evening`, "brief today"/"daily summary"/"what happened today", or no flag).
-4. For morning, evening and daily, always dispatch `hermitd:skill-eval-runner` pointed at `${CLAUDE_PLUGIN_ROOT}/skills/brief/reference.md`. Do not compose the brief before the runner returns. After context, dispatch before any other read or mutation.
-5. For a no-flag brief, read only `bun ${CLAUDE_PLUGIN_ROOT}/scripts/brief-digest.ts .hermit morning <selector>`, compose in main, and never dispatch.
+4. Read `bun ${CLAUDE_PLUGIN_ROOT}/scripts/brief-digest.ts .hermit <mode> <selector>` once, with `morning`, `evening` or `daily` as the mode (`morning` for a no-flag brief), and compose the brief from it in this session. For a morning brief with `agent_steps: true`, also read `.hermit/OPERATOR.md` if present, for operator priorities.
 
-Read the digest fresh each turn. Pass the runner `plugin_root` (resolved absolute path), `mode` (`morning`, `evening`, or `daily`) and the exact selector arguments (`--agent`, `--routine <id>` or `--chat <key>`). The digest already enforces `agent_steps` and chat scope for `decisions_pending`; never age a queue or make a separate decision read.
+Read the digest fresh each turn and keep the project root as the working directory. It is the only task, duty and decision data a brief reads: never open task files, proposal archives, caches or frozen session archives to supplement it, and never recover left-out items with more reads. It already applies `agent_steps` and chat scope to `decisions_pending`; never age a queue or make a separate decision read.
 
-Copy this skill's Commands entries verbatim into the dispatch prompt (already absolute); the runner uses them with the reference's arguments.
+### Reading the digest
 
-Every mode uses `brief-digest` for bounded task, duty and pending-decision data. Keep the project root as the working directory, including in the runner; do not change into `plugin_root`. Never open frozen session archives. If the runner fails or returns malformed JSON, read `${CLAUDE_PLUGIN_ROOT}/skills/brief/reference.md` and follow it for the active mode with the same selector.
-
-**Eval runner return schema** — the runner returns a JSON object conforming to this block. The schema is byte-identical in `reference.md` (producer) and here (consumer); a contract test asserts this.
-
-<!-- brief-eval-schema:start -->
-```json
-{
-  "report_summary": { "date": "<ISO>", "tags": ["<tag>"], "working_on": "<one-line>",
-                       "status": "<completed|partial|blocked>", "next_start_point": "<text>" }|null,
-  "tasks_today": [ { "task": "T-...", "summary": "<one-line>" } ],
-  "findings": ["<text>"],
-  "decisions": ["<text>"],
-  "tomorrow": ["<text>"],
-  "decisions_pending": ["<title and waiting authority>"],
-  "operator_priorities": ["<text>"],
-  "queued_work": ["<text>"],
-  "waiting": [ { "title": "<text>", "state": "<finishing|unconfirmed|waiting>", "waiting_on": "<key>"|null } ],
-  "duties": ["<one line: name, requested, observed>"],
-  "omitted": { "clipped": 0, "lessons": 0, "records": 0, "decisions": 0, "open": 0, "decisions_pending": 0, "duties": 0 }
-}
-```
-<!-- brief-eval-schema:end -->
-
-Compose `runner.waiting` entries in the operator's language from `title`, `state` and `waiting_on`: `finishing` means nothing is needed from the operator; `unconfirmed` means a result awaits confirmation, from `waiting_on` when set; `waiting` means work needs the named party. For every routine brief, say plainly when `runner.omitted` has non-zero counts, including clipped text and items left out. When `scope` is `chat`, `omitted.open` counts work that belongs to other chats: never mention it, and never read task records, `TASKS.md`, memory or the channel log to find it. A chat-scoped brief names only the work the digest returned.
+- **`open` rows.** `runnable` rows are queued work in the morning and tomorrow's work in the evening and daily briefs. Rows whose `state` is `finishing`, `unconfirmed` or `waiting` and whose `decision_pending` is `false` form the Waiting line: `finishing` means nothing is needed from the operator, `unconfirmed` means a result awaits confirmation (from `waiting_on` when set), and `waiting` means the work needs the named party. A `delegated` row is work a helper or worker is running: never queued work, tomorrow's work or an operator wait.
+- **`decisions_pending`** are the waiting decisions: give each current question and its options in plain language, without ids.
+- **`records`** (evening and daily) are today's tasks, one line each, summarized from the field `summary_from` names. For `check`, use the title plus the check output after `check:exit-0:` in `closed_reason`; for `result_verdict` and `title`, add the outcome. A `result_truncated` result is an excerpt, never complete evidence. Only `done` counts as done; label cancelled and unconfirmed outcomes.
+- **Findings** come from the records' `lessons`, whatever their date. Skip a lesson that the record's own `result` contradicts, keep every distinct lesson, and merge only lessons that say the same thing.
+- **`decisions`** become `<task title>: <what changed, why>`, without the actor.
+- **`latest`** (morning and no flag) is the newest record: its `status`, the date from `closed_at` else `opened_at`, its title as what is being worked on, and its waiting reason or open work as next. It can predate last night. When it is null, say "No task history yet."; never fall back to archived reports.
+- **`duties`**: one line each with the name, requested settings and observed liveness. `health: ok` is healthy even beside an old `last_woke`, since a precheck skip leaves it unchanged; `failing` is a discrepancy. When `health` is null, compare requested and observed yourself.
+- **`omitted`**: say plainly when any count is non-zero, including clipped text and items left out. When `scope` is `chat`, `omitted.open` counts work that belongs to other chats: never mention it, and never read task records, `TASKS.md`, memory or the channel log to find it. A chat-scoped brief names only the work the digest returned.
 
 ## Flags
 
@@ -59,41 +42,41 @@ Compose `runner.waiting` entries in the operator's language from `title`, `state
 
 **Delivery:** For `agent_steps: false`, skip the `last-brief.json` write and dashboard refresh and deliver per the Always-On Delivery Rule. For `agent_steps: true`, write the full composed brief text (before any push-fallback single-line condensing) to `.hermit/state/last-brief.json` as `{"kind":"morning","text":"<brief text>","generated_at":"<now, ISO>"}`, so the dashboard's "latest brief" section can pick it up. Then refresh the dashboard per `${CLAUDE_PLUGIN_ROOT}/docs/artifacts.md`; if it returns a URL, append a final line `📎 <url>`. Then deliver the brief to the operator (see Always-On Delivery Rule above).
 
-Emphasize forward-looking content. Compose from runner JSON (see Dispatch above) and live main-session data:
-- **Waiting decisions:** use `runner.decisions_pending`
-- **Operator priorities:** use `runner.operator_priorities`
-- **Queued work:** use `runner.queued_work`
-- **Waiting:** use `runner.waiting` (records awaiting a reply or confirmation); omit the line when the array is empty
-- **Duties:** use `runner.duties` for requested and observed duties
-- **Task context:** if `runner.report_summary` is non-null, include it as the latest record with its date; it can predate last night, so the framing below does not make it overnight activity
+Emphasize forward-looking content. Compose from the morning digest:
+- **Waiting decisions:** `decisions_pending`
+- **Operator priorities:** `OPERATOR.md`, only with `agent_steps: true`
+- **Queued work:** runnable `open` rows
+- **Waiting:** the Waiting line from `open`; omit the line when it is empty
+- **Duties:** `duties`
+- **Task context:** `latest`, with its date; the framing below does not make it overnight activity
 - If `config.always_on` is `true`: frame as "what happened overnight (activity since evening routine)"
 - If `config.always_on` is `false`: frame as "here's where things stand"
-- **Decisions:** use `runner.decisions` for what changed and why; omit the line when the array is empty
+- **Decisions:** `decisions`; omit the line when it is empty
 - If `agent_steps` is `true` and `config.always_on` is `true`: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/check-upgrade.sh" "${CLAUDE_PLUGIN_ROOT}"` from the project root; output nothing for `OK`. For `status: "upgrade_available"`, append `⚠ Plugin update available: v<config_version> → v<plugin_version>, type /hermitd:hermit-evolve in a terminal or the Claude app`. For `"stale_plugin_runtime"`, append `⚠ Stale plugin install` with both versions, and that the admin finishes it with `hermitd update` on the host. Never call it an update or suggest evolve: it cannot help. (Interactive operators see it at resident startup.)
 
-**Waiting decisions.** List `runner.decisions_pending` quietly in this brief. Admin decisions appear only with `agent_steps: true`; requester and chat inputs follow the digest's visibility scope, including `agent_steps: false`. Give the current question and options, in plain language, without ids. No queue aging, expiry, delivery-count write or extra push occurs here. Replies use the normal `task answer` route.
+**Waiting decisions.** List `decisions_pending` quietly in this brief. Admin decisions appear only with `agent_steps: true`; requester and chat inputs follow the digest's visibility scope, including `agent_steps: false`. No queue aging, expiry, delivery-count write or extra push occurs here. Replies use the normal `task answer` route.
 
 ### --evening (routine mode)
 
 **Delivery:** For `agent_steps: false`, skip the `last-brief.json` write and dashboard refresh and deliver per the Always-On Delivery Rule. For `agent_steps: true`, write the full composed brief text (before any push-fallback single-line condensing) to `.hermit/state/last-brief.json` as `{"kind":"evening","text":"<brief text>","generated_at":"<now, ISO>"}`, so the dashboard's "latest brief" section can pick it up. Then refresh the dashboard per `${CLAUDE_PLUGIN_ROOT}/docs/artifacts.md`; if it returns a URL, append a final line `📎 <url>`. Then deliver the brief to the operator (see Always-On Delivery Rule above).
 
-Emphasize backward-looking content. Compose from runner JSON (see Dispatch above) and live main-session data:
-- **Tasks today:** use `runner.tasks_today`.
-- **Key findings:** use `runner.findings` from record lessons. Keep every distinct finding, and merge only findings that say the same thing.
-- **Decisions:** use `runner.decisions` for what changed and why; omit the line when the array is empty.
-- **Tomorrow:** use `runner.tomorrow` from runnable open records.
-- **Waiting:** use `runner.waiting`; omit the line when the array is empty.
-- **Duties:** use `runner.duties` for the requested and observed duty digest. Unconfirmed results remain open until checked, confirmed, or cancelled; report them without prompting for a session close.
+Emphasize backward-looking content. Compose from the evening digest:
+- **Tasks today:** `records`.
+- **Key findings:** the findings from the records' lessons.
+- **Decisions:** `decisions`; omit the line when it is empty.
+- **Tomorrow:** runnable `open` rows.
+- **Waiting:** the Waiting line from `open`; omit the line when it is empty.
+- **Duties:** `duties`. Unconfirmed results remain open until checked, confirmed, or cancelled; report them without prompting for a session close.
 
 ### No flag (default)
 
-Current behavior — general purpose summary as described below.
+General purpose summary as described below.
 
 ## Plan
 
-1. Use only the morning digest read in Dispatch. If `open` rows exist, summarize their titles, states and waiting reasons. Name a `delegated` row as work a helper or worker is running. Never describe it as queued work or an operator wait.
-2. Otherwise summarize `latest`. Map `done` to `completed`, waiting work to `blocked`, and other outcomes to `partial`, naming the actual outcome in the summary. Use `closed_at`, else `opened_at`, for the date, empty tags, the title for working on, and the waiting reason or open work for next. If `latest` is null, say "No task history yet." Never fall back to archived reports.
-3. Surface only a duty from `duties` whose requested and observed state disagree. Before surfacing one, check it against the duty rule in `${CLAUDE_PLUGIN_ROOT}/skills/brief/reference.md` § Inputs.
+1. Use only the morning digest read in Scope and data. If `open` rows exist, summarize their titles, states and waiting reasons, reading them as Reading the digest describes.
+2. Otherwise summarize `latest`, naming the actual outcome in the summary.
+3. Surface only a duty whose `health` is `failing`, or whose `health` is null and whose requested and observed state disagree.
 4. When `decisions_pending` is nonempty, append `Waiting: N decisions` using its row count. Make no extra data reads.
 
 ## Output Format
@@ -116,10 +99,10 @@ Next: description of next action (or "No next action" if all done)
 - Include tags in the header only if they exist
 - For "Done", list only records with outcome `done`. Label cancelled and unconfirmed outcomes explicitly.
 - For "Next", name an open record or its waiting reason; do not infer success from a result awaiting confirmation.
-- Open, waiting and queued items come only from records read this turn (runner JSON or the plain brief digest). Earlier briefs (`state/last-brief.json`, `compiled/brief-*`) and earlier conversation are never sources for them; a closed record is never listed as open, waiting or queued.
+- Open, waiting and queued items come only from the digest read this turn. Earlier briefs (`state/last-brief.json`, `compiled/brief-*`) and earlier conversation are never sources for them; a closed record is never listed as open, waiting or queued.
 
 ## Daily Summary Format
 
 When invoked with "brief today", "daily summary", or "what happened today":
 
-Compose from runner JSON (mode: `daily`). Use `runner.tasks_today`, `runner.findings`, `runner.decisions`, `runner.tomorrow`, `runner.waiting`, and `runner.duties` for the day narrative. Keep every distinct finding, and merge only findings that say the same thing. Say plainly when `runner.omitted` reports clipped text or items left out. Format as a day-level summary covering: work done, decisions (what changed and why; omit the line when the array is empty), and proposal tasks opened/completed.
+Compose from the daily digest with the same inputs as `--evening`. Format as a day-level summary covering: work done, decisions (what changed and why; omit the line when there are none), and proposal tasks opened/completed.

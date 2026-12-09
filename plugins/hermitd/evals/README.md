@@ -44,9 +44,7 @@ Two case families, tagged `heartbeat` plus `train` or `heldout`. Cases tagged `v
 
 ## brief
 
-The heldout evening case scores `skills/brief/reference.md` against a task whose final result contradicts an earlier lesson and a routine with an old `last_woke` beside a recent `skipped-precheck`. Its scaffold copies the live reference into `spec/brief-reference.md`, `append_system_prompt` carries the `skill-eval-runner` body, and the prompt carries bounded command outputs. Graders check JSON-only output, exclusion of the contradicted finding, and no missed-run claim for the healthy precheck skip. Run with `--tag brief --scaffold`.
-
-The `run-*` and `dispatch-*` cases drive the real `/hermitd:brief` against a busy seeded install, with the real read-only scripts and the resident prompt. They need the plugin outside `$HOME` (see Running), so copy it to `/tmp` first and target the copy by absolute path, with `--allow-tools Bash Write`. `dispatch-*` (tag `brief-dispatch`) has one grader, that the runner was dispatched. `run-*` (tag `brief-run`) grades the delivered brief with regexes: an LLM rubric failed briefs that were correct, 3 votes to 0. `run-stale-context` resumes `history.jsonl`, an earlier conversation that calls finished work waiting. `run-morning-context` (tag `brief-morning`) checks that a morning brief names the newest record with its close date. `run-truncated-verdict` seeds a helper's long result opened today over an earlier conversation that predates it, and checks that the brief keeps the result's first line. To size the main context, generate with `BRIEF_HISTORY_KB=250` in the copy; commit only the default. A run labelled with the runner arm may not have dispatched, so classify each run from the `Agent` calls in its `--keep-temp` trace.
+The `run-*` cases drive the real `/hermitd:brief` against a busy seeded install, with the real read-only scripts and the resident prompt. They need the plugin outside `$HOME` (see Running), so copy it to `/tmp` first and target the copy by absolute path, with `--allow-tools Bash Write`. Name each case in its own `claude plugin eval` call: repeated `--case` flags in one call keep only the last. `run-*` (tag `brief-run`) grades the delivered brief with regexes: LLM rubrics failed briefs that were correct. The morning cases also check that no runner was dispatched. `run-stale-context` resumes `history.jsonl`, an earlier conversation with an earlier digest that calls finished work waiting. `run-morning-context` (tag `brief-morning`) checks that a morning brief names the newest record with its close date. `run-truncated-verdict` seeds a helper's long result opened today over an earlier conversation that predates it, and checks that the brief keeps the result's first line. To size the main context, generate with `BRIEF_HISTORY_KB=250` in the copy; commit only the default. A run labelled with the runner arm may not have dispatched, so classify each run from the `Agent` calls in its `--keep-temp` trace.
 
 ### Runner against inline, 2026-10-30
 
@@ -90,6 +88,20 @@ Claude Code 2.1.316, `--model sonnet`, low effort (`effort: medium` on `skill-ev
 - `run-contradicted-lesson-long` and `run-evening-pt` passed 3 of 3 in a later run of those two cases alone, the second after widening one regex and re-grading the saved briefs. An LLM grader failed correct Portuguese briefs on haiku, so both use regexes.
 - The Sonnet full suite ran before the review fixes, the `result_truncated` summary rule in `reference.md` and the new regexes.
 - Opus on the final tree, same effort and `--runs 3`, `--tag brief-run`: 21 of 21 runs and 7 of 7 cases, $7.59. All 18 scheduled runs dispatched the runner, and `run-default-no-session` composed in main by design. `run-morning-context` is not in that tag.
+
+### Folded into main, 2026-12-09
+
+Claude Code 2.1.340, `--model sonnet`, low effort, `--runs 3`, one `claude plugin eval` call per case. Arm A is the runner as shipped. Arm B is the same skill with main following the runner spec itself. Content excludes the morning cases' dispatch grader, which arm B fails by design.
+
+| Arm | Content passed | Cost per brief (mean) | Main calls | Main context growth per brief |
+|---|---|---|---|---|
+| A, runner | 27 of 27 | $0.197 | 4 to 5 | 5.7k to 7.5k tokens |
+| B, inline | 26 of 27 | $0.145 | 4 to 5 | 7.4k to 11.9k tokens |
+
+- Arm B's one failure was the LLM judge on `supported-lesson-survives` voting against a brief that carried the lesson; that grader is now a regex.
+- Inline carried about 3.7k more tokens on evening and daily briefs and 1.7k on morning briefs, so the $0.052 saving breaks even after about 140 later main calls at cache-read price.
+- Over 21 days on four always-on residents, main calls after a routine brief until the next compaction or clear had a 90th percentile of 29 to 79, with at most 2 cold cache rewrites at that percentile. Routine briefs fired 1.8 to 1.9 times a day per agent.
+- The fold shipped with digest labels (`decision_pending`, `summary_from`, `latest.status`, duty `health`) in place of the runner's remap, and without `reference.md`.
 
 ## proposal-triage
 

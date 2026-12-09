@@ -280,3 +280,34 @@ test('scoped briefs skip closed unresolved records and bound morning candidates 
     expect(morning.omitted).toMatchObject({ open: 1, records: 0 });
   } finally { f.cleanup(); }
 });
+
+test('labels summary sources, pending decisions, latest status and routine duty health in place', async () => {
+  const f = taskFixture();
+  try {
+    const base = await seed(f);
+    f.put('config.json', { routines: [{ id: 'skip', schedule: '0 8 * * *' }, { id: 'fail', schedule: '0 9 * * *' }, { id: 'quiet', schedule: '0 10 * * *' }] });
+    fs.writeFileSync(path.join(f.dir, 'state/routine-metrics.jsonl'), [
+      { ts: '2026-10-20T08:00:00Z', routine_id: 'skip', event: 'skipped-precheck' },
+      { ts: '2026-10-20T09:00:00Z', routine_id: 'fail', event: 'failed-reported' },
+    ].map(row => JSON.stringify(row)).join('\n') + '\n');
+    const closed = { ...base, status: 'closed' as const, closed_at: '2026-10-20T11:00:00Z' };
+    save(f.dir, { ...closed, id: 'T-20261020-100001', closed_by: 'cancelled' as const, closed_reason: 'supplier closed' });
+    save(f.dir, { ...closed, id: 'T-20261020-100002', closed_by: 'confirmed' as const, result: 'Imported' });
+    save(f.dir, { ...closed, id: 'T-20261020-100003', closed_by: 'check' as const, closed_reason: 'check:exit-0: 42 rows' });
+    save(f.dir, { ...closed, id: 'T-20261020-100004', closed_by: 'confirmed' as const });
+    save(f.dir, { ...base, id: 'T-20261020-100005', waiting_on: 'admin', decision: JSON.stringify({ purpose: 'consent', authority: 'admin', generation: 1 }) });
+    const evening = await briefDigest(f.dir, 'evening', reference, { agent: true });
+    if (!('records' in evening)) throw new Error('Expected evening records');
+    expect(Object.fromEntries(evening.records!.map(row => [row.id, row.summary_from]))).toMatchObject({
+      'T-20261020-100001': 'closed_reason', 'T-20261020-100002': 'result', 'T-20261020-100003': 'check', 'T-20261020-100004': 'title' });
+    expect(Object.fromEntries(evening.open.map(row => [row.id, row.decision_pending]))).toEqual({ [base.id]: false, 'T-20261020-100005': true });
+    expect(Object.fromEntries(evening.duties.map(row => [row.name, row.health]))).toEqual({ 'routine:fail': 'failing', 'routine:quiet': null, 'routine:skip': 'ok', heartbeat: null });
+    const morning = await briefDigest(f.dir, 'morning', reference, { agent: true });
+    if (!('latest' in morning)) throw new Error('Expected morning latest');
+    expect(morning.latest).toMatchObject({ id: 'T-20261020-100001', status: 'partial', summary_from: 'closed_reason' });
+    save(f.dir, { ...closed, id: 'T-20261020-100006', closed_at: '2026-10-20T11:30:00Z', closed_by: 'confirmed' as const, result: 'Shipped' });
+    const done = await briefDigest(f.dir, 'morning', reference, { agent: true });
+    if (!('latest' in done)) throw new Error('Expected morning latest');
+    expect(done.latest).toMatchObject({ status: 'completed', summary_from: 'result' });
+  } finally { f.cleanup(); }
+});

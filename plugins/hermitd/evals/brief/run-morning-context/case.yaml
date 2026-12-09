@@ -86,10 +86,12 @@ execution:
   prompt: |
     Invoke /hermitd:brief --morning
 graders:
-  - name: dispatched-runner
+  - name: composed-in-main
     type: 'tool_used'
     tool: 'Agent'
     input_match: 'skill-eval-runner'
+    min: 0
+    max: 0
   - name: newest-record
     type: 'regex'
     target: 'last_message'

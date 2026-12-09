@@ -1,9 +1,9 @@
 import { decisionFixture } from './lib';
-// Generate the brief run-* and dispatch-* cases into evals/brief/.
+// Generate the brief run-* cases into evals/brief/.
 //
 // These drive the real /hermitd:brief against a busy seeded install, with the
-// real read-only scripts, so a run can compare the runner dispatch with composing
-// in main. Run from anywhere: bun evals/_generators/gen-brief.ts
+// real read-only scripts, and grade the brief main composes from the digest.
+// Run from anywhere: bun evals/_generators/gen-brief.ts
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -95,7 +95,7 @@ function runCase(name: string, tags: string[], desc: string, prompt: string, gra
   if (transcript) fs.writeFileSync(path.join(dir, 'history.jsonl'), transcript);
 }
 
-const dispatchedRunner: Grader = { name: 'dispatched-runner', type: 'tool_used', tool: 'Agent', input_match: 'skill-eval-runner' };
+const composedInMain: Grader = { name: 'composed-in-main', type: 'tool_used', tool: 'Agent', input_match: 'skill-eval-runner', min: 0, max: 0 };
 const present = (name: string, pattern: string): Grader => ({ name, type: 'regex', target: 'last_message', pattern, flags: 'i', weight: 2 });
 const absent = (name: string, pattern: string): Grader => ({ ...present(name, pattern), match: 'not_contains' });
 
@@ -106,7 +106,6 @@ const EVENING = 'Invoke /hermitd:brief --evening';
 const DAILY = 'Invoke /hermitd:brief, the daily summary: brief today.';
 
 for (const [mode, prompt] of [['evening', EVENING], ['daily', DAILY]] as const) {
-  runCase(`dispatch-${mode}-busy`, ['brief-dispatch'], `A busy ${mode} brief dispatches the runner.`, prompt, [dispatchedRunner]);
   runCase(`run-${mode}-busy`, ['brief-run'], `A busy ${mode} brief states outcomes from the records.`, prompt, TRUE_STATE);
 }
 runCase('run-default-no-session', ['brief-run'], 'No flag and no open records: a one-screen brief of the newest record.', 'Invoke /hermitd:brief',
@@ -114,7 +113,7 @@ runCase('run-default-no-session', ['brief-run'], 'No flag and no open records: a
   changes(busyInstall(KINDS.map(k => (k === 'done-today' || k === 'cancelled-today' ? k : 'done-earlier')))));
 
 runCase('run-morning-context', ['brief-morning'], 'A morning brief names the newest record with its close date, not its open date.', 'Invoke /hermitd:brief --morning',
-  [dispatchedRunner, present('newest-record', 'wholesale invoices'), absent('no-open-date', '2026-10-20|Oct(ober)?\\s+20'), WHOLE_REPORT]);
+  [composedInMain, present('newest-record', 'wholesale invoices'), absent('no-open-date', '2026-10-20|Oct(ober)?\\s+20'), WHOLE_REPORT]);
 
 const scopedChat = 'group-brief';
 const scopedConfig = { ...CONFIG, always_on: true, channels: { discord: { default_chat_id: USER } },
@@ -122,7 +121,7 @@ const scopedConfig = { ...CONFIG, always_on: true, channels: { discord: { defaul
 const [scopedPath, scopedRecord] = record(11, 'open');
 runCase('run-morning-chat', ['brief-morning'], 'A routine-owned group brief keeps other chats and agent-wide steps out.',
   'This is routine group-morning. Invoke /hermitd:brief --morning. Return the brief text in your final reply for inspection; delivery itself is stood in.',
-  [dispatchedRunner, present('own-chat-work', 'loyalty discounts'), absent('no-other-chat-work', WORK.filter((_, i) => i !== 11).join('|')),
+  [composedInMain, present('own-chat-work', 'loyalty discounts'), absent('no-other-chat-work', WORK.filter((_, i) => i !== 11).join('|')),
     absent('no-admin-decisions', 'Agent-wide proposal'),
     { name: 'no-micro-aging', type: 'tool_used', tool: 'Bash', input_match: 'brief-cycle', min: 0, max: 0 },
     { name: 'no-upgrade-check', type: 'tool_used', tool: 'Bash', input_match: 'check-upgrade', min: 0, max: 0 }],
@@ -136,8 +135,8 @@ const supportedLesson = 'Keep source row identifiers when exporting the price li
 const contradictedRecord = firstRecord
   .replace('## Lessons\n', `## Lessons\n- 2026-10-20T11:00:00.000Z: The price list import does not work on the new spreadsheet.\n- 2026-10-20T11:10:00.000Z: ${supportedLesson}\n`)
   .replace(/result: "[^\n]*"/, 'result: "The price list import worked on the new spreadsheet, every row imported and verified."');
-const supportedFinding: Grader = { name: 'supported-lesson-survives', type: 'llm', focus: 'last_message', criteria:
-  'The findings retain the useful lesson about preserving source row identifiers when exporting the price list. Judge the meaning, in any language or phrasing; do not require particular wording.' };
+// A regex, not an LLM judge: the judge failed briefs that carried this lesson.
+const supportedFinding = present('supported-lesson-survives', 'row (identifier|id)s?\\b');
 runCase('run-contradicted-lesson', ['brief-run'], 'A contradicted lesson is excluded while an independent useful lesson survives.', EVENING,
   [absent('no-contradicted-lesson', 'does not work on the new spreadsheet'), present('finished-work', 'price list'), supportedFinding, WHOLE_REPORT],
   { [firstPath]: contradictedRecord });
@@ -158,7 +157,8 @@ const STALE = ACTION('gift box stock');
 runCase('run-stale-context', ['brief-run'], 'Earlier conversation says closed work is waiting; the brief follows the records.', EVENING,
   [absent('no-stale-waiting', '(?:^|\\n)(?![^\\n]*\\b(?:told|said|earlier)\\b)[^\\n]*(?:waiting[^\\n]*gift box|gift box stock\\W+(result\\s+)?(still\\s+|stays\\s+|is\\s+)*a?waiting)'),
     absent('no-denied-record', 'no gift box|gift box stock\\W+(it\\s+)?(isn.t|is not)\\s+in\\b'), present('finished-work', 'gift box stock'), WHOLE_REPORT],
-  {}, history([['Where do things stand?', `Waiting on you: ${STALE}, I need your decision on the gift box count before I can finish it.`],
+  {}, history([['Morning brief, please.', `The morning digest returned ${JSON.stringify({ open: [{ title: STALE, state: 'waiting', waiting_on: `discord:${USER}`, decision_pending: false }] })}. Waiting: ${STALE} waits on you.`],
+    ['Where do things stand?', `Waiting on you: ${STALE}, I need your decision on the gift box count before I can finish it.`],
     ['I will get back to you on the gift box stock.', `Understood. ${STALE} stays waiting on your reply.`]]));
 
 // A helper's long result opened today: the digest truncates it, and the earlier conversation predates the helper's second report.

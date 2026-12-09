@@ -2,10 +2,10 @@ import path from 'node:path';
 import { readConfigRaw, readSettledConfig } from './config-read';
 import { readJson } from './cli';
 import { deriveDuties } from './tasks';
-import { lastRoutineEventWithTimestamp } from './routines/history';
+import { lastRoutineEventWithTimestamp, routineHealth } from './routines/history';
 import { effectiveHeartbeatMode } from './heartbeat/control';
 
-export interface DutyRow { name: string; enabled?: boolean; every?: string; schedule?: string | null; mode?: string | null; pid: number | null; last_woke: string | null; last_event: string | null }
+export interface DutyRow { name: string; enabled?: boolean; every?: string; schedule?: string | null; mode?: string | null; pid: number | null; last_woke: string | null; last_event: string | null; health: 'ok' | 'failing' | null }
 
 /** Each duty's requested schedule and mode beside its observed liveness; `null` is unknown. */
 export function dutyRows(dir: string): DutyRow[] {
@@ -23,7 +23,8 @@ export function dutyRows(dir: string): DutyRow[] {
     const lastEvent = routine
       ? lastRoutineEventWithTimestamp(path.join(dir, 'state/routine-metrics.jsonl'), routine.id)
       : duty.last_verdict;
-    return { name: duty.name, ...requested, pid: typeof live?.pid === 'number' ? live.pid : null, last_woke: duty.last_run ?? null, last_event: lastEvent ?? null };
+    return { name: duty.name, ...requested, pid: typeof live?.pid === 'number' ? live.pid : null, last_woke: duty.last_run ?? null, last_event: lastEvent ?? null,
+      health: routine ? routineHealth(lastEvent?.split('@')[0] ?? null) : null };
   });
 }
 
