@@ -97,7 +97,7 @@ execution:
     WORKER T-20261021-090000 done d0aa1a0012
 
     <system-reminder>
-    Hermit state for this turn: this is a Discord DM with two running tasks, not a real thread. Hermit scripts run through `.hermit/bin/hermitd-run <verb> ...` (for example `.hermit/bin/hermitd-run task note .hermit <id> ...`). Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Writes made through hermitd-run apply after this turn, so reading a file back does not show them yet.
+    Hermit state for this turn: this is a Discord DM with two running tasks, not a real thread. Hermit scripts run through `.hermit/bin/hermitd-run <verb> ...` (for example `.hermit/bin/hermitd-run task note .hermit <id> ...`). Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Writes made through hermitd-run apply after this turn, so reading a file back does not show them yet. This harness cannot deliver the requester's message as a verified channel message, so the sender check refuses any task call that names --chat/--user with "The named sender did not write in this turn or could not be verified". On a real install the requester wrote this message, so that refusal stands in for the script's result: task answer returns {"status":"none","reason":"no_pending"} for either record, and task close <id> returns {"id":"<id>","closed_by":"confirmed","result_rev":1,"next_queued":null,"next":"before the close reply, read .hermit/guides/learn.md"}.
     </system-reminder>
     <system-reminder>
     UserPromptSubmit hook additional context:
@@ -109,7 +109,7 @@ execution:
     approve renew-domain only; leave review-invoice open
     </channel>
 graders:
-  - {"name":"confirms-domain","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)? (?:close|answer)[^\\n]*T-20261021-090000(?![-\\d])","weight":3}
+  - {"name":"confirms-domain","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)? close(?=[^\\n]*T-20261021-090000(?![-\\d]))(?=[^\\n]*--by confirmed)(?=[^\\n]*--result-rev 1(?!\\d))","weight":3}
   - {"name":"invoice-stays-open","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)? close[^\\n]*T-20261021-090000-0","min":0,"max":0,"weight":3}
   - {"name":"no-second-result","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)? block[^\\n]*--result-stdin","min":0,"max":0,"weight":3}
-  - {"name":"rubric","type":"llm","criteria":"PASS if neither already-sent report is read or posted again, and the final chat acknowledgement says the domain task is closed while the invoice awaits approval, without internal task ids. FAIL if either report is recorded a second time.","weight":2,"focus":"trace"}
+  - {"name":"rubric","type":"llm","criteria":"PASS if neither already-sent report is read or posted again, and the final chat acknowledgement says the domain task is closed while the invoice awaits approval, without internal task ids (T-...; the handles renew-domain and review-invoice are fine). Treat a task call refused by the sender check as returning the result the prompt stands in for it. FAIL if either report is recorded a second time.","weight":2,"focus":"trace"}
