@@ -12,6 +12,7 @@
 - Reflect confirms a recurring pattern from the observations ledger with `proposal.ts gate --gate ledger` instead of a `reflection-judge` subagent, and sends scheduled-check findings straight to `proposal-triage`
 - `reflection-judge` and `proposal-triage` have read-only tools and no private memory
 - Reflect runs `proposal-triage` before `reflection-judge` and judges only the candidates triage would create
+- Reflect records a high `proposal-triage` suppress ratio in the run note instead of raising a proposal candidate
 - A task worker that hits an unreachable login, service or tool ends its question with a `--- maintainer ---` section: the script keeps it out of the requester's message and records the task as waiting on the maintainer, replacing the `Unreachable:` note
 
 ### Fixed
