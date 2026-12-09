@@ -240,6 +240,16 @@ describe('host start and stop', () => {
     delete process.env.HERMIT_CONNECTOR_SOCKET;
   });
 
+  test.serial('the server session gets the tmux client environment, not the start script one', async () => {
+    const f = fixture();
+    await f.cmd(...ENABLE);
+    const options: unknown[] = [];
+    const env = { PATH: '/bin' };
+    start(f.project, { configRoot: f.config, env, spawn: (_cmd: string, _args: string[], opts: unknown) => { options.push(opts); return { status: 0 }; } });
+    expect(options).toEqual([{ stdio: 'ignore', env }]);
+    delete process.env.HERMIT_CONNECTOR_SOCKET;
+  });
+
   test.serial('an install inside the project is refused and nothing starts', async () => {
     const f = fixture();
     await f.cmd(...ENABLE);

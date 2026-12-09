@@ -57,6 +57,9 @@ import {
   bootstrapPrompt,
   shlexJoin,
   reconcileEnvKeys,
+  tmuxClientEnv,
+  buildLaunchEnv,
+  resolveHermitEnv,
 } from '../scripts/hermitd-start';
 import { transcriptDirFor } from '../scripts/lib/cc-compat';
 import { readRuntimeState } from '../scripts/lib/runtime';
@@ -2775,6 +2778,122 @@ const TMUX_BIN = Bun.which('tmux');
     expect(launch('without', 'export HERMIT_MANAGED=1\n')).toBe('old');
     const unsets = reconcileEnvKeys(['STALE_KEY'], [], []).stale.map((key) => `unset ${key}\n`).join('');
     expect(launch('with', `${unsets}export HERMIT_MANAGED=1\n`)).toBe('absent');
+  } finally {
+    tmux(['kill-server']);
+  }
+});
+
+// #1788: a config.env name is written unquoted into the sourced launch file.
+describe('config.env key names', () => {
+  test('a name that is not a valid shell variable never reaches the launch', () => {
+    const env = resolveHermitEnv({ env: { 'MY-KEY': '1', 'A;touch x;B': '1', '1X': '1', http_proxy: 'p', OK_1729: 'v' } });
+    expect(Object.keys(env).sort()).toEqual(['OK_1729', 'http_proxy']);
+  });
+
+  test('shell syntax in a name is not run when the launch file is sourced', () => {
+    const marker = path.join(tmpdir, 'ran');
+    const env = resolveHermitEnv({ env: { [`A;touch ${marker};B`]: '1', GOOD_1729: 'v' } });
+    const file = path.join(tmpdir, 'launch');
+    fs.writeFileSync(file, buildLaunchEnv([], Object.keys(env), env, 'token'));
+    const r = spawnSync('sh', ['-c', `. ${file} && printf %s "$GOOD_1729"`], { encoding: 'utf8' });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe('v');
+    expect(fs.existsSync(marker)).toBe(false);
+  });
+
+  test('the launch file never writes an invalid name, whoever passes it', () => {
+    const content = buildLaunchEnv(['BAD-OLD', 'OLD'], ['A;touch x;B', 'OK'], { 'A;touch x;B': '1', OK: '1' }, 'token');
+    expect(content).not.toContain('BAD-OLD');
+    expect(content).not.toContain('touch');
+    expect(content).toContain('unset OLD\n');
+    expect(content).toContain('export OK=1\n');
+  });
+});
+
+// #1785: a tmux server hands the environment of whoever started it to every later session.
+describe('tmux client environment and launch file', () => {
+  const FORWARDED = ['CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'AGENT_HOOK_PROFILE', 'HERMIT_CONNECTOR_SOCKET', 'CFG_KEY', 'DISCORD_STATE_DIR'];
+  const added = {
+    CLAUDE_CONFIG_DIR: '/c', ANTHROPIC_API_KEY: 'k', CLAUDE_CODE_OAUTH_TOKEN: 't', AGENT_HOOK_PROFILE: 'strict',
+    HERMIT_CONNECTOR_SOCKET: '/s', CFG_KEY: 'v', DISCORD_STATE_DIR: '/d',
+  };
+
+  test('a sign-in agent drops an inherited setup token; other modes keep the launcher environment as is', () => {
+    const launcher = { PATH: '/bin', CLAUDE_CODE_OAUTH_TOKEN: 'inherited' };
+    expect(tmuxClientEnv(launcher, 'login')).toEqual({ PATH: '/bin' });
+    expect(tmuxClientEnv(launcher, 'token')).toEqual(launcher);
+    expect(tmuxClientEnv(launcher, 'external')).toEqual(launcher);
+    expect(launcher.CLAUDE_CODE_OAUTH_TOKEN).toBe('inherited');
+  });
+
+  test('everything the start adds is exported to the agent session', () => {
+    const content = buildLaunchEnv(['OLD'], FORWARDED, added, 'token');
+    for (const [key, value] of Object.entries(added)) expect(content).toContain(`export ${key}=${value}\n`);
+    expect(content).toContain('export HERMIT_MANAGED=1\nexport HERMIT_RESIDENT=1\n');
+    expect(content.indexOf('unset OLD\n')).toBeLessThan(content.indexOf('export'));
+    expect(content).not.toContain('unset CLAUDE_CODE_OAUTH_TOKEN');
+  });
+
+  test('a sign-in agent unsets the setup token before the exports', () => {
+    const { CLAUDE_CODE_OAUTH_TOKEN: _, ...withoutToken } = added;
+    const content = buildLaunchEnv([], FORWARDED, withoutToken, 'login');
+    expect(content).toContain('unset CLAUDE_CODE_OAUTH_TOKEN\n');
+    expect(content.indexOf('unset CLAUDE_CODE_OAUTH_TOKEN')).toBeLessThan(content.indexOf('export'));
+    expect(content).not.toContain('export CLAUDE_CODE_OAUTH_TOKEN');
+  });
+
+  test('main takes the client environment before it adds anything and hands it to both tmux sessions', () => {
+    const src = fs.readFileSync(path.join(import.meta.dir, '..', 'scripts', 'hermitd-start.ts'), 'utf-8');
+    const main = src.slice(src.indexOf('async function main()'));
+    expect(main.indexOf('tmuxClientEnv(process.env, authMode)')).toBeLessThan(main.indexOf('hydrateSetupTokenEnv(authMode)'));
+    expect(main.indexOf('tmuxClientEnv(process.env, authMode)')).toBeLessThan(main.indexOf('writeSettingsEnv(config'));
+    expect(main).toContain('startConnector(process.cwd(), sessionName, { container: isContainer(), env: tmuxEnv })');
+    expect(main).toMatch(/spawnSync\('tmux', \['new-session', '-d', '-s', sessionName, shellCmd\], \{\s*encoding: 'utf-8',\s*env: tmuxEnv,/);
+  });
+});
+
+(TMUX_BIN ? bunTest.serial : bunTest.skip)("an agent sharing a tmux server sees none of what another agent's start added", () => {
+  const socket = `hermit-1785-${process.pid}`;
+  const base: NodeJS.ProcessEnv = { ...process.env };
+  for (const key of ['CFG_1785', 'CLAUDE_CODE_OAUTH_TOKEN', 'AGENT_HOOK_PROFILE']) delete base[key];
+  const tmux = (args: string[], env: NodeJS.ProcessEnv = base) =>
+    spawnSync(TMUX_BIN!, ['-L', socket, '-f', '/dev/null', ...args], { env, encoding: 'utf8', timeout: 10_000 });
+  const out = path.join(tmpdir, 'seen');
+  const launch = (name: string, content: string, env: NodeJS.ProcessEnv) => {
+    const file = path.join(tmpdir, `env-${name}`);
+    fs.writeFileSync(file, content);
+    expect(tmux(['new-session', '-d', '-s', name,
+      `. ${file} && for k in CFG_1785 CLAUDE_CODE_OAUTH_TOKEN AGENT_HOOK_PROFILE; do printenv $k || echo absent; done > ${out}; tmux -L ${socket} wait-for -S ${name}`], env).status).toBe(0);
+    expect(tmux(['wait-for', name]).status).toBe(0);
+    return fs.readFileSync(out, 'utf8').trim().split('\n');
+  };
+  const forwarded = ['CFG_1785', 'CLAUDE_CODE_OAUTH_TOKEN', 'AGENT_HOOK_PROFILE'];
+  try {
+    // Agent A's start: the client environment is taken first, then the start adds its own values.
+    const client = tmuxClientEnv(base, 'token');
+    const startEnv = { ...client, CFG_1785: 'a', CLAUDE_CODE_OAUTH_TOKEN: 'token-a', AGENT_HOOK_PROFILE: 'strict' };
+    expect(launch('agent-a', buildLaunchEnv([], forwarded, startEnv, 'token'), client)).toEqual(['a', 'token-a', 'strict']);
+    expect(tmux(['show-environment', '-g']).stdout).not.toMatch(/CFG_1785|CLAUDE_CODE_OAUTH_TOKEN|AGENT_HOOK_PROFILE/);
+    // Agent B joins the server A started.
+    expect(launch('agent-b', buildLaunchEnv([], [], base, 'token'), base)).toEqual(['absent', 'absent', 'absent']);
+  } finally {
+    tmux(['kill-server']);
+  }
+});
+
+(TMUX_BIN ? bunTest.serial : bunTest.skip)('a sign-in agent does not get a setup token the tmux server already holds', () => {
+  const socket = `hermit-1785-login-${process.pid}`;
+  const tmux = (args: string[], env: NodeJS.ProcessEnv = process.env) =>
+    spawnSync(TMUX_BIN!, ['-L', socket, '-f', '/dev/null', ...args], { env, timeout: 10_000 }).status;
+  const out = path.join(tmpdir, 'seen');
+  const file = path.join(tmpdir, 'env-login');
+  try {
+    expect(tmux(['new-session', '-d', '-s', 'keeper', 'sleep 60'], { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: 'other' })).toBe(0);
+    fs.writeFileSync(file, buildLaunchEnv([], ['CLAUDE_CODE_OAUTH_TOKEN'], {}, 'login'));
+    expect(tmux(['new-session', '-d', '-s', 'agent',
+      `. ${file} && { printenv CLAUDE_CODE_OAUTH_TOKEN || echo absent; } > ${out}; tmux -L ${socket} wait-for -S agent`])).toBe(0);
+    expect(tmux(['wait-for', 'agent'])).toBe(0);
+    expect(fs.readFileSync(out, 'utf8').trim()).toBe('absent');
   } finally {
     tmux(['kill-server']);
   }

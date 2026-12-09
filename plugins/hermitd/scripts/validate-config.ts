@@ -7,7 +7,7 @@ import { safeForLLM } from './lib/sanitize';
 import * as ENUM from './lib/settings/enums';
 import { validateExpectArtifact } from './lib/routines/run-record';
 import { validatePrecheckValue, validatePrecheckTimeout, BUILTIN_REFLECT, BUILTIN_DOCTOR, BUILTIN_LATER, BUILTIN_DREAM } from './lib/routines/gate';
-import { ENV_VAR_RE, DIRECT_SEND_CHANNELS, isDict } from './lib/channel-config';
+import { ENV_VAR_RE, SHELL_NAME_RE, DIRECT_SEND_CHANNELS, isDict } from './lib/channel-config';
 import { isKey } from './lib/conversation-key';
 import { toPushUrl } from './lib/backup';
 import { ENV_ID, ENV_NAME } from './lib/cloud-bindings';
@@ -737,6 +737,8 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
 
   if (config.env && typeof config.env === 'object') {
     for (const [k, v] of Object.entries(config.env)) {
+      // A name the launch shell cannot read stops the start or runs as shell code.
+      if (!SHELL_NAME_RE.test(k)) errors.push(`env: invalid variable name ${JSON.stringify(k)}`);
       if (typeof v !== 'string') {
         warnings.push(`env.${k}: value should be a string, got ${typeof v}`);
       }
