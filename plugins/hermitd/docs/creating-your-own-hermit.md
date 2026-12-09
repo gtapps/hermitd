@@ -94,6 +94,12 @@ description: Deploys the current branch to staging or production.
 
 For more on [skills](https://code.claude.com/docs/en/skills), see the Claude Code docs.
 
+A core skill can be replaced the same way. `/hermitd:about-hermitd`, for example, answers questions about how the agent works from the hermitd docs installed with it. To answer from your own runbook instead, write a project skill for those questions and turn the core one off with a [`skillOverrides`](https://code.claude.com/docs/en/skills) entry in `.claude/settings.local.json`:
+
+```json
+{ "skillOverrides": { "hermitd:about-hermitd": "off" } }
+```
+
 ### Personal and third-party skills in Docker
 
 You can bring an existing collection or your own skills to a Hermit. Choose a Claude plugin when you want a publisher-maintained bundle, or use the [Skills CLI](https://github.com/vercel-labs/skills) to install selected, editable skills from a Git repository or local folder. Choose one installation method for a collection to avoid duplicates; follow its setup instructions after installing.

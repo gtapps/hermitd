@@ -1,7 +1,8 @@
-// The resident's turn lifecycle, owned in one place. Three state files describe it:
+// The resident's turn lifecycle, owned in one place. Four state files describe it:
 //   execution.json            in flight, idle or unknown, plus the hermit-evolve mark
 //   operator-turn-open.json   an operator turn is running (routines defer behind it)
 //   last-operator-action.json the quiet clock (context clearing, watchdog, dream)
+//   background-subagents.json the subagent ids Claude Code listed as running at the last turn end
 // Hooks and the mod bridge report turn events here; readers ask for turn state.
 // Each hook runs as its own short-lived process, in parallel with its siblings, so
 // this stays a small library with no task-library import. Guest gating stays in
@@ -19,16 +20,18 @@ const UPGRADE_HOLD_MS = 10 * 60 * 1000;
 const EXECUTION = 'execution.json';
 const TURN_OPEN = 'operator-turn-open.json';
 const LAST_ACTION = 'last-operator-action.json';
+const SUBAGENTS = 'background-subagents.json';
 
 const file = (dir: string, name: string) => path.join(dir, 'state', name);
 const iso = (value: string) => /^\d{4}-\d\d-\d\dT/.test(value) && Number.isFinite(Date.parse(value));
 
 export interface Execution { state: 'in_flight' | 'idle' | 'unknown'; turn_id: string | null; at: string | null; source: string | null; cc_session_id: string | null; reason: string | null; registry?: string | null; waiting_for?: string | null; display?: string }
-export type BackgroundTask = { type?: unknown; status?: unknown; agent_type?: unknown };
+export type BackgroundTask = { id?: unknown; type?: unknown; status?: unknown; agent_type?: unknown };
 /** How a turn ended. Stop and StopFailure report as the turn ends; an interrupt fires
- *  neither, so the mod reports it after the fact with the time it ended. */
+ *  neither, so the mod reports it after the fact with the time it ended. `backgroundTasks`
+ *  is null when the payload carried no `background_tasks` field. */
 export type TurnEnd =
-  | { cause: 'stop' | 'stop-failure'; session: string | null; backgroundTasks: BackgroundTask[]; at?: number }
+  | { cause: 'stop' | 'stop-failure'; session: string | null; backgroundTasks: BackgroundTask[] | null; at?: number }
   | { cause: 'interrupt'; session: string | null; at: number; reason: string };
 
 /** The stored execution stamp as written, without the staleness downgrade. */
@@ -103,6 +106,8 @@ export function compacted(dir: string, session: string | null, manual: boolean):
 /** The resident's SessionStart. A clear only runs between turns; compaction keeps the PreCompact
  *  state, and a manual compaction's idle restarts its clock here, once the compaction has finished. */
 export function sessionStarted(dir: string, session: string | null, source: string | null): void {
+  // A running subagent survives a clear or a compaction; a new process (startup, resume) has none.
+  if (source !== 'clear' && source !== 'compact') { try { fs.unlinkSync(file(dir, SUBAGENTS)); } catch {} }
   if (source !== 'compact') observeExecution(dir, source === 'clear' ? 'idle' : 'unknown', session, null, `resident-start:${source ?? 'startup'}`);
   else if (readExecution(dir).state === 'idle') observeExecution(dir, 'idle', session, null, 'resident-start:compact');
 }
@@ -119,11 +124,24 @@ export function turnEnded(dir: string, end: TurnEnd): void {
     closeOperatorTurn(dir, end.at);
     return;
   }
-  const held = end.backgroundTasks.some(task => task.type === 'subagent' && task.status === 'running' && task.agent_type === 'hermitd:evolve-runner')
-    && evolveTurnRunning(readExecution(dir));
+  const running = (end.backgroundTasks ?? []).filter(task => task.type === 'subagent' && task.status === 'running');
+  if (end.backgroundTasks) recordRunningSubagents(dir, running);
+  const held = running.some(task => task.agent_type === 'hermitd:evolve-runner') && evolveTurnRunning(readExecution(dir));
   if (!held) observeExecution(dir, 'idle', end.session, null, end.cause === 'stop-failure' ? 'stop-failure' : null);
   else markHeld(dir, end.at ?? Date.now());
   if (end.cause === 'stop') closeOperatorTurn(dir, end.at ?? Date.now());
+}
+
+/** The subagent ids Claude Code listed as running when the resident's last turn ended. A
+ *  missing or unreadable record reads as none, so it can never hold quiet work off for good. */
+export function runningSubagentIds(dir: string): string[] {
+  const ids = readJson(file(dir, SUBAGENTS))?.ids;
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+}
+
+function recordRunningSubagents(dir: string, running: BackgroundTask[]): void {
+  const ids = running.flatMap(task => typeof task.id === 'string' ? [task.id] : []);
+  try { writeFileAtomic(file(dir, SUBAGENTS), JSON.stringify({ ids }) + '\n'); } catch { /* advisory, never gates the hook */ }
 }
 
 /** Stamps when the held upgrade turn ended, which starts its hold. */
