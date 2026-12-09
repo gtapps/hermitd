@@ -68,6 +68,12 @@ const PLUGIN_ID_RE = new RegExp(`^${PLUGIN_ID}$`);
 const SIBLING_SKILL_RE = new RegExp(`^/${PLUGIN_ID}:[^\\s:]+$`);
 type Rename = { from: string; to: string };
 
+const SHIPPED_ENV_DEFAULTS: [key: string, value: string, note: string][] = [
+  ['MAX_THINKING_TOKENS', '10000', 'The shipped thinking-token cap was removed from the agent\'s settings. Current models choose their own thinking depth and `effort` controls reasoning cost. '
+    + 'An agent on an older model, such as Haiku 4.5 or Sonnet 4.5 through a cloud provider, can set MAX_THINKING_TOKENS again with /hermitd:hermit-settings env.'],
+  ['CLAUDE_AUTOCOMPACT_PCT_OVERRIDE', '65', 'The shipped auto-compact percentage was removed from the agent\'s settings, so the agent compacts at the window Claude Code tunes for its model. '
+    + 'To change that window, run /autocompact, or set CLAUDE_CODE_AUTO_COMPACT_WINDOW with /hermitd:hermit-settings env.'],
+];
 const migrations: Record<string, Migration> = {
   'timezone-check': noArgs(config => {
     const timezone = config.timezone;
@@ -187,21 +193,11 @@ const migrations: Record<string, Migration> = {
       config.routines = config.routines.filter((routine: Json) => routine?.id !== 'hermitd:heartbeat-restart');
     }
   }),
-  // Drop only the shipped default; an operator-set value stays.
-  'drop-default-thinking-cap': noArgs(config => {
-    if (config.env?.MAX_THINKING_TOKENS !== '10000') return;
-    delete config.env.MAX_THINKING_TOKENS;
-    return { removed: 'env.MAX_THINKING_TOKENS',
-      note: 'The shipped thinking-token cap was removed from the agent\'s settings. Current models choose their own thinking depth and `effort` controls reasoning cost. '
-        + 'An agent on an older model, such as Haiku 4.5 or Sonnet 4.5 through a cloud provider, can set MAX_THINKING_TOKENS again with /hermitd:hermit-settings env. Applies at the next restart.' };
-  }),
-  // Drop only the shipped default; an operator-set value stays.
-  'drop-default-autocompact-pct': noArgs(config => {
-    if (config.env?.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE !== '65') return;
-    delete config.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE;
-    return { removed: 'env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE',
-      note: 'The shipped auto-compact percentage was removed from the agent\'s settings, so the agent compacts at the window Claude Code tunes for its model. '
-        + 'To change that window, run /autocompact, or set CLAUDE_CODE_AUTO_COMPACT_WINDOW with /hermitd:hermit-settings env. Applies at the next restart.' };
+  // Drop only the shipped defaults, in one write so the update asks once; an operator-set value stays.
+  'drop-default-env': noArgs(config => {
+    const hit = SHIPPED_ENV_DEFAULTS.filter(([key, value]) => config.env?.[key] === value);
+    for (const [key] of hit) delete config.env[key];
+    if (hit.length) return { removed: hit.map(([key]) => `env.${key}`), note: [...hit.map(([, , note]) => note), 'Applies at the next restart.'].join(' ') };
   }),
 };
 

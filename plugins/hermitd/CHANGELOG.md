@@ -4,13 +4,14 @@
 
 ### Added
 
-- `task block --option "<label>"`, repeated once per choice, records a stall's question as an input decision that the requester's or admin's reply closes; `channel-send --notice --task <id>` sends a notice's client part to the chat the task came from
-- Asked how it works (what a setting does, how routines, tasks, channels or updates behave, what changed in a version), the agent looks the answer up in the docs installed with it through `/hermitd:about-hermitd` and names the page, in the operator's language. Turn the skill off with a `skillOverrides` entry to answer from your own runbook
+- `task block --option "<label>"`, repeated once per choice, records a stall's question as an input decision that the requester's or admin's reply closes, the admin's when `--waiting-on` is `admin`, `operator` or `maintainer` in any case, and names that decider in the result's `authority`; `channel-send --notice --task <id>` sends a notice's client part to the chat the task came from
+- Asked how it works (what a setting does, how routines, tasks, channels or updates behave, what changed in a version), the agent looks the answer up in the docs installed with it through `/hermitd:about-hermitd` and names the page, in the operator's language
 
 ### Changed
 
-- New agents no longer set `MAX_THINKING_TOKENS`, which current models ignore; `effort` controls reasoning cost
-- New agents no longer set `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, which on 1M-context models replaced Claude Code's per-model auto-compact window with the full 1M window; run `/autocompact` to change the window
+- `MAX_THINKING_TOKENS` is no longer set: new agents start without it, and upgrade step 2 removes the shipped `10000` from existing agents. Current models ignore it and `effort` controls reasoning cost; a `haiku` routine on a cloud provider whose alias still resolves to a fixed-budget model loses that thinking ceiling. Takes effect at the agent's next restart after the update
+- `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` is no longer set: new agents start without it, and upgrade step 2 removes the shipped `65` from existing agents. On 1M-context models it replaced Claude Code's per-model auto-compact window with the full 1M window; on 200K-window models native compaction now fires later, at Claude Code's own threshold instead of 65%. Run `/autocompact` to change the window. Takes effect at the agent's next restart after the update
+- Sessions started from a phone through Remote Control no longer get the agent's `config.env` keys or hook profile and run at the `standard` profile, so hooks gated on `strict`, such as the hermitd-dev push guard, are off in them
 - `/hermitd:hermit-settings` loads the steps for channels, routines, heartbeat, voice and its other multi-step settings only when that setting is asked for
 - `settings-edit describe <argument>` prints one setting's choices and current value
 - Morning, evening and daily briefs are composed in the agent's own session from `brief-digest`, without a subagent; the digest labels pending-decision rows, summary sources, the morning record's status and routine duty health. `skills/brief/reference.md` is gone, so a custom runner that pointed at it needs its own spec
@@ -25,7 +26,7 @@
 ### Fixed
 
 - A `config.env` key that is not a valid variable name is refused on write, reported by doctor, and skipped at start with a warning. Such a key could stop the agent from starting, and shell syntax in its name ran at every start
-- Agents that share a tmux server no longer inherit each other's `config.env` keys, installed setup token, hook profile or connector socket, and an agent on a sign-in ignores a setup token the tmux server holds. Values the agent is started with from a shell or `.env` still reach the tmux server as before. Sessions started from a phone through Remote Control no longer get the agent's `config.env` keys or hook profile and run at the default profile. A tmux server already running keeps what it captured until it restarts
+- Agents that share a tmux server no longer inherit each other's `config.env` keys, installed setup token, hook profile or connector socket, and an agent on a sign-in ignores a setup token the tmux server holds. Values the agent is started with from a shell or `.env` still reach the tmux server as before
 - A task still owned by a worker that has ended no longer holds off context compaction, context clears, cache keep-alive or watchdog restarts
 - A key removed from `config.env` is unset at the agent's next start, so a restarted tmux agent no longer keeps the old value from the tmux server's environment. Covers keys the agent has started with on this version.
 - Helpers started by `/hermitd:spawn-session` no longer load the agent's channel plugins, so a helper cannot take operator messages meant for the agent (seen on Slack). Helpers need the agent to have started once on this version.
@@ -37,19 +38,23 @@
 - Confirming a task whose result was posted without passing `--result-rev` refuses `result_rev_required` and returns the revision to pass, instead of reporting the result as stale; `stale_result` now means only that the revision does not match the record
 - `task close`, `cancel` and `dismiss` read the reason from stdin whether or not `--reason-stdin` is passed, so a piped reason is no longer discarded with `missing_reason_stdin`
 - The terminal and chat close commands in the task skill, `docs/task-records.md` and the settings gate's hint name `--result-rev`, which a record with a posted result requires
-- The nightly dream no longer adds a dated section, line or summary clause to a topic page each time a routine fires or an old session is re-checked with nothing new; it files only what changed, and folds repeated dated sections already on a page into its current state. The first dream after updating may report its fact check as flagged while it folds long pages; the changes stay, and `/hermitd:dream undo` reverts them
+- The nightly dream no longer adds a dated section, line or summary clause to a topic page each time a routine fires or an old session is re-checked with nothing new; it files only what changed, and folds repeated dated sections already on a page into its current state. Its fact check ignores dates, session ids and headings, so a fact whose provenance changed or that a fold merged is not reported as lost
 
 ### Upgrade Instructions
 
 1. Use the `settings_file` Step 1's preflight resolved. Run `bun <plugin_root>/scripts/apply-settings.ts <resolved-settings-file> deny ask-only` to merge the new `Edit(*.hermit/state/helper-settings.json)` ask entry. Unless it reports `{"status":"skipped","reason":"not_seeded"}`, or the same file's `permissions.deny` already holds `Bash(*> *.hermit/state/helper-settings.json*)` (that rule would refuse a call naming it, and its presence means the deny rules were added), run `bun <plugin_root>/scripts/apply-settings.ts <resolved-settings-file> deny-add 'Bash(*> *.hermit/state/helper-settings.json*)' 'Bash(*>.hermit/state/helper-settings.json*)'`, adding `'Edit(*.hermit/state/helper-settings.json)'` to that call when the same file's `permissions.deny` already holds `Edit(*.hermit/state/resident-system-prompt.md)` (Hardened). These operations are additive and idempotent; report added entries, the unseeded skip, or the already-present skip.
-2. [script] Removal of the default `MAX_THINKING_TOKENS` value `10000` from `config.env`; a value the operator changed stays. Pass the receipt's note, if any, to the operator.
-   run: settings-edit .hermit/config.json migrate drop-default-thinking-cap
-   verify: settings-edit .hermit/config.json migrate drop-default-thinking-cap
-3. [script] Removal of the default `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` value `65` from `config.env`; a value the operator changed stays. Pass the receipt's note, if any, to the operator.
-   run: settings-edit .hermit/config.json migrate drop-default-autocompact-pct
-   verify: settings-edit .hermit/config.json migrate drop-default-autocompact-pct
-4. If `.hermit/resident-prompt.md` is non-empty and still has the line that starts with `- Rate limits or stuck: log it in the Progress Log`, replace that line and the `- Auto-mode denial handling:` line after it with the shipped `- Stuck:`, `- Rate limits clear themselves:` and `- Auto-mode denial handling:` lines from `prompts/resident.md`. If the same file still has the `When you fold a settled preference into a skill` line containing `in Findings`, replace only that line with the shipped one. Preserve every other line and tell the operator what changed. Skip an empty, absent or already-updated file.
+2. [script] Removal of the default `MAX_THINKING_TOKENS` value `10000` and the default `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` value `65` from `config.env`; a value the operator changed stays. Pass the receipt's note, if any, to the operator.
+   run: settings-edit .hermit/config.json migrate drop-default-env
+   verify: settings-edit .hermit/config.json migrate drop-default-env
+3. If `.hermit/resident-prompt.md` is non-empty and still has the line that starts with `- Rate limits or stuck: log it in the Progress Log`, replace that line and the `- Auto-mode denial handling:` line after it with the shipped `- Stuck:`, `- Rate limits clear themselves:` and `- Auto-mode denial handling:` lines from `prompts/resident.md`. If the same file still has the `When you fold a settled preference into a skill` line containing `in Findings`, replace only that line with the shipped one. Preserve every other line and tell the operator what changed. If the file is non-empty and has neither that old line nor a `- Stuck:` line, leave it unchanged and show the operator the shipped `- Stuck:` and `- Rate limits clear themselves:` lines to merge into their prompt. Skip an empty, absent or already-updated file.
    touches: `.hermit/resident-prompt.md`
+4. If `.claude/agent-memory/hermitd-reflection-judge/` or `.claude/agent-memory/hermitd-proposal-triage/` exists, tell the operator that nothing reads it any more and that they can delete it. Change nothing.
+
+**Leftover check:** `skills/brief/reference.md` in the operator's own files, such as a custom brief runner or a copied brief skill. The file is gone: briefs are composed in the agent's session from `brief-digest`, so a runner that pointed at it needs its own spec.
+
+**Leftover check:** `Unreachable:` in custom worker agents or prompts. A worker ends its question with a `--- maintainer ---` line and one technical line instead, which the report script keeps out of the requester's message and records as waiting on the maintainer.
+
+**Operator action required:** on a host where agents share a tmux server, a server started before the update keeps the first agent's `config.env` keys and setup token readable by every agent on it. Stop every session on that server so it exits, then start the agents again.
 
 ## [1.4.55] - 2026-12-08
 

@@ -288,6 +288,21 @@ describe('dream finish and undo', () => {
     expect(fs.existsSync(path.join(f.out.run_dir, 'inputs'))).toBe(false);
     expect(fs.readFileSync(path.join(f.dir, 'state/dream-log.jsonl'), 'utf8').trim().split('\n')).toHaveLength(1);
   });
+  test('folding the fold-runs fixture and swapping provenance pass the fact check', () => {
+    const scaffold = fs.readFileSync(path.join(import.meta.dir, '../evals/dream/fold-runs/scaffold.sh'), 'utf8');
+    const page = scaffold.match(/cat > '\.hermit\/compiled\/topic-inbox-check\.md' <<'HERMIT_FIXTURE'\n([^]*?)HERMIT_FIXTURE/)![1];
+    const f = fixture(), file = path.join(f.dir, 'compiled/topic-inbox-check.md');
+    fs.writeFileSync(file, page);
+    f.lines('one.jsonl', [user('evidence'), agent('reply')]);
+    const out = f.run();
+    fs.writeFileSync(file, page.slice(0, page.indexOf('## Current state')).replace(/^summary: .*$/m, 'summary: Hourly inbox-check routine: schedule, usual outcome and pitfalls.')
+      + '## Current state\n- The inbox-check routine runs hourly and reads the `support/incoming` label. (session fixture-f, 2026-11-08)\n'
+      + '- A fire with nothing new reports 0 actionable and sends no message. (session fixture-e, 2026-11-05)\n'
+      + '- Pitfall: the mail API returned 429 because two checks overlapped; waiting 60 seconds and retrying once worked. (session fixture-e, 2026-11-05)\n');
+    fs.writeFileSync(path.join(out.run_dir, 'agents.jsonl'), [{ agent_id: 'a', agent_type: 'hermitd:dream-analyzer' },
+      { agent_id: 'o1', agent_type: 'hermitd:dream-organizer' }, { agent_id: 'o2', agent_type: 'hermitd:dream-organizer' }].map(r => JSON.stringify(r)).join('\n') + '\n');
+    expect(finishDream(f.dir, {})).toMatchObject({ status: 'complete', failures: [] });
+  });
   test('missing stop keeps the window and changes despite self-reported completion', () => {
     const f = prepare(); const start = f.readState().window_start;
     fs.appendFileSync(path.join(f.memory, 'fact.md'), 'Additional fact\n'); f.stops(0);

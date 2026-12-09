@@ -709,7 +709,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       } else if (verb === 'block') {
         const previous = decision ?? (record.decision ? decodeDecision(record.decision) : null);
         const previousGeneration = previous?.generation ?? 0;
-        // `--option` choices become an input decision. An exact admin token, an agent-requested
+        // `--option` choices become an input decision. An admin token in any case, an agent-requested
         // record or a record with no chat makes it the admin's, since only an admin decision is
         // asked and answered outside a record's own chat; any other wait is the requester's own question.
         const options = (flags.option as string[] | undefined)?.map(label => clean(label.trim()));
@@ -717,7 +717,9 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
           if ('decision' in flags || flags['result-stdin']) throw new Error('option_with_decision');
           if (options.length < 2 || options.some(label => !label) || new Set(options.map(label => label.toLowerCase())).size !== options.length) throw new Error('invalid_options');
         }
-        const admin = record.requester === 'agent' || record.conversation === null || ['admin', 'operator'].includes(flag(flags, 'waiting-on')?.trim() ?? '');
+        const waitingToken = flag(flags, 'waiting-on')?.trim().toLowerCase() ?? '';
+        const adminWait = ['admin', 'operator', 'maintainer'].includes(waitingToken);
+        const admin = record.requester === 'agent' || record.conversation === null || adminWait;
         const decisionFlag = options
           ? JSON.stringify({ purpose: 'input', authority: admin ? 'admin' : 'requester', generation: previousGeneration + 1, options })
           : flag(flags, 'decision');
@@ -743,10 +745,11 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
           digest = { id, listing: 'unconfirmed', result_rev: record.result_rev, waiting_on: record.waiting_on };
         } else {
           if (!flag(flags, 'status-line') || !flag(flags, 'next')) throw new Error('stall_needs_status_and_next');
-          record.waiting_on = required(flags, 'waiting-on');
+          // Stored lowercase so readers that match `maintainer` exactly agree with the decider above.
+          record.waiting_on = adminWait ? waitingToken : required(flags, 'waiting-on');
           record.stall_at = now; record.stall_status = required(flags, 'status-line'); record.stall_next = required(flags, 'next');
           append(record, 'Progress', actor, `${record.stall_status}; next: ${record.stall_next}`, now);
-          digest = { id, post_to: { conversation: record.conversation, requester: record.requester }, status_line: record.stall_status, next_step: record.stall_next };
+          digest = { id, post_to: { conversation: record.conversation, requester: record.requester }, status_line: record.stall_status, next_step: record.stall_next, ...(options ? { authority: admin ? 'admin' : 'requester' } : {}) };
         }
         if (record.kind === 'proposal') {
           record.approver = null;

@@ -1039,55 +1039,33 @@ describe('migrate drop-rearm-anchor', () => {
   });
 });
 
-describe('migrate drop-default-thinking-cap', () => {
-  const migrate = (file: string) => runScript('settings-edit.ts', { args: [file, 'migrate', 'drop-default-thinking-cap'] });
+describe('migrate drop-default-env', () => {
+  const migrate = (file: string) => runScript('settings-edit.ts', { args: [file, 'migrate', 'drop-default-env'] });
 
-  test('removes only the shipped value and keeps the rest of env', async () => {
+  test('removes both shipped values in one write and keeps the rest of env', async () => {
     const dir = freshDir();
-    const file = seedConfig(dir, validConfig({ env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '65', MAX_THINKING_TOKENS: '10000' } }));
+    const file = seedConfig(dir, validConfig({ env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '65', MAX_THINKING_TOKENS: '10000', CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES: '1' } }));
     const first = await migrate(file);
     expect(first.exitCode).toBe(0);
-    expect(first.stdout).toContain('env.MAX_THINKING_TOKENS');
-    expect(first.stdout).toContain('hermit-settings env');
-    expect(readConfig(file).env).toEqual({ CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '65' });
-    const bytes = fs.readFileSync(file, 'utf8');
-    expect((await migrate(file)).exitCode).toBe(0);
-    expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
-  });
-
-  test('keeps a value the operator changed', async () => {
-    const dir = freshDir();
-    const file = seedConfig(dir, validConfig({ env: { MAX_THINKING_TOKENS: '20000' } }));
-    const bytes = fs.readFileSync(file, 'utf8');
-    expect((await migrate(file)).exitCode).toBe(0);
-    expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
-    expect(auditRows(dir)).toEqual([]);
-  });
-});
-
-describe('migrate drop-default-autocompact-pct', () => {
-  const migrate = (file: string) => runScript('settings-edit.ts', { args: [file, 'migrate', 'drop-default-autocompact-pct'] });
-
-  test('removes only the shipped value and keeps the rest of env', async () => {
-    const dir = freshDir();
-    const file = seedConfig(dir, validConfig({ env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '65', CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES: '1' } }));
-    const first = await migrate(file);
-    expect(first.exitCode).toBe(0);
-    expect(first.stdout).toContain('env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE');
-    expect(first.stdout).toContain('/autocompact');
+    for (const text of ['env.MAX_THINKING_TOKENS', 'env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE', 'hermit-settings env', '/autocompact']) expect(first.stdout).toContain(text);
     expect(readConfig(file).env).toEqual({ CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES: '1' });
     const bytes = fs.readFileSync(file, 'utf8');
     expect((await migrate(file)).exitCode).toBe(0);
     expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
   });
 
-  test('keeps a value the operator changed', async () => {
+  test('keeps values the operator changed and drops only the default left', async () => {
     const dir = freshDir();
-    const file = seedConfig(dir, validConfig({ env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '80' } }));
-    const bytes = fs.readFileSync(file, 'utf8');
-    expect((await migrate(file)).exitCode).toBe(0);
-    expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
+    const changed = seedConfig(dir, validConfig({ env: { MAX_THINKING_TOKENS: '20000', CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '80' } }));
+    const bytes = fs.readFileSync(changed, 'utf8');
+    expect((await migrate(changed)).exitCode).toBe(0);
+    expect(fs.readFileSync(changed, 'utf8')).toBe(bytes);
     expect(auditRows(dir)).toEqual([]);
+    const mixed = seedConfig(freshDir(), validConfig({ env: { MAX_THINKING_TOKENS: '20000', CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '65' } }));
+    const out = await migrate(mixed);
+    expect(out.exitCode).toBe(0);
+    expect(out.stdout).not.toContain('env.MAX_THINKING_TOKENS');
+    expect(readConfig(mixed).env).toEqual({ MAX_THINKING_TOKENS: '20000' });
   });
 });
 

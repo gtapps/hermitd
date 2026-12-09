@@ -195,11 +195,16 @@ test('a block --option decision belongs to the admin only for an admin wait or a
   const f = fixture(); try {
     const authority = (requester: string, waitingOn: string) => {
       const { id } = mutateTask(f.dir, 'open', undefined, { requester, title: 'Task', done: 'Done', conversation: chat }, '') as { id: string };
-      mutateTask(f.dir, 'block', id, { 'waiting-on': waitingOn, 'status-line': 'Which?', next: 'Pick', option: ['a', 'b'] }, '');
-      return JSON.parse(f.read(id).decision!).authority;
+      const digest = mutateTask(f.dir, 'block', id, { 'waiting-on': waitingOn, 'status-line': 'Which?', next: 'Pick', option: ['a', 'b'] }, '') as { authority: string };
+      const recorded = JSON.parse(f.read(id).decision!).authority;
+      // The block result names the decider it recorded.
+      expect(digest.authority).toBe(recorded);
+      return recorded;
     };
     expect(authority('discord:requester', 'operator')).toBe('admin');
     expect(authority('discord:requester', 'admin')).toBe('admin');
+    expect(authority('discord:requester', 'maintainer')).toBe('admin');
+    expect(authority('discord:requester', 'Operator')).toBe('admin');
     expect(authority('agent', 'sam')).toBe('admin');
     expect(authority('discord:requester', 'discord:requester')).toBe('requester');
     expect(authority('discord:requester', 'the operator')).toBe('requester');
