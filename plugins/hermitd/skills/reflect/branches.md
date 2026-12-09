@@ -92,9 +92,9 @@ Reflect-generated inferences **never** use recurrence-skipping Evidence Sources 
 
 Before acting on any proposal candidate, validate its evidence. Collect **all** candidates first, including `routine_candidates` and `procedure_candidates` from the eval runner alongside think-hard candidates, and dedup by title-slug (verdicts are matched by title; duplicates would produce ambiguous routing). Then gate them in this order, each gate once per run:
 
-1. **Ledger gate** for ledger-graduated candidates (built in SKILL.md step 3b from a `graduate` entry, `skill-preference:*` placements on the ledger path included). They never reach the judge. A runner `settled-memory` candidate is not one of them, even when § `skill-preference:*` routing gave it an `Artifact: state/observations.jsonl` line: it is record-backed.
-2. **Triage** for every candidate still standing, ledger and record-backed together, in one batch (§ Proposal triage gate).
-3. **Judge** for the record-backed candidates triage returned `create` for, in a **single** `hermitd:reflection-judge` invocation. A single candidate is still passed as a batch of one. When triage leaves none, do not dispatch the judge.
+1. **Ledger gate** for ledger-graduated candidates (built in SKILL.md step 3b from a `graduate` entry, `skill-preference:*` placements on the ledger path included). They never reach the judge. A runner `settled-memory` candidate is not one of them, even when § `skill-preference:*` routing gave it an `Artifact: state/observations.jsonl` line: it goes to the judge.
+2. **Triage** for every candidate still standing, ledger-accepted and the rest together, in one batch (§ Proposal triage gate).
+3. **Judge** for every candidate triage returned `create` for that did not come through the ledger gate (record, artifact, anomaly and `settled-memory` candidates alike), in a **single** `hermitd:reflection-judge` invocation. A single candidate is still passed as a batch of one. When triage leaves none, do not dispatch the judge.
 4. **`/hermitd:proposal-create`** for each candidate that cleared its gates, with its triage line as `Triage-Verdict:`.
 
 **Ledger gate.** For each ledger-graduated candidate, run `proposal-gate` (Commands) with arguments `--gate ledger --caller reflect` and the following stdin payload, the pattern copied verbatim from the `graduate` entry:
@@ -102,7 +102,7 @@ Before acting on any proposal candidate, validate its evidence. Collect **all** 
 Title: <title>
 Pattern: <pattern>
 ```
-It accepts a pattern that still graduates and suppresses one that does not with `no-evidence`; route the result like a judge verdict below.
+It accepts a pattern that still graduates and suppresses one that does not with `no-evidence`. An `accept` goes on to triage (step 2); route `suppress` and `gate_failed` like a judge verdict below.
 
 Pass the judge its candidates as a sequence of blocks separated by a blank line:
 ```
@@ -163,7 +163,7 @@ Verdict: <that candidate's line 1, verbatim>
 ```
 - `create`: continue per § Evidence Validation
 - `duplicate`: link to the existing proposal `id` in open record notes instead, do not create
-- `suppress`: drop silently
+- `suppress`: drop silently, except a `weak-recurrence` candidate with `Sessions: none`: note it in open record notes for future revisit, as for the judge's `no-sessions`
 - `gate_failed`: see § Gate failure handling, for that candidate only; the rest of the batch proceeds on its own verdicts.
 
 ### Outcomes
