@@ -524,9 +524,14 @@ async function sendTaskNotice(hermitDir: string, id: string, notice: OperatorNot
   const decision = pendingDecision(task);
   const adminDecides = decision ? decision.authority === 'admin' : waitsOnAdmin(task);
   const toAdmin = adminDecides && !!task.conversation && !!notice.client && !notice.maintainer;
-  const result = toAdmin
+  let result = toAdmin
     ? await deliverOperatorNotice(hermitDir, { ...notice, client: undefined, relay: false, maintainer: { text: notice.client!, fallback: 'primary' } })
     : await deliverOperatorNotice(hermitDir, notice, task.conversation);
+  // A home chat with no send path is the caller's to relay to, as for any client leg.
+  if (toAdmin && notice.relay && result.maintainer?.route === 'client' && result.maintainer.error === 'no_send_path') {
+    const home = resolveOutboundChannel(readSettledConfig(hermitDir).channels);
+    if (home) result = { client: { ok: false, error: 'no_send_path' }, relay: { channel: home.id, chat_id: String(home.chat_id) } };
+  }
   const landed = toAdmin
     ? result.maintainer?.delivered && result.maintainer.route !== 'findings'
     : result.client?.ok && !result.relay && (decision?.authority === 'admin') === !task.conversation;

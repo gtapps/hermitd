@@ -23,10 +23,13 @@ const MAINTAINER_ATTEMPT = /^[^\p{L}\p{N}\r\n]*maintainer[^\p{L}\p{N}\r\n]*\r?$/
 // to the next one, in either order. A second delimiter of a kind stays in its section's text.
 function splitSections(text: string, question: boolean): { body: string; procedure: string; maintainer: string | null } {
   const found = new Map<string, RegExpMatchArray>();
-  for (const match of text.matchAll(SECTION_DELIMITER)) if (!found.has(match[1])) found.set(match[1], match);
-  const exact = found.get('maintainer')?.index;
+  const exact = new Set<number>();
+  for (const match of text.matchAll(SECTION_DELIMITER)) {
+    if (match[1] === 'maintainer') exact.add(match.index!);
+    if (!found.has(match[1])) found.set(match[1], match);
+  }
   // A misspelled delimiter would send the technical line to the requester, or into the procedure.
-  if (question && [...text.matchAll(MAINTAINER_ATTEMPT)].some(match => match.index !== exact)) throw new Error('maintainer_delimiter_malformed');
+  if (question && [...text.matchAll(MAINTAINER_ATTEMPT)].some(match => !exact.has(match.index!))) throw new Error('maintainer_delimiter_malformed');
   const starts = [...found.values()].sort((a, b) => a.index! - b.index!);
   const section = (name: string) => {
     const at = starts.findIndex(match => match[1] === name);

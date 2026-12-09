@@ -757,7 +757,8 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
           if (options.length < 2 || options.some(label => !label) || new Set(options.map(label => label.toLowerCase())).size !== options.length) throw new Error('invalid_options');
         }
         const waiting = waitingOnFlag(record, flags);
-        if (options && waiting !== undefined && !['requester', 'admin', 'maintainer', 'chat'].includes(waiting)) throw new Error('invalid_waiting_on:requester|admin|maintainer|chat (who picks between the options)');
+        if (options && waiting === undefined) throw new Error('missing_waiting_on');
+        if (options && !['requester', 'admin', 'maintainer', 'chat'].includes(waiting!)) throw new Error('invalid_waiting_on:requester|admin|maintainer|chat (who picks between the options)');
         const authority = record.conversation === null || waiting === 'admin' || waiting === 'maintainer' ? 'admin' : waiting as 'requester' | 'chat';
         const decisionFlag = options
           ? JSON.stringify({ purpose: 'input', authority, generation: previousGeneration + 1, options })
@@ -779,7 +780,8 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
         if (flags['result-stdin']) {
           if (!line) throw new Error('empty');
           record.result = input; record.result_rev++; record.result_at = now;
-          record.waiting_on = waiting ?? waitingType(record, record.approver ?? 'requester');
+          // A named approver is free text: a member key waits on that member, anything else on the admin.
+          record.waiting_on = waiting ?? waitingType(record, record.approver === null ? 'requester' : parseWaitingType(record.approver) ?? 'admin');
           append(record, 'Outcome', actor, line, now);
           digest = { id, listing: 'unconfirmed', result_rev: record.result_rev, waiting_on: record.waiting_on };
         } else {

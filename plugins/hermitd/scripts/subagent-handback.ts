@@ -1,4 +1,4 @@
-// subagent-handback.ts — SubagentStop hook
+// subagent-handback.ts: SubagentStop hook
 //
 // A task worker hands its record back when it reports a result or a question. One that ends
 // without either (it failed, was stopped, or wrote only notes) still owns the record, and a

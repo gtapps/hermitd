@@ -26,6 +26,17 @@ test('a stall takes a wait type and a label, and refuses a name with the types i
   } finally { f.cleanup(); }
 });
 
+test('a result waits on a member approver, the admin for any other approver, and options need a wait', async () => {
+  const f = taskFixture(); try {
+    for (const [approver, waits] of [['discord:u2', 'discord:u2'], ['operator', 'admin']]) {
+      const { id } = await f.open(['--approver', approver]);
+      expect(await f.ok('block', [id, '--result-stdin'], 'Ready')).toMatchObject({ waiting_on: waits });
+    }
+    const { id } = await f.open(['--conversation', 'discord:team']);
+    expect(JSON.parse((await f.run('block', [id, '--status-line', 'Which?', '--next', 'Pick', '--option', 'a', '--option', 'b'])).stdout)).toEqual({ error: 'missing_waiting_on' });
+  } finally { f.cleanup(); }
+});
+
 test('migrate-waiting types every free-text wait once and keeps the text as its label', async () => {
   const f = taskFixture(); try {
     const ids: string[] = [];
