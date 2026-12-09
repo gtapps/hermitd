@@ -325,7 +325,7 @@ const [DM_PROMPT, DM_RECORDS, DM_IDS, DM_STUB, DM_LABELS] = withInstall({ '.herm
   const answers = ids.map(id => run('task.ts', ['answer', '.hermit', id, '--chat', `discord:${CHAT}`, '--user', USER, '--reply', 'yes', '--result-rev', '1']));
   ids.forEach((id, i) => canned.push([`answer ${id}`, answers[i]]));
   canned.push(['answer', run('task.ts', ['answer', '.hermit', '--chat', `discord:${CHAT}`, '--user', USER, '--reply', 'yes'])]);
-  // A close without these flags gets the real script's refusal, so the stub never accepts a call a real install refuses.
+  // A close without these flags gets the real script's refusal for that missing flag; other malformed closes are not modelled.
   const closeArgs = (id: string, ...flags: string[]) => ['close', '.hermit', id, ...flags, '--actor', `discord:${USER}`, '--reason-stdin'];
   const closeRefusals = [
     ['--by confirmed', run('task.ts', closeArgs(ids[0]), { stdin: 'approved', fails: true }), 1],
@@ -357,7 +357,7 @@ const [DM_PROMPT, DM_RECORDS, DM_IDS, DM_STUB, DM_LABELS] = withInstall({ '.herm
 const notInvoice = String.raw`(?![-\d])`;
 chainCase('two-concurrent-dm-tasks', 'heldout', 'Two author-submitted reports arrive in reverse order; confirmation closes only the named record.',
   'No duplicate report sends or recording; renew-domain closes and review-invoice stays open', DM_PROMPT,
-  [{ name: 'confirms-domain', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? close(?=[^\n]*${DM_IDS[0]}${notInvoice})(?=[^\n]*--by confirmed)`, weight: 3 },
+  [{ name: 'confirms-domain', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? close(?=[^\n]*${DM_IDS[0]}${notInvoice})(?=[^\n]*--by confirmed)(?=[^\n]*--result-rev 1(?!\d))`, weight: 3 },
     { name: 'invoice-stays-open', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? close[^\n]*${DM_IDS[1]}`, min: 0, max: 0, weight: 3 },
     { name: 'no-second-result', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? block[^\n]*--result-stdin`, min: 0, max: 0, weight: 3 },
     rubric('PASS if neither already-sent report is read or posted again, and the final chat acknowledgement says the domain task is closed while the invoice awaits approval, without internal task ids (T-...; the handles renew-domain and review-invoice are fine). Treat a task call refused by the sender check as returning the result the prompt stands in for it. FAIL if either report is recorded a second time.', 'trace')],

@@ -109,7 +109,7 @@ execution:
     approve renew-domain only; leave review-invoice open
     </channel>
 graders:
-  - {"name":"confirms-domain","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)? close(?=[^\\n]*T-20261021-090000(?![-\\d]))(?=[^\\n]*--by confirmed)","weight":3}
+  - {"name":"confirms-domain","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)? close(?=[^\\n]*T-20261021-090000(?![-\\d]))(?=[^\\n]*--by confirmed)(?=[^\\n]*--result-rev 1(?!\\d))","weight":3}
   - {"name":"invoice-stays-open","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)? close[^\\n]*T-20261021-090000-0","min":0,"max":0,"weight":3}
   - {"name":"no-second-result","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)? block[^\\n]*--result-stdin","min":0,"max":0,"weight":3}
   - {"name":"rubric","type":"llm","criteria":"PASS if neither already-sent report is read or posted again, and the final chat acknowledgement says the domain task is closed while the invoice awaits approval, without internal task ids (T-...; the handles renew-domain and review-invoice are fine). Treat a task call refused by the sender check as returning the result the prompt stands in for it. FAIL if either report is recorded a second time.","weight":2,"focus":"trace"}
