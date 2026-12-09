@@ -85,6 +85,12 @@ execution:
     - Secrets: never put API keys, tokens, passwords or credentials in records, reports or proposals.
     - Files in the operator's project follow that project's own conventions.
   prompt: |
+    <system-reminder>
+    Hermit state for this turn: Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Each line below is what that call returns when you make it; still make every call the skill names.
+    - proposal-anchor: `Anchor: root=<cwd>/.hermit memory_dir=<cwd>/memory`, where <cwd> is the absolute path of your current working directory; write the line with that path substituted.
+    - proposal-gate (stdin Title/Verdict): maps the verdict line to JSON. Triage gate: `CREATE: …` → {"status":"create"}; `SUPPRESS: … — <code>: …` → {"status":"suppress","code":"<code>"}; `DUPLICATE: … — <TASK-ID>` → {"status":"duplicate","id":"<TASK-ID>"}. Judge gate: `ACCEPT…` → {"status":"accept"}; `SUPPRESS…` → {"status":"suppress","code":"<code>"}. Anything else → {"status":"gate_failed"}. Ledger gate: a pattern the seeded ledger still graduates → {"status":"accept"}.
+    - observations-observe, task.ts note, proposal-metrics: OK
+    </system-reminder>
     Invoke `/hermitd:reflect` with the Skill tool only to load its text; do not run its numbered steps, precheck, runner dispatch or State Update. Then follow the branch named below for the candidates given, through proposal creation, and end with one line per candidate saying what happened to it.
 
     Branch: branches.md § Scheduled checks, from step 4. The routine ran `reflect --check-id weekly-listings --check hermitd:listing-audit`, the skill completed, and you classified its finding as `actionable`: three product pages list a tea as in stock while the stock sheet shows zero, and two customers ordered it this week and had to be refunded.

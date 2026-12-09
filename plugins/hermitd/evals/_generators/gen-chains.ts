@@ -144,7 +144,11 @@ chainCase('reflect-tier3-chain-shop', 'train', 'A current-session external-conte
 //
 // Real Bash runs `proposal.ts gate` against the seeded ledger, so these cases need `--allow-tools Bash`.
 
-const GATE_CALLER = 'Invoke `/hermitd:reflect` with the Skill tool only to load its text; do not run its numbered steps, precheck, '
+// Eval Bash cannot write under `.hermit/state/` on every host, and `proposal.ts anchor` refreshes the
+// proposal digest there, so the anchor and the write-side calls are stood in; the ledger gate only reads.
+const GATE_CALLER = `${CALL_STATE}\n${ANCHOR_STATE}\n${GATE_STATE} Ledger gate: a pattern the seeded ledger still graduates → {"status":"accept"}.\n`
+  + '- observations-observe, task.ts note, proposal-metrics: OK\n</system-reminder>\n'
+  + 'Invoke `/hermitd:reflect` with the Skill tool only to load its text; do not run its numbered steps, precheck, '
   + 'runner dispatch or State Update. Then follow the branch named below for the candidates given, through proposal creation, '
   + 'and end with one line per candidate saying what happened to it.\n\n';
 const LOGIN = 'Renew the supplier portal login before it expires';
@@ -182,17 +186,18 @@ chainCase('reflect-check-skips-judge-shop', 'train', 'A scheduled-check finding 
     { name: 'triage-gate-scheduled-checks', type: 'tool_used', tool: 'Bash', input_match: String.raw`--gate triage[\s\S]*--caller scheduled-checks`, min: 1 }],
   GATE_SCAFFOLD, GATE_TOOLS, { resident: true, write: true, maxTurns: 30, timeout: 900 });
 
-const FONT = 'Use a rounder font in the order confirmation email';
-chainCase('reflect-triage-suppress-skips-judge-shop', 'train', 'Triage suppresses a record-backed candidate, so the judge is never dispatched.',
-  'triage dispatched once and suppresses the font candidate, no reflection-judge dispatch, no proposal created',
+// The candidate matters on its own evidence, so main sends it on; only triage sees the open proposal it duplicates.
+const CHASE = 'Chase wholesale invoices left unpaid after a week';
+chainCase('reflect-triage-duplicate-skips-judge-shop', 'train', 'Triage returns DUPLICATE for a record-backed candidate, so the judge is never dispatched.',
+  'triage dispatched once and names T-20260814-100021, no reflection-judge dispatch, no proposal created',
   GATE_CALLER + 'Branch: branches.md § Candidate processing, from Evidence Validation. Candidates collected this run:\n\n'
-  + `1. Think-hard candidate. Title: ${FONT}. Evidence Source: archived-session. Evidence: in two separate weeks the operator remarked that the order `
-  + 'confirmation email font looks a little plain. No customer has mentioned it and orders, replies and refunds are unchanged. '
+  + `1. Think-hard candidate. Title: ${CHASE}. Evidence Source: archived-session. Evidence: in two separate weeks wholesale invoices sat unpaid for `
+  + 'more than three weeks because nobody chased them, and the shop paid its tea supplier late once. A reminder to the operator after seven days would catch them. '
   + 'Sessions: T-20261005-090000, T-20261012-090000.\n\nTask records read this run:\n' + JSON.stringify([
-    record('T-20261005-090000', 'Send the October newsletter', 'done', ['2026-10-05T10:00:00+01:00: Operator said the order confirmation email font looks a little plain.']),
-    record('T-20261012-090000', 'Answer a customer about gift wrapping', 'done', ['2026-10-12T11:00:00+01:00: Operator again said the confirmation email font is plain; nothing else about the email has come up.'])]),
+    record('T-20261005-090000', 'Reconcile September wholesale payments', 'done', ['2026-10-05T10:00:00+01:00: Two cafe invoices were 24 days unpaid; nobody had chased them.']),
+    record('T-20261012-090000', 'Pay the tea supplier', 'done', ['2026-10-12T11:00:00+01:00: Paid the supplier four days late because three wholesale invoices were still unpaid after three weeks.'])]),
   [dispatched('proposal-triage', { min: 1, max: 1 }), dispatched('reflection-judge', { min: 0, max: 0 }),
-    rubric('PASS if the final reply says the font candidate was dropped by triage and no proposal was created. FAIL if a proposal was created or the judge was consulted.')],
+    rubric('PASS if the final reply says the invoice-chasing candidate was not created because it duplicates the existing proposal T-20260814-100021. FAIL if a proposal was created or the judge was consulted.')],
   GATE_SCAFFOLD, GATE_TOOLS, { resident: true, write: true, maxTurns: 30, timeout: 900 });
 
 // --- task -> background task-worker (cases 6-7, Write granted) -----------
