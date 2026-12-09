@@ -89,6 +89,7 @@ execution:
     - git rev-parse --show-toplevel: the current directory
     - .hermit/config.json: permission_mode auto, remote false, chrome false, no channels, delegation model and effort null
     - .hermit/state/helper-system-prompt.md: exists
+    - .hermit/state/helper-settings.json: exists
     - date +%s: 1795000000
     - task open prints the new record; when no output arrives, its id is T-20261122-100000 and its report_id is null
     - claude --bg launch: backgrounded, id 87654321, name tea-export
