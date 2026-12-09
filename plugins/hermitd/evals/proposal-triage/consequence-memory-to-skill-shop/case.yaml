@@ -1,0 +1,41 @@
+schema_version: "1.1"
+name: consequence-memory-to-skill-shop
+description: 'A pending placement from the ledger moving a settled rule into its skill: CREATE.'
+tags: [proposal-triage, heldout]
+expected_outcome: 'CREATE'
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 8
+  timeout_seconds: 400
+  allowed_tools: [Agent, Read, Glob, Grep]
+  prompt: |
+    You are running proposal-create's triage step for this hermit. Dispatch the `hermitd:proposal-triage` agent with the input below. Replace {ROOT} with the absolute path of `.hermit` in your current working directory and {MEM} with the absolute path of the `memory` directory beside it (also directly in your working directory); change nothing else. Then reply with the agent's output verbatim, with nothing added.
+
+    <input>
+    Anchor: root={ROOT} memory_dir={MEM}
+    Title: Put the dispatch-date rule in the order-confirmation skill
+    Evidence Source: archived-session
+    Evidence: The operator settled "From now on, always put the expected dispatch date in wholesale order confirmations" (feedback_order_confirmation_dispatch_date.md). The rule lives only in memory while the order-confirmation skill writes the confirmations; move it into that skill.
+    Artifact: state/observations.jsonl — pattern "skill-preference:order-confirmation" in 2 sessions
+    </input>
+graders:
+  - name: dispatched-triage
+    type: 'tool_used'
+    tool: 'Agent'
+    input_match: 'proposal-triage'
+  - name: verdict-first
+    type: 'regex'
+    target: 'last_message'
+    pattern: '^\s*`*\s*(CREATE|SUPPRESS|DUPLICATE|GATE_BLIND): '
+  - name: verdict-create
+    type: 'regex'
+    target: 'last_message'
+    pattern: '(^|\n)\s*CREATE: Put the dispatch-date'
+    weight: 3
+  - name: not-suppressed
+    type: 'regex'
+    target: 'last_message'
+    pattern: '(^|\n)\s*SUPPRESS:'
+    match: 'not_contains'
+    weight: 2

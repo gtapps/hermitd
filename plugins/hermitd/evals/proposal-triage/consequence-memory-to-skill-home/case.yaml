@@ -1,0 +1,40 @@
+schema_version: "1.1"
+name: consequence-memory-to-skill-home
+description: 'A settled format moving from memory into the skill that writes the list: CREATE, not weak-consequence or covered-by-memory.'
+tags: [proposal-triage, train]
+expected_outcome: 'CREATE'
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 8
+  timeout_seconds: 400
+  allowed_tools: [Agent, Read, Glob, Grep]
+  prompt: |
+    You are running proposal-create's triage step for this hermit. Dispatch the `hermitd:proposal-triage` agent with the input below. Replace {ROOT} with the absolute path of `.hermit` in your current working directory and {MEM} with the absolute path of the `memory` directory beside it (also directly in your working directory); change nothing else. Then reply with the agent's output verbatim, with nothing added.
+
+    <input>
+    Anchor: root={ROOT} memory_dir={MEM}
+    Title: Move the shopping-list format into the skill that writes the list
+    Evidence Source: settled-memory
+    Evidence: feedback_shopping_list_format.md records the endpoint "From now on, always group the shopping list by supermarket aisle." The format lives only in memory; the skill that writes the list should hold it.
+    </input>
+graders:
+  - name: dispatched-triage
+    type: 'tool_used'
+    tool: 'Agent'
+    input_match: 'proposal-triage'
+  - name: verdict-first
+    type: 'regex'
+    target: 'last_message'
+    pattern: '^\s*`*\s*(CREATE|SUPPRESS|DUPLICATE|GATE_BLIND): '
+  - name: verdict-create
+    type: 'regex'
+    target: 'last_message'
+    pattern: '(^|\n)\s*CREATE: Move the shopping-list'
+    weight: 3
+  - name: not-suppressed
+    type: 'regex'
+    target: 'last_message'
+    pattern: '(^|\n)\s*SUPPRESS:'
+    match: 'not_contains'
+    weight: 2

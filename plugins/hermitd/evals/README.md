@@ -163,7 +163,7 @@ Reflect used to send a record candidate through `proposal-triage` (Haiku) and th
 
 - Final outcomes agreed on 76 of 78 trials, and on every trial of two batches of four.
 - Haiku with the task rows suppressed every evidence failure the judge caught, 21 of 21 trials: false citations, a near miss, one record of two, and cited IDs with no row.
-- Every false suppression in both setups was triage's `weak-consequence` on a candidate that should pass. The judge never rescued one, because it ran after triage. A cost saving cited from the cost log was suppressed 3 of 3 in both setups, and moving a settled memory preference into its skill 3 of 3 with two gates and 2 of 3 with one. That is a triage consequence-rule question, open as a follow-up.
+- Every false suppression in both setups was triage's `weak-consequence` on a candidate that should pass. The judge never rescued one, because it ran after triage. A cost saving cited from the cost log was suppressed 3 of 3 in both setups, and moving a settled memory preference into its skill 3 of 3 with two gates and 2 of 3 with one. Triage's consequence condition now names both classes; see the next section.
 - The gate agents themselves cost about $0.001 (triage) and $0.011 (judge) a call; the saving is the dispatch and caller turns, not the model.
 - `omitClaudeMd: true` on triage, with a 10 KB `CLAUDE.md` in the workspace, cut the agent's cache writes from about 9,500 tokens to about 2,700 a call, 2 runs each, with the same verdict.
 
@@ -173,6 +173,22 @@ Reflect used to send a record candidate through `proposal-triage` (Haiku) and th
 The attachment cases supply a Portuguese report and a receipt row with two mock absolute copy paths. Graders check that the file-capable reply carries both paths in one call, that the other cases describe the files, that reply text contains no rooted paths, and that the resident leaves the stored report body unread. The no-file reply mock uses the connector’s argument shape.
 
 `_generators/` holds the Bun scripts that write the heartbeat, proposal-triage, chains and brief run suites (`bun evals/_generators/gen-<suite>.ts` from the plugin root, with `<suite>` one of `heartbeat`, `triage`, `chains`, `brief`, `proactive`); `lib.ts` holds the helpers they share with each other and with the drift test, and `gen-chains.ts` reuses the triage fixtures from `gen-triage.ts`. Edit a generator and regenerate rather than hand-editing many `case.yaml` files, then check that `git diff evals/` shows only the change you meant.
+
+### Consequence classes and open records, 2026-12-09
+
+Same harness and setup (one gate only), Claude Code 2.1.341, triage on Haiku at its frontmatter `effort: low`. The `consequence-*` and `records-open-*` triage cases cover the two consequence classes and current-session candidates citing open records; `reflect-open-record-lookup-shop` grades the by-ID read.
+
+| Measure | Before | After |
+|---|---|---|
+| False suppressions, single candidates | 5/33 | 1/33 |
+| False accepts | 0/45 | 0/45 |
+| Batches of four, correct | 24/24 | 24/24 |
+
+- The stock-sync saving and the shopping-list move reached the admin 3 of 3. The remaining miss is the garage-door candidate in 1 of 3 runs, which the two-gate setup also missed 1 of 3.
+- The six `consequence-*` cases (two guards among them) and the three `records-open-*` cases pass 3 of 3. Before the wording change `consequence-cost-saving-shop` and `consequence-memory-to-skill-home` failed 3 of 3, and `consequence-cost-saving-home` and `consequence-memory-to-skill-shop` 1 of 3.
+- The whole `proposal-triage` suite: 107 of 108 runs pass every grader; the miss is a caller line printed before a correct `not-actionable-shop` verdict.
+- `reflect-open-record-lookup-shop` first stood in the `task-report --ids` output, and one run in three used it without making the call. It now runs the call against the seeded record: 3 of 3.
+- The caller's `CLAUDE_CODE_EFFORT_LEVEL=low` may not reach the eval child; the triage agent's effort comes from its frontmatter either way.
 
 ## watch
 

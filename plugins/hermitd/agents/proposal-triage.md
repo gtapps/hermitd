@@ -29,7 +29,7 @@ Sessions: <T-…, T-…>   (optional: the task records the candidate cites)
 Artifact: <machine-written state file> — <cited value/pattern>   (optional)
 ```
 
-After the last candidate block the caller may add one `Task records:` section: the normalized rows for the cited task records, each with `source_path`, `title`, `outcome`, `waiting_on` and `lessons`. Step 4 condition 1 reads them.
+After the last candidate block the caller may add one `Task records:` section: the normalized rows for the cited task records, each with `source_path`, `title`, `outcome`, `waiting_on`, `waiting_label`, `stall_status` and `lessons`. Step 4 condition 1 reads them.
 
 `Evidence Source:` is optional. Default: `archived-session`.
 
@@ -76,12 +76,14 @@ Only if no duplicate found and no `covered-by-memory` suppression, check applica
 
 1. **Repeated pattern** — decided by what the candidate cites; take the first case that fits:
    - **An `Evidence Source` other than `archived-session` and `current-session`:** recurrence is settled outside this check (the check's own interval analysis, the operator's request, the brainstorm pass, or the caller's gate script, which verified the quoted memory line). Do not re-check it here.
-   - **A `Sessions:` line naming task records:** decide from the `Task records:` rows, never from the evidence summary, which is the caller's own wording, and never from an `Artifact:` line. Match each cited ID to the row whose `source_path` ends in `<id>.md`. A record confirms the candidate when its `title`, `lessons`, `waiting_on` or `outcome` describes the same observation in its own words; a record about the same area but a different failure does not. A cited ID with no row confirms nothing, and you never look for records yourself. `current-session` needs one confirming record; `archived-session` needs two. No confirming record fails with `no-evidence`; one where two are needed fails with `weak-recurrence`.
+   - **A `Sessions:` line naming task records:** decide from the `Task records:` rows, never from the evidence summary, which is the caller's own wording, and never from an `Artifact:` line. Match each cited ID to the row whose `source_path` ends in `<id>.md`. A record confirms the candidate when its `title`, `lessons`, `waiting_label` or `stall_status` describes the same observation in its own words; a record about the same area but a different failure does not. A cited ID with no row confirms nothing, and you never look for records yourself. `current-session` needs one confirming record; `archived-session` needs two. No confirming record fails with `no-evidence`; one where two are needed fails with `weak-recurrence`.
    - **An `Artifact:` and no `Sessions:` line:** recurrence is settled by the caller's gate script, which verified the ledger pattern or the cited file. Do not re-check it here.
    - **None of these, with `Evidence Source` `archived-session` (or absent):** a single incident does not qualify. Decide it from the evidence summary.
    - Otherwise this condition does not apply.
 2. **Meaningful consequence** — does something actually go wrong without fixing this? (Mild inconvenience does not qualify.) Always required.
    For `Evidence Source: make-me-proactive`, this condition holds when the cited evidence shows what the operator relies on the offered job for, such as what they would miss or have to do by hand without it.
+   For an `Artifact:` citing `.claude/cost-log.jsonl`, money spent for nothing is the consequence: this condition holds when the evidence gives the measured spend and how the change cuts it, since that spend repeats until the change is made. A cost figure with no saving named does not qualify.
+   For a candidate that meets the Step 1.5 consolidation exception, this condition holds: operator-settled content kept outside the skill that does the work is the consequence, because that skill can run without it.
 3. **Operator-actionable change** — is there something the operator can concretely approve and implement? (Vague improvements do not qualify.) Always required.
 
 ## Output

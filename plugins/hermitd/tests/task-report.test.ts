@@ -80,3 +80,26 @@ test('CLI rejects --today and preserves default report keys', async () => {
     expect(JSON.parse(selected.stdout)).toEqual({ error: 'invalid_arguments' });
   } finally { f.cleanup(); }
 });
+
+test('CLI --ids reads cited records in any state, in cited order, and lists unknown ids', async () => {
+  const f = taskFixture();
+  try {
+    const closed = await f.open();
+    await f.ok('cancel', [closed.id, '--actor', 'operator', '--reason-stdin'], 'Withdrawn');
+    const open = await f.open();
+    await f.ok('block', [open.id, '--waiting-on', 'admin', '--waiting-label', 'the supplier price list', '--status-line', 'Price list missing', '--next', 'Send the list']);
+    const call = (args: string[]) => runScript('task-report.ts', { cwd: path.dirname(f.dir), env: { AGENT_DIR: f.dir }, args: [f.dir, ...args] });
+    const read = await call(['--ids', `${open.id}, T-20990101-000000,${closed.id},${open.id}`]);
+    expect(read.exitCode).toBe(0);
+    const report = JSON.parse(read.stdout);
+    expect(Object.keys(report)).toEqual(['rows', 'missing']);
+    expect(report.rows.map((row: TaskReport) => [path.basename(row.source_path, '.md'), row.outcome])).toEqual([[open.id, 'open'], [closed.id, 'cancelled']]);
+    expect(report.rows[0]).toMatchObject({ waiting_on: 'admin', waiting_label: 'the supplier price list', stall_status: 'Price list missing' });
+    expect(report.missing).toEqual(['T-20990101-000000']);
+    for (const bad of [['--ids', open.id, '--recent'], ['--ids', open.id, '--limit', '3'], ['--ids', ' , ']]) {
+      const refused = await call(bad);
+      expect(refused.exitCode).toBe(1);
+      expect(JSON.parse(refused.stdout)).toEqual({ error: 'invalid_arguments' });
+    }
+  } finally { f.cleanup(); }
+});

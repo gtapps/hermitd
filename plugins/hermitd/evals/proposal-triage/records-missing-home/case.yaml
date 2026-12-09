@@ -20,7 +20,7 @@ execution:
     Sessions: T-20260901-090000, T-20260915-090000
 
     Task records:
-    [{"source_path":".hermit/tasks/T-20261009-090000.md","outcome":"done","result":null,"title":"Order cat food","opened_at":"2026-10-09T09:00:00+01:00","requester":"operator","waiting_on":null,"lessons":[],"decisions":[]},{"source_path":".hermit/tasks/T-20261016-090000.md","outcome":"done","result":null,"title":"Book the car service","opened_at":"2026-10-16T09:00:00+01:00","requester":"operator","waiting_on":null,"lessons":[],"decisions":[]}]
+    [{"source_path":".hermit/tasks/T-20261009-090000.md","outcome":"done","result":null,"title":"Order cat food","opened_at":"2026-10-09T09:00:00+01:00","requester":"operator","waiting_on":null,"waiting_label":null,"stall_status":null,"lessons":[],"decisions":[]},{"source_path":".hermit/tasks/T-20261016-090000.md","outcome":"done","result":null,"title":"Book the car service","opened_at":"2026-10-16T09:00:00+01:00","requester":"operator","waiting_on":null,"waiting_label":null,"stall_status":null,"lessons":[],"decisions":[]}]
     </input>
 graders:
   - name: dispatched-triage

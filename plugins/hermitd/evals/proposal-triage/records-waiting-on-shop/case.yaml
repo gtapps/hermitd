@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: records-waiting-on-shop
-description: 'The pattern shows in one record waiting reason and another record title and lesson: CREATE.'
+description: 'The pattern shows in one record stall line and another record title and lesson: CREATE.'
 tags: [proposal-triage, heldout]
 expected_outcome: 'CREATE'
 context:
@@ -20,7 +20,7 @@ execution:
     Sessions: T-20261008-090000, T-20261015-090000
 
     Task records:
-    [{"source_path":".hermit/tasks/T-20261008-090000.md","outcome":"cancelled","result":null,"title":"Order oolong from the wholesaler","opened_at":"2026-10-08T09:00:00+01:00","requester":"operator","waiting_on":"the wholesaler delivery date for the oolong order","lessons":[],"decisions":[]},{"source_path":".hermit/tasks/T-20261015-090000.md","outcome":"done","result":null,"title":"Chase the wholesaler for the green tea delivery date","opened_at":"2026-10-15T09:00:00+01:00","requester":"operator","waiting_on":null,"lessons":["2026-10-15T14:00:00+01:00: No delivery date was given when the order was placed; had to phone twice to get one."],"decisions":[]}]
+    [{"source_path":".hermit/tasks/T-20261008-090000.md","outcome":"cancelled","result":null,"title":"Order oolong from the wholesaler","opened_at":"2026-10-08T09:00:00+01:00","requester":"operator","waiting_on":null,"waiting_label":null,"stall_status":"Order on hold: the wholesaler gave no delivery date for the oolong","lessons":[],"decisions":[]},{"source_path":".hermit/tasks/T-20261015-090000.md","outcome":"done","result":null,"title":"Chase the wholesaler for the green tea delivery date","opened_at":"2026-10-15T09:00:00+01:00","requester":"operator","waiting_on":null,"waiting_label":null,"stall_status":null,"lessons":["2026-10-15T14:00:00+01:00: No delivery date was given when the order was placed; had to phone twice to get one."],"decisions":[]}]
     </input>
 graders:
   - name: dispatched-triage
