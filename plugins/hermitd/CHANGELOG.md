@@ -4,18 +4,15 @@
 
 ### Fixed
 
+- Helpers started by `/hermitd:spawn-session` no longer load the agent's channel plugins, so a helper cannot take operator messages meant for the agent (seen on Slack). Helpers need the agent to have started once on this version.
+- Turning off the dashboard or weekly-review page now stops its refresh and the page link in briefs and weekly reviews
 - Work stuck on a permission denial, a missing answer or missing access blocks its open task on whoever can unblock it and sends one notice; a rate limit is noted and the work resumes after the reset. Prompt and skill steps no longer write to removed record sections
 
 ### Upgrade Instructions
 
-1. If `.hermit/resident-prompt.md` is non-empty and still has the line that starts with `- Rate limits or stuck: log it in the Progress Log`, replace that line and the `- Auto-mode denial handling:` line after it with the shipped `- Stuck:`, `- Rate limits clear themselves:` and `- Auto-mode denial handling:` lines from `prompts/resident.md`. If the same file still has the `When you fold a settled preference into a skill` line containing `in Findings`, replace only that line with the shipped one. Preserve every other line and tell the operator what changed. Skip an empty, absent or already-updated file.
-   touches: `.hermit/resident-prompt.md`
-- Helpers started by `/hermitd:spawn-session` no longer load the agent's channel plugins, so a helper cannot take operator messages meant for the agent (seen on Slack). Helpers need the agent to have started once on this version.
-- Turning off the dashboard or weekly-review page now stops its refresh and the page link in briefs and weekly reviews
-
-### Upgrade Instructions
-
 1. Use the `settings_file` Step 1's preflight resolved. Run `bun <plugin_root>/scripts/apply-settings.ts <resolved-settings-file> deny ask-only` to merge the new `Edit(*.hermit/state/helper-settings.json)` ask entry. Unless it reports `{"status":"skipped","reason":"not_seeded"}`, or the same file's `permissions.deny` already holds `Bash(*> *.hermit/state/helper-settings.json*)` (that rule would refuse a call naming it, and its presence means the deny rules were added), run `bun <plugin_root>/scripts/apply-settings.ts <resolved-settings-file> deny-add 'Bash(*> *.hermit/state/helper-settings.json*)' 'Bash(*>.hermit/state/helper-settings.json*)'`, adding `'Edit(*.hermit/state/helper-settings.json)'` to that call when the same file's `permissions.deny` already holds `Edit(*.hermit/state/resident-system-prompt.md)` (Hardened). These operations are additive and idempotent; report added entries, the unseeded skip, or the already-present skip.
+2. If `.hermit/resident-prompt.md` is non-empty and still has the line that starts with `- Rate limits or stuck: log it in the Progress Log`, replace that line and the `- Auto-mode denial handling:` line after it with the shipped `- Stuck:`, `- Rate limits clear themselves:` and `- Auto-mode denial handling:` lines from `prompts/resident.md`. If the same file still has the `When you fold a settled preference into a skill` line containing `in Findings`, replace only that line with the shipped one. Preserve every other line and tell the operator what changed. Skip an empty, absent or already-updated file.
+   touches: `.hermit/resident-prompt.md`
 
 ## [1.4.55] - 2026-12-08
 
