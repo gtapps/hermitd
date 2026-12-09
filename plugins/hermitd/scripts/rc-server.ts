@@ -110,7 +110,8 @@ function start(): Json {
 
   const settings = settingsHash();
   if (!settings) return { status: 'refused', reason: 'helper_settings_missing' };
-  // A shell string, so tmux's default shell finds `claude` on a PATH set in shell config.
+  // A shell string, so tmux runs it through its default shell (`-c`, which reads
+  // only non-interactive startup files such as zsh's .zshenv) to find `claude`.
   const cmd = `claude remote-control --spawn worktree --no-create-session-in-dir --settings '${SETTINGS_FILE.replaceAll("'", "'\\''")}'`;
   const r = sh('tmux', ['new-session', '-d', '-s', TMUX_SESSION, '-c', repoRoot(), cmd]);
   if (r.status !== 0) return { error: 'tmux_failed' };

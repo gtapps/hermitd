@@ -45,9 +45,10 @@ means boot has not written the helper settings file: a restart with
 hermitd-start writes it.
 
 `stale_settings` (on `status`, and on `start` when the gate is already open)
-means the gate was opened with different channel settings than the agent has
-now: no new session starts until the gate is closed and reopened. Closing ends
-the sessions it is serving, so say both and let the operator pick the moment.
+means the gate was not opened with the agent's current channel settings: its
+new sessions either load the agent's channel plugins or do not start, until the
+gate is closed and reopened. Closing ends the sessions it is serving, so say
+both and let the operator pick the moment.
 
 Leftover worktrees are swept automatically while the routine monitor runs. Run
 `gc` for an on-demand sweep that reports `kept`; `stop` already sweeps. A `kept`
