@@ -50,7 +50,7 @@ note_path() {
 path_notes() {
   [ -n "$PATH_NOTES" ] || return 0
   printf '\n'
-  say "Your shell won't find the newly installed tools until you run the installer's setup step:"
+  say "Your shell may not find the newly installed tools yet. Their installers said (run any setup step first):"
   printf '\n'
   printf '%s' "$PATH_NOTES" | sed -e "s/.*$(printf '\r')//" -e 's/^/    /'
   printf '\n'
@@ -336,6 +336,9 @@ hatch_countdown() {
   printf '\n'
   rule
   say "Prerequisites set. Time to hatch your agent."
+  if [ -n "$PATH_NOTES" ]; then
+    say "(PATH setup notes for the new tools follow when this session ends)"
+  fi
   if ! has_credentials; then
     say "(you'll be asked to log in first)"
   fi
