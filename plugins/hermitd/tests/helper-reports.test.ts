@@ -280,6 +280,14 @@ test('a maintainer section waits on the maintainer and stays out of the requeste
   } finally { f.cleanup(); }
 });
 
+test('an empty maintainer section is refused, so the requester never hears it was flagged', async () => {
+  const f = taskFixture(); try {
+    const { id } = await f.open(['--owner', author]);
+    expect(await f.ok('report', args(id, 'needs-input'), 'Could not log in.\n--- maintainer ---\n  \n')).toEqual({ status: 'refused', reason: 'empty' });
+    expect(decodeTask(f.text(id))).toMatchObject({ report_id: null, waiting_on: null });
+  } finally { f.cleanup(); }
+});
+
 test('a maintainer section on a result is left as written', async () => {
   const f = taskFixture(); try {
     const { id } = await f.open(['--owner', author]);

@@ -245,6 +245,7 @@ export async function submitHelperReport(dir: string, id: string | undefined, fl
       const section = /^[^\S\r\n]*--- maintainer ---[^\S\r\n]*\r?$/m.exec(text);
       if (section) {
         maintainer = clip(safeForLLM(text.slice(section.index + section[0].length).replace(/\s+/g, ' ').trim()), MAINTAINER_LINE_MAX);
+        if (!maintainer) throw new Error('empty');
         text = text.slice(0, section.index);
       }
     }
