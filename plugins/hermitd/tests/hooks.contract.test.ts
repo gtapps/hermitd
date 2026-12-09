@@ -1510,7 +1510,7 @@ describe('doctor-check', () => {
       'cache-edit-guard', 'settings-gate', 'evolve-handback-gate', 'artifact-backend-guard', 'channel-hook',
       'channel-responder-invoked', 'permission-gate', 'model-switch-gate',
       'validate-config', 'generate-summary', 'usage-track', 'user-prompt-pipeline',
-      'startup-context', 'stop-pipeline', 'stop-failure-stamp', 'subagent-cost', 'precompact-stamp',
+      'startup-context', 'stop-pipeline', 'stop-failure-stamp', 'subagent-cost', 'subagent-handback', 'precompact-stamp',
     ].sort());
   });
 

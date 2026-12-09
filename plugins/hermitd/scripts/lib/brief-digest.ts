@@ -2,7 +2,8 @@ import path from 'node:path';
 import { briefVisibility } from './channel-auth';
 import { baseChat, conversationKey, isKey } from './conversation-key';
 import { ownedTarget, resolve as resolveHomeTarget } from '../resolve-outbound-channel';
-import { readTasks, taskListing } from './tasks';
+import { HELPER_OWNER, readTasks, taskListing, workerOf } from './tasks';
+import { runningSubagentIds } from './turn-state';
 import { taskReport, selectTodayReports, type TaskReport } from './task-report';
 import { readSettledConfig } from './config-read';
 import { dutyRows } from './duty-summary';
@@ -106,11 +107,14 @@ export async function briefDigest(dir: string, mode: BriefMode, reference = new 
   const decisions_pending = pending.records.filter(({ task, decision }) => task.conversation === null && decision.authority === 'admin' ? agent_steps : visible.has(task.id))
     .map(({ task, decision }) => ({ id: task.id, title: clip(task.title), purpose: decision.purpose, authority: decision.authority, generation: decision.generation, options: decision.options?.map(option => clip(option)), resume: decision.resume ? clip(decision.resume) : null }));
   const pendingIds = new Set(decisions_pending.map(row => row.id));
+  const running = new Set(runningSubagentIds(dir));
   const open = tasks.filter(row => row.status === 'open' && visible.has(row.id)).sort((a, b) => b.opened_at.localeCompare(a.opened_at)).map(row => {
     const listing = taskListing(row, tasks);
     const late = listing.includes('late');
-    const state = row.owner !== 'resident' && !row.result && !row.waiting_on ? 'delegated' : listing.includes('finishing') && !late ? 'finishing' : row.result ? 'unconfirmed' : row.waiting_on ? 'waiting' : 'runnable';
-    return { id: row.id, title: clip(row.title), state, waiting_on: nullable(row.waiting_on), due: row.due, late, decision_pending: pendingIds.has(row.id) };
+    // A worker Claude Code no longer runs is not doing the work: its record reads as queued work.
+    const delegated = HELPER_OWNER.test(row.owner) || running.has(workerOf(row) ?? '');
+    const state = delegated && !row.result && !row.waiting_on ? 'delegated' : listing.includes('finishing') && !late ? 'finishing' : row.result ? 'unconfirmed' : row.waiting_on ? 'waiting' : 'runnable';
+    return { id: row.id, title: clip(row.title), state, waiting_on: nullable(row.waiting_on), waiting_label: nullable(row.waiting_label), due: row.due, late, decision_pending: pendingIds.has(row.id) };
   });
   const decisions = reports.filter(visibleReport).flatMap(report => report.decisions.flatMap(line => {
     const recent = recentDecision(line);

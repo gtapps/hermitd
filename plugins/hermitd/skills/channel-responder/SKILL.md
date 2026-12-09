@@ -144,7 +144,7 @@ Before archive traversal, multi-file search or delegated execution, apply **Cont
 - **Emergency** ("abort", "revert", "rollback", or "stop")
   - Bare "stop" is **cooperative, not binding**. `!stop`/`!pause` blocks all but channel reply.
   - Halt current work immediately
-  - For a selected record, run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts block .hermit <id> --waiting-on operator --status-line "Halted on operator request" --next "Await operator direction"`.
+  - For a selected record, run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts block .hermit <id> --waiting-on admin --status-line "Halted on operator request" --next "Await operator direction"`.
   - Confirm the halt; ask for next steps
 
 ## 3. Response Guidelines

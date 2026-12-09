@@ -4,7 +4,7 @@
 
 ### Added
 
-- `task block --option "<label>"`, repeated once per choice, records a stall's question as an input decision that the requester's or admin's reply closes, the admin's when `--waiting-on` is `admin`, `operator` or `maintainer` in any case, and names that decider in the result's `authority`; `channel-send --notice --task <id>` sends a notice's client part to the chat the task came from
+- `task block --option "<label>"`, repeated once per choice, records a stall's question as an input decision that the requester's, chat's or admin's reply closes, the admin's when `--waiting-on` is `admin` or `maintainer`, and names that decider in the result's `authority`; `channel-send --notice --task <id>` sends a notice to whoever the task waits on: the chat the task came from, or the home or maintainer chat when the admin or maintainer unblocks it
 - Asked how it works (what a setting does, how routines, tasks, channels or updates behave, what changed in a version), the agent looks the answer up in the docs installed with it through `/hermitd:about-hermitd` and names the page, in the operator's language
 
 ### Changed
@@ -21,13 +21,16 @@
 - Reflect records a high `proposal-triage` suppress ratio in the run note instead of raising a proposal candidate
 - Reflect's `proposal-triage` suppress-ratio check counts only reflect's own last 20 triage verdicts, leaves out `covered-by-memory` suppressions, and comes from the reflect precheck instead of a read of `state/proposal-metrics.jsonl`
 - `triage-verdict` rows in `state/proposal-metrics.jsonl` record the suppress `code`, and reflect's rows record each candidate's evidence source
-- A task worker that hits an unreachable login, service or tool ends its question with a `--- maintainer ---` section: the script keeps it out of the requester's message and records the task as waiting on the maintainer, replacing the `Unreachable:` note
+- A task worker that hits an unreachable login, service or tool ends its question with a `--- maintainer ---` section: the script keeps it out of the requester's message, records the task as waiting on the maintainer and sends that line to the maintainer itself, replacing the `Unreachable:` note. A misspelled delimiter, or a maintainer section on a result, is refused so the worker resends it
+- `--waiting-on` takes a type: `requester`, `admin`, `maintainer`, `chat`, `agent` or one member's `<source>:<user_id>`. Any other value is refused with `invalid_waiting_on`; a name goes in the new `--waiting-label`. Who decides a stall's question, `!status` and briefs read the type, so they work in any operator language
 
 ### Fixed
 
 - A `config.env` key that is not a valid variable name is refused on write, reported by doctor, and skipped at start with a warning. Such a key could stop the agent from starting, and shell syntax in its name ran at every start
 - Agents that share a tmux server no longer inherit each other's `config.env` keys, installed setup token, hook profile or connector socket, and an agent on a sign-in ignores a setup token the tmux server holds. Values the agent is started with from a shell or `.env` still reach the tmux server as before
 - A task still owned by a worker that has ended no longer holds off context compaction, context clears, cache keep-alive or watchdog restarts
+- A task whose worker ended without a result or question goes back to the agent when the worker stops or the agent starts a new process, and briefs show it as queued work instead of delegated
+- `task close --by check` no longer reads stdin, so an unattended check close needs no pipe
 - A key removed from `config.env` is unset at the agent's next start, so a restarted tmux agent no longer keeps the old value from the tmux server's environment. Covers keys the agent has started with on this version.
 - Helpers started by `/hermitd:spawn-session` no longer load the agent's channel plugins, so a helper cannot take operator messages meant for the agent (seen on Slack). Helpers need the agent to have started once on this version.
 - Turning off the dashboard or weekly-review page now stops its refresh and the page link in briefs and weekly reviews
@@ -49,10 +52,15 @@
 3. If `.hermit/resident-prompt.md` is non-empty and still has the line that starts with `- Rate limits or stuck: log it in the Progress Log`, replace that line and the `- Auto-mode denial handling:` line after it with the shipped `- Stuck:`, `- Rate limits clear themselves:` and `- Auto-mode denial handling:` lines from `prompts/resident.md`. If the same file still has the `When you fold a settled preference into a skill` line containing `in Findings`, replace only that line with the shipped one. Preserve every other line and tell the operator what changed. If the file is non-empty and has neither that old line nor a `- Stuck:` line, leave it unchanged and show the operator the shipped `- Stuck:` and `- Rate limits clear themselves:` lines to merge into their prompt. Skip an empty, absent or already-updated file.
    touches: `.hermit/resident-prompt.md`
 4. If `.claude/agent-memory/hermitd-reflection-judge/` or `.claude/agent-memory/hermitd-proposal-triage/` exists, tell the operator that nothing reads it any more and that they can delete it. Change nothing.
+5. [script] Open task records whose `waiting_on` holds a name or other free text get a wait type, keeping the text as `waiting_label`.
+   run: task migrate-waiting .hermit
+   verify: task migrate-waiting .hermit
 
 **Leftover check:** `skills/brief/reference.md` in the operator's own files, such as a custom brief runner or a copied brief skill. The file is gone: briefs are composed in the agent's session from `brief-digest`, so a runner that pointed at it needs its own spec.
 
 **Leftover check:** `Unreachable:` in custom worker agents or prompts. A worker ends its question with a `--- maintainer ---` line and one technical line instead, which the report script keeps out of the requester's message and records as waiting on the maintainer.
+
+**Leftover check:** `--waiting-on` followed by a name, `operator` or `<who>` in the operator's own skills, prompts or routines. It takes a type (`requester`, `admin`, `maintainer`, `chat`, `agent` or a member's `<source>:<user_id>`); a name goes in `--waiting-label`.
 
 **Operator action required:** on a host where agents share a tmux server, a server started before the update keeps the first agent's `config.env` keys and setup token readable by every agent on it. Stop every session on that server so it exits, then start the agents again.
 

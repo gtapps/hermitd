@@ -7,7 +7,7 @@ test('only runnable resident records queue and close/cancel hands off the next o
   try {
     const a = await f.open();
     const b = await f.open();
-    await f.ok('block', [a.id, '--waiting-on', 'operator', '--status-line', 'Waiting', '--next', 'Review']);
+    await f.ok('block', [a.id, '--waiting-on', 'admin', '--status-line', 'Waiting', '--next', 'Review']);
     const c = await f.open();
     const list = await f.ok('list', ['--open', '--owner', 'resident', '--limit', '2', '--json']);
     expect(list.rows[0].listing).not.toContain('queued');

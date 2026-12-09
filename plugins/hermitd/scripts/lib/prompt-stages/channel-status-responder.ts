@@ -23,7 +23,7 @@ import { friendlyBoundary, parseSimpleCronTime } from '../time';
 import { wallMinutes } from '../cron-shift';
 import { sendToChannel } from '../channel-send';
 import { loadMessages, type Messages } from '../messages';
-import { readTasks, currentWork, latestWaitIsStall, type Task } from '../tasks';
+import { readTasks, currentWork, latestWaitIsStall, waitingParty, type Task } from '../tasks';
 import { baseChat, conversationKey } from '../conversation-key';
 import { homeChatKey } from '../home-chat';
 import { decodeDecision } from '../tasks';
@@ -73,10 +73,10 @@ function relativeAge(start: number, m: Messages): string {
   return new Intl.RelativeTimeFormat(m.locale, { numeric: 'always' }).format(-Math.floor(seconds / size), unit);
 }
 
-// Open records whose wait is on this sender (or on 'operator' for the primary
-// operator), oldest wait first, as localized board lines.
+// Open records whose wait is on this sender (or on the admin or maintainer for the
+// primary operator), oldest wait first, as localized board lines.
 function waitingRecords(all: Task[], keys: Set<string>, m: Messages): string[] {
-  const records = all.filter(task => task.status === 'open' && task.waiting_on !== null && keys.has(task.waiting_on));
+  const records = all.filter(task => task.status === 'open' && task.waiting_on !== null && keys.has(waitingParty(task)!));
   if (records.length === 0) return [];
   return records
     .map(task => {
@@ -198,7 +198,7 @@ export function composeStatusReply(dir: string, config: Json, opts: {
 
   const keys = new Set<string>();
   if (opts.senderKey) keys.add(opts.senderKey);
-  if (opts.primary) keys.add('operator');
+  if (opts.primary) { keys.add('admin'); keys.add('maintainer'); }
   const waiting = waitingRecords(scoped.filter(task => !task.decision), keys, m);
   const counts = new Map<string, number>();
   for (const task of scoped) {

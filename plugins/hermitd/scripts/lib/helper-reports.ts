@@ -4,7 +4,7 @@ import os from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { HELPER_OWNER, mutateTask, readTasks, settleReportDelivery, threadRecords, type Task, type TaskFlags } from './tasks';
 import { readSettledConfig } from './config-read';
-import { sendToOwnedChat, type SendResult } from './channel-send';
+import { sendOperatorNotice, sendToOwnedChat, type SendResult } from './channel-send';
 import { classifyChat } from './channel-chats';
 import { channelStateDirs } from './channel-config';
 import { clip, safeForLLM } from './sanitize';
@@ -13,7 +13,27 @@ import { postToSession } from './peer-post';
 import { readRuntimeJson } from './runtime';
 import { parseKey } from './conversation-key';
 
-const REFUSALS = new Set(['not_owner', 'closed', 'empty', 'report_too_long', 'report_outside_state', 'consent_required', 'not_found', 'invalid_file']);
+const REFUSALS = new Set(['not_owner', 'closed', 'empty', 'report_too_long', 'report_outside_state', 'consent_required', 'not_found', 'invalid_file', 'maintainer_delimiter_malformed', 'maintainer_needs_input_kind']);
+const MAINTAINER_DELIMITER = '--- maintainer ---';
+const SECTION_DELIMITER = /^[^\S\r\n]*--- (procedure|maintainer) ---[^\S\r\n]*\r?$/gm;
+// A line whose only word is `maintainer`, in any case, dashes or markdown, was meant as the delimiter.
+const MAINTAINER_ATTEMPT = /^[^\p{L}\p{N}\r\n]*maintainer[^\p{L}\p{N}\r\n]*\r?$/gimu;
+
+// Splits a report into its body and its trailing sections, each running from its delimiter line
+// to the next one, in either order. A second delimiter of a kind stays in its section's text.
+function splitSections(text: string, question: boolean): { body: string; procedure: string; maintainer: string | null } {
+  const found = new Map<string, RegExpMatchArray>();
+  for (const match of text.matchAll(SECTION_DELIMITER)) if (!found.has(match[1])) found.set(match[1], match);
+  const exact = found.get('maintainer')?.index;
+  // A misspelled delimiter would send the technical line to the requester, or into the procedure.
+  if (question && [...text.matchAll(MAINTAINER_ATTEMPT)].some(match => match.index !== exact)) throw new Error('maintainer_delimiter_malformed');
+  const starts = [...found.values()].sort((a, b) => a.index! - b.index!);
+  const section = (name: string) => {
+    const at = starts.findIndex(match => match[1] === name);
+    return at < 0 ? null : text.slice(starts[at].index! + starts[at][0].length, starts[at + 1]?.index).trim();
+  };
+  return { body: text.slice(0, starts[0]?.index), procedure: section('procedure') ?? '', maintainer: section('maintainer') };
+}
 type ReportKind = 'result' | 'needs-input' | 'note';
 export type ReportDelivery = 'sent' | 'partial' | 'failed' | 'relay' | 'no_channel';
 
@@ -235,19 +255,16 @@ export async function submitHelperReport(dir: string, id: string | undefined, fl
   let report = '';
   try {
     if (Buffer.byteLength(text, 'utf8') > 64 * 1024) throw new Error('report_too_long');
-    const delimiter = /^[^\S\r\n]*--- procedure ---[^\S\r\n]*\r?$/m.exec(text);
-    const procedure = delimiter ? text.slice(delimiter.index + delimiter[0].length).trim() : '';
-    if (delimiter) text = text.slice(0, delimiter.index);
+    const sections = splitSections(text, kind === 'needs-input');
+    const procedure = sections.procedure;
+    text = sections.body;
     // A question only the maintainer can answer (a broken login, service or tool) stays
     // out of the requester's message; the record waits on the maintainer with this line.
     let maintainer = '';
-    if (kind === 'needs-input') {
-      const section = /^[^\S\r\n]*--- maintainer ---[^\S\r\n]*\r?$/m.exec(text);
-      if (section) {
-        maintainer = clip(safeForLLM(text.slice(section.index + section[0].length).replace(/\s+/g, ' ').trim()), MAINTAINER_LINE_MAX);
-        if (!maintainer) throw new Error('empty');
-        text = text.slice(0, section.index);
-      }
+    if (sections.maintainer !== null) {
+      if (kind !== 'needs-input') throw new Error('maintainer_needs_input_kind');
+      maintainer = clip(safeForLLM(sections.maintainer.replace(/\s+/g, ' ')), MAINTAINER_LINE_MAX);
+      if (!maintainer) throw new Error('empty');
     }
     if (!text.trim()) throw new Error('empty');
     if (Array.isArray(flags.file) && flags.file.length) {
@@ -297,7 +314,15 @@ export async function submitHelperReport(dir: string, id: string | undefined, fl
       // An unsettled record keeps `pending`, which the resident reports without resending.
       try { settleReportDelivery(dir, id, report, delivery); } catch {}
     }
-    return { report, task: id, recorded: true, result_rev: recorded.result_rev, delivery };
+    // The maintainer hears the technical line from this call, on the admin route, never in the task's chat.
+    let maintainerDelivered: boolean | undefined;
+    if (maintainer) {
+      try {
+        const sent = await sendOperatorNotice(dir, { maintainer: { text: `${recorded.handle} · ${clip(safeForLLM(recorded.title), 60)}: ${maintainer}`, fallback: 'client' } });
+        maintainerDelivered = sent.maintainer?.delivered === true;
+      } catch { maintainerDelivered = false; }
+    }
+    return { report, task: id, recorded: true, result_rev: recorded.result_rev, delivery, ...(maintainerDelivered === undefined ? {} : { maintainer_delivered: maintainerDelivered }) };
   } catch (error) {
     let current: string | null | undefined;
     if (attachments && report) try { current = readTasks(dir).find(task => task.id === id)?.report_id; } catch {}
@@ -307,7 +332,7 @@ export async function submitHelperReport(dir: string, id: string | undefined, fl
       fs.rmSync(folder, { recursive: true, force: true });
       fs.rmSync(folder + '.json', { force: true });
     }
-    if (error instanceof Error && REFUSALS.has(error.message)) return { status: 'refused', reason: error.message };
+    if (error instanceof Error && REFUSALS.has(error.message)) return { status: 'refused', reason: error.message, ...(error.message === 'maintainer_delimiter_malformed' ? { expected: MAINTAINER_DELIMITER } : {}) };
     throw error;
   } finally {
     if (attachments) fs.rmSync(attachments.staging, { recursive: true, force: true });

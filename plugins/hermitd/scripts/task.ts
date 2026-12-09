@@ -5,7 +5,7 @@ import { classifyChat, needsThread, threadParent } from './lib/channel-chats';
 import { isKey, parseKey } from './lib/conversation-key';
 import { readSettledConfig } from './lib/config-read';
 import { exitError } from './lib/cli';
-import { claimReportReceipt, eligibleHelper, listTasks, mutateTask, reportTaskError, taskStandup, TASK_ID, type TaskFlags } from './lib/tasks';
+import { claimReportReceipt, eligibleHelper, listTasks, migrateWaitingOn, mutateTask, reportTaskError, taskStandup, TASK_ID, type TaskFlags } from './lib/tasks';
 
 import { armAnswer } from './lib/elicitation-store';
 import type { ElicitationContent } from './lib/elicitation-form';
@@ -37,13 +37,13 @@ async function main(): Promise<void> {
   }
   const allowed: Record<string, string[]> = {
     report: ['as', 'kind', 'file'],
-    open: ['source', 'category', 'tags', 'waiting-on', 'decision', 'body-stdin', 'kind', 'note-stdin', 'title', 'requester', 'done', 'requester-name', 'origin-message-id', 'due', 'conversation', 'card', 'owner', 'muted', 'approver', 'dedupe-key', 'claim', 'check'],
+    open: ['source', 'category', 'tags', 'waiting-on', 'waiting-label', 'decision', 'body-stdin', 'kind', 'note-stdin', 'title', 'requester', 'done', 'requester-name', 'origin-message-id', 'due', 'conversation', 'card', 'owner', 'muted', 'approver', 'dedupe-key', 'claim', 'check'],
     answer: ['local', 'chat', 'user', 'reply', 'content', 'generation', 'result-rev'],
     note: ['chat', 'user', 'actor', 'due', 'card', 'decision', 'approval', 'done', 'clear-waiting', 'if-waiting-since', 'check', 'owner', 'account', 'muted'],
     lesson: ['actor'], 'check-snapshot': [],
-    block: ['decision', 'option', 'waiting-on', 'result-stdin', 'status-line', 'next'],
+    block: ['decision', 'option', 'waiting-on', 'waiting-label', 'result-stdin', 'status-line', 'next'],
     close: ['local', 'chat', 'user', 'by', 'actor', 'result-rev', 'reason-stdin', 'claim'], cancel: ['chat', 'user', 'actor', 'reason-stdin'], dismiss: ['reason-stdin'],
-    'helper-eligible': ['conversation', 'folder'], receipt: ['report'],
+    'helper-eligible': ['conversation', 'folder'], receipt: ['report'], 'migrate-waiting': [],
     list: ['open', 'all', 'conversation', 'requester', 'handle', 'id', 'dedupe-key', 'dedupe-prefix', 'json', 'owner', 'with-check', 'with-decisions', 'limit'], standup: ['json', 'days'],
   };
   if (!allowed[verb]) throw new Error('invalid_verb');
@@ -76,13 +76,15 @@ async function main(): Promise<void> {
     if (typeof flags.folder !== 'string' || !flags.folder) throw new Error('missing_folder');
     result = eligibleHelper(dir, typeof flags.conversation === 'string' ? flags.conversation : null, flags.folder);
   } else if (verb === 'receipt') result = claimReportReceipt(dir, id!, typeof flags.report === 'string' ? flags.report : undefined);
+  else if (verb === 'migrate-waiting') result = migrateWaitingOn(dir);
   else if (verb === 'list') result = listTasks(dir, flags);
   else if (verb === 'standup') {
     const days = flags.days === undefined ? 7 : Number(flags.days);
     if (!Number.isFinite(days) || days <= 0) throw new Error('invalid_days');
     result = taskStandup(dir, days);
   } else {
-    const reads = STDIN_VERBS.has(verb) || flags['note-stdin'] || flags['body-stdin'] || flags['result-stdin'];
+    // A check closure takes its reason from its evidence, so an unattended caller needs no pipe.
+    const reads = (STDIN_VERBS.has(verb) && !(verb === 'close' && flags.by === 'check')) || flags['note-stdin'] || flags['body-stdin'] || flags['result-stdin'];
     // A TTY emits no end of input without Ctrl-D, so an interactive call fails on the empty value
     // instead of waiting for one.
     const input = reads && !process.stdin.isTTY ? await Bun.stdin.text() : '';

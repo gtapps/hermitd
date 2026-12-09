@@ -1,7 +1,7 @@
 import { hintFor } from './lib/channel-format';
 import { getEnabledChannels } from './lib/channel-config';
 import { readTaskReports } from './lib/task-report';
-import { startupTasks } from './lib/tasks';
+import { handBackWorkerTasks, startupTasks } from './lib/tasks';
 import { seedOperatorActivity, sessionStarted } from './lib/turn-state';
 // Suppress EPIPE errors (e.g. when stdout pipe closes early in tests)
 process.stdout.on('error', () => {});
@@ -321,6 +321,9 @@ function main(source: string | null, sessionId: string | null) {
   // the verdict rather than leave it silently muting its own liveness signal.
   clearGuest(stateDir, sessionId);
   sessionStarted(AGENT_DIR, sessionId, source ?? null);
+  // A running worker survives a clear or a compaction; a new process (startup, resume) has none,
+  // so a record a worker still owns was left without a result.
+  if (source !== 'clear' && source !== 'compact') { try { handBackWorkerTasks(AGENT_DIR); } catch { /* fail-open: the brief still reads it as queued work */ } }
   if (source === 'clear') recordClear(stateDir);
   // Only SessionStart writes this, so a prompt right after cannot erase it: the core mod
   // confirms a queued clear or compaction from it.

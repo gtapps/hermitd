@@ -3703,10 +3703,9 @@ describe('task-worker agent contract', () => {
     expect(skill).toContain('short report-back for relay and no channel');
   });
 
-  // The resident routes a record the script set waiting on the maintainer.
+  // The report script records the wait and sends the maintainer line itself (helper-reports tests).
   test('an unreachable dependency stops the worker and reaches the maintainer', () => {
     expect(agent).toContain('--- maintainer ---');
-    expect(read(path.join(SKILLS, 'task', 'SKILL.md'))).toContain('waiting on `maintainer` gets its `next_step` as a maintainer-only notice');
   });
 
   test('a waiting worker leaves a stop note and can receive the answer', () => {

@@ -808,7 +808,7 @@ describe('channel-send --notice --task', () => {
     const wd = setupChannelWorkdir();
     try {
       const id = openTask(wd, 'telegram:-100777');
-      ask(wd, id, 'sam');
+      ask(wd, id, 'requester');
       expect((await send(wd, { client: 'Which size?' }, stub, id)).exitCode).toBe(0);
       expect(delivered(wd)).toEqual([1]);
       // A maintainer-only notice asks the requester nothing.
@@ -820,19 +820,36 @@ describe('channel-send --notice --task', () => {
     }
   });
 
-  test('an admin decision and a failed send spend nothing', async () => {
+  test('an admin decision is asked on the admin route, not the task chat, and a failed send spends nothing', async () => {
     const stub = startHttpStub();
     const wd = setupChannelWorkdir();
     try {
       const admin = openTask(wd, 'telegram:-100777');
-      ask(wd, admin, 'operator');
+      ask(wd, admin, 'admin');
       expect((await send(wd, { client: 'Approve?' }, stub, admin)).exitCode).toBe(0);
-      expect(stub.requests.map(q => q.body.chat_id)).toEqual(['-100777']);
+      expect(stub.requests.map(q => q.body.chat_id)).toEqual(['12345']);
       const failed = openTask(wd, 'telegram:-100888');
-      ask(wd, failed, 'sam');
+      ask(wd, failed, 'requester');
       stub.setStatus(403);
       expect(JSON.parse((await send(wd, { client: 'Which size?' }, stub, failed)).stdout).status).toBe('undelivered');
-      expect(delivered(wd)).toEqual([0, 0]);
+      expect(delivered(wd)).toEqual([1, 0]);
+    } finally {
+      stub.stop();
+      wd.cleanup();
+    }
+  });
+
+  test('a stall that waits on the maintainer is told on the admin route; a requester stall in its own chat', async () => {
+    const stub = startHttpStub();
+    const wd = setupChannelWorkdir();
+    try {
+      const fault = openTask(wd, 'telegram:-100777');
+      mutateTask(hermit(wd.dir), 'block', fault, { 'waiting-on': 'maintainer', 'status-line': 'Login failed', next: 'Renew the saved login' }, '');
+      expect((await send(wd, { client: 'The supplier login needs renewing.' }, stub, fault)).exitCode).toBe(0);
+      const own = openTask(wd, 'telegram:-100888');
+      mutateTask(hermit(wd.dir), 'block', own, { 'waiting-on': 'requester', 'status-line': 'Need the address', next: 'Send it' }, '');
+      expect((await send(wd, { client: 'Which address?' }, stub, own)).exitCode).toBe(0);
+      expect(stub.requests.map(q => q.body.chat_id)).toEqual(['12345', '-100888']);
     } finally {
       stub.stop();
       wd.cleanup();
@@ -844,7 +861,7 @@ describe('channel-send --notice --task', () => {
     const wd = setupChannelWorkdir();
     try {
       const id = openTask(wd);
-      ask(wd, id, 'sam');
+      ask(wd, id, 'requester');
       expect((await send(wd, { client: 'Which size?' }, stub, id)).exitCode).toBe(0);
       expect(stub.requests.map(q => q.body.chat_id)).toEqual(['12345']);
       expect(delivered(wd)).toEqual([1]);

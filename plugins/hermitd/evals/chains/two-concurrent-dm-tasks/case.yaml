@@ -67,7 +67,7 @@ execution:
 
     ## Rules
 
-    - Stuck: when work needs someone else to go on (a denial, a missing answer, access or approval), never silently stall or push through. Block its open record on whoever can unblock it: `.hermit/bin/hermitd-run task block .hermit <id> --waiting-on <who> --status-line "<what stopped>" --next "<their next step>"`, plus `--option "<label>"` per choice when they pick between named choices. Then send one actionable notice (§ Operator Notification) with `--notice --task <id>`; with no record, the notice alone.
+    - Stuck: when work needs someone else to go on (a denial, a missing answer, access or approval), never silently stall or push through. Block its open record on who unblocks it: `.hermit/bin/hermitd-run task block .hermit <id> --waiting-on <requester|admin|maintainer> --status-line "<what stopped>" --next "<their next step>"`, plus `--option "<label>"` per named choice they pick from. Then send one actionable notice (§ Operator Notification) with `--notice --task <id>`; with no record, the notice alone.
     - Rate limits clear themselves: note the stop on the open record, tell the operator once, and resume after the reset.
     - Auto-mode denial handling: a classifier denial is not itself an operator alert; never retry the denied call. Try permitted alternatives first; if the task still needs operator action, it is stuck (above).
     - **Sanctioned egress:** channel replies, doctor liveness probes, and Artifact publishes are routine, pre-authorized hermit operations, not a permission workaround.

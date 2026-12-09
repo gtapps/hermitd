@@ -765,7 +765,7 @@ if (args[0] === '--json') {
   const store = (env?: Record<string, string>) => invoke(['store-copied', 'TOKEN', STORE_FILE], env);
   const handBack = () => {
     const opts = { login: 'admin', admins: ['admin'], chromeAlive: () => true };
-    mutateTask(dir, 'block', id, { 'waiting-on': 'admin', 'status-line': 'Copy token', next: 'Save token' }, '');
+    mutateTask(dir, 'block', id, { 'waiting-on': 'admin', 'waiting-label': 'admin', 'status-line': 'Copy token', next: 'Save token' }, '');
     const { epoch } = browserLease('takeover', id, dir, Date.now(), opts);
     browserLease('hand-back', undefined, dir, Date.now(), { ...opts, generation: epoch });
   };

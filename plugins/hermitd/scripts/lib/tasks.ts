@@ -9,7 +9,7 @@ import path from 'node:path';
 import { parseFrontmatter, globDirRecursive } from './frontmatter';
 import { serializeValue, writeFileAtomic } from './md-write';
 import { acquireLockWithWait, releaseLock } from './lockfile';
-import { baseChat, checkKey, parseKey } from './conversation-key';
+import { baseChat, checkKey, isKey, parseKey } from './conversation-key';
 import { findResident } from './session-registry';
 import { compactibleTokens, isOwnTurn } from './context-signal';
 import { readContextSurface } from './context-surface';
@@ -25,6 +25,7 @@ import { accountFor, isAccountName } from './accounts';
 import { REPORT_ID, reportAttachments, reportSummary, type ReportDelivery } from './helper-reports';
 import { TASK_ID } from './task-decide-args';
 import { readExecution, runningSubagentIds } from './turn-state';
+import { workerOwnsTask } from './worker-owner';
 import { normalizeForm, quickOptions, singleChoices, validateContent, type ElicitationContent, type ElicitationForm } from './elicitation-form';
 
 export { TASK_ID } from './task-decide-args';
@@ -40,7 +41,7 @@ const HOUR = 3600000;
 // Absolute, because a close outside the task skill has no plugin root to resolve against.
 const LEARN_GUIDE = path.resolve(import.meta.dirname, '../../skills/task/learn.md');
 const requiredStrings = ['id', 'type', 'title', 'created', 'summary', 'audience', 'status', 'opened_at', 'requester', 'handle', 'owner'] as const;
-const nullableStrings = ['closed_at', 'closed_by', 'closed_actor', 'closed_reason', 'requester_name', 'origin_message_id', 'approver', 'due', 'conversation', 'card_chat_id', 'card_message_id', 'waiting_on', 'waiting_since', 'result', 'result_at', 'stall_at', 'stall_status', 'stall_next', 'dedupe_key', 'check', 'last_worker', 'kind', 'decision', 'approved_rev', 'approved_by', 'source', 'category', 'report_id', 'report_kind', 'delivery', 'receipt_report_id', 'account'] as const;
+const nullableStrings = ['closed_at', 'closed_by', 'closed_actor', 'closed_reason', 'requester_name', 'origin_message_id', 'approver', 'due', 'conversation', 'card_chat_id', 'card_message_id', 'waiting_on', 'waiting_label', 'waiting_since', 'result', 'result_at', 'stall_at', 'stall_status', 'stall_next', 'dedupe_key', 'check', 'last_worker', 'kind', 'decision', 'approved_rev', 'approved_by', 'source', 'category', 'report_id', 'report_kind', 'delivery', 'receipt_report_id', 'account'] as const;
 const booleans = ['muted', 'delegated'] as const;
 const nullableDefaults = () => Object.fromEntries(nullableStrings.map(key => [key, null])) as Record<typeof nullableStrings[number], string | null>;
 export type Task = Record<typeof requiredStrings[number], string> & Record<typeof nullableStrings[number], string | null> & Record<typeof booleans[number], boolean> & { tags: string[] | string | null; claims: string[]; result_rev: number; body: string };
@@ -251,6 +252,34 @@ export function validRequester(value: string): boolean {
   try { checkKey(value); return true; } catch { return false; }
 }
 
+// Who a record waits on is a type, never a name, so it reads the same in every language:
+// `requester` (the record's own), `admin`, `maintainer` (the admin, for a fault only they can
+// fix), `chat` (anyone admitted to the record's chat), `agent` (the agent's own other work) or
+// one member's `<source>:<user_id>`. A name or a note about the party is `waiting_label`.
+export const WAITING_TYPES = ['requester', 'admin', 'maintainer', 'chat', 'agent'];
+// A type in any case, or a member key as written; null for anything else.
+function parseWaitingType(value: string): string | null {
+  const lower = value.trim().toLowerCase();
+  if (WAITING_TYPES.includes(lower)) return lower;
+  return isKey(value.trim()) ? value.trim() : null;
+}
+// A requester's own id is the `requester` type. The agent cannot wait on itself and a requester
+// at the terminal is the admin, so those records wait on `admin`.
+function waitingType(record: Task, type: string): string {
+  if (isKey(type) && type === record.requester) type = 'requester';
+  return type === 'requester' && !isKey(record.requester) ? 'admin' : type;
+}
+function clearWait(record: Task): void {
+  record.waiting_on = null;
+  record.waiting_label = null;
+  record.waiting_since = null;
+}
+/** The identity a wait names: the requester's own id for `requester`, else the type or member id. */
+export const waitingParty = (record: Task): string | null => record.waiting_on === 'requester' ? record.requester : record.waiting_on;
+/** The admin or the maintainer unblocks this record, on the admin route. */
+export const waitsOnAdmin = (record: Task): boolean => record.waiting_on === 'admin' || record.waiting_on === 'maintainer';
+export const waitingText = (record: Task) => `waiting on ${record.waiting_on}${record.waiting_label ? ` (${record.waiting_label})` : ''}`;
+
 function append(record: Task, section: string, actor: string, text: string, now: string): void {
   const heading = `## ${section}\n`;
   if (!record.body.includes(heading)) record.body = record.body.trimEnd() + '\n\n' + heading;
@@ -272,6 +301,16 @@ function dateFlag(flags: TaskFlags, name: string): string | null {
   if (!value) return null;
   if (!iso(value)) throw new Error(`invalid_${name.replaceAll('-', '_')}`);
   return new Date(value).toISOString();
+}
+function waitingOnFlag(record: Task, flags: TaskFlags): string | undefined {
+  const value = flag(flags, 'waiting-on');
+  if (value === undefined) return undefined;
+  const type = parseWaitingType(value);
+  if (type === null) throw new Error(`invalid_waiting_on:${WAITING_TYPES.join('|')}|<source>:<user_id> (a name goes in --waiting-label)`);
+  return waitingType(record, type);
+}
+function waitingLabelFlag(flags: TaskFlags): string | null {
+  return 'waiting-label' in flags ? required(flags, 'waiting-label') : null;
 }
 function ownerFlag(flags: TaskFlags): string {
   // Re-stating the owner a record already has is a no-op.
@@ -311,8 +350,7 @@ function finish(record: Task, by: 'check' | 'confirmed' | 'cancelled', actor: st
   record.closed_at = now;
   record.closed_actor = actor;
   record.closed_reason = reason;
-  record.waiting_on = null;
-  record.waiting_since = null;
+  clearWait(record);
   append(record, 'Outcome', actor, reason, now);
 }
 
@@ -395,6 +433,7 @@ function startConsent(record: Task, now: string, prior: Decision | null = null):
   record.approved_by = null;
   record.approver = null;
   record.waiting_on = 'admin';
+  record.waiting_label = null;
   record.waiting_since = now;
 }
 
@@ -489,8 +528,7 @@ function answerTask(dir: string, records: Task[], id: string | undefined, flags:
       record.result_at = null;
     } else finish(record, 'confirmed', actor, answer, now);
   } else append(record, 'Decisions', actor, answer, now);
-  record.waiting_on = null;
-  record.waiting_since = null;
+  clearWait(record);
   return { record, event, verdict: {
     status: 'match', id: record.id, answer, generation: decision.generation, resume: decision.resume ?? null,
     ...(content === undefined ? {} : { content }),
@@ -591,7 +629,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       record.kind = flag(flags, 'kind') ?? null;
       record.decision = flag(flags, 'decision') ?? null;
       if (record.decision !== null) decodeDecision(record.decision);
-      record.waiting_on = flag(flags, 'waiting-on') ?? null;
+      record.waiting_on = waitingOnFlag(record, flags) ?? null;
       record.waiting_since = record.waiting_on === null ? null : now;
       if (record.kind === 'proposal') {
         record.approver = null;
@@ -600,6 +638,8 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
         record.waiting_on = 'admin';
         record.waiting_since = now;
       }
+      record.waiting_label = waitingLabelFlag(flags);
+      if (record.waiting_label !== null && record.waiting_on === null) throw new Error('missing_waiting_on');
       if (threadConversation && !agentQuestion(record) && records.some(r => r.status === 'open' && r.conversation === conversation && !agentQuestion(r))) throw new Error('thread_busy');
       if (record.waiting_on !== null) progress = false;
       if (flags['body-stdin']) record.body += '\n## Proposal\n' + input;
@@ -643,9 +683,8 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       // A pending question ends only through its answer (`task answer`), a new block or a cancel, so its reply is recorded.
       // Consent is guarded above; a result wait still clears, since an approved result finishes by its check.
       if (verb === 'note' && flags['clear-waiting'] && decision?.purpose === 'input') throw new Error('answer_required');
-      // A report may name its own waiting party (the maintainer). Otherwise an agent-requested
-      // record (a proposal) cannot wait on `agent`, so its question goes to the admin.
-      if (report && verb === 'block' && !flags['result-stdin']) flags = { ...flags, 'waiting-on': flag(flags, 'waiting-on') ?? (record.requester === 'agent' ? 'admin' : record.requester) };
+      // A report may name its own waiting party (the maintainer); otherwise its question is the requester's.
+      if (report && verb === 'block' && !flags['result-stdin']) flags = { ...flags, 'waiting-on': flag(flags, 'waiting-on') ?? 'requester' };
       const actor = flag(flags, 'actor') ?? 'hermit';
       const line = clean(input.trim());
       if (verb === 'note') {
@@ -671,7 +710,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
           if (owner !== 'resident') record.delegated = true;
         }
         if ('muted' in flags) record.muted = mutedFlag(flags);
-        if (flags['clear-waiting']) { record.waiting_on = null; record.waiting_since = null; }
+        if (flags['clear-waiting']) clearWait(record);
         if ('done' in flags) {
           record.summary = required(flags, 'done');
           record.result_rev++;
@@ -709,19 +748,19 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       } else if (verb === 'block') {
         const previous = decision ?? (record.decision ? decodeDecision(record.decision) : null);
         const previousGeneration = previous?.generation ?? 0;
-        // `--option` choices become an input decision. An admin token in any case, an agent-requested
-        // record or a record with no chat makes it the admin's, since only an admin decision is
-        // asked and answered outside a record's own chat; any other wait is the requester's own question.
+        // `--option` choices become an input decision whose decider is the wait's type. A record with
+        // no chat makes it the admin's, since only an admin decision is asked and answered outside a
+        // record's own chat.
         const options = (flags.option as string[] | undefined)?.map(label => clean(label.trim()));
         if (options) {
           if ('decision' in flags || flags['result-stdin']) throw new Error('option_with_decision');
           if (options.length < 2 || options.some(label => !label) || new Set(options.map(label => label.toLowerCase())).size !== options.length) throw new Error('invalid_options');
         }
-        const waitingToken = flag(flags, 'waiting-on')?.trim().toLowerCase() ?? '';
-        const adminWait = ['admin', 'operator', 'maintainer'].includes(waitingToken);
-        const admin = record.requester === 'agent' || record.conversation === null || adminWait;
+        const waiting = waitingOnFlag(record, flags);
+        if (options && waiting !== undefined && !['requester', 'admin', 'maintainer', 'chat'].includes(waiting)) throw new Error('invalid_waiting_on:requester|admin|maintainer|chat (who picks between the options)');
+        const authority = record.conversation === null || waiting === 'admin' || waiting === 'maintainer' ? 'admin' : waiting as 'requester' | 'chat';
         const decisionFlag = options
-          ? JSON.stringify({ purpose: 'input', authority: admin ? 'admin' : 'requester', generation: previousGeneration + 1, options })
+          ? JSON.stringify({ purpose: 'input', authority, generation: previousGeneration + 1, options })
           : flag(flags, 'decision');
         const awaitingConsent = record.kind === 'proposal' && decision?.purpose === 'consent';
         if (awaitingConsent && !decisionFlag) throw new Error('consent_required');
@@ -731,7 +770,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
         if (record.kind === 'proposal') {
           if (next?.purpose === 'consent') startConsent(record, now, previous);
           else if (flags['result-stdin']) record.decision = JSON.stringify({ purpose: 'result', authority: 'admin', generation: previousGeneration + 1 });
-          else if (!next && flag(flags, 'waiting-on') === 'agent') throw new Error('invalid_waiting_on');
+          else if (!next && waiting === 'agent') throw new Error('invalid_waiting_on');
         }
         if (record.decision !== null) {
           const next = decodeDecision(record.decision);
@@ -740,20 +779,22 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
         if (flags['result-stdin']) {
           if (!line) throw new Error('empty');
           record.result = input; record.result_rev++; record.result_at = now;
-          record.waiting_on = flag(flags, 'waiting-on') ?? record.approver ?? record.requester;
+          record.waiting_on = waiting ?? waitingType(record, record.approver ?? 'requester');
           append(record, 'Outcome', actor, line, now);
           digest = { id, listing: 'unconfirmed', result_rev: record.result_rev, waiting_on: record.waiting_on };
         } else {
           if (!flag(flags, 'status-line') || !flag(flags, 'next')) throw new Error('stall_needs_status_and_next');
-          // Stored lowercase so readers that match `maintainer` exactly agree with the decider above.
-          record.waiting_on = adminWait ? waitingToken : required(flags, 'waiting-on');
+          if (waiting === undefined) throw new Error('missing_waiting_on');
+          // A question waits on its decider; `maintainer` stays, so its next step keeps to the admin route.
+          record.waiting_on = options && waiting !== 'maintainer' ? authority : waiting;
           record.stall_at = now; record.stall_status = required(flags, 'status-line'); record.stall_next = required(flags, 'next');
           append(record, 'Progress', actor, `${record.stall_status}; next: ${record.stall_next}`, now);
-          digest = { id, post_to: { conversation: record.conversation, requester: record.requester }, status_line: record.stall_status, next_step: record.stall_next, ...(options ? { authority: admin ? 'admin' : 'requester' } : {}) };
+          digest = { id, post_to: { conversation: record.conversation, requester: record.requester }, status_line: record.stall_status, next_step: record.stall_next, ...(options ? { authority } : {}) };
         }
+        record.waiting_label = waitingLabelFlag(flags);
         if (record.kind === 'proposal') {
           record.approver = null;
-          if (record.decision !== null) record.waiting_on = decodeDecision(record.decision).authority;
+          if (record.decision !== null) { record.waiting_on = decodeDecision(record.decision).authority; record.waiting_label = null; }
         }
         record.waiting_since = now;
         // A worker's result or question ends its hold, so the execution boundary stops
@@ -878,6 +919,58 @@ export function noticeTaskChange(before: Task | null, after: Task, notify = spaw
   } catch {}
 }
 
+// One-time rewrite of waits recorded as free text before `waiting_on` became a type. `operator` is
+// the admin and a wait with a question takes its decider. Any other text becomes the label of an
+// `admin` wait, or of an `agent` wait when it names what holds the browser.
+export function migrateWaitingOn(dir: string): { status: 'ok'; migrated: number } {
+  const lock = path.join(dir, 'state', 'tasks.lock');
+  fs.mkdirSync(path.dirname(lock), { recursive: true });
+  if (!acquireLockWithWait(lock, 2000)) throw new Error('lock_unavailable');
+  try {
+    let migrated = 0;
+    for (const record of readTasks(dir)) {
+      if (record.status !== 'open' || record.waiting_on === null) continue;
+      const raw = record.waiting_on.trim();
+      const typed = raw.toLowerCase() === 'operator' ? 'admin' : parseWaitingType(raw);
+      let label = record.waiting_label;
+      let on: string;
+      if (typed !== null) on = waitingType(record, typed);
+      else if (record.decision !== null) on = decodeDecision(record.decision).authority;
+      else { on = TASK_ID.test(raw) || raw === 'idle-close' ? 'agent' : 'admin'; label ??= clean(raw); }
+      if (on === record.waiting_on && label === record.waiting_label) continue;
+      record.waiting_on = on;
+      record.waiting_label = label;
+      writeFileAtomic(path.join(dir, 'tasks', record.id + '.md'), encodeTask(record));
+      migrated++;
+    }
+    return { status: 'ok', migrated };
+  } finally { releaseLock(lock); }
+}
+
+/** The agent id of the worker that owns this open record. */
+export const workerOf = (record: Task): string | null => record.status === 'open' && WORKER_OWNER.test(record.owner) ? record.owner.slice('worker:'.length) : null;
+
+// A worker that ended while it still owned a record left it without a result. Handing the record
+// back makes it the resident's queued work for every reader. With no id, every worker is gone
+// (a new process has none).
+export function handBackWorkerTasks(dir: string, agentId?: string): string[] {
+  const ended = (record: Task) => { const worker = workerOf(record); return worker !== null && (agentId === undefined || worker === agentId); };
+  // Most subagents own no record, so records are parsed and the lock is taken only when one does.
+  if (!workerOwnsTask(dir, agentId)) return [];
+  const lock = path.join(dir, 'state', 'tasks.lock');
+  if (!acquireLockWithWait(lock, 2000)) throw new Error('lock_unavailable');
+  try {
+    const now = new Date().toISOString();
+    return readTasks(dir).filter(ended).map(record => {
+      record.last_worker = workerOf(record);
+      record.owner = 'resident';
+      append(record, 'Progress', 'hermit', 'Worker ended without a result; handed back to the resident', now);
+      writeFileAtomic(path.join(dir, 'tasks', record.id + '.md'), encodeTask(record));
+      return record.id;
+    });
+  } finally { releaseLock(lock); }
+}
+
 export function settleReportDelivery(dir: string, id: string, reportId: string, delivery: ReportDelivery): boolean {
   const lock = path.join(dir, 'state', 'tasks.lock');
   if (!acquireLockWithWait(lock, 2000)) throw new Error('lock_unavailable');
@@ -931,7 +1024,7 @@ export function taskListing(record: Task, records: Task[], shared = false): stri
   // An approved result whose outcome a check still has to observe needs nothing from anyone;
   // a named approver still confirms in words, so that record stays unconfirmed.
   if (record.result) labels.push(record.check && !record.waiting_on && !record.approver ? 'finishing' : 'unconfirmed');
-  else if (record.waiting_on) labels.push(`waiting on ${record.waiting_on}`);
+  else if (record.waiting_on) labels.push(waitingText(record));
   if (isRunnable(record) && records.some(r => isRunnable(r) && (r.opened_at < record.opened_at || r.opened_at === record.opened_at && r.id < record.id))) labels.push('queued');
   if (shared) labels.push('shared');
   return labels.length ? labels : ['open'];
@@ -1003,7 +1096,7 @@ export function listTasks(dir: string, flags: TaskFlags = {}, records = readTask
     && (!flags['with-check'] || !!r.check)
     && (dedupePrefix === undefined || r.dedupe_key?.startsWith(dedupePrefix))
     && ['conversation', 'requester', 'handle', 'id', 'dedupe-key'].every(key => !flag(flags, key) || r[key === 'dedupe-key' ? 'dedupe_key' : key as 'id'] === flag(flags, key)));
-  const rows = selected.slice(0, limit).map(r => ({ id: r.id, handle: r.handle, dedupe_key: r.dedupe_key, kind: r.kind, decision: r.decision, approved_rev: r.approved_rev, approved_by: r.approved_by, source: r.source, category: r.category, tags: r.tags, listing: taskListing(r, records), requester: r.requester, title: r.title, due: r.due, result_rev: r.result_rev, report_id: r.report_id, report_kind: r.report_kind, delivery: r.delivery, ...(flags['with-decisions'] ? { receipt_report_id: r.receipt_report_id, next_step: r.stall_next, ...reportSummary(dir, r.report_id), ...reportAttachments(dir, r.report_id) } : {}), owner: r.owner, account: r.account, last_worker: r.last_worker, delegated: r.delegated, result: r.result === null ? null : clip(r.result.split(/\r?\n/).find(line => line.trim()) ?? '', 200), result_len: r.result?.length ?? 0, waiting_on: r.waiting_on, closed_by: r.closed_by, check: r.check, conversation: r.conversation, card_chat_id: r.card_chat_id, card_message_id: r.card_message_id }));
+  const rows = selected.slice(0, limit).map(r => ({ id: r.id, handle: r.handle, dedupe_key: r.dedupe_key, kind: r.kind, decision: r.decision, approved_rev: r.approved_rev, approved_by: r.approved_by, source: r.source, category: r.category, tags: r.tags, listing: taskListing(r, records), requester: r.requester, title: r.title, due: r.due, result_rev: r.result_rev, report_id: r.report_id, report_kind: r.report_kind, delivery: r.delivery, ...(flags['with-decisions'] ? { receipt_report_id: r.receipt_report_id, next_step: r.stall_next, ...reportSummary(dir, r.report_id), ...reportAttachments(dir, r.report_id) } : {}), owner: r.owner, account: r.account, last_worker: r.last_worker, delegated: r.delegated, result: r.result === null ? null : clip(r.result.split(/\r?\n/).find(line => line.trim()) ?? '', 200), result_len: r.result?.length ?? 0, waiting_on: r.waiting_on, waiting_label: r.waiting_label, closed_by: r.closed_by, check: r.check, conversation: r.conversation, card_chat_id: r.card_chat_id, card_message_id: r.card_message_id }));
   return { rows, total: selected.length, omitted: selected.length - rows.length, execution: readExecution(dir, { registryFallback: true }) };
 }
 
@@ -1017,7 +1110,7 @@ export function passesExecutionBoundary(dir: string, options: { minTokens?: numb
   // A worker holds its record only while Claude Code still lists it as a running subagent:
   // an owner left behind by a worker that ended without handing back must not block for good.
   const running = new Set(runningSubagentIds(dir));
-  if (running.size && readTasks(dir).some(r => r.status === 'open' && WORKER_OWNER.test(r.owner) && running.has(r.owner.slice('worker:'.length)))) return { ok: false, reason: 'worker-running' };
+  if (running.size && readTasks(dir).some(r => running.has(workerOf(r) ?? ''))) return { ok: false, reason: 'worker-running' };
   const resident = findResident(runtime, runtime?.config_dir);
   if (resident && !['idle', 'shell'].includes(resident.status)) return { ok: false, reason: 'registry-busy' };
   if (options.minTokens !== undefined) {
@@ -1113,7 +1206,7 @@ export function taskStandup(dir: string, days = 7) {
     const p = person(record.requester, record.requester_name);
     p.promised.push(summary);
     if (listing.includes('late')) p.late.push(summary);
-    if (record.waiting_on) person(record.waiting_on).waiting.push(summary);
+    if (record.waiting_on) person(waitingParty(record)!).waiting.push(summary);
   }
   return { by_person: [...people.values()].sort((a, b) => a.identity.localeCompare(b.identity)), closed: Object.fromEntries(['check', 'confirmed', 'cancelled'].map(by => [by, records.filter(r => r.closed_by === by && r.closed_at && todayYMD(timezone, new Date(r.closed_at)) >= from).map(r => ({ id: r.id, handle: r.handle, title: r.title, cost_usd: totals[r.id] ?? 0 }))])), pre_upgrade: preUpgrade, execution: readExecution(dir, { registryFallback: true }) };
 }

@@ -2,6 +2,7 @@ import { it, expect } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { taskFixture, taskLib } from './helpers/tasks';
+import { runScript } from './helpers/run';
 
 it('names rejected flags and accepted flags', async () => {
   const f = taskFixture();
@@ -139,5 +140,15 @@ it('mute-only notes on a closed record change only muted', async () => {
       expect(await f.ok('note', [id, ...args], input)).toEqual({ status: 'refused', reason: 'not_open' });
       expect(lib.decodeTask(f.text(id))).toEqual(before);
     }
+  } finally { f.cleanup(); }
+});
+
+// The heartbeat's unattended check close has no reason to pipe, so it must not wait on stdin.
+it('check closure never reads stdin, so an open pipe does not hold it', async () => {
+  const f = taskFixture(); try {
+    const { id } = await f.open(['--dedupe-key', 'duty:heartbeat:item']);
+    const r = await runScript('task.ts', { cwd: path.dirname(f.dir), env: { AGENT_DIR: f.dir }, args: ['close', f.dir, id, '--by', 'check', '--actor', 'duty:heartbeat'], openStdin: true });
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(r.stdout)).toMatchObject({ closed_by: 'check' });
   } finally { f.cleanup(); }
 });
