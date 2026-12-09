@@ -204,6 +204,18 @@ describe('reflect-precheck proposal_metrics', () => {
     });
   }));
 
+  test('last_30d keeps the most frequent sources and folds the rest into other', withDir(async (dir) => {
+    const ts = isoSec(daysAgo(1));
+    seedLedger(dir, [
+      ...repeat(5, { ts, type: 'created', proposal_id: 'x', source: 'operator-request' }),
+      ...Array.from({ length: 12 }, (_, i) => ({ ts, type: 'created', proposal_id: `p${i}`, source: `custom-${i}` })),
+    ]);
+    const created = metrics(dir).last_30d.created;
+    expect(Object.keys(created)).toHaveLength(8);
+    expect(created['operator-request']).toBe(5);
+    expect(created.other).toBe(6);
+  }));
+
   test('a missing ledger gives zero counts', withDir(async (dir) => {
     expect(metrics(dir)).toEqual({
       flags: [],

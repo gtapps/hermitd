@@ -210,7 +210,7 @@ Task mutations and imports share `state/tasks.lock`. Every writer of `state/deci
 | `state/routine-recovery-since` | `hermitd-start` at boot, retaining the preceding `.boot-id` timestamp | `routines.ts recover --report`, bounded recent recovery facts |
 | `state/channel-log.sqlite`     | channel-reply-reminder stage + channel-hook.ts (append, via `lib/channel-log.ts`); weekly-review prunes by age | search.ts (recall, fourth source) |
 | `state/observations.jsonl`     | reflect-precheck (`cost-spike`, `startup-drift`) + transcript-digest `--record-observation` (`behavior-digest`) + reflect (`quick-deferral`, `reflect-noticed`); append only | reflect (step 3b graduation), `proposal.ts gate --gate ledger` (graduation check) |
-| `state/proposal-metrics.jsonl` | task-backed creation and decision answers (append only)        | generate-summary.ts, proposal.ts metrics (read-only)   |
+| `state/proposal-metrics.jsonl` | task-backed creation and decision answers (append only)        | generate-summary.ts, proposal.ts metrics, reflect-precheck.ts (`proposal_metrics`) (read-only) |
 | `state/usage-metrics.jsonl`    | usage-track.ts (Read PostToolUse, append only; compacted >180d by weekly-review) | weekly-review (untouched-knowledge suggestions) |
 | `state/state-summary.md`       | generate-summary.ts only                            | humans                                                        |
 | `state/monitors.runtime.json`  | watch skill; hermitd-start empties it at each launch | resident-start and watch lifecycle      |

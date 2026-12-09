@@ -152,9 +152,20 @@ const TRIAGE_WINDOW = 20;
 const FLAG_RATIO = 2;
 const FLAG_MIN_VERDICTS = 5;
 const RECENT_DAYS = 30;
+// `source` is a free-form proposal header; the most frequent ones are kept and the rest fold into
+// `other`, so the verdict stays inside the routine gate's stdout read (MAX_GATE_STDOUT).
+const MAX_SOURCES = 8;
 
 const overRatio = (suppress: number, pass: number, verdicts: number) =>
   verdicts >= FLAG_MIN_VERDICTS && suppress > FLAG_RATIO * pass;
+
+function topCounts(counts: Record<string, number>, max: number): Record<string, number> {
+  const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  if (sorted.length <= max) return counts;
+  const kept = Object.fromEntries(sorted.slice(0, max - 1));
+  kept.other = sorted.slice(max - 1).reduce((n, [, c]) => n + c, 0);
+  return kept;
+}
 
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 
@@ -208,7 +219,7 @@ export function reflectProposalMetrics(stateDir: string, judgeWindow: Json, now 
     flags,
     triage_window: triageWindow,
     ...(judge ? { judge_window: judge } : {}),
-    last_30d: { created, responded },
+    last_30d: { created: topCounts(created, MAX_SOURCES), responded },
   };
 }
 
