@@ -121,6 +121,13 @@ export function senderRole(config: Json, source: string, userId: string | null, 
   return !!ch?.default_chat_id && String(ch.default_chat_id) === String(chatId) ? 'controller' : 'member';
 }
 
+/** The home or maintainer chat, where admin decisions are asked; a `members_only` channel has neither. */
+export function isAdminRoute(config: Json, source: string, chatId: string | null): boolean {
+  const ch = channelEntry(config, source);
+  if (!ch || ch.members_only === true || !chatId) return false;
+  return [ch.default_chat_id, ch.maintainer_channel_id].some(id => id !== undefined && id !== null && String(id) === chatId);
+}
+
 // Home/maintainer rule has its prose twin in channel-responder §1c. A
 // `members_only` channel has neither: every sender there is a plain member.
 export function recallScope(config: Json, key: string, chatId: string, hermitDir: string): Json | null {

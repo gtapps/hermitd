@@ -16,7 +16,7 @@ import { readContextSurface } from './context-surface';
 import { allocateTaskShares, BY_TASK_RETENTION_DAYS, computeIndex, readCostIndex, costIndexPath } from './cost-log';
 import { todayYMD } from './time';
 import { collectToolUseIds, costLogPath, transcriptDirFor } from './cc-compat';
-import { senderRole, isAllowedSender } from './channel-auth';
+import { senderRole, isAllowedSender, isAdminRoute } from './channel-auth';
 import { appendEvent, respondedEvent } from './proposals/event';
 import { REVIEW_CALLS } from './learned-skills';
 import { readDeliveryBudget } from './decisions';
@@ -404,14 +404,19 @@ function answerTask(dir: string, records: Task[], id: string | undefined, flags:
   if (!local) { required(flags, 'user'); checkKey(chat!); }
   const json = flag(flags, 'content');
   const reply = json === undefined ? required(flags, 'reply').toLowerCase() : '';
-  const unboundAdmin = (record: Task, decision = pendingDecision(record)) => record.conversation === null && decision?.authority === 'admin';
+  // An admin decision is asked on the admin route (the home or maintainer chat), so it is answered there
+  // as well as in its own chat; one with no chat is answered wherever an admin speaks.
+  const sender = local ? null : parseKey(chat!);
+  const config = sender && readSettledConfig(dir);
+  const onAdminRoute = !!sender && (isAdminRoute(config, sender.source, sender.chat) || isAdminRoute(config, sender.source, senderParent));
+  const adminRouted = (record: Task, decision = pendingDecision(record)) => decision?.authority === 'admin' && (record.conversation === null || onAdminRoute);
   const candidates = records.filter(record => {
     const decision = pendingDecision(record);
-    return decision && (local || record.conversation === chat || (unboundAdmin(record, decision) && (!threadConversation || id !== undefined) && canDecide(dir, record, flags, decision, senderParent)));
+    return decision && (local || record.conversation === chat || (adminRouted(record, decision) && (!threadConversation || id !== undefined) && canDecide(dir, record, flags, decision, senderParent)));
   });
-  // Naming an unbound admin decision shows it exists, so a non-admin learns it waits for the admin.
+  // Naming an admin decision asked here shows it exists, so a non-admin learns it waits for the admin.
   const named = id && !local ? records.find(record => record.id === id) : undefined;
-  if (named && !candidates.includes(named) && unboundAdmin(named)) return { verdict: { status: 'refused', reason: 'not_decider' } };
+  if (named && !candidates.includes(named) && adminRouted(named)) return { verdict: { status: 'refused', reason: 'not_decider' } };
   if (!candidates.length) return { verdict: { status: 'none', reason: local && id ? 'no_match' : 'no_pending' } };
   const target = id ? candidates.find(record => record.id === id) : undefined;
   if (id && !target) return { verdict: { status: 'none', reason: 'no_match' } };

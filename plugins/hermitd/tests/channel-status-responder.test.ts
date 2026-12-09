@@ -96,7 +96,7 @@ async function run(wd: Workdir, body: string, stubUrl: string, user = 'u1') {
 }
 
 describe('channel-status-responder', () => {
-  test('Rui sees only his asking chat; Ana sees no admin waits or approvals', async () => {
+  test('Rui sees his asking chat plus admin decisions at home; Ana sees no admin waits or approvals', async () => {
     const stub = startHttpStub();
     const wd = setupChannelWorkdir({ channels: { telegram: {
       enabled: true, default_chat_id: '12345', allowed_users: ['rui', 'ana'], state_dir: '.claude.local/channels/telegram',
@@ -116,7 +116,8 @@ describe('channel-status-responder', () => {
       }
       expect(stub.requests[0].body.text).toContain('DM report');
       expect(stub.requests[0].body.text).not.toContain('Loja');
-      expect(stub.requests[0].body.text).not.toContain('1 waiting on admin.');
+      // The home chat is where admin decisions are asked, so it counts the one waiting in the loja chat.
+      expect(stub.requests[0].body.text).toContain('1 waiting on admin.');
       expect(stub.requests[1].body.text).toContain('Loja question');
       expect(stub.requests[1].body.text).toContain('1 waiting on admin.');
       expect(stub.requests[1].body.text).not.toContain('DM report');
@@ -444,7 +445,7 @@ describe('channel-status-responder', () => {
     } finally { stub.stop(); wd.cleanup(); }
   });
 
-  test('counts only approvals for this chat, treating chat-less entries as home', async () => {
+  test('home counts pending admin decisions of every chat, and chat-less entries as its own', async () => {
     const stub = startHttpStub();
     const wd = setupChannelWorkdir();
     try {
@@ -455,9 +456,8 @@ describe('channel-status-responder', () => {
       ]);
       await run(wd, '!status', stub.url);
       const text = stub.requests[0].body.text as string;
-      expect(text).toContain('• 1 waiting on admin.');
+      expect(text).toContain('• 2 waiting on admin.');
       expect(text).not.toContain('MP-other');
-      expect(text).not.toContain('2 approvals');
     } finally {
       stub.stop();
       wd.cleanup();

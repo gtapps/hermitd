@@ -1114,13 +1114,15 @@ test('a primary sender sees the count of admin decisions including unscoped ones
   mutateTask(dir, 'open', undefined, { requester: 'agent', kind: 'proposal', title: 'Unscoped proposal', done: 'Done' }, '');
   admin('discord:dm');
   admin('discord:other');
-  const context = async (user: string) => {
+  const context = async (user: string, channel: object = {}) => {
     const prompt = `<channel source="discord" chat_id="dm" user="${user}">hello</channel>`;
     return (await conversationStage({ dir, prompt, envelope: parseChannelEnvelope(prompt), transcriptPath: null,
-      config: () => ({ channels: { discord: { operators: ['u1'], allowed_users: ['u1', 'u2'] } } }), runtime: () => ({}) } as any))?.context ?? '';
+      config: () => ({ channels: { discord: { operators: ['u1'], allowed_users: ['u1', 'u2'], ...channel } } }), runtime: () => ({}) } as any))?.context ?? '';
   };
   expect(await context('u1')).toContain('[admin decisions waiting on you: 2; answer with .hermit/bin/hermitd-run task answer .hermit --chat discord:dm --user u1 --reply <token>]');
   expect(await context('u2')).not.toContain('admin decisions waiting');
+  // The home chat is the admin route, so it also counts the admin decision waiting in another chat.
+  expect(await context('u1', { default_chat_id: 'dm' })).toContain('[admin decisions waiting on you: 3;');
 });
 
 
