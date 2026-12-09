@@ -100,7 +100,7 @@ export async function briefDigest(dir: string, mode: BriefMode, reference = new 
   };
   const records = mode === 'morning' ? [] : [...selected.closed_today, ...selected.opened_today.filter(row => row.closed_at === null)].filter(visibleReport).sort(newest).map(row => recordRow(row));
   const latestReport = mode === 'morning' ? reports.filter(visibleReport).sort(newest)[0] : undefined;
-  const latest = latestReport ? { ...recordRow(latestReport, true), status: latestReport.outcome === 'done' ? 'completed' : latestReport.waiting_on ? 'blocked' : 'partial' } : null;
+  const latest = latestReport ? { ...recordRow(latestReport, true), status: latestReport.outcome === 'done' ? 'completed' : latestReport.outcome === 'cancelled' ? 'cancelled' : latestReport.waiting_on ? 'blocked' : 'partial' } : null;
   const pending = pendingDecisions(dir);
   if (!pending.ok) throw new Error('decision_inventory_unreadable');
   const decisions_pending = pending.records.filter(({ task, decision }) => task.conversation === null && decision.authority === 'admin' ? agent_steps : visible.has(task.id))
@@ -119,7 +119,7 @@ export async function briefDigest(dir: string, mode: BriefMode, reference = new 
     return [{ task_title: clip(report.title), text: recent.text, stamp: recent.stamp }];
   })).sort((a, b) => b.stamp - a.stamp).map(({ task_title, text }) => ({ task_title, text }));
   const duties = (agent_steps ? dutyRows(dir) : []).map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, typeof value === 'string' ? clip(value) : value])) as typeof row);
-  const digest = { mode, today: selected.today, scope, agent_steps, ...(mode === 'morning' ? { latest } : { records }), decisions_pending, open, decisions, duties, omitted };
+  const digest = { mode, today: selected.today, scope, agent_steps, destination, ...(mode === 'morning' ? { latest } : { records }), decisions_pending, open, decisions, duties, omitted };
   const bytes = () => Buffer.byteLength(JSON.stringify(digest) + '\n');
   while (bytes() > 25000) {
     const withLessons = records.findLast(row => row.lessons.length);

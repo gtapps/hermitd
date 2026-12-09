@@ -67,15 +67,15 @@ On a channel-tagged turn, every free-form `Ask:` prompt in this skill is deliver
 
 ## Plan
 
-### 1. Read config
+### 1. Read through the script
 
-Read `.hermit/config.json`. If it doesn't exist, inform the operator: "No config found — type `/hermitd:hatch` first, in a terminal or the Claude app."
+Current values come from `scripts/settings-edit.ts`, never from a Read of `.hermit/config.json`: `show` for the summary, `describe` for one setting, and `get <dotted.path>` for the one section a branch works on (`get routines`, `get heartbeat`). Any reply with `reason: no_config`, from a read or a write, means the config doesn't exist; inform the operator: "No config found. Type `/hermitd:hatch` first, in a terminal or the Claude app."
 
-Scalar and enum edits below are written through `scripts/settings-edit.ts`, which read-modify-writes the whole config (preserving every sibling key) and refuses a malformed file. Shorthand used in this skill:
+Writes go through the same script, which read-modify-writes the whole config (preserving every sibling key) and refuses a malformed file. Shorthand used in this skill:
 
 ```bash
 bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json show                    # operator-facing summary of live values
-bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json get [dotted.path]      # dump whole config, or one value
+bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json get <dotted.path>      # one section or value
 bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json set <dotted.path> <value>   # 'none'/'clear' → null; value is JSON-parsed then falls back to raw string
 bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json toggle <dotted.path>       # boolean flip (absent → true)
 bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json unset <dotted.path>        # delete a key (siblings and parents untouched)
@@ -108,7 +108,7 @@ With a value, write it with
 bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json apply-known <argument> <value>
 ```
 
-Pass the **argument name**, not the dotted path — the script looks the path up, coerces the value by kind, and refuses an out-of-enum value or an unknown argument with `status: refused` and a `detail` to relay (this matters: `settings-edit` writes through `fs`, so the `validate-config.ts` PostToolUse hook never sees the write and a bad value would otherwise land silently). On success relay the new `value` and when it `applies`. `none`/`clear` maps to null where the setting is `nullable`. After a `timezone` write, invoke `/hermitd:hermit-routines load` with the Skill tool so the schedule follows the new zone.
+Pass the **argument name**, not the dotted path: the script looks the path up, coerces the value by kind, and refuses an out-of-enum value or an unknown argument with `status: refused` and a `detail` to relay (this matters: `settings-edit` writes through `fs`, so the `validate-config.ts` PostToolUse hook never sees the write and a bad value would otherwise land silently). On success relay the new `value`, the `previous` one it replaced (absent or `null`: it was not set) and when it `applies`. `none`/`clear` maps to null where the setting is `nullable`. After a `timezone` write, invoke `/hermitd:hermit-routines load` with the Skill tool so the schedule follows the new zone.
 
 With no value, read the setting's row first:
 

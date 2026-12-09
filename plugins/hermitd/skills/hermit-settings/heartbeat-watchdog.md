@@ -2,7 +2,7 @@
 
 ## heartbeat
 
-- Show current heartbeat config (including `stale_threshold`)
+- Show current heartbeat config from `get heartbeat` (including `stale_threshold`)
 - Ask whether the background heartbeat should be enabled (yes / no, default the current value).
 - If yes: show the configurable sub-fields before asking each one:
   ```
@@ -21,7 +21,7 @@
 
 ## watchdog
 
-- Show current watchdog config from `config.json`:
+- Show current watchdog config from `get watchdog` and `get context_hygiene`:
   ```
   Watchdog (config.json watchdog)
 

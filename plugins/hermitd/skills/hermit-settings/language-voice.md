@@ -6,7 +6,7 @@
 
 If a value is supplied with the argument, skip locale detection and the question; continue with that value. Otherwise:
 Auto-detect the system locale via Bash as a default suggestion.
-Ask for the preferred language (e.g. pt, en, es, fr), offering the current value or the detected locale as default.
+Ask for the preferred language (e.g. pt, en, es, fr), offering the current value (`get language`) or the detected locale as default.
 Run `settings-edit ... set language <value>`.
 Then re-sync the two fixed-text tables: the dashboard/proposals chrome (`.hermit/state/artifact-strings.json`) and the script notices sent to the channel (`.hermit/state/messages.json`). Both fall back to English per key.
 - New value is **not** `en`:

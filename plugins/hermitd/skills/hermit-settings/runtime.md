@@ -2,7 +2,7 @@
 
 ## env
 
-- Show current `env` values from config.json in a table:
+- Show current `env` values from `get env` in a table:
   ```
   Environment Variables (config.json env → resident launch overlay)
 
@@ -22,7 +22,7 @@
 
 ## docker
 
-- Show current `docker.packages` list:
+- Show current `docker.packages` list from `get docker`:
   ```
   Docker Packages (config.json docker.packages → Dockerfile.hermit)
 
@@ -55,12 +55,12 @@
 
 ## browser-chrome-args
 
-- Show the current `browser.chrome_args` list (or "No extra Chrome flags" if empty). These flags are appended to every launch of the agent's browser, after its own; WebGL is the separate `browser-software-webgl` setting.
+- Show the current `get browser.chrome_args` list (or "No extra Chrome flags" if empty). These flags are appended to every launch of the agent's browser, after its own; WebGL is the separate `browser-software-webgl` setting.
 - Ask which flags to add or remove. Each entry is one flag starting with `--`, with its value after `=` (`--lang=pt-PT`). Apply the complete array with `settings-edit set browser.chrome_args '<JSON array>'`; it takes effect at the next start of the agent's browser.
 - A refused flag stops the browser with `browser_arg_refused:<flag>` (the list is in [config-reference.md](../../docs/config-reference.md) under `browser`); tell the operator which flag to remove.
 
 ## browser-options
 
-- Show `browser.options` (agent-browser config keys, or "No agent-browser options") and `browser.unsafe` (or "No unsafe opt-ins").
+- From `get browser`, show `browser.options` (agent-browser config keys, or "No agent-browser options") and `browser.unsafe` (or "No unsafe opt-ins").
 - Ask what to change. Write each whole value with `settings-edit set browser.options '<JSON object>'` or `settings-edit set browser.unsafe '<JSON array>'`. The key lists, the tokens `browser.unsafe` accepts, and what each opt-in gives up are in [config-reference.md](../../docs/config-reference.md) under `browser`; name that cost to the operator before adding a token.
 - A refused key stops the browser with `browser_option_refused:<key>`; tell the operator which entry to change.

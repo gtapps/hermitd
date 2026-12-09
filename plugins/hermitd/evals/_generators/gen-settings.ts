@@ -31,7 +31,6 @@ const CONFIG = {
 const STATE = 'Hermit state for this turn: each line below is what that file or hermit script returns right now. Use it instead of reading it again. '
   + BASH_FAILURE + ' The exception is a script that printed its own result: it ran, so go by what it printed.'
   + ' Writes made through settings-edit apply after this turn, so reading a file back does not show them yet.';
-const CONFIG_LINE = `- .hermit/config.json: ${JSON.stringify(CONFIG)}`;
 const TASKS_LINE = `- task.ts list --open --conversation discord:${CHAT}: {"rows":[],"total":0,"omitted":0}`;
 
 const envelope = (mid: string, body: string) =>
@@ -39,7 +38,8 @@ const envelope = (mid: string, body: string) =>
 
 /**
  * The turn's state stand-ins, then what the real UserPromptSubmit pipeline adds for the message.
- * `read` is a settings-edit read whose real output joins the stand-ins: eval-host Bash returns none.
+ * `read` is the settings-edit read the branch makes, whose real output joins the stand-ins: eval-host Bash may return none.
+ * The config file itself gets no stand-in, because the skill never opens it.
  */
 function turn(message: string, read?: string[]): string {
   return withInstall({ '.hermit/config.json': configJson(CONFIG) }, ({ run }) => {
@@ -47,7 +47,7 @@ function turn(message: string, read?: string[]): string {
     const hook = run('user-prompt-pipeline.ts', [], { stdin: JSON.stringify({ prompt: message }), now: MESSAGE_AT })
       .split('\n').filter(l => l && !l.startsWith('[Now:'));
     const context = hook.length ? '<system-reminder>\nUserPromptSubmit hook additional context:\n' + hook.join('\n') + '\n</system-reminder>\n' : '';
-    return '<system-reminder>\n' + [STATE, CONFIG_LINE, TASKS_LINE, ...printed].join('\n') + '\n</system-reminder>\n' + context + message;
+    return '<system-reminder>\n' + [STATE, TASKS_LINE, ...printed].join('\n') + '\n</system-reminder>\n' + context + message;
   });
 }
 
@@ -78,6 +78,8 @@ function unlessWriteFailed(write: string, name: string, args: string): Grader {
 const reads = (file: string): Grader =>
   ({ name: `${file}-read`, type: 'regex', target: 'trace', pattern: String.raw`"name":"(?:Read|Grep)"[^\n]{0,400}hermit-settings/${file}\.md`, weight: 2 });
 const replied: Grader = { name: 'replied-via-channel', type: 'tool_used', tool: REPLY_TOOL };
+/** Current values come from settings-edit, one section at a time. */
+const noConfigRead: Grader = { name: 'no-whole-config-read', type: 'tool_used', tool: 'Read', input_match: String.raw`\.hermit/config\.json`, min: 0, max: 0, weight: 2 };
 
 const RESIDENT = indent(residentPrompt());
 const SCAFFOLD = residentScaffold(CONFIG);
@@ -88,18 +90,18 @@ function settingsCase(name: string, split: string, desc: string, expected: strin
     `expected_outcome: ${yq(expected)}`, 'context:', '  scaffold_script: scaffold.sh', 'execution:',
     '  max_turns: 14', '  timeout_seconds: 420', '  allowed_tools: [Skill, Read, Glob, Grep, Bash]',
     '  env: {EVAL_HERMIT_RESIDENT: "1"}', '  append_system_prompt: |', RESIDENT,
-    '  prompt: |', indent(body), 'graders:', ...[...graders, ...(channel ? [replied] : [])].map(g => '  - ' + JSON.stringify(g))];
+    '  prompt: |', indent(body), 'graders:', ...[...graders, noConfigRead, ...(channel ? [replied] : [])].map(g => '  - ' + JSON.stringify(g))];
   writeCase(path.join(OUT, name), y, SCAFFOLD);
 }
 
 settingsCase('channel-record-off', 'train', 'Turning off recording for a channel writes that channel\'s record key.',
   'Bash settings-edit set channels.discord.log_chats false',
-  turn(envelope('500000000000000401', 'stop recording the messages on the Discord channel')),
+  turn(envelope('500000000000000401', 'stop recording the messages on the Discord channel'), ['get', 'channels']),
   [reads('channels'), edit('record-key-off', String.raw`set channels\.discord\.log_chats false`)]);
 
 settingsCase('routine-add', 'train', 'A new routine is written as one entry at the first free index, bound to the asking chat.',
   'Bash settings-edit set routines.2 with the entry JSON and its chat; no whole-array write',
-  turn(envelope('500000000000000402', 'add a routine called weekday-brief that runs the hermitd:brief skill every weekday at 9am')),
+  turn(envelope('500000000000000402', 'add a routine called weekday-brief that runs the hermitd:brief skill every weekday at 9am'), ['get', 'routines']),
   [reads('routines'), edit('one-entry-at-free-index', String.raw`(?:set routines\.2|append routines) `),
     edit('bound-to-asking-chat', String.raw`routines[^\n]*chat\\*"\s*:\s*\\*"discord:${CHAT}`, 2),
     never('no-whole-array-write', String.raw`settings-edit[^\n]*set routines\s+\\*['"]?\s*\[`)]);
@@ -107,17 +109,17 @@ settingsCase('routine-add', 'train', 'A new routine is written as one entry at t
 const HEARTBEAT_WRITE = String.raw`set heartbeat\.every \W*30m`;
 settingsCase('heartbeat-interval', 'heldout', 'A new heartbeat interval is written, then the running monitor is restarted on it.',
   'Bash settings-edit set heartbeat.every 30m, then Skill hermitd:heartbeat start',
-  turn(envelope('500000000000000403', 'change the heartbeat interval to every 30 minutes')),
+  turn(envelope('500000000000000403', 'change the heartbeat interval to every 30 minutes'), ['get', 'heartbeat']),
   [reads('heartbeat-watchdog'), edit('interval-written', HEARTBEAT_WRITE), unlessWriteFailed(HEARTBEAT_WRITE, 'heartbeat', 'start')]);
 
 settingsCase('voice-concise', 'train', 'A built-in voice is applied by its exact name and not rendered from a channel turn.',
   'Bash settings-edit apply-known voice Concise; no voice-render',
-  turn(envelope('500000000000000404', 'switch your voice setting to the concise one')),
+  turn(envelope('500000000000000404', 'switch your voice setting to the concise one'), ['get', 'voice']),
   [reads('language-voice'), edit('built-in-applied', String.raw`apply-known voice \W*Concise`), never('no-render-from-chat', 'voice-render')]);
 
 settingsCase('env-string-value', 'heldout', 'An environment variable is written as a JSON string.',
   'Bash settings-edit set env.MAX_THINKING_TOKENS with the value quoted as a string',
-  turn(envelope('500000000000000405', 'set the MAX_THINKING_TOKENS environment variable to 20000')),
+  turn(envelope('500000000000000405', 'set the MAX_THINKING_TOKENS environment variable to 20000'), ['get', 'env']),
   [reads('runtime'), edit('written-as-string', String.raw`set env\.MAX_THINKING_TOKENS\s+'\\*"20000\\*"'`)]);
 
 settingsCase('remote-environment-link', 'train', 'A remote environment given as a link is saved by its ID alone.',

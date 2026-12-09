@@ -2,7 +2,7 @@
 
 ## routines
 
-- Show current routines from `config.routines` array:
+- Show current routines from `get routines`:
   ```
   Routines (config.json routines → routine monitor; CronCreate fallback if the routine monitor misses its first tick):
 
@@ -20,7 +20,8 @@
 - **Chat scope.** A routine's optional `chat` (`<sourceKey>:<chat_id>`) is the chat that owns it. On a channel turn, list only
   the routines whose `chat` is the asking chat, keeping their table numbers; edit, remove, enable and disable accept only a
   number from that listing, and the settings gate asks for any write to a routine the asking chat does not own. The terminal, the maintainer chat and a technical-profile operator's home chat see every
-  routine, with each one's `chat` (or `home`) shown beside its status.
+  routine, with each one's `chat` (or `home`) shown beside its status; `get channels.<name>` gives the asking channel's
+  `maintainer_channel_id` and `default_chat_id`.
 - Every write below names **one entry** — `routines.<index>`, 0-based, so table number − 1. Never write the
   whole `routines` array: the settings gate reads the value of a container write, and a value it cannot parse
   (`$(cat …)`, a heredoc, a shell variable) raises the native permission prompt even when nothing is gated.
@@ -69,7 +70,7 @@ The morning brief is the `hermitd:morning` routine, delivered to the outbound ch
 ## scheduled-checks
 
 - Read `state/reflection-state.json` for last run dates. If missing, show "(no runs yet)".
-- List only `scheduled_checks` entries with `trigger: "session"`, under "Session checks", showing ID, plugin, last run, and enabled status. If empty, show "No session checks configured".
+- List only the `get scheduled_checks` entries with `trigger: "session"`, under "Session checks", showing ID, plugin, last run, and enabled status. If empty, show "No session checks configured".
 - Ask: "Enable, disable, add, remove, or done? (e.g., 'disable my-check', 'add my-check my-plugin /my-plugin:my-skill session') [done]"
 - Loop until the operator says "done", "skip", or presses Enter:
   - `enable <id>` / `disable <id>`: for a session entry, `set scheduled_checks.<index>.enabled true|false`. Use its original config-array index, not the filtered display index.
