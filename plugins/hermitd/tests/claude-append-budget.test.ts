@@ -17,8 +17,8 @@ const append = fs.readFileSync(APPEND_PATH, 'utf8');
 
 describe('Resident prompt size budget', () => {
   test('block stays under the post-trim ceiling', () => {
-    // Retain the existing ceiling for the resident instructions.
-    expect(Buffer.byteLength(append, 'utf8')).toBeLessThanOrEqual(10450);
+    // 10,450 held until the Stuck rule named `--option` and `--notice --task` (10,533 B).
+    expect(Buffer.byteLength(append, 'utf8')).toBeLessThanOrEqual(10540);
   });
 });
 

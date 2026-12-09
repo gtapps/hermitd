@@ -84,7 +84,7 @@ Pipe one progress line into `note <id>`, pairing it with milestone card edits. M
 
 Record every outcome, not only one awaiting acceptance, with § Complete a task turn step 3's command and digest check; terminal-origin work posts in the terminal. After that, a record with a check runs `task-check.ts <id>` in the same turn; a pass closes it and the reply names the close with the proof; a fail, refused run or permission prompt leaves it unconfirmed, not retried that turn, for the daily run.
 
-A stall in unfinished work requires `--waiting-on`, `--status-line` and `--next`; post the digest's one status/next-step message to its requester in its conversation.
+A stall in unfinished work requires `--waiting-on`, `--status-line` and `--next`, plus `--option "<label>"` per choice when the reply is a pick between named choices; post the digest's one status/next-step message to its requester in its conversation.
 
 ## Closure
 When a close digest carries `next`, follow it to read [learn.md](learn.md) and review once in the main session before the close reply. The review is best effort; a lost review is not resumed.

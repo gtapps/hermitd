@@ -232,8 +232,8 @@ async function main(raw: string): Promise<void> {
 
   // The diagnostic is recorded whatever the channel is doing. An absent or dead
   // channel is a reason not to POST, never a reason to lose the record: with no
-  // client leg left, Findings (injected into the next session by
-  // startup-context.ts) is the only surface some installs have.
+  // client leg left, Findings (state/watchdog-events.jsonl, read by the
+  // maintainer) is the only surface some installs have.
   const target = resolveMaintainerTarget(config.channels) ?? resolveOutboundChannel(config.channels);
   if (target && !channelLikelyDown(dir, target.id)) {
     // 'client', not 'findings': routing follows the general tiered-disclosure

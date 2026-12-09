@@ -18,7 +18,7 @@ import { TASK_ID } from './lib/tasks';
 //   home counts as delivered; Findings standing in for an unreachable configured
 //   maintainer chat does not.
 //
-// Usage: bun channel-send.ts <hermit-dir> --notice [--routine <id> | --watch <id>]
+// Usage: bun channel-send.ts <hermit-dir> --notice [--routine <id> | --watch <id> | --task <id>]
 //   Reads a JSON payload on stdin: { client?, maintainer?, sensitive?, fallback? }.
 //   This is the model-facing proactive-notify entry — it is the sole reachable
 //   path to sendOperatorNotice()'s two-audience routing (same-chat merge, Findings
@@ -26,7 +26,9 @@ import { TASK_ID } from './lib/tasks';
 //   script does. `--routine <id>` names the routine whose fire is sending: when
 //   that routine has a `chat`, the client leg goes there instead of the home
 //   chat. `--watch <id>` does the same with the config watch’s `chat`, or an
-//   ad-hoc watch’s runtime registry entry `chat`.
+//   ad-hoc watch’s runtime registry entry `chat`. `--task <id>` names the task the
+//   notice is about: the client leg goes to that task's own chat, or the home chat
+//   when the task has none.
 //   Prints {"status","reason"?,"relay"?,"result"} at exit 0 whether or not it landed:
 //     delivered    every requested leg landed where it was meant to
 //     degraded     every leg was accepted, but maintainer detail fell back to Findings
@@ -54,7 +56,7 @@ async function readStdin(): Promise<string> {
 function parseArgs(
   argv: string[],
 ): { mode: 'tier'; tier: 'client' | 'maintainer'; channel?: string; positionals: string[] }
-  | { mode: 'notice'; routine?: string; watch?: string; positionals: string[] }
+  | { mode: 'notice'; routine?: string; watch?: string; task?: string; positionals: string[] }
   | { error: string } {
   const positionals: string[] = [];
   let tier: 'client' | 'maintainer' | null = null;
@@ -62,6 +64,7 @@ function parseArgs(
   let channel: string | undefined;
   let routine: string | undefined;
   let watch: string | undefined;
+  let task: string | undefined;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--tier') {
       const v = argv[i + 1];
@@ -81,16 +84,21 @@ function parseArgs(
       watch = argv[i + 1];
       if (!watch || watch.startsWith('--')) return { error: 'missing --watch value' };
       i++;
+    } else if (argv[i] === '--task') {
+      task = argv[i + 1];
+      if (!task || !TASK_ID.test(task)) return { error: 'invalid --task value' };
+      i++;
     } else {
       positionals.push(argv[i]);
     }
   }
   if (channel !== undefined && (notice || tier !== 'maintainer')) return { error: '--channel requires --tier maintainer' };
   if (notice && tier !== null) return { error: '--notice and --tier are mutually exclusive' };
-  if (routine !== undefined && watch !== undefined) return { error: '--routine and --watch are mutually exclusive' };
+  if ([routine, watch, task].filter(owner => owner !== undefined).length > 1) return { error: '--routine, --watch and --task are mutually exclusive' };
   if (watch !== undefined && !notice) return { error: '--watch requires --notice' };
   if (routine !== undefined && !notice) return { error: '--routine requires --notice' };
-  if (notice) return { mode: 'notice', routine, watch, positionals };
+  if (task !== undefined && !notice) return { error: '--task requires --notice' };
+  if (notice) return { mode: 'notice', routine, watch, task, positionals };
   return { mode: 'tier', tier: tier ?? 'client', channel, positionals };
 }
 
@@ -152,11 +160,13 @@ function legDelivered(r: SendResult): boolean {
   return r.ok === true && r.delivered !== false;
 }
 
-async function runNotice(hermitDir: string, routine?: string, watch?: string): Promise<void> {
+async function runNotice(hermitDir: string, routine?: string, watch?: string, task?: string): Promise<void> {
   const raw = (await readStdin()).trim();
   if (!raw) exitError('invalid_payload:empty');
   const p = parseNotice(raw);
   if ('error' in p) exitError(`invalid_payload:${p.error}`);
+  // A decision ask already goes to its own task's chat and counts its own delivery.
+  if (task !== undefined && p.decision) exitError('invalid_payload:decision_with_task');
 
   const out = await sendOperatorNotice(hermitDir, {
     client: p.client,
@@ -165,9 +175,11 @@ async function runNotice(hermitDir: string, routine?: string, watch?: string): P
       : undefined,
     routine,
     watch,
+    task,
     decision: p.decision,
     relay: true,
   });
+  if (out.client?.error === 'unknown_task') exitError('invalid_payload:unknown_task');
 
   // A relayed client leg is the caller's to send, so it is neither a leg nor a printed failure.
   const { relay, ...result } = out;
@@ -197,7 +209,7 @@ async function main(): Promise<void> {
     if (!hermitDir || parsed.positionals.length > 1) exitError();
     // Pinned after the arity check so a missing positional still prints the
     // usage error rather than the pin error.
-    await runNotice(pinStateDirOrExit(hermitDir), parsed.routine, parsed.watch);
+    await runNotice(pinStateDirOrExit(hermitDir), parsed.routine, parsed.watch, parsed.task);
     return;
   }
 

@@ -4,6 +4,7 @@
 
 ### Added
 
+- `task block --option "<label>"`, repeated once per choice, records a stall's question as an input decision that the requester's or admin's reply closes; `channel-send --notice --task <id>` sends a notice's client part to the chat the task came from
 - Asked how it works (what a setting does, how routines, tasks, channels or updates behave, what changed in a version), the agent looks the answer up in the docs installed with it through `/hermitd:about-hermitd` and names the page, in the operator's language. Turn the skill off with a `skillOverrides` entry to answer from your own runbook
 
 ### Changed
@@ -24,6 +25,7 @@
 - Helpers started by `/hermitd:spawn-session` no longer load the agent's channel plugins, so a helper cannot take operator messages meant for the agent (seen on Slack). Helpers need the agent to have started once on this version.
 - Turning off the dashboard or weekly-review page now stops its refresh and the page link in briefs and weekly reviews
 - Work stuck on a permission denial, a missing answer or missing access blocks its open task on whoever can unblock it and sends one notice; a rate limit is noted and the work resumes after the reset. Prompt and skill steps no longer write to removed record sections
+- A task that stalls in unattended work asks in the chat it came from, not the home chat
 - Confirming a task whose result was posted without passing `--result-rev` refuses `result_rev_required` and returns the revision to pass, instead of reporting the result as stale; `stale_result` now means only that the revision does not match the record
 - `task close`, `cancel` and `dismiss` read the reason from stdin whether or not `--reason-stdin` is passed, so a piped reason is no longer discarded with `missing_reason_stdin`
 - The terminal and chat close commands in the task skill, `docs/task-records.md` and the settings gate's hint name `--result-rev`, which a record with a posted result requires

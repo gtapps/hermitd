@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { capDiscordParts, convertText, formatFor, splitForPlatform } from './channel-format';
-import { pendingDecisions, readDeliveryBudget } from './decisions';
+import { pendingDecisions, readDeliveryBudget, recordDecisionAttempts } from './decisions';
+import { pendingDecision, readTaskInventory } from './tasks';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
 // channel-send.ts — the first script-owned (non-model) channel send.
@@ -319,6 +320,8 @@ export interface OperatorNotice {
   decision?: { task: string; generation: number };
   /** The watch whose events send this notice; its registry `chat` takes the client leg. */
   watch?: string;
+  /** The task this notice is about; its `conversation`, when set, takes the client leg. */
+  task?: string;
   /** The caller is a model session that can send the client text through the channel's reply tool. */
   relay?: boolean;
 }
@@ -356,17 +359,17 @@ export function appendMaintainerFindings(
  * physical-target merge (same chat ⇒ both texts together), missing/failed
  * maintainer fallback, sensitive-log handling, and Findings append. Never throws.
  */
-async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, decisionChat?: string | null): Promise<OperatorNoticeResult> {
+async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, taskChat?: string | null): Promise<OperatorNoticeResult> {
   const out: OperatorNoticeResult = {};
   const config: Json = readSettledConfig(hermitDir);
   const channels = config.channels;
   const clientTarget = resolveOutboundChannel(channels);
   const maintainerTarget = resolveMaintainerTarget(channels);
   const nonTechnical = config.operator_profile === 'non-technical';
-  // A routine's or watch's own chat takes the client leg; the maintainer leg keeps
-  // the home routing, so technical detail never reaches a team chat.
-  const owned = decisionChat
-    ? { id: decisionChat.split(':')[0], chat_id: decisionChat.slice(decisionChat.indexOf(':') + 1) }
+  // A task's, routine's or watch's own chat takes the client leg; the maintainer leg
+  // keeps the home routing, so technical detail never reaches a team chat.
+  const owned = taskChat
+    ? { id: taskChat.split(':')[0], chat_id: taskChat.slice(taskChat.indexOf(':') + 1) }
     : notice.routine
     ? ownedTarget(config.routines, notice.routine)
     : notice.watch
@@ -450,7 +453,7 @@ async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, 
       if (owned) {
         // No safe parent delivered it. Tell the operator the owning chat failed.
         const failure = `${owned.id}:${owned.chat_id}: ${out.client.error ?? 'send failed'}`;
-        const owner = notice.routine ? `Routine ${notice.routine}` : `Watch ${notice.watch}`;
+        const owner = notice.routine ? `Routine ${notice.routine}` : notice.watch ? `Watch ${notice.watch}` : `Task ${notice.task ?? notice.decision?.task}`;
         await sendOperatorNotice(hermitDir, {
           maintainer: { text: `${owner} could not post to its chat ${failure}`, fallback: 'client' },
           timeoutMs: notice.timeoutMs,
@@ -465,6 +468,7 @@ async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, 
 // The send owns confirmation and counting; composing or reading a decision never
 // spends its budget. Hold the budget lock through delivery to bound concurrent sends.
 export async function sendOperatorNotice(hermitDir: string, notice: OperatorNotice): Promise<OperatorNoticeResult> {
+  if (notice.task) return sendTaskNotice(hermitDir, notice.task, notice);
   if (!notice.decision) return deliverOperatorNotice(hermitDir, notice);
   const lock = path.join(hermitDir, 'state', 'decision-deliveries.lock');
   try { fs.mkdirSync(path.dirname(lock), { recursive: true }); } catch { return { client: { ok: false, error: 'decision_budget_unavailable' } }; }
@@ -496,4 +500,33 @@ export async function sendOperatorNotice(hermitDir: string, notice: OperatorNoti
     return result;
   } catch { return { client: { ok: false, error: 'decision_delivery_failed' } }; }
   finally { releaseLock(lock); }
+}
+
+// A task's notice goes to the chat the task lives in, the home chat when it has none.
+// That chat is also where a pending requester or chat decision is asked, and home is where
+// an admin decision on a task with no chat is asked, so a landed send is one of its two
+// deliveries and the heartbeat does not repeat the ask. An admin decision on a task with a
+// chat is asked on the admin's route by the heartbeat's refresh, so it spends nothing here.
+async function sendTaskNotice(hermitDir: string, id: string, notice: OperatorNotice): Promise<OperatorNoticeResult> {
+  const inventory = readTaskInventory(hermitDir);
+  if (!inventory.ok) {
+    // The task's chat is unknown: the maintainer leg keeps its home route and the client text is saved, not sent.
+    const out: OperatorNoticeResult = notice.maintainer ? await deliverOperatorNotice(hermitDir, { ...notice, client: undefined }) : {};
+    if (notice.client) {
+      const error = appendMaintainerFindings(hermitDir, notice.client, 'undelivered-client-notice');
+      out.client = { ok: false, error: 'task_inventory_unavailable', undelivered_saved: error === null, ...(error !== null && { persistence_error: error }) };
+    }
+    return out;
+  }
+  const task = inventory.records.find(record => record.id === id);
+  if (!task) return { client: { ok: false, error: 'unknown_task' } };
+  const result = await deliverOperatorNotice(hermitDir, notice, task.conversation);
+  if (result.client?.ok && !result.relay) {
+    // Best effort: an uncounted ask only costs one repeat from the heartbeat.
+    try {
+      const decision = pendingDecision(task);
+      if (decision && (decision.authority === 'admin') === !task.conversation) recordDecisionAttempts(hermitDir, [`${task.id}:${decision.generation}`], resolveHermitNowMs(), true);
+    } catch { /* the heartbeat asks again */ }
+  }
+  return result;
 }

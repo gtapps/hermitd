@@ -341,7 +341,7 @@ Use `scheduled_checks` only for `trigger: "session"` skills that run at task com
 
 ### Operator notification routing
 
-Skills should say "notify the operator" instead of referencing specific channels. Core's `prompts/resident.md` includes the Operator Notification routing section: conversation output in interactive mode and `channel-send --notice` in always-on mode. This keeps your hermit plugin channel-agnostic.
+Skills should say "notify the operator" instead of referencing specific channels. Core's `prompts/resident.md` includes the Operator Notification routing section: conversation output in interactive mode and `channel-send --notice` in always-on mode. This keeps your hermit plugin channel-agnostic. A notice about one task passes `--task <id>`, and the script sends its client part to the chat that task belongs to.
 
 ### Checklist before publishing
 
