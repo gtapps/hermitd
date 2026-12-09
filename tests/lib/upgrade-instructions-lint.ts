@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { scriptDisposition } from '../../plugins/hermitd/scripts/evolve-steps';
 import { changelogEntries, parseSteps, stepArgv } from '../../plugins/hermitd/scripts/lib/upgrade-steps';
 
@@ -13,6 +14,11 @@ function validGlob(glob: string): boolean {
   if ((glob.match(/\{/g)?.length ?? 0) !== (glob.match(/\}/g)?.length ?? 0)) return false;
   try { new Bun.Glob(glob); return true; } catch { return false; }
 }
+
+// A script step is judged against an empty project: the folder the lint runs from can hold an
+// agent's config.json, and a migration that would change that file must not change the verdict.
+let emptyProject: string | undefined;
+const scratchProject = () => emptyProject ??= fs.mkdtempSync(path.join(os.tmpdir(), 'upgrade-lint-'));
 
 export function lintUnreleased(plugin: string, changelog: string): string[] {
   const issues: string[] = [];
@@ -30,7 +36,7 @@ export function lintUnreleased(plugin: string, changelog: string): string[] {
           stepArgv(step.run);
           stepArgv(step.verify);
           if (plugin !== 'hermitd') problem('tagged script runs as prose');
-          else if (scriptDisposition(process.cwd(), { ...step, plugin_root: process.cwd() }) === 'prose') {
+          else if (scriptDisposition(scratchProject(), { ...step, plugin_root: scratchProject() }) === 'prose') {
             problem('script write requires the settings ask');
           }
         } catch { problem('tagged script requires allowlisted run and verify argv'); }

@@ -29,6 +29,14 @@ test('remote environment names and IDs validate', () => {
   expect(errors({ laptop: 'session_Ab12' })).toEqual(['remote_environments.laptop: must be an env_ ID']);
 });
 
+test('env keys must be valid shell variable names', () => {
+  const errors = (env: Record<string, string>) => validate({ env }).errors.filter(error => error.startsWith('env:'));
+  expect(errors({ http_proxy: 'x', OK_1: 'x', _A: 'x' })).toEqual([]);
+  expect(errors({ 'MY-KEY': 'x', 'A;touch x;B': 'x', '1X': 'x' })).toEqual([
+    'env: invalid variable name "MY-KEY"', 'env: invalid variable name "A;touch x;B"', 'env: invalid variable name "1X"',
+  ]);
+});
+
 function configAt(dotted: string, value: unknown): Record<string, unknown> {
   return dotted.split('.').reverse().reduce<Record<string, unknown> | unknown>(
     (nested, key) => ({ [key]: nested }), value,

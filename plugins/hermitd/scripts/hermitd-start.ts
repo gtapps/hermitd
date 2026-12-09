@@ -30,7 +30,7 @@ import { markWorkspaceTrusted, updateClaudeState } from './lib/claude-state';
 import { residentLiveness, bootOwner, REAL_LIVENESS_DEPS } from './lib/resident-liveness';
 import { isContainer, MANAGED_SECURITY_SETTINGS } from './lib/container';
 import { chromeAuthNote } from './lib/credential-probe';
-import { pyTruthy, isDict, iterChannelConfigs, getEnabledChannels, channelStateDirKey } from './lib/channel-config';
+import { pyTruthy, isDict, iterChannelConfigs, getEnabledChannels, channelStateDirKey, SHELL_NAME_RE } from './lib/channel-config';
 import { cmpSemver } from './lib/semver';
 import { sanitizeLanguage } from './lib/operator-language';
 import { outputStyleFor } from './lib/voice';
@@ -812,6 +812,8 @@ function buildClaudeCommand(config: Json, tools: Json, opts?: { resume?: string;
 function resolveHermitEnv(config: Json): Record<string, string> {
   const env = { ...(config.env ?? {}) };
   delete env.AGENT_HOOK_PROFILE;
+  // main() names the skipped keys; validate-config refuses them on write.
+  for (const key of Object.keys(env)) if (!SHELL_NAME_RE.test(key)) delete env[key];
   for (const [chName, chCfg] of iterChannelConfigs(config)) {
     const key = channelStateDirKey(chName);
     if (!key) continue;
@@ -834,8 +836,51 @@ function resolveHermitEnv(config: Json): Record<string, string> {
  */
 export function reconcileEnvKeys(seen: unknown, current: string[], forwarded: string[], ambient: string[] = []): { stale: string[]; seen: string[] } {
   const stored = Array.isArray(seen) ? seen.filter((k): k is string => typeof k === 'string') : [];
-  const stale = stored.filter(k => !forwarded.includes(k) && !ambient.includes(k) && /^[A-Za-z_][A-Za-z0-9_]*$/.test(k));
+  const stale = stored.filter(k => !forwarded.includes(k) && !ambient.includes(k) && SHELL_NAME_RE.test(k));
   return { stale, seen: [...new Set([...stored, ...current])] };
+}
+
+/**
+ * The environment handed to the tmux client, taken before this script adds anything.
+ * A tmux server keeps the environment of whoever started it and gives it to every later
+ * session, another agent's included, so the config keys, setup token, hook profile and
+ * connector socket travel only in the agent's own launch file. A sign-in agent also
+ * drops an inherited setup token, which would outrank its sign-in. Started from inside
+ * the agent (a restart it asked for, its own shell), this environment is that launch
+ * file's, so what it exported (`configKeys` included) is dropped too.
+ */
+export function tmuxClientEnv(env: NodeJS.ProcessEnv, mode: AuthMode, configKeys: string[] = []): NodeJS.ProcessEnv {
+  const copy = { ...env };
+  if (mode === 'login') delete copy[TOKEN_ENV_VAR];
+  if (copy.HERMIT_RESIDENT) {
+    for (const key of [TOKEN_ENV_VAR, 'AGENT_HOOK_PROFILE', 'HERMIT_CONNECTOR_SOCKET', 'HERMIT_MANAGED', 'HERMIT_RESIDENT', ...configKeys]) delete copy[key];
+  }
+  return copy;
+}
+
+/** The launch file the agent's tmux pane sources, then removes. Names are written raw, so only valid ones are. */
+export function buildLaunchEnv(stale: string[], forwarded: string[], env: NodeJS.ProcessEnv, mode: AuthMode): string {
+  stale = stale.filter(key => SHELL_NAME_RE.test(key));
+  forwarded = forwarded.filter(key => SHELL_NAME_RE.test(key));
+  // Claude Code substitutes the loaded copy's root into skill and agent text and sets it for
+  // hooks. This script runs from the marketplace checkout, which no install pin names, so an
+  // exported or inherited value would point every Bash call at the wrong copy.
+  let content = `unset CLAUDE_PLUGIN_ROOT\n`;
+  for (const key of stale) content += `unset ${key}\n`;
+  // A tmux server started by another start can hold a setup token.
+  if (mode === 'login') content += `unset ${TOKEN_ENV_VAR}\n`;
+  // HERMIT_MANAGED marks this as THE unattended managed session — the one path
+  // ask-gate.ts denies AskUserQuestion on. It rides the process-scoped env-file
+  // only (sourced then rm'd by the tmux shell), never settings.local.json
+  // or the docker-compose env block, so a hand-launched `claude` in the same
+  // always_on project — or a `docker exec` maintenance shell — never inherits it
+  // and is correctly treated as attended.
+  content += `export HERMIT_MANAGED=1\nexport HERMIT_RESIDENT=1\n`;
+  for (const v of forwarded) {
+    const val = env[v];
+    if (val !== undefined) content += `export ${v}=${shlexQuote(val)}\n`;
+  }
+  return content;
 }
 
 function writeSettingsEnv(
@@ -1466,7 +1511,10 @@ async function main(): Promise<void> {
   // Config first: which credential to hydrate is a config question now, and the
   // answer decides whether a token file is read at all.
   const config = loadConfig();
-  hydrateSetupTokenEnv(resolveAuthMode(config, defaultConfigDir()));
+  const authMode = resolveAuthMode(config, defaultConfigDir());
+  const configKeys = Object.keys(resolveHermitEnv(config));
+  const tmuxEnv = tmuxClientEnv(process.env, authMode, configKeys);
+  hydrateSetupTokenEnv(authMode);
   acquireLifecycleLock();
   checkForUpgrade(config);
   const tools = checkPrerequisites();
@@ -1553,6 +1601,10 @@ async function main(): Promise<void> {
   console.log(`[hermit] Chrome: ${cmd.includes('--chrome') ? 'enabled' : 'disabled'}`);
   console.log(`[hermit] Permissions: ${config.permission_mode || 'auto'}`);
 
+  const skippedKeys = isDict(config.env) ? Object.keys(config.env).filter(key => !SHELL_NAME_RE.test(key)) : [];
+  if (skippedKeys.length) {
+    console.log(`[hermit] WARNING: skipped config.env keys that are not valid variable names: ${skippedKeys.map(key => JSON.stringify(key)).join(', ')}. Rename or remove them with /hermitd:hermit-settings env.`);
+  }
   const hookProfile = writeSettingsEnv(config, bootMode);
   // Named at launch because it decides which deny patterns enforce, and a hermit
   // that silently resolved a weaker profile than the operator expected is
@@ -1565,7 +1617,7 @@ async function main(): Promise<void> {
   seedWorkspaceTrust();
   seedChromeOnboarding(cmd);
   clearChannelFailureCache(cmd);
-  startConnector(process.cwd(), sessionName, { container: isContainer() });
+  startConnector(process.cwd(), sessionName, { container: isContainer(), env: tmuxEnv });
   maybePrepareTranscription(config.transcription?.enabled);
 
   if (noTmuxFlag || !pyTruthy(tools.tmux)) {
@@ -1620,31 +1672,13 @@ async function main(): Promise<void> {
   // Auth vars must be in shell env before claude launches.
   // *_STATE_DIR vars must be OS env because MCP servers (channel plugins)
   // inherit shell env but don't read settings.local.json.
-  const configKeys = Object.keys(resolveHermitEnv(config));
   const forwardVars = ['CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', TOKEN_ENV_VAR, 'AGENT_HOOK_PROFILE', 'HERMIT_CONNECTOR_SOCKET', ...configKeys];
   // Started from inside the agent (a helper, its own shell), this environment is the
-  // tmux server's copy, stale keys included, so it cannot vouch for any of them.
+  // agent's own launch environment, stale keys included, so it cannot vouch for any of them.
   const ambient = process.env.HERMIT_RESIDENT ? [] : Object.keys(process.env);
   const envKeys = reconcileEnvKeys(readRuntimeJson()?.env_keys_seen, configKeys, forwardVars, ambient);
   const envFile = path.join('/tmp', `.hermit-env-${sessionName}`);
-  // Claude Code substitutes the loaded copy's root into skill and agent text and sets it for
-  // hooks. This script runs from the marketplace checkout, which no install pin names, so an
-  // exported or inherited value would point every Bash call at the wrong copy.
-  let envContent = `unset CLAUDE_PLUGIN_ROOT\n`;
-  for (const key of envKeys.stale) envContent += `unset ${key}\n`;
-  // HERMIT_MANAGED marks this as THE unattended managed session — the one path
-  // ask-gate.ts denies AskUserQuestion on. It rides the process-scoped env-file
-  // only (sourced then rm'd by the tmux shell below), never settings.local.json
-  // or the docker-compose env block, so a hand-launched `claude` in the same
-  // always_on project — or a `docker exec` maintenance shell — never inherits it
-  // and is correctly treated as attended.
-  envContent += `export HERMIT_MANAGED=1\nexport HERMIT_RESIDENT=1\n`;
-  for (const v of forwardVars) {
-    const val = process.env[v];
-    if (val !== undefined) {
-      envContent += `export ${v}=${shlexQuote(val)}\n`;
-    }
-  }
+  const envContent = buildLaunchEnv(envKeys.stale, forwardVars, process.env, authMode);
   // Unlink-then-create-0600 rather than write-then-chmod: this file now carries
   // the long-lived setup-token alongside any API key, it sits on a predictable
   // path in a world-writable tmpdir, and write-then-chmod leaves it briefly
@@ -1696,6 +1730,7 @@ async function main(): Promise<void> {
 
   const result = spawnSync('tmux', ['new-session', '-d', '-s', sessionName, shellCmd], {
     encoding: 'utf-8',
+    env: tmuxEnv,
   });
   if (result.status !== 0) {
     if (runtimeBeforeLaunch === null) fs.unlinkSync(runtimeFile);

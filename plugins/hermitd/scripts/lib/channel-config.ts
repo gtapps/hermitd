@@ -8,6 +8,9 @@ type Json = any;
 /** A valid POSIX shell / env-var identifier. Re-exported by validate-config.ts. */
 export const ENV_VAR_RE = /^[A-Z_][A-Z0-9_]*$/;
 
+/** Any name a POSIX shell accepts as a variable, lower case included (`http_proxy`). */
+export const SHELL_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
 /** Channels `lib/channel-send.ts` can POST to directly; keep in step with its SENDERS. */
 export const DIRECT_SEND_CHANNELS: readonly string[] = ['telegram', 'discord'];
 

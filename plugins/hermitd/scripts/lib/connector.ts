@@ -86,13 +86,14 @@ export async function adminRequest(store: string, request: object, waitMs = ADMI
 
 export const connectorSession = (resident: string) => `connector-${resident}`;
 
-type HostDeps = { container: boolean; spawn?: typeof spawnSync; sessionAlive?: (name: string) => boolean; configRoot?: string; installRoot?: string };
+type HostDeps = { container: boolean; spawn?: typeof spawnSync; sessionAlive?: (name: string) => boolean; configRoot?: string; installRoot?: string; env?: NodeJS.ProcessEnv };
 
 /**
  * Before the resident launches: point the channel at the socket and, on a host
  * install with an enabled store, start the trusted server in its own detached tmux
  * session. A failed start warns once and never blocks the launch; nothing restarts a
- * server that dies later, the next start does.
+ * server that dies later, the next start does. `env` is the tmux client environment,
+ * since this session can be the one that starts the tmux server.
  */
 export function startConnector(project: string, resident: string, deps: HostDeps): void {
   delete process.env.HERMIT_CONNECTOR_SOCKET;
@@ -110,7 +111,7 @@ export function startConnector(project: string, resident: string, deps: HostDeps
     const session = connectorSession(resident);
     if ((deps.sessionAlive ?? tmuxSessionAlive)(session)) return;
     const gateway = path.join(install, 'scripts', 'connector-gateway.ts');
-    const result = (deps.spawn ?? spawnSync)('tmux', ['new-session', '-d', '-s', session, '-c', '/', process.execPath, gateway, store], { stdio: 'ignore' });
+    const result = (deps.spawn ?? spawnSync)('tmux', ['new-session', '-d', '-s', session, '-c', '/', process.execPath, gateway, store], { stdio: 'ignore', env: deps.env });
     if (result.error || result.status !== 0) throw new Error(result.error?.message ?? `tmux exited ${result.status}`);
   } catch (error) {
     console.log(`[hermit] WARNING: connector server did not start (${error instanceof Error ? error.message : error}); the agent starts without it.`);

@@ -1440,3 +1440,17 @@ for (const timezone of ['WEST', 'UTC', null]) {
     expect(fs.readFileSync(file, 'utf8')).toBe(before);
   });
 }
+
+test('an env key that is not a valid variable name is refused, and one already there does not block other edits', async () => {
+  const dir = freshDir();
+  const file = seedConfig(dir, validConfig());
+  const before = readConfig(file);
+  const refused = await runScript('settings-edit.ts', { args: [file, 'set', 'env.MY-KEY', '"x"'] });
+  expect(refused.exitCode).toBe(1);
+  expect(JSON.parse(refused.stdout).error).toBe('invalid_config');
+  expect(readConfig(file)).toEqual(before);
+
+  const kept = seedConfig(freshDir(), validConfig({ env: { 'A;touch x;B': '1' } }));
+  expect((await runScript('settings-edit.ts', { args: [kept, 'set', 'env.GOOD', '"1"'] })).exitCode).toBe(0);
+  expect(readConfig(kept).env).toEqual({ 'A;touch x;B': '1', GOOD: '1' });
+});
