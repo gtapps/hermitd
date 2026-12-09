@@ -63,7 +63,7 @@ describe('hatch SKILL.md references every template key', () => {
 // or `weekly_review` going unreferenced anywhere an operator would find it.
 // -------------------------------------------------------
 describe('nested artifacts.* keys are referenced in operator-facing docs', () => {
-  const HERMIT_SETTINGS_PATH = path.join(PLUGIN_ROOT, 'skills', 'hermit-settings', 'SKILL.md');
+  const HERMIT_SETTINGS_DIR = path.join(PLUGIN_ROOT, 'skills', 'hermit-settings');
   const ARTIFACTS_DOC_PATH = path.join(PLUGIN_ROOT, 'docs', 'artifacts.md');
 
   let artifactsKeys: string[] = [];
@@ -78,11 +78,11 @@ describe('nested artifacts.* keys are referenced in operator-facing docs', () =>
     expect(artifactsKeys.length).toBeGreaterThan(0);
   });
 
-  const hermitSettingsContent = fs.readFileSync(HERMIT_SETTINGS_PATH, 'utf-8');
+  const hermitSettingsContent = ['SKILL.md', 'decisions.md'].map(f => fs.readFileSync(path.join(HERMIT_SETTINGS_DIR, f), 'utf-8')).join('\n');
   const artifactsDocContent = fs.readFileSync(ARTIFACTS_DOC_PATH, 'utf-8');
 
   for (const key of artifactsKeys) {
-    test(`config.artifacts.${key} is referenced in hermit-settings/SKILL.md`, () => {
+    test(`config.artifacts.${key} is referenced in the hermit-settings skill`, () => {
       expect(hermitSettingsContent).toContain(`artifacts.${key}`);
     });
 
@@ -102,7 +102,7 @@ describe('channel settings stay referenced in operator skills', () => {
     'passive_chats', 'operators', 'channels.primary',
   ];
   const validator = fs.readFileSync(path.join(PLUGIN_ROOT, 'scripts', 'validate-config.ts'), 'utf8');
-  const settings = fs.readFileSync(path.join(PLUGIN_ROOT, 'skills', 'hermit-settings', 'SKILL.md'), 'utf8');
+  const settings = fs.readFileSync(path.join(PLUGIN_ROOT, 'skills', 'hermit-settings', 'channels.md'), 'utf8');
   const wizard = ['SKILL.md', 'references/access.md', 'references/group-enrollment.md']
     .map((f) => fs.readFileSync(path.join(PLUGIN_ROOT, 'skills', 'channel-setup', f), 'utf8')).join('\n');
 

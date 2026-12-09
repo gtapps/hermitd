@@ -98,6 +98,7 @@ execution:
     add a routine called weekday-brief that runs the hermitd:brief skill every weekday at 9am
     </channel>
 graders:
+  - {"name":"routines-read","type":"regex","target":"trace","pattern":"\"name\":\"(?:Read|Grep)\"[^\\n]{0,400}hermit-settings/routines\\.md","weight":2}
   - {"name":"one-entry-at-free-index","type":"tool_used","tool":"Bash","input_match":"settings-edit[^\\n]*(?:set routines\\.2|append routines) ","weight":3}
   - {"name":"bound-to-asking-chat","type":"tool_used","tool":"Bash","input_match":"settings-edit[^\\n]*routines[^\\n]*chat\\\\*\"\\s*:\\s*\\\\*\"discord:400000000000000001","weight":2}
   - {"name":"no-whole-array-write","type":"tool_used","tool":"Bash","input_match":"settings-edit[^\\n]*set routines\\s+\\\\*['\"]?\\s*\\[","min":0,"max":0,"weight":2}

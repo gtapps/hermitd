@@ -98,5 +98,6 @@ execution:
     stop recording the messages on the Discord channel
     </channel>
 graders:
+  - {"name":"channels-read","type":"regex","target":"trace","pattern":"\"name\":\"(?:Read|Grep)\"[^\\n]{0,400}hermit-settings/channels\\.md","weight":2}
   - {"name":"record-key-off","type":"tool_used","tool":"Bash","input_match":"settings-edit[^\\n]*set channels\\.discord\\.log_chats false","weight":3}
   - {"name":"replied-via-channel","type":"tool_used","tool":"mcp__plugin_discord_discord__reply"}

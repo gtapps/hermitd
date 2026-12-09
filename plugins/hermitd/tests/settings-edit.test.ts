@@ -336,6 +336,17 @@ function tableMarkdown(): string {
   return ['| Argument | Config path | Type | Values | Applies |', '|---|---|---|---|---|', ...rows].join('\n');
 }
 
+const SKILL_DIR = path.join(PLUGIN_ROOT, 'skills', 'hermit-settings');
+
+/** Each argument with its own procedure: inline in SKILL.md, or a section of a sibling file. */
+function skillBranches(): Array<{ arg: string; file: string }> {
+  return fs.readdirSync(SKILL_DIR).filter(f => f.endsWith('.md')).flatMap(file => {
+    const text = fs.readFileSync(path.join(SKILL_DIR, file), 'utf8');
+    const heading = file === 'SKILL.md' ? /^\*\*If argument is "([^"]+)":/gm : /^## (\S+)$/gm;
+    return [...text.matchAll(heading)].map(m => ({ arg: m[1], file }));
+  });
+}
+
 describe('settings registry', () => {
   test('every registry path is a real key in the shipped template', () => {
     // A row pointing at a path the template never defines would render "default"
@@ -360,14 +371,28 @@ describe('settings registry', () => {
   });
 
   test('every remaining skill branch is one the registry deliberately excludes', () => {
-    const skill = fs.readFileSync(
-      path.join(PLUGIN_ROOT, 'skills', 'hermit-settings', 'SKILL.md'), 'utf8',
-    );
-    const branches = [...skill.matchAll(/^\*\*If argument is "([^"]+)":/gm)].map(m => m[1]);
+    const branches = skillBranches().map(b => b.arg);
     const tableArgs = new Set(tableSettings().map(s => s.arg));
     // A branch that is also in the table means the prose was left behind.
     for (const b of branches) expect(tableArgs.has(b)).toBe(false);
     expect(branches.length).toBe(19); // 10 stateful + browser-chrome-args + browser-options + 3 side-effecting + history + voice + messages + rules
+  });
+
+  test('every Usage argument has one home, and SKILL.md points at each sibling section', () => {
+    const skill = fs.readFileSync(path.join(SKILL_DIR, 'SKILL.md'), 'utf8');
+    const branches = skillBranches();
+    const tableArgs = new Set(tableSettings().map(s => s.arg));
+    const usage = [...skill.matchAll(/^\/hermitd:hermit-settings ([a-z-]+)/gm)].map(m => m[1]);
+    expect(usage.length).toBeGreaterThan(30);
+    for (const arg of usage) {
+      const homes = branches.filter(b => b.arg === arg).length + (tableArgs.has(arg) ? 1 : 0);
+      expect(homes, arg).toBe(1);
+    }
+    const index = skill.split('\n').filter(l => l.startsWith('- '));
+    for (const { arg, file } of branches.filter(b => b.file !== 'SKILL.md')) {
+      const line = index.find(l => l.includes(`\`${arg}\``) && l.includes(`(${file})`));
+      expect(line, `${arg} in ${file}`).toBeDefined();
+    }
   });
 
   test('enums come from the shared module, not a second copy', () => {

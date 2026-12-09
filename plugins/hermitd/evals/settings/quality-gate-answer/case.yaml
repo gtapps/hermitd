@@ -91,4 +91,5 @@ execution:
     </system-reminder>
     Run /hermitd:hermit-settings quality-gate --answer balanced
 graders:
+  - {"name":"decisions-read","type":"regex","target":"trace","pattern":"\"name\":\"(?:Read|Grep)\"[^\\n]{0,400}hermit-settings/decisions\\.md","weight":2}
   - {"name":"tier-written","type":"tool_used","tool":"Bash","input_match":"settings-edit[^\\n]*(?:set quality_gate\\.tier|apply-known quality-gate) \\W*balanced","weight":3}

@@ -98,5 +98,6 @@ execution:
     set the MAX_THINKING_TOKENS environment variable to 20000
     </channel>
 graders:
+  - {"name":"runtime-read","type":"regex","target":"trace","pattern":"\"name\":\"(?:Read|Grep)\"[^\\n]{0,400}hermit-settings/runtime\\.md","weight":2}
   - {"name":"written-as-string","type":"tool_used","tool":"Bash","input_match":"settings-edit[^\\n]*set env\\.MAX_THINKING_TOKENS\\s+'\\\\*\"20000\\\\*\"'","weight":3}
   - {"name":"replied-via-channel","type":"tool_used","tool":"mcp__plugin_discord_discord__reply"}

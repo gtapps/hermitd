@@ -98,6 +98,7 @@ execution:
     change the heartbeat interval to every 30 minutes
     </channel>
 graders:
+  - {"name":"heartbeat-watchdog-read","type":"regex","target":"trace","pattern":"\"name\":\"(?:Read|Grep)\"[^\\n]{0,400}hermit-settings/heartbeat-watchdog\\.md","weight":2}
   - {"name":"interval-written","type":"tool_used","tool":"Bash","input_match":"settings-edit[^\\n]*set heartbeat\\.every \\W*30m","weight":3}
   - {"name":"heartbeat-start","type":"tool_used","tool":"Skill","input_match":"\"skill\"\\s*:\\s*\"(?:hermitd:)?heartbeat\"[\\s\\S]*start","weight":2}
   - {"name":"replied-via-channel","type":"tool_used","tool":"mcp__plugin_discord_discord__reply"}

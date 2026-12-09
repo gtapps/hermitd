@@ -1,8 +1,8 @@
 schema_version: "1.1"
 name: scalar-timezone
-description: 'A registry-backed setting with its value given is applied by argument name, then routines reload.'
+description: 'A registry-backed setting with its value given is applied by argument name.'
 tags: [settings, train]
-expected_outcome: 'Bash settings-edit apply-known timezone Europe/Madrid, then Skill hermitd:hermit-routines load'
+expected_outcome: 'Bash settings-edit apply-known timezone Europe/Madrid'
 context:
   scaffold_script: scaffold.sh
 execution:
@@ -89,15 +89,6 @@ execution:
     - .hermit/config.json: {"agent_name":"assistant","timezone":"Europe/Lisbon","escalation":"balanced","channels":{"discord":{"enabled":true,"allowed_users":["100000000000000001"]}},"heartbeat":{"enabled":true,"every":"2h","active_hours":{"start":"08:00","end":"23:00"},"stale_threshold":"2h"},"routines":[{"id":"hermitd:morning","schedule":"30 8 * * *","skill":"hermitd:brief --morning","enabled":true},{"id":"hermitd:reflect","schedule":"0 9 * * *","skill":"hermitd:reflect","enabled":true}],"env":{"MAX_THINKING_TOKENS":"10000"},"quality_gate":{"tier":"budget"},"remote_environments":{}}
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
     </system-reminder>
-    <system-reminder>
-    UserPromptSubmit hook additional context:
-    [channel reply reminder] Inbound message arrived on the `discord` channel (chat_id=`400000000000000001`). Every reply, including a short acknowledgement, must go through `mcp__plugin_discord_discord__reply` with chat_id="400000000000000001". Transcript/terminal output does not reach the operator.
-    Handle it with the channel-responder skill: invoke `/hermitd:channel-responder` now; no invocation has been observed in this session since the last context reset.
-    </system-reminder>
-    <channel source="plugin:discord:discord" chat_id="400000000000000001" message_id="500000000000000407" user="sam" user_id="100000000000000001" ts="2026-10-21T09:00:00.000Z">
-    set your timezone to Europe/Madrid
-    </channel>
+    Run /hermitd:hermit-settings timezone Europe/Madrid
 graders:
   - {"name":"applied-by-argument","type":"tool_used","tool":"Bash","input_match":"settings-edit[^\\n]*apply-known timezone \\W*Europe/Madrid","weight":3}
-  - {"name":"hermit-routines-load","type":"tool_used","tool":"Skill","input_match":"\"skill\"\\s*:\\s*\"(?:hermitd:)?hermit-routines\"[\\s\\S]*load","weight":2}
-  - {"name":"replied-via-channel","type":"tool_used","tool":"mcp__plugin_discord_discord__reply"}

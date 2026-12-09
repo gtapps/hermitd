@@ -1404,7 +1404,7 @@ describe('channel setup ownership', () => {
   const credential = read(path.join(SKILLS, 'channel-setup', 'references', 'credential.md'));
   const access = read(path.join(SKILLS, 'channel-setup', 'references', 'access.md'));
 
-  const settings = read(path.join(SKILLS, 'hermit-settings', 'SKILL.md'));
+  const settings = ['SKILL.md', 'channels.md'].map(f => read(path.join(SKILLS, 'hermit-settings', f))).join('\n');
   const questionnaire = read(path.join(SKILLS, 'channel-setup', 'references', 'group-enrollment.md'));
 
   test('one questionnaire owns group enrollment in all three flows', () => {
@@ -3894,6 +3894,6 @@ test('doctor config check names an unusable timezone', withTmpdir(async (dir) =>
 
 test('settings language accepts a supplied value and timezone reloads routines', () => {
   const skill = read(path.join(SKILLS, 'hermit-settings', 'SKILL.md'));
-  expect(skill).toContain('skip locale detection and the question; continue with that value');
+  expect(read(path.join(SKILLS, 'hermit-settings', 'language-voice.md'))).toContain('skip locale detection and the question; continue with that value');
   expect(skill).toContain('| `timezone` | `timezone` | string, nullable | any; scheduler-usable zone (UTC, Europe/Lisbon, America/New_York) | immediately; run `/hermitd:hermit-routines load` after success |');
 });

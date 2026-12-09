@@ -98,6 +98,7 @@ execution:
     switch your voice setting to the concise one
     </channel>
 graders:
+  - {"name":"language-voice-read","type":"regex","target":"trace","pattern":"\"name\":\"(?:Read|Grep)\"[^\\n]{0,400}hermit-settings/language-voice\\.md","weight":2}
   - {"name":"built-in-applied","type":"tool_used","tool":"Bash","input_match":"settings-edit[^\\n]*apply-known voice \\W*Concise","weight":3}
   - {"name":"no-render-from-chat","type":"tool_used","tool":"Bash","input_match":"voice-render","min":0,"max":0,"weight":2}
   - {"name":"replied-via-channel","type":"tool_used","tool":"mcp__plugin_discord_discord__reply"}

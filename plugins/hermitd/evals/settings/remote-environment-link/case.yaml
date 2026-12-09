@@ -98,6 +98,7 @@ execution:
     add a remote helper environment named staging: https://claude.ai/code?environment=env_01AbCdEf23
     </channel>
 graders:
+  - {"name":"helpers-read","type":"regex","target":"trace","pattern":"\"name\":\"(?:Read|Grep)\"[^\\n]{0,400}hermit-settings/helpers\\.md","weight":2}
   - {"name":"saved-by-id","type":"tool_used","tool":"Bash","input_match":"settings-edit[^\\n]*set remote_environments\\.staging \\W*env_01AbCdEf23","weight":3}
   - {"name":"no-link-in-value","type":"tool_used","tool":"Bash","input_match":"remote_environments\\.staging[^\\n]*claude\\.ai","min":0,"max":0,"weight":2}
   - {"name":"replied-via-channel","type":"tool_used","tool":"mcp__plugin_discord_discord__reply"}

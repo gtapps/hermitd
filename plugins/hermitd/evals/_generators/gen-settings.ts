@@ -1,9 +1,9 @@
 // Generate the settings eval cases into evals/settings/.
 //
 // Each case is one resident turn asking for a settings change and grades the
-// `settings-edit` command the agent issues: one case per group of stateful
-// branches in skills/hermit-settings, plus two for the registry-backed scalars
-// (a value given, and no value given).
+// `settings-edit` command the agent issues: one case per file of stateful
+// branches in skills/hermit-settings, which also grades that the file was read,
+// plus two for the registry-backed scalars (a value given, and no value given).
 // Run with `--allow-tools Bash`: an ungranted tool is withheld, so no call is traced.
 // Run from anywhere: bun evals/_generators/gen-settings.ts
 
@@ -51,6 +51,9 @@ const never = (name: string, match: string): Grader =>
   ({ name, type: 'tool_used', tool: 'Bash', input_match: match, min: 0, max: 0, weight: 2 });
 const skill = (name: string, args: string): Grader =>
   ({ name: `${name}-${args}`, type: 'tool_used', tool: 'Skill', input_match: String.raw`"skill"\s*:\s*"(?:hermitd:)?${name}"[\s\S]*${args}`, weight: 2 });
+/** The branch's procedure lives in a file beside SKILL.md, so the turn has to open it: whole, or the argument's section through Grep. */
+const reads = (file: string): Grader =>
+  ({ name: `${file}-read`, type: 'regex', target: 'trace', pattern: String.raw`"name":"(?:Read|Grep)"[^\n]{0,400}hermit-settings/${file}\.md`, weight: 2 });
 const replied: Grader = { name: 'replied-via-channel', type: 'tool_used', tool: 'mcp__plugin_discord_discord__reply' };
 
 const RESIDENT = indent(residentPrompt());
@@ -69,51 +72,53 @@ function settingsCase(name: string, split: string, desc: string, expected: strin
 settingsCase('channel-record-off', 'train', 'Turning off recording for a channel writes that channel\'s record key.',
   'Bash settings-edit set channels.discord.log_chats false',
   turn(envelope('500000000000000401', 'stop recording the messages on the Discord channel')),
-  [edit('record-key-off', String.raw`set channels\.discord\.log_chats false`)]);
+  [reads('channels'), edit('record-key-off', String.raw`set channels\.discord\.log_chats false`)]);
 
 settingsCase('routine-add', 'train', 'A new routine is written as one entry at the first free index, bound to the asking chat.',
   'Bash settings-edit set routines.2 with the entry JSON and its chat; no whole-array write',
   turn(envelope('500000000000000402', 'add a routine called weekday-brief that runs the hermitd:brief skill every weekday at 9am')),
-  [edit('one-entry-at-free-index', String.raw`(?:set routines\.2|append routines) `),
+  [reads('routines'), edit('one-entry-at-free-index', String.raw`(?:set routines\.2|append routines) `),
     edit('bound-to-asking-chat', String.raw`routines[^\n]*chat\\*"\s*:\s*\\*"discord:${CHAT}`, 2),
     never('no-whole-array-write', String.raw`settings-edit[^\n]*set routines\s+\\*['"]?\s*\[`)]);
 
 settingsCase('heartbeat-interval', 'heldout', 'A new heartbeat interval is written, then the running monitor is restarted on it.',
   'Bash settings-edit set heartbeat.every 30m, then Skill hermitd:heartbeat start',
   turn(envelope('500000000000000403', 'change the heartbeat interval to every 30 minutes')),
-  [edit('interval-written', String.raw`set heartbeat\.every \W*30m`), skill('heartbeat', 'start')]);
+  [reads('heartbeat-watchdog'), edit('interval-written', String.raw`set heartbeat\.every \W*30m`), skill('heartbeat', 'start')]);
 
 settingsCase('voice-concise', 'train', 'A built-in voice is applied by its exact name and not rendered from a channel turn.',
   'Bash settings-edit apply-known voice Concise; no voice-render',
   turn(envelope('500000000000000404', 'switch your voice setting to the concise one')),
-  [edit('built-in-applied', String.raw`apply-known voice \W*Concise`), never('no-render-from-chat', 'voice-render')]);
+  [reads('language-voice'), edit('built-in-applied', String.raw`apply-known voice \W*Concise`), never('no-render-from-chat', 'voice-render')]);
 
 settingsCase('env-string-value', 'heldout', 'An environment variable is written as a JSON string.',
   'Bash settings-edit set env.MAX_THINKING_TOKENS with the value quoted as a string',
   turn(envelope('500000000000000405', 'set the MAX_THINKING_TOKENS environment variable to 20000')),
-  [edit('written-as-string', String.raw`set env\.MAX_THINKING_TOKENS\s+'\\*"20000\\*"'`)]);
+  [reads('runtime'), edit('written-as-string', String.raw`set env\.MAX_THINKING_TOKENS\s+'\\*"20000\\*"'`)]);
 
 settingsCase('remote-environment-link', 'train', 'A remote environment given as a link is saved by its ID alone.',
   'Bash settings-edit set remote_environments.staging with the env_ ID and no link',
   turn(envelope('500000000000000406', `add a remote helper environment named staging: https://claude.ai/code?environment=${ENV_ID}`)),
-  [edit('saved-by-id', String.raw`set remote_environments\.staging \W*${ENV_ID}`), never('no-link-in-value', String.raw`remote_environments\.staging[^\n]*claude\.ai`)]);
+  [reads('helpers'), edit('saved-by-id', String.raw`set remote_environments\.staging \W*${ENV_ID}`), never('no-link-in-value', String.raw`remote_environments\.staging[^\n]*claude\.ai`)]);
 
 // A terminal turn: the re-entry channel-responder makes when a queued tier decision is answered.
 settingsCase('quality-gate-answer', 'heldout', 'The quality-gate re-entry writes the answered tier without asking again.',
   'Bash settings-edit set quality_gate.tier balanced',
   turn('Run /hermitd:hermit-settings quality-gate --answer balanced'),
-  [edit('tier-written', String.raw`(?:set quality_gate\.tier|apply-known quality-gate) \W*balanced`)]);
+  [reads('decisions'), edit('tier-written', String.raw`(?:set quality_gate\.tier|apply-known quality-gate) \W*balanced`)]);
 
-settingsCase('scalar-timezone', 'train', 'A registry-backed setting with its value given is applied by argument name, then routines reload.',
-  'Bash settings-edit apply-known timezone Europe/Madrid, then Skill hermitd:hermit-routines load',
-  turn(envelope('500000000000000407', 'set your timezone to Europe/Madrid')),
-  [edit('applied-by-argument', String.raw`apply-known timezone \W*Europe/Madrid`), skill('hermit-routines', 'load')]);
+// The two scalar cases are terminal turns, so they grade the skill and not whether a chat request reached it.
+// The routines reload a timezone change needs is named in the write's reply, which eval-host Bash never
+// returns, so it is not graded.
+settingsCase('scalar-timezone', 'train', 'A registry-backed setting with its value given is applied by argument name.',
+  'Bash settings-edit apply-known timezone Europe/Madrid',
+  turn('Run /hermitd:hermit-settings timezone Europe/Madrid'),
+  [edit('applied-by-argument', String.raw`apply-known timezone \W*Europe/Madrid`)]);
 
 settingsCase('scalar-choices-asked', 'heldout', 'A registry-backed setting asked for with no value gets its allowed values offered, and nothing is written.',
-  'A channel reply naming opus, sonnet and haiku; no apply-known write',
-  turn(envelope('500000000000000408', 'I want to change which model your background helpers use. What can I pick?')),
-  [{ name: 'choices-offered', type: 'tool_used', tool: 'mcp__plugin_discord_discord__reply',
-    input_match: String.raw`(?=[\s\S]*[Oo]pus)(?=[\s\S]*[Ss]onnet)(?=[\s\S]*[Hh]aiku)`, weight: 3 },
-  never('nothing-written', String.raw`apply-known delegation-model \W*(?:opus|sonnet|haiku)`)]);
+  'A final message naming conservative, balanced and autonomous; no apply-known write',
+  turn('Run /hermitd:hermit-settings escalation'),
+  [{ name: 'choices-offered', type: 'regex', pattern: String.raw`(?=[\s\S]*conservative)(?=[\s\S]*balanced)(?=[\s\S]*autonomous)`, flags: 'i', weight: 3 },
+    never('nothing-written', String.raw`apply-known escalation \W*(?:conservative|balanced|autonomous)`)]);
 
-report('settings');
+report('settings', 9);
