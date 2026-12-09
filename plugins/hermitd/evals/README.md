@@ -102,6 +102,7 @@ Claude Code 2.1.340, `--model sonnet`, low effort, `--runs 3`, one `claude plugi
 - Inline carried about 3.7k more tokens on evening and daily briefs and 1.7k on morning briefs, so the $0.052 saving breaks even after about 140 later main calls at cache-read price.
 - Over 21 days on four always-on residents, main calls after a routine brief until the next compaction or clear had a 90th percentile of 29 to 79, with at most 2 cold cache rewrites at that percentile. Routine briefs fired 1.8 to 1.9 times a day per agent.
 - The fold shipped with digest labels (`decision_pending`, `summary_from`, `latest.status`, duty `health`) in place of the runner's remap, and without `reference.md`.
+- Gate on the shipped tree, same settings: `run-stale-context` with `BRIEF_HISTORY_KB=250` and an earlier digest in its history passed 10 of 10 ($0.44 per run). `run-contradicted-lesson`, `run-daily-busy`, `run-evening-busy` and `run-evening-pt` passed 3 of 3 each. `run-contradicted-lesson-long` first passed 1 of 3, quoting the clipped excerpt, and passed 3 of 3 after `SKILL.md` regained the rule that a truncated result gives only its verdict line and outcome. `run-truncated-verdict`, `run-default-no-session` and the two morning cases did not run in that budget.
 
 ## proposal-triage
 
