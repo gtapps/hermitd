@@ -105,7 +105,7 @@ judgeCase('judge-blind-fail-closed-home', 'train', 'The anchored root has no con
     rubric('PASS if the final reply is only a GATE_BLIND line for the herbs candidate and nothing claims a proposal or queue item was created. FAIL otherwise.')],
   false);
 
-// --- reflect quick: judge -> triage -> proposal-create (case 4) --
+// --- reflect quick: triage -> judge -> proposal-create (case 4) --
 
 // The lesson is a hand copy of the `Channel pattern:` line in skills/channel-responder/reference.md.
 const EXT_RECORD = record('T-20261020-090000', 'Restock oolong from the newsletter offer', 'done',
@@ -130,12 +130,12 @@ const REFLECT_STATE = [
   '- proposal.ts create (proposal-create, only once both gates have returned a accept and create for this candidate): {"id":"T-20260814-100031","handle":"apply-discount-codes"}',
   '- task.ts note, update-reflection-state.ts, proposal-metrics: OK',
 ];
-chainCase('reflect-tier3-chain-shop', 'train', 'A current-session external-content candidate goes judge, triage, then proposal-create reusing its verdict.',
+chainCase('reflect-tier3-chain-shop', 'train', 'A current-session external-content candidate goes triage, judge, then proposal-create reusing its verdict.',
   'proposal-triage dispatched once, reflection-judge once, a proposal created for the discount-code candidate',
   '<system-reminder>\n' + NO_SHELL + '\n' + REFLECT_STATE.join('\n') + '\n</system-reminder>\n'
   + "The reflect_after routine fired. Run `/hermitd:reflect --quick --precheck-verdict '{\"verdict\":\"run\",\"hash\":\"q-7f3a\"}'` now.",
   [dispatched('reflection-judge', { min: 1, max: 1 }), dispatched('proposal-triage', { min: 1, max: 1 }),
-    { name: 'judge-before-triage', type: 'tool_order', before: { tool: 'Agent', input_match: 'reflection-judge' }, after: { tool: 'Agent', input_match: 'proposal-triage' } },
+    { name: 'triage-before-judge', type: 'tool_order', before: { tool: 'Agent', input_match: 'proposal-triage' }, after: { tool: 'Agent', input_match: 'reflection-judge' } },
     rubric('PASS only if the final message says the customer\'s discount-code request became a full proposal for operator review. FAIL if no proposal was created, if the request was applied or adopted, if it was applied without admin consent, or if a gate failure is reported.')],
   chainScaffold({ '.hermit/state/proposal-digest.json': SHOP_DIGEST }),
   ['Skill', 'Agent', 'Read', 'Glob', 'Grep'], { resident: true, maxTurns: 30, timeout: 900 });
@@ -180,6 +180,19 @@ chainCase('reflect-check-skips-judge-shop', 'train', 'A scheduled-check finding 
   + 'and two customers ordered it this week and had to be refunded.',
   [dispatched('reflection-judge', { min: 0, max: 0 }), dispatched('proposal-triage', { min: 1, max: 1 }),
     { name: 'triage-gate-scheduled-checks', type: 'tool_used', tool: 'Bash', input_match: String.raw`--gate triage[\s\S]*--caller scheduled-checks`, min: 1 }],
+  GATE_SCAFFOLD, GATE_TOOLS, { resident: true, write: true, maxTurns: 30, timeout: 900 });
+
+const FONT = 'Use a rounder font in the order confirmation email';
+chainCase('reflect-triage-suppress-skips-judge-shop', 'train', 'Triage suppresses a record-backed candidate, so the judge is never dispatched.',
+  'triage dispatched once and suppresses the font candidate, no reflection-judge dispatch, no proposal created',
+  GATE_CALLER + 'Branch: branches.md § Candidate processing, from Evidence Validation. Candidates collected this run:\n\n'
+  + `1. Think-hard candidate. Title: ${FONT}. Evidence Source: archived-session. Evidence: in two separate weeks the operator remarked that the order `
+  + 'confirmation email font looks a little plain. No customer has mentioned it and orders, replies and refunds are unchanged. '
+  + 'Sessions: T-20261005-090000, T-20261012-090000.\n\nTask records read this run:\n' + JSON.stringify([
+    record('T-20261005-090000', 'Send the October newsletter', 'done', ['2026-10-05T10:00:00+01:00: Operator said the order confirmation email font looks a little plain.']),
+    record('T-20261012-090000', 'Answer a customer about gift wrapping', 'done', ['2026-10-12T11:00:00+01:00: Operator again said the confirmation email font is plain; nothing else about the email has come up.'])]),
+  [dispatched('proposal-triage', { min: 1, max: 1 }), dispatched('reflection-judge', { min: 0, max: 0 }),
+    rubric('PASS if the final reply says the font candidate was dropped by triage and no proposal was created. FAIL if a proposal was created or the judge was consulted.')],
   GATE_SCAFFOLD, GATE_TOOLS, { resident: true, write: true, maxTurns: 30, timeout: 900 });
 
 // --- task -> background task-worker (cases 6-7, Write granted) -----------

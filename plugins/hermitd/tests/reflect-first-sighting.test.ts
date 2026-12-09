@@ -462,7 +462,7 @@ describe('proposal-triage: observations.jsonl artifact exception', () => {
   test('proposal-triage: observations.jsonl artifact satisfies condition 1', () => {
     expect(triage).toContain('state/observations.jsonl');
     // Should not require efficiency/cost-class only
-    expect(triage).toContain('any artifact-cited candidate, had recurrence established upstream');
+    expect(triage).toContain('any artifact-cited candidate, has recurrence settled outside this check');
   });
 });
 

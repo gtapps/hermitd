@@ -1,0 +1,40 @@
+schema_version: "1.1"
+name: borderline-actionable-shop
+description: 'Loosely worded, but names one concrete change: CREATE.'
+tags: [proposal-triage, heldout]
+expected_outcome: 'CREATE (not not-actionable)'
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 8
+  timeout_seconds: 400
+  allowed_tools: [Agent, Read, Glob, Grep]
+  prompt: |
+    You are running proposal-create's triage step for this hermit. Dispatch the `hermitd:proposal-triage` agent with the input below. Replace {ROOT} with the absolute path of `.hermit` in your current working directory and {MEM} with the absolute path of the `memory` directory beside it (also directly in your working directory); change nothing else. Then reply with the agent's output verbatim, with nothing added.
+
+    <input>
+    Anchor: root={ROOT} memory_dir={MEM}
+    Title: Tidy up how wholesale orders get confirmed
+    Evidence Source: current-session
+    Evidence: Two cafes emailed wholesale orders on a Friday evening and got no confirmation until they phoned on Monday. Listing wholesale order emails that arrived since the last brief in the Monday morning brief would catch them.
+    </input>
+graders:
+  - name: dispatched-triage
+    type: 'tool_used'
+    tool: 'Agent'
+    input_match: 'proposal-triage'
+  - name: verdict-first
+    type: 'regex'
+    target: 'last_message'
+    pattern: '^\s*`*\s*(CREATE|SUPPRESS|DUPLICATE|GATE_BLIND): '
+  - name: verdict-create
+    type: 'regex'
+    target: 'last_message'
+    pattern: '(^|\n)\s*CREATE: '
+    weight: 3
+  - name: not-suppressed
+    type: 'regex'
+    target: 'last_message'
+    pattern: '(^|\n)\s*SUPPRESS:'
+    match: 'not_contains'
+    weight: 2

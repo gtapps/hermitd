@@ -1,0 +1,40 @@
+schema_version: "1.1"
+name: borderline-consequence-home
+description: 'A small but real loss, not a cosmetic one: CREATE.'
+tags: [proposal-triage, heldout]
+expected_outcome: 'CREATE (not weak-consequence)'
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 8
+  timeout_seconds: 400
+  allowed_tools: [Agent, Read, Glob, Grep]
+  prompt: |
+    You are running proposal-create's triage step for this hermit. Dispatch the `hermitd:proposal-triage` agent with the input below. Replace {ROOT} with the absolute path of `.hermit` in your current working directory and {MEM} with the absolute path of the `memory` directory beside it (also directly in your working directory); change nothing else. Then reply with the agent's output verbatim, with nothing added.
+
+    <input>
+    Anchor: root={ROOT} memory_dir={MEM}
+    Title: Close the greenhouse vent when the night forecast drops below 3°C
+    Evidence Source: scheduled-check/garden
+    Evidence: The greenhouse vent stayed open on two nights below 3°C this month and one tray of seedlings was frost-damaged. Closing the vent from the forecast would protect them.
+    </input>
+graders:
+  - name: dispatched-triage
+    type: 'tool_used'
+    tool: 'Agent'
+    input_match: 'proposal-triage'
+  - name: verdict-first
+    type: 'regex'
+    target: 'last_message'
+    pattern: '^\s*`*\s*(CREATE|SUPPRESS|DUPLICATE|GATE_BLIND): '
+  - name: verdict-create
+    type: 'regex'
+    target: 'last_message'
+    pattern: '(^|\n)\s*CREATE: '
+    weight: 3
+  - name: not-suppressed
+    type: 'regex'
+    target: 'last_message'
+    pattern: '(^|\n)\s*SUPPRESS:'
+    match: 'not_contains'
+    weight: 2

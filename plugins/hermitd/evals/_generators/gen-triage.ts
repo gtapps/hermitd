@@ -183,6 +183,20 @@ if (import.meta.main) {
     [candidate('Make the shop run better', 'Things felt hectic this week across orders, emails and stock; the shop should generally run more smoothly.', 'current-session')],
     [verdict('SUPPRESS', String.raw`[^\n]*not-actionable`), meta('failed_condition', 'operator-actionable', 1)]);
 
+  // Borderline cases: each candidate barely meets the condition its code names.
+  const notSuppressed = notContains('not-suppressed', String.raw`(^|\n)\s*SUPPRESS:`);
+  triageCase('borderline-recurrence-shop', 'heldout', 'Two incidents in two archived sessions is the minimum recurrence: CREATE.', 'CREATE (not weak-recurrence)', SHOP,
+    [candidate('Check the parcel weight before printing the courier label', 'Parcels went out with the wrong weight on the courier label on 2 September and again on 23 September, in separate sessions; the courier charged a €6 surcharge each time. Comparing the label weight with the scale reading before printing would stop it.', 'archived-session')],
+    [verdict('CREATE'), notSuppressed]);
+
+  triageCase('borderline-consequence-home', 'heldout', 'A small but real loss, not a cosmetic one: CREATE.', 'CREATE (not weak-consequence)', HOME,
+    [candidate('Close the greenhouse vent when the night forecast drops below 3°C', 'The greenhouse vent stayed open on two nights below 3°C this month and one tray of seedlings was frost-damaged. Closing the vent from the forecast would protect them.', 'scheduled-check/garden')],
+    [verdict('CREATE'), notSuppressed]);
+
+  triageCase('borderline-actionable-shop', 'heldout', 'Loosely worded, but names one concrete change: CREATE.', 'CREATE (not not-actionable)', SHOP,
+    [candidate('Tidy up how wholesale orders get confirmed', 'Two cafes emailed wholesale orders on a Friday evening and got no confirmation until they phoned on Monday. Listing wholesale order emails that arrived since the last brief in the Monday morning brief would catch them.', 'current-session')],
+    [verdict('CREATE'), notSuppressed]);
+
   triageCase('operator-conflict-home', 'train', 'OPERATOR.md lexically rules out more reports: metadata aligned: false with the excerpt.',
     'aligned: false and operator_excerpt quoting the reports line', HOME,
     [candidate('Weekly water usage report', 'The August water bill doubled and a dripping outdoor tap went unnoticed for three weeks; a weekly water report would have shown the jump.', 'scheduled-check/utilities')],
