@@ -828,11 +828,13 @@ function resolveHermitEnv(config: Json): Record<string, string> {
  * A tmux server keeps the environment of whoever started it, so a removed key survives
  * a restart unless the env file unsets it. `seen` is cumulative because a diff against
  * the previous start alone would let the server's copy back in on the second restart.
- * Only valid shell names are unset; a bad name would stop the launch line.
+ * Only valid shell names are unset; a bad name would stop the launch line. A key the
+ * launcher's own environment provides (`ambient`) is left alone, so a value moved to a
+ * shell, `.env` or compose file keeps winning over config.
  */
-export function reconcileEnvKeys(seen: unknown, current: string[], forwarded: string[]): { stale: string[]; seen: string[] } {
+export function reconcileEnvKeys(seen: unknown, current: string[], forwarded: string[], ambient: string[] = []): { stale: string[]; seen: string[] } {
   const stored = Array.isArray(seen) ? seen.filter((k): k is string => typeof k === 'string') : [];
-  const stale = stored.filter(k => !forwarded.includes(k) && /^[A-Za-z_][A-Za-z0-9_]*$/.test(k));
+  const stale = stored.filter(k => !forwarded.includes(k) && !ambient.includes(k) && /^[A-Za-z_][A-Za-z0-9_]*$/.test(k));
   return { stale, seen: [...new Set([...stored, ...current])] };
 }
 
@@ -1620,7 +1622,10 @@ async function main(): Promise<void> {
   // inherit shell env but don't read settings.local.json.
   const configKeys = Object.keys(resolveHermitEnv(config));
   const forwardVars = ['CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', TOKEN_ENV_VAR, 'AGENT_HOOK_PROFILE', 'HERMIT_CONNECTOR_SOCKET', ...configKeys];
-  const envKeys = reconcileEnvKeys(readRuntimeJson()?.env_keys_seen, configKeys, forwardVars);
+  // Started from inside the agent (a helper, its own shell), this environment is the
+  // tmux server's copy, stale keys included, so it cannot vouch for any of them.
+  const ambient = process.env.HERMIT_RESIDENT ? [] : Object.keys(process.env);
+  const envKeys = reconcileEnvKeys(readRuntimeJson()?.env_keys_seen, configKeys, forwardVars, ambient);
   const envFile = path.join('/tmp', `.hermit-env-${sessionName}`);
   // Claude Code substitutes the loaded copy's root into skill and agent text and sets it for
   // hooks. This script runs from the marketplace checkout, which no install pin names, so an

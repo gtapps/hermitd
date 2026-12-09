@@ -2734,6 +2734,15 @@ describe('reconcileEnvKeys', () => {
     expect(boot(['ANTHROPIC_API_KEY', 'CLAUDE_CONFIG_DIR'], []).stale).toEqual([]);
   });
 
+  test("a key the launcher's own environment provides is never unset", () => {
+    expect(reconcileEnvKeys(['GITHUB_TOKEN', 'PATH', 'OLD'], [], FORWARDED, ['GITHUB_TOKEN', 'PATH']).stale).toEqual(['OLD']);
+  });
+
+  test('a start from inside the agent does not trust its inherited environment', () => {
+    const src = fs.readFileSync(path.join(import.meta.dir, '..', 'scripts', 'hermitd-start.ts'), 'utf-8');
+    expect(src).toContain('const ambient = process.env.HERMIT_RESIDENT ? [] : Object.keys(process.env);');
+  });
+
   test('a name that is not a valid shell variable is never emitted', () => {
     expect(boot(['MY-KEY', 'A;touch x;B', '1X', 'OK_1'], []).stale).toEqual(['OK_1']);
   });
