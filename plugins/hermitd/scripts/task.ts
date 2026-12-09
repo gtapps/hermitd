@@ -37,7 +37,7 @@ async function main(): Promise<void> {
     answer: ['local', 'chat', 'user', 'reply', 'content', 'generation', 'result-rev'],
     note: ['chat', 'user', 'actor', 'due', 'card', 'decision', 'approval', 'done', 'clear-waiting', 'if-waiting-since', 'check', 'owner', 'account', 'muted'],
     lesson: ['actor'], 'check-snapshot': [],
-    block: ['decision', 'waiting-on', 'result-stdin', 'status-line', 'next'],
+    block: ['decision', 'option', 'waiting-on', 'result-stdin', 'status-line', 'next'],
     close: ['local', 'chat', 'user', 'by', 'actor', 'result-rev', 'reason-stdin', 'claim'], cancel: ['chat', 'user', 'actor', 'reason-stdin'], dismiss: ['reason-stdin'],
     'helper-eligible': ['conversation', 'folder'], receipt: ['report'],
     list: ['open', 'all', 'conversation', 'requester', 'handle', 'id', 'dedupe-key', 'dedupe-prefix', 'json', 'owner', 'with-check', 'with-decisions', 'limit'], standup: ['json', 'days'],
@@ -56,7 +56,7 @@ async function main(): Promise<void> {
     if (booleans.has(name) || (verb === 'note' && name === 'decision')) { flags[name] = true; continue; }
     const value = args.shift();
     if (value === undefined || value.startsWith('--')) throw new Error(`missing_${name.replaceAll('-', '_')}`);
-    if (name === 'claim' || name === 'file') {
+    if (name === 'claim' || name === 'file' || name === 'option') {
       flags[name] ??= [];
       (flags[name] as string[]).push(value);
     }

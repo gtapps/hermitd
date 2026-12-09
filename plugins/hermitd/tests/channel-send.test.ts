@@ -13,6 +13,8 @@ import { startHttpStub } from './helpers/http-stub';
 import { rows as channelRows, dbExists } from '../scripts/lib/channel-log';
 import { sendOperatorNotice, sendToChannel, sendToOwnedChat } from '../scripts/lib/channel-send';
 import { channelHealthPath } from '../scripts/lib/channel-health';
+import { mutateTask } from '../scripts/lib/tasks';
+import { pendingDecisions } from '../scripts/lib/decisions';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
 const write = (p: string, content: string) => fs.writeFileSync(p, content);
@@ -717,6 +719,137 @@ describe('channel-send --notice --watch', () => {
       expect(stub.requests[0].body.text).not.toContain('TEAM ONLY');
       expect(readState(wd, 'watchdog-events.jsonl')).toContain('undelivered-client-notice');
       expect(readState(wd, 'routine-metrics.jsonl')).toBe('');
+    } finally {
+      stub.stop();
+      wd.cleanup();
+    }
+  });
+});
+
+// --task on the CLI: the notice follows the task record's own conversation.
+describe('channel-send --notice --task', () => {
+  const openTask = (wd: Workdir, conversation?: string) => (mutateTask(hermit(wd.dir), 'open', undefined,
+    { requester: 'telegram:7', title: 'Reorder tea', done: 'Ordered', ...(conversation ? { conversation } : {}) }, '') as { id: string }).id;
+  const ask = (wd: Workdir, id: string, waitingOn: string) =>
+    mutateTask(hermit(wd.dir), 'block', id, { 'waiting-on': waitingOn, 'status-line': 'Which size?', next: 'Pick a size', option: ['100 g', '500 g'] }, '');
+  const send = (wd: Workdir, payload: object, stub: { url: string }, task: string) =>
+    runChannelSend({
+      args: [hermit(wd.dir), '--notice', '--task', task],
+      stdin: JSON.stringify(payload),
+      env: { HERMIT_TELEGRAM_API_URL: stub.url },
+    });
+  const delivered = (wd: Workdir) => {
+    const pending = pendingDecisions(hermit(wd.dir));
+    return pending.ok ? pending.records.map(row => row.delivered) : null;
+  };
+
+  test('--task needs --notice, a task id and no other owner', async () => {
+    const wd = setupChannelWorkdir();
+    try {
+      const usage = async (args: string[]) => {
+        const r = await runChannelSend({ args: [hermit(wd.dir), ...args] });
+        expect(r.exitCode).toBe(1);
+        return r.stdout;
+      };
+      expect(await usage(['--task', 'T-20261021-090000', 'hi'])).toContain('--task requires --notice');
+      expect(await usage(['--notice', '--task', 'weekly'])).toContain('invalid --task value');
+      expect(await usage(['--notice', '--task', 'T-20261021-090000', '--routine', 'weekly'])).toContain('mutually exclusive');
+    } finally {
+      wd.cleanup();
+    }
+  });
+
+  test('a tagged notice sends the client leg to the task chat and keeps the maintainer leg home', async () => {
+    const stub = startHttpStub();
+    const wd = setupChannelWorkdir();
+    try {
+      const r = await send(wd, { client: 'PLAIN', maintainer: 'MAINT' }, stub, openTask(wd, 'telegram:-100777'));
+      expect(r.exitCode).toBe(0);
+      expect(JSON.parse(r.stdout).status).toBe('delivered');
+      expect(stub.requests.map(q => [q.body.chat_id, q.body.text])).toEqual([['12345', 'MAINT'], ['-100777', 'PLAIN']]);
+    } finally {
+      stub.stop();
+      wd.cleanup();
+    }
+  });
+
+  test('a task with no conversation goes home', async () => {
+    const stub = startHttpStub();
+    const wd = setupChannelWorkdir();
+    try {
+      expect((await send(wd, { client: 'HOME' }, stub, openTask(wd))).exitCode).toBe(0);
+      expect(stub.requests.map(q => q.body.chat_id)).toEqual(['12345']);
+    } finally {
+      stub.stop();
+      wd.cleanup();
+    }
+  });
+
+  test('an unknown task, or a decision payload beside --task, sends nothing', async () => {
+    const stub = startHttpStub();
+    const wd = setupChannelWorkdir();
+    try {
+      const id = openTask(wd, 'telegram:-100777');
+      const unknown = await send(wd, { client: 'PLAIN' }, stub, 'T-20200101-000000');
+      expect(unknown.exitCode).toBe(1);
+      expect(JSON.parse(unknown.stdout)).toEqual({ error: 'invalid_payload:unknown_task' });
+      const both = await send(wd, { client: 'PLAIN', decision: { task: id, generation: 1 } }, stub, id);
+      expect(both.exitCode).toBe(1);
+      expect(JSON.parse(both.stdout)).toEqual({ error: 'invalid_payload:decision_with_task' });
+      expect(stub.requests.length).toBe(0);
+    } finally {
+      stub.stop();
+      wd.cleanup();
+    }
+  });
+
+  test('a landed ask spends one delivery of the requester decision it carries', async () => {
+    const stub = startHttpStub();
+    const wd = setupChannelWorkdir();
+    try {
+      const id = openTask(wd, 'telegram:-100777');
+      ask(wd, id, 'sam');
+      expect((await send(wd, { client: 'Which size?' }, stub, id)).exitCode).toBe(0);
+      expect(delivered(wd)).toEqual([1]);
+      // A maintainer-only notice asks the requester nothing.
+      expect((await send(wd, { maintainer: 'DETAIL' }, stub, id)).exitCode).toBe(0);
+      expect(delivered(wd)).toEqual([1]);
+    } finally {
+      stub.stop();
+      wd.cleanup();
+    }
+  });
+
+  test('an admin decision and a failed send spend nothing', async () => {
+    const stub = startHttpStub();
+    const wd = setupChannelWorkdir();
+    try {
+      const admin = openTask(wd, 'telegram:-100777');
+      ask(wd, admin, 'operator');
+      expect((await send(wd, { client: 'Approve?' }, stub, admin)).exitCode).toBe(0);
+      expect(stub.requests.map(q => q.body.chat_id)).toEqual(['-100777']);
+      const failed = openTask(wd, 'telegram:-100888');
+      ask(wd, failed, 'sam');
+      stub.setStatus(403);
+      expect(JSON.parse((await send(wd, { client: 'Which size?' }, stub, failed)).stdout).status).toBe('undelivered');
+      expect(delivered(wd)).toEqual([0, 0]);
+    } finally {
+      stub.stop();
+      wd.cleanup();
+    }
+  });
+
+  test('an unreachable task chat keeps the content out of the home chat and tells the operator', async () => {
+    const stub = startHttpStub();
+    const wd = setupChannelWorkdir();
+    try {
+      const id = openTask(wd, 'discord:42');
+      const r = await send(wd, { client: 'TEAM ONLY' }, stub, id);
+      expect(r.exitCode).toBe(0);
+      expect(JSON.parse(r.stdout).result.client).toMatchObject({ ok: false, undelivered_saved: true });
+      expect(stub.requests.map(q => q.body.chat_id)).toEqual(['12345']);
+      expect(stub.requests[0].body.text).toContain(`Task ${id} could not post to its chat discord:42`);
+      expect(stub.requests[0].body.text).not.toContain('TEAM ONLY');
     } finally {
       stub.stop();
       wd.cleanup();

@@ -18,6 +18,8 @@ Use this protocol for proactive notifications (`prompts/resident.md` § Operator
     the script sends both parts together. Neither part repeats the other.
   - add `"sensitive": true` for credential-bearing text (keeps it out of the searchable channel log).
 
+  A notice about one open task adds `--task <id>` after `--notice`: the client part goes to that task's own chat, or the home chat when the task has none.
+
   Compose each version in the operator's configured `language` and apply §0 Message formatting
   to the completed message bodies before sending.
 

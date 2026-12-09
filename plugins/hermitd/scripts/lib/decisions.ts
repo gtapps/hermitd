@@ -41,8 +41,8 @@ export function pendingDecisions(dir: string): { ok: true; records: PendingDecis
   } catch { return { ok: false }; }
 }
 
-/** Stamp evaluation attempts without spending confirmed-delivery counts. */
-export function recordDecisionAttempts(dir: string, keys: string[], nowMs: number): boolean {
+/** Stamp attempts on these decisions; `landed` also counts one confirmed delivery for each. */
+export function recordDecisionAttempts(dir: string, keys: string[], nowMs: number, landed = false): boolean {
   const lock = path.join(dir, 'state', 'decision-deliveries.lock');
   try {
     fs.mkdirSync(path.dirname(lock), { recursive: true });
@@ -50,7 +50,7 @@ export function recordDecisionAttempts(dir: string, keys: string[], nowMs: numbe
   } catch { return false; }
   try {
     const budget = readDeliveryBudget(dir);
-    for (const key of keys) budget[key] = { delivered: budget[key]?.delivered ?? 0, attempted_at: new Date(nowMs).toISOString() };
+    for (const key of keys) budget[key] = { delivered: Math.min(2, (budget[key]?.delivered ?? 0) + Number(landed)), attempted_at: new Date(nowMs).toISOString() };
     writeFileAtomic(path.join(dir, 'state', 'decision-deliveries.json'), JSON.stringify(budget) + '\n');
     return true;
   } catch { return false; }

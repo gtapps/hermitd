@@ -701,7 +701,17 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       } else if (verb === 'block') {
         const previous = decision ?? (record.decision ? decodeDecision(record.decision) : null);
         const previousGeneration = previous?.generation ?? 0;
-        const decisionFlag = flag(flags, 'decision');
+        // `--option` choices become an input decision. An exact admin token or an agent-requested
+        // record makes it the admin's; any other wait is the requester's own question.
+        const options = (flags.option as string[] | undefined)?.map(label => clean(label.trim()));
+        if (options) {
+          if ('decision' in flags || flags['result-stdin']) throw new Error('option_with_decision');
+          if (options.length < 2 || options.some(label => !label) || new Set(options.map(label => label.toLowerCase())).size !== options.length) throw new Error('invalid_options');
+        }
+        const admin = record.requester === 'agent' || ['admin', 'operator'].includes(flag(flags, 'waiting-on')?.trim() ?? '');
+        const decisionFlag = options
+          ? JSON.stringify({ purpose: 'input', authority: admin ? 'admin' : 'requester', generation: previousGeneration + 1, options })
+          : flag(flags, 'decision');
         const awaitingConsent = record.kind === 'proposal' && decision?.purpose === 'consent';
         if (awaitingConsent && !decisionFlag) throw new Error('consent_required');
         const next = decisionFlag === undefined ? null : decodeDecision(decisionFlag);

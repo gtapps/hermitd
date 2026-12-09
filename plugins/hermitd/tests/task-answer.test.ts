@@ -175,6 +175,48 @@ for (const purpose of ['result', 'input', 'consent']) test(`a ${purpose} block c
   } finally { f.cleanup(); }
 });
 
+test('block --option records the stall question as an input decision that an answer closes', async () => {
+  const f = fixture(); try {
+    const { id } = mutateTask(f.dir, 'open', undefined, { requester: 'discord:requester', title: 'Reorder tea', done: 'Ordered', conversation: chat }, '') as { id: string };
+    const stall = ['--waiting-on', 'sam', '--status-line', 'Which size?', '--next', 'Pick a size'];
+    await f.ok('block', [id, ...stall, '--option', '100 g', '--option', '500 g']);
+    expect(JSON.parse(f.read(id).decision!)).toEqual({ purpose: 'input', authority: 'requester', generation: 1, options: ['100 g', '500 g'] });
+    expect(f.answer(id, '2', 'member')).toEqual({ status: 'refused', reason: 'not_decider' });
+    expect(f.answer(id, '500 G', 'requester')).toMatchObject({ status: 'match', answer: '500 g' });
+    expect(f.read(id).waiting_on).toBeNull();
+    // A second question on the same record is a new generation with its own answer.
+    await f.ok('block', [id, ...stall, '--option', 'yes', '--option', 'no']);
+    expect(JSON.parse(f.read(id).decision!)).toMatchObject({ generation: 2, options: ['yes', 'no'] });
+    expect(f.answer(id, '1', 'requester')).toMatchObject({ status: 'match', answer: 'yes', generation: 2 });
+  } finally { f.cleanup(); }
+});
+
+test('a block --option decision belongs to the admin only for an admin wait or an agent-requested record', () => {
+  const f = fixture(); try {
+    const authority = (requester: string, waitingOn: string) => {
+      const { id } = mutateTask(f.dir, 'open', undefined, { requester, title: 'Task', done: 'Done', conversation: chat }, '') as { id: string };
+      mutateTask(f.dir, 'block', id, { 'waiting-on': waitingOn, 'status-line': 'Which?', next: 'Pick', option: ['a', 'b'] }, '');
+      return JSON.parse(f.read(id).decision!).authority;
+    };
+    expect(authority('discord:requester', 'operator')).toBe('admin');
+    expect(authority('discord:requester', 'admin')).toBe('admin');
+    expect(authority('agent', 'sam')).toBe('admin');
+    expect(authority('discord:requester', 'discord:requester')).toBe('requester');
+    expect(authority('discord:requester', 'the operator')).toBe('requester');
+  } finally { f.cleanup(); }
+});
+
+test('block --option refuses a lone, empty or repeated label and a second decision source', () => {
+  const f = fixture(); try {
+    const { id } = mutateTask(f.dir, 'open', undefined, { requester: 'discord:requester', title: 'Task', done: 'Done', conversation: chat }, '') as { id: string };
+    const block = (flags: TaskFlags) => () => mutateTask(f.dir, 'block', id, { 'waiting-on': 'sam', 'status-line': 'Which?', next: 'Pick', ...flags }, 'Ready');
+    for (const option of [['a'], ['a', ' '], ['A', 'a']]) expect(block({ option })).toThrow('invalid_options');
+    expect(block({ option: ['a', 'b'], decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1 }) })).toThrow('option_with_decision');
+    expect(block({ option: ['a', 'b'], 'result-stdin': true })).toThrow('option_with_decision');
+    expect(f.read(id).decision).toBeNull();
+  } finally { f.cleanup(); }
+});
+
 test('a fresh CLI process answers the durable question after runtime state is cleared', async () => {
   const f = fixture(); try {
     const { id } = f.openRecord();

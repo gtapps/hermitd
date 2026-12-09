@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `task block --option "<label>"`, repeated once per choice, records a stall's question as an input decision that the requester's or admin's reply closes; `channel-send --notice --task <id>` sends a notice's client part to the chat the task came from
+
 ### Changed
 
 - New agents no longer set `MAX_THINKING_TOKENS`, which current models ignore; `effort` controls reasoning cost
@@ -16,6 +20,7 @@
 - Helpers started by `/hermitd:spawn-session` no longer load the agent's channel plugins, so a helper cannot take operator messages meant for the agent (seen on Slack). Helpers need the agent to have started once on this version.
 - Turning off the dashboard or weekly-review page now stops its refresh and the page link in briefs and weekly reviews
 - Work stuck on a permission denial, a missing answer or missing access blocks its open task on whoever can unblock it and sends one notice; a rate limit is noted and the work resumes after the reset. Prompt and skill steps no longer write to removed record sections
+- A task that stalls in unattended work asks in the chat it came from, not the home chat
 - The nightly dream no longer adds a dated section, line or summary clause to a topic page each time a routine fires or an old session is re-checked with nothing new; it files only what changed, and folds repeated dated sections already on a page into its current state. The first dream after updating may report its fact check as flagged while it folds long pages; the changes stay, and `/hermitd:dream undo` reverts them
 
 ### Upgrade Instructions
