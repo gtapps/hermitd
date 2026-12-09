@@ -25,7 +25,7 @@ Hermit uses proactive channel sends for heartbeat alerts, morning briefs, and id
 - **Check `channels.<name>.enabled`:** `enabled: false` skips the channel. Default (omitted) is treated as enabled.
 - **Verify resolver output:** run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/resolve-outbound-channel.ts .hermit`. On success it prints `{"id":"<channel>","chat_id":"<id>"}` (exit 0). On miss it prints `{"status":"none","reason":"no_reachable_channel"}` (exit 0). When `channels.primary` is unset the resolver returns the first eligible entry in `channels` (operator's config order); set `channels.primary: "<name>"` in `config.json` to pin a preferred channel.
 - **Verify the `reply` tool is available:** Channels must be started with `--channels` for the plugin's `reply` tool to be accessible. Check boot output.
-- **`channel-send-unavailable` alert:** If sends are failing, heartbeat records this as a deduped alert. Check the channel alert and retry the send once delivery is available.
+- **Undelivered notices:** when a send fails, the sender saves the client text to `.hermit/state/watchdog-events.jsonl` (action `undelivered-client-notice`) and the agent fires a push if `push_notifications` is on. Fix the channel with the checks above.
 - **Always-on vs interactive:** In interactive mode, channel plugins may not be running. Proactive sends only work when Claude Code is launched with `--channels`.
 - **Channel unreachable or skipped?** Enable `push_notifications` in `config.json` (`true`) to receive a desktop notification (plus mobile push if Remote Control is connected) on proactive alerts. Fires when no channel is enabled (channels block absent, empty, or all entries `enabled: false`) OR when a configured channel is unreachable (missing `default_chat_id` or empty `allowed_users`). Also fires as a last-resort signal if a successful resolve's reply call fails (e.g. token expired). In always-on Docker or headless tmux only the Remote Control mobile push will be visible. Push is one-way — operator→hermit replies (pending task decisions, session recovery prompts) still require a channel. Toggle via `/hermitd:hermit-settings push-notifications`.
 
@@ -37,7 +37,7 @@ Periodic plugin checks are ordinary routines. For example, a weekly check uses `
 
 - **Check `routines` in config.json:** the routine must be enabled and registered with `/hermitd:hermit-routines load`. Inspect its schedule and any waiting or budget gate.
 - **Check the pre-wake gate:** `skipped-precheck` means the gate found no work and consumed the fire without waking. A gate failure records `precheck-error` and lets the routine wake normally.
-- **Check skill availability and the Progress Log:** single-check reflection reports `unavailable`, `error`, `empty`, `actionable`, or `contextual`. Quiet results produce no proposal. Future invocations follow the routine's cron schedule; multiple due routines can all run.
+- **Check skill availability and the task record's notes:** single-check reflection reports `unavailable`, `error`, `empty`, `actionable`, or `contextual`. Quiet results produce no proposal. Future invocations follow the routine's cron schedule; multiple due routines can all run.
 - **For task-completion checks:** `scheduled_checks` entries must have `trigger: "session"` and `enabled: true`. Manage them with `/hermit-settings scheduled-checks`. Their successful runs update the per-check `last_run` cursor in `state/reflection-state.json`.
 
 ---

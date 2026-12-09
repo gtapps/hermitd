@@ -80,7 +80,6 @@ Without an acceptance, leave the proposal pending and the target unchanged. Dire
   - Reply in channel voice: "Saved for this channel: when X, do Y. Say 'forget the <short name> rule' to remove it." For a hermit-wide role, say "Saved for everywhere" instead.
   - To list what you remember, show the `[role` hook lines that apply to this chat in plain language, without file names; say when there are none. Do not include routines; a broader question about what you are keeping an eye on is **Standing work** above.
   - To forget or update a hermit-wide role, require a primary operator (§1c). Otherwise say it is the operator's rule and write nothing. Any admitted sender may change this chat's pinned roles. Delete or rewrite the authorized topic file and index line, then echo the result. For unclear "forget" requests, name candidates and await the answer.
-  - A turn handled by this intent writes no `## Findings` line.
 
 ## Harness command details
 
@@ -95,9 +94,9 @@ Without an acceptance, leave the proposal pending and the target unchanged. Dire
 
 ## Capture Interactive Patterns
 
-A durable chat-behavior rule follows **Standing role**, not `task.ts lesson` or Findings. One-off corrections remain lessons under the rules below. Task-thread steering and preferences owned by an editable skill keep their existing routes.
+A durable chat-behavior rule follows **Standing role**, not `task.ts lesson`. One-off corrections remain lessons under the rules below. Task-thread steering and preferences owned by an editable skill keep their existing routes.
 
-**Do not write a finding** for: one-off questions, research turns with no preference signal, task assignments, status checks, or task decision responses. When in doubt, write nothing — the next scheduled reflect catches genuine recurrence via task-record evidence.
+**Do not write a lesson** for: one-off questions, research turns with no preference signal, task assignments, status checks, or task decision responses. When in doubt, write nothing — the next scheduled reflect catches genuine recurrence via task-record evidence.
 
 Format (one line, piped into `task.ts lesson .hermit <id>`; with no open record, write nothing):
 
