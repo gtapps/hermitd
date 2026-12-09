@@ -156,8 +156,11 @@ export async function run(stateDir: string, args: string[]): Promise<void> {
     const verdict: ScriptVerdict = gate === 'citation'
       ? checkCitation(stateDir, field)
       : graduateObservations(stateDir).some(c => c.pattern === line) ? { status: 'accept' } : { status: 'suppress', code: 'no-evidence' };
-    appendJsonlLine(metricsFile, JSON.stringify({ ts: utcISOStamp(), type: 'gate-verdict', gate, caller,
-      ...(verdict.status === 'accept' ? { verdict: 'ACCEPT' } : { verdict: 'SUPPRESS', code: verdict.code }) }));
+    // The row is telemetry for doctor's count: a failed write must not cost the caller its verdict.
+    try {
+      appendJsonlLine(metricsFile, JSON.stringify({ ts: utcISOStamp(), type: 'gate-verdict', gate, caller,
+        ...(verdict.status === 'accept' ? { verdict: 'ACCEPT' } : { verdict: 'SUPPRESS', code: verdict.code }) }));
+    } catch { /* fail-open */ }
     emitJson(verdict);
   }
 

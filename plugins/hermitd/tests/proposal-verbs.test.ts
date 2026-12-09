@@ -365,6 +365,11 @@ describe('proposal gate', () => {
       expect(await citationGate(dir, ['Title: Foo', 'Evidence Source: settled-memory', 'Sessions: T-20261003-090000'])).toEqual({ status: 'suppress', code: 'no-evidence' });
     }));
 
+    test('an unwritable metrics file still returns the verdict', withDir(async (dir) => {
+      fs.mkdirSync(hermit(dir, 'state', 'proposal-metrics.jsonl'), { recursive: true });
+      expect(await citationGate(dir, ['Title: Foo', 'Sessions: none'])).toEqual({ status: 'suppress', code: 'no-sessions' });
+    }));
+
     test('a missing Title line fails closed', withDir(async (dir) => {
       expect(await citationGate(dir, ['Sessions: T-20261003-090000'])).toEqual({ status: 'gate_failed' });
       expect(ledgerLines(dir)[0]).toMatchObject({ type: 'gate-failed', agent: 'citation-check' });
