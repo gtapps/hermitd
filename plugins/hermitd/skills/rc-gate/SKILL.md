@@ -20,7 +20,7 @@ All four are `.hermit/bin/hermitd-run rc-server <verb>`:
 | Verb | What it does | `status` |
 |---|---|---|
 | `start` | opens the gate (tmux session `hermit-rc-gate`), waits for the server | `ready` with `url`, or `refused` |
-| `status` | one pane read | `down`, `starting` (not serving yet), `ready`, or `connected` (`connected`/`capacity`); `live_spawns` when spawn worktrees exist |
+| `status` | one pane read | `down`, `starting` (not serving yet), `ready`, or `connected` (`connected`/`capacity`); `live_spawns` when spawn worktrees exist; `stale_settings` when the gate has to be reopened |
 | `stop` | closes the gate, then sweeps | `closed` / `down`, with any sweep under `gc` |
 | `gc` | sweeps worktrees left by archived spawns | `skip` if liveness is unknown; else lists `removed`, `kept` (uncommitted work), `failed` |
 
@@ -40,7 +40,14 @@ the server refuses to start without that login. Anyone with access to that
 account can spawn while the gate is open.
 
 When `start` is `refused` (`login_required`), that is final. Say it once,
-don't retry, don't propose workarounds.
+don't retry, don't propose workarounds. `refused` with `helper_settings_missing`
+means boot has not written the helper settings file: a restart with
+hermitd-start writes it.
+
+`stale_settings` (on `status`, and on `start` when the gate is already open)
+means the agent's channel set changed since the gate opened: no new session
+starts until the gate is closed and reopened. Closing ends the sessions it is
+serving, so say both and let the operator pick the moment.
 
 Leftover worktrees are swept automatically while the routine monitor runs. Run
 `gc` for an on-demand sweep that reports `kept`; `stop` already sweeps. A `kept`

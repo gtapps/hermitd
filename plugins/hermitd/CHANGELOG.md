@@ -29,6 +29,7 @@
 - A task still owned by a worker that has ended no longer holds off context compaction, context clears, cache keep-alive or watchdog restarts
 - A key removed from `config.env` is unset at the agent's next start, so a restarted tmux agent no longer keeps the old value from the tmux server's environment. Covers keys the agent has started with on this version.
 - Helpers started by `/hermitd:spawn-session` no longer load the agent's channel plugins, so a helper cannot take operator messages meant for the agent (seen on Slack). Helpers need the agent to have started once on this version.
+- Sessions started from the Claude app through `/hermitd:rc-gate` no longer load the agent's channel plugins. Close and reopen a gate opened before the update. After a restart that changes the enabled channels the gate starts no new session until it is reopened, and `rc-server status` reports `stale_settings`. Threads a claude.ai project runs through the gate now follow this machine's own permission mode and auto-compact settings
 - Turning off the dashboard or weekly-review page now stops its refresh and the page link in briefs and weekly reviews
 - Work stuck on a permission denial, a missing answer or missing access blocks its open task on whoever can unblock it and sends one notice; a rate limit is noted and the work resumes after the reset. Prompt and skill steps no longer write to removed record sections
 - A task that stalls in unattended work asks in the chat it came from, not the home chat

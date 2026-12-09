@@ -11,6 +11,12 @@
 // Trade documented upstream: with that flag the server's sessions archive when
 // it stops.
 //
+// Spawned worktrees sit under this folder, so a spawned session loads the plugins
+// enabled here at local scope, the agent's channel plugins among them, and takes
+// its environment from this server's tmux session. `--settings` passes the file
+// boot writes for helpers (every enabled channel's plugin off), so a spawned
+// session never opens a second channel connection.
+//
 // Reached via: .hermit/bin/hermitd-run rc-server <subcommand>
 // Subcommands: start | stop | status | gc | sweep, each printing one JSON object
 // (sweep, the routine monitor's unattended gc, prints `OK`).
@@ -23,10 +29,14 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tmuxSessionAlive, capturePane as tmuxCapturePane } from './lib/tmux';
 import { emit, emitJson, exitError } from './lib/cli';
+import { sha256 } from './lib/hash';
 
 type Json = any;
 
 const TMUX_SESSION = 'hermit-rc-gate';
+const SETTINGS_FILE = path.resolve('.hermit', 'state', 'helper-settings.json');
+// tmux user option on the gate's session: the hash of the settings file it opened with.
+const SETTINGS_OPTION = '@hermit_settings';
 const READY_TIMEOUT_MS = 60_000;
 const POLL_MS = 1000;
 
@@ -68,9 +78,23 @@ function statusFromPane(pane: string): Json {
   return { status: 'starting' };
 }
 
+function settingsHash(): string {
+  try { return sha256(fs.readFileSync(SETTINGS_FILE)); } catch { return ''; }
+}
+
+/**
+ * Claude Code reads the settings file once, at server start, and starts no session
+ * after its content changes, which a boot with a different channel set does. A gate
+ * opened without the file has no stored hash and reads as stale too.
+ */
+function staleSettings(): { stale_settings?: true } {
+  const opened = sh('tmux', ['show-options', '-qv', '-t', TMUX_SESSION, SETTINGS_OPTION]).stdout.trim();
+  return opened === settingsHash() ? {} : { stale_settings: true };
+}
+
 /** Gate status, plus live spawn worktrees when any can be inspected. */
 function status(): Json {
-  const out = sessionAlive() ? statusFromPane(capturePane()) : { status: 'down' };
+  const out = sessionAlive() ? { ...statusFromPane(capturePane()), ...staleSettings() } : { status: 'down' };
   const worktrees = bridgeWorktrees(repoRoot());
   if (worktrees.length === 0) return out;
   const cwds = liveCwds();
@@ -81,12 +105,15 @@ function status(): Json {
 function start(): Json {
   if (sessionAlive()) {
     const pane = capturePane();
-    return { ...statusFromPane(pane), url: pane.match(URL_RE)?.[0] ?? null, already_open: true };
+    return { ...statusFromPane(pane), ...staleSettings(), url: pane.match(URL_RE)?.[0] ?? null, already_open: true };
   }
 
-  const cmd = 'claude remote-control --spawn worktree --no-create-session-in-dir';
-  const r = sh('tmux', ['new-session', '-d', '-s', TMUX_SESSION, '-c', repoRoot(), cmd]);
+  const settings = settingsHash();
+  if (!settings) return { status: 'refused', reason: 'helper_settings_missing' };
+  const r = sh('tmux', ['new-session', '-d', '-s', TMUX_SESSION, '-c', repoRoot(), '--',
+    'claude', 'remote-control', '--spawn', 'worktree', '--no-create-session-in-dir', '--settings', SETTINGS_FILE]);
   if (r.status !== 0) return { error: 'tmux_failed' };
+  sh('tmux', ['set-option', '-t', TMUX_SESSION, SETTINGS_OPTION, settings]);
 
   const deadline = Date.now() + READY_TIMEOUT_MS;
   while (Date.now() < deadline) {
