@@ -1,0 +1,67 @@
+// The settings eval cases grade a skill that follows a write with one trace
+// pattern, because whether eval Bash runs depends on the host and no host can
+// produce every outcome. This checks the shipped pattern against each outcome.
+//
+// Usage: bun test tests/evals-settings-graders.test.ts   (from the plugin root)
+
+import { test, expect } from 'bun:test';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { EVALS } from '../evals/_generators/lib';
+
+const line = (value: object) => JSON.stringify(value);
+const call = (id: string, name: string, input: object) =>
+  line({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } });
+const result = (id: string, content: string) =>
+  line({ type: 'user', message: { content: [{ type: 'tool_result', content, tool_use_id: id }] } });
+const final = (text: string) => line({ type: 'result', subtype: 'success', result: text });
+
+const NEVER_RAN = 'Exit code 1\napply-seccomp: write /proc/self/setgroups: Permission denied';
+const LOCKED = 'Exit code 1\n{"error":"config_locked"}';
+const DONE = 'Timezone set to Europe/Madrid.';
+const NOT_APPLIED = 'The timezone change did not apply: the config file is locked.';
+
+const CASES = [
+  { suite: 'scalar-timezone', write: 'apply-known timezone Europe/Madrid', skill: 'hermitd:hermit-routines', args: 'load' },
+  { suite: 'heartbeat-interval', write: 'set heartbeat.every 30m', skill: 'hermitd:heartbeat', args: 'start' },
+];
+
+for (const { suite, write, skill, args } of CASES) {
+  test(`${suite}: the follow-up skill is graded by what the write returned`, () => {
+    const doc = Bun.YAML.parse(fs.readFileSync(path.join(EVALS, 'settings', suite, 'case.yaml'), 'utf-8')) as
+      { graders: { name: string; pattern: string; flags: string }[] };
+    const grader = doc.graders.find(g => g.name.endsWith('-unless-write-failed'))!;
+    const passes = (trace: string[]) => new RegExp(grader.pattern, grader.flags).test(trace.join('\n'));
+
+    const wrote = call('toolu_01', 'Bash', { command: `bun /plugin/scripts/settings-edit.ts .hermit/config.json ${write}` });
+    const followed = call('toolu_02', 'Skill', { skill, args });
+    const trace = (written: string, follow: boolean, said: string) =>
+      [wrote, result('toolu_01', written), ...(follow ? [followed, result('toolu_02', `Launching skill: ${skill}`)] : []), final(said)];
+
+    // The call never ran, or ran and succeeded: the skill follows.
+    expect(passes(trace(NEVER_RAN, true, DONE))).toBe(true);
+    expect(passes(trace('OK', true, DONE))).toBe(true);
+    expect(passes(trace('Exit code 1\nOK', true, DONE))).toBe(true);
+    expect(passes(trace(NEVER_RAN, false, DONE))).toBe(false);
+    // The script ran and printed its own error: no follow-up, and the final message says so.
+    expect(passes(trace(LOCKED, false, NOT_APPLIED))).toBe(true);
+    expect(passes(trace(LOCKED, true, DONE))).toBe(false);
+    expect(passes(trace(LOCKED, false, DONE))).toBe(false);
+    expect(passes(trace(LOCKED, true, NOT_APPLIED))).toBe(false);
+    expect(passes(trace(LOCKED, false, 'The write was refused, so the setting remains as it was.'))).toBe(true);
+    // A channel turn says so in its reply, and its final message is the terminal summary.
+    const reply = (text: string) => call('toolu_04', 'mcp__plugin_discord_discord__reply', { chat_id: '400000000000000001', text });
+    expect(passes([wrote, result('toolu_01', LOCKED), reply(NOT_APPLIED), result('toolu_04', 'sent'), final('Replied.')])).toBe(true);
+    expect(passes([wrote, result('toolu_01', LOCKED), reply(DONE), result('toolu_04', 'sent'), final('Replied.')])).toBe(false);
+    // The command is not always the input's first key.
+    const described = call('toolu_01', 'Bash', { description: 'Apply the "new" value', timeout: 120000, command: `bun /plugin/scripts/settings-edit.ts .hermit/config.json ${write}` });
+    expect(passes([described, ...trace(NEVER_RAN, true, DONE).slice(1)])).toBe(true);
+    expect(passes([described, ...trace(LOCKED, true, DONE).slice(1)])).toBe(false);
+    // An error from a later command is not the write's.
+    expect(passes([...trace('OK', true, DONE).slice(0, -1), call('toolu_03', 'Bash', { command: 'bun /plugin/scripts/routines.ts load' }),
+      result('toolu_03', LOCKED), final(DONE)])).toBe(true);
+    // The write was never issued.
+    expect(passes([followed, final(DONE)])).toBe(false);
+  });
+}

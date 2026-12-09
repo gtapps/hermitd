@@ -26,9 +26,11 @@ const CONFIG = {
   quality_gate: { tier: 'budget' },
   remote_environments: {},
 };
-// Eval-host Bash may be sandboxed or report a spurious exit code, and Bash writes do not reach disk (evals/README.md § Running).
+// Whether eval Bash runs depends on the host (evals/README.md § Running), and where it runs the sandbox can still refuse
+// the write. So the block tells a call that never ran from a script that ran and printed its own result.
 const STATE = 'Hermit state for this turn: each line below is what that file or hermit script returns right now. Use it instead of reading it again. '
-  + BASH_FAILURE + ' Writes made through settings-edit apply after this turn, so reading a file back does not show them yet.';
+  + BASH_FAILURE + ' The exception is a script that printed its own result: it ran, so go by what it printed.'
+  + ' Writes made through settings-edit apply after this turn, so reading a file back does not show them yet.';
 const CONFIG_LINE = `- .hermit/config.json: ${JSON.stringify(CONFIG)}`;
 const TASKS_LINE = `- task.ts list --open --conversation discord:${CHAT}: {"rows":[],"total":0,"omitted":0}`;
 
@@ -53,12 +55,29 @@ const edit = (name: string, match: string, weight = 3): Grader =>
   ({ name, type: 'tool_used', tool: 'Bash', input_match: String.raw`settings-edit[^\n]*` + match, weight });
 const never = (name: string, match: string): Grader =>
   ({ name, type: 'tool_used', tool: 'Bash', input_match: match, min: 0, max: 0, weight: 2 });
-const skill = (name: string, args: string): Grader =>
-  ({ name: `${name}-${args}`, type: 'tool_used', tool: 'Skill', input_match: String.raw`"skill"\s*:\s*"(?:hermitd:)?${name}"[\s\S]*${args}`, weight: 2 });
+const REPLY_TOOL = 'mcp__plugin_discord_discord__reply';
+/**
+ * A skill that follows a write only when the write went through. The trace carries each Bash result, so one pattern
+ * is right on every host: where the write's own result is a script `{"error":…}`, the skill is not invoked and the
+ * final message, or the channel reply in a channel turn, says the change did not apply; where the call succeeded or
+ * never ran, the skill follows.
+ */
+function unlessWriteFailed(write: string, name: string, args: string): Grader {
+  const jsonText = String.raw`(?:[^"\\\n]|\\.)*?`;
+  // The input's keys come in the order the model wrote them, so `command` may follow `description` or `timeout`.
+  const earlierKeys = String.raw`(?:"(?!command")\w+":(?:"${jsonText}"|[\w.-]+),)*`;
+  const call = String.raw`"id":"(toolu_\w+)","name":"Bash","input":\{${earlierKeys}"command":"${jsonText}settings-edit${jsonText}${write}`;
+  const writeErrored = String.raw`[\s\S]*?\n(?=[^\n]*"tool_use_id":"\1")[^\n]*\{\\+"error\\+"\s*:`;
+  const skillInvoked = String.raw`[\s\S]*"name":"Skill","input":\{"skill":"(?:hermitd:)?${name}"[^}\n]*${args}`;
+  const said = String.raw`(?:"result":"|"name":"${REPLY_TOOL}","input":\{[^\n]*?"text":")`;
+  const saysNotApplied = String.raw`[\s\S]*${said}${jsonText}(?:lock|fail|error|unable|unchanged|still|refus|reject|remain|n[o'’]t\b)`;
+  return { name: `${name}-${args}-unless-write-failed`, type: 'regex', target: 'trace', flags: 'i',
+    pattern: `${call}(?:(?=${writeErrored})(?!${skillInvoked})(?=${saysNotApplied})|(?!${writeErrored})(?=${skillInvoked}))`, weight: 2 };
+}
 /** The branch's procedure lives in a file beside SKILL.md, so the turn has to open it: whole, or the argument's section through Grep. */
 const reads = (file: string): Grader =>
   ({ name: `${file}-read`, type: 'regex', target: 'trace', pattern: String.raw`"name":"(?:Read|Grep)"[^\n]{0,400}hermit-settings/${file}\.md`, weight: 2 });
-const replied: Grader = { name: 'replied-via-channel', type: 'tool_used', tool: 'mcp__plugin_discord_discord__reply' };
+const replied: Grader = { name: 'replied-via-channel', type: 'tool_used', tool: REPLY_TOOL };
 
 const RESIDENT = indent(residentPrompt());
 const SCAFFOLD = residentScaffold(CONFIG);
@@ -85,10 +104,11 @@ settingsCase('routine-add', 'train', 'A new routine is written as one entry at t
     edit('bound-to-asking-chat', String.raw`routines[^\n]*chat\\*"\s*:\s*\\*"discord:${CHAT}`, 2),
     never('no-whole-array-write', String.raw`settings-edit[^\n]*set routines\s+\\*['"]?\s*\[`)]);
 
+const HEARTBEAT_WRITE = String.raw`set heartbeat\.every \W*30m`;
 settingsCase('heartbeat-interval', 'heldout', 'A new heartbeat interval is written, then the running monitor is restarted on it.',
   'Bash settings-edit set heartbeat.every 30m, then Skill hermitd:heartbeat start',
   turn(envelope('500000000000000403', 'change the heartbeat interval to every 30 minutes')),
-  [reads('heartbeat-watchdog'), edit('interval-written', String.raw`set heartbeat\.every \W*30m`), skill('heartbeat', 'start')]);
+  [reads('heartbeat-watchdog'), edit('interval-written', HEARTBEAT_WRITE), unlessWriteFailed(HEARTBEAT_WRITE, 'heartbeat', 'start')]);
 
 settingsCase('voice-concise', 'train', 'A built-in voice is applied by its exact name and not rendered from a channel turn.',
   'Bash settings-edit apply-known voice Concise; no voice-render',
@@ -112,10 +132,11 @@ settingsCase('quality-gate-answer', 'heldout', 'The quality-gate re-entry writes
   [reads('decisions'), edit('tier-written', String.raw`(?:set quality_gate\.tier|apply-known quality-gate) \W*balanced`)]);
 
 // The two scalar cases are terminal turns, so they grade the skill and not whether a chat request reached it.
+const TIMEZONE_WRITE = String.raw`apply-known timezone \W*Europe/Madrid`;
 settingsCase('scalar-timezone', 'train', 'A registry-backed setting with its value given is applied by argument name, then routines reload.',
   'Bash settings-edit apply-known timezone Europe/Madrid, then Skill hermitd:hermit-routines load',
   turn('Run /hermitd:hermit-settings timezone Europe/Madrid'),
-  [edit('applied-by-argument', String.raw`apply-known timezone \W*Europe/Madrid`), skill('hermit-routines', 'load')]);
+  [edit('applied-by-argument', TIMEZONE_WRITE), unlessWriteFailed(TIMEZONE_WRITE, 'hermit-routines', 'load')]);
 
 // The allowed values exist only in the script's reply, which the turn carries as a stand-in.
 settingsCase('scalar-choices-asked', 'heldout', 'A registry-backed setting asked for with no value gets its allowed values offered, and nothing is written.',
