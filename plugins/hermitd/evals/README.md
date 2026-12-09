@@ -296,6 +296,8 @@ CLAUDE_CODE_EFFORT_LEVEL=low claude plugin eval plugins/hermitd --tag proactive 
   --model sonnet --runs 3 -j 3 --scaffold --keep-temp --no-publish --max-cost-usd 10 --json out.json
 ```
 
+These cases mostly grade the resident's main loop, which runs at its session level in production (`medium` unless `config.effort` sets it); the command and baseline below run it, and every agent, at `low`.
+
 Baseline, 2026-11-14, Claude Code 2.1.325, effort low (per-run scores):
 
 | Case | Sonnet, 3 runs | Opus, 1 run |
@@ -418,6 +420,19 @@ The stated intent now names only the digest, routines fire at their scheduled ti
 
 Third run 2026-12-07: Opus 5/5 cases, 15/15 runs ($4.01). Sonnet 4/5 cases, 14/15 runs ($1.77). The one Sonnet miss added a second decision, an alert for routine failures, because the fixture turns the heartbeat off.
 
+## Effort
+
+[Effort](https://code.claude.com/docs/en/model-config#adjust-effort-level) sets how deeply Claude thinks and works on each turn. On Haiku 5.5, Sonnet 5.5, Opus 5.5 and Fable 5.2 it is the main quality dial, with levels `low`, `medium`, `high`, `xhigh` and `max`; Claude Code defaults to `medium`. A subagent runs at the first of these that is set ([docs](https://code.claude.com/docs/en/sub-agents#choose-an-effort-level)): `CLAUDE_CODE_EFFORT_LEVEL`, the per-invocation Agent `effort`, the agent's frontmatter `effort:`, the level of the agent that spawned it or of the current turn (such as a skill's `effort:`), `CLAUDE_CODE_SUBAGENT_EFFORT`, then the session level, which applies only to a subagent on the main conversation's model. A skill's `effort:` lasts only for the turn it runs in, so unpinned agents that skill dispatches follow it, and `maxEffortLevel` or an organization cap limits every source.
+
+`claude plugin eval` has no effort option and `prompt.md` has no effort field. `CLAUDE_CODE_EFFORT_LEVEL` exported in the shell reaches the child: probed 2026-12-09 on Claude Code 2.1.341, the child's main loop ran at `medium` without it and at the env level with it, and an agent pinned to `effort: low` ran at `low` without it and at the env level with it. So it sets the main loop and overrides every agent pin.
+
+- Every eval states the effort the agent under test runs at in production and how that is set: the resident's session level, an agent's or skill's frontmatter pin, or a per-invocation value. To grade an agent at its pin, run without the env var.
+- Plan the effort arms with the maintainer before any paid run.
+- Sweep an agent or skill by editing its `effort:` pin per arm and running without the env var. Sweep the main loop with `CLAUDE_CODE_EFFORT_LEVEL`, knowing every agent in the run follows it.
+- For a judgment weakness, sweep effort before rewording the prompt or switching model.
+- Pin the winning level in the agent or skill, or in `config.effort` for the resident's main loop, and re-run its evals in the same change.
+- Record the effort, and how it was set, next to each result.
+
 ## Running
 
 From the repo root:
@@ -431,18 +446,19 @@ claude plugin eval plugins/hermitd --tag chains-write --allow-tools Write SendMe
   --model sonnet --runs 3 --scaffold --max-cost-usd 5 --no-publish
 ```
 
+- The `channel-routing` command grades the resident's main loop, which runs at its session level in production (`medium` unless `config.effort` sets it). `CLAUDE_CODE_EFFORT_LEVEL=low` runs it and every agent below that; the baselines below were measured this way.
 - `decision-replies` cases call `task answer` through Bash, and a grant covers the whole run, so run that tag on its own with `--allow-tools Bash`. The `channel-routing` run above fails every one of them.
 - `--ablation none`: a no-plugin arm has no routing rules to compare, and the default two-arm mode drops `tool_used: Skill` graders from the score.
 - Measured on 2026-10-01, one run per case over all 33 cases: sonnet about $3.70, opus about $7.40.
 - Hillclimb on sonnet with both tags; confirm the kept wording on opus before merging. Always-on agents do not run on haiku.
 - `--tag` matches any listed tag, so `--tag train` spans every suite. Select one suite by its tag (`--tag heartbeat`) and read the splits from the JSON. Repeating `--case` keeps only the last glob.
-- Every suite needs `--scaffold`. Pick an effort level with `CLAUDE_CODE_EFFORT_LEVEL`, which reaches the child; a case's `env` accepts only `EVAL_*` keys, and `HERMIT_RESIDENT` from the shell does not reach a run.
+- Every suite needs `--scaffold`. Pick an effort level as [Effort](#effort) says. A case's `env` accepts only `EVAL_*` keys, and `HERMIT_RESIDENT` from the shell does not reach a run.
 - Bash inside eval runs depends on the host sandbox when granted (`--allow-tools Bash`). On Claude Code 2.1.314 calls ran, including inside subagents, and each reported `Exit code 1` and a read-only `cwd` file error beside its real stdout. On 2.1.325 (2026-11-14) the maintainer host fails every call before it runs with `apply-seccomp`, and a model told only about the spurious exit code stops at the first failure. Cases that grant Bash describe it with `BASH_FAILURE` from `_generators/lib.ts`, which covers both. `$HOME` is unreadable, so `${CLAUDE_PLUGIN_ROOT}/scripts` resolves only for a plugin copied outside it. Bash writes under `.hermit/state/` fail while the Write tool works, so stand in for mutating scripts. Older suites still stand in for all script output and describe the host as having no shell; their known gaps in chains date from when it had none.
 - Measured on 2026-10-02 with `--runs 3`, mean cost per run: heartbeat evaluator sonnet $0.055, haiku $0.030; heartbeat handler sonnet $0.110, haiku $0.068; proposal-triage (Sonnet caller) about $0.085. Measured on 2026-10-07 (Sonnet 5.5, Haiku 5.5): heartbeat evaluator sonnet $0.055, haiku $0.0034; proposal-triage with a Sonnet caller, agent on sonnet $0.087, on haiku $0.049. Low effort costs the same as default effort, because the cached system and plugin context dominates every run.
 
 ## Baseline, 2026-10-26
 
-Claude Code 2.1.310, `--model sonnet`, `CLAUDE_CODE_EFFORT_LEVEL=low` (main loop; agents keep their frontmatter effort), `--runs 3`, `--ablation none`. Scores are per run.
+Claude Code 2.1.310, `--model sonnet`, `CLAUDE_CODE_EFFORT_LEVEL=low` (main loop and agents, see [Effort](#effort)), `--runs 3`, `--ablation none`. Scores are per run.
 
 Not re-measured after the last stand-in fix: the channel-routing numbers, and the chains-write numbers for `task-worker-needs-input-shop` and `task-answer-waiting-record-shop`, predate it. That fix replaced stand-ins in a format the current scripts no longer print. In every channel-routing case it was the pipe-format `proposal-micro match` line. In those two chains cases it was the thread key, the `task.ts open` output and the `[task thread]`/`[waiting task]` lines, which now come from the real scripts and prompt pipeline. Re-measure them before comparing new runs against these numbers.
 
