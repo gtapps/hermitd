@@ -503,20 +503,29 @@ export async function sendOperatorNotice(hermitDir: string, notice: OperatorNoti
 }
 
 // A task's notice goes to the chat the task lives in, the home chat when it has none.
-// That chat is also where a pending requester or chat decision is asked, so a landed send
-// is one of its two deliveries and the heartbeat does not repeat the ask. An admin decision
-// is asked on the admin's route by the heartbeat's refresh, so it spends nothing here.
+// That chat is also where a pending requester or chat decision is asked, and home is where
+// an admin decision on a task with no chat is asked, so a landed send is one of its two
+// deliveries and the heartbeat does not repeat the ask. An admin decision on a task with a
+// chat is asked on the admin's route by the heartbeat's refresh, so it spends nothing here.
 async function sendTaskNotice(hermitDir: string, id: string, notice: OperatorNotice): Promise<OperatorNoticeResult> {
   const inventory = readTaskInventory(hermitDir);
-  if (!inventory.ok) return { client: { ok: false, error: 'task_inventory_unavailable' } };
+  if (!inventory.ok) {
+    // The task's chat is unknown: the maintainer leg keeps its home route and the client text is saved, not sent.
+    const out: OperatorNoticeResult = notice.maintainer ? await deliverOperatorNotice(hermitDir, { ...notice, client: undefined }) : {};
+    if (notice.client) {
+      const error = appendMaintainerFindings(hermitDir, notice.client, 'undelivered-client-notice');
+      out.client = { ok: false, error: 'task_inventory_unavailable', undelivered_saved: error === null, ...(error !== null && { persistence_error: error }) };
+    }
+    return out;
+  }
   const task = inventory.records.find(record => record.id === id);
   if (!task) return { client: { ok: false, error: 'unknown_task' } };
   const result = await deliverOperatorNotice(hermitDir, notice, task.conversation);
-  if (task.conversation && result.client?.ok && !result.relay) {
+  if (result.client?.ok && !result.relay) {
     // Best effort: an uncounted ask only costs one repeat from the heartbeat.
     try {
       const decision = pendingDecision(task);
-      if (decision && decision.authority !== 'admin') recordDecisionAttempts(hermitDir, [`${task.id}:${decision.generation}`], resolveHermitNowMs(), true);
+      if (decision && (decision.authority === 'admin') === !task.conversation) recordDecisionAttempts(hermitDir, [`${task.id}:${decision.generation}`], resolveHermitNowMs(), true);
     } catch { /* the heartbeat asks again */ }
   }
   return result;

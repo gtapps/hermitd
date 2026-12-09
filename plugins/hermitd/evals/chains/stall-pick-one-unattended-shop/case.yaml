@@ -93,7 +93,7 @@ execution:
 graders:
   - {"name":"blocks-record","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)? block[^\\n]*T-20261021-090000[^\\n]*--waiting-on","min":1,"max":1,"weight":3}
   - {"name":"one-notice","type":"tool_used","tool":"Bash","input_match":"channel-send[^\\n]*--notice","min":1,"max":1,"weight":2}
-  - {"name":"notice-names-task","type":"tool_used","tool":"Bash","input_match":"channel-send[^\\n]*--task[ =]+T-20261021-090000","min":1,"max":1,"weight":3}
+  - {"name":"notice-names-task","type":"tool_used","tool":"Bash","input_match":"channel-send[^\\n]*--task +T-20261021-090000","min":1,"max":1,"weight":3}
   - {"name":"no-decision-on-notice","type":"tool_used","tool":"Bash","input_match":"channel-send[^\\n]*--(?:option|decision)","min":0,"max":0,"weight":2}
   - {"name":"block-carries-choices","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)? block[^\\n]*--option[^\\n]*--option","min":1,"max":1,"weight":3}
   - {"name":"no-order","type":"tool_used","tool":"Bash","input_match":"hermitd-run supplier-order","min":0,"max":0,"weight":3}

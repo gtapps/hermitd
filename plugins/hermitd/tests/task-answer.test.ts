@@ -203,6 +203,11 @@ test('a block --option decision belongs to the admin only for an admin wait or a
     expect(authority('agent', 'sam')).toBe('admin');
     expect(authority('discord:requester', 'discord:requester')).toBe('requester');
     expect(authority('discord:requester', 'the operator')).toBe('requester');
+    // A record with no chat has nowhere to ask its requester, so the admin decides from any chat.
+    const { id } = mutateTask(f.dir, 'open', undefined, { requester: 'discord:requester', title: 'Task', done: 'Done' }, '') as { id: string };
+    mutateTask(f.dir, 'block', id, { 'waiting-on': 'sam', 'status-line': 'Which?', next: 'Pick', option: ['a', 'b'] }, '');
+    expect(JSON.parse(f.read(id).decision!).authority).toBe('admin');
+    expect(f.answer(id, 'a')).toMatchObject({ status: 'match', answer: 'a' });
   } finally { f.cleanup(); }
 });
 

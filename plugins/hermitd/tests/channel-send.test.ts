@@ -839,6 +839,37 @@ describe('channel-send --notice --task', () => {
     }
   });
 
+  test('an ask for a task with no chat lands home and spends one delivery of its admin decision', async () => {
+    const stub = startHttpStub();
+    const wd = setupChannelWorkdir();
+    try {
+      const id = openTask(wd);
+      ask(wd, id, 'sam');
+      expect((await send(wd, { client: 'Which size?' }, stub, id)).exitCode).toBe(0);
+      expect(stub.requests.map(q => q.body.chat_id)).toEqual(['12345']);
+      expect(delivered(wd)).toEqual([1]);
+    } finally {
+      stub.stop();
+      wd.cleanup();
+    }
+  });
+
+  test('an unreadable task record saves the client text and still sends the maintainer leg', async () => {
+    const stub = startHttpStub();
+    const wd = setupChannelWorkdir();
+    try {
+      const id = openTask(wd, 'telegram:-100777');
+      write(hermit(wd.dir, 'tasks', 'T-20200101-000000.md'), 'not a record');
+      const r = await send(wd, { client: 'PLAIN', maintainer: 'MAINT' }, stub, id);
+      expect(r.exitCode).toBe(0);
+      expect(JSON.parse(r.stdout)).toMatchObject({ status: 'undelivered', result: { client: { ok: false, error: 'task_inventory_unavailable', undelivered_saved: true } } });
+      expect(stub.requests.map(q => [q.body.chat_id, q.body.text])).toEqual([['12345', 'MAINT']]);
+    } finally {
+      stub.stop();
+      wd.cleanup();
+    }
+  });
+
   test('an unreachable task chat keeps the content out of the home chat and tells the operator', async () => {
     const stub = startHttpStub();
     const wd = setupChannelWorkdir();
