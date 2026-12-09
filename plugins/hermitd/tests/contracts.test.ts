@@ -3730,10 +3730,10 @@ describe('task-worker agent contract', () => {
     expect(skill).toContain('short report-back for relay and no channel');
   });
 
-  // The resident routes an `Unreachable:` note to the maintainer on needs-input.
+  // The resident routes a record the script set waiting on the maintainer.
   test('an unreachable dependency stops the worker and reaches the maintainer', () => {
-    expect(agent).toContain('Unreachable:');
-    expect(read(path.join(SKILLS, 'task', 'SKILL.md'))).toContain('maintainer-only notice and wait on `maintainer`');
+    expect(agent).toContain('--- maintainer ---');
+    expect(read(path.join(SKILLS, 'task', 'SKILL.md'))).toContain('waiting on `maintainer` gets its `next_step` as a maintainer-only notice');
   });
 
   test('a waiting worker leaves a stop note and can receive the answer', () => {
