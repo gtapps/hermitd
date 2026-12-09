@@ -5,6 +5,7 @@
 ### Changed
 
 - New agents no longer set `MAX_THINKING_TOKENS`, which current models ignore; `effort` controls reasoning cost
+- New agents no longer set `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, which on 1M-context models replaced Claude Code's per-model auto-compact window with the full 1M window; run `/autocompact` to change the window
 - `/hermitd:hermit-settings` loads the steps for channels, routines, heartbeat, voice and its other multi-step settings only when that setting is asked for
 - `settings-edit describe <argument>` prints one setting's choices and current value
 
@@ -21,7 +22,10 @@
 2. [script] Removal of the default `MAX_THINKING_TOKENS` value `10000` from `config.env`; a value the operator changed stays. Pass the receipt's note, if any, to the operator.
    run: settings-edit .hermit/config.json migrate drop-default-thinking-cap
    verify: settings-edit .hermit/config.json migrate drop-default-thinking-cap
-3. If `.hermit/resident-prompt.md` is non-empty and still has the line that starts with `- Rate limits or stuck: log it in the Progress Log`, replace that line and the `- Auto-mode denial handling:` line after it with the shipped `- Stuck:`, `- Rate limits clear themselves:` and `- Auto-mode denial handling:` lines from `prompts/resident.md`. If the same file still has the `When you fold a settled preference into a skill` line containing `in Findings`, replace only that line with the shipped one. Preserve every other line and tell the operator what changed. Skip an empty, absent or already-updated file.
+3. [script] Removal of the default `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` value `65` from `config.env`; a value the operator changed stays. Pass the receipt's note, if any, to the operator.
+   run: settings-edit .hermit/config.json migrate drop-default-autocompact-pct
+   verify: settings-edit .hermit/config.json migrate drop-default-autocompact-pct
+4. If `.hermit/resident-prompt.md` is non-empty and still has the line that starts with `- Rate limits or stuck: log it in the Progress Log`, replace that line and the `- Auto-mode denial handling:` line after it with the shipped `- Stuck:`, `- Rate limits clear themselves:` and `- Auto-mode denial handling:` lines from `prompts/resident.md`. If the same file still has the `When you fold a settled preference into a skill` line containing `in Findings`, replace only that line with the shipped one. Preserve every other line and tell the operator what changed. Skip an empty, absent or already-updated file.
    touches: `.hermit/resident-prompt.md`
 
 ## [1.4.55] - 2026-12-08
