@@ -5,15 +5,14 @@ The subagent reads only files (no inherited session context) and returns **judgm
 are currently firing, and a human-readable label for each. All bookkeeping (dedup, suppression,
 resolution, the daily digest, monitoring lines, operator notifications, `last_clean_eval_at`, and
 `heartbeat_result`) is derived deterministically by `heartbeat.ts alert-state` from the returned firing set —
-the subagent never authors any of it. This split exists because a small model (`heartbeat.model`
-set to haiku) asked to author that bookkeeping fabricates fields and flips pending flags.
+the subagent never authors any of it.
 `heartbeat_result` is `ok`, `alert`, or `indeterminate` (this return was rejected — nothing written).
 
 This file is read only on the EVALUATE path, once the precheck determines a full LLM tick is warranted.
 
 ## Evaluation Steps
 
-**1. Read inputs fresh** — do not reuse values cached from prior reads in this session.
+**1. Read inputs**
 - `.hermit/HEARTBEAT.md` — the checklist items
 - The tick's local date (`today`), used for distinct-day self-evaluation counts
 

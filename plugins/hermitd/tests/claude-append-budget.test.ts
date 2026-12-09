@@ -47,7 +47,7 @@ describe('Resident prompt load-bearing anchors', () => {
     'not itself an operator alert',
     'permitted alternatives first',
     'never retry',
-    '## Blockers',
+    'hermitd-run task block',
   ];
   for (const a of anchors) {
     test(`contains anchor: ${a}`, () => {

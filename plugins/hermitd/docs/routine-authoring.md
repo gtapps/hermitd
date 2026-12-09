@@ -71,7 +71,7 @@ produce a report.
    - `scripts/heartbeat.ts precheck`; emits `SKIP|<reason>`, `OK`, or `EVALUATE`.
      Only `EVALUATE` loads the heartbeat skill body.
    - `scripts/reflect-precheck.ts`: emits status `empty` or `run` with its due `phases`. On `empty` the precheck itself
-     owns the audit trail (updates `reflection-state.json`, appends the Progress Log line) so
+     owns the audit trail (updates `reflection-state.json`) so
      reflect's skill body never loads on a no-op day.
 
    **Declare it as the routine's `precheck` and the check runs before the wake, not after it.**

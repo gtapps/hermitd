@@ -25,7 +25,8 @@ PLUGIN_JSON_URL="https://raw.githubusercontent.com/gtapps/hermitd/main/plugins/h
 META_URL="https://raw.githubusercontent.com/gtapps/hermitd/main/plugins/hermitd/.claude-plugin/hermit-meta.json"
 DOCS_URL="https://github.com/gtapps/hermitd#quick-start"
 
-CLAUDE_WAS_INSTALLED=0   # set when we install Claude Code fresh; drives the closing block
+ORIG_PATH="$PATH"   # the operator's own PATH, before this script adds install folders
+PATH_NOTES=""       # installer setup text to show when a new tool is not on ORIG_PATH
 
 # ---------------------------------------------------------------- output ----
 
@@ -34,6 +35,26 @@ ok()   { printf '  \033[32m+\033[0m %-12s %s\n' "$1" "$2"; }
 work() { printf '  \033[34m>\033[0m %-12s %s\n' "$1" "$2"; }
 warn() { printf '  \033[33m!\033[0m %-12s %s\n' "$1" "$2"; }
 die()  { printf '\n  \033[31mx\033[0m %s\n\n' "$*" >&2; exit 1; }
+
+# note_path DIR OUTPUT: keep an installer's own output when the folder it
+# installed into is not on the operator's PATH, so its setup step reaches them
+# verbatim instead of a copy of it here that could drift.
+note_path() {
+  case ":$ORIG_PATH:" in *":$1:"*) return 0 ;; esac
+  PATH_NOTES="$PATH_NOTES$2
+"
+}
+
+# The first sed keeps what a terminal shows of a line redrawn with carriage
+# returns (Bun's download progress bar).
+path_notes() {
+  [ -n "$PATH_NOTES" ] || return 0
+  printf '\n'
+  say "Your shell may not find the newly installed tools yet. Their installers said (run any setup step first):"
+  printf '\n'
+  printf '%s' "$PATH_NOTES" | sed -e "s/.*$(printf '\r')//" -e 's/^/    /'
+  printf '\n'
+}
 
 # ------------------------------------------------------------- versioning ----
 
@@ -118,12 +139,17 @@ claude_version() { { claude --version 2>/dev/null || true; } | awk '{print $1}';
 ensure_claude() {
   if ! command -v claude >/dev/null 2>&1; then
     work "claude" "installing..."
-    curl -fsSL --max-time 20 https://claude.ai/install.sh | bash >/dev/null 2>&1 \
-      || die "Claude Code install failed. Install it manually, then re-run: https://code.claude.com/docs/en/setup"
+    local out
+    # Runs before the PATH export below on purpose: Claude Code's installer
+    # prints its PATH setup step only when the PATH it inherits lacks its folder.
+    if ! out="$({ curl -fsSL --max-time 20 https://claude.ai/install.sh | bash; } 2>&1)"; then
+      printf '%s\n' "$out" >&2
+      die "Claude Code install failed (installer output above). Install it manually, then re-run: https://code.claude.com/docs/en/setup"
+    fi
     export PATH="$HOME/.local/bin:$PATH"
-    CLAUDE_WAS_INSTALLED=1
     command -v claude >/dev/null 2>&1 \
       || die "Claude Code installed but 'claude' is not on PATH. Open a new shell and re-run."
+    note_path "$(dirname "$(command -v claude)")" "$out"
     ok "claude" "$(claude_version)"
     return
   fi
@@ -173,7 +199,7 @@ ensure_unzip() {
 }
 
 ensure_bun() {
-  local v=""
+  local v="" out
   # `|| true`: the assignment follows the final `&&`, so `set -e` applies to it.
   # A bun on PATH that errors (broken shim, missing glibc) would otherwise abort
   # the installer with no output at all.
@@ -181,12 +207,15 @@ ensure_bun() {
 
   if [ -z "$v" ] || { [ -n "$BUN_FLOOR" ] && ! ver_ge "$v" "$BUN_FLOOR"; }; then
     work "bun" "installing..."
-    curl -fsSL --max-time 20 https://bun.sh/install | bash >/dev/null 2>&1 \
-      || die "Bun install failed. It needs 'unzip', which minimal images often lack. Install unzip, or install Bun manually, then re-run: https://bun.sh"
+    if ! out="$({ curl -fsSL --max-time 20 https://bun.sh/install | bash; } 2>&1)"; then
+      printf '%s\n' "$out" >&2
+      die "Bun install failed (installer output above). It needs 'unzip', which minimal images often lack. Install unzip, or install Bun manually, then re-run: https://bun.sh"
+    fi
     export BUN_INSTALL="${BUN_INSTALL:-$HOME/.bun}"
     export PATH="$BUN_INSTALL/bin:$PATH"
     v="$(bun --version 2>/dev/null || true)"
     [ -n "$v" ] || die "Bun installed but 'bun' is not on PATH. Open a new shell and re-run."
+    note_path "$BUN_INSTALL/bin" "$out"
     # Same re-verification ensure_claude does: an install that exits 0 without
     # replacing a below-floor bun must not be reported as success.
     if [ -n "$BUN_FLOOR" ] && ! ver_ge "$v" "$BUN_FLOOR"; then
@@ -272,6 +301,7 @@ rule() { printf '  \033[2m%s\033[0m\n' "─────────────�
 closing_block() {
   printf '\n'
   rule
+  path_notes
 
   if [ -f ".hermit/config.json" ]; then
     say "Prerequisites set. This folder is already hatched, so update instead:"
@@ -284,20 +314,11 @@ closing_block() {
 
   say "Prerequisites set. Time to hatch your agent:"
   printf '\n'
-  # Not mutually exclusive: a Claude Code this script just installed is by
-  # definition logged out, so the fresh-install path needs the login line too.
-  if [ "$CLAUDE_WAS_INSTALLED" = "1" ]; then
-    say "    exec \$SHELL"
-  fi
   if ! has_credentials; then
     say "    claude          # not logged in on this machine? /login first"
   fi
   say "    claude --chrome \"/hermitd:hatch\""
   printf '\n'
-  if [ "$CLAUDE_WAS_INSTALLED" = "1" ]; then
-    say "The first reloads your shell so \`claude\` is on PATH."
-    printf '\n'
-  fi
   rule
 }
 
@@ -315,8 +336,8 @@ hatch_countdown() {
   printf '\n'
   rule
   say "Prerequisites set. Time to hatch your agent."
-  if [ "$CLAUDE_WAS_INSTALLED" = "1" ]; then
-    say "(afterwards, open a new shell so 'claude' is on your PATH)"
+  if [ -n "$PATH_NOTES" ]; then
+    say "(PATH setup notes for the new tools follow when this session ends)"
   fi
   if ! has_credentials; then
     say "(you'll be asked to log in first)"
@@ -328,7 +349,13 @@ hatch_countdown() {
   sleep 1; printf '1…   (Ctrl+C to do it later)\n'
   sleep 1
   trap - INT
-  exec claude --chrome "/hermitd:hatch" </dev/tty
+  # Not exec: the installer's PATH step prints after the session ends, as the
+  # last thing on screen. Printed before the launch, it scrolls away behind
+  # onboarding or sits under the fullscreen TUI.
+  local rc=0
+  claude --chrome "/hermitd:hatch" </dev/tty || rc=$?
+  path_notes
+  exit "$rc"
 }
 
 # ------------------------------------------------------------------- main ----
