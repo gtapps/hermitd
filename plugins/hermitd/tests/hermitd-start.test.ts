@@ -21,6 +21,7 @@
 // Usage: bun test tests/hermitd-start.test.ts   (from the plugin root)
 
 import { describe, test as bunTest, expect, beforeEach, afterEach } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -2747,20 +2748,21 @@ describe('reconcileEnvKeys', () => {
 const TMUX_BIN = Bun.which('tmux');
 (TMUX_BIN ? bunTest.serial : bunTest.skip)('an unset line hides a key held in the tmux server environment', () => {
   const socket = `hermit-1781-${process.pid}`;
-  const tmux = (args: string[], env: Record<string, string | undefined> = process.env) =>
-    Bun.spawnSync([TMUX_BIN!, '-L', socket, '-f', '/dev/null', ...args], { env });
+  // Bounded: a blocking wait-for whose signal never comes would stall the suite.
+  const tmux = (args: string[], env: NodeJS.ProcessEnv = process.env) =>
+    spawnSync(TMUX_BIN!, ['-L', socket, '-f', '/dev/null', ...args], { env, timeout: 10_000 }).status;
   const out = path.join(tmpdir, 'seen');
   const envFile = path.join(tmpdir, 'env');
   const launch = (name: string, content: string) => {
     fs.writeFileSync(envFile, content);
-    tmux(['new-session', '-d', '-s', name,
-      `. ${envFile} && { printenv STALE_KEY || echo absent; } > ${out}; tmux -L ${socket} wait-for -S ${name}`]);
-    tmux(['wait-for', name]);
+    expect(tmux(['new-session', '-d', '-s', name,
+      `. ${envFile} && { printenv STALE_KEY || echo absent; } > ${out}; tmux -L ${socket} wait-for -S ${name}`])).toBe(0);
+    expect(tmux(['wait-for', name])).toBe(0);
     return fs.readFileSync(out, 'utf8').trim();
   };
   try {
     // The server starts from a client that holds the key, as an earlier start did.
-    tmux(['new-session', '-d', '-s', 'keeper', 'sleep 60'], { ...process.env, STALE_KEY: 'old' });
+    expect(tmux(['new-session', '-d', '-s', 'keeper', 'sleep 60'], { ...process.env, STALE_KEY: 'old' })).toBe(0);
     expect(launch('without', 'export HERMIT_MANAGED=1\n')).toBe('old');
     const unsets = reconcileEnvKeys(['STALE_KEY'], [], []).stale.map((key) => `unset ${key}\n`).join('');
     expect(launch('with', `${unsets}export HERMIT_MANAGED=1\n`)).toBe('absent');
