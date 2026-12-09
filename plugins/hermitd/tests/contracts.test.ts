@@ -1690,7 +1690,7 @@ describe('hermit-routines diff-registration contract', () => {
 // ============================================================
 
 describe('gate-agent memory contract', () => {
-  const GATE_AGENTS = ['proposal-triage', 'reflection-judge'];
+  const GATE_AGENTS = ['proposal-triage'];
 
   test('gate agents have no memory and cannot write', () => {
     for (const name of GATE_AGENTS) {
@@ -1903,20 +1903,13 @@ test('no script call in skills, agents or templates passes a misspelled .hermit 
 // External-origin quarantine contract (TestExternalOriginQuarantineContract)
 //
 // Guards against the ROP-001 class of drift where a security rule is added to
-// one file but not the others — e.g. reflect sets Evidence Origin but judge
+// one file but not the others — e.g. reflect sets Evidence Origin but triage
 // never reads it.
 // ============================================================
 
 describe('external-origin quarantine contract', () => {
-  const judge = read(path.join(AGENTS, 'reflection-judge.md'));
   const triage = read(path.join(AGENTS, 'proposal-triage.md'));
   const proposalCreate = read(path.join(SKILLS, 'proposal-create', 'SKILL.md'));
-
-  test('reflection-judge must document the quarantine escalation and reason phrase', () => {
-    expect(judge).toContain('external-content');
-    expect(judge).toContain('admin-decided proposal tasks');
-    expect(judge).toContain('Evidence Origin');
-  });
 
   test('proposal-triage must document the Evidence Origin field', () => {
     expect(triage).toContain('external-content');

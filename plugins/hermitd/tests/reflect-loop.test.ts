@@ -21,7 +21,7 @@ const read = (...p: string[]) => fs.readFileSync(path.join(PLUGIN_ROOT, ...p), '
 const reflect = read('skills', 'reflect', 'SKILL.md') + '\n' + read('skills', 'reflect', 'branches.md');
 const reflectQuick = read('skills', 'reflect', 'quick.md');
 const reflectRef = read('skills', 'reflect', 'reference.md');
-const judge = read('agents', 'reflection-judge.md');
+const gateScript = read('scripts', 'lib', 'proposals', 'gate.ts');
 const triage = read('agents', 'proposal-triage.md');
 const hatch = read('skills', 'hatch', 'SKILL.md');
 const proposalCreate = read('skills', 'proposal-create', 'SKILL.md');
@@ -148,8 +148,9 @@ describe('observations ledger phrases', () => {
     expect(reflect).toContain('`reflect-noticed --origin=own-work`');
   });
 
-  test('judge: artifact verification section present', () => {
-    expect(judge).toContain('Artifact verification');
+  test('reflect: the citation gate verifies a cited artifact', () => {
+    expect(reflect).toContain('`--gate citation --caller reflect`');
+    expect(gateScript).toContain("'.claude/cost-log.jsonl'");
   });
 
   test('triage: covered-by-memory exemption for ledger graduates', () => {
@@ -261,6 +262,9 @@ not json at all
 describe('consent-first reflect routing', () => {
   test('proposal entry creates a task and apply closes by check or a result decision', () => {
     expect(proposalCreate).toContain('Triage-Verdict:');
+    expect(proposalCreate).toContain('Triage-Recorded:');
+    expect(reflect).toContain('as `Triage-Recorded:`');
+    expect(reflect).not.toContain('Triage-Verdict:');
     expect(proposalCreate).toContain('kind: proposal');
     const apply = read('skills', 'proposal-create', 'apply.md');
     expect(apply).toContain('task-check.ts');
@@ -275,16 +279,16 @@ describe('consent-first reflect routing', () => {
 // ── item 5: artifact-cited evidence path ────────────────────────────────────
 
 describe('artifact-cited evidence path', () => {
-  test('judge: Sessions none artifact exception present', () => {
-    expect(judge).toContain('Artifact exception');
+  test('reflect: one agent gate, and no judge left in the skill or the agents folder', () => {
+    expect(reflect + reflectQuick + reflectRef).not.toMatch(/judge/i);
+    expect(reflect).toContain('It is the only agent gate.');
+    expect(fs.existsSync(path.join(PLUGIN_ROOT, 'agents', 'reflection-judge.md'))).toBe(false);
   });
 
-  test('judge: artifact exception scoped to efficiency/cost class', () => {
-    expect(judge).toContain('efficiency/cost-class');
-  });
-
-  test('judge: generalizes verification beyond the ledger', () => {
-    expect(judge).toContain('artifact does not contain cited value');
+  test('triage: record-citing candidates are decided from the supplied task rows', () => {
+    expect(triage).toContain('Task records:');
+    expect(triage).toContain('`no-evidence`');
+    expect(reflect).toContain('Task records:');
   });
 
   test('reflect: integrity rule keeps prose self-certification barred', () => {
@@ -307,8 +311,8 @@ describe('skill-output corrections', () => {
     expect(responder).not.toContain('observations-observe');
   });
 
-  test('Component Health subject reflection-judge is not a candidate', () => {
-    expect(reflect).toContain('Both flags are audit-only');
+  test('Component Health subject proposal-triage is not a candidate', () => {
+    expect(reflect).toContain('The flag is audit-only');
     expect(reflect).toContain('to the run note and nothing else');
   });
 

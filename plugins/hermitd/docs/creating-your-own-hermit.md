@@ -335,7 +335,7 @@ Run `/hermitd:hermit-routines load` to activate it. See [Routine Authoring](rout
 **Skill contract:**
 
 - Keep analysis idempotent and bounded; read only the state the check needs.
-- Return actionable or contextual findings, or a quiet result. Findings become one candidate with `Evidence Source: scheduled-check/<id>` and `Sessions: none`. Judge and triage gates skip cross-session recurrence but enforce meaningful consequence and operator actionability. A failed gate stops candidate processing.
+- Return actionable or contextual findings, or a quiet result. Findings become one candidate with `Evidence Source: scheduled-check/<id>` and `Sessions: none`. The triage gate skips cross-session recurrence but enforce meaningful consequence and operator actionability. A failed gate stops candidate processing.
 - Let the routine own scheduling. Skill arguments after `--check` are passed verbatim, and quiet results produce no cadence-change proposal.
 - Report missing prerequisites or failures clearly. Reflect records the outcome as a note on the open task record, when one is open; a future invocation follows the routine schedule.
 

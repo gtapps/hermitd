@@ -2227,8 +2227,9 @@ exit 0
 // -------------------------------------------------------
 
 describe('doctor-check reflect loop', () => {
-  async function reflectCheck(dir: string, counters: string) {
+  async function reflectCheck(dir: string, counters: string, verdicts: object[] = []) {
     seedDoctor(dir);
+    if (verdicts.length) write(hermit(dir, 'state', 'proposal-metrics.jsonl'), verdicts.map(v => JSON.stringify(v)).join('\n') + '\n');
     write(hermit(dir, 'state', 'reflection-state.json'), `{"counters":${counters}}`);
     return checkById(await doctorReport(dir), 'reflect');
   }
@@ -2248,13 +2249,19 @@ describe('doctor-check reflect loop', () => {
     expect(rc.detail).toEndWith(' since 2026-06-12');
   }));
 
-  test('checkReflectLoop (suppress mix rendered in /hermit-health code order)', withDir(async (dir) => {
-    const rc = await reflectCheck(dir,
-      '{"total_runs":94,"empty_runs":82,"judge_suppress":14,' +
-      '"judge_suppress_by_code":{"covered-by-memory":9,"no-sessions":0,"no-evidence":5}}');
+  test('checkReflectLoop (suppressions counted from every gate, most frequent code first)', withDir(async (dir) => {
+    const triage = (code: string) => ({ type: 'triage-verdict', verdict: 'SUPPRESS', code, caller: 'reflect' });
+    const rc = await reflectCheck(dir, '{"total_runs":94,"empty_runs":82,"judge_suppress":40}', [
+      triage('weak-consequence'), triage('covered-by-memory'), triage('weak-consequence'), triage('no-evidence'),
+      { type: 'gate-verdict', gate: 'citation', verdict: 'SUPPRESS', code: 'no-sessions', caller: 'reflect' },
+      { type: 'gate-verdict', gate: 'ledger', verdict: 'SUPPRESS', code: 'no-evidence', caller: 'reflect' },
+      { type: 'gate-verdict', gate: 'ledger', verdict: 'ACCEPT', caller: 'reflect' },
+      { type: 'triage-verdict', verdict: 'CREATE', caller: 'reflect' },
+      { type: 'triage-verdict', verdict: 'SUPPRESS', code: 'weak-consequence', caller: 'proposal-create' },
+    ]);
     expect(rc.status).toBe('ok');
     expect(rc.detail).toBe(
-      '82/94 empty (87%), 0 proposal(s), 14 suppressed (no-evidence:5, covered-by-memory:9)');
+      '82/94 empty (87%), 0 proposal(s), 6 suppressed (weak-consequence:2, no-evidence:2, covered-by-memory:1, no-sessions:1)');
   }));
 
   test('checkReflectLoop (string counters read as 0, matching update-reflection-state)', withDir(async (dir) => {
@@ -2263,10 +2270,10 @@ describe('doctor-check reflect loop', () => {
     expect(rc.detail).toBe('no reflect runs yet');
   }));
 
-  test('checkReflectLoop (suppress without by-code map omits the parenthetical)', withDir(async (dir) => {
+  test('checkReflectLoop (the retired judge tally is not counted)', withDir(async (dir) => {
     const rc = await reflectCheck(dir, '{"total_runs":20,"empty_runs":18,"judge_suppress":4}');
     expect(rc.status).toBe('ok');
-    expect(rc.detail).toEndWith('4 suppressed');
+    expect(rc.detail).toBe('18/20 empty (90%), no output or suppressions');
   }));
 
   test('checkReflectLoop (zero runs → ok, no NaN)', withDir(async (dir) => {

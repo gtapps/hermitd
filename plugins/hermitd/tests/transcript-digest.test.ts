@@ -31,6 +31,7 @@ import {
   digestLines,
   isProductiveTool,
   isWakeSource,
+  anomalyPatterns,
 } from '../scripts/transcript-digest';
 import { transcriptDirFor } from '../scripts/lib/cc-compat';
 
@@ -564,5 +565,26 @@ describe('pickTranscripts', () => {
 
     const capped = pickTranscripts(projDir, 7, 1, T0);
     expect(capped.map(p => path.basename(p))).toEqual(['a.jsonl']);
+  });
+});
+
+describe('anomalyPatterns', () => {
+  const digest = (counters: object) => ({ counters: { tool_failures: {}, tool_rejections: {}, compaction_events: 0, ...counters } });
+
+  test('one stable label per anomaly that crosses its threshold', () => {
+    expect(anomalyPatterns(digest({
+      tool_rejections: { 'automode-blocked': 1, 'user-denied': 9 },
+      tool_failures: { Bash: 5, Read: 4 },
+      compaction_events: 3,
+    }))).toEqual([
+      'behavior-anomaly: automode-blocked tool calls',
+      'behavior-anomaly: repeated Bash failures',
+      'behavior-anomaly: repeated compactions',
+    ]);
+  });
+
+  test('a quiet digest, or one below every threshold, records nothing', () => {
+    expect(anomalyPatterns(digest({ tool_failures: { Bash: 4 }, compaction_events: 2 }))).toEqual([]);
+    expect(anomalyPatterns({})).toEqual([]);
   });
 });

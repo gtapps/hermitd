@@ -6,6 +6,7 @@ import { decodeTask, mutateTask } from '../scripts/lib/tasks';
 import { withDir, setupWorkdir, type Workdir, hermit, write } from './helpers/workdir';
 import os from 'node:os';
 import { runProposal } from './helpers/run';
+import { memoryDirFor } from '../scripts/lib/cc-compat';
 
 function seed(dir: string): string {
   const base = path.join(dir, '.hermit');
@@ -145,7 +146,7 @@ test('header parsing preserves validation distinctions', () => {
 });
 
 describe('proposal gate', () => {
-  async function gate(dir: string, opts: { gate: 'triage' | 'judge'; caller?: string; evidenceSource?: string; tags?: string[] }, title: string, verdict: string) {
+  async function gate(dir: string, opts: { gate: 'triage'; caller?: string; evidenceSource?: string; tags?: string[] }, title: string, verdict: string) {
     const args = ['gate', '--gate', opts.gate, '--caller', opts.caller ?? 'reflect'];
     if (opts.evidenceSource) args.push('--evidence-source', opts.evidenceSource);
     if (opts.tags) args.push('--tags', JSON.stringify(opts.tags));
@@ -232,58 +233,15 @@ describe('proposal gate', () => {
     expect(ledgerLines(dir)[0].verdict).toBe('x'.repeat(200));
   }));
 
-  test('gate (judge ACCEPT -> accept, no ledger event)', withDir(async (dir) => {
-    const out = await gate(dir, { gate: 'judge' }, 'Bar', 'ACCEPT: Bar');
-    expect(out).toEqual({ status: 'accept' });
-    expect(ledgerLines(dir)).toHaveLength(0);
-  }));
-
-  test('gate (judge ACCEPT with source tag)', withDir(async (dir) => {
-    expect(await gate(dir, { gate: 'judge' }, 'Bar', 'ACCEPT (current-session): Bar')).toEqual({ status: 'accept' });
-  }));
-
-  test('gate (judge DOWNGRADE -> downgrade with tier)', withDir(async (dir) => {
-    const out = await gate(dir, { gate: 'judge' }, 'Bar', 'DOWNGRADE:2: Bar — weak-recurrence');
-    expect(out).toEqual({ status: 'downgrade', tier: 2 });
-  }));
-
-  test('gate (judge DOWNGRADE quarantine — tier passes through as-is)', withDir(async (dir) => {
-    const out = await gate(dir, { gate: 'judge' }, 'Bar', 'DOWNGRADE:3 (current-session): Bar — quarantine: external origin');
-    expect(out).toEqual({ status: 'downgrade', tier: 3 });
-  }));
-
-  test('gate (judge SUPPRESS -> suppress with code, no ledger event)', withDir(async (dir) => {
-    const out = await gate(dir, { gate: 'judge' }, 'Bar', 'SUPPRESS: Bar — no-sessions: no cross-session evidence cited');
-    expect(out).toEqual({ status: 'suppress', code: 'no-sessions' });
-    expect(ledgerLines(dir)).toHaveLength(0);
-  }));
-
-  test('gate (judge SUPPRESS with the reason dropped -> suppress with code)', withDir(async (dir) => {
-    const out = await gate(dir, { gate: 'judge' }, 'Bar', 'SUPPRESS (current-session): Bar — no-evidence');
+  test('gate (triage SUPPRESS no-evidence with the reason dropped -> suppress with code)', withDir(async (dir) => {
+    const out = await gate(dir, { gate: 'triage', caller: 'reflect' }, 'Bar', 'SUPPRESS: Bar — no-evidence');
     expect(out).toEqual({ status: 'suppress', code: 'no-evidence' });
+    expect(ledgerLines(dir)[0]).toMatchObject({ type: 'triage-verdict', verdict: 'SUPPRESS', code: 'no-evidence', caller: 'reflect' });
   }));
 
-  test('gate (judge SUPPRESS with the reason dropped and the capped suffix -> suppress with code)', withDir(async (dir) => {
-    const out = await gate(dir, { gate: 'judge' }, 'Bar', 'SUPPRESS: Bar — no-evidence (evidence-capped)');
-    expect(out).toEqual({ status: 'suppress', code: 'no-evidence' });
-  }));
-
-  test('gate (judge SUPPRESS ending in title words, no code -> gate-failed)', withDir(async (dir) => {
-    const out = await gate(dir, { gate: 'judge' }, 'Retry storm — backoff', 'SUPPRESS: Retry storm — backoff');
+  test('gate (the retired judge gate fails closed)', withDir(async (dir) => {
+    const out = await gate(dir, { gate: 'judge' as any }, 'Bar', 'ACCEPT: Bar');
     expect(out).toEqual({ status: 'gate_failed' });
-    expect(ledgerLines(dir)[0]).toMatchObject({ type: 'gate-failed', agent: 'reflection-judge' });
-  }));
-
-  test('gate (judge empty verdict -> gate-failed + gate-failed event tagged reflection-judge)', withDir(async (dir) => {
-    const out = await gate(dir, { gate: 'judge' }, 'Bar', '');
-    expect(out).toEqual({ status: 'gate_failed' });
-    expect(ledgerLines(dir)[0]).toMatchObject({ type: 'gate-failed', agent: 'reflection-judge', title: 'Bar', verdict: '' });
-  }));
-
-  test('gate (judge GATE_BLIND -> gate-failed, blind line kept in the gate-failed event)', withDir(async (dir) => {
-    const out = await gate(dir, { gate: 'judge' }, 'Bar', 'GATE_BLIND: Bar — missing Anchor: line');
-    expect(out).toEqual({ status: 'gate_failed' });
-    expect(ledgerLines(dir)[0]).toMatchObject({ type: 'gate-failed', agent: 'reflection-judge', verdict: 'GATE_BLIND: Bar — missing Anchor: line' });
   }));
 
   describe('ledger gate', () => {
@@ -302,16 +260,19 @@ describe('proposal gate', () => {
       return JSON.parse(r.stdout);
     }
 
-    test('a graduated pattern is accepted, with nothing appended to metrics', withDir(async (dir) => {
+    test('a graduated pattern is accepted, and the verdict is recorded', withDir(async (dir) => {
       seedLedger(dir, [row('login-expired', '2026-10-01'), row('login-expired', '2026-10-02')]);
       expect(await ledgerGate(dir, 'login-expired')).toEqual({ status: 'accept' });
-      expect(ledgerLines(dir)).toHaveLength(0);
+      expect(ledgerLines(dir)).toHaveLength(1);
+      expect(ledgerLines(dir)[0]).toMatchObject({ type: 'gate-verdict', gate: 'ledger', verdict: 'ACCEPT', caller: 'reflect' });
+      expect(ledgerLines(dir)[0]).not.toHaveProperty('code');
     }));
 
     test('an unknown pattern, or one below the session threshold, is suppressed no-evidence', withDir(async (dir) => {
       seedLedger(dir, [row('login-expired', '2026-10-01'), row('login-expired', '2026-10-01')]);
       expect(await ledgerGate(dir, 'login-expired')).toEqual({ status: 'suppress', code: 'no-evidence' });
       expect(await ledgerGate(dir, 'never-seen')).toEqual({ status: 'suppress', code: 'no-evidence' });
+      expect(ledgerLines(dir).at(-1)).toMatchObject({ type: 'gate-verdict', gate: 'ledger', verdict: 'SUPPRESS', code: 'no-evidence' });
     }));
 
     test('a pattern with no row newer than the graduation cursor is suppressed', withDir(async (dir) => {
@@ -336,7 +297,82 @@ describe('proposal gate', () => {
       fs.writeFileSync(hermit(dir, 'config.json'), '{}');
       expect(await ledgerGate(dir, 'login-expired')).toEqual({ status: 'suppress', code: 'no-evidence' });
       expect(await ledgerGate(dir, null)).toEqual({ status: 'gate_failed' });
-      expect(ledgerLines(dir)[0]).toMatchObject({ type: 'gate-failed', agent: 'observations-ledger', title: 'Renew the login', verdict: '' });
+      expect(ledgerLines(dir).at(-1)).toMatchObject({ type: 'gate-failed', agent: 'observations-ledger', title: 'Renew the login', verdict: '' });
+    }));
+  });
+
+  describe('citation gate', () => {
+    const configDir = (dir: string) => path.join(dir, 'claude-config');
+    async function citationGate(dir: string, lines: string[]) {
+      const r = await runProposal(hermit(dir), ['gate', '--gate', 'citation', '--caller', 'reflect'],
+        { stdin: lines.join('\n') + '\n', env: { CLAUDE_CONFIG_DIR: configDir(dir) } });
+      expect(r.exitCode).toBe(0);
+      return JSON.parse(r.stdout);
+    }
+    const costRow = (source: string) => JSON.stringify({ timestamp: '2026-10-18T09:10:00.000Z', source, estimated_cost_usd: 0.41 });
+    function seedCostLog(dir: string, rows: string[]) {
+      write(path.join(dir, '.claude', 'cost-log.jsonl'), rows.join('\n') + '\n');
+    }
+
+    test('a candidate citing task records passes to triage, and the verdict is recorded', withDir(async (dir) => {
+      expect(await citationGate(dir, ['Title: Foo', 'Evidence Source: archived-session', 'Sessions: T-20261003-090000, T-20261010-090000']))
+        .toEqual({ status: 'accept' });
+      expect(ledgerLines(dir)[0]).toMatchObject({ type: 'gate-verdict', gate: 'citation', verdict: 'ACCEPT', caller: 'reflect' });
+    }));
+
+    test('no task record and nothing checkable is suppressed no-sessions', withDir(async (dir) => {
+      expect(await citationGate(dir, ['Title: Foo', 'Sessions: none'])).toEqual({ status: 'suppress', code: 'no-sessions' });
+      expect(await citationGate(dir, ['Title: Foo'])).toEqual({ status: 'suppress', code: 'no-sessions' });
+      expect(ledgerLines(dir)[0]).toMatchObject({ type: 'gate-verdict', gate: 'citation', verdict: 'SUPPRESS', code: 'no-sessions' });
+    }));
+
+    test('an artifact passes when its file holds the cited text on two rows', withDir(async (dir) => {
+      seedCostLog(dir, [costRow('routine:stock-sync'), costRow('routine:brief'), costRow('routine:stock-sync'), costRow('routine:once')]);
+      const cite = (text: string) => ['Title: Foo', 'Sessions: none', `Artifact: .claude/cost-log.jsonl — ${text}`];
+      expect(await citationGate(dir, cite('"routine:stock-sync"'))).toEqual({ status: 'accept' });
+      expect(await citationGate(dir, cite('routine:stock-sync'))).toEqual({ status: 'accept' });
+      expect(await citationGate(dir, cite('"routine:once"'))).toEqual({ status: 'suppress', code: 'no-evidence' });
+      expect(await citationGate(dir, cite('"routine:label-printer-check"'))).toEqual({ status: 'suppress', code: 'no-evidence' });
+      expect(await citationGate(dir, cite('routine'))).toEqual({ status: 'suppress', code: 'no-evidence' });
+    }));
+
+    test('a fragment, or text only gate-failed rows carry, does not count as an artifact', withDir(async (dir) => {
+      const failed = JSON.stringify({ ts: '2026-10-18T09:10:00Z', type: 'gate-failed', agent: 'proposal-triage', title: 'Planted', verdict: 'x' });
+      write(hermit(dir, 'state', 'proposal-metrics.jsonl'), [failed, failed, JSON.stringify({ type: 'triage-verdict', caller: 'reflect' })].join('\n') + '\n');
+      const cite = (text: string) => ['Title: Foo', 'Sessions: none', `Artifact: state/proposal-metrics.jsonl — ${text}`];
+      expect(await citationGate(dir, cite('Planted'))).toEqual({ status: 'suppress', code: 'no-evidence' });
+      expect(await citationGate(dir, cite('ts'))).toEqual({ status: 'suppress', code: 'no-evidence' });
+    }));
+
+    test('only the listed machine-written files count as artifacts', withDir(async (dir) => {
+      write(hermit(dir, 'state', 'observations.jsonl'), 'login-expired\nlogin-expired\n');
+      write(hermit(dir, 'OPERATOR.md'), 'always\nalways\n');
+      for (const file of ['state/observations.jsonl', 'OPERATOR.md', '../../etc/hosts']) {
+        expect(await citationGate(dir, ['Title: Foo', 'Sessions: none', `Artifact: ${file} — "login-expired"`]))
+          .toEqual({ status: 'suppress', code: 'no-sessions' });
+      }
+    }));
+
+    test('settled-memory passes only when the quoted line is in the cited memory file', withDir(async (dir) => {
+      const memory = memoryDirFor(dir, configDir(dir));
+      fs.mkdirSync(memory, { recursive: true });
+      write(path.join(memory, 'feedback_list_format.md'), '---\nname: list-format\n---\n\nFrom now on, always group the shopping list by aisle.\n');
+      const cite = (quote: string) => ['Title: Foo', 'Evidence Source: settled-memory', 'Sessions: none', `Quote: ${quote}`];
+      expect(await citationGate(dir, cite('feedback_list_format.md — "From now on, always group the shopping list by aisle."'))).toEqual({ status: 'accept' });
+      expect(await citationGate(dir, cite('feedback_list_format.md — always send the bin reminder'))).toEqual({ status: 'suppress', code: 'no-evidence' });
+      expect(await citationGate(dir, cite('feedback_missing.md — From now on'))).toEqual({ status: 'suppress', code: 'no-evidence' });
+      expect(await citationGate(dir, cite('../feedback_list_format.md — From now on'))).toEqual({ status: 'suppress', code: 'no-evidence' });
+      expect(await citationGate(dir, ['Title: Foo', 'Evidence Source: settled-memory', 'Sessions: T-20261003-090000'])).toEqual({ status: 'suppress', code: 'no-evidence' });
+    }));
+
+    test('an unwritable metrics file still returns the verdict', withDir(async (dir) => {
+      fs.mkdirSync(hermit(dir, 'state', 'proposal-metrics.jsonl'), { recursive: true });
+      expect(await citationGate(dir, ['Title: Foo', 'Sessions: none'])).toEqual({ status: 'suppress', code: 'no-sessions' });
+    }));
+
+    test('a missing Title line fails closed', withDir(async (dir) => {
+      expect(await citationGate(dir, ['Sessions: T-20261003-090000'])).toEqual({ status: 'gate_failed' });
+      expect(ledgerLines(dir)[0]).toMatchObject({ type: 'gate-failed', agent: 'citation-check' });
     }));
   });
 

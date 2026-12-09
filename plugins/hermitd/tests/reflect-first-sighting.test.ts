@@ -462,7 +462,7 @@ describe('proposal-triage: observations.jsonl artifact exception', () => {
   test('proposal-triage: observations.jsonl artifact satisfies condition 1', () => {
     expect(triage).toContain('state/observations.jsonl');
     // Should not require efficiency/cost-class only
-    expect(triage).toContain('any artifact-cited candidate, has recurrence settled outside this check');
+    expect(triage).toContain('An `Artifact:` and no `Sessions:` line:** recurrence is settled by the caller\'s gate script');
   });
 });
 
@@ -476,10 +476,9 @@ describe('reflect branches: reflect-noticed origin field', () => {
   });
 });
 
-// ── Section 8: ledger candidates take the ledger gate, not the judge ─────────
+// ── Section 8: ledger candidates take the ledger gate ────────────────────────
 
-describe('reflect: ledger-graduated candidates skip reflection-judge', () => {
-  const judge = fs.readFileSync(path.join(PLUGIN_ROOT, 'agents', 'reflection-judge.md'), 'utf-8');
+describe('reflect: ledger-graduated candidates take the ledger gate', () => {
   const branches = fs.readFileSync(path.join(PLUGIN_ROOT, 'skills', 'reflect', 'branches.md'), 'utf-8');
 
   test('branches routes ledger candidates through proposal-gate --gate ledger', () => {
@@ -487,9 +486,6 @@ describe('reflect: ledger-graduated candidates skip reflection-judge', () => {
     expect(branches).toContain('Pattern: <pattern>');
   });
 
-  test('the judge no longer verifies the observations ledger', () => {
-    expect(judge).not.toContain('observations.jsonl');
-  });
 });
 
 // ── Section: behavior phase (transcript-digest weekly cadence) ─────────────────

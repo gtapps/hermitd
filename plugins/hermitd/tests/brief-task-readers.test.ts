@@ -41,12 +41,12 @@ describe('task-based reader instructions', () => {
     }
   });
 
-  test('judge receives adapter rows without gaining shell access', () => {
-    const judge = read('agents/reflection-judge.md');
-    expect(judge).toContain('Task records:');
-    expect(judge).toContain('disallowedTools:\n  - Bash');
-    expect(judge).not.toContain('<root>/sessions');
-    expect(read('skills/reflect/SKILL.md')).toContain('include `Task records:`');
+  test('triage receives adapter rows without gaining shell access', () => {
+    const triage = read('agents/proposal-triage.md');
+    expect(triage).toContain('Task records:');
+    expect(triage).toContain('disallowedTools:\n  - Bash');
+    expect(triage).not.toContain('<root>/sessions');
+    expect(read('skills/reflect/branches.md')).toContain('include `Task records:`');
   });
 
   test('health reads task lessons without legacy fallback', () => {

@@ -42,6 +42,7 @@ import { promptTokensOf, compactibleTokens, isOwnTurn } from './lib/context-sign
 import { readContextSurface } from './lib/context-surface';
 import { configuredAccounts, sessionsLinked } from './lib/accounts';
 import { expandSessionName } from './lib/tmux';
+import { reflectSuppressions } from './lib/proposals/metrics';
 import { auditMessages, isEnglish, readMessagesFile } from './lib/messages';
 import { readJson, writeStdout } from './lib/cli';
 import { cmpSemver } from './lib/semver';
@@ -921,7 +922,7 @@ function daysSince(iso: any): any {
 // counters are caller-blind (routine and manual /reflect both
 // increment total_runs identically), so no warn could name a knob to turn.
 function checkReflectLoop(p: DoctorPaths = PATHS) {
-  const { stateDir } = p;
+  const { stateDir, hermitDir } = p;
   try {
     const reflectPath = path.join(stateDir, 'reflection-state.json');
     if (!fs.existsSync(reflectPath)) {
@@ -940,25 +941,15 @@ function checkReflectLoop(p: DoctorPaths = PATHS) {
     }
     const empty = int(c.empty_runs);
     const props = int(c.proposals_created);
-    const suppress = int(c.judge_suppress);
+    // Suppressions come from the gate verdict rows, so every gate that ran is counted.
+    const { total: suppress, by_code: suppressByCode } = reflectSuppressions(hermitDir);
     const rate = `${empty}/${total} empty (${Math.round((empty / total) * 100)}%)`;
 
     if (props + suppress === 0) {
       return { id: 'reflect', status: 'ok', detail: `${rate}, no output or suppressions${since}` };
     }
-    // Same code:N shape and same fixed code order as /hermit-health's suppress-mix suffix, so the
-    // two surfaces read alike. Codes outside the known set sort last, in insertion order.
-    const CODE_ORDER = ['no-evidence', 'covered-by-memory', 'no-sessions'];
-    const rank = (code: string) => {
-      const i = CODE_ORDER.indexOf(code);
-      return i === -1 ? CODE_ORDER.length : i;
-    };
-    const byCode = (c.judge_suppress_by_code && typeof c.judge_suppress_by_code === 'object')
-      ? Object.entries(c.judge_suppress_by_code)
-          .map(([code, n]) => [code, int(n)] as const)
-          .filter(([, n]) => n > 0)
-          .sort((a, b) => rank(a[0]) - rank(b[0]))
-      : [];
+    // Most frequent code first; ties keep the order the codes first appeared in.
+    const byCode = Object.entries(suppressByCode).sort((a, b) => b[1] - a[1]);
     const mix = byCode.length ? ` (${byCode.map(([code, n]) => `${code}:${n}`).join(', ')})` : '';
     const suppressed = suppress ? `, ${suppress} suppressed${mix}` : '';
     return {

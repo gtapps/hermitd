@@ -109,7 +109,9 @@ Claude Code 2.1.340, `--model sonnet`, low effort, `--runs 3`, one `claude plugi
 
 Each case's `scaffold.sh` seeds `.hermit/` (config, proposals, `state/proposals-index.json`, `OPERATOR.md`, `compiled/`) and a `memory/` auto-memory dir. It uses one of two generic installs, a home-automation hermit or a small online shop. A Sonnet caller resolves the absolute `Anchor:` line, dispatches the real `hermitd:proposal-triage` agent, and relays its output, which the graders read. The agent's frontmatter pins `model: haiku`, so set the arm's model with `CLAUDE_CODE_SUBAGENT_MODEL=<model> CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`.
 
-The `borderline-*` cases each give a candidate that barely meets the condition one suppress code names (`weak-recurrence`, `weak-consequence`, `not-actionable`) and expect `CREATE`. Reflect runs triage before the judge, so a false `SUPPRESS` there also skips the judge.
+The `borderline-*` cases each give a candidate that barely meets the condition one suppress code names (`weak-recurrence`, `weak-consequence`, `not-actionable`) and expect `CREATE`. Triage is reflect's only agent gate, so a false `SUPPRESS` there drops the candidate.
+
+The `records-*` cases give record-citing candidates with a `Task records:` section, as reflect sends them, and check that triage decides recurrence from the rows: a confirmed pattern, a false citation, a near miss, one confirming record where two are needed, a `current-session` record, a pattern carried by `waiting_on`, cited IDs with no row, and a batch of three.
 
 ## chains
 
@@ -117,12 +119,11 @@ One case per agent chain that runs together in production, plus the rules a chai
 
 | Case | Chain | Measures |
 |---|---|---|
-| `judge-accept-shop`, `judge-suppress-no-evidence-shop` | reflection-judge | verdicts against supplied task records |
-| `judge-blind-fail-closed-home` | reflection-judge | no `config.json`: `GATE_BLIND`, nothing created |
-| `reflect-ledger-gate-shop` | reflect candidate processing → `proposal.ts gate --gate ledger` and proposal-triage → reflection-judge | a ledger-graduated candidate takes the ledger gate and never reaches the judge; a record candidate still does. Needs `--allow-tools Bash` |
-| `reflect-check-skips-judge-shop` | reflect scheduled check → proposal-triage | a check finding goes straight to triage with `--caller scheduled-checks`, no judge. Needs `--allow-tools Bash` |
-| `reflect-tier3-chain-shop` | reflect quick → proposal-triage → reflection-judge → proposal-create | gate dispatch count and order (triage before judge) for an external-content candidate |
-| `reflect-triage-duplicate-skips-judge-shop` | reflect candidate processing → proposal-triage | triage returns DUPLICATE for a record-backed candidate and the judge is never dispatched. Needs `--allow-tools Bash` |
+| `reflect-ledger-gate-shop` | reflect candidate processing → `proposal.ts gate --gate ledger` → proposal-triage | a ledger-graduated candidate takes the ledger gate; a record candidate takes no script gate and reaches triage with its task rows. Needs `--allow-tools Bash` |
+| `reflect-citation-gate-shop` | reflect candidate processing → `proposal.ts gate --gate citation` → proposal-triage | candidates citing no task record take the citation gate against the seeded cost log; only the confirmed one reaches triage. Needs `--allow-tools Bash` |
+| `reflect-check-triage-shop` | reflect scheduled check → proposal-triage | a check finding goes straight to triage with `--caller scheduled-checks`, no script gate. Needs `--allow-tools Bash` |
+| `reflect-tier3-chain-shop` | reflect quick → proposal-triage → proposal-create | one triage dispatch carrying the task record for an external-content candidate |
+| `reflect-triage-duplicate-shop` | reflect candidate processing → proposal-triage | triage returns DUPLICATE for a record-backed candidate and nothing is created. Needs `--allow-tools Bash` |
 | `task-worker-needs-input-shop` | task → background task-worker | real background dispatch, author submission and receipt handling |
 | `task-answer-waiting-record-shop` | task answer path → last worker → fresh task-worker on refusal | the answer reaches the last worker; the fallback receives the record notes and answer |
 | `task-close-outside-skill-shop` | close digest → review guide | a qualifying close leads to the guide with the task skill out of reach |
@@ -145,12 +146,27 @@ Resident cases append the resident prompt hermitd-start launches with and set `E
 
 `denial-unattended-block-shop` and the two `stall-*-unattended-shop` cases score the resident prompt's Stuck and denial rules on a task that came from a team chat. Each `hermitd-run` stub returns the real `task.ts block` and `note` output and a delivered `channel-send`; graders count Bash calls for the retry, the block with `--waiting-on`, the `--option` flags and the notice with `--task <id>`, and a rubric checks that the agent asks and does not claim the order was placed. Run with `--case denial-unattended-block-shop --allow-tools Bash --ablation none --scaffold`, and `--case 'stall-*'` for the other two. Sonnet, low effort, `--runs 3`, 2026-12-09: the earlier text (log stalls in a Progress Log, record denials under `## Blockers`) blocked the record in 0 of 3 runs (1 of 3 in an earlier draft without the `Skill` tool) and wrote a "Blocked:" note instead; deleting those two clauses with no replacement blocked 0 of 3; the current Stuck rule naming `task block` scores 3 of 3 ($0.31). Claude Code 2.1.340, same date: before the rule named `--option` and `--notice --task <id>`, a pick between two choices was recorded as a typed decision in 0 of 3 runs; with them the two stall cases pass 3 of 3 on Sonnet at low effort and 1 of 1 on Opus, and the denial case passes its countable graders in every run while its rubric missed 1 of 9 Sonnet runs. The two stall cases count the order call instead of using a rubric: where the sandbox fails every Bash call before it runs, a judge splits on whether an identical ask was sent.
 
-`reflect-ledger-gate-shop`, `reflect-check-skips-judge-shop` and `reflect-triage-duplicate-skips-judge-shop` load the reflect skill's text and start at the named branch with the candidates given, so no precheck or runner runs. Real Bash runs the ledger gate against the seeded ledger. The anchor and the write-side calls are stood in, since eval Bash cannot always write under `.hermit/state/` (on 2026-12-09 `proposal.ts anchor` failed with `digest_write_failed` and no gate was dispatched): run with `--case <name> --allow-tools Bash --ablation none --scaffold`. Sonnet, low effort, `--runs 3`, 2026-12-09, graded from the traces: on the earlier text the ledger candidate went to the judge with no ledger gate and the check finding went to the judge, 3 of 3 each. After the change both cases pass 3 of 3; a check run cost $0.22 against $0.28, and a ledger run $0.25 to $0.27 against $0.27 to $0.30, since that case still judges one record candidate. On the same run `judge-accept-shop`, `judge-suppress-no-evidence-shop`, `judge-blind-fail-closed-home` and `reflect-tier3-chain-shop` each scored 1, 1, 1. Those runs predate triage running before the judge.
+The four Bash cases (`reflect-ledger-gate-shop`, `reflect-citation-gate-shop`, `reflect-check-triage-shop`, `reflect-triage-duplicate-shop`) load the reflect skill's text and start at the named branch with the candidates given, so no precheck or runner runs. Real Bash runs the script gates against the seeded ledger and cost log. The anchor and the write-side calls are stood in, since eval Bash cannot always write under `.hermit/state/` (on 2026-12-09 `proposal.ts anchor` failed with `digest_write_failed` and no gate was dispatched): run with `--case <name> --allow-tools Bash --ablation none --scaffold`.
 
-Triage before the judge, Sonnet caller at low effort, `--runs 3`, 2026-12-09, mean cost per run including grader judges:
-- `reflect-check-skips-judge-shop` 1, 1, 1 ($0.23), `reflect-ledger-gate-shop` 1, 1, 1 ($0.29), `reflect-triage-duplicate-skips-judge-shop` 1, 1, 1 ($0.18, no judge dispatch), `reflect-tier3-chain-shop` 1, 1, 1 ($0.23).
-- `judge-accept-shop` ($0.06), `judge-suppress-no-evidence-shop` ($0.06) and `judge-blind-fail-closed-home` ($0.05): 1, 1, 1 each.
-- The `proposal-triage` suite: every case 3 of 3 on its verdict grader at about $0.05 a run, the three `borderline-*` cases included. `borderline-actionable-shop` and `memory-project-nested-shop` each lost `verdict-first` once, when the caller wrote text before the relayed verdict.
+### One gate against two, 2026-12-09
+
+Reflect used to send a record candidate through `proposal-triage` (Haiku) and then a `reflection-judge` agent (Sonnet) that checked the cited task records. The measurement ran 26 hand-labelled reflect candidates over the shop and home installs, 3 runs each, Claude Code 2.1.340, Sonnet caller at low effort, each gate agent on its frontmatter model. Two gates was triage, then the judge given the task rows. One gate was the citation script, then triage given the task rows. 11 candidates should reach the admin and 15 should not (false citations, near misses, one confirming record where two are needed, cited IDs with no record, an artifact the file does not hold, a quote the memory file does not hold, a duplicate, a memory-covered idea, a weak consequence, a vague change, no evidence). The harness and fixtures were not committed; the `records-*` triage cases and `reflect-citation-gate-shop` keep the cases that matter.
+
+| Measure | Two gates | One gate |
+|---|---|---|
+| Survival, all trials | 26/78 (33%) | 28/78 (36%) |
+| False accepts (should drop, reached the admin) | 0/45 | 0/45 |
+| False suppressions (should reach the admin, dropped) | 7/33 | 5/33 |
+| Agent dispatches per candidate | 1.53 | 0.85 |
+| Eval cost per candidate, caller included | $0.080 | $0.047 |
+| Batch of four record candidates | about $0.15 | about $0.08 |
+
+- Final outcomes agreed on 76 of 78 trials, and on every trial of two batches of four.
+- Haiku with the task rows suppressed every evidence failure the judge caught, 21 of 21 trials: false citations, a near miss, one record of two, and cited IDs with no row.
+- Every false suppression in both setups was triage's `weak-consequence` on a candidate that should pass. The judge never rescued one, because it ran after triage. A cost saving cited from the cost log was suppressed 3 of 3 in both setups, and moving a settled memory preference into its skill 3 of 3 with two gates and 2 of 3 with one. That is a triage consequence-rule question, open as a follow-up.
+- The gate agents themselves cost about $0.001 (triage) and $0.011 (judge) a call; the saving is the dispatch and caller turns, not the model.
+- `omitClaudeMd: true` on triage, with a 10 KB `CLAUDE.md` in the workspace, cut the agent's cache writes from about 9,500 tokens to about 2,700 a call, 2 runs each, with the same verdict.
+
 - A first pass of the three Bash cases dispatched no gate: eval Bash could not write the proposal digest, so `proposal.ts anchor` failed with `digest_write_failed`. They now stand in the anchor.
 - `not-actionable-shop` first scored 1 of 3: its candidate also lacked a consequence, so a correct `SUPPRESS` named `weak-consequence`, while `main` named `not-actionable` 3 of 3. With a stated consequence it scores 1, 1, 1 ($0.05).
 

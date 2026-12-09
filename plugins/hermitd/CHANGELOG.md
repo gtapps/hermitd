@@ -20,9 +20,11 @@
 - A brief makes one `brief-digest` call: the digest carries `destination`, and a cancelled newest record has `latest.status` `cancelled`
 - `/hermitd:hermit-settings` reads current values through `settings-edit` instead of opening `config.json`; `apply-known` returns the `previous` value, and `settings-edit` reports `no_config` instead of creating `config.json` when the project has none, so a settings change in a folder that was never set up no longer makes `/hermitd:hatch` see an existing agent
 - Morning, evening and daily briefs are composed in the agent's own session from `brief-digest`, without a subagent; the digest labels pending-decision rows, summary sources, the morning record's status and routine duty health. `skills/brief/reference.md` is gone, so a custom runner that pointed at it needs its own spec
-- Reflect confirms a recurring pattern from the observations ledger with `proposal.ts gate --gate ledger` instead of a `reflection-judge` subagent, and sends scheduled-check findings straight to `proposal-triage`
-- `reflection-judge` and `proposal-triage` have read-only tools and no private memory
-- Reflect runs `proposal-triage` before `reflection-judge` and judges only the candidates triage would create
+- Reflect gates a candidate with scripts and one `proposal-triage` dispatch before the admin is asked: `proposal.ts gate --gate ledger` confirms a recurring pattern from the observations ledger, `--gate citation` checks a quoted memory line or a cited state file, and triage decides record evidence from the cited task rows. Scheduled-check findings go straight to `proposal-triage`. The `reflection-judge` agent, its counters in `state/reflection-state.json` and its suppress-ratio flag are gone
+- `proposal-triage` has read-only tools and no private memory, and starts without the project's `CLAUDE.md`
+- Doctor's reflect line counts the candidates every gate suppressed, read from `state/proposal-metrics.jsonl`, where the script gates now add `gate-verdict` rows; `/hermitd:hermit-health` no longer prints a suppress mix
+- `/hermitd:proposal-create` skips its gate call for a verdict the caller already recorded (`Triage-Recorded:`), so a reflect proposal adds one `triage-verdict` row instead of two
+- A weekly behavior-digest anomaly (blocked tool calls, repeated tool failures, repeated compactions) is recorded in the observations ledger and graduates like any other pattern
 - Reflect records a high `proposal-triage` suppress ratio in the run note instead of raising a proposal candidate
 - Reflect's `proposal-triage` suppress-ratio check counts only reflect's own last 20 triage verdicts, leaves out `covered-by-memory` suppressions, and comes from the reflect precheck instead of a read of `state/proposal-metrics.jsonl`
 - `triage-verdict` rows in `state/proposal-metrics.jsonl` record the suppress `code`, and reflect's rows record each candidate's evidence source

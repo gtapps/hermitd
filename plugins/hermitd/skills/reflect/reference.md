@@ -107,16 +107,16 @@ nothing:
 
 Run this step only if `compute` is listed in `phases_json`. Read the operator's MEMORY.md index in the auto-memory directory named in your dispatch (`memory-dir`). Do not discover recurring procedures from task lessons or memory workflow patterns. Close-time learning owns procedure creation.
 
-The field `procedure_candidates` carries only the ownership signal below. Emit `procedure_candidates: []` when no unplaced settled-memory preference exists. Each entry has `slug`, `title`, `evidence_source`, `evidence_origin`, `evidence`, `sessions`, and `artifact`; use `evidence_source: "settled-memory"`, `evidence_origin: "own-work"`, `sessions: "none"`, and `artifact: null`.
+The field `procedure_candidates` carries only the ownership signal below. Emit `procedure_candidates: []` when no unplaced settled-memory preference exists. Each entry has `slug`, `title`, `evidence_source`, `evidence_origin`, `evidence`, `quote`, `sessions`, and `artifact`; use `evidence_source: "settled-memory"`, `evidence_origin: "own-work"`, `sessions: "none"`, and `artifact: null`.
 
 **Ownership signal:** emit one entry per MEMORY.md preference that records an explicit
 operator endpoint for a task-scoped output ("from now on, always X" — a settled voice, template,
 format, decision rule, or quality bar). Use the entry shape above with `evidence_source: "settled-memory"`
 (the override for this signal only — recurrence is not required; the recorded endpoint declaration is
 the human-initiated evidence; the main session's
-`skill-preference:*` routing sets it). `evidence` must cite the memory topic **filename** plus the **verbatim
-endpoint line** (the main session's judge greps for it; the filename doubles as the dedup key — derive
-`title` from it). Emit nothing for session-wide one-liners (memory is their correct home) and nothing
+`skill-preference:*` routing sets it). `quote` is `<memory topic filename> — <verbatim endpoint line>`, the
+line copied from the file character for character (a script checks it is there; the filename doubles as
+the dedup key — derive `title` from it), and `evidence` says what the endpoint settles. Emit nothing for session-wide one-liners (memory is their correct home) and nothing
 for pointer-form memories that already name the skill or surface holding the content (already placed), or for hook lines tagged `[role` (channel standing roles whose home is memory).
 Do not read skill files or prose surfaces to check ownership — the main session owns that; your
 evidence is the memory entry alone.
@@ -134,7 +134,8 @@ Return a single JSON object — no prose, no markdown wrapping. Every field is r
                             "shell_findings_line": "<pre-rendered>"|null } ],
   "procedure_candidates": [ { "slug": "<slug>", "title": "<title>",
                               "evidence_source": "settled-memory", "evidence_origin": "own-work",
-                              "evidence": "<text>", "sessions": ["<T-...>"]|"none",
+                              "evidence": "<text>", "quote": "<memory file> — <verbatim line>",
+                              "sessions": ["<T-...>"]|"none",
                               "artifact": "<file — value>"|null } ],
 }
 ```

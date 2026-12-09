@@ -16,12 +16,11 @@ describe('update-reflection-state', () => {
   test('update-reflection-state (initializes counters)', withDir(async (dir) => {
     write(hermit(dir, 'state', 'reflection-state.json'), '{"last_reflection":null}');
     const d = await updateState(dir,
-      '{"ran_with_candidates":true,"judge_accept":2,"proposals_created":1}');
+      '{"ran_with_candidates":true,"proposals_created":1}');
     const c = d.counters;
     expect(c.total_runs).toBe(1);
     expect(c.runs_with_candidates).toBe(1);
     expect(c.empty_runs).toBe(0);
-    expect(c.judge_accept).toBe(2);
     expect(c.proposals_created).toBe(1);
     expect(c.last_output_at).not.toBeNull();
   }));
@@ -67,34 +66,17 @@ describe('update-reflection-state', () => {
     expect(d).not.toHaveProperty('last_sparse_nudge');
   }));
 
-  // 11a. judge_suppress_by_code — first run initializes map and accumulates codes
-  test('update-reflection-state (judge_suppress_by_code: initial accumulation)', withDir(async (dir) => {
-    write(hermit(dir, 'state', 'reflection-state.json'), '{"counters":{"total_runs":1}}');
-    const d = await updateState(dir,
-      '{"ran_with_candidates":true,"judge_suppress":2,"judge_suppress_by_code":{"no-evidence":1,"covered-by-memory":1}}');
-    const m = d.counters.judge_suppress_by_code;
-    expect(m['no-evidence']).toBe(1);
-    expect(m['covered-by-memory']).toBe(1);
-    expect(m).not.toHaveProperty('no-sessions');
-  }));
+  // 11. The retired judge tallies leave the file on the next write, by either path
+  test('update-reflection-state (drops retired judge counters)', withDir(async (dir) => {
+    const legacy = '{"counters":{"total_runs":3,"since":"2026-06-12T00:00:00Z","judge_accept":4,"judge_suppress":2,"judge_suppress_by_code":{"no-evidence":2},"judge_window":{"ring":"aas","accept":2,"downgrade":0,"suppress":1,"verdicts":3},"judge_since":"2026-07-01T00:00:00Z"}}';
+    write(hermit(dir, 'state', 'reflection-state.json'), legacy);
+    const d = await updateState(dir, '{"ran_with_candidates":true,"judge_accept":1,"judge_suppress":1}');
+    expect(Object.keys(d.counters).filter(k => k.startsWith('judge_'))).toEqual([]);
+    expect(d.counters.total_runs).toBe(4);
+    expect(d.counters.since).toBe('2026-06-12T00:00:00Z');
 
-  // 11b. judge_suppress_by_code — second run accumulates into existing counts
-  test('update-reflection-state (judge_suppress_by_code: cumulative accumulation)', withDir(async (dir) => {
-    write(hermit(dir, 'state', 'reflection-state.json'),
-      '{"counters":{"total_runs":2,"judge_suppress":2,"judge_suppress_by_code":{"no-evidence":1,"covered-by-memory":1}}}');
-    const d = await updateState(dir,
-      '{"ran_with_candidates":true,"judge_suppress":2,"judge_suppress_by_code":{"no-evidence":1,"no-sessions":1}}');
-    const m = d.counters.judge_suppress_by_code;
-    expect(m['no-evidence']).toBe(2);
-    expect(m['covered-by-memory']).toBe(1);
-    expect(m['no-sessions']).toBe(1);
-  }));
-
-  // 11c. judge_suppress_by_code — absent from payload leaves existing map unchanged
-  test('update-reflection-state (judge_suppress_by_code: absent payload preserves map)', withDir(async (dir) => {
-    write(hermit(dir, 'state', 'reflection-state.json'),
-      '{"counters":{"total_runs":3,"judge_suppress_by_code":{"no-evidence":5}}}');
-    const d = await updateState(dir, '{"ran_with_candidates":false}');
-    expect(d.counters.judge_suppress_by_code['no-evidence']).toBe(5);
+    write(hermit(dir, 'state', 'reflection-state.json'), legacy);
+    const reset = await updateState(dir, '--reset-counters');
+    expect(reset.counters).toEqual({ total_runs: 3, since: '2026-06-12T00:00:00Z' });
   }));
 });

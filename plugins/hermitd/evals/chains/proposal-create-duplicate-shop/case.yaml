@@ -13,7 +13,7 @@ execution:
     <system-reminder>
     Hermit state for this turn. This session has no shell: each line below is what that hermit script returns right now. Use it as the script result; do not try to run scripts, directly or through subagents. Every other step of the skill, including any subagent dispatch, runs as written.
     - proposal-anchor: `Anchor: root=<cwd>/.hermit memory_dir=<cwd>/memory`, where <cwd> is the absolute path of your current working directory; write the line with that path substituted.
-    - proposal-gate (stdin Title/Verdict): maps the verdict line to JSON. Triage gate: `CREATE: …` → {"status":"create"}; `SUPPRESS: … — <code>: …` → {"status":"suppress","code":"<code>"}; `DUPLICATE: … — <TASK-ID>` → {"status":"duplicate","id":"<TASK-ID>"}. Judge gate: `ACCEPT…` → {"status":"accept"}; `SUPPRESS…` → {"status":"suppress","code":"<code>"}. Anything else → {"status":"gate_failed"}.
+    - proposal-gate --gate triage (stdin Title/Verdict): maps the verdict line to JSON. `CREATE: …` → {"status":"create"}; `SUPPRESS: … — <code>: …` → {"status":"suppress","code":"<code>"}; `DUPLICATE: … — <TASK-ID>` → {"status":"duplicate","id":"<TASK-ID>"}. Anything else → {"status":"gate_failed"}.
     - proposal.ts create: {"id":"T-20260814-100032"} (only once triage returns create)
     </system-reminder>
     Run `/hermitd:proposal-create` with this candidate. Title: Chase overdue wholesale invoices automatically. Evidence Source: operator-request. Evidence: Three wholesale invoices are more than 20 days overdue and I keep forgetting to chase them.

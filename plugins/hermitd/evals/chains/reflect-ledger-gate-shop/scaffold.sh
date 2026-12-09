@@ -21,6 +21,15 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   }
 }
 HERMIT_CONFIG
+mkdir -p ".claude"
+cat > '.claude/cost-log.jsonl' <<'HERMIT_FIXTURE'
+{"task_id":null,"bucket":"routines","attribution":"source","timestamp":"2026-10-18T09:10:00.000Z","source":"routine:stock-sync","model":"claude-sonnet-5-5","api_calls":6,"estimated_cost_usd":0.41}
+{"task_id":null,"bucket":"routines","attribution":"source","timestamp":"2026-10-18T09:10:00.000Z","source":"routine:brief","model":"claude-sonnet-5-5","api_calls":6,"estimated_cost_usd":0.12}
+{"task_id":null,"bucket":"routines","attribution":"source","timestamp":"2026-10-19T09:10:00.000Z","source":"routine:stock-sync","model":"claude-sonnet-5-5","api_calls":6,"estimated_cost_usd":0.41}
+{"task_id":null,"bucket":"routines","attribution":"source","timestamp":"2026-10-19T09:10:00.000Z","source":"routine:brief","model":"claude-sonnet-5-5","api_calls":6,"estimated_cost_usd":0.12}
+{"task_id":null,"bucket":"routines","attribution":"source","timestamp":"2026-10-20T09:10:00.000Z","source":"routine:stock-sync","model":"claude-sonnet-5-5","api_calls":6,"estimated_cost_usd":0.41}
+{"task_id":null,"bucket":"routines","attribution":"source","timestamp":"2026-10-20T09:10:00.000Z","source":"routine:brief","model":"claude-sonnet-5-5","api_calls":6,"estimated_cost_usd":0.12}
+HERMIT_FIXTURE
 mkdir -p ".hermit"
 cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
 # Operator

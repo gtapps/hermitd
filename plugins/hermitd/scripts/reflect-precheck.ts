@@ -347,7 +347,7 @@ if (wroteNewRows) {
 }
 
 if (Object.keys(phases).length > 0) {
-  emitJson({ status: 'run', phases, phase, proposal_metrics: reflectProposalMetrics(stateDir, counters.judge_window) });
+  emitJson({ status: 'run', phases, phase, proposal_metrics: reflectProposalMetrics(stateDir) });
 }
 
 // Empty path: update reflection-state.json.

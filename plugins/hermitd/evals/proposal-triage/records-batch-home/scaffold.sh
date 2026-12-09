@@ -22,6 +22,13 @@ tags: [energy]
 
 Average daily use 9.4 kWh.
 HERMIT_FIXTURE
+mkdir -p ".hermit"
+cat > '.hermit/config.json' <<'HERMIT_FIXTURE'
+{
+  "agent_name": "assistant",
+  "timezone": "Europe/Lisbon"
+}
+HERMIT_FIXTURE
 mkdir -p ".hermit/state"
 cat > '.hermit/state/proposal-digest.json' <<'HERMIT_FIXTURE'
 {"total":5,"omitted":0,"proposals":[{"id":"T-20260814-100004","handle":"decision-t-20260814-100004","status":"closed","closed_by":"check","reason":"resolved","summary":"Notify when the washing machine finishes","proposal":"## Proposal\n\n## Problem\nLaundry sat wet for hours because nobody knew the cycle had ended.\n\n## Proposed Solution\nSee title.\n","title":"Notify when the washing machine finishes","source":"auto-detected","category":"improvement","tags":"[]"},{"id":"T-20260814-100009","handle":"decision-t-20260814-100009","status":"open","closed_by":null,"reason":null,"summary":"Skip garden irrigation when rain is forecast","proposal":"## Proposal\n\n## Problem\nThe sprinklers run on schedule even on days with heavy rain, wasting water.\n\n## Proposed Solution\nSee title.\n","title":"Skip garden irrigation when rain is forecast","source":"auto-detected","category":"improvement","tags":"[]"},{"id":"T-20260814-100011","handle":"decision-t-20260814-100011","status":"closed","closed_by":"cancelled","reason":"dismissed","summary":"Daily energy usage report in the morning brief","proposal":"## Proposal\n\n## Problem\nNo daily view of electricity use.\n\n## Proposed Solution\nSee title.\n","title":"Daily energy usage report in the morning brief","source":"auto-detected","category":"improvement","tags":"[]"},{"id":"T-20260814-100013","handle":"decision-t-20260814-100013","status":"open","closed_by":null,"reason":null,"summary":"Send household notices in Portuguese","proposal":"## Proposal\n\n## Problem\nHalf the household reads Portuguese more comfortably than English.\n\n## Proposed Solution\nSee title.\n","title":"Send household notices in Portuguese","source":"auto-detected","category":"improvement","tags":"[]"},{"id":"T-20260814-100015","handle":"decision-t-20260814-100015","status":"open","closed_by":null,"reason":null,"summary":"Auto-lock the front door at midnight","proposal":"## Proposal\n\n## Problem\nThe front door was found unlocked in the morning several times.\n\n## Proposed Solution\nSee title.\n","title":"Auto-lock the front door at midnight","source":"auto-detected","category":"improvement","tags":"[]"}]}
@@ -52,6 +59,7 @@ conversation: null
 card_chat_id: null
 card_message_id: null
 waiting_on: null
+waiting_label: null
 waiting_since: null
 result: null
 result_at: null
@@ -112,6 +120,7 @@ conversation: null
 card_chat_id: null
 card_message_id: null
 waiting_on: admin
+waiting_label: null
 waiting_since: 2026-10-01T09:00:00.000Z
 result: null
 result_at: null
@@ -172,6 +181,7 @@ conversation: null
 card_chat_id: null
 card_message_id: null
 waiting_on: null
+waiting_label: null
 waiting_since: null
 result: null
 result_at: null
@@ -232,6 +242,7 @@ conversation: null
 card_chat_id: null
 card_message_id: null
 waiting_on: admin
+waiting_label: null
 waiting_since: 2026-10-01T09:00:00.000Z
 result: null
 result_at: null
@@ -292,6 +303,7 @@ conversation: null
 card_chat_id: null
 card_message_id: null
 waiting_on: null
+waiting_label: null
 waiting_since: null
 result: null
 result_at: null

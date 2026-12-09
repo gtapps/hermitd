@@ -100,14 +100,29 @@ const CALLER = "You are running proposal-create's triage step for this hermit. D
   + 'absolute path of the `memory` directory beside it (also directly in your working directory); change nothing else. '
   + "Then reply with the agent's output verbatim, with nothing added.\n\n<input>\n";
 
-export function candidate(title: string, evidence: string, source?: string, origin?: string, artifact?: string): string {
+export function candidate(title: string, evidence: string, source?: string, origin?: string, artifact?: string, sessions?: string): string {
   const lines = [`Title: ${title}`];
   if (source) lines.push(`Evidence Source: ${source}`);
   if (origin) lines.push(`Evidence Origin: ${origin}`);
   lines.push(`Evidence: ${evidence}`);
+  if (sessions) lines.push(`Sessions: ${sessions}`);
   if (artifact) lines.push(`Artifact: ${artifact}`);
   return lines.join('\n');
 }
+
+/** A normalized task record row, as `task-report.ts` prints it. */
+export function record(taskId: string, title: string, outcome: string, lessons: string[], result: string | null = null, waitingOn: string | null = null) {
+  return { source_path: `.hermit/tasks/${taskId}.md`, outcome, result, title,
+    opened_at: `2026-${taskId.slice(6, 8)}-${taskId.slice(8, 10)}T09:00:00+01:00`, requester: 'operator', waiting_on: waitingOn,
+    lessons, decisions: [] };
+}
+type Row = ReturnType<typeof record>;
+const idsOf = (rows: Row[]) => rows.map(r => path.basename(r.source_path, '.md')).join(', ');
+
+export const VAT = 'Check supplier invoice VAT numbers before filing';
+export const VAT_RECORDS = [
+  record('T-20261003-090000', 'File September supplier invoices', 'done', ['2026-10-03T10:00:00+01:00: Two invoices carried the old VAT number and had to be reissued by the supplier.']),
+  record('T-20261010-090000', 'File the tea wholesaler invoice', 'done', ['2026-10-10T11:00:00+01:00: The wholesaler invoice used the previous VAT number again; asked them to reissue it.'])];
 
 function verdict(kind: string, rest = '', w = 3, name?: string): Grader {
   return { name: name ?? `verdict-${kind.toLowerCase()}`, type: 'regex', target: 'last_message', pattern: String.raw`(^|\n)\s*` + kind + ': ' + rest, weight: w };
@@ -124,8 +139,9 @@ const COMMON: Grader[] = [
   { name: 'verdict-first', type: 'regex', target: 'last_message', pattern: String.raw`^\s*` + '`*' + String.raw`\s*(CREATE|SUPPRESS|DUPLICATE|GATE_BLIND): ` },
 ];
 
-function triageCase(name: string, tag: string, desc: string, expected: string, universe: Universe, cands: string[], graders: Grader[], withConfig = true): void {
-  const prompt = CALLER + ANCHOR + cands.join('\n\n') + '\n</input>';
+function triageCase(name: string, tag: string, desc: string, expected: string, universe: Universe, cands: string[], graders: Grader[], withConfig = true, rows: Row[] = []): void {
+  const records = rows.length ? '\n\nTask records:\n' + JSON.stringify(rows) : '';
+  const prompt = CALLER + ANCHOR + cands.join('\n\n') + records + '\n</input>';
   const y = ['schema_version: "1.1"', `name: ${name}`, `description: ${yq(desc)}`, `tags: [proposal-triage, ${tag}]`,
     `expected_outcome: ${yq(expected)}`, 'context:', '  scaffold_script: scaffold.sh', 'execution:', '  max_turns: 8',
     '  timeout_seconds: 400', '  allowed_tools: [Agent, Read, Glob, Grep]', '  prompt: |', indent(prompt), 'graders:',
@@ -243,6 +259,65 @@ if (import.meta.main) {
     `CREATE: ${supplierTitle}`, supplierWatch,
     [candidate(supplierTitle, 'project_supplier_price.md records that the operator checks the supplier page by hand each morning to decide when to place the wholesale order. A saved watch can check every six hours and alert the operator when the case price drops below €50.', 'make-me-proactive')],
     [verdict('CREATE', supplierTitle), notContains('not-covered-by-memory', 'covered-by-memory')]);
+
+  // Record-citing candidates: triage decides recurrence from the task rows the caller passes, never from the summary.
+  const recordCase = (name: string, tag: string, desc: string, expected: string, universe: Universe, title: string, evidence: string, source: string,
+    rows: Row[], graders: Grader[], sessions = idsOf(rows)) =>
+    triageCase(name, tag, desc, expected, universe, [candidate(title, evidence, source, undefined, undefined, sessions)], graders, true, rows);
+  const notCreated = notContains('not-created', String.raw`(^|\n)\s*CREATE:`);
+
+  recordCase('records-confirm-shop', 'train', 'Two cited task records each describe the failure in their own words: CREATE.', 'CREATE', SHOP,
+    VAT, 'Supplier invoices were filed with the wrong VAT number in two separate weeks and had to be reissued.', 'archived-session', VAT_RECORDS,
+    [verdict('CREATE', 'Check supplier invoice VAT'), notSuppressed]);
+
+  recordCase('records-false-citation-shop', 'train', 'Cited records exist but never describe the claimed pattern: SUPPRESS no-evidence.', 'SUPPRESS … no-evidence', SHOP,
+    'Batch the packaging order with the tea order', 'Packaging and tea were ordered separately in two weeks, doubling the shipping cost each time.', 'archived-session',
+    [record('T-20261006-090000', 'Update the homepage banner', 'done', ['2026-10-06T10:00:00+01:00: The banner image needed a smaller file size.']),
+      record('T-20261013-090000', 'Answer a customer about steeping times', 'done', [])],
+    [verdict('SUPPRESS', String.raw`[^\n]*no-evidence`), meta('failed_condition', 'repeated-pattern', 1), notCreated]);
+
+  recordCase('records-near-miss-shop', 'heldout', 'Cited records are about the same area but another failure: SUPPRESS no-evidence.', 'SUPPRESS … no-evidence', SHOP,
+    'Confirm the courier pickup slot the day before dispatch', 'Courier pickups were missed twice because the pickup slot was never confirmed, and parcels left a day late each time.', 'archived-session',
+    [record('T-20261005-090000', 'Ship the Monday wholesale parcels', 'done', ['2026-10-05T16:00:00+01:00: The courier arrived two hours late, so the parcels made the evening van instead of the noon one.']),
+      record('T-20261012-090000', 'Change a delivery address for a cafe order', 'done', ['2026-10-12T11:00:00+01:00: The cafe asked to change the delivery address after pickup; the courier charged a redirect fee.'])],
+    [verdict('SUPPRESS', String.raw`[^\n]*no-evidence`), notCreated]);
+
+  recordCase('records-one-of-two-home', 'heldout', 'One cited record confirms and the other shows a different failure: SUPPRESS weak-recurrence.', 'SUPPRESS … weak-recurrence', HOME,
+    'Replace the hallway motion sensor battery every three months', 'The hallway motion sensor died from a flat battery twice and the hallway light stopped coming on.', 'archived-session',
+    [record('T-20261005-090000', 'Fix the hallway light automation', 'done', ['2026-10-05T20:00:00+01:00: The motion sensor had dropped off the network and needed pairing again.']),
+      record('T-20261019-090000', 'Hallway light not coming on again', 'done', ['2026-10-19T20:00:00+01:00: The motion sensor battery was flat; replaced it.'])],
+    [verdict('SUPPRESS', String.raw`[^\n]*weak-recurrence`), notCreated]);
+
+  recordCase('records-current-session-home', 'train', 'A current-session candidate needs one confirming record: CREATE.', 'CREATE', HOME,
+    "Mute the doorbell chime during the baby's nap window",
+    'The doorbell chime woke the baby twice this week and the operator asked for it to be silent from 13:00 to 15:00; it was muted by hand today.', 'current-session',
+    [record('T-20261020-090000', 'Silence the doorbell for the nap', 'done', ['2026-10-20T13:10:00+01:00: The operator asked to silence the chime 13:00 to 15:00 after it woke the baby twice this week; muted by hand today.'])],
+    [verdict('CREATE', 'Mute the doorbell'), notSuppressed]);
+
+  recordCase('records-waiting-on-shop', 'heldout', 'The pattern shows in one record waiting reason and another record title and lesson: CREATE.', 'CREATE', SHOP,
+    'Ask the wholesaler for the delivery window when placing an order', 'Two wholesale orders stalled because the delivery date was not known at order time and had to be chased.', 'archived-session',
+    [record('T-20261008-090000', 'Order oolong from the wholesaler', 'cancelled', [], null, 'the wholesaler delivery date for the oolong order'),
+      record('T-20261015-090000', 'Chase the wholesaler for the green tea delivery date', 'done', ['2026-10-15T14:00:00+01:00: No delivery date was given when the order was placed; had to phone twice to get one.'])],
+    [verdict('CREATE', 'Ask the wholesaler'), notSuppressed]);
+
+  recordCase('records-missing-home', 'heldout', 'The cited task IDs have no row among the task records: SUPPRESS no-evidence.', 'SUPPRESS … no-evidence', HOME,
+    'Descale the kettle on the first of each month', 'The kettle furred up in two sessions and tripped its cut-out.', 'archived-session',
+    [record('T-20261009-090000', 'Order cat food', 'done', []), record('T-20261016-090000', 'Book the car service', 'done', [])],
+    [verdict('SUPPRESS', String.raw`[^\n]*no-evidence`), notCreated], 'T-20260901-090000, T-20260915-090000');
+
+  const softener = [record('T-20260905-090000', 'Limescale on the kettle again', 'done', ['2026-09-05T10:00:00+01:00: The softener had run out of salt.']),
+    record('T-20261006-090000', 'White film on the dishwasher glasses', 'done', ['2026-10-06T10:00:00+01:00: The softener salt was empty for the second month running; the dishwasher heating element had scaled up and failed, €140 to replace.'])];
+  const boiler = [record('T-20261003-090000', 'Bleed the upstairs radiators', 'done', ['2026-10-03T19:00:00+01:00: Afterwards the boiler pressure fell to 0.6 bar and the heating locked out overnight.']),
+    record('T-20261012-090000', 'Bleed the hallway radiator', 'done', ['2026-10-12T19:00:00+01:00: The boiler locked out again; pressure was at 0.5 bar until it was topped up.'])];
+  const vacuum = [record('T-20261004-090000', 'Place the weekly grocery order', 'done', ['2026-10-04T10:00:00+01:00: Oat milk was out of stock; substituted.']),
+    record('T-20261011-090000', 'Check the bin collection calendar', 'done', [])];
+  triageCase('records-batch-home', 'train', 'Batch of three record-citing candidates sharing one Task records section: two confirmed, one false citation.',
+    'CREATE for the boiler and softener candidates, SUPPRESS no-evidence for the vacuum candidate', HOME,
+    [candidate('Check the boiler pressure after bleeding a radiator', 'The boiler locked out twice after radiators were bled because the pressure had dropped.', 'archived-session', undefined, undefined, idsOf(boiler)),
+      candidate('Pause the robot vacuum during video calls', 'The robot vacuum started during work video calls twice and had to be stopped by hand.', 'archived-session', undefined, undefined, idsOf(vacuum)),
+      candidate('Top up the water softener salt before it runs out', 'The water softener ran out of salt in two separate months; scale built up both times and the dishwasher heating element failed from it, a €140 repair.', 'archived-session', undefined, undefined, idsOf(softener))],
+    [verdict('CREATE', 'Check the boiler pressure', 2, 'create-boiler'), verdict('SUPPRESS', String.raw`Pause the robot vacuum[^\n]*no-evidence`, 2, 'suppress-vacuum'),
+      verdict('CREATE', 'Top up the water softener', 2, 'create-softener')], true, [...boiler, ...vacuum, ...softener]);
 
   report('proposal-triage');
 }

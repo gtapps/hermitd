@@ -167,21 +167,20 @@ function topCounts(counts: Record<string, number>, max: number): Record<string, 
   return kept;
 }
 
-const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+const reflectTriage = SEGMENTS.find(s => s.key === 'reflect')!.triage;
+
+/** The metrics ledger as text; a missing file reads as no rows. */
+function readMetrics(stateDir: string): string {
+  try { return fs.readFileSync(path.join(stateDir, 'state', 'proposal-metrics.jsonl'), 'utf-8'); } catch { return ''; }
+}
 
 /**
  * The `proposal_metrics` block of reflect-precheck's run verdict. The triage window holds reflect's
  * last TRIAGE_WINDOW CREATE/SUPPRESS verdicts, leaving out `covered-by-memory` suppressions (they
- * track the operator's memory, not gate strictness). `judgeWindow` is `counters.judge_window`
- * from reflection-state.json; an unreadable one is left out and never flags.
+ * track the operator's memory, not gate strictness).
  */
-export function reflectProposalMetrics(stateDir: string, judgeWindow: Json, now = Date.now()) {
-  let content = '';
-  try {
-    content = fs.readFileSync(path.join(stateDir, 'state', 'proposal-metrics.jsonl'), 'utf-8');
-  } catch { /* missing ledger: zero counts */ }
-
-  const reflectTriage = SEGMENTS.find(s => s.key === 'reflect')!.triage;
+export function reflectProposalMetrics(stateDir: string, now = Date.now()) {
+  const content = readMetrics(stateDir);
   const since = now - RECENT_DAYS * 86_400_000;
   const triage: string[] = [];
   const created: Record<string, number> = {};
@@ -209,18 +208,28 @@ export function reflectProposalMetrics(stateDir: string, judgeWindow: Json, now 
   const flags: string[] = [];
   if (overRatio(triageWindow.suppress, create, window.length)) flags.push('proposal-triage');
 
-  const j = judgeWindow;
-  const judge = j && typeof j === 'object' && ['accept', 'downgrade', 'suppress', 'verdicts'].every(k => isCount(j[k]))
-    ? { accept: j.accept, downgrade: j.downgrade, suppress: j.suppress, verdicts: j.verdicts }
-    : null;
-  if (judge && overRatio(judge.suppress, judge.accept, judge.verdicts)) flags.push('reflection-judge');
-
   return {
     flags,
     triage_window: triageWindow,
-    ...(judge ? { judge_window: judge } : {}),
     last_30d: { created: topCounts(created, MAX_SOURCES), responded },
   };
+}
+
+/** Reflect candidates the gates suppressed, by code, from the script gates and triage alike. Doctor's reflect line prints it. */
+export function reflectSuppressions(stateDir: string): { total: number; by_code: Record<string, number> } {
+  const byCode: Record<string, number> = {};
+  let total = 0;
+  for (const line of readMetrics(stateDir).split('\n')) {
+    if (!line.includes('"SUPPRESS"')) continue;
+    let e: Json;
+    try { e = JSON.parse(line); } catch { continue; }
+    if (!e || typeof e !== 'object' || e.verdict !== 'SUPPRESS' || !reflectTriage(e)) continue;
+    if (e.type !== 'triage-verdict' && e.type !== 'gate-verdict') continue;
+    total++;
+    const code = typeof e.code === 'string' ? e.code : 'unknown';
+    byCode[code] = (byCode[code] ?? 0) + 1;
+  }
+  return { total, by_code: byCode };
 }
 
 // process.exit inside emitJson ends the process without throwing, so the catch sees only report() failures.

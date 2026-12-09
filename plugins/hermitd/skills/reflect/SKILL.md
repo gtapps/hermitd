@@ -34,14 +34,6 @@ If `$ARGUMENTS` contains `--quick`, read `${CLAUDE_PLUGIN_ROOT}/skills/reflect/q
 
 If `$ARGUMENTS` contains `--check-id` or `--check`, read branches.md § Scheduled checks and follow it exactly, then **stop** (no precheck or numbered steps below). The invocation is `reflect --check-id <id> --check <cmd…>`: everything after `--check` is the skill command, including its arguments, verbatim. A routine owns the cadence and may pin the model for this invocation.
 
-## Judge evidence handoff
-
-For every `hermitd:reflection-judge` call, include `Task records:` with the fresh
-normalized adapter rows already read, preserving their `source_path`, outcome, title, lessons,
-and waiting reason. Candidate `Sessions:` identifiers for record evidence are task IDs from those
-source paths. A candidate
-outside that bounded evidence set needs another targeted adapter read, not an archive fallback.
-
 ## Scheduled reflect
 
 1. Determine whether a full run is warranted. With `--precheck-verdict '<verdict>'`: the reflect routine already ran the precheck in bash; use `<verdict>` directly, do **not** re-run it (always status `run`; the routine stops on `empty` without loading this skill). Otherwise run it yourself and read its JSON:
@@ -53,14 +45,12 @@ outside that bounded evidence set needs another targeted adapter read, not an ar
 2. Run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task-report.ts .hermit --recent --limit 3` for the three most recent done, cancelled or unconfirmed records. Read `task.ts list .hermit --open --json` for the execution observation. Read fresh; never fall back to session archives.
 3. If `cost_spike` is listed: the precheck already detected the spike and wrote the row (`cost-spike:<YYYY-MM-DD>` — the measured day, which is **yesterday**, carrying `day_total` and `median_7d` as fields), so there is nothing to read or record here — it graduates via step 3b like any other observation. Do **not** re-read cost-log.jsonl to restate a number the precheck already computed.
 
-3a. **Behavioral digest** — if `behavior` is listed: run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/transcript-digest.ts .hermit --record-observation` (bounded ~20-line JSON of ground-truth counters — tool failures, tool_rejections by kind, wakes vs productive_wakes, compaction_events, subagent_dispatches; never `Read` a transcript directly). Two uses of the counters:
-   - **Defer-loop auto-row**: `--record-observation` makes the script write the `defer-loop` row itself when its own counters cross the threshold, citing the observed `window.from→to` span. Nothing to record here. (The flag is opt-in so an ad-hoc digest run stays a pure read.)
-   - **Anomaly checklist** — carry the JSON as inherited context to the think-hard step and form one candidate per hit, citing the digest JSON (machine-written-state evidence class): any `tool_rejections.automode-blocked > 0`; any single tool with `tool_failures[tool] ≥ 5`; `compaction_events ≥ 3`. A hit is a **question for the gates** (triage → judge), never a verdict — a quiet week with mostly unproductive wakes is legitimate, so the gates own false-positive pruning.
+3a. **Behavioral digest** — if `behavior` is listed: run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/transcript-digest.ts .hermit --record-observation` (bounded ~20-line JSON of ground-truth counters — tool failures, tool_rejections by kind, wakes vs productive_wakes, compaction_events, subagent_dispatches; never `Read` a transcript directly). `--record-observation` makes the script write a ledger row itself for each threshold its counters cross (a defer loop, blocked tool calls, repeated failures of one tool, repeated compactions); the flag is opt-in so an ad-hoc digest run stays a pure read. Nothing to record here: those rows graduate through step 3b like any other pattern, and the gates own false-positive pruning. Carry the JSON as inherited context to the think-hard step.
 
 3b. **Observations ledger** — prune, then graduate recurring patterns.
    - Run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/prune-observations.ts .hermit` (fail-open).
    - Run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/observations.ts graduate .hermit`. It prints the patterns that cleared the session threshold and the graduation cursor this run: `{"candidates":[{"pattern", "sessions": [...], "origin": "own-work"|"external-content", "rows": N}]}`. Empty `candidates` means nothing graduated; continue.
-   - Build one candidate per entry: `Evidence Source: archived-session`, `Evidence Origin: <origin>`, `Sessions: <sessions>`, `Artifact: state/observations.jsonl — pattern "<pattern>" in <sessions.length> sessions`; route via § Candidate processing, where the ledger gate stands in for the judge.
+   - Build one candidate per entry: `Evidence Source: archived-session`, `Evidence Origin: <origin>`, `Sessions: <sessions>`, `Artifact: state/observations.jsonl — pattern "<pattern>" in <sessions.length> sessions`; route via § Candidate processing, where the ledger gate checks the pattern.
    - When a label matches `skill-preference:<name>`: Read branches.md § `skill-preference:*` routing and follow it.
    - After the grouping above, **record the current UTC timestamp** as `$GRAD_CURSOR` (`date -u +%Y-%m-%dT%H:%M:%SZ`) and carry it to State Update. Do not write it yet: the cursor is written there, only on a clean run (§ State Update). Capture it here and write it in § State Update: rows Candidate processing appends *after* this point stay fresh for the next run, and a `gate_failed` graduation re-surfaces instead of waiting for a brand-new row.
 4. **Phase**: bind `$PHASE` to the precheck verdict's `phase` field (missing → `adult`, never block). `$PHASE` gates sub-threshold surfacing and the run note annotation.
@@ -76,7 +66,7 @@ Now reflect using **inherited context only** (normalized task records from step 
 
 ## Component Health
 
-Is any skill, agent, or hook underperforming? **Skills:** output consistently corrected after use (answered from the lessons in the task records read in step 2)? Avoided for manual steps? Missed something it should catch? Disproportionate tokens for its value? **Agents:** Both flags are audit-only. For each agent in `proposal_metrics.flags` (`reflection-judge`, `proposal-triage`), append `; component-health: <agent> suppress-ratio` to the run note and nothing else. With no `proposal_metrics`, flag nothing; never derive a ratio from the cumulative `counters.judge_suppress`/`judge_accept` tallies or from `state/proposal-metrics.jsonl`. **Hooks:** out of scope (no telemetry): do not infer from side-effects; note as a known gap if suspected. Other Component Health findings become candidates (signal ladder + `## Skill Improvement` format: branches.md § Candidate processing).
+Is any skill, agent, or hook underperforming? **Skills:** output consistently corrected after use (answered from the lessons in the task records read in step 2)? Avoided for manual steps? Missed something it should catch? Disproportionate tokens for its value? **Agents:** The flag is audit-only. For each agent in `proposal_metrics.flags` (`proposal-triage`), append `; component-health: <agent> suppress-ratio` to the run note and nothing else. With no `proposal_metrics`, flag nothing; never derive a ratio from `state/proposal-metrics.jsonl` yourself. **Hooks:** out of scope (no telemetry): do not infer from side-effects; note as a known gap if suspected. Other Component Health findings become candidates (signal ladder + `## Skill Improvement` format: branches.md § Candidate processing).
 
 ## Candidate processing
 
@@ -89,7 +79,7 @@ After each reflection run:
 ```bash
 bun ${CLAUDE_PLUGIN_ROOT}/scripts/update-reflection-state.ts \
   .hermit/state/reflection-state.json \
-  '{"ran_with_candidates":<true|false>,"judge_accept":<N>,"judge_downgrade":<N>,"judge_suppress":<N>,"judge_suppress_by_code":{"no-evidence":<N>,"no-sessions":<N>,"covered-by-memory":<N>},"proposals_created":<N>}'
+  '{"ran_with_candidates":<true|false>,"proposals_created":<N>}'
 ```
 
 **Then advance the step-3b graduation cursor: only on a clean run** (nothing hit the gate_failed path this run), passing the `$GRAD_CURSOR` captured in step 3b. Skip the call otherwise: an unchanged `last_graduation_at` is what makes a graduated pattern whose candidate failed a gate re-surface on the next cycle (branches.md § Gate failure handling), and its rows are already durable in the ledger. Same rule as the quick-hash cursor. Omit the call entirely when step 3b did not run.
@@ -99,12 +89,12 @@ bun ${CLAUDE_PLUGIN_ROOT}/scripts/update-reflection-state.ts \
   .hermit/state/reflection-state.json --graduation-cursor '<$GRAD_CURSOR>'
 ```
 
-The `judge_*` counts cover `hermitd:reflection-judge` verdicts only, not ledger-gate results. `judge_suppress_by_code` counts judge `suppress` verdicts by canonical code; omit zero-count codes, omit the key when `judge_suppress` is 0. Add `"last_digest_at":"<now ISO>"` only when a juvenile digest fired. Add `"last_behavior_digest_at":"<now ISO>"` whenever the `behavior` phase fired (step 3a): this advances its weekly cursor; omit it otherwise. The script handles counters, timestamps, `since` preservation, and atomic write. Counters are diagnostic, not audit-grade.
+The gate verdicts need no counting here: the `gate` verb recorded each one. Add `"last_digest_at":"<now ISO>"` only when a juvenile digest fired. Add `"last_behavior_digest_at":"<now ISO>"` whenever the `behavior` phase fired (step 3a): this advances its weekly cursor; omit it otherwise. The script handles counters, timestamps, `since` preservation, and atomic write. Counters are diagnostic, not audit-grade.
 
 ## Run note (non-empty runs)
 
 On every run reaching this point (not an `empty` verdict), append to the open task record through `task.ts note`:
 
-`[HH:MM] reflect (<phase>) — N candidates; verdicts: accept=A downgrade=D suppress=S; outcomes: <list or "none">`
+`[HH:MM] reflect (<phase>) — N candidates; verdicts: create=C suppress=S duplicate=D; outcomes: <list or "none">`
 
-When suppress>0, append `; suppressed: [<slug>: <code>, ...]`; canonical codes from the judge/triage verdicts (`no-evidence`, `no-sessions`, `weak-recurrence`, `weak-consequence`, `not-actionable`), capped at 3 with `+N more`. `<phase>` is `newborn`/`juvenile`/`adult` (step 4; a missing `phase` field annotates `adult` silently). This is the audit trail; the silent-by-default rule governs operator pings only; record the note only inside an open record's turn.
+The verdict counts span the script gates and triage. When suppress>0, append `; suppressed: [<slug>: <code>, ...]`; the codes are the `code` values the `gate` verb returned, capped at 3 with `+N more`. `<phase>` is `newborn`/`juvenile`/`adult` (step 4; a missing `phase` field annotates `adult` silently). This is the audit trail; the silent-by-default rule governs operator pings only; record the note only inside an open record's turn.
