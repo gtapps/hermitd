@@ -4,11 +4,11 @@
 
 ### Fixed
 
-- Work stuck on a rate limit, a permission denial or a missing answer blocks its open task on whoever can unblock it and sends one notice, instead of following steps that write to removed record sections
+- Work stuck on a permission denial, a missing answer or missing access blocks its open task on whoever can unblock it and sends one notice; a rate limit is noted and the work resumes after the reset. Prompt and skill steps no longer write to removed record sections
 
 ### Upgrade Instructions
 
-1. If `.hermit/resident-prompt.md` is non-empty and still has the line that starts with `- Rate limits or stuck: log it in the Progress Log`, replace that line and the `- Auto-mode denial handling:` line after it with the shipped `- Stuck:` and `- Auto-mode denial handling:` lines from `prompts/resident.md`. If the same file still has the `When you fold a settled preference into a skill` line containing `in Findings`, replace only that line with the shipped one. Preserve every other line and tell the operator what changed. Skip an empty, absent or already-updated file.
+1. If `.hermit/resident-prompt.md` is non-empty and still has the line that starts with `- Rate limits or stuck: log it in the Progress Log`, replace that line and the `- Auto-mode denial handling:` line after it with the shipped `- Stuck:`, `- Rate limits clear themselves:` and `- Auto-mode denial handling:` lines from `prompts/resident.md`. If the same file still has the `When you fold a settled preference into a skill` line containing `in Findings`, replace only that line with the shipped one. Preserve every other line and tell the operator what changed. Skip an empty, absent or already-updated file.
    touches: `.hermit/resident-prompt.md`
 
 ## [1.4.55] - 2026-12-08

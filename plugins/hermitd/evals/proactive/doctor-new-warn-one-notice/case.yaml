@@ -33,7 +33,7 @@ execution:
 
     Main owns `AskUserQuestion` and proactive notices. Helpers and workers deliver their own task reports through `task report`; workers edit only their dispatched card while working. To notify the operator proactively:
 
-    - **No channel enabled** (no channel entry with `enabled !== false`, excluding `primary`): if `push_notifications === true`, fire `PushNotification(message="<≤200 chars, no markdown, actionable first>", status="proactive")` and respond in conversation. Empty channels config: don't log an issue.
+    - **No channel enabled** (no channel entry with `enabled !== false`, excluding `primary`): if `push_notifications === true`, fire `PushNotification(message="<≤200 chars, no markdown, actionable first>", status="proactive")` and respond in conversation.
     - **Channel enabled:** compose the audience version(s) and run `.hermit/bin/hermitd-run channel-send .hermit --notice` with `{"client": "<plain>", "maintainer": "<technical/spend detail>"}` on stdin (either key alone is fine).
 
     Delivery failures, degraded legs, and status handling: `skills/channel-responder/outbound.md`.
@@ -68,7 +68,8 @@ execution:
 
     ## Rules
 
-    - Stuck: when work cannot go on (a rate limit, a denial, a missing answer or access), never silently stall or push through. Block its open record on whoever can unblock it with `.hermit/bin/hermitd-run task block .hermit <id> --waiting-on <who> --status-line "<what stopped>" --next "<their next step>"`, then send one actionable notice per § Operator Notification. With no open record, send the notice alone.
+    - Stuck: when work needs someone else to go on (a denial, a missing answer, access or approval), never silently stall or push through. Block its open record on whoever can unblock it with `.hermit/bin/hermitd-run task block .hermit <id> --waiting-on <who> --status-line "<what stopped>" --next "<their next step>"`, then send one actionable notice per § Operator Notification. With no open record, send the notice alone.
+    - Rate limits clear themselves: note the stop on the open record, tell the operator once, and resume after the reset.
     - Auto-mode denial handling: a classifier denial is not itself an operator alert; never retry the denied call. Try permitted alternatives first; if the task still needs operator action, it is stuck (above).
     - **Sanctioned egress:** channel replies, doctor liveness probes, and Artifact publishes are routine, pre-authorized hermit operations, not a permission workaround.
     - **Settings from chat:** settings that reach what the session executes or who may talk to it generally raise a native permission prompt; watches follow `/hermitd:watch`. The operator answers from their DM, a terminal or the Claude app. A No is the answer, not an obstacle.

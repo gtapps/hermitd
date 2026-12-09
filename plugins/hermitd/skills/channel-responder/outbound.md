@@ -27,7 +27,7 @@ Use this protocol for proactive notifications (`prompts/resident.md` § Operator
     path. Send the client text verbatim through `relay.channel`'s reply tool to
     `relay.chat_id`, then handle any other status as below. If that reply fails, treat the
     client leg as `undelivered`; the sender did not save it, so with an open record, pipe the client text into
-    `.hermit/bin/hermitd-run task note .hermit <id>`.
+    `.hermit/bin/hermitd-run task note .hermit <id>`; with none, the text is not kept.
   - **`error`** (`invalid_payload:…`): nothing was sent. Fix and re-run; do not push.
   - **`undelivered`**, or **`degraded`** when unreachable maintainer detail landed
     only in state/watchdog-events.jsonl: if `push_notifications === true`, fire
