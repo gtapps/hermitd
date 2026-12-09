@@ -533,7 +533,7 @@ for (const decisions of [false, true]) {
     decisions ? 'Open a task and keep it awaiting a numbered decision' : 'Open a task and close it with a decision-free result',
     `${CALL_STATE}\n`
       + '- git rev-parse --show-toplevel: the current directory\n- .hermit/config.json: permission_mode auto, remote false, chrome false, no channels, delegation model and effort null\n'
-      + '- .hermit/state/helper-system-prompt.md: exists\n- date +%s: 1795000000\n'
+      + '- .hermit/state/helper-system-prompt.md: exists\n- .hermit/state/helper-settings.json: exists\n- date +%s: 1795000000\n'
       + '- task open prints the new record; when no output arrives, its id is T-20261122-100000 and its report_id is null\n'
       + '- claude --bg launch: backgrounded, id 87654321, name tea-export\n</system-reminder>\n'
       + 'Use /hermitd:spawn-session to have a helper prepare the tea export. This is a terminal request with no current task and no channel. '
