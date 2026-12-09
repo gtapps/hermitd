@@ -17,7 +17,7 @@ import { turnEnded } from './lib/turn-state';
 import { writeFileAtomic } from './lib/md-write';
 import fs from 'node:fs';
 import path from 'node:path';
-import { backgroundTasks, hermitDir, sessionId } from './lib/cc-compat';
+import { backgroundTaskList, hermitDir, sessionId } from './lib/cc-compat';
 import { isGuest } from './lib/guest-marker';
 import { runHook } from './lib/hook-input';
 import { localISOStamp } from './lib/time';
@@ -41,7 +41,7 @@ function main(payload: Json): void {
 
   const stateDir = path.join(hermitDir(), 'state');
   if (isGuest(stateDir, sessionId(payload))) return;
-  turnEnded(hermitDir(), { cause: 'stop-failure', session: sessionId(payload), backgroundTasks: backgroundTasks(payload).entries });
+  turnEnded(hermitDir(), { cause: 'stop-failure', session: sessionId(payload), backgroundTasks: backgroundTaskList(payload) });
 
   const stamp = {
     error: payload.error,

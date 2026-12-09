@@ -237,7 +237,10 @@ for (const reason of ['execution-not-idle', 'stale-identity', 'idle-too-fresh', 
     if (reason === 'execution-not-idle') f.put('state/execution.json', { state: 'in_flight', cc_session_id: 'resident', at: new Date().toISOString() });
     if (reason === 'stale-identity') f.put('state/runtime.json', { ...f.runtime, cc_session_id: 'other' });
     if (reason === 'idle-too-fresh') f.put('state/execution.json', { state: 'idle', cc_session_id: 'resident', at: new Date().toISOString() });
-    if (reason === 'worker-running') await f.open(['--owner', 'worker:a3b2c3d4e5f6a7b8c']);
+    if (reason === 'worker-running') {
+      await f.open(['--owner', 'worker:a3b2c3d4e5f6a7b8c']);
+      f.put('state/background-subagents.json', { ids: ['a3b2c3d4e5f6a7b8c'] });
+    }
     if (reason === 'under-token-floor') fs.writeFileSync(f.world.paths.costLog, '');
     if (reason === 'registry-busy') {
       const configDir = path.join(f.dir, 'registry');

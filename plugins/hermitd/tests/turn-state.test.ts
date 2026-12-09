@@ -2,7 +2,7 @@ import { it, expect } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { taskFixture } from './helpers/tasks';
-import { openOperatorTurn, operatorTurnOpen, readExecution, readExecutionRaw, recordOperatorActivity, seedOperatorActivity, sessionStarted, turnEnded, turnStarted } from '../scripts/lib/turn-state';
+import { openOperatorTurn, operatorTurnOpen, readExecution, readExecutionRaw, recordOperatorActivity, runningSubagentIds, seedOperatorActivity, sessionStarted, turnEnded, turnStarted } from '../scripts/lib/turn-state';
 
 const read = (dir: string, name: string) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'state', name), 'utf8')); } catch { return null; } };
 const quiet = (dir: string) => Date.parse(read(dir, 'last-operator-action.json')?.at ?? '');
@@ -48,6 +48,34 @@ it('StopFailure idles execution and leaves the operator-turn marker', () => {
     turnEnded(f.dir, { cause: 'stop-failure', session: 's', backgroundTasks: [] });
     expect(readExecution(f.dir)).toMatchObject({ state: 'idle', reason: 'stop-failure' });
     expect(operatorTurnOpen(f.dir, t0 + 1000)).toBe(true);
+  } finally { f.cleanup(); }
+});
+
+it('a turn end records the running subagent ids and keeps them when the list is missing', () => {
+  const f = taskFixture(); try {
+    const t0 = Date.now();
+    turnEnded(f.dir, { cause: 'stop', session: 's', backgroundTasks: [
+      { id: 'a3b2c3d4e5f6a7b8c', type: 'subagent', status: 'running' },
+      { id: 'b6kgx1115', type: 'shell', status: 'running' },
+      { id: 'a000000000000000d', type: 'subagent', status: 'completed' },
+    ] });
+    expect(runningSubagentIds(f.dir)).toEqual(['a3b2c3d4e5f6a7b8c']);
+    turnEnded(f.dir, { cause: 'stop-failure', session: 's', backgroundTasks: null });
+    turnEnded(f.dir, { cause: 'interrupt', session: 's', at: t0 + 1000, reason: 'interrupt' });
+    expect(runningSubagentIds(f.dir)).toEqual(['a3b2c3d4e5f6a7b8c']);
+    turnEnded(f.dir, { cause: 'stop', session: 's', backgroundTasks: [] });
+    expect(runningSubagentIds(f.dir)).toEqual([]);
+  } finally { f.cleanup(); }
+});
+
+it('a clear or compaction keeps the running subagent ids; a new process drops them', () => {
+  const f = taskFixture(); try {
+    const id = 'a3b2c3d4e5f6a7b8c';
+    for (const [source, kept] of [['clear', [id]], ['compact', [id]], ['startup', []], ['resume', []], [null, []]] as const) {
+      turnEnded(f.dir, { cause: 'stop', session: 's', backgroundTasks: [{ id, type: 'subagent', status: 'running' }] });
+      sessionStarted(f.dir, 's2', source);
+      expect(runningSubagentIds(f.dir)).toEqual([...kept]);
+    }
   } finally { f.cleanup(); }
 });
 

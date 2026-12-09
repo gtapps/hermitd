@@ -114,7 +114,7 @@ describe('guest Stop preserves resident scheduling state', () => {
     test(`preserves turn, snapshot and pending command with ${idKey}`, withDir(async (dir) => {
       const state = hermit(dir, 'state');
       markGuest(state, SESSION_ID);
-      const files = ['operator-turn-open.json', 'cc-stop-snapshot.json', 'pending-harness-command.json'];
+      const files = ['operator-turn-open.json', 'cc-stop-snapshot.json', 'pending-harness-command.json', 'background-subagents.json'];
       for (const name of files) fs.writeFileSync(path.join(state, name), '{"resident":"untouched"}');
       const input = JSON.parse(stopHookInput(dir));
       delete input.session_id;

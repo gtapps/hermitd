@@ -310,6 +310,12 @@ function backgroundTasks(payload: Json): TriState {
   return triStateField(payload, 'background_tasks');
 }
 
+/** background_tasks entries, or null when the payload has no such field (never "nothing running"). */
+function backgroundTaskList(payload: Json): Json[] | null {
+  const tasks = backgroundTasks(payload);
+  return tasks.state === 'unsupported_or_unreachable' ? null : tasks.entries;
+}
+
 // ---------------------------------------------------------------------------
 // Transcript parsing (CC-owned JSONL shape)
 // ---------------------------------------------------------------------------
@@ -853,6 +859,7 @@ export {
   agentId,
   sessionCrons,
   backgroundTasks,
+  backgroundTaskList,
   // Transcript parsing
   readTailLines,
   dropSidechainLines,

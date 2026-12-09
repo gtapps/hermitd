@@ -11,7 +11,7 @@ import { turnEnded } from './lib/turn-state';
 // Stage output goes to stderr. A channel checkpoint (intake or reply) may emit a Stop block on stdout.
 
 import { run as costTracker } from './cost-tracker';
-import { sessionCrons, backgroundTasks, ccVersion, hermitDir, sessionId } from './lib/cc-compat';
+import { sessionCrons, backgroundTasks, backgroundTaskList, ccVersion, hermitDir, sessionId } from './lib/cc-compat';
 import { drainHarnessCommand } from './lib/harness-drain';
 import { isGuest } from './lib/guest-marker';
 import { intakeBlockReason } from './lib/intake-checkpoint';
@@ -75,7 +75,7 @@ async function main(): Promise<void> {
     if (!blocked) {
       // A blocked Stop continues the turn; its own later Stop marks it idle.
       const tasks = backgroundTasks(payload);
-      turnEnded(HERMIT_DIR, { cause: 'stop', session: sessionId(payload), backgroundTasks: tasks.entries, at: resolveHermitNowMs() });
+      turnEnded(HERMIT_DIR, { cause: 'stop', session: sessionId(payload), backgroundTasks: backgroundTaskList(payload), at: resolveHermitNowMs() });
       if (tasks.state !== 'unsupported_or_unreachable') {
         const delegated = new Set(['subagent', 'workflow', 'teammate', 'cloud session', 'MCP task']);
         const running = tasks.entries.some(task => task.status === 'running' && delegated.has(task.type));
