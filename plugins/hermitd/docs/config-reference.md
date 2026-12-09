@@ -61,7 +61,7 @@ Resolved at boot by `hermitd-start` into the resident launch overlay and process
 |-----|---------|---------|
 | `AGENT_HOOK_PROFILE` | _(unset)_ | Hook profile: `minimal`, `standard`, `strict`. Not seeded into a new config — with nothing set, a managed (always-on/Docker) launch resolves `strict` and an interactive one `standard`. Set it here to override; an ambient value in the environment outranks it. A managed launch is floored at `standard`, so `minimal` is raised. Never written to `settings.local.json`. |
 | `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` | `"65"` | Auto-compact at this % of context window. |
-| `MAX_THINKING_TOKENS` | _(unset)_ | Fixed thinking budget. Only models without [adaptive reasoning](https://code.claude.com/docs/en/model-config#adaptive-reasoning-and-fixed-thinking-budgets), such as a pinned Sonnet 4.6, honor it. Use `effort` otherwise. |
+| `MAX_THINKING_TOKENS` | _(unset)_ | Fixed thinking budget. Only models without [adaptive reasoning](https://code.claude.com/docs/en/model-config#adaptive-reasoning-and-fixed-thinking-budgets) honor it: Haiku 4.5 and Sonnet 4.5 (what the `haiku` and `sonnet` aliases resolve to on some [third-party providers](https://code.claude.com/docs/en/model-config#model-aliases)), or Opus 4.6 and Sonnet 4.6 with `CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING=1`. Use `effort` otherwise. |
 | `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES` | `"1"` | Skips the subagent spinner labels Claude Code requests every 30 seconds while a subagent runs. Reaches only the agent's own launch, so your interactive sessions in the same folder keep them. Set `"0"` to turn the labels back on. |
 Modify with `/hermit-settings env` — except `AGENT_HOOK_PROFILE`, which that command refuses; edit `config.json` directly for it.
 
