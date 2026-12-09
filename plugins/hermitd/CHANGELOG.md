@@ -9,6 +9,8 @@
 - `/hermitd:hermit-settings` loads the steps for channels, routines, heartbeat, voice and its other multi-step settings only when that setting is asked for
 - `settings-edit describe <argument>` prints one setting's choices and current value
 - Morning, evening and daily briefs are composed in the agent's own session from `brief-digest`, without a subagent; the digest labels pending-decision rows, summary sources, the morning record's status and routine duty health. `skills/brief/reference.md` is gone, so a custom runner that pointed at it needs its own spec
+- Reflect confirms a recurring pattern from the observations ledger with `proposal.ts gate --gate ledger` instead of a `reflection-judge` subagent, and sends scheduled-check findings straight to `proposal-triage`
+- `reflection-judge` has read-only tools and no private memory
 - A task worker that hits an unreachable login, service or tool ends its question with a `--- maintainer ---` section: the script keeps it out of the requester's message and records the task as waiting on the maintainer, replacing the `Unreachable:` note
 
 ### Fixed

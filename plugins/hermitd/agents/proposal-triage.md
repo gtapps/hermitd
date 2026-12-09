@@ -32,9 +32,9 @@ Artifact: <machine-written state file> — <cited value/pattern>   (optional)
 
 `Evidence Source:` is optional. Default: `archived-session`.
 
-`Artifact:` is optional. A valid artifact is a **machine-written state file** only (`.claude/cost-log.jsonl`, `state/proposal-metrics.jsonl`, `state/observations.jsonl`); `reflection-judge` has already verified it upstream. It decides the Step 1.5 ledger exemption and Step 4 condition 1.
+`Artifact:` is optional. A valid artifact is a **machine-written state file** only (`.claude/cost-log.jsonl`, `state/proposal-metrics.jsonl`, `state/observations.jsonl`); it was verified upstream, the ledger by reflect's ledger gate and the other files by `reflection-judge`. It decides the Step 1.5 ledger exemption and Step 4 condition 1.
 
-`Evidence Origin:` is optional. Default: `own-work`. External-content candidates require admin consent upstream by `reflection-judge` and `reflect`; triage is not the primary gate for this control. Emit `origin: external-content` as additive metadata when present, for audit.
+`Evidence Origin:` is optional. Default: `own-work`. External-content candidates require admin consent upstream, because every candidate `reflect` accepts becomes an admin-decided proposal; triage is not the primary gate for this control. Emit `origin: external-content` as additive metadata when present, for audit.
 
 Steps 1–3's file reads are batch-invariant — the same universe of files (the task digest at `<root>/state/proposal-digest.json`, the operator's `MEMORY.md` index at `<memory_dir>`, `<root>/OPERATOR.md`, `<root>/compiled/*.md`) applies to every candidate in the batch. Grep, Glob and Read each source once per dispatch, then check every candidate's title/keywords against that cached set — do not re-Grep, re-Glob or re-Read the same source per candidate. Evaluate each candidate independently through Steps 1–4 against the cached reads; reason about all candidates in thinking, then emit one verdict block per candidate in Output.
 
@@ -81,7 +81,7 @@ Glob `*.md` with `path: <root>/compiled`. Read YAML frontmatter (`title`, `type`
 
 Only if no duplicate found and no `covered-by-memory` suppression, check applicable conditions:
 
-1. **Repeated pattern** — required only when `Evidence Source` is `archived-session` (or absent) and the candidate cites no machine-written `Artifact:`; then a single incident does not qualify. Every other source, and any artifact-cited candidate, had recurrence established upstream (the check's own interval analysis, the operator's request, the brainstorm pass, or `reflection-judge`'s verification of the cited sessions, ledger, or file). Do not re-check it here.
+1. **Repeated pattern** — required only when `Evidence Source` is `archived-session` (or absent) and the candidate cites no machine-written `Artifact:`; then a single incident does not qualify. Every other source, and any artifact-cited candidate, had recurrence established upstream (the check's own interval analysis, the operator's request, the brainstorm pass, the ledger gate's graduation check, or `reflection-judge`'s verification of the cited sessions or file). Do not re-check it here.
 2. **Meaningful consequence** — does something actually go wrong without fixing this? (Mild inconvenience does not qualify.) Always required.
    For `Evidence Source: make-me-proactive`, this condition holds when the cited evidence shows what the operator relies on the offered job for, such as what they would miss or have to do by hand without it.
 3. **Operator-actionable change** — is there something the operator can concretely approve and implement? (Vague improvements do not qualify.) Always required.

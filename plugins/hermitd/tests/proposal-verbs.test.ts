@@ -279,6 +279,60 @@ describe('proposal gate', () => {
     expect(ledgerLines(dir)[0]).toMatchObject({ type: 'gate-failed', agent: 'reflection-judge', verdict: 'GATE_BLIND: Bar — missing Anchor: line' });
   }));
 
+  describe('ledger gate', () => {
+    const row = (pattern: string, day: string, extra: Record<string, unknown> = {}) =>
+      JSON.stringify({ ts: `${day}T10:00:00Z`, pattern, session_id: day, source: 'reflect-noticed', origin: 'own-work', ...extra });
+    function seedLedger(dir: string, rows: string[], minSessions = 2, cursor?: string) {
+      fs.mkdirSync(hermit(dir, 'state'), { recursive: true });
+      fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ reflection: { graduation_min_sessions: minSessions } }));
+      fs.writeFileSync(hermit(dir, 'state', 'observations.jsonl'), rows.join('\n') + '\n');
+      if (cursor) fs.writeFileSync(hermit(dir, 'state', 'reflection-state.json'), JSON.stringify({ counters: { last_graduation_at: cursor } }));
+    }
+    async function ledgerGate(dir: string, pattern: string | null) {
+      const stdin = `Title: Renew the login\n${pattern === null ? '' : `Pattern: ${pattern}\n`}`;
+      const r = await runProposal(hermit(dir), ['gate', '--gate', 'ledger', '--caller', 'reflect'], { stdin });
+      expect(r.exitCode).toBe(0);
+      return JSON.parse(r.stdout);
+    }
+
+    test('a graduated pattern is accepted, with nothing appended to metrics', withDir(async (dir) => {
+      seedLedger(dir, [row('login-expired', '2026-10-01'), row('login-expired', '2026-10-02')]);
+      expect(await ledgerGate(dir, 'login-expired')).toEqual({ status: 'accept' });
+      expect(ledgerLines(dir)).toHaveLength(0);
+    }));
+
+    test('an unknown pattern, or one below the session threshold, is suppressed no-evidence', withDir(async (dir) => {
+      seedLedger(dir, [row('login-expired', '2026-10-01'), row('login-expired', '2026-10-01')]);
+      expect(await ledgerGate(dir, 'login-expired')).toEqual({ status: 'suppress', code: 'no-evidence' });
+      expect(await ledgerGate(dir, 'never-seen')).toEqual({ status: 'suppress', code: 'no-evidence' });
+    }));
+
+    test('a pattern with no row newer than the graduation cursor is suppressed', withDir(async (dir) => {
+      seedLedger(dir, [row('login-expired', '2026-10-01'), row('login-expired', '2026-10-02')], 2, '2026-10-03T00:00:00Z');
+      expect(await ledgerGate(dir, 'login-expired')).toEqual({ status: 'suppress', code: 'no-evidence' });
+    }));
+
+    test('labels match exactly: regex characters are literal and a sibling label does not count', withDir(async (dir) => {
+      const label = 'deploy check (staging) skipped [cron]+?';
+      seedLedger(dir, [row(label, '2026-10-01'), row(label, '2026-10-02'), row('foo', '2026-10-01'), row('foo-v2', '2026-10-02')]);
+      expect(await ledgerGate(dir, label)).toEqual({ status: 'accept' });
+      expect(await ledgerGate(dir, 'foo')).toEqual({ status: 'suppress', code: 'no-evidence' });
+    }));
+
+    test('a hot label is judged on all its rows, not a capped view', withDir(async (dir) => {
+      const rows = Array.from({ length: 250 }, () => row('hot', '2026-10-01'));
+      seedLedger(dir, [...rows, row('hot', '2026-10-02')]);
+      expect(await ledgerGate(dir, 'hot')).toEqual({ status: 'accept' });
+    }));
+
+    test('a missing ledger is suppressed; a missing Pattern line fails closed', withDir(async (dir) => {
+      fs.writeFileSync(hermit(dir, 'config.json'), '{}');
+      expect(await ledgerGate(dir, 'login-expired')).toEqual({ status: 'suppress', code: 'no-evidence' });
+      expect(await ledgerGate(dir, null)).toEqual({ status: 'gate_failed' });
+      expect(ledgerLines(dir)[0]).toMatchObject({ type: 'gate-failed', agent: 'observations-ledger', title: 'Renew the login', verdict: '' });
+    }));
+  });
+
   test('gate (invalid --gate value -> gate-failed)', withDir(async (dir) => {
     const out = await gate(dir, { gate: 'bogus' as any }, 'Foo', 'CREATE: Foo');
     expect(out).toEqual({ status: 'gate_failed' });
