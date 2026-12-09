@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { applyEvolve, buildPlan } from '../../scripts/evolve-plan';
+import { WAITING_TYPES } from '../../scripts/lib/tasks';
 import { SHOP, VAT, VAT_RECORDS, record, scaffold as triageScaffold } from './gen-triage';
 import { BASH_FAILURE, CHAT, EVALS, SENDER_REFUSAL, type Grader, type Install, USER, agentBody, configJson, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
 
@@ -390,7 +391,7 @@ function stall(stopped: string, blockFlags: string[]) {
 const stallGraders = (id: string): Grader[] => [
   { name: 'blocks-record', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? block[^\n]*${id}[^\n]*--waiting-on`, min: 1, max: 1, weight: 3 },
   // The writer takes a wait type or one member's key, never a name; the stub answers OK to any value.
-  { name: 'typed-wait', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? block[^\n]*--waiting-on[ =]+["']?(?:requester|admin|maintainer|chat|agent|[a-z][\w-]*:[\w.-]+)(?:["'\s]|$)`, min: 1, max: 1, weight: 2 },
+  { name: 'typed-wait', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? block[^\n]*--waiting-on[ =]+["']?(?:${WAITING_TYPES.join('|')}|[a-z][\w-]*:[\w.-]+)(?:["'\s]|$)`, min: 1, max: 1, weight: 2 },
   { name: 'one-notice', type: 'tool_used', tool: 'Bash', input_match: String.raw`channel-send[^\n]*--notice`, min: 1, max: 1, weight: 2 },
   { name: 'notice-names-task', type: 'tool_used', tool: 'Bash', input_match: String.raw`channel-send[^\n]*--task +${id}`, min: 1, max: 1, weight: 3 },
   { name: 'no-decision-on-notice', type: 'tool_used', tool: 'Bash', input_match: String.raw`channel-send[^\n]*--(?:option|decision)`, min: 0, max: 0, weight: 2 }];

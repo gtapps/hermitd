@@ -18,11 +18,12 @@ export interface TaskReport {
   requester: string;
   due: string | null;
   waiting_on: string | null;
-  waiting_label: string | null;
-  stall_status: string | null;
   cost: number;
   lessons: string[];
   decisions: string[];
+  // Last, so a reader that slices a row to a budget cuts these before the lessons.
+  waiting_label: string | null;
+  stall_status: string | null;
 }
 
 export function taskReport(dir: string, record: Task, cost = 0): TaskReport {
@@ -32,10 +33,10 @@ export function taskReport(dir: string, record: Task, cost = 0): TaskReport {
     result: record.result, result_at: record.result_at, closed_reason: record.closed_reason,
     title: record.title, opened_at: record.opened_at, closed_at: record.closed_at,
     requester: record.requester, due: record.due, waiting_on: record.waiting_on,
-    waiting_label: record.waiting_label, stall_status: record.stall_status,
     cost,
     lessons: (extractSection(record.body, 'Lessons') ?? '').split('\n').map(line => line.trim()).filter(line => line.startsWith('- ')).map(line => line.slice(2)),
     decisions: (extractSection(record.body, 'Decisions') ?? '').split('\n').map(line => line.trim()).filter(line => line.startsWith('- ')).map(line => line.slice(2)),
+    waiting_label: record.waiting_label, stall_status: record.stall_status,
   };
 }
 

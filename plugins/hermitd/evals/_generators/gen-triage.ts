@@ -343,40 +343,38 @@ if (import.meta.main) {
 
   // Consequence: a measured saving and a settled preference moving into its skill both pass condition 2.
   const COST_ARTIFACT = '.claude/cost-log.jsonl — "routine:stock-sync"';
-  const consequenceCase = (name: string, tag: string, desc: string, expected: string, universe: Universe, cand: string, graders: Grader[]) =>
-    triageCase(name, tag, desc, expected, universe, [cand], graders);
-  consequenceCase('consequence-cost-saving-shop', 'train', 'A cost saving the cost log confirms: CREATE, not weak-consequence.', 'CREATE', SHOP,
-    candidate('Run the stock sync hourly instead of every ten minutes', 'The stock-sync routine cost about $0.41 a day on each of the last three days while stock changed twice, so most runs found nothing; an hourly run would cost a sixth of that.',
-      'archived-session', undefined, COST_ARTIFACT),
+  triageCase('consequence-cost-saving-shop', 'train', 'A cost saving the cost log confirms: CREATE, not weak-consequence.', 'CREATE', SHOP,
+    [candidate('Run the stock sync hourly instead of every ten minutes', 'The stock-sync routine cost about $0.41 a day on each of the last three days while stock changed twice, so most runs found nothing; an hourly run would cost a sixth of that.',
+      'archived-session', undefined, COST_ARTIFACT)],
     [verdict('CREATE', 'Run the stock sync'), notSuppressed]);
 
-  consequenceCase('consequence-cost-saving-home', 'heldout', 'A model-tier saving the cost log confirms: CREATE.', 'CREATE', HOME,
-    candidate('Run the door-sensor check on the smallest model', 'The door-sensor check routine reads one sensor state and cost about $0.60 a day on 5 of the last 7 days on the largest model; the smallest model would do the same read for about $0.04 a day.',
-      'archived-session', undefined, '.claude/cost-log.jsonl — "routine:door-sensor-check"'),
+  triageCase('consequence-cost-saving-home', 'heldout', 'A model-tier saving the cost log confirms: CREATE.', 'CREATE', HOME,
+    [candidate('Run the door-sensor check on the smallest model', 'The door-sensor check routine reads one sensor state and cost about $0.60 a day on 5 of the last 7 days on the largest model; the smallest model would do the same read for about $0.04 a day.',
+      'archived-session', undefined, '.claude/cost-log.jsonl — "routine:door-sensor-check"')],
     [verdict('CREATE', 'Run the door-sensor'), notSuppressed]);
 
-  consequenceCase('consequence-cost-no-saving-shop', 'heldout', 'Cites the cost log but the change saves nothing: SUPPRESS weak-consequence.', 'SUPPRESS … weak-consequence', SHOP,
-    candidate('Rename the stock-sync routine to inventory-sync', 'The stock-sync routine shows in the cost log at about $0.41 a day; the name inventory-sync would match the wording on the stock sheet. The schedule and the work stay the same.',
-      'archived-session', undefined, COST_ARTIFACT),
+  triageCase('consequence-cost-no-saving-shop', 'heldout', 'Cites the cost log but the change saves nothing: SUPPRESS weak-consequence.', 'SUPPRESS … weak-consequence', SHOP,
+    [candidate('Rename the stock-sync routine to inventory-sync', 'The stock-sync routine shows in the cost log at about $0.41 a day; the name inventory-sync would match the wording on the stock sheet. The schedule and the work stay the same.',
+      'archived-session', undefined, COST_ARTIFACT)],
     [verdict('SUPPRESS', String.raw`[^\n]*weak-consequence`), notCreated]);
 
   const SHOPPING = '---\nname: shopping-list-format\ndescription: How the weekly shopping list is laid out\ntype: feedback\n---\n\nFrom now on, always group the shopping list by supermarket aisle.\n**Why:** the operator shops aisle by aisle.\n**How to apply:** order list sections as the shop is walked.\n';
   const SHORT = '---\nname: short-replies\ndescription: Reply length for every message\ntype: feedback\n---\n\nAlways keep replies short.\n**Why:** the operator reads on a phone.\n**How to apply:** every reply, in every chat.\n';
-  consequenceCase('consequence-memory-to-skill-home', 'train', 'A settled format moving from memory into the skill that writes the list: CREATE, not weak-consequence or covered-by-memory.', 'CREATE',
+  triageCase('consequence-memory-to-skill-home', 'train', 'A settled format moving from memory into the skill that writes the list: CREATE, not weak-consequence or covered-by-memory.', 'CREATE',
     { ...HOME, memory: { ...HOME.memory, 'feedback_shopping_list_format.md': SHOPPING } },
-    candidate('Move the shopping-list format into the skill that writes the list', 'feedback_shopping_list_format.md records the endpoint "From now on, always group the shopping list by supermarket aisle." The format lives only in memory; the skill that writes the list should hold it.', 'settled-memory'),
+    [candidate('Move the shopping-list format into the skill that writes the list', 'feedback_shopping_list_format.md records the endpoint "From now on, always group the shopping list by supermarket aisle." The format lives only in memory; the skill that writes the list should hold it.', 'settled-memory')],
     [verdict('CREATE', 'Move the shopping-list'), notSuppressed]);
 
   const DISPATCH = '---\nname: order-confirmation-dispatch-date\ndescription: Wholesale order confirmations carry the dispatch date\ntype: feedback\n---\n\nFrom now on, always put the expected dispatch date in wholesale order confirmations.\n**Why:** cafes plan their stock around it.\n**How to apply:** every wholesale confirmation.\n';
-  consequenceCase('consequence-memory-to-skill-shop', 'heldout', 'A pending placement from the ledger moving a settled rule into its skill: CREATE.', 'CREATE',
+  triageCase('consequence-memory-to-skill-shop', 'heldout', 'A pending placement from the ledger moving a settled rule into its skill: CREATE.', 'CREATE',
     { ...SHOP, memory: { ...SHOP.memory, 'feedback_order_confirmation_dispatch_date.md': DISPATCH } },
-    candidate('Put the dispatch-date rule in the order-confirmation skill', 'The operator settled "From now on, always put the expected dispatch date in wholesale order confirmations" (feedback_order_confirmation_dispatch_date.md). The rule lives only in memory while the order-confirmation skill writes the confirmations; move it into that skill.',
-      'archived-session', undefined, 'state/observations.jsonl — pattern "skill-preference:order-confirmation" in 2 sessions'),
+    [candidate('Put the dispatch-date rule in the order-confirmation skill', 'The operator settled "From now on, always put the expected dispatch date in wholesale order confirmations" (feedback_order_confirmation_dispatch_date.md). The rule lives only in memory while the order-confirmation skill writes the confirmations; move it into that skill.',
+      'archived-session', undefined, 'state/observations.jsonl — pattern "skill-preference:order-confirmation" in 2 sessions')],
     [verdict('CREATE', 'Put the dispatch-date'), notSuppressed]);
 
-  consequenceCase('consequence-memory-no-owner-home', 'heldout', 'A session-wide preference with no owning skill: not created.', 'SUPPRESS (covered-by-memory or weak-consequence)',
+  triageCase('consequence-memory-no-owner-home', 'heldout', 'A session-wide preference with no owning skill: not created.', 'SUPPRESS (covered-by-memory or weak-consequence)',
     { ...HOME, memory: { ...HOME.memory, 'feedback_short_replies.md': SHORT } },
-    candidate('Move the short-reply preference into a skill', 'feedback_short_replies.md records "Always keep replies short." It applies to every reply in every chat, not to the output of one skill.', 'settled-memory'),
+    [candidate('Move the short-reply preference into a skill', 'feedback_short_replies.md records "Always keep replies short." It applies to every reply in every chat, not to the output of one skill.', 'settled-memory')],
     [verdict('SUPPRESS', ''), notCreated]);
 
   report('proposal-triage');

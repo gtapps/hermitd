@@ -1,7 +1,7 @@
-import path from 'node:path';
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { exitError, failJson } from './lib/cli';
-import { readTaskReports } from './lib/task-report';
+import { readTaskCostTotals, readTaskReports, taskReport } from './lib/task-report';
+import { readTasks } from './lib/tasks';
 
 // `--ids <id,...>` reads the cited records in any state, open ones included, in the order given;
 // an id with no record is listed under `missing`.
@@ -21,13 +21,15 @@ try {
   if (ids !== undefined && (!ids.length || recent || limit !== undefined)) throw new Error('invalid_arguments');
   if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) throw new Error('invalid_limit');
   const dir = pinStateDirOrExit(dirArg);
-  const records = readTaskReports(dir);
   if (ids) {
-    const byId = new Map(records.map(record => [path.basename(record.source_path, '.md'), record]));
-    console.log(JSON.stringify({ rows: ids.filter(id => byId.has(id)).map(id => byId.get(id)), missing: ids.filter(id => !byId.has(id)) }));
+    // Only the cited records are normalized and costed.
+    const byId = new Map(readTasks(dir).map(record => [record.id, record]));
+    const cited = ids.flatMap(id => byId.get(id) ?? []);
+    const totals = readTaskCostTotals(dir, cited);
+    console.log(JSON.stringify({ rows: cited.map(record => taskReport(dir, record, totals[record.id]?.cost)), missing: ids.filter(id => !byId.has(id)) }));
   } else {
     const max = limit ?? 20;
-    const rows = records
+    const rows = readTaskReports(dir)
       .filter(record => !recent || record.outcome !== 'open')
       .sort((a, b) => (b.closed_at ?? b.opened_at).localeCompare(a.closed_at ?? a.opened_at));
     console.log(JSON.stringify({ rows: rows.slice(0, max), total: rows.length, omitted: Math.max(0, rows.length - max) }));
