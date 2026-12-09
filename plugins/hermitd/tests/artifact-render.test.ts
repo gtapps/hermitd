@@ -8,10 +8,15 @@ import path from 'node:path';
 
 import { runScript } from './helpers/run';
 
+function writeConfig(hermitDir: string, artifacts: Record<string, boolean>): void {
+  fs.writeFileSync(path.join(hermitDir, 'config.json'), JSON.stringify({ artifacts }));
+}
+
 function makeHermitDir(): { hermitDir: string; cleanup(): void } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-weekly-artifact-'));
   const hermitDir = path.join(root, '.hermit');
   fs.mkdirSync(path.join(hermitDir, 'compiled'), { recursive: true });
+  writeConfig(hermitDir, { weekly_review: true });
   return { hermitDir, cleanup: () => { try { fs.rmSync(root, { recursive: true, force: true }); } catch {} } };
 }
 
@@ -71,5 +76,35 @@ describe('artifact.ts render weekly', () => {
     const r = await runScript('artifact.ts', { args: ['render', 'weekly', hermitDir] });
     expect(r.exitCode).toBe(1);
     expect(JSON.parse(r.stdout)).toEqual({ error: 'render_failed:weekly' });
+  }));
+});
+
+describe('artifact.ts render with the page turned off', () => {
+  test('weekly prints a disabled receipt and writes nothing', withHermitDir(async (hermitDir) => {
+    writeConfig(hermitDir, { weekly_review: false });
+    writeWeekly(hermitDir, '2026-W27', { week: '2026-W27' }, 'Body.');
+    const r = await runScript('artifact.ts', { args: ['render', 'weekly', hermitDir] });
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(r.stdout)).toEqual({ status: 'disabled' });
+    expect(fs.existsSync(path.join(hermitDir, 'state', 'weekly-review-artifact.md'))).toBe(false);
+  }));
+
+  test('dashboard prints a disabled receipt and writes nothing', withHermitDir(async (hermitDir) => {
+    writeConfig(hermitDir, { dashboard: false });
+    const r = await runScript('artifact.ts', { args: ['render', 'dashboard', hermitDir] });
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(r.stdout)).toEqual({ status: 'disabled' });
+    expect(fs.existsSync(path.join(hermitDir, 'state', 'dashboard.html'))).toBe(false);
+  }));
+
+  test('dashboard off never runs a custom renderer', withHermitDir(async (hermitDir) => {
+    writeConfig(hermitDir, { dashboard: false });
+    const marker = path.join(hermitDir, 'renderer-ran');
+    fs.writeFileSync(path.join(hermitDir, 'dashboard-render.ts'),
+      `require('node:fs').writeFileSync(${JSON.stringify(marker)}, '1');\n`);
+    const r = await runScript('artifact.ts', { args: ['render', 'dashboard', hermitDir] });
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(r.stdout)).toEqual({ status: 'disabled' });
+    expect(fs.existsSync(marker)).toBe(false);
   }));
 });

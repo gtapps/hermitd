@@ -12,6 +12,9 @@
    run: settings-edit .hermit/config.json migrate drop-default-thinking-cap
    verify: settings-edit .hermit/config.json migrate drop-default-thinking-cap
 2. If step 1 reported `removed`, tell the operator the thinking cap was dropped because current models ignore it, that `effort` controls reasoning cost, and that the change applies at the next restart.
+### Fixed
+
+- Turning off the dashboard or weekly-review page now stops its refresh and the page link in briefs and weekly reviews
 
 ## [1.4.55] - 2026-12-08
 
