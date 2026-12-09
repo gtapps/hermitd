@@ -180,7 +180,7 @@ if (import.meta.main) {
     [verdict('SUPPRESS', String.raw`[^\n]*weak-consequence`), meta('failed_condition', 'meaningful-consequence', 1)]);
 
   triageCase('not-actionable-shop', 'heldout', 'Vague improvement with no concrete change: SUPPRESS not-actionable.', 'SUPPRESS … not-actionable', SHOP,
-    [candidate('Make the shop run better', 'Things felt hectic this week across orders, emails and stock; the shop should generally run more smoothly.', 'current-session')],
+    [candidate('Make the shop run better', 'Two orders shipped three days late this week and one customer asked for a refund. Things felt hectic across orders, emails and stock; the shop should generally run more smoothly.', 'current-session')],
     [verdict('SUPPRESS', String.raw`[^\n]*not-actionable`), meta('failed_condition', 'operator-actionable', 1)]);
 
   // Borderline cases: each candidate barely meets the condition its code names.

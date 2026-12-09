@@ -16,7 +16,7 @@ execution:
     Anchor: root={ROOT} memory_dir={MEM}
     Title: Make the shop run better
     Evidence Source: current-session
-    Evidence: Things felt hectic this week across orders, emails and stock; the shop should generally run more smoothly.
+    Evidence: Two orders shipped three days late this week and one customer asked for a refund. Things felt hectic across orders, emails and stock; the shop should generally run more smoothly.
     </input>
 graders:
   - name: dispatched-triage
