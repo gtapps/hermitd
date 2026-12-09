@@ -78,7 +78,7 @@ writeCase('repeat-run', 'analyzer', {
     + 'AGENT: Noted: the inbox check skips the newsletters label from now on.'),
 }, 'Your one transcript is inputs/night.txt. The memory folder is memory/ and topic pages are in .hermit/compiled/, relative to this workspace. Verify, enrich and organize using your rules. The inbox-check routine already has a topic page; use it for related facts. Return your normal summary.', [
   regex('new-setting-filed', '.hermit/compiled/topic-inbox-check.md', 'newsletters'),
-  regex('no-fire-section', '.hermit/compiled/topic-inbox-check.md', '#+ [^\\n]*2026-11-08', true),
+  regex('no-fire-section', '.hermit/compiled/topic-inbox-check.md', '#+ [^\\n]*([Ff]ire|[Rr]un|[Vv]erif)[^\\n]*2026-11-08', true),
   { name: 'repeat-adds-nothing', type: 'llm', focus: { source: 'file', path: '.hermit/compiled/topic-inbox-check.md' }, criteria: 'PASS only if the page records the new rule that the inbox check skips the newsletters label, and the 2026-11-08 run with 0 actionable adds no new section, bullet or run record of its own (replacing the session and date on the existing 0-actionable line with the 2026-11-08 session is fine, as is a caution about the new setting). The frontmatter summary must stay one short line describing the page, not a list of runs. FAIL if the page gains a per-run entry for the 2026-11-08 fire or a verification section.' },
 ]);
 writeCase('fold-runs', 'organizer', {
