@@ -48,7 +48,8 @@ the same five steps; only the render script, `<title>`, and `state/artifacts.jso
 differ per type (called out in each subsection below):
 
 1. Run `artifact-render` (Commands) with the artifact type (e.g. `dashboard`) as `<type>`
-   and parse stdout JSON (`path`, `bytes`, `hash`).
+   and parse stdout JSON (`path`, `bytes`, `hash`). A `{"status":"disabled"}` receipt means the operator
+   turned this page off: stop here, with no publish, no `artifacts.json` write, no note and no URL.
 2. Read `.hermit/state/artifacts.json` (if present). **Compare `<key>.backend`
    against the active backend before anything else** — an entry with **no** `backend` field
    is a pre-existing native record and counts as `"claude"`. A mismatch means the recorded
