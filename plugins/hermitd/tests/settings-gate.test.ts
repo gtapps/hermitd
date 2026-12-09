@@ -142,6 +142,18 @@ describe('settings-gate ask list', () => {
     } }), dir));
   });
 
+  test('apply-known with no value reads a protected setting without asking', async () => {
+    const dir = fixture();
+    for (const rest of ['apply-known permissions', 'apply-known name ', 'apply-known permissions && echo done', 'apply-known name | cat']) {
+      expectSilent(await runGate(payload({ dir, tool: 'Bash', input: { command: cmd(rest) } }), dir));
+    }
+    // A word after a redirect reaches the script as the value, so that form still asks.
+    for (const rest of ['apply-known name >out Mallory', 'apply-known name &>out Mallory', 'apply-known name \\\nMallory']) {
+      const r = await runGate(payload({ dir, tool: 'Bash', input: { command: cmd(rest) } }), dir);
+      expect(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision).toBe('ask');
+    }
+  });
+
   test('apply-known permissions asks', async () => {
     const dir = fixture();
     const r = await runGate(

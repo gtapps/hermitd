@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { runScript, PLUGIN_ROOT } from './helpers/run';
 import { getPath, setPath, unsetPath, togglePath, showData, applyKnown, applyEdit } from '../scripts/settings-edit';
-import { SETTINGS, tableSettings } from '../scripts/lib/settings/registry';
+import { SETTINGS, byArg, tableSettings } from '../scripts/lib/settings/registry';
 import { freshDirFactory } from './helpers/workdir';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-settings-edit-');
@@ -324,18 +324,6 @@ describe('settings-edit.ts CLI', () => {
 // (invented values, field list drifting every release) and the 14 per-argument
 // prose branches that each spelled out their own dotted path.
 
-// The skill's argument table, as markdown built from the registry rows apply-known writes.
-function tableMarkdown(): string {
-  const cell = (text: string): string => text.replaceAll('|', '\\|').replaceAll('\n', ' ');
-  const rows = tableSettings().map(s => {
-    const type = (s.kind === 'int' ? 'integer' : s.kind) + (s.nullable ? ', nullable' : '');
-    const values = s.values?.join(' / ') ?? (s.kind === 'boolean' ? 'yes / no' : 'any');
-    const hint = s.hint ? `${values}; ${s.hint}` : values;
-    return `| \`${s.arg}\` | \`${s.path}\` | ${type} | ${cell(hint)} | ${cell(s.applies ?? 'immediately')} |`;
-  });
-  return ['| Argument | Config path | Type | Values | Applies |', '|---|---|---|---|---|', ...rows].join('\n');
-}
-
 const SKILL_DIR = path.join(PLUGIN_ROOT, 'skills', 'hermit-settings');
 
 /** Each argument with its own procedure: inline in SKILL.md, or a section of a sibling file. */
@@ -359,21 +347,18 @@ describe('settings registry', () => {
     }
   });
 
-  test('the skill table lists exactly the non-exempt registry rows', () => {
-    const skill = fs.readFileSync(
-      path.join(PLUGIN_ROOT, 'skills', 'hermit-settings', 'SKILL.md'), 'utf8',
-    );
-    expect(skill.includes(tableMarkdown())).toBe(true);
-    // Exempt rows must NOT be in the table — they do more than write one leaf.
-    for (const s of SETTINGS.filter(x => x.tableExempt)) {
-      expect(skill).not.toContain(`| \`${s.arg}\` | \`${s.path}\``);
-    }
+  test('the skill names exactly the non-exempt registry rows as scalar arguments', () => {
+    const skill = fs.readFileSync(path.join(SKILL_DIR, 'SKILL.md'), 'utf8');
+    // Exempt rows are left out: they do more than write one leaf.
+    expect(skill).toContain(`These arguments each write one value: ${tableSettings().map(s => `\`${s.arg}\``).join(', ')}.`);
+    // The rows themselves come from `apply-known <argument>`, never a copy in the skill.
+    expect(skill).not.toMatch(/^\| `[a-z-]+` \| `[a-z_.]+` \|/m);
   });
 
   test('every remaining skill branch is one the registry deliberately excludes', () => {
     const branches = skillBranches().map(b => b.arg);
     const tableArgs = new Set(tableSettings().map(s => s.arg));
-    // A branch that is also in the table means the prose was left behind.
+    // A branch that is also a scalar argument means the prose was left behind.
     for (const b of branches) expect(tableArgs.has(b)).toBe(false);
     expect(branches.length).toBe(19); // 10 stateful + browser-chrome-args + browser-options + 3 side-effecting + history + voice + messages + rules
   });
@@ -486,6 +471,28 @@ describe('settings-edit apply-known', () => {
     expect(applyKnown(cfg, 'sign-off', 'Atlas out.').ok).toBe(false);
     expect(applyKnown(cfg, 'idle', 'wait').ok).toBe(false);
     expect(cfg).toEqual({ agent_name: 'Atlas', escalation: 'balanced' });
+  });
+
+  test('with no value prints the registry row and the stored value, and writes nothing', async () => {
+    const dir = freshDir();
+    const file = seedConfig(dir, { escalation: 'balanced' });
+    const before = fs.readFileSync(file, 'utf8');
+    const r = await runScript('settings-edit.ts', { args: [file, 'apply-known', 'escalation'] });
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(r.stdout)).toEqual({
+      status: 'needs_value', label: 'Escalation', hint: 'how much it acts without asking',
+      kind: 'enum', values: ['conservative', 'balanced', 'autonomous'], value: 'balanced', applies: 'immediately',
+    });
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+
+    const unset = JSON.parse((await runScript('settings-edit.ts', { args: [file, 'apply-known', 'timezone'] })).stdout);
+    expect(unset).toMatchObject({ status: 'needs_value', kind: 'string', nullable: true, applies: byArg('timezone')!.applies });
+    expect('value' in unset).toBe(false);
+    expect('values' in unset).toBe(false);
+
+    const unknown = await runScript('settings-edit.ts', { args: [file, 'apply-known', 'nonesuch'] });
+    expect(JSON.parse(unknown.stdout)).toMatchObject({ status: 'refused', reason: 'unknown_setting' });
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
   });
 
   test('refuses an unknown argument rather than inventing a path', async () => {

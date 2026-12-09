@@ -2,7 +2,7 @@
 //
 // One definition, imported by everything that needs it: `validate-config.ts`
 // (the PostToolUse hook that rejects a bad write) and `lib/settings/registry.ts`
-// (which drives `/hermit-settings`' rendering and its argument table). Neither
+// (which drives `/hermit-settings`' rendering and its scalar arguments). Neither
 // imports from the other — the validator covers keys the settings UI never
 // exposes (`routines[].model`, `budget.action`, `telemetry_export`), and the
 // settings UI covers presentation the validator has no business knowing about,

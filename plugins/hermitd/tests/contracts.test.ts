@@ -30,6 +30,7 @@ import { validateCronSchedule, validate } from '../scripts/validate-config';
 import { resolve, resolveMaintainerTarget } from '../scripts/resolve-outbound-channel';
 import { resolvePaths, checkConfig, checkKeepalive, checkVersionCurrency, escalate } from '../scripts/doctor-check';
 import { PRICING_VERIFIED } from '../scripts/lib/pricing';
+import { byArg } from '../scripts/lib/settings/registry';
 
 const SCRIPTS = path.join(PLUGIN_ROOT, 'scripts');
 const SKILLS = path.join(PLUGIN_ROOT, 'skills');
@@ -3895,5 +3896,6 @@ test('doctor config check names an unusable timezone', withTmpdir(async (dir) =>
 test('settings language accepts a supplied value and timezone reloads routines', () => {
   const skill = read(path.join(SKILLS, 'hermit-settings', 'SKILL.md'));
   expect(read(path.join(SKILLS, 'hermit-settings', 'language-voice.md'))).toContain('skip locale detection and the question; continue with that value');
-  expect(skill).toContain('| `timezone` | `timezone` | string, nullable | any; scheduler-usable zone (UTC, Europe/Lisbon, America/New_York) | immediately; run `/hermitd:hermit-routines load` after success |');
+  expect(byArg('timezone')?.applies).toBe('immediately; run `/hermitd:hermit-routines load` after success');
+  expect(skill).toContain('After a `timezone` write, invoke `/hermitd:hermit-routines load`');
 });

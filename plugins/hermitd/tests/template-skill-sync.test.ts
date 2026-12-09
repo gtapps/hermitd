@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { PLUGIN_ROOT } from './helpers/run';
+import { SETTINGS } from '../scripts/lib/settings/registry';
 
 const TEMPLATE_PATH = path.join(PLUGIN_ROOT, 'state-templates', 'config.json.template');
 const SKILL_PATH = path.join(PLUGIN_ROOT, 'skills', 'hatch', 'SKILL.md');
@@ -82,8 +83,9 @@ describe('nested artifacts.* keys are referenced in operator-facing docs', () =>
   const artifactsDocContent = fs.readFileSync(ARTIFACTS_DOC_PATH, 'utf-8');
 
   for (const key of artifactsKeys) {
-    test(`config.artifacts.${key} is referenced in the hermit-settings skill`, () => {
-      expect(hermitSettingsContent).toContain(`artifacts.${key}`);
+    test(`config.artifacts.${key} is set through the hermit-settings skill`, () => {
+      // A scalar is reached by its registry row; anything else by its own procedure text.
+      expect(SETTINGS.some(s => s.path === `artifacts.${key}`) || hermitSettingsContent.includes(`artifacts.${key}`)).toBe(true);
     });
 
     test(`config.artifacts.${key} is referenced in docs/artifacts.md`, () => {

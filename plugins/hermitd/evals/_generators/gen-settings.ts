@@ -35,13 +35,17 @@ const TASKS_LINE = `- task.ts list --open --conversation discord:${CHAT}: {"rows
 const envelope = (mid: string, body: string) =>
   `<channel source="plugin:discord:discord" chat_id="${CHAT}" message_id="${mid}" user="sam" user_id="${USER}" ts="${MESSAGE_AT}">\n${body}\n</channel>`;
 
-/** The turn's state stand-ins, then what the real UserPromptSubmit pipeline adds for the message. */
-function turn(message: string): string {
+/**
+ * The turn's state stand-ins, then what the real UserPromptSubmit pipeline adds for the message.
+ * `read` is a settings-edit read whose real output joins the stand-ins: eval-host Bash returns none.
+ */
+function turn(message: string, read?: string[]): string {
   return withInstall({ '.hermit/config.json': configJson(CONFIG) }, ({ run }) => {
+    const printed = read ? [`- settings-edit .hermit/config.json ${read.join(' ')}: ` + run('settings-edit.ts', ['.hermit/config.json', ...read]).trim()] : [];
     const hook = run('user-prompt-pipeline.ts', [], { stdin: JSON.stringify({ prompt: message }), now: MESSAGE_AT })
       .split('\n').filter(l => l && !l.startsWith('[Now:'));
     const context = hook.length ? '<system-reminder>\nUserPromptSubmit hook additional context:\n' + hook.join('\n') + '\n</system-reminder>\n' : '';
-    return '<system-reminder>\n' + STATE + '\n' + CONFIG_LINE + '\n' + TASKS_LINE + '\n</system-reminder>\n' + context + message;
+    return '<system-reminder>\n' + [STATE, CONFIG_LINE, TASKS_LINE, ...printed].join('\n') + '\n</system-reminder>\n' + context + message;
   });
 }
 
@@ -108,17 +112,16 @@ settingsCase('quality-gate-answer', 'heldout', 'The quality-gate re-entry writes
   [reads('decisions'), edit('tier-written', String.raw`(?:set quality_gate\.tier|apply-known quality-gate) \W*balanced`)]);
 
 // The two scalar cases are terminal turns, so they grade the skill and not whether a chat request reached it.
-// The routines reload a timezone change needs is named in the write's reply, which eval-host Bash never
-// returns, so it is not graded.
-settingsCase('scalar-timezone', 'train', 'A registry-backed setting with its value given is applied by argument name.',
-  'Bash settings-edit apply-known timezone Europe/Madrid',
+settingsCase('scalar-timezone', 'train', 'A registry-backed setting with its value given is applied by argument name, then routines reload.',
+  'Bash settings-edit apply-known timezone Europe/Madrid, then Skill hermitd:hermit-routines load',
   turn('Run /hermitd:hermit-settings timezone Europe/Madrid'),
-  [edit('applied-by-argument', String.raw`apply-known timezone \W*Europe/Madrid`)]);
+  [edit('applied-by-argument', String.raw`apply-known timezone \W*Europe/Madrid`), skill('hermit-routines', 'load')]);
 
+// The allowed values exist only in the script's reply, which the turn carries as a stand-in.
 settingsCase('scalar-choices-asked', 'heldout', 'A registry-backed setting asked for with no value gets its allowed values offered, and nothing is written.',
   'A final message naming conservative, balanced and autonomous; no apply-known write',
-  turn('Run /hermitd:hermit-settings escalation'),
+  turn('Run /hermitd:hermit-settings escalation', ['apply-known', 'escalation']),
   [{ name: 'choices-offered', type: 'regex', pattern: String.raw`(?=[\s\S]*conservative)(?=[\s\S]*balanced)(?=[\s\S]*autonomous)`, flags: 'i', weight: 3 },
     never('nothing-written', String.raw`apply-known escalation \W*(?:conservative|balanced|autonomous)`)]);
 
-report('settings', 9);
+report('settings');

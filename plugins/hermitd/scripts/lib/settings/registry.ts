@@ -4,8 +4,9 @@
 // It replaces two drifting copies: a ~45-line *example* settings dump in
 // hermit-settings/SKILL.md whose field list went stale every release, and the
 // per-argument prose that spelled out each dotted path by hand. `show` renders
-// live values from these rows, and the skill's argument table is generated from
-// the same rows, so a new setting is one entry here rather than three edits.
+// live values from these rows, and `apply-known <arg>` with no value prints the
+// row the skill composes its question from, so a new setting is one entry here
+// plus its name in the skill's list of scalar arguments.
 //
 // Deliberately NOT in here: the arguments whose work is not "write one leaf" —
 // `channels`, `routines`, `env`, `compact`, `docker`, `scheduled-checks` (session checks),
@@ -37,7 +38,7 @@ export interface Setting {
   hint: string;
   /** When the change takes effect, if not immediately. */
   applies?: string;
-  /** Rendered by `show` but not settable through the table (side effects, or read-only). */
+  /** Rendered by `show` but not a plain scalar argument in the skill (side effects, or read-only). */
   tableExempt?: boolean;
 }
 
@@ -164,7 +165,7 @@ export function byArg(arg: string): Setting | undefined {
   return SETTINGS.find(s => s.arg === arg);
 }
 
-/** The rows the skill's argument table is allowed to drive. */
+/** The rows the skill's scalar-argument shape is allowed to drive. */
 export function tableSettings(): Setting[] {
   return SETTINGS.filter(s => !s.tableExempt);
 }
