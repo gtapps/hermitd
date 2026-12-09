@@ -265,12 +265,37 @@ test('needs-input stalls on requester without setting a result; notes carry prov
   } finally { f.cleanup(); }
 });
 
-test('needs-input on an approved proposal waits on the admin', async () => {
+test('a maintainer section waits on the maintainer and stays out of the requester message', async () => {
+  const f = taskFixture(); try {
+    const { id } = await f.open(['--owner', author]);
+    const text = 'I could not log in to the supplier site, so the prices are not checked.\n--- maintainer ---\nSupplier login returns 401;\n  renew the saved login.';
+    expect(await f.ok('report', args(id, 'needs-input'), text)).toMatchObject({ recorded: true, result_rev: 0 });
+    const record = decodeTask(f.text(id));
+    expect(record).toMatchObject({ result: null, waiting_on: 'maintainer', stall_next: 'Supplier login returns 401; renew the saved login.' });
+    const stored = fs.readFileSync(path.join(f.dir, 'helper-reports', record.report_id + '.md'), 'utf8');
+    expect(stored).not.toContain('401');
+    expect(stored).not.toContain('--- maintainer ---');
+    const row = (await f.ok('list', ['--all', '--id', id, '--json', '--with-decisions'])).rows[0];
+    expect(row).toMatchObject({ waiting_on: 'maintainer', next_step: 'Supplier login returns 401; renew the saved login.' });
+  } finally { f.cleanup(); }
+});
+
+test('a maintainer section on a result is left as written', async () => {
+  const f = taskFixture(); try {
+    const { id } = await f.open(['--owner', author]);
+    await f.ok('report', args(id), 'Done\n--- maintainer ---\nnote');
+    expect(decodeTask(f.text(id))).toMatchObject({ waiting_on: 'discord:u1', result: 'Done\n--- maintainer ---\nnote' });
+  } finally { f.cleanup(); }
+});
+
+test('needs-input on an approved proposal waits on the admin unless it names the maintainer', async () => {
   const f = taskFixture(); try {
     const opened = mutateTask(f.dir, 'open', undefined, { title: 'Proposal', done: 'Verified', requester: 'agent', kind: 'proposal', owner: author, decision: JSON.stringify({ purpose: 'consent', authority: 'admin', generation: 1 }), 'waiting-on': 'admin' }, '') as { id: string };
     mutateTask(f.dir, 'decide', opened.id, { token: 'yes' }, '');
     expect(await f.ok('report', args(opened.id, 'needs-input'), 'Which option?')).toMatchObject({ recorded: true });
     expect(decodeTask(f.text(opened.id))).toMatchObject({ waiting_on: 'admin', stall_status: 'Which option?' });
+    expect(await f.ok('report', args(opened.id, 'needs-input'), 'Still blocked\n--- maintainer ---\nAPI down')).toMatchObject({ recorded: true });
+    expect(decodeTask(f.text(opened.id))).toMatchObject({ waiting_on: 'maintainer', stall_next: 'API down' });
   } finally { f.cleanup(); }
 });
 
