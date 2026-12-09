@@ -1006,6 +1006,31 @@ describe('migrate drop-rearm-anchor', () => {
   });
 });
 
+describe('migrate drop-default-thinking-cap', () => {
+  const migrate = (file: string) => runScript('settings-edit.ts', { args: [file, 'migrate', 'drop-default-thinking-cap'] });
+
+  test('removes only the shipped value and keeps the rest of env', async () => {
+    const dir = freshDir();
+    const file = seedConfig(dir, validConfig({ env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '65', MAX_THINKING_TOKENS: '10000' } }));
+    const first = await migrate(file);
+    expect(first.exitCode).toBe(0);
+    expect(first.stdout).toContain('env.MAX_THINKING_TOKENS');
+    expect(readConfig(file).env).toEqual({ CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '65' });
+    const bytes = fs.readFileSync(file, 'utf8');
+    expect((await migrate(file)).exitCode).toBe(0);
+    expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
+  });
+
+  test('keeps a value the operator changed', async () => {
+    const dir = freshDir();
+    const file = seedConfig(dir, validConfig({ env: { MAX_THINKING_TOKENS: '20000' } }));
+    const bytes = fs.readFileSync(file, 'utf8');
+    expect((await migrate(file)).exitCode).toBe(0);
+    expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
+    expect(auditRows(dir)).toEqual([]);
+  });
+});
+
 describe('migrate channel-home', () => {
   test('seeds empty homes, excludes maintainers, preserves pins, and runs once', async () => {
     const file = seedConfig(freshDir(), {

@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- New agents no longer set `MAX_THINKING_TOKENS`, which current models ignore; `effort` controls reasoning cost
+
+### Upgrade Instructions
+
+1. [script] Removal of the default `MAX_THINKING_TOKENS` value `10000` from `config.env`; a value the operator changed stays.
+   run: settings-edit .hermit/config.json migrate drop-default-thinking-cap
+   verify: settings-edit .hermit/config.json migrate drop-default-thinking-cap
+2. If step 1 reported `removed`, tell the operator the thinking cap was dropped because current models ignore it, that `effort` controls reasoning cost, and that the change applies at the next restart.
+
 ## [1.4.55] - 2026-12-08
 
 ### Added

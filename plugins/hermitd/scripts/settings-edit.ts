@@ -186,6 +186,12 @@ const migrations: Record<string, Migration> = {
       config.routines = config.routines.filter((routine: Json) => routine?.id !== 'hermitd:heartbeat-restart');
     }
   }),
+  // Drop only the shipped default; an operator-set value stays.
+  'drop-default-thinking-cap': noArgs(config => {
+    if (config.env?.MAX_THINKING_TOKENS !== '10000') return;
+    delete config.env.MAX_THINKING_TOKENS;
+    return { removed: 'env.MAX_THINKING_TOKENS' };
+  }),
 };
 
 // Strict read: an existing-but-malformed file must abort, never fall through to {},
