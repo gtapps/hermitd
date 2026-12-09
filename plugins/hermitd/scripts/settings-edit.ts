@@ -190,7 +190,9 @@ const migrations: Record<string, Migration> = {
   'drop-default-thinking-cap': noArgs(config => {
     if (config.env?.MAX_THINKING_TOKENS !== '10000') return;
     delete config.env.MAX_THINKING_TOKENS;
-    return { removed: 'env.MAX_THINKING_TOKENS' };
+    return { removed: 'env.MAX_THINKING_TOKENS',
+      note: 'The shipped thinking-token cap was removed from the agent\'s settings. Current models choose their own thinking depth and `effort` controls reasoning cost. '
+        + 'An agent on an older model, such as Haiku 4.5 or Sonnet 4.5 through a cloud provider, can set MAX_THINKING_TOKENS again with /hermitd:hermit-settings env. Applies at the next restart.' };
   }),
 };
 

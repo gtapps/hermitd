@@ -13,11 +13,10 @@
 
 ### Upgrade Instructions
 
-1. [script] Removal of the default `MAX_THINKING_TOKENS` value `10000` from `config.env`; a value the operator changed stays.
+1. Use the `settings_file` Step 1's preflight resolved. Run `bun <plugin_root>/scripts/apply-settings.ts <resolved-settings-file> deny ask-only` to merge the new `Edit(*.hermit/state/helper-settings.json)` ask entry. Unless it reports `{"status":"skipped","reason":"not_seeded"}`, or the same file's `permissions.deny` already holds `Bash(*> *.hermit/state/helper-settings.json*)` (that rule would refuse a call naming it, and its presence means the deny rules were added), run `bun <plugin_root>/scripts/apply-settings.ts <resolved-settings-file> deny-add 'Bash(*> *.hermit/state/helper-settings.json*)' 'Bash(*>.hermit/state/helper-settings.json*)'`, adding `'Edit(*.hermit/state/helper-settings.json)'` to that call when the same file's `permissions.deny` already holds `Edit(*.hermit/state/resident-system-prompt.md)` (Hardened). These operations are additive and idempotent; report added entries, the unseeded skip, or the already-present skip.
+2. [script] Removal of the default `MAX_THINKING_TOKENS` value `10000` from `config.env`; a value the operator changed stays. Pass the receipt's note, if any, to the operator.
    run: settings-edit .hermit/config.json migrate drop-default-thinking-cap
    verify: settings-edit .hermit/config.json migrate drop-default-thinking-cap
-2. If step 1 reported `removed`, tell the operator the thinking cap was dropped because current models ignore it, that `effort` controls reasoning cost, and that the change applies at the next restart.
-1. Use the `settings_file` Step 1's preflight resolved. Run `bun <plugin_root>/scripts/apply-settings.ts <resolved-settings-file> deny ask-only` to merge the new `Edit(*.hermit/state/helper-settings.json)` ask entry. Unless it reports `{"status":"skipped","reason":"not_seeded"}`, or the same file's `permissions.deny` already holds `Bash(*> *.hermit/state/helper-settings.json*)` (that rule would refuse a call naming it, and its presence means the deny rules were added), run `bun <plugin_root>/scripts/apply-settings.ts <resolved-settings-file> deny-add 'Bash(*> *.hermit/state/helper-settings.json*)' 'Bash(*>.hermit/state/helper-settings.json*)'`, adding `'Edit(*.hermit/state/helper-settings.json)'` to that call when the same file's `permissions.deny` already holds `Edit(*.hermit/state/resident-system-prompt.md)` (Hardened). These operations are additive and idempotent; report added entries, the unseeded skip, or the already-present skip.
 
 ## [1.4.55] - 2026-12-08
 

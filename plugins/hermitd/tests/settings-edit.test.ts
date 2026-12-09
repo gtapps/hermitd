@@ -1015,6 +1015,7 @@ describe('migrate drop-default-thinking-cap', () => {
     const first = await migrate(file);
     expect(first.exitCode).toBe(0);
     expect(first.stdout).toContain('env.MAX_THINKING_TOKENS');
+    expect(first.stdout).toContain('hermit-settings env');
     expect(readConfig(file).env).toEqual({ CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '65' });
     const bytes = fs.readFileSync(file, 'utf8');
     expect((await migrate(file)).exitCode).toBe(0);
