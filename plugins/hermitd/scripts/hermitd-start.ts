@@ -616,7 +616,7 @@ function channelPluginId(channel: string, chCfg: Json): string | undefined {
 // spawn-session passes this file as a helper's --settings. A channel plugin's MCP
 // server starts wherever the plugin is enabled, --channels or not, and a second
 // connection can take the resident's inbound messages (Slack Socket Mode hands
-// each event to one connection), so helpers get every configured channel plugin off.
+// each event to one connection), so helpers get every enabled channel's plugin off.
 function writeHelperSettings(config: Json): void {
   const enabledPlugins: Record<string, false> = {};
   const enabled = getEnabledChannels(config);
