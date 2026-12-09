@@ -2,7 +2,7 @@
 
 Contents: Inputs (read fresh — do not reuse cached values); Step 2 — Routine Check; Step 3 — Settled-memory placement; Return Value.
 
-This file is the instruction spec for the isolated-context subagent dispatched by SKILL.md step 6.
+This file is the instruction spec for the isolated-context subagent dispatched by SKILL.md step 5.
 The subagent reads only files (no inherited session context); writes and notifications are handled by the
 calling main session after it receives the subagent's structured JSON return value. Where an instruction
 below says "update frontmatter", "append metrics", or "return a finding",

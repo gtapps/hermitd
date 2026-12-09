@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { runScript, runPinnedScript, PLUGIN_ROOT } from './helpers/run';
 import { withDir, hermit, write, readJson } from './helpers/workdir';
 import { isoSec, daysAgo } from './helpers/fixture-dates';
+import { reflectProposalMetrics } from '../scripts/lib/proposals/metrics';
 
 const runReflectPrecheck = (dir: string, opts: { cwd?: string; env?: Record<string, string> } = {}) =>
   runPinnedScript('reflect-precheck.ts', hermit(dir), [hermit(dir), PLUGIN_ROOT], opts);
@@ -125,4 +126,124 @@ describe('reflect-precheck', () => {
     expect(forced.hash).toMatch(/^[0-9a-f]{64}$/);
   }));
 
+});
+
+describe('reflect-precheck proposal_metrics', () => {
+  const triageRow = (verdict: string, extra: object = {}) => ({ ts: isoSec(new Date()), type: 'triage-verdict', verdict, caller: 'reflect', ...extra });
+  const seedLedger = (dir: string, rows: (object | string)[]) =>
+    write(hermit(dir, 'state', 'proposal-metrics.jsonl'), rows.map(r => typeof r === 'string' ? r : JSON.stringify(r)).join('\n') + '\n');
+  const metrics = (dir: string, judgeWindow: unknown = undefined) => reflectProposalMetrics(hermit(dir), judgeWindow);
+  const repeat = (n: number, row: object) => Array.from({ length: n }, () => row);
+
+  test('counts only reflect triage rows', withDir(async (dir) => {
+    seedLedger(dir, [
+      ...repeat(4, triageRow('SUPPRESS', { code: 'weak-recurrence' })),
+      triageRow('CREATE'),
+      ...repeat(6, triageRow('CREATE', { caller: 'proposal-create' })),
+      triageRow('CREATE', { caller: 'scheduled-checks' }),
+    ]);
+    const m = metrics(dir);
+    expect(m.triage_window).toEqual({ create: 1, suppress: 4, verdicts: 5 });
+    expect(m.flags).toEqual(['proposal-triage']);
+  }));
+
+  test('keeps the last 20 verdicts', withDir(async (dir) => {
+    seedLedger(dir, [...repeat(5, triageRow('SUPPRESS')), ...repeat(20, triageRow('CREATE'))]);
+    const m = metrics(dir);
+    expect(m.triage_window).toEqual({ create: 20, suppress: 0, verdicts: 20 });
+    expect(m.flags).toEqual([]);
+  }));
+
+  test('leaves out covered-by-memory and DUPLICATE, counts SUPPRESS rows without code', withDir(async (dir) => {
+    seedLedger(dir, [
+      ...repeat(5, triageRow('SUPPRESS', { code: 'covered-by-memory' })),
+      ...repeat(3, triageRow('DUPLICATE')),
+      triageRow('SUPPRESS'),
+      triageRow('CREATE'),
+    ]);
+    expect(metrics(dir).triage_window).toEqual({ create: 1, suppress: 1, verdicts: 2 });
+  }));
+
+  test.each([
+    [4, 0, false],
+    [4, 1, true],
+    [3, 2, false],
+  ])('flag boundary: %i suppress, %i create -> %p', (suppress, create, flagged) => withDir(async (dir) => {
+    seedLedger(dir, [...repeat(suppress, triageRow('SUPPRESS')), ...repeat(create, triageRow('CREATE'))]);
+    expect(metrics(dir).flags.includes('proposal-triage')).toBe(flagged);
+  })());
+
+  test('judge flag comes from counters.judge_window', withDir(async (dir) => {
+    const flagged = metrics(dir, { ring: 'x', accept: 5, downgrade: 0, suppress: 11, verdicts: 16 });
+    expect(flagged.flags).toEqual(['reflection-judge']);
+    expect(flagged.judge_window).toEqual({ accept: 5, downgrade: 0, suppress: 11, verdicts: 16 });
+    for (const absent of [undefined, 'malformed', { accept: 1 }]) {
+      const m = metrics(dir, absent);
+      expect(m.flags).toEqual([]);
+      expect(m).not.toHaveProperty('judge_window');
+    }
+  }));
+
+  test('last_30d counts created by source and responded by action', withDir(async (dir) => {
+    const recent = isoSec(daysAgo(3));
+    const old = isoSec(daysAgo(40));
+    seedLedger(dir, [
+      { ts: recent, type: 'created', proposal_id: 'a', source: 'operator-request' },
+      { ts: recent, type: 'created', proposal_id: 'b', source: 'operator-request' },
+      { ts: recent, type: 'created', proposal_id: 'c', source: 'auto-detected' },
+      { ts: recent, type: 'responded', proposal_id: 'a', action: 'accept' },
+      { ts: recent, type: 'responded', proposal_id: 'b', action: 'dismiss' },
+      { ts: old, type: 'created', proposal_id: 'd', source: 'manual' },
+      { ts: old, type: 'responded', proposal_id: 'd', action: 'dismiss' },
+      { ts: 'not a date', type: 'responded', proposal_id: 'e', action: 'defer' },
+      'not json',
+    ]);
+    expect(metrics(dir).last_30d).toEqual({
+      created: { 'operator-request': 2, 'auto-detected': 1 },
+      responded: { accept: 1, dismiss: 1 },
+    });
+  }));
+
+  test('last_30d keeps the most frequent sources and folds the rest into other', withDir(async (dir) => {
+    const ts = isoSec(daysAgo(1));
+    seedLedger(dir, [
+      ...repeat(5, { ts, type: 'created', proposal_id: 'x', source: 'operator-request' }),
+      ...Array.from({ length: 12 }, (_, i) => ({ ts, type: 'created', proposal_id: `p${i}`, source: `custom-${i}` })),
+    ]);
+    const created = metrics(dir).last_30d.created;
+    expect(Object.keys(created)).toHaveLength(8);
+    expect(created['operator-request']).toBe(5);
+    expect(created.other).toBe(6);
+  }));
+
+  test('a missing ledger gives zero counts', withDir(async (dir) => {
+    expect(metrics(dir)).toEqual({
+      flags: [],
+      triage_window: { create: 0, suppress: 0, verdicts: 0 },
+      last_30d: { created: {}, responded: {} },
+    });
+  }));
+
+  test('run verdict carries proposal_metrics; empty and --quick do not', withDir(async (dir) => {
+    const today = isoSec(new Date());
+    seedReflect(dir, {
+      last_digest_at: today,
+      counters: { total_runs: 5, last_run_at: today, since: isoSec(daysAgo(30)), judge_window: { ring: 'sssss', accept: 0, downgrade: 0, suppress: 5, verdicts: 5 } },
+    });
+    seedLedger(dir, repeat(5, triageRow('SUPPRESS')));
+    const empty = await runReflectPrecheck(dir);
+    expect(empty.stdout.trimEnd()).toBe('{"status":"empty"}');
+
+    seedReflect(dir, {
+      counters: { total_runs: 2, last_run_at: '2026-01-01T00:00:00Z', since: isoSec(daysAgo(30)), judge_window: { ring: 'sssss', accept: 0, downgrade: 0, suppress: 5, verdicts: 5 } },
+    });
+    await seedComputeActivity(dir);
+    const run = JSON.parse((await runReflectPrecheck(dir)).stdout);
+    expect(run.status).toBe('run');
+    expect(run.proposal_metrics.flags).toEqual(['proposal-triage', 'reflection-judge']);
+    expect(run.proposal_metrics.triage_window).toEqual({ create: 0, suppress: 5, verdicts: 5 });
+
+    const quick = await runPinnedScript('reflect-precheck.ts', hermit(dir), [hermit(dir), PLUGIN_ROOT, '--quick', '--force']);
+    expect(quick.stdout).not.toContain('proposal_metrics');
+  }));
 });
