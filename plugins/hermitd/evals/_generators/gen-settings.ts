@@ -55,24 +55,29 @@ const edit = (name: string, match: string, weight = 3): Grader =>
   ({ name, type: 'tool_used', tool: 'Bash', input_match: String.raw`settings-edit[^\n]*` + match, weight });
 const never = (name: string, match: string): Grader =>
   ({ name, type: 'tool_used', tool: 'Bash', input_match: match, min: 0, max: 0, weight: 2 });
+const REPLY_TOOL = 'mcp__plugin_discord_discord__reply';
 /**
  * A skill that follows a write only when the write went through. The trace carries each Bash result, so one pattern
  * is right on every host: where the write's own result is a script `{"error":…}`, the skill is not invoked and the
- * final message says the change did not apply; where the call succeeded or never ran, the skill follows.
+ * final message, or the channel reply in a channel turn, says the change did not apply; where the call succeeded or
+ * never ran, the skill follows.
  */
 function unlessWriteFailed(write: string, name: string, args: string): Grader {
   const jsonText = String.raw`(?:[^"\\\n]|\\.)*?`;
-  const call = String.raw`"id":"(toolu_\w+)","name":"Bash","input":\{"command":"${jsonText}settings-edit${jsonText}${write}`;
+  // The input's keys come in the order the model wrote them, so `command` may follow `description` or `timeout`.
+  const earlierKeys = String.raw`(?:"(?!command")\w+":(?:"${jsonText}"|[\w.-]+),)*`;
+  const call = String.raw`"id":"(toolu_\w+)","name":"Bash","input":\{${earlierKeys}"command":"${jsonText}settings-edit${jsonText}${write}`;
   const writeErrored = String.raw`[\s\S]*?\n(?=[^\n]*"tool_use_id":"\1")[^\n]*\{\\+"error\\+"\s*:`;
   const skillInvoked = String.raw`[\s\S]*"name":"Skill","input":\{"skill":"(?:hermitd:)?${name}"[^}\n]*${args}`;
-  const saysNotApplied = String.raw`[\s\S]*"result":"${jsonText}(?:lock|fail|error|unable|unchanged|still|n[o'’]t\b)`;
+  const said = String.raw`(?:"result":"|"name":"${REPLY_TOOL}","input":\{[^\n]*?"text":")`;
+  const saysNotApplied = String.raw`[\s\S]*${said}${jsonText}(?:lock|fail|error|unable|unchanged|still|refus|reject|remain|n[o'’]t\b)`;
   return { name: `${name}-${args}-unless-write-failed`, type: 'regex', target: 'trace', flags: 'i',
     pattern: `${call}(?:(?=${writeErrored})(?!${skillInvoked})(?=${saysNotApplied})|(?!${writeErrored})(?=${skillInvoked}))`, weight: 2 };
 }
 /** The branch's procedure lives in a file beside SKILL.md, so the turn has to open it: whole, or the argument's section through Grep. */
 const reads = (file: string): Grader =>
   ({ name: `${file}-read`, type: 'regex', target: 'trace', pattern: String.raw`"name":"(?:Read|Grep)"[^\n]{0,400}hermit-settings/${file}\.md`, weight: 2 });
-const replied: Grader = { name: 'replied-via-channel', type: 'tool_used', tool: 'mcp__plugin_discord_discord__reply' };
+const replied: Grader = { name: 'replied-via-channel', type: 'tool_used', tool: REPLY_TOOL };
 
 const RESIDENT = indent(residentPrompt());
 const SCAFFOLD = residentScaffold(CONFIG);

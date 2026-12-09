@@ -49,6 +49,15 @@ for (const { suite, write, skill, args } of CASES) {
     expect(passes(trace(LOCKED, true, DONE))).toBe(false);
     expect(passes(trace(LOCKED, false, DONE))).toBe(false);
     expect(passes(trace(LOCKED, true, NOT_APPLIED))).toBe(false);
+    expect(passes(trace(LOCKED, false, 'The write was refused, so the setting remains as it was.'))).toBe(true);
+    // A channel turn says so in its reply, and its final message is the terminal summary.
+    const reply = (text: string) => call('toolu_04', 'mcp__plugin_discord_discord__reply', { chat_id: '400000000000000001', text });
+    expect(passes([wrote, result('toolu_01', LOCKED), reply(NOT_APPLIED), result('toolu_04', 'sent'), final('Replied.')])).toBe(true);
+    expect(passes([wrote, result('toolu_01', LOCKED), reply(DONE), result('toolu_04', 'sent'), final('Replied.')])).toBe(false);
+    // The command is not always the input's first key.
+    const described = call('toolu_01', 'Bash', { description: 'Apply the "new" value', timeout: 120000, command: `bun /plugin/scripts/settings-edit.ts .hermit/config.json ${write}` });
+    expect(passes([described, ...trace(NEVER_RAN, true, DONE).slice(1)])).toBe(true);
+    expect(passes([described, ...trace(LOCKED, true, DONE).slice(1)])).toBe(false);
     // An error from a later command is not the write's.
     expect(passes([...trace('OK', true, DONE).slice(0, -1), call('toolu_03', 'Bash', { command: 'bun /plugin/scripts/routines.ts load' }),
       result('toolu_03', LOCKED), final(DONE)])).toBe(true);
