@@ -89,7 +89,7 @@ function settingsHash(): string {
  */
 function staleSettings(): { stale_settings?: true } {
   const opened = sh('tmux', ['show-options', '-qv', '-t', TMUX_SESSION, SETTINGS_OPTION]).stdout.trim();
-  return opened === settingsHash() ? {} : { stale_settings: true };
+  return opened && opened === settingsHash() ? {} : { stale_settings: true };
 }
 
 /** Gate status, plus live spawn worktrees when any can be inspected. */
@@ -110,8 +110,9 @@ function start(): Json {
 
   const settings = settingsHash();
   if (!settings) return { status: 'refused', reason: 'helper_settings_missing' };
-  const r = sh('tmux', ['new-session', '-d', '-s', TMUX_SESSION, '-c', repoRoot(), '--',
-    'claude', 'remote-control', '--spawn', 'worktree', '--no-create-session-in-dir', '--settings', SETTINGS_FILE]);
+  // A shell string, so tmux's default shell finds `claude` on a PATH set in shell config.
+  const cmd = `claude remote-control --spawn worktree --no-create-session-in-dir --settings '${SETTINGS_FILE.replaceAll("'", "'\\''")}'`;
+  const r = sh('tmux', ['new-session', '-d', '-s', TMUX_SESSION, '-c', repoRoot(), cmd]);
   if (r.status !== 0) return { error: 'tmux_failed' };
   sh('tmux', ['set-option', '-t', TMUX_SESSION, SETTINGS_OPTION, settings]);
 

@@ -285,7 +285,7 @@ describe('rc-server.ts', () => {
       expect(res.exitCode).toBe(0);
       expect(JSON.parse(res.stdout)).toEqual({ status: 'ready', url: 'https://claude.ai/code?environment=env_fake' });
       const launch = tmux.calls().find(call => call.startsWith('new-session'));
-      expect(launch).toEndWith(`-- claude remote-control --spawn worktree --no-create-session-in-dir --settings ${fs.realpathSync(file)}`);
+      expect(launch).toEndWith(`claude remote-control --spawn worktree --no-create-session-in-dir --settings '${fs.realpathSync(file)}'`);
 
       expect(JSON.parse((await rcServer(wd.dir, ['status'], tmux.path)).stdout)).toEqual({ status: 'ready' });
     } finally {
@@ -310,8 +310,9 @@ describe('rc-server.ts', () => {
   it('status reports stale settings for a gate opened without the settings file', async () => {
     const wd = setupGitWorkdir();
     try {
-      writeHelperSettings(wd.dir);
       const tmux = fakeGateTmux(wd.dir, { open: true });
+      expect(JSON.parse((await rcServer(wd.dir, ['status'], tmux.path)).stdout)).toEqual({ status: 'ready', stale_settings: true });
+      writeHelperSettings(wd.dir);
       expect(JSON.parse((await rcServer(wd.dir, ['status'], tmux.path)).stdout)).toEqual({ status: 'ready', stale_settings: true });
     } finally {
       wd.cleanup();
