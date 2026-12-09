@@ -35,8 +35,8 @@ Whatever model your Claude Code instance uses by default. Override with `/hermit
 Depends on usage. Key cost drivers:
 
 - **Heartbeat interval** — 5m with Opus is expensive; `30m` is the default and usually sufficient.
-- **Auto-compact window** — Claude Code compacts at the window it tunes for the model; check or change it with `/autocompact`.
-- **Thinking tokens** — capped at 10K by default.
+- **Auto-compact window**: Claude Code compacts at the window it tunes for the model; check or change it with `/autocompact`.
+- **Thinking**: `effort` controls reasoning cost; no thinking-token cap is set by default.
 
 Set a per-session budget with `/hermit-settings budget`. A typical interactive session costs $1-5. Always-on agents are significantly cheaper than interactive use: quiet heartbeat polls never reach the model, so the interval itself costs nothing when there is nothing to do.
 

@@ -5,7 +5,7 @@
 ### Changed
 
 - New agents no longer set `MAX_THINKING_TOKENS`, which current models ignore; `effort` controls reasoning cost
-- New agents no longer set `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, which replaced Claude Code's per-model auto-compact window with the full 1M window; run `/autocompact` to change the window
+- New agents no longer set `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, which on 1M-context models replaced Claude Code's per-model auto-compact window with the full 1M window; run `/autocompact` to change the window
 - `/hermitd:hermit-settings` loads the steps for channels, routines, heartbeat, voice and its other multi-step settings only when that setting is asked for
 - `settings-edit describe <argument>` prints one setting's choices and current value
 
