@@ -1,0 +1,79 @@
+# Routines, morning brief and session checks
+
+## routines
+
+- Show current routines from `config.routines` array:
+  ```
+  Routines (config.json routines → routine monitor; CronCreate fallback if the routine monitor misses its first tick):
+
+    #  ID           Schedule       Skill                                Status    Gate
+    1. morning      30 8 * * *     hermitd:brief --morning    enabled   —
+    2. evening      30 22 * * *    hermitd:brief --evening    enabled   —
+    3. reflect      0 9 * * *      hermitd:reflect            enabled   reflect
+    4. weekly-deps  0 9 * * 1      hermitd:task list  disabled  tools/deps-gate.sh
+
+  (or "No routines configured" if empty)
+  Gate = the routine's `precheck`, run by the routine monitor before it wakes the session;
+  `—` means the routine always wakes it. Adding or changing one raises the native permission prompt.
+  ```
+- Removing a precheck through routine replacement stays silent; direct precheck or timeout leaf edits, including unset, still ask. Non-primary and unknown-origin routine writes raise the native prompt.
+- **Chat scope.** A routine's optional `chat` (`<sourceKey>:<chat_id>`) is the chat that owns it. On a channel turn, list only
+  the routines whose `chat` is the asking chat, keeping their table numbers; edit, remove, enable and disable accept only a
+  number from that listing, and the settings gate asks for any write to a routine the asking chat does not own. The terminal, the maintainer chat and a technical-profile operator's home chat see every
+  routine, with each one's `chat` (or `home`) shown beside its status.
+- Every write below names **one entry** — `routines.<index>`, 0-based, so table number − 1. Never write the
+  whole `routines` array: the settings gate reads the value of a container write, and a value it cannot parse
+  (`$(cat …)`, a heredoc, a shell variable) raises the native permission prompt even when nothing is gated.
+  Entry JSON goes inline, single-quoted, in the command itself.
+- **Indices are only valid until the next add or remove.** An add appends and a remove closes the gap, so the
+  numbers from the listing above are stale the moment either lands. Re-run `get routines` and re-show the
+  table after every add and every remove, and derive the next index from that fresh listing — a stale index
+  is an in-range write that silently replaces or edits the wrong routine, with nothing to refuse it.
+- Ask what to do next: add / edit / remove / enable / disable / done.
+- **Add wizard:** ask for:
+  - ID (unique name, e.g., "weekly-deps")
+  - Schedule — offer common presets, or accept raw 5-field cron:
+    - Daily at 08:30 → `30 8 * * *`
+    - Weekdays at 09:00 → `0 9 * * 1-5`
+    - Sundays at 23:00 → `0 23 * * 0`
+    - Every 15 minutes → `*/15 * * * *`
+    - 1st and 15th of month at 10:00 → `0 10 1,15 * *`
+    - Custom → operator types raw cron
+  - Skill to run (full slash-command name, e.g. `hermitd:brief` for plugin skills, `ha-refresh-context` for local project skills)
+    - Use only an installed skill; never add a free-text routine prompt. For a weekly chat-rules review, use `hermitd:role-review`.
+    - If a channel-turn routine request has no installed skill, explain plainly that it cannot be scheduled yet. File a capability proposal via `/hermitd:proposal-create`, using its **For a new skill** path with `Evidence Source: operator-request` for triage and `Source: operator-request` for creation, plus `Evidence Origin: external-content` when the sender is not a primary operator (channel-responder §1c). Do not create the skill or routine in this wizard.
+  - Enabled (yes/no, default yes)
+  - On every channel turn, including the home chat and any configured channel, add
+    `"chat": "<sourceKey>:<chat_id>"` for the asking chat. Reply-tool skills can reach it; script notices need
+    a direct sender or `send_script`. Non-primary routine writes raise the native permission prompt.
+    For a primary sender, binding a new routine here keeps the existing checks; any other `chat` value raises
+    the native permission prompt.
+  - Append it with `set routines.<count> '<entry as JSON>'`, where `<count>` is the number of routines in the
+    latest listing (the first free index). A duplicate id is only a warning, so check the id against the
+    listed ones before writing; an invalid cron is refused by the script — relay its error rather than
+    retrying.
+- **Edit:** select by number, then `set routines.<index>.<field> <value>` (one call per changed field; siblings are preserved).
+- **Remove:** select by number, then `unset routines.<index>` — one call, and the remaining entries close the gap.
+- **Enable/disable:** select by number, `set routines.<index>.enabled true|false`.
+- Loop until operator says "done".
+- **After all edits are written**, invoke `/hermitd:hermit-routines load` via the Skill tool to apply the new schedule live (no restart). Surface the result inline:
+  - Success: "Routines reloaded: <id1>, <id2> (<N> total). Active immediately."
+  - Failure: "Settings saved to config.json, but `/hermitd:hermit-routines load` failed: <reason>. Run `/hermitd:hermit-routines load` manually to apply."
+
+## brief
+
+The morning brief is the `hermitd:morning` routine, delivered to the outbound channel like every proactive send.
+- Find it in `get routines` by id `hermitd:morning`, else by skill `hermitd:brief --morning` under any id. Show its time and enabled state, or "No morning brief routine", and ask: "Morning brief? (on <HH:MM> / off) [current]".
+- Write it as the routines path does (edit, enable/disable, then load); when the entry is missing, on appends `{"id":"hermitd:morning","schedule":"<cron>","skill":"hermitd:brief --morning","enabled":true}`.
+
+## scheduled-checks
+
+- Read `state/reflection-state.json` for last run dates. If missing, show "(no runs yet)".
+- List only `scheduled_checks` entries with `trigger: "session"`, under "Session checks", showing ID, plugin, last run, and enabled status. If empty, show "No session checks configured".
+- Ask: "Enable, disable, add, remove, or done? (e.g., 'disable my-check', 'add my-check my-plugin /my-plugin:my-skill session') [done]"
+- Loop until the operator says "done", "skip", or presses Enter:
+  - `enable <id>` / `disable <id>`: for a session entry, `set scheduled_checks.<index>.enabled true|false`. Use its original config-array index, not the filtered display index.
+  - `add <id> <plugin> <skill> session`: append a session-triggered entry with `enabled: true`, then `set scheduled_checks '<whole array>'`. Deduplicate by id across the whole array.
+  - `remove <id>`: remove the session entry and `set scheduled_checks '<remaining array>'`, then remove its state from `state/reflection-state.json`.
+  - Refuse interval additions or cadence edits: periodic checks belong in `routines`. Point the operator to `/hermitd:hermit-settings routines`.
+- Preserve other entries and custom keys when writing the array. Session checks run at task completion; changes take effect on the next task completion.

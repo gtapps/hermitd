@@ -5,6 +5,8 @@
 ### Changed
 
 - New agents no longer set `MAX_THINKING_TOKENS`, which current models ignore; `effort` controls reasoning cost
+- `/hermitd:hermit-settings` loads the steps for channels, routines, heartbeat, voice and its other multi-step settings only when that setting is asked for
+- `settings-edit describe <argument>` prints one setting's choices and current value
 
 ### Fixed
 

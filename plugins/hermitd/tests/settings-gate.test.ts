@@ -142,6 +142,13 @@ describe('settings-gate ask list', () => {
     } }), dir));
   });
 
+  test('describe reads a protected setting without asking', async () => {
+    const dir = fixture();
+    for (const rest of ['describe permissions', 'describe permissions 2>&1', 'describe name | cat']) {
+      expectSilent(await runGate(payload({ dir, tool: 'Bash', input: { command: cmd(rest) } }), dir));
+    }
+  });
+
   test('apply-known permissions asks', async () => {
     const dir = fixture();
     const r = await runGate(
