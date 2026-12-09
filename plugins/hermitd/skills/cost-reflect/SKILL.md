@@ -47,7 +47,7 @@ maintainer-tier by definition, so send it as the `maintainer` leg only (no `clie
 ```
 bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-send.ts .hermit --notice
 ```
-with `{"maintainer": "<report>"}` on stdin. On a technical install with no maintainer chat configured, `sendOperatorNotice`'s default `fallback: "client"` puts it in the primary chat. On a `non-technical` install with no maintainer chat, the report goes to `state/watchdog-events.jsonl` and no chat sees it (fail-closed on spend disclosure). If nothing was delivered, follow § Operator Notification's fallback (push if enabled, log to Findings).
+with `{"maintainer": "<report>"}` on stdin. On a technical install with no maintainer chat configured, `sendOperatorNotice`'s default `fallback: "client"` puts it in the primary chat. On a `non-technical` install with no maintainer chat, the report goes to `state/watchdog-events.jsonl` and no chat sees it (fail-closed on spend disclosure). If nothing was delivered, follow § Operator Notification's fallback (push if enabled).
 
 To set a preferred channel, add `"primary": "<channel-name>"` inside `channels` in `config.json`.
 

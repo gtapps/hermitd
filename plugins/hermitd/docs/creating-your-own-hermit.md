@@ -329,7 +329,7 @@ Run `/hermitd:hermit-routines load` to activate it. See [Routine Authoring](rout
 - Keep analysis idempotent and bounded; read only the state the check needs.
 - Return actionable or contextual findings, or a quiet result. Findings become one candidate with `Evidence Source: scheduled-check/<id>` and `Sessions: none`. Judge and triage gates skip cross-session recurrence but enforce meaningful consequence and operator actionability. A failed gate stops candidate processing.
 - Let the routine own scheduling. Skill arguments after `--check` are passed verbatim, and quiet results produce no cadence-change proposal.
-- Report missing prerequisites or failures clearly. The Progress Log records the outcome; a future invocation follows the routine schedule.
+- Report missing prerequisites or failures clearly. Reflect records the outcome as a note on the open task record, when one is open; a future invocation follows the routine schedule.
 
 Use `scheduled_checks` only for `trigger: "session"` skills that run at task completion, managed through `/hermit-settings scheduled-checks`.
 
