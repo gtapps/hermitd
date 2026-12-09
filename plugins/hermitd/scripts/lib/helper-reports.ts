@@ -18,6 +18,7 @@ type ReportKind = 'result' | 'needs-input' | 'note';
 export type ReportDelivery = 'sent' | 'partial' | 'failed' | 'relay' | 'no_channel';
 
 export const REPORT_ID = /^[a-z0-9]{10}$/;
+const MAINTAINER_LINE_MAX = 300;
 const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_WRONLY, O_CREAT, O_EXCL } = fs.constants;
 
 const numberedLine = /^\s*\d+[.)]\s+(.*)$/;
@@ -237,6 +238,17 @@ export async function submitHelperReport(dir: string, id: string | undefined, fl
     const delimiter = /^[^\S\r\n]*--- procedure ---[^\S\r\n]*\r?$/m.exec(text);
     const procedure = delimiter ? text.slice(delimiter.index + delimiter[0].length).trim() : '';
     if (delimiter) text = text.slice(0, delimiter.index);
+    // A question only the maintainer can answer (a broken login, service or tool) stays
+    // out of the requester's message; the record waits on the maintainer with this line.
+    let maintainer = '';
+    if (kind === 'needs-input') {
+      const section = /^[^\S\r\n]*--- maintainer ---[^\S\r\n]*\r?$/m.exec(text);
+      if (section) {
+        maintainer = clip(safeForLLM(text.slice(section.index + section[0].length).replace(/\s+/g, ' ').trim()), MAINTAINER_LINE_MAX);
+        if (!maintainer) throw new Error('empty');
+        text = text.slice(0, section.index);
+      }
+    }
     if (!text.trim()) throw new Error('empty');
     if (Array.isArray(flags.file) && flags.file.length) {
       if (kind === 'note') throw new Error('invalid_file');
@@ -250,10 +262,11 @@ export async function submitHelperReport(dir: string, id: string | undefined, fl
     }
 
     let recorded!: Task;
+    const stall: TaskFlags = maintainer ? { next: maintainer, 'waiting-on': 'maintainer' } : { next: 'Requester response' };
     const tag = author === 'worker' ? '[worker]' : `[guest:${author.slice('helper:'.length)}]`;
     const mutation: { verb: string; flags: TaskFlags; input: string } = {
       result: { verb: 'block', flags: { 'result-stdin': true, actor: tag }, input: text },
-      'needs-input': { verb: 'block', flags: { 'status-line': text.trim().split(/\r?\n/, 1)[0], next: 'Requester response', actor: tag }, input: text },
+      'needs-input': { verb: 'block', flags: { 'status-line': text.trim().split(/\r?\n/, 1)[0], ...stall, actor: tag }, input: text },
       note: { verb: 'note', flags: { actor: tag }, input: `${tag} ${text}` },
     }[kind];
     mutateTask(dir, mutation.verb, id, mutation.flags, mutation.input, false, null, {

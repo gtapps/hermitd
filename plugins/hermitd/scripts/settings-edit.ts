@@ -195,6 +195,14 @@ const migrations: Record<string, Migration> = {
       note: 'The shipped thinking-token cap was removed from the agent\'s settings. Current models choose their own thinking depth and `effort` controls reasoning cost. '
         + 'An agent on an older model, such as Haiku 4.5 or Sonnet 4.5 through a cloud provider, can set MAX_THINKING_TOKENS again with /hermitd:hermit-settings env. Applies at the next restart.' };
   }),
+  // Drop only the shipped default; an operator-set value stays.
+  'drop-default-autocompact-pct': noArgs(config => {
+    if (config.env?.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE !== '65') return;
+    delete config.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE;
+    return { removed: 'env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE',
+      note: 'The shipped auto-compact percentage was removed from the agent\'s settings, so the agent compacts at the window Claude Code tunes for its model. '
+        + 'To change that window, run /autocompact, or set CLAUDE_CODE_AUTO_COMPACT_WINDOW with /hermitd:hermit-settings env. Applies at the next restart.' };
+  }),
 };
 
 // Strict read: an existing-but-malformed file must abort, never fall through to {},

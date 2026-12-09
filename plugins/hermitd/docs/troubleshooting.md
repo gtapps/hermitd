@@ -66,7 +66,7 @@ Skills therefore use the braced `${CLAUDE_PLUGIN_ROOT}` form in their command te
 
 ## Costs Unexpectedly High
 
-- Check `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` in `config.json` `env` (default 65). Adjust with `/hermit-settings env`.
+- Check the auto-compact window with `/autocompact`. A `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` in `config.json` `env` replaces the window Claude Code tunes for the model; remove it with `/hermit-settings env`.
 - Check heartbeat interval — 5m with Opus is expensive. Default is 30m; widen to `2h`+ if you want slower pickup of pending proposals and budget alerts.
 - Check if watches are running with short intervals (`/hermitd:watch stop`).
 - Review context-hygiene settings and the task cost breakdown for repeated work.

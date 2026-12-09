@@ -387,13 +387,12 @@ Truthy ambient values win over configured environment values in every carrier.
 
 | Field                             | Value      | Purpose                                            |
 | --------------------------------- | ---------- | -------------------------------------------------- |
-| `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` | `65`       | Auto-compact at 65% context                        |
 | `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES` | `1` | Skips subagent spinner-label requests |
 | `AGENT_HOOK_PROFILE`              | _(unset)_  | Active hook profile. Not seeded — absence means "no preference", which resolves to `strict` on a managed launch and `standard` on an interactive one |
 | `DISCORD_STATE_DIR`               | (derived)  | Explicit channel path or bare-host project default |
 | `TELEGRAM_STATE_DIR`              | (derived)  | Explicit channel path or bare-host project default |
 
-**Compaction ownership.** Context compaction has exactly two tiers: native autocompact (primary, tuned via `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`) and the watchdog's `maybeContextCompact` backstop (fires with an explicit reason code when native compaction hasn't kept up). The standalone clear (`context_hygiene.clear`) discards the context on quiet, age or policy triggers rather than on size. No hook injects model-visible compaction suggestions.
+**Compaction ownership.** Context compaction has exactly two tiers: native autocompact (primary, at the window Claude Code tunes for the model; change it with `/autocompact`) and the watchdog's `maybeContextCompact` backstop (fires with an explicit reason code when native compaction hasn't kept up). The standalone clear (`context_hygiene.clear`) discards the context on quiet, age or policy triggers rather than on size. No hook injects model-visible compaction suggestions.
 
 ### Denied operations
 

@@ -798,6 +798,13 @@ describe('task thread admission', () => {
     expect(result.stdout).toContain(`hermitd-run task note .hermit ${id} --clear-waiting`);
     expect(result.stdout).toContain(`requester explicitly says the work is done: .hermit/bin/hermitd-run task close .hermit ${id} --by confirmed --actor discord:u1 --chat discord:thread --user u1 --reason-stdin`);
     expect(result.stdout).toContain('nothing is owed when this message does not change the task');
+    // A maintainer wait keeps its technical next step out of the requester's thread.
+    expect((await runScript('task.ts', { args: ['block', dir, id, '--waiting-on', 'maintainer', '--status-line', 'Need input', '--next', 'Supplier login 401'], cwd: wd.dir })).exitCode).toBe(0);
+    const maintainerWait = await runScript('user-prompt-pipeline.ts', {
+      stdin: JSON.stringify({ prompt: '<channel source="discord" chat_id="thread" user="u1">any news?</channel>' }), cwd: wd.dir,
+    });
+    expect(maintainerWait.stdout).toContain(`[waiting task ${id}: Need input; next: the maintainer fixes it`);
+    expect(maintainerWait.stdout).not.toContain('401');
 
   });
 

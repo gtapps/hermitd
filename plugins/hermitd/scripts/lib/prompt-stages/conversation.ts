@@ -130,7 +130,8 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
     // record can be waiting with neither a stall nor a result to quote.
     const latestIsStall = latestWaitIsStall(record);
     const reason = latestIsStall
-      ? `${safeForLLM(record.stall_status).slice(0, 160)}; next: ${safeForLLM(record.stall_next).slice(0, 160)}`
+      // A maintainer wait's next step is technical detail meant for the maintainer, not this chat.
+      ? `${safeForLLM(record.stall_status).slice(0, 160)}; next: ${record.waiting_on === 'maintainer' ? 'the maintainer fixes it' : safeForLLM(record.stall_next).slice(0, 160)}`
       : record.result
         ? `awaiting confirmation of result_rev=${record.result_rev}: ${safeForLLM(record.result).slice(0, 160)}`
         : `waiting on ${safeForLLM(record.waiting_on).slice(0, 160)}`;
