@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- The nightly dream no longer adds a dated section, line or summary clause to a topic page each time a routine fires or an old session is re-checked with nothing new; it files only what changed, and folds repeated dated sections already on a page into its current state. The first dream after updating may report its fact check as flagged while it folds long pages; the changes stay, and `/hermitd:dream undo` reverts them
+
 ## [1.4.55] - 2026-12-08
 
 ### Added
