@@ -261,13 +261,22 @@ function facts(text: string): string[] {
   const body = text.replace(/^---[^]*?\n---(?:\n|$)/, '');
   return body.split('\n').map(line => line.trim().replace(/\s+/g, ' ')).filter(line => line && !line.startsWith('MOVED TO '));
 }
+// A provenance swap or a fold of repeated run sections rewrites lines without losing a fact, so
+// the loss check reads lines without headings, list markers, session ids or dates.
+const FACT_NOISE = /^(?:[-*+]|\d+\.) |\(session [^)]*\)|\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}[^\s)]*)?/gi;
+function factKeys(text: string): string[] {
+  return facts(text).filter(line => !line.startsWith('#'))
+    .map(line => line.replace(FACT_NOISE, '').replace(/\s+/g, ' ').trim().toLowerCase()).filter(Boolean);
+}
 function validation(run: string, manifest: Manifest, changes: Change[]): string[] {
   const failures: string[] = [];
   const before = new Map(Object.keys(manifest.files).map(key => [key, fs.readFileSync(path.join(run, 'before', key), 'utf8')]));
   const current = new Map(Object.keys(targetFiles(manifest.memory_dir, manifest.compiled_dir)).map(key => [key, fs.readFileSync(target(manifest, key), 'utf8')]));
-  const oldFacts = new Set([...before.values()].flatMap(facts));
-  const allFacts = new Set([...current.values()].flatMap(facts));
-  const lost = [...oldFacts].filter(line => !allFacts.has(line));
+  const oldFacts = new Set([...before.values()].flatMap(factKeys));
+  const allFacts = new Set([...current.values()].flatMap(factKeys));
+  // A fold keeps a restated line inside the line it folded into; a short line would match by accident.
+  const corpus = [...allFacts].join('\n');
+  const lost = [...oldFacts].filter(line => !allFacts.has(line) && !(line.length >= 20 && corpus.includes(line)));
   if (oldFacts.size && lost.length / oldFacts.size > 0.25) failures.push('fact_loss');
   for (const change of changes) {
     if (path.basename(change.file).startsWith('feedback_role_')) failures.push('role_file');
