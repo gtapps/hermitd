@@ -1,7 +1,7 @@
 import { CONVERSATION_COMMANDS, THREAD_HARNESS_COMMANDS } from './command-names';
 export { CONVERSATION_COMMANDS, THREAD_HARNESS_COMMANDS } from './command-names';
 import { conversationKey } from '../conversation-key';
-import { conversationRecords, agentQuestion, decodeDecision, latestWaitIsStall, readTasks, threadRecords, taskListing, type Task } from '../tasks';
+import { conversationRecords, agentQuestion, decodeDecision, latestWaitIsStall, readTasks, threadRecords, taskListing, waitingText, type Task } from '../tasks';
 import { resolveChatCommand } from '../harness-command';
 import { resolveSlashCommand } from '../channel-slash-address';
 import { channelBotIdentity, isAdminRoute, isAllowedSender, senderRole, isSelfMentioned } from '../channel-auth';
@@ -136,7 +136,7 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
       ? `${safeForLLM(record.stall_status).slice(0, 160)}; next: ${record.waiting_on === 'maintainer' ? 'the maintainer fixes it' : safeForLLM(record.stall_next).slice(0, 160)}`
       : record.result
         ? `awaiting confirmation of result_rev=${record.result_rev}: ${safeForLLM(record.result).slice(0, 160)}`
-        : `waiting on ${safeForLLM(record.waiting_on).slice(0, 160)}`;
+        : safeForLLM(waitingText(record)).slice(0, 160);
     const taskCommand = '.hermit/bin/hermitd-run task';
     const target = `.hermit ${record.id}`;
     // An envelope carrying more than one user_id resolves to a null userId, and an

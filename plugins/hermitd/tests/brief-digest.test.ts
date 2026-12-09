@@ -88,6 +88,9 @@ test('open includes more than twenty resident rows with each state and includes 
       if (i === 25) row.owner = 'helper:research';
       save(f.dir, row);
     }
+    // A worker Claude Code still runs is delegated; one it no longer lists reads as queued work.
+    fs.mkdirSync(path.join(f.dir, 'state'), { recursive: true });
+    fs.writeFileSync(path.join(f.dir, 'state', 'background-subagents.json'), JSON.stringify({ ids: ['abcdef12'] }));
     const digest = await briefDigest(f.dir, 'evening', reference, { agent: true });
     expect(digest.open).toHaveLength(27);
     expect(digest.open.find(row => row.id.endsWith('-0'))?.state).toBe('finishing');
@@ -96,6 +99,10 @@ test('open includes more than twenty resident rows with each state and includes 
     expect(digest.open.find(row => row.id.endsWith('-3'))).toMatchObject({ state: 'unconfirmed', late: true });
     expect(digest.open.find(row => row.id.endsWith('-4'))?.state).toBe('runnable');
     for (const suffix of ['-o', '-p']) expect(digest.open.find(row => row.id.endsWith(suffix))?.state).toBe('delegated');
+    fs.writeFileSync(path.join(f.dir, 'state', 'background-subagents.json'), JSON.stringify({ ids: [] }));
+    const ended = await briefDigest(f.dir, 'evening', reference, { agent: true });
+    expect(ended.open.find(row => row.id.endsWith('-o'))?.state).toBe('runnable');
+    expect(ended.open.find(row => row.id.endsWith('-p'))?.state).toBe('delegated');
   } finally { f.cleanup(); }
 });
 

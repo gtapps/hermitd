@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { capDiscordParts, convertText, formatFor, splitForPlatform } from './channel-format';
 import { pendingDecisions, readDeliveryBudget, recordDecisionAttempts } from './decisions';
-import { pendingDecision, readTaskInventory } from './tasks';
+import { pendingDecision, readTaskInventory, waitsOnAdmin } from './tasks';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
 // channel-send.ts — the first script-owned (non-model) channel send.
@@ -502,11 +502,12 @@ export async function sendOperatorNotice(hermitDir: string, notice: OperatorNoti
   finally { releaseLock(lock); }
 }
 
-// A task's notice goes to the chat the task lives in, the home chat when it has none.
-// That chat is also where a pending requester or chat decision is asked, and home is where
-// an admin decision on a task with no chat is asked, so a landed send is one of its two
-// deliveries and the heartbeat does not repeat the ask. An admin decision on a task with a
-// chat is asked on the admin's route by the heartbeat's refresh, so it spends nothing here.
+// A task's notice goes to whoever the task waits on. A notice with one text for a task the
+// admin or maintainer unblocks goes on the admin route, so a question is never put to a chat
+// that cannot answer it. Any other notice sends its client part to the chat the task lives in
+// (the home chat when it has none) and its maintainer part on the admin route. A landed send
+// that reached a pending decision's decider is one of its two deliveries, so the heartbeat
+// does not repeat the ask.
 async function sendTaskNotice(hermitDir: string, id: string, notice: OperatorNotice): Promise<OperatorNoticeResult> {
   const inventory = readTaskInventory(hermitDir);
   if (!inventory.ok) {
@@ -520,13 +521,21 @@ async function sendTaskNotice(hermitDir: string, id: string, notice: OperatorNot
   }
   const task = inventory.records.find(record => record.id === id);
   if (!task) return { client: { ok: false, error: 'unknown_task' } };
-  const result = await deliverOperatorNotice(hermitDir, notice, task.conversation);
-  if (result.client?.ok && !result.relay) {
-    // Best effort: an uncounted ask only costs one repeat from the heartbeat.
-    try {
-      const decision = pendingDecision(task);
-      if (decision && (decision.authority === 'admin') === !task.conversation) recordDecisionAttempts(hermitDir, [`${task.id}:${decision.generation}`], resolveHermitNowMs(), true);
-    } catch { /* the heartbeat asks again */ }
+  const decision = pendingDecision(task);
+  const adminDecides = decision ? decision.authority === 'admin' : waitsOnAdmin(task);
+  const toAdmin = adminDecides && !!task.conversation && !!notice.client && !notice.maintainer;
+  let result = toAdmin
+    ? await deliverOperatorNotice(hermitDir, { ...notice, client: undefined, relay: false, maintainer: { text: notice.client!, fallback: 'primary' } })
+    : await deliverOperatorNotice(hermitDir, notice, task.conversation);
+  // A home chat with no send path is the caller's to relay to, as for any client leg.
+  if (toAdmin && notice.relay && result.maintainer?.route === 'client' && result.maintainer.error === 'no_send_path') {
+    const home = resolveOutboundChannel(readSettledConfig(hermitDir).channels);
+    if (home) result = { client: { ok: false, error: 'no_send_path' }, relay: { channel: home.id, chat_id: String(home.chat_id) } };
   }
+  const landed = toAdmin
+    ? result.maintainer?.delivered && result.maintainer.route !== 'findings'
+    : result.client?.ok && !result.relay && (decision?.authority === 'admin') === !task.conversation;
+  // Best effort: an uncounted ask only costs one repeat from the heartbeat.
+  if (landed && decision) recordDecisionAttempts(hermitDir, [`${task.id}:${decision.generation}`], resolveHermitNowMs(), true);
   return result;
 }

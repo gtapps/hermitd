@@ -259,7 +259,7 @@ test('needs-input stalls on requester without setting a result; notes carry prov
   const f = taskFixture(); try {
     const { id } = await f.open(['--owner', author]);
     expect(await f.ok('report', args(id, 'needs-input'), 'Which option?\n1. A\n2. B')).toMatchObject({ recorded: true, result_rev: 0 });
-    expect(decodeTask(f.text(id))).toMatchObject({ result: null, waiting_on: 'discord:u1', stall_status: 'Which option?' });
+    expect(decodeTask(f.text(id))).toMatchObject({ result: null, waiting_on: 'requester', stall_status: 'Which option?' });
     await f.ok('report', args(id, 'note'), 'Progress\ncontinued');
     expect(f.text(id)).toContain('[guest:review] Progress continued');
   } finally { f.cleanup(); }
@@ -280,6 +280,55 @@ test('a maintainer section waits on the maintainer and stays out of the requeste
   } finally { f.cleanup(); }
 });
 
+test('a near-miss maintainer delimiter is refused and records nothing, so the technical line never reaches the requester', async () => {
+  const f = taskFixture(); try {
+    const { id } = await f.open(['--owner', author]);
+    for (const line of ['--- Maintainer ---', '---maintainer---', '**--- maintainer ---**', '## Maintainer', '- maintainer:']) {
+      expect(await f.ok('report', args(id, 'needs-input'), `Could not log in.\n${line}\nSupplier login returns 401`))
+        .toEqual({ status: 'refused', reason: 'maintainer_delimiter_malformed', expected: '--- maintainer ---' });
+    }
+    expect(decodeTask(f.text(id))).toMatchObject({ report_id: null, waiting_on: null });
+    // A result may still carry a heading that names the maintainer.
+    expect(await f.ok('report', args(id), 'Done\n## Maintainer\nNo action needed')).toMatchObject({ recorded: true });
+  } finally { f.cleanup(); }
+});
+
+test('a maintainer section after the procedure block is kept out of the procedure', async () => {
+  const f = taskFixture(); try {
+    const { id } = await f.open(['--owner', author]);
+    const text = 'Could not log in.\n--- procedure ---\nRun the import.\n--- maintainer ---\nSupplier login returns 401';
+    expect(await f.ok('report', args(id, 'needs-input'), text)).toMatchObject({ recorded: true });
+    const record = decodeTask(f.text(id));
+    expect(record).toMatchObject({ waiting_on: 'maintainer', stall_next: 'Supplier login returns 401' });
+    const stored = fs.readFileSync(path.join(f.dir, 'helper-reports', record.report_id + '.md'), 'utf8');
+    expect(stored).not.toContain('401');
+    expect(fs.readFileSync(path.join(f.dir, 'helper-reports', record.report_id + '.procedure.md'), 'utf8').trim()).toBe('Run the import.');
+  } finally { f.cleanup(); }
+});
+
+test('the report sends the maintainer line on the admin route itself and the requester part to the task chat', async () => {
+  const f = taskFixture();
+  const posts: { chat: string; content: string }[] = [];
+  const server = Bun.serve({ port: 0, async fetch(req) {
+    if (req.method === 'GET') return Response.json({ type: 0 });
+    const chat = new URL(req.url).pathname.split('/')[2];
+    posts.push({ chat, content: String((await req.json() as { content?: string }).content ?? '') });
+    return Response.json({ id: String(posts.length) });
+  } });
+  try {
+    const state = path.join(f.dir, 'channel');
+    fs.mkdirSync(state);
+    fs.writeFileSync(path.join(state, '.env'), 'DISCORD_BOT_TOKEN=test\n');
+    f.put('config.json', { channels: { discord: { enabled: true, state_dir: state, default_chat_id: 'HOME', maintainer_channel_id: 'MAINT' } } });
+    const { id } = await f.open(['--owner', author, '--conversation', 'discord:TEAM']);
+    const r = await runScript('task.ts', { cwd: path.dirname(f.dir), env: { AGENT_DIR: f.dir, HERMIT_DISCORD_API_URL: server.url.origin },
+      args: ['report', f.dir, ...args(id, 'needs-input')], stdin: 'I could not log in, so nothing was checked.\n--- maintainer ---\nSupplier login returns 401' });
+    expect(JSON.parse(r.stdout)).toMatchObject({ recorded: true, delivery: 'sent', maintainer_delivered: true });
+    expect(posts.find(post => post.chat === 'TEAM')?.content).not.toContain('401');
+    expect(posts.filter(post => post.chat === 'MAINT').map(post => post.content)).toEqual([expect.stringContaining('Supplier login returns 401')]);
+  } finally { server.stop(true); f.cleanup(); }
+});
+
 test('an empty maintainer section is refused, so the requester never hears it was flagged', async () => {
   const f = taskFixture(); try {
     const { id } = await f.open(['--owner', author]);
@@ -288,11 +337,11 @@ test('an empty maintainer section is refused, so the requester never hears it wa
   } finally { f.cleanup(); }
 });
 
-test('a maintainer section on a result is left as written', async () => {
+test('a maintainer section on a result is refused, since a result is the requester\'s message', async () => {
   const f = taskFixture(); try {
     const { id } = await f.open(['--owner', author]);
-    await f.ok('report', args(id), 'Done\n--- maintainer ---\nnote');
-    expect(decodeTask(f.text(id))).toMatchObject({ waiting_on: 'discord:u1', result: 'Done\n--- maintainer ---\nnote' });
+    expect(await f.ok('report', args(id), 'Done\n--- maintainer ---\nnote')).toEqual({ status: 'refused', reason: 'maintainer_needs_input_kind' });
+    expect(decodeTask(f.text(id))).toMatchObject({ waiting_on: null, result: null });
   } finally { f.cleanup(); }
 });
 
@@ -412,7 +461,7 @@ for (const scalarTags of [false, true]) {
           expect(record).toMatchObject({ closed_by: 'confirmed', closed_actor: author });
           expect(settleReportDelivery(f.dir, id, receipt.report, 'sent')).toBe(true);
         } else {
-          if (kind === 'result') expect(record.waiting_on).toBe('discord:u1');
+          if (kind === 'result') expect(record.waiting_on).toBe('requester');
           await f.ok('cancel', [id, '--actor', 'operator', '--reason-stdin'], 'Next case');
         }
       }

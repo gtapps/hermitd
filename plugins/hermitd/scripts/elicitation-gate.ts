@@ -65,7 +65,7 @@ function formContext(dir: string, payload: any, question: Extract<PendingQuestio
     ' --title ' + quote(`MCP input for ${safeForLLM(server)}`) +
     ' --done ' + quote('The MCP tool receives the operator response') +
     ' --requester ' + quote(owner) + (chat ? ' --conversation ' + quote(chat) : '') +
-    ' --waiting-on ' + quote(authority === 'requester' ? owner : 'admin') +
+    ' --waiting-on ' + (authority === 'requester' ? 'requester' : 'admin') +
     ' --dedupe-key ' + quote('elicit:' + key) +
     ' --decision ' + quote(decisionJson);
   const context = [

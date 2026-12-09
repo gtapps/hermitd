@@ -61,7 +61,7 @@ describe('heartbeat task queue', () => {
       expect(JSON.parse(await f.heartbeat('tick')).notifications.queue).toBeUndefined();
       await f.open(['--title', 'Worker task', '--owner', 'worker:a1b2c3d4e5f6a7b8c']);
       const waiting = await f.open(['--title', 'Blocked task']);
-      await f.ok('block', [waiting.id, '--waiting-on', 'operator', '--status-line', 'Need answer', '--next', 'Continue']);
+      await f.ok('block', [waiting.id, '--waiting-on', 'admin', '--status-line', 'Need answer', '--next', 'Continue']);
       expect(JSON.parse(await f.heartbeat('tick')).notifications.queue).toBeUndefined();
     } finally { f.cleanup(); }
   });

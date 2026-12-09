@@ -178,7 +178,7 @@ for (const purpose of ['result', 'input', 'consent']) test(`a ${purpose} block c
 test('block --option records the stall question as an input decision that an answer closes', async () => {
   const f = fixture(); try {
     const { id } = mutateTask(f.dir, 'open', undefined, { requester: 'discord:requester', title: 'Reorder tea', done: 'Ordered', conversation: chat }, '') as { id: string };
-    const stall = ['--waiting-on', 'sam', '--status-line', 'Which size?', '--next', 'Pick a size'];
+    const stall = ['--waiting-on', 'requester', '--status-line', 'Which size?', '--next', 'Pick a size'];
     await f.ok('block', [id, ...stall, '--option', '100 g', '--option', '500 g']);
     expect(JSON.parse(f.read(id).decision!)).toEqual({ purpose: 'input', authority: 'requester', generation: 1, options: ['100 g', '500 g'] });
     expect(f.answer(id, '2', 'member')).toEqual({ status: 'refused', reason: 'not_decider' });
@@ -191,7 +191,7 @@ test('block --option records the stall question as an input decision that an ans
   } finally { f.cleanup(); }
 });
 
-test('a block --option decision belongs to the admin only for an admin wait or an agent-requested record', () => {
+test('a block --option decision takes its decider from the wait type, in any case, and refuses a name', () => {
   const f = fixture(); try {
     const authority = (requester: string, waitingOn: string) => {
       const { id } = mutateTask(f.dir, 'open', undefined, { requester, title: 'Task', done: 'Done', conversation: chat }, '') as { id: string };
@@ -201,16 +201,21 @@ test('a block --option decision belongs to the admin only for an admin wait or a
       expect(digest.authority).toBe(recorded);
       return recorded;
     };
-    expect(authority('discord:requester', 'operator')).toBe('admin');
     expect(authority('discord:requester', 'admin')).toBe('admin');
-    expect(authority('discord:requester', 'maintainer')).toBe('admin');
-    expect(authority('discord:requester', 'Operator')).toBe('admin');
-    expect(authority('agent', 'sam')).toBe('admin');
+    expect(authority('discord:requester', 'Maintainer')).toBe('admin');
+    expect(authority('discord:requester', 'requester')).toBe('requester');
     expect(authority('discord:requester', 'discord:requester')).toBe('requester');
-    expect(authority('discord:requester', 'the operator')).toBe('requester');
+    expect(authority('discord:requester', 'chat')).toBe('chat');
+    // The agent and a terminal requester have no chat identity to ask, so their requester is the admin.
+    expect(authority('agent', 'requester')).toBe('admin');
+    expect(authority('operator', 'requester')).toBe('admin');
+    // A name, in any language, is not a type: it is refused instead of picking a decider.
+    for (const name of ['operator', 'the operator', 'operador', 'sam']) expect(() => authority('discord:requester', name)).toThrow('invalid_waiting_on');
+    // One member or the agent cannot pick between options.
+    for (const wait of ['discord:other', 'agent']) expect(() => authority('discord:requester', wait)).toThrow('invalid_waiting_on');
     // A record with no chat has nowhere to ask its requester, so the admin decides from any chat.
     const { id } = mutateTask(f.dir, 'open', undefined, { requester: 'discord:requester', title: 'Task', done: 'Done' }, '') as { id: string };
-    mutateTask(f.dir, 'block', id, { 'waiting-on': 'sam', 'status-line': 'Which?', next: 'Pick', option: ['a', 'b'] }, '');
+    mutateTask(f.dir, 'block', id, { 'waiting-on': 'requester', 'status-line': 'Which?', next: 'Pick', option: ['a', 'b'] }, '');
     expect(JSON.parse(f.read(id).decision!).authority).toBe('admin');
     expect(f.answer(id, 'a')).toMatchObject({ status: 'match', answer: 'a' });
   } finally { f.cleanup(); }
@@ -219,7 +224,7 @@ test('a block --option decision belongs to the admin only for an admin wait or a
 // An admin decision on a task with a chat is asked on the admin route, so it is answered there too.
 function teamAdminQuestion(f: ReturnType<typeof fixture>) {
   const { id } = mutateTask(f.dir, 'open', undefined, { requester: 'discord:requester', title: 'Reorder tea', done: 'Ordered', conversation: 'discord:team' }, '') as { id: string };
-  mutateTask(f.dir, 'block', id, { 'waiting-on': 'operator', 'status-line': 'Which size?', next: 'Pick a size', option: ['100 g', '500 g'] }, '');
+  mutateTask(f.dir, 'block', id, { 'waiting-on': 'admin', 'status-line': 'Which size?', next: 'Pick a size', option: ['100 g', '500 g'] }, '');
   return id;
 }
 const answerFrom = (f: ReturnType<typeof fixture>, id: string | undefined, chatKey: string, user: string, threadConversation = false, senderParent: string | null = null) =>
@@ -265,7 +270,7 @@ test('an id-less answer from a thread of the home chat does not reach a team-cha
 test('block --option refuses a lone, empty or repeated label and a second decision source', () => {
   const f = fixture(); try {
     const { id } = mutateTask(f.dir, 'open', undefined, { requester: 'discord:requester', title: 'Task', done: 'Done', conversation: chat }, '') as { id: string };
-    const block = (flags: TaskFlags) => () => mutateTask(f.dir, 'block', id, { 'waiting-on': 'sam', 'status-line': 'Which?', next: 'Pick', ...flags }, 'Ready');
+    const block = (flags: TaskFlags) => () => mutateTask(f.dir, 'block', id, { 'waiting-on': 'requester', 'status-line': 'Which?', next: 'Pick', ...flags }, 'Ready');
     for (const option of [['a'], ['a', ' '], ['A', 'a']]) expect(block({ option })).toThrow('invalid_options');
     expect(block({ option: ['a', 'b'], decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1 }) })).toThrow('option_with_decision');
     expect(block({ option: ['a', 'b'], 'result-stdin': true })).toThrow('option_with_decision');
@@ -342,13 +347,13 @@ test('an answered agent question closes without a decider check, and a later que
 test('a plain wait clears without a decider, and a proposal may block on a non-decision wait that never names agent', () => {
   const f = fixture(); try {
     const plain = mutateTask(f.dir, 'open', undefined, { requester: 'agent', title: 'Browser work', done: 'Done' }, '') as { id: string };
-    mutateTask(f.dir, 'block', plain.id, { 'waiting-on': 'browser', 'status-line': 'Waiting for the browser', next: 'Resume' }, '');
+    mutateTask(f.dir, 'block', plain.id, { 'waiting-on': 'agent', 'waiting-label': 'browser', 'status-line': 'Waiting for the browser', next: 'Resume' }, '');
     mutateTask(f.dir, 'note', plain.id, { 'clear-waiting': true }, '');
     expect(f.read(plain.id).waiting_on).toBeNull();
     const { id } = f.openRecord(); f.answer(id);
     expect(() => mutateTask(f.dir, 'block', id, { 'waiting-on': 'agent', 'status-line': 'Paused', next: 'Resume' }, '')).toThrow('invalid_waiting_on');
-    mutateTask(f.dir, 'block', id, { 'waiting-on': 'browser', 'status-line': 'Waiting for the browser', next: 'Resume' }, '');
-    expect(f.read(id)).toMatchObject({ waiting_on: 'browser', decision: null, approved_by: 'admin' });
+    mutateTask(f.dir, 'block', id, { 'waiting-on': 'admin', 'waiting-label': 'browser', 'status-line': 'Waiting for the browser', next: 'Resume' }, '');
+    expect(f.read(id)).toMatchObject({ waiting_on: 'admin', waiting_label: 'browser', decision: null, approved_by: 'admin' });
     mutateTask(f.dir, 'note', id, { 'clear-waiting': true }, '');
     expect(f.read(id).waiting_on).toBeNull();
   } finally { f.cleanup(); }
@@ -368,7 +373,7 @@ test('a pending question refuses a clear-wait until it is answered', async () =>
     const admin = teamAdminQuestion(f);
     expect(() => mutateTask(f.dir, 'note', admin, { 'clear-waiting': true, chat, user: 'member' }, '')).toThrow('not_decider');
     expect(() => mutateTask(f.dir, 'note', admin, { 'clear-waiting': true, chat, user: 'admin' }, '')).toThrow('answer_required');
-    expect(f.read(admin).waiting_on).toBe('operator');
+    expect(f.read(admin).waiting_on).toBe('admin');
   } finally { f.cleanup(); }
 });
 

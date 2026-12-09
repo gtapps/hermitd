@@ -29,19 +29,19 @@ test('release clears only the next waiting task through the task writer', () => 
   browserLease('claim', 'holder', dir);
   for (const task of [a, b]) {
     expect(browserLease('claim', task.id, dir).status).toBe('busy');
-    mutateTask(dir, 'block', task.id, { 'waiting-on': 'holder', 'status-line': 'Browser busy', next: 'Retry claim' }, '');
+    mutateTask(dir, 'block', task.id, { 'waiting-on': 'agent', 'waiting-label': 'holder', 'status-line': 'Browser busy', next: 'Retry claim' }, '');
   }
   browserLease('release', undefined, dir);
   const records = readTasks(dir);
   expect(records.filter(task => task.waiting_on === null)).toHaveLength(1);
-  expect(records.filter(task => task.waiting_on === 'holder')).toHaveLength(1);
+  expect(records.filter(task => task.waiting_label === 'holder')).toHaveLength(1);
   browserLease('claim', a.id, dir);
   browserLease('release', undefined, dir);
   expect(readTasks(dir).every(task => task.waiting_on === null)).toBe(true);
 });
 
 const openTask = (dir: string, title: string) => mutateTask(dir, 'open', undefined, { title, requester: 'discord:u1', done: 'checked' }, '') as { id: string };
-const blockOn = (dir: string, id: string, holder: string) => mutateTask(dir, 'block', id, { 'waiting-on': holder, 'status-line': 'Browser busy', next: 'Retry claim' }, '');
+const blockOn = (dir: string, id: string, holder: string, type = holder === 'admin' ? 'admin' : 'agent') => mutateTask(dir, 'block', id, { 'waiting-on': type, 'waiting-label': holder, 'status-line': 'Browser busy', next: 'Retry claim' }, '');
 
 test('a stale task release leaves the current holder claimed', () => {
   const dir = freshDir();
@@ -72,7 +72,7 @@ test('a task that blocks after the release is woken by the next status', () => {
   browserLease('claim', a.id, dir);
   browserLease('release', 'holder', dir);
   blockOn(dir, a.id, 'holder');
-  expect(readTasks(dir)[0].waiting_on).toBe('holder');
+  expect(readTasks(dir)[0].waiting_label).toBe('holder');
   browserLease('status', undefined, dir);
   expect(readTasks(dir)[0].waiting_on).toBeNull();
 });

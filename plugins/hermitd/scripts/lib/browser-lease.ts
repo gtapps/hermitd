@@ -8,6 +8,7 @@ import { writeFileAtomic } from './md-write';
 import { mutateTask, pendingDecision, readTasks } from './tasks';
 
 export const BROWSER_IDLE_MS = 15 * 60 * 1000;
+// `waiting_on` is the login or holder the queued task was told to wait for, which its record keeps as `waiting_label`.
 interface Waiter { task: string; waiting_on: string }
 export const HUMAN_IDLE_MS = 30 * 60 * 1000;
 /** Holds the lease while the display closes an idle Chrome, so a claim in that window queues. */
@@ -151,7 +152,7 @@ export function browserLease(action: LeaseAction, task?: string, dir = hermitDir
       if (lease.holder === IDLE_CLOSE_HOLDER) return { status: 'closing' };
       // Only a sign-in wait counts: a confirmation wait on the same task must survive, and a stale
       // link falls through to the task holding the browser.
-      const open = readTasks(dir).filter(record => record.status === 'open' && record.waiting_since && options.admins?.includes(record.waiting_on!));
+      const open = readTasks(dir).filter(record => record.status === 'open' && record.waiting_since && record.waiting_on === 'admin' && options.admins?.includes(record.waiting_label!));
       const waiting = open.find(record => record.id === task) ?? open.find(record => record.id === lease.holder);
       // The replaced wait still needs its wake: inherit it, or release it for a different task.
       if (waiting && lease.human?.task && lease.human.task !== waiting.id) clearHuman('released');
@@ -252,7 +253,7 @@ function clearNextWaiter(dir: string, lease: BrowserLease): void {
   // An open task not waiting yet stays queued: it may be between `busy` and its block.
   lease.waiters = lease.waiters.filter(waiter => open.has(waiter.task));
   // A waiter whose record now holds a question stays queued: only its answer ends that wait.
-  const next = lease.waiters.find(waiter => open.get(waiter.task)!.waiting_on === waiter.waiting_on && pendingDecision(open.get(waiter.task)!) === null);
+  const next = lease.waiters.find(waiter => open.get(waiter.task)!.waiting_label === waiter.waiting_on && pendingDecision(open.get(waiter.task)!) === null);
   if (!next) return;
   lease.waiters.splice(lease.waiters.indexOf(next), 1);
   mutateTask(dir, 'note', next.task, { 'clear-waiting': true }, '');

@@ -302,6 +302,12 @@
             "command": "bun",
             "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/subagent-cost.ts"],
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "bun",
+            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/subagent-handback.ts"],
+            "timeout": 10
           }
         ]
       }

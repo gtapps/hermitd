@@ -105,7 +105,7 @@ describe('channel-status-responder', () => {
       const report = await openTask(wd, 'DM report', 'resident', 'telegram:12345');
       await taskCommand(wd, 'block', report, ['--waiting-on', 'telegram:rui', '--status-line', 'Review', '--next', 'Reply']);
       const question = await openTask(wd, 'Loja question', 'resident', 'telegram:loja');
-      await taskCommand(wd, 'block', question, ['--waiting-on', 'operator', '--status-line', 'Answer', '--next', 'Reply']);
+      await taskCommand(wd, 'block', question, ['--waiting-on', 'admin', '--status-line', 'Answer', '--next', 'Reply']);
       seedDecisions(wd, [
         { id: 'MP-watch', status: 'pending', chat: 'telegram:loja' },
       ]);
@@ -511,7 +511,7 @@ describe('channel-status-responder', () => {
       channels: { telegram: { enabled: true, default_chat_id: '12345', state_dir: '.claude.local/channels/telegram' } },
     });
     try {
-      await waitOn(wd, 'Operator wait', 'operator');
+      await waitOn(wd, 'Operator wait', 'admin');
       const sender = await openTask(wd, 'Personal wait');
       await taskCommand(wd, 'block', sender, ['--result-stdin'], 'Ready');
       const r = await runScript('user-prompt-pipeline.ts', {

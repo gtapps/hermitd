@@ -20,6 +20,7 @@ import path from 'node:path';
 import { backgroundTaskList, hermitDir, sessionId } from './lib/cc-compat';
 import { isGuest } from './lib/guest-marker';
 import { runHook } from './lib/hook-input';
+import { workerOwnsTask } from './lib/worker-owner';
 import { localISOStamp } from './lib/time';
 import { clip } from './lib/sanitize';
 
@@ -29,15 +30,19 @@ type Json = any;
 // not a transcript; CC's limit lines are far shorter than this.
 const MESSAGE_MAX_LEN = 300;
 
-function main(payload: Json): void {
+async function main(payload: Json): Promise<void> {
   // Only a genuine StopFailure payload stamps, the same gate precompact-stamp.ts
   // applies: these scripts are reachable through the wildcarded `bun */scripts/*.ts*`
   // grant, and a hand-fed `{"error":"rate_limit"}` would otherwise push the watchdog
   // into notifying the operator about an outage that never happened.
   if (payload.hook_event_name !== 'StopFailure') return;
   // A subagent's StopFailure carries the parent's session_id plus its own agent_id
-  // (probed on CC 2.1.323). It is neither the resident's turn ending nor its failure.
-  if (typeof payload.agent_id === 'string' && payload.agent_id) return;
+  // (probed on CC 2.1.323). It is neither the resident's turn ending nor its failure,
+  // but a task worker that failed left its record without a result: hand it back.
+  if (typeof payload.agent_id === 'string' && payload.agent_id) {
+    if (workerOwnsTask(hermitDir(), payload.agent_id)) (await import('./lib/tasks')).handBackWorkerTasks(hermitDir(), payload.agent_id);
+    return;
+  }
 
   const stateDir = path.join(hermitDir(), 'state');
   if (isGuest(stateDir, sessionId(payload))) return;
