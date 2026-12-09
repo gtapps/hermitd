@@ -173,7 +173,7 @@ Pause enforcement runs next, followed by steps 1–2. Telemetry export (with a 5
 
 Steps 1–2 are **scheduler-owned context-hygiene** — the watchdog script runs them unconditionally, before the `enabled` gate at step 3.
 
-Nothing here types into the resident's pane. Steps 1–2, the pause abort, the wedge nudge's fallback and the monitor re-arm queue a request for the core mod, which runs it with `$.command.run` once the main turn is idle and never answers an open permission prompt or question. Each tick reads the outcomes of its own requests and logs `context-compact-result`, `context-clear-result`, `monitor-rearm-result`, `nudge-result` or `pause-abort-result`. When the core mod has not loaded for the resident session, these requests are skipped (`mod-not-loaded`) and doctor's `harness-mod` check warns; native autocompact still runs.
+Nothing here types into the resident's pane. Steps 1–2, the pause abort, the wedge nudge's fallback and the monitor re-arm queue a request for the core mod, which runs it with `$.command.run` once the main turn is idle and never answers an open permission prompt or question. Each tick reads the outcomes of its own requests and logs `context-compact-result`, `context-clear-result`, `monitor-rearm-result`, `nudge-result` or `pause-abort-result`. When the core mod has not loaded for the resident session, these requests are skipped (`mod-not-loaded`) and doctor's `harness-mod` check warns; native autocompact and idle compaction still run.
 
 1. If standalone clear is enabled, a quiet/age/policy trigger is due, and the safe execution boundary passes, queue `/clear`.
 2. If routine-hygiene compact conditions met (see `context_hygiene.compact` below) → queue `/compact`, exit.
