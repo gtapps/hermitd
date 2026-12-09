@@ -19,7 +19,7 @@ From `<dir>`, the launch folder (`<abs>`, the hermit project root, unless
 `--cwd` names another), that composes:
 
 ```
-claude --bg --name <n> [--worktree <n>] [--permission-mode <p>] [--no-chrome] [--remote-control <n>] [--model <m>] [--effort <e>] [--mcp-config <dir>/.mcp.json] [--strict-mcp-config] --append-system-prompt-file <abs>/.hermit/state/helper-system-prompt.md '<prompt>'
+claude --bg --name <n> [--worktree <n>] [--permission-mode <p>] [--no-chrome] [--remote-control <n>] [--model <m>] [--effort <e>] [--mcp-config <dir>/.mcp.json] [--strict-mcp-config] --settings <abs>/.hermit/state/helper-settings.json --append-system-prompt-file <abs>/.hermit/state/helper-system-prompt.md '<prompt>'
 ```
 
 `--no-chrome` is present on fresh launches when `config.chrome` is false (absent means false). Never add it to `claude --bg --resume`: resume must remain flagless to retain saved options.
@@ -35,6 +35,9 @@ passed `--strict-mcp-config`: both flags when `<dir>/.mcp.json` exists, and
 user-scope MCP servers from the helper. A background session cannot answer
 the project-server approval dialog, and a folder named by `--cwd` brings its
 own `.mcp.json` to that dialog.
+`--settings <abs>/.hermit/state/helper-settings.json` is always present; boot
+writes it to turn the agent's channel plugins off in helpers, so a helper never
+takes operator messages meant for the resident.
 The helper stores its report through `task report` and ends on that report as instructed by [the helper prompt](../../prompts/helper.md). Match the native idle notice to the live watch target before handling its receipt.
 
 Six limits sit on that command:
@@ -81,7 +84,7 @@ Six limits sit on that command:
   when an approval does arrive, and the only record when none does.
 
 Use only the launch options documented here. Never add bypass flags, tool
-preapprovals, or settings overrides to widen the helper's permissions. If launch
+preapprovals, or other settings overrides to widen the helper's permissions. If launch
 or execution is blocked, report the blocker; do not retry through a script,
 alternate invocation, or weaker permission mode. The exceptions are
 [resume.md](resume.md) for an operator follow-up,
@@ -143,9 +146,10 @@ alternate invocation, or weaker permission mode. The exceptions are
    passed `--strict-mcp-config`, include `--mcp-config <dir>/.mcp.json
    --strict-mcp-config` if `<dir>/.mcp.json` exists, and `--strict-mcp-config`
    alone if it does not. Check that
-   `<abs>/.hermit/state/helper-system-prompt.md` exists; boot
-   writes it. If it is missing, refuse with one line: restart with hermitd-start
-   so boot writes the helper system-prompt file. With `--account <name>`, run
+   `<abs>/.hermit/state/helper-system-prompt.md` and
+   `<abs>/.hermit/state/helper-settings.json` exist; boot writes both. If one
+   is missing, refuse with one line: restart with hermitd-start so boot writes
+   the helper launch files. With `--account <name>`, run
    `account-check <name>` (Commands) and stop on `refused`, saying its `reason` in
    plain words: `unknown_account` lists the configured `accounts`, and
    `signed_out` gives the account owner its `sign_in` command, then `then`.

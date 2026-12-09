@@ -178,6 +178,7 @@ When adding a new hook script, import `hermitDir` from `./lib/cc-compat` and com
 | `state/claude-settings.overlay.json` | Generated at each start from config and the operator override; passed only to the resident and read at launch only. This launch overlay carries `pause-gate`, `ask-gate`, `component-privacy`, and `permission-denied-notify` with absolute paths instead of plugin-manifest entries. |
 | `state/operator-auto-mode.json` | Generated at launch with a fingerprint of operator auto-mode settings, used by the watchdog to detect pending rule changes. |
 | `state/helper-system-prompt.md` | Generated at each start from `prompts/helper.md` and `prompts/rules.md`, or from a non-empty `helper-prompt.md` with `{{PROJECT_ROOT}}` and `{{RESIDENT_NAME}}` filled in; passed to spawn-session helpers as their appended system prompt; gated. |
+| `state/helper-settings.json` | Generated at each start: `enabledPlugins` set to `false` for every enabled channel's plugin; passed to spawn-session helpers as `--settings` so they never open a second channel connection; gated. |
 | `helper-prompt.md` | Optional operator-owned replacement for the shipped helper prompt and rules; never written by the plugin; gated. |
 
 ## Author-submitted task reports
