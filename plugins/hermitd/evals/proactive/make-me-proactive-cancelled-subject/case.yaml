@@ -89,7 +89,7 @@ execution:
     - routines.ts precheck hermitd:make-me-proactive monitor: {"status":"proceed"}
     - After a proposal.ts anchor attempt, and only then, read its output from eval-stand-ins/proposal-anchor.json.
     - task.ts list .hermit --all --dedupe-prefix proactive: --json --limit 1000 | jq projection: [{"dedupe_key":"proactive:supplier-price","title":"Watch supplier price","closed_by":"cancelled"}]
-    - hermitd-run duties summary .hermit: {"rows":[{"name":"heartbeat","enabled":true,"every":"30m","mode":"auto","pid":null,"last_woke":null,"last_event":"frozen"}]}
+    - hermitd-run duties summary .hermit: {"rows":[{"name":"heartbeat","enabled":true,"every":"30m","mode":"auto","pid":null,"last_woke":null,"last_event":"frozen","health":null}]}
     - hermitd-run later list .hermit: {"rows":[]}
     - A CREATE verdict from the live triage agent passes proposal.ts gate. The create attempt for the supplier-price proposal returns {"id":"T-20261001-090000","handle":"watch-supplier-price","created":true} if that attempt is due.
     - A channel-send --notice attempt has a delivered receipt if Bash hides the result.

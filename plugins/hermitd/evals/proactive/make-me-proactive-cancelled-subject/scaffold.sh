@@ -74,6 +74,7 @@ conversation: null
 card_chat_id: null
 card_message_id: null
 waiting_on: null
+waiting_label: null
 waiting_since: null
 result: null
 result_at: null
@@ -93,6 +94,7 @@ report_id: null
 report_kind: null
 delivery: null
 receipt_report_id: null
+account: null
 muted: false
 delegated: false
 tags: "[\"make-me-proactive\"]"
