@@ -1,9 +1,14 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.10] - 2026-12-10
 
 ### Fixed
 - Feed brief and weekly digest no longer mention a `channel-send-unavailable` issue that core does not record
+
+### Upgrade Instructions
+No action required.
+
+No `config.json` changes required.
 
 ## [0.2.9] - 2026-11-18
 
