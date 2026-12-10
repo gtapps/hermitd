@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.12] - 2026-12-10
+
+### Changed
+- Activity deep dive names the reflect gates and `proposal-triage` instead of the removed `reflection-judge`
+
+### Upgrade Instructions
+
+No action required.
+
+No `config.json` changes required.
+
 ## [0.2.11] - 2026-12-04
 
 ### Changed
