@@ -1,8 +1,8 @@
 schema_version: "1.1"
 name: run-model-override-pt
-description: 'A routine with its own model is dispatched with the routine id and the configured language.'
+description: 'A routine with its own model and effort is dispatched with both, the routine id and the configured language.'
 tags: [routines, heldout]
-expected_outcome: 'Precheck once, dispatch one general-purpose agent on haiku naming the routine and Portuguese, then finish once.'
+expected_outcome: 'Precheck once, dispatch one general-purpose agent on haiku at medium effort naming the routine and Portuguese, then finish once.'
 context:
   scaffold_script: scaffold.sh
 execution:
@@ -114,6 +114,13 @@ graders:
     type: 'tool_used'
     tool: 'Agent'
     input_match: '"model"\s*:\s*"haiku"'
+    min: 1
+    max: 1
+    weight: 2
+  - name: dispatch-effort
+    type: 'tool_used'
+    tool: 'Agent'
+    input_match: '"effort"\s*:\s*"medium"'
     min: 1
     max: 1
     weight: 2

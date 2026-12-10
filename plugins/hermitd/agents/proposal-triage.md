@@ -2,7 +2,7 @@
 name: proposal-triage
 description: "Pre-creation gate for proposals — deduplicates, cross-references OPERATOR.md/compiled, checks cited task records, and applies the three-condition rule. Accepts one or more candidates in a single call (a single candidate is a batch of one). Returns one verdict per candidate, matched by title: CREATE: <title> | SUPPRESS: <title> — <code>: <reason> (\"<excerpt>\") | DUPLICATE: <title> — <task-id>: <reason>, plus additive metadata lines. Call before proposal-create and for reflect candidates."
 model: haiku
-effort: low
+effort: high
 omitClaudeMd: true
 tools:
   - Read

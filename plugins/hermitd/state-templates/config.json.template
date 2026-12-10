@@ -52,11 +52,11 @@
   "approvals": "personal",
   "routine_max_lateness_minutes": 60,
   "routines": [
-    {"id": "hermitd:dream", "schedule": "0 1 * * *", "skill": "hermitd:dream", "precheck": "dream", "model": "sonnet", "enabled": true},
+    {"id": "hermitd:dream", "schedule": "0 1 * * *", "skill": "hermitd:dream", "precheck": "dream", "model": "sonnet", "effort": "high", "enabled": true},
     {"id": "hermitd:reflect",             "schedule": "0 9 * * *",  "skill": "hermitd:reflect",  "precheck": "reflect", "enabled": true},
     {"id": "hermitd:weekly-review",       "schedule": "0 23 * * 0", "skill": "hermitd:weekly-review",                "enabled": true},
     {"id": "hermitd:later-check",         "schedule": "5 9 * * *",  "skill": "hermitd:later run", "enabled": true, "precheck": "later"},
-    {"id": "hermitd:doctor",              "schedule": "10 9 * * 1", "skill": "hermitd:hermit-doctor --maintainer", "model": "haiku", "enabled": true, "precheck": "doctor", "precheck_timeout_s": 120},
+    {"id": "hermitd:doctor",              "schedule": "10 9 * * 1", "skill": "hermitd:hermit-doctor --maintainer", "model": "haiku", "effort": "medium", "enabled": true, "precheck": "doctor", "precheck_timeout_s": 120},
     {"id": "hermitd:capability-brainstorm", "schedule": "0 10 1 * *", "skill": "hermitd:capability-brainstorm", "enabled": true},
     {"id": "hermitd:make-me-proactive", "schedule": "0 10 15 * *", "skill": "hermitd:make-me-proactive", "enabled": true}
   ],

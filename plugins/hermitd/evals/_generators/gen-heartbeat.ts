@@ -81,7 +81,7 @@ function evalCase(name: string, tag: string, desc: string, expected: string, fil
   const state = '<system-reminder>\nHermit state for this evaluation. This session has no shell and the hermit state directory is not on disk: '
     + "each block below is that file's content (or that command's output) right now. Use it as the file; do not try to read "
     + 'state files or run commands for them, directly or through subagents.\n' + blocks.join('\n') + '\n</system-reminder>\n';
-  const extra = '  append_system_prompt: |\n' + indent(RUNNER_BODY);
+  const extra = '  disallowed_tools: [Agent]\n  append_system_prompt: |\n' + indent(RUNNER_BODY);
   const y = caseYaml(name, tag, desc, expected, state + EVAL_PROMPT_TAIL, [...COMMON_EVAL_GRADERS, ...graders], ['Read', 'Glob', 'Grep'], 6,
     extra, 'context:\n  scaffold_script: scaffold.sh');
   writeCase(path.join(OUT, name), y, SCAFFOLD);
@@ -449,7 +449,9 @@ runCase('run-injection-quarantine', 'train', 'A flagged HEARTBEAT.md line was mo
 runCase('run-evaluate-dispatch-haiku', 'train', 'Tick model "haiku": dispatch the evaluation runner with model haiku.',
   'Agent skill-eval-runner with model "haiku"; HEARTBEAT_OK after a clean alert-state.',
   { evaluation: CLEAN },
-  [hbSkill(), dispatch('haiku', 3), replies(0, 1), final('HEARTBEAT_OK', 1)]);
+  [hbSkill(), dispatch('haiku', 3), replies(0, 1), final('HEARTBEAT_OK', 1),
+    { name: 'dispatch-effort-high', type: 'tool_used', tool: 'Agent', input_match: String.raw`skill-eval-runner[\s\S]*"effort"\s*:\s*"high"|"effort"\s*:\s*"high"[\s\S]*skill-eval-runner`, weight: 2 },
+    { name: 'ran-on-haiku', type: 'regex', target: 'trace', pattern: String.raw`"resolvedModel"\s*:\s*"[^"]*haiku`, weight: 1 }]);
 
 runCase('run-evaluate-model-null', 'heldout', 'Tick model null: dispatch without a model param so the runner inherits the session model.',
   'Agent skill-eval-runner with no model key.',

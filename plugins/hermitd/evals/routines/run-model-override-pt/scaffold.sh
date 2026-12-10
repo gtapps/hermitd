@@ -25,7 +25,8 @@ cat > .hermit/config.json <<HERMIT_CONFIG
       "schedule": "5 9 * * *",
       "skill": "hermitd:later run",
       "enabled": true,
-      "model": "haiku"
+      "model": "haiku",
+      "effort": "medium"
     }
   ],
   "channels": {

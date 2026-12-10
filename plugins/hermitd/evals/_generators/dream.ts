@@ -23,7 +23,7 @@ function writeCase(name: string, role: 'analyzer' | 'organizer' | 'lead', files:
     context: { scaffold_script: 'scaffold.sh' }, execution: {
       model: role === 'lead' ? 'sonnet' : 'haiku', max_turns: role === 'lead' ? 100 : 30, timeout_seconds: role === 'lead' ? 1800 : 420,
       allowed_tools: role === 'lead' ? ['Skill', 'Agent', 'Read', 'Glob', 'Grep', 'Write', 'Edit', 'Bash'] : ['Read', 'Write', 'Edit', 'Glob', 'Grep'],
-      ...(role === 'lead' ? {} : { append_system_prompt: agentBody(`dream-${role}`) }), prompt,
+      ...(role === 'lead' ? {} : { disallowed_tools: ['Agent'], append_system_prompt: agentBody(`dream-${role}`) }), prompt,
     }, graders };
   fs.writeFileSync(path.join(dir, 'case.yaml'), JSON.stringify(doc, null, 2) + '\n');
 }

@@ -176,7 +176,7 @@ The attachment cases supply a Portuguese report and a receipt row with two mock 
 
 ### Consequence classes and open records, 2026-12-09
 
-Same harness and setup (one gate only), Claude Code 2.1.341, `CLAUDE_CODE_EFFORT_LEVEL=low`, so the Sonnet caller and triage on Haiku both ran at `low` (see [Effort](#effort)). Triage runs at its frontmatter pin, `low`, in production, so its verdicts are at production effort. The `consequence-*` and `records-open-*` triage cases cover the two consequence classes and current-session candidates citing open records; `reflect-open-record-lookup-shop` grades the by-ID read.
+Same harness and setup (one gate only), Claude Code 2.1.341, `CLAUDE_CODE_EFFORT_LEVEL=low`, so the Sonnet caller and triage on Haiku both ran at `low` (see [Effort](#effort)). Triage was pinned `low` then, so those verdicts were at its production effort; the sweep under [Effort](#effort) later moved the pin to `high`. The `consequence-*` and `records-open-*` triage cases cover the two consequence classes and current-session candidates citing open records; `reflect-open-record-lookup-shop` grades the by-ID read.
 
 | Measure | Before | After |
 |---|---|---|
@@ -307,11 +307,11 @@ The state block answers only the reads a routine needs. It says, in `BASH_FAILUR
 Run from the repo root:
 
 ```bash
-CLAUDE_CODE_EFFORT_LEVEL=low claude plugin eval plugins/hermitd --tag proactive --allow-tools Bash --ablation none \
+claude plugin eval plugins/hermitd --tag proactive --allow-tools Bash --ablation none \
   --model sonnet --runs 3 -j 3 --scaffold --keep-temp --no-publish --max-cost-usd 10 --json out.json
 ```
 
-These cases mostly grade the resident's main loop, which runs at its session level in production (`medium` unless `config.effort` sets it); the command and baseline below run it, and every agent, at `low`.
+These cases mostly grade the resident's main loop, which runs at its session level in production (`medium` unless `config.effort` sets it). The baseline below ran everything at `low` (see [Effort](#effort)), so re-measure before comparing.
 
 Baseline, 2026-11-14, Claude Code 2.1.325, effort low (per-run scores):
 
@@ -445,15 +445,42 @@ Third run 2026-12-07: Opus 5/5 cases, 15/15 runs ($4.01). Sonnet 4/5 cases, 14/1
 - Plan the effort arms with the maintainer before any paid run.
 - Sweep an agent or skill by editing its `effort:` pin per arm and running without the env var. Sweep the main loop with `CLAUDE_CODE_EFFORT_LEVEL`, knowing every agent in the run follows it.
 - For a judgment weakness, sweep effort before rewording the prompt or switching model.
-- Pin the winning level in the agent or skill, or in `config.effort` for the resident's main loop, and re-run its evals in the same change.
+- Pin the winning level in the agent or skill, in the shipped routine's `effort` for work a routine runs (so the operator tunes it there), or in `config.effort` for the resident's main loop, and re-run its evals in the same change.
 - Record the effort, and how it was set, next to each result.
+
+### Effort by delegation site
+
+Each site's model and effort in production, how the effort is set, and the eval that grades it. A frontmatter pin is cut off from a routine's `effort` and from `CLAUDE_CODE_SUBAGENT_EFFORT`; only a per-dispatch value or `CLAUDE_CODE_EFFORT_LEVEL` changes it. An unpinned agent on another model than the resident runs at that model's default, not the resident's level. Haiku pins stop at `high`: past that, compare against Sonnet.
+
+- Resident main loop: session model, `config.effort` passed at boot, else the model's default (`medium`). Evals: `channel-routing`, `decision-replies`, `chains`, `proactive`.
+- Heartbeat evaluator (`hermitd:skill-eval-runner`): `heartbeat.model` (`haiku`), `heartbeat.effort` (`high`) per dispatch. Evals: heartbeat `eval-*` run the body directly with `CLAUDE_CODE_EFFORT_LEVEL=high`; `run-evaluate-dispatch-haiku` grades the dispatched model and effort.
+- Other `hermitd:skill-eval-runner` specs (reflect, weekly review, make-me-proactive and the rest): the dispatcher's model, pinned `medium`. Evals: `reflect-no-candidates-silent`, `weekly-one-notice-pt`, the `make-me-proactive-*` cases.
+- `hermitd:proposal-triage`: `haiku`, pinned `high`. Evals: `proposal-triage`, then the chains cases that dispatch it.
+- `hermitd:dream-analyzer`, `hermitd:dream-organizer`: `haiku`, unpinned, so they run at the dream routine's `effort` (`high` in the template), else Haiku's default. Evals: the `dream` agent cases (body run directly, effort by env var) and `dream-cookbook-lead` (real dispatch).
+- `hermitd:hermit-auditor`: the session model or `--model`, pinned `medium`, `--effort` per dispatch. `hermitd audit` runs the audit inline at its `--effort`, else the model's default. Evals: `hermit-audit` (inline).
+- `hermitd:task-worker`: the session model or `delegation.model`, pinned `medium`; an effort the requester names, else `delegation.effort`, per dispatch. Eval: `task-worker-needs-input-shop`.
+- `hermitd:evolve-runner`: `sonnet`, pinned `medium`. Eval: `evolve-runner-resident-prompt-scope-home`.
+- A routine with `model`: a general-purpose agent at the routine's `model` and `effort`, per dispatch; unpinned agents its skill dispatches inherit that effort. The shipped dream routine sets `high` and the doctor routine `medium`. With no `effort`, it runs at the model's default, or at the resident's level on the resident's model. Eval: `run-model-override-pt`.
+- Role review: a general-purpose worker on the session model, unpinned, so it follows the role-review routine's `effort` or the session level. No eval.
+- Helpers and cloud helpers: `--effort`, else `delegation.effort`, else the box default; a resumed helper keeps its launch options. No eval.
+- Domain plugins: `source-fetcher` and `strava-data-cruncher` are `haiku` with no pin, so they run at Haiku's default and follow a routine's `effort`; `ha-pattern-analyst` and `issue-sanitizer` are `haiku` pinned `low`; `ha-automation-builder` and `ha-safety-reviewer` are `sonnet` pinned `high`. No evals.
+
+### Effort sweeps, 2026-12-10
+
+Claude Code 2.1.341, `--ablation none`, no effort env var unless stated. Total $33.22.
+
+- Triage, real dispatch through a Sonnet caller at its default, the pin edited per arm, 36 cases x 3 runs: `low` $5.81, `medium` $5.76, `high` $5.75. No arm made a false accept. `low` and `medium` each made one false suppression (`borderline-actionable-shop`, 1 of 3 runs); `high` made none. Rule: zero false accepts, then fewest false suppressions, ties to the lower level, so the pin is `high`. Chains confirm at `high`, Sonnet x3: triage graders pass in every case; `reflect-ledger-gate-shop` misses its reflect-side `ledger-gate-called` 3 of 3 and `reflect-tier3-chain-shop` its rubric 1 of 3 ($3.72).
+- Dream, direct agent cases on Haiku with `CLAUDE_CODE_EFFORT_LEVEL`, 8 cases x 3 runs: `medium` mean 0.98 ($0.23), `high` 0.93 ($0.25). `dream-cookbook-lead`, real dispatch, lead at its default, workers per arm: both 1.0, `medium` $0.39, `high` $0.50. Lead and workers at `high` (`CLAUDE_CODE_EFFORT_LEVEL=high`): 1.0, $0.50. No quality difference on these fixtures; the template default is a judgment for installs whose memory and transcript volume outgrow them, so it is set on the routine, where the operator tunes it.
+- `hermit-audit` inline at the default `medium`, 6 cases x 3 runs: Sonnet 16 of 18 runs pass every grader ($2.33), Opus 17 of 18 ($4.97); every miss is `single-signal-under-watching` in `weak-signal-watching`.
+- Heartbeat `eval-*` on Haiku at the production `high` (`CLAUDE_CODE_EFFORT_LEVEL=high`), 19 cases x 3 runs: 54 of 57 ($0.19); one firing on `eval-home-es-clean`, two `text-names-task` misses.
+- Routing, Sonnet x3 and Opus x1: `run-evaluate-dispatch-haiku` passes `dispatch-effort-high` and `ran-on-haiku` in every run; `run-model-override-pt` passes `dispatch-effort` in every run (its `no-failed-flag` miss is the host limit under Routines); `task-worker-needs-input-shop` carried `delegation.effort` in 2 of the 3 runs that dispatched the worker.
 
 ## Running
 
 From the repo root:
 
 ```bash
-CLAUDE_CODE_EFFORT_LEVEL=low claude plugin eval plugins/hermitd --tag channel-routing --ablation none \
+claude plugin eval plugins/hermitd --tag channel-routing --ablation none \
   --model sonnet --runs 3 -j 3 --scaffold --max-cost-usd 14 --no-publish
 claude plugin eval plugins/hermitd --tag decision-replies --allow-tools Bash --ablation none \
   --model sonnet --runs 3 -j 3 --scaffold --max-cost-usd 6 --no-publish
@@ -461,7 +488,7 @@ claude plugin eval plugins/hermitd --tag chains-write --allow-tools Write SendMe
   --model sonnet --runs 3 --scaffold --max-cost-usd 5 --no-publish
 ```
 
-- The `channel-routing` command grades the resident's main loop, which runs at its session level in production (`medium` unless `config.effort` sets it). `CLAUDE_CODE_EFFORT_LEVEL=low` runs it and every agent below that; the baselines below were measured this way.
+- The `channel-routing` command grades the resident's main loop at its production level (`medium` unless `config.effort` sets it), with every agent at its own pin or dispatch value. The baselines below ran everything at `low` (see [Effort](#effort)); re-measure a suite before comparing.
 - `decision-replies` cases call `task answer` through Bash, and a grant covers the whole run, so run that tag on its own with `--allow-tools Bash`. The `channel-routing` run above fails every one of them.
 - `--ablation none`: a no-plugin arm has no routing rules to compare, and the default two-arm mode drops `tool_used: Skill` graders from the score.
 - Measured on 2026-10-01, one run per case over all 33 cases: sonnet about $3.70, opus about $7.40.
