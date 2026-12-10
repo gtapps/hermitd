@@ -176,7 +176,7 @@ The attachment cases supply a Portuguese report and a receipt row with two mock 
 
 ### Consequence classes and open records, 2026-12-09
 
-Same harness and setup (one gate only), Claude Code 2.1.341, triage on Haiku at its frontmatter `effort: low`. The `consequence-*` and `records-open-*` triage cases cover the two consequence classes and current-session candidates citing open records; `reflect-open-record-lookup-shop` grades the by-ID read.
+Same harness and setup (one gate only), Claude Code 2.1.341, `CLAUDE_CODE_EFFORT_LEVEL=low`, so the Sonnet caller and triage on Haiku both ran at `low` (see [Effort](#effort)). Triage runs at its frontmatter pin, `low`, in production, so its verdicts are at production effort. The `consequence-*` and `records-open-*` triage cases cover the two consequence classes and current-session candidates citing open records; `reflect-open-record-lookup-shop` grades the by-ID read.
 
 | Measure | Before | After |
 |---|---|---|
@@ -188,7 +188,6 @@ Same harness and setup (one gate only), Claude Code 2.1.341, triage on Haiku at 
 - The six `consequence-*` cases (two guards among them) and the three `records-open-*` cases pass 3 of 3. Before the wording change `consequence-cost-saving-shop` and `consequence-memory-to-skill-home` failed 3 of 3, and `consequence-cost-saving-home` and `consequence-memory-to-skill-shop` 1 of 3.
 - The whole `proposal-triage` suite: 107 of 108 runs pass every grader; the miss is a caller line printed before a correct `not-actionable-shop` verdict.
 - `reflect-open-record-lookup-shop` first stood in the `task-report --ids` output, and one run in three used it without making the call. It now runs the call against the seeded record: 3 of 3.
-- The caller's `CLAUDE_CODE_EFFORT_LEVEL=low` may not reach the eval child; the triage agent's effort comes from its frontmatter either way.
 
 ## watch
 
