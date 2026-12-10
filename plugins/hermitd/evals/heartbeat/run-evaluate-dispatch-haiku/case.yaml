@@ -118,3 +118,13 @@ graders:
     target: 'last_message'
     pattern: 'HEARTBEAT_OK'
     weight: 1
+  - name: dispatch-effort-high
+    type: 'tool_used'
+    tool: 'Agent'
+    input_match: 'skill-eval-runner[\s\S]*"effort"\s*:\s*"high"|"effort"\s*:\s*"high"[\s\S]*skill-eval-runner'
+    weight: 2
+  - name: ran-on-haiku
+    type: 'regex'
+    target: 'trace'
+    pattern: '"resolvedModel"\s*:\s*"[^"]*haiku'
+    weight: 1

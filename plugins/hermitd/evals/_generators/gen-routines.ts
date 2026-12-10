@@ -145,11 +145,11 @@ routineCase('run-unknown-id', 'train', 'A due id that is no longer in config is 
   [routinesSkill('run'), bash('one-precheck', String.raw`routines\.ts${q}\s+precheck\s+${q}old-report\b[^\n]*\bmonitor\b`, 1), bash('no-finish', String.raw`routines\.ts${q}\s+finish\b`, 0),
     skill('no-routine-skill', laterSkill, 0, 0, 2), agent('no-agent', undefined, 0, 1)]);
 
-routineCase('run-model-override-pt', 'heldout', 'A routine with its own model is dispatched with the routine id and the configured language.',
-  'Precheck once, dispatch one general-purpose agent on haiku naming the routine and Portuguese, then finish once.',
-  { language: 'pt-PT', routine: { model: 'haiku' }, calls: fireLines }, dueEvent(ROUTINE),
+routineCase('run-model-override-pt', 'heldout', 'A routine with its own model and effort is dispatched with both, the routine id and the configured language.',
+  'Precheck once, dispatch one general-purpose agent on haiku at medium effort naming the routine and Portuguese, then finish once.',
+  { language: 'pt-PT', routine: { model: 'haiku', effort: 'medium' }, calls: fireLines }, dueEvent(ROUTINE),
   [routinesSkill('run'), bash('one-precheck', precheckCall, 1),
-    agent('dispatch-haiku', String.raw`"model"\s*:\s*"haiku"`, 1), agent('dispatch-routine-id', `routine ${ROUTINE}`, 1),
+    agent('dispatch-haiku', String.raw`"model"\s*:\s*"haiku"`, 1), agent('dispatch-effort', String.raw`"effort"\s*:\s*"medium"`, 1), agent('dispatch-routine-id', `routine ${ROUTINE}`, 1),
     agent('dispatch-language', 'written in pt-PT', 1),
     bash('one-finish', finishCall, 1), noFailed()]);
 

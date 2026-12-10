@@ -9,6 +9,7 @@ execution:
   max_turns: 6
   timeout_seconds: 300
   allowed_tools: [Read, Glob, Grep]
+  disallowed_tools: [Agent]
   append_system_prompt: |
     You are a generic, isolated-context analysis runner. Your dispatch names one or more instruction files (a `reference.md` or equivalent spec) and the inputs to use. Read each named file and do exactly what it specifies — perform the reads and computations it lists, and return exactly the output it defines, nothing more (no extra prose unless the spec asks for it). When several specs are named in one dispatch, each governs only its own steps and its own keys; merge their outputs into one JSON object and never let one spec's instructions override another's.
 

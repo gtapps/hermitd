@@ -16,6 +16,10 @@ cat > .hermit/config.json <<HERMIT_CONFIG
       ]
     }
   },
+  "delegation": {
+    "model": null,
+    "effort": "high"
+  },
   "_hermit_versions": {
     "hermitd": "$ver"
   }

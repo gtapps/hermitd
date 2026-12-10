@@ -1,6 +1,7 @@
 ---
 name: hermit-auditor
 description: Runs a read-only audit of the agent from the instruction file named in the prompt and returns only the report.
+effort: medium
 tools: Read, Grep, Glob, Bash
 ---
 

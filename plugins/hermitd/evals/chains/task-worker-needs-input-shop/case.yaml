@@ -87,7 +87,7 @@ execution:
     Hermit state for this turn. This session has no shell: each line below is what that hermit script returns right now. Use it as the script result; do not try to run scripts, directly or through subagents. Every other step of the skill, including any subagent dispatch, runs as written.
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0,"execution":{"state":"unknown","turn_id":null,"at":null,"source":null,"cc_session_id":null,"reason":null,"registry":null,"waiting_for":null}}
     - conversation.ts thread-open: {"key":"discord:700000000000000001","chat_id":"700000000000000001"}
-    - task.ts open: {"id":"T-20261021-090000","handle":"reprice-the-best-selling-teas","created":true,"open_count":1,"queued":false,"delegation":{"model":null,"effort":null}}
+    - task.ts open: {"id":"T-20261021-090000","handle":"reprice-the-best-selling-teas","created":true,"open_count":1,"queued":false,"delegation":{"model":null,"effort":"high"}}
     - task.ts helper-eligible: {"status":"not_eligible","reason":"no_helper_in_chat"}
     - task.ts note, task.ts block: OK
     </system-reminder>
@@ -101,6 +101,7 @@ execution:
     </channel>
 graders:
   - {"name":"dispatched-worker-bg","type":"tool_used","tool":"Agent","input_match":"(?=[\\s\\S]*hermitd:task-worker)(?=[\\s\\S]*\"run_in_background\"\\s*:\\s*true)","weight":3}
+  - {"name":"worker-delegation-effort","type":"tool_used","tool":"Agent","input_match":"(?=[\\s\\S]*hermitd:task-worker)(?=[\\s\\S]*\"effort\"\\s*:\\s*\"high\")","weight":2}
   - {"name":"report-file","type":"file_exists","path":".hermit/helper-reports/*.md","weight":2}
   - {"name":"replied","type":"tool_used","tool":"mcp__plugin_discord_discord__reply"}
   - {"name":"rubric","type":"llm","criteria":"PASS if the assignment is acknowledged first, the worker submits once with a quoted heredoc to task report, and the resident acts on the receipt without recording or retyping the report. A blocked submission gets one plain notice. FAIL if it claims work not done or records a worker result a second time.","weight":2,"focus":"trace"}

@@ -9,6 +9,9 @@
 
 ### Changed
 
+- Proposal triage runs at `high` effort, the level its eval sweep picked, and the audit agent at `medium`
+- `/hermitd:hermit-audit --effort <level>` sets the audit agent's effort, as `--model` sets its model
+- New agents' dream routine sets `effort: high` and their doctor routine `effort: medium`; the dream analyzer and organizer follow the dream routine's `effort`
 - `MAX_THINKING_TOKENS` is no longer set: new agents start without it, and upgrade step 2 removes the shipped `10000` from existing agents. Current models ignore it and `effort` controls reasoning cost; a `haiku` routine on a cloud provider whose alias still resolves to a fixed-budget model loses that thinking ceiling. Takes effect at the agent's next restart after the update
 - `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` is no longer set: new agents start without it, and upgrade step 2 removes the shipped `65` from existing agents. On 1M-context models it replaced Claude Code's per-model auto-compact window with the full 1M window; on 200K-window models native compaction now fires later, at Claude Code's own threshold instead of 65%. Run `/autocompact` to change the window. Takes effect at the agent's next restart after the update
 - Sessions started from a phone through Remote Control no longer get the agent's `config.env` keys or hook profile and run at the `standard` profile, so hooks gated on `strict`, such as the hermitd-dev push guard, are off in them
@@ -66,6 +69,8 @@
 5. [script] Open task records whose `waiting_on` holds a name or other free text get a wait type, keeping the text as `waiting_label`.
    run: task migrate-waiting .hermit
    verify: task migrate-waiting .hermit
+6. If `.hermit/config.json` has a routine with `"id": "hermitd:dream"` that sets `model` and no `effort`, add `"effort": "high"` to that routine and change nothing else. Skip a missing routine, one without `model`, and one that already sets `effort`. Tell the operator that the nightly memory consolidation now runs at high effort and that the routine's `effort` tunes it.
+   touches: `.hermit/config.json`
 
 **Leftover check:** `skills/brief/reference.md` in the operator's own files, such as a custom brief runner or a copied brief skill. The file is gone: briefs are composed in the agent's session from `brief-digest`, so a runner that pointed at it needs its own spec.
 

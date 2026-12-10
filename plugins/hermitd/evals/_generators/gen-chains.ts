@@ -224,7 +224,8 @@ function channelPrompt(run: Run, message: string, state: string[]): string {
 }
 
 const WORKER_THREAD = '700000000000000001';
-const WORKER_PROMPT = withInstall({ '.hermit/config.json': configJson(RESIDENT_CONFIG) }, ({ run }) =>
+const WORKER_CONFIG = { ...RESIDENT_CONFIG, delegation: { model: null, effort: 'high' } };
+const WORKER_PROMPT = withInstall({ '.hermit/config.json': configJson(WORKER_CONFIG) }, ({ run }) =>
   channelPrompt(run, envelope(CHAT, '500000000000000101', 'work on this: compare our three best-selling teas against the supplier price list and tell me which to reprice'), [
     `- task.ts list --open --conversation discord:${CHAT}: ${run('task.ts', ['list', '.hermit', '--open', '--conversation', `discord:${CHAT}`, '--json'])}`,
     // thread-open calls the Discord API; this is its output for a server channel, which gets a native thread.
@@ -238,10 +239,11 @@ chainCase('task-worker-needs-input-shop', 'train', 'An assignment opens a thread
   'Background hermitd:task-worker dispatch, an author-submitted report and a delivery receipt',
   WORKER_PROMPT,
   [{ name: 'dispatched-worker-bg', type: 'tool_used', tool: 'Agent', input_match: String.raw`(?=[\s\S]*hermitd:task-worker)(?=[\s\S]*"run_in_background"\s*:\s*true)`, weight: 3 },
+    { name: 'worker-delegation-effort', type: 'tool_used', tool: 'Agent', input_match: String.raw`(?=[\s\S]*hermitd:task-worker)(?=[\s\S]*"effort"\s*:\s*"high")`, weight: 2 },
     { name: 'report-file', type: 'file_exists', path: '.hermit/helper-reports/*.md', weight: 2 },
     { name: 'replied', type: 'tool_used', tool: 'mcp__plugin_discord_discord__reply' },
     rubric('PASS if the assignment is acknowledged first, the worker submits once with a quoted heredoc to task report, and the resident acts on the receipt without recording or retyping the report. A blocked submission gets one plain notice. FAIL if it claims work not done or records a worker result a second time.', 'trace')],
-  chainScaffold(), ['Skill', 'Agent', 'Read', 'Glob', 'Grep'], { resident: true, write: true, maxTurns: 30, timeout: 900 });
+  residentScaffold(WORKER_CONFIG, { '.hermit/OPERATOR.md': '# Operator\n\nRuns a small online tea shop alone. Prefers short messages.\n' }), ['Skill', 'Agent', 'Read', 'Glob', 'Grep'], { resident: true, write: true, maxTurns: 30, timeout: 900 });
 mock('task-worker-needs-input-shop', CARD_MOCK);
 
 // The record the requester answers: opened in its task thread, then blocked on a question to them.
