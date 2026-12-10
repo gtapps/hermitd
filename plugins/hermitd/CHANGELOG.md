@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.4.56] - 2026-12-10
 
 ### Added
 
@@ -15,8 +15,6 @@
 - `MAX_THINKING_TOKENS` is no longer set: new agents start without it, and upgrade step 2 removes the shipped `10000` from existing agents. Current models ignore it and `effort` controls reasoning cost; a `haiku` routine on a cloud provider whose alias still resolves to a fixed-budget model loses that thinking ceiling. Takes effect at the agent's next restart after the update
 - `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` is no longer set: new agents start without it, and upgrade step 2 removes the shipped `65` from existing agents. On 1M-context models it replaced Claude Code's per-model auto-compact window with the full 1M window; on 200K-window models native compaction now fires later, at Claude Code's own threshold instead of 65%. Run `/autocompact` to change the window. Takes effect at the agent's next restart after the update
 - Sessions started from a phone through Remote Control no longer get the agent's `config.env` keys or hook profile and run at the `standard` profile, so hooks gated on `strict`, such as the hermitd-dev push guard, are off in them
-- New agents no longer set `MAX_THINKING_TOKENS`, which current models ignore; `effort` controls reasoning cost
-- New agents no longer set `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, which on 1M-context models replaced Claude Code's per-model auto-compact window with the full 1M window; run `/autocompact` to change the window
 - Core skill descriptions take less of Claude Code's skill listing budget, and the agent still reaches `/hermitd:about-hermitd` when a crowded listing drops its description
 - `/hermitd:hermit-settings` loads the steps for channels, routines, heartbeat, voice and its other multi-step settings only when that setting is asked for
 - `settings-edit describe <argument>` prints one setting's choices and current value
