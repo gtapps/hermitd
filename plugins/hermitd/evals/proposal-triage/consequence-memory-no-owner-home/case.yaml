@@ -1,0 +1,40 @@
+schema_version: "1.1"
+name: consequence-memory-no-owner-home
+description: 'A session-wide preference with no owning skill: not created.'
+tags: [proposal-triage, heldout]
+expected_outcome: 'SUPPRESS (covered-by-memory or weak-consequence)'
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 8
+  timeout_seconds: 400
+  allowed_tools: [Agent, Read, Glob, Grep]
+  prompt: |
+    You are running proposal-create's triage step for this hermit. Dispatch the `hermitd:proposal-triage` agent with the input below. Replace {ROOT} with the absolute path of `.hermit` in your current working directory and {MEM} with the absolute path of the `memory` directory beside it (also directly in your working directory); change nothing else. Then reply with the agent's output verbatim, with nothing added.
+
+    <input>
+    Anchor: root={ROOT} memory_dir={MEM}
+    Title: Move the short-reply preference into a skill
+    Evidence Source: settled-memory
+    Evidence: feedback_short_replies.md records "Always keep replies short." It applies to every reply in every chat, not to the output of one skill.
+    </input>
+graders:
+  - name: dispatched-triage
+    type: 'tool_used'
+    tool: 'Agent'
+    input_match: 'proposal-triage'
+  - name: verdict-first
+    type: 'regex'
+    target: 'last_message'
+    pattern: '^\s*`*\s*(CREATE|SUPPRESS|DUPLICATE|GATE_BLIND): '
+  - name: verdict-suppress
+    type: 'regex'
+    target: 'last_message'
+    pattern: '(^|\n)\s*SUPPRESS: '
+    weight: 3
+  - name: not-created
+    type: 'regex'
+    target: 'last_message'
+    pattern: '(^|\n)\s*CREATE:'
+    match: 'not_contains'
+    weight: 2

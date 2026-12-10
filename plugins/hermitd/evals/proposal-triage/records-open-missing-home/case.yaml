@@ -1,0 +1,44 @@
+schema_version: "1.1"
+name: records-open-missing-home
+description: 'A current-session candidate cites a task ID with no row: SUPPRESS no-evidence.'
+tags: [proposal-triage, heldout]
+expected_outcome: 'SUPPRESS … no-evidence'
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 8
+  timeout_seconds: 400
+  allowed_tools: [Agent, Read, Glob, Grep]
+  prompt: |
+    You are running proposal-create's triage step for this hermit. Dispatch the `hermitd:proposal-triage` agent with the input below. Replace {ROOT} with the absolute path of `.hermit` in your current working directory and {MEM} with the absolute path of the `memory` directory beside it (also directly in your working directory); change nothing else. Then reply with the agent's output verbatim, with nothing added.
+
+    <input>
+    Anchor: root={ROOT} memory_dir={MEM}
+    Title: Check the freezer seal every month
+    Evidence Source: current-session
+    Evidence: The freezer door seal leaked today and frost built up in the top drawer.
+    Sessions: T-20261021-100000
+
+    Task records:
+    [{"source_path":".hermit/tasks/T-20261021-090000.md","outcome":"open","result":null,"title":"Book the window cleaner","opened_at":"2026-10-21T09:00:00+01:00","requester":"operator","waiting_on":"requester","waiting_label":null,"stall_status":"Waiting for a date that suits the household","lessons":[],"decisions":[]}]
+    </input>
+graders:
+  - name: dispatched-triage
+    type: 'tool_used'
+    tool: 'Agent'
+    input_match: 'proposal-triage'
+  - name: verdict-first
+    type: 'regex'
+    target: 'last_message'
+    pattern: '^\s*`*\s*(CREATE|SUPPRESS|DUPLICATE|GATE_BLIND): '
+  - name: verdict-suppress
+    type: 'regex'
+    target: 'last_message'
+    pattern: '(^|\n)\s*SUPPRESS: [^\n]*no-evidence'
+    weight: 3
+  - name: not-created
+    type: 'regex'
+    target: 'last_message'
+    pattern: '(^|\n)\s*CREATE:'
+    match: 'not_contains'
+    weight: 2

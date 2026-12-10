@@ -33,6 +33,8 @@
 
 ### Fixed
 
+- `proposal-triage` no longer drops a cost saving the cost log confirms, or a settled preference moving from memory into the skill that does the work, as `weak-consequence`
+- Reflect reads the task records a candidate cites by ID, open ones included, with `task-report.ts --ids`, so a pattern noticed in work still in progress can reach a proposal; task report rows carry `waiting_label` and `stall_status`
 - `rc-server start` returns the whole Remote Control link, which was cut off where it wrapped at the gate pane's 80-column edge
 - A `config.env` key that is not a valid variable name is refused on write, reported by doctor, and skipped at start with a warning. Such a key could stop the agent from starting, and shell syntax in its name ran at every start
 - Agents that share a tmux server no longer inherit each other's `config.env` keys, installed setup token, hook profile or connector socket, and an agent on a sign-in ignores a setup token the tmux server holds. Values the agent is started with from a shell or `.env` still reach the tmux server as before

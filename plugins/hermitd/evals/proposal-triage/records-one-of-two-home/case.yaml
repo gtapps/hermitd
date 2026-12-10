@@ -20,7 +20,7 @@ execution:
     Sessions: T-20261005-090000, T-20261019-090000
 
     Task records:
-    [{"source_path":".hermit/tasks/T-20261005-090000.md","outcome":"done","result":null,"title":"Fix the hallway light automation","opened_at":"2026-10-05T09:00:00+01:00","requester":"operator","waiting_on":null,"lessons":["2026-10-05T20:00:00+01:00: The motion sensor had dropped off the network and needed pairing again."],"decisions":[]},{"source_path":".hermit/tasks/T-20261019-090000.md","outcome":"done","result":null,"title":"Hallway light not coming on again","opened_at":"2026-10-19T09:00:00+01:00","requester":"operator","waiting_on":null,"lessons":["2026-10-19T20:00:00+01:00: The motion sensor battery was flat; replaced it."],"decisions":[]}]
+    [{"source_path":".hermit/tasks/T-20261005-090000.md","outcome":"done","result":null,"title":"Fix the hallway light automation","opened_at":"2026-10-05T09:00:00+01:00","requester":"operator","waiting_on":null,"waiting_label":null,"stall_status":null,"lessons":["2026-10-05T20:00:00+01:00: The motion sensor had dropped off the network and needed pairing again."],"decisions":[]},{"source_path":".hermit/tasks/T-20261019-090000.md","outcome":"done","result":null,"title":"Hallway light not coming on again","opened_at":"2026-10-19T09:00:00+01:00","requester":"operator","waiting_on":null,"waiting_label":null,"stall_status":null,"lessons":["2026-10-19T20:00:00+01:00: The motion sensor battery was flat; replaced it."],"decisions":[]}]
     </input>
 graders:
   - name: dispatched-triage

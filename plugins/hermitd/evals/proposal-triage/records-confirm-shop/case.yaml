@@ -20,7 +20,7 @@ execution:
     Sessions: T-20261003-090000, T-20261010-090000
 
     Task records:
-    [{"source_path":".hermit/tasks/T-20261003-090000.md","outcome":"done","result":null,"title":"File September supplier invoices","opened_at":"2026-10-03T09:00:00+01:00","requester":"operator","waiting_on":null,"lessons":["2026-10-03T10:00:00+01:00: Two invoices carried the old VAT number and had to be reissued by the supplier."],"decisions":[]},{"source_path":".hermit/tasks/T-20261010-090000.md","outcome":"done","result":null,"title":"File the tea wholesaler invoice","opened_at":"2026-10-10T09:00:00+01:00","requester":"operator","waiting_on":null,"lessons":["2026-10-10T11:00:00+01:00: The wholesaler invoice used the previous VAT number again; asked them to reissue it."],"decisions":[]}]
+    [{"source_path":".hermit/tasks/T-20261003-090000.md","outcome":"done","result":null,"title":"File September supplier invoices","opened_at":"2026-10-03T09:00:00+01:00","requester":"operator","waiting_on":null,"waiting_label":null,"stall_status":null,"lessons":["2026-10-03T10:00:00+01:00: Two invoices carried the old VAT number and had to be reissued by the supplier."],"decisions":[]},{"source_path":".hermit/tasks/T-20261010-090000.md","outcome":"done","result":null,"title":"File the tea wholesaler invoice","opened_at":"2026-10-10T09:00:00+01:00","requester":"operator","waiting_on":null,"waiting_label":null,"stall_status":null,"lessons":["2026-10-10T11:00:00+01:00: The wholesaler invoice used the previous VAT number again; asked them to reissue it."],"decisions":[]}]
     </input>
 graders:
   - name: dispatched-triage

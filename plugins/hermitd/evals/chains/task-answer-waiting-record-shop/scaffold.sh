@@ -52,7 +52,8 @@ due: null
 conversation: discord:700000000000000002
 card_chat_id: null
 card_message_id: null
-waiting_on: discord:100000000000000001
+waiting_on: requester
+waiting_label: null
 waiting_since: 2026-10-19T10:00:00.000Z
 result: null
 result_at: null

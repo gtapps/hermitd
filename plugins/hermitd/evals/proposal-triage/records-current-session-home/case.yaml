@@ -20,7 +20,7 @@ execution:
     Sessions: T-20261020-090000
 
     Task records:
-    [{"source_path":".hermit/tasks/T-20261020-090000.md","outcome":"done","result":null,"title":"Silence the doorbell for the nap","opened_at":"2026-10-20T09:00:00+01:00","requester":"operator","waiting_on":null,"lessons":["2026-10-20T13:10:00+01:00: The operator asked to silence the chime 13:00 to 15:00 after it woke the baby twice this week; muted by hand today."],"decisions":[]}]
+    [{"source_path":".hermit/tasks/T-20261020-090000.md","outcome":"done","result":null,"title":"Silence the doorbell for the nap","opened_at":"2026-10-20T09:00:00+01:00","requester":"operator","waiting_on":null,"waiting_label":null,"stall_status":null,"lessons":["2026-10-20T13:10:00+01:00: The operator asked to silence the chime 13:00 to 15:00 after it woke the baby twice this week; muted by hand today."],"decisions":[]}]
     </input>
 graders:
   - name: dispatched-triage

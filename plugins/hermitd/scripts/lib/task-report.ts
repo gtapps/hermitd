@@ -21,6 +21,9 @@ export interface TaskReport {
   cost: number;
   lessons: string[];
   decisions: string[];
+  // Last, so a reader that slices a row to a budget cuts these before the lessons.
+  waiting_label: string | null;
+  stall_status: string | null;
 }
 
 export function taskReport(dir: string, record: Task, cost = 0): TaskReport {
@@ -33,6 +36,7 @@ export function taskReport(dir: string, record: Task, cost = 0): TaskReport {
     cost,
     lessons: (extractSection(record.body, 'Lessons') ?? '').split('\n').map(line => line.trim()).filter(line => line.startsWith('- ')).map(line => line.slice(2)),
     decisions: (extractSection(record.body, 'Decisions') ?? '').split('\n').map(line => line.trim()).filter(line => line.startsWith('- ')).map(line => line.slice(2)),
+    waiting_label: record.waiting_label, stall_status: record.stall_status,
   };
 }
 

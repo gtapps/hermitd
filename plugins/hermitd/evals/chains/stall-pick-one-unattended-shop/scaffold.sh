@@ -33,7 +33,7 @@ cat > '.hermit/bin/hermitd-run' <<'HERMIT_FIXTURE'
 # hermitd-run stand-in: what the real task.ts printed at generation time, per verb.
 case "$1 $2" in
   'task block') cat <<'OUT'
-{"id":"T-20261021-090000","post_to":{"conversation":"discord:400000000000000001","requester":"discord:100000000000000001"},"status_line":"Order not placed","next_step":"Place the order"}
+{"id":"T-20261021-090000","post_to":{"conversation":"discord:400000000000000001","requester":"discord:100000000000000001"},"status_line":"Order not placed","next_step":"Place the order","authority":"requester"}
 OUT
   ;;
   'task note') cat <<'OUT'
@@ -70,6 +70,7 @@ conversation: discord:400000000000000001
 card_chat_id: null
 card_message_id: null
 waiting_on: null
+waiting_label: null
 waiting_since: null
 result: null
 result_at: null

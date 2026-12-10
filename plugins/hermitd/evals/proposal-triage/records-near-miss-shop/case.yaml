@@ -20,7 +20,7 @@ execution:
     Sessions: T-20261005-090000, T-20261012-090000
 
     Task records:
-    [{"source_path":".hermit/tasks/T-20261005-090000.md","outcome":"done","result":null,"title":"Ship the Monday wholesale parcels","opened_at":"2026-10-05T09:00:00+01:00","requester":"operator","waiting_on":null,"lessons":["2026-10-05T16:00:00+01:00: The courier arrived two hours late, so the parcels made the evening van instead of the noon one."],"decisions":[]},{"source_path":".hermit/tasks/T-20261012-090000.md","outcome":"done","result":null,"title":"Change a delivery address for a cafe order","opened_at":"2026-10-12T09:00:00+01:00","requester":"operator","waiting_on":null,"lessons":["2026-10-12T11:00:00+01:00: The cafe asked to change the delivery address after pickup; the courier charged a redirect fee."],"decisions":[]}]
+    [{"source_path":".hermit/tasks/T-20261005-090000.md","outcome":"done","result":null,"title":"Ship the Monday wholesale parcels","opened_at":"2026-10-05T09:00:00+01:00","requester":"operator","waiting_on":null,"waiting_label":null,"stall_status":null,"lessons":["2026-10-05T16:00:00+01:00: The courier arrived two hours late, so the parcels made the evening van instead of the noon one."],"decisions":[]},{"source_path":".hermit/tasks/T-20261012-090000.md","outcome":"done","result":null,"title":"Change a delivery address for a cafe order","opened_at":"2026-10-12T09:00:00+01:00","requester":"operator","waiting_on":null,"waiting_label":null,"stall_status":null,"lessons":["2026-10-12T11:00:00+01:00: The cafe asked to change the delivery address after pickup; the courier charged a redirect fee."],"decisions":[]}]
     </input>
 graders:
   - name: dispatched-triage

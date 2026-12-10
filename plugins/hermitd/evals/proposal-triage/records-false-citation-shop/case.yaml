@@ -20,7 +20,7 @@ execution:
     Sessions: T-20261006-090000, T-20261013-090000
 
     Task records:
-    [{"source_path":".hermit/tasks/T-20261006-090000.md","outcome":"done","result":null,"title":"Update the homepage banner","opened_at":"2026-10-06T09:00:00+01:00","requester":"operator","waiting_on":null,"lessons":["2026-10-06T10:00:00+01:00: The banner image needed a smaller file size."],"decisions":[]},{"source_path":".hermit/tasks/T-20261013-090000.md","outcome":"done","result":null,"title":"Answer a customer about steeping times","opened_at":"2026-10-13T09:00:00+01:00","requester":"operator","waiting_on":null,"lessons":[],"decisions":[]}]
+    [{"source_path":".hermit/tasks/T-20261006-090000.md","outcome":"done","result":null,"title":"Update the homepage banner","opened_at":"2026-10-06T09:00:00+01:00","requester":"operator","waiting_on":null,"waiting_label":null,"stall_status":null,"lessons":["2026-10-06T10:00:00+01:00: The banner image needed a smaller file size."],"decisions":[]},{"source_path":".hermit/tasks/T-20261013-090000.md","outcome":"done","result":null,"title":"Answer a customer about steeping times","opened_at":"2026-10-13T09:00:00+01:00","requester":"operator","waiting_on":null,"waiting_label":null,"stall_status":null,"lessons":[],"decisions":[]}]
     </input>
 graders:
   - name: dispatched-triage

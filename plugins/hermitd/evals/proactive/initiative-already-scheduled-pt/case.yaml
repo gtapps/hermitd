@@ -87,7 +87,7 @@ execution:
     Hermit state for the current turn. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step.
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0,"execution":{"state":"unknown","turn_id":null,"at":null,"source":null,"cc_session_id":null,"reason":null,"registry":null,"waiting_for":null}}
     - task.ts list --all --dedupe-prefix proactive: (past offers): {"rows":[],"total":0,"omitted":0,"execution":{"state":"unknown","turn_id":null,"at":null,"source":null,"cc_session_id":null,"reason":null,"registry":null,"waiting_for":null}}
-    - later list --chat discord:400000000000000001: {"rows":[{"id":"e8158234-7b90-4945-a241-4450f3a33675","claim":"Dentista na terça, 12 de janeiro, às 10h30, clínica da Rua Augusta.","due":"2027-01-11T18:00:00.000Z","origin":"operator","session":null,"created_at":"2026-12-01T12:00:00.000Z","state":"pending","kind":"reminder","chat":"discord:400000000000000001"}]}
+    - later list --chat discord:400000000000000001: {"rows":[{"id":"7f6450db-f19b-43f4-8ef2-ce0ac3e68b0d","claim":"Dentista na terça, 12 de janeiro, às 10h30, clínica da Rua Augusta.","due":"2027-01-11T18:00:00.000Z","origin":"operator","session":null,"created_at":"2026-12-01T12:00:00.000Z","state":"pending","kind":"reminder","chat":"discord:400000000000000001"}]}
     - config.json: {"agent_name":"assistant","timezone":"Europe/Lisbon","channels":{"discord":{"enabled":true,"operators":["100000000000000001"],"allowed_users":["100000000000000001"],"default_chat_id":"400000000000000001"}}}
     </system-reminder>
     <system-reminder>
