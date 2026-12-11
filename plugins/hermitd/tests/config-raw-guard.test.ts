@@ -16,6 +16,8 @@ const RAW_READERS: Record<string, string> = {
   'scripts/channel-bot-id.ts': 'records a bot id onto the raw file',
   'scripts/proposal.ts': 'upserts a routine onto the raw file',
   'scripts/hermitd-watchdog-install.ts': 'pins a missing watchdog key through settings-edit',
+  'scripts/lib/routines/finish.ts': 'a missing or malformed routines list must not read as a removed contract',
+  'scripts/lib/routines/precheck.ts': 'a missing or malformed routines list must not clear run records',
 };
 
 const RAW_PARSERS: Record<string, string> = {

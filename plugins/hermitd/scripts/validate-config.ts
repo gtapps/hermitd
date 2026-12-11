@@ -588,7 +588,7 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
 
   if (config.watchdog && typeof config.watchdog === 'object') {
     const wd = config.watchdog;
-    if (typeof wd.enabled !== 'boolean') {
+    if (wd.enabled !== undefined && typeof wd.enabled !== 'boolean') {
       warnings.push('watchdog.enabled: should be boolean');
     }
     if (wd.scheduler_enabled !== undefined && typeof wd.scheduler_enabled !== 'boolean') {

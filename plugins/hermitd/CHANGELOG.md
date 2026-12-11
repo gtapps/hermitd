@@ -36,6 +36,7 @@
    run: settings-edit .hermit/config.json migrate dream-budget-default
    verify: settings-edit .hermit/config.json migrate dream-budget-default
 2. Run `bun <plugin_root>/scripts/settings-edit.ts <project_root>/.hermit/config.json migrate flow-capture`. It gives a `browser.options` with no `capture` the `"capture": ["flow"]` earlier upgrades added from the template, and keeps a `capture` already set. Pass its note, if any, to the operator.
+   touches: `.hermit/config.json`
 3. [script] Remove every setting still at its default from `config.json`, so later default changes reach the agent; identity, setup answers, lists and changed values stay. Pass the receipt's note, if any, to the operator.
    run: settings-edit .hermit/config.json migrate drop-defaults
    verify: settings-edit .hermit/config.json migrate drop-defaults
