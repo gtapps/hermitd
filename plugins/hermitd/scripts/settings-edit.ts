@@ -1,20 +1,8 @@
 /**
  * settings-edit.ts — read-modify-write helper for .hermit/config.json scalar/enum edits.
  *
- * Usage: bun settings-edit.ts <config-file> <op> [args...]
- *
- * Operations:
- *   get [dotted.path]        Print {"value":...} at path (whole config if path omitted)
- *   set <dotted.path> <val>  Set a nested leaf, creating parent objects as needed
- *   channel-register <key> <json>  Merge channel fields and optional Docker boot entry
- *   append <dotted.path> <val>  Append a value to an array, creating it if absent
- *   unset <dotted.path>      Delete a nested leaf (parents are left in place)
- *   toggle <dotted.path>     Boolean flip (absent → true; errors if current isn't boolean)
- *   show                     Print the settings summary data from live values
- *   describe <arg>           Print one registry-backed setting's row and its stored value
- *   apply-known <arg> <val>  Write one registry-backed setting, validated by kind/enum
- *   history [path] [--limit N]  Print recent audited changes, newest last
- *   record-file HEARTBEAT.md    Record the checklist fingerprint in the audit ledger
+ * Usage: settings-edit <config-file> <op> [args...]. The operations and their syntax are
+ * USAGE below, printed by `--help` and with every usage refusal.
  *
  * Output: a write prints `OK`, or `{"warnings":[...]}` when validation warned;
  * `get`, `show`, `describe`, `apply-known`, `history` and `record-file` print one JSON
@@ -43,7 +31,7 @@ import { sha256 } from './lib/hash';
 import { persistConfig } from './lib/config-write';
 import { validate, ROUTINE_ID_RE } from './validate-config';
 import { specAt } from './lib/config-read';
-import { flagValue, flagEq, emit, emitJson, exitError, failJson, readJson } from './lib/cli';
+import { flagValue, flagEq, emit, emitJson, exitError, failJson, readJson, isHelp, printUsage } from './lib/cli';
 import { safeForLLM } from './lib/sanitize';
 import { resolveGate, projectRootOf } from './lib/routines/gate';
 import { renameCursors } from './lib/routines/schedule';
@@ -627,10 +615,32 @@ export function applyEdit(config: Json, op: string, args: string[], hermitDir: s
 
 // --- CLI dispatch ---
 
+const USAGE: Record<string, string> = {
+  get: 'settings-edit <config-file> get [dotted.path]   value at path, whole config if omitted',
+  set: "settings-edit <config-file> set <dotted.path> '<value>' | --value-stdin   set a leaf, creating parents",
+  append: "settings-edit <config-file> append <dotted.path> '<value>' | --value-stdin   append to an array, creating it",
+  unset: 'settings-edit <config-file> unset <dotted.path>   delete a leaf, parents stay',
+  toggle: 'settings-edit <config-file> toggle <dotted.path>   flip a boolean, absent becomes true',
+  'channel-register': "settings-edit <config-file> channel-register <key> '<json>'   merge channel fields and optional Docker boot entry",
+  show: 'settings-edit <config-file> show   settings summary from live values',
+  describe: 'settings-edit <config-file> describe <arg>   one registry-backed setting and its stored value',
+  'apply-known': "settings-edit <config-file> apply-known <arg> '<value>'   write one registry-backed setting, validated",
+  migrate: 'settings-edit <config-file> migrate <migration> [args]   run a versioned config migration',
+  history: 'settings-edit <config-file> history [dotted.path] [--limit N]   recent audited changes, newest last',
+  'record-file': 'settings-edit <config-file> record-file HEARTBEAT.md   record the checklist fingerprint',
+};
+
 if (import.meta.main) {
   const [, , targetFile, op, ...rest] = process.argv;
+  // A known op refuses with its own line; anything else gets the op names and a pointer to --help.
+  const usageFor = (name?: string) => (name && Object.hasOwn(USAGE, name) ? [USAGE[name]]
+    : [`settings-edit <config-file> ${Object.keys(USAGE).join('|')} [args...]`, 'settings-edit --help   every operation\'s syntax']);
 
-  if (!targetFile || !op) exitError();
+  // Help reads nothing, so it works without a config file. A dotted path never starts with `-`,
+  // and a value is never checked, so `set <path> -h` still writes `-h`.
+  if (isHelp(targetFile) || isHelp(op)) { printUsage(Object.values(USAGE)); process.exit(0); }
+  if (isHelp(rest[0])) { printUsage(Object.hasOwn(USAGE, op) ? [USAGE[op]] : Object.values(USAGE)); process.exit(0); }
+  if (!targetFile || !op) emitJson({ error: 'usage', usage: usageFor() });
 
   // The state dir is the config's own directory (.hermit/), where the
   // audit ledger lives under state/.
@@ -694,7 +704,7 @@ if (import.meta.main) {
     }
 
     case 'describe': {
-      if (rest.length !== 1) exitError();
+      if (rest.length !== 1) emitJson({ error: 'usage', usage: usageFor(op) });
       emitJson(describeKnown(readTargetJson(targetFile), rest[0]));
       break;
     }
@@ -705,7 +715,7 @@ if (import.meta.main) {
       if ((op === 'set' || op === 'append') && rest[1] === '--value-stdin') {
         // A TTY would block until Ctrl-D, and an empty stdin means the value was never piped.
         rest[1] = process.stdin.isTTY ? '' : fs.readFileSync(0, 'utf8').replace(/\r?\n$/, '');
-        if (rest[1] === '') exitError();
+        if (rest[1] === '') emitJson({ error: 'usage', usage: usageFor(op) });
       }
       let outcome!: EditOutcome;
       let warnings: string[];
@@ -729,7 +739,9 @@ if (import.meta.main) {
         if (newErrors.length > 0) emitJson({ error: 'invalid_config', errors: newErrors });
         warnings = newWarnings.map(w => safeForLLM(w));
       } catch (error) {
-        if ((error as Error).message.startsWith('config_json_invalid:')) exitError('invalid_json');
+        const message = (error as Error).message;
+        if (message.startsWith('config_json_invalid:')) exitError('invalid_json');
+        if (message === 'usage' || message.startsWith('unknown_op:')) emitJson({ error: message, usage: usageFor(op) });
         failJson(error);
         process.exit();
       }

@@ -4,6 +4,7 @@
 
 ### Added
 
+- `--help` (or `-h`) on `task`, `routines`, `settings-edit`, `channel-send` and `browser-host` prints that script's syntax and exits without touching state, and their usage refusals carry the same syntax in a `usage` field; `browser-agent --help` and `browser-agent <command> --help` show agent-browser's own help before any claim or login check
 - A routine's script `precheck` can answer `PARK <code>` to hold the routine until someone fixes what blocks it: one notice to the routine's chat built from its new `park_notes`, retried until delivered, then silent fires until the next `SKIP` or `WAKE` lifts it; `routines.ts health` shows `parked`
 - `browser.viewport` (such as `"1280x900"`) opens the agent's signed-in browser at that page size instead of phone width, and Take over still shows phone width; set it with `/hermitd:hermit-settings browser-viewport`
 
