@@ -211,13 +211,15 @@ hermitd restart
 
 After mapping a credential, remove it from the project `.env`. The agent's tools keep sending the header with any placeholder value, and the proxy replaces it.
 
+Never map `api.anthropic.com`. A mapped host is intercepted for every client of the proxy, so the key would ride on the model traffic of any Claude Code process started from a shell command (see [What it covers](#what-it-covers)).
+
 The map, the values and the proxy's certificate authority live in a host-only folder, `~/.claude/hermitd/credproxy/` (always under your home folder, whatever `CLAUDE_CONFIG_DIR` says), outside the project. The `hermitd credproxy` commands run only from the installed plugin, never from a file in the project. The proxy needs the host's `openssl`, which makes its certificates.
 
 In DNS enforce mode a mapped host must also be on the allowlist; the wizard offers mapped hosts there, and `/hermitd:hermit-doctor` warns about any that are missing.
 
 ### What it covers
 
-Only the agent's shell commands (Bash and Monitor) use the proxy: the SessionStart hook points them at it and adds its authority to the trust bundle `curl`, `git`, `gh`, `bun`, `node` and Python read. MCP servers go direct unless pointed at a [local listener](#remote-mcp-servers). Hooks, channel plugins and Claude Code's own traffic go direct. The managed browser is kept off the proxy and sees each site's own certificate.
+Only the agent's shell commands (Bash and Monitor) use the proxy: the SessionStart hook points them at it and adds its authority to the trust bundle `curl`, `git`, `gh`, `bun`, `node` and Python read. MCP servers go direct unless pointed at a [local listener](#remote-mcp-servers). Hooks, channel plugins and the resident's own Claude Code traffic go direct. A Claude Code process started from a shell command while the proxy is on (`claude -p`, a `claude --bg` helper) inherits `HTTPS_PROXY` and `NODE_EXTRA_CA_CERTS`, so its model traffic probably goes through the proxy (inferred, not tested). The managed browser is kept off the proxy and sees each site's own certificate.
 
 A tool shell in the container can still read the Claude login, channel bot tokens, MCP tokens (except for servers moved onto a local listener), and anything left in `.env`.
 
