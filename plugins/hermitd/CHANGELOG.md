@@ -6,6 +6,7 @@
 
 - Chat `!compact <instructions>` passes the text to `/compact` to steer the summary, instead of reaching the agent as an ordinary message
 - Helper and task worker reports number every decision still open, earlier unanswered ones included, right after the verdict
+- Routines that read a page in the agent's browser save and reuse a saved flow, unless their skill says not to
 
 ## [1.4.56] - 2026-12-10
 

@@ -55,6 +55,7 @@ export function graderYaml(g: Grader): string {
     if (k === 'name') continue;
     if (typeof v === 'number' || typeof v === 'boolean') out.push(`    ${k}: ${v}`);
     else if (k === 'criteria') out.push(`    ${k}: |`, indent(String(v), 6));
+    else if (typeof v === 'object') out.push(`    ${k}: ${JSON.stringify(v)}`);
     else out.push(`    ${k}: ${yq(String(v))}`);
   }
   return out.join('\n');

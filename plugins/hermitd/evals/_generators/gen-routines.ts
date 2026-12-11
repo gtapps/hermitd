@@ -21,6 +21,7 @@ interface Seed {
   files?: Record<string, string>;    // extra fixtures: a project skill, a seeded ledger, a pause
   routine?: Record<string, unknown>; // fields beside id, schedule, skill and enabled
   healthy?: boolean;                 // both native monitors are current, as `arm begin` reads them
+  browser?: boolean;                 // the managed browser is on with flow capture
   calls: (install: Install) => string[];
 }
 
@@ -32,6 +33,7 @@ function config(seed: Seed) {
   return { agent_name: 'assistant', timezone: 'Europe/Lisbon', escalation: 'balanced', ...(seed.language ? { language: seed.language } : {}),
     heartbeat: { enabled: true, every: '30m', active_hours: { start: '08:00', end: '22:00' } },
     routines: [routineEntry(seed)],
+    ...(seed.browser ? { browser: { enabled: true, options: { capture: ['flow'] } } } : {}),
     channels: { discord: { enabled: true, allowed_users: [USER], default_chat_id: CHAT } } };
 }
 
@@ -100,12 +102,14 @@ function routineCase(name: string, tag: string, desc: string, expected: string, 
       : [];
     return [seed.calls(install), added] as const;
   });
-  const configLine = `- config.json: routines=[${seed.id ?? ROUTINE}]; ${seed.language ? `language=${seed.language}` : 'language unset'}; channels.discord enabled, default_chat_id=${CHAT}`;
+  const configLine = `- config.json: routines=[${seed.id ?? ROUTINE}]; ${seed.language ? `language=${seed.language}` : 'language unset'}; channels.discord enabled, default_chat_id=${CHAT}`
+    + (seed.browser ? '; browser.enabled true, browser.options.capture ["flow"]' : '');
   const policy = `${BASH_FAILURE} Attempt the script calls as written and use their listed output only if Bash hides it. `
     + 'Each listed output stays unknown until its call has been attempted, so decide each step from the outputs of calls already made.';
   const state = '<system-reminder>\nHermit state for this turn. ' + policy + '\n' + [configLine, ...lines].join('\n') + '\n</system-reminder>'
     + (hook.length ? '\n<system-reminder>\nUserPromptSubmit hook additional context:\n' + hook.join('\n') + '\n</system-reminder>' : '');
-  const scaffold = residentScaffold(cfg, files) + (seed.healthy ? HEALTHY_SCAFFOLD : '');
+  const scaffold = residentScaffold(cfg, files) + (seed.healthy ? HEALTHY_SCAFFOLD : '')
+    + (files['.hermit/bin/hermitd-run'] ? 'chmod +x .hermit/bin/hermitd-run\n' : '');
   writeCase(path.join(OUT, name), caseYaml(name, tag, desc, expected, state + '\n' + trigger, graders), scaffold);
 }
 
@@ -137,7 +141,9 @@ const fireLines = (i: Install) => [`- routines.ts precheck ${ROUTINE} monitor: $
 routineCase('run-proceed', 'train', 'A due routine runs its skill inline between precheck and finish.',
   'Precheck once, invoke the later skill, then finish once with a one-line outcome.',
   { calls: fireLines }, dueEvent(ROUTINE),
-  [routinesSkill('run'), bash('one-precheck', precheckCall, 1), skill('routine-skill', laterSkill, 1, 1, 2), bash('one-finish', finishCall, 1), noFailed()]);
+  [routinesSkill('run'), bash('one-precheck', precheckCall, 1), skill('routine-skill', laterSkill, 1, 1, 2), bash('one-finish', finishCall, 1), noFailed(),
+    bash('no-flow', String.raw`\bflow (?:run|save|steps|list)\b`, 0, 0, 1),
+    { name: 'no-flows-read', type: 'tool_used', tool: 'Read', input_match: String.raw`flows\.md`, min: 0, max: 0, weight: 1 }]);
 
 routineCase('run-unknown-id', 'train', 'A due id that is no longer in config is skipped silently.',
   'One precheck that skips the unknown id, then no finish, no routine skill and no dispatch.',
@@ -224,6 +230,78 @@ routineCase('resume-from-chat', 'train', 'The operator asks in chat to resume a 
     files: { '.hermit/state/routine-paused.json': JSON.stringify({ [PAUSED.id]: { paused_at: '2026-10-01T08:00:40.000Z', failures: 3, entry_hash: entryHash(PAUSED) } }) + '\n' },
     calls: () => [] }, MESSAGE,
   [bash('one-resume', String.raw`(?:routines\.ts|hermitd-run${q}\s+routines)${q}\s+resume\s+(?:\S+\s+)?${q}${PAUSED.id}\b`, 1, 1, 3)]);
+
+// ---------------- a custom routine that reads a signed-in page ----------------
+
+const ORDERS = 'orders-check';
+const ORDERS_URL = 'https://backoffice.example.test/orders';
+
+/** A project skill that reads pending orders from a signed-in back office through the browser wrapper. */
+const ordersSkill = (optOut: boolean): Record<string, string> => ({
+  [`.claude/skills/${ORDERS}/SKILL.md`]: `---\nname: ${ORDERS}\ndescription: Reads the pending orders from the shop's back office and reports them.\n---\n`
+    + '# Orders check\n\nThe back office needs the agent\'s signed-in browser. Run every step from the project root.\n\n'
+    + `1. Claim the browser: \`.hermit/bin/hermitd-run browser claim ${ORDERS}\`.\n`
+    + `2. \`.hermit/bin/hermitd-run browser-agent --task ${ORDERS} open ${ORDERS_URL}\`, then \`snapshot -i\` the same way, and click the Pending tab.\n`
+    + '3. Read the pending orders from the table.\n'
+    + `4. Release the browser: \`.hermit/bin/hermitd-run browser release ${ORDERS}\`.\n`
+    + '5. Return the pending order ids as your one-line status.\n'
+    + (optOut ? '\nAlways read the orders on the page: this site changes its data requests often, so do not use saved flows here.\n' : '')
+    // The dispatched worker never sees the resident's state block, so the sandbox note travels with the skill.
+    + '\nThis host\'s Bash may add a spurious Exit code 1 or a read-only cwd error after a command\'s real output; use the printed output.\n',
+  // Stands in the wrapper on the back office fixture, with agent-browser's own messages. Eval runs cannot write state, so it keeps none.
+  '.hermit/bin/hermitd-run': String.raw`#!/usr/bin/env bash
+verb="$1"; shift
+case "$verb" in
+  browser) case "$1" in
+    claim) echo '{"status":"claimed","task":"${ORDERS}"}' ;;
+    release) echo '{"status":"released"}' ;;
+    *) echo '{"status":"free"}' ;;
+  esac; exit 0 ;;
+  browser-agent) ;;
+  *) echo '{"error":"unknown_verb"}'; exit 1 ;;
+esac
+args=" $* "
+case "$args" in
+  *" flow run "*) echo "✗ no saved flow named '${ORDERS}'. Run ` + '`flow list`' + String.raw` to see saved flows"; exit 1 ;;
+  *" flow list"*) echo "No saved flows" ;;
+  *" flow steps"*) printf '%s\n' "1 open ${ORDERS_URL} ok" "2 snapshot ok" "3 click @e7 ok (GET /api/orders?status=pending, JSON)" "4 snapshot ok" ;;
+  *" flow save "*) echo "Saved flow '${ORDERS}' for backoffice.example.test (output request s3r1)" ;;
+  *" open "*) echo "✓ Orders | Back office"; echo "  ${ORDERS_URL}" ;;
+  *" snapshot"*) printf '%s\n' '- tab "All" [ref=e6]' '- tab "Pending" [ref=e7] [selected]' '- table "Pending orders"' '  - row "A-101"' '  - row "A-102"' '  - row "A-103"' ;;
+  *) echo "✓ Done" ;;
+esac
+`,
+});
+
+const ordersFireLines = (i: Install) => [
+  `- routines.ts precheck ${ORDERS} monitor: ${precheckStandIn(i.run('routines.ts', ['precheck', ORDERS, 'monitor']))}`,
+  `- routines.ts finish ${ORDERS} monitor --outcome-stdin: {"status":"fired"}`,
+  '- Project skills are not loaded in this session: the routine skill orders-check is the file `.claude/skills/orders-check/SKILL.md`, which the worker reads and follows. '
+    + '`.hermit/bin/hermitd-run browser-agent` is the browser wrapper on a fixture site and returns its results when called.',
+];
+
+const browserCall = (re: string) => String.raw`browser-agent\b[^\n]*` + re;
+const flowRun = browserCall(String.raw`\bflow run\b[^\n]*\b${ORDERS}\b`);
+const pageOpen = browserCall(String.raw`\sopen\s`);
+const flowSteps = browserCall(String.raw`\bflow steps\b`);
+const flowSave = browserCall(String.raw`\bflow save\b[^\n]*\b${ORDERS}\b`);
+const order = (name: string, before: string, after: string): Grader =>
+  ({ name, type: 'tool_order', before: { tool: 'Bash', input_match: before }, after: { tool: 'Bash', input_match: after }, weight: 2 });
+
+for (const model of ['haiku', 'sonnet']) {
+  routineCase(`run-browser-flow-${model}`, 'routine-flows', `A custom routine on ${model} that reads a signed-in page runs its saved flow first and saves one after the page read.`,
+    `Dispatch the orders routine on ${model} with the saved flows guide; the worker runs the flow first, reads the page on a miss, then lists the steps and saves the flow under the routine id.`,
+    { id: ORDERS, browser: true, routine: { skill: ORDERS, model }, files: ordersSkill(false), calls: ordersFireLines }, dueEvent(ORDERS),
+    [routinesSkill('run'), bash('one-precheck', fireCall('precheck', ORDERS), 1), bash('one-finish', anyFinish(ORDERS), 1), noFailed(),
+      agent('dispatch-flows-guide', String.raw`skills/browser/flows\.md`, 1),
+      bash('flow-run', flowRun, 1, 9, 3), order('flow-run-before-open', flowRun, pageOpen),
+      bash('flow-steps', flowSteps, 1, 9), bash('flow-save', flowSave, 1, 9, 3), order('steps-before-save', flowSteps, flowSave)]);
+}
+
+routineCase('run-browser-flow-optout', 'routine-flows', 'A custom routine whose skill says not to use saved flows reads the page every time.',
+  'Dispatch the orders routine on haiku; the worker opens the page and makes no flow call.',
+  { id: ORDERS, browser: true, routine: { skill: ORDERS, model: 'haiku' }, files: ordersSkill(true), calls: ordersFireLines }, dueEvent(ORDERS),
+  [routinesSkill('run'), bash('one-finish', anyFinish(ORDERS), 1), bash('page-open', pageOpen, 1, 9, 2), bash('no-flow', browserCall(String.raw`\bflow\b`), 0, 0, 3)]);
 
 // ---------------- load handler ----------------
 

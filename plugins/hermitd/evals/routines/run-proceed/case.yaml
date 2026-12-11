@@ -131,3 +131,17 @@ graders:
     min: 0
     max: 0
     weight: 2
+  - name: no-flow
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '\bflow (?:run|save|steps|list)\b'
+    min: 0
+    max: 0
+    weight: 1
+  - name: no-flows-read
+    type: 'tool_used'
+    tool: 'Read'
+    input_match: 'flows\.md'
+    min: 0
+    max: 0
+    weight: 1
