@@ -39,4 +39,5 @@ test('inline and delegated routine invocations supply the routine id', () => {
   expect(dispatch).toContain('Pass --routine <id> to every channel-send --notice call');
   expect(inline).toContain('Always tell the skill before invocation: `This is routine <id>.`');
   expect(inline).toContain('Pass `--routine <id>` to every `channel-send --notice`');
+  expect(inline).toContain('skills/browser/flows.md and follow it unless the skill says not to use saved flows');
 });
