@@ -22,7 +22,7 @@ const root = process.env.TEST_RUNNER_ROOT;
 if (process.argv[2] === '-e') {
   // Real bun colorizes console.log values when FORCE_COLOR is set.
   const slots = process.env.TEST_SLOTS ?? '4';
-  console.log(process.env.FORCE_COLOR ? \`\u001b[0m\u001b[33m2\u001b[0m \u001b[33m\${slots}\u001b[0m\` : \`2 \${slots}\`);
+  console.log(process.env.FORCE_COLOR ? \`\u001b[0m\u001b[33m2\u001b[0m \u001b[33m3\u001b[0m \u001b[33m\${slots}\u001b[0m\` : \`2 3 \${slots}\`);
   process.exit(0);
 }
 const slug = path.basename(process.cwd());
@@ -95,7 +95,7 @@ test('runs one suite at a time while core is held, then includes shared root tes
     await r.output;
     expect(r.stdout()).toMatch(/hermitd-feed\s+PASS/);
     expect(r.stdout()).toMatch(/root\s+PASS/);
-    expect(json(root, 'hermitd-args.json')).toEqual(['test', '--parallel=2', '--max-concurrency=4', '--timeout=45000']);
+    expect(json(root, 'hermitd-args.json')).toEqual(['test', '--parallel=2', '--max-concurrency=3', '--timeout=45000']);
     expect(json(root, 'hermitd-homeassistant-args.json')).toEqual(['test', '--max-concurrency=4', '--timeout=45000']);
     expect(json(root, 'root-args.json')).toEqual(['test', '--timeout=45000', 'tests/cross-plugin/', 'tests/lib/']);
     expect(fs.readdirSync(path.join(root, 'logs'))).toEqual([]);

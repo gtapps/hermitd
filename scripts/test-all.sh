@@ -44,21 +44,24 @@ for slug in "${BUN_TEST_SLUGS[@]}" "${RUN_ALL_SLUGS[@]}" root; do
   if [ "${#selected[@]}" -eq 0 ] || is_in "$slug" "${selected[@]}"; then suites+=("$slug"); fi
 done
 
-# The core worker count and the host's test slot count. One unfiltered core run
-# uses about CORE_CORES_PER_RUN cores and CORE_PEAK_RSS bytes at peak (Bun 1.4.5,
-# node-1, --parallel=4 --max-concurrency=4: 722 CPU-s in 84s), so a host admits
-# as many concurrent unfiltered runs as its cores and free memory allow.
+# The core worker count, tests per worker, and the host's test slot count. Core
+# keeps 16 tests in flight: 8 workers x 2 on hosts with 8 or more cores, else up
+# to 4 workers x 4 (Bun 1.4.5 measurements: node-1, 12 cores, 8x2 ran in 68s
+# for 683 CPU-s and 989 MB peak RSS, the lowest load of the configs tried; a
+# 4-vCPU CI runner, 4x4 was fastest). One unfiltered core run uses about
+# CORE_CORES_PER_RUN cores and CORE_PEAK_RSS bytes at peak, so a host admits as
+# many concurrent unfiltered runs as its cores and free memory allow.
 # Clear FORCE_COLOR for the capture: bun colorizes console.log values when it is
 # set (every Claude Code session exports FORCE_COLOR=3), which would smuggle ANSI
 # escapes into the integers.
-CORE_CORES_PER_RUN=8
-CORE_PEAK_RSS=$((3 * 1024 * 1024 * 1024))
-read -r CORE_WORKERS SLOTS <<EOF
+CORE_CORES_PER_RUN=10
+CORE_PEAK_RSS=$((1024 * 1024 * 1024))
+read -r CORE_WORKERS CORE_CONCURRENCY SLOTS <<EOF
 $(env -u FORCE_COLOR bun -e '
 const os = require("node:os");
 const cores = os.availableParallelism();
 const slots = Math.max(1, Math.min(Math.floor(cores / +process.argv[1]), Math.floor(os.freemem() / +process.argv[2])));
-console.log(Math.min(4, cores), slots);
+console.log(...(cores >= 8 ? [8, 2] : [Math.min(4, cores), 4]), slots);
 ' "$CORE_CORES_PER_RUN" "$CORE_PEAK_RSS")
 EOF
 
@@ -68,7 +71,7 @@ EOF
 # Forwarded args come last, so they win.
 bun_flags() {
   case "$1" in
-    hermitd) echo "--parallel=$CORE_WORKERS --max-concurrency=4 --timeout=45000" ;;
+    hermitd) echo "--parallel=$CORE_WORKERS --max-concurrency=$CORE_CONCURRENCY --timeout=45000" ;;
     hermitd-homeassistant) echo "--max-concurrency=4 --timeout=45000" ;;
     *) echo "--timeout=45000" ;;
   esac
