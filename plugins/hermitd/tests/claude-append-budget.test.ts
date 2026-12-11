@@ -234,7 +234,7 @@ describe('skill listing share (creep guard)', () => {
   // Bundled skills take about a quarter, so 30% for core leaves about 45% for
   // sibling and channel plugins and the operator's own skills. On a 200K window
   // bundled skills alone pass the budget, so no share fits there:
-  // docs/creating-your-own-hermit.md § Skill listing budget covers raising it.
+  // docs/build-your-agent.md § Skill listing budget covers raising it.
   const CORE_SHARE = 0.3;
 
   test('core entries stay within their share of the Claude Code listing budget', () => {

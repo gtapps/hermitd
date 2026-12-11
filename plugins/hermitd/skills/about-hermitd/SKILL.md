@@ -36,4 +36,4 @@ Current values and live state come from the skill that owns them (`/hermitd:herm
 | `artifacts.md`, `artifact-naming.md`, `artifacts-republish.md` | Published pages and the dashboard |
 | `backup.md` | Backups and restore |
 | `voice-notes.md`, `connector.md`, `remote-endpoint.md`, `external-control-surface.md`, `opentelemetry.md` | Voice, the connector, remote and external control, telemetry |
-| `creating-your-own-hermit.md`, `plugin-hermit-storage.md`, `frontmatter-contract.md`, `recommended-plugins.md`, `architecture.md`, `testing.md` | Building on hermitd: custom skills and plugins, storage, internals |
+| `build-your-agent.md`, `extension-contract.md`, `plugin-hermit-storage.md`, `frontmatter-contract.md`, `recommended-plugins.md`, `architecture.md`, `testing.md` | Building on hermitd: custom skills and plugins, extension points and the stable public surface, storage, internals |

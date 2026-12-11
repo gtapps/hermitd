@@ -20,11 +20,9 @@ The agent has its **own browser ([agent-browser](https://github.com/vercel-labs/
 
 Give it ongoing responsibilities: maintain research, monitor systems, run routines, and follow up on unfinished work. Between requests, it checks those responsibilities, carries progress across sessions, and reaches you when something needs attention.
 
-Make it yours: change its [prompt](plugins/hermitd/docs/how-to-use.md#replacing-the-resident-prompt) and [container](plugins/hermitd/docs/always-on.md#customizing-the-container), and add your own [skills, plugins, hooks, and MCP servers](plugins/hermitd/docs/creating-your-own-hermit.md).
+Make it yours: change its [prompt](plugins/hermitd/docs/how-to-use.md#replacing-the-resident-prompt) and [container](plugins/hermitd/docs/always-on.md#customizing-the-container), and add your own [skills, plugins, hooks, and MCP servers](plugins/hermitd/docs/build-your-agent.md). The [extension contract](plugins/hermitd/docs/extension-contract.md) lists every extension point, the names that stay stable across releases, and how to turn features off.
 
 **It's Claude Code.** hermitd is a plugin for Claude Code, no new harness, no wrapper around Claude Code. You get all of Claude Code.
-
-https://github.com/user-attachments/assets/84012a4d-4ca1-475e-b82d-1db45634a5e3
 
 ## How it compares
 
@@ -301,7 +299,7 @@ Optional plugins that add domain tools and workflows to your agent.
 - [hermitd-laravel-forge](plugins/hermitd-laravel-forge/README.md): Laravel Forge deployments, logs, and server management.
 - [hermitd-scribe](plugins/hermitd-scribe/README.md): GitHub issues and comments from proposals through a dedicated bot identity.
 
-You can run separate agents for different responsibilities, each with its own working state, knowledge, and routines. See [Build your own agent](plugins/hermitd/docs/creating-your-own-hermit.md).
+You can run separate agents for different responsibilities, each with its own working state, knowledge, and routines. See [Build your agent](plugins/hermitd/docs/build-your-agent.md).
 
 **External orchestration.** Other agents and tools can check the agent’s status, health, and recent work through its [MCP interface](plugins/hermitd/docs/external-control-surface.md), and request a wake when needed.
 
@@ -333,6 +331,7 @@ hermitd update <name>
 
 - **Configure:** the [Config Reference](plugins/hermitd/docs/config-reference.md) covers the full schema and tuning details.
 - **Use:** [Getting Started](plugins/hermitd/docs/how-to-use.md) and the [Owner's Guide](plugins/hermitd/docs/owners-guide.md) cover everyday work, decisions, and controls.
+- **Build:** the [Extension Contract](plugins/hermitd/docs/extension-contract.md) covers extension points, the stable public surface, turning features off, and evals.
 - **Automate:** [Routine Authoring](plugins/hermitd/docs/routine-authoring.md) covers schedules and prechecks. [Channel configuration](plugins/hermitd/docs/config-reference.md#channels) includes third-party channel plugins.
 - **Observe:** [Artifacts](plugins/hermitd/docs/artifacts.md) explains the dashboard, pending decisions, and weekly reviews. [OpenTelemetry](plugins/hermitd/docs/opentelemetry.md) explains how to export each step to a collector you run. Event names and attributes are in [Claude Code's monitoring docs](https://code.claude.com/docs/en/monitoring-usage).
 - **Maintain:** [Upgrading](plugins/hermitd/docs/upgrading.md), [Backup](plugins/hermitd/docs/backup.md), [Troubleshooting](plugins/hermitd/docs/troubleshooting.md), and [Uninstalling](plugins/hermitd/docs/how-to-use.md#install).

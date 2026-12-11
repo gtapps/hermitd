@@ -279,24 +279,7 @@ A few decisions that operators occasionally ask about:
 
 ## For plugin authors — declaring network requirements
 
-Fleet plugins can declare their network requirements so `/docker-security` surfaces them as pre-checked additions during Prompt 1's fleet-aware seeding sub-step.
-
-In the plugin's `skills/hatch/SKILL.md` or a `DOCKER.md` at the plugin root, add:
-
-```markdown
-## Docker network requirements
-
-### Domains (DNS allowlist)
-- api.example.com
-- www.example.com
-
-### LAN allowlist suggestions
-- ASK_OPERATOR_FOR_HA_IP    # special token: wizard prompts operator for the IP
-```
-
-Validation: domain regex `^[a-z0-9][a-z0-9.-]+$`; CIDRs validated as IPv4. The token `ASK_OPERATOR_FOR_*_IP` triggers an Other-field prompt for the IP. Plugins without this section contribute nothing — backward compatible.
-
-See [Creating Your Own Hermit](creating-your-own-hermit.md#docker-network-requirements) for the full contract.
+Fleet plugins can declare their network requirements so `/docker-security` surfaces them as pre-checked additions during Prompt 1's fleet-aware seeding sub-step. The declaration format and validation rules are in [Build your agent: Docker network requirements](build-your-agent.md#docker-network-requirements).
 
 ## Troubleshooting
 

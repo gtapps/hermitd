@@ -9,7 +9,7 @@ Route each requested change to the surface below. `Dockerfile.hermit` and `docke
 
 Files sit on the project bind mount, so file preparation can run inside the container or on the host. Locate the current shell with `[ -f /.dockerenv ] || [ -f /run/.containerenv ] && echo container || echo host`. Run plugin scripts with `bun "${CLAUDE_PLUGIN_ROOT}/scripts/<name>.ts"` on the host and `.hermit/bin/hermitd-run <name>` inside the container. Rebuild, restart and Compose validation require the host's Docker CLI. On an existing install, open the host wizard with `hermitd setup docker-customize`.
 
-For personal and third-party skills, read [Personal and third-party skills in Docker](../../docs/creating-your-own-hermit.md#personal-and-third-party-skills-in-docker) and use the routes below for their dependencies.
+For personal and third-party skills, read [Personal and third-party skills in Docker](../../docs/build-your-agent.md#personal-and-third-party-skills-in-docker) and use the routes below for their dependencies.
 
 ## Apt packages
 
