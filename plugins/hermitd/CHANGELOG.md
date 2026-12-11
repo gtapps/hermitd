@@ -6,6 +6,8 @@
 
 - `--help` (or `-h`) on `task`, `routines`, `settings-edit`, `channel-send` and `browser-host` prints that script's syntax and exits without touching state, and their usage refusals carry the same syntax in a `usage` field; `browser-agent --help` and `browser-agent <command> --help` show agent-browser's own help before any claim or login check
 - A routine's script `precheck` can answer `HOLD <code>` to hold the routine until someone fixes what blocks it: one notice to the routine's chat built from its new `hold_notes`, retried until delivered, then silent fires until the next `SKIP` or `WAKE` lifts it; `routines.ts health` shows `held`
+- `hermitd doctor` warns when a project skill, command, agent, routine or watch calls a versioned plugin cache path, naming each place and the `.hermit/bin/hermitd-run <name>` command to use instead
+- `hermitd doctor` warns when phone sign-in links point at another host or Tailscale Serve has no route for the viewer, as after moving an agent, and names `hermitd run browser-host` as the fix
 - `browser.viewport` (such as `"1280x900"`) opens the agent's signed-in browser at that page size instead of phone width, and Take over still shows phone width; set it with `/hermitd:hermit-settings browser-viewport`
 
 ### Changed
@@ -15,6 +17,7 @@
 - Chat `!compact <instructions>` passes the text to `/compact` to steer the summary, instead of reaching the agent as an ordinary message
 - Helper and task worker reports number every decision still open, earlier unanswered ones included, right after the verdict
 - Routines that read a page in the agent's browser save and reuse a saved flow, unless their skill says not to
+- Skills, routines and watches the agent saves call core scripts as `.hermit/bin/hermitd-run <name>` instead of a versioned plugin path
 - Hatch records the `bin/` pristine baseline while scaffolding, so `state/template-manifest.json` no longer depends on a later hatch step
 - New agents' default heartbeat credential item describes the live expiry check instead of pointing at `state/doctor-report.json`; installed agents keep their line and behave the same
 
@@ -30,6 +33,8 @@
    run: settings-edit .hermit/config.json migrate dream-budget-default
    verify: settings-edit .hermit/config.json migrate dream-budget-default
 2. **Tmux and interactive agents only:** when `browser.enabled` is not false, run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-install.ts >/dev/null 2>&1 &` once in the background so the browser moves to Chrome for Testing 159.0.8154.59. Do not wait for the download. Docker agents skip this step; their image rebuild brings the new browser.
+
+**Operator action required:** on a host where Claude Code's Bash sandbox is on, add `.hermit/bin/hermitd-run browser-agent *` to `sandbox.excludedCommands` next to `bun */scripts/browser-agent.ts *`.
 
 **Operator action required:** on a host started from a Wayland desktop login, restart the agent once (`hermitd restart`) so a browser that opened off the agent's display is replaced.
 

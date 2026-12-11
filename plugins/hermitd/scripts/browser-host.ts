@@ -39,6 +39,41 @@ export function tailscaleCLI(): string {
   throw new Error('Tailscale CLI missing. Install Tailscale and enable its CLI integration on the host.');
 }
 
+/** This machine's Tailscale DNS name from `tailscale status --json`. */
+function serveHost(status: any): string | undefined {
+  return status?.Self?.DNSName?.replace(/\.$/, '') || undefined;
+}
+
+/** Tailscale Serve proxies https://<host>:<port>/ to the loopback viewer. */
+function serveRouteConfigured(routes: any, host: string, port: number): boolean {
+  return routes?.TCP?.[String(port)]?.HTTPS === true && routes?.Web?.[`${host}:${port}`]?.Handlers?.['/']?.Proxy === `http://127.0.0.1:${port}`;
+}
+
+type DriftRun = (args: string[]) => { exitCode: number | null; stdout: Uint8Array };
+
+/** Read-only check that phone sign-in links still reach this host: null when they do or
+ *  when phone sign-in was never set up here, else what is wrong, in words. */
+export function browserHostDrift(browser: { admins?: string[]; host?: string | null; port?: number | null },
+  run: DriftRun = args => Bun.spawnSync(args, { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', timeout: 5000 })): string | null {
+  if (!browser.admins?.length || !browser.host || !browser.port) return null;
+  let cli: string;
+  try { cli = tailscaleCLI(); } catch { return 'phone sign-in is set up but the Tailscale CLI is missing on this host'; }
+  const read = (args: string[]) => {
+    const result = run([cli, ...args]);
+    if (result.exitCode !== 0) throw new Error(`tailscale ${args[0]} failed`);
+    return JSON.parse(new TextDecoder().decode(result.stdout));
+  };
+  let host: string | undefined;
+  let routes: any;
+  try {
+    host = serveHost(read(['status', '--json']));
+    if (!host) throw new Error('no DNS name');
+    routes = read(['serve', 'status', '--json']);
+  } catch { return 'Tailscale status could not be read on this host'; }
+  if (host !== browser.host) return `phone sign-in links point at ${browser.host}, but this host is ${host}`;
+  return serveRouteConfigured(routes, host, browser.port) ? null : `Tailscale Serve has no route for viewer port ${browser.port} on this host`;
+}
+
 export async function installHostPrerequisites(project: string, options: HostOptions = {}): Promise<void> {
   const platform = options.platform ?? browserHostPlatform();
   const log = options.log ?? console.log;
@@ -150,7 +185,7 @@ export async function setupBrowserHost(project = process.cwd(), options: HostOpt
   }
   const tailscale = tailscaleCLI();
   const status = JSON.parse(await required([tailscale, 'status', '--json']));
-  const host = status.Self?.DNSName?.replace(/\.$/, '');
+  const host = serveHost(status);
   if (!host) throw new Error('Tailscale is not connected or has no DNS name.');
   const routes = JSON.parse(await required([tailscale, 'serve', 'status', '--json']));
   let port = config.browser.port ?? undefined;
@@ -167,8 +202,7 @@ export async function setupBrowserHost(project = process.cwd(), options: HostOpt
   }
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid browser.port.');
   const target = `http://127.0.0.1:${port}`;
-  const route = routes.Web?.[`${host}:${port}`];
-  const configured = routes.TCP?.[String(port)]?.HTTPS === true && route?.Handlers?.['/']?.Proxy === target;
+  const configured = serveRouteConfigured(routes, host, port);
   if (usedRoute(port) && !configured) throw new Error(`Tailscale port ${port} already has another route; it was left unchanged.`);
   const verifyRoute = async () => {
     // A recreated container answers only once its entrypoint reaches the viewer.

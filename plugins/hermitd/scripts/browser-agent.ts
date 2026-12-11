@@ -644,7 +644,7 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
       else if (verb === 'set' && ['viewport', 'device'].includes(operand ?? '')) fs.writeFileSync(viewportOverrideMarker(dir), '');
     }
     if (host && new TextDecoder().decode(stderr).includes('No usable sandbox')) {
-      printJson({ error: 'browser_sandbox_blocked', detail: 'Run hermitd run browser-host. For Claude Code /sandbox set sandbox.excludedCommands to include: bun */scripts/browser-agent.ts *' }); return 1;
+      printJson({ error: 'browser_sandbox_blocked', detail: 'Run hermitd run browser-host. For Claude Code /sandbox set sandbox.excludedCommands to include: bun */scripts/browser-agent.ts * and .hermit/bin/hermitd-run browser-agent *' }); return 1;
     }
     const after = session ? null : inspect();
     if (after && (after.epoch !== epoch || after.human)) { printJson({ error: 'human_has_control' }); return 1; }
