@@ -3688,7 +3688,7 @@ describe('task-worker agent contract', () => {
 
   test('submits its operator-facing report once and returns a body-free receipt', () => {
     expect(agent).toContain('task report .hermit <task-id> --as worker --kind result');
-    for (const phrase of ["<<'REPORT'", 'operator language', 'verdict line', 'numbered for this round', 'no tables or headings', '--kind needs-input', 'Report: <id>', 'Delivery: <status>', 'Never resubmit', 'with no report body', 'edit_message']) expect(agent).toContain(phrase);
+    for (const phrase of ["<<'REPORT'", 'operator language', 'verdict line', 'every decision still open', 'no tables or headings', '--kind needs-input', 'Report: <id>', 'Delivery: <status>', 'Never resubmit', 'with no report body', 'edit_message']) expect(agent).toContain(phrase);
   });
 
   test('the resident looks up bounded report receipts for worker completions', () => {
