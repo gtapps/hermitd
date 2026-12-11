@@ -41,18 +41,16 @@
 - Agents that share a tmux server no longer inherit each other's `config.env` keys, installed setup token, hook profile or connector socket, and an agent on a sign-in ignores a setup token the tmux server holds. Values the agent is started with from a shell or `.env` still reach the tmux server as before
 - A task still owned by a worker that has ended no longer holds off context compaction, context clears, cache keep-alive or watchdog restarts
 - A task whose worker ended without a result or question goes back to the agent when the worker stops or the agent starts a new process, and briefs show it as queued work instead of delegated
-- `task close --by check` no longer reads stdin, so an unattended check close needs no pipe
 - A key removed from `config.env` is unset at the agent's next start, so a restarted tmux agent no longer keeps the old value from the tmux server's environment. Covers keys the agent has started with on this version.
 - Helpers started by `/hermitd:spawn-session` no longer load the agent's channel plugins, so a helper cannot take operator messages meant for the agent (seen on Slack). Helpers need the agent to have started once on this version.
 - Sessions started from the Claude app through `/hermitd:rc-gate` no longer load the agent's channel plugins. After a restart that changes the enabled channels the gate starts no new session until it is reopened, and `rc-server status` reports `stale_settings`. Threads a claude.ai project runs through the gate now follow this machine's own permission mode and auto-compact settings
 - Turning off the dashboard or weekly-review page now stops its refresh and the page link in briefs and weekly reviews
 - Work stuck on a permission denial, a missing answer or missing access blocks its open task on whoever can unblock it and sends one notice; a rate limit is noted and the work resumes after the reset. Prompt and skill steps no longer write to removed record sections
-- A task that stalls in unattended work asks in the chat it came from, not the home chat
+- A task that stalls in unattended work asks whoever it waits on: its own chat when the requester or the chat decides, the home or maintainer chat when the admin or maintainer does
 - An admin question about a task from another chat can be answered from the home or maintainer chat, where the agent asks it; it no longer stays stuck until answered at the terminal
 - `task note --clear-waiting` refuses `answer_required` while a question waits, so a question is never closed without its answer
-- Confirming a task whose result was posted without passing `--result-rev` refuses `result_rev_required` and returns the revision to pass, instead of reporting the result as stale; `stale_result` now means only that the revision does not match the record
+- Confirming a task whose result was posted without passing `--result-rev` refuses `result_rev_required` and returns the revision to pass, instead of reporting the result as stale; `stale_result` now means only that the revision does not match the record. The close commands in the task skill and the settings gate's hint name `--result-rev`
 - `task close`, `cancel` and `dismiss` read the reason from stdin whether or not `--reason-stdin` is passed, so a piped reason is no longer discarded with `missing_reason_stdin`
-- The terminal and chat close commands in the task skill, `docs/task-records.md` and the settings gate's hint name `--result-rev`, which a record with a posted result requires
 - The nightly dream no longer adds a dated section, line or summary clause to a topic page each time a routine fires or an old session is re-checked with nothing new; it files only what changed, and folds repeated dated sections already on a page into its current state. Its fact check ignores dates, session ids and headings, so a fact whose provenance changed or that a fold merged is not reported as lost
 
 ### Upgrade Instructions

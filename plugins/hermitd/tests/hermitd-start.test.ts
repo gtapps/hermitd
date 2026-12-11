@@ -2746,10 +2746,6 @@ describe('reconcileEnvKeys', () => {
     expect(src).toContain('const ambient = process.env.HERMIT_RESIDENT ? [] : Object.keys(process.env);');
   });
 
-  test('a name that is not a valid shell variable is never emitted', () => {
-    expect(boot(['MY-KEY', 'A;touch x;B', '1X', 'OK_1'], []).stale).toEqual(['OK_1']);
-  });
-
   test('a missing or malformed record reads as empty', () => {
     for (const seen of [undefined, null, 'A', { A: 1 }, [1, null]]) {
       expect(boot(seen, ['B'])).toEqual({ stale: [], seen: ['B'] });

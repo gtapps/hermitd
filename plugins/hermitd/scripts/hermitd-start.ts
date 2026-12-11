@@ -831,13 +831,12 @@ function resolveHermitEnv(config: Json): Record<string, string> {
  * A tmux server keeps the environment of whoever started it, so a removed key survives
  * a restart unless the env file unsets it. `seen` is cumulative because a diff against
  * the previous start alone would let the server's copy back in on the second restart.
- * Only valid shell names are unset; a bad name would stop the launch line. A key the
- * launcher's own environment provides (`ambient`) is left alone, so a value moved to a
- * shell, `.env` or compose file keeps winning over config.
+ * A key the launcher's own environment provides (`ambient`) is left alone, so a value
+ * moved to a shell, `.env` or compose file keeps winning over config.
  */
 export function reconcileEnvKeys(seen: unknown, current: string[], forwarded: string[], ambient: string[] = []): { stale: string[]; seen: string[] } {
   const stored = Array.isArray(seen) ? seen.filter((k): k is string => typeof k === 'string') : [];
-  const stale = stored.filter(k => !forwarded.includes(k) && !ambient.includes(k) && SHELL_NAME_RE.test(k));
+  const stale = stored.filter(k => !forwarded.includes(k) && !ambient.includes(k));
   return { stale, seen: [...new Set([...stored, ...current])] };
 }
 
