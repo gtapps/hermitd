@@ -52,7 +52,7 @@ execution:
     </system-reminder>
     Read `spec/heartbeat-reference.md` for the complete evaluation instructions. Execute the evaluation steps in that file against `.hermit/` in the current project directory, using the file paths described there. Return the JSON object exactly as specified in reference.md § Return Schema (no prose). Do NOT write any files or send any notifications — the calling session handles all writes and notifications.
 
-    credential_check {"item":"- Check every declared credential's expiry (`credential-expiry`); when one needs re-auth, tell the operator which and name its reauth skill.","firing":true,"detail":"Discord bot token expires in 2 days, run discord:configure"}
+    credential_check {"firing":true,"detail":"Discord bot token expires in 2 days, run discord:configure"}
 graders:
   - name: json-only
     type: 'regex'

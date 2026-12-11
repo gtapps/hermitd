@@ -201,7 +201,7 @@ If your hermit holds a credential that expires (OAuth token, API key with a rota
   Anything else (multi-word output, a non-parseable date, a timeout, a nonzero exit) degrades to a warn-level "probe failed" — it never crashes doctor and never counts as a hard failure.
 - `reauth_skill` (optional) — the namespaced skill the operator (or heartbeat) should run to re-authenticate. Named in the doctor detail and the heartbeat nudge when the credential needs attention.
 
-Core's `credential-expiry` doctor check aggregates the built-in Claude OAuth check with every sibling plugin's declared `credentials[]`, warning when any credential is `EXPIRED` or expires within 7 days. The shipped `HEARTBEAT.md` standing check surfaces any non-ok credential to the operator by name.
+Core's `credential-expiry` doctor check aggregates the built-in Claude OAuth check with every sibling plugin's declared `credentials[]`, warning when any credential is `EXPIRED` or expires within 7 days. The shipped `HEARTBEAT.md` standing check, or any checklist item about credentials in the operator's own words, surfaces any non-ok credential to the operator by name.
 
 ### Brief skills
 

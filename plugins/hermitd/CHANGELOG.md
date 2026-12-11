@@ -23,6 +23,7 @@
 
 ### Fixed
 
+- The heartbeat judges any checklist item about credentials from the live expiry check, in any wording or language, instead of only the default line; a reworded line no longer falls back to the weekly doctor report
 - When a routine, watch or task can't post to its own chat, the operator's notice is now in the agent's language, goes to the home chat even on a non-technical install, and is sent once a day per chat instead of on every failed message
 - On a Docker fleet mesh, the agent no longer counts another agent's Chrome as its own signed-in browser
 - The managed browser now opens on the agent's display on hosts started from a Wayland desktop login

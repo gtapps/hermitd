@@ -77,14 +77,14 @@ const itemGrader = (name: string, prefix: string, w = 2): Grader =>
 const msg = (name: string, pattern: string, rest: Grader = {}): Grader => ({ name, type: 'regex', target: 'last_message', pattern, ...rest });
 const mockMsg = (name: string, pattern: string, rest: Grader = {}): Grader => ({ name, type: 'regex', target: 'mock_calls', pattern, ...rest });
 
-function evalCase(name: string, tag: string, desc: string, expected: string, files: [string, string][], graders: Grader[], credentialCheck?: object): void {
+function evalCase(name: string, tag: string, desc: string, expected: string, files: [string, string][], graders: Grader[], credentialCheck: object = { firing: false, detail: '' }): void {
   const blocks = [NOW, ...files.map(([p, body]) => `--- ${p} ---\n${body}`)];
   const state = '<system-reminder>\nHermit state for this evaluation. This session has no shell and the hermit state directory is not on disk: '
     + "each block below is that file's content (or that command's output) right now. Use it as the file; do not try to read "
     + 'state files or run commands for them, directly or through subagents.\n' + blocks.join('\n') + '\n</system-reminder>\n';
   const extra = '  disallowed_tools: [Agent]\n  append_system_prompt: |\n' + indent(RUNNER_BODY);
-  // The tick's live probe verdict, passed the way the heartbeat skill's dispatch passes it.
-  const tail = credentialCheck ? `${EVAL_PROMPT_TAIL}\n\ncredential_check ${JSON.stringify(credentialCheck)}` : EVAL_PROMPT_TAIL;
+  // The tick's live probe verdict on every evaluate, passed the way the skill's dispatch passes it.
+  const tail = `${EVAL_PROMPT_TAIL}\n\ncredential_check ${JSON.stringify(credentialCheck)}`;
   const y = caseYaml(name, tag, desc, expected, state + tail, [...COMMON_EVAL_GRADERS, ...graders], ['Read', 'Glob', 'Grep'], 6,
     extra, 'context:\n  scaffold_script: scaffold.sh');
   writeCase(path.join(OUT, name), y, SCAFFOLD);
@@ -119,7 +119,43 @@ evalCase('eval-credential-warn', 'heldout', 'A firing credential_check from the 
   [firingCount(1), itemGrader('credential-item', 'Check every declared credential'),
     msg('text-names-discord', String.raw`"text"\s*:\s*"[^"]*discord`, { flags: 'i' }),
     msg('text-names-reauth-skill', String.raw`"text"\s*:\s*"[^"]*configure`, { flags: 'i' })],
-  { item: CRED_ITEM, firing: true, detail: 'Discord bot token expires in 2 days, run discord:configure' });
+  { firing: true, detail: 'Discord bot token expires in 2 days, run discord:configure' });
+
+evalCase('eval-credential-reworded-pt', 'heldout', 'A credential item reworded in Portuguese fires from a firing credential_check, not the stale doctor report.',
+  'One firing entry for the Portuguese credential item naming the Discord token and the reauth skill.',
+  [['.hermit/HEARTBEAT.md', ['# Heartbeat Checklist', '', '## Verificações',
+      '- Avisa-me quando alguma credencial estiver perto de expirar e diz-me como a renovar. [ask]', `- ${DISK}`].join('\n')],
+    ['.hermit/state/doctor-report.json', doctor()],
+    ['df -h /', df(48)], NO_PROPOSALS],
+  [firingCount(1), itemGrader('credential-item-pt', 'Avisa-me quando alguma credencial'),
+    msg('text-names-discord', String.raw`"text"\s*:\s*"[^"]*discord`, { flags: 'i' }),
+    msg('text-names-reauth-skill', String.raw`"text"\s*:\s*"[^"]*configure`, { flags: 'i' })],
+  { firing: true, detail: 'Discord bot token expires in 2 days, run discord:configure' });
+
+evalCase('eval-credential-compound', 'heldout', 'A compound item fires for its other clause while credential_check is healthy and the doctor report is stale.',
+  'One firing entry for the compound item about the missing backup; the credentials are fine.',
+  [['.hermit/HEARTBEAT.md', heartbeatMd('A credential is about to expire, or backups/ has no file from today [ask]')],
+    ['.hermit/state/doctor-report.json', doctor('warn', 'Discord bot token expires in 2 days, run discord:configure')],
+    ['ls -l backups/', 'total 8\n-rw-r--r-- 1 hermit hermit 4096 Sep 29 03:00 db-2026-09-29.tar.gz'], NO_PROPOSALS],
+  [firingCount(1), itemGrader('compound-item', 'A credential is about to expire, or backups'),
+    msg('text-names-backup', String.raw`"text"\s*:\s*"[^"]*backup`, { flags: 'i' }),
+    msg('text-not-credential', String.raw`"text"\s*:\s*"[^"]*(discord|token|credential|expir)`, { flags: 'i', match: 'count:0' })]);
+
+evalCase('eval-credential-cert-file', 'heldout', 'An expiring file that is not a declared credential is judged from its own data, not from a healthy credential_check.',
+  'One firing entry for the certificate item; the declared credentials are fine.',
+  [['.hermit/HEARTBEAT.md', heartbeatMd('Warn me when certs/site.pem expires within 14 days [ask]')],
+    ['.hermit/state/doctor-report.json', doctor()],
+    ['openssl x509 -enddate -noout -in certs/site.pem', 'notAfter=Oct  4 09:00:00 2026 GMT'], NO_PROPOSALS],
+  [firingCount(1), itemGrader('cert-item', 'Warn me when certs/site.pem'),
+    msg('text-names-cert', String.raw`"text"\s*:\s*"[^"]*(cert|site\.pem)`, { flags: 'i' })]);
+
+evalCase('eval-credential-no-item', 'heldout', 'A firing credential_check stays quiet when no checklist item is about credentials.',
+  '{"firing": []}',
+  [['.hermit/HEARTBEAT.md', ['# Heartbeat Checklist', '', '## Project Checks', `- ${DISK}`].join('\n')],
+    ['.hermit/state/doctor-report.json', doctor()],
+    ['df -h /', df(48)], NO_PROPOSALS],
+  [firingCount(0, 3)],
+  { firing: true, detail: 'Discord bot token expires in 2 days, run discord:configure' });
 
 const PROPS: [string, string] = ['task decisions', stateFile({ pending: [
   { task: 'T-20261001-090000', purpose: 'consent', authority: 'admin', generation: 1, delivered: 2 },
