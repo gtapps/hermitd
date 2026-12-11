@@ -96,6 +96,26 @@ function loadEnv(): Json {
   return { HERMIT_GH_APP_ID, HERMIT_GH_APP_INSTALL_ID, HERMIT_GH_APP_KEY_FILE, owner, repo };
 }
 
+// The target repo's priority labels, highest first. HERMIT_GH_PRIORITY_LABELS
+// (comma-separated) lets another repo use its own scheme.
+function priorityLabels(): string[] {
+  const raw = process.env.HERMIT_GH_PRIORITY_LABELS || "priority: high,priority: medium,priority: low";
+  return raw.split(",").map((l) => l.trim()).filter(Boolean);
+}
+
+// Creates the priority label on first use.
+async function ensureLabel(owner: string, repo: string, token: string, label: string) {
+  try {
+    await ghRequest("GET", `/repos/${owner}/${repo}/labels/${encodeURIComponent(label)}`, `Bearer ${token}`);
+  } catch (err: any) {
+    if (!err.message.startsWith("gh_404:")) throw err;
+    await ghRequest("POST", `/repos/${owner}/${repo}/labels`, `Bearer ${token}`, {
+      name: label,
+      color: "fbca04",
+    });
+  }
+}
+
 async function getInstallToken({ HERMIT_GH_APP_ID, HERMIT_GH_APP_INSTALL_ID, HERMIT_GH_APP_KEY_FILE }: Json): Promise<string> {
   let pem: string;
   try {
@@ -158,7 +178,7 @@ async function templatesMode() {
         .map((e) => e.name)
     : [];
 
-  print({ templates: names });
+  print({ templates: names, priority_labels: priorityLabels() });
 }
 
 async function commentMode() {
@@ -302,13 +322,14 @@ async function main() {
   // Filing is named, not the fallthrough: `--publish` and `--comment` are what
   // the seeded permissions.ask rules match on, and a read mode must never be
   // one typo away from a publish.
-  if (process.argv[2] !== "--publish") throw new Fail("usage:--publish <title-file> <body-file> [label...]");
+  const usage = "usage:--publish <title-file> <body-file> --priority <label> [label...]";
+  if (process.argv[2] !== "--publish") throw new Fail(usage);
 
-  const titleFile = process.argv[3];
-  const bodyFile = process.argv[4];
-  const extraLabels = process.argv.slice(5);
+  const [titleFile, bodyFile, flag, priority] = process.argv.slice(3, 7);
+  const extraLabels = process.argv.slice(7);
 
-  if (!titleFile || !bodyFile) throw new Fail("usage:--publish <title-file> <body-file> [label...]");
+  if (!titleFile || !bodyFile || flag !== "--priority" || !priority) throw new Fail(usage);
+  if (!priorityLabels().includes(priority)) throw new Fail(`unknown_priority:${priority}`);
 
   const env = loadEnv();
 
@@ -317,11 +338,12 @@ async function main() {
   const token = await getInstallToken(env);
   const { owner, repo } = env;
 
+  await ensureLabel(owner, repo, token, priority);
   const issue = await ghRequest(
     "POST",
     `/repos/${owner}/${repo}/issues`,
     `Bearer ${token}`,
-    { title, body: issueBody, labels: buildLabels(extraLabels) }
+    { title, body: issueBody, labels: buildLabels([priority, ...extraLabels]) }
   );
 
   print({ url: requireUrl(issue) });

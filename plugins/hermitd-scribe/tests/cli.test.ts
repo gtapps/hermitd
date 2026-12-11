@@ -94,13 +94,13 @@ test("bare positional args no longer file an issue", () => {
 });
 
 test("missing HERMIT_GH_APP_ID is named in error", () => {
-  assertFails({}, ["--publish", titleFile, bodyFile], /^missing_env:HERMIT_GH_APP_ID$/);
+  assertFails({}, ["--publish", titleFile, bodyFile, "--priority", "priority: high"], /^missing_env:HERMIT_GH_APP_ID$/);
 });
 
 test("missing HERMIT_GH_APP_INSTALL_ID is named in error", () => {
   assertFails(
     { HERMIT_GH_APP_ID: "1" },
-    ["--publish", titleFile, bodyFile],
+    ["--publish", titleFile, bodyFile, "--priority", "priority: high"],
     /^missing_env:HERMIT_GH_APP_INSTALL_ID$/
   );
 });
@@ -108,7 +108,7 @@ test("missing HERMIT_GH_APP_INSTALL_ID is named in error", () => {
 test("missing HERMIT_GH_APP_KEY_FILE is named in error", () => {
   assertFails(
     { HERMIT_GH_APP_ID: "1", HERMIT_GH_APP_INSTALL_ID: "2" },
-    ["--publish", titleFile, bodyFile],
+    ["--publish", titleFile, bodyFile, "--priority", "priority: high"],
     /^missing_env:HERMIT_GH_APP_KEY_FILE$/
   );
 });
@@ -116,7 +116,7 @@ test("missing HERMIT_GH_APP_KEY_FILE is named in error", () => {
 test("HERMIT_GH_REPO with too many slashes is rejected", () => {
   assertFails(
     { ...fullEnv, HERMIT_GH_REPO: "a/b/c" },
-    ["--publish", titleFile, bodyFile],
+    ["--publish", titleFile, bodyFile, "--priority", "priority: high"],
     /^invalid_repo:a\/b\/c$/
   );
 });
@@ -124,7 +124,7 @@ test("HERMIT_GH_REPO with too many slashes is rejected", () => {
 test("HERMIT_GH_REPO with no slash is rejected", () => {
   assertFails(
     { ...fullEnv, HERMIT_GH_REPO: "single" },
-    ["--publish", titleFile, bodyFile],
+    ["--publish", titleFile, bodyFile, "--priority", "priority: high"],
     /^invalid_repo:single$/
   );
 });
@@ -202,7 +202,30 @@ if (process.env.HERMIT_GH_CHECK_LIVE) {
 }
 
 test("whitespace-only title file is rejected after trim", () => {
-  assertFails(fullEnv, ["--publish", wsTitleFile, bodyFile], /^empty_title:/);
+  assertFails(fullEnv, ["--publish", wsTitleFile, bodyFile, "--priority", "priority: high"], /^empty_title:/);
+});
+
+// --- priority labels ---
+
+test("--publish without --priority prints usage", () => {
+  assertFails(fullEnv, ["--publish", titleFile, bodyFile, "bug"], /^usage:--publish .*--priority/);
+});
+
+test("--publish rejects a priority outside the configured set", () => {
+  assertFails(fullEnv, ["--publish", titleFile, bodyFile, "--priority", "urgent"], /^unknown_priority:urgent$/);
+});
+
+test("HERMIT_GH_PRIORITY_LABELS replaces the default set", () => {
+  assertFails(
+    { ...fullEnv, HERMIT_GH_PRIORITY_LABELS: "P0, P1", HERMIT_GH_APP_KEY_FILE: "/nonexistent/key.pem" },
+    ["--publish", titleFile, bodyFile, "--priority", "P1"],
+    /^missing_key_file:/
+  );
+  assertFails(
+    { ...fullEnv, HERMIT_GH_PRIORITY_LABELS: "P0, P1" },
+    ["--publish", titleFile, bodyFile, "--priority", "priority: high"],
+    /^unknown_priority:/
+  );
 });
 
 // --- requireUrl unit tests ---
@@ -250,7 +273,7 @@ test("buildLabels deduplicates hermit-filed if passed explicitly", () => {
 test("trailing label args do not break arg parsing (reaches token acquisition)", () => {
   assertFails(
     { ...fullEnv, HERMIT_GH_APP_KEY_FILE: "/nonexistent/key.pem" },
-    ["--publish", titleFile, bodyFile, "bug", "homeassistant-hermit"],
+    ["--publish", titleFile, bodyFile, "--priority", "priority: low", "bug", "homeassistant-hermit"],
     /^missing_key_file:/
   );
 });
