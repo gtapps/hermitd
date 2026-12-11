@@ -46,7 +46,7 @@ import path from 'node:path';
 import { hermitDir } from '../cc-compat';
 import { clearEntries } from './unfinished';
 import { emitJson, readJson, snakeToken } from '../cli';
-import { readConfigRaw } from '../config-read';
+import { readConfigOrNull } from '../config-read';
 import { logRoutineEvent } from './event';
 import { clip, safeForLLM } from '../sanitize';
 import { readRunRecord, markOutcome, statIdentity, identityChanged } from './run-record';
@@ -72,7 +72,7 @@ function report(outcome: string, detail?: string, extra: Json = {}): never {
 function routineEntry(hermit: string, id: string): Json | null | undefined {
   // Raw, not settled: "config unreadable" must stay distinct from "routine
   // declares no contract" (see the caller's comment).
-  const config: Json = readConfigRaw(hermit);
+  const config: Json = readConfigOrNull(hermit);
   if (!config || !Array.isArray(config.routines)) return undefined;
   return config.routines.find((r: Json) => r && r.id === id) ?? null;
 }

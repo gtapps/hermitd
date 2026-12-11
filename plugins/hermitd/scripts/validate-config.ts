@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { CHANNEL_FORMATS } from './lib/channel-format';
-import { TABLE, type Spec } from './lib/config-read';
+import { TABLE, specAt, type Spec } from './lib/config-read';
 import { parseDuration, isUsableTimeZone } from './lib/time';
 import path from 'node:path';
 import { safeForLLM } from './lib/sanitize';
@@ -24,6 +24,8 @@ type Json = any;
 
 const MAX_STDIN = 64 * 1024;
 const MAX_CHAT_INSTRUCTION_LENGTH = 2000;
+const bearerSpec = specAt('telemetry_export.destination.bearer_env');
+const DEFAULT_BEARER_ENV = bearerSpec?.kind === 'string' ? bearerSpec.def : null;
 
 const REQUIRED_KEYS: Record<string, string[]> = {
   'agent_name': ['string', 'null'],
@@ -32,9 +34,7 @@ const REQUIRED_KEYS: Record<string, string[]> = {
   'escalation': ['string'],
   'channels': ['object'],
   'env': ['object'],
-  'heartbeat': ['object'],
   'routines': ['array'],
-  'quality_gate': ['object'],
 };
 
 // Enum value sets live in lib/settings/enums.ts so this hook and the
@@ -670,7 +670,9 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
           if (typeof dest.url === 'string' && dest.url.trim() && !dest.url.startsWith('https://')) {
             // A plaintext http:// endpoint would leak the bearer token in the clear. Hard-fail
             // that combination for non-loopback hosts; http:// stays a warning for local receivers.
-            const hasBearer = typeof dest.bearer_env === 'string' && dest.bearer_env.length > 0;
+            // An absent bearer_env reads as its default, which names a token.
+            const bearer = dest.bearer_env === undefined ? DEFAULT_BEARER_ENV : dest.bearer_env;
+            const hasBearer = typeof bearer === 'string' && bearer.length > 0;
             if (hasBearer && !isLoopbackUrl(dest.url)) {
               errors.push('telemetry_export.destination.url: must be https:// when destination.bearer_env is set — a plaintext http:// endpoint would leak the token (http:// is allowed only for loopback receivers)');
             } else {
@@ -716,8 +718,6 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
           if (err) errors.push(`backup.schedule: invalid "${b.schedule}" — ${err}`);
           else if (neverFires(b.schedule)) warnings.push(`backup.schedule: "${b.schedule}" never fires — no date matches it`);
         }
-      } else if (b.enabled === true) {
-        errors.push('backup.schedule: required when backup.enabled is true');
       }
       if (b.remote !== undefined && b.remote !== null) {
         if (typeof b.remote !== 'string') {

@@ -63,11 +63,6 @@ describe('hatch-config.ts', () => {
     expect(JSON.parse(read()).channels.discord.state_dir).toBe('.claude.local/channels/discord');
   });
 
-  test('template ships watchdog.scheduler_enabled true', () => {
-    const template = JSON.parse(fs.readFileSync(TEMPLATE_PATH, 'utf8'));
-    expect(template.watchdog.scheduler_enabled).toBe(true);
-  });
-
   test('fresh hatch: full answers produce the exact expected config.json', async () => {
     const dir = freshDir();
     const answers = {
@@ -89,8 +84,7 @@ describe('hatch-config.ts', () => {
       ...template,
       tmux_session_name: 'hermit-my-project',
       agent_name: 'Aria', language: 'en', timezone: 'Europe/London',
-      escalation: 'balanced', operator_profile: 'technical', remote: true, permission_mode: 'auto',
-      boot_skill: null,
+      escalation: 'balanced', remote: true, permission_mode: 'auto',
       _hermit_versions: { 'hermitd': CORE_VERSION },
       routines: [
         ...template.routines,
@@ -187,7 +181,7 @@ describe('hatch-config.ts', () => {
     expect(morning.schedule).toBe('0 9 * * *');
     expect(evening.schedule).toBe('0 21 * * *');
 
-    expect(out.boot_skill).toBeNull();
+    expect(out).not.toHaveProperty('boot_skill');
     expect(out.agent_name).toBe('Aria2');
   });
 
@@ -278,7 +272,7 @@ describe('hatch-config.ts', () => {
     expect(r.exitCode).toBe(0);
     const out = JSON.parse(fs.readFileSync(configPathFor(dir), 'utf8'));
     expect(out._hermit_versions).toEqual({ 'hermitd': CORE_VERSION });
-    expect(out.boot_skill).toBeNull();
+    expect(out).not.toHaveProperty('boot_skill');
   });
 
   test('null channels payload is refused cleanly, not crashed', async () => {
@@ -549,7 +543,7 @@ test('transcription defaults on and Advanced opt-out preserves echo and custom f
   const root = freshDir();
   expect((await runHatchConfig(root, { project_name: 'test' })).exitCode).toBe(0);
   const config = JSON.parse(fs.readFileSync(configPathFor(root), 'utf8'));
-  expect(config.transcription).toEqual({ enabled: true, echo: true });
+  expect(config.transcription).toEqual({ enabled: true });
   config.transcription = { enabled: true, echo: false, custom: 'kept' };
   seedConfig(root, config);
   expect((await runHatchConfig(root, { transcription: false }, true)).exitCode).toBe(0);

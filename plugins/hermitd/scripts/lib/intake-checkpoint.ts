@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readJson } from './cli';
 import { classifyChat } from './channel-chats';
-import { readConfigRaw } from './config-read';
+import { readConfigOrNull } from './config-read';
 import { readTasks } from './tasks';
 import { parseKey } from './conversation-key';
 
@@ -48,7 +48,7 @@ export async function intakeBlockReason(dir: string, sessionId: string | null): 
       const previous = chats.get(ack.key);
       chats.set(ack.key, { chatId: String(ack.chat_id), count: (previous?.count ?? 0) + 1 });
     }
-    const config = readConfigRaw(dir);
+    const config = readConfigOrNull(dir);
     const missing: string[] = [];
     for (const [key, { chatId, count }] of chats) {
       const { source: sourceKey, thread } = parseKey(key);

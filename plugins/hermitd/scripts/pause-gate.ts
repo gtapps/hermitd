@@ -15,7 +15,7 @@ process.stdout.on('error', () => {});
 
 import { hermitDir } from './lib/cc-compat';
 import { replyToolChannel } from './lib/channel-config';
-import { readConfigRaw } from './lib/config-read';
+import { readConfigOrNull } from './lib/config-read';
 import { isPaused } from './lib/pause';
 import { runHook } from './lib/hook-input';
 
@@ -29,7 +29,7 @@ function denyIfPaused(): void {
 }
 
 function isExempt(toolName: string): boolean {
-  return toolName === 'PushNotification' || replyToolChannel(toolName, readConfigRaw(hermitDir())) !== null;
+  return toolName === 'PushNotification' || replyToolChannel(toolName, readConfigOrNull(hermitDir())) !== null;
 }
 
 function main(payload: any): void {

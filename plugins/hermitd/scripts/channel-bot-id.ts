@@ -20,7 +20,7 @@
 // no URL and no fetch error message is ever printed — only a fixed reason.
 
 import path from 'node:path';
-import { readConfigRaw } from './lib/config-read';
+import { readConfigOrNull, readConfigRaw } from './lib/config-read';
 import { auditConfigChange } from './lib/config-audit';
 import { withConfigLock } from './lib/config-write';
 import { writeFileAtomic } from './lib/md-write';
@@ -42,7 +42,7 @@ async function main(): Promise<void> {
   if (!hermitDirArg || !channel) exitError();
 
   const hermitDir = path.resolve(hermitDirArg);
-  const config = readConfigRaw(hermitDir);
+  const config = readConfigOrNull(hermitDir);
   const entry = config?.channels?.[channel];
   if (!entry || typeof entry !== 'object') skip(channel, 'no_channel_entry');
 

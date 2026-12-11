@@ -3,7 +3,7 @@ import path from 'node:path';
 import { ENV_VAR_RE } from './lib/channel-config';
 import { channelStateDir as resolveChannelStateDir } from './lib/channel-token';
 import { printJson, readHidden, readStdin } from './lib/cli';
-import { readConfigRaw } from './lib/config-read';
+import { readConfigOrNull } from './lib/config-read';
 import { isContainer } from './lib/container';
 import { privateEnvPath, upsertEnvVar } from './lib/env-file';
 
@@ -17,7 +17,7 @@ async function save(argv: string[]): Promise<object> {
   const hermit = path.resolve(project, '.hermit');
   const stateDir = docker
     ? path.resolve(project, '.claude.local', 'channels', channel)
-    : resolveChannelStateDir(hermit, channel, readConfigRaw(hermit)?.channels?.[channel]);
+    : resolveChannelStateDir(hermit, channel, readConfigOrNull(hermit)?.channels?.[channel]);
   const destination = path.join(stateDir, '.env');
   if (!privateEnvPath(project, destination)) return { error: 'state_dir_outside_claude_local' };
 

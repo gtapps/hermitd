@@ -4,7 +4,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { isDict } from './lib/channel-config';
-import { readConfigRaw } from './lib/config-read';
+import { readConfigOrNull } from './lib/config-read';
 import { emitJson, exitError } from './lib/cli';
 import { readRuntimeJson } from './lib/runtime';
 import { generatedAutoMode, LISTS, mergeOperatorAutoMode } from './lib/settings/operator-auto-mode';
@@ -45,7 +45,7 @@ function check(): never {
   const reason = operator.error ?? invalidAutoMode(operator.value);
   if (reason) return emitJson({ status: 'invalid', reason });
   const runtime = readRuntimeJson();
-  const config = readConfigRaw('.hermit');
+  const config = readConfigOrNull('.hermit');
   // The watchdog restarts only against the fingerprint the running session's launch recorded.
   const launched = fs.existsSync('.hermit/state/operator-auto-mode.json');
   const applies = !launched || runtime?.runtime_mode === 'interactive' || !config?.watchdog?.enabled ? 'next_start' : 'quiet_restart';
@@ -55,7 +55,7 @@ function check(): never {
 function critique(list: List, text: string): never {
   const operator = readOperator();
   if (operator.error || invalidAutoMode(operator.value)) return emitJson({ status: 'unchecked', reason: 'cli_error' });
-  const merged = mergeOperatorAutoMode(generatedAutoMode(readConfigRaw('.hermit') ?? {}), operator.value);
+  const merged = mergeOperatorAutoMode(generatedAutoMode(readConfigOrNull('.hermit') ?? {}), operator.value);
   const entries = merged.autoMode[list];
   merged.autoMode[list] = [...(Array.isArray(entries) ? entries : []), text];
   const scratch = path.resolve('.hermit/state', `operator-auto-mode-critique-${randomUUID()}.json`);

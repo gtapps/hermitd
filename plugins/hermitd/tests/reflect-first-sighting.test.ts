@@ -411,14 +411,6 @@ describe('reflect SKILL.md: observations_fresh phase key', () => {
 // ── Section 4: graduation_min_sessions config wiring ────────────────────────
 
 describe('graduation_min_sessions: config wiring', () => {
-  test('config.json.template has reflection.graduation_min_sessions: 1', () => {
-    const template = JSON.parse(
-      fs.readFileSync(path.join(PLUGIN_ROOT, 'state-templates', 'config.json.template'), 'utf-8')
-    );
-    expect(template.reflection).toBeDefined();
-    expect(template.reflection.graduation_min_sessions).toBe(1);
-  });
-
   test('settled config defaults reflection.graduation_min_sessions to 1', () => {
     expect(settleConfig(undefined).reflection.graduation_min_sessions).toBe(1);
   });

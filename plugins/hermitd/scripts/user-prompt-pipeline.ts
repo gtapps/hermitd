@@ -45,7 +45,7 @@ import { classifySource } from './lib/trigger-source';
 
 import { hermitDir, transcriptPath as ccTranscriptPath, sessionId as ccSessionId } from './lib/cc-compat';
 import { parseChannelEnvelope } from './lib/channel-envelope';
-import { readConfigRaw } from './lib/config-read';
+import { readConfigOrNull } from './lib/config-read';
 import { readRuntimeJson } from './lib/runtime';
 import { ownsResidentIdentity } from './lib/session-registry';
 import { isGuest } from './lib/guest-marker';
@@ -144,9 +144,9 @@ export async function runPromptPipeline(raw: string, harnessMode = false,
       },
       transcriptPath: transcript,
       config() {
-        // Raw, not settled: shutdown-gate and channel-status-responder treat a
-        // null config as a disclosure gate (silent no-op); settling would loosen it.
-        if (!configRead) { configRead = true; try { configCache = readConfigRaw(dir); } catch { configCache = null; } }
+        // Null stays null: shutdown-gate and channel-status-responder treat an
+        // unreadable config as a disclosure gate (silent no-op).
+        if (!configRead) { configRead = true; try { configCache = readConfigOrNull(dir); } catch { configCache = null; } }
         return configCache;
       },
       runtime() {

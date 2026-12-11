@@ -19,13 +19,17 @@
 //     template's seeded routines would resurrect routines the operator deleted);
 //     item contents are not normalized here
 //
+// The file is sparse, like Claude Code's settings.json: it holds the operator's
+// identity, hatch answers and authored lists (WRITTEN_PATHS) plus any tunable
+// they changed. Every other tunable takes its default from TABLE on read, so a
+// changed default reaches every agent without a custom value.
+//
 // This module never writes, never throws, and never rejects unknown keys.
-// Writer paths (settings-edit, hatch-config, evolve-finalize) deliberately do
-// NOT use it — an existing-but-malformed file must abort there, never fall
-// through to defaults (see settings-edit.ts). Schema *validation* stays in
-// validate-config.ts (advisory PostToolUse hook); defaults live here. The
-// defaults table below mirrors state-templates/config.json.template —
-// tests/config-read.test.ts enforces top-level key parity.
+// Writer paths (settings-edit, hatch-config, evolve-finalize, the lifecycle
+// read-modify-write sites) read the raw file with readConfigRaw and write back
+// only what they own; persisting a settled object would bake every default into
+// the file. Schema *validation* stays in validate-config.ts (advisory
+// PostToolUse hook); defaults live here.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -52,8 +56,7 @@ const arr: Spec = { kind: 'array' };
 const map: Spec = { kind: 'map' };
 const shape = (sub: Record<string, Spec>): Spec => ({ kind: 'shape', sub });
 
-// One row per top-level template key. Adding a key to the template without a
-// row here fails the template-parity test.
+// One row per top-level config key: the only source of tunable defaults.
 export const TABLE: Record<string, Spec> = {
   _hermit_versions: map,
   agent_name: str(null),
@@ -171,10 +174,23 @@ export function specAt(dotted: string): Spec | undefined {
   return undefined;
 }
 
-// For the template-parity test.
 export const SETTLED_KEYS = Object.keys(TABLE);
 
-function isPlainObject(v: unknown): v is Record<string, Json> {
+// Paths the file always holds: identity and machine stamps, hatch answers, and
+// the lists and maps the operator authors. Every other TABLE leaf is a sparse
+// tunable, present only when the operator set it.
+export const WRITTEN_PATHS: readonly string[] = [
+  '_hermit_versions', 'agent_name', 'language', 'timezone', 'tmux_session_name',
+  'escalation', 'remote', 'permission_mode', 'chrome', 'approvals', 'voice',
+  'browser.enabled', 'browser.default', 'browser.options', 'transcription.enabled',
+  'routines', 'monitors', 'chat_commands', 'scheduled_checks', 'channels', 'accounts', 'remote_environments', 'env',
+];
+
+export function isWrittenPath(dotted: string): boolean {
+  return WRITTEN_PATHS.some(written => dotted === written || dotted.startsWith(written + '.'));
+}
+
+export function isPlainObject(v: unknown): v is Record<string, Json> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
@@ -200,6 +216,51 @@ function settleValue(spec: Spec, raw: Json): Json {
       return base;
     }
   }
+}
+
+/** Deletes every sparse tunable whose value equals its TABLE default, empty
+ *  nested option lists, `_note` keys and blocks left empty. Never touches
+ *  WRITTEN_PATHS, unknown keys or malformed values, so the settled config is
+ *  unchanged. Mutates `config`; returns the removed dotted paths. */
+export function dropDefaults(config: Record<string, Json>): string[] {
+  const removed: string[] = [];
+  const walk = (obj: Record<string, Json>, rows: Record<string, Spec>, prefix: string) => {
+    for (const [key, spec] of Object.entries(rows)) {
+      const dotted = prefix + key;
+      if (!Object.hasOwn(obj, key) || isWrittenPath(dotted)) continue;
+      const value = obj[key];
+      if (spec.kind === 'shape') {
+        if (!isPlainObject(value)) continue;
+        if (Object.hasOwn(value, '_note')) { delete value._note; removed.push(`${dotted}._note`); }
+        walk(value, spec.sub, dotted + '.');
+        if (Object.keys(value).length === 0) delete obj[key];
+      } else if (isDefault(spec, value)) {
+        delete obj[key];
+        removed.push(dotted);
+      }
+    }
+  };
+  walk(config, TABLE, '');
+  return removed;
+}
+
+// A map is never a default: its entries are the operator's.
+function isDefault(spec: Spec, value: Json): boolean {
+  if (spec.kind === 'array') return Array.isArray(value) && value.length === 0;
+  return spec.kind !== 'map' && spec.kind !== 'shape' && value === spec.def;
+}
+
+/** Fills every absent TABLE leaf with its default and keeps every present value
+ *  as written, malformed ones included: two files compare equal here exactly when
+ *  they differ only by tunables left at their default. */
+export function withDefaults(raw: Json, rows: Record<string, Spec> = TABLE): Json {
+  if (!isPlainObject(raw)) return raw;
+  const out: Record<string, Json> = { ...raw };
+  for (const [key, spec] of Object.entries(rows)) {
+    if (!Object.hasOwn(out, key)) out[key] = settleValue(spec, undefined);
+    else if (spec.kind === 'shape') out[key] = withDefaults(out[key], spec.sub);
+  }
+  return out;
 }
 
 /** Pure and total: any input settles to a full config (unknown keys preserved). */
@@ -241,11 +302,17 @@ export function readSettledConfig(dir: string): SettledConfig {
   return settleConfig(raw ?? undefined);
 }
 
-// Escape hatch for the few consumers whose semantics deliberately distinguish
-// "config unreadable" from "config empty" (routines run-record tri-state, the
-// prompt pipeline's disclosure gates, channel-send's config_read_failed error).
-// Everything else uses readSettledConfig — do not reach for this to skip
-// settling.
+/** Settled config, or null when the file is missing or unreadable: for readers
+ *  whose semantics distinguish "config unreadable" from "config empty"
+ *  (routines run-record tri-state, the prompt pipeline's disclosure gates,
+ *  channel-send's config_read_failed error). */
+export function readConfigOrNull(dir: string): SettledConfig | null {
+  const raw = readConfigRaw(dir);
+  return raw === null ? null : settleConfig(raw);
+}
+
+// The file as written, for writers and validators only (tests/config-raw-guard
+// keeps the allowlist). Readers use readSettledConfig or readConfigOrNull.
 export function readConfigRaw(dir: string): Json | null {
   try {
     return JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));

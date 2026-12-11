@@ -18,6 +18,7 @@ import path from 'node:path';
 
 import { PLUGIN_ROOT } from './helpers/run';
 import { SETTINGS } from '../scripts/lib/settings/registry';
+import { TABLE } from '../scripts/lib/config-read';
 
 const TEMPLATE_PATH = path.join(PLUGIN_ROOT, 'state-templates', 'config.json.template');
 const SKILL_PATH = path.join(PLUGIN_ROOT, 'skills', 'hatch', 'SKILL.md');
@@ -58,24 +59,18 @@ describe('hatch SKILL.md references every template key', () => {
 });
 
 // -------------------------------------------------------
-// Nested artifacts.* keys — the top-level-key check above only asserts
-// `artifacts` itself appears in hatch/SKILL.md (satisfied since it's a
-// template-only field), which does NOT catch a nested key like `proposals`
-// or `weekly_review` going unreferenced anywhere an operator would find it.
+// Nested artifacts.* keys are code defaults, not template keys, so this
+// catches a key like `weekly_review` going unreferenced anywhere an operator
+// would find it.
 // -------------------------------------------------------
 describe('nested artifacts.* keys are referenced in operator-facing docs', () => {
   const HERMIT_SETTINGS_DIR = path.join(PLUGIN_ROOT, 'skills', 'hermit-settings');
   const ARTIFACTS_DOC_PATH = path.join(PLUGIN_ROOT, 'docs', 'artifacts.md');
 
-  let artifactsKeys: string[] = [];
-  try {
-    const tmpl = JSON.parse(fs.readFileSync(TEMPLATE_PATH, 'utf-8'));
-    artifactsKeys = Object.keys(tmpl.artifacts ?? {});
-  } catch {
-    // Leave empty — the guard test below fails loud.
-  }
+  const spec = TABLE.artifacts;
+  const artifactsKeys = spec.kind === 'shape' ? Object.keys(spec.sub) : [];
 
-  test('could parse artifacts keys from template', () => {
+  test('could read artifacts keys from the defaults table', () => {
     expect(artifactsKeys.length).toBeGreaterThan(0);
   });
 

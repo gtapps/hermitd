@@ -7,7 +7,7 @@ import { appendJsonlLine } from './lib/append-jsonl';
 import { exitError, failJson, flagValue, printJson, readJson, readStdinIfFlagged } from './lib/cli';
 import { checkKey } from './lib/conversation-key';
 import { scanForInjection } from './lib/injection-scan';
-import { readConfigRaw } from './lib/config-read';
+import { readConfigOrNull } from './lib/config-read';
 import { maxLatenessMinutes } from './lib/routines/lateness';
 import { nextFire } from './lib/cron';
 import { acquireLockWithWait, releaseLock } from './lib/lockfile';
@@ -25,7 +25,7 @@ const HORIZON_MS = 32 * DAY_MS;
 
 /** First fire of the enabled `hermitd:later-check` routine within the horizon after `after`, or null. */
 function laterCheckFire(dir: string, after: Date): Date | null {
-  const config = readConfigRaw(dir);
+  const config = readConfigOrNull(dir);
   const routine = config?.routines?.find((r: any) => r?.id === 'hermitd:later-check');
   if (!routine || routine.enabled !== true) return null;
   const fire = nextFire(String(routine.schedule ?? ''), config?.timezone ?? null, after);
@@ -36,7 +36,7 @@ function laterCheckFire(dir: string, after: Date): Date | null {
 function isLate(dir: string, row: Row, date: Date): boolean {
   const due = new Date(row.due);
   if (row.kind === 'reminder' || row.origin === 'operator') {
-    return date.getTime() - due.getTime() > maxLatenessMinutes(readConfigRaw(dir)?.routine_max_lateness_minutes) * 60000;
+    return date.getTime() - due.getTime() > maxLatenessMinutes(readConfigOrNull(dir)?.routine_max_lateness_minutes) * 60000;
   }
   const first = laterCheckFire(dir, due);
   const second = first && laterCheckFire(dir, first);
@@ -105,7 +105,7 @@ async function main() {
       ...(timeoutS !== DEFAULT_TIMEOUT_S ? { timeout_s: timeoutS } : {}) };
     const error = withLedgerLock(file, () => appendJsonlLine(file, JSON.stringify(row)));
     if (error) throw new Error(`ledger_append_failed:${error}`);
-    const config = readConfigRaw(dir);
+    const config = readConfigOrNull(dir);
     if (chat?.startsWith('discord:')) await lookupChat(dir, config, chat.slice('discord:'.length));
     const monitor = readJson(path.join(dir, 'state', 'routine-monitor.runtime.json'));
     const exact = (row.kind === 'reminder' || row.origin === 'operator')
@@ -138,7 +138,7 @@ async function main() {
   if (verb === 'deliver') {
     if (!row.chat) { printJson({ status: 'unsupported', reason: 'no_chat' }); return; }
     const channel = row.chat.slice(0, row.chat.indexOf(':'));
-    const config = readConfigRaw(dir);
+    const config = readConfigOrNull(dir);
     if (!DIRECT_SEND_CHANNELS.includes(channel) && !config?.channels?.[channel]?.send_script) {
       printJson({ status: 'unsupported', reason: 'no_send_path' });
       return;

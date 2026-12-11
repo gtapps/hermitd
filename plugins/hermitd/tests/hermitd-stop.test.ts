@@ -133,7 +133,7 @@ describe('hermitd-stop contract', () => {
       const { exitCode, stdout } = await runStop(dir, [], bin);
       expect(exitCode).toBe(0);
       expect(stdout).toContain('running in interactive mode');
-      expect(readJson(dir, '.hermit/config.json').always_on).toBe(false);
+      expect(readJson(dir, '.hermit/config.json')).not.toHaveProperty('always_on');
       // The Stop hook owns the idle transition — stop must not have written it.
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
@@ -151,7 +151,7 @@ describe('hermitd-stop contract', () => {
       const { bin } = installFakeTmux(dir, { hasSession: false });
       await runStop(dir, [], bin);
       const after = readJson(dir, '.hermit/config.json');
-      expect(after.always_on).toBe(false);
+      expect(after).not.toHaveProperty('always_on');
       expect(after.routines).toEqual({ broken: true });
       expect(after.budget).toEqual({ daily_usd: '5' });
       expect(after.heartbeat).toBeUndefined(); // no template defaults materialized
@@ -191,7 +191,7 @@ describe('hermitd-stop contract', () => {
       expect(rt.transition_started_at).toBeNull();
       expect(rt.shutdown_completed_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{4}$/);
       expect(rt.updated_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{4}$/);
-      expect(readJson(dir, '.hermit/config.json').always_on).toBe(false);
+      expect(readJson(dir, '.hermit/config.json')).not.toHaveProperty('always_on');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -211,7 +211,7 @@ describe('hermitd-stop contract', () => {
       const rt = readJson(dir, '.hermit/state/runtime.json');
       expect(rt.last_error).toBe('unclean_shutdown');
       expect(rt.shutdown_requested_at).toBeDefined();
-      expect(readJson(dir, '.hermit/config.json').always_on).toBe(false);
+      expect(readJson(dir, '.hermit/config.json')).not.toHaveProperty('always_on');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

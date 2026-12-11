@@ -26,7 +26,7 @@ import { clearEntries, markStarted, readUnfinished, withUnfinished, type Unfinis
 import { latestFires } from '../cron';
 import { readJson, emitJson, flagValue } from '../cli';
 import { hermitDir } from '../cc-compat';
-import { readConfigRaw } from '../config-read';
+import { readConfigOrNull } from '../config-read';
 import { isPaused } from '../pause';
 import { applyHoldGate, isHold, markHoldNotice, pauseFor, readPauses, type RoutinePause } from './failure-pause';
 import { composeHoldNotice } from './hold-notice';
@@ -63,7 +63,7 @@ function stamp(event: string, detail?: string): void {
 /** The routine's config entry, null when the id is gone (or config has no routines), undefined when config is unreadable. */
 function routineEntry(): Json | null | undefined {
   try {
-    const config: Json = readConfigRaw(HERMIT_ROOT);
+    const config: Json = readConfigOrNull(HERMIT_ROOT);
     if (!config || typeof config !== 'object') return undefined;
     // A readable config without a routines array settles to no routines, so the id is gone.
     if (!Array.isArray(config.routines)) return null;
@@ -94,7 +94,7 @@ function consumeOccurrence(): void {
 
 /** Skip as `held`, handing the run the hold's notice when it is the run's to send. */
 function heldSkip(code?: string): never {
-  const notice = code === undefined ? undefined : composeHoldNotice(HERMIT_ROOT, readConfigRaw(HERMIT_ROOT), routine, code);
+  const notice = code === undefined ? undefined : composeHoldNotice(HERMIT_ROOT, readConfigOrNull(HERMIT_ROOT), routine, code);
   consumeOccurrence();
   emitJson({ status: 'skip', reason: 'held', ...(notice ? { notice: { client: notice.client, maintainer: notice.maintainer, fallback: 'client' } } : {}) });
 }
@@ -177,7 +177,7 @@ function captureArtifactBaseline(): void {
   try {
     // Raw, not settled: unreadable config must stay distinct from "no contract"
     // (a settled empty routines list would clear run records here).
-    const config: any = readConfigRaw(HERMIT_ROOT);
+    const config: any = readConfigOrNull(HERMIT_ROOT);
     if (!config || !Array.isArray(config.routines)) return;
     const entry = config.routines.find((r: any) => r && r.id === id);
     const pattern = entry?.expect_artifact;
@@ -259,7 +259,7 @@ if (retryEntry) {
 // the row could read the occurrence's own `started` row as a newer, superseding start.
 stamp('started', retryEntry ? 'retry' : undefined);
 if (!retryEntry && routine && typeof routine.skill === 'string') {
-  const config = readConfigRaw(HERMIT_ROOT);
+  const config = readConfigOrNull(HERMIT_ROOT);
   const at = new Date();
   // CronCreate fires within minutes of their mark; an eight-day window covers weekly
   // schedules without walking a year of minutes on every fallback precheck.

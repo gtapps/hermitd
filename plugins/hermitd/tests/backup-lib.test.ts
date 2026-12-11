@@ -410,8 +410,8 @@ describe('validate-config: backup block', () => {
     expect(errorsFor({ push: 'yes' })[0]).toContain('backup.push');
   });
 
-  test('requires a schedule when enabled', () => {
-    expect(errorsFor({ enabled: true, mode: 'workspace' })[0]).toContain('backup.schedule');
+  test('an enabled block without a schedule takes the default schedule', () => {
+    expect(errorsFor({ enabled: true, mode: 'workspace' })).toEqual([]);
   });
 
   test('rejects a non-object block', () => {

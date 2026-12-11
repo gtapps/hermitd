@@ -6,7 +6,7 @@ import { writeFileAtomic } from '../md-write';
 import fs from 'node:fs';
 import path from 'node:path';
 import { failJson, printJson, readJson, snakeToken } from '../cli';
-import { readConfigRaw } from '../config-read';
+import { readConfigOrNull } from '../config-read';
 import { isGuest } from '../guest-marker';
 import { pidAlive } from '../lockfile';
 import { commandDriftReason, heartbeatHealth, PLUGIN_ROOT, livenessReason, sameMonitorCommand, STARTUP_GRACE_SECS, type LegHealth } from '../heartbeat/monitor-cmd';
@@ -51,7 +51,7 @@ function writeJson(file: string, value: Json): void {
 function context(hermitDirArg: string, pluginRootArg: string): Context {
   const hermitDir = path.resolve(hermitDirArg);
   const pluginRoot = path.resolve(pluginRootArg);
-  const config = readConfigRaw(hermitDir);
+  const config = readConfigOrNull(hermitDir);
   if (config === null) throw new Error('config.json unreadable');
   const routines = Array.isArray(config.routines) ? config.routines : [];
   const scheduled = routines.filter((r: Json) => r?.enabled === true);

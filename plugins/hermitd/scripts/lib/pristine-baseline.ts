@@ -2,7 +2,7 @@ import { writeFileAtomic } from './md-write';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sha256 } from './hash';
-import { isPlainObject } from './evolve-config';
+import { isPlainObject } from './config-read';
 
 export interface PristineBaseline {
   key: string;

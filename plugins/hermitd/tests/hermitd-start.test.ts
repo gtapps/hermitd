@@ -63,7 +63,7 @@ import {
 } from '../scripts/hermitd-start';
 import { transcriptDirFor } from '../scripts/lib/cc-compat';
 import { readRuntimeState } from '../scripts/lib/runtime';
-import { SETTLED_KEYS } from '../scripts/lib/config-read';
+import { SETTLED_KEYS, settleConfig } from '../scripts/lib/config-read';
 import { renderHelperPrompt } from '../scripts/lib/helper-prompt';
 import { sha256 } from '../scripts/lib/hash';
 import { automodeAllowEntry, AUTOMODE_WATCH_ALLOW_ENTRY, SEALED_SETTINGS_OPS, TERMINAL_ONLY_SETTINGS_OPS } from '../scripts/lib/settings/automode-entries';
@@ -691,9 +691,9 @@ describe('clearWatchRegistry', () => {
 // ============================================================
 
 describe('config template defaults', () => {
-  const template = JSON.parse(
+  const template = settleConfig(JSON.parse(
     fs.readFileSync(path.join(PLUGIN_ROOT, 'state-templates', 'config.json.template'), 'utf-8'),
-  );
+  ));
 
   test('quality_gate.tier is in the budget/balanced/quality enum', () => {
     expect(['budget', 'balanced', 'quality']).toContain(template.quality_gate?.tier);

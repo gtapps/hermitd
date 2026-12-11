@@ -21,7 +21,7 @@ import { Database } from 'bun:sqlite';
 import { costLogPath, pinStateDirOrExit } from './lib/cc-compat';
 import { exitError, failJson, printJson } from './lib/cli';
 import { isPaused } from './lib/pause';
-import { readConfigRaw } from './lib/config-read';
+import { readConfigOrNull } from './lib/config-read';
 import { sharedLivenessAgeSecs } from './lib/liveness';
 import { globDir, readFrontmatter } from './lib/frontmatter';
 import { search } from './lib/search';
@@ -93,7 +93,7 @@ function memoryStats(dir: string): Json {
 }
 
 function agentFacts(stateDir: string): Json {
-  const cfg = readConfigRaw(stateDir);
+  const cfg = readConfigOrNull(stateDir);
   let intent: string | null = null;
   try { intent = fs.readFileSync(path.join(stateDir, 'OPERATOR.md'), 'utf8').slice(0, 2000); } catch {}
   let paused: Json = null;
@@ -198,7 +198,7 @@ async function buildSection(name: Section, stateDir: string, days: number): Prom
         proactive.data = { rows: proactive.data.rows.map((r: Json) => pick(r, ['dedupe_key', 'title', 'closed_by'])), total: proactive.data.total };
       }
       const settings = file('config.json', () => {
-        const cfg = readConfigRaw(d);
+        const cfg = readConfigOrNull(d);
         if (!cfg) throw new Error('unreadable');
         return {
           routines: (cfg.routines ?? []).map((r: Json) => pick(r, ['id', 'skill', 'schedule', 'enabled', 'model', 'chat'])),

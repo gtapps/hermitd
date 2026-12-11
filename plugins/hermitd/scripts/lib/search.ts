@@ -23,7 +23,7 @@ import path from 'node:path';
 import { globDirRecursive, readFileWithFrontmatter } from './frontmatter';
 import { searchLog } from './channel-log';
 import { audienceVisible, recallScope } from './channel-auth';
-import { readConfigRaw } from './config-read';
+import { readConfigOrNull } from './config-read';
 import { safeForLLM } from './sanitize';
 
 type Json = any;
@@ -169,7 +169,7 @@ function search(hermitDir: string, query: string, opts?: Json): Json[] {
     const separator = o.chat.indexOf(':');
     const key = separator < 0 ? o.chat : o.chat.slice(0, separator);
     const chatId = separator < 0 ? '' : o.chat.slice(separator + 1);
-    scope = recallScope(readConfigRaw(hermitDir), key, chatId, hermitDir);
+    scope = recallScope(readConfigOrNull(hermitDir), key, chatId, hermitDir);
   }
   const scoped = scope != null;
 

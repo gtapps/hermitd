@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { readConfigRaw } from './lib/config-read';
+import { readConfigOrNull } from './lib/config-read';
 import { readRoutineArmState } from './lib/routines/arm';
 import { restoreUpgradeFiles } from './lib/upgrade-scope';
 import { hermitDir } from './lib/cc-compat';
@@ -31,7 +31,7 @@ function upgradeVerdict(dir: string, id: string, since: string) {
     const doctorReportedFailures = /^FAIL [\w-]+(?:, [\w-]+)*$/.test(doctorLine);
     const doctor = doctorPassed || doctorReportedFailures ? doctorLine : 'FAIL doctor';
     const failures = doctor === 'OK' ? [] : doctor.slice(5).split(', ');
-    const config = readConfigRaw(dir);
+    const config = readConfigOrNull(dir);
     const loaded = loadedUpgradeVersion(dir);
     const applied = typeof config?._hermit_versions?.hermitd === 'string' ? config._hermit_versions.hermitd : null;
     const routines = readRoutineArmState(dir);

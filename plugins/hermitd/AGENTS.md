@@ -13,7 +13,7 @@ The continuously running layer inside Claude Code owns lifecycle, scheduling, ch
 
 ## Installed state and upgrades
 
-- `state-templates/config.json.template` owns defaults. Hatch overlays operator choices rather than declaring another default object in skill prose. Update the hatch references checked by `tests/template-skill-sync.test.ts` when adding a field.
+- Tunable defaults live in `TABLE` in `scripts/lib/config-read.ts`; `state-templates/config.json.template` holds only written keys (identity, hatch answers, lists). Hatch overlays operator choices rather than declaring another default object in skill prose. Update the hatch references checked by `tests/template-skill-sync.test.ts` when adding a field.
 - `OPERATOR.md`, `HEARTBEAT.md`, `knowledge-schema.md`, and declared configuration extension points are operator-authored. Preserve custom skill strings, routine prompts, Docker packages, and existing edits through upgrades. `OPERATOR.md` has its own approval boundary; it is not a machine-maintained config cache.
 - `bin/hermitd-run` resolves shipped verbs through `scripts/hermitd-exec.sh`. Its bare-name/path rejection is part of the permission boundary. Do not introduce local-verb fallbacks or an operator-extensible dispatch table.
 - Before exposing script arguments through a sealed permission grant, read [Script Argument Trust](docs/security.md#script-argument-trust). Bind state targets to the current project and preserve path containment checks. Native auto-mode classification is separate from the sealed allow-list.

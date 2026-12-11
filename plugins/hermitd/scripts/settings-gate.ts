@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { getPath, applyEdit, WRITE_VERBS, TAKES_VALUE } from './settings-edit';
-import { readConfigRaw } from './lib/config-read';
+import { readConfigOrNull, withDefaults } from './lib/config-read';
 import { byArg } from './lib/settings/registry';
 import { askPathRegex } from './lib/settings/protected-paths';
 import { runHook } from './lib/hook-input';
@@ -93,8 +93,10 @@ function simulatedEdit(file: string, cwd: string, verb: string, args: string[]):
     if (!before || typeof before !== 'object' || Array.isArray(before)) return null;
     const after = structuredClone(before);
     applyEdit(after, verb, args, path.dirname(target));
-    const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
-    return { after, changed: [...keys].flatMap(key => protectedChanges(before[key], after[key], key)) };
+    // Dropping or writing a tunable at its default changes nothing; a malformed write still does.
+    const [was, now] = [withDefaults(before), withDefaults(after)];
+    const keys = new Set([...Object.keys(was), ...Object.keys(now)]);
+    return { after, changed: [...keys].flatMap(key => protectedChanges(was[key], now[key], key)) };
   } catch {
     return null;
   }
@@ -228,7 +230,7 @@ export function turnConversation(payload: Json): RoutineOrigin {
     if (!tPath) return { kind: 'unknown' };
     const { prompt } = currentTurn(tPath);
     if (!prompt.boundaryFound) return { kind: 'unknown' };
-    const config = readConfigRaw(hermitDir());
+    const config = readConfigOrNull(hermitDir());
     const env = parseChannelEnvelope(prompt.text, config);
     if (!env) return { kind: 'terminal', proven: prompt.typed && !prompt.joined };
     const role = senderRole(config, env.source, env.userId, env.chatId);
@@ -290,7 +292,7 @@ export function approvalTurn(payload: Json, dir = hermitDir()): ApprovalTurn {
         background ||= entry.sessionKind === 'bg' || attachment.sessionKind === 'bg';
       }
     }
-    const config = readConfigRaw(dir);
+    const config = readConfigOrNull(dir);
     const envelope = parseChannelEnvelope(text, config);
     if (envelope) {
       const conversation = conversationKey(envelope.sourceKey, envelope.chatId, envelope.thread);
@@ -315,7 +317,7 @@ function turnChannelSenders(payload: Json): SenderClaim[] | null {
     if (!tPath) return null;
     const { lines, prompt } = currentTurn(tPath);
     if (!prompt.boundaryFound) return null;
-    const config = readConfigRaw(hermitDir());
+    const config = readConfigOrNull(hermitDir());
     const senders: SenderClaim[] = [];
     const add = (text: string) => {
       const env = parseChannelEnvelope(text, config);
@@ -343,7 +345,7 @@ const ROUTINE_PATH = /^routines(?:\.(\d+)(?:\..+)?)?$/;
 /** Is `key` the home or maintainer chat of its channel, where the operator talks? */
 function operatorChat(key: string): boolean {
   const at = key.indexOf(':');
-  const ch = readConfigRaw(hermitDir())?.channels?.[key.slice(0, at)];
+  const ch = readConfigOrNull(hermitDir())?.channels?.[key.slice(0, at)];
   if (ch?.members_only === true) return false;
   const chatId = key.slice(at + 1);
   return [ch?.default_chat_id, ch?.maintainer_channel_id]
@@ -434,7 +436,7 @@ type ConfigScript = { path: string; setting: string; display: string };
 
 function configScripts(): ConfigScript[] {
   const dir = hermitDir();
-  const config = readConfigRaw(dir);
+  const config = readConfigOrNull(dir);
   if (!config) return [];
   let root: string;
   try { root = fs.realpathSync(path.dirname(dir)); } catch { return []; }
@@ -497,7 +499,7 @@ function scriptWriteLabel(target: string, cwd: string, scripts: ConfigScript[]):
 function currentRoutines(): Json[] {
   let config: Json = null;
   try {
-    config = readConfigRaw(hermitDir());
+    config = readConfigOrNull(hermitDir());
   } catch {
     config = null;
   }
@@ -547,7 +549,7 @@ function silentWatchWrite(
   const origin = turnOrigin();
   if (origin.kind === 'unknown' || !origin.proven) return false;
   const tail = command.slice(match[0].length);
-  const config = readConfigRaw(hermitDir());
+  const config = readConfigOrNull(hermitDir());
   if (!config || (config.monitors !== undefined && !Array.isArray(config.monitors))) return false;
   const monitors: Json[] = config.monitors ?? [];
   const isPrimary = origin.kind === 'terminal' || origin.primary;
@@ -777,7 +779,7 @@ function channelFileLabels(targets: string[], cwd: string, origin: () => Routine
   const dir = hermitDir();
   const paths = literalTargets.map(target => resolvedTarget(target, cwd));
   const projectEnv = resolvedTarget(path.join(path.dirname(dir), '.env'), cwd);
-  const channels = [...channelStateDirs(dir, readConfigRaw(dir))];
+  const channels = [...channelStateDirs(dir, readConfigOrNull(dir))];
   const labels = paths.includes(projectEnv) ? ['project .env'] : [];
   labels.push(...channels.flatMap(([name, folder]) => {
     const root = resolvedTarget(folder, cwd);

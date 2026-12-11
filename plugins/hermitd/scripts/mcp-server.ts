@@ -12,7 +12,7 @@ import readline from 'node:readline';
 import { spawnSync } from 'node:child_process';
 import { flagEq, flagValue, readJson } from './lib/cli';
 import { isContainer } from './lib/container';
-import { readConfigRaw } from './lib/config-read';
+import { readConfigOrNull } from './lib/config-read';
 import { LIVENESS_FRESH_SECS, sharedLivenessAgeSecs } from './lib/liveness';
 import { isPaused } from './lib/pause';
 import { postToSession } from './lib/peer-post';
@@ -167,7 +167,7 @@ function resolveInventoryRoot(rootArg: unknown, inventory: string[]): string | J
 }
 
 function agentName(hermit: string): string | null {
-  const cfg = readConfigRaw(hermit);
+  const cfg = readConfigOrNull(hermit);
   return typeof cfg?.agent_name === 'string' && cfg.agent_name.trim() ? cfg.agent_name : null;
 }
 
@@ -324,7 +324,7 @@ function loadLatestReport(hermit: string): Json {
 function getVersion(root: string): Json {
   const plugin = readJson(path.join(PLUGIN_ROOT, '.claude-plugin', 'plugin.json')) ?? {};
   const meta = readJson(path.join(PLUGIN_ROOT, '.claude-plugin', 'hermit-meta.json')) ?? {};
-  const cfg = readConfigRaw(hermitDir(root));
+  const cfg = readConfigOrNull(hermitDir(root));
   const applied = cfg?._hermit_versions?.['hermitd'];
   return {
     loaded: typeof plugin.version === 'string' ? plugin.version : null,

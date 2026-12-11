@@ -3,14 +3,14 @@ import path from 'node:path';
 import { sha256 } from './hash';
 import { readJson } from './cli';
 import { writeFileAtomic } from './md-write';
-import { readConfigRaw } from './config-read';
+import { readConfigOrNull } from './config-read';
 
 type Json = any;
 
 export function contextPolicyHash(dir: string): string {
   const read = (file: string) => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
   // Hash malformed config as text so policy bookkeeping cannot stop recovery.
-  let config = readConfigRaw(dir);
+  let config = readConfigOrNull(dir);
   if (!config || typeof config !== 'object') {
     const raw = read(path.join(dir, 'config.json'));
     config = raw ? { raw } : {};

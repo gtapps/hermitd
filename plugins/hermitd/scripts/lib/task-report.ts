@@ -2,7 +2,7 @@ import path from 'node:path';
 import { readTasks, readTaskCostRows, type Task } from './tasks';
 import { readCostIndex, costIndexPath, computeIndex, allocateTaskShares, BY_TASK_RETENTION_DAYS } from './cost-log';
 import { costLogPath } from './cc-compat';
-import { readConfigRaw } from './config-read';
+import { readConfigOrNull } from './config-read';
 import { extractSection } from './md-write';
 import { todayYMD } from './time';
 
@@ -43,7 +43,7 @@ export function taskReport(dir: string, record: Task, cost = 0): TaskReport {
 export function readTaskCostTotals(dir: string, records: Pick<Task, 'id' | 'opened_at'>[]): Record<string, { cost: number; tokens: number }> {
   const totals: Record<string, { cost: number; tokens: number }> = {};
   if (!records.length) return totals;
-  const timezone = readConfigRaw(dir)?.timezone ?? 'UTC';
+  const timezone = readConfigOrNull(dir)?.timezone ?? 'UTC';
   const cutoff = todayYMD(timezone, new Date(Date.now() - BY_TASK_RETENTION_DAYS * 86400000));
   if (records.some(record => todayYMD(timezone, new Date(record.opened_at)) < cutoff)) {
     // Lifetime reports can outlive the bounded index. Fold the log once for all
