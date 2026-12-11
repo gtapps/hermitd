@@ -19,10 +19,10 @@
 // A routine is due when a cron-matching minute mark exists in (last_consumed_mark, now],
 // lower-bounded at now-24h. Gate order per due routine: paused → auto-paused
 // (failure-pause.ts; consume, no emit) → lateness (consume, no emit when expired) → operator-turn-open (defer, no consume) →
-// precheck (consume, no emit on SKIP or PARK) → emit
-// (consume). A parked routine (failure-pause.ts `kind: "parked"`) still reaches the
-// precheck: PARK again keeps it parked, SKIP or WAKE lifts it, a runtime error keeps
-// it without a wake, and a resolve error (script gone) lifts it and wakes. A park's
+// precheck (consume, no emit on SKIP or HOLD) → emit
+// (consume). A held routine (failure-pause.ts `kind: "held"`) still reaches the
+// precheck: HOLD again keeps it held, SKIP or WAKE lifts it, a runtime error keeps
+// it without a wake, and a resolve error (script gone) lifts it and wakes. A hold's
 // one notice is sent after the schedule persists, model-free when its chat has a
 // direct send path; otherwise that fire wakes once and precheck hands the notice over. Missing entry inits to now, fires nothing: exact CronCreate-death parity,
 // no catch-up (operator-confirmed). The precheck is the routine's declared world-state
@@ -39,7 +39,7 @@ import path from 'node:path';
 import { markDispatched } from './unfinished';
 import { maxLatenessMinutes } from './lateness';
 import { isPaused } from '../pause';
-import { applyParkGate, isPark, markParkNotice, pauseFor, readPauses } from './failure-pause';
+import { applyHoldGate, isHold, markHoldNotice, pauseFor, readPauses } from './failure-pause';
 import { validateCronSchedule, ROUTINE_ID_RE } from '../../validate-config';
 import { latestFires } from '../cron';
 import { readJson as readJSON } from '../cli';
@@ -142,7 +142,7 @@ const dueIds: string[] = [];
 // Skip stamps are deferred and flushed only after the schedule persists — a failed persist
 // must not leave a skipped-* row whose cursor advance was rolled back (phantom ledger rows).
 const pendingStamps: Array<[string, string, string?]> = [];
-// Parks whose notice is still pending, sent after the persist below.
+// Holds whose notice is still pending, sent after the persist below.
 const pendingNotices: Array<{ routine: Json; code: string; stamp: [string, string, string?] }> = [];
 
 // Read once per poll; only hermitd:later-check consumes ledger marks. A due with seconds rounds up:
@@ -205,8 +205,8 @@ for (const routine of eligible) {
     pendingStamps.push([id, 'skipped-paused']);
     continue;
   }
-  const hold = pauseFor(routinePauses ??= readPauses(hermitDir), routine);
-  if (hold && !isPark(hold)) {
+  const pause = pauseFor(routinePauses ??= readPauses(hermitDir), routine);
+  if (pause && !isHold(pause)) {
     schedule[id] = { last_consumed_mark: latestMatch.toISOString() };
     scheduleChanged = true;
     pendingStamps.push([id, 'skipped-auto-paused']);
@@ -214,7 +214,7 @@ for (const routine of eligible) {
   }
   // Expire before deferring: a busy turn must not keep a stale occurrence pending
   // (`held_at`, above). A future stamp (clock skew) is ignored rather than trusted —
-  // crediting it would hold the occurrence forever, the same reason the cursor
+  // crediting it would defer the occurrence forever, the same reason the cursor
   // reinits above.
   const heldAt = typeof entry.held_at === 'string' ? Date.parse(entry.held_at) : NaN;
   const latenessFrom = !isNaN(heldAt) && heldAt <= nowMinute.getTime()
@@ -244,25 +244,25 @@ for (const routine of eligible) {
     // written by finish(), so without this a slow gate reads as a dead monitor and
     // earns a watchdog re-arm — a paid turn to recover from working as designed.
     writeLiveness();
-    // A runtime error while parked holds the park without a wake: the gate's
+    // A runtime error while held keeps the hold without a wake: the gate's
     // fail-open rule would otherwise wake a known-blocked routine on every flaky check.
-    const park = applyParkGate(hermitDir, routine, hold, gate);
-    if (park.step === 'held' || park.step === 'parked' || gate.verdict === 'skip') {
+    const holdStep = applyHoldGate(hermitDir, routine, pause, gate);
+    if (holdStep.step === 'kept' || holdStep.step === 'held' || gate.verdict === 'skip') {
       schedule[id] = { last_consumed_mark: latestMatch.toISOString() };
       scheduleChanged = true;
     }
-    if (park.step === 'held') {
-      if (park.error !== undefined) pendingStamps.push([id, 'precheck-error', park.error]);
-      else if (hold!.notice === 'pending') pendingNotices.push({ routine, code: hold!.code || 'other', stamp: [id, 'skipped-parked'] });
-      else pendingStamps.push([id, 'skipped-parked']);
+    if (holdStep.step === 'kept') {
+      if (holdStep.error !== undefined) pendingStamps.push([id, 'precheck-error', holdStep.error]);
+      else if (pause!.notice === 'pending') pendingNotices.push({ routine, code: pause!.code || 'other', stamp: [id, 'skipped-held'] });
+      else pendingStamps.push([id, 'skipped-held']);
       continue;
     }
-    if (park.step === 'parked') {
-      pendingNotices.push({ routine, code: park.code, stamp: [id, 'parked', park.code] });
+    if (holdStep.step === 'held') {
+      pendingNotices.push({ routine, code: holdStep.code, stamp: [id, 'held', holdStep.code] });
       continue;
     }
-    if (park.step === 'lifted') pendingStamps.push([id, 'unparked']);
-    if (park.step === 'park-failed') pendingStamps.push([id, 'precheck-error', 'park-write']);
+    if (holdStep.step === 'released') pendingStamps.push([id, 'released']);
+    if (holdStep.step === 'hold-failed') pendingStamps.push([id, 'precheck-error', 'hold-write']);
     if (gate.verdict === 'skip') {
       pendingStamps.push([id, 'skipped-precheck']);
       continue;
@@ -300,32 +300,32 @@ if (scheduleChanged) {
 // Persist succeeded (or nothing changed) — now flush the deferred skip stamps.
 for (const [id, event, detail] of pendingStamps) stamp(id, event, detail);
 
-// A park's notice: sent here when a script can reach the routine's chat, marked
-// sent only once its client leg lands, so a failed send retries on the next PARK.
+// A hold's notice: sent here when a script can reach the routine's chat, marked
+// sent only once its client leg lands, so a failed send retries on the next HOLD.
 // Otherwise this fire wakes and precheck hands the composed notice to the run,
-// which closes the fire with `skipped-parked`; a first park keeps its `parked` row.
+// which closes the fire with `skipped-held`; a first hold keeps its `held` row.
 if (pendingNotices.length) {
   const { noticeHasDirectPath, sendOperatorNotice } = await import('../channel-send');
-  const { composeParkNotice } = await import('./park-notice');
+  const { composeHoldNotice } = await import('./hold-notice');
   for (const { routine, code, stamp: row } of pendingNotices) {
     const id: string = routine.id;
     if (!noticeHasDirectPath(hermitDir, id)) {
-      if (row[1] === 'parked') stamp(...row);
+      if (row[1] === 'held') stamp(...row);
       dueIds.push(id);
       continue;
     }
     stamp(...row);
     try {
-      const notice = composeParkNotice(hermitDir, config, routine, code);
-      // A retry resends only the client part: the maintainer part went out with the first PARK.
+      const notice = composeHoldNotice(hermitDir, config, routine, code);
+      // A retry resends only the client part: the maintainer part went out with the first HOLD.
       const result = await sendOperatorNotice(hermitDir, {
         client: notice.client,
-        ...(row[1] === 'parked' ? { maintainer: { text: notice.maintainer, fallback: 'client' as const } } : {}),
+        ...(row[1] === 'held' ? { maintainer: { text: notice.maintainer, fallback: 'client' as const } } : {}),
         routine: id,
         timeoutMs: 8000,
       });
-      if (result.client?.ok) markParkNotice(hermitDir, id);
-    } catch { /* fail-soft: the next PARK retries */ }
+      if (result.client?.ok) markHoldNotice(hermitDir, id);
+    } catch { /* fail-soft: the next HOLD retries */ }
   }
 }
 

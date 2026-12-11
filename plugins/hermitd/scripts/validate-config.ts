@@ -6,7 +6,7 @@ import path from 'node:path';
 import { safeForLLM } from './lib/sanitize';
 import * as ENUM from './lib/settings/enums';
 import { validateExpectArtifact } from './lib/routines/run-record';
-import { validatePrecheckValue, validatePrecheckTimeout, BUILTIN_REFLECT, BUILTIN_DOCTOR, BUILTIN_LATER, BUILTIN_DREAM, PARK_NOTE_MAX } from './lib/routines/gate';
+import { validatePrecheckValue, validatePrecheckTimeout, BUILTIN_REFLECT, BUILTIN_DOCTOR, BUILTIN_LATER, BUILTIN_DREAM, HOLD_NOTE_MAX } from './lib/routines/gate';
 import { ENV_VAR_RE, SHELL_NAME_RE, DIRECT_SEND_CHANNELS, isDict } from './lib/channel-config';
 import { isKey } from './lib/conversation-key';
 import { toPushUrl } from './lib/backup';
@@ -316,21 +316,21 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
           warnings.push(`routines[${i}]: precheck_timeout_s has no effect without "precheck"`);
         }
       }
-      if (r.park_notes !== undefined && r.park_notes !== null) {
-        const notes = r.park_notes;
+      if (r.hold_notes !== undefined && r.hold_notes !== null) {
+        const notes = r.hold_notes;
         if (typeof notes !== 'object' || Array.isArray(notes)) {
-          errors.push(`routines[${i}]: park_notes must be an object mapping a PARK code to the note sent when the routine parks`);
+          errors.push(`routines[${i}]: hold_notes must be an object mapping a HOLD code to the note sent when the routine is held`);
         } else {
           for (const [code, note] of Object.entries(notes)) {
             if (!/^[a-z][a-z0-9_]{0,39}$/.test(code)) {
-              errors.push(`routines[${i}]: park_notes key "${code}" must be snake_case, 40 characters or fewer`);
-            } else if (typeof note !== 'string' || !note.trim() || note.length > PARK_NOTE_MAX) {
-              errors.push(`routines[${i}]: park_notes.${code} must be a non-empty string of ${PARK_NOTE_MAX} characters or fewer`);
+              errors.push(`routines[${i}]: hold_notes key "${code}" must be snake_case, 40 characters or fewer`);
+            } else if (typeof note !== 'string' || !note.trim() || note.length > HOLD_NOTE_MAX) {
+              errors.push(`routines[${i}]: hold_notes.${code} must be a non-empty string of ${HOLD_NOTE_MAX} characters or fewer`);
             }
           }
           const pre = typeof r.precheck === 'string' ? r.precheck.trim() : '';
           if (!pre || [BUILTIN_REFLECT, BUILTIN_DOCTOR, BUILTIN_LATER, BUILTIN_DREAM].includes(pre)) {
-            warnings.push(`routines[${i}]: park_notes has no effect without a script "precheck"`);
+            warnings.push(`routines[${i}]: hold_notes has no effect without a script "precheck"`);
           }
         }
       }

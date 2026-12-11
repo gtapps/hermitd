@@ -4,7 +4,7 @@
 
 ### Added
 
-- A routine's script `precheck` can answer `PARK <code>` to hold the routine until someone fixes what blocks it: one notice to the routine's chat built from its new `park_notes`, retried until delivered, then silent fires until the next `SKIP` or `WAKE` lifts it; `routines.ts health` shows `parked`
+- A routine's script `precheck` can answer `HOLD <code>` to hold the routine until someone fixes what blocks it: one notice to the routine's chat built from its new `hold_notes`, retried until delivered, then silent fires until the next `SKIP` or `WAKE` lifts it; `routines.ts health` shows `held`
 - `browser.viewport` (such as `"1280x900"`) opens the agent's signed-in browser at that page size instead of phone width, and Take over still shows phone width; set it with `/hermitd:hermit-settings browser-viewport`
 
 ### Changed

@@ -127,9 +127,9 @@ export const EN = {
   owned_chat_unreachable: "{owner} can't post to its chat, so its messages are coming here.",
   owned_chat_unreachable_task: "A task can't post to its chat, so its messages are coming here.",
 
-  // Parked routine (lib/routines/park-notice.ts)
-  routine_parked: "{routine} is on hold: {why} It starts again by itself once that's fixed.",
-  routine_parked_generic: 'its check found something it needs fixed first.',
+  // Held routine (lib/routines/hold-notice.ts)
+  routine_held: "{routine} is on hold: {why} It starts again by itself once that's fixed.",
+  routine_held_generic: 'its check found something it needs fixed first.',
 } as const;
 
 export type MessageKey = keyof typeof EN;
@@ -180,8 +180,8 @@ export const NOTES: Partial<Record<MessageKey, string>> = {
   elicitation_background_input: '{server} is an MCP server name; do not translate it. {message} is the server\'s own text.',
   elicitation_link_omitted: 'Replaces a sign-in link inside the server\'s text in elicitation_background_input.',
   owned_chat_unreachable: '{owner} is the id of a routine or watch; do not translate it.',
-  routine_parked: '{routine} is the routine id; do not translate it. {why} is the operator\'s own note, or routine_parked_generic.',
-  routine_parked_generic: 'Fills {why} in routine_parked when the operator wrote no note for this reason.',
+  routine_held: '{routine} is the routine id; do not translate it. {why} is the operator\'s own note, or routine_held_generic.',
+  routine_held_generic: 'Fills {why} in routine_held when the operator wrote no note for this reason.',
   elicitation_sign_in: '{server} is an MCP server name and {url} is a sign-in link; do not translate either. {host} is the link\'s host name. {message} is the server\'s own text.',
 };
 
