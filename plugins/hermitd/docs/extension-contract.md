@@ -136,6 +136,7 @@ Call them as `.hermit/bin/hermitd-run <verb> ...`.
 - `browser`
 - `watch-poll`
 - `mcp-server`
+- `eval-workspace`
 
 ### Hook profiles
 
@@ -203,3 +204,5 @@ Then hermitd's own settings, each through `/hermitd:hermit-settings`:
 ## Evals
 
 Write evals for your agent's own skills and customizations. Run them before you ship a change to a client and again after every hermitd upgrade. Claude Code's [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals) runs a plugin's eval suite and scores each case. Package your skills as a plugin, scaffold cases with `claude plugin eval init`, and run the suite from the plugin root. Each run calls the model, so it counts against your plan or API usage.
+
+To run them with hermitd's hooks, resident prompt and a stand-in chat reply tool loaded, build a workspace with `hermitd-run eval-workspace`; see [Testing your agent's customizations with evals](agent-evals.md).

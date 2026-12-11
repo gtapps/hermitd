@@ -37,6 +37,7 @@ const SERVER = 'plugin_evalchannel_evalchannel';
 const REPLY_TOOL = `mcp__${SERVER}__reply`;
 const CHAT = '400000000000000001';
 const USER = '100000000000000001';
+const CHANNELS = { evalchannel: { allowed_users: [USER] } };
 const EXAMPLE = 'evals/example-reply/case.yaml';
 /** Config keys the example scaffold copies from the project; nothing else leaves it. */
 const CONFIG_KEYS = ['agent_name', 'timezone', 'operator_profile', 'language'];
@@ -124,7 +125,7 @@ function channelContext(envelope: string): string[] {
     const dir = path.join(tmp, '.hermit');
     for (const sub of ['state', 'sessions']) fs.mkdirSync(path.join(dir, sub), { recursive: true });
     fs.writeFileSync(path.join(dir, 'OPERATOR.md'), '');
-    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: { evalchannel: { allowed_users: [USER] } } }));
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: CHANNELS }));
     const { CLAUDE_PROJECT_DIR: _p, HERMIT_RESIDENT: _r, ...env } = process.env;
     const r = spawnSync(process.execPath, [path.join(import.meta.dir, 'user-prompt-pipeline.ts')], {
       cwd: tmp, input: JSON.stringify({ prompt: envelope }), encoding: 'utf-8',
@@ -138,6 +139,7 @@ function channelContext(envelope: string): string[] {
 }
 
 const residentPrompt = buildResidentPrompt(projectRoot).trim();
+let prompt_changed = false;
 
 if (!fs.existsSync(path.join(workspace, EXAMPLE))) {
   const envelope = `<channel source="plugin:evalchannel:evalchannel" chat_id="${CHAT}" message_id="500000000000000001" user="sam" user_id="${USER}" ts="2026-10-01T09:05:00.000Z">\nWhat can you help me with?\n</channel>`;
@@ -146,7 +148,7 @@ if (!fs.existsSync(path.join(workspace, EXAMPLE))) {
   const prompt = ['<system-reminder>', 'UserPromptSubmit hook additional context:', ...context, '</system-reminder>', envelope].join('\n') + '\n';
   const config = readSettledConfig(hermitDir);
   const seed: Record<string, unknown> = Object.fromEntries(CONFIG_KEYS.filter(k => config[k] != null).map(k => [k, config[k]]));
-  seed.channels = { evalchannel: { allowed_users: [USER] } };
+  seed.channels = CHANNELS;
   const yaml = [
     'schema_version: "1.1"',
     'name: example-reply',
@@ -176,7 +178,13 @@ if (!fs.existsSync(path.join(workspace, EXAMPLE))) {
   ];
   writeOnce('evals/example-reply/scaffold.sh', residentScaffold(seed, {}, [], '../../plugins/hermitd'), 0o755);
   writeOnce(EXAMPLE, yaml.join('\n') + '\n');
-} else kept.push(EXAMPLE);
+} else {
+  kept.push(EXAMPLE);
+  // The example pastes the resident prompt at creation; say when the project's prompt has moved on since.
+  let pasted: unknown;
+  try { pasted = (Bun.YAML.parse(fs.readFileSync(path.join(workspace, EXAMPLE), 'utf-8')) as any)?.execution?.append_system_prompt; } catch {}
+  prompt_changed = typeof pasted === 'string' && pasted.trim() !== residentPrompt;
+}
 
 writeOnce(`evals/mocks/${SERVER}/_tools.json`, JSON.stringify({ tools: [{
   name: 'reply',
@@ -185,13 +193,6 @@ writeOnce(`evals/mocks/${SERVER}/_tools.json`, JSON.stringify({ tools: [{
 }] }) + '\n');
 writeOnce(`evals/mocks/${SERVER}/reply.md`, 'sent (id: 900001)\n');
 writeOnce('.gitignore', 'plugins/\nevals/results/\n');
-
-// The example pastes the resident prompt at creation; say when the project's prompt has moved on since.
-const example = (() => {
-  try { return Bun.YAML.parse(fs.readFileSync(path.join(workspace, EXAMPLE), 'utf-8')) as any; } catch { return null; }
-})();
-const pasted = example?.execution?.append_system_prompt;
-const prompt_changed = typeof pasted === 'string' && pasted.trim() !== residentPrompt;
 
 emitJson({
   status: 'ready',
