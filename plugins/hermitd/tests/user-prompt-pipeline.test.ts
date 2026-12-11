@@ -18,7 +18,7 @@ import path from 'node:path';
 import { writeRegistryEntry } from './helpers/registry-fixture';
 import { runScript } from './helpers/run';
 import { setupWorkdir, type Workdir } from './helpers/workdir';
-import { openTask } from './helpers/tasks';
+import { seedTask } from './helpers/tasks';
 import { readTasks, encodeTask, mutateTask } from '../scripts/lib/tasks';
 import { assistantEntry } from './helpers/transcript';
 import { markGuest } from '../scripts/lib/guest-marker';
@@ -26,8 +26,17 @@ import { run as conversationStage } from '../scripts/lib/prompt-stages/conversat
 import { run as cloudReportStage } from '../scripts/lib/prompt-stages/cloud-report';
 import { parseChannelEnvelope } from '../scripts/lib/channel-envelope';
 import { startHttpStub } from './helpers/http-stub';
+import { runPromptPipeline } from '../scripts/user-prompt-pipeline';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
+
+// In-process pipeline run, the hook's stdout captured: for cases with no channel send
+// or plugin-root override. Hook stdin handling stays on spawned runs.
+async function pipe(opts: { stdin: string; cwd: string; env?: { AGENT_DIR?: string } }) {
+  let stdout = '';
+  await runPromptPipeline(opts.stdin, false, { dir: opts.env?.AGENT_DIR ?? path.join(opts.cwd, '.hermit'), write: (text) => { stdout += text; } });
+  return { exitCode: 0, stdout, stderr: '' };
+}
 
 const workdirs: Workdir[] = [];
 afterAll(() => {
@@ -85,7 +94,7 @@ describe('cloud helper report intake', () => {
     const wd = trackedWorkdir();
     binding(wd, ['first']);
     markGuest(hermit(wd.dir, 'state'), 'guest-session');
-    const runHook = (session_id: string) => runScript('user-prompt-pipeline.ts', {
+    const runHook = (session_id: string) => pipe({
       stdin: JSON.stringify({ prompt: wrap(sender, report), prompt_id: 'first', session_id }),
       cwd: wd.dir, env: { AGENT_DIR: hermit(wd.dir) },
     });
@@ -132,7 +141,7 @@ function threadEnvelope(body: string, user = 'u1'): string {
 }
 
 async function runThread(wd: Workdir, body: string, _stubUrl: string) {
-  return runScript('user-prompt-pipeline.ts', { stdin: JSON.stringify({ prompt: threadEnvelope(body) }), cwd: wd.dir });
+  return pipe({ stdin: JSON.stringify({ prompt: threadEnvelope(body) }), cwd: wd.dir });
 }
 
 function writeRuntime(wd: Workdir, patch: Record<string, unknown>): void {
@@ -156,6 +165,18 @@ async function run(wd: Workdir, body: string, stubUrl: string) {
     cwd: wd.dir,
     env: { HERMIT_TELEGRAM_API_URL: stubUrl },
   });
+}
+
+// Task records the pipeline reads, written in-process through the task writer.
+function openTask(_cwd: string, dir: string, args: string[]) {
+  const fill = (flag: string, value: string) => args.includes(flag) ? [] : [flag, value];
+  const opened = seedTask(dir, 'open', undefined, [...fill('--title', 'Review result'), ...fill('--requester', 'discord:u1'), ...fill('--done', 'Result verified'), ...args]);
+  return { exitCode: 0, stdout: JSON.stringify(opened) };
+}
+
+function taskCli(opts: { args: string[]; stdin?: string }) {
+  const [verb, dir, id, ...rest] = opts.args;
+  return { exitCode: 0, stdout: JSON.stringify(seedTask(dir, verb, id, rest, opts.stdin ?? '')) };
 }
 
 function openThreadTask(wd: Workdir, key: string, owner: string, muted: boolean) {
@@ -415,7 +436,7 @@ describe('user-prompt-pipeline: switch verification', () => {
   }
 
   async function runWith(wd: Workdir, transcript: string | null, sessionId?: string) {
-    return runScript('user-prompt-pipeline.ts', {
+    return pipe({
       stdin: JSON.stringify({
         prompt: 'which model are you on?',
         ...(transcript ? { transcript_path: transcript } : {}),
@@ -554,7 +575,7 @@ describe('user-prompt-pipeline: fail-open contract', () => {
   test('allowlisted channel sender advances the clock and opens the turn marker', async () => {
     const wd = setupChannelWorkdir();
 
-    const r = await runScript('user-prompt-pipeline.ts', {
+    const r = await pipe({
       stdin: JSON.stringify({ prompt: envelope('any updates?', 'u1') }),
       cwd: wd.dir,
     });
@@ -567,7 +588,7 @@ describe('user-prompt-pipeline: fail-open contract', () => {
   test('non-allowlisted channel sender leaves the clock and turn marker untouched', async () => {
     const wd = setupChannelWorkdir();
 
-    const r = await runScript('user-prompt-pipeline.ts', {
+    const r = await pipe({
       stdin: JSON.stringify({ prompt: envelope('any updates?', 'u2') }),
       cwd: wd.dir,
     });
@@ -588,7 +609,7 @@ describe('user-prompt-pipeline: fail-open contract', () => {
     const wd = trackedWorkdir();
     fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({ timezone: 'UTC' }));
 
-    const r = await runScript('user-prompt-pipeline.ts', {
+    const r = await pipe({
       stdin: JSON.stringify({ prompt: 'x'.repeat(1024 * 1024 + 512) }),
       cwd: wd.dir,
     });
@@ -602,7 +623,7 @@ describe('user-prompt-pipeline: fail-open contract', () => {
     const wd = trackedWorkdir();
     fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({ timezone: 'UTC' }));
 
-    const r = await runScript('user-prompt-pipeline.ts', {
+    const r = await pipe({
       stdin: JSON.stringify({ prompt: 'do a thing' }),
       cwd: wd.dir,
     });
@@ -616,7 +637,7 @@ describe('user-prompt-pipeline: fail-open contract', () => {
 
 test('listed passive chat without mention does not record activity or open a turn', async () => {
   const wd = setupChannelWorkdir({ passive_chats: ['12345'], bot_username: 'hermitbot' });
-  const result = await runScript('user-prompt-pipeline.ts', {
+  const result = await pipe({
     stdin: JSON.stringify({ prompt: envelope('ordinary group chatter') }), cwd: wd.dir,
   });
   expect(result.exitCode).toBe(0);
@@ -626,7 +647,7 @@ test('listed passive chat without mention does not record activity or open a tur
 
 test('listed passive chat with allowed self-mention still records activity', async () => {
   const wd = setupChannelWorkdir({ passive_chats: ['12345'], bot_username: 'hermitbot' });
-  const result = await runScript('user-prompt-pipeline.ts', {
+  const result = await pipe({
     stdin: JSON.stringify({ prompt: envelope('hello @hermitbot') }), cwd: wd.dir,
   });
   expect(result.exitCode).toBe(0);
@@ -659,6 +680,7 @@ describe('user-prompt-pipeline: resident gate', () => {
       const logBefore = fs.existsSync(logPath) ? fs.readFileSync(logPath, 'hex') : null;
       const cwd = scenario.subdir ? path.join(wd.dir, 'nested') : wd.dir;
       fs.mkdirSync(cwd, { recursive: true });
+      // Spawned: the gate checks the hook process's own parent chain.
       const r = await runScript('user-prompt-pipeline.ts', {
         stdin: JSON.stringify({ prompt: scenario.plain ? 'hello' : envelope('hello'), session_id: sessionId }),
         cwd,
@@ -693,7 +715,7 @@ describe('task thread admission', () => {
     const task = readTasks(dir)[0];
     mutateTask(dir, 'open', undefined, { requester: 'agent', conversation: 'discord:thread', title: 'Question', done: 'Answer', 'waiting-on': 'chat', decision: JSON.stringify({ purpose: 'input', authority: 'chat', generation: 1 }) }, '', true);
     if (several) fs.writeFileSync(hermit(wd.dir, 'tasks', 'T-20261101-120000.md'), encodeTask({ ...task, id: 'T-20261101-120000', handle: 'second' }));
-    const result = await runScript('user-prompt-pipeline.ts', { stdin: JSON.stringify({ prompt: '<channel source="discord" chat_id="thread" user="u1">continue</channel>' }), cwd: wd.dir });
+    const result = await pipe({ stdin: JSON.stringify({ prompt: '<channel source="discord" chat_id="thread" user="u1">continue</channel>' }), cwd: wd.dir });
     if (several) {
       expect(result.stdout).toContain('open tasks');
       expect(result.stdout).toContain(task.handle);
@@ -730,11 +752,11 @@ describe('task thread admission', () => {
         const opened = await openThreadTask(wd, 'discord:thread', scenario.owner, scenario.muted);
         expect(opened.exitCode).toBe(0);
         if (scenario.closed) {
-          const cancelled = await runScript('task.ts', { args: ['cancel', dir, JSON.parse(opened.stdout).id, '--actor', 'discord:u1', '--reason-stdin'], stdin: 'Finished', cwd: wd.dir });
+          const cancelled = await taskCli({ args: ['cancel', dir, JSON.parse(opened.stdout).id, '--actor', 'discord:u1', '--reason-stdin'], stdin: 'Finished' });
           expect(cancelled.exitCode).toBe(0);
         }
       }
-      const result = await runScript('user-prompt-pipeline.ts', {
+      const result = await pipe({
         stdin: JSON.stringify({ prompt: `<channel source="discord" chat_id="thread" user="${scenario.user ?? 'u1'}">${scenario.body}</channel>` }), cwd: wd.dir,
       });
       expect(result.exitCode).toBe(0);
@@ -763,7 +785,7 @@ describe('task thread admission', () => {
     fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({ channels: { discord: { allowed_users: ['u1'], passive_chats: ['parent'], bot_user_id: '777' } } }));
     fs.writeFileSync(hermit(wd.dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: { thread: { type: 11, parent_id: 'parent', guild_id: 'guild', fetched_at: new Date().toISOString() } } } }));
     expect((await openThreadTask(wd, 'discord:thread', 'worker:a1b2c3d4e5f6a7b8c', false)).exitCode).toBe(0);
-    const result = await runScript('user-prompt-pipeline.ts', {
+    const result = await pipe({
       stdin: JSON.stringify({ prompt: '<channel source="discord" chat_id="thread" user="stranger">continue</channel>' }), cwd: wd.dir,
     });
     expect(result.exitCode).toBe(0);
@@ -781,12 +803,12 @@ describe('task thread admission', () => {
     const id = JSON.parse(opened.stdout).id;
     if (worker) {
       for (const owner of [`worker:${worker}`, 'resident']) {
-        expect((await runScript('task.ts', { args: ['note', dir, id, '--owner', owner], cwd: wd.dir })).exitCode).toBe(0);
+        expect((await taskCli({ args: ['note', dir, id, '--owner', owner] })).exitCode).toBe(0);
       }
     }
-    const blocked = await runScript('task.ts', { args: ['block', dir, id, '--waiting-on', 'discord:u1', '--status-line', 'Need input', '--next', 'Answer'], cwd: wd.dir });
+    const blocked = await taskCli({ args: ['block', dir, id, '--waiting-on', 'discord:u1', '--status-line', 'Need input', '--next', 'Answer'] });
     expect(blocked.exitCode).toBe(0);
-    const result = await runScript('user-prompt-pipeline.ts', {
+    const result = await pipe({
       stdin: JSON.stringify({ prompt: '<channel source="discord" chat_id="thread" user="u1">continue</channel>' }), cwd: wd.dir,
     });
     expect(result.stdout).toContain('[task thread discord:thread: owner=resident, muted=false, waiting=true]');
@@ -799,8 +821,8 @@ describe('task thread admission', () => {
     expect(result.stdout).toContain(`requester explicitly says the work is done: .hermit/bin/hermitd-run task close .hermit ${id} --by confirmed --actor discord:u1 --chat discord:thread --user u1 --reason-stdin`);
     expect(result.stdout).toContain('nothing is owed when this message does not change the task');
     // A maintainer wait keeps its technical next step out of the requester's thread.
-    expect((await runScript('task.ts', { args: ['block', dir, id, '--waiting-on', 'maintainer', '--status-line', 'Need input', '--next', 'Supplier login 401'], cwd: wd.dir })).exitCode).toBe(0);
-    const maintainerWait = await runScript('user-prompt-pipeline.ts', {
+    expect((await taskCli({ args: ['block', dir, id, '--waiting-on', 'maintainer', '--status-line', 'Need input', '--next', 'Supplier login 401'] })).exitCode).toBe(0);
+    const maintainerWait = await pipe({
       stdin: JSON.stringify({ prompt: '<channel source="discord" chat_id="thread" user="u1">any news?</channel>' }), cwd: wd.dir,
     });
     expect(maintainerWait.stdout).toContain(`[waiting task ${id}: Need input; next: the maintainer fixes it`);
@@ -833,7 +855,7 @@ describe('task thread admission', () => {
         result: scenario.long ? longField : 'Finished work',
       });
       fs.writeFileSync(hermit(wd.dir, 'tasks', `${record.id}.md`), encodeTask(record));
-      const result = await runScript('user-prompt-pipeline.ts', {
+      const result = await pipe({
         stdin: JSON.stringify({ prompt: threadEnvelope('continue') }), cwd: wd.dir,
       });
       expect(result.exitCode).toBe(0);
@@ -864,7 +886,7 @@ describe('task thread admission', () => {
       const record = readTasks(dir)[0];
       Object.assign(record, { waiting_on: approver ?? 'discord:u1', waiting_since: '2026-09-21T10:00:00Z', result_at: '2026-09-20T10:00:00Z', result_rev: 1, result: 'Finished work', approver });
       fs.writeFileSync(hermit(wd.dir, 'tasks', `${record.id}.md`), encodeTask(record));
-      const result = await runScript('user-prompt-pipeline.ts', {
+      const result = await pipe({
         stdin: JSON.stringify({ prompt: threadEnvelope('approved, let me know when it lands') }), cwd: wd.dir,
       });
       expect(result.exitCode).toBe(0);
@@ -879,7 +901,7 @@ describe('task thread admission', () => {
     fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({ channels: { discord: { allowed_users: ['u1'], passive_chats: ['parent'], bot_user_id: '777' } } }));
     expect((await openThreadTask(wd, 'discord:home', 'resident', false)).exitCode).toBe(0);
     fs.writeFileSync(hermit(wd.dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: { home: { type: 0, parent_id: null, guild_id: 'guild', fetched_at: new Date().toISOString() } } } }));
-    const result = await runScript('user-prompt-pipeline.ts', {
+    const result = await pipe({
       stdin: JSON.stringify({ prompt: '<channel source="discord" chat_id="home" user="u1">continue</channel>' }), cwd: wd.dir,
     });
     expect(result.exitCode).toBe(0);
@@ -905,7 +927,7 @@ describe('task thread admission', () => {
       } } }));
       const conversation = scenario.source === 'discord' ? 'discord:thread' : 'telegram:67890';
       expect((await openTask(wd.dir, hermit(wd.dir), ['--title', 'Refactor watch reports', '--owner', scenario.owner, '--requester', scenario.requester, '--conversation', conversation])).exitCode).toBe(0);
-      const result = await runScript('user-prompt-pipeline.ts', {
+      const result = await pipe({
         stdin: JSON.stringify({ prompt: `<channel source="${scenario.source}" chat_id="${scenario.chat}" user="u1">also cover unprompted reports</channel>` }), cwd: wd.dir,
       });
       expect(result.exitCode).toBe(0);
@@ -1023,7 +1045,7 @@ describe('conversation commands', () => {
     const wd = setupThreadWorkdir();
     expect((await openThreadTask(wd, 'discord:thread', 'worker:a1b2c3d4e5f6a7b8c', false)).exitCode).toBe(0);
     for (const body of ['!help', '!mute', '!unmute', '!restart', '!model sonnet', '!effort high']) {
-      const result = await runScript('user-prompt-pipeline.ts', { stdin: JSON.stringify({ prompt: threadEnvelope(body, 'stranger') }), cwd: wd.dir });
+      const result = await pipe({ stdin: JSON.stringify({ prompt: threadEnvelope(body, 'stranger') }), cwd: wd.dir });
       expect(result.stdout).not.toContain('[conversation command');
       expect(result.stdout).not.toContain('[task thread');
     }
@@ -1135,7 +1157,7 @@ for (const scenario of [
   fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({ channels: { discord: { allowed_users: ['u1'], passive_chats: ['dm'], bot_user_id: '777' } } }));
   fs.writeFileSync(hermit(wd.dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: { dm: { type: 1 } } } }));
   expect((await openThreadTask(wd, scenario.conversation, 'helper:review', false)).exitCode).toBe(0);
-  const result = await runScript('user-prompt-pipeline.ts', { stdin: JSON.stringify({ prompt: `<channel source="discord" chat_id="dm" user="${scenario.user}">continue</channel>` }), cwd: wd.dir });
+  const result = await pipe({ stdin: JSON.stringify({ prompt: `<channel source="discord" chat_id="dm" user="${scenario.user}">continue</channel>` }), cwd: wd.dir });
   expect(result.exitCode).toBe(0);
   if (scenario.blocked) expect(JSON.parse(result.stdout).decision).toBe('block');
   else {
@@ -1171,7 +1193,7 @@ for (const scenario of ['admitted', 'non-allowed', 'logging-off', 'guest', 'shut
 for (const timestamp of [undefined, '2026-11-14T00:00:00.000Z']) test(`admission keeps the unanswered message in recovery history: ts=${timestamp}`, async () => {
   const wd = setupChannelWorkdir();
   const prompt = `<channel source="telegram" chat_id="12345" user="u1"${timestamp ? ` ts="${timestamp}"` : ''}>Please answer this</channel>`;
-  const result = await runScript('user-prompt-pipeline.ts', { cwd: wd.dir, stdin: JSON.stringify({ prompt }) });
+  const result = await pipe({ cwd: wd.dir, stdin: JSON.stringify({ prompt }) });
   expect(result.exitCode).toBe(0);
   const { historyFor } = await import('../scripts/lib/channel-recovery');
   expect(historyFor(hermit(wd.dir), 'telegram:12345')?.rows.map(row => row.text)).toContain('Please answer this');

@@ -9,35 +9,16 @@ import { decodeTask, encodeTask, mutateTask, settleReportDelivery } from '../scr
 import { taskFixture } from './helpers/tasks';
 import { postToSession } from '../scripts/lib/peer-post';
 import { PLUGIN_ROOT, runScript } from './helpers/run';
+import { parseTaskFlags } from '../scripts/task';
 
 const author = 'helper:review';
 const args = (id: string, kind = 'result') => [id, '--as', author, '--kind', kind];
 const files = (dir: string) => fs.existsSync(path.join(dir, 'helper-reports')) ? fs.readdirSync(path.join(dir, 'helper-reports')) : [];
 
-test('report passes repeatable file flags as an array in argv order', async () => {
-  const f = taskFixture(); try {
-    const { id } = await f.open(['--owner', author]);
-    const code = `
-      import { mock } from 'bun:test';
-      mock.module(${JSON.stringify(path.join(PLUGIN_ROOT, 'scripts/lib/helper-reports.ts'))}, () => ({
-        noticeStoredReport: async () => {},
-        REPORT_ID: /^[a-z0-9]{10}$/,
-        reportAttachments: () => ({}),
-        reportSummary: () => ({}),
-        submitHelperReport: (_dir, _id, flags) => flags.file,
-      }));
-      process.argv = [process.execPath, 'task.ts', ...process.argv.slice(1)];
-      await import(${JSON.stringify(path.join(PLUGIN_ROOT, 'scripts/task.ts'))});
-    `;
-    for (const declared of [['/a'], ['/b', '/a']]) {
-      const proc = Bun.spawn([process.execPath, '-e', code, 'report', f.dir, ...args(id), ...declared.flatMap(file => ['--file', file])], {
-        cwd: path.dirname(f.dir), env: { ...process.env, AGENT_DIR: f.dir }, stdin: new Blob(['Report']),
-        stdout: 'pipe', stderr: 'inherit',
-      });
-      expect(await new Response(proc.stdout).json()).toEqual(declared);
-      expect(await proc.exited).toBe(0);
-    }
-  } finally { f.cleanup(); }
+test('report passes repeatable file flags as an array in argv order', () => {
+  for (const declared of [['/a'], ['/b', '/a']]) {
+    expect(parseTaskFlags('report', [...args('T-1').slice(1), ...declared.flatMap(file => ['--file', file])]).file).toEqual(declared);
+  }
 });
 
 test('attachment refusals leave the task and report store untouched', async () => {

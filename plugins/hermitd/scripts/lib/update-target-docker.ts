@@ -14,11 +14,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { liveInputsMatch } from './approval';
+import { composeInvocation, findSet } from './compose-files';
 import { cmpSemver } from './semver';
 import { reportHostCliInstall } from './update-target-host';
 import {
   UpdateExit, out, err, printPluginLines, spawnCommand,
-  type PluginRow, type RunOptions, type UpdateTarget,
+  type PluginRow, type RunOptions, type RunResult, type UpdateTarget,
 } from './update-sequence';
 
 const SERVICE = 'hermit';
@@ -36,8 +37,12 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
   let buildVersion = '';
   let countBefore = 0;
 
-  const compose = (args: string[], opts?: RunOptions) =>
-    spawnCommand(['bun', path.join(HOST_SCRIPTS, 'lib', 'compose-files.ts'), projectDir, filesSet, ...args], projectDir, opts);
+  const compose = async (args: string[], opts?: RunOptions): Promise<RunResult> => {
+    let call: ReturnType<typeof composeInvocation>;
+    // An unreadable stack fails the call, as the compose-files.ts subprocess did.
+    try { call = composeInvocation(projectDir, filesSet, args); } catch (e) { return { code: 1, out: e instanceof Error ? e.message : String(e) }; }
+    return spawnCommand(call.argv, projectDir, { ...opts, env: { ...opts?.env, ...call.env } });
+  };
   const run = (argv: string[], opts?: RunOptions) => compose(['exec', '-T', SERVICE, ...argv], opts);
   // Steps that stay in shell; they share the terminal so approval can show its diff and ask.
   const step = (args: string[]) => spawnCommand(['bash', path.join(HOST_SCRIPTS, 'hermitd-docker.sh'), 'update-step', ...args],
@@ -153,9 +158,7 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
 
     async beforeBounce(coreHeld) {
       if (coreHeld) {
-        const applied = await compose(['--find-set']);
-        if (applied.code !== 0) throw new UpdateExit(1, false, 'approval_failed');
-        filesSet = applied.out.trim();
+        try { filesSet = findSet(projectDir, filesSet) ?? ''; } catch { throw new UpdateExit(1, false, 'approval_failed'); }
       }
       // A direct wrapper invocation can start without a baseline.
       if ((!coreHeld || !filesSet) && !await approveInputs()) throw new UpdateExit(1, false, 'approval_failed');

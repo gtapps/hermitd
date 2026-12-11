@@ -3,6 +3,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setupWorkdir } from './workdir';
 import { runScript, PLUGIN_ROOT } from './run';
+import { mutateTask } from '../../scripts/lib/tasks';
+import { parseTaskFlags } from '../../scripts/task';
+
+/**
+ * A task verb through the shared writer, in-process, for tests that only need
+ * the record. `task.ts` chat routing (thread classification) is skipped; tests
+ * of the CLI itself keep spawning it.
+ */
+export function seedTask(dir: string, verb: string, id: string | undefined, args: string[] = [], input = ''): any {
+  return mutateTask(dir, verb, id, parseTaskFlags(verb, [...args]), input);
+}
 
 /** `task.ts open` against an arbitrary hermit dir, filling the flags a record always needs. */
 export function openTask(cwd: string, dir: string, args: string[] = []) {

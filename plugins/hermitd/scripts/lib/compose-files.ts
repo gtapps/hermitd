@@ -17,6 +17,26 @@ export function composeFiles(projectRoot: string, set = isContainer() ? undefine
   return set ? ['--project-directory', projectRoot, '--env-file', path.join(set, '.env'), ...args] : args;
 }
 
+/** The approved set a host call runs against: the pinned one, else the applied one. Containers have none. */
+export const findSet = (project: string, pinned: string | undefined): string | undefined =>
+  isContainer() ? undefined : pinned || appliedSet(project);
+
+/**
+ * The `docker compose` argv and added environment for one call. With no pinned
+ * set the host resolves the applied set on each call.
+ */
+export function composeInvocation(project: string, pinned: string | undefined, args: string[]): { argv: string[]; env: Record<string, string> } {
+  const set = findSet(project, pinned);
+  const config = JSON.parse(fs.readFileSync(path.join(set ?? project, '.hermit/config.json'), 'utf8'));
+  return {
+    argv: ['docker', 'compose', ...composeFiles(project, set), ...args],
+    env: {
+      HERMIT_BROWSER: config.browser?.enabled === false ? '0' : '1',
+      HERMIT_TRANSCRIPTION: config.transcription?.enabled === false ? '0' : '1',
+    },
+  };
+}
+
 if (import.meta.main) {
   const [project, pinned, ...args] = process.argv.slice(2);
   const container = isContainer();
@@ -32,21 +52,19 @@ if (import.meta.main) {
       } catch (error) { failJson(error, 'approval_failed'); }
     }
   } else {
-    const set = container ? undefined : pinned || appliedSet(project);
+    const set = findSet(project, pinned);
     if (args[0] === '--find-set') {
       if (set) console.log(set);
       process.exit(0);
     }
-    const config = JSON.parse(fs.readFileSync(path.join(set ?? project, '.hermit/config.json'), 'utf8'));
-    const result = spawnSync('docker', ['compose', ...composeFiles(project, set), ...args], {
-      cwd: project,
-      stdio: 'inherit',
-      env: {
-        ...process.env,
-        HERMIT_BROWSER: config.browser?.enabled === false ? '0' : '1',
-        HERMIT_TRANSCRIPTION: config.transcription?.enabled === false ? '0' : '1',
-      },
-    });
+    const print = args[0] === '--print';
+    const { argv, env } = composeInvocation(project, set, print ? args.slice(1) : args);
+    if (print) {
+      // NUL-delimited: the docker argv, an empty field, then the env pairs.
+      process.stdout.write([...argv, '', ...Object.entries(env).map(([k, v]) => `${k}=${v}`)].map(f => f + '\0').join(''));
+      process.exit(0);
+    }
+    const result = spawnSync(argv[0], argv.slice(1), { cwd: project, stdio: 'inherit', env: { ...process.env, ...env } });
     if (result.error) console.error(result.error.message);
     process.exitCode = result.status ?? 1;
   }
