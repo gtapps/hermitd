@@ -139,7 +139,7 @@ describe('hook outputs', () => {
     expect(typeof entry.api_calls).toBe('number');
     expect(entry.api_calls).toBeGreaterThanOrEqual(1);
     if (entry.context_usage !== null) { expect(typeof entry.context_usage).toBe('number'); }
-  }), 15000);
+  }));
 
 
 });
@@ -184,7 +184,7 @@ describe('cache-edit-guard', () => {
     expect(r.stderr).toContain('WARNING');
     expect(r.stderr).toContain('marketplace cache copy');
     expect(r.stderr).toContain('services/sample-plugin/server.ts');
-  }), 15000);
+  }));
 
   test('block mode exits 2', withTmpdir(async (dir) => {
     seedMarketplace(dir);
@@ -195,7 +195,7 @@ describe('cache-edit-guard', () => {
     );
     expect(r.exitCode).toBe(2);
     expect(r.stderr).toContain('BLOCKED');
-  }), 15000);
+  }));
 
   test('remote git source is skipped silently', withTmpdir(async (dir) => {
     // Remote git refs are objects — guard must skip silently.
@@ -206,7 +206,7 @@ describe('cache-edit-guard', () => {
     });
     expect(r.exitCode).toBe(0);
     expect(r.stderr).toBe('');
-  }), 15000);
+  }));
 
   test('non-cache path passes through', withTmpdir(async (dir) => {
     seedMarketplace(dir);
@@ -216,7 +216,7 @@ describe('cache-edit-guard', () => {
     });
     expect(r.exitCode).toBe(0);
     expect(r.stderr).toBe('');
-  }), 15000);
+  }));
 
   test('non-edit tool passes through', withTmpdir(async (dir) => {
     seedMarketplace(dir);
@@ -226,7 +226,7 @@ describe('cache-edit-guard', () => {
     });
     expect(r.exitCode).toBe(0);
     expect(r.stderr).toBe('');
-  }), 15000);
+  }));
 
   test('no marketplace.json passes through (foreign repo)', withTmpdir(async (dir) => {
     const r = await runGuard(dir, {
@@ -235,7 +235,7 @@ describe('cache-edit-guard', () => {
     });
     expect(r.exitCode).toBe(0);
     expect(r.stderr).toBe('');
-  }), 15000);
+  }));
 
   test('unknown marketplace passes through', withTmpdir(async (dir) => {
     // Cache path names a marketplace not declared in this project's manifest.
@@ -249,7 +249,7 @@ describe('cache-edit-guard', () => {
     });
     expect(r.exitCode).toBe(0);
     expect(r.stderr).toBe('');
-  }), 15000);
+  }));
 });
 
 // ============================================================
@@ -273,7 +273,7 @@ describe('stderr sanitization', () => {
     expect(r.stderr).toContain('WARNING');
     expect(r.stderr).not.toContain('\nBAD');
     expect(r.stderr).toContain('0.1.0?BAD');
-  }), 15000);
+  }));
 
   test('cache guard strips ANSI in path', withTmpdir(async (dir) => {
     // ANSI in the leaf exercises BOTH safe(filePath) and safe(canonical):
@@ -288,7 +288,7 @@ describe('stderr sanitization', () => {
     expect(r.stderr).toContain('WARNING');
     expect(r.stderr).not.toContain('\x1b');
     expect(r.stderr).toContain('OK');
-  }), 15000);
+  }));
 
   test('cache guard strips C1 CSI', withTmpdir(async (dir) => {
     seedMarketplace(dir);
@@ -298,7 +298,7 @@ describe('stderr sanitization', () => {
     });
     expect(r.stderr).toContain('WARNING');
     expect(r.stderr).not.toContain('\x9b');
-  }), 15000);
+  }));
 
   test('channel hook strips chat_id control chars', withTmpdir(async (dir) => {
     writeConfig(dir, { channels: { discord: { enabled: true, default_chat_id: null } } });
@@ -320,7 +320,7 @@ describe('stderr sanitization', () => {
     expect(r.stderr).toContain('seeded discord.default_chat_id');
     expect(r.stderr).not.toContain('\x1b');
     expect(r.stderr).not.toContain('\nFAKE');
-  }), 15000);
+  }));
 });
 
 // ============================================================
@@ -1080,7 +1080,7 @@ describe('channel resolver contract', () => {
     const payload = JSON.parse(r.stdout.trim());
     expect(payload.error).toStartWith('config_read_failed:');
     expect(payload.error).toContain('/nope/missing-dir');
-  }, 15000);
+  });
 
   test('no eligible channel: exit 0 with a none status', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-resolver-'));
@@ -1090,7 +1090,7 @@ describe('channel resolver contract', () => {
       expect(r.exitCode).toBe(0);
       expect(JSON.parse(r.stdout)).toEqual({ status: 'none', reason: 'no_reachable_channel' });
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-  }, 15000);
+  });
 
   test("channels.primary: 'primary' would point at the string itself — falls through", () => {
     const { code, result } = runResolver({ channels: {
@@ -1523,7 +1523,7 @@ describe('stop payload snapshot', () => {
     expect(snap.session_crons.count).toBe(2);
     expect(snap.background_tasks.state).toBe('empty');
     expect(snap.background_tasks.count).toBe(0);
-  }), 20000);
+  }));
 
   test('no session_crons/background_tasks in payload → unsupported_or_unreachable', withTmpdir(async (dir) => {
     seedHermitState(dir);
@@ -1535,7 +1535,7 @@ describe('stop payload snapshot', () => {
     const snap = readJson(snapPath(dir));
     expect(snap.session_crons.state).toBe('unsupported_or_unreachable');
     expect(snap.background_tasks.state).toBe('unsupported_or_unreachable');
-  }), 20000);
+  }));
 
   test('running background subagent → its id recorded for the execution boundary', withTmpdir(async (dir) => {
     seedHermitState(dir);
@@ -1543,7 +1543,7 @@ describe('stop payload snapshot', () => {
     const r = await runStopPipeline(dir, { ...fixture, background_tasks: [{ id: 'a3b2c3d4e5f6a7b8c', type: 'subagent', status: 'running', description: 'w', agent_type: 'hermitd:task-worker' }] });
     expect(r.exitCode).toBe(0);
     expect(readJson(path.join(dir, '.hermit', 'state', 'background-subagents.json')).ids).toEqual(['a3b2c3d4e5f6a7b8c']);
-  }), 20000);
+  }));
 
   test('unsupported_or_unreachable must NEVER appear as count-based "0" in doctor', withTmpdir(async (dir) => {
     seedHermitState(dir);
@@ -1560,7 +1560,7 @@ describe('stop payload snapshot', () => {
     expect(scheduler).toBeDefined();
     // Must say "unsupported or unreachable", not "0 crons" or "0 armed"
     expect(scheduler.detail.toLowerCase()).toContain('unsupported');
-  }), 20000);
+  }));
 
   test("missing snapshot → ok + 'not yet captured'", withTmpdir(async (dir) => {
     seedHermitState(dir);
@@ -1570,7 +1570,7 @@ describe('stop payload snapshot', () => {
     expect(scheduler).toBeDefined();
     expect(scheduler.status).toBe('ok');
     expect(scheduler.detail).toContain('not yet captured');
-  }), 20000);
+  }));
 
   test('populated snapshot → ok, detail includes count and captured_at', withTmpdir(async (dir) => {
     seedHermitState(dir);
@@ -1588,7 +1588,7 @@ describe('stop payload snapshot', () => {
     expect(scheduler.status).toBe('ok');
     expect(scheduler.detail).toContain('3');
     expect(scheduler.detail).toContain('2026-06-10');
-  }), 20000);
+  }));
 });
 
 // ============================================================
@@ -1962,7 +1962,7 @@ describe('template-manifest doctor contract', () => {
     const s = stateCheck(report);
     expect(s).toBeDefined();
     expect(s.status).toBe('ok');
-  }), 20000);
+  }));
 
   test('manifest absent → state check warns, names template-manifest.json', withTmpdir(async (dir) => {
     writeConfig(dir, {});
@@ -1972,7 +1972,7 @@ describe('template-manifest doctor contract', () => {
     expect(s).toBeDefined();
     expect(s.status).toBe('warn');
     expect(s.detail).toContain('template-manifest.json');
-  }), 20000);
+  }));
 
   test('manifest without files object → state check fails', withTmpdir(async (dir) => {
     writeConfig(dir, {});
@@ -1982,7 +1982,7 @@ describe('template-manifest doctor contract', () => {
     expect(s).toBeDefined();
     expect(s.status).toBe('fail');
     expect(s.detail).toContain('template-manifest.json');
-  }), 20000);
+  }));
 
   test('manifest entry with invalid sha256 → state check fails with key name', withTmpdir(async (dir) => {
     writeConfig(dir, {});
@@ -1994,7 +1994,7 @@ describe('template-manifest doctor contract', () => {
     expect(s).toBeDefined();
     expect(s.status).toBe('fail');
     expect(s.detail).toContain('templates/HEARTBEAT.md.template');
-  }), 20000);
+  }));
 
   test('docker deployed without template baselines → state ok', withTmpdir(async (dir) => {
     writeConfig(dir, {});
@@ -2004,7 +2004,7 @@ describe('template-manifest doctor contract', () => {
     const s = stateCheck(report);
     expect(s).toBeDefined();
     expect(s.status).toBe('ok');
-  }), 20000);
+  }));
 
   test('docker deployed with only an entrypoint baseline → state ok', withTmpdir(async (dir) => {
     writeConfig(dir, {});
@@ -2019,7 +2019,7 @@ describe('template-manifest doctor contract', () => {
     const s = stateCheck(report);
     expect(s).toBeDefined();
     expect(s.status).toBe('ok');
-  }), 20000);
+  }));
 
   test('docker deployed WITH compose/Dockerfile template baselines → state ok', withTmpdir(async (dir) => {
     writeConfig(dir, {});
@@ -2033,7 +2033,7 @@ describe('template-manifest doctor contract', () => {
     const s = stateCheck(report);
     expect(s).toBeDefined();
     expect(s.status).toBe('ok');
-  }), 20000);
+  }));
 });
 
 // ============================================================
@@ -2186,7 +2186,7 @@ describe('doctor report contract (PROP-018 count pin)', () => {
     writeConfig(dir, {});
     const report = await runDoctorCheck(dir);
     expect((report.checks ?? []).map((c: any) => c.id)).toEqual(DOCTOR_CHECK_IDS);
-  }), 20000);
+  }));
 });
 
 describe('doctor keep-alive check', () => {
@@ -2298,7 +2298,7 @@ describe('doctor version-currency check', () => {
     const c = vcCheck(report);
     expect(c.status).toBe('ok');
     expect(c.detail).toContain('no marketplace cache');
-  }), 20000);
+  }));
 
   test('marketplace cache lists no matching plugin entry → ok, no comparable entry', withTmpdir(async (dir) => {
     writeConfig(dir, { _hermit_versions: { hermitd: installedVersion } });
@@ -2311,7 +2311,7 @@ describe('doctor version-currency check', () => {
     const c = vcCheck(JSON.parse(r.stdout));
     expect(c.status).toBe('ok');
     expect(c.detail).toContain('no comparable version entry');
-  }), 20000);
+  }));
 
   test('marketplace cache lists the same version → ok, no newer version', withTmpdir(async (dir) => {
     writeConfig(dir, { _hermit_versions: { hermitd: installedVersion } });
@@ -2324,7 +2324,7 @@ describe('doctor version-currency check', () => {
     const c = vcCheck(JSON.parse(r.stdout));
     expect(c.status).toBe('ok');
     expect(c.detail).toContain('no newer version');
-  }), 20000);
+  }));
 
   test('marketplace cache lists a newer version, no Fixed entries in range → warn, not escalated', withTmpdir(async (dir) => {
     writeConfig(dir, { _hermit_versions: { hermitd: installedVersion } });
@@ -2338,7 +2338,7 @@ describe('doctor version-currency check', () => {
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('99.0.0');
     expect(c.detail).not.toContain('Fixed entries');
-  }), 20000);
+  }));
 
   test('marketplace cache lists a newer version with a Fixed entry in range → warn, escalated', withTmpdir(async (dir) => {
     writeConfig(dir, { _hermit_versions: { hermitd: installedVersion } });
@@ -2357,7 +2357,7 @@ describe('doctor version-currency check', () => {
     const c = vcCheck(JSON.parse(r.stdout));
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('Fixed entries');
-  }), 20000);
+  }));
 
   // The escalation must read the newer version's CHANGELOG from the marketplace-cache clone
   // (marketplace.json's dir + the plugin's `source`), which is refreshed with marketplace.json
@@ -2378,7 +2378,7 @@ describe('doctor version-currency check', () => {
     const c = vcCheck(JSON.parse(r.stdout));
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('Fixed entries');
-  }), 20000);
+  }));
 });
 
 describe('shared context-signal helper (anti-drift)', () => {
@@ -2441,14 +2441,14 @@ describe('doctor context-age check', () => {
     const c = caCheck(await runDoctorCheck(dir));
     expect(c.status).toBe('ok');
     expect(c.detail).toContain('not enabled');
-  }), 20000);
+  }));
 
   test('no active session → ok', withTmpdir(async (dir) => {
     writeConfig(dir, HYGIENE_CONFIG);
     const c = caCheck(await runDoctorCheck(dir));
     expect(c.status).toBe('ok');
     expect(c.detail).toContain('no active session');
-  }), 20000);
+  }));
 
   test('active session, context under threshold → ok', withTmpdir(async (dir) => {
     writeConfig(dir, HYGIENE_CONFIG);
@@ -2457,7 +2457,7 @@ describe('doctor context-age check', () => {
     const c = caCheck(await runDoctorCheck(dir));
     expect(c.status).toBe('ok');
     expect(c.detail).toContain('under');
-  }), 20000);
+  }));
 
   test('active session, context over threshold, recent hygiene event → ok', withTmpdir(async (dir) => {
     writeConfig(dir, HYGIENE_CONFIG);
@@ -2468,7 +2468,7 @@ describe('doctor context-age check', () => {
     const c = caCheck(await runDoctorCheck(dir));
     expect(c.status).toBe('ok');
     expect(c.detail).toContain('hygiene fired');
-  }), 20000);
+  }));
 
   test('active session, context over threshold, no recent hygiene event → warn', withTmpdir(async (dir) => {
     writeConfig(dir, HYGIENE_CONFIG);
@@ -2479,7 +2479,7 @@ describe('doctor context-age check', () => {
     const c = caCheck(await runDoctorCheck(dir));
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('context hygiene may be disabled or stuck');
-  }), 20000);
+  }));
 
   // Estimate-only entry (multi-call, no max_prompt_tokens): the compact tier this check
   // mirrors averages the summed total rather than skipping, so an over-threshold average
@@ -2501,7 +2501,7 @@ describe('doctor context-age check', () => {
     const c = caCheck(await runDoctorCheck(dir));
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('context hygiene may be disabled or stuck');
-  }), 20000);
+  }));
 
   // Cold start: no context-surface.json → the 50k assumed surface is subtracted, so a
   // prompt must exceed threshold + 50k to read as over-threshold (behavior parity with
@@ -2513,7 +2513,7 @@ describe('doctor context-age check', () => {
     const c = caCheck(await runDoctorCheck(dir));
     expect(c.status).toBe('ok');
     expect(c.detail).toContain('under');
-  }), 20000);
+  }));
 
   // Malformed surface file degrades to the assumed-surface fallback, never throws.
   test('malformed context-surface.json → fallback, no failure', withTmpdir(async (dir) => {
@@ -2525,7 +2525,7 @@ describe('doctor context-age check', () => {
     const c = caCheck(await runDoctorCheck(dir));
     expect(c.status).toBe('ok');
     expect(c.detail).toContain('hygiene fired');
-  }), 20000);
+  }));
 });
 
 describe('chromeAuthNote', () => {
@@ -2600,7 +2600,7 @@ describe('doctor credential-expiry check', () => {
     const c = credCheck(report);
     expect(c.status).toBe('ok');
     expect(c.detail).toContain('1 plugin credential(s) ok');
-  }), 20000);
+  }));
 
   // The point of the whole feature: a credential inside its warn window must warn,
   // and must name the skill that renews it. 3 days for both modes, matching the
@@ -2616,7 +2616,7 @@ describe('doctor credential-expiry check', () => {
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('claude-subscription');
     expect(c.detail).toContain('/hermitd:relogin');
-  }), 20000);
+  }));
 
   // Just outside the window: silent. Guards against the warn firing all year.
   test('setup-token beyond the 3d window → ok', withTmpdir(async (dir) => {
@@ -2628,7 +2628,7 @@ describe('doctor credential-expiry check', () => {
     });
     const c = credCheck(JSON.parse(r.stdout));
     expect(c.status).toBe('ok');
-  }), 20000);
+  }));
 
   for (const chrome of [true, false]) {
     test(`token mode with chrome=${chrome}`, withTmpdir(async (dir) => {
@@ -2648,7 +2648,7 @@ describe('doctor credential-expiry check', () => {
         expect(chromeCheck.detail).toContain('Chrome stays off with a setup-token');
         expect(chromeCheck.detail).toContain('/hermitd:relogin');
       }
-    }), 20000);
+    }));
   }
 
   // A ~30-day login is the short one, so the window is measured against it: at 10
@@ -2662,7 +2662,7 @@ describe('doctor credential-expiry check', () => {
       env: { CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT, CLAUDE_CONFIG_DIR: credDir, ANTHROPIC_API_KEY: '' },
     });
     expect(credCheck(JSON.parse(r.stdout)).status).toBe('ok');
-  }), 20000);
+  }));
 
   test('login mode within the 3d window → warn naming the skill', withTmpdir(async (dir) => {
     writeConfig(dir, { auth_mode: 'login' });
@@ -2675,7 +2675,7 @@ describe('doctor credential-expiry check', () => {
     const c = credCheck(JSON.parse(r.stdout));
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('/hermitd:relogin');
-  }), 20000);
+  }));
 
   // The lapse stub Claude Code writes in place when a refresh fails. The file is
   // still there and still parses, so only the empty token distinguishes it.
@@ -2693,7 +2693,7 @@ describe('doctor credential-expiry check', () => {
     const c = credCheck(JSON.parse(r.stdout));
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('EXPIRED');
-  }), 20000);
+  }));
 
   // A leftover token file in login mode is confusing, not dangerous: nothing reads
   // it, but its presence is why a renewal looks like it did nothing.
@@ -2710,7 +2710,7 @@ describe('doctor credential-expiry check', () => {
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('stray');
     expect(c.detail).not.toContain('shadow');
-  }), 20000);
+  }));
 
   test('already-expired setup-token → warn EXPIRED', withTmpdir(async (dir) => {
     // auth_mode pinned so the EXPIRED verdict provably comes from the token record
@@ -2724,7 +2724,7 @@ describe('doctor credential-expiry check', () => {
     const c = credCheck(JSON.parse(r.stdout));
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('EXPIRED');
-  }), 20000);
+  }));
 
   // Regression guard: the Claude Code session's own OAuth token auto-refreshes
   // every ~8h with no operator action, so an expired/malformed/near-expiry
@@ -2744,7 +2744,7 @@ describe('doctor credential-expiry check', () => {
     });
     const report = JSON.parse(r.stdout);
     expect(credCheck(report).status).toBe('ok');
-  }), 20000);
+  }));
 
   // Claude Code cannot read it either, so the agent cannot work on it.
   test('malformed session credentials JSON → warn as EXPIRED', withTmpdir(async (dir) => {
@@ -2759,7 +2759,7 @@ describe('doctor credential-expiry check', () => {
     const c = credCheck(JSON.parse(r.stdout));
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('EXPIRED');
-  }), 20000);
+  }));
 
   // No verdict from Claude Code is a probe failure, shown as a warning, never a pass.
   test('login status unavailable → warn as a failed probe', withTmpdir(async (dir) => {
@@ -2774,7 +2774,7 @@ describe('doctor credential-expiry check', () => {
     const c = credCheck(JSON.parse(r.stdout));
     expect(c.status).toBe('warn');
     expect(c.detail).not.toContain('EXPIRED');
-  }), 20000);
+  }));
 
   // In token mode a stored .credentials.json is inert: Claude Code keeps a
   // user-supplied env token ahead of it, so doctor has nothing to warn about. A
@@ -2795,7 +2795,7 @@ describe('doctor credential-expiry check', () => {
     const c = credCheck(JSON.parse(r.stdout));
     expect(c.status).toBe('ok');
     expect(c.detail).not.toContain('shadow');
-  }), 20000);
+  }));
 });
 
 describe('doctor model-pricing-known check', () => {
@@ -2806,7 +2806,7 @@ describe('doctor model-pricing-known check', () => {
     writeConfig(dir, template);
     const report = await runDoctorCheck(dir);
     expect(priceCheck(report).status).toBe('ok');
-  }), 20000);
+  }));
 
   test('unknown config.model → warn naming config.model', withTmpdir(async (dir) => {
     writeConfig(dir, { ...BASE_CONFIG, model: 'gpt-mini' });
@@ -2814,7 +2814,7 @@ describe('doctor model-pricing-known check', () => {
     const c = priceCheck(report);
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('config.model');
-  }), 20000);
+  }));
 
   test('full Claude model id (detectModel-priced) → ok, not a false warn', withTmpdir(async (dir) => {
     // "claude-opus-4-8" is an exact rate-table key, so it must not be flagged.
@@ -2822,7 +2822,7 @@ describe('doctor model-pricing-known check', () => {
     const report = await runDoctorCheck(dir);
     expect(priceCheck(report).status).toBe('ok');
     expect(priceCheck(report).detail).toContain(`pricing verified ${PRICING_VERIFIED}`);
-  }), 20000);
+  }));
 
   test('dated haiku snapshot is priced; unknown id is named', withTmpdir(async (dir) => {
     writeConfig(dir, { ...BASE_CONFIG, model: 'claude-haiku-4-5-20251001' });
@@ -2836,7 +2836,7 @@ describe('doctor model-pricing-known check', () => {
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('claude-nova-9');
     expect(c.detail).toContain(`pricing verified ${PRICING_VERIFIED}`);
-  }), 20000);
+  }));
 
   test('unknown routine model → warn naming the routine', withTmpdir(async (dir) => {
     writeConfig(dir, {
@@ -2847,7 +2847,7 @@ describe('doctor model-pricing-known check', () => {
     const c = priceCheck(report);
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('routines[my-routine].model');
-  }), 20000);
+  }));
 
   test('unknown heartbeat.model → warn naming heartbeat.model', withTmpdir(async (dir) => {
     writeConfig(dir, { ...BASE_CONFIG, heartbeat: { ...BASE_CONFIG.heartbeat, model: 'gpt-mini' } });
@@ -2855,7 +2855,7 @@ describe('doctor model-pricing-known check', () => {
     const c = priceCheck(report);
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('heartbeat.model');
-  }), 20000);
+  }));
 
   test('unknown model in cost-log within last 7d → warn naming cost-log', withTmpdir(async (dir) => {
     writeConfig(dir, BASE_CONFIG);
@@ -2867,7 +2867,7 @@ describe('doctor model-pricing-known check', () => {
     const c = priceCheck(report);
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('cost-log');
-  }), 20000);
+  }));
 });
 
 describe('doctor routine-cost check', () => {
@@ -2897,20 +2897,20 @@ describe('doctor routine-cost check', () => {
     writeConfig(dir, BASE_CONFIG);
     const report = await runDoctorCheck(dir);
     expect(routineCostCheck(report).status).toBe('ok');
-  }), 20000);
+  }));
 
   test('cost log absent → ok', withTmpdir(async (dir) => {
     writeConfig(dir, { ...BASE_CONFIG, routines: [routine('a')] });
     const report = await runDoctorCheck(dir);
     expect(routineCostCheck(report).status).toBe('ok');
-  }), 20000);
+  }));
 
   test('fewer than 3 runs → ok (no divide-by-small-N false positive)', withTmpdir(async (dir) => {
     writeConfig(dir, { ...BASE_CONFIG, routines: [routine('a')] });
     writeCostLog(dir, wakes('a', 2, 50));
     const report = await runDoctorCheck(dir);
     expect(routineCostCheck(report).status).toBe('ok');
-  }), 20000);
+  }));
 
   test('outlier routine exceeding 3x peer median and floor → warn naming it', withTmpdir(async (dir) => {
     writeConfig(dir, { ...BASE_CONFIG, routines: [routine('cheap'), routine('cheap2'), routine('expensive')] });
@@ -2924,14 +2924,14 @@ describe('doctor routine-cost check', () => {
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('expensive');
     expect(c.detail).toContain('peer median $');  // the comparison basis is rendered, not just the verdict
-  }), 20000);
+  }));
 
   test('all routines under the floor → ok', withTmpdir(async (dir) => {
     writeConfig(dir, { ...BASE_CONFIG, routines: [routine('a'), routine('b')] });
     writeCostLog(dir, [...wakes('a', 3, 1.00), ...wakes('b', 3, 1.10)]);
     const report = await runDoctorCheck(dir);
     expect(routineCostCheck(report).status).toBe('ok');
-  }), 20000);
+  }));
 
   test('polluted routine:<artifact> source with no matching routine id is ignored', withTmpdir(async (dir) => {
     // Rows carrying a `routine:<word>` source that matches no configured id — minted by
@@ -2946,7 +2946,7 @@ describe('doctor routine-cost check', () => {
     const c = routineCostCheck(report);
     expect(c.status).toBe('ok');
     expect(c.detail).not.toContain('333');
-  }), 20000);
+  }));
 
   test('legacy pre-attribution-fix rows cannot produce a warn (the incident shape)', withTmpdir(async (dir) => {
     // jpereira's monthly-revenue read $37.96/run off a $121 lifetime bucket built from daily
@@ -2961,7 +2961,7 @@ describe('doctor routine-cost check', () => {
     const c = routineCostCheck(await runDoctorCheck(dir));
     expect(c.status).toBe('ok');
     expect(c.detail).not.toContain('monthly-revenue');
-  }), 20000);
+  }));
 
   test('subagent rows add cost to their source without adding a run', withTmpdir(async (dir) => {
     // A routine that delegates: 3 wakes, each dispatching a subagent. $/run must fold the
@@ -2976,7 +2976,7 @@ describe('doctor routine-cost check', () => {
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('delegator');
     expect(c.detail).toContain('4.00'); // ($1+$3)×3 / 3 runs
-  }), 20000);
+  }));
 
   test('an async-dispatching routine is judged per fire, not per billed turn', withTmpdir(async (dir) => {
     // Each fire of 'delegator' bills two main turns: the wake ($1) and the turn that ingests
@@ -2993,7 +2993,7 @@ describe('doctor routine-cost check', () => {
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('delegator');
     expect(c.detail).toContain('4.00');
-  }), 20000);
+  }));
 
   test('co-fire cost bucketed to routine:multi is excluded from the per-routine comparison', withTmpdir(async (dir) => {
     // 'a' and 'b' only ever co-fire; classifySource attributes their shared wake turn to the
@@ -3010,7 +3010,7 @@ describe('doctor routine-cost check', () => {
     expect(c.status).toBe('ok');
     expect(c.detail).not.toContain('multi');
     expect(c.detail).toContain('2 routine(s)'); // a and b contribute no zero-cost peers
-  }), 20000);
+  }));
 
   test('expensive routine in a two-routine fleet is flagged (peer median, not self-inclusive)', withTmpdir(async (dir) => {
     // With a self-inclusive median, 3×median is unreachable at n=2 and the outlier escapes;
@@ -3020,7 +3020,7 @@ describe('doctor routine-cost check', () => {
     const c = routineCostCheck(await runDoctorCheck(dir));
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('pricey');
-  }), 20000);
+  }));
 
   test('default floor absorbs a low-absolute-cost outlier that is many times the median', withTmpdir(async (dir) => {
     writeConfig(dir, { ...BASE_CONFIG, routines: [routine('a'), routine('b'), routine('lonewolf')] });
@@ -3030,7 +3030,7 @@ describe('doctor routine-cost check', () => {
     ]);
     const report = await runDoctorCheck(dir);
     expect(routineCostCheck(report).status).toBe('ok');
-  }), 20000);
+  }));
 
   test('config.doctor.routine_cost_floor_usd override flags the same outlier', withTmpdir(async (dir) => {
     writeConfig(dir, {
@@ -3044,7 +3044,7 @@ describe('doctor routine-cost check', () => {
     const c = routineCostCheck(report);
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('lonewolf');
-  }), 20000);
+  }));
 
   test('#573 successor: a routine still compared on its clean rows despite huge legacy cost', withTmpdir(async (dir) => {
     // #573 windowed the numerator to each routine's earliest tracked fire so pre-tracking
@@ -3061,7 +3061,7 @@ describe('doctor routine-cost check', () => {
     const c = routineCostCheck(await runDoctorCheck(dir));
     expect(c.status).toBe('ok');
     expect(c.detail).toContain('2 routine(s)');  // both compared — legacy cost dropped, not the routine
-  }), 20000);
+  }));
 });
 
 describe('doctor channel-liveness check', () => {
@@ -3084,7 +3084,7 @@ describe('doctor channel-liveness check', () => {
     const c = liveCheck(report);
     expect(c.status).toBe('ok');
     expect(c.detail).toContain('skipped');
-  }), 20000);
+  }));
 
   test('missing .env → warn, no token configured', withTmpdir(async (dir) => {
     const env = seedChannel(dir, 0, '');
@@ -3095,7 +3095,7 @@ describe('doctor channel-liveness check', () => {
     const c = liveCheck(report);
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('no token configured');
-  }), 20000);
+  }));
 
   test('200 response → ok, reachable', withTmpdir(async (dir) => {
     const server = Bun.serve({ port: 0, fetch: () => new Response('{"ok":true}', { status: 200 }) });
@@ -3111,7 +3111,7 @@ describe('doctor channel-liveness check', () => {
     } finally {
       server.stop(true);
     }
-  }), 20000);
+  }));
 
   test('401 response → fail, auth rejected, token never echoed', withTmpdir(async (dir) => {
     const server = Bun.serve({ port: 0, fetch: () => new Response('unauthorized', { status: 401 }) });
@@ -3128,7 +3128,7 @@ describe('doctor channel-liveness check', () => {
     } finally {
       server.stop(true);
     }
-  }), 20000);
+  }));
 
   // Self-mention identity drift (scripts/channel-bot-id.ts writes bot_user_id).
   // The liveness probe response already carries the bot's own account, so the
@@ -3168,7 +3168,7 @@ describe('doctor channel-liveness check', () => {
     } finally {
       server.stop(true);
     }
-  }), 20000);
+  }));
 
   test('stored bot id from a different bot → warn, stale identity', withTmpdir(async (dir) => {
     const server = getMeServer();
@@ -3185,7 +3185,7 @@ describe('doctor channel-liveness check', () => {
     } finally {
       server.stop(true);
     }
-  }), 20000);
+  }));
 
   test('stored bot_username no longer matches the live handle → warn, renamed', withTmpdir(async (dir) => {
     const server = getMeServer();
@@ -3200,7 +3200,7 @@ describe('doctor channel-liveness check', () => {
     } finally {
       server.stop(true);
     }
-  }), 20000);
+  }));
 
   test('timeout → warn, unreachable', withTmpdir(async (dir) => {
     const server = Bun.serve({ port: 0, fetch: () => new Promise(() => {}) });
@@ -3217,7 +3217,7 @@ describe('doctor channel-liveness check', () => {
     } finally {
       server.stop(true);
     }
-  }), 20000);
+  }));
 });
 
 describe('watchdog validation', () => {

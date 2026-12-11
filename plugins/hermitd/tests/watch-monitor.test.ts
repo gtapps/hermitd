@@ -124,7 +124,7 @@ test('test-mode monitor stops itself and its watch when its runner is killed', a
     fs.rmSync(project, { recursive: true });
     expect(stderr).toBe('');
   }
-}, 45000);
+});
 
 test('watch stdout is tagged, substitutes roots, and runs from the project root', () => fixture(async f => {
   f.configure('printf "%s\\n" "$PWD ${CLAUDE_PROJECT_DIR} ${CLAUDE_PLUGIN_ROOT}"; exec tail -f /dev/null');

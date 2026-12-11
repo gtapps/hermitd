@@ -1438,7 +1438,7 @@ describe('channel-send rate limits', () => {
       expect(r.requests).toHaveLength(1);
       // Returned on the spot rather than sleeping out the rest of the budget.
       expect(r.elapsed).toBeLessThan(3000);
-    }, 20000);
+    });
 
     // A shared deadline ends near 4000 ms; a fresh retry budget would end past 5500 ms.
     // The wide budget keeps a slow runner from ending at the 429 before the retry fits.
@@ -1449,7 +1449,7 @@ describe('channel-send rate limits', () => {
       // The second attempt inherits the first attempt's deadline instead of a fresh one.
       expect(r.elapsed).toBeLessThan(5000);
       expect(r.rows).toHaveLength(0);
-    }, 20000);
+    });
 
     test(`${platform}: stalled error body respects the timeout without retrying`, async () => {
       const r = await exercise(platform, [{ ...limited(platform), bodyDelayMs: 6000 }], { timeoutMs: 2000 });
@@ -1457,7 +1457,7 @@ describe('channel-send rate limits', () => {
       expect(r.requests).toHaveLength(1);
       // Aborted by the timeout, not released by the body finishing.
       expect(r.elapsed).toBeLessThan(5000);
-    }, 20000);
+    });
 
     test(`${platform}: retried maintainer failure does not write platform health`, async () => {
       const r = await exercise(platform, [limited(platform), limited(platform)], { recordHealth: false });
@@ -1554,7 +1554,7 @@ for (const timeout of [false, true]) {
       expect(result.ok).toBe(!timeout);
       expect(processRunning(`sleep ${duration}`)).toBe(false);
     } finally { wd.cleanup(); }
-  }, 20000);
+  });
 }
 
 test('unsendable configured primary stays on its route', async () => {

@@ -845,7 +845,7 @@ describe('buildClaudeCommand channel resolution', () => {
     const { cmd } = await runBuildClaudeCommand(config, CLAUDE_FETCH_FAILS);
     expect(cmd).toContain('--channels');
     expect(cmd).toContain('plugin:discord@claude-plugins-official');
-  }, 15000);
+  });
 
   test('third-party channel uses config marketplace', async () => {
     const stateDir = stateDirWithEnv('matrix');
@@ -863,7 +863,7 @@ describe('buildClaudeCommand channel resolution', () => {
         tok.endsWith('@claude-plugins-official') && tok.startsWith('plugin:matrix@'),
       ).toBe(false);
     }
-  }, 15000);
+  });
 
   test('boot turns every enabled channel plugin off for helpers', async () => {
     const config = { channels: {
@@ -876,12 +876,12 @@ describe('buildClaudeCommand channel resolution', () => {
     expect(JSON.parse(fs.readFileSync('.hermit/state/helper-settings.json', 'utf8'))).toEqual({
       enabledPlugins: { 'discord@claude-plugins-official': false, 'custom-plugin@custom-market': false },
     });
-  }, 15000);
+  });
 
   test('boot writes an empty helper override without channels', async () => {
     await runBuildClaudeCommand({}, CLAUDE_FETCH_FAILS);
     expect(JSON.parse(fs.readFileSync('.hermit/state/helper-settings.json', 'utf8'))).toEqual({ enabledPlugins: {} });
-  }, 15000);
+  });
 
   test('third-party channel uses its configured plugin name', async () => {
     const stateDir = stateDirWithEnv('custom');
@@ -889,7 +889,7 @@ describe('buildClaudeCommand channel resolution', () => {
       enabled: true, state_dir: stateDir, marketplace: 'custom-market', plugin: 'custom-plugin',
     } } }, CLAUDE_FETCH_FAILS);
     expect(cmd).toContain('plugin:custom-plugin@custom-market');
-  }, 15000);
+  });
 
   test('unknown channel without marketplace falls through as bare name', async () => {
     // No CHANNEL_PLUGINS entry, no channels.<name>.marketplace → bare name appended.
@@ -901,7 +901,7 @@ describe('buildClaudeCommand channel resolution', () => {
     expect(cmd).toContain('--channels');
     expect(cmd).toContain('signal');
     expect(cmd).not.toContain('plugin:signal@claude-plugins-official');
-  }, 15000);
+  });
 
   test('registered marketplace passes through', async () => {
     const stateDir = stateDirWithEnv('discord');
@@ -911,7 +911,7 @@ describe('buildClaudeCommand channel resolution', () => {
     ]));
     expect(cmd).toContain('--channels');
     expect(cmd).toContain('plugin:discord@claude-plugins-official');
-  }, 15000);
+  });
 
   test('unregistered marketplace warns and drops the channel', async () => {
     const stateDir = stateDirWithEnv('matrix');
@@ -929,7 +929,7 @@ describe('buildClaudeCommand channel resolution', () => {
     expect(out).toContain('someone-fork');
     expect(out).toContain('not registered');
     expect(out).toContain('claude plugin install <plugin> --marketplace <repo>');
-  }, 15000);
+  });
 
   test('unregistered marketplace with repo match redirects to registered name', async () => {
     const stateDir = stateDirWithEnv('matrix');
@@ -944,7 +944,7 @@ describe('buildClaudeCommand channel resolution', () => {
     expect(cmd).not.toContain('plugin:matrix@someone/matrix-plugin');
     expect(out).toContain('matrix-plugin-official');
     expect(out.toLowerCase()).toContain('repo');
-  }, 15000);
+  });
 
   test('channel starting with dash is dropped (looks like a CLI flag)', async () => {
     const stateDir = stateDirWithEnv('--evil');
@@ -954,7 +954,7 @@ describe('buildClaudeCommand channel resolution', () => {
     expect(cmd).not.toContain('--channels');
     expect(out).toContain('--evil');
     expect(out).toContain('-');
-  }, 15000);
+  });
 });
 
 // ============================================================
@@ -1004,7 +1004,7 @@ describe('peer name — --name / --remote-control', () => {
     expect(rcIdx).toBeGreaterThan(-1);
     expect(cmd[nameIdx + 1]).toBe('Ana-Inês');
     expect(cmd[rcIdx + 1]).toBe('Ana-Inês');
-  }, 15000);
+  });
 });
 
 // ============================================================
@@ -2616,7 +2616,7 @@ describe('chrome command', () => {
         expect(out).not.toContain('ignored');
         if (auth_mode === 'token') expect(out).toContain('[hermit] WARNING: Chrome stays off with a setup-token');
         else expect(out).not.toContain('Chrome stays off');
-      }, 15000);
+      });
     }
   }
 });

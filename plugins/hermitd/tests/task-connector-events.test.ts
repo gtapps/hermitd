@@ -94,7 +94,7 @@ test.serial('a connector-bound task posts its status throughout its lifecycle', 
     expect(server.posts.at(-1)?.data.task_id).toBe(other);
     expect(decodeTask(f.text(id))).toMatchObject({ status: 'closed', closed_by: 'confirmed' });
   } finally { server.stop(); f.cleanup(); }
-}, 10_000);
+});
 
 test.serial('the CLI exits while its detached notifier can still complete the request', async () => {
   const f = taskFixture();

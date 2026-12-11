@@ -90,7 +90,7 @@ describe('HOLD: gate verdict', () => {
     expect((await due(dir)).stdout).toBe('');
     expect(events(dir)).toEqual(['held', 'skipped-held']);
     expect(sent(dir)).toBe(before);
-  }), 30000);
+  }));
 
   test('an undeclared or bare HOLD is `other` with the generic line, and gate text never leaves', withDir(async dir => {
     setup(dir);
@@ -100,7 +100,7 @@ describe('HOLD: gate verdict', () => {
     expect(sent(dir)).toContain('its check found something it needs fixed first.');
     expect(fs.readFileSync(hermit(dir, 'state', 'routine-metrics.jsonl'), 'utf-8')).not.toContain('secret_payload_token');
     expect(sent(dir)).not.toContain('secret_payload_token');
-  }), 30000);
+  }));
 
   test('a failed run still wins over a HOLD line', withDir(async dir => {
     setup(dir);
@@ -108,7 +108,7 @@ describe('HOLD: gate verdict', () => {
     expect((await due(dir)).stdout).toContain('[hermit-routine:gated]');
     expect(pause(dir)).toBeNull();
     expect(events(dir)).toEqual(['precheck-error', 'dispatched']);
-  }), 30000);
+  }));
 
   test('a builtin precheck answering HOLD is a bad verdict, not a hold', withDir(async dir => {
     setup(dir, { routine: ROUTINE({ id: 'gated', precheck: 'later' }) });
@@ -117,7 +117,7 @@ describe('HOLD: gate verdict', () => {
     expect(resolveGate('later', dir).kind).toBe('builtin');
     await due(dir);
     expect(pause(dir)).toBeNull();
-  }), 30000);
+  }));
 });
 
 describe('HOLD: lifting and errors', () => {
@@ -136,7 +136,7 @@ describe('HOLD: lifting and errors', () => {
     expect((await due(dir)).stdout).toContain('[hermit-routine:gated]');
     expect(pause(dir)).toBeNull();
     expect(events(dir).slice(-3)).toEqual(['held', 'released', 'dispatched']);
-  }), 30000);
+  }));
 
   test('a runtime error keeps the hold without a wake', withDir(async dir => {
     setup(dir);
@@ -146,7 +146,7 @@ describe('HOLD: lifting and errors', () => {
     expect((await due(dir)).stdout).toBe('');
     expect(pause(dir)?.kind).toBe('held');
     expect(events(dir)).toEqual(['held', 'precheck-error']);
-  }), 30000);
+  }));
 
   test('a resolve error (script gone) lifts the hold and wakes', withDir(async dir => {
     setup(dir);
@@ -156,7 +156,7 @@ describe('HOLD: lifting and errors', () => {
     expect((await due(dir)).stdout).toContain('[hermit-routine:gated]');
     expect(pause(dir)).toBeNull();
     expect(events(dir)).toEqual(['held', 'released', 'precheck-error', 'dispatched']);
-  }), 30000);
+  }));
 
   test('a hold does not count toward the failure streak', withDir(async dir => {
     setup(dir, { routine: ROUTINE({ max_consecutive_failures: 1 }) });
@@ -165,7 +165,7 @@ describe('HOLD: lifting and errors', () => {
     await due(dir);
     expect(pause(dir).failures).toBe(0);
     expect(events(dir).some(e => e.startsWith('failed-'))).toBe(false);
-  }), 30000);
+  }));
 });
 
 describe('HOLD: notice delivery', () => {
@@ -180,7 +180,7 @@ describe('HOLD: notice delivery', () => {
     await due(dir);
     expect(pause(dir).notice).toBe('sent');
     expect(sent(dir)).toContain('gated is on hold');
-  }), 30000);
+  }));
 
   test('with no direct send path the fire wakes once and precheck hands the notice over', withDir(async dir => {
     setup(dir, { channels: { custom: { enabled: true, default_chat_id: 'C1' } } });
@@ -198,7 +198,7 @@ describe('HOLD: notice delivery', () => {
     // Delivered: later HOLDs stay silent and do not wake.
     expect((await due(dir)).stdout).toBe('');
     expect(events(dir).at(-1)).toBe('skipped-held');
-  }), 30000);
+  }));
 
   test('a failed schedule persist holds but stamps and sends nothing', withDir(async dir => {
     setup(dir);
@@ -206,7 +206,7 @@ describe('HOLD: notice delivery', () => {
     expect((await due(dir, { HERMIT_DUE_FORCE_PERSIST_FAIL: '1' })).stdout).toBe('');
     expect(events(dir)).toEqual([]);
     expect(sent(dir)).toBe('');
-  }), 30000);
+  }));
 });
 
 describe('HOLD: fallback precheck', () => {
@@ -226,7 +226,7 @@ describe('HOLD: fallback precheck', () => {
     expect(third.status).toBe('proceed');
     expect(pause(dir)).toBeNull();
     expect(events(dir)).toEqual(['held', 'skipped-held', 'released', 'started']);
-  }), 30000);
+  }));
 });
 
 describe('HOLD: finish, resume and surfacing', () => {
@@ -238,7 +238,7 @@ describe('HOLD: finish, resume and surfacing', () => {
     expect(JSON.parse(r.stdout).status).toBe('fired');
     expect(pause(dir)).toBeNull();
     expect(events(dir).slice(-2)).toEqual(['released', 'fired']);
-  }), 30000);
+  }));
 
   test('a failed run leaves a hold alone', withDir(async dir => {
     setup(dir, { routine: ROUTINE({ max_consecutive_failures: 1 }) });
@@ -246,7 +246,7 @@ describe('HOLD: finish, resume and surfacing', () => {
     await due(dir);
     await runScript('routines.ts', { args: ['finish', 'gated', '--failed'], cwd: dir });
     expect(pause(dir)).toMatchObject({ kind: 'held', code: 'mail_token' });
-  }), 30000);
+  }));
 
   test('resume lifts a hold and says so', withDir(async dir => {
     setup(dir);
@@ -255,7 +255,7 @@ describe('HOLD: finish, resume and surfacing', () => {
     const r = await runScript('routines.ts', { args: ['resume', 'gated'], cwd: dir });
     expect(JSON.parse(r.stdout)).toEqual({ status: 'resumed', was: 'held' });
     expect(pause(dir)).toBeNull();
-  }), 30000);
+  }));
 
   test('health shows a hold apart from a failure pause', withDir(async dir => {
     setup(dir);
@@ -266,7 +266,7 @@ describe('HOLD: finish, resume and surfacing', () => {
     expect(row.paused).toBeNull();
     expect(row.held).toMatchObject({ code: 'mail_token' });
     expect(row.precheck_skips).toBe(0);
-  }), 30000);
+  }));
 
   test('held rows read as failing', () => {
     expect(routineEventHealth('held')).toBe('failing');
@@ -282,7 +282,7 @@ describe('HOLD: finish, resume and surfacing', () => {
     await due(dir);
     expect(events(dir).at(-1)).toBe('precheck-error');
     expect(dutyRows(hermit(dir)).find(r => r.name === 'routine:gated')?.health).toBe('failing');
-  }), 30000);
+  }));
 });
 
 describe('hold notice composition', () => {

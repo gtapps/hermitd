@@ -8,7 +8,6 @@ import { briefContext, briefDigest, type BriefMode } from '../scripts/lib/brief-
 
 // Tests that spawn brief-digest.ts pay one Bun cold start per call; under a loaded
 // parallel run several of them exceed Bun's 5s default.
-const SUBPROCESS_TIMEOUT = 30_000;
 const reference = new Date('2026-10-20T12:00:00Z');
 function save(dir: string, task: Task) {
   fs.writeFileSync(path.join(dir, 'tasks', `${task.id}.md`), encodeTask(task));
@@ -46,7 +45,7 @@ test('empty install and CLI mode and argument contracts', async () => {
       expect(JSON.parse(result.stdout).error).toBe(error);
     }
   } finally { f.cleanup(); }
-}, SUBPROCESS_TIMEOUT);
+});
 
 test('local day selection, newest latest, all owners in records and recent decisions on old records', async () => {
   const f = taskFixture();
@@ -177,7 +176,7 @@ test('the CLI prints needs_selector without a routine, chat or agent selector', 
     expect(missing.exitCode).toBe(0);
     expect(JSON.parse(missing.stdout)).toEqual({ status: 'needs_selector' });
   } finally { f.cleanup(); }
-}, SUBPROCESS_TIMEOUT);
+});
 
 test('morning latest omits lessons without reporting them as left out', async () => {
   const f = taskFixture();
@@ -273,7 +272,7 @@ test('brief selectors scope all record sections and suppress agent-wide sections
     expect(home.agent_steps).toBe(true);
     expect(await briefContext(f.dir, { chat: 'discord:group' })).toEqual({ scope: 'chat', agent_steps: true, destination: 'discord:group' });
   } finally { f.cleanup(); }
-}, SUBPROCESS_TIMEOUT);
+});
 
 test('scoped briefs skip closed unresolved records and bound morning candidates to recent closed work', async () => {
   const f = taskFixture();

@@ -218,7 +218,7 @@ exec "$(dirname "$0")/hermitd-run.real" "$@"
         expect(calls.some(l => l.startsWith('send-keys') || l.startsWith('capture-pane'))).toBe(false);
         expect(fs.existsSync(hermit(f.proj, 'state/update-in-progress.json'))).toBe(false);
       } finally { f.wd.cleanup(); }
-    }, 30000);
+    });
   }
 
   test('duplicate ids keep per-scope versions and failure status in history and summary', async () => {

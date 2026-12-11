@@ -454,7 +454,7 @@ describe('heartbeat start-commit', () => {
     expect(runtime.task_id).toBeUndefined();
     expect(Date.parse(runtime.started_at)).toBe(NOW_MS);
     expect(monitoring(hermit)).toEqual([]);
-  }, 20_000);
+  });
 
   // The whole point of the record: the two independent staleness readers must
   // accept what start-commit wrote, or the watchdog re-arms a healthy monitor (#909).

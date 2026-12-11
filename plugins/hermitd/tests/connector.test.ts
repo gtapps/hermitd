@@ -189,7 +189,7 @@ describe('disable, render, status and the admin handshake', () => {
     await f.cmd(...ENABLE);
     expect(await f.cmd('status')).toMatchObject({ enabled: true, server: 'not_running' });
     expect(await f.cmdNoServer('pair', 'abcd2345')).toEqual({ status: 'pending', reason: 'server_not_running' });
-  }, 10000);
+  });
 
   test('disable then enable keeps grants; list, status and revoke go through the server', async () => {
     const f = fixture();
@@ -213,7 +213,7 @@ describe('disable, render, status and the admin handshake', () => {
       expect(await f.cmd('revoke', paired.id)).toEqual({ status: 'revoked', id: paired.id });
       expect(await f.cmd('revoke', paired.id)).toEqual({ status: 'refused', reason: 'unknown_grant' });
     } finally { gw.stop(); }
-  }, 20000);
+  });
 });
 
 describe('host start and stop', () => {

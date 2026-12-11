@@ -61,14 +61,14 @@ describe('collectTree', () => {
     expect(capped).toBe(false);
     expect(tree).toContain(root);
     expect(tree.length).toBeGreaterThanOrEqual(3);
-  }, 30000);
+  });
 
   test.serial('cap marks the result unverified', async () => {
     const root = spawnProc(['bash', '-c', 'sleep 30 & sleep 30 & wait']);
     await pollUntil(() => collectTree([root]).pids.length >= 3);
     // With children present and cap 1, the traversal must report itself capped.
     expect(collectTree([root], 1).capped).toBe(true);
-  }, 30000);
+  });
 });
 
 describe('terminateSurvivors', () => {
@@ -80,7 +80,7 @@ describe('terminateSurvivors', () => {
     const pid = spawnProc(['sleep', '0.05']);
     await pollUntil(() => !pidAlive(pid)); // wait for natural exit
     expect(await terminateSurvivors([pid])).toEqual([]);
-  }, 30000);
+  });
 
   test.serial('a cooperative process is terminated (not reported as survivor)', async () => {
     process.env.HERMIT_STOP_GRACE_MS = '50';
@@ -88,7 +88,7 @@ describe('terminateSurvivors', () => {
     const pid = spawnProc(['sleep', '30']);
     await pollUntil(() => pidAlive(pid));
     expect(await terminateSurvivors([pid])).toEqual([]);
-  }, 30000);
+  });
 
   // NOTE: the "SIGTERM-ignoring process is reported as a survivor" case lives in
   // its own file (proc-survivor.test.ts). Spawning a long-lived signal-ignoring

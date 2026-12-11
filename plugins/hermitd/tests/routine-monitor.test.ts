@@ -115,7 +115,7 @@ describe('routine-monitor', () => {
     });
     const lines = stdout.trim().split('\n').filter(Boolean);
     expect(lines.length).toBeGreaterThanOrEqual(2);
-  }, 45000);
+  });
 
   const countErrors = (s: string) => s.split('\n').filter(l => l.includes('ROUTINE_MONITOR_ERROR')).length;
 
@@ -130,7 +130,7 @@ describe('routine-monitor', () => {
       iters: 5,
     });
     expect(countErrors(stdout)).toBe(1);
-  }, 45000);
+  });
 
   // Alternating fail/success (odd calls fail via a counter file): each success resets the
   // counter, so each subsequent failure is a fresh streak that re-emits — ≥2 error lines
@@ -148,5 +148,5 @@ if(m%2===1) process.exit(1);
       iters: 5,
     });
     expect(countErrors(stdout)).toBeGreaterThanOrEqual(2);
-  }, 45000);
+  });
 });

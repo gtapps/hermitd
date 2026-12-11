@@ -239,7 +239,7 @@ describe('hermitd-stop contract', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
-  }, 30000);
+  });
 
   // The hold itself (nothing queued while a turn runs) is proven with a scripted
   // clock in graceful-shutdown.test.ts; this covers the CLI around it.
@@ -263,7 +263,7 @@ describe('hermitd-stop contract', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
-  }, 30000);
+  });
 
   test('graceful: idle execution needs no shutdown skill', async () => {
     const dir = makeDir();
@@ -339,7 +339,7 @@ describe('hermitd-stop contract', () => {
       try { process.kill(child.pid!, 'SIGKILL'); } catch {}
       fs.rmSync(dir, { recursive: true, force: true });
     }
-  }, 45000);
+  });
 
   test('no session but fresh liveness → probable orphan, no stamp, exit 1', async () => {
     const dir = makeDir();

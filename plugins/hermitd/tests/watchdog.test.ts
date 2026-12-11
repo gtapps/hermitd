@@ -459,7 +459,7 @@ describe('dead session with fresh liveness (orphan guard)', () => {
     expect(events).toContain('dead-process');
     expect(events).not.toContain('restart-aborted');
     expect(await waitForStartMarker(h)).toBe(true);
-  }), 45000);
+  }));
 });
 
 // -------------------------------------------------------
@@ -589,7 +589,7 @@ describe('restart subcommand', () => {
     } finally {
       stub.stop();
     }
-  }), 45000);
+  }));
 
   test('restart with a resumable transcript inside the loop guard → resumes, restored notice', withHermit(async (h) => {
     writeConfig(h);
@@ -617,7 +617,7 @@ describe('restart subcommand', () => {
     } finally {
       stub.stop();
     }
-  }), 45000);
+  }));
 
   test('restart --when-quiet restarts once the boundary passes and the boot still matches', withHermit(async (h) => {
     writeConfig(h);
@@ -629,7 +629,7 @@ describe('restart subcommand', () => {
     expect(await waitForStartMarker(h)).toBe(true);
     const events = fs.readFileSync(eventsFile(h), 'utf-8').trim().split('\n').map(line => JSON.parse(line));
     expect(events.some(e => e.action === 'restart' && e.requested === true)).toBe(true);
-  }), 45000);
+  }));
 
   test('restart --when-quiet from a replaced session restarts nothing', withHermit(async (h) => {
     writeConfig(h);
@@ -713,7 +713,7 @@ describe('watchdog state-write failure', () => {
         fs.chmodSync(state(h), 0o700);
         stub.stop();
       }
-    }), 45000);
+    }));
   }
 
   test('notification failure still exits zero', withHermit(async (h) => {

@@ -89,7 +89,7 @@ describe('cost-tracker surface derivation', () => {
     expect(rec!.post_tokens).toBe(30_000);
     expect(rec!.boundary_at).toBe('2026-08-11T10:05:00Z');
     expect(rec!.prev).toBeNull();
-  }), 20000);
+  }));
 
   test('unchanged boundary is a no-op; new boundary rotates prev', withHermitDir(async (dir, hermitDir) => {
     const lines = [
@@ -113,7 +113,7 @@ describe('cost-tracker surface derivation', () => {
     expect(second.boundary_at).toBe('2026-08-11T12:00:00Z');
     expect(second.surface_upper_bound_tokens).toBe(66_002);
     expect(second.prev).toEqual({ surface_upper_bound_tokens: first.surface_upper_bound_tokens, boundary_at: first.boundary_at });
-  }), 20000);
+  }));
 
   test('missing, non-numeric, or non-positive postTokens writes nothing', withHermitDir(async (dir, hermitDir) => {
     for (const bad of [undefined, 'many', 0, -3] as any[]) {
@@ -124,7 +124,7 @@ describe('cost-tracker surface derivation', () => {
       ]);
     }
     expect(readContextSurface(hermitDir)).toBeNull();
-  }), 20000);
+  }));
 
   test('non-positive derived surface keeps the previous record', withHermitDir(async (dir, hermitDir) => {
     const good = {
@@ -138,7 +138,7 @@ describe('cost-tracker surface derivation', () => {
       assistantEntry('2026-08-11T10:06:00Z', 95_000),
     ]);
     expect(readContextSurface(hermitDir)).toEqual(good);
-  }), 20000);
+  }));
 
   test('a degenerate earliest call falls through to the next plausible one', withHermitDir(async (dir, hermitDir) => {
     // A partial `usage` (cache fields absent → extractUsage zeroes them) landing on the
@@ -155,7 +155,7 @@ describe('cost-tracker surface derivation', () => {
     expect(rec).not.toBeNull();
     expect(rec!.surface_upper_bound_tokens).toBe(65_002);
     expect(rec!.observed_at).toBe('2026-08-11T10:07:00Z');
-  }), 20000);
+  }));
 
   test('no boundary in the tail writes nothing', withHermitDir(async (dir, hermitDir) => {
     await runCostTracker(dir, [
@@ -163,7 +163,7 @@ describe('cost-tracker surface derivation', () => {
       assistantEntry('2026-08-11T10:06:00Z', 95_000),
     ]);
     expect(readContextSurface(hermitDir)).toBeNull();
-  }), 20000);
+  }));
 
   test('the wide re-read for source attribution never rewrites the record backwards',
     withHermitDir(async (dir, hermitDir) => {
@@ -194,5 +194,5 @@ describe('cost-tracker surface derivation', () => {
 
       await runCostTracker(dir, lines);
       expect(readContextSurface(hermitDir)).toEqual(current);
-    }), 20000);
+    }));
 });

@@ -387,7 +387,7 @@ for (const scenario of ['sent', 'partial', 'failed', 'timeout', 'disabled', 'rel
         expect(fs.readFileSync(path.join(f.dir, 'helper-reports', receipt.report + '.procedure.md'), 'utf8')).toBe('Private procedure');
       }
     } finally { server.stop(true); f.cleanup(); }
-  }, 20000);
+  });
 }
 
 test('CLI refuses a foreign root and accepts nested and worktree-shaped callers through the pinned root', async () => {

@@ -167,7 +167,7 @@ describe('routine gate — timeout and process hygiene', () => {
     expect(readRows(dir)[0].detail).toBe('timeout');
     // The point of the timeout: `due` returns on its own schedule, not the gate's.
     expect(elapsed).toBeLessThan(15000);
-  }), 20000);
+  }));
 
   test('a gate that backgrounds a child still returns immediately', withDir(async (dir) => {
     // stdout goes to a file rather than a pipe precisely so this cannot block:
@@ -183,7 +183,7 @@ describe('routine gate — timeout and process hygiene', () => {
     expect(r.stdout.trim()).toBe('');
     expect(readRows(dir)[0].event).toBe('skipped-precheck');
     expect(elapsed).toBeLessThan(10000);
-  }), 20000);
+  }));
 
   for (const timeout of [false, true]) {
     test(`a gate leaves no background process after ${timeout ? 'timeout' : 'exit'}`, withDir(async (dir) => {
@@ -208,7 +208,7 @@ describe('routine gate — timeout and process hygiene', () => {
       expect(pgid).toBe(pid);
       expect(fs.existsSync(hermit(dir, 'state', 'child-ready'))).toBe(true);
       expect(processRunning(child)).toBe(false);
-    }), 20000);
+    }));
   }
 
   test('liveness is refreshed after a slow gate, not only at exit', withDir(async (dir) => {
@@ -220,7 +220,7 @@ describe('routine gate — timeout and process hygiene', () => {
     const liveness = JSON.parse(fs.readFileSync(hermit(dir, 'state', 'routine-monitor-liveness.json'), 'utf-8'));
     expect(typeof liveness.last_peek_at).toBe('string');
     expect(Date.now() - Date.parse(liveness.last_peek_at)).toBeLessThan(60000);
-  }), 20000);
+  }));
 });
 
 describe('routine gate — environment', () => {
@@ -247,7 +247,7 @@ describe('routine gate — environment', () => {
     expect(secret).toBe('unset');
     expect(configDir).toBe('/custom/claude');
     expect(pluginRoot).toBe('/custom/core');
-  }), 20000);
+  }));
 
   test('ROUTINE_LAST_FIRED is empty on a routine that has never fired', withDir(async (dir) => {
     const rel = writeGate(dir, 'first.sh', [
@@ -261,7 +261,7 @@ describe('routine gate — environment', () => {
 
     await runDue(dir);
     expect(fs.readFileSync(hermit(dir, 'state', 'gate-env.txt'), 'utf-8')).toBe('[]');
-  }), 20000);
+  }));
 });
 
 describe('routine gate — ordering against the other gates', () => {
@@ -339,7 +339,7 @@ describe('routine gate — reflect provider', () => {
     // The parked mark is what `routines.ts precheck` matches against before
     // handing the phases to the skill, so it must equal the consumed cursor.
     expect(readSchedule(dir).reflect.last_consumed_mark).toBe(parked.mark);
-  }), 30000);
+  }));
 
   test('the awake precheck verb replays the parked phases instead of re-running reflect', withDir(async (dir) => {
     writeConfig(dir, [ROUTINE({ id: 'reflect', skill: 'hermitd:reflect', precheck: 'reflect' })]);
@@ -353,7 +353,7 @@ describe('routine gate — reflect provider', () => {
     const verdict = JSON.parse(r.stdout);
     expect(verdict.status).toBe('proceed');
     expect(verdict.reflect).toMatchObject({ status: 'run', phases: expect.any(Object) });
-  }), 30000);
+  }));
 
   test('a stale parked verdict (different fire) is ignored, leaving a bare proceed', withDir(async (dir) => {
     writeConfig(dir, [ROUTINE({ id: 'reflect', skill: 'hermitd:reflect', precheck: 'reflect' })]);
@@ -368,7 +368,7 @@ describe('routine gate — reflect provider', () => {
       cwd: dir,
     });
     expect(r.stdout.trim()).toBe('{"status":"proceed","skill":"hermitd:reflect"}');
-  }), 30000);
+  }));
 
   test('another routine on the same mark cannot consume this one\'s phases', withDir(async (dir) => {
     // Nothing stops two routines from both declaring the builtin and coming due
@@ -387,7 +387,7 @@ describe('routine gate — reflect provider', () => {
       cwd: dir,
     });
     expect(r.stdout.trim()).toBe('{"status":"proceed","skill":"hermitd:reflect"}');
-  }), 30000);
+  }));
 });
 
 describe('routine gate — doctor builtin', () => {
@@ -406,7 +406,7 @@ describe('routine gate — doctor builtin', () => {
     const rows = readRows(dir);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ routine_id: 'doctor', event: 'dispatched', delivery: 'monitor' });
-  }), 30000);
+  }));
 
   test('everything owed already confirmed delivered → SKIP', withDir(async (dir) => {
     writeConfig(dir, [ROUTINE({ id: 'doctor', precheck: 'doctor' })]);
@@ -423,13 +423,13 @@ describe('routine gate — doctor builtin', () => {
     const r = await runDue(dir);
     expect(r.stdout.trim()).toBe('');
     expect(readRows(dir).map((x: any) => x.event)).toEqual(['skipped-precheck']);
-  }), 30000);
+  }));
 
   test('--gate prints a bare verdict, never the checks JSON', withDir(async (dir) => {
     writeConfig(dir, [ROUTINE({ id: 'doctor', precheck: 'doctor' })]);
     const r = await runDoctor(dir, ['--gate']);
     expect(['SKIP', 'WAKE']).toContain(r.stdout.trim());
-  }), 30000);
+  }));
 
   test('--verdict prints failing check ids on one line and exits 1', withDir(async (dir) => {
     writeConfig(dir, [ROUTINE({ id: 'doctor', precheck: 'doctor' })]);
@@ -437,7 +437,7 @@ describe('routine gate — doctor builtin', () => {
     expect(r.stdout).toMatch(/^FAIL [^\n]+\n$/);
     expect(r.stdout.trim().slice('FAIL '.length).split(', ')).toContain('config');
     expect(r.exitCode).toBe(1);
-  }), 30000);
+  }));
 
   test('verdictLine counts only failures', () => {
     const checks = [{ id: 'runtime', status: 'ok' }, { id: 'cost', status: 'warn' }];
@@ -462,7 +462,7 @@ describe('routine gate — doctor builtin', () => {
     const after = await runDoctor(dir, ['--verdict', '--since', new Date(Date.now() - 3_600_000).toISOString()]);
     expect(after.stdout.trim()).toContain('config');
     expect(after.exitCode).toBe(1);
-  }), 30000);
+  }));
 });
 
 describe('precheck validation (pure)', () => {

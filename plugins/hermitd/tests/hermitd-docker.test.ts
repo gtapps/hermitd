@@ -778,7 +778,7 @@ exit 0
       }
 
     } finally { outerState?.cleanup(); wd.cleanup(); }
-  }, 30000);
+  });
   }
 });
 
@@ -849,7 +849,7 @@ describe('hermitd-docker up host tmux guard', () => {
       up({ runtime_mode: 'tmux', tmux_session: 'hermit-demo' }, { HERMIT_FORCE_BOOT: '1' }),
     ]);
     expect(runs.map(r => r.booted)).toEqual([true, true, true]);
-  }, 20000);
+  });
 
   test('restart resumes by default, --fresh starts clean, up stays fresh', async () => {
     const docker = { runtime_mode: 'docker', tmux_session: 'hermit-demo' };
@@ -860,7 +860,7 @@ describe('hermitd-docker up host tmux guard', () => {
       up(docker),
     ]);
     expect(runs.map(r => r.resume)).toEqual(['1', '1', '0', 'unset']);
-  }, 20000);
+  });
 });
 
 test('Docker run, pause, skills and watchdog dispatch only into a running container', async () => {
