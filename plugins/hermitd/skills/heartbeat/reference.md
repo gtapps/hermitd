@@ -23,7 +23,7 @@ This file is read only on the EVALUATE path, once the precheck determines a full
 - **Credential items** (the dispatch passes `credential_check`): the tick already probed every credential
   the agent declares (its own sign-in and the tokens its plugins declare), so use that verdict, and
   `detail` for the `text`, for any item about those credentials. Do not read `state/doctor-report.json`
-  for credential state. Anything else that expires, such as a certificate file or a domain, is a custom
+  for credential state. With no item about those credentials, the verdict produces nothing. Anything else that expires, such as a certificate file or a domain, is a custom
   item judged from its own data.
 - **Custom items** (disk thresholds, SQL checks, file patterns, etc.): apply LLM judgment using
   available project files and context needed to evaluate the condition. Return `item` or `key` per
