@@ -5,7 +5,8 @@
 // Deliberately NOT a tokenizer. It answers two questions only — "is this a slash
 // command?" and "is it addressed to us?" — and hands the remainder back
 // untouched. Each command family keeps its own argument grammar downstream:
-// harness-command.ts splits on a single space and enforces exact token counts,
+// harness-command.ts splits on whitespace runs and enforces exact token counts
+// (except `/compact`, whose free-text instructions take the rest of the line),
 // while pause-keyword accepts `\s+` before a snooze duration. Centralizing the
 // split too would force both through one rule and silently narrow `/snooze  2h`.
 //

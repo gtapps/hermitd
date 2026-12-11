@@ -306,6 +306,12 @@ for (const body of ['<@777> !clear', '!clear@bot', '!compact', '!advisor opus', 
     expect((await call(wd, 'intake', envelope(body))).decision).toBe('queued');
   });
 }
+test('queues !compact instructions as the /compact argument', async () => {
+  const { wd, dir } = fixture();
+  expect((await call(wd, 'intake', envelope('!compact keep the current task'))).decision).toBe('queued');
+  const [entry] = queuedUpgrades(dir);
+  expect(entry.commands).toEqual([{ command: '/compact', arg: 'keep the current task' }]);
+});
 for (const [body, user, session] of [['!clear@otherbot', 'u1', 'resident'], ['!clear', 'stranger', 'resident'], ['!clear', 'u1', 'other']]) {
   test(`passes without audit: ${body}, ${user}, ${session}`, async () => {
     const { wd, dir } = fixture();

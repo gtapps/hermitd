@@ -989,7 +989,7 @@ describe('conversation commands', () => {
     expect(result.stdout).not.toContain('[harness-command]');
     expect(fs.existsSync(hermit(wd.dir, 'state', 'pending-harness-command.json'))).toBe(false);
   });
-  for (const body of ['!compact', '!advisor opus', '!permission-mode plan']) {
+  for (const body of ['!compact', '!compact keep the current task', '!advisor opus', '!permission-mode plan']) {
     test(`refuses ${body} in a worker thread before the harness recorder`, async () => {
       const wd = setupThreadWorkdir();
       writeRuntime(wd, { runtime_mode: 'headless', tmux_session: 'hermit-test' });
