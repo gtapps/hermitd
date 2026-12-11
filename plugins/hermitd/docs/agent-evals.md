@@ -1,0 +1,50 @@
+# Testing your agent's customizations with evals
+
+For builders who add skills to an agent and want to prove a skill works before shipping it. Claude Code's [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals) runs the cases and grades them. On its own, though, an eval run loads only the plugin under test, so your skill runs without hermitd's hooks, the resident prompt or a chat to answer in. `eval-workspace` prepares a folder where your cases run with hermitd loaded beside your skills.
+
+Everything about writing cases, graders, mocks, flags, cost limits and CI is in the [Claude Code eval docs](https://code.claude.com/docs/en/plugin-evals). This page covers only the hermitd part.
+
+## 1. Build the workspace
+
+From the project root:
+
+```bash
+.hermit/bin/hermitd-run eval-workspace .hermit
+```
+
+It creates `agent-evals/` (pass another folder as the second argument) and prints what it wrote:
+
+- `plugins/hermitd/`: a copy of the installed hermitd.
+- `plugins/project/`: your `.claude/skills/`, packaged as a plugin named `project`. Inside eval runs your skills are called `project:<skill>`.
+- `plugins/<name>/`: a copy of each plugin you pass with `--plugin <path>`.
+- `evals/example-reply/`: an example case, with a scaffold that seeds `.hermit/` and the resident prompt your agent runs (your `.hermit/resident-prompt.md` when you have one).
+- `evals/mocks/`: a stand-in reply tool for a chat channel, so cases don't need a real channel.
+
+Commit `evals/`. `plugins/` and `evals/results/` are ignored. Rerun the command after updating hermitd or editing a skill: it replaces `plugins/` and never touches a case that already exists. When its output says `"prompt_changed": true`, your resident prompt changed since the example was written; copy the new prompt into your cases' `append_system_prompt`, or delete the example and rerun to get a fresh one.
+
+## 2. Write a case for your skill
+
+Copy `evals/example-reply/` to a new folder, then edit its `case.yaml`:
+
+- Change `name`.
+- Change the message inside `<channel ...>` to something your skill should handle.
+- Add a grader that checks your skill ran, for example a `tool_used` grader on `Skill` with `input_match: 'project:refund-policy'`, plus any other graders from the Claude Code docs.
+
+Keep the `plugins`, `env` and `append_system_prompt` lines and the `<system-reminder>` block: together they make the run look like a chat message reaching your agent. The copied `scaffold.sh` seeds `.hermit/`; add to it any files your skill reads.
+
+## 3. Run it
+
+```bash
+claude plugin eval agent-evals --scaffold --case <name> --runs 1 --max-cost-usd 0.5
+```
+
+`--case` picks one case and `--runs 1` runs it once, a cheap first check; without them every case runs three times. See the Claude Code docs for `--model`, the report and the other flags.
+
+## What differs from a live agent
+
+- The run loads hermitd's real hooks, including the one that injects the session context, and the resident prompt. The chat context a live message would get (which tool to reply with) is a copy pasted into the prompt, because hermitd drops a bare chat message that does not come from a real channel.
+- Mods and other installed plugins are not loaded, and the scaffold seeds a minimal `.hermit/`.
+- Shell commands inside a run go through Claude Code's eval sandbox; see the Claude Code docs for what it allows. If a case grants Bash to run hermitd scripts and they cannot be read, build the workspace outside your home folder.
+- Every run spends model usage, about $0.12 per run on Sonnet at low effort for a one-skill case.
+
+Checked with Claude Code 2.1.346.

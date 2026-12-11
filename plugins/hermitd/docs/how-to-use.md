@@ -396,3 +396,5 @@ Most common actions auto-trigger from natural language. Slash commands (`/hermit
 | **Docker**     | `docker-customize`; `docker-setup`, `docker-security` (type the last two; they never auto-trigger) |
 | **Channels**   | `channel-responder`, `voice-notes`                                 |
 | **Summaries**  | `hermit-evolution`, `hermit-health`, `weekly-review`              |
+
+To test your own skills before shipping them, see [Testing your agent's customizations with evals](agent-evals.md).
