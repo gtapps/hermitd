@@ -1,6 +1,6 @@
 ---
 name: about-hermitd
-description: 'Answers how the agent itself works or why it behaves a certain way, from its installed hermitd docs: settings, routines, updates, changes. Not live state.'
+description: 'Answers how the agent itself works or why it behaves a certain way, and how to build your own skills on it and eval them, from its installed hermitd docs: settings, routines, updates, changes. Not live state.'
 ---
 
 # About hermitd

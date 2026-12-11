@@ -4,7 +4,7 @@
 
 ### Added
 
-- `hermitd-run eval-workspace` prepares a folder where `claude plugin eval` runs your own skills with hermitd's hooks, resident prompt and a stand-in chat reply tool; see `docs/agent-evals.md`
+- `hermitd-run eval-workspace` prepares a folder where `claude plugin eval` runs your own skills with hermitd's hooks, resident prompt and a stand-in chat reply tool; see `docs/agent-evals.md`, or ask the agent how to test your own skills
 - `--help` (or `-h`) on `task`, `routines`, `settings-edit`, `channel-send` and `browser-host` prints that script's syntax and exits without touching state, and their usage refusals carry the same syntax in a `usage` field; `browser-agent --help` and `browser-agent <command> --help` show agent-browser's own help before any claim or login check
 - A routine's script `precheck` can answer `HOLD <code>` to hold the routine until someone fixes what blocks it: one notice to the routine's chat built from its new `hold_notes`, retried until delivered, then silent fires until the next `SKIP` or `WAKE` lifts it; `routines.ts health` shows `held`
 - `hermitd doctor` warns when a project skill, command, agent, routine or watch calls a versioned plugin cache path, naming each place and the `.hermit/bin/hermitd-run <name>` command to use instead
