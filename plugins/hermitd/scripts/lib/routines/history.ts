@@ -8,8 +8,9 @@
 // non-terminal row that means the opposite of a skip), and `chat-undelivered`
 // (channel-send could not reach a routine's owning chat; only counted). `finish`
 // also writes `failed-reported` (the run said it could not do its job), `due` and
-// precheck write `skipped-auto-paused` (paused after consecutive failures), and
-// `routines.ts resume` writes `resumed`, which resets the failure streak. Counting
+// precheck write `skipped-auto-paused` (paused after consecutive failures), `parked`,
+// `skipped-parked` and `unparked` (a precheck answering `PARK <code>`, see
+// failure-pause.ts), and `routines.ts resume` writes `resumed`, which resets the failure streak. Counting
 // those independently — the `errored = started − fired` arithmetic this replaces — is
 // wrong in three ways the fold below fixes:
 //
@@ -52,9 +53,9 @@ export type RoutineHistoryEntry = {
   /** `skipped-*` rows: the routine was due but gated, so no attempt was made. */
   skips: number;
   /**
-   * The `skipped-precheck` subset of `skips` — the only row that proves the wake
-   * gate answered. Counted apart because the other `skipped-*` reasons (paused,
-   * waiting) say nothing about whether the gate works.
+   * The `skipped-precheck` and `skipped-parked` subset of `skips` — the only rows
+   * that prove the wake gate answered. Counted apart because the other `skipped-*`
+   * reasons (paused, waiting) say nothing about whether the gate works.
    */
   precheck_skips: number;
   /**
@@ -247,10 +248,12 @@ export function foldRoutineHistory(
       continue;
     }
 
-    // `skipped-waiting` / `skipped-paused` / `skipped-auto-paused` consume a fire without a wake, so they
-    // close a dangling dispatch. `skipped-precheck` and `precheck-error` do not:
+    // `skipped-waiting` / `skipped-paused` / `skipped-auto-paused` / `skipped-parked` consume a fire without
+    // a wake, so they close a dangling dispatch (a park whose notice needed the run is dispatched and then
+    // closed by precheck's `skipped-parked`). `skipped-precheck` and `precheck-error` do not:
     // a skip-precheck never emits, and a gate error is the inverse of a skip.
-    if (row.event === 'skipped-waiting' || row.event === 'skipped-paused' || row.event === 'skipped-auto-paused') {
+    if (row.event === 'skipped-waiting' || row.event === 'skipped-paused' || row.event === 'skipped-auto-paused'
+      || row.event === 'skipped-parked') {
       dispatchedOpen.delete(row.id);
     }
 
@@ -261,7 +264,7 @@ export function foldRoutineHistory(
     if (!inWindow) continue;
     if (row.event.startsWith('skipped-')) {
       entry.skips += 1;
-      if (row.event === 'skipped-precheck') entry.precheck_skips += 1;
+      if (row.event === 'skipped-precheck' || row.event === 'skipped-parked') entry.precheck_skips += 1;
     } else if (row.event === 'precheck-error') {
       entry.precheck_errors += 1;
       entry.last_precheck_error = { ts: row.tsRaw, detail: row.detail || 'unspecified' };
@@ -384,12 +387,12 @@ export function lastRoutineEvent(metricsPath: string, routineId: string): string
 /**
  * Health of a routine from its most recent event name: a fire or a precheck
  * skip is healthy even though a skip leaves last_woke unchanged, a failed fire
- * (not a recovered interruption) or a pause after repeated failures is failing,
+ * (not a recovered interruption), a pause after repeated failures or a park is failing,
  * and anything else is unknown.
  */
 export function routineEventHealth(event: string | null): 'ok' | 'failing' | null {
   if (event === 'fired' || event === 'skipped-precheck') return 'ok';
-  if (event === 'skipped-auto-paused' || (event?.startsWith('failed-') && event !== 'failed-interrupted')) return 'failing';
+  if (event === 'skipped-auto-paused' || event === 'parked' || event === 'skipped-parked' || (event?.startsWith('failed-') && event !== 'failed-interrupted')) return 'failing';
   return null;
 }
 

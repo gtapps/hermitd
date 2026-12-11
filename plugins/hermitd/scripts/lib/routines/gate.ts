@@ -17,10 +17,14 @@
 //                    and the ledger is healthy, WAKE otherwise. The gate run IS the
 //                    fire's run (checks + ledger writes happen once, not twice).
 //   "<path>"       — a project-relative executable the operator owns. Verdict-only:
-//                    the first stdout line must be SKIP or WAKE. Nothing it prints
-//                    reaches the wake prompt — gate output is untrusted text, and the
-//                    wake prompt is what lib/trigger-source.ts classifies the turn by,
-//                    so a payload there could both inject and misattribute.
+//                    the first stdout line must be SKIP, WAKE or PARK <code>. Nothing
+//                    it prints reaches the wake prompt — gate output is untrusted text,
+//                    and the wake prompt is what lib/trigger-source.ts classifies the
+//                    turn by, so a payload there could both inject and misattribute.
+//                    PARK holds the routine until a later SKIP or WAKE
+//                    (failure-pause.ts). The code token is the only gate output core
+//                    keeps, and only when it is a key of the routine's `park_notes`;
+//                    anything else reads as `other`.
 //
 // Trust class: an operator-declared executable run unattended by the monitor is the
 // same class as `monitors[].command`, and carries the same protection (native
@@ -38,9 +42,13 @@ import { writeFileAtomic } from '../md-write';
 type Json = any;
 
 export type GateVerdict = {
-  verdict: 'skip' | 'wake' | 'error';
+  verdict: 'skip' | 'wake' | 'error' | 'park';
   /** Present on `error`: timeout | exit:<code> | bad-verdict | spawn | <config reason>. */
   detail?: string;
+  /** Present on an `error` from resolving the precheck (bad config, script gone or not executable). */
+  resolve?: true;
+  /** Present on `park`: a declared `park_notes` key, else `other`. */
+  code?: string;
   /** Present on a reflect `wake`: reflect-precheck's parsed run verdict for the skill. */
   reflect?: Json;
 };
@@ -308,6 +316,24 @@ function skipWakeVerdict({ firstLine, ok, detail }: { firstLine: string; ok: boo
   return { verdict: 'error', detail: 'bad-verdict' };
 }
 
+export const PARK_OTHER = 'other';
+/** Longest `park_notes` entry, shared with validate-config.ts; a longer one is clipped. */
+export const PARK_NOTE_MAX = 300;
+
+/** The routine's `park_notes` entry for `code`, or null when it declares none. The one test of what counts as declared. */
+export function declaredParkNote(routine: Json, code: string | undefined): string | null {
+  const notes = routine?.park_notes;
+  return code && notes && typeof notes === 'object' && Object.hasOwn(notes, code) && typeof notes[code] === 'string'
+    ? notes[code] : null;
+}
+
+/** An operator script's verdict: SKIP, WAKE, or `PARK <code>` with the code kept only when the routine declares it. */
+function scriptVerdict(routine: Json, run: { firstLine: string; ok: boolean; detail?: string }): GateVerdict {
+  const park = run.ok ? /^PARK(?:\s+(\S+))?\s*$/.exec(run.firstLine) : null;
+  if (!park) return skipWakeVerdict(run);
+  return { verdict: 'park', code: declaredParkNote(routine, park[1]) === null ? PARK_OTHER : park[1] };
+}
+
 function runLaterGate(hermitDir: string, timeoutMs: number): GateVerdict {
   return skipWakeVerdict(spawnBuiltinScript(hermitDir, 'later.ts', ['due', path.resolve(hermitDir)], timeoutMs));
 }
@@ -326,7 +352,7 @@ function runDoctorGate(hermitDir: string, timeoutMs: number): GateVerdict {
 export function runGate(routine: Json, hermitDir: string, mark: string): GateVerdict {
   const projectRoot = projectRootOf(hermitDir);
   const resolved = resolveGate(routine?.precheck, projectRoot);
-  if (resolved.kind === 'invalid') return { verdict: 'error', detail: resolved.detail };
+  if (resolved.kind === 'invalid') return { verdict: 'error', detail: resolved.detail, resolve: true };
 
   const timeoutMs = gateTimeoutMs(routine);
   if (resolved.kind === 'builtin') {
@@ -345,7 +371,7 @@ export function runGate(routine: Json, hermitDir: string, mark: string): GateVer
     }
   })();
 
-  return skipWakeVerdict(spawnGate(
+  return scriptVerdict(routine, spawnGate(
     [resolved.abs],
     projectRoot,
     gateEnv(routine.id, hermitDir, lastFired),

@@ -16,7 +16,7 @@ import { scanRoutineCostWindow } from '../cost-log';
 import { emptyEntry, readRoutineHistory, type RoutineHistoryEntry } from './history';
 import { exitError } from '../cli';
 import { readConfigRaw } from '../config-read';
-import { pauseFor, readPauses } from './failure-pause';
+import { isPark, pauseFor, readPauses } from './failure-pause';
 
 const DEFAULT_DAYS = 14;
 const MAX_DAYS = 365;
@@ -25,6 +25,8 @@ export type RoutineHealthRow = RoutineHistoryEntry & {
   cost_usd: number;
   /** Paused after consecutive failed runs, while its config entry is unchanged; null otherwise. */
   paused: { since: string; failures: number } | null;
+  /** Parked by its own precheck (`PARK <code>`), while its config entry is unchanged; null otherwise. */
+  parked: { since: string; code: string } | null;
 };
 
 export type RoutineHealthReport = {
@@ -59,18 +61,20 @@ export function buildRoutineHealth(
   const pauses = readPauses(hermit);
   const configured = readConfigRaw(hermit)?.routines;
   const paused = new Map<string, RoutineHealthRow['paused']>();
+  const parked = new Map<string, RoutineHealthRow['parked']>();
   for (const routine of Array.isArray(configured) ? configured : []) {
     const pause = pauseFor(pauses, routine);
-    if (pause) paused.set(routine.id, { since: pause.paused_at, failures: pause.failures });
+    if (isPark(pause)) parked.set(routine.id, { since: pause!.paused_at, code: pause!.code || 'other' });
+    else if (pause) paused.set(routine.id, { since: pause.paused_at, failures: pause.failures });
   }
 
   // Union of all sources: a routine billing cost, or paused, with no ledger event
   // in the window is itself worth surfacing, not silently dropping.
-  const ids = new Set<string>([...history.routines.map((r) => r.id), ...perRoutine.keys(), ...paused.keys()]);
+  const ids = new Set<string>([...history.routines.map((r) => r.id), ...perRoutine.keys(), ...paused.keys(), ...parked.keys()]);
   const byId = new Map(history.routines.map((r) => [r.id, r]));
   const routines: RoutineHealthRow[] = [...ids].sort((a, b) => a.localeCompare(b)).map((id) => {
     const entry = byId.get(id) || emptyEntry(id);
-    return { ...entry, cost_usd: round4(perRoutine.get(id) || 0), paused: paused.get(id) ?? null };
+    return { ...entry, cost_usd: round4(perRoutine.get(id) || 0), paused: paused.get(id) ?? null, parked: parked.get(id) ?? null };
   });
 
   return {

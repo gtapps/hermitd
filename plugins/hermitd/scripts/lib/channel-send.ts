@@ -34,6 +34,7 @@ import { logRoutineEvent } from './routines/event';
 import { cachedChat, lookupChat, isGuildChannelType } from './channel-chats';
 import { loadMessages } from './messages';
 import { resolveHermitNowMs } from './time';
+import { readTailLines } from './cc-compat';
 
 type Json = any;
 
@@ -153,6 +154,25 @@ const SENDERS: Record<string, {
   telegram: { send: sendTelegram, maxLen: TELEGRAM_MAX_LEN },
   discord: { send: sendDiscord, maxLen: DISCORD_MAX_LEN },
 };
+
+/**
+ * Whether a script can deliver a routine notice's client leg without a model: the
+ * routine's own chat (or the home chat) is on an enabled channel with a built-in
+ * sender or a `send_script`. False on a no-chat agent.
+ */
+export function noticeHasDirectPath(hermitDir: string, routineId: string): boolean {
+  try {
+    const config = readSettledConfig(hermitDir);
+    const owned = ownedTarget(config.routines, routineId);
+    if (owned && !getEnabledChannels(config).includes(owned.id)) return false;
+    const target = owned ?? resolveOutboundChannel(config.channels);
+    if (!target) return false;
+    const channel = config.channels?.[target.id];
+    return !!SENDERS[target.id] || (isDict(channel) && !!channel.send_script);
+  } catch {
+    return false;
+  }
+}
 
 async function sendScript(
   hermitDir: string, channelId: string, channel: Json,
@@ -338,19 +358,68 @@ export interface OperatorNoticeResult {
   relay?: { channel: string; chat_id: string };
 }
 
+const findingsPath = (hermitDir: string) => path.join(hermitDir, 'state', 'watchdog-events.jsonl');
+
 /** Append one notice row to Findings. Returns null on success, else the error. */
 export function appendMaintainerFindings(
-  hermitDir: string, text: string, action = 'maintainer-notice',
+  hermitDir: string, text: string, action = 'maintainer-notice', extra: Json = {},
 ): string | null {
   try {
-    return appendJsonlLine(path.join(hermitDir, 'state', 'watchdog-events.jsonl'), JSON.stringify({
+    return appendJsonlLine(findingsPath(hermitDir), JSON.stringify({
       ts: new Date().toISOString(),
       action,
       reason: text,
+      ...extra,
     }));
   } catch (error: any) {
     return error?.message || String(error);
   }
+}
+
+const UNREACHABLE_ACTION = 'owned-chat-unreachable';
+const UNREACHABLE_WINDOW_MS = 24 * 60 * 60 * 1000;
+const UNREACHABLE_TAIL_BYTES = 64 * 1024;
+
+/** Whether Findings already holds an unreachable-chat row for this owner and chat in the last day. Reads a bounded tail. */
+function reportedUnreachable(hermitDir: string, owner: string, chat: string): boolean {
+  try {
+    const since = resolveHermitNowMs() - UNREACHABLE_WINDOW_MS;
+    return readTailLines(findingsPath(hermitDir), UNREACHABLE_TAIL_BYTES).lines.some(line => {
+      if (!line.includes(UNREACHABLE_ACTION)) return false;
+      try {
+        const row = JSON.parse(line);
+        return row.action === UNREACHABLE_ACTION && row.owner === owner && row.chat === chat && Date.parse(row.ts) >= since;
+      } catch { return false; }
+    });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A routine's, watch's or task's own chat could not take its notice. Once a day per
+ * owner and chat, a plain client part goes to the home chat (unless that is the
+ * failing chat) and the technical detail to the maintainer leg. The nested notice
+ * names no owner, so a failure here cannot recurse.
+ */
+async function noticeOwnedChatUnreachable(
+  hermitDir: string, config: Json, owned: { id: string; chat_id: string }, home: { id: string; chat_id: string } | null,
+  notice: OperatorNotice, error: string,
+): Promise<void> {
+  const owner = notice.routine ?? notice.watch ?? `task ${notice.task ?? notice.decision?.task}`;
+  const chat = `${owned.id}:${owned.chat_id}`;
+  if (reportedUnreachable(hermitDir, owner, chat)) return;
+  const detail = `${owner} could not post to its chat ${chat}: ${error}`;
+  // A failed append still sends the notice; a later failure may repeat it.
+  appendMaintainerFindings(hermitDir, detail, UNREACHABLE_ACTION, { owner, chat });
+  const m = loadMessages(hermitDir, config?.language);
+  // Task ids never reach a chat.
+  const client = notice.routine || notice.watch ? m.t('owned_chat_unreachable', { owner }) : m.t('owned_chat_unreachable_task');
+  await sendOperatorNotice(hermitDir, {
+    ...(sameChat(home, owned) ? {} : { client }),
+    maintainer: { text: detail, fallback: 'findings' },
+    timeoutMs: notice.timeoutMs,
+  });
 }
 
 /**
@@ -450,15 +519,8 @@ async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, 
       const error = appendMaintainerFindings(hermitDir, notice.client, 'undelivered-client-notice');
       out.client.undelivered_saved = error === null;
       if (error !== null) out.client.persistence_error = error;
-      if (owned) {
-        // No safe parent delivered it. Tell the operator the owning chat failed.
-        const failure = `${owned.id}:${owned.chat_id}: ${out.client.error ?? 'send failed'}`;
-        const owner = notice.routine ? `Routine ${notice.routine}` : notice.watch ? `Watch ${notice.watch}` : `Task ${notice.task ?? notice.decision?.task}`;
-        await sendOperatorNotice(hermitDir, {
-          maintainer: { text: `${owner} could not post to its chat ${failure}`, fallback: 'client' },
-          timeoutMs: notice.timeoutMs,
-        });
-      }
+      // No safe parent delivered it. Tell the operator the owning chat failed.
+      if (owned) await noticeOwnedChatUnreachable(hermitDir, config, owned, clientTarget, notice, out.client.error ?? 'send failed');
     }
   }
 

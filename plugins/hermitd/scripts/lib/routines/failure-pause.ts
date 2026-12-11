@@ -1,8 +1,13 @@
-// state/routine-paused.json: per-routine pause after consecutive failed runs.
+// state/routine-paused.json: per-routine hold, either a pause after consecutive
+// failed runs or a park set by the routine's own precheck answering `PARK <code>`.
 //
-// Shape: { "<id>": { "paused_at": "<ISO>", "failures": <n>, "entry_hash": "<sha256>" } }
-// Writers: `finish` (sets on the failure that crosses the threshold, deletes on
-// `fired`) and `resume` (deletes). `due`, `precheck` and `health` only read.
+// Shape: { "<id>": { "paused_at": "<ISO>", "failures": <n>, "entry_hash": "<sha256>",
+//                    "kind"?: "failure" | "parked", "code"?: "<token>", "notice"?: "pending" | "sent" } }
+// A missing `kind` reads as a failure pause. A park counts no failures; `notice`
+// tracks its one notice until the client leg lands.
+// Writers: `finish` (sets a failure pause on the failure that crosses the threshold,
+// deletes any entry on `fired`), `resume` (deletes), and `due`/`precheck` (set,
+// lift and mark the notice of a park). `health` only reads.
 //
 // A pause holds only while the routine's config entry is unchanged: `entry_hash`
 // is the hash of the entry as written when the pause was set, so an operator who
@@ -20,7 +25,12 @@ import { acquireLockWithWait, releaseLock } from '../lockfile';
 
 type Json = any;
 
-export type RoutinePause = { paused_at: string; failures: number; entry_hash: string };
+export type RoutinePause = {
+  paused_at: string; failures: number; entry_hash: string;
+  kind?: 'failure' | 'parked'; code?: string; notice?: 'pending' | 'sent';
+};
+
+export const isPark = (pause: RoutinePause | null | undefined): boolean => pause?.kind === 'parked';
 
 export const DEFAULT_MAX_CONSECUTIVE_FAILURES = 3;
 
@@ -66,7 +76,64 @@ export function setPause(hermitDir: string, routine: Json, failures: number): vo
   });
 }
 
-/** Drops the routine's pause. Returns whether one was there. */
-export function clearPause(hermitDir: string, id: string): boolean {
-  return updatePauses(hermitDir, pauses => Object.hasOwn(pauses, id) && delete pauses[id]);
+/** Parks the routine. The entry_hash still lifts it when the operator edits the routine. */
+export function setPark(hermitDir: string, routine: Json, code: string, notice: 'pending' | 'sent' = 'pending'): void {
+  updatePauses(hermitDir, pauses => {
+    pauses[routine.id] = { paused_at: new Date().toISOString(), failures: 0, entry_hash: entryHash(routine), kind: 'parked', code, notice };
+    return true;
+  });
+}
+
+/**
+ * A precheck verdict applied to the routine's park, shared by `due` (monitor) and
+ * `precheck` (fallback). While parked: PARK again, or a runtime error, holds it
+ * (`held`, consume without a wake); SKIP, WAKE or a resolve error (script gone)
+ * clears it (`lifted`, then the verdict applies as usual). Unparked: a PARK sets
+ * the park (`parked`), or `park-failed` when it cannot be written, which wakes.
+ */
+export type ParkStep =
+  | { step: 'none' | 'lifted' | 'park-failed' }
+  | { step: 'held'; error?: string }
+  | { step: 'parked'; code: string };
+
+export function applyParkGate(
+  hermitDir: string, routine: Json, hold: RoutinePause | null,
+  gate: { verdict: string; code?: string; detail?: string; resolve?: true },
+  notice: 'pending' | 'sent' = 'pending',
+): ParkStep {
+  if (isPark(hold)) {
+    if (gate.verdict === 'park') return { step: 'held' };
+    if (gate.verdict === 'error' && !gate.resolve) return { step: 'held', error: gate.detail || 'spawn' };
+    try { clearPause(hermitDir, routine.id); } catch { /* the next fire re-runs the gate */ }
+    return { step: 'lifted' };
+  }
+  if (gate.verdict !== 'park') return { step: 'none' };
+  const code = gate.code || 'other';
+  try {
+    setPark(hermitDir, routine, code, notice);
+    return { step: 'parked', code };
+  } catch {
+    return { step: 'park-failed' };
+  }
+}
+
+/** Records that the park's notice reached its chat. */
+export function markParkNotice(hermitDir: string, id: string): void {
+  updatePauses(hermitDir, pauses => {
+    const entry = pauses[id];
+    if (!isPark(entry) || entry.notice === 'sent') return false;
+    entry.notice = 'sent';
+    return true;
+  });
+}
+
+/** Drops the routine's pause or park. Returns the removed entry, or null when there was none. */
+export function clearPause(hermitDir: string, id: string): RoutinePause | null {
+  let removed: RoutinePause | null = null;
+  updatePauses(hermitDir, pauses => {
+    if (!Object.hasOwn(pauses, id)) return false;
+    removed = pauses[id];
+    return delete pauses[id];
+  });
+  return removed;
 }
