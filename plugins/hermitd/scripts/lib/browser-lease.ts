@@ -51,12 +51,13 @@ export function browserEventCursor(dir: string): number {
 /**
  * Chrome for Testing's managed persistent profile, never a named headless session.
  * On a fleet mesh, peers share the PID namespace and the profile path; only this container's mount namespace is ours.
+ * A host profile path is per project, and a sandboxed caller there has its own mount namespace, so hosts skip the check.
  */
-export function persistentChromeAlive(dir = hermitDir(), mountNs = (pid: string) => fs.readlinkSync(`/proc/${pid}/ns/mnt`)): boolean {
-  if (browserDeployment(dir) === 'docker_host') return true;
-  const profile = browserProfile(dir);
+export function persistentChromeAlive(dir = hermitDir(), deployment = browserDeployment(dir), mountNs = (pid: string) => fs.readlinkSync(`/proc/${pid}/ns/mnt`)): boolean {
+  if (deployment === 'docker_host') return true;
+  const profile = browserProfile(dir, deployment);
   let own: string | null = null;
-  try { own = mountNs('self'); } catch {}
+  if (deployment === 'container') try { own = mountNs('self'); } catch {}
   return fs.readdirSync('/proc').some(pid => {
     if (!/^\d+$/.test(pid)) return false;
     try {
