@@ -341,7 +341,8 @@ test.each(['hand_back', 'other_task', 'released', 'expired', 'browser_lost', 'se
   },
 );
 
-test('in a container, a Chrome on the same profile path in another mount namespace is not this agent\'s', () => {
+// The liveness scan reads /proc, which only Linux has.
+test.skipIf(process.platform !== 'linux')('in a container, a Chrome on the same profile path in another mount namespace is not this agent\'s', () => {
   const dir = path.join(freshDir(), '.hermit');
   fs.mkdirSync(dir, { recursive: true });
   const profile = `--user-data-dir=${browserProfile(dir, 'container')}`;
