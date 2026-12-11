@@ -6,12 +6,13 @@ type DoctorCheck = {
   installed_version?: string;
 };
 
-// Tests shorten the bound to sit out a hung probe; production keeps 20s.
-const TIMEOUT_MS = Number(process.env.HERMIT_DOCKER_PROBE_TIMEOUT_MS) || 20_000;
+const TIMEOUT_MS = 20_000;
+// Tests shorten only the image probe to sit out a hung one; production keeps 20s.
+const PROBE_TIMEOUT_MS = Number(process.env.HERMIT_DOCKER_PROBE_TIMEOUT_MS) || TIMEOUT_MS;
 
-function docker(args: string[]) {
-  const result = Bun.spawnSync(['docker', ...args], { timeout: TIMEOUT_MS, stderr: 'pipe' });
-  if (result.exitedDueToTimeout) throw new Error(`Docker command timed out after ${TIMEOUT_MS / 1000} seconds`);
+function docker(args: string[], timeoutMs = TIMEOUT_MS) {
+  const result = Bun.spawnSync(['docker', ...args], { timeout: timeoutMs, stderr: 'pipe' });
+  if (result.exitedDueToTimeout) throw new Error(`Docker command timed out after ${timeoutMs / 1000} seconds`);
   const stdout = result.stdout.toString().trim();
   const output = [stdout, result.stderr.toString().trim()].filter(Boolean).join('\n');
   return { exitCode: result.exitCode, stdout, output };
@@ -51,7 +52,7 @@ function imageCheck(cid: string): DoctorCheck {
       const name = `hermitd-probe-${crypto.randomUUID()}`;
       let result;
       try {
-        result = docker(['run', '--rm', '--name', name, '--pull', 'never', '--network', 'none', '--entrypoint', 'sh', image, '-c', command]);
+        result = docker(['run', '--rm', '--name', name, '--pull', 'never', '--network', 'none', '--entrypoint', 'sh', image, '-c', command], PROBE_TIMEOUT_MS);
       } catch (error) {
         Bun.spawnSync(['docker', 'rm', '-f', name], { timeout: TIMEOUT_MS, stdout: 'ignore', stderr: 'ignore' });
         throw error;
