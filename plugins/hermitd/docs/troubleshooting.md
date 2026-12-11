@@ -258,7 +258,7 @@ The Linux phone test remains the manual pre-merge gate. macOS hosts and WSL2 hav
 ### Managed host browser blockers
 
 - `installing`: wait a minute and retry up to three times, then report the pending install. `browser_install_failed` reports a download, checksum or prerequisite failure; run `hermitd run browser-host` to retry setup.
-- `browser_sandbox_blocked`: run `hermitd run browser-host` for AppArmor and libraries, and follow [Claude Code sandbox configuration](https://code.claude.com/docs/en/sandboxing) to add `bun */scripts/browser-agent.ts *` to `sandbox.excludedCommands`. Chrome’s own sandbox stays on.
+- `browser_sandbox_blocked`: run `hermitd run browser-host` for AppArmor and libraries, and follow [Claude Code sandbox configuration](https://code.claude.com/docs/en/sandboxing) to add `bun */scripts/browser-agent.ts *` and `.hermit/bin/hermitd-run browser-agent *` to `sandbox.excludedCommands`. Chrome’s own sandbox stays on. The pattern matches the command as typed, so it covers `.hermit/bin/hermitd-run browser-agent` run from the project root, not the wrapper called by an absolute path.
 - `browser_display_missing`: only always-on Linux/WSL2 tmux hermits run the takeover display. Run the host command after installing prerequisites. Interactive sessions have public browsing only; macOS reports `takeover_unsupported`.
 - `metadata_url_refused`: the URL names a cloud metadata host. The guard is not containment; do not route around it.
 - `browser_host_refused`: compare `browser.host` and `browser.port` with the verified Serve address, then rerun host setup. Links never come from a knowledge file.

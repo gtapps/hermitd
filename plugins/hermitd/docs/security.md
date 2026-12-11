@@ -360,7 +360,7 @@ Turn the sandbox on with `/sandbox` or [`sandbox.enabled`](https://code.claude.c
 - [`filesystem.allowWrite`](https://code.claude.com/docs/en/settings-reference#sandbox-filesystem-allowwrite): tool caches outside the project, such as `~/.npm`.
 - [`filesystem.denyWrite`](https://code.claude.com/docs/en/settings-reference#sandbox-filesystem-denywrite): `.hermit/bin`. Its wrappers run outside the sandbox, and Claude Code's [protected paths](https://code.claude.com/docs/en/sandboxing#protected-paths) do not include them.
 - [`credentials`](https://code.claude.com/docs/en/sandboxing#protect-credentials): see Credential protection above, and Claude Code's [Mask credentials](https://code.claude.com/docs/en/sandboxing#mask-credentials).
-- [`excludedCommands`](https://code.claude.com/docs/en/settings-reference#sandbox-excludedcommands): `bun */scripts/browser-agent.ts *`, so the managed browser keeps Chrome's own sandbox.
+- [`excludedCommands`](https://code.claude.com/docs/en/settings-reference#sandbox-excludedcommands): `bun */scripts/browser-agent.ts *` and `.hermit/bin/hermitd-run browser-agent *`, so the managed browser keeps Chrome's own sandbox. The pattern matches the command as typed, so it covers `.hermit/bin/hermitd-run browser-agent` run from the project root, not the wrapper called by an absolute path.
 
 Limits:
 

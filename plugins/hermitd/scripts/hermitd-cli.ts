@@ -8,7 +8,8 @@ import { isContainer } from './lib/container';
 import { resolvePlugin, isResolveError } from './lib/domain-hatch/resolve';
 import { isDockerProject, marketplace, readRegistry, registerProject, prune } from './lib/host-registry';
 import { dockerTransport, tmuxTransport, readRuntime, projectStatus, renderStatus, inspect } from './lib/hermit-status';
-import { verdictLine } from './doctor-check';
+import { hostDriftRow, verdictLine } from './doctor-check';
+import { browserEnabled } from './lib/browser-runtime';
 import { printJson } from './lib/cli';
 import { inside } from './lib/credproxy';
 import { resolveProjection } from './lib/cc-compat';
@@ -243,6 +244,10 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
     catch { throw new Error('malformed doctor output'); }
   };
   const dockerArgs = (argv: string[]) => [path.join(host.installPath, 'scripts/hermitd-docker.sh'), 'doctor', ...argv];
+  // The container cannot see the host's Tailscale, so the host checks phone sign-in, once:
+  // a repair does not change it.
+  const hermitDir = path.join(project, '.hermit');
+  const hostDrift = useDocker && browserEnabled(hermitDir) ? hostDriftRow({ hermitDir }, undefined, 'browser-host') : null;
   const checks = (): DoctorCheck[] => {
     const report = useDocker ? capture('bash', dockerArgs([]))
       : capture(process.execPath, [path.join(host.installPath, 'scripts/doctor-check.ts'), path.join(project, '.hermit')]);
@@ -250,7 +255,7 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
       row && typeof row.id === 'string' && ['ok', 'warn', 'fail'].includes(row.status) && typeof row.detail === 'string')) {
       throw new Error('malformed doctor report');
     }
-    return report.checks;
+    return hostDrift ? [...report.checks, hostDrift] : report.checks;
   };
   const before = checks();
   let after = before;

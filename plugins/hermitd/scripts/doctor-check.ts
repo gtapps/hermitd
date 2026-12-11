@@ -34,7 +34,7 @@ import { readiness, type ReadinessOptions } from './lib/transcription';
 import { isContainer, managedFloorApplies, MANAGED_SECURITY_SETTINGS } from './lib/container';
 import { readChannelToken, channelStateDir } from './lib/channel-token';
 import { CHANNEL_PROBES, extractBotIdentity } from './lib/channel-probe';
-import { siblingPluginDirs, versionedCacheCoreDir, readHermitMeta } from './lib/plugin-siblings';
+import { siblingPluginDirs, versionedCacheCoreDir, readHermitMeta, readCoreName } from './lib/plugin-siblings';
 import { doctorAlertsPath, readAlertState, mutateOwnedAlerts, DOCTOR_PREFIX } from './lib/alert-state';
 import { readDenials } from './lib/denial-log';
 import { readRoutineHistory } from './lib/routines/history';
@@ -52,9 +52,11 @@ import { credproxyDir, proxyAnswers, readProxyInfo } from './lib/credproxy-env';
 import { findResident, residentInOtherPidNamespace } from './lib/session-registry';
 import { bootMismatch } from './lib/monitor-health';
 import { routineHealth } from './lib/routines/arm';
+import { browserHostDrift } from './browser-host';
 import { heartbeatHealth } from './lib/heartbeat/monitor-cmd';
 import { effectiveHeartbeatMode } from './lib/heartbeat/control';
 import { readBootId } from './lib/routines/registry';
+import { resolveGate } from './lib/routines/gate';
 import { probeDeclaredCredentials, strayTokenNote, chromeAuthNote } from './lib/credential-probe';
 import { CONTAINER_SOCKET, isEnabled as connectorEnabled, socketPath as connectorSocketPath, socketStatus, storeDir as connectorStore } from './lib/connector';
 
@@ -1612,6 +1614,56 @@ function checkRoutinePrecheck(p: DoctorPaths = PATHS) {
   }
 }
 
+const PINNED_CACHE_PATH = /plugins\/cache\/[^/\s'"`]+\/([^/\s'"`]+)\/(\d+\.\d+\.\d+[^/\s'"`]*)(?:\/scripts(?:\/([\w-]+)\.(?:ts|sh))?)?/g;
+const PINNED_SCAN_DIRS = ['.claude/skills', '.claude/commands', '.claude/agents'];
+const PINNED_MAX_BYTES = 256 * 1024;
+
+/** Saved skills, routines and watches that call a versioned plugin cache path run that
+ *  old version until the cache drops it, then break. Warn with the stable command; edit nothing. */
+function checkStalePluginPath(p: DoctorPaths = PATHS) {
+  const id = 'stale-plugin-path';
+  try {
+    const core = readCoreName(p.pluginRoot);
+    const project = path.dirname(p.hermitDir);
+    const hits = new Set<string>();
+    const scan = (where: string, text: unknown) => {
+      if (typeof text !== 'string') return;
+      for (const [, plugin, version, script] of text.matchAll(PINNED_CACHE_PATH)) {
+        const fix = plugin !== core ? `pins ${plugin} ${version}; it stops working when that version leaves the plugin cache`
+          : `pins ${plugin} ${version}; call ${script ? `.hermit/bin/hermitd-run ${script}` : 'each core script as .hermit/bin/hermitd-run <name>'}`;
+        hits.add(`${where} ${fix}`);
+      }
+    };
+    const scanFile = (where: string, file: string) => {
+      try { if (fs.statSync(file).size <= PINNED_MAX_BYTES) scan(where, fs.readFileSync(file, 'utf8')); } catch { /* unreadable */ }
+    };
+    const walk = (dir: string) => {
+      let entries: fs.Dirent[];
+      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      for (const entry of entries) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) { if (!entry.name.startsWith('.') && entry.name !== 'node_modules') walk(full); }
+        else if (entry.isFile()) scanFile(path.relative(project, full), full);
+      }
+    };
+    for (const dir of PINNED_SCAN_DIRS) walk(path.join(project, dir));
+    const config = readConfigRaw(p.hermitDir) ?? {};
+    for (const r of Array.isArray(config.routines) ? config.routines : []) {
+      scan(`routine ${r?.id} skill`, r?.skill);
+      // A precheck is a project-relative script path, so the pin sits in the script.
+      const gate = resolveGate(r?.precheck, project);
+      if (gate.kind === 'script') scanFile(`routine ${r?.id} precheck ${String(r.precheck).trim()}`, gate.abs);
+    }
+    for (const m of Array.isArray(config.monitors) ? config.monitors : []) scan(`monitor ${m?.id} command`, m?.command);
+    if (!hits.size) return { id, status: 'ok', detail: 'no saved file pins a versioned plugin path' };
+    const list = [...hits];
+    const shown = list.slice(0, 5).join('; ') + (list.length > 5 ? `; +${list.length - 5} more` : '');
+    return { id, status: 'warn', detail: `${id}: ${shown}` };
+  } catch (e: any) {
+    return { id, status: 'warn', detail: `check failed: ${e.message}` };
+  }
+}
+
 function checkRawSize(p: DoctorPaths = PATHS) {
   const { hermitDir, stateDir } = p;
   try {
@@ -1706,7 +1758,7 @@ function checkChromeAuth(p: DoctorPaths = PATHS) {
   }
 }
 
-function checkBrowser(p: DoctorPaths = PATHS, options: BrowserPrerequisiteOptions & { deployment?: 'container' | 'docker_host' | 'host'; marker?: () => boolean } = {}) {
+function checkBrowser(p: DoctorPaths = PATHS, options: BrowserPrerequisiteOptions & { deployment?: 'container' | 'docker_host' | 'host'; marker?: () => boolean; drift?: typeof browserHostDrift } = {}) {
   const id = 'browser';
   try {
     if (!browserEnabled(p.hermitDir)) return { id, status: 'ok', detail: 'managed browser disabled' };
@@ -1715,8 +1767,9 @@ function checkBrowser(p: DoctorPaths = PATHS, options: BrowserPrerequisiteOption
       const marker = options.marker ?? (() => deployment === 'container' ? fs.existsSync('/etc/hermit/managed-browser')
         && fs.readFileSync('/etc/hermit/managed-browser', 'utf8').split('\n').includes('display=plugin')
         : Bun.spawnSync(browserImageProbe(path.join(p.hermitDir, '../docker-compose.hermit.yml')), { timeout: 5000, stdout: 'ignore', stderr: 'ignore' }).exitCode === 0);
-      return marker() ? { id, status: 'ok', detail: 'managed browser image present' }
-        : { id, status: 'warn', detail: 'managed browser image missing; run hermitd update on the host' };
+      if (!marker()) return { id, status: 'warn', detail: 'managed browser image missing; run hermitd update on the host' };
+      // The container cannot see the host's Tailscale; the host-side hermitd doctor checks it.
+      return (deployment === 'docker_host' && hostDriftRow(p, options.drift)) || { id, status: 'ok', detail: 'managed browser image present' };
     }
     const missing = browserHostPrerequisite(options);
     if (missing) return { id, status: 'warn', detail: `${missing}; run hermitd run browser-host in the host terminal` };
@@ -1725,8 +1778,14 @@ function checkBrowser(p: DoctorPaths = PATHS, options: BrowserPrerequisiteOption
       const display = readJson(path.join(p.stateDir, 'browser-display.json'));
       if (!display?.display || !display.vncSocket || !fs.existsSync(display.vncSocket)) return { id, status: 'warn', detail: 'browser display missing; run hermitd run browser-host in the host terminal' };
     }
-    return { id, status: 'ok', detail: 'managed browser ready' };
+    return hostDriftRow(p, options.drift) ?? { id, status: 'ok', detail: 'managed browser ready' };
   } catch (error: any) { return { id, status: 'warn', detail: `browser check: ${error.message}; run hermitd run browser-host in the host terminal` }; }
+}
+
+/** Phone sign-in links name browser.host; after a move they point at the old machine. */
+function hostDriftRow(p: Pick<DoctorPaths, 'hermitDir'>, drift: typeof browserHostDrift = browserHostDrift, id = 'browser') {
+  const what = drift(readConfigRaw(p.hermitDir)?.browser ?? {});
+  return what ? { id, status: 'warn', detail: `${what}; run hermitd run browser-host on the host the agent runs on` } : null;
 }
 
 function checkTranscription(p: DoctorPaths = PATHS, options: Partial<ReadinessOptions> = {}) {
@@ -2593,6 +2652,7 @@ async function runAllChecks(p: DoctorPaths = PATHS, repair = true, outbound = tr
     checkHeartbeat(p),
     checkRoutineMonitor(p),
     checkRoutinePrecheck(p),
+    checkStalePluginPath(p),
     checkRawSize(p),
     ...(outbound ? [checkCredentialExpiry(p)] : []),
     checkChromeAuth(p),
@@ -2811,7 +2871,7 @@ export {
   checkCost, checkProposals, checkDependencies, checkVersionCurrency,
   checkDockerSecurity, checkDockerApproval, checkReflectLoop, checkScheduler,
   checkWatchdog, checkContextAge, checkRoutineCost, checkKeepalive, checkHeartbeat, checkRoutineMonitor,
-  checkRoutinePrecheck, checkRawSize,
+  checkRoutinePrecheck, checkStalePluginPath, checkRawSize, hostDriftRow,
   checkCredentialExpiry, checkChromeAuth, checkBrowser, checkTranscription, checkModelPricingKnown, checkMemorySize, checkContextScan, checkVoiceCarrier, checkMessageCatalog, checkOverlayHooks, checkHarnessMod, upgradeStalled, checkClassifierDenials, checkChannelLiveness, checkPeerInbox, checkConnector, checkBackup,
   satisfiesRange, cidrOverlap,
   // Tests build their own paths for a scratch dir; the CLI runs on the argv-derived default.

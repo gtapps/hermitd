@@ -20,7 +20,7 @@ shut() { .hermit/bin/hermitd-run browser-agent --session watch-<id> close >/dev/
 
 Keep `open` chained to `snapshot` with `&&`: after a failed load the snapshot is the browser's error page, which would read as a change. A check is stopped after 30 seconds; when the page needs longer, add `--timeout <seconds>` (300 at most) after `--every <interval>`. End the watch's `description` with `(on an event, follow page-changes.md in the browser skill)`: the description is all an event shows.
 
-Only the saved check uses `.hermit/bin/hermitd-run browser-agent`; your own commands use the wrapper as the browser skill gives it.
+The check is a saved file, so it uses `.hermit/bin/hermitd-run browser-agent` as the browser skill says for saved files; your own commands use the live form.
 
 On an event from that watch other than `failing`, open the page in a session of your own, named apart from the check's, and run `diff snapshot --baseline <file>`. `No changes detected` means there is nothing to report. Otherwise report what changed in plain words, then write a fresh snapshot over the baseline. Close the session either way.
 
