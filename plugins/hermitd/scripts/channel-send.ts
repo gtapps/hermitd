@@ -6,7 +6,7 @@ import { TASK_ID } from './lib/tasks';
 // importing the lib directly the way async callers (cost-tracker.ts,
 // lib/prompt-stages/channel-status-responder.ts) do.
 //
-// Usage: bun channel-send.ts <hermit-dir> [--tier client|maintainer [--channel <id>]] <text|- >
+// Usage (first form of USAGE below, printed by --help):
 //   --tier     client (default) sends to the primary chat as today; maintainer
 //              routes through sendOperatorNotice to channels.<p>.maintainer_channel_id,
 //              falling back to the primary chat when none is configured, or to
@@ -18,7 +18,7 @@ import { TASK_ID } from './lib/tasks';
 //   home counts as delivered; Findings standing in for an unreachable configured
 //   maintainer chat does not.
 //
-// Usage: bun channel-send.ts <hermit-dir> --notice [--routine <id> | --watch <id> | --task <id>]
+// Usage (second form of USAGE below):
 //   Reads a JSON payload on stdin: { client?, maintainer?, sensitive?, fallback? }.
 //   This is the model-facing proactive-notify entry — it is the sole reachable
 //   path to sendOperatorNotice()'s two-audience routing (same-chat merge, Findings
@@ -43,7 +43,12 @@ import { pinStateDirOrExit } from './lib/cc-compat';
 import { sendToChannel, sendOperatorNotice, type SendResult } from './lib/channel-send';
 import { readSettledConfig } from './lib/config-read';
 import { maintainerEligible } from './resolve-outbound-channel';
-import { emit, emitJson, exitError, failJson } from './lib/cli';
+import { emit, emitJson, exitError, failJson, isHelp, printUsage } from './lib/cli';
+
+const USAGE = [
+  "channel-send <hermit-dir> [--tier client|maintainer [--channel <id>]] '<text>' | -   send text, or stdin with -",
+  'channel-send <hermit-dir> --notice [--routine <id> | --watch <id> | --task <id>]   JSON payload on stdin: {client?, maintainer?, sensitive?, fallback?, decision?}',
+];
 
 async function readStdin(): Promise<string> {
   const chunks: Buffer[] = [];
@@ -198,15 +203,21 @@ async function runNotice(hermitDir: string, routine?: string, watch?: string, ta
 }
 
 async function main(): Promise<void> {
-  const parsed = parseArgs(process.argv.slice(2));
-  if ('error' in parsed) exitError(`usage:${parsed.error}`);
+  const argv = process.argv.slice(2);
+  // Before parsing, so a help request is never sent as the message text.
+  if (argv.some(isHelp)) {
+    printUsage(USAGE);
+    return;
+  }
+  const parsed = parseArgs(argv);
+  if ('error' in parsed) emitJson({ error: `usage:${parsed.error}`, usage: USAGE });
 
   if (parsed.mode === 'notice') {
     const [hermitDir] = parsed.positionals;
     // Reject a stray positional rather than ignoring it: the likely mistake is
     // passing the payload as an argument, which would otherwise leave the script
     // waiting on an stdin that never arrives.
-    if (!hermitDir || parsed.positionals.length > 1) exitError();
+    if (!hermitDir || parsed.positionals.length > 1) emitJson({ error: 'usage', usage: USAGE });
     // Pinned after the arity check so a missing positional still prints the
     // usage error rather than the pin error.
     await runNotice(pinStateDirOrExit(hermitDir), parsed.routine, parsed.watch, parsed.task);
@@ -214,7 +225,7 @@ async function main(): Promise<void> {
   }
 
   const [hermitDir, textArg] = parsed.positionals;
-  if (!hermitDir || !textArg) exitError();
+  if (!hermitDir || !textArg) emitJson({ error: 'usage', usage: USAGE });
   const stateDir = pinStateDirOrExit(hermitDir);
 
   const text = textArg === '-' ? (await readStdin()).trim() : textArg;

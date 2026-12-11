@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `--help` (or `-h`) on `task`, `routines`, `settings-edit`, `channel-send` and `browser-host` prints that script's syntax and exits without touching state, and their usage refusals carry the same syntax in a `usage` field; `browser-agent --help` and `browser-agent <command> --help` show agent-browser's own help before any claim or login check
+
 ## [1.4.56] - 2026-12-10
 
 ### Added

@@ -43,7 +43,7 @@ test('task.ts exposes no check-result verb, so only a real check run closes by c
     const { id } = await f.open(['--check', 'false']);
     const r = await f.run('check-result', [id, '--result-rev', '0', '--exit', '0', '--output-stdin'], 'proof');
     expect(r.exitCode).toBe(1);
-    expect(JSON.parse(r.stdout)).toEqual({ error: 'invalid_verb' });
+    expect(JSON.parse(r.stdout)).toMatchObject({ error: 'invalid_verb' });
     expect(decodeTask(f.text(id)).status).toBe('open');
   } finally { f.cleanup(); }
 });
