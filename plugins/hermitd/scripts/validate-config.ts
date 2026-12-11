@@ -32,9 +32,7 @@ const REQUIRED_KEYS: Record<string, string[]> = {
   'escalation': ['string'],
   'channels': ['object'],
   'env': ['object'],
-  'heartbeat': ['object'],
   'routines': ['array'],
-  'quality_gate': ['object'],
 };
 
 // Enum value sets live in lib/settings/enums.ts so this hook and the

@@ -13,9 +13,12 @@ function readJson(file: string): any | null {
 
 export function deriveRenderInputs(configPath: string): Inputs | null {
   const config = readJson(configPath);
-  if (!config || !isDict(config.docker)) return null;
+  if (!config) return null;
+  // docker holds only tunables, so a sparse file may omit it; a wrong-typed one still refuses.
+  config.docker ??= {};
+  if (!isDict(config.docker)) return null;
 
-  const packages = config.docker.packages;
+  const packages = config.docker.packages ?? [];
   // `network_mode` is absent from the shipped config template and from every
   // deploy predating it; the renderer and /docker-security both treat absent as
   // "bridge", so rejecting it here would strand those hermits on report-only.

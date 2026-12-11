@@ -13,7 +13,7 @@
 import path from 'node:path';
 import { coreScope } from '../../resolve-siblings';
 import { readJson } from '../cli';
-import { readConfigRaw } from '../config-read';
+import { readConfigOrNull } from '../config-read';
 import { resolvePlugin, isResolveError, pluginList, type ResolvedPlugin } from './resolve';
 import { readTargetState, targetFile, type Target, type CoreScope } from './target';
 
@@ -86,8 +86,8 @@ export interface PreflightInput {
 export function preflight(input: PreflightInput): Preflight {
   const { pluginId, hermitDir, projectRoot, corePluginRoot } = input;
 
-  // Raw, not settled: absent/unreadable config IS the bootstrap_core signal.
-  const config = readConfigRaw(hermitDir);
+  // Null (absent or unreadable config) IS the bootstrap_core signal.
+  const config = readConfigOrNull(hermitDir);
   if (config === null) {
     return { plugin: pluginId, action: 'bootstrap_core', next_steps: NEXT_STEPS.bootstrap_core!(pluginId) };
   }

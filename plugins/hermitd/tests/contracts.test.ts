@@ -17,6 +17,7 @@
 // Usage: bun run test hermitd -- tests/contracts.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
+import { settleConfig } from '../scripts/lib/config-read';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -2437,7 +2438,7 @@ describe('doctor context-age check', () => {
   }
 
   test('compact tier not enabled → ok', withTmpdir(async (dir) => {
-    writeConfig(dir, {});
+    writeConfig(dir, { context_hygiene: { compact: { enabled: false } } });
     const c = caCheck(await runDoctorCheck(dir));
     expect(c.status).toBe('ok');
     expect(c.detail).toContain('not enabled');
@@ -3221,9 +3222,9 @@ describe('doctor channel-liveness check', () => {
 });
 
 describe('watchdog validation', () => {
-  test('template ships scheduler_enabled true and validates cleanly', () => {
+  test('scheduler_enabled defaults true and the template validates cleanly', () => {
     const template = readJson(path.join(TEMPLATES, 'config.json.template'));
-    expect(template.watchdog.scheduler_enabled).toBe(true);
+    expect(settleConfig(template).watchdog.scheduler_enabled).toBe(true);
     const { errors, warnings } = validate(template);
     expect(errors).toEqual([]);
     expect(warnings).toEqual([]);

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { hermitDir } from './lib/cc-compat';
-import { readConfigRaw, readSettledConfig } from './lib/config-read';
+import { readConfigOrNull, readSettledConfig } from './lib/config-read';
 import { getEnabledChannels } from './lib/channel-config';
 import { channelStateDir } from './lib/channel-token';
 import { enrichInbound } from './lib/channel-log';
@@ -59,7 +59,7 @@ function trustedFile(dir: string, config: any, file: string, channel: string, un
 export async function transcribe(argv: string[], options: Options = {}): Promise<{ result: Result; exitCode: number }> {
   const dir = options.dir ?? hermitDir();
   const deadline = options.deadline ?? Date.now() + 540_000;
-  const raw = readConfigRaw(dir);
+  const raw = readConfigOrNull(dir);
   const config = readSettledConfig(dir);
   let args: Record<string, string | boolean>;
   let file = '';

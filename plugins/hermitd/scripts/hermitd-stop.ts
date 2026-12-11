@@ -61,6 +61,8 @@ function saveConfig(config: Json): void {
       const before = readConfigRaw(dir);
       if (!before || typeof before !== 'object' || Array.isArray(before)) return;
       const after = { ...before, always_on: config.always_on };
+      // false is the default, so stopping removes the key instead of writing it.
+      if (after.always_on === false) delete after.always_on;
       writeFileAtomic(CONFIG_PATH, JSON.stringify(after, null, 2) + '\n');
       auditConfigChange(dir, before, after, 'hermitd-stop');
     });

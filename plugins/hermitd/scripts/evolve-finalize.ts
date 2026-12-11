@@ -40,7 +40,7 @@ import { auditConfigChange, SNAPSHOT_FILE, SNAPSHOT_MAX_AGE_MS } from './lib/con
 import { cmpSemver } from './lib/semver';
 import { loadedCoreUnpinned } from './lib/core-pin';
 import { utcISOStamp } from './lib/time';
-import { applyMissingDefaults, hasPath, isPlainObject } from './lib/evolve-config';
+import { isPlainObject } from './lib/config-read';
 import { appendEvent, join, pendingFinalize, readReceipt, withLock } from './lib/upgrade-attempt';
 import { snapshotOperatorFiles } from './lib/upgrade-scope';
 import { buildPlan } from './evolve-plan';
@@ -53,9 +53,6 @@ export interface FinalizeResult {
   core: { requested: string; confirmed: string | null; matched: boolean };
   siblings_confirmed: Record<string, string>;
   siblings_skipped: string[];
-  /** Dotted paths this run added from the template, confirmed against the re-read.
-   *  Empty when --plugin-root is omitted (no template to diff) or nothing was missing. */
-  settings_added: string[];
   /** whole_run: `before` came from a step-1 snapshot, so migration writes are attributed.
    *  version_only: no usable snapshot, so the ledger sees just what finalize() itself wrote. */
   audit_scope: 'whole_run' | 'version_only';
@@ -260,7 +257,6 @@ function finalizeConfig(opts: FinalizeOptions, beforeWrite?: (requested: string,
     core: { requested: opts.core ?? '', confirmed: null, matched: false },
     siblings_confirmed: {},
     siblings_skipped: siblingsSkipped,
-    settings_added: [],
     audit_scope: 'version_only',
     errors,
   });
@@ -377,24 +373,6 @@ function finalizeConfig(opts: FinalizeOptions, beforeWrite?: (requested: string,
       }
     }
 
-    // Missing template defaults, applied here rather than by the runner in prose.
-    // Derived against the config just read from disk, so anything an Upgrade
-    // Instruction or the runner's own language auto-detect already wrote
-    // is present and therefore never revisited — missing-only, operator values safe.
-    // Riding in the single write below is what keeps a half-merged config impossible.
-    // No --plugin-root (tests, and only tests, omit it), or no template under it,
-    // means nothing to diff against — the version bump is this script's contract and
-    // proceeds either way. A template
-    // that exists but is malformed throws to main()'s handler as `fatal`, before the
-    // write below, so config.json is left byte-identical.
-    let settingsAdded: string[] = [];
-    const tmplPath = opts.pluginRoot
-      ? path.join(opts.pluginRoot, 'state-templates', 'config.json.template')
-      : null;
-    if (tmplPath && fs.existsSync(tmplPath)) {
-      settingsAdded = applyMissingDefaults(config, JSON.parse(fs.readFileSync(tmplPath, 'utf8')));
-    }
-
     // Core is the install marker so it's safe to create the object if absent.
     // Unconditional bump covers the step-10 deferred-migration caveat (always forward or
     // equal — the guard above has already rejected the backward direction).
@@ -472,9 +450,6 @@ function finalizeConfig(opts: FinalizeOptions, beforeWrite?: (requested: string,
       core: { requested: core, confirmed: coreOnDisk, matched: coreMatched },
       siblings_confirmed: siblingsConfirmed,
       siblings_skipped: siblingsSkipped,
-      // Confirmed against the re-read, same rule as core/siblings above: report what
-      // is on disk, never what we intended to write.
-      settings_added: settingsAdded.filter((p) => hasPath(onDisk, p)),
       audit_scope: auditScope,
       errors,
     };
@@ -518,7 +493,6 @@ if (import.meta.main) {
       core: { requested: core ?? '', confirmed: null, matched: false },
       siblings_confirmed: {},
       siblings_skipped: [],
-      settings_added: [],
       audit_scope: 'version_only',
       errors: [{ code: 'fatal', message: e.message }],
     };

@@ -22,7 +22,7 @@ import { writeFileAtomic } from './md-write';
 import path from 'node:path';
 import { resolve as resolveOutboundChannel, resolveMaintainerTarget, ownedTarget } from '../resolve-outbound-channel';
 import { logMessage, isLoggingEnabled } from './channel-log';
-import { settleConfig, readConfigRaw, readSettledConfig } from './config-read';
+import { settleConfig, readConfigOrNull, readSettledConfig } from './config-read';
 import { resolveProjectScript, projectRootOf } from './routines/gate';
 import { readChannelToken, channelStateDir } from './channel-token';
 import { recordChannelHealth } from './channel-health';
@@ -214,11 +214,9 @@ async function sendScript(
  */
 export async function sendToChannel(hermitDir: string, text: string, opts: SendOptions = {}): Promise<SendResult> {
   try {
-    // Raw gate first so an unreadable config keeps its distinct error code,
-    // then settle so downstream shape access is uniform.
-    const rawCfg = opts.config ?? readConfigRaw(hermitDir);
-    if (!rawCfg) return { ok: false, error: 'config_read_failed' };
-    const config = settleConfig(rawCfg);
+    // A caller-supplied config may be raw, so settle it; an unreadable file keeps its own error code.
+    const config = opts.config ? settleConfig(opts.config) : readConfigOrNull(hermitDir);
+    if (!config) return { ok: false, error: 'config_read_failed' };
 
     const target: SendOptions['target'] = opts.target ?? resolveOutboundChannel(config.channels) ?? undefined;
     if (!target) return { ok: false, error: 'no_reachable_channel' };

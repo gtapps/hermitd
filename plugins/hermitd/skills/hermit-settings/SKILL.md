@@ -96,7 +96,7 @@ Read [rules.md](rules.md) and follow its approval-rule procedure.
 bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json show
 ```
 
-Compose the summary from its JSON: per area (`identity`, `operational`, `artifacts`), each `label`, `value` (absent: unset on a `nullable` row, else default), the `arg` that changes it (null: read-only) and when it `applies`; then each `stateful` section and its `arg`. Report only what it carries, never a remembered or example value.
+Compose the summary from its JSON: per area (`identity`, `operational`, `artifacts`), each `label`, `value` (null: unset), its `source` when present (`default` or `custom`), the `arg` that changes it (null: read-only) and when it `applies`; then each `stateful` section and its `arg`. Report only what it carries, never a remembered or example value.
 
 **Scalar and enum arguments, one shape.**
 
@@ -116,7 +116,7 @@ With no value, read the setting's row first:
 bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json describe <argument>
 ```
 
-It prints the setting's `label`, `hint`, `kind`, allowed `values`, current `value` (absent: unset when `nullable`, else its default), whether it is `nullable`, and when a change `applies`. Compose the question from that, then write the answer.
+It prints the setting's `label`, `hint`, `kind`, allowed `values`, current `value` (null: unset) and its `source` when present (`default` or `custom`), whether it is `nullable`, and when a change `applies`. Compose the question from that, then write the answer.
 
 A change that applies at the next start or restart on a host agent takes effect when the operator types `/hermitd:hermit-restart` in a terminal or the Claude app; say so when relaying it.
 

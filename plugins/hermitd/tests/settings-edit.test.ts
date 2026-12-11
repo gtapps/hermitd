@@ -1,4 +1,5 @@
 import { describe, test, expect, afterAll } from 'bun:test';
+import { specAt } from '../scripts/lib/config-read';
 import fs from 'node:fs';
 import path from 'node:path';
 import { runScript, PLUGIN_ROOT } from './helpers/run';
@@ -216,15 +217,17 @@ describe('settings-edit.ts CLI', () => {
     const file = seedConfig(dir, { quality_gate: { tier: 'balanced' } });
     const r = await runScript('settings-edit.ts', { args: [file, 'get', 'quality_gate.tier'] });
     expect(r.exitCode).toBe(0);
-    expect(JSON.parse(r.stdout)).toEqual({ value: 'balanced' });
+    expect(JSON.parse(r.stdout)).toEqual({ value: 'balanced', source: 'custom' });
   });
 
-  test('get on an unset path reports not_set', async () => {
+  test('get on an absent tunable prints its default; an unknown path reports not_set', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, {});
     const r = await runScript('settings-edit.ts', { args: [file, 'get', 'quality_gate.tier'] });
     expect(r.exitCode).toBe(0);
-    expect(JSON.parse(r.stdout)).toEqual({ status: 'none', reason: 'not_set' });
+    expect(JSON.parse(r.stdout)).toEqual({ value: 'budget', source: 'default' });
+    const unknown = await runScript('settings-edit.ts', { args: [file, 'get', 'nonesuch.leaf'] });
+    expect(JSON.parse(unknown.stdout)).toEqual({ status: 'none', reason: 'not_set' });
   });
 
   test('set a scalar leaf, preserving siblings', async () => {
@@ -336,14 +339,11 @@ function skillBranches(): Array<{ arg: string; file: string }> {
 }
 
 describe('settings registry', () => {
-  test('every registry path is a real key in the shipped template', () => {
-    // A row pointing at a path the template never defines would render "default"
+  test('every registry path is a real key in the defaults table', () => {
+    // A row pointing at a path TABLE never defines would render "default"
     // forever and write a key nothing reads.
-    const template = JSON.parse(
-      fs.readFileSync(path.join(PLUGIN_ROOT, 'state-templates', 'config.json.template'), 'utf8'),
-    );
     for (const s of SETTINGS) {
-      expect(getPath(template, s.path.split('.')[0])).toBeDefined();
+      expect(specAt(s.path.split('.')[0])).toBeDefined();
     }
   });
 
@@ -401,10 +401,28 @@ describe('settings-edit show', () => {
     expect(row(out, 'operational', 'remote')).toEqual({ arg: 'remote', label: 'Remote control', value: false, applies: 'next hermitd-start' });
   });
 
-  test('absent optional keys carry no value, and every section is present', () => {
+  test('tunables carry their source: absent is default, present is custom even at the default', () => {
+    const out = showData({ escalation: 'balanced', quality_gate: { tier: 'budget' } }, 'cfg.json');
+    expect(row(out, 'operational', 'model')).toMatchObject({ value: 'sonnet', source: 'default' });
+    expect(row(out, 'operational', 'quality-gate')).toMatchObject({ value: 'budget', source: 'custom' });
+    expect(row(out, 'identity', 'escalation')).not.toHaveProperty('source');
+  });
+
+  test('migrate drop-defaults strips defaults once and keeps custom values', async () => {
+    const dir = freshDir();
+    const file = seedConfig(dir, { agent_name: 'A', escalation: 'balanced', model: 'sonnet', heartbeat: { enabled: true, every: '1h' }, routines: [] });
+    const r = await runScript('settings-edit.ts', { args: [file, 'migrate', 'drop-defaults'] });
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(r.stdout).removed.sort()).toEqual(['heartbeat.enabled', 'model']);
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ agent_name: 'A', escalation: 'balanced', heartbeat: { every: '1h' }, routines: [] });
+    const again = await runScript('settings-edit.ts', { args: [file, 'migrate', 'drop-defaults'] });
+    expect(again.stdout.trim()).toBe('OK');
+  });
+
+  test('absent keys show their effective value, and every section is present', () => {
     const out = JSON.parse(JSON.stringify(showData({}, 'cfg.json')));
     expect(out.config_path).toBe('cfg.json');
-    expect(row(out, 'identity', 'name')).not.toHaveProperty('value');
+    expect(row(out, 'identity', 'name').value).toBeNull();
     expect(out.operational.some((r: any) => r.arg === null)).toBe(true);
     expect(out.stateful.map((r: any) => r.arg)).toEqual(
       ['channels', 'brief', 'heartbeat', 'watchdog', 'routines', 'scheduled-checks', 'env', 'remote-environments', 'accounts', 'docker']);
@@ -500,7 +518,7 @@ describe('settings-edit apply-known', () => {
 
     const unset = JSON.parse((await runScript('settings-edit.ts', { args: [file, 'describe', 'timezone'] })).stdout);
     expect(unset).toMatchObject({ kind: 'string', nullable: true, applies: byArg('timezone')!.applies });
-    expect('value' in unset).toBe(false);
+    expect(unset.value).toBeNull();
     expect('values' in unset).toBe(false);
 
     const unknown = await runScript('settings-edit.ts', { args: [file, 'describe', 'nonesuch'] });

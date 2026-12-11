@@ -61,11 +61,11 @@ switch (verb) {
   }
   case 'control-state': {
     const { effectiveHeartbeatMode } = await import('./lib/heartbeat/control');
-    const { readConfigRaw } = await import('./lib/config-read');
+    const { readConfigOrNull } = await import('./lib/config-read');
     const dir = process.argv[2];
     if (!dir) exitError();
     const mode = effectiveHeartbeatMode(dir);
-    console.log(mode === 'stopped' ? 'stopped' : mode === 'auto' && readConfigRaw(dir)?.heartbeat?.enabled === false ? 'disabled' : 'active');
+    console.log(mode === 'stopped' ? 'stopped' : mode === 'auto' && readConfigOrNull(dir)?.heartbeat?.enabled === false ? 'disabled' : 'active');
     break;
   }
   case 'start-check':

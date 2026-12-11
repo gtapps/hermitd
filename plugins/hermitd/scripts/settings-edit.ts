@@ -30,7 +30,7 @@ import { auditConfigChange, readHistory } from './lib/config-audit';
 import { sha256 } from './lib/hash';
 import { persistConfig } from './lib/config-write';
 import { validate, ROUTINE_ID_RE } from './validate-config';
-import { specAt } from './lib/config-read';
+import { specAt, settleConfig, isWrittenPath, dropDefaults } from './lib/config-read';
 import { flagValue, flagEq, emit, emitJson, exitError, failJson, readJson, isHelp, printUsage } from './lib/cli';
 import { safeForLLM } from './lib/sanitize';
 import { resolveGate, projectRootOf } from './lib/routines/gate';
@@ -193,6 +193,11 @@ const migrations: Record<string, Migration> = {
     if (config.knowledge?.dream_max_budget_usd !== 5) return;
     config.knowledge.dream_max_budget_usd = 10;
     return { changed: 'knowledge.dream_max_budget_usd', note: 'Nightly memory upkeep may now use about twice as much each night. To change that, ask the agent to set its nightly dream budget (`knowledge.dream_max_budget_usd`).' };
+  }),
+  // The file keeps only what the operator changed: strip tunables still at their default.
+  'drop-defaults': noArgs(config => {
+    const removed = dropDefaults(config);
+    if (removed.length) return { removed };
   }),
 };
 
@@ -375,20 +380,27 @@ function statefulRows(config: Json): Json[] {
   ];
 }
 
+/** `source` for a tunable: `custom` when the file holds it, else `default`. Written keys carry none. */
+function sourceOf(raw: Json, dotted: string | undefined): Json {
+  if (!dotted || !specAt(dotted) || isWrittenPath(dotted)) return {};
+  return { source: getPath(raw, dotted) === undefined ? 'default' : 'custom' };
+}
+
 /**
- * Live values grouped by area, each with the argument that changes it and when the
- * change applies. An absent `value` means the key is unset: not set on a `nullable` row,
- * otherwise its default applies.
+ * Effective values grouped by area, each with the argument that changes it, when the
+ * change applies, and for tunables whether the value is the default or the operator's.
+ * A `null` value on a `nullable` row means not set.
  */
-export function showData(config: Json, configPath: string): Json {
+export function showData(raw: Json, configPath: string): Json {
+  const config = settleConfig(raw);
   const out: Json = { config_path: configPath };
   for (const group of ['Identity', 'Operational', 'Artifacts'] as const) {
     const rows: Json[] = SETTINGS.filter(s => s.group === group).map(s => ({
-      arg: s.arg, label: s.label, value: getPath(config, s.path),
+      arg: s.arg, label: s.label, value: getPath(config, s.path), ...sourceOf(raw, s.path),
       ...(s.nullable ? { nullable: true } : {}), ...(s.applies ? { applies: s.applies } : {}),
     }));
     for (const r of READ_ONLY.filter(r => r.group === group)) {
-      rows.push({ arg: null, label: r.label, value: getPath(config, r.path) });
+      rows.push({ arg: null, label: r.label, value: getPath(config, r.path), ...sourceOf(raw, r.path) });
     }
     if (rows.length) out[group.toLowerCase()] = rows;
   }
@@ -468,13 +480,13 @@ export function coerce(setting: Setting, raw: string): { ok: true; value: Json }
 const unknownSetting = (arg: string): string => `unknown setting "${arg}": see the scalar arguments in /hermit-settings`;
 
 /** What `describe <arg>` prints: the row to compose a question from, and what is stored now. */
-export function describeKnown(config: Json, arg: string): Json {
+export function describeKnown(raw: Json, arg: string): Json {
   const setting = byArg(arg);
   if (!setting) return { status: 'none', reason: 'unknown_setting', detail: unknownSetting(arg) };
   return {
     label: setting.label, hint: setting.hint, kind: setting.kind,
     ...(setting.values ? { values: setting.values } : {}), ...(setting.nullable ? { nullable: true } : {}),
-    value: getPath(config, setting.path), applies: setting.applies ?? 'immediately',
+    value: getPath(settleConfig(raw), setting.path), ...sourceOf(raw, setting.path), applies: setting.applies ?? 'immediately',
   };
 }
 
@@ -693,8 +705,10 @@ if (import.meta.main) {
 
   switch (op) {
     case 'get': {
-      const value = getPath(readTargetJson(targetFile), rest[0]);
-      emitJson(value === undefined ? { status: 'none', reason: 'not_set' } : { value });
+      // No path prints the file as written; a path prints its effective value.
+      const raw = readTargetJson(targetFile);
+      const value = rest[0] ? getPath(settleConfig(raw), rest[0]) : raw;
+      emitJson(value === undefined ? { status: 'none', reason: 'not_set' } : { value, ...sourceOf(raw, rest[0]) });
       break;
     }
 

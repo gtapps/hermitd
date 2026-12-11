@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { readConfigRaw } from './lib/config-read';
+import { readConfigOrNull } from './lib/config-read';
 import { writeFileAtomic } from './lib/md-write';
 import { collectTree } from './lib/proc';
 
@@ -132,7 +132,7 @@ async function reconcile(): Promise<void> {
   let mtime: number | null;
   try { mtime = fs.statSync(path.join(hermitDir, 'config.json')).mtimeMs; } catch { mtime = null; }
   if (mtime === configMtime) return;
-  const config = readConfigRaw(hermitDir);
+  const config = readConfigOrNull(hermitDir);
   // An editor's incomplete write must not tear down working watches.
   if (mtime !== null && config === null) return;
   configMtime = mtime;

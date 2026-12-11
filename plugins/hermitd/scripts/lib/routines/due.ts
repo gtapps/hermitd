@@ -43,7 +43,7 @@ import { applyHoldGate, isHold, markHoldNotice, pauseFor, readPauses } from './f
 import { validateCronSchedule, ROUTINE_ID_RE } from '../../validate-config';
 import { latestFires } from '../cron';
 import { readJson as readJSON } from '../cli';
-import { readConfigRaw } from '../config-read';
+import { readConfigOrNull } from '../config-read';
 import { logRoutineEvent } from './event';
 import { runGate } from './gate';
 import { readRows } from '../later-ledger';
@@ -114,7 +114,7 @@ const windowFloor = new Date(nowMinute.getTime() - WINDOW_MS);
 
 // Raw, not settled: absent/unreadable config must short-circuit before cursor
 // init/pruning below — a settled empty routines list would still run them.
-const config = readConfigRaw(hermitDir);
+const config = readConfigOrNull(hermitDir);
 if (!config) finish([]);
 
 const latenessMinutes = maxLatenessMinutes(config.routine_max_lateness_minutes);

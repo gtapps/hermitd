@@ -1,6 +1,6 @@
 import { lastRoutineFire, lastRoutineEvent } from './routines/history';
 import { readAlertState } from './alert-state';
-import { readConfigRaw, readSettledConfig } from './config-read';
+import { readConfigOrNull, readSettledConfig } from './config-read';
 import { failJson, printJson, readJson } from './cli';
 import { clip } from './sanitize';
 import fs from 'node:fs';
@@ -1175,7 +1175,7 @@ export interface PersonTasks { identity: string; name: string | null; promised: 
 interface TaskSummary { id: string; handle: string; title: string; due: string | null; cost_usd: number; listing: string[] }
 export function taskStandup(dir: string, days = 7) {
   const records = readTasks(dir);
-  const timezone = readConfigRaw(dir)?.timezone ?? 'UTC';
+  const timezone = readConfigOrNull(dir)?.timezone ?? 'UTC';
   const from = todayYMD(timezone, new Date(Date.now() - days * 86400000));
   const to = todayYMD(timezone);
   const totals: Record<string, number> = {};

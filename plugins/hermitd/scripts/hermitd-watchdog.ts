@@ -46,7 +46,7 @@ import { costLogPath, transcriptDirFor } from './lib/cc-compat';
 import { parseKeepaliveUsage } from './lib/cost-log';
 import { getEnabledChannels } from './lib/channel-config';
 import { channelStateDir } from './lib/channel-token';
-import { readConfigRaw, readSettledConfig } from './lib/config-read';
+import { readConfigOrNull, readSettledConfig } from './lib/config-read';
 import { evaluateBackupDue } from './lib/backup';
 import { isPaused, pauseReasonLabel } from './lib/pause';
 import { LOCKED, EN_MESSAGES, loadMessages, type Messages } from './lib/messages';
@@ -2765,7 +2765,7 @@ export async function awaitUpgrade(hermitRoot: string, expected: Record<string, 
   const poll = options.pollMs ?? 15000;
   const evolveStart = now();
   while (Object.keys(expected).length > 0) {
-    const versions = readConfigRaw(hermitRoot)?._hermit_versions ?? {};
+    const versions = readConfigOrNull(hermitRoot)?._hermit_versions ?? {};
     if (Object.entries(expected).every(([name, version]) => versions[name] === version)) break;
     const remaining = (options.evolveCapMs ?? 30 * 60 * 1000) - (now() - evolveStart);
     if (remaining <= 0) return { status: 'timeout', reason: 'evolve_pending' };

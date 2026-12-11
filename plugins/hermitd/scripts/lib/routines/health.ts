@@ -15,7 +15,7 @@ import { hermitDir as resolveHermitDir, costLogPath } from '../cc-compat';
 import { scanRoutineCostWindow } from '../cost-log';
 import { emptyEntry, readRoutineHistory, type RoutineHistoryEntry } from './history';
 import { exitError } from '../cli';
-import { readConfigRaw } from '../config-read';
+import { readConfigOrNull } from '../config-read';
 import { isHold, pauseFor, readPauses } from './failure-pause';
 
 const DEFAULT_DAYS = 14;
@@ -59,7 +59,7 @@ export function buildRoutineHealth(
   // A pause counts only against the current config entry, so an edited routine
   // is not reported as paused.
   const pauses = readPauses(hermit);
-  const configured = readConfigRaw(hermit)?.routines;
+  const configured = readConfigOrNull(hermit)?.routines;
   const paused = new Map<string, RoutineHealthRow['paused']>();
   const held = new Map<string, RoutineHealthRow['held']>();
   for (const routine of Array.isArray(configured) ? configured : []) {

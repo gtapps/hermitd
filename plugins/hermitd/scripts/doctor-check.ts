@@ -19,7 +19,7 @@ import { validate } from './validate-config';
 import { kStr } from './lib/format';
 import { costIndexPath, readCostIndex, scanKeepaliveWindow, scanRoutineLedger } from './lib/cost-log';
 import { costLogPath, resolveProjection, transcriptDirFor, memoryDirFor } from './lib/cc-compat';
-import { readSettledConfig, readConfigRaw, configExists } from './lib/config-read';
+import { readSettledConfig, readConfigOrNull, configExists } from './lib/config-read';
 import { resolvePricing, PRICING_VERIFIED } from './lib/pricing';
 import { HERMIT_OUTPUT_STYLE, VOICE_FILE_REL, voiceFileExists, resolvePersistedStyle, outputStyleFor } from './lib/voice';
 import { claudeStateFile } from './lib/setup-token';
@@ -1647,7 +1647,7 @@ function checkStalePluginPath(p: DoctorPaths = PATHS) {
       }
     };
     for (const dir of PINNED_SCAN_DIRS) walk(path.join(project, dir));
-    const config = readConfigRaw(p.hermitDir) ?? {};
+    const config = readConfigOrNull(p.hermitDir) ?? {};
     for (const r of Array.isArray(config.routines) ? config.routines : []) {
       scan(`routine ${r?.id} skill`, r?.skill);
       // A precheck is a project-relative script path, so the pin sits in the script.
@@ -1736,7 +1736,7 @@ function checkCredentialExpiry(p: DoctorPaths = PATHS) {
     const sib = probeDeclaredCredentials(p.pluginRoot);
     // The mode is a config question, so the note needs the config. An unreadable one
     // resolves from the volume, which is the same answer the probe itself used.
-    const config = readConfigRaw(p.hermitDir) ?? {};
+    const config = readConfigOrNull(p.hermitDir) ?? {};
     const stray = strayTokenNote(config);
     const parts = [...sib.badNotes];
     if (stray) parts.push(stray);
@@ -1751,7 +1751,7 @@ function checkCredentialExpiry(p: DoctorPaths = PATHS) {
 
 function checkChromeAuth(p: DoctorPaths = PATHS) {
   try {
-    const note = chromeAuthNote(readConfigRaw(p.hermitDir) ?? {});
+    const note = chromeAuthNote(readConfigOrNull(p.hermitDir) ?? {});
     return { id: 'chrome-auth', status: note ? 'warn' : 'ok', detail: note ?? 'no Chrome and auth mode conflict' };
   } catch (e: any) {
     return { id: 'chrome-auth', status: 'warn', detail: `check failed: ${e.message}` };
@@ -1784,7 +1784,7 @@ function checkBrowser(p: DoctorPaths = PATHS, options: BrowserPrerequisiteOption
 
 /** Phone sign-in links name browser.host; after a move they point at the old machine. */
 function hostDriftRow(p: Pick<DoctorPaths, 'hermitDir'>, drift: typeof browserHostDrift = browserHostDrift, id = 'browser') {
-  const what = drift(readConfigRaw(p.hermitDir)?.browser ?? {});
+  const what = drift(readConfigOrNull(p.hermitDir)?.browser ?? {});
   return what ? { id, status: 'warn', detail: `${what}; run hermitd run browser-host on the host the agent runs on` } : null;
 }
 
@@ -1810,7 +1810,7 @@ function readConfigOrCovered(id: string, p: DoctorPaths): { config: Json } | { c
   if (!configExists(hermitDir)) {
     return { covered: { id, status: 'ok', detail: 'config.json absent (covered by config check)' } };
   }
-  const config = readConfigRaw(hermitDir);
+  const config = readConfigOrNull(hermitDir);
   if (config === null) {
     return { covered: { id, status: 'ok', detail: 'config.json unreadable (covered by config check)' } };
   }
@@ -1884,7 +1884,7 @@ function checkPassiveChats(p: DoctorPaths = PATHS) {
   const tier = 2;
   const note = 'Discord threads follow the parent; forum channels are unsupported.';
   try {
-    const config = readConfigRaw(p.hermitDir);
+    const config = readConfigOrNull(p.hermitDir);
     const warnings: string[] = [];
     const notes: string[] = [];
     for (const [name, channel] of Object.entries<Json>(config?.channels ?? {})) {

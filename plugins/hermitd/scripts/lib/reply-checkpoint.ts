@@ -5,7 +5,7 @@ import { isAllowedSender } from './channel-auth';
 import { classifyChat } from './channel-chats';
 import { conversationKey } from './conversation-key';
 import { parseChannelEnvelope } from './channel-envelope';
-import { readConfigRaw } from './config-read';
+import { readConfigOrNull } from './config-read';
 import { threadRecords } from './tasks';
 import { readTurn, toolUseNames, toolUsesWithResults, transcriptPath } from './cc-compat';
 import { readJson } from './cli';
@@ -28,7 +28,7 @@ export async function replyBlockReason(dir: string, payload: Json, turn = (): Re
     const { lines, prompt } = read;
     if (!prompt.boundaryFound) return null;
 
-    const config = readConfigRaw(dir);
+    const config = readConfigOrNull(dir);
     const env = parseChannelEnvelope(prompt.text, config);
     if (!env) return null;
 

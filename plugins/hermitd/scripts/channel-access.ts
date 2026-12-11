@@ -7,7 +7,7 @@ import { isThreadChannelType, lookupChat } from './lib/channel-chats';
 import { homeSeedBlock, isDict } from './lib/channel-config';
 import { channelStateDir } from './lib/channel-token';
 import { auditConfigChange } from './lib/config-audit';
-import { readConfigRaw } from './lib/config-read';
+import { readConfigOrNull } from './lib/config-read';
 import { persistConfig } from './lib/config-write';
 import { writeFileAtomic } from './lib/md-write';
 import { failJson, printJson } from './lib/cli';
@@ -125,7 +125,7 @@ async function main(): Promise<void> {
   let value = input;
   if (!argvDir || !verb) throw new Error('usage');
   const dir = pinStateDirOrExit(argvDir);
-  const config = readConfigRaw(dir);
+  const config = readConfigOrNull(dir);
   if (config === null) throw new Error('no_config');
   if (!isDict(config.channels) || !Object.hasOwn(config.channels, channel)
     || !isDict(config.channels[channel])) throw new Error('no_channel_config');

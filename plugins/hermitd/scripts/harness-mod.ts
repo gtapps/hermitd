@@ -3,7 +3,7 @@ import { reconcileRoutines } from './lib/routines/recover';
 import { clearRecoveryPending, reconcileChannels } from './lib/channel-recovery';
 import fs from 'node:fs';
 import path from 'node:path';
-import { readConfigRaw, readSettledConfig } from './lib/config-read';
+import { readConfigOrNull, readSettledConfig } from './lib/config-read';
 import { cmpSemver } from './lib/semver';
 import { loadedCoreUnpinned } from './lib/core-pin';
 import { requestRestart } from './lib/request-restart';
@@ -57,7 +57,7 @@ function recordKeepaliveCost(dir: string, entry: QueueEntry, legs: Leg[], now: n
  *  managed session then restarts once when quiet so the next boot runs on the migrated state;
  *  a session the operator launched directly has no restart path and keeps running. */
 function queueStartUpgrade(dir: string): void {
-  const config = readConfigRaw(dir);
+  const config = readConfigOrNull(dir);
   const version = ownVersion();
   const active = current(dir);
   const installed = active?.installed.hermitd ?? active?.targets.find(entry => entry.plugin === 'hermitd')?.to;
@@ -141,7 +141,7 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
   // A peer's name is only its claim, so a helper runs only the commands the operator exposed to helpers.
   if (verb === 'peer-name') {
     if (!fs.existsSync(dir)) return { error: 'no_hermit_dir' };
-    const listed = readConfigRaw(dir)?.chat_commands;
+    const listed = readConfigOrNull(dir)?.chat_commands;
     const commands = Array.isArray(listed) ? listed.filter(item => item?.session === 'helper' && typeof item.name === 'string').map(item => item.name) : [];
     return { name: residentPeerName(dir), commands };
   }

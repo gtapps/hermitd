@@ -17,7 +17,7 @@
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { emitJson } from './lib/cli';
-import { readConfigRaw } from './lib/config-read';
+import { readConfigOrNull } from './lib/config-read';
 import { preflight } from './lib/domain-hatch/preflight';
 import { settingsFile } from './lib/domain-hatch/target';
 
@@ -25,7 +25,7 @@ const PLUGIN_ROOT = path.resolve(import.meta.dir, '..');
 
 const hermitDir = path.resolve('.hermit');
 // Hatch asks before it writes this list; before then the install has no version stamp.
-if (typeof readConfigRaw(hermitDir)?._hermit_versions?.hermitd !== 'string') emitJson({ status: 'skipped', reason: 'not_hatched' });
+if (typeof readConfigOrNull(hermitDir)?._hermit_versions?.hermitd !== 'string') emitJson({ status: 'skipped', reason: 'not_hatched' });
 
 const pre = preflight({ pluginId: 'hermitd', hermitDir, projectRoot: process.cwd(), corePluginRoot: PLUGIN_ROOT });
 // A readable config always yields the install-scope default when no target is stamped.

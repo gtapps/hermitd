@@ -19,7 +19,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawn, spawnSync, type SpawnOptions } from 'node:child_process';
 import { acquireLock, releaseLock } from './lib/lockfile';
-import { readConfigRaw, settleConfig } from './lib/config-read';
+import { readConfigOrNull, readConfigRaw, settleConfig } from './lib/config-read';
 import { readJson } from './lib/cli';
 import { auditConfigChange } from './lib/config-audit';
 import { writeRuntimeJson, readRuntimeJson, readRuntimeState, refuseProjectionRoot, STATE_DIR, RUNTIME_JSON, RUNTIME_TMP, LIFECYCLE_LOCK } from './lib/runtime';
@@ -429,7 +429,7 @@ function clearWatchRegistry(): void {
     }
   }
   if (names.length === 0) return;
-  const config = readConfigRaw(path.dirname(CONFIG_PATH));
+  const config = readConfigOrNull(path.dirname(CONFIG_PATH));
   const savedIds = config === null ? null : new Set((Array.isArray(config.monitors) ? config.monitors : []).map((watch: Json) => watch?.id));
   for (const name of names) {
     if (!name.endsWith('.json')) continue;

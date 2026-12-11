@@ -3,55 +3,27 @@
   "agent_name": null,
   "language": null,
   "timezone": null,
+  "tmux_session_name": "hermit-{project_name}",
   "escalation": "balanced",
-  "operator_profile": "technical",
   "voice": {
     "style": null,
     "prose": null
   },
-  "channels": {},
   "remote": true,
-  "remote_environments": {},
-  "accounts": {},
-  "auth_mode": null,
-  "model": "sonnet",
-  "effort": null,
-  "delegation": {
-    "model": null,
-    "effort": null
-  },
   "permission_mode": "auto",
-  "tmux_session_name": "hermit-{project_name}",
-  "auto_session": true,
-  "always_on": false,
   "chrome": false,
+  "approvals": "personal",
   "browser": {
     "enabled": true,
     "default": "agent-browser",
-    "use_when_fetch_fails": true,
-    "admins": [],
-    "port": null,
-    "host": null,
-    "inactivity_timeout": 900,
-    "viewport": null,
-    "saved_logins": true,
-    "software_webgl": true,
-    "chrome_args": [],
-    "executable_path": null,
-    "engine": "chrome",
-    "engine_path": null,
-    "default_args": true,
-    "unsafe": [],
     "options": { "capture": ["flow"] }
   },
   "transcription": {
-    "enabled": true,
-    "echo": true
+    "enabled": true
   },
-  "push_notifications": true,
-  "ask_gate": true,
-  "approvals": "personal",
-  "routine_max_lateness_minutes": 60,
+  "channels": {},
+  "remote_environments": {},
+  "accounts": {},
   "routines": [
     {"id": "hermitd:dream", "schedule": "0 1 * * *", "skill": "hermitd:dream", "precheck": "dream", "model": "sonnet", "effort": "high", "enabled": true},
     {"id": "hermitd:reflect",             "schedule": "0 9 * * *",  "skill": "hermitd:reflect",  "precheck": "reflect", "enabled": true},
@@ -63,116 +35,8 @@
   ],
   "monitors": [],
   "chat_commands": [],
+  "scheduled_checks": [],
   "env": {
     "CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES": "1"
-  },
-  "boot_skill": null,
-  "shutdown_skill": null,
-  "scheduled_checks": [],
-  "docker": {
-    "packages": [],
-    "recommended_plugins": [],
-    "fleet_mesh": false,
-    "git_identity_mount": true
-  },
-  "tasks": {
-    "duties_open_records": true, "queue_nudge_minutes": 60
-  },
-  "heartbeat": {
-    "enabled": true,
-    "every": "30m",
-    "active_hours": {
-      "start": "08:00",
-      "end": "23:00"
-    },
-    "stale_threshold": "2h",
-    "waiting_timeout": null,
-    "clean_recheck_cooldown": "6h",
-    "model": "haiku",
-    "effort": "high"
-  },
-  "quality_gate": {
-    "tier": "budget"
-  },
-  "knowledge": {
-    "raw_retention_days": 14,
-    "compiled_budget_chars": 2500,
-    "working_set_warn": 20,
-    "usage_stale_days": 30,
-    "usage_auto_archive": true,
-    "archive_retention_days": null,
-    "channel_log_enabled": true,
-    "channel_log_retention_days": 90,
-    "dream_max_budget_usd": 10
-  },
-  "watchdog": {
-    "enabled": false,
-    "scheduler_enabled": true,
-    "stale_factor": 2,
-    "wedge_floor": "4h",
-    "escalate_after": 3,
-    "operator_grace": "15m"
-  },
-  "budget": {
-    "daily_usd": null,
-    "weekly_usd": null,
-    "monthly_usd": null,
-    "action": "alert"
-  },
-  "telemetry_export": {
-    "_note": "Operator-directed health/cost export to your own webhook. Inert until you set destination.url. Never sent to plugin authors.",
-    "enabled": false,
-    "destination": { "type": "webhook", "url": null, "bearer_env": "HERMIT_TELEMETRY_TOKEN" },
-    "interval_hours": 24,
-    "redact_operator_text": true
-  },
-  "backup": {
-    "_note": "Scheduled git snapshot of this hermit's own state. Inert until you run `hermitd run backup setup` from a terminal.",
-    "enabled": false,
-    "mode": "workspace",
-    "schedule": "0 3 * * *",
-    "remote": null,
-    "push": true,
-    "include": []
-  },
-  "artifacts": {
-    "dashboard": true,
-    "weekly_review": false,
-    "publish_authorized": null,
-    "backend": "claude"
-  },
-  "channel_recovery": { "enabled": true, "max_age": "6h" },
-  "context_hygiene": {
-    "clear": {
-      "enabled": true,
-      "quiet": "1h",
-      "max_age": "24h",
-      "min_tokens": 20000
-    },
-    "compact": {
-      "enabled": true,
-      "min_context_tokens": 100000,
-      "min_interval": "4h"
-    },
-    "keep_alive": {
-      "enabled": true,
-      "idle_budget": "8h"
-    }
-  },
-  "skills": {
-    "learning": true,
-    "notify": "on"
-  },
-  "reflection": {
-    "graduation_min_sessions": 1
-  },
-  "routine_wake_lint": {
-    "max_windows": 6
-  },
-  "doctor": {
-    "routine_cost_floor_usd": 2
-  },
-  "storage_drift": {
-    "ignore": []
   }
 }

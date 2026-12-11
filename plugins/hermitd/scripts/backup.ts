@@ -23,7 +23,7 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 import { spawnSync } from 'node:child_process';
 import { acquireLock, releaseLock } from './lib/lockfile';
-import { readConfigRaw, readSettledConfig, agentNameFromConfig } from './lib/config-read';
+import { readConfigOrNull, readSettledConfig, agentNameFromConfig } from './lib/config-read';
 import { readRuntimeJson } from './lib/runtime';
 import { flagValue, printJson, exitError } from './lib/cli';
 import { defaultConfigDir } from './lib/setup-token';
@@ -323,7 +323,7 @@ function doPush(repo: string, root: string, backup: Json, status: Json): void {
 // ---------------------------------------------------------------------------
 
 async function doSetup(hermitDir: string, root: string, configDir: string, argv: string[]): Promise<number> {
-  if (!readConfigRaw(hermitDir)) {
+  if (!readConfigOrNull(hermitDir)) {
     process.stderr.write(`backup setup: no ${HERMIT_DIR}/config.json here — run this from the hermit's project root\n`);
     return 1;
   }
@@ -469,7 +469,7 @@ function collectEnvKeys(hermitDir: string, root: string): string[] {
   const add = (obj: Json) => {
     if (obj && typeof obj === 'object') for (const k of Object.keys(obj)) keys.add(k);
   };
-  add(readConfigRaw(hermitDir)?.env);
+  add(readConfigOrNull(hermitDir)?.env);
   try {
     add(JSON.parse(fs.readFileSync(path.join(root, '.claude', 'settings.local.json'), 'utf-8'))?.env);
   } catch { /* absent is normal */ }

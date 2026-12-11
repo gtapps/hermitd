@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readJson, flagValue, exitError, printJson } from './lib/cli';
 import { browserHostPrerequisite } from './lib/browser-runtime';
-import { readConfigRaw } from './lib/config-read';
+import { readConfigOrNull } from './lib/config-read';
 import { settingsFile as settingsFileForTarget } from './lib/domain-hatch/target';
 import { readSeedPatterns } from './lib/settings/seed-patterns';
 
@@ -49,8 +49,8 @@ export function observe(root: string, browserReady = () => browserHostPrerequisi
 
   let binScripts: string[] = [];
   try { binScripts = fs.readdirSync(path.join(hermit, 'bin')).sort(); } catch { /* not scaffolded */ }
-  // Raw, not settled: a null config here IS the "hatch did not complete" signal.
-  const config = readConfigRaw(hermit);
+  // Null here IS the "hatch did not complete" signal.
+  const config = readConfigOrNull(hermit);
   const hatchOptions = readJson(path.join(hermit, 'state', 'hatch-options.json'));
   const target = hatchOptions?.target;
   const deny = target === 'local' || target === 'committed'

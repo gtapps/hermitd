@@ -563,9 +563,14 @@ describe('static settings policy', () => {
       ['channels', { discord: { enabled: true, allowed_users: ['a', 'b'] }, telegram: {} }, 'channels.telegram'],
       ['channels', {}, 'channels.discord.allowed_users, channels.discord.enabled'],
       ['artifacts', { backend: 'claude', dashboard: false }, null],
-      ['artifacts', {}, 'artifacts.backend'],
+      // Dropping a value equal to its default changes nothing.
+      ['artifacts', {}, null],
+      ['artifacts', { backend: 'other' }, 'artifacts.backend'],
       ['telemetry_export', { interval_hours: 12, destination: { type: 'webhook', url: 'https://private.example' } }, null],
       ['telemetry_export', { destination: { url: 'https://changed.example' } }, 'telemetry_export.destination'],
+      // An unknown key inside a protected block and a malformed block still count.
+      ['telemetry_export', { destination: { url: 'https://private.example', type: 'webhook', extra: 1 }, interval_hours: 24 }, 'telemetry_export.destination'],
+      ['telemetry_export', 'malformed', 'telemetry_export'],
       ['docker', { packages: ['git'], fleet_mesh: false }, null],
       ['docker', { packages: ['curl'], fleet_mesh: false }, 'docker.packages'],
     ];
@@ -587,7 +592,8 @@ describe('static settings policy', () => {
     const dir = fixture();
     for (const [rest, asked] of [
       [`set voice '{"style":"Concise"}'`, null],
-      [`set voice '{"prose":null}'`, 'voice.prose'],
+      [`set voice '{"prose":null}'`, null],
+      [`set voice '{"prose":"x"}'`, 'voice.prose'],
       ['unset voice', null], ['set voice malformed', 'voice'], ['set voice "$VALUE"', 'voice'],
       ['toggle voice', 'voice'], ['set voice', 'voice'],
       ['set voice {"style":"Concise","prose":"x"}', 'voice'],
@@ -1099,8 +1105,9 @@ test('routine writes ask for non-primary, empty operators and unreadable origins
   }
 });
 
-test('browser-default-on migration requests permission for the protected browser object', async () => {
+test('browser-default-on migration requests permission when it turns the managed browser off', async () => {
   const dir = fixture();
+  fs.writeFileSync(path.join(dir, 'Dockerfile.hermit'), 'RUN npm install -g agent-browser\n');
   expectAsk((await runGate(payload({ dir, tool: 'Bash', input: { command: cmd('migrate browser-default-on') } }), dir)).stdout, 'Hermit setting: browser');
 });
 
@@ -1111,7 +1118,8 @@ describe('settings-edit calls judged by the writer step', () => {
 
   test('a migration asks only when it changes a protected path on this config', () => {
     const cases: Array<[any, string, string[] | null]> = [
-      [{}, 'migrate browser-default-on', ['browser']],
+      [{}, 'migrate browser-default-on', null],
+      [{ telemetry_export: { enabled: false, interval_hours: 24 }, docker: { packages: [] } }, 'migrate drop-defaults', null],
       [{ browser: { enabled: false } }, 'migrate browser-default-on', null],
       [{ channels: { chat: { dm_channel_id: '7' } } }, 'migrate channel-home', ['channels.chat.default_chat_id']],
       [{ channels: { chat: { default_chat_id: '7', dm_channel_id: '7' } } }, 'migrate channel-home', null],

@@ -3,7 +3,7 @@
 // the subjects and those declarations, so a later Fix re-checks exactly what was asked.
 import fs from 'node:fs';
 import path from 'node:path';
-import { readConfigRaw } from './config-read';
+import { readConfigOrNull } from './config-read';
 import { resolveGate } from './routines/gate';
 import { writeFileAtomic } from './md-write';
 import { clip } from './sanitize';
@@ -109,7 +109,7 @@ export function leftoverCheck(hermitDir: string, subjects: Subject[]) {
   for (const file of ['CLAUDE.md', '.claude/CLAUDE.md', 'CLAUDE.local.md', '.claude/settings.json', '.claude/settings.local.json']) add(file);
   let routineIds: Set<string> | null = null;
   try {
-    const config = readConfigRaw(hermitDir);
+    const config = readConfigOrNull(hermitDir);
     if (!config) throw new Error('unreadable_config');
     routineIds = new Set((config.routines ?? []).map((routine: { id?: string }) => routine?.id));
     for (const routine of config.routines ?? []) {

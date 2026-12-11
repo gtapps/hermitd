@@ -39,7 +39,7 @@ import { isGuest } from './lib/guest-marker';
 import { hermitDir, sessionId } from './lib/cc-compat';
 import { isAllowedSender, isPassiveChatSync, isSelfMentionedSync } from './lib/channel-auth';
 import { parseChannelEnvelope, type ChannelEnvelope } from './lib/channel-envelope';
-import { readConfigRaw } from './lib/config-read';
+import { readConfigOrNull } from './lib/config-read';
 import { emit } from './lib/cli';
 import { renderCommand } from './lib/harness-command';
 import { openOperatorTurn, recordOperatorActivity, seedOperatorActivity } from './lib/turn-state';
@@ -97,7 +97,7 @@ function isRoutinePrompt(prompt: string, channel: ChannelGateInputs | undefined,
   // An unparseable `<channel` prefix keeps the old blanket skip — it carries no
   // identity to check, so it cannot be attributed to the operator.
   if (t.startsWith('<channel')) {
-    const config = channel ? channel.config : readConfigRaw(dir);
+    const config = channel ? channel.config : readConfigOrNull(dir);
     const envelope = channel ? channel.envelope : parseChannelEnvelope(t, config);
     if (!envelope) return true;
     // Presence of `channel`, not truthiness of its config: an unreadable config

@@ -206,29 +206,6 @@ test('REGRESSION: config ahead + sibling gap -> still flagged, despite work_pend
 }));
 
 // -------------------------------------------------------
-// 3. New config keys: top-level + nested leaf reported, present omitted
-// -------------------------------------------------------
-
-test('new_config_keys: reports quality_gate + heartbeat.waiting_timeout, omits present', withProj(async (proj) => {
-  writeConfig(proj, `{
-  "_hermit_versions": {"hermitd": "1.1.6"},
-  "model": "sonnet",
-  "routines": [{"id": "x"}],
-  "heartbeat": {"enabled": true}
-}
-`);
-  const d = await runPlan(proj, 'local');
-  const keys: Record<string, any> = {};
-  for (const k of d.new_config_keys) keys[k.path] = k.default;
-  expect(Object.keys(keys)).toContain('quality_gate');
-  expect(keys['quality_gate']).toEqual({ tier: 'budget' });
-  expect(Object.keys(keys)).toContain('heartbeat.waiting_timeout');
-  expect(keys['heartbeat.waiting_timeout']).toBeNull();
-  expect(Object.keys(keys)).not.toContain('model');
-  expect(Object.keys(keys)).not.toContain('heartbeat.enabled');
-}));
-
-// -------------------------------------------------------
 // 4. bin_changed: only differing/absent files
 // -------------------------------------------------------
 
@@ -384,26 +361,6 @@ test('missing _hermit_versions -> from 0.0.0, errors empty', withProj(async (pro
   const d = await runPlan(proj, 'local');
   expect(d.from).toBe('0.0.0');
   expect(d.errors).toEqual([]);
-}));
-
-// -------------------------------------------------------
-// 9. Operator value preserved: present nested key (non-default) omitted
-//    (script-level guard for idempotent Step 9 — never re-lists a set key)
-// -------------------------------------------------------
-
-test('operator value preserved: set quality_gate.tier not re-listed', withProj(async (proj) => {
-  writeConfig(proj, `{
-  "_hermit_versions": {"hermitd": "1.1.6"},
-  "model": "sonnet",
-  "routines": [{"id": "x"}],
-  "quality_gate": {"tier": "balanced"},
-  "heartbeat": {"enabled": true, "waiting_timeout": "30m"}
-}
-`);
-  const d = await runPlan(proj, 'local');
-  const paths = d.new_config_keys.map((k: any) => k.path);
-  expect(paths).not.toContain('quality_gate');
-  expect(paths).not.toContain('heartbeat.waiting_timeout');
 }));
 
 // -------------------------------------------------------

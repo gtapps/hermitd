@@ -48,7 +48,7 @@ import { assertStateDir, pinStateDirOrExit } from './lib/cc-compat';
 import { sha256 } from './lib/hash';
 import { cmpSemver } from './lib/semver';
 import { loadedCoreUnpinned } from './lib/core-pin';
-import { newConfigKeys, isPlainObject } from './lib/evolve-config';
+import { isPlainObject } from './lib/config-read';
 import { seedTemplateManifest, type PristineBaseline } from './lib/pristine-baseline';
 import { appendEvent, current, isTerminal, join, mint, parseActor, pendingFinalize, readReceipt, updateAttempt } from './lib/upgrade-attempt';
 import { finalize, writeSnapshot } from './evolve-finalize';
@@ -509,13 +509,6 @@ function buildPlan({ hermitDir, pluginRoot, pluginListJsonPath }: {
     errors.push({ code: 'changelog_unreadable', message: e.message });
   }
 
-  try {
-    const tmpl = readJSON(path.join(pluginRoot, 'state-templates', 'config.json.template'));
-    plan.new_config_keys = newConfigKeys(tmpl, config);
-  } catch (e: any) {
-    errors.push({ code: 'config_template_unreadable', message: e.message });
-  }
-
   // Read pristine-baseline manifest. Absence = bootstrap run.
   const manifestPath = path.join(hermitDir, 'state', 'template-manifest.json');
   let manifestFiles: Record<string, { sha256: string }> | null = null;
@@ -735,7 +728,7 @@ function reconcileFinalize(dir: string, id: string, pluginRoot: string, plan: Js
   return true;
 }
 
-export { buildPlan, recordPlan, reconcileFinalize, cmpSemver, changelogSlice, newConfigKeys, classifyFiles, classifyDockerEntrypoint };
+export { buildPlan, recordPlan, reconcileFinalize, cmpSemver, changelogSlice, classifyFiles, classifyDockerEntrypoint };
 export type { ClassifiedFile, FileClass };
 
 if (import.meta.main) {

@@ -31,23 +31,9 @@ Read the plan's `changelog_slice`. It already contains only the entries in `(fro
 Use `evolve-steps next` to claim the next prose instruction. Execute only the claimed instruction and write only the listed touches. Use settings-edit for config changes. Record the outcome with `evolve-steps record`. For a choice without a safe default, record it as deferred with the original instruction and options. The coordinator handles script instructions and operator-only notes.
 
 
-### 3. New config keys
+### 3–4. Config defaults
 
-The plan's `new_config_keys` array lists every key in the current `config.json.template` that is missing from the project's config, each as `{path, default}` — a dotted `path` for a nested leaf, or a fully-absent parent carrying its whole default subtree. Operator-set values are never listed, so acting on these never overwrites them.
-
-### 4. Apply new settings
-
-**Delegated mode:** you write nothing here for most keys — Step 9's finalizer applies every still-missing template default itself. There is no prompting (the subagent can't `AskUserQuestion`), and operator-set values are never listed by the plan, so nothing overwrites a choice. If `new_config_keys` is empty, skip this step.
-
-Special-default keys — the **only** keys this step writes, because their value is detected, not templated:
-- `language` (0.0.1): when it appears in `new_config_keys`, **auto-detect** the value from `$LANG` and write it now, so the finalizer sees it as already present and skips it:
-
-  Run `settings-set` (Commands) with arguments `language <detected>`.
-
-  A missing `timezone` needs nothing here: the finalizer fills it with the machine's zone.
-
-  (Both are 0.0.1 keys, set at hatch, so they are almost never missing at evolve time.)
-- All other keys: **do nothing** — the finalizer writes them from `state-templates/config.json.template`, the same source `evolve-plan.ts` derives `new_config_keys[].default` from, and reports what it added as `settings_added`. The operator tunes them via `/hermit-settings` afterward.
+Nothing to write. Tunable defaults live in the plugin and reach the agent without a config write, so `config.json` keeps only what the operator set. A new list entry or written key arrives as an Upgrade Instructions step.
 
 ### 4b. Legacy plan-table check
 

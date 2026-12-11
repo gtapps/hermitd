@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { readConfigRaw, readSettledConfig } from './config-read';
+import { readConfigOrNull, readSettledConfig } from './config-read';
 import { readJson } from './cli';
 import { deriveDuties } from './tasks';
 import { lastRoutineEventWithTimestamp, routineEventHealth } from './routines/history';
@@ -10,7 +10,7 @@ export interface DutyRow { name: string; enabled?: boolean; every?: string; sche
 
 /** Each duty's requested schedule and mode beside its observed liveness; `null` is unknown. */
 export function dutyRows(dir: string): DutyRow[] {
-  const config = readConfigRaw(dir) ?? {};
+  const config = readConfigOrNull(dir) ?? {};
   const configuredRoutines = readSettledConfig(dir).routines;
   const mode = effectiveHeartbeatMode(dir);
   const routines = readJson(path.join(dir, 'state/routine-monitor.runtime.json'));

@@ -11,8 +11,6 @@ import path from 'node:path';
 
 import { finalize, writeSnapshot } from '../scripts/evolve-finalize';
 import { auditConfigChange } from '../scripts/lib/config-audit';
-import { applyMissingDefaults } from '../scripts/lib/evolve-config';
-import { machineTimeZone } from '../scripts/lib/time';
 import { recordLedgerRow } from '../scripts/lib/upgrade-ledger';
 import { readTasks } from '../scripts/lib/tasks';
 import { appendEvent, mint, readReceipt } from '../scripts/lib/upgrade-attempt';
@@ -357,28 +355,6 @@ test('process exit 1 on mismatch (core_version_mismatch)', withProj(async (dir) 
   expect(out.errors.map((e: any) => e.code)).toContain('core_version_mismatch');
 }));
 
-test('a missing timezone takes the machine zone; a stored one is kept', () => {
-  const tmpl = { timezone: null, language: null };
-  const missing: any = {};
-  expect(applyMissingDefaults(missing, tmpl)).toEqual(['timezone', 'language']);
-  expect(missing).toEqual({ timezone: machineTimeZone(), language: null });
-
-  const stored: any = { timezone: null, language: 'en' };
-  expect(applyMissingDefaults(stored, tmpl)).toEqual([]);
-  expect(stored.timezone).toBeNull();
-});
-
-test('the upgrade turns flow capture on beside other browser options and keeps capture off when set', () => {
-  const tmpl = JSON.parse(fs.readFileSync(path.join(import.meta.dir, '../state-templates/config.json.template'), 'utf8'));
-  const withProxy: any = { browser: { options: { proxy: 'http://p:1' } } };
-  expect(applyMissingDefaults(withProxy, tmpl)).toContain('browser.options.capture');
-  expect(withProxy.browser.options).toEqual({ proxy: 'http://p:1', capture: ['flow'] });
-  expect(applyMissingDefaults(withProxy, tmpl)).toEqual([]);
-  const off: any = { browser: { options: { capture: [] } } };
-  expect(applyMissingDefaults(off, tmpl)).not.toContain('browser.options.capture');
-  expect(off.browser.options.capture).toEqual([]);
-});
-
 // -------------------------------------------------------
 // 11. malformed --sibling: goes to siblings_skipped, does not affect ok
 // -------------------------------------------------------
@@ -596,133 +572,6 @@ test('snapshot mode skips a foreign state dir instead of exiting non-zero', with
   } finally {
     try { fs.rmSync(foreign, { recursive: true, force: true }); } catch {}
   }
-}));
-
-// -------------------------------------------------------
-// Template-default merge (issue #760) — the finalizer applies missing keys
-// itself, inside the same atomic write as the version stamp, instead of the
-// runner hand-merging them before calling this script.
-// -------------------------------------------------------
-
-/** A plugin root carrying both plugin.json and a config template. */
-function withTmplRoot(tmpl: unknown, fn: (pr: string) => Promise<void> | void) {
-  return async () => {
-    const pr = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-finalize-tpr-'));
-    fs.mkdirSync(path.join(pr, '.claude-plugin'), { recursive: true });
-    fs.writeFileSync(path.join(pr, '.claude-plugin', 'plugin.json'), '{"version":"1.2.6"}\n');
-    fs.mkdirSync(path.join(pr, 'state-templates'), { recursive: true });
-    fs.writeFileSync(
-      path.join(pr, 'state-templates', 'config.json.template'),
-      JSON.stringify(tmpl, null, 2),
-    );
-    try { await fn(pr); } finally {
-      try { fs.rmSync(pr, { recursive: true, force: true }); } catch {}
-    }
-  };
-}
-
-const TMPL = {
-  language: 'en',
-  heartbeat: { every: '30m', active_hours: '08:00-22:00' },
-  artifacts: { dashboard: true },
-};
-
-test('#760: missing nested leaf and absent parent both land in one write', withTmplRoot(TMPL, async (pr) => {
-  await withProj(async (dir) => {
-    // `heartbeat.every` present (operator value), `heartbeat.active_hours` missing,
-    // `artifacts` absent entirely, `language` missing.
-    writeConfig(dir, '{"heartbeat":{"every":"2h"},"_hermit_versions":{"hermitd":"1.2.5"}}');
-    const result = finalize({ hermitDir: dir, core: '1.2.6', pluginRoot: pr, siblings: [] });
-
-    expect(result.ok).toBe(true);
-    expect(result.settings_added.sort()).toEqual(['artifacts', 'heartbeat.active_hours', 'language']);
-
-    const onDisk = readConfig(dir);
-    expect(onDisk.language).toBe('en');
-    expect(onDisk.heartbeat.active_hours).toBe('08:00-22:00');
-    expect(onDisk.artifacts).toEqual({ dashboard: true });
-    // Operator value survives, and the stamp rode the same write.
-    expect(onDisk.heartbeat.every).toBe('2h');
-    expect(onDisk._hermit_versions['hermitd']).toBe('1.2.6');
-  })();
-}));
-
-test('#760: re-run adds nothing and reports an empty settings_added', withTmplRoot(TMPL, async (pr) => {
-  await withProj(async (dir) => {
-    writeConfig(dir, '{"_hermit_versions":{"hermitd":"1.2.5"}}');
-    finalize({ hermitDir: dir, core: '1.2.6', pluginRoot: pr, siblings: [] });
-    const first = readConfig(dir);
-
-    const again = finalize({ hermitDir: dir, core: '1.2.6', pluginRoot: pr, siblings: [] });
-    expect(again.ok).toBe(true);
-    expect(again.settings_added).toEqual([]);
-    expect(readConfig(dir)).toEqual(first);
-  })();
-}));
-
-test('scheduler_enabled is adopted while an operator enabled: false survives', withTmplRoot({
-  watchdog: { enabled: false, scheduler_enabled: true, stale_factor: 2 },
-}, async (pr) => {
-  await withProj(async (dir) => {
-    writeConfig(dir, JSON.stringify({
-      watchdog: { enabled: false, stale_factor: 2 },
-      _hermit_versions: { 'hermitd': '1.2.5' },
-    }));
-    const result = finalize({ hermitDir: dir, core: '1.2.6', pluginRoot: pr, siblings: [] });
-    expect(result.ok).toBe(true);
-    expect(result.settings_added).toContain('watchdog.scheduler_enabled');
-    const onDisk = readConfig(dir);
-    expect(onDisk.watchdog.scheduler_enabled).toBe(true);
-    expect(onDisk.watchdog.enabled).toBe(false);
-  })();
-}));
-
-test('#760: a value written earlier in the run is never overwritten', withTmplRoot(TMPL, async (pr) => {
-  await withProj(async (dir) => {
-    // What the runner's language auto-detect (or a migration) leaves behind.
-    writeConfig(dir, '{"language":"pt","_hermit_versions":{"hermitd":"1.2.5"}}');
-    const result = finalize({ hermitDir: dir, core: '1.2.6', pluginRoot: pr, siblings: [] });
-
-    expect(result.settings_added).not.toContain('language');
-    expect(readConfig(dir).language).toBe('pt');
-  })();
-}));
-
-test('#760: a rejected run merges nothing — config stays byte-identical', withTmplRoot(TMPL, async (pr) => {
-  await withProj(async (dir) => {
-    // Regression guard rejects before any mutation; the merge must not have run.
-    writeConfig(dir, '{"_hermit_versions":{"hermitd":"9.9.9"}}');
-    const before = fs.readFileSync(path.join(dir, 'config.json'), 'utf8');
-
-    const result = finalize({ hermitDir: dir, core: '1.2.6', pluginRoot: pr, siblings: [] });
-
-    expect(result.ok).toBe(false);
-    expect(result.errors[0].code).toBe('core_version_regression');
-    expect(result.settings_added).toEqual([]);
-    expect(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')).toBe(before);
-  })();
-}));
-
-test('#760: no template under the plugin root is not an error', withProj(async (dir) => {
-  // PR has plugin.json but no state-templates/ — the version bump still lands.
-  writeConfig(dir, '{"_hermit_versions":{"hermitd":"1.2.5"}}');
-  const result = finalize({ hermitDir: dir, core: '1.2.6', pluginRoot: PR, siblings: [] });
-
-  expect(result.ok).toBe(true);
-  expect(result.settings_added).toEqual([]);
-  expect(readConfig(dir)._hermit_versions['hermitd']).toBe('1.2.6');
-}));
-
-test('#760: merged defaults are attributed in the audit ledger', withTmplRoot(TMPL, async (pr) => {
-  await withProj(async (dir) => {
-    writeConfig(dir, '{"_hermit_versions":{"hermitd":"1.2.5"}}');
-    writeSnapshot(dir, '1.2.6');
-
-    const result = finalize({ hermitDir: dir, core: '1.2.6', pluginRoot: pr, siblings: [] });
-
-    expect(result.audit_scope).toBe('whole_run');
-    expect(rowFor(dir, 'language').new).toBe('en');
-  })();
 }));
 
 test('secrets stay redacted through a whole_run diff', withProj(async (dir) => {

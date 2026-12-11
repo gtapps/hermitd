@@ -7,7 +7,7 @@
 import { describe, test, expect, afterAll } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { settleConfig, readSettledConfig, configExists, SETTLED_KEYS, TABLE, type Spec } from '../scripts/lib/config-read';
+import { settleConfig, readSettledConfig, configExists, SETTLED_KEYS, TABLE, WRITTEN_PATHS, isWrittenPath, specAt, dropDefaults, type Spec } from '../scripts/lib/config-read';
 import { validate } from '../scripts/validate-config';
 import { freshDirFactory } from './helpers/workdir';
 
@@ -186,8 +186,13 @@ describe('read-path gate', () => {
 });
 
 describe('template parity', () => {
-  test('defaults table keys === template top-level keys', () => {
-    expect([...SETTLED_KEYS].sort()).toEqual(Object.keys(template).sort());
+  test('the template holds only written paths, each a table path', () => {
+    const paths = (obj: any, prefix = ''): string[] => Object.entries(obj).flatMap(([k, v]) => {
+      const dotted = prefix + k;
+      return isWrittenPath(dotted) || v === null || typeof v !== 'object' || Array.isArray(v) ? [dotted] : paths(v, dotted + '.');
+    });
+    for (const dotted of paths(template)) expect(isWrittenPath(dotted)).toBe(true);
+    for (const written of WRITTEN_PATHS) expect(specAt(written)).toBeDefined();
   });
 
   // Containers settle to empty (template values are hatch-time seeds, not
@@ -210,6 +215,69 @@ describe('template parity', () => {
       }
     };
     compare(template, defaults, '');
+  });
+});
+
+// The last dense template, frozen: what every agent hatched before sparse tunables holds.
+const dense = JSON.parse(fs.readFileSync(path.join(import.meta.dir, 'fixtures', 'config-dense-template.json'), 'utf8'));
+// A customized dense config, frozen JSON rather than built from TABLE.
+const customized = {
+  ...structuredClone(dense),
+  agent_name: 'Ada', language: 'pt', timezone: 'Europe/Lisbon', tmux_session_name: 'hermit-x',
+  model: 'opus', budget: { daily_usd: 5, weekly_usd: null, monthly_usd: null, action: 'alert', custom_key: 1 },
+  heartbeat: { enabled: true, every: '1h', active_hours: { start: '08:00', end: '23:00' }, stale_threshold: '2h', waiting_timeout: null, clean_recheck_cooldown: null, model: 'haiku', effort: 'high' },
+  watchdog: 'malformed',
+  browser: { ...dense.browser, admins: [{ login: 'a@example.com' }], port: 6080 },
+  plugin_extension: { anything: true },
+  env: {},
+  routines: [{ id: 'x', schedule: '0 1 * * *', skill: 'x', enabled: false }],
+};
+
+describe('drop-defaults strip', () => {
+  const written = (config: any) => Object.fromEntries(WRITTEN_PATHS.map(p => [p, p.split('.').reduce((o, k) => o?.[k], config)]));
+
+  for (const [name, fixture] of [['dense template', dense], ['customized config', customized]] as const) {
+    test(`${name}: effective config and written paths are unchanged, rerun is a no-op`, () => {
+      const stripped = structuredClone(fixture);
+      dropDefaults(stripped);
+      const without = (c: any) => { const out = structuredClone(c); for (const b of ['telemetry_export', 'backup']) delete out[b]?._note; return out; };
+      expect(settleConfig(stripped)).toEqual(settleConfig(without(fixture)));
+      expect(written(stripped)).toEqual(written(fixture));
+      const again = structuredClone(stripped);
+      expect(dropDefaults(again)).toEqual([]);
+      expect(again).toEqual(stripped);
+    });
+  }
+
+  test('the dense template strips to the written skeleton', () => {
+    const stripped = structuredClone(dense);
+    dropDefaults(stripped);
+    // toEqual ignores key order: the strip lands exactly on the new template.
+    expect(stripped).toEqual(template);
+  });
+
+  test('custom, malformed, unknown and null-disable values stay', () => {
+    const stripped = structuredClone(customized);
+    dropDefaults(stripped);
+    expect(stripped.model).toBe('opus');
+    expect(stripped.budget).toEqual({ daily_usd: 5, custom_key: 1 });
+    expect(stripped.heartbeat).toEqual({ every: '1h', clean_recheck_cooldown: null });
+    expect(stripped.watchdog).toBe('malformed');
+    expect(stripped.browser).toEqual({ enabled: true, default: 'agent-browser', admins: [{ login: 'a@example.com' }], port: 6080, options: { capture: ['flow'] } });
+    expect(stripped.plugin_extension).toEqual({ anything: true });
+    expect(stripped.env).toEqual({});
+  });
+
+  test('a stripped config follows a changed default; a custom value does not', () => {
+    const stripped = structuredClone(customized);
+    dropDefaults(stripped);
+    const spec = (TABLE.knowledge as any).sub.raw_retention_days;
+    const original = spec.def;
+    spec.def = 30;
+    try {
+      expect(settleConfig(stripped).knowledge.raw_retention_days).toBe(30);
+      expect(settleConfig(stripped).heartbeat.every).toBe('1h');
+    } finally { spec.def = original; }
   });
 });
 

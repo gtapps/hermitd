@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { currentWork, readTasks } from './tasks';
 import { readExecution } from './turn-state';
 import { findResident, residentInOtherPidNamespace } from './session-registry';
-import { readConfigRaw } from './config-read';
+import { readConfigOrNull } from './config-read';
 import { isDockerProject } from './host-registry';
 import { deploymentState } from './approval';
 import { isContainer } from './container';
@@ -42,7 +42,7 @@ export function readRuntime(project: string): { runtime_mode?: string; tmux_sess
 }
 export function projectStatus(project: string, docker = isDockerProject(project)) {
   const dir = path.join(project, '.hermit');
-  const config = readConfigRaw(dir);
+  const config = readConfigOrNull(dir);
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error(`Unreadable or invalid config in ${dir}`);
   const runtime = docker ? {} : readRuntime(project);
   const execution = readExecution(dir, docker ? {} : { registryFallback: true });

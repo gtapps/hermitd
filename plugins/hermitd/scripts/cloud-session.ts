@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { emitJson, exitError, readStdin } from './lib/cli';
 import { pinStateDirOrExit } from './lib/cc-compat';
-import { readConfigRaw } from './lib/config-read';
+import { readConfigOrNull } from './lib/config-read';
 import { acquireLockWithWait, releaseLock } from './lib/lockfile';
 import { writeFileAtomic } from './lib/md-write';
 import { HELPER_OWNER, readTasks, TASK_ID } from './lib/tasks';
@@ -53,7 +53,7 @@ async function withBindingLock<T>(dir: string, operation: () => T | Promise<T>):
 }
 
 export async function start(dir: string, options: StartOptions, timeoutMs = LAUNCH_TIMEOUT_MS) {
-  const config = readConfigRaw(dir);
+  const config = readConfigOrNull(dir);
   if (config?.remote !== true) return { status: 'refused', reason: 'remote_off' };
   const environments = config.remote_environments ?? {};
   const id = Object.hasOwn(environments, options.environment) ? environments[options.environment] : undefined;
