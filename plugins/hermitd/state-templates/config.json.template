@@ -102,7 +102,7 @@
     "archive_retention_days": null,
     "channel_log_enabled": true,
     "channel_log_retention_days": 90,
-    "dream_max_budget_usd": 5
+    "dream_max_budget_usd": 10
   },
   "watchdog": {
     "enabled": false,

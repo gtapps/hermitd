@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- `knowledge.dream_max_budget_usd` defaults to $10 (API-equivalent), up from $5 (upgrade step 1)
+
+### Upgrade Instructions
+
+1. [script] A `knowledge.dream_max_budget_usd` of `5`, the shipped default, becomes `10`; any other value stays. Pass the receipt's note, if any, to the operator.
+   run: settings-edit .hermit/config.json migrate dream-budget-default
+   verify: settings-edit .hermit/config.json migrate dream-budget-default
+
 ## [1.4.56] - 2026-12-10
 
 ### Added
