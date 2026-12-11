@@ -44,13 +44,15 @@ describe('stale-plugin-path doctor check', () => {
 
   test('scans routine skill, precheck and monitor command', () => {
     const pin = `/root/.claude/plugins/cache/mp/${CORE}/2.0.0/scripts/browser.ts`;
-    const { p } = project({
-      routines: [{ id: 'orders', skill: `/orders ${pin}`, precheck: `bun ${pin} status` }],
+    const { dir, p } = project({
+      routines: [{ id: 'orders', skill: `/orders ${pin}`, precheck: '.hermit/gates/orders.sh' }],
       monitors: [{ id: 'shop', command: `bun ${pin} events` }],
     });
+    write(dir, '.hermit/gates/orders.sh', `#!/bin/sh\nbun ${pin} status\n`);
+    fs.chmodSync(path.join(dir, '.hermit/gates/orders.sh'), 0o755);
     const { detail } = checkStalePluginPath(p);
     expect(detail).toContain('routine orders skill pins');
-    expect(detail).toContain('routine orders precheck pins');
+    expect(detail).toContain('routine orders precheck .hermit/gates/orders.sh pins');
     expect(detail).toContain('monitor shop command pins');
     expect(detail).toContain('.hermit/bin/hermitd-run browser');
   });
@@ -84,7 +86,7 @@ describe('phone sign-in host drift', () => {
     expect(browserHostDrift(browser, fake('old.tail.test', routes('old.tail.test')))).toBeNull();
     expect(browserHostDrift(browser, fake('new.tail.test', routes('new.tail.test')))).toBe('phone sign-in links point at old.tail.test, but this host is new.tail.test');
     expect(browserHostDrift(browser, fake('old.tail.test', {}))).toBe('Tailscale Serve has no route for viewer port 6087 on this host');
-    expect(browserHostDrift(browser, () => ({ exitCode: 1, stdout: new Uint8Array() }))).toBe('Tailscale status could not be read on this host');
+    expect(browserHostDrift(browser, () => ({ exitCode: 1, stdout: new Uint8Array() }))).toBeNull();
   }));
 
   test('missing CLI warns', () => {

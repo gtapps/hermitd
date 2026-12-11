@@ -56,6 +56,7 @@ import { browserHostDrift } from './browser-host';
 import { heartbeatHealth } from './lib/heartbeat/monitor-cmd';
 import { effectiveHeartbeatMode } from './lib/heartbeat/control';
 import { readBootId } from './lib/routines/registry';
+import { resolveGate } from './lib/routines/gate';
 import { probeDeclaredCredentials, strayTokenNote, chromeAuthNote } from './lib/credential-probe';
 import { CONTAINER_SOCKET, isEnabled as connectorEnabled, socketPath as connectorSocketPath, socketStatus, storeDir as connectorStore } from './lib/connector';
 
@@ -1633,22 +1634,25 @@ function checkStalePluginPath(p: DoctorPaths = PATHS) {
         hits.add(`${where} ${fix}`);
       }
     };
+    const scanFile = (where: string, file: string) => {
+      try { if (fs.statSync(file).size <= PINNED_MAX_BYTES) scan(where, fs.readFileSync(file, 'utf8')); } catch { /* unreadable */ }
+    };
     const walk = (dir: string) => {
       let entries: fs.Dirent[];
       try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
       for (const entry of entries) {
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) { if (!entry.name.startsWith('.') && entry.name !== 'node_modules') walk(full); }
-        else if (entry.isFile()) {
-          try { if (fs.statSync(full).size <= PINNED_MAX_BYTES) scan(path.relative(project, full), fs.readFileSync(full, 'utf8')); } catch { /* unreadable */ }
-        }
+        else if (entry.isFile()) scanFile(path.relative(project, full), full);
       }
     };
     for (const dir of PINNED_SCAN_DIRS) walk(path.join(project, dir));
     const config = readConfigRaw(p.hermitDir) ?? {};
     for (const r of Array.isArray(config.routines) ? config.routines : []) {
       scan(`routine ${r?.id} skill`, r?.skill);
-      scan(`routine ${r?.id} precheck`, r?.precheck);
+      // A precheck is a project-relative script path, so the pin sits in the script.
+      const gate = resolveGate(r?.precheck, project);
+      if (gate.kind === 'script') scanFile(`routine ${r?.id} precheck ${String(r.precheck).trim()}`, gate.abs);
     }
     for (const m of Array.isArray(config.monitors) ? config.monitors : []) scan(`monitor ${m?.id} command`, m?.command);
     if (!hits.size) return { id, status: 'ok', detail: 'no saved file pins a versioned plugin path' };

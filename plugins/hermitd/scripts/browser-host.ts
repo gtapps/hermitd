@@ -65,11 +65,12 @@ export function browserHostDrift(browser: { admins?: string[]; host?: string | n
   };
   let host: string | undefined;
   let routes: any;
+  // An unreadable status (Tailscale down, or a sandboxed Bash call) proves nothing about drift.
   try {
     host = serveHost(read(['status', '--json']));
     if (!host) throw new Error('no DNS name');
     routes = read(['serve', 'status', '--json']);
-  } catch { return 'Tailscale status could not be read on this host'; }
+  } catch { return null; }
   if (host !== browser.host) return `phone sign-in links point at ${browser.host}, but this host is ${host}`;
   return serveRouteConfigured(routes, host, browser.port) ? null : `Tailscale Serve has no route for viewer port ${browser.port} on this host`;
 }

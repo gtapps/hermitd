@@ -9,6 +9,7 @@ import { resolvePlugin, isResolveError } from './lib/domain-hatch/resolve';
 import { isDockerProject, marketplace, readRegistry, registerProject, prune } from './lib/host-registry';
 import { dockerTransport, tmuxTransport, readRuntime, projectStatus, renderStatus, inspect } from './lib/hermit-status';
 import { hostDriftRow, verdictLine } from './doctor-check';
+import { browserEnabled } from './lib/browser-runtime';
 import { printJson } from './lib/cli';
 import { inside } from './lib/credproxy';
 import { resolveProjection } from './lib/cc-compat';
@@ -245,7 +246,8 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
   const dockerArgs = (argv: string[]) => [path.join(host.installPath, 'scripts/hermitd-docker.sh'), 'doctor', ...argv];
   // The container cannot see the host's Tailscale, so the host checks phone sign-in, once:
   // a repair does not change it.
-  const hostDrift = useDocker ? hostDriftRow({ hermitDir: path.join(project, '.hermit') }, undefined, 'browser-host') : null;
+  const hermitDir = path.join(project, '.hermit');
+  const hostDrift = useDocker && browserEnabled(hermitDir) ? hostDriftRow({ hermitDir }, undefined, 'browser-host') : null;
   const checks = (): DoctorCheck[] => {
     const report = useDocker ? capture('bash', dockerArgs([]))
       : capture(process.execPath, [path.join(host.installPath, 'scripts/doctor-check.ts'), path.join(project, '.hermit')]);
