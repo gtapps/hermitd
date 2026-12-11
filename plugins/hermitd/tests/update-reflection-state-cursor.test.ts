@@ -2,7 +2,7 @@
 // it writes ONLY scheduled_checks.<id>.last_run (HERMIT_NOW-aware date) and
 // preserves everything else, including legacy sibling per-check fields.
 //
-// Usage: bun test tests/update-reflection-state-cursor.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/update-reflection-state-cursor.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

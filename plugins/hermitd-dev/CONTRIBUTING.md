@@ -35,7 +35,7 @@ Then run `/hermitd-dev:hatch` to activate. Edits to skills, hooks, and scripts t
 ## Testing
 
 ```bash
-bash tests/run-all.sh
+bun run test hermitd-dev   # from the repo root
 ```
 
 The test suite covers all hooks and helpers; add tests for any new hook or lib logic.
@@ -57,7 +57,7 @@ docs/                — user-facing documentation
 
 1. Create a feature branch
 2. Make changes
-3. Run `bash tests/run-all.sh` locally
+3. Run `bun run test hermitd-dev` from the repo root
 4. Keep commits focused — one concern per PR
 5. Update docs if your change affects user-facing behavior
 

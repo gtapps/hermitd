@@ -4,7 +4,7 @@
 // repo convention; normalizeChannelSource has its own coverage in
 // tests/channel-auth.test.ts.
 //
-// Usage: bun test tests/channel-envelope.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/channel-envelope.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import { parseChannelEnvelope } from '../scripts/lib/channel-envelope';

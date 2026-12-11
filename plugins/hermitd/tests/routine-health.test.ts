@@ -2,7 +2,7 @@
 // live as prose in skills/reflect/reference.md and could only be "tested" by
 // running the skill and hoping the model counted right.
 //
-// Usage: bun test tests/routine-health.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/routine-health.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

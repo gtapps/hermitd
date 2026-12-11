@@ -56,7 +56,6 @@ export interface ChannelGateInputs {
   config: Json;
 }
 
-const AGENT_DIR = hermitDir();
 // Hermit-issued slash prompts arrive at this hook as bare text, byte-identical to
 // operator typing: a command the core mod runs with `$.command.run` reaches
 // UserPromptSubmit as exactly `/<command> <args>` with no origin field. So the
@@ -70,18 +69,17 @@ const INJECTED_EXACT = new Set([
   '/hermitd:heartbeat stop',
 ]);
 
-// lib/harness-mod.ts INFLIGHT_DIR: read here directly so this per-prompt hook does not
-// load the queue library and everything it imports.
-const INFLIGHT_PATH = path.join(AGENT_DIR, 'state', 'harness-inflight');
-
 /** True when the prompt is a command of the core mod's in-flight request. */
-function isInflightCommand(prompt: string): boolean {
+function isInflightCommand(prompt: string, dir: string): boolean {
+  // lib/harness-mod.ts INFLIGHT_DIR: read here directly so this per-prompt hook does not
+  // load the queue library and everything it imports.
+  const inflight = path.join(dir, 'state', 'harness-inflight');
   let names: string[];
-  try { names = fs.readdirSync(INFLIGHT_PATH); } catch { return false; }
+  try { names = fs.readdirSync(inflight); } catch { return false; }
   for (const name of names) {
     if (!name.endsWith('.json')) continue;
     try {
-      const entry = JSON.parse(fs.readFileSync(path.join(INFLIGHT_PATH, name), 'utf-8'));
+      const entry = JSON.parse(fs.readFileSync(path.join(inflight, name), 'utf-8'));
       for (const command of Array.isArray(entry?.commands) ? entry.commands : []) {
         if (typeof command?.command === 'string' && prompt === renderCommand(command)) return true;
       }
@@ -90,7 +88,7 @@ function isInflightCommand(prompt: string): boolean {
   return false;
 }
 
-function isRoutinePrompt(prompt: string, channel?: ChannelGateInputs): boolean {
+function isRoutinePrompt(prompt: string, channel: ChannelGateInputs | undefined, dir: string): boolean {
   if (prompt.startsWith('[hermit-routine:')) return true;
   const t = prompt.trim();
   // A channel turn is operator activity exactly when its sender clears the same
@@ -99,18 +97,18 @@ function isRoutinePrompt(prompt: string, channel?: ChannelGateInputs): boolean {
   // An unparseable `<channel` prefix keeps the old blanket skip — it carries no
   // identity to check, so it cannot be attributed to the operator.
   if (t.startsWith('<channel')) {
-    const config = channel ? channel.config : readConfigRaw(AGENT_DIR);
+    const config = channel ? channel.config : readConfigRaw(dir);
     const envelope = channel ? channel.envelope : parseChannelEnvelope(t, config);
     if (!envelope) return true;
     // Presence of `channel`, not truthiness of its config: an unreadable config
     // is a legitimate null the caller already resolved (fail-open → accept-all),
     // and re-reading it here would just repeat that read.
-    if (isPassiveChatSync(AGENT_DIR, config, envelope.sourceKey, envelope.chatId)
-      && !isSelfMentionedSync(AGENT_DIR, config, envelope.sourceKey, envelope.chatId, envelope.body, envelope)) return true;
+    if (isPassiveChatSync(dir, config, envelope.sourceKey, envelope.chatId)
+      && !isSelfMentionedSync(dir, config, envelope.sourceKey, envelope.chatId, envelope.body, envelope)) return true;
     return !isAllowedSender(config, envelope.source, envelope.userId);
   }
   if (INJECTED_EXACT.has(t)) return true;
-  if (t.startsWith('/') && isInflightCommand(t)) return true;
+  if (t.startsWith('/') && isInflightCommand(t, dir)) return true;
   // Harness task notifications — Monitor events AND subagent/background-task
   // completions. Live-probed 2026-08-19 (CC 2.1.235): the harness wraps the
   // emitter's stdout in an envelope before it reaches this hook —
@@ -145,12 +143,13 @@ function isRoutinePrompt(prompt: string, channel?: ChannelGateInputs): boolean {
 
 // The UserPromptSubmit half, callable in-process by user-prompt-pipeline.ts.
 // `channel` feeds the channel allowlist gate only — see ChannelGateInputs.
-export function run(prompt: string, channel?: ChannelGateInputs, opts: { openTurn?: boolean; sessionId?: string | null } = {}): boolean {
-  if (isRoutinePrompt(prompt, channel)) return false;
+export function run(prompt: string, channel?: ChannelGateInputs, opts: { openTurn?: boolean; sessionId?: string | null; dir?: string } = {}): boolean {
+  const dir = opts.dir ?? hermitDir();
+  if (isRoutinePrompt(prompt, channel, dir)) return false;
 
-  if (isGuest(path.join(AGENT_DIR, 'state'), opts.sessionId)) return false;
-  recordOperatorActivity(AGENT_DIR);
-  if (opts.openTurn !== false) openOperatorTurn(AGENT_DIR);
+  if (isGuest(path.join(dir, 'state'), opts.sessionId)) return false;
+  recordOperatorActivity(dir);
+  if (opts.openTurn !== false) openOperatorTurn(dir);
   return true;
 }
 
@@ -164,7 +163,8 @@ function main(raw: string): void {
   } catch { /* not JSON or empty — SessionStart path */ }
 
   if (prompt === null) {
-    if (!isGuest(path.join(AGENT_DIR, 'state'), id)) seedOperatorActivity(AGENT_DIR);
+    const dir = hermitDir();
+    if (!isGuest(path.join(dir, 'state'), id)) seedOperatorActivity(dir);
     return;
   }
 
@@ -177,8 +177,9 @@ function main(raw: string): void {
 // does, for run()) must not consume stdin or act on the caller's argv.
 if (import.meta.main) {
   if (process.argv.includes('--force')) {
-    recordOperatorActivity(AGENT_DIR);
-    openOperatorTurn(AGENT_DIR);
+    const dir = hermitDir();
+    recordOperatorActivity(dir);
+    openOperatorTurn(dir);
     emit('OK');
   }
 

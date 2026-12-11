@@ -5,6 +5,7 @@ on:
     paths:
       - 'plugins/**'
       - '.github/workflows/test-docs-lint.yml'
+      - 'scripts/test-all.sh'
       - 'package.json'
       - 'bun.lock'
       - 'tsconfig.json'
@@ -12,6 +13,7 @@ on:
     paths:
       - 'plugins/**'
       - '.github/workflows/test-docs-lint.yml'
+      - 'scripts/test-all.sh'
       - 'package.json'
       - 'bun.lock'
       - 'tsconfig.json'
@@ -25,5 +27,4 @@ jobs:
         with:
           bun-version: '1.4.5'
       - run: bun install --frozen-lockfile
-      - run: bun test tests/env-example-refs.test.ts
-        working-directory: plugins/hermitd
+      - run: bun run test hermitd -- tests/env-example-refs.test.ts

@@ -21,21 +21,13 @@ Examples:
 
 ### 0. Resolve target slugs
 
-- If no slug arg was passed, run `bash scripts/test-all.sh` from the repo root (launches every plugin's suite in parallel; wall time is bounded by the slowest suite instead of their sum) and report its summary table directly — skip Steps 0-1 below entirely.
-- If a slug arg was passed, validate `plugins/<slug>/.claude-plugin/plugin.json` exists. If not, abort with: `Plugin 'plugins/<slug>/' not found. Available: <comma-separated slugs>.` Then continue to Step 1 for that single plugin.
+- With a slug arg, validate `plugins/<slug>/.claude-plugin/plugin.json` exists. If not, abort with: `Plugin 'plugins/<slug>/' not found. Available: <comma-separated slugs>.`
 
-### 1. Run the suite (single-plugin arg only)
+### 1. Run the suite
 
-Plugins ship one of two test conventions. Detect and dispatch:
+From the repo root, run `bun run test` (every suite, one at a time, then root) or `bun run test <slug>`. The runner owns each suite's working directory, flags and timeout. Both are unfiltered runs that can wait for a host test slot and outlast the Bash tool's foreground timeout, so start them with `run_in_background` from the main session, not from a subagent, and wait for the completion notice.
 
-- **Bash entrypoint** — if `plugins/<slug>/tests/run-all.sh` exists (dev/fitness/scribe/forge convention):
-  ```bash
-  bash plugins/<slug>/tests/run-all.sh 2>&1
-  ```
-- **Bun entrypoint** — else if any `plugins/<slug>/tests/*.test.ts` exists (core/HA/feed convention): `cd plugins/<slug> && bun test 2>&1`.
-- **Neither marker** — mark `no tests configured` and continue.
-
-Capture full output. Extract pass/fail counts from the suite's summary line.
+Capture the output. A single suite prints its own summary line; a full run prints one PASS/FAIL row per suite and the last 20 log lines of each failure.
 
 ### 2. Report
 

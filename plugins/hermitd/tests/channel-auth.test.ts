@@ -4,7 +4,7 @@
 // channel-status-responder.ts. Pure exported helpers, tested in-process (not
 // via runScript) per the repo convention (see tests/pause-lib.test.ts).
 //
-// Usage: bun test tests/channel-auth.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/channel-auth.test.ts   (from the repo root)
 
 import { describe, test, expect, afterAll } from 'bun:test';
 import fs from 'node:fs';

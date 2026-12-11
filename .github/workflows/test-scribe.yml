@@ -6,6 +6,7 @@ on:
     paths:
       - 'plugins/hermitd-scribe/**'
       - '.github/workflows/test-scribe.yml'
+      - 'scripts/test-all.sh'
       - 'package.json'
       - 'bun.lock'
       - 'tsconfig.json'
@@ -13,6 +14,7 @@ on:
     paths:
       - 'plugins/hermitd-scribe/**'
       - '.github/workflows/test-scribe.yml'
+      - 'scripts/test-all.sh'
       - 'package.json'
       - 'bun.lock'
       - 'tsconfig.json'
@@ -39,4 +41,5 @@ jobs:
         with:
           bun-version: '1.4.5'
       - name: Run test suite
-        run: bash tests/run-all.sh
+        run: bun run test hermitd-scribe
+        working-directory: ${{ github.workspace }}

@@ -1,7 +1,7 @@
 // `hermitd connector` host command: the host-only store, its refusals, and the
 // admin handshake with the trusted server.
 //
-// Usage: bun test tests/connector.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/connector.test.ts   (from the repo root)
 
 import { describe, test, expect, afterAll } from 'bun:test';
 import fs from 'node:fs';
@@ -26,7 +26,9 @@ function fixture(docker?: object, probe: (port: number) => boolean = () => true)
   fs.writeFileSync(path.join(project, '.hermit/config.json'), JSON.stringify(docker ? { docker } : {}));
   if (docker) fs.writeFileSync(path.join(project, 'docker-compose.hermit.yml'), 'services: {}\n');
   const cmd = (...argv: string[]) => run([argv[0], project, ...argv.slice(1)], () => false, config, probe);
-  return { root, project, config, cmd, store: storeDir(project, config) };
+  // Sits out the admin wait with no server running, without the production 5s.
+  const cmdNoServer = (...argv: string[]) => run([argv[0], project, ...argv.slice(1)], () => false, config, probe, 300);
+  return { root, project, config, cmd, cmdNoServer, store: storeDir(project, config) };
 }
 
 const mode = (p: string) => (fs.statSync(p).mode & 0o777).toString(8);
@@ -186,8 +188,8 @@ describe('disable, render, status and the admin handshake', () => {
     const f = fixture();
     await f.cmd(...ENABLE);
     expect(await f.cmd('status')).toMatchObject({ enabled: true, server: 'not_running' });
-    expect(await f.cmd('pair', 'abcd2345')).toEqual({ status: 'pending', reason: 'server_not_running' });
-  }, 10000);
+    expect(await f.cmdNoServer('pair', 'abcd2345')).toEqual({ status: 'pending', reason: 'server_not_running' });
+  });
 
   test('disable then enable keeps grants; list, status and revoke go through the server', async () => {
     const f = fixture();
@@ -211,7 +213,7 @@ describe('disable, render, status and the admin handshake', () => {
       expect(await f.cmd('revoke', paired.id)).toEqual({ status: 'revoked', id: paired.id });
       expect(await f.cmd('revoke', paired.id)).toEqual({ status: 'refused', reason: 'unknown_grant' });
     } finally { gw.stop(); }
-  }, 20000);
+  });
 });
 
 describe('host start and stop', () => {

@@ -5,7 +5,7 @@
 // added in v1.0.40 (PROP-028, GH #82). No Docker daemon required — pure
 // file inspection.
 //
-// Usage: bun test tests/docker-baseline-content.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/docker-baseline-content.test.ts   (from the repo root)
 
 import { describe, test, expect, afterAll } from 'bun:test';
 import { spawnSync } from 'node:child_process';

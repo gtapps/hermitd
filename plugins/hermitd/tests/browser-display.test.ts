@@ -106,7 +106,7 @@ test.if(process.platform === 'linux')('a running display starts the viewer once 
     expect(fs.existsSync(path.join(socket, 'vnc.sock'))).toBe(false);
     expect(fs.existsSync(`${record}.lock`)).toBe(false);
   } finally { child.kill('SIGKILL'); fs.rmSync(socket, { recursive: true, force: true }); }
-}, 30_000);
+});
 
 test('tmux display startup is idempotent with an injected tmux runner', () => {
   const dir = freshDir(); let calls = 0;

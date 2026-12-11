@@ -68,7 +68,14 @@ import { run as channelStatusResponder } from './lib/prompt-stages/channel-statu
 // stage can act on, and reading it unbounded is the only way this hook can hang.
 const MAX_STDIN_BYTES = 1024 * 1024;
 
-export async function runPromptPipeline(raw: string, harnessMode = false): Promise<HarnessDecision> {
+/**
+ * `dir` replaces the resolved `.hermit/` and `write` replaces stdout, so a test
+ * can run the pipeline in-process.
+ */
+export async function runPromptPipeline(raw: string, harnessMode = false,
+  opts: { dir?: string; write?: (text: string) => void } = {}): Promise<HarnessDecision> {
+  const write = opts.write ?? ((text: string) => { process.stdout.write(text); });
+  const stateDir = (): string => opts.dir ?? hermitDir();
   let harnessDecision: HarnessDecision = { decision: 'pass' };
   const out: string[] = [];
   let blockReason: string | null = null;
@@ -117,7 +124,7 @@ export async function runPromptPipeline(raw: string, harnessMode = false): Promi
     }
     if (prompt === null) return; // parsed, but no prompt for the stages to act on
 
-    const dir = hermitDir();
+    const dir = stateDir();
 
     let configCache: any;
     let configRead = false;
@@ -188,7 +195,7 @@ export async function runPromptPipeline(raw: string, harnessMode = false): Promi
     // is not operator activity.
     await stage('channel-reply-reminder', channelReplyReminder, ctx);
     await stage('record-operator-action',
-      () => { operatorActivityKept = recordOperatorAction(prompt, { envelope: ctx.envelope, config: ctx.config() }, { openTurn: false, sessionId }); }, ctx);
+      () => { operatorActivityKept = recordOperatorAction(prompt, { envelope: ctx.envelope, config: ctx.config() }, { openTurn: false, sessionId, dir }); }, ctx);
 
     // A guest's own prompts still receive context, but cannot control the resident.
     // Its channel messages never get this far: the resident gate above blocks them.
@@ -240,21 +247,21 @@ export async function runPromptPipeline(raw: string, harnessMode = false): Promi
     // would drop the block and deliver the prompt anyway. The accumulated context
     // is moot on a blocked prompt — the model never sees that turn.
     if (blockReason) {
-      console.log(JSON.stringify({ decision: 'block', reason: blockReason }));
+      write(JSON.stringify({ decision: 'block', reason: blockReason }) + '\n');
       return;
     }
-    for (const chunk of out) process.stdout.write(chunk.endsWith('\n') ? chunk : `${chunk}\n`);
+    for (const chunk of out) write(chunk.endsWith('\n') ? chunk : `${chunk}\n`);
 
     // Last, and only here: the disposition is now settled as "the model will take
     // this turn". Written after stdout so a throw on this write can never swallow
     // the decision or the injected context — emit()'s caller catches and exits 0.
-    if (operatorActivityKept) openOperatorTurn(hermitDir());
+    if (operatorActivityKept) openOperatorTurn(stateDir());
     if (residentAdmitted && admittedConversation) {
       try {
-        markUnfinished(hermitDir(), admittedConversation, admittedSince);
+        markUnfinished(stateDir(), admittedConversation, admittedSince);
       } catch { /* Recovery admission never changes prompt output. */ }
     }
-    if (residentAdmitted) turnStarted(hermitDir(), admittedSession, admittedSource);
+    if (residentAdmitted) turnStarted(stateDir(), admittedSession, admittedSource);
   }
 
   await main(raw);

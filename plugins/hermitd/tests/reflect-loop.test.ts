@@ -5,7 +5,7 @@
 // scripts (weekly-review.ts, prune-observations.ts — both CLI entry points with
 // top-level execution, so they run as subprocesses).
 //
-// Usage: bun test tests/reflect-loop.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/reflect-loop.test.ts   (from the repo root)
 
 import { describe, test, expect, beforeAll, afterAll } from 'bun:test';
 import fs from 'node:fs';

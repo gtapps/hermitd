@@ -6,7 +6,7 @@
 //
 // Scripts are exercised as subprocesses (via runScript) — the boundary hooks/routines see.
 //
-// Usage: bun test tests/alert-state-durability.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/alert-state-durability.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

@@ -9,7 +9,7 @@
 // the skill text. It does not run this script, so this file is the only
 // behavioral coverage for it.
 //
-// Usage: bun test tests/channel-reply-reminder.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/channel-reply-reminder.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

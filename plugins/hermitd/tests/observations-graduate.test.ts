@@ -4,7 +4,7 @@
 // row newer than the graduation cursor, and origin inherited from any single
 // external-content row.
 //
-// Usage: bun test tests/observations-graduate.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/observations-graduate.test.ts   (from the repo root)
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';

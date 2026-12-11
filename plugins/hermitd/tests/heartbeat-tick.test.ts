@@ -4,7 +4,7 @@
 // Verdict parity, one tick increment, budget notices and monitor registration.
 // Legacy lifecycle files remain untouched while task records own queued work.
 //
-// Usage: bun test tests/heartbeat-tick.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/heartbeat-tick.test.ts   (from the repo root)
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
@@ -454,7 +454,7 @@ describe('heartbeat start-commit', () => {
     expect(runtime.task_id).toBeUndefined();
     expect(Date.parse(runtime.started_at)).toBe(NOW_MS);
     expect(monitoring(hermit)).toEqual([]);
-  }, 20_000);
+  });
 
   // The whole point of the record: the two independent staleness readers must
   // accept what start-commit wrote, or the watchdog re-arms a healthy monitor (#909).

@@ -2,7 +2,7 @@
 // missing from the index is one the agent is never pointed at, and an indexed page
 // that no longer exists sends it to a dead path.
 //
-// Usage: bun test tests/about-hermitd-index.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/about-hermitd-index.test.ts   (from the repo root)
 
 import { test, expect } from 'bun:test';
 import fs from 'node:fs';

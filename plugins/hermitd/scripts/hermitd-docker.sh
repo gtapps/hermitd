@@ -48,8 +48,30 @@ console.log(name.replaceAll('{project_name}', require('path').basename(process.a
 # target hermit.
 SERVICE="hermit"
 
+# Before approval pins DOCKER_FILES_SET, each call resolves the stack. A pinned
+# set is an immutable snapshot, so its argv and env are resolved once and reused.
+_DC_KEY=""
+_DC_ARGV=()
+_DC_ENV=()
 _dc() {
-  bun "$HOST_SCRIPTS/lib/compose-files.ts" "$PROJECT_DIR" "$DOCKER_FILES_SET" "$@"
+  if [ -z "$DOCKER_FILES_SET" ]; then
+    bun "$HOST_SCRIPTS/lib/compose-files.ts" "$PROJECT_DIR" "$DOCKER_FILES_SET" "$@"
+    return
+  fi
+  if [ "$_DC_KEY" != "$DOCKER_FILES_SET" ]; then
+    local field in_env=0
+    _DC_ARGV=()
+    _DC_ENV=()
+    while IFS= read -r -d '' field; do
+      if [ "$in_env" = 1 ]; then _DC_ENV+=("$field")
+      elif [ -z "$field" ]; then in_env=1
+      else _DC_ARGV+=("$field")
+      fi
+    done < <(bun "$HOST_SCRIPTS/lib/compose-files.ts" "$PROJECT_DIR" "$DOCKER_FILES_SET" --print)
+    [ "${#_DC_ARGV[@]}" -gt 0 ] || return 1
+    _DC_KEY="$DOCKER_FILES_SET"
+  fi
+  (cd "$PROJECT_DIR" && env ${_DC_ENV[@]+"${_DC_ENV[@]}"} "${_DC_ARGV[@]}" "$@")
 }
 
 _agent_container_id() {

@@ -1,84 +1,155 @@
 #!/usr/bin/env bash
-# Run plugin suites in parallel and report each result as soon as it finishes.
+# One test command for the monorepo: bun run test [slug...] [-- <bun test args>]
+# Suites run one at a time, then the shared root tests, under nice.
 set -uo pipefail
+[ -n "${HERMIT_TEST_NICED:-}" ] || HERMIT_TEST_NICED=1 exec nice -n 10 bash "$0" "$@"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LOGDIR="$(mktemp -d)"
-overall_rc=0
-trap 'if [ "$overall_rc" -eq 0 ]; then rm -rf "$LOGDIR"; else printf "Full test logs: %s\n" "$LOGDIR"; fi' EXIT
 
 BUN_TEST_SLUGS=(hermitd hermitd-homeassistant hermitd-feed hermitd-connector)
 RUN_ALL_SLUGS=(hermitd-dev hermitd-fitness hermitd-scribe hermitd-laravel-forge)
 
-# Bun 1.4 isolates files in worker processes. Cap core at four workers, and cap
-# concurrent tests per file at four for core and HA: every file is concurrent
-# (bunfig concurrentTestGlob) and most tests spawn subprocesses, so Bun's default
-# of 20 per worker swamps a shared host. Measured: faster and a lower peak RSS.
+usage() {
+  echo "usage: bun run test [slug...] [-- <bun test args>]; slugs: ${BUN_TEST_SLUGS[*]} ${RUN_ALL_SLUGS[*]} root; forwarded args need exactly one of: ${BUN_TEST_SLUGS[*]}" >&2
+  exit 1
+}
+
+is_in() {
+  local needle="$1" item
+  shift
+  for item in "$@"; do [ "$item" = "$needle" ] && return 0; done
+  return 1
+}
+
+selected=()
+forward=()
+while [ $# -gt 0 ]; do
+  if [ "$1" = "--" ]; then
+    shift
+    forward=("$@")
+    break
+  fi
+  is_in "$1" "${BUN_TEST_SLUGS[@]}" "${RUN_ALL_SLUGS[@]}" root || usage
+  is_in "$1" ${selected[@]+"${selected[@]}"} && usage
+  selected+=("$1")
+  shift
+done
+if [ "${#forward[@]}" -gt 0 ]; then
+  [ "${#selected[@]}" -eq 1 ] && is_in "${selected[0]}" "${BUN_TEST_SLUGS[@]}" || usage
+fi
+
+# Suites in their fixed order, root last; no slugs means every suite.
+suites=()
+for slug in "${BUN_TEST_SLUGS[@]}" "${RUN_ALL_SLUGS[@]}" root; do
+  if [ "${#selected[@]}" -eq 0 ] || is_in "$slug" "${selected[@]}"; then suites+=("$slug"); fi
+done
+
+# The core worker count, tests per worker, and the host's test slot count. Core
+# keeps 16 tests in flight: 8 workers x 2 on hosts with 8 or more cores, else up
+# to 4 workers x 4 (Bun 1.4.5 measurements: node-1, 12 cores, 8x2 ran in 68s
+# for 683 CPU-s and 989 MB peak RSS, the lowest load of the configs tried; a
+# 4-vCPU CI runner, 4x4 was fastest). One unfiltered core run uses about
+# CORE_CORES_PER_RUN cores and CORE_PEAK_RSS bytes at peak, so a host admits as
+# many concurrent unfiltered runs as its cores and free memory allow.
 # Clear FORCE_COLOR for the capture: bun colorizes console.log values when it is
 # set (every Claude Code session exports FORCE_COLOR=3), which would smuggle ANSI
-# escapes into CORE_WORKERS and make --parallel reject an apparently valid integer.
-CORE_WORKERS=$(env -u FORCE_COLOR bun -e 'console.log(Math.min(4, require("node:os").availableParallelism()))')
-declare -A PIDS
+# escapes into the integers.
+CORE_CORES_PER_RUN=10
+CORE_PEAK_RSS=$((1024 * 1024 * 1024))
+read -r CORE_WORKERS CORE_CONCURRENCY SLOTS <<EOF
+$(env -u FORCE_COLOR bun -e '
+const os = require("node:os");
+const cores = os.availableParallelism();
+const slots = Math.max(1, Math.min(Math.floor(cores / +process.argv[1]), Math.floor(os.freemem() / +process.argv[2])));
+console.log(...(cores >= 8 ? [8, 2] : [Math.min(4, cores), 4]), slots);
+' "$CORE_CORES_PER_RUN" "$CORE_PEAK_RSS")
+EOF
 
-now() { date +%s; }
-
-run_suite() {
-  local slug="$1"
-  shift
-  local start rc result
-  start=$(now)
-  "$@" >"$LOGDIR/$slug.log" 2>&1
-  rc=$?
-  result=PASS
-  [ "$rc" -eq 0 ] || result=FAIL
-  printf "%-32s %-6s %5ss\n" "$slug" "$result" "$(( $(now) - start ))"
-  return "$rc"
-}
-
-run_bun() {
-  local slug="$1"
-  shift
-  ( cd "$ROOT/plugins/$slug" && CLAUDE_PLUGIN_ROOT="$ROOT/plugins/$slug" bun test "$@" )
-}
-
-run_root() {
-  ( cd "$ROOT" && bun test tests/cross-plugin/ tests/lib/ )
-}
-
-printf "%-32s %-6s %6s\n" "PLUGIN" "RESULT" "SECS"
-# Plugins run in parallel here, as in CI, so the suites CI runs with
-# --timeout=45000 (core, HA) take the same contention headroom; the rest keep
-# CI's 5s default.
-for slug in "${BUN_TEST_SLUGS[@]}"; do
-  case "$slug" in
-    hermitd) run_suite "$slug" run_bun "$slug" --parallel="$CORE_WORKERS" --max-concurrency=4 --timeout=45000 & ;;
-    hermitd-homeassistant) run_suite "$slug" run_bun "$slug" --max-concurrency=4 --timeout=45000 & ;;
-    *) run_suite "$slug" run_bun "$slug" & ;;
+# Flags every suite gets: --timeout bounds a hung test, and the concurrency
+# caps are a contention budget, since every core and HA file runs its tests
+# concurrently (bunfig concurrentTestGlob) and most of them spawn subprocesses.
+# Forwarded args come last, so they win.
+bun_flags() {
+  case "$1" in
+    hermitd) echo "--parallel=$CORE_WORKERS --max-concurrency=$CORE_CONCURRENCY --timeout=45000" ;;
+    hermitd-homeassistant) echo "--max-concurrency=4 --timeout=45000" ;;
+    *) echo "--timeout=45000" ;;
   esac
-  PIDS[$slug]=$!
-done
+}
 
-for slug in "${RUN_ALL_SLUGS[@]}"; do
-  run_suite "$slug" bash "$ROOT/plugins/$slug/tests/run-all.sh" &
-  PIDS[$slug]=$!
-done
+run_one() {
+  local slug="$1"
+  if [ "$slug" = root ]; then
+    ( cd "$ROOT" && bun test --timeout=45000 tests/cross-plugin/ tests/lib/ )
+  elif is_in "$slug" "${RUN_ALL_SLUGS[@]}"; then
+    ( cd "$ROOT/plugins/$slug" && bash tests/run-all.sh )
+  else
+    # shellcheck disable=SC2046
+    ( cd "$ROOT/plugins/$slug" && CLAUDE_PLUGIN_ROOT="$ROOT/plugins/$slug" bun test $(bun_flags "$slug") ${forward[@]+"${forward[@]}"} )
+  fi
+}
 
+# Host test slots: several agents on one box queue for unfiltered runs instead
+# of multiplying the worker budget. A slot is a symlink to the holder's PID
+# (atomic, and works without flock on macOS); a dead holder's slot is reclaimed.
+# The path is fixed rather than under TMPDIR, which sandboxed sessions change.
+slot=""
+SLOT_DIR="${HERMIT_TEST_SLOT_DIR:-/tmp/hermitd-test-slots-$(id -u)}"
+claim_slot() {
+  local i holder waiting=""
+  if ! mkdir -p "$SLOT_DIR" 2>/dev/null || [ ! -w "$SLOT_DIR" ]; then
+    echo "test slot dir $SLOT_DIR unavailable; running without a slot"
+    return
+  fi
+  while :; do
+    i=1
+    while [ "$i" -le "$SLOTS" ]; do
+      if ln -s "$$" "$SLOT_DIR/$i" 2>/dev/null; then slot="$SLOT_DIR/$i"; return; fi
+      holder="$(readlink "$SLOT_DIR/$i" 2>/dev/null)"
+      if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
+        rm -f "$SLOT_DIR/$i"
+        continue
+      fi
+      i=$((i + 1))
+    done
+    [ -n "$waiting" ] || { echo "waiting for a test slot ($SLOTS in use)"; waiting=1; }
+    sleep 2
+  done
+}
+
+LOGDIR=""
+overall_rc=0
+cleanup() {
+  [ -z "$slot" ] || rm -f "$slot"
+  [ -n "$LOGDIR" ] || return 0
+  if [ "$overall_rc" -eq 0 ]; then rm -rf "$LOGDIR"; else printf "Full test logs: %s\n" "$LOGDIR"; fi
+}
+trap cleanup EXIT
+
+[ "${#forward[@]}" -gt 0 ] || claim_slot
+
+# One suite streams its own output and exit status.
+if [ "${#suites[@]}" -eq 1 ]; then
+  run_one "${suites[0]}"
+  exit $?
+fi
+
+LOGDIR="$(mktemp -d)"
+printf "%-32s %-6s %6s\n" "PLUGIN" "RESULT" "SECS"
 failed=()
-for slug in "${BUN_TEST_SLUGS[@]}" "${RUN_ALL_SLUGS[@]}"; do
-  if ! wait "${PIDS[$slug]}"; then
+for slug in "${suites[@]}"; do
+  start=$(date +%s)
+  if run_one "$slug" >"$LOGDIR/$slug.log" 2>&1; then
+    result=PASS
+  else
+    result=FAIL
     failed+=("$slug")
     overall_rc=1
   fi
+  printf "%-32s %-6s %5ss\n" "$slug" "$result" "$(( $(date +%s) - start ))"
 done
 
-# Keep subprocess-heavy cross-plugin guards out of the parallel plugin phase.
-# Include the shared helper tests too, matching the root CI suite.
-if ! run_suite root run_root; then
-  failed+=(root)
-  overall_rc=1
-fi
-
-for slug in "${failed[@]}"; do
+for slug in ${failed[@]+"${failed[@]}"}; do
   echo "--- $slug (last 20 lines) ---"
   tail -20 "$LOGDIR/$slug.log"
 done

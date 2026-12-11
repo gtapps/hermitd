@@ -1,5 +1,5 @@
 // bun test for scripts/lib/artifact-strings.ts + the renderers' use of it.
-// Usage: bun test tests/artifact-strings.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/artifact-strings.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

@@ -9,7 +9,7 @@
 // OK-blocking invariants (self-eval tick, pending micro-proposal, generic items)
 // still run before the item loop.
 //
-// Usage: bun test tests/heartbeat-default-scan.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/heartbeat-default-scan.test.ts   (from the repo root)
 
 import { afterAll, describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

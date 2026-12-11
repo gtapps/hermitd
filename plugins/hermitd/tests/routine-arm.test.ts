@@ -81,7 +81,7 @@ test('native commit with a dead supervisor and no tick falls back', async () => 
   const f = fixture();
   fs.writeFileSync(path.join(f.state, 'routine-monitor-liveness.json'), JSON.stringify({ pid: 2147483647 }));
   expect(out(await arm(f.hermit, ['commit', 'native']))).toEqual({ status: 'fallback', reason: 'liveness_absent' });
-}, 20_000);
+});
 
 test('begin preserves native liveness', async () => {
   const f = fixture();
@@ -472,7 +472,7 @@ test('a routine fallback still commits the heartbeat leg', async () => {
   const result = await arm(f.hermit, ['commit', 'native', '--heartbeat', 'native']);
   expect(out(result)).toEqual({ status: 'fallback', reason: 'liveness_absent', heartbeat: { status: 'registered', interval: 1800 } });
   // The absent routine liveness file costs waitForFirstTick its full poll (HERMIT_FIRST_TICK_WAIT_MS).
-}, 30_000);
+});
 
 test('commit without --heartbeat leaves the heartbeat runtime untouched', async () => {
   const f = fixture();

@@ -51,6 +51,26 @@ function armElicitation(dir: string, result: unknown): void {
   Object.assign(match, { next: 'Retry the same MCP tool with the same arguments.' });
 }
 
+/** The verb's flags from argv, validated against the verb's table. Consumes `args`. */
+export function parseTaskFlags(verb: string, args: string[]): TaskFlags {
+  const flags: TaskFlags = {};
+  while (args.length) {
+    const token = args.shift()!;
+    const name = token.slice(2);
+    if (!token.startsWith('--') || !allowed[verb].includes(name)) throw new Error(`invalid_flag:${token} (accepts ${allowed[verb].map(flag => `--${flag}`).join(' ') || 'no flags'})`);
+    if (takesNoValue(verb, name)) { flags[name] = true; continue; }
+    const value = args.shift();
+    if (value === undefined || value.startsWith('--')) throw new Error(`missing_${name.replaceAll('-', '_')}`);
+    if (name === 'claim' || name === 'file' || name === 'option') {
+      flags[name] ??= [];
+      (flags[name] as string[]).push(value);
+    }
+    else if (name in flags) throw new Error('duplicate_flag');
+    else flags[name] = value;
+  }
+  return flags;
+}
+
 async function main(): Promise<void> {
   const [verb, dirArg, ...args] = process.argv.slice(2);
   // A help token anywhere but a value-taking flag's value is a help request, so `--title -h` stays a title. It reads no state.
@@ -74,21 +94,7 @@ async function main(): Promise<void> {
   const id = requiresId || (OPTIONAL_ID_VERBS.includes(verb) && args[0] !== undefined && !args[0].startsWith('--')) ? args.shift() : undefined;
   if (id !== undefined && !TASK_ID.test(id)) throw new Error('invalid_id');
   if (requiresId && (!id || !TASK_ID.test(id))) throw new Error('invalid_id');
-  const flags: TaskFlags = {};
-  while (args.length) {
-    const token = args.shift()!;
-    const name = token.slice(2);
-    if (!token.startsWith('--') || !allowed[verb].includes(name)) throw new Error(`invalid_flag:${token} (accepts ${allowed[verb].map(flag => `--${flag}`).join(' ') || 'no flags'})`);
-    if (takesNoValue(verb, name)) { flags[name] = true; continue; }
-    const value = args.shift();
-    if (value === undefined || value.startsWith('--')) throw new Error(`missing_${name.replaceAll('-', '_')}`);
-    if (name === 'claim' || name === 'file' || name === 'option') {
-      flags[name] ??= [];
-      (flags[name] as string[]).push(value);
-    }
-    else if (name in flags) throw new Error('duplicate_flag');
-    else flags[name] = value;
-  }
+  const flags = parseTaskFlags(verb, args);
   if (flags.id && !TASK_ID.test(String(flags.id))) throw new Error('invalid_id');
   let result: unknown;
   if (verb === 'report') {
@@ -130,4 +136,4 @@ async function main(): Promise<void> {
   }
   console.log(JSON.stringify(result));
 }
-main().catch(reportTaskError);
+if (import.meta.main) main().catch(reportTaskError);

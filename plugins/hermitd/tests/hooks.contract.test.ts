@@ -6,7 +6,7 @@
 // fail-open. Only pure exported helpers (composeBudgetMessage, cidrOverlap)
 // are tested in-process.
 //
-// Usage: bun test tests/hooks.contract.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/hooks.contract.test.ts   (from the repo root)
 
 import { heartbeatCommand, heartbeatInterval } from '../scripts/lib/heartbeat/monitor-cmd';
 import { routineCommand } from '../scripts/lib/routines/arm';

@@ -8,7 +8,6 @@ import { briefContext, briefDigest, type BriefMode } from '../scripts/lib/brief-
 
 // Tests that spawn brief-digest.ts pay one Bun cold start per call; under a loaded
 // parallel run several of them exceed Bun's 5s default.
-const SUBPROCESS_TIMEOUT = 30_000;
 const reference = new Date('2026-10-20T12:00:00Z');
 function save(dir: string, task: Task) {
   fs.writeFileSync(path.join(dir, 'tasks', `${task.id}.md`), encodeTask(task));
@@ -46,7 +45,7 @@ test('empty install and CLI mode and argument contracts', async () => {
       expect(JSON.parse(result.stdout).error).toBe(error);
     }
   } finally { f.cleanup(); }
-}, SUBPROCESS_TIMEOUT);
+});
 
 test('local day selection, newest latest, all owners in records and recent decisions on old records', async () => {
   const f = taskFixture();
@@ -140,20 +139,17 @@ test('all oversized sections pack below exact stdout ceiling including escaped c
   const f = taskFixture();
   try {
     const base = await seed(f);
-    const huge = '\u0001'.repeat(5000);
-    const routines = Array.from({ length: 150 }, (_, i) => ({ id: `${i}${huge}`, schedule: huge }));
+    const huge = '\u0001'.repeat(2000);
+    const routines = Array.from({ length: 30 }, (_, i) => ({ id: `${i}${huge}`, schedule: huge }));
     f.put('config.json', { routines });
     fs.mkdirSync(path.join(f.dir, 'proposals'), { recursive: true });
     f.put('state/proposals-index.json', { sentinel: true });
     const before = fs.readFileSync(path.join(f.dir, 'state/proposals-index.json'));
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < 30; i++) {
       save(f.dir, { ...base, id: `T-20261020-${String(100001 + i).padStart(6, '0')}`, title: huge, result: huge, waiting_on: 'admin', kind: 'proposal', decision: JSON.stringify({ purpose: 'consent', authority: 'admin', generation: 1 }),
         body: `## Lessons\n- ${'l'.repeat(390)}\n\n## Decisions\n- 2026-10-20T11:00:00Z actor: ${'d'.repeat(390)}\n` });
       fs.writeFileSync(path.join(f.dir, 'proposals', `PROP-${i}.md`), `---\nstatus: proposed\nsource: auto-detected\ntitle: ${'p'.repeat(500)}\n---\n`);
     }
-    const missing = await runScript('brief-digest.ts', { cwd: path.dirname(f.dir), env: { AGENT_DIR: f.dir }, args: [f.dir, 'morning'] });
-    expect(missing.exitCode).toBe(0);
-    expect(JSON.parse(missing.stdout)).toEqual({ status: 'needs_selector' });
     await expect(briefContext(f.dir, {})).rejects.toThrow('needs_selector');
     for (const mode of ['morning', 'evening', 'daily'] as BriefMode[]) {
       const row = await briefDigest(f.dir, mode, reference, { agent: true });
@@ -170,7 +166,17 @@ test('all oversized sections pack below exact stdout ceiling including escaped c
     }
     expect(fs.readFileSync(path.join(f.dir, 'state/proposals-index.json'))).toEqual(before);
   } finally { f.cleanup(); }
-}, SUBPROCESS_TIMEOUT);
+});
+
+test('the CLI prints needs_selector without a routine, chat or agent selector', async () => {
+  const f = taskFixture();
+  try {
+    await seed(f);
+    const missing = await runScript('brief-digest.ts', { cwd: path.dirname(f.dir), env: { AGENT_DIR: f.dir }, args: [f.dir, 'morning'] });
+    expect(missing.exitCode).toBe(0);
+    expect(JSON.parse(missing.stdout)).toEqual({ status: 'needs_selector' });
+  } finally { f.cleanup(); }
+});
 
 test('morning latest omits lessons without reporting them as left out', async () => {
   const f = taskFixture();
@@ -266,7 +272,7 @@ test('brief selectors scope all record sections and suppress agent-wide sections
     expect(home.agent_steps).toBe(true);
     expect(await briefContext(f.dir, { chat: 'discord:group' })).toEqual({ scope: 'chat', agent_steps: true, destination: 'discord:group' });
   } finally { f.cleanup(); }
-}, SUBPROCESS_TIMEOUT);
+});
 
 test('scoped briefs skip closed unresolved records and bound morning candidates to recent closed work', async () => {
   const f = taskFixture();

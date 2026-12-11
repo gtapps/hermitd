@@ -51,7 +51,7 @@ If the operator explicitly confirms:
    match the live table. Set `PRICING_VERIFIED` to today's date (`YYYY-MM-DD`).
 2. Add a `### Fixed` bullet under `plugins/hermitd/CHANGELOG.md`
    `[Unreleased]`: rate table refreshed for the current generations.
-3. Run `cd plugins/hermitd && bun test tests/pricing.test.ts`.
+3. Run `bun run test hermitd -- tests/pricing.test.ts` from the repo root.
 
 Do not commit. Do not bump `engines["claude-code"]`. Do not add a hook, a
 routine, or a `config.json` entry.

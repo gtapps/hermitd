@@ -5,7 +5,7 @@
 // root via lib/cc-compat's hermitDir(), which fails open to a path resolved against
 // the child process's cwd when no config.json is present — see setupWorkdir()).
 //
-// Usage: bun test tests/routine-precheck.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/routine-precheck.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';
@@ -184,14 +184,14 @@ describe('routine-precheck — wake gate in fallback delivery', () => {
     const rows = readMetricsRows(dir);
     // No `started`: a fire that never opened must not read as abandoned later.
     expect(rows.map((x: any) => x.event)).toEqual(['skipped-precheck']);
-  }), 20000);
+  }));
 
   test('WAKE proceeds and opens the attempt', withDir(async (dir) => {
     writeGatedConfig(dir, writeGate(dir, '#!/usr/bin/env bash\necho WAKE\n'));
     const r = await runScript('routines.ts', { args: ['precheck', 'gated', 'cron-create'], cwd: dir });
     expect(r.stdout.trim()).toBe('{"status":"proceed","skill":"my-plugin:thing"}');
     expect(readMetricsRows(dir).map((x: any) => x.event)).toEqual(['started']);
-  }), 20000);
+  }));
 
   test('a failing gate proceeds and records why', withDir(async (dir) => {
     writeGatedConfig(dir, writeGate(dir, '#!/usr/bin/env bash\nexit 2\n'));
@@ -200,7 +200,7 @@ describe('routine-precheck — wake gate in fallback delivery', () => {
     const rows = readMetricsRows(dir);
     expect(rows.map((x: any) => x.event)).toEqual(['precheck-error', 'started']);
     expect(rows[0].detail).toBe('exit:2');
-  }), 20000);
+  }));
 
   test('SKIP on a fallback retry consumes the occurrence', withDir(async (dir) => {
     writeGatedConfig(dir, writeGate(dir, '#!/usr/bin/env bash\necho SKIP\n'));
@@ -210,7 +210,7 @@ describe('routine-precheck — wake gate in fallback delivery', () => {
     const r = await runScript('routines.ts', { args: ['precheck', 'gated', '--retry', mark, '--delivery', 'cron-create'], cwd: dir });
     expect(JSON.parse(r.stdout).status).toBe('skip');
     expect(readUnfinished(hermit(dir))).toEqual({});
-  }), 20000);
+  }));
 
   test('monitor delivery does not re-run the gate — due already decided', withDir(async (dir) => {
     writeGatedConfig(dir, writeGate(dir, [
@@ -222,7 +222,7 @@ describe('routine-precheck — wake gate in fallback delivery', () => {
     const r = await runScript('routines.ts', { args: ['precheck', 'gated', 'monitor'], cwd: dir });
     expect(r.stdout.trim()).toBe('{"status":"proceed","skill":"my-plugin:thing"}');
     expect(fs.existsSync(hermit(dir, 'state', 'gate-calls.txt'))).toBe(false);
-  }), 20000);
+  }));
 });
 
 import { markDispatched, readUnfinished, stampInterrupted } from '../scripts/lib/routines/unfinished';

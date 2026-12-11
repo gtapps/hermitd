@@ -1,6 +1,6 @@
 // The in-agent channel as a real stdio process against a stand-in trusted-server socket.
 //
-// Usage: bun test   (from plugins/hermitd-connector)
+// Usage: bun run test hermitd-connector   (from the repo root)
 
 import { describe, test, expect, afterAll } from 'bun:test';
 import fs from 'node:fs';

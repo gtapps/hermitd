@@ -1,7 +1,7 @@
 // Guest-session marker lib — the residency verdict carried from SessionStart to
 // the per-turn hooks.
 //
-// Usage: bun test tests/guest-marker.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/guest-marker.test.ts   (from the repo root)
 
 import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';

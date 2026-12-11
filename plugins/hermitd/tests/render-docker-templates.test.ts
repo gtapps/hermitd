@@ -2,7 +2,7 @@
 // Docker templates into a tmp dir via the CLI and asserts the property contract
 // (no golden fixtures; the repo style is property assertions).
 //
-// Usage: bun test tests/render-docker-templates.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/render-docker-templates.test.ts   (from the repo root)
 
 import { describe, test, expect, afterAll } from 'bun:test';
 import fs from 'node:fs';

@@ -42,4 +42,4 @@ test('terminateSurvivors reports a SIGTERM-ignoring process as a survivor', asyn
 
   const survivors = await terminateSurvivors([c.pid!]);
   expect(survivors).toContain(c.pid!);
-}, 45000);
+});

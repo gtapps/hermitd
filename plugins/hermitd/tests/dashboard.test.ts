@@ -1,5 +1,5 @@
 // bun test for scripts/lib/dashboard.ts — dashboard renderer.
-// Usage: bun test tests/dashboard.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/dashboard.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

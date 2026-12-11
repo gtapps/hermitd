@@ -530,7 +530,7 @@ describe('permission-denied-notify', () => {
     } finally {
       wd.cleanup();
     }
-  }, 20000);
+  });
 
   test('dedup: an entry older than 24h is pruned from the alerts file', async () => {
     const stub = startHttpStub();

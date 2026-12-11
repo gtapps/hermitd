@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { PLUGIN_ROOT, runScript } from './helpers/run';
 import { setupWorkdir, type Workdir } from './helpers/workdir';
-import { openTask } from './helpers/tasks';
+import { seedTask } from './helpers/tasks';
 import { markGuest } from '../scripts/lib/guest-marker';
 import { inboundSince } from '../scripts/lib/channel-log';
 import { startHttpStub } from './helpers/http-stub';
@@ -337,7 +337,7 @@ test('worker-owned thread passes before audit; resident-owned thread queues', as
     const config = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
     config.channels.telegram.attributes = { thread_id: 'message_thread_id' };
     fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
-    expect((await openTask(wd.dir, dir, ['--owner', owner, '--requester', 'telegram:u1', '--conversation', 'telegram:12345~7'])).exitCode).toBe(0);
+    expect(seedTask(dir, 'open', undefined, ['--title', 'Review result', '--done', 'Result verified', '--owner', owner, '--requester', 'telegram:u1', '--conversation', 'telegram:12345~7']).id).toMatch(/^T-/);
     const inThread = '<channel source="telegram" chat_id="12345" message_thread_id="7" user="u1">!clear</channel>';
     expect((await call(wd, 'intake', inThread)).decision).toBe(owner === 'resident' ? 'queued' : 'pass');
     expect(fs.existsSync(path.join(dir, 'state/last-operator-action.json'))).toBe(owner === 'resident');
@@ -978,7 +978,7 @@ test('helper chat forwarding uses its own task handoff, cloud binding, or name',
   config.chat_commands = [{ name: 'issues', session: 'helper' }];
   config.channels.telegram.attributes = { thread_id: 'message_thread_id' };
   fs.writeFileSync(file, JSON.stringify(config));
-  expect((await openTask(wd.dir, dir, ['--owner', 'helper:review', '--requester', 'telegram:u1', '--conversation', 'telegram:12345~7'])).exitCode).toBe(0);
+  expect(seedTask(dir, 'open', undefined, ['--title', 'Review result', '--done', 'Result verified', '--owner', 'helper:review', '--requester', 'telegram:u1', '--conversation', 'telegram:12345~7']).id).toMatch(/^T-/);
   const { readTasks, encodeTask } = await import('../scripts/lib/tasks');
   const task = readTasks(dir)[0];
   const prompt = '<channel source="telegram" chat_id="12345" message_thread_id="7" user="u1">!issues x</channel>';

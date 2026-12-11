@@ -115,7 +115,7 @@ console.log(__iterN === 1 ? 'ALERT' : 'OK');`,
     });
     expect(typeof firstWake).toBe('string');
     expect(liveness?.last_wake_at).toBe(firstWake);
-  }, 45000);
+  });
 
   for (const consumed of [false, true]) {
     test(`heartbeat-monitor ${consumed ? 'restamps a repeated wake after .heartbeat catches up' : 'keeps the oldest stamp for a repeated unconsumed wake'}`, async () => {
@@ -134,7 +134,7 @@ console.log('ALERT');`,
       expect(typeof firstWake).toBe('string');
       if (consumed) expect(liveness?.last_wake_at).not.toBe(firstWake);
       else expect(liveness?.last_wake_at).toBe(firstWake);
-    }, 45000);
+    });
   }
 
   // 20b. EVALUATE on iter-1 → silent (cold-start suppression)
@@ -216,5 +216,5 @@ console.log('ALERT');`,
       iters: 2,
     });
     expect(stdout).toContain('HEARTBEAT_EVALUATE');
-  }, 45000);
+  });
 });

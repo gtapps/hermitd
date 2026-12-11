@@ -82,7 +82,7 @@ describe('Claude state writer', () => {
     expect(Date.now() - start).toBeGreaterThanOrEqual(1900);
     expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ value: true });
     expect(fs.existsSync(`${file}.lock`)).toBe(true);
-  }, 5000);
+  });
 
   test('releases its own lock on failure', () => {
     const file = path.join(freshDir(), '.claude.json');
@@ -246,7 +246,7 @@ describe('trust-workspace apply', () => {
     const exclude = path.resolve(clone, git(clone, 'rev-parse', '--git-path', 'info/exclude'));
     expect(fs.readFileSync(exclude, 'utf8').split('\n').filter((s) => s === '/.claude/settings.local.json')).toHaveLength(1);
     expect(git(clone, 'status', '--short', '--', '.claude/settings.local.json')).toBe('');
-  }, 10000);
+  });
 
   test('a linked worktree reports and approves its own configuration', async () => {
     const { root, state, clone } = fixture();
@@ -265,7 +265,7 @@ describe('trust-workspace apply', () => {
     });
     expect(fs.existsSync(path.join(clone, '.claude/settings.local.json'))).toBe(false);
     expect(git(worktree, 'status', '--short', '--', '.claude/settings.local.json')).toBe('');
-  }, 10000);
+  });
 
   test('malformed MCP, local settings, and state stay byte-identical', async () => {
     const { state, clone } = fixture();

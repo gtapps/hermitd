@@ -331,7 +331,7 @@ describe('auth-mode verbs', () => {
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
-  }, 30_000);
+  });
 
   test('a staged sign-in awaiting restart blocks a second mint', async () => {
     const { root, hermitDir, configDir } = fixture();

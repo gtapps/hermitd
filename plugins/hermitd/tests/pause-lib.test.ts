@@ -2,7 +2,7 @@
 // (PROP-015). Pure exported helpers, so tested in-process (not via runScript)
 // per the repo convention (see tests/hooks.contract.test.ts header).
 //
-// Usage: bun test tests/pause-lib.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/pause-lib.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

@@ -14,7 +14,7 @@
 //
 // Scope: monorepo-internal. Reads OUR shipping files only.
 //
-// Usage: bun test tests/hatch-options-contract.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/hatch-options-contract.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

@@ -3,7 +3,7 @@
 // boundary Claude Code sees. Probe-verified deny mechanics:
 // compiled/spike-channel-stop-probe-2026-07-03.md.
 //
-// Usage: bun test tests/pause-gate.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/pause-gate.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

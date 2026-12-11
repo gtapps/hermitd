@@ -1,12 +1,12 @@
-// Spawns the settings-gate hook: the stdout JSON and exit code are the thing
-// Claude Code actually consumes (tests/helpers/run.ts). The protected-paths
-// matrix calls protectedMutation in-process instead.
+// Policy cases call decideSettingsGate in-process and render the hook's stdout
+// from its verdict. spawnGate keeps the hook contract (stdin parsing, oversize,
+// exit code, the printed JSON) on real subprocesses (tests/helpers/run.ts).
 import { describe, test, expect, afterAll } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { runScript } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
-import { approvalTurn, protectedMutation } from '../scripts/settings-gate';
+import { approvalTurn, decideSettingsGate, protectedMutation } from '../scripts/settings-gate';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-settings-gate-');
 afterAll(cleanup);
@@ -38,6 +38,14 @@ function payload(opts: {
 }
 
 async function runGate(stdin: string, dir: string) {
+  const d = decideSettingsGate(JSON.parse(stdin), { dir: path.join(dir, '.hermit') });
+  const stdout = d ? JSON.stringify({
+    hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: d.decision, permissionDecisionReason: d.reason },
+  }) + '\n' : '';
+  return { exitCode: 0, stdout, stderr: '' };
+}
+
+async function spawnGate(stdin: string, dir: string) {
   return runScript('settings-gate.ts', {
     stdin,
     cwd: dir,
@@ -461,19 +469,19 @@ describe('settings-gate silent paths', () => {
 
   test('ls prints nothing', async () => {
     const dir = fixture();
-    const r = await runGate(payload({ dir, tool: 'Bash', input: { command: 'ls' } }), dir);
+    const r = await spawnGate(payload({ dir, tool: 'Bash', input: { command: 'ls' } }), dir);
     expectSilent(r);
   });
 
   test('malformed stdin exits 0 printing nothing', async () => {
     const dir = fixture();
-    const r = await runGate('not json at all', dir);
+    const r = await spawnGate('not json at all', dir);
     expectSilent(r);
   });
 
   test('oversized stdin asks', async () => {
     const dir = fixture();
-    const r = await runGate('x'.repeat(1.5 * 1024 * 1024), dir);
+    const r = await spawnGate('x'.repeat(1.5 * 1024 * 1024), dir);
     expect(r.exitCode).toBe(0);
     expectAsk(r.stdout, 'Hermit setting: tool call too large to inspect');
   });
@@ -494,7 +502,7 @@ test('resident instructions and operator overlay are protected for every write t
   }
   const viaStateVar = await runGate(payload({ dir, tool: 'Bash', input: { command: 'echo x > "$STATE_DIR/helper-system-prompt.md"' } }), dir);
   expectAsk(viaStateVar.stdout, 'Hermit setting: helper-system-prompt.md');
-}, 60_000);
+});
 
 describe('static settings policy', () => {
   test('new protected paths ask for both directions and unset', () => {
@@ -518,7 +526,7 @@ describe('static settings policy', () => {
   test('a protected path ask reaches stdout with the setting in the reason', async () => {
     const dir = fixture();
     for (const [rest, reason] of [['set auth_mode true', 'auth_mode=true'], ['set auth_mode false', 'auth_mode=false'], ['unset auth_mode', 'auth_mode'], ['unset agent_name', 'agent_name']]) {
-      const r = await runGate(payload({ dir, tool: 'Bash', input: { command: cmd(rest) } }), dir);
+      const r = await spawnGate(payload({ dir, tool: 'Bash', input: { command: cmd(rest) } }), dir);
       expect(r.exitCode).toBe(0);
       expectAsk(r.stdout, `Hermit setting: ${reason}`);
     }
@@ -717,6 +725,18 @@ test('native permission edits ask from chat, unknown or unproven origins, but no
   }
 });
 
+test('each in-process decision rereads a transcript rewritten at the same path', () => {
+  const dir = fixture({ channels: { discord: { allowed_users: ['u1'] } } });
+  const transcript = path.join(dir, 'turn.jsonl');
+  const base = { ...JSON.parse(payload({ dir, tool: 'Edit', input: { file_path: path.join(dir, '.claude/settings.json') } })), transcript_path: transcript };
+  fs.writeFileSync(transcript, JSON.stringify({
+    type: 'user', message: { content: '<channel source="discord" chat_id="100" user_id="u1">change rules</channel>' },
+  }) + '\n');
+  expect(decideSettingsGate(base, { dir: path.join(dir, '.hermit') })?.decision).toBe('ask');
+  fs.writeFileSync(transcript, JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { content: 'change rules' } }) + '\n');
+  expect(decideSettingsGate(base, { dir: path.join(dir, '.hermit') })).toBeNull();
+});
+
 test('bypass mode denies chat edits of operator and native settings', async () => {
   const dir = fixture({ channels: { discord: { allowed_users: ['u1'] } } });
   const transcript = path.join(dir, 'channel.jsonl');
@@ -725,7 +745,7 @@ test('bypass mode denies chat edits of operator and native settings', async () =
   }) + '\n');
   for (const file of ['.hermit/claude-settings.json', '.claude/settings.json', '.claude/settings.local.json']) {
     const base = JSON.parse(payload({ dir, tool: 'Edit', permission_mode: 'bypassPermissions', input: { file_path: path.join(dir, file) } }));
-    const result = await runGate(JSON.stringify({ ...base, transcript_path: transcript }), dir);
+    const result = await spawnGate(JSON.stringify({ ...base, transcript_path: transcript }), dir);
     const output = JSON.parse(result.stdout).hookSpecificOutput;
     expect(output.permissionDecision).toBe('deny');
     expect(output.permissionDecisionReason).toContain('normal session or edit from the terminal');
@@ -804,7 +824,7 @@ test('channel state and project .env writes ask on chat and unknown turns and ar
     const base = JSON.parse(payload({ dir, tool: 'Bash', input: { command } }));
     expectSilent(await runGate(JSON.stringify({ ...base, transcript_path: channelTranscript }), dir));
   }
-}, 60_000);
+});
 
 test('project .env writes ask on unknown turns when no channel is configured', async () => {
   const dir = fixture({});
@@ -1271,7 +1291,7 @@ test('operator decisions run silently on a typed terminal turn, steer on chat, a
   }
   expect(fs.existsSync(path.join(dir, 'pwned'))).toBe(false);
   expectSilent(await gate("bun plugins/hermitd/scripts/task.ts note .hermit T-20261101-120000 --decision <<'EOF'\nclosed with task dismiss\nEOF", others[0], 'bypassPermissions'));
-}, 60_000);
+});
 
 test('quoted heredoc bodies that only mention a decision call are data', async () => {
   const dir = fixture();

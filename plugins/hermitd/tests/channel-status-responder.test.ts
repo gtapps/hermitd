@@ -21,6 +21,7 @@ import { runScript } from './helpers/run';
 import { setupWorkdir, type Workdir } from './helpers/workdir';
 import { startHttpStub } from './helpers/http-stub';
 import { writePtMessages } from './helpers/pt-messages';
+import { seedTask } from './helpers/tasks';
 import { decodeTask, encodeTask, mutateTask } from '../scripts/lib/tasks';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
@@ -45,26 +46,15 @@ function payload(body: string, user = 'u1'): string {
 }
 
 // A runnable resident record is the current work the status reply reports.
-async function openTask(wd: Workdir, title: string, owner = 'resident', conversation = 'telegram:12345'): Promise<string> {
-  const dir = hermit(wd.dir);
-  const r = await runScript('task.ts', {
-    cwd: wd.dir,
-    env: { AGENT_DIR: dir },
-    args: ['open', dir, '--owner', owner, '--title', title, '--requester', 'telegram:u1', '--done', 'Result verified', '--conversation', conversation],
-  });
-  expect(r.exitCode).toBe(0);
-  const opened = JSON.parse(r.stdout);
+function openTask(wd: Workdir, title: string, owner = 'resident', conversation = 'telegram:12345'): string {
+  const opened = seedTask(hermit(wd.dir), 'open', undefined,
+    ['--owner', owner, '--title', title, '--requester', 'telegram:u1', '--done', 'Result verified', '--conversation', conversation]);
   expect(opened.id).toMatch(/^T-/);
   return opened.id;
 }
 
-async function taskCommand(wd: Workdir, verb: string, id: string, args: string[], stdin = '') {
-  const dir = hermit(wd.dir);
-  const r = await runScript('task.ts', {
-    cwd: wd.dir, env: { AGENT_DIR: dir }, args: [verb, dir, id, ...args], stdin,
-  });
-  expect(r.exitCode).toBe(0);
-  expect(JSON.parse(r.stdout).status).not.toBe('refused');
+function taskCommand(wd: Workdir, verb: string, id: string, args: string[], stdin = '') {
+  expect(seedTask(hermit(wd.dir), verb, id, args, stdin).status).not.toBe('refused');
 }
 
 // A record parked on a question to `who`.

@@ -4,7 +4,7 @@
 // long enough to retire, and a checklist that has grown past its recommended size),
 // and that a dismissed proposal stays dismissed.
 //
-// Usage: bun test tests/heartbeat-self-eval.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/heartbeat-self-eval.test.ts   (from the repo root)
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';

@@ -10,7 +10,7 @@
 // .hermit/config.json — operators can add custom keys, remove
 // fields, or hand-edit anytime. The test never reads operator state.
 //
-// Usage: bun test tests/template-skill-sync.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/template-skill-sync.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

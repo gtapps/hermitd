@@ -5,7 +5,7 @@
 // CLAUDE_CONFIG_DIR. These pin both, so a consumer that used to derive the path
 // in prose can point here instead.
 //
-// Usage: bun test tests/memory-dir.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/memory-dir.test.ts   (from the repo root)
 
 import { describe, test, expect, afterAll } from 'bun:test';
 import fs from 'node:fs';

@@ -13,7 +13,7 @@ function fixture() {
   ]) {
     const dir = path.join(root, 'plugins', slug, 'tests');
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'run-all.sh'), 'exit 0\n');
+    fs.writeFileSync(path.join(dir, 'run-all.sh'), `pwd > "$TEST_RUNNER_ROOT/${slug}-cwd"\n`);
   }
   fs.writeFileSync(path.join(root, 'bin/bun'), `#!${process.execPath}
 import fs from 'node:fs';
@@ -21,12 +21,13 @@ import path from 'node:path';
 const root = process.env.TEST_RUNNER_ROOT;
 if (process.argv[2] === '-e') {
   // Real bun colorizes console.log values when FORCE_COLOR is set.
-  console.log(process.env.FORCE_COLOR ? '\u001b[0m\u001b[33m2\u001b[0m' : '2');
+  const slots = process.env.TEST_SLOTS ?? '4';
+  console.log(process.env.FORCE_COLOR ? \`\u001b[0m\u001b[33m2\u001b[0m \u001b[33m3\u001b[0m \u001b[33m\${slots}\u001b[0m\` : \`2 3 \${slots}\`);
   process.exit(0);
 }
 const slug = path.basename(process.cwd());
+if (process.cwd() !== root) fs.writeFileSync(path.join(root, \`\${slug}-args.json\`), JSON.stringify(process.argv.slice(2)));
 if (slug === 'hermitd') {
-  fs.writeFileSync(path.join(root, 'core-args.json'), JSON.stringify(process.argv.slice(2)));
   fs.writeFileSync(path.join(root, 'core-started'), '');
   const deadline = Date.now() + 10000;
   while (!fs.existsSync(path.join(root, 'release-core')) && Date.now() < deadline) await Bun.sleep(10);
@@ -45,14 +46,15 @@ if (slug === 'hermitd-feed' && process.env.TEST_FEED_FAIL) {
   return root;
 }
 
-function run(root: string, env: Record<string, string> = {}) {
-  const proc = Bun.spawn(['bash', 'scripts/test-all.sh'], {
+function run(root: string, env: Record<string, string> = {}, args: string[] = []) {
+  const proc = Bun.spawn(['bash', 'scripts/test-all.sh', ...args], {
     cwd: root,
     env: {
       ...process.env,
       PATH: `${path.join(root, 'bin')}:${process.env.PATH}`,
       TMPDIR: path.join(root, 'logs'),
       TEST_RUNNER_ROOT: root,
+      HERMIT_TEST_SLOT_DIR: path.join(root, 'slots'),
       ...env,
     },
     stdout: 'pipe',
@@ -66,28 +68,152 @@ function run(root: string, env: Record<string, string> = {}) {
   return { proc, output, stderr, stdout: () => stdout };
 }
 
-test('reports a completed plugin while core is still running, then includes shared root tests', async () => {
+async function finish(r: ReturnType<typeof run>, root: string) {
+  fs.writeFileSync(path.join(root, 'release-core'), '');
+  await Promise.all([r.proc.exited, r.output, r.stderr]);
+  fs.rmSync(root, { recursive: true, force: true });
+}
+
+async function until(check: () => boolean) {
+  const deadline = Date.now() + 5000;
+  while (!check() && Date.now() < deadline) await Bun.sleep(10);
+}
+
+const exists = (root: string, file: string) => fs.existsSync(path.join(root, file));
+const json = (root: string, file: string) => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
+
+test('runs one suite at a time while core is held, then includes shared root tests', async () => {
   const root = fixture();
   const r = run(root);
   try {
-    const deadline = Date.now() + 5000;
-    while ((!fs.existsSync(path.join(root, 'core-started')) || !/hermitd-feed\s+PASS/.test(r.stdout())) && Date.now() < deadline) {
-      await Bun.sleep(10);
-    }
-    expect(r.stdout()).toMatch(/hermitd-feed\s+PASS/);
-    expect(r.proc.exitCode).toBeNull();
+    await until(() => exists(root, 'core-started'));
+    await Bun.sleep(300);
+    expect(exists(root, 'hermitd-homeassistant-args.json')).toBe(false);
+    expect(r.stdout()).not.toMatch(/PASS/);
     fs.writeFileSync(path.join(root, 'release-core'), '');
     expect(await r.proc.exited).toBe(0);
     await r.output;
-    expect(JSON.parse(fs.readFileSync(path.join(root, 'root-args.json'), 'utf8')))
-      .toEqual(['test', 'tests/cross-plugin/', 'tests/lib/']);
+    expect(r.stdout()).toMatch(/hermitd-feed\s+PASS/);
+    expect(r.stdout()).toMatch(/root\s+PASS/);
+    expect(json(root, 'hermitd-args.json')).toEqual(['test', '--parallel=2', '--max-concurrency=3', '--timeout=45000']);
+    expect(json(root, 'hermitd-homeassistant-args.json')).toEqual(['test', '--max-concurrency=4', '--timeout=45000']);
+    expect(json(root, 'root-args.json')).toEqual(['test', '--timeout=45000', 'tests/cross-plugin/', 'tests/lib/']);
     expect(fs.readdirSync(path.join(root, 'logs'))).toEqual([]);
   } finally {
-    fs.writeFileSync(path.join(root, 'release-core'), '');
-    await Promise.all([r.proc.exited, r.output, r.stderr]);
-    fs.rmSync(root, { recursive: true, force: true });
+    await finish(r, root);
   }
-}, 15_000);
+});
+
+test('selected slugs run only those suites; a run-all suite runs in its plugin dir', async () => {
+  const root = fixture();
+  const r = run(root, {}, ['hermitd-feed', 'hermitd-dev']);
+  try {
+    expect(await r.proc.exited).toBe(0);
+    await r.output;
+    expect(exists(root, 'hermitd-feed-args.json')).toBe(true);
+    expect(exists(root, 'hermitd-args.json')).toBe(false);
+    expect(exists(root, 'root-args.json')).toBe(false);
+    expect(fs.readFileSync(path.join(root, 'hermitd-dev-cwd'), 'utf8').trim()).toBe(path.join(root, 'plugins/hermitd-dev'));
+    expect(exists(root, 'hermitd-fitness-cwd')).toBe(false);
+  } finally {
+    await finish(r, root);
+  }
+});
+
+test('args after -- reach the one bun suite verbatim, after the defaults', async () => {
+  const root = fixture();
+  const r = run(root, {}, ['hermitd-feed', '--', 'tests/a b.test.ts', '-t', 'x y']);
+  try {
+    expect(await r.proc.exited).toBe(0);
+    expect(json(root, 'hermitd-feed-args.json')).toEqual(['test', '--timeout=45000', 'tests/a b.test.ts', '-t', 'x y']);
+  } finally {
+    await finish(r, root);
+  }
+});
+
+for (const args of [['nope'], ['hermitd-feed', 'hermitd-feed'], ['hermitd', 'hermitd-feed', '--', 'x'], ['hermitd-dev', '--', 'x'], ['root', '--', 'x'], ['--', 'x']]) {
+  test(`usage error: ${args.join(' ')}`, async () => {
+    const root = fixture();
+    const r = run(root, {}, args);
+    try {
+      expect(await r.proc.exited).toBe(1);
+      expect(await r.stderr).toContain('usage: bun run test');
+      expect(fs.readdirSync(root).filter(f => f.endsWith('-args.json'))).toEqual([]);
+    } finally {
+      await finish(r, root);
+    }
+  });
+}
+
+test('a single suite streams its output and exits with its own status', async () => {
+  const root = fixture();
+  const r = run(root, { TEST_FEED_FAIL: '1' }, ['hermitd-feed']);
+  try {
+    expect(await r.proc.exited).toBe(7);
+    await r.output;
+    expect(r.stdout()).toContain('later output');
+    expect(r.stdout()).not.toMatch(/PLUGIN\s+RESULT/);
+    expect(fs.readdirSync(path.join(root, 'slots'))).toEqual([]);
+  } finally {
+    await finish(r, root);
+  }
+});
+
+test('a second unfiltered run waits for the only slot; a focused run does not', async () => {
+  const root = fixture();
+  const env = { TEST_SLOTS: '1' };
+  const holder = run(root, env, ['hermitd']);
+  // The waiter starts once the holder has the slot, so it cannot take it first.
+  await until(() => exists(root, 'core-started'));
+  const waiter = run(root, env, ['hermitd-feed']);
+  try {
+    await until(() => waiter.stdout().includes('waiting for a test slot'));
+    expect(waiter.stdout()).toContain('waiting for a test slot (1 in use)');
+    expect(exists(root, 'hermitd-feed-args.json')).toBe(false);
+    const focused = run(root, env, ['hermitd-connector', '--', 'tests/x.test.ts']);
+    expect(await focused.proc.exited).toBe(0);
+    await focused.output;
+    expect(waiter.proc.exitCode).toBeNull();
+    fs.writeFileSync(path.join(root, 'release-core'), '');
+    expect(await holder.proc.exited).toBe(0);
+    expect(await waiter.proc.exited).toBe(0);
+    expect(exists(root, 'hermitd-feed-args.json')).toBe(true);
+    expect(fs.readdirSync(path.join(root, 'slots'))).toEqual([]);
+  } finally {
+    await finish(waiter, root);
+    await Promise.all([holder.proc.exited, holder.output, holder.stderr]);
+  }
+});
+
+test('a slot held by a dead PID is reclaimed', async () => {
+  const root = fixture();
+  fs.mkdirSync(path.join(root, 'slots'));
+  const dead = Bun.spawnSync(['true']).pid;
+  fs.symlinkSync(String(dead), path.join(root, 'slots/1'));
+  const r = run(root, { TEST_SLOTS: '1' }, ['hermitd-feed']);
+  try {
+    expect(await r.proc.exited).toBe(0);
+    await r.output;
+    expect(r.stdout()).not.toContain('waiting for a test slot');
+    expect(fs.readdirSync(path.join(root, 'slots'))).toEqual([]);
+  } finally {
+    await finish(r, root);
+  }
+});
+
+test('an unavailable slot dir runs without a slot', async () => {
+  const root = fixture();
+  fs.writeFileSync(path.join(root, 'not-a-dir'), '');
+  const r = run(root, { HERMIT_TEST_SLOT_DIR: path.join(root, 'not-a-dir/slots') }, ['hermitd-feed']);
+  try {
+    expect(await r.proc.exited).toBe(0);
+    await r.output;
+    expect(r.stdout()).toContain('running without a slot');
+    expect(exists(root, 'hermitd-feed-args.json')).toBe(true);
+  } finally {
+    await finish(r, root);
+  }
+});
 
 test('a fast plugin failure and root failure remain failures and retain complete logs', async () => {
   const root = fixture();
@@ -114,7 +240,7 @@ test('core worker count survives FORCE_COLOR as a bare integer', async () => {
   try {
     expect(await r.proc.exited).toBe(0);
     await r.output;
-    const args: string[] = JSON.parse(fs.readFileSync(path.join(root, 'core-args.json'), 'utf8'));
+    const args: string[] = json(root, 'hermitd-args.json');
     expect(args).toContain('--parallel=2');
   } finally {
     await Promise.all([r.proc.exited, r.output, r.stderr]);

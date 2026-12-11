@@ -3,7 +3,7 @@
 // Remote Control server), start and status against a fake tmux, and argument
 // handling. No live RC server is started here.
 //
-// Usage: bun test tests/rc-server.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/rc-server.test.ts   (from the repo root)
 
 import { describe, expect, it } from 'bun:test';
 import fs from 'node:fs';

@@ -239,9 +239,11 @@ describe('hermitd-stop contract', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
-  }, 30000);
+  });
 
-  test('graceful: a running turn ends before the shutdown skill is queued', async () => {
+  // The hold itself (nothing queued while a turn runs) is proven with a scripted
+  // clock in graceful-shutdown.test.ts; this covers the CLI around it.
+  test('graceful: the CLI queues the shutdown skill and exits clean', async () => {
     const dir = makeDir();
     try {
       writeConfig(dir, { shutdown_skill: '/custom:shutdown' });
@@ -249,24 +251,19 @@ describe('hermitd-stop contract', () => {
       const executionPath = path.join(dir, '.hermit/state/execution.json');
       fs.writeFileSync(executionPath, JSON.stringify({ state: 'in_flight', at: new Date().toISOString() }));
       const { bin } = installFakeTmux(dir, { hasSession: true });
-      let queuedMidTurn = true;
-      const turnEnds = new Promise<void>(resolve => setTimeout(() => {
-        const queue = path.join(dir, '.hermit/state/harness-queue');
-        queuedMidTurn = fs.existsSync(queue) && fs.readdirSync(queue).length > 0;
-        fs.writeFileSync(executionPath, JSON.stringify({ state: 'idle', at: new Date().toISOString() }));
-        resolve();
-      }, 2500));
       const stopping = runStop(dir, [], bin);
-      await turnEnds;
-      await runQueuedSkill(dir);
+      const runtimePath = path.join(dir, '.hermit/state/runtime.json');
+      while (!(fs.existsSync(runtimePath) && readJson(dir, '.hermit/state/runtime.json').shutdown_requested_at)) await Bun.sleep(20);
+      fs.writeFileSync(executionPath, JSON.stringify({ state: 'idle', at: new Date().toISOString() }));
+      const entry = await runQueuedSkill(dir);
       const { exitCode } = await stopping;
-      expect(queuedMidTurn).toBe(false);
+      expect(entry).toMatchObject({ commands: [{ command: '/custom:shutdown', arg: null }] });
       expect(exitCode).toBe(0);
       expect(readJson(dir, '.hermit/state/runtime.json').last_error).toBeNull();
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
-  }, 30000);
+  });
 
   test('graceful: idle execution needs no shutdown skill', async () => {
     const dir = makeDir();
@@ -342,7 +339,7 @@ describe('hermitd-stop contract', () => {
       try { process.kill(child.pid!, 'SIGKILL'); } catch {}
       fs.rmSync(dir, { recursive: true, force: true });
     }
-  }, 45000);
+  });
 
   test('no session but fresh liveness → probable orphan, no stamp, exit 1', async () => {
     const dir = makeDir();

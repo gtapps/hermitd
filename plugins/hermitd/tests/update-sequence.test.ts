@@ -411,7 +411,7 @@ process.exit(await runUpdate(target, { projectDir: proj, dryRun: false, assumeYe
       expect(fs.existsSync(hermit(proj, 'state', 'update-in-progress.json'))).toBe(false);
       expect(stderr).toContain('Update interrupted before the restart');
     } finally { wd.cleanup(); }
-  }, 20000);
+  });
 });
 
 describe('update sequence helpers', () => {

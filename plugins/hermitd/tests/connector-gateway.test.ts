@@ -1,7 +1,7 @@
 // The connector's trusted server over real HTTP: sign-in (discovery, registration,
 // pairing, tokens) on the public listener, and the message record on the agent socket.
 //
-// Usage: bun test tests/connector-gateway.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/connector-gateway.test.ts   (from the repo root)
 
 import { describe, test, expect, afterAll } from 'bun:test';
 import fs from 'node:fs';
@@ -22,7 +22,8 @@ type Gateway = ReturnType<typeof startGateway>;
 const cleanups: (() => void)[] = [];
 afterAll(() => { for (const fn of cleanups.splice(0)) fn(); });
 
-function setup(overrides: Partial<{ wait_seconds: number; rate_per_hour: number; event_hosts: string[] }> = {}, seed?: (db: Database) => void, fetchDocument?: typeof fetch) {
+function setup(overrides: Partial<{ wait_seconds: number; rate_per_hour: number; event_hosts: string[] }> = {}, seed?: (db: Database) => void, fetchDocument?: typeof fetch,
+  timing: { pollHoldSeconds?: number; cimdTimeoutMs?: number } = {}) {
   const store = fs.mkdtempSync(path.join(os.tmpdir(), 'connector-gw-'));
   writeConfig(store, { port: 0, public_url: PUBLIC, wait_seconds: 2, rate_per_hour: 60, ...overrides });
   if (seed) {
@@ -30,7 +31,7 @@ function setup(overrides: Partial<{ wait_seconds: number; rate_per_hour: number;
     seed(db);
   }
   const clock = { t: 1_800_000_000 };
-  const start = () => startGateway(store, { now: () => clock.t, fetch: fetchDocument, port: 0, pollHoldSeconds: 1, settleMs: 20 });
+  const start = () => startGateway(store, { now: () => clock.t, fetch: fetchDocument, port: 0, pollHoldSeconds: 1, settleMs: 20, ...timing });
   let gw = start();
   cleanups.push(() => { gw.stop(); fs.rmSync(store, { recursive: true, force: true }); });
   const http = (p: string, init?: RequestInit) => fetch(`http://127.0.0.1:${gw.port}` + p, { redirect: 'manual', ...init });
@@ -280,7 +281,7 @@ describe('Client ID Metadata Documents', () => {
     const env = setup({}, undefined, Object.assign(async (...args: Parameters<typeof fetch>) => {
       calls.push(String(args[0]));
       return respond(...args);
-    }, { preconnect: fetch.preconnect }));
+    }, { preconnect: fetch.preconnect }), { cimdTimeoutMs: 300 });
     return { env, calls };
   }
 
@@ -341,7 +342,7 @@ describe('Client ID Metadata Documents', () => {
     }));
     expect((await startSignIn(env, CLAUDE_CLIENT_ID)).html).toContain('Sign-in refused');
     expect(calls).toEqual([CLAUDE_CLIENT_ID]);
-  }, 8_000);
+  });
 });
 
 describe('MCP protocol', () => {
@@ -685,7 +686,7 @@ describe('messages', () => {
     await call(env, p.access, 'agent_message', { text: 'one' });
     await call(env, p.access, 'agent_message', { text: 'two' });
     expect(await call(env, p.access, 'agent_message', { text: 'three' })).toContain('hourly');
-  }, 15000);
+  });
 
   test('offline: the message is held and handed over when a poll arrives', async () => {
     const env = setup();
@@ -707,7 +708,7 @@ describe('messages', () => {
     const text = await result;
     expect(text).toContain('Ten past four.');
     expect(text).toContain(`(in reply to ${event.message_id})`);
-  }, 20000);
+  });
 
   test('tools mark checking for replies read-only and sending a message as a write', async () => {
     const env = setup();
@@ -720,28 +721,28 @@ describe('messages', () => {
   });
 
   test('a short wait says nothing yet, then agent_replies returns the late message', async () => {
-    const env = setup({ wait_seconds: 1 });
+    const env = setup({ wait_seconds: 0.2 }, undefined, undefined, { pollHoldSeconds: 0.2 });
     const p = await pair(env, 'Ana');
     await poll(env, 'i1');
     const pending = poll(env, 'i1');
     expect(await call(env, p.access, 'agent_message', { text: 'slow one' })).toContain('Nothing from the agent yet');
     await pending;
     expect(await reply(env, p.grant, 'Done.')).toBe('queued');
-    expect(await call(env, p.access, 'agent_replies', { wait_seconds: 1 })).toContain('Done.');
-  }, 15000);
+    expect(await call(env, p.access, 'agent_replies', { wait_seconds: 0.2 })).toContain('Done.');
+  });
 
   test('a second grant never receives the first grant\'s messages', async () => {
-    const env = setup({ wait_seconds: 1 });
+    const env = setup({ wait_seconds: 0.2 }, undefined, undefined, { pollHoldSeconds: 0.2 });
     const a = await pair(env, 'Ana');
     const b = await pair(env, 'Bo');
     await poll(env, 'i1');
     await reply(env, a.grant, 'for Ana only');
-    expect(await call(env, b.access, 'agent_replies', { wait_seconds: 1 })).not.toContain('for Ana only');
-    expect(await call(env, a.access, 'agent_replies', { wait_seconds: 1 })).toContain('for Ana only');
-  }, 15000);
+    expect(await call(env, b.access, 'agent_replies', { wait_seconds: 0.2 })).not.toContain('for Ana only');
+    expect(await call(env, a.access, 'agent_replies', { wait_seconds: 0.2 })).toContain('for Ana only');
+  });
 
   test('a new channel instance turns an unanswered sent event uncertain, reported once', async () => {
-    const env = setup({ wait_seconds: 1 });
+    const env = setup({ wait_seconds: 0.2 }, undefined, undefined, { pollHoldSeconds: 0.2 });
     const p = await pair(env, 'Ana');
     await poll(env, 'i1');
     const pending = poll(env, 'i1');
@@ -761,7 +762,7 @@ describe('messages', () => {
     expect((await poll(env, 'i1')).map(e => e.text)).toEqual(['first']);
     await call(env, p.access, 'agent_message', { text: 'second' });
     expect((await poll(env, 'i2')).map(e => e.text)).toEqual(['second']);
-  }, 15000);
+  });
 
   test('a second waiting call takes over and the first returns at once', async () => {
     const env = setup({ wait_seconds: 10 });
@@ -774,7 +775,7 @@ describe('messages', () => {
     await Bun.sleep(100);
     await reply(env, p.grant, 'to the newest call');
     expect(await second).toContain('to the newest call');
-  }, 20000);
+  });
 
   test('an empty poll held past Bun\'s 10 s default idle timeout still returns', async () => {
     const store = fs.mkdtempSync(path.join(os.tmpdir(), 'connector-gw-'));
@@ -784,7 +785,7 @@ describe('messages', () => {
       const res = await fetch('http://connector/events?instance=i1', { unix: socketPath(store) });
       expect(await res.json()).toEqual({ events: [] });
     } finally { gw.stop(); fs.rmSync(store, { recursive: true, force: true }); }
-  }, 20000);
+  });
 
   test('the socket answers at a path longer than the platform socket address limit', async () => {
     // Real stores sit deep under the config dir, past sun_path (104 bytes on macOS, 108 on Linux).

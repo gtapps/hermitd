@@ -8,7 +8,7 @@
 // Also tests the observations_fresh phase key documentation and triage/proposal-create
 // exception for state/observations.jsonl artifact candidates.
 //
-// Usage: bun test tests/reflect-first-sighting.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/reflect-first-sighting.test.ts   (from the repo root)
 
 import { afterAll, describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

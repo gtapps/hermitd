@@ -7,7 +7,7 @@
 // from the dispatched subagent's self-report, so a skill that wrote nothing (or
 // wrote to the wrong path) still produced a clean `fired` row.
 //
-// Usage: bun test tests/routine-finish.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/routine-finish.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

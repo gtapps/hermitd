@@ -8,7 +8,7 @@
 //   https://.../docs/...             (absolute URL)
 //   ../../docs/...                    (markdown relative link)
 //
-// Usage: bun test tests/operator-doc-refs.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/operator-doc-refs.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

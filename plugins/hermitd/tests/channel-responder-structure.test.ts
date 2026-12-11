@@ -4,7 +4,7 @@
 // sibling procedure files channel-responder names exist, and that the approvals
 // procedure names the micro-proposal resolver's reply grammar.
 //
-// Usage: bun test tests/channel-responder-structure.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/channel-responder-structure.test.ts   (from the repo root)
 
 import { test, expect } from 'bun:test';
 import fs from 'node:fs';

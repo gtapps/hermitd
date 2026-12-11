@@ -28,7 +28,7 @@ import { isSecretPath } from './lib/config-audit';
 import { senderRole, atLeast } from './lib/channel-auth';
 import { conversationKey } from './lib/conversation-key';
 import { parseChannelEnvelope } from './lib/channel-envelope';
-import { hermitDir, readTurn, transcriptPath } from './lib/cc-compat';
+import { hermitDir as resolveHermitDir, readTurn, transcriptPath } from './lib/cc-compat';
 import { resolveMaintainerTarget } from './resolve-outbound-channel';
 import { channelStateDir } from './lib/channel-token';
 import { channelStateDirs } from './lib/channel-config';
@@ -202,6 +202,11 @@ export function chatBindingChanged(next: Json[], current: Json[], turn: () => st
   }
   return false;
 }
+
+/** One gate decision, reset per call so a test process can decide many payloads in-process. */
+export type GateDecision = { decision: 'ask' | 'deny'; reason: string };
+let call: { dir?: string; pluginRoot?: string; decision: GateDecision | null } = { decision: null };
+const hermitDir = (): string => call.dir ?? resolveHermitDir();
 
 // One transcript read per hook run: a task command that also writes routines needs both the senders and the origin.
 let turnRead: { tPath: string; turn: ReturnType<typeof readTurn> } | undefined;
@@ -455,7 +460,7 @@ function configScripts(): ConfigScript[] {
       for (const word of monitor.command.split(/\s+/)) {
         if (!word) continue;
         const expanded = stripQuotes(word).replaceAll('${CLAUDE_PROJECT_DIR}', root)
-          .replaceAll('${CLAUDE_PLUGIN_ROOT}', process.env.CLAUDE_PLUGIN_ROOT ?? path.resolve(import.meta.dir, '..'));
+          .replaceAll('${CLAUDE_PLUGIN_ROOT}', call.pluginRoot ?? process.env.CLAUDE_PLUGIN_ROOT ?? path.resolve(import.meta.dir, '..'));
         try {
           const real = fs.realpathSync(path.resolve(root, expanded));
           if (real.startsWith(root + path.sep) && fs.statSync(real).isFile()) {
@@ -625,13 +630,7 @@ function displayFor(dotted: string, value: string): string {
 }
 
 function ask(reason: string): void {
-  fs.writeSync(1, JSON.stringify({
-    hookSpecificOutput: {
-      hookEventName: 'PreToolUse',
-      permissionDecision: 'ask',
-      permissionDecisionReason: reason,
-    },
-  }) + '\n');
+  call.decision ??= { decision: 'ask', reason };
 }
 
 /** Agent management scripts, and the typed commands that may run each. */
@@ -646,13 +645,7 @@ const MANAGEMENT_MENTION = new RegExp(MANAGEMENT_NAMES);
 const MANAGEMENT_RUN = new RegExp(String.raw`\b(?:bun(?:\s+run)?|hermitd-run|hermitd-exec\.sh|hermitd\s+run(?:\s+\S+)?)\s+\S*\b(${MANAGEMENT_NAMES})(?:\.ts)?(?=["'\s]|$)`);
 
 function deny(reason: string): void {
-  fs.writeSync(1, JSON.stringify({
-    hookSpecificOutput: {
-      hookEventName: 'PreToolUse',
-      permissionDecision: 'deny',
-      permissionDecisionReason: reason,
-    },
-  }) + '\n');
+  call.decision ??= { decision: 'deny', reason };
 }
 
 /**
@@ -1203,6 +1196,28 @@ function main(payload: any): void {
   ask(`Hermit setting: ${asked.join(', ')}${requester ? `, asked by ${requester}` : ''}`);
 }
 
-if (import.meta.main) runHook(main, () => {
-  ask('Hermit setting: tool call too large to inspect');
+/**
+ * The gate's verdict for one PreToolUse payload, or null to stay silent. `dir`
+ * and `pluginRoot` replace the resolved `.hermit/` and plugin root.
+ */
+export function decideSettingsGate(payload: Json, opts: { dir?: string; pluginRoot?: string } = {}): GateDecision | null {
+  call = { ...opts, decision: null };
+  turnRead = undefined;
+  try {
+    main(payload);
+    return call.decision;
+  } finally {
+    call = { decision: null };
+  }
+}
+
+function print(d: GateDecision | null): void {
+  if (!d) return;
+  fs.writeSync(1, JSON.stringify({
+    hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: d.decision, permissionDecisionReason: d.reason },
+  }) + '\n');
+}
+
+if (import.meta.main) runHook((payload) => print(decideSettingsGate(payload)), () => {
+  print({ decision: 'ask', reason: 'Hermit setting: tool call too large to inspect' });
 });

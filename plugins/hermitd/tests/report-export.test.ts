@@ -2,7 +2,7 @@ import { mutateTask } from '../scripts/lib/tasks';
 // bun test for scripts/report-export.ts — bundle assembly, redaction,
 // spool/retry/alert, and the CLI transport path (mock webhook via Bun.serve).
 //
-// Usage: bun test tests/report-export.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/report-export.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';
@@ -419,7 +419,7 @@ describe('report-export CLI: transport', () => {
     } finally {
       server.stop(true);
     }
-  }), 20000);
+  }));
 
   test('401 → failure, spooled, token/url never in stderr', withHermitDir(async (hermitDir) => {
     const server = Bun.serve({ port: 0, fetch: () => new Response('unauthorized', { status: 401 }) });
@@ -434,7 +434,7 @@ describe('report-export CLI: transport', () => {
     } finally {
       server.stop(true);
     }
-  }), 20000);
+  }));
 
   test('timeout → failure classified as timeout', withHermitDir(async (hermitDir) => {
     const server = Bun.serve({ port: 0, fetch: () => new Promise(() => {}) });
@@ -449,7 +449,7 @@ describe('report-export CLI: transport', () => {
     } finally {
       server.stop(true);
     }
-  }), 20000);
+  }));
 
   test('--print builds the bundle without posting or stamping state', withHermitDir(async (hermitDir) => {
     seedTelemetryConfig(hermitDir, 'https://example.invalid/webhook');
@@ -458,7 +458,7 @@ describe('report-export CLI: transport', () => {
     const bundle = JSON.parse(r.stdout);
     expect(bundle.schema_version).toBe(1);
     expect(fs.existsSync(statePath(hermitDir, 'telemetry', 'last-export.json'))).toBe(false);
-  }), 20000);
+  }));
 
   test('not enabled/configured → exits 1 without spooling or raising an alert', withHermitDir(async (hermitDir) => {
     fs.writeFileSync(path.join(hermitDir, 'config.json'), JSON.stringify({ telemetry_export: { enabled: false } }));
@@ -467,5 +467,5 @@ describe('report-export CLI: transport', () => {
     expect(r.stderr).toContain('not enabled/configured');
     expect(fs.existsSync(statePath(hermitDir, 'telemetry'))).toBe(false);
     expect(fs.existsSync(statePath(hermitDir, 'alert-state.json'))).toBe(false);
-  }), 20000);
+  }));
 });
