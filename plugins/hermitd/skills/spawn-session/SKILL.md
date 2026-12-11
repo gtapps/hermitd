@@ -121,8 +121,8 @@ alternate invocation, or weaker permission mode. The exceptions are
      uncommitted state included, so a repeated name is a wrong-branch start
      with no error. If no token survives the slug is `session`, which is what
      makes the fallback `session-<epoch>`.
-     Example: `/tackle-issue PROP #220` becomes
-     `tackle-issue-prop-220-1788889689`.
+     Example: `/tackle-task #220` becomes
+     `tackle-task-220-1788889689`.
    - `<m>` / `<e>` the invocation does not name are filled in step 2.
 
 2. Resolve `<abs>` with `git rev-parse --show-toplevel` rather than reading the
