@@ -56,7 +56,7 @@ process.exit(Number((argv[3] === 'save' ? env.TEST_SAVE_EXIT : argv[0] === 'set'
       fs.appendFileSync(${JSON.stringify(path.join(root, 'display-calls'))}, 'ensure\\n');
       return process.env.TEST_BLOCKER ? { blocker: process.env.TEST_BLOCKER } : JSON.parse(fs.readFileSync(${JSON.stringify(path.join(dir, 'state/browser-display.json'))}, 'utf8'));
     } });`], {
-      cwd: root, env: { ...process.env, HOME: root, AGENT_DIR: dir, HERMIT_PLUGIN_ROOT: PLUGIN_ROOT, DISPLAY: ':99', AGENT_BROWSER_PROFILE: '/bad', AGENT_BROWSER_HEADED: '1', AGENT_BROWSER_IDLE_TIMEOUT_MS: '15', XDG_RUNTIME_DIR: '/run/shared', ...file ? { OUTPUT_FILE: file } : {}, ...env }, stdin: stdin === undefined ? 'ignore' : new Blob([stdin]), stdout: 'pipe', stderr: 'pipe',
+      cwd: root, env: { ...process.env, HOME: root, AGENT_DIR: dir, HERMIT_PLUGIN_ROOT: PLUGIN_ROOT, DISPLAY: ':99', AGENT_BROWSER_PROFILE: '/bad', AGENT_BROWSER_HEADED: '1', AGENT_BROWSER_IDLE_TIMEOUT_MS: '15', XDG_RUNTIME_DIR: '/run/shared', WAYLAND_DISPLAY: 'wayland-0', XDG_SESSION_TYPE: 'wayland', ...file ? { OUTPUT_FILE: file } : {}, ...env }, stdin: stdin === undefined ? 'ignore' : new Blob([stdin]), stdout: 'pipe', stderr: 'pipe',
     });
   const runCaptured = async (argv: string[], env: Record<string, string> = {}, options: RunOptions = {}, stdin?: string) => {
     const child = spawnAgent(argv, env, options, stdin);
@@ -254,6 +254,7 @@ test('persistent commands require a live claim, renew it and preserve argv and e
   expect(result.code).toBe(7);
   expect(result.data.argv).toEqual(['open', 'https://example.com/a?x=1&y=two words']);
   expect(result.data.env).toMatchObject({ DISPLAY: ':17', AGENT_BROWSER_HEADED: '1', AGENT_BROWSER_PROFILE: '/home/claude/.claude/browser/profile', AGENT_BROWSER_ARGS: ['--no-sandbox', '--host-resolver-rules=MAP 169.254.* ^NOTFOUND', '--disable-blink-features=AutomationControlled', ...DOCKER_WEBGL, '--window-size=500,1082', '--window-position=0,0'].join('\n'), AGENT_BROWSER_IDLE_TIMEOUT_MS: '0' });
+  for (const key of ['WAYLAND_DISPLAY', 'XDG_SESSION_TYPE']) expect(result.data.env[key]).toBeUndefined();
   expect(browserLease('status', undefined, dir).expires_at!).toBeGreaterThan(before);
 });
 
@@ -354,7 +355,7 @@ test('named sessions strip headed and ambient profile/display and cap live sessi
   const result = await run(['--session', 'one', '--headed', 'open', 'https://example.com']);
   expect(result.code).toBe(0);
   expect(result.data.argv).toEqual(['--session', 'one', 'open', 'https://example.com']);
-  for (const key of ['DISPLAY', 'AGENT_BROWSER_PROFILE', 'AGENT_BROWSER_HEADED']) expect(result.data.env[key]).toBeUndefined();
+  for (const key of ['DISPLAY', 'WAYLAND_DISPLAY', 'XDG_SESSION_TYPE', 'AGENT_BROWSER_PROFILE', 'AGENT_BROWSER_HEADED']) expect(result.data.env[key]).toBeUndefined();
   expect(result.data.env.AGENT_BROWSER_SOCKET_DIR).toBe(socket);
   expect(result.data.env.AGENT_BROWSER_IDLE_TIMEOUT_MS).toBeUndefined();
   fs.writeFileSync(path.join(socket, 'three.pid'), '99999999');
@@ -911,4 +912,35 @@ test('a preparation that fails before its tab opens leaves the console page alon
   expect(result).toMatchObject({ code: 1, data: { error: 'store_failed:tab_new' }, stderr: '' });
   expect(commands()).toEqual([['tab', 'new', SINK]]);
   expect(lease().pending_store).toBeUndefined();
+});
+
+test('help reaches upstream help before any gate and writes nothing', async () => {
+  const { dir, browserData, socket, run, runToFile, calls } = fixture();
+  const listing = () => [fs.readdirSync(path.join(dir, 'state')), fs.readdirSync(socket), fs.existsSync(browserData)];
+  const before = listing();
+  const named = await run(['--session', 'public', 'open', '--help'], { AGENT_BROWSER_HEADED: '1' });
+  expect(named.code).toBe(0);
+  expect(named.data.argv).toEqual(['open', '--help']);
+  expect(Object.keys(named.data.env).filter(key => key.startsWith('AGENT_BROWSER_'))).toEqual([]);
+  // A launch flag's value is not the command.
+  expect((await run(['--headed', 'true', 'open', '--help'])).data.argv).toEqual(['open', '--help']);
+  expect(await runToFile(['-h'])).toContain("save-login <name> --url '<login-url>'");
+  expect(await runToFile(['save-login', '--help'])).toContain('browser-agent save-login');
+  expect(calls().map(call => call.argv)).toEqual([['open', '--help'], ['open', '--help'], ['--help']]);
+  expect(listing()).toEqual(before);
+  // Typed text that happens to read like a help flag is not a help request.
+  const typed = await run(['--session', 'public', 'fill', '@e1', '-h']);
+  expect(typed.data.argv).toContain('-h');
+});
+
+test('help on a host without the browser installed starts no install', async () => {
+  const { root, dir } = fixture();
+  const data = path.join(root, 'host-data');
+  const child = Bun.spawn([process.execPath, '-e', `import { runBrowserAgent } from ${JSON.stringify(path.join(PLUGIN_ROOT, 'scripts/browser-agent.ts'))}; process.exitCode = await runBrowserAgent(['open', '--help'], undefined, () => false, { deployment: 'host', data: ${JSON.stringify(data)}, waitMs: 1 });`], {
+    cwd: root, env: { ...process.env, HOME: root, AGENT_DIR: dir, HERMIT_PLUGIN_ROOT: PLUGIN_ROOT }, stdout: 'pipe', stderr: 'pipe',
+  });
+  const [stdout, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
+  expect(code).toBe(0);
+  expect(stdout).toContain('not installed yet');
+  expect(fs.existsSync(data)).toBe(false);
 });

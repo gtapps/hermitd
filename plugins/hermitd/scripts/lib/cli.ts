@@ -133,4 +133,11 @@ function flagEq(argv: string[], name: string): string | undefined {
   return hit === undefined ? undefined : hit.slice(name.length + 3);
 }
 
-export { writeStdout, emit, printJson, emitJson, exitError, failJson, snakeToken, readHidden, readStdin, readStdinIfFlagged, readJson, flagValue, flagEq };
+const isHelp = (arg: string | undefined) => arg === '--help' || arg === '-h';
+
+/** A script's `--help` answer: its own usage lines under one `Usage:` header. */
+function printUsage(lines: string[]): void {
+  writeStdout(`Usage:\n${lines.map(line => `  ${line}`).join('\n')}\n`);
+}
+
+export { writeStdout, emit, printJson, emitJson, exitError, failJson, snakeToken, readHidden, readStdin, readStdinIfFlagged, readJson, flagValue, flagEq, isHelp, printUsage };

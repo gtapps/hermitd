@@ -10,7 +10,7 @@ import { hermitDir } from './lib/cc-compat';
 import { browserLease, persistentChromeAlive, IDLE_CLOSE_HOLDER, type PendingStore } from './lib/browser-lease';
 import { acquireLockWithWait, releaseLock, pidAlive as alive } from './lib/lockfile';
 import { writeFileAtomic } from './lib/md-write';
-import { failJson, flagValue, printJson, readHidden, readJson, readStdin, writeAll } from './lib/cli';
+import { failJson, flagValue, isHelp, printJson, printUsage, readHidden, readJson, readStdin, writeAll } from './lib/cli';
 import { readProxyInfo } from './lib/credproxy-env';
 import { privateEnvPath, upsertEnvVar } from './lib/env-file';
 import { readSettledConfig } from './lib/config-read';
@@ -18,6 +18,10 @@ import { isUsableTimeZone } from './lib/time';
 import { BROWSER_FLAGS, type BrowserSetting } from './lib/browser-pins';
 import { recordFlowFailure } from './lib/flow-failures';
 
+const LOGIN_USAGE: Record<LoginVerb, string> = {
+  'save-login': "browser-agent save-login <name> --url '<login-url>' --username '<user>'   password on stdin, or typed at a terminal",
+  'delete-login': 'browser-agent delete-login <name>',
+};
 const REAL_BINARY = `/usr/lib/node_modules/agent-browser/bin/agent-browser-linux-${process.arch}`;
 // browser.chrome_args flags that would take over the wrapper's profile, debugging port, user agent
 // or headed mode, or replace the metadata block. --user-agent is allowed once default_args is off.
@@ -314,9 +318,25 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   const host = deployment === 'host';
   const terminal = Boolean(process.stdin.isTTY && process.stdout.isTTY);
   const loginVerb = argv[0] === 'save-login' || argv[0] === 'delete-login' ? argv[0] : undefined;
+  // Help is answered before the install, login, claim and lease gates and writes nothing. Only a help
+  // flag before the command or right after it counts, so typed text such as `fill @e1 -h` is not help.
+  // A flag's value is not the command: the same value rules as the strip loop below.
+  const isFlagValue = (arg: string, prev = '') => prev === '--session' || prev === '--task' || !!SETTING_BY_FLAG.get(prev)?.value
+    || (OPTIONAL_BOOL_FLAGS.has(prev) && (arg === 'true' || arg === 'false')) || (prev === '--restore' && !GATED_VERBS.has(arg));
+  const commandAt = argv.findIndex((arg, i) => !arg.startsWith('-') && !isFlagValue(arg, argv[i - 1]));
+  const helpAt = argv.findIndex(isHelp);
+  const help = helpAt >= 0 && (commandAt < 0 || helpAt <= commandAt + 1);
+  if (help && loginVerb) { printUsage([LOGIN_USAGE[loginVerb]]); return 0; }
   if (loginVerb === 'save-login' && !config.browser.saved_logins) return refuseBrowserCommand('saved_logins_off');
   if (loginVerb && config.approvals === 'team' && !terminal) return refuseBrowserCommand('terminal_only');
   let install = host ? installedBrowser(options.data) : null;
+  if (help) {
+    // Upstream's own help for the command named, if any. Wrapper flags never reach it.
+    const binary = realBinary ?? (host ? install?.binary : fs.existsSync(REAL_BINARY) ? REAL_BINARY : undefined);
+    if (commandAt < 0 || !binary) printUsage(Object.values(LOGIN_USAGE));
+    if (!binary) { console.log('agent-browser is not installed yet; its own help works after the first browser call.'); return 0; }
+    return Bun.spawn([binary, ...commandAt >= 0 ? [argv[commandAt]] : [], '--help'], { env: { PATH: process.env.PATH ?? '' }, stdin: 'ignore', stdout: 'inherit', stderr: 'inherit' }).exited;
+  }
   // Shutdown must never download a browser or wait for an installer.
   if (host && !install && !realBinary && argv.at(-1) === 'close') {
     printJson({ status: 'closed' }); return 0;
@@ -361,6 +381,9 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   // Anonymous sessions keep upstream's idle backstop unless browser.options sets idleTimeout:
   // one nobody closed frees its cap slot.
   delete env.DISPLAY;
+  // Chrome picks Wayland from either variable, so only the managed X display is offered.
+  delete env.WAYLAND_DISPLAY;
+  delete env.XDG_SESSION_TYPE;
   const index = argv.indexOf('--session');
   const equals = argv.find(arg => arg.startsWith('--session='));
   const session = index >= 0 ? argv[index + 1] : equals?.slice('--session='.length);

@@ -760,7 +760,7 @@ describe('settings-edit append', () => {
     const before = fs.readFileSync(file, 'utf8');
     const result = await runScript('settings-edit.ts', { args: [file, 'append', 'monitors', '--value-stdin'], stdin: '' });
     expect(result.exitCode).toBe(1);
-    expect(JSON.parse(result.stdout)).toEqual({ error: 'usage' });
+    expect(JSON.parse(result.stdout)).toEqual({ error: 'usage', usage: [expect.stringContaining('settings-edit <config-file> append')] });
     expect(fs.readFileSync(file, 'utf8')).toBe(before);
   });
 
