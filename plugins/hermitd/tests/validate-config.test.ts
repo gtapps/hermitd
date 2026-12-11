@@ -137,6 +137,21 @@ test('max_consecutive_failures is an optional non-negative integer', () => {
   for (const value of [-1, 1.5, '3', null]) expect(errs(value)).toHaveLength(1);
 });
 
+test('park_notes maps snake_case codes to short notes and needs a script precheck', () => {
+  const routine = { id: 'r', skill: 'test:run', schedule: '0 9 * * *', enabled: true, precheck: 'tools/gate.sh' };
+  const check = (extra: any) => validate({ routines: [{ ...routine, ...extra }] });
+  const errs = (park_notes: unknown) => check({ park_notes }).errors.filter(e => e.includes('park_notes'));
+  expect(errs({ mail_token: 'The mail login expired.' })).toEqual([]);
+  expect(errs(undefined)).toEqual([]);
+  for (const bad of [[], 'x', { 'Mail-Token': 'x' }, { mail_token: '' }, { mail_token: 3 }, { mail_token: 'a'.repeat(301) }, { ['a'.repeat(41)]: 'x' }]) {
+    expect(errs(bad)).toHaveLength(1);
+  }
+  for (const precheck of [undefined, 'doctor']) {
+    expect(check({ precheck, park_notes: { mail_token: 'x' } }).warnings.some(w => w.includes('park_notes'))).toBe(true);
+  }
+  expect(check({ park_notes: { mail_token: 'x' } }).warnings.some(w => w.includes('park_notes'))).toBe(false);
+});
+
  test('approvals accepts only the two modes', () => {
   for (const approvals of ['personal', 'team']) expect(validate({ approvals }).errors.filter(e => e.startsWith('approvals:'))).toEqual([]);
   for (const approvals of ['', null, 1, 'custom']) expect(validate({ approvals }).errors.some(e => e.startsWith('approvals:'))).toBe(true);

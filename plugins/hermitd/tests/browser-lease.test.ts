@@ -1,7 +1,8 @@
 import { afterAll, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { browserLease, BROWSER_IDLE_MS, sweepBrowserLease } from '../scripts/lib/browser-lease';
+import { browserLease, BROWSER_IDLE_MS, persistentChromeAlive, sweepBrowserLease } from '../scripts/lib/browser-lease';
+import { browserProfile } from '../scripts/lib/browser-runtime';
 import { mutateTask, readTasks } from '../scripts/lib/tasks';
 import { freshDirFactory } from './helpers/workdir';
 import { runScript } from './helpers/run';
@@ -339,3 +340,26 @@ test.each(['hand_back', 'other_task', 'released', 'expired', 'browser_lost', 'se
     expect(browserLease('inspect', undefined, dir, now, opts).pending_store).toBeUndefined();
   },
 );
+
+// The liveness scan reads /proc, which only Linux has.
+test.skipIf(process.platform !== 'linux')('in a container, a Chrome on the same profile path in another mount namespace is not this agent\'s', () => {
+  const dir = path.join(freshDir(), '.hermit');
+  fs.mkdirSync(dir, { recursive: true });
+  const profile = `--user-data-dir=${browserProfile(dir, 'container')}`;
+  const child = Bun.spawn([process.execPath, '-e', 'setTimeout(() => {}, 30000)', '--', profile], { stdout: 'ignore', stderr: 'ignore' });
+  try {
+    const otherNs = (pid: string) => (pid === 'self' ? 'mnt:[1]' : 'mnt:[2]');
+    expect(persistentChromeAlive(dir, 'container', pid => (pid === 'self' || pid === String(child.pid) ? 'mnt:[1]' : 'mnt:[0]'))).toBe(true);
+    expect(persistentChromeAlive(dir, 'container', otherNs)).toBe(false);
+    expect(persistentChromeAlive(dir, 'container', pid => { if (pid === 'self') return 'mnt:[1]'; throw new Error('EACCES'); })).toBe(false);
+    expect(persistentChromeAlive(dir, 'container', () => { throw new Error('EACCES'); })).toBe(true);
+  } finally {
+    child.kill();
+  }
+  const hostChild = Bun.spawn([process.execPath, '-e', 'setTimeout(() => {}, 30000)', '--', `--user-data-dir=${browserProfile(dir, 'host')}`], { stdout: 'ignore', stderr: 'ignore' });
+  try {
+    expect(persistentChromeAlive(dir, 'host', pid => (pid === 'self' ? 'mnt:[1]' : 'mnt:[2]'))).toBe(true);
+  } finally {
+    hostChild.kill();
+  }
+});

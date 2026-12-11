@@ -10,7 +10,7 @@ import path from 'node:path';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { readJson } from './cli';
 import { readSettledConfig } from './config-read';
-import { ARG_COMMANDS, ARG_RE, BARE_COMMANDS, COMMAND_MARKER_TTL_SECS, type ParsedCommand } from './harness-command';
+import { ARG_COMMANDS, ARG_RE, BARE_COMMANDS, COMMAND_MARKER_TTL_SECS, FREE_TEXT_MAX, freeText, type ParsedCommand } from './harness-command';
 import { readRuntimeJson } from './runtime';
 import { readBootId } from './routines/registry';
 import { passesExecutionBoundary } from './tasks';
@@ -104,8 +104,6 @@ export function readOutcome(dir: string, id: string): QueueOutcome | null {
 }
 
 const SKILL_RE = /^\/[a-z0-9][a-z0-9-]*:[a-z0-9][a-z0-9-]*$/i;
-const FREE_TEXT_MAX = 512;
-export const freeText = (arg: unknown) => typeof arg === 'string' && arg.trim() !== '' && arg.length <= FREE_TEXT_MAX && !/\p{Cc}/u.test(arg);
 
 /** Splits a configured skill string into its command and optional argument. */
 export function parseSkill(skill: string): ParsedCommand {

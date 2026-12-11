@@ -6,7 +6,7 @@ import path from 'node:path';
 import { safeForLLM } from './lib/sanitize';
 import * as ENUM from './lib/settings/enums';
 import { validateExpectArtifact } from './lib/routines/run-record';
-import { validatePrecheckValue, validatePrecheckTimeout, BUILTIN_REFLECT, BUILTIN_DOCTOR, BUILTIN_LATER, BUILTIN_DREAM } from './lib/routines/gate';
+import { validatePrecheckValue, validatePrecheckTimeout, BUILTIN_REFLECT, BUILTIN_DOCTOR, BUILTIN_LATER, BUILTIN_DREAM, PARK_NOTE_MAX } from './lib/routines/gate';
 import { ENV_VAR_RE, SHELL_NAME_RE, DIRECT_SEND_CHANNELS, isDict } from './lib/channel-config';
 import { isKey } from './lib/conversation-key';
 import { toPushUrl } from './lib/backup';
@@ -163,6 +163,7 @@ function validateTable(config: Json, rows: Record<string, Spec>, errors: string[
       if (spec.pattern === 'timezone' && !isUsableTimeZone(value)) errors.push(`${dotted}: "${value}" is not a time zone the scheduler can use`);
       if (spec.pattern === 'duration' && Number.isNaN(parseDuration(value, NaN))) errors.push(`${dotted}: must be a duration string (e.g. "30m")`);
       if (spec.pattern === 'time' && !TIME_RE.test(value)) errors.push(`${dotted}: invalid time "${value}"`);
+      if (spec.pattern === 'viewport' && !/^[1-9]\d{2,3}x[1-9]\d{2,3}$/.test(value)) errors.push(`${dotted}: must be WIDTHxHEIGHT, such as "1280x900"`);
     }
     if (spec.kind === 'number' && spec.range && (!Number.isFinite(value) || value < spec.range[0] || value > spec.range[1])) {
       errors.push(`${dotted}: must be in [${spec.range.join(', ')}]`);
@@ -313,6 +314,24 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
           errors.push(`routines[${i}]: precheck_timeout_s ${toErr}`);
         } else if (r.precheck === undefined || r.precheck === null) {
           warnings.push(`routines[${i}]: precheck_timeout_s has no effect without "precheck"`);
+        }
+      }
+      if (r.park_notes !== undefined && r.park_notes !== null) {
+        const notes = r.park_notes;
+        if (typeof notes !== 'object' || Array.isArray(notes)) {
+          errors.push(`routines[${i}]: park_notes must be an object mapping a PARK code to the note sent when the routine parks`);
+        } else {
+          for (const [code, note] of Object.entries(notes)) {
+            if (!/^[a-z][a-z0-9_]{0,39}$/.test(code)) {
+              errors.push(`routines[${i}]: park_notes key "${code}" must be snake_case, 40 characters or fewer`);
+            } else if (typeof note !== 'string' || !note.trim() || note.length > PARK_NOTE_MAX) {
+              errors.push(`routines[${i}]: park_notes.${code} must be a non-empty string of ${PARK_NOTE_MAX} characters or fewer`);
+            }
+          }
+          const pre = typeof r.precheck === 'string' ? r.precheck.trim() : '';
+          if (!pre || [BUILTIN_REFLECT, BUILTIN_DOCTOR, BUILTIN_LATER, BUILTIN_DREAM].includes(pre)) {
+            warnings.push(`routines[${i}]: park_notes has no effect without a script "precheck"`);
+          }
         }
       }
       if (r.retry_after_crash !== undefined && typeof r.retry_after_crash !== 'boolean') {

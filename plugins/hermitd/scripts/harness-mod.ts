@@ -18,10 +18,10 @@ import { readTaskCostRows, readTasks, HELPER_OWNER } from './lib/tasks';
 import { appendCostRows, buildKeepaliveCostRow, costIndexPath, parseKeepaliveUsage, updateCostIndex } from './lib/cost-log';
 import { isOwnTurn } from './lib/context-signal';
 import { clip } from './lib/sanitize';
-import { clearSkillRelay, renderCommand, writeSkillRelay, writeSwitchVerify } from './lib/harness-command';
+import { clearSkillRelay, freeText, renderCommand, writeSkillRelay, writeSwitchVerify } from './lib/harness-command';
 import { sendToChannel } from './lib/channel-send';
 import {
-  approvalReason, APPROVAL_CHECK_FAILED, APPROVAL_PROMPT_REFUSED, claim, enqueue, finalize, freeText, modLoadedForResident, MOD_LOADED_FILE, QUEUE_PROTOCOL, readInflight, recordLegs, recover, upgradePending, writeModState,
+  approvalReason, APPROVAL_CHECK_FAILED, APPROVAL_PROMPT_REFUSED, claim, enqueue, finalize, modLoadedForResident, MOD_LOADED_FILE, QUEUE_PROTOCOL, readInflight, recordLegs, recover, upgradePending, writeModState,
   type Leg, type QueueEntry, type ReplyTarget, type Unanswered,
 } from './lib/harness-mod';
 

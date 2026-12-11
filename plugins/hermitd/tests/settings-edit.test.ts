@@ -1085,6 +1085,24 @@ describe('migrate drop-default-env', () => {
   });
 });
 
+describe('migrate dream-budget-default', () => {
+  const migrate = (file: string) => runScript('settings-edit.ts', { args: [file, 'migrate', 'dream-budget-default'] });
+
+  test('raises the shipped 5 to 10 once and keeps an operator value', async () => {
+    const file = seedConfig(freshDir(), validConfig({ knowledge: { dream_max_budget_usd: 5 } }));
+    const first = await migrate(file);
+    expect(first.exitCode).toBe(0);
+    expect(first.stdout).toContain('dream_max_budget_usd');
+    expect(readConfig(file).knowledge.dream_max_budget_usd).toBe(10);
+    const bytes = fs.readFileSync(file, 'utf8');
+    expect((await migrate(file)).exitCode).toBe(0);
+    expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
+    const custom = seedConfig(freshDir(), validConfig({ knowledge: { dream_max_budget_usd: 7 } }));
+    expect((await migrate(custom)).exitCode).toBe(0);
+    expect(readConfig(custom).knowledge.dream_max_budget_usd).toBe(7);
+  });
+});
+
 describe('migrate channel-home', () => {
   test('seeds empty homes, excludes maintainers, preserves pins, and runs once', async () => {
     const file = seedConfig(freshDir(), {

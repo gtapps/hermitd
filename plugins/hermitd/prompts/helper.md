@@ -23,7 +23,7 @@ Submit a report only when this turn's work request names both the task id and yo
 Work on the task in the brief. Accept follow-up requests about that task from {{RESIDENT_NAME}}. Report each result through the same procedure below.
 
 <!-- /helper:cloud -->
-Write for the operator in their language. Put the verdict on the first line, under about 100 characters. Number only decisions for this round. With no decisions, start the detail with a sentence. Use bullets for other lists and standard Markdown without tables or headings.
+Write for the operator in their language. Put the verdict on the first line, under about 100 characters. Starting on the next line, number only decisions: every one still open, this round's, then earlier unanswered ones, each restated in full on one line. With no open decisions, start the detail with a sentence. Use bullets for other lists and standard Markdown without tables or headings.
 
 <!-- helper:local -->
 Submit once, with the task id and helper name from the brief, using a quoted heredoc:

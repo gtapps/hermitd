@@ -87,6 +87,10 @@ const PT_TEXT: Record<MessageKey, string> = {
   elicitation_sign_in: 'O servidor MCP {server} pede início de sessão em {host}: "{message}"\n{url}\nResponda aqui depois de iniciar sessão.',
   elicitation_link_omitted: '[ligação de início de sessão omitida]',
   owned_chat_thread_unreachable: '(o tópico original já não está acessível)',
+  owned_chat_unreachable: '{owner} não consegue publicar no seu chat, por isso as mensagens vêm para aqui.',
+  owned_chat_unreachable_task: 'Uma tarefa não consegue publicar no seu chat, por isso as mensagens vêm para aqui.',
+  routine_parked: '{routine} está em espera: {why} Volta a correr sozinha quando isso estiver resolvido.',
+  routine_parked_generic: 'a verificação encontrou algo que precisa de ser resolvido primeiro.',
 };
 
 /** The file a language-set skill writes for `language: "pt"`. */

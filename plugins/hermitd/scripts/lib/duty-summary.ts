@@ -4,6 +4,7 @@ import { readJson } from './cli';
 import { deriveDuties } from './tasks';
 import { lastRoutineEventWithTimestamp, routineEventHealth } from './routines/history';
 import { effectiveHeartbeatMode } from './heartbeat/control';
+import { isPark, pauseFor, readPauses } from './routines/failure-pause';
 
 export interface DutyRow { name: string; enabled?: boolean; every?: string; schedule?: string | null; mode?: string | null; pid: number | null; last_woke: string | null; last_event: string | null; health: 'ok' | 'failing' | null }
 
@@ -13,6 +14,7 @@ export function dutyRows(dir: string): DutyRow[] {
   const configuredRoutines = readSettledConfig(dir).routines;
   const mode = effectiveHeartbeatMode(dir);
   const routines = readJson(path.join(dir, 'state/routine-monitor.runtime.json'));
+  const pauses = readPauses(dir);
   return deriveDuties(dir).map(duty => {
     const heartbeat = duty.name === 'heartbeat';
     const routine = configuredRoutines.find((entry: any) => typeof entry?.id === 'string' && `routine:${entry.id}` === duty.name);
@@ -24,7 +26,8 @@ export function dutyRows(dir: string): DutyRow[] {
       ? lastRoutineEventWithTimestamp(path.join(dir, 'state/routine-metrics.jsonl'), routine.id)
       : duty.last_verdict;
     return { name: duty.name, ...requested, pid: typeof live?.pid === 'number' ? live.pid : null, last_woke: duty.last_run ?? null, last_event: lastEvent ?? null,
-      health: routine ? routineEventHealth(lastEvent?.split('@')[0] ?? null) : null };
+      // A park is failing whatever its newest row says (a precheck-error while parked included).
+      health: routine ? (isPark(pauseFor(pauses, routine)) ? 'failing' : routineEventHealth(lastEvent?.split('@')[0] ?? null)) : null };
   });
 }
 

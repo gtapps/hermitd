@@ -1,13 +1,13 @@
 # Saved flows
 
-A saved flow replays the request a page used to fetch its data, so a repeated read returns the answer in one call without loading the page. agent-browser captures requests from launch on this agent; never pass `--capture`. A routine that reports when a page changed, on a page with no data request to save, follows [page-changes.md](page-changes.md).
+A saved flow replays the request a page used to fetch its data, so a repeated read returns the answer in one call without loading the page. agent-browser captures requests from launch on this agent; never pass `--capture`. Run each `flow` command through the same browser wrapper and `--task` you open pages with, after the browser claim a page would need; if you have no wrapper command yet, invoke `/hermitd:browser` first. A routine that reports when a page changed, on a page with no data request to save, follows [page-changes.md](page-changes.md).
 
-Name a flow after the routine id, or for a repeated lookup, a name specific to what it reads. Saving under an existing name on the same site replaces that flow.
+Name a flow after the routine id, adding what it reads when the routine reads more than one page, or for a repeated lookup, a name specific to what it reads. Saving under an existing name on the same site replaces that flow.
 
 1. Run the flow first, before opening any page: `flow run <name>`, with `--param` for any value that changes per run. Pass `--fields` and `--limit` for only what the routine reports. For a repeated lookup with no known name, find it with `flow list --origin <host>`.
 2. Act on the result:
-   - Data, verified: use it. The routine is done.
-   - `auth_expired`: sign in as the sign-in steps in `SKILL.md` say (saved login, then Take over), then run the flow again.
+   - Data, verified: use it. That read is done.
+   - `auth_expired`: invoke `/hermitd:browser` for sign-in (saved login, then Take over), then run the flow again.
    - `no saved flow named`: this is the first run. Do the routine on the page as usual, then save it (step 3).
    - `drifted`, or data with `verified: false`: the site changed. Do the routine on the page, then save it again.
    - `this session is not capturing flows`: flows are off on this agent. Do the routine on the page, do not save, and do not pass `--capture`.

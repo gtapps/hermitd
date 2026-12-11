@@ -23,8 +23,9 @@
 //     pause the routine (lib/routines/failure-pause.ts).
 //
 //   resume
-//     Lifts a routine's failure pause and resets its streak. Prints `OK`, or
-//     {"status":"skipped","reason":"not_paused"}. The optional dir matches
+//     Lifts a routine's failure pause and resets its streak, or lifts a park so the
+//     next fire checks its precheck again. Prints `OK`, {"status":"resumed","was":"parked"},
+//     or {"status":"skipped","reason":"not_paused"}. The optional dir matches
 //     `health`'s; only an absolute one is used, as there.
 //
 //   log-event
@@ -105,7 +106,7 @@ switch (verb) {
   case 'resume': {
     const { hermitDir } = await import('./lib/cc-compat');
     const { emit } = await import('./lib/cli');
-    const { clearPause, readPauses } = await import('./lib/routines/failure-pause');
+    const { clearPause, isPark, readPauses } = await import('./lib/routines/failure-pause');
     const path = await import('node:path');
     const { logRoutineEvent } = await import('./lib/routines/event');
     if (rest.length < 1 || rest.length > 2) emitJson({ error: 'usage', usage: [USAGE.resume] });
@@ -120,11 +121,14 @@ switch (verb) {
     // The streak reset lands before the pause lifts: a failed clear can be retried,
     // while a lifted pause with its old streak would re-pause on the next failure.
     if (logRoutineEvent(id, 'resumed', dir)) exitError('append_failed');
+    let removed;
     try {
-      clearPause(dir, id);
+      removed = clearPause(dir, id);
     } catch {
       exitError('write_failed');
     }
+    // A park lifts here only to be checked again: the next fire re-runs its precheck.
+    if (isPark(removed)) emitJson({ status: 'resumed', was: 'parked' });
     emit('OK');
     break;
   }

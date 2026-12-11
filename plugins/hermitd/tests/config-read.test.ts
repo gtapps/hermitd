@@ -236,7 +236,7 @@ describe('config reference coverage', () => {
 
 test('browser config settles defaults and validates admin entries and nullable integer ports', () => {
   const admins = [{ login: 'person@example.com', mentions: { custom: '@person' } }];
-  expect(settleConfig({}).browser).toEqual({ enabled: true, default: 'agent-browser', use_when_fetch_fails: true, admins: [], port: null, host: null, inactivity_timeout: 900, saved_logins: true, software_webgl: true, chrome_args: [], executable_path: null, engine: 'chrome', engine_path: null, default_args: true, unsafe: [], options: {} });
+  expect(settleConfig({}).browser).toEqual({ enabled: true, default: 'agent-browser', use_when_fetch_fails: true, admins: [], port: null, host: null, inactivity_timeout: 900, viewport: null, saved_logins: true, software_webgl: true, chrome_args: [], executable_path: null, engine: 'chrome', engine_path: null, default_args: true, unsafe: [], options: {} });
   expect(settleConfig({ browser: { saved_logins: false } }).browser.saved_logins).toBe(false);
   expect(validate({ ...template, browser: { saved_logins: 'false' } }).errors.join(' ')).toContain('browser.saved_logins');
   expect(settleConfig({ browser: { admins, port: 6081 } }).browser).toMatchObject({ admins, port: 6081 });
@@ -249,6 +249,8 @@ test('browser config settles defaults and validates admin entries and nullable i
   expect(validate({ ...template, browser: { inactivity_timeout: -1 } }).errors.join(' ')).toContain('browser.inactivity_timeout');
   for (const inactivity_timeout of [0, 1800]) expect(validate({ ...template, browser: { inactivity_timeout } }).errors).toEqual([]);
   expect(settleConfig({ browser: { inactivity_timeout: 60 } }).browser.inactivity_timeout).toBe(60);
+  expect(validate({ ...template, browser: { viewport: '1280x900' } }).errors).toEqual([]);
+  for (const viewport of ['1280', '1280X900', '0x900', 1280]) expect(validate({ ...template, browser: { viewport } }).errors.join(' ')).toContain('browser.viewport');
 });
 
 

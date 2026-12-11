@@ -46,8 +46,8 @@ export function run(ctx: StageContext): StageResult | void {
   const config = ctx.config();
   const identity = channelBotIdentity(config, sourceRaw);
 
-  // Slash-only, exact-match: the same rule the harness commands (`/compact`,
-  // `/clear`) already follow. A bare `pause`/`stop` is deliberately inert — a word
+  // Slash-only, exact-match: the same rule the harness commands (`/clear`,
+  // `/model`) already follow. A bare `pause`/`stop` is deliberately inert — a word
   // an operator might type in ordinary conversation must not freeze the hermit —
   // and so is prose that merely mentions one ("please pause and think about this").
   const addressed = resolveSlashCommand(body, identity);

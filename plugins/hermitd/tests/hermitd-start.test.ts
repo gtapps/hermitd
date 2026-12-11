@@ -2491,7 +2491,7 @@ describe('resident prompt launch requirement', () => {
   test('the local transport renders the same helper text byte for byte', () => {
     const template = fs.readFileSync(path.join(PLUGIN_ROOT, 'prompts/helper.md'), 'utf8');
     const local = renderHelperPrompt(template, 'local', { PROJECT_ROOT: '/example/project', RESIDENT_NAME: 'resident' });
-    expect(sha256(local)).toBe('ada5247e4f02c1fd0e0ef2f0c33426baf29eef385b0ddc6326e5b8bc498b94a4');
+    expect(sha256(local)).toBe('f697a46a219f10a23f9f108b54ff661c220e97486809a4051a42fb06e14a85ae');
   });
   test('the cloud transport tells the helper to fetch its base', () => {
     const template = fs.readFileSync(path.join(PLUGIN_ROOT, 'prompts/helper.md'), 'utf8');
