@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Helper and task worker reports number every decision still open, earlier unanswered ones included, right after the verdict
+
 ## [1.4.56] - 2026-12-10
 
 ### Added
