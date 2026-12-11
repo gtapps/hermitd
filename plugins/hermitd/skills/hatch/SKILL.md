@@ -78,6 +78,8 @@ Pass `--reinit=true` only when Step 1 recorded `is_reinit = true`; otherwise `--
 
 Parse the JSON it prints — `{ created, overwritten, preserved, operator_existed }` — and **remember `operator_existed` for Step 5a** (the OPERATOR.md guard).
 
+On `{"error":"corrupt_manifest:..."}` the script has written nothing. Stop and tell the operator that `.hermit/state/template-manifest.json` is unreadable; once they move it aside, rerun this step, which rebuilds the `bin/*` baselines.
+
 The reasoned artifacts are NOT scaffolded here: `config.json` (Step 5), the OPERATOR.md *content* draft (Step 5a) keep their own steps.
 
 ### 3. Hermit activation prompt (Advanced branch only)
