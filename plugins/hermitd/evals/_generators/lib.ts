@@ -10,6 +10,9 @@ import path from 'node:path';
 
 import { readFileWithFrontmatter } from '../../scripts/lib/frontmatter';
 import { buildResidentPrompt } from '../../scripts/lib/resident-prompt';
+import { indent, yq } from '../../scripts/lib/eval-fixture';
+
+export { configJson, heredocs, indent, residentScaffold, yq } from '../../scripts/lib/eval-fixture';
 
 export const EVALS = path.resolve(import.meta.dir, '..');
 export const PLUGIN = path.dirname(EVALS);
@@ -37,17 +40,6 @@ export function residentPrompt(): string {
   return buildResidentPrompt('/nonexistent-project').trim();
 }
 
-/** Prefix every non-blank line, as YAML block scalars need. */
-export function indent(s: string, n = 4): string {
-  const pad = ' '.repeat(n);
-  return s.split(/(?<=\n)/).map(l => (l.trim() ? pad + l : l)).join('');
-}
-
-/** A single-quoted YAML scalar. */
-export function yq(s: string): string {
-  return `'${s.replaceAll("'", "''")}'`;
-}
-
 /** A grader as a YAML block mapping; `criteria` becomes a literal block. */
 export function graderYaml(g: Grader): string {
   const out = [`  - name: ${g.name}`];
@@ -59,38 +51,6 @@ export function graderYaml(g: Grader): string {
     else out.push(`    ${k}: ${yq(String(v))}`);
   }
   return out.join('\n');
-}
-
-/** config.json as config-write.ts writes it. */
-export const configJson = (v: object) => JSON.stringify(v, null, 2) + '\n';
-
-/** Bash lines that write each file through a quoted heredoc, in path order. */
-export function heredocs(files: Record<string, string>): string[] {
-  return Object.keys(files).sort().flatMap(p => {
-    // Without a final newline the delimiter lands on the last content line and the heredoc swallows the rest of the script.
-    if (files[p] && !files[p].endsWith('\n')) throw new Error(`heredocs: ${p} must end with a newline`);
-    return [`mkdir -p "${path.dirname(p)}"`, `cat > '${p}' <<'HERMIT_FIXTURE'\n${files[p]}HERMIT_FIXTURE`];
-  });
-}
-
-const VERSION_SH = String.raw`ver=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$here/../../../.claude-plugin/plugin.json" | head -1)`;
-
-/**
- * scaffold.sh for a resident install: the live TASKS.md template, `config`, the plugin
- * files named in `copies` (copied at run time), and fixture files.
- */
-export function residentScaffold(config: object, fixtures: Record<string, string> = {}, copies: [string, string][] = []): string {
-  const files = { 'memory/MEMORY.md': '', ...fixtures };
-  const sh = ['#!/usr/bin/env bash', '# Seeds a resident hermit state dir for this case (runs only with --scaffold).', 'set -e',
-    'here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"', 'mkdir -p .hermit/tasks .hermit/state',
-    'cp "$here/../../../state-templates/TASKS.md.template" .hermit/TASKS.md',
-    // Stamp the loaded plugin version so the real SessionStart hook injects no upgrade notice.
-    VERSION_SH,
-    // Unquoted heredoc, so bash expands $ver.
-    'cat > .hermit/config.json <<HERMIT_CONFIG\n' + configJson({ ...config, _hermit_versions: { hermitd: '$ver' } }) + 'HERMIT_CONFIG'];
-  for (const [src, dst] of copies) sh.push(`mkdir -p "${path.dirname(dst)}"`, `cp "$here/../../../${src}" "${dst}"`);
-  sh.push(...heredocs(files));
-  return sh.join('\n') + '\n';
 }
 
 /** The instant generation-time scripts see unless a call names another. */
