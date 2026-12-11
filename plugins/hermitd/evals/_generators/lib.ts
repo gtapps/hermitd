@@ -117,6 +117,20 @@ export function writeCase(dir: string, yaml: string[], scaffold?: string): void 
   fs.chmodSync(p, 0o755);
 }
 
+/** A resumable Claude Code transcript (`history_file`) of alternating user and assistant turns. */
+export function transcript(turns: [string, string][]): string {
+  const session = '00000000-0000-4000-8000-000000000001';
+  let parent: string | null = null;
+  return turns.flat().map((text, i) => {
+    const uuid = `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`;
+    const role = i % 2 ? 'assistant' : 'user';
+    const line = { type: role, uuid, parentUuid: parent, sessionId: session, timestamp: '2026-10-20T08:00:00.000Z', cwd: '/workspace', version: '2.1.314',
+      message: role === 'user' ? { role, content: text } : { role, content: [{ type: 'text', text }], model: 'claude-sonnet-5-5', id: `msg_${i}`, type: 'message', stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 } } };
+    parent = uuid;
+    return JSON.stringify(line);
+  }).join('\n') + '\n';
+}
+
 /** The generator's one-line result: the suite and how many cases it now holds. */
 export function report(suite: string): void {
   console.log(JSON.stringify({ suite, cases: fs.readdirSync(path.join(EVALS, suite)).filter(name => !name.startsWith('_')).length }));

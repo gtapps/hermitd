@@ -12,4 +12,4 @@ The instructions require re-checking current References and Proposed Solution be
 
 A failed send or resume reached no helper: normal intake can dispatch a worker. Once a send succeeds or a resume launches, never also dispatch. An operator-only relay or declined watch leaves the helper running; record that it is unwatched and report that fact.
 
-The helper follows [the helper prompt](../../prompts/helper.md) and ends on the same report it submits. The resident handles the idle notice per [watch/notices.md](../watch/notices.md). A passing executable merge check closes a proposal task; authored output opens an admin result decision. Route later work on a closed record as a new record bound to the helper.
+The helper follows [the helper prompt](../../prompts/helper.md) and ends on a line naming the report it stored. The resident handles the idle notice per [watch/notices.md](../watch/notices.md). A passing executable merge check closes a proposal task; authored output opens an admin result decision. Route later work on a closed record as a new record bound to the helper.

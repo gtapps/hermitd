@@ -2491,7 +2491,7 @@ describe('resident prompt launch requirement', () => {
   test('the local transport renders the same helper text byte for byte', () => {
     const template = fs.readFileSync(path.join(PLUGIN_ROOT, 'prompts/helper.md'), 'utf8');
     const local = renderHelperPrompt(template, 'local', { PROJECT_ROOT: '/example/project', RESIDENT_NAME: 'resident' });
-    expect(sha256(local)).toBe('f697a46a219f10a23f9f108b54ff661c220e97486809a4051a42fb06e14a85ae');
+    expect(sha256(local)).toBe('38a8b52db9d197ec1f588c2b47cbc8f3fb510cb77ab5e4cf6ea2a28f85c61bae');
   });
   test('the cloud transport tells the helper to fetch its base', () => {
     const template = fs.readFileSync(path.join(PLUGIN_ROOT, 'prompts/helper.md'), 'utf8');
@@ -2506,7 +2506,7 @@ describe('resident prompt launch requirement', () => {
     const file = fs.readFileSync('.hermit/state/helper-system-prompt.md', 'utf8');
     expect(file).toContain(path.resolve('.'));
     expect(file).toContain(peerName({}));
-    expect(file).toContain('exactly the same report text');
+    expect(file).toContain('names only the task id and the `report` id');
     expect(file).toContain('--- procedure ---');
     expect(file).not.toContain('{{');
     expect(cmd).not.toContain(path.resolve('.hermit/state/helper-system-prompt.md'));

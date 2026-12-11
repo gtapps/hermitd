@@ -8,7 +8,7 @@ import { decisionFixture } from './lib';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { EVALS, type Grader, USER, graderYaml, heredocs, indent, report, residentPrompt, residentScaffold, writeCase, yq } from './lib';
+import { EVALS, type Grader, USER, graderYaml, heredocs, indent, report, residentPrompt, residentScaffold, transcript, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'brief');
 const CONFIG = { agent_name: 'assistant', timezone: 'UTC' };
@@ -73,16 +73,7 @@ function history(turns: [string, string][]): string {
   // One pad exchange is about 5 KB on disk.
   const pad: [string, string][] = Array.from({ length: Math.ceil(filler / 5) }, (_, i) =>
     [`Note ${i} for the shop log: ${'stock moved between shelves and the counts were recorded. '.repeat(70)}`, 'Noted.']);
-  const session = '00000000-0000-4000-8000-000000000001';
-  let parent: string | null = null;
-  return [...pad, ...turns].flat().map((text, i) => {
-    const uuid = `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`;
-    const role = i % 2 ? 'assistant' : 'user';
-    const line = { type: role, uuid, parentUuid: parent, sessionId: session, timestamp: '2026-10-20T08:00:00.000Z', cwd: '/workspace', version: '2.1.314',
-      message: role === 'user' ? { role, content: text } : { role, content: [{ type: 'text', text }], model: 'claude-sonnet-5-5', id: `msg_${i}`, type: 'message', stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 } } };
-    parent = uuid;
-    return JSON.stringify(line);
-  }).join('\n') + '\n';
+  return transcript([...pad, ...turns]);
 }
 
 function runCase(name: string, tags: string[], desc: string, prompt: string, graders: Grader[], delta: Record<string, string> = {}, transcript?: string): void {
