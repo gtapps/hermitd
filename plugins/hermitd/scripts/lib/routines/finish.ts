@@ -14,8 +14,8 @@
 // Every failure counts toward the routine's streak (history.ts failureStreak).
 // When it reaches the routine's `max_consecutive_failures` (failure-pause.ts),
 // finish pauses the routine and adds `"paused":true` to that one verdict, so the
-// skill sends one notice. A `fired` lifts the pause, or a park (stamping `unparked`).
-// A failure leaves a park as it is. Unreadable config never pauses.
+// skill sends one notice. A `fired` lifts the pause, or a hold (stamping `released`).
+// A failure leaves a hold as it is. Unreadable config never pauses.
 //
 // Why a finalizer instead of a verify-then-branch: the old contract asked the
 // model to decide which event to log, so a fire's success was recorded from the
@@ -51,7 +51,7 @@ import { logRoutineEvent } from './event';
 import { clip, safeForLLM } from '../sanitize';
 import { readRunRecord, markOutcome, statIdentity, identityChanged } from './run-record';
 import { failureStreak } from './history';
-import { clearPause, isPark, maxConsecutiveFailures, pauseFor, readPauses, setPause } from './failure-pause';
+import { clearPause, isHold, maxConsecutiveFailures, pauseFor, readPauses, setPause } from './failure-pause';
 
 type Json = any;
 
@@ -142,9 +142,9 @@ export function run(args: string[], outcome = ''): void {
   };
 
   const fired = (detail?: string): never => {
-    // A working run also proves a park's blocker is gone. Its row lands before
+    // A working run also proves a hold's blocker is gone. Its row lands before
     // `fired`, which event.ts's duplicate guard expects to be the newest row.
-    try { if (isPark(clearPause(hermit, id))) stamp('unparked'); } catch { /* best effort */ }
+    try { if (isHold(clearPause(hermit, id))) stamp('released'); } catch { /* best effort */ }
     stamp('fired');
     if (record) markOutcome(hermit, id, 'fired');
     return report('fired', detail);

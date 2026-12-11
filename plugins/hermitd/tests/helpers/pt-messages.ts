@@ -89,8 +89,8 @@ const PT_TEXT: Record<MessageKey, string> = {
   owned_chat_thread_unreachable: '(o tópico original já não está acessível)',
   owned_chat_unreachable: '{owner} não consegue publicar no seu chat, por isso as mensagens vêm para aqui.',
   owned_chat_unreachable_task: 'Uma tarefa não consegue publicar no seu chat, por isso as mensagens vêm para aqui.',
-  routine_parked: '{routine} está em espera: {why} Volta a correr sozinha quando isso estiver resolvido.',
-  routine_parked_generic: 'a verificação encontrou algo que precisa de ser resolvido primeiro.',
+  routine_held: '{routine} está em espera: {why} Volta a correr sozinha quando isso estiver resolvido.',
+  routine_held_generic: 'a verificação encontrou algo que precisa de ser resolvido primeiro.',
 };
 
 /** The file a language-set skill writes for `language: "pt"`. */

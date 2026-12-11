@@ -11,8 +11,8 @@
 // fire's one-line outcome when the skill supplied one. `failed-reported` is the
 // run saying it could not do its job; `skipped-auto-paused` is a routine paused
 // after consecutive failures; `resumed` is `routines.ts resume` lifting that pause.
-// `parked` (detail: the park code), `skipped-parked` and `unparked` track a routine
-// whose precheck answered `PARK <code>` (failure-pause.ts).
+// `held` (detail: the hold code), `skipped-held` and `released` track a routine
+// whose precheck answered `HOLD <code>` (failure-pause.ts).
 //
 // Ported from log-routine-event.sh, and still emitting the same four keys (plus the optional `detail`) with
 // the same UTC second-precision stamp. The row shape is pinned (tests assert it,

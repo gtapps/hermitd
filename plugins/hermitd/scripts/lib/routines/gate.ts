@@ -17,13 +17,13 @@
 //                    and the ledger is healthy, WAKE otherwise. The gate run IS the
 //                    fire's run (checks + ledger writes happen once, not twice).
 //   "<path>"       — a project-relative executable the operator owns. Verdict-only:
-//                    the first stdout line must be SKIP, WAKE or PARK <code>. Nothing
+//                    the first stdout line must be SKIP, WAKE or HOLD <code>. Nothing
 //                    it prints reaches the wake prompt; gate output is untrusted text,
 //                    and the wake prompt is what lib/trigger-source.ts classifies the
 //                    turn by, so a payload there could both inject and misattribute.
-//                    PARK holds the routine until a later SKIP or WAKE
+//                    HOLD holds the routine until a later SKIP or WAKE
 //                    (failure-pause.ts). The code token is the only gate output core
-//                    keeps, and only when it is a key of the routine's `park_notes`;
+//                    keeps, and only when it is a key of the routine's `hold_notes`;
 //                    anything else reads as `other`.
 //
 // Trust class: an operator-declared executable run unattended by the monitor is the
@@ -42,12 +42,12 @@ import { writeFileAtomic } from '../md-write';
 type Json = any;
 
 export type GateVerdict = {
-  verdict: 'skip' | 'wake' | 'error' | 'park';
+  verdict: 'skip' | 'wake' | 'error' | 'hold';
   /** Present on `error`: timeout | exit:<code> | bad-verdict | spawn | <config reason>. */
   detail?: string;
   /** Present on an `error` from resolving the precheck (bad config, script gone or not executable). */
   resolve?: true;
-  /** Present on `park`: a declared `park_notes` key, else `other`. */
+  /** Present on `hold`: a declared `hold_notes` key, else `other`. */
   code?: string;
   /** Present on a reflect `wake`: reflect-precheck's parsed run verdict for the skill. */
   reflect?: Json;
@@ -316,22 +316,22 @@ function skipWakeVerdict({ firstLine, ok, detail }: { firstLine: string; ok: boo
   return { verdict: 'error', detail: 'bad-verdict' };
 }
 
-export const PARK_OTHER = 'other';
-/** Longest `park_notes` entry, shared with validate-config.ts; a longer one is clipped. */
-export const PARK_NOTE_MAX = 300;
+export const HOLD_OTHER = 'other';
+/** Longest `hold_notes` entry, shared with validate-config.ts; a longer one is clipped. */
+export const HOLD_NOTE_MAX = 300;
 
-/** The routine's `park_notes` entry for `code`, or null when it declares none. The one test of what counts as declared. */
-export function declaredParkNote(routine: Json, code: string | undefined): string | null {
-  const notes = routine?.park_notes;
+/** The routine's `hold_notes` entry for `code`, or null when it declares none. The one test of what counts as declared. */
+export function declaredHoldNote(routine: Json, code: string | undefined): string | null {
+  const notes = routine?.hold_notes;
   return code && notes && typeof notes === 'object' && Object.hasOwn(notes, code) && typeof notes[code] === 'string'
     ? notes[code] : null;
 }
 
-/** An operator script's verdict: SKIP, WAKE, or `PARK <code>` with the code kept only when the routine declares it. */
+/** An operator script's verdict: SKIP, WAKE, or `HOLD <code>` with the code kept only when the routine declares it. */
 function scriptVerdict(routine: Json, run: { firstLine: string; ok: boolean; detail?: string }): GateVerdict {
-  const park = run.ok ? /^PARK(?:\s+(\S+))?\s*$/.exec(run.firstLine) : null;
-  if (!park) return skipWakeVerdict(run);
-  return { verdict: 'park', code: declaredParkNote(routine, park[1]) === null ? PARK_OTHER : park[1] };
+  const hold = run.ok ? /^HOLD(?:\s+(\S+))?\s*$/.exec(run.firstLine) : null;
+  if (!hold) return skipWakeVerdict(run);
+  return { verdict: 'hold', code: declaredHoldNote(routine, hold[1]) === null ? HOLD_OTHER : hold[1] };
 }
 
 function runLaterGate(hermitDir: string, timeoutMs: number): GateVerdict {

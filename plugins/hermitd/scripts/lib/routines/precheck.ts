@@ -4,16 +4,16 @@
 // which stays the single writer — the #464 dedup guard and JSONL schema live in exactly
 // one place.
 // Usage: bun routines.ts precheck <routine-id> [delivery]
-// Output (stdout, one JSON line): {"status":"skip","reason":"unknown_id"|"paused"|"auto_paused"|"gate_skip"|"parked"} |
+// Output (stdout, one JSON line): {"status":"skip","reason":"unknown_id"|"paused"|"auto_paused"|"gate_skip"|"held"} |
 // {"status":"proceed"}, the latter carrying the routine's `skill` and, when set, its
 // `model`, `effort` and `reflect_after`, so the skill dispatches without reading config;
 // optionally with `reflect`: the reflect gate's run verdict object, so the skill does
 // not re-run that script (which would append its observation rows a second time).
-// A `parked` skip carries `notice` ({client, maintainer, fallback}, the
-// channel-send --notice payload) when the park's one notice is the run's to send:
-// `due` had no direct send path for it, or the fallback gate just parked the routine.
+// A `held` skip carries `notice` ({client, maintainer, fallback}, the
+// channel-send --notice payload) when the hold's one notice is the run's to send:
+// `due` had no direct send path for it, or the fallback gate just held the routine.
 // Side effect: stamps skipped-paused | skipped-auto-paused | skipped-precheck |
-// skipped-parked | parked | unparked | precheck-error | started via logRoutineEvent().
+// skipped-held | held | released | precheck-error | started via logRoutineEvent().
 // An unknown id stamps nothing.
 // Exit 0 always: fail-open to proceed on any read error (a malformed runtime.json must
 // never silently kill a routine). An unreadable config.json proceeds without the
@@ -28,8 +28,8 @@ import { readJson, emitJson, flagValue } from '../cli';
 import { hermitDir } from '../cc-compat';
 import { readConfigRaw } from '../config-read';
 import { isPaused } from '../pause';
-import { applyParkGate, isPark, markParkNotice, pauseFor, readPauses, type RoutinePause } from './failure-pause';
-import { composeParkNotice } from './park-notice';
+import { applyHoldGate, isHold, markHoldNotice, pauseFor, readPauses, type RoutinePause } from './failure-pause';
+import { composeHoldNotice } from './hold-notice';
 import { logRoutineEvent } from './event';
 import { clearRunRecord, readRunRecord, resolveArtifactPath, statIdentity, validateExpectArtifact, writeRunRecord } from './run-record';
 import { utcISOStamp } from '../time';
@@ -92,11 +92,11 @@ function consumeOccurrence(): void {
   else skipEntry();
 }
 
-/** Skip as `parked`, handing the run the park's notice when it is the run's to send. */
-function parkedSkip(code?: string): never {
-  const notice = code === undefined ? undefined : composeParkNotice(HERMIT_ROOT, readConfigRaw(HERMIT_ROOT), routine, code);
+/** Skip as `held`, handing the run the hold's notice when it is the run's to send. */
+function heldSkip(code?: string): never {
+  const notice = code === undefined ? undefined : composeHoldNotice(HERMIT_ROOT, readConfigRaw(HERMIT_ROOT), routine, code);
   consumeOccurrence();
-  emitJson({ status: 'skip', reason: 'parked', ...(notice ? { notice: { client: notice.client, maintainer: notice.maintainer, fallback: 'client' } } : {}) });
+  emitJson({ status: 'skip', reason: 'held', ...(notice ? { notice: { client: notice.client, maintainer: notice.maintainer, fallback: 'client' } } : {}) });
 }
 
 /**
@@ -106,14 +106,14 @@ function parkedSkip(code?: string): never {
  *   monitor      — `due` already ran the gate before it emitted, so running it again
  *                  here would be a second execution of operator code per fire. The
  *                  only thing left to do is hand reflect its verdict, which `due`
- *                  parked keyed by the fire's cron mark.
+ *                  stored keyed by the fire's cron mark.
  *   cron-create  — there is no `due` in fallback mode, so this is the gate's only
  *                  chance. The wake has already been paid for; behavior parity, not
  *                  cost parity (the doctor says so out loud).
  *
  * Returns the reflect verdict to hand over with proceed, or exits on a skip verdict.
  */
-function reflectGate(routine: Json | null, hold: RoutinePause | null): Json | null {
+function reflectGate(routine: Json | null, pause: RoutinePause | null): Json | null {
   if (!routine || routine.precheck === undefined || routine.precheck === null) return null;
 
   if (delivery === 'monitor') {
@@ -127,18 +127,18 @@ function reflectGate(routine: Json | null, hold: RoutinePause | null): Json | nu
   }
 
   const gate = runGate(routine, HERMIT_ROOT, consumedMark() || utcISOStamp());
-  // The run is already awake, so a new park's one notice is its to send: written as sent.
-  const park = applyParkGate(HERMIT_ROOT, routine, hold, gate, 'sent');
-  if (park.step === 'held') {
-    stamp(park.error === undefined ? 'skipped-parked' : 'precheck-error', park.error);
-    parkedSkip();
+  // The run is already awake, so a new hold's one notice is its to send: written as sent.
+  const holdStep = applyHoldGate(HERMIT_ROOT, routine, pause, gate, 'sent');
+  if (holdStep.step === 'kept') {
+    stamp(holdStep.error === undefined ? 'skipped-held' : 'precheck-error', holdStep.error);
+    heldSkip();
   }
-  if (park.step === 'parked') {
-    stamp('parked', park.code);
-    parkedSkip(park.code);
+  if (holdStep.step === 'held') {
+    stamp('held', holdStep.code);
+    heldSkip(holdStep.code);
   }
-  if (park.step === 'lifted') stamp('unparked');
-  if (park.step === 'park-failed') stamp('precheck-error', 'park-write');
+  if (holdStep.step === 'released') stamp('released');
+  if (holdStep.step === 'hold-failed') stamp('precheck-error', 'hold-write');
   if (gate.verdict === 'skip') {
     stamp('skipped-precheck');
     consumeOccurrence();
@@ -223,24 +223,24 @@ if (paused) {
 }
 
 // Paused after consecutive failed runs (failure-pause.ts) until resumed or edited.
-const hold = routine ? pauseFor(readPauses(HERMIT_ROOT), routine) : null;
-if (hold && !isPark(hold)) {
+const pause = routine ? pauseFor(readPauses(HERMIT_ROOT), routine) : null;
+if (pause && !isHold(pause)) {
   stamp('skipped-auto-paused');
   skipEntry();
   emitJson({ status: 'skip', reason: 'auto_paused' });
 }
-// A park whose notice is pending: `due` woke this fire only to hand it over, marked
+// A hold whose notice is pending: `due` woke this fire only to hand it over, marked
 // sent here. Otherwise, in monitor mode, `due` already ran the gate for this fire.
-if (hold && (hold.notice === 'pending' || delivery === 'monitor')) {
-  const pending = hold.notice === 'pending';
-  if (pending) try { markParkNotice(HERMIT_ROOT, id); } catch { /* a repeat PARK hands it over again */ }
-  stamp('skipped-parked');
-  parkedSkip(pending ? hold.code || 'other' : undefined);
+if (pause && (pause.notice === 'pending' || delivery === 'monitor')) {
+  const pending = pause.notice === 'pending';
+  if (pending) try { markHoldNotice(HERMIT_ROOT, id); } catch { /* a repeat HOLD hands it over again */ }
+  stamp('skipped-held');
+  heldSkip(pending ? pause.code || 'other' : undefined);
 }
 
 // Runs before the `started` stamp: a gate skip means this fire never opened, so it
 // must not leave an attempt the ledger would later read as abandoned.
-const reflect = reflectGate(routine, hold);
+const reflect = reflectGate(routine, pause);
 
 if (retryEntry) {
   const claimed = withUnfinished(HERMIT_ROOT, store => {
