@@ -1,12 +1,11 @@
 // Seeds / updates state/template-manifest.json with sha256 baselines for the
-// copied template + bin + docker files. Shared by hatch (Step 2), docker-setup
-// (Step 7b.6), and hermit-evolve (manifest write). An LLM cannot compute sha256
-// reliably; this script makes the pristine-baseline correct by construction.
+// copied docker files. Shared by docker-setup (Step 7b.6) and hermit-evolve
+// (manifest write); hatch seeds bin/* through hatch-scaffold.ts. An LLM cannot
+// compute sha256 reliably; this script makes the baseline correct by construction.
 //
 // Usage: bun manifest-seed.ts <hermit-state-dir>     # e.g. .hermit
 //   stdin: { "plugin_version": "1.2.9", "entries": [
-//     { "key": "docker/docker-entrypoint.hermit.sh", "file": "/abs/path/to/file" },
-//     { "key_prefix": "bin", "dir": "/abs/state-templates/bin" }
+//     { "key": "docker/docker-entrypoint.hermit.sh", "file": "/abs/path/to/file" }
 //   ] }
 //
 // Manifest shape (consumed by evolve-plan.ts):
@@ -16,9 +15,7 @@
 // the base hermit-evolve diffs an operator-customized file against.
 //
 // Caller owns which path each `file` points at (upstream template vs on-disk
-// rendered output) — the script only hashes what it is given. For `key_prefix`
-// entries it enumerates the SOURCE dir handed in, never the project destination
-// (which may hold operator/add-on files).
+// rendered output) — the script only hashes what it is given.
 //
 // Output: `{"seeded":N,"preserved":N}` (preserved = foreign keys kept), or
 // `{"error":"<token>[:detail]"}` with exit 1.
@@ -29,7 +26,6 @@
 // This is NOT a hook: it must not fail open. Atomic write via tmp + rename.
 
 import fs from 'node:fs';
-import path from 'node:path';
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { seedTemplateManifest } from './lib/pristine-baseline';
 import { emitJson, exitError } from './lib/cli';
@@ -65,17 +61,6 @@ function apply(raw: string): void {
   for (const e of entries) {
     if (e && typeof e.key === 'string' && typeof e.file === 'string') {
       toHash.push({ key: e.key, file: e.file });
-    } else if (e && typeof e.key_prefix === 'string' && typeof e.dir === 'string') {
-      let names: string[];
-      try {
-        names = fs
-          .readdirSync(e.dir)
-          .filter((n) => fs.statSync(path.join(e.dir, n)).isFile())
-          .sort();
-      } catch {
-        exitError(`unreadable_dir:${e.key_prefix}`);
-      }
-      for (const n of names) toHash.push({ key: `${e.key_prefix}/${n}`, file: path.join(e.dir, n) });
     } else {
       exitError(`invalid_entry:${JSON.stringify(e)}`);
     }

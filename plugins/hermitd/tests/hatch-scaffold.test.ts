@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { runScript, PLUGIN_ROOT } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
+import { sha256 } from '../scripts/lib/hash';
 
 const TEMPLATES = path.join(PLUGIN_ROOT, 'state-templates');
 const ISO_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{4}$/;
@@ -88,5 +89,37 @@ describe('hatch-scaffold.ts', () => {
     expect(fs.readFileSync(path.join(hermit, 'templates', 'SHELL.md.template'), 'utf8')).toBe(pristine);
 
     expect(fs.existsSync(path.join(hermit, 'state', 'pending-close.json'))).toBe(false);
+  });
+
+  test('seeds the bin/* baseline at the plugin version, keeping foreign keys', async () => {
+    const dir = freshDir();
+    const state = path.join(dir, '.hermit', 'state');
+    fs.mkdirSync(state, { recursive: true });
+    const foreign = { sha256: 'a'.repeat(64), plugin_version: '0.1.0' };
+    fs.writeFileSync(path.join(state, 'template-manifest.json'), JSON.stringify({ version: 1, files: { 'addon/x': foreign } }));
+    await scaffold(dir, true);
+
+    const { version } = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
+    const files = JSON.parse(fs.readFileSync(path.join(state, 'template-manifest.json'), 'utf8')).files;
+    expect(files['addon/x']).toEqual(foreign);
+    const binNames = fs.readdirSync(path.join(TEMPLATES, 'bin'));
+    expect(Object.keys(files).filter(k => k.startsWith('bin/')).sort()).toEqual(binNames.map(n => `bin/${n}`).sort());
+    for (const name of binNames) {
+      const src = fs.readFileSync(path.join(TEMPLATES, 'bin', name));
+      expect(files[`bin/${name}`]).toEqual({ sha256: sha256(src), plugin_version: version });
+      expect(fs.readFileSync(path.join(state, 'pristine', 'bin', name))).toEqual(src);
+    }
+  });
+
+  test('a corrupt manifest refuses before anything is copied', async () => {
+    const dir = freshDir();
+    const hermit = path.join(dir, '.hermit');
+    fs.mkdirSync(path.join(hermit, 'state'), { recursive: true });
+    fs.writeFileSync(path.join(hermit, 'state', 'template-manifest.json'), '{');
+    const r = await runScript('hatch-scaffold.ts', { args: [dir, '--reinit=true'] });
+    expect(r.exitCode).toBe(1);
+    expect(JSON.parse(r.stdout).error).toStartWith('corrupt_manifest:');
+    expect(fs.existsSync(path.join(hermit, 'bin'))).toBe(false);
+    expect(fs.existsSync(path.join(hermit, 'OPERATOR.md'))).toBe(false);
   });
 });

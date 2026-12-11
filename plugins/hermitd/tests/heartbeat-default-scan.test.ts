@@ -45,7 +45,7 @@ const HEARTBEAT_DEFAULT =
 // scan only); adding this bullet would force EVALUATE until every declared credential
 // probe is healthy, so the credential matrix uses HEARTBEAT_BOTH instead.
 const CREDENTIAL_BULLET =
-  '- Read `state/doctor-report.json` → the `credential-expiry` check; if its status is warn or fail, tell the operator which credential needs re-auth and name the plugin\'s reauth skill from the report detail.';
+  '- Check every declared credential\'s expiry (`credential-expiry`); when one needs re-auth, tell the operator which and name its reauth skill.';
 const HEARTBEAT_BOTH = HEARTBEAT_DEFAULT + CREDENTIAL_BULLET + '\n';
 
 // clean_recheck_cooldown: null disables the damper so these tests isolate the
@@ -304,7 +304,7 @@ describe('default credential-expiry resolution', () => {
   });
 
   test('4. probe healthy, lingering checklist key → EVALUATE', async () => {
-    expect(credKey).toMatch(/^checklist:readstate[a-z0-9]*-[0-9a-f]{8}$/);
+    expect(credKey).toMatch(/^checklist:checkevery[a-z0-9]*-[0-9a-f]{8}$/);
     const dir = build({
       ...both,
       alertState: { alerts: { [credKey]: { suppressed: true, consecutive_clean: 0, count: 6 } } },
@@ -402,9 +402,16 @@ describe('shipped HEARTBEAT.md.template ↔ classifier coherence', () => {
       path.join(PLUGIN_ROOT, 'state-templates', 'HEARTBEAT.md.template'), 'utf8',
     );
     const bullets = parseChecklistItems(tpl);
-    const credentialItem = bullets.find(l => /doctor-report/i.test(l));
+    const credentialItem = bullets.find(l => /credential-expiry/i.test(l));
     expect(credentialItem).toBeDefined();
     expect(isCredentialExpiryItem(credentialItem!)).toBe(true);
+    expect(credentialItem).toBe(CREDENTIAL_BULLET);
+  });
+
+  test('the older default line installed agents keep still matches', () => {
+    expect(isCredentialExpiryItem(
+      'Read `state/doctor-report.json` → the `credential-expiry` check; if its status is warn or fail, tell the operator which credential needs re-auth and name the plugin\'s reauth skill from the report detail.',
+    )).toBe(true);
   });
 
   test('every shipped item derives the same key from both call sites', () => {

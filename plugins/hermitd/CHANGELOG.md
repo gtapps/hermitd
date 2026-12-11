@@ -15,6 +15,8 @@
 - Chat `!compact <instructions>` passes the text to `/compact` to steer the summary, instead of reaching the agent as an ordinary message
 - Helper and task worker reports number every decision still open, earlier unanswered ones included, right after the verdict
 - Routines that read a page in the agent's browser save and reuse a saved flow, unless their skill says not to
+- Hatch records the `bin/` pristine baseline while scaffolding, so `state/template-manifest.json` no longer depends on a later hatch step
+- New agents' default heartbeat credential item describes the live expiry check instead of pointing at `state/doctor-report.json`; installed agents keep their line and behave the same
 
 ### Fixed
 

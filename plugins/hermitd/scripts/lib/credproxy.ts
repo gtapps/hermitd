@@ -207,6 +207,7 @@ export function envoyConfig(mapped: Mapped[]): object {
           sni: m.host,
           auto_sni_san_validation: true,
           // Envoy's default groups plus P-384: without it a host whose certificate key is on P-384 fails the handshake.
+          // Envoy added P-384 to its defaults in envoyproxy/envoy#49887: at the first pinned release that includes it, drop UPSTREAM_CURVES and this tls_params override.
           common_tls_context: { tls_params: { ecdh_curves: UPSTREAM_CURVES }, validation_context: { trusted_ca: { filename: ROOTS } } },
         },
       },

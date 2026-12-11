@@ -25,19 +25,17 @@ export function isProposalScanItem(itemText: string): boolean {
 }
 
 // Does a HEARTBEAT.md checklist item represent the default credential-expiry item?
-// Matches the shipped default ("Read `state/doctor-report.json` → the
-// `credential-expiry` check …"): it references doctor-report.json AND the
-// credential-expiry check it reads. A custom item that merely mentions one
-// without the other falls through to the generic alert-based rule (unchanged,
-// conservative).
+// Matches the `credential-expiry` token plus either the shipped line's "declared
+// credential" or the older line installed agents keep (which named
+// state/doctor-report.json), so both resolve from the tick's live expiry probes;
+// hermit-evolve does not migrate operator-edited HEARTBEAT.md. A custom item that
+// merely mentions `credential-expiry` falls through to the generic alert-based rule.
 //
-// Residual (documented, not eliminated): a compound custom item that DOES contain
-// both `doctor-report.json` and `credential-expiry` plus an unrelated clause is
-// classified here and can reach 'clean' on a healthy report, skipping the
-// unrelated clause's LLM eval. Same residual as isProposalScanItem: prose-matching
-// is retained because hermit-evolve does not migrate operator-edited HEARTBEAT.md.
+// Residual (documented, not eliminated): a compound custom item that carries both
+// markers plus an unrelated clause gets the probe verdict instead of an LLM eval.
 export function isCredentialExpiryItem(itemText: string): boolean {
-  return /doctor-report\.json/i.test(itemText) && /credential-expiry/i.test(itemText);
+  return /credential-expiry/i.test(itemText)
+    && (/declared credential/i.test(itemText) || /doctor-report\.json/i.test(itemText));
 }
 
 function alnumSlug(text: string, maxLen: number): string {

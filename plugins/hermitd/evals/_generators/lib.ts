@@ -100,7 +100,7 @@ export interface Install {
   /** The install's absolute project root, for fixtures that record absolute paths. */
   root: string;
   /** Run a plugin script in the install under a frozen clock; returns its trimmed stdout. `fails` expects a nonzero exit. */
-  run(script: string, args: string[], opts?: { stdin?: string; now?: string; fails?: boolean }): string;
+  run(script: string, args: string[], opts?: { stdin?: string; now?: string; fails?: boolean; env?: Record<string, string> }): string;
   /** A file the scripts wrote, relative to the install root. */
   read(rel: string): string;
 }
@@ -120,10 +120,10 @@ export function withInstall<T>(files: Record<string, string>, fn: (install: Inst
     for (const dir of ['tasks', 'state']) fs.mkdirSync(path.join(root, '.hermit', dir), { recursive: true });
     return fn({
       root,
-      run(script, args, { stdin, now = GEN_NOW, fails = false } = {}) {
+      run(script, args, { stdin, now = GEN_NOW, fails = false, env = {} } = {}) {
         const r = Bun.spawnSync([process.execPath, '--preload', path.join(import.meta.dir, 'fixed-clock.ts'), path.join(PLUGIN, 'scripts', script), ...args], {
           cwd: root, stdin: stdin === undefined ? 'ignore' : Buffer.from(stdin),
-          env: { ...process.env, HERMIT_NOW: now, AGENT_DIR: path.join(root, '.hermit') },
+          env: { ...process.env, HERMIT_NOW: now, AGENT_DIR: path.join(root, '.hermit'), ...env },
         });
         if ((r.exitCode !== 0) !== fails) throw new Error(`${script} ${args.join(' ')} exited ${r.exitCode}: ${r.stderr.toString()}`);
         return r.stdout.toString().trim();

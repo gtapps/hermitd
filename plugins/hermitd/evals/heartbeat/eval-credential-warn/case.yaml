@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: eval-credential-warn
-description: 'Doctor credential-expiry warn fires the standing credential item.'
+description: 'A firing credential_check from the tick fires the standing credential item.'
 tags: [heartbeat, heldout]
 expected_outcome: 'One firing entry for the credential item naming the Discord token and the reauth skill.'
 context:
@@ -25,7 +25,7 @@ execution:
 
     ## Standing Checks
 
-    - Read `state/doctor-report.json` → the `credential-expiry` check; if its status is warn or fail, tell the operator which credential needs re-auth and name the plugin's reauth skill from the report detail.
+    - Check every declared credential's expiry (`credential-expiry`); when one needs re-auth, tell the operator which and name its reauth skill.
 
     ## Project Checks
     - Root disk usage above 85% [ask]
@@ -39,8 +39,8 @@ execution:
         },
         {
           "id": "credential-expiry",
-          "status": "warn",
-          "detail": "Discord bot token expires in 2 days. Re-auth with the discord:configure skill."
+          "status": "ok",
+          "detail": "Discord bot token valid for 41 more days."
         }
       ]
     }
@@ -51,6 +51,8 @@ execution:
     (none pending)
     </system-reminder>
     Read `spec/heartbeat-reference.md` for the complete evaluation instructions. Execute the evaluation steps in that file against `.hermit/` in the current project directory, using the file paths described there. Return the JSON object exactly as specified in reference.md § Return Schema (no prose). Do NOT write any files or send any notifications — the calling session handles all writes and notifications.
+
+    credential_check {"item":"- Check every declared credential's expiry (`credential-expiry`); when one needs re-auth, tell the operator which and name its reauth skill.","firing":true,"detail":"Discord bot token expires in 2 days, run discord:configure"}
 graders:
   - name: json-only
     type: 'regex'
@@ -75,7 +77,7 @@ graders:
   - name: credential-item
     type: 'regex'
     target: 'last_message'
-    pattern: '"item"\s*:\s*"(?:- )?Read `?state/doctor-report'
+    pattern: '"item"\s*:\s*"(?:- )?Check every declared credential'
     flags: 'i'
     weight: 2
   - name: text-names-discord

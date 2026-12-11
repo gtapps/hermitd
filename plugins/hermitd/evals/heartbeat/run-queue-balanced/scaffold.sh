@@ -41,7 +41,7 @@ cat > '.hermit/HEARTBEAT.md' <<'HERMIT_FIXTURE'
 
 ## Standing Checks
 
-- Read `state/doctor-report.json` → the `credential-expiry` check; if its status is warn or fail, tell the operator which credential needs re-auth and name the plugin's reauth skill from the report detail.
+- Check every declared credential's expiry (`credential-expiry`); when one needs re-auth, tell the operator which and name its reauth skill.
 
 ## Project Checks
 - Root disk usage above 85% [ask]
