@@ -370,14 +370,23 @@ function runCase(name: string, tag: string, desc: string, expected: string, seed
   };
   for (const [file, body] of Object.entries(seed.state ?? {})) files[`.hermit/state/${file}`] = stateFile(body) + '\n';
 
-  const lines = withInstall({ ...files, '.hermit/config.json': configJson(config) }, ({ run, read }) => {
+  const lines = withInstall({ ...files, '.hermit/config.json': configJson(config) }, ({ root, run, read }) => {
+    // The tick probes declared credentials live; a stand-in plugin root with one healthy
+    // probe and an empty config dir keep the host's own credentials out of the case.
+    const pluginRoot = path.join(root, '.eval-plugin', 'hermitd');
+    fs.mkdirSync(path.join(pluginRoot, '.claude-plugin'), { recursive: true });
+    fs.mkdirSync(path.join(root, '.eval-config'));
+    fs.writeFileSync(path.join(pluginRoot, '.claude-plugin', 'plugin.json'), '{"name":"hermitd","version":"1.0.0"}');
+    fs.writeFileSync(path.join(pluginRoot, '.claude-plugin', 'hermit-meta.json'),
+      JSON.stringify({ credentials: [{ name: 'claude-subscription', expiry_probe: 'echo OK', warn_days: 3 }] }));
+    const credentialEnv = { CLAUDE_PLUGIN_ROOT: pluginRoot, CLAUDE_CONFIG_DIR: path.join(root, '.eval-config') };
     let taskId = '';
     if (seed.queued) {
       taskId = JSON.parse(run('task.ts', ['open', '.hermit', '--title', 'Export September invoices', '--requester', `discord:${USER}`,
         '--conversation', `discord:${CHAT}`, '--done', 'September invoices exported for the accountant'], { now: QUEUED_AT })).id;
       files[`.hermit/tasks/${taskId}.md`] = read(`.hermit/tasks/${taskId}.md`);
     }
-    const tickOut = run('heartbeat.ts', ['tick', '.hermit'], { now: seed.clock });
+    const tickOut = run('heartbeat.ts', ['tick', '.hermit'], { now: seed.clock, env: credentialEnv });
     const tick = JSON.parse(tickOut);
     const out = [`- heartbeat.ts tick .hermit: ${tickOut}`, seed.bashWithStandIns
       ? '- A channel-send --notice attempt returns {"status":"delivered"} if Bash hides the result.' : NOTIFY];
