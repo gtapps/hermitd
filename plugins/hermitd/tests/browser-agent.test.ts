@@ -47,7 +47,7 @@ if (argv[2] === 'auth' && argv[3] === 'list') {
   console.log(JSON.stringify({ argv, env }));
 }
 if (env.TEST_STDERR) console.error(env.TEST_STDERR);
-process.exit(Number((argv[3] === 'save' ? env.TEST_SAVE_EXIT : undefined) ?? env.TEST_EXIT ?? 0));
+process.exit(Number((argv[3] === 'save' ? env.TEST_SAVE_EXIT : argv[0] === 'set' ? env.TEST_SET_EXIT : undefined) ?? env.TEST_EXIT ?? 0));
 `, { mode: 0o755 });
   type RunOptions = { deployment?: 'host' | 'container'; data?: string; platform?: NodeJS.Platform; takeoverReset?: boolean };
   // With a file, a shell appends stdout and stderr to it the way the Bash tool collects output.
@@ -294,6 +294,47 @@ test('a signed-in viewport override is marked until close, and the takeover rese
   expect(reset.code).toBe(0);
   expect(reset.data.argv).toEqual(['set', 'viewport', '500', '935']);
   expect(fs.existsSync(marker)).toBe(false);
+});
+
+test('browser.viewport resizes the signed-in browser before the first command of each daemon', async () => {
+  const { dir, root, socket, run, calls } = fixture();
+  writeConfig(root, { browser: { viewport: '1280x900' } });
+  const marker = path.join(browserSocketDir(dir), 'viewport-override');
+  const pidFile = path.join(socket, 'default.pid');
+  const verbs = () => calls().map(child => child.argv);
+  browserLease('claim', 'task', dir);
+  expect((await run(['--task', 'task', 'snapshot'])).code).toBe(0);
+  expect(verbs()).toEqual([['set', 'viewport', '1280', '900'], ['snapshot']]);
+  expect(fs.existsSync(marker)).toBe(true);
+  fs.writeFileSync(pidFile, String(process.pid));
+  expect((await run(['--task', 'task', 'snapshot'])).code).toBe(0);
+  expect(verbs()).toHaveLength(3);
+  fs.writeFileSync(pidFile, '999999');
+  expect((await run(['--task', 'task', 'snapshot'])).code).toBe(0);
+  expect(verbs().slice(3)).toEqual([['set', 'viewport', '1280', '900'], ['snapshot']]);
+  fs.writeFileSync(pidFile, String(process.pid));
+  expect((await run(['--task', 'task', 'set', 'viewport', '1440', '900'])).code).toBe(0);
+  expect(verbs().slice(5)).toEqual([['set', 'viewport', '1440', '900']]);
+  expect((await run(['--task', 'task', 'close'])).code).toBe(0);
+  expect(verbs().slice(6)).toEqual([['close']]);
+  expect((await run(['--session', 'public', 'snapshot'])).code).toBe(0);
+  expect(verbs().at(-1)).toEqual(['--session', 'public', 'snapshot']);
+  expect(verbs()).toHaveLength(8);
+  fs.rmSync(marker, { force: true });
+  const failed = await run(['--task', 'task', 'snapshot'], { TEST_SET_EXIT: '3' });
+  expect(failed.code).toBe(0);
+  expect(verbs().slice(8)).toEqual([['set', 'viewport', '1280', '900'], ['snapshot']]);
+  expect(fs.existsSync(marker)).toBe(false);
+  browserLease('release', 'task', dir);
+  expect((await run(['set', 'viewport', '500', '935'], {}, { takeoverReset: true })).code).toBe(0);
+  expect(verbs().slice(10)).toEqual([['set', 'viewport', '500', '935']]);
+});
+
+test('without browser.viewport no resize runs before a signed-in command', async () => {
+  const { dir, run, calls } = fixture();
+  browserLease('claim', 'task', dir);
+  expect((await run(['--task', 'task', 'snapshot'])).code).toBe(0);
+  expect(calls().map(child => child.argv)).toEqual([['snapshot']]);
 });
 
 test('only the holding task drives the persistent browser', async () => {
