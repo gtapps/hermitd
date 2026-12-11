@@ -341,12 +341,19 @@ test.each(['hand_back', 'other_task', 'released', 'expired', 'browser_lost', 'se
   },
 );
 
+// Bun.spawn returns before the child execs, and until then its /proc cmdline is empty,
+// so wait for the child's own ready line before scanning /proc.
+async function spawnReady(profileArg: string) {
+  const child = Bun.spawn([process.execPath, '-e', "process.stdout.write('ready\\n'); setTimeout(() => {}, 30000)", '--', profileArg], { stdout: 'pipe', stderr: 'ignore' });
+  await child.stdout.getReader().read();
+  return child;
+}
+
 // The liveness scan reads /proc, which only Linux has.
-test.skipIf(process.platform !== 'linux')('in a container, a Chrome on the same profile path in another mount namespace is not this agent\'s', () => {
+test.skipIf(process.platform !== 'linux')('in a container, a Chrome on the same profile path in another mount namespace is not this agent\'s', async () => {
   const dir = path.join(freshDir(), '.hermit');
   fs.mkdirSync(dir, { recursive: true });
-  const profile = `--user-data-dir=${browserProfile(dir, 'container')}`;
-  const child = Bun.spawn([process.execPath, '-e', 'setTimeout(() => {}, 30000)', '--', profile], { stdout: 'ignore', stderr: 'ignore' });
+  const child = await spawnReady(`--user-data-dir=${browserProfile(dir, 'container')}`);
   try {
     const otherNs = (pid: string) => (pid === 'self' ? 'mnt:[1]' : 'mnt:[2]');
     expect(persistentChromeAlive(dir, 'container', pid => (pid === 'self' || pid === String(child.pid) ? 'mnt:[1]' : 'mnt:[0]'))).toBe(true);
@@ -356,7 +363,7 @@ test.skipIf(process.platform !== 'linux')('in a container, a Chrome on the same 
   } finally {
     child.kill();
   }
-  const hostChild = Bun.spawn([process.execPath, '-e', 'setTimeout(() => {}, 30000)', '--', `--user-data-dir=${browserProfile(dir, 'host')}`], { stdout: 'ignore', stderr: 'ignore' });
+  const hostChild = await spawnReady(`--user-data-dir=${browserProfile(dir, 'host')}`);
   try {
     expect(persistentChromeAlive(dir, 'host', pid => (pid === 'self' ? 'mnt:[1]' : 'mnt:[2]'))).toBe(true);
   } finally {

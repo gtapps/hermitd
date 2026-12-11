@@ -2873,8 +2873,13 @@ describe('tmux client environment and launch file', () => {
     // Agent A's start: the client environment is taken first, then the start adds its own values.
     const client = tmuxClientEnv(base, 'token');
     const startEnv = { ...client, CFG_1785: 'a', CLAUDE_CODE_OAUTH_TOKEN: 'token-a', AGENT_HOOK_PROFILE: 'strict' };
+    // The keeper holds the server open from A's client environment; without it the
+    // server exits with A's session and a late wait-for finds no server.
+    expect(tmux(['new-session', '-d', '-s', 'keeper', 'sleep 60'], client).status).toBe(0);
     expect(launch('agent-a', buildLaunchEnv([], forwarded, startEnv, 'token'), client)).toEqual(['a', 'token-a', 'strict']);
-    expect(tmux(['show-environment', '-g']).stdout).not.toMatch(/CFG_1785|CLAUDE_CODE_OAUTH_TOKEN|AGENT_HOOK_PROFILE/);
+    const shown = tmux(['show-environment', '-g']);
+    expect(shown.status).toBe(0);
+    expect(shown.stdout).not.toMatch(/CFG_1785|CLAUDE_CODE_OAUTH_TOKEN|AGENT_HOOK_PROFILE/);
     // Agent B joins the server A started.
     expect(launch('agent-b', buildLaunchEnv([], [], base, 'token'), base)).toEqual(['absent', 'absent', 'absent']);
   } finally {
