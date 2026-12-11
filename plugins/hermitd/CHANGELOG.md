@@ -4,6 +4,13 @@
 
 ### Changed
 
+- `knowledge.dream_max_budget_usd` defaults to $10 (API-equivalent), up from $5 (upgrade step 1)
+
+### Upgrade Instructions
+
+1. [script] A `knowledge.dream_max_budget_usd` of `5`, the shipped default, becomes `10`; any other value stays. Pass the receipt's note, if any, to the operator.
+   run: settings-edit .hermit/config.json migrate dream-budget-default
+   verify: settings-edit .hermit/config.json migrate dream-budget-default
 - Chat `!compact <instructions>` passes the text to `/compact` to steer the summary, instead of reaching the agent as an ordinary message
 - Helper and task worker reports number every decision still open, earlier unanswered ones included, right after the verdict
 

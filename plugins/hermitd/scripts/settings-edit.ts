@@ -200,6 +200,12 @@ const migrations: Record<string, Migration> = {
     for (const [key] of hit) delete config.env[key];
     if (hit.length) return { removed: hit.map(([key]) => `env.${key}`), note: [...hit.map(([, , note]) => note), 'Applies at the next restart.'].join(' ') };
   }),
+  // Raise only the shipped $5 dream budget; an operator-set value stays.
+  'dream-budget-default': noArgs(config => {
+    if (config.knowledge?.dream_max_budget_usd !== 5) return;
+    config.knowledge.dream_max_budget_usd = 10;
+    return { changed: 'knowledge.dream_max_budget_usd', note: 'Nightly memory upkeep may now use about twice as much each night. To change that, ask the agent to set its nightly dream budget (`knowledge.dream_max_budget_usd`).' };
+  }),
 };
 
 const NO_CONFIG = { status: 'none', reason: 'no_config' };
