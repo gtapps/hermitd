@@ -23,7 +23,11 @@ type PermissionMode = (typeof PERMISSION_MODE)[number];
 // its own prompt. Brackets are allowed: `opus[1m]` is a valid alias.
 export const ARG_RE = /^[A-Za-z0-9._[\]-]{1,64}$/;
 
-/** Commands taking no argument. */
+/** Free-text args (`/compact` instructions, a configured skill's argument): one line, bounded. */
+export const FREE_TEXT_MAX = 512;
+export const freeText = (arg: unknown) => typeof arg === 'string' && arg.trim() !== '' && arg.length <= FREE_TEXT_MAX && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(arg);
+
+/** Commands taking no argument; `/compact` also takes optional free text (see parseHarnessCommand). */
 export const BARE_COMMANDS = new Set(['/compact', '/clear', '/doctor', '/checkup']);
 // The exactly-two-token rule enforced below is load-bearing for /advisor specifically:
 // a bare `/advisor` opens Claude Code's interactive advisor picker (a real blocking
@@ -76,8 +80,12 @@ export function parseHarnessCommand(body: string): ParsedCommand | null {
   const command = parts[0].toLowerCase();
 
   if (BARE_COMMANDS.has(command)) {
-    if (parts.length !== 1) return null;
-    return { command: command === '/checkup' ? '/doctor' : command, arg: null };
+    if (parts.length === 1) return { command: command === '/checkup' ? '/doctor' : command, arg: null };
+    if (command !== '/compact') return null;
+    // `/compact <instructions>` mirrors Claude Code's own form: the rest of the line
+    // steers the summary. Taken from the body as typed, not re-joined from the split.
+    const arg = trimmed.slice(parts[0].length).trim();
+    return freeText(arg) ? { command, arg } : null;
   }
   if (ARG_COMMANDS.has(command)) {
     if (parts.length !== 2) return null;
