@@ -3,6 +3,7 @@ import { composeFiles } from './lib/compose-files';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isContainer } from './lib/container';
+import { isHelp } from './lib/cli';
 import { readSettledConfig } from './lib/config-read';
 import { APPARMOR_PROFILE_FILE, BROWSER_PACKAGE_COMMANDS, appArmorProfileMissing, browserAppArmorProfile, browserDataDir, browserDeployment, browserHostPlatform, browserImageProbe, browserRuntimeMode, installedBrowser } from './lib/browser-runtime';
 import { installBrowser } from './browser-install';
@@ -246,7 +247,14 @@ export async function setupBrowserHost(project = process.cwd(), options: HostOpt
   return { status: 'ready', host, port };
 }
 
+const USAGE = 'Usage: hermitd run browser-host\n  Host terminal, as the operator. Takes no arguments. Installs the host browser prerequisites, starts the display,\n  serves the viewer over Tailscale and registers the browser-handback monitor. Rerun it after changing browser.admins.';
+
 if (import.meta.main) {
+  // Help returns before any install, Tailscale or container step.
+  if (process.argv.slice(2).some(isHelp)) {
+    console.log(USAGE);
+    process.exit(0);
+  }
   try {
     if (process.getuid?.() === 0) throw new Error('Run as the operator; only package and AppArmor commands use sudo.');
     await setupBrowserHost();

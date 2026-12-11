@@ -913,3 +913,34 @@ test('a preparation that fails before its tab opens leaves the console page alon
   expect(commands()).toEqual([['tab', 'new', SINK]]);
   expect(lease().pending_store).toBeUndefined();
 });
+
+test('help reaches upstream help before any gate and writes nothing', async () => {
+  const { dir, browserData, socket, run, runToFile, calls } = fixture();
+  const listing = () => [fs.readdirSync(path.join(dir, 'state')), fs.readdirSync(socket), fs.existsSync(browserData)];
+  const before = listing();
+  const named = await run(['--session', 'public', 'open', '--help'], { AGENT_BROWSER_HEADED: '1' });
+  expect(named.code).toBe(0);
+  expect(named.data.argv).toEqual(['open', '--help']);
+  expect(Object.keys(named.data.env).filter(key => key.startsWith('AGENT_BROWSER_'))).toEqual([]);
+  // A launch flag's value is not the command.
+  expect((await run(['--headed', 'true', 'open', '--help'])).data.argv).toEqual(['open', '--help']);
+  expect(await runToFile(['-h'])).toContain("save-login <name> --url '<login-url>'");
+  expect(await runToFile(['save-login', '--help'])).toContain('browser-agent save-login');
+  expect(calls().map(call => call.argv)).toEqual([['open', '--help'], ['open', '--help'], ['--help']]);
+  expect(listing()).toEqual(before);
+  // Typed text that happens to read like a help flag is not a help request.
+  const typed = await run(['--session', 'public', 'fill', '@e1', '-h']);
+  expect(typed.data.argv).toContain('-h');
+});
+
+test('help on a host without the browser installed starts no install', async () => {
+  const { root, dir } = fixture();
+  const data = path.join(root, 'host-data');
+  const child = Bun.spawn([process.execPath, '-e', `import { runBrowserAgent } from ${JSON.stringify(path.join(PLUGIN_ROOT, 'scripts/browser-agent.ts'))}; process.exitCode = await runBrowserAgent(['open', '--help'], undefined, () => false, { deployment: 'host', data: ${JSON.stringify(data)}, waitMs: 1 });`], {
+    cwd: root, env: { ...process.env, HOME: root, AGENT_DIR: dir, HERMIT_PLUGIN_ROOT: PLUGIN_ROOT }, stdout: 'pipe', stderr: 'pipe',
+  });
+  const [stdout, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
+  expect(code).toBe(0);
+  expect(stdout).toContain('not installed yet');
+  expect(fs.existsSync(data)).toBe(false);
+});

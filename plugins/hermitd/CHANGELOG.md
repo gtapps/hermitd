@@ -4,16 +4,22 @@
 
 ### Added
 
+- `--help` (or `-h`) on `task`, `routines`, `settings-edit`, `channel-send` and `browser-host` prints that script's syntax and exits without touching state, and their usage refusals carry the same syntax in a `usage` field; `browser-agent --help` and `browser-agent <command> --help` show agent-browser's own help before any claim or login check
 - A routine's script `precheck` can answer `PARK <code>` to hold the routine until someone fixes what blocks it: one notice to the routine's chat built from its new `park_notes`, retried until delivered, then silent fires until the next `SKIP` or `WAKE` lifts it; `routines.ts health` shows `parked`
 - `browser.viewport` (such as `"1280x900"`) opens the agent's signed-in browser at that page size instead of phone width, and Take over still shows phone width; set it with `/hermitd:hermit-settings browser-viewport`
 
 ### Changed
 
 - `knowledge.dream_max_budget_usd` defaults to $10 (API-equivalent), up from $5 (upgrade step 1)
+- The agent's browser uses Chrome for Testing 159.0.8154.59 instead of 158.0.8127.107; Docker agents get it on the next image rebuild (upgrade step 2)
+- Chat `!compact <instructions>` passes the text to `/compact` to steer the summary, instead of reaching the agent as an ordinary message
+- Helper and task worker reports number every decision still open, earlier unanswered ones included, right after the verdict
+- Routines that read a page in the agent's browser save and reuse a saved flow, unless their skill says not to
 
 ### Fixed
 
 - When a routine, watch or task can't post to its own chat, the operator's notice is now in the agent's language, goes to the home chat even on a non-technical install, and is sent once a day per chat instead of on every failed message
+- On a Docker fleet mesh, the agent no longer counts another agent's Chrome as its own signed-in browser
 - The managed browser now opens on the agent's display on hosts started from a Wayland desktop login
 
 ### Upgrade Instructions
@@ -21,16 +27,9 @@
 1. [script] A `knowledge.dream_max_budget_usd` of `5`, the shipped default, becomes `10`; any other value stays. Pass the receipt's note, if any, to the operator.
    run: settings-edit .hermit/config.json migrate dream-budget-default
    verify: settings-edit .hermit/config.json migrate dream-budget-default
+2. **Tmux and interactive agents only:** when `browser.enabled` is not false, run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-install.ts >/dev/null 2>&1 &` once in the background so the browser moves to Chrome for Testing 159.0.8154.59. Do not wait for the download. Docker agents skip this step; their image rebuild brings the new browser.
 
 **Operator action required:** on a host started from a Wayland desktop login, restart the agent once (`hermitd restart`) so a browser that opened off the agent's display is replaced.
-
-- Chat `!compact <instructions>` passes the text to `/compact` to steer the summary, instead of reaching the agent as an ordinary message
-- Helper and task worker reports number every decision still open, earlier unanswered ones included, right after the verdict
-- Routines that read a page in the agent's browser save and reuse a saved flow, unless their skill says not to
-
-### Fixed
-
-- On a Docker fleet mesh, the agent no longer counts another agent's Chrome as its own signed-in browser
 
 ## [1.4.56] - 2026-12-10
 

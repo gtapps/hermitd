@@ -1,20 +1,20 @@
 // routines.ts — single CLI for the routine mechanics, over lib/routines/.
 //
-// Usage:
-//   bun routines.ts due <hermit-state-dir>
+// Verbs (syntax in USAGE below, printed by --help):
+//   due
 //     The monitor's poll. Owns all gating/state/liveness writes and prints a
 //     `ROUTINE_DUE [hermit-routine:<id>] …` line only when routines are due.
 //     That line is load-bearing: record-operator-action.ts's isRoutinePrompt()
 //     matches it, and tests/heartbeat-monitor-emissions.test.ts guards it against drift.
 //
-//   bun routines.ts precheck <id> [delivery]
+//   precheck
 //     Per-routine gate at fire time. Prints a proceed verdict carrying the routine's skill
 //     and dispatch fields, or a skip verdict (an id gone from config skips as unknown_id).
 //
-//   bun routines.ts tz-shift "<cron-expr>" "<from-tz>"
+//   tz-shift
 //     Rewrites a cron expression into the machine's local timezone.
 //
-//   bun routines.ts finish <routine-id> [delivery] [--failed] [--outcome-stdin]
+//   finish
 //     Terminal gate for a fire. Verifies any declared `expect_artifact` contract
 //     against the baseline `precheck` froze, writes the one terminal ledger row,
 //     and prints a `fired` or `failed` JSON verdict. With --outcome-stdin the
@@ -22,16 +22,16 @@
 //     records the run as one that could not do its job; consecutive failures
 //     pause the routine (lib/routines/failure-pause.ts).
 //
-//   bun routines.ts resume [hermit-dir] <routine-id>
+//   resume
 //     Lifts a routine's failure pause and resets its streak, or lifts a park so the
 //     next fire checks its precheck again. Prints `OK`, {"status":"resumed","was":"parked"},
 //     or {"status":"skipped","reason":"not_paused"}. The optional dir matches
 //     `health`'s; only an absolute one is used, as there.
 //
-//   bun routines.ts log-event <routine-id> <event> [delivery]
+//   log-event
 //     Appends one line to state/routine-metrics.jsonl.
 //
-//   bun routines.ts health [hermit-dir] [--days N]
+//   health
 //     Bounded per-routine health digest (JSON): fires, typed failures, abandoned
 //     attempts, skips, and windowed cost. The fronting script for reflect and
 //     hermit-evolution, which used to tail and hand-parse the ledgers themselves.
@@ -46,10 +46,28 @@
 // interval, so it has no business loading the registry or tz-shift graphs to
 // do it.
 
-import { exitError } from './lib/cli'; // fs only; every verb module stays dynamic
+import { emitJson, exitError, isHelp, printUsage } from './lib/cli'; // fs only; every verb module stays dynamic
+
+const USAGE: Record<string, string> = {
+  due: 'routines due <hermit-state-dir>',
+  precheck: 'routines precheck <routine-id> [delivery | --retry <mark> --delivery <delivery>]',
+  'tz-shift': "routines tz-shift '<cron-expr>' '<from-tz>'",
+  finish: 'routines finish <routine-id> [delivery] [--failed] [--outcome-stdin]',
+  resume: 'routines resume [hermit-dir] <routine-id>',
+  'log-event': "routines log-event <routine-id> '<event>' [delivery]",
+  health: 'routines health [hermit-dir] [--days N]',
+  recover: 'routines recover --report | --lost <routine-id> | --clear-lost <routine-id> | --context <routine-id>',
+  arm: 'routines arm anchor|check|begin|commit <hermit-dir> <plugin-root> [args]',
+};
 
 const verb = process.argv[2];
 const rest = process.argv.slice(3);
+
+// Help prints before any verb module loads, so it gates and writes nothing.
+if (isHelp(verb) || rest.some(isHelp)) {
+  printUsage(Object.hasOwn(USAGE, verb) ? [USAGE[verb]] : Object.values(USAGE));
+  process.exit(0);
+}
 
 switch (verb) {
   // argv-index-preserving verbs: drop the verb, then let the module run.
@@ -87,11 +105,11 @@ switch (verb) {
   }
   case 'resume': {
     const { hermitDir } = await import('./lib/cc-compat');
-    const { emit, emitJson } = await import('./lib/cli');
+    const { emit } = await import('./lib/cli');
     const { clearPause, isPark, readPauses } = await import('./lib/routines/failure-pause');
     const path = await import('node:path');
     const { logRoutineEvent } = await import('./lib/routines/event');
-    if (rest.length < 1 || rest.length > 2) exitError();
+    if (rest.length < 1 || rest.length > 2) emitJson({ error: 'usage', usage: [USAGE.resume] });
     const id = rest[rest.length - 1];
     let dir: string;
     try {
@@ -116,7 +134,7 @@ switch (verb) {
   }
   case 'recover': {
     const { hermitDir } = await import('./lib/cc-compat');
-    const { emit, emitJson } = await import('./lib/cli');
+    const { emit } = await import('./lib/cli');
     const { readUnfinished } = await import('./lib/routines/unfinished');
     const { retryContext, recoveryReport, pendingRecovery, lostRoutine, clearLostRoutine } = await import('./lib/routines/recover');
     const dir = hermitDir();
@@ -133,7 +151,7 @@ switch (verb) {
       const entry = Object.values(readUnfinished(dir)).filter(e => e.routine_id === rest[1]
         && (e.state === 'interrupted' || e.retry)).sort((a, b) => Date.parse(b.mark) - Date.parse(a.mark))[0];
       emitJson(entry ? { retry: retryContext(dir, entry) } : { status: 'skipped', reason: 'nothing_unfinished' });
-    } else exitError();
+    } else emitJson({ error: 'usage', usage: [USAGE.recover] });
     break;
   }
   case 'arm': {
@@ -143,5 +161,5 @@ switch (verb) {
   }
 
   default:
-    exitError();
+    emitJson({ error: 'usage', usage: Object.values(USAGE) });
 }

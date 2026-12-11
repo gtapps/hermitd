@@ -4,7 +4,7 @@ import { pinStateDirOrExit } from './lib/cc-compat';
 import { classifyChat, needsThread, threadParent } from './lib/channel-chats';
 import { isKey, parseKey } from './lib/conversation-key';
 import { readSettledConfig } from './lib/config-read';
-import { exitError } from './lib/cli';
+import { emitJson, isHelp, printUsage } from './lib/cli';
 import { claimReportReceipt, eligibleHelper, listTasks, migrateWaitingOn, mutateTask, reportTaskError, taskStandup, TASK_ID, type TaskFlags } from './lib/tasks';
 
 import { armAnswer } from './lib/elicitation-store';
@@ -13,6 +13,34 @@ import type { ElicitationContent } from './lib/elicitation-form';
 // Verbs whose text has no source but stdin: the reason or note is mandatory, so there is nothing
 // for a flag to select.
 const STDIN_VERBS = new Set(['note', 'lesson', 'close', 'cancel', 'dismiss']);
+
+const allowed: Record<string, string[]> = {
+  report: ['as', 'kind', 'file'],
+  open: ['source', 'category', 'tags', 'waiting-on', 'waiting-label', 'decision', 'body-stdin', 'kind', 'note-stdin', 'title', 'requester', 'done', 'requester-name', 'origin-message-id', 'due', 'conversation', 'card', 'owner', 'muted', 'approver', 'dedupe-key', 'claim', 'check'],
+  answer: ['local', 'chat', 'user', 'reply', 'content', 'generation', 'result-rev'],
+  note: ['chat', 'user', 'actor', 'due', 'card', 'decision', 'approval', 'done', 'clear-waiting', 'if-waiting-since', 'check', 'owner', 'account', 'muted'],
+  lesson: ['actor'], 'check-snapshot': [],
+  block: ['decision', 'option', 'waiting-on', 'waiting-label', 'result-stdin', 'status-line', 'next'],
+  close: ['local', 'chat', 'user', 'by', 'actor', 'result-rev', 'reason-stdin', 'claim'], cancel: ['chat', 'user', 'actor', 'reason-stdin'], dismiss: ['reason-stdin'],
+  'helper-eligible': ['conversation', 'folder'], receipt: ['report'], 'migrate-waiting': [],
+  list: ['open', 'all', 'conversation', 'requester', 'handle', 'id', 'dedupe-key', 'dedupe-prefix', 'json', 'owner', 'with-check', 'with-decisions', 'limit'], standup: ['json', 'days'],
+};
+const ID_VERBS = ['note', 'block', 'close', 'cancel', 'dismiss', 'lesson', 'check-snapshot', 'receipt'];
+const OPTIONAL_ID_VERBS = ['answer', 'report'];
+const BOOLEAN_FLAGS = new Set(['local', 'note-stdin', 'body-stdin', 'clear-waiting', 'result-stdin', 'reason-stdin', 'open', 'all', 'json', 'with-check', 'with-decisions']);
+const takesNoValue = (verb: string, flag: string) => BOOLEAN_FLAGS.has(flag) || (verb === 'note' && flag === 'decision');
+const DECIDE_USAGE = 'task decide <state-dir> [<id>] yes|no|<n>|close|cancel';
+
+// Usage is read from the parser's own tables, so it cannot drift from what the parser accepts.
+function usageLine(verb: string): string {
+  const id = ID_VERBS.includes(verb) ? ' <id>' : OPTIONAL_ID_VERBS.includes(verb) ? ' [<id>]' : '';
+  const flags = allowed[verb].map(flag => takesNoValue(verb, flag) ? ` [--${flag}]` : ` [--${flag} '<${flag}>']`).join('');
+  return `task ${verb} <state-dir>${id}${flags}${STDIN_VERBS.has(verb) ? '   text on stdin' : ''}`;
+}
+const usage = (verb?: string): string[] => verb === 'decide' ? [DECIDE_USAGE]
+  : verb && Object.hasOwn(allowed, verb) ? [usageLine(verb)] : [...Object.keys(allowed).map(usageLine), DECIDE_USAGE];
+// An unknown verb gets the verb names, not every verb's flags.
+const VERB_LIST = [`task ${[...Object.keys(allowed), 'decide'].join('|')} <state-dir> [args]`, "task <verb> --help   that verb's syntax"];
 
 function armElicitation(dir: string, result: unknown): void {
   const match = result as { status?: string; resume?: string | null; answer?: string; content?: ElicitationContent };
@@ -25,7 +53,13 @@ function armElicitation(dir: string, result: unknown): void {
 
 async function main(): Promise<void> {
   const [verb, dirArg, ...args] = process.argv.slice(2);
-  if (!dirArg) exitError();
+  // A help token anywhere but a value-taking flag's value is a help request, so `--title -h` stays a title. It reads no state.
+  const valueAt = (i: number) => i > 0 && args[i - 1].startsWith('--') && Object.hasOwn(allowed, verb) && !takesNoValue(verb, args[i - 1].slice(2));
+  if (isHelp(verb) || isHelp(dirArg) || args.some((arg, i) => isHelp(arg) && !valueAt(i))) {
+    printUsage(usage(verb));
+    return;
+  }
+  if (!dirArg) emitJson({ error: 'usage', usage: Object.hasOwn(allowed, verb) || verb === 'decide' ? usage(verb) : VERB_LIST });
   const dir = pinStateDirOrExit(dirArg);
   if (verb === 'decide') {
     const parsed = parseDecideArgs(args);
@@ -35,29 +69,17 @@ async function main(): Promise<void> {
     console.log(JSON.stringify(result));
     return;
   }
-  const allowed: Record<string, string[]> = {
-    report: ['as', 'kind', 'file'],
-    open: ['source', 'category', 'tags', 'waiting-on', 'waiting-label', 'decision', 'body-stdin', 'kind', 'note-stdin', 'title', 'requester', 'done', 'requester-name', 'origin-message-id', 'due', 'conversation', 'card', 'owner', 'muted', 'approver', 'dedupe-key', 'claim', 'check'],
-    answer: ['local', 'chat', 'user', 'reply', 'content', 'generation', 'result-rev'],
-    note: ['chat', 'user', 'actor', 'due', 'card', 'decision', 'approval', 'done', 'clear-waiting', 'if-waiting-since', 'check', 'owner', 'account', 'muted'],
-    lesson: ['actor'], 'check-snapshot': [],
-    block: ['decision', 'option', 'waiting-on', 'waiting-label', 'result-stdin', 'status-line', 'next'],
-    close: ['local', 'chat', 'user', 'by', 'actor', 'result-rev', 'reason-stdin', 'claim'], cancel: ['chat', 'user', 'actor', 'reason-stdin'], dismiss: ['reason-stdin'],
-    'helper-eligible': ['conversation', 'folder'], receipt: ['report'], 'migrate-waiting': [],
-    list: ['open', 'all', 'conversation', 'requester', 'handle', 'id', 'dedupe-key', 'dedupe-prefix', 'json', 'owner', 'with-check', 'with-decisions', 'limit'], standup: ['json', 'days'],
-  };
-  if (!allowed[verb]) throw new Error('invalid_verb');
-  const requiresId = ['note', 'block', 'close', 'cancel', 'dismiss', 'lesson', 'check-snapshot', 'receipt'].includes(verb);
-  const id = requiresId || (['answer', 'report'].includes(verb) && args[0] !== undefined && !args[0].startsWith('--')) ? args.shift() : undefined;
+  if (!Object.hasOwn(allowed, verb)) emitJson({ error: 'invalid_verb', usage: VERB_LIST });
+  const requiresId = ID_VERBS.includes(verb);
+  const id = requiresId || (OPTIONAL_ID_VERBS.includes(verb) && args[0] !== undefined && !args[0].startsWith('--')) ? args.shift() : undefined;
   if (id !== undefined && !TASK_ID.test(id)) throw new Error('invalid_id');
   if (requiresId && (!id || !TASK_ID.test(id))) throw new Error('invalid_id');
-  const booleans = new Set(['local', 'note-stdin', 'body-stdin', 'clear-waiting', 'result-stdin', 'reason-stdin', 'open', 'all', 'json', 'with-check', 'with-decisions']);
   const flags: TaskFlags = {};
   while (args.length) {
     const token = args.shift()!;
     const name = token.slice(2);
     if (!token.startsWith('--') || !allowed[verb].includes(name)) throw new Error(`invalid_flag:${token} (accepts ${allowed[verb].map(flag => `--${flag}`).join(' ') || 'no flags'})`);
-    if (booleans.has(name) || (verb === 'note' && name === 'decision')) { flags[name] = true; continue; }
+    if (takesNoValue(verb, name)) { flags[name] = true; continue; }
     const value = args.shift();
     if (value === undefined || value.startsWith('--')) throw new Error(`missing_${name.replaceAll('-', '_')}`);
     if (name === 'claim' || name === 'file' || name === 'option') {
