@@ -10,23 +10,22 @@
 ### Changed
 
 - `knowledge.dream_max_budget_usd` defaults to $10 (API-equivalent), up from $5 (upgrade step 1)
-
-### Fixed
-
-- When a routine, watch or task can't post to its own chat, the operator's notice is now in the agent's language, goes to the home chat even on a non-technical install, and is sent once a day per chat instead of on every failed message
-
-### Upgrade Instructions
-
-1. [script] A `knowledge.dream_max_budget_usd` of `5`, the shipped default, becomes `10`; any other value stays. Pass the receipt's note, if any, to the operator.
-   run: settings-edit .hermit/config.json migrate dream-budget-default
-   verify: settings-edit .hermit/config.json migrate dream-budget-default
+- The agent's browser uses Chrome for Testing 159.0.8154.59 instead of 158.0.8127.107; Docker agents get it on the next image rebuild (upgrade step 2)
 - Chat `!compact <instructions>` passes the text to `/compact` to steer the summary, instead of reaching the agent as an ordinary message
 - Helper and task worker reports number every decision still open, earlier unanswered ones included, right after the verdict
 - Routines that read a page in the agent's browser save and reuse a saved flow, unless their skill says not to
 
 ### Fixed
 
+- When a routine, watch or task can't post to its own chat, the operator's notice is now in the agent's language, goes to the home chat even on a non-technical install, and is sent once a day per chat instead of on every failed message
 - On a Docker fleet mesh, the agent no longer counts another agent's Chrome as its own signed-in browser
+
+### Upgrade Instructions
+
+1. [script] A `knowledge.dream_max_budget_usd` of `5`, the shipped default, becomes `10`; any other value stays. Pass the receipt's note, if any, to the operator.
+   run: settings-edit .hermit/config.json migrate dream-budget-default
+   verify: settings-edit .hermit/config.json migrate dream-budget-default
+2. **Tmux and interactive agents only:** when `browser.enabled` is not false, run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-install.ts >/dev/null 2>&1 &` once in the background so the browser moves to Chrome for Testing 159.0.8154.59. Do not wait for the download. Docker agents skip this step; their image rebuild brings the new browser.
 
 ## [1.4.56] - 2026-12-10
 
