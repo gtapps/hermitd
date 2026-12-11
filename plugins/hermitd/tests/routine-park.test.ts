@@ -76,7 +76,7 @@ function withDir(fn: (dir: string) => Promise<void> | void) {
   };
 }
 
-describe('PARK — gate verdict', () => {
+describe('PARK: gate verdict', () => {
   test('a declared code parks without a wake and sends the operator note once', withDir(async dir => {
     setup(dir);
     gate(dir, 'PARK mail_token');
@@ -120,7 +120,7 @@ describe('PARK — gate verdict', () => {
   }), 30000);
 });
 
-describe('PARK — lifting and errors', () => {
+describe('PARK: lifting and errors', () => {
   test('SKIP lifts the park and consumes; WAKE lifts and wakes', withDir(async dir => {
     setup(dir);
     gate(dir, 'PARK mail_token');
@@ -168,7 +168,7 @@ describe('PARK — lifting and errors', () => {
   }), 30000);
 });
 
-describe('PARK — notice delivery', () => {
+describe('PARK: notice delivery', () => {
   test('a failed send stays pending and retries on the next PARK', withDir(async dir => {
     setup(dir);
     sendScript(dir, 1);
@@ -209,7 +209,7 @@ describe('PARK — notice delivery', () => {
   }), 30000);
 });
 
-describe('PARK — fallback precheck', () => {
+describe('PARK: fallback precheck', () => {
   test('cron-create precheck parks with the notice, then stays silent, then lifts', withDir(async dir => {
     setup(dir);
     gate(dir, 'PARK mail_token');
@@ -229,7 +229,7 @@ describe('PARK — fallback precheck', () => {
   }), 30000);
 });
 
-describe('PARK — finish, resume and surfacing', () => {
+describe('PARK: finish, resume and surfacing', () => {
   test('a fired run lifts a park and stamps unparked before fired', withDir(async dir => {
     setup(dir);
     gate(dir, 'PARK mail_token');

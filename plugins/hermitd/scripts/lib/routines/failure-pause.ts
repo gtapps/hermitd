@@ -104,7 +104,8 @@ export function applyParkGate(
   if (isPark(hold)) {
     if (gate.verdict === 'park') return { step: 'held' };
     if (gate.verdict === 'error' && !gate.resolve) return { step: 'held', error: gate.detail || 'spawn' };
-    try { clearPause(hermitDir, routine.id); } catch { /* the next fire re-runs the gate */ }
+    // A park that could not be cleared stays held; the next fire re-runs the gate.
+    try { clearPause(hermitDir, routine.id); } catch { return { step: 'held' }; }
     return { step: 'lifted' };
   }
   if (gate.verdict !== 'park') return { step: 'none' };

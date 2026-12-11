@@ -18,7 +18,7 @@
 //                    fire's run (checks + ledger writes happen once, not twice).
 //   "<path>"       — a project-relative executable the operator owns. Verdict-only:
 //                    the first stdout line must be SKIP, WAKE or PARK <code>. Nothing
-//                    it prints reaches the wake prompt — gate output is untrusted text,
+//                    it prints reaches the wake prompt; gate output is untrusted text,
 //                    and the wake prompt is what lib/trigger-source.ts classifies the
 //                    turn by, so a payload there could both inject and misattribute.
 //                    PARK holds the routine until a later SKIP or WAKE

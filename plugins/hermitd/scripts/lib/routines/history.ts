@@ -53,7 +53,7 @@ export type RoutineHistoryEntry = {
   /** `skipped-*` rows: the routine was due but gated, so no attempt was made. */
   skips: number;
   /**
-   * The `skipped-precheck` and `skipped-parked` subset of `skips` — the only rows
+   * The `skipped-precheck` and `skipped-parked` subset of `skips`: the only rows
    * that prove the wake gate answered. Counted apart because the other `skipped-*`
    * reasons (paused, waiting) say nothing about whether the gate works.
    */

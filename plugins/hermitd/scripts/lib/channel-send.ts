@@ -410,14 +410,18 @@ async function noticeOwnedChatUnreachable(
   const chat = `${owned.id}:${owned.chat_id}`;
   if (reportedUnreachable(hermitDir, owner, chat)) return;
   const detail = `${owner} could not post to its chat ${chat}: ${error}`;
-  // A failed append still sends the notice; a later failure may repeat it.
-  appendMaintainerFindings(hermitDir, detail, UNREACHABLE_ACTION, { owner, chat });
+  // A failed append still sends the notice; a later failure may repeat it. The row
+  // carries `now` from the same clock the check above reads.
+  appendMaintainerFindings(hermitDir, detail, UNREACHABLE_ACTION, { owner, chat, ts: new Date(resolveHermitNowMs()).toISOString() });
   const m = loadMessages(hermitDir, config?.language);
   // Task ids never reach a chat.
   const client = notice.routine || notice.watch ? m.t('owned_chat_unreachable', { owner }) : m.t('owned_chat_unreachable_task');
+  // With no maintainer chat the detail's Findings row above is its only home.
+  const maintainer = resolveMaintainerTarget(config?.channels) ? { text: detail, fallback: 'findings' as const } : undefined;
+  if (sameChat(home, owned) && !maintainer) return;
   await sendOperatorNotice(hermitDir, {
     ...(sameChat(home, owned) ? {} : { client }),
-    maintainer: { text: detail, fallback: 'findings' },
+    ...(maintainer ? { maintainer } : {}),
     timeoutMs: notice.timeoutMs,
   });
 }

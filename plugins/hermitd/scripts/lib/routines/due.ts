@@ -24,7 +24,7 @@
 // precheck: PARK again keeps it parked, SKIP or WAKE lifts it, a runtime error keeps
 // it without a wake, and a resolve error (script gone) lifts it and wakes. A park's
 // one notice is sent after the schedule persists, model-free when its chat has a
-// direct send path; otherwise that fire wakes once and precheck hands the notice over. Missing entry inits to now, fires nothing — exact CronCreate-death parity,
+// direct send path; otherwise that fire wakes once and precheck hands the notice over. Missing entry inits to now, fires nothing: exact CronCreate-death parity,
 // no catch-up (operator-confirmed). The precheck is the routine's declared world-state
 // gate (lib/routines/gate.ts); it never changes what is emitted, only whether.
 //
@@ -317,9 +317,10 @@ if (pendingNotices.length) {
     stamp(...row);
     try {
       const notice = composeParkNotice(hermitDir, config, routine, code);
+      // A retry resends only the client part: the maintainer part went out with the first PARK.
       const result = await sendOperatorNotice(hermitDir, {
         client: notice.client,
-        maintainer: { text: notice.maintainer, fallback: 'client' },
+        ...(row[1] === 'parked' ? { maintainer: { text: notice.maintainer, fallback: 'client' as const } } : {}),
         routine: id,
         timeoutMs: 8000,
       });
