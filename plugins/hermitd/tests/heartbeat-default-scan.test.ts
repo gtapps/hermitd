@@ -380,7 +380,7 @@ describe('tick credential_check carries the live probe verdict', () => {
     expect(out.credential_check.firing).toBe(true);
   });
 
-  test('reworded non-English credential line: the evaluator still gets the probe verdict', async () => {
+  test('guard: a reworded non-English line gets the verdict, so no wording match returns', async () => {
     const dir = build({ heartbeat: HEARTBEAT_DEFAULT + '- Avisa-me quando uma credencial estiver a expirar\n' });
     const out = await tickJson(dir, fakePluginRoot('echo EXPIRED'));
     expect(out.status).toBe('evaluate');
