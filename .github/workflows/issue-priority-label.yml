@@ -1,0 +1,28 @@
+name: Issue Priority Label
+
+# Issue forms cannot apply a label from a dropdown answer, so this turns the
+# "### Priority" answer into a `priority: <answer>` label, creating it if missing.
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  label:
+    if: contains(github.event.issue.body, '### Priority')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const match = (context.payload.issue.body || '').match(/^### Priority\s+(high|medium|low)\s*$/im);
+            if (!match) return;
+            const name = `priority: ${match[1].toLowerCase()}`;
+            try {
+              await github.rest.issues.createLabel({ ...context.repo, name, color: 'fbca04' });
+            } catch (err) {
+              if (err.status !== 422) throw err; // already exists
+            }
+            await github.rest.issues.addLabels({ ...context.repo, issue_number: context.issue.number, labels: [name] });
