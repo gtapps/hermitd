@@ -68,7 +68,7 @@ report only.
 3. Drop issues with a `skip` event in the last 7 days or a `defer` event in the last 24h in
    `.claude/state/tackle-issue-log.jsonl` (read at most the last 100 lines; missing file = no
    exclusions).
-4. Sort `priority:high` first, then `updatedAt` descending. Take the first. Empty after
+4. Sort `priority: high` first, then `updatedAt` descending. Take the first. Empty after
    filters → say so and stop.
 
 ## Falsification workflow

@@ -26,3 +26,15 @@ body:
       description: Who else does this affect? Effort vs. benefit (optional)
     validations:
       required: false
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      description: How urgent is this? Applies the matching `priority:` label.
+      options:
+        - high
+        - medium
+        - low
+    validations:
+      required: false
