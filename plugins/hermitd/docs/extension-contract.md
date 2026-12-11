@@ -1,0 +1,205 @@
+# Extension contract
+
+This page is for builders: engineers and agent labs who build an always-on agent on hermitd, for themselves, a team or a company. It lists where you plug in your own behavior, which names stay stable across releases, and how to turn off what you don't use. It links to the pages that own each detail instead of repeating them.
+
+hermitd is built on Claude Code, so Claude Code's own [skills](https://code.claude.com/docs/en/skills), [hooks](https://code.claude.com/docs/en/hooks), [plugins](https://code.claude.com/docs/en/plugins/overview) and [MCP servers](https://code.claude.com/docs/en/mcp) are the first extension points. hermitd adds the ones an unattended agent needs.
+
+---
+
+## Extension points
+
+| Point | Use it when | Where it is documented |
+|---|---|---|
+| `OPERATOR.md` and prompt replacement | You want different standing instructions, or a different resident or helper prompt | [OPERATOR.md](how-to-use.md#operatormd), [Replacing the resident prompt](how-to-use.md#replacing-the-resident-prompt) |
+| Skills, subagents and plugins | The agent needs a new procedure, a specialist or a packaged set of both | [Build your agent](build-your-agent.md), [Claude Code skills](https://code.claude.com/docs/en/skills) |
+| Hooks and hook profiles | Something must happen, or be refused, on every tool call or session event | [Hook profiles](how-to-use.md#hook-profiles), [Hook patterns](build-your-agent.md#hook-patterns), [Claude Code hooks](https://code.claude.com/docs/en/hooks) |
+| MCP servers | The agent needs a tool from an outside system | [MCP servers](always-on.md#mcp-servers), [Claude Code MCP](https://code.claude.com/docs/en/mcp) |
+| Routines, with prechecks | Work runs on a schedule, and a script can often tell that nothing changed | [Routine authoring](routine-authoring.md) |
+| Watches | Work reacts to an outside event or a changed value | [`monitors` in the config reference](config-reference.md#routines), [Relationship to heartbeat and monitors](always-on-ops.md#relationship-to-heartbeat-and-monitors) |
+| Mods and chat commands | A chat command should answer without a model turn, or Claude Code's interface should change | [Your own chat commands](how-to-use.md#your-own-chat-commands) |
+| Channels | People talk to the agent on a chat app hermitd does not ship | [Channel plugins](channel-plugins.md) |
+| Config | You change a built-in behavior: approvals, budget, browser, transcription, routines | [Configuration reference](config-reference.md), `/hermitd:hermit-settings` |
+| Container | The agent's Docker image needs packages, services or network rules | [Customizing the container](always-on.md#customizing-the-container) |
+| Evals | You want proof that a customization works before you ship it | [Evals](#evals) below |
+
+### Do it later
+
+| Mechanism | Use it when |
+|---|---|
+| Routine | Work runs at fixed times and needs the agent's files, skills or chat. A precheck skips the fire at zero tokens when nothing changed. See [Routine authoring](routine-authoring.md). |
+| Watch | Work should start when something outside changes. A quiet watch costs zero tokens. See [`/hermitd:watch`](../skills/watch/SKILL.md). |
+| Heartbeat | The agent should look over a short checklist every N minutes. See [`heartbeat`](config-reference.md#heartbeat). |
+| Later | One reminder at a set time, or a claim to check again ("did the fix hold"). Ask in chat or use `/hermitd:later`. |
+| Claude Code [`/loop`](https://code.claude.com/docs/en/scheduled-tasks) | A prompt repeats while one session stays open. It ends with the session. |
+| Claude Code [`/schedule`](https://code.claude.com/docs/en/routines) | The work only needs a GitHub repository and should run while the agent's machine is off. Every run is a full cloud session. See [Cloud scheduled tasks](always-on-ops.md#cloud-scheduled-tasks). |
+
+### Recipe: routine prechecks
+
+A routine can name its own script as `precheck`. The script prints `SKIP`, `WAKE` or `HOLD <code>`, and a `SKIP` consumes the fire without waking the agent. The contract, the environment the script gets and a worked example are in [Routine authoring, step 4](routine-authoring.md#the-conversion-checklist).
+
+### Recipe: react to task events at zero tokens
+
+Task records live in `.hermit/tasks/T-*.md`, and only `task.ts` writes them ([Task records](task-records.md)). A config watch can follow them and run your own script, for example a CRM or ticket sync or a pager, without waking the agent. The watch monitor wakes the agent only for a line on stdout, so the script below prints nothing. It also never exits, because an exit wakes the agent with a `WATCH_MONITOR_ERROR` and restarts the command with a backoff.
+
+Save it as `tools/task-events.sh`:
+
+```bash
+#!/usr/bin/env bash
+# Runs your sync for every task record that changed. Prints nothing and never exits.
+stamp=.claude.local/task-events.stamp
+mkdir -p .claude.local
+[ -e "$stamp" ] || touch "$stamp"
+while true; do
+  touch "$stamp.next"
+  changed=$(find .hermit/tasks -name 'T-*.md' -newer "$stamp")
+  mv "$stamp.next" "$stamp"
+  if [ -n "$changed" ]; then
+    printf '%s\n' "$changed" | tools/task-sync.sh >>.claude.local/task-events.log 2>&1
+  fi
+  sleep 15
+done
+```
+
+`tools/task-sync.sh` is yours. It gets one changed record path per line on stdin and reads the record's frontmatter, for example `status`, `owner` and `waiting_on`. Read the records, never write them. A record can show up twice, so make the sync idempotent.
+
+Add the watch to `.hermit/config.json`:
+
+```json
+"monitors": [
+  { "id": "task-events", "description": "Sync task changes", "command": "bash tools/task-events.sh", "class": "stream", "enabled": true }
+]
+```
+
+The watch monitor applies config edits live. Watch commands run on the host, outside the sandbox, at plugin trust. Adding the entry, and later editing the script, raise Claude Code's permission prompt ([Settings from chat](config-reference.md#settings-from-chat)). `/hermitd:watch status` shows the watch, and `.hermit/state/watch-monitor.runtime.json` shows its restarts. With `inotifywait` installed, `inotifywait -m -q -e close_write,moved_to .hermit/tasks` can replace the polling loop. Pipe its output into your sync and the log, never to stdout.
+
+---
+
+## Public surface
+
+The names below are the contract. Patch releases never break them. A change to a listed name ships only in a minor release, batched with others, after a deprecation notice in the minor release before it, and with an upgrade step that finds and fixes your files ([Upgrade steps](build-your-agent.md#upgrade-steps-that-change-or-remove-what-operators-call)).
+
+Everything else is internal and can change in any release: every other script under `scripts/`, every file under `.hermit/state/`, hook internals and skill text.
+
+`tests/extension-contract.test.ts` reads the lists below and fails when a listed name disappears from the plugin.
+
+### Config keys
+
+Every top-level key in the [configuration reference](config-reference.md#top-level-keys), and the keys its sections document.
+
+### Skills
+
+- `task`
+- `task-decide`
+- `later`
+- `brief`
+- `watch`
+- `heartbeat`
+- `reflect`
+- `dream`
+- `recall`
+- `make-me-proactive`
+- `proposal-create`
+- `hermit-routines`
+- `hermit-settings`
+- `hatch`
+- `hermit-update`
+- `hermit-restart`
+- `hermit-evolve`
+- `hermit-audit`
+- `hermit-health`
+- `hermit-evolution`
+- `weekly-review`
+- `doctor-fix`
+- `import-agent`
+- `docker-setup`
+- `docker-customize`
+- `docker-security`
+- `channel-setup`
+- `channel-access`
+- `channel-responder`
+- `voice-notes`
+- `browser`
+- `spawn-session`
+- `resident-start`
+
+### hermitd-run verbs
+
+Call them as `.hermit/bin/hermitd-run <verb> ...`.
+
+- `task`
+- `later`
+- `brief-digest`
+- `messages`
+- `channel-send`
+- `settings-edit`
+- `backup`
+- `browser`
+- `watch-poll`
+- `mcp-server`
+
+### Hook profiles
+
+- `minimal`
+- `standard`
+- `strict`
+
+### Routine precheck
+
+- `SKIP`
+- `WAKE`
+- `HOLD`
+- builtin `reflect`
+- builtin `doctor`
+- builtin `later`
+- builtin `dream`
+
+### Watch entries
+
+- `id`
+- `description`
+- `command`
+- `enabled`
+- `chat`
+- `WATCH_EVENT`
+- `WATCH_MONITOR_ERROR`
+
+### Task record frontmatter (read only)
+
+- `id`
+- `title`
+- `status`
+- `requester`
+- `owner`
+- `due`
+- `conversation`
+- `waiting_on`
+- `result`
+- `closed_by`
+- `closed_reason`
+- `check`
+- `dedupe_key`
+
+---
+
+## Turning features off
+
+Use Claude Code's own switches first. They work the same for hermitd as for any plugin.
+
+- **A whole plugin:** `claude plugin disable <plugin>`, or `/plugin disable <plugin>` in a session ([plugin CLI](https://code.claude.com/docs/en/plugins/cli-reference)). Do not disable hermitd itself; disable the domain plugins you don't use.
+- **One skill from a plugin:** a deny rule such as `Skill(hermitd:browser)` under `permissions.deny` ([permission rule syntax](https://code.claude.com/docs/en/permissions#permission-rule-syntax)). `skillOverrides` turns off your own project and user skills, not plugin skills ([skill visibility](https://code.claude.com/docs/en/skills#override-skill-visibility-from-settings)).
+- **A tool or an MCP server:** a deny rule such as `WebFetch` or `mcp__<server>__*`.
+
+Then hermitd's own settings, each through `/hermitd:hermit-settings`:
+
+- **Managed browser:** `browser.enabled: false` ([`browser`](config-reference.md#browser)). Claude in Chrome is off unless `chrome` is `true`.
+- **Voice-note transcription:** `transcription` ([voice notes](voice-notes.md)).
+- **A routine:** `enabled: false` on its entry, or `/hermitd:hermit-routines`.
+- **Heartbeat:** [`heartbeat`](config-reference.md#heartbeat).
+- **Safety and quality hooks:** a lower [hook profile](how-to-use.md#hook-profiles).
+- **Dashboard and other published pages:** [`artifacts`](config-reference.md#artifacts).
+
+---
+
+## Evals
+
+Write evals for your agent's own skills and customizations. Run them before you ship a change to a client and again after every hermitd upgrade. Claude Code's [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals) runs a plugin's eval suite and scores each case. Package your skills as a plugin, scaffold cases with `claude plugin eval init`, and run the suite from the plugin root. Each run calls the model, so it counts against your plan or API usage.

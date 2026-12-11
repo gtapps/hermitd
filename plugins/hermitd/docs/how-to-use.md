@@ -195,6 +195,8 @@ export const register: Register = on => {
 
 For a helper-owned conversation, use `{ "name": "issues", "session": "helper" }` to run the command in that helper. A local helper answers without a model turn only when the hermitd plugin and its mod are loaded where it runs. Cloud helpers answer through their model.
 
+For every other extension point, the names that stay stable across releases and how to turn features off, see the [extension contract](extension-contract.md).
+
 ## Tips
 
 - **Don't create session/proposal files by hand.** Skills handle lifecycle tracking.

@@ -550,7 +550,7 @@ If something looks wrong, help diagnose — suggest concrete next steps.
 
 **Want shared config instead?** Replace the `claude-config` named volume through `docker-compose.override.yml`: `- ${HOME}/.claude:${HOME}/.claude` and set `CLAUDE_CONFIG_DIR=${HOME}/.claude`. Not recommended — changes in either direction leak.
 
-**Domain-plugin apt dependencies.** Declare system packages your plugin needs in a `## Docker apt dependencies` section in the plugin's hatch SKILL.md or a `DOCKER.md` at the plugin root. See step 7b.packages and [Creating Your Own Hermit — Docker dependencies](../../docs/creating-your-own-hermit.md#docker-dependencies).
+**Domain-plugin apt dependencies.** Declare system packages your plugin needs in a `## Docker apt dependencies` section in the plugin's hatch SKILL.md or a `DOCKER.md` at the plugin root. See step 7b.packages and [Build your agent — Docker dependencies](../../docs/build-your-agent.md#docker-dependencies).
 
 **Why the three hardening stanzas (`no-new-privileges`, `cap_drop`, `pids_limit`)?** Full per-stanza weighting is in [Security — Container Hardening](../../docs/security.md#container-hardening). The only operational consequence while running this skill: an operator extending the container with services on privileged ports (<1024), setuid helpers, or high-PID workloads has to relax the relevant stanza explicitly.
 

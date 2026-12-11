@@ -18,7 +18,7 @@ The continuously running layer inside Claude Code owns lifecycle, scheduling, ch
 - `bin/hermitd-run` resolves shipped verbs through `scripts/hermitd-exec.sh`. Its bare-name/path rejection is part of the permission boundary. Do not introduce local-verb fallbacks or an operator-extensible dispatch table.
 - Before exposing script arguments through a sealed permission grant, read [Script Argument Trust](docs/security.md#script-argument-trust). Bind state targets to the current project and preserve path containment checks. Native auto-mode classification is separate from the sealed allow-list.
 - Template changes alone do not migrate operator-editable files. Document the installed-state migration and preservation behavior in Upgrade Instructions.
-- Use `[script]` with `run:` and `verify:` for idempotent core migration verbs. Declare prose edit scope with `touches:`. Follow the [upgrade instruction grammar](docs/creating-your-own-hermit.md#upgrade-steps-that-change-or-remove-what-operators-call).
+- Use `[script]` with `run:` and `verify:` for idempotent core migration verbs. Declare prose edit scope with `touches:`. Follow the [upgrade instruction grammar](docs/build-your-agent.md#upgrade-steps-that-change-or-remove-what-operators-call).
 
 ## Shipped agent workflows
 
