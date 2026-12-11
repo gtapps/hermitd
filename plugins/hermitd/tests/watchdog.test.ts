@@ -4,7 +4,7 @@
 // fake tmux/pgrep live as executable stubs in a temp bin dir prepended to PATH
 // in the spawn env, driving each branch without live sessions.
 //
-// Usage: bun test tests/watchdog.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/watchdog.test.ts   (from the repo root)
 
 import { describe, test, expect, beforeAll, afterAll } from 'bun:test';
 import crypto from 'node:crypto';

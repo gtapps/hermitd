@@ -2,7 +2,7 @@ import { mutateTask } from '../scripts/lib/tasks';
 // bun test for scripts/report-export.ts — bundle assembly, redaction,
 // spool/retry/alert, and the CLI transport path (mock webhook via Bun.serve).
 //
-// Usage: bun test tests/report-export.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/report-export.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

@@ -31,4 +31,4 @@ Core's `scripts/domain-hatch.ts` owns target resolution and `hatch-options.json`
 
 ## Development
 
-From the repo root, `bun run dev <target-project>`, hatch core, then `/hermitd-feed:hatch`. Tests: `bun test` from this directory.
+From the repo root, `bun run dev <target-project>`, hatch core, then `/hermitd-feed:hatch`. Tests: `bun run test hermitd-feed` from the repo root.

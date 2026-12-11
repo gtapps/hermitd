@@ -3,7 +3,7 @@
 // it verbatim. A flagged line that the operator has not restored yields ALERT,
 // which wakes the tick that quarantines it (tests/heartbeat-tick.test.ts).
 //
-// Usage: bun test tests/heartbeat-injection-scan.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/heartbeat-injection-scan.test.ts   (from the repo root)
 
 import { afterAll, describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

@@ -1,7 +1,7 @@
 // Unit tests for scripts/lib/cron.ts: hermit's numeric 5-field dialect evaluated by
 // Bun.cron.parse in a target timezone, plus the config-validation gate around it.
 //
-// Usage: bun test tests/cron.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/cron.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import { nextFire, latestFires } from '../scripts/lib/cron';

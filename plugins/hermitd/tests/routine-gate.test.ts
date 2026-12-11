@@ -5,7 +5,7 @@
 // whole point of the gate is what it does to the emission, the cursor and the
 // ledger, and those only exist at the process boundary.
 //
-// Usage: bun test tests/routine-gate.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/routine-gate.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

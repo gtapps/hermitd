@@ -1,6 +1,6 @@
 // Doctor's `connector` finding: reads only the socket the launcher named.
 //
-// Usage: bun test tests/doctor-connector.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/doctor-connector.test.ts   (from the repo root)
 
 import { test, expect, afterAll } from 'bun:test';
 import fs from 'node:fs';

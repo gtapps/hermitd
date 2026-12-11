@@ -20,7 +20,7 @@
 // the tool ("Never call AskUserQuestion") is stripped before the scan, so only a
 // prohibition spelled in those verbs is recognised as one.
 //
-// Usage: bun test tests/channel-ask-contract.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/channel-ask-contract.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

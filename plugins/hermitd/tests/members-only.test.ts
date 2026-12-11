@@ -2,7 +2,7 @@
 // member: no control, operator, sign-in or unscoped-recall authority, no home
 // pin, never the outbound channel. Admission still follows `allowed_users`.
 //
-// Usage: bun test tests/members-only.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/members-only.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import {

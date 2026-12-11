@@ -9,7 +9,7 @@
 // A failure here means a case is stale: rerun its generator, or update the
 // hand-written case, in the same change as the live text.
 //
-// Usage: bun test tests/evals-drift.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/evals-drift.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

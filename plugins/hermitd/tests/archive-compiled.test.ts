@@ -3,7 +3,7 @@
 //
 // archive-compiled.ts is genuinely executed, so it runs as a subprocess via runScript.
 //
-// Usage: bun test tests/archive-compiled.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/archive-compiled.test.ts   (from the repo root)
 
 import { describe, test, expect, beforeAll, afterAll } from 'bun:test';
 import fs from 'node:fs';

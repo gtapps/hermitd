@@ -10,7 +10,7 @@
 // historical records, not operator instructions, and legitimately document
 // this very fix.
 //
-// Usage: bun test tests/env-example-refs.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/env-example-refs.test.ts   (from the repo root)
 
 import { test, expect } from 'bun:test';
 import fs from 'node:fs';

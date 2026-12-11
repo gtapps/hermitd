@@ -4,7 +4,7 @@
 //
 // Driven through `routines.ts` as a subprocess, like tests/routine-gate.test.ts.
 //
-// Usage: bun test tests/routine-hold.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/routine-hold.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

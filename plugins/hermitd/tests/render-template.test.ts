@@ -1,6 +1,6 @@
 // Unit tests for the shared {{PLACEHOLDER}} substitution engine.
 //
-// Usage: bun test tests/render-template.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/render-template.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import { renderTemplate } from '../scripts/lib/render-template';

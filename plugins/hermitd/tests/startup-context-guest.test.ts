@@ -7,7 +7,7 @@
 // The tmux probe runs through spawnSync, so the fake tmux must be a real
 // executable on PATH — an in-process PATH edit would not reach it.
 //
-// Usage: bun test tests/startup-context-guest.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/startup-context-guest.test.ts   (from the repo root)
 
 import { describe, expect, it } from 'bun:test';
 import fs from 'node:fs';

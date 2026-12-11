@@ -51,8 +51,8 @@ Run all eight plugin suites and the shared root tests with Bun 1.4 or newer:
 bun run test
 ```
 
-The runner uses bounded, isolated file workers for core alongside the other
-plugins. Each plugin's result appears when it finishes. Failures retain the full
+The runner runs the suites one at a time under `nice`, with bounded core
+workers and a 45s per-test timeout, and prints each result as it finishes. Failures retain the full
 logs at the printed path; successful runs remove their temporary logs. Home
 Assistant's historical safety corpus requires Python with `python-dotenv` and
 `PyYAML`; set `GATE_PARITY_PYTHON` if that interpreter is outside PATH.
@@ -60,13 +60,13 @@ Assistant's historical safety corpus requires Python with `python-dotenv` and
 For a core-only change:
 
 ```bash
-( cd plugins/hermitd && bun test )
+bun run test hermitd
 ```
 
 For HA-hermit changes:
 
 ```bash
-( cd plugins/hermitd-homeassistant && bun test )
+bun run test hermitd-homeassistant
 ```
 
 See [Testing](plugins/hermitd/docs/testing.md) for hook test details, fixtures, manual testing, and how to write new tests.
@@ -142,7 +142,7 @@ When releasing core and a domain plugin together, use `/fleet-release` — it up
 
 Each plugin owns its own test entry point. Two conventions ship:
 
-- **`bun test`** (core and HA) — run from the plugin dir; auto-discovers `tests/*.test.ts`, no runner script. `plugins/hermitd/` and `plugins/hermitd-homeassistant/`. See [`docs/testing.md`](plugins/hermitd/docs/testing.md) for fixtures and how to write new tests.
-- **`bash tests/run-all.sh`** (dev, fitness, scribe, forge) — a bash entry point that returns non-zero on any failure. Forge's runner also installs the PHP/composer deps its suite needs.
+- **`bun test`** (core, HA, Feed, Connector): auto-discovers `tests/*.test.ts`, no runner script. `plugins/hermitd/` and `plugins/hermitd-homeassistant/`. See [`docs/testing.md`](plugins/hermitd/docs/testing.md) for fixtures and how to write new tests.
+- **`bash tests/run-all.sh`** (dev, fitness, scribe, forge): a bash entry point that returns non-zero on any failure. Forge's runner also installs the PHP/composer deps its suite needs.
 
-CI runs each plugin's suite from its own directory (paths-filtered so unrelated plugin edits don't trigger every workflow). New plugins should follow one of the two conventions above, plus a paths-filtered GitHub Actions workflow under `.github/workflows/`.
+Run either kind with `bun run test <slug>` from the root. CI does the same (paths-filtered so unrelated plugin edits don't trigger every workflow). New plugins should follow one of the two conventions above, plus a paths-filtered GitHub Actions workflow under `.github/workflows/`.

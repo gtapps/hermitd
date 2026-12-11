@@ -2,24 +2,34 @@
 
 ## Running Tests
 
-```bash
-bun test
-```
-
-This runs all test suites — hook tests, contract tests, and frontmatter validation.
-
-For a focused feedback loop, pass a test file and optionally `-t 'test name'`.
-Bun 1.4 also supports isolated file workers and per-file timing reports:
+Run every test from the repository root with one command, Bun 1.4 or newer:
 
 ```bash
-bun test tests/lockfile.test.ts
-bun test --parallel=2 --timings=/tmp/hermit-core-test-timings.json --update-timings
+bun run test                                  # every suite, one at a time, then root
+bun run test hermitd                          # the core suite
+bun run test hermitd -- tests/lockfile.test.ts
+bun run test hermitd -- -t 'lockfile'
 ```
 
-The timing file records file durations and lets subsequent runs schedule slow
-files first. Keep worker counts bounded when other suites are running: each
-worker can also run concurrent subprocess tests. From the repository root,
-`bun run test` handles the combined plugin run and shared root guards.
+The runner (`scripts/test-all.sh`) gives each suite its working directory,
+a 45s per-test timeout that catches hangs, and the core worker and
+per-file concurrency caps, and runs under `nice`. Args after `--` go to
+`bun test` for exactly one suite and win over the defaults. Bare `bun test`
+in a plugin dir runs on Bun's 5s default, so a test that legitimately waits
+can fail there.
+
+Inner loop: `bun run test hermitd -- --changed` runs the tests whose imports
+changed. It follows the import graph only, so `bun run test hermitd` is the
+gate.
+
+Unfiltered runs (no args after `--`) take a host test slot, so several agents
+on one box queue instead of running their worker budgets at once. Slots live in
+`/tmp/hermitd-test-slots-<uid>` (override with `HERMIT_TEST_SLOT_DIR`). Agents in
+separate containers with their own `/tmp` don't share slots; the container's
+CPU and memory limits bound them instead. A full or unfiltered run can outlast
+the Bash tool's foreground timeout, so an agent starts it with
+`run_in_background` from its main session, not from a subagent, and waits for
+the completion notice. Focused runs stay in the foreground.
 
 Keep process-boundary assertions in subprocesses. Independent subprocess work
 should use asynchronous spawning and drain stdout/stderr while awaiting exit.
@@ -32,7 +42,7 @@ sleeping for an assumed scheduling window.
 
 Tests live in `tests/`:
 
-- `bun test` from the plugin dir runs every `tests/*.test.ts` suite
+- `bun run test hermitd` from the repo root runs every `tests/*.test.ts` suite
 - `fixtures/` — input files for hook tests
 
 ### Fixture Files
@@ -86,14 +96,14 @@ All hooks follow this contract:
 
 ### Test Framework
 
-Hook contract tests live in `tests/hooks.contract.test.ts` and run with `bun test` (no extra dependencies — `bun:test` is built in). All other suites are also `bun test` — no shell harnesses, no Python, no Jest, no Vitest. See [Contributing](../../../CONTRIBUTING.md).
+Hook contract tests live in `tests/hooks.contract.test.ts` and run with `bun run test hermitd` (no extra dependencies: `bun:test` is built in). All other suites also run on Bun's test runner, with no shell harnesses, no Python, no Jest and no Vitest. See [Contributing](../../../CONTRIBUTING.md).
 
 ---
 
 ## Contract Tests (tests/contracts.test.ts + tests/hermitd-start.test.ts)
 
 ```bash
-bun test tests/contracts.test.ts tests/hermitd-start.test.ts
+bun run test hermitd -- tests/contracts.test.ts tests/hermitd-start.test.ts
 ```
 
 Runs 20+ contract tests that verify:

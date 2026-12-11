@@ -61,4 +61,4 @@ jobs:
         with:
           bun-version: '1.4.5'
       - run: bun install --frozen-lockfile
-      - run: bun test tests/cross-plugin/ tests/lib/
+      - run: bun run test root

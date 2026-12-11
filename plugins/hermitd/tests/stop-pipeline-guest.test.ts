@@ -4,7 +4,7 @@
 // wedge detection, so a guest turn touching it means a frozen resident never looks
 // stale and is never restarted.
 //
-// Usage: bun test tests/stop-pipeline-guest.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/stop-pipeline-guest.test.ts   (from the repo root)
 
 import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';

@@ -14,7 +14,7 @@
 // imported in-process — the Python suite shelled out to `bun -e` only because
 // it could not import TypeScript.
 //
-// Usage: bun test tests/contracts.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/contracts.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

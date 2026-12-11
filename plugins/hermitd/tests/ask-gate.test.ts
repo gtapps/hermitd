@@ -4,7 +4,7 @@
 // Probe-verified deny-steering behavior:
 // compiled/spike-ask-gate-probe-2026-07-05.md.
 //
-// Usage: bun test tests/ask-gate.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/ask-gate.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

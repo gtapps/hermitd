@@ -7,7 +7,7 @@
 // genuine boundary — an in-process shiftCron() call would bypass exactly the
 // plumbing these cases pin down.
 //
-// Usage: bun test tests/cron-tz-shift.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/cron-tz-shift.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 

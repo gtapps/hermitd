@@ -4,7 +4,7 @@
 // Verdict parity, one tick increment, budget notices and monitor registration.
 // Legacy lifecycle files remain untouched while task records own queued work.
 //
-// Usage: bun test tests/heartbeat-tick.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/heartbeat-tick.test.ts   (from the repo root)
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';

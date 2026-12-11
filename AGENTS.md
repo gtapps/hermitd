@@ -24,14 +24,9 @@ Before changing a plugin, read its `plugins/<slug>/AGENTS.md`. Load only the gui
 
 Use strict TypeScript targeting Bun, two-space indentation, single quotes, and semicolons. Shipped TypeScript uses standard-library/Bun APIs without runtime `node_modules` imports or a build step; root dependencies are development tooling. Hooks drain stdin fully and preserve their own failure contract, including intentional fail-closed safety gates.
 
-From the root: `bun install --frozen-lockfile` installs tooling; `bunx tsc` checks TypeScript. For repository-wide verification, use `bun run test` with Bun 1.4 or newer. It handles plugin working directories, bounded parallelism, and shared root tests. For narrower changes, run the documented plugin suite inside `plugins/<slug>/`:
+From the root: `bun install --frozen-lockfile` installs tooling; `bunx tsc` checks TypeScript. Run tests from the root with Bun 1.4 or newer: `bun run test` runs every suite one at a time, then the shared root tests; `bun run test <slug>` runs one plugin; `bun run test <slug> -- <file or -t pattern>` narrows a Bun suite (Core, Home Assistant, Feed, Connector). The runner owns working directories, flags and timeouts.
 
-| Plugins | Suite |
-|---|---|
-| Core, Home Assistant, Feed, Connector | `bun test` |
-| Dev, Fitness, Scribe, Forge | `bash tests/run-all.sh` |
-
-Local guides cover special prerequisites. Behavior changes need regression coverage, the affected plugin's complete suite, and `bunx tsc`. Shared contract changes also need root `bun test tests/cross-plugin/ tests/lib/`. CI is path-filtered under `.github/workflows/`; root toolchain changes affect every suite. For docs-only changes, check references, effective scope, and applicable documentation contracts.
+Local guides cover special prerequisites. Behavior changes need regression coverage, the affected plugin's complete suite, and `bunx tsc`. Shared contract changes also need `bun run test root`. CI is path-filtered under `.github/workflows/`; root toolchain changes affect every suite. For docs-only changes, check references, effective scope, and applicable documentation contracts.
 
 Use Context7 for library/API documentation, code generation, and setup/configuration guidance. Verify harness-dependent behavior with an isolated empirical probe before building on it, and report verification gaps. For Claude Code probes, use the installed `probe` skill for the procedure and model choice; live evidence takes precedence over documentation, memory, or assumptions. Consult [Auto-mode Classifier](plugins/hermitd/docs/security.md#auto-mode-classifier) when working on Claude Code permissions. Preserve unrelated work and choose the smallest demonstrated fix.
 

@@ -32,6 +32,6 @@ Core's `scripts/domain-hatch.ts` owns target resolution and `hatch-options.json`
 
 ## Development
 
-From the repo root, `bun run dev <target-project>`, hatch core, then `/hermitd-laravel-forge:hatch`. Tests: `bash tests/run-all.sh` from this directory, with PHP and Composer available; the runner installs the SDK fixture into `php/vendor/` itself, then runs `php/tests/run.php`, the CLI and permission tests, and the structural lints separately. Plain `bun test` is not a substitute: the structural files call `process.exit()` and can end its runner early.
+From the repo root, `bun run dev <target-project>`, hatch core, then `/hermitd-laravel-forge:hatch`. Tests: `bun run test hermitd-laravel-forge` from the repo root, with PHP and Composer available; the runner installs the SDK fixture into `php/vendor/` itself, then runs `php/tests/run.php`, the CLI and permission tests, and the structural lints separately. Plain `bun test` is not a substitute: the structural files call `process.exit()` and can end its runner early.
 
 The native-permissions installer adds missing project ask rules and the `Edit(.env)` deny without changing operator settings.

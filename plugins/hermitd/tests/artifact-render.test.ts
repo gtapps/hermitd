@@ -1,5 +1,5 @@
 // bun test for artifact.ts's weekly render verb — weekly-review passthrough.
-// Usage: bun test tests/artifact-render.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/artifact-render.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

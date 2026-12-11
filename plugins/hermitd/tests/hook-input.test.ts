@@ -4,7 +4,7 @@
 // header). readHookInput takes an injectable source since the real
 // process.stdin isn't mockable in-process.
 //
-// Usage: bun test tests/hook-input.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/hook-input.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import { readHookInput, MAX_HOOK_STDIN, OVERSIZE } from '../scripts/lib/hook-input';

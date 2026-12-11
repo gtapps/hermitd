@@ -9,7 +9,7 @@ Language-agnostic safety layer for any agent doing dev work in a hermit project:
 - `scripts/worktree-boundary-guard.ts`: `PreToolUse` hook for `Edit`/`Write`. In a linked git worktree, blocks edits that escape into the main checkout (`.hermit/` carved out). No profile gate, inert outside worktrees; `WORKTREE_GUARD=off` disables it.
 - `docs/`: `GIT-SAFETY.md` (what the hook blocks, the profile model), `HOW-TO-USE.md`, `RECOMMENDED-PLUGINS.md`.
 
-Tests: `bash tests/run-all.sh` runs the structural lint plus every `scripts/*.test.ts`.
+Tests: `bun run test hermitd-dev` from the repo root runs the structural lint plus every `scripts/*.test.ts`.
 
 ## Contracts
 

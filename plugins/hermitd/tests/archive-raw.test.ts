@@ -7,7 +7,7 @@
 // dates via filenames/frontmatter. We use dates well in the past (2020) to
 // guarantee they're expired under any retention window.
 //
-// Usage: bun test tests/archive-raw.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/archive-raw.test.ts   (from the repo root)
 
 import { describe, test, expect, beforeAll, afterAll } from 'bun:test';
 import fs from 'node:fs';

@@ -3,7 +3,7 @@
 // setup skill and hermit-evolve see), with a local Bun.serve standing in for
 // the platform API via the HERMIT_DOCTOR_*_API overrides the probe lib reads.
 //
-// Usage: bun test tests/channel-bot-id.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/channel-bot-id.test.ts   (from the repo root)
 
 import { describe, test, expect, afterAll } from 'bun:test';
 import fs from 'node:fs';

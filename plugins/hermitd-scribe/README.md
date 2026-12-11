@@ -138,7 +138,7 @@ TMP_DIR="$(mktemp -d)" && (
 )
 ```
 
-The script takes two positional file paths: title file (single line, trimmed) and body file (markdown). Both are read directly; nothing is interpolated into shell commands. Unit tests: `bash tests/run-all.sh` from the plugin directory.
+The script takes two positional file paths: title file (single line, trimmed) and body file (markdown). Both are read directly; nothing is interpolated into shell commands. Unit tests: `bun run test hermitd-scribe` from the repo root.
 
 ## License
 

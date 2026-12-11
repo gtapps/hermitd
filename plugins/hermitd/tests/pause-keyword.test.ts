@@ -14,7 +14,7 @@
 // a `[Now: …]` line. A "silent no-op" is therefore asserted as the absence of
 // the `[pause]` marker, not as empty stdout.
 //
-// Usage: bun test tests/pause-keyword.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/pause-keyword.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

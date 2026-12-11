@@ -18,7 +18,7 @@
 // the Python tempdir-chdir pattern translates to process.chdir in
 // beforeEach/afterEach with the original cwd restored.
 //
-// Usage: bun test tests/hermitd-start.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/hermitd-start.test.ts   (from the repo root)
 
 import { describe, test as bunTest, expect, beforeEach, afterEach } from 'bun:test';
 import { spawnSync } from 'node:child_process';

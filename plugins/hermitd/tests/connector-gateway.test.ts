@@ -1,7 +1,7 @@
 // The connector's trusted server over real HTTP: sign-in (discovery, registration,
 // pairing, tokens) on the public listener, and the message record on the agent socket.
 //
-// Usage: bun test tests/connector-gateway.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/connector-gateway.test.ts   (from the repo root)
 
 import { describe, test, expect, afterAll } from 'bun:test';
 import fs from 'node:fs';

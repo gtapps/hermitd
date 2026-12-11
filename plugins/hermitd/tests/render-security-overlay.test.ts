@@ -6,7 +6,7 @@
 // dir and asserts the property contract (indentation is load-bearing for the
 // compose overlay merge; no golden fixtures).
 //
-// Usage: bun test tests/render-security-overlay.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/render-security-overlay.test.ts   (from the repo root)
 
 import { describe, test, expect, afterAll } from 'bun:test';
 import fs from 'node:fs';

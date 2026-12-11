@@ -2,7 +2,7 @@
 // pattern, because whether eval Bash runs depends on the host and no host can
 // produce every outcome. This checks the shipped pattern against each outcome.
 //
-// Usage: bun test tests/evals-settings-graders.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/evals-settings-graders.test.ts   (from the repo root)
 
 import { test, expect } from 'bun:test';
 import fs from 'node:fs';

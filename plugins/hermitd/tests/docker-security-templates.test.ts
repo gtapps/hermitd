@@ -7,7 +7,7 @@
 // pattern-matches the templates and SKILL.md to lock those regressions
 // down. No Docker daemon required — pure file inspection.
 //
-// Usage: bun test tests/docker-security-templates.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/docker-security-templates.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

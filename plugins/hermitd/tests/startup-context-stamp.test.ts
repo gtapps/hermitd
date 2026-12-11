@@ -8,7 +8,7 @@
 // CLAUDE_CONFIG_DIR set in user or managed settings never passes through
 // hermitd-start's environment at all. Only a process inside the session sees it.
 //
-// Usage: bun test tests/startup-context-stamp.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/startup-context-stamp.test.ts   (from the repo root)
 
 import { describe, expect, it } from 'bun:test';
 import fs from 'node:fs';

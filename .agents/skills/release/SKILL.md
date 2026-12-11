@@ -40,17 +40,11 @@ Run before anything else. Abort the release if any step fails.
    ```
    Abort on any error.
 
-2. **Run test suites for the target plugin.** Detect the convention and dispatch:
-   - If `plugins/<slug>/tests/run-all.sh` exists (bash entrypoint, used by dev/fitness/scribe/forge):
-     ```bash
-     bash plugins/<slug>/tests/run-all.sh 2>&1
-     ```
-   - Else if any `plugins/<slug>/tests/*.test.ts` exists (bun entrypoint, used by core/HA):
-     ```bash
-     cd plugins/<slug> && bun test 2>&1
-     ```
-   - Else if a `plugins/<slug>/tests/` dir exists but neither marker matched: abort the release with `Plugin '<slug>' has a tests/ dir but no recognized convention (run-all.sh or *.test.ts) — fix the dispatch before releasing.` Do not silently skip.
-   - Else (no `tests/` dir at all): skip this step and note it in the release report.
+2. **Run test suites for the target plugin.** From the repo root:
+   ```bash
+   bun run test <slug> 2>&1
+   ```
+   The runner handles both plugin test conventions. Start it with `run_in_background` and wait for the completion notice; an unfiltered run can outlast the Bash tool's foreground timeout.
 
    If any test fails, stop and fix before releasing.
 

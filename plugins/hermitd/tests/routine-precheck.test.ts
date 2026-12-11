@@ -5,7 +5,7 @@
 // root via lib/cc-compat's hermitDir(), which fails open to a path resolved against
 // the child process's cwd when no config.json is present — see setupWorkdir()).
 //
-// Usage: bun test tests/routine-precheck.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/routine-precheck.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

@@ -2,7 +2,7 @@
 // scheduler. Exercised as a subprocess (argv/stdout/exit-code/file writes), same
 // convention as tests/routine-precheck.test.ts.
 //
-// Usage: bun test tests/routine-due.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/routine-due.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

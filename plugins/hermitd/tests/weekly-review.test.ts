@@ -1,7 +1,7 @@
 import { importTaskRecords, readTasks, encodeTask } from '../scripts/lib/tasks';
 // bun test for scripts/weekly-review.ts — deliverable enumeration and
 // owner-language-safe frontmatter (delivered/open_loops_count fields).
-// Usage: bun test tests/weekly-review.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/weekly-review.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

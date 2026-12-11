@@ -3,7 +3,7 @@
 //
 // Guards against regressions to naked shell-form ${CLAUDE_PLUGIN_ROOT} interpolation.
 //
-// Usage: bun test tests/hook-registration-form.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/hook-registration-form.test.ts   (from the repo root)
 
 import { test, expect } from 'bun:test';
 import fs from 'node:fs';

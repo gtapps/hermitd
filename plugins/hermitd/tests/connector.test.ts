@@ -1,7 +1,7 @@
 // `hermitd connector` host command: the host-only store, its refusals, and the
 // admin handshake with the trusted server.
 //
-// Usage: bun test tests/connector.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/connector.test.ts   (from the repo root)
 
 import { describe, test, expect, afterAll } from 'bun:test';
 import fs from 'node:fs';

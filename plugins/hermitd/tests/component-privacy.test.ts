@@ -4,7 +4,7 @@
 // managed always-on session. Exercised as a subprocess (stdin in, exit code +
 // filesystem effect out), the same boundary Claude Code sees.
 //
-// Usage: bun test tests/component-privacy.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/component-privacy.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

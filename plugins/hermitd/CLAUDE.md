@@ -69,7 +69,7 @@ Above the contract line, give skills data + goal + voice and let the model compo
 
 ## Development
 
-Test locally against a target project from the repo root with `bun run dev <target-project>`, then `/hermitd:hatch`. `HERMIT_PLUGIN_ROOT` makes `hermitd-run` dispatch to the checkout, with `upgrade-*` and `evolve-*` still eligible to hand off to the pinned core. Unit tests: `bun test` from this directory; fixtures and hook checks in [docs/testing.md](docs/testing.md).
+Test locally against a target project from the repo root with `bun run dev <target-project>`, then `/hermitd:hatch`. `HERMIT_PLUGIN_ROOT` makes `hermitd-run` dispatch to the checkout, with `upgrade-*` and `evolve-*` still eligible to hand off to the pinned core. Unit tests: `bun run test hermitd [-- <file or -t pattern>]` from the repo root; fixtures and hook checks in [docs/testing.md](docs/testing.md).
 
 Preserve subprocess coverage for stdin, environment, exit-code, and side-effect contracts. Use explicit readiness/completion signals for process synchronization instead of fixed sleeps.
 

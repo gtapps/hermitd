@@ -1,6 +1,6 @@
 // bun test for the custom-dashboard seam in scripts/artifact.ts — the `state dashboard`
 // verb a hermit-local renderer reads, and the delegation that lets it own the page.
-// Usage: bun test tests/dashboard-custom-render.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/dashboard-custom-render.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';

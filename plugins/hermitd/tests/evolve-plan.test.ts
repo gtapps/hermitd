@@ -5,7 +5,7 @@
 // Also covers registry-driven sibling hermit plans (work_pending, gap, no-gap
 // path-unresolved, detected-but-unregistered, leak guard).
 //
-// Usage: bun test tests/evolve-plan.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/evolve-plan.test.ts   (from the repo root)
 
 import { test, expect, beforeAll, afterAll } from 'bun:test';
 import fs from 'node:fs';

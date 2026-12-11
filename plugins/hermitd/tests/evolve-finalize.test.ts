@@ -2,7 +2,7 @@
 // _hermit_versions writer that replaces the LLM hand-edit in evolve step 9.
 // These are the regression tests for issue #426 (silent dropped version bump).
 //
-// Usage: bun test tests/evolve-finalize.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/evolve-finalize.test.ts   (from the repo root)
 
 import { test, expect, beforeAll, afterAll } from 'bun:test';
 import fs from 'node:fs';

@@ -3,7 +3,7 @@
 // (argv/stdout/exit-code), invoked via .hermit/bin/hermitd-pause
 // in real usage.
 //
-// Usage: bun test tests/hermitd-pause.test.ts   (from the plugin root)
+// Usage: bun run test hermitd -- tests/hermitd-pause.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
 import path from 'node:path';
