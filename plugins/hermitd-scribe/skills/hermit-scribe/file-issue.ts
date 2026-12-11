@@ -96,26 +96,6 @@ function loadEnv(): Json {
   return { HERMIT_GH_APP_ID, HERMIT_GH_APP_INSTALL_ID, HERMIT_GH_APP_KEY_FILE, owner, repo };
 }
 
-// The target repo's priority labels, highest first. HERMIT_GH_PRIORITY_LABELS
-// (comma-separated) lets another repo use its own scheme.
-function priorityLabels(): string[] {
-  const raw = process.env.HERMIT_GH_PRIORITY_LABELS || "priority: high,priority: medium,priority: low";
-  return raw.split(",").map((l) => l.trim()).filter(Boolean);
-}
-
-// Creates the priority label on first use.
-async function ensureLabel(owner: string, repo: string, token: string, label: string) {
-  try {
-    await ghRequest("GET", `/repos/${owner}/${repo}/labels/${encodeURIComponent(label)}`, `Bearer ${token}`);
-  } catch (err: any) {
-    if (!err.message.startsWith("gh_404:")) throw err;
-    await ghRequest("POST", `/repos/${owner}/${repo}/labels`, `Bearer ${token}`, {
-      name: label,
-      color: "fbca04",
-    });
-  }
-}
-
 async function getInstallToken({ HERMIT_GH_APP_ID, HERMIT_GH_APP_INSTALL_ID, HERMIT_GH_APP_KEY_FILE }: Json): Promise<string> {
   let pem: string;
   try {
@@ -178,7 +158,43 @@ async function templatesMode() {
         .map((e) => e.name)
     : [];
 
-  print({ templates: names, priority_labels: priorityLabels() });
+  const forms = await Promise.all(
+    names
+      .filter((n: string) => /\.ya?ml$/.test(n))
+      .map(async (n: string) => {
+        try {
+          const file = await ghRequest("GET", `/repos/${owner}/${repo}/contents/.github/ISSUE_TEMPLATE/${encodeURIComponent(n)}`, `Bearer ${token}`);
+          return summarizeForm(Buffer.from(file.content || "", "base64").toString("utf8"));
+        } catch {
+          return null;
+        }
+      })
+  );
+
+  print({ templates: names, forms: forms.filter(Boolean) });
+}
+
+// What the skill needs to fill an issue form by hand: its labels, and each
+// input's heading (GitHub renders answers as `### <label>`) with any options.
+// Not a form engine: anything that does not parse is left out.
+function summarizeForm(yaml: string): Json {
+  let form: Json;
+  try { form = Bun.YAML.parse(yaml); } catch { return null; }
+  if (!form || !Array.isArray(form.body)) return null;
+  const labels = Array.isArray(form.labels)
+    ? form.labels
+    : typeof form.labels === "string" ? form.labels.split(",").map((l: string) => l.trim()).filter(Boolean) : [];
+  const fields = form.body
+    .filter((f: Json) => f?.type !== "markdown" && f?.attributes?.label)
+    .map((f: Json) => ({
+      label: f.attributes.label,
+      type: f.type,
+      required: Boolean(f.validations?.required),
+      ...(Array.isArray(f.attributes.options)
+        ? { options: f.attributes.options.map((o: Json) => String(o?.label ?? o)) }
+        : {}),
+    }));
+  return { name: form.name, description: form.description, labels, fields };
 }
 
 async function commentMode() {
@@ -322,14 +338,13 @@ async function main() {
   // Filing is named, not the fallthrough: `--publish` and `--comment` are what
   // the seeded permissions.ask rules match on, and a read mode must never be
   // one typo away from a publish.
-  const usage = "usage:--publish <title-file> <body-file> --priority <label> [label...]";
-  if (process.argv[2] !== "--publish") throw new Fail(usage);
+  if (process.argv[2] !== "--publish") throw new Fail("usage:--publish <title-file> <body-file> [label...]");
 
-  const [titleFile, bodyFile, flag, priority] = process.argv.slice(3, 7);
-  const extraLabels = process.argv.slice(7);
+  const titleFile = process.argv[3];
+  const bodyFile = process.argv[4];
+  const extraLabels = process.argv.slice(5);
 
-  if (!titleFile || !bodyFile || flag !== "--priority" || !priority) throw new Fail(usage);
-  if (!priorityLabels().includes(priority)) throw new Fail(`unknown_priority:${priority}`);
+  if (!titleFile || !bodyFile) throw new Fail("usage:--publish <title-file> <body-file> [label...]");
 
   const env = loadEnv();
 
@@ -338,18 +353,17 @@ async function main() {
   const token = await getInstallToken(env);
   const { owner, repo } = env;
 
-  await ensureLabel(owner, repo, token, priority);
   const issue = await ghRequest(
     "POST",
     `/repos/${owner}/${repo}/issues`,
     `Bearer ${token}`,
-    { title, body: issueBody, labels: buildLabels([priority, ...extraLabels]) }
+    { title, body: issueBody, labels: buildLabels(extraLabels) }
   );
 
   print({ url: requireUrl(issue) });
 }
 
-export { buildLabels, requireUrl, deriveType, resolveScope, deriveLabels, buildTitleLine };
+export { buildLabels, summarizeForm, requireUrl, deriveType, resolveScope, deriveLabels, buildTitleLine };
 
 if (import.meta.main) {
   main().catch((err: any) => {

@@ -43,7 +43,6 @@ mv ~/Downloads/<your-app>.*.pem .claude.local/hermit-scribe-key.pem
 | `HERMIT_GH_APP_INSTALL_ID` | Install ID from the installation URL |
 | `HERMIT_GH_APP_KEY_FILE` | Absolute path to the `.pem` private key |
 | `HERMIT_GH_REPO` | Optional. Target `owner/repo`. Default: `gtapps/hermitd` |
-| `HERMIT_GH_PRIORITY_LABELS` | Optional. The target repo's priority labels, comma-separated, highest first. Default: `priority: high,priority: medium,priority: low` |
 
 Set them in your project `.env` (loaded by Docker hermit via `env_file:`) or in `.claude/settings.local.json` `env` block for interactive sessions.
 
@@ -66,7 +65,7 @@ For proposal-backed issues: the skill resolves a T-id, task handle or older prop
 
 For ad-hoc issues: supply title and body directly. The operator's title is passed through verbatim (no CC enforcement); translation and sanitization still apply.
 
-All issues get the `hermit-filed` label. Proposal-backed issues also receive a type label derived from `category` (`bug` → `bug`; `infrastructure`/`investigation` → `chore`; otherwise `enhancement`) and, when a single plugin scope was resolved, a scope label matching the stripped slug (e.g. `homeassistant`). Every issue also gets one priority label from `HERMIT_GH_PRIORITY_LABELS`: the agent proposes one in the preview and the operator can change it before filing. A missing priority label is created on the target repo on first use. The type and scope labels must already exist on the target repo: unknown ones are silently dropped or auto-created by GitHub, so filing never errors on a missing label.
+All issues get the `hermit-filed` label. Proposal-backed issues also receive a type label derived from `category` (`bug` → `bug`; `infrastructure`/`investigation` → `chore`; otherwise `enhancement`) and, when a single plugin scope was resolved, a scope label matching the stripped slug (e.g. `homeassistant`). These labels must already exist on the target repo — unknown ones are silently dropped or auto-created by GitHub, so filing never errors on a missing label.
 
 ### Dedup
 
@@ -80,7 +79,7 @@ The operator can un-redact specific items during the preview step if a particula
 
 ### Operator preview
 
-The cleaned title and body are shown to the operator before filing as a single message (body fully inlined, confirmation prompt last). The operator can confirm, edit (iterative — re-previews until satisfied), or cancel. If the target repo defines issue templates under `.github/ISSUE_TEMPLATE/`, the preview adds an informational note naming them — the body doesn't conform to them automatically; use `edit` if that matters for the target repo.
+The cleaned title and body are shown to the operator before filing as a single message (body fully inlined, confirmation prompt last). The operator can confirm, edit (iterative: re-previews until satisfied), or cancel. If the target repo defines issue forms (`.github/ISSUE_TEMPLATE/*.yml`), the agent picks the one that fits (bug report, feature request), writes the body under the form's field headings (`### <label>`) and applies the form's labels, so the issue reads like one filed through the form. For each dropdown, such as a priority field, the preview shows the option the agent proposes and the operator can change it. A repo with only Markdown templates gets an informational note naming them instead.
 
 ## Errors
 
@@ -102,7 +101,7 @@ The cleaned title and body are shown to the operator before filing as a single m
 - `*.pem` is gitignored. Private key never committed.
 - Key is read at runtime; never appears in session files, proposals, or memory.
 - Missing env vars produce a clear error and non-zero exit. No silent no-ops.
-- **Sandbox**: `file-issue.ts` makes a few HTTPS calls to `api.github.com`. The hermit's standard sandbox profile has unrestricted network; custom profiles that restrict outbound HTTPS need to allow `api.github.com`. The script honours `HTTPS_PROXY` and `NO_PROXY`, so it also works on hosts whose only egress is a proxy.
+- **Sandbox**: `file-issue.ts` makes two HTTPS calls to `api.github.com`. The hermit's standard sandbox profile has unrestricted network; custom profiles that restrict outbound HTTPS need to allow `api.github.com`. The script honours `HTTPS_PROXY` and `NO_PROXY`, so it also works on hosts whose only egress is a proxy.
 
 ## Architecture
 
@@ -118,7 +117,7 @@ hermitd-scribe/
         └── file-issue.ts       stdlib: JWT → install token → POST /issues; --check flag
 ```
 
-`file-issue.ts` is a single-shot script run with Bun: signs an RS256 JWT from the App private key, exchanges it for an installation access token at `POST /app/installations/{id}/access_tokens`, creates the priority label if the repo lacks it, then `POST /repos/{owner}/{repo}/issues` with the derived label set (`hermit-filed` always, the `--priority` label, plus any extra labels passed as trailing positional args). Three or four HTTPS round-trips per invocation. Bun is required (Claude Code already provides it).
+`file-issue.ts` is a single-shot script run with Bun: signs an RS256 JWT from the App private key, exchanges it for an installation access token at `POST /app/installations/{id}/access_tokens`, then `POST /repos/{owner}/{repo}/issues` with the derived label set (`hermit-filed` always, plus any extra labels passed as trailing positional args). Two HTTPS round-trips per invocation. Bun is required (Claude Code already provides it).
 
 ## Development
 
@@ -127,7 +126,7 @@ Manual smoke checks (no network needed; both should fail cleanly on the missing 
 ```bash
 # Missing key file: exits non-zero with a clear error
 HERMIT_GH_APP_ID=1 HERMIT_GH_APP_INSTALL_ID=2 HERMIT_GH_APP_KEY_FILE=/nonexistent \
-  bun "$CLAUDE_PLUGIN_ROOT/skills/hermit-scribe/file-issue.ts" --publish /dev/null /dev/null --priority "priority: low"
+  bun "$CLAUDE_PLUGIN_ROOT/skills/hermit-scribe/file-issue.ts" --publish /dev/null /dev/null
 
 # Extra label args parse cleanly and reach token acquisition
 TMP_DIR="$(mktemp -d)" && (
@@ -135,11 +134,11 @@ TMP_DIR="$(mktemp -d)" && (
   printf 't\n' > "$TMP_DIR/t" && printf 'b\n' > "$TMP_DIR/b.md" && \
   HERMIT_GH_APP_ID=1 HERMIT_GH_APP_INSTALL_ID=2 HERMIT_GH_APP_KEY_FILE=/nonexistent \
     bun "$CLAUDE_PLUGIN_ROOT/skills/hermit-scribe/file-issue.ts" --publish \
-    "$TMP_DIR/t" "$TMP_DIR/b.md" --priority "priority: high" enhancement homeassistant-hermit
+    "$TMP_DIR/t" "$TMP_DIR/b.md" enhancement homeassistant-hermit
 )
 ```
 
-The script takes two positional file paths, title file (single line, trimmed) and body file (markdown), then a required `--priority <label>`. Both are read directly; nothing is interpolated into shell commands. Unit tests: `bash tests/run-all.sh` from the plugin directory.
+The script takes two positional file paths: title file (single line, trimmed) and body file (markdown). Both are read directly; nothing is interpolated into shell commands. Unit tests: `bash tests/run-all.sh` from the plugin directory.
 
 ## License
 

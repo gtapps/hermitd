@@ -58,17 +58,19 @@ Translate prose, headings, and bullet text. Keep the structure (Context / Proble
 
 The source task record is NOT modified — translation applies only to what is sent to GitHub.
 
-**Step 1c: issue-template and priority lookup.** (both proposal-backed and ad-hoc issues)
+**Step 1c: issue forms and templates.** (both proposal-backed and ad-hoc issues)
 
 Run:
 ```bash
 bun "${CLAUDE_SKILL_DIR}/file-issue.ts" --templates
 ```
 
-It also prints `priority_labels`, the target repo's priority labels, highest first. Hold them for Step 4.
+It prints `templates` (filenames) and `forms`: one entry per issue form (`.yml`), with its `name`, `description`, `labels` and `fields` (`label`, `type`, `required`, and `options` for dropdowns and checkboxes).
 
-- Non-empty `templates` → hold the filenames for Step 4's preview. This checks the target repo (`HERMIT_GH_REPO`) directly via the GitHub API, not the local checkout, and only the modern `.github/ISSUE_TEMPLATE/` directory form; the legacy single-file `.github/ISSUE_TEMPLATE.md` is intentionally out of scope.
-- Empty `templates` → hold nothing; Step 4's preview gets no template note.
+- A form fits the issue (for example a bug report or a feature request, judged from its name and description) → reshape the draft body into that form: one `### <label>` section per field, in the form's order, with each `label` copied verbatim and never translated, since repo automation can match on it. Fill each section from the draft. A dropdown answer is one of its `options` verbatim: propose the one that fits (a priority dropdown gets a priority judged from impact and urgency) and hold it for Step 4. Checkboxes render as `- [X] <option>` per checked option. An optional field with nothing to say gets `_No response_`, as GitHub writes it. Hold the form's `labels` for Step 6, since filing through the API does not apply them.
+- No form fits, or `forms` is empty → keep the draft body as it is.
+- Non-empty `templates` and no form used → hold the filenames for Step 4's preview. This checks the target repo (`HERMIT_GH_REPO`) directly via the GitHub API, not the local checkout, and only the modern `.github/ISSUE_TEMPLATE/` directory form; the legacy single-file `.github/ISSUE_TEMPLATE.md` is intentionally out of scope.
+- Empty `templates` → hold nothing; Step 4's preview gets no form or template note.
 
 These filenames are never passed to the Step 3 sanitizer and are never part of the draft or cleaned body — they reach the operator only through Step 4's preview.
 
@@ -109,9 +111,9 @@ For proposal-backed issues, append the footer to the cleaned body now — after 
 Present the post-translation, post-sanitization content to the operator as a **single message** containing, in order:
 1. Proposed title
 2. Complete issue body — everything that will be written to the issue, including the `---\n*Filed via hermit-scribe...*` footer
-3. Proposed priority: one of `priority_labels`, picked from the issue's impact and urgency, with a one-line reason. The operator may change it to any other entry in `priority_labels`.
-4. Other labels (informational): `hermit-filed` (always), plus the `classify` labels for proposal-backed issues
-5. If Step 1c found templates (informational, no operator editing): `Note: this repo defines issue templates under .github/ISSUE_TEMPLATE/ ({filenames}); this body does not follow them.` Omit this item entirely when Step 1c found nothing.
+3. Labels that will be applied (informational, no operator editing): `hermit-filed` (always), plus the `classify` labels for proposal-backed issues and the form's `labels` when Step 1c used a form
+4. If Step 1c used a form: the form's name and the option proposed for each dropdown, with a one-line reason each. The operator may change any of them to another of that dropdown's `options`.
+5. If Step 1c found templates but used no form (informational, no operator editing): `Note: this repo defines issue templates under .github/ISSUE_TEMPLATE/ ({filenames}); this body does not follow them.` Omit this item entirely when Step 1c found nothing.
 
 If the preview exceeds the channel message-size limit, split it into multiple messages and finish displaying all content before invoking publication.
 
@@ -127,22 +129,22 @@ Use the Write tool to create two files inside that directory:
 
 **Step 6: run the script.**
 
-Substitute the same path from step 5, pass the priority settled in Step 4 as `--priority` right after the body file, and append the `labels` from the Step 1 `classify` output as trailing arguments. Do NOT include `hermit-filed`; the script always adds it. The script creates the priority label on the target repo if it does not exist yet.
+Substitute the same path from step 5 and append the `labels` from the Step 1 `classify` output, then the form's `labels` from Step 1c, as trailing arguments. Do NOT include `hermit-filed`; the script always adds it.
 
 ```bash
 bun "${CLAUDE_SKILL_DIR}/file-issue.ts" --publish \
-  /tmp/tmp.AbCdEf/title /tmp/tmp.AbCdEf/body.md --priority "<priority>" <type-label> [<scope-label>]
+  /tmp/tmp.AbCdEf/title /tmp/tmp.AbCdEf/body.md <type-label> [<scope-label>]
 ```
 
 For example, a `capability` proposal scoped to `homeassistant-hermit`:
 ```bash
 bun "${CLAUDE_SKILL_DIR}/file-issue.ts" --publish \
-  /tmp/tmp.AbCdEf/title /tmp/tmp.AbCdEf/body.md --priority "priority: medium" enhancement homeassistant-hermit
+  /tmp/tmp.AbCdEf/title /tmp/tmp.AbCdEf/body.md enhancement homeassistant-hermit
 ```
 
-For an ad-hoc issue (no proposal), pass only the priority:
+For an ad-hoc issue (no proposal), pass only the form's `labels`, or no label args when no form was used:
 ```bash
-bun "${CLAUDE_SKILL_DIR}/file-issue.ts" --publish /tmp/tmp.AbCdEf/title /tmp/tmp.AbCdEf/body.md --priority "priority: low"
+bun "${CLAUDE_SKILL_DIR}/file-issue.ts" --publish /tmp/tmp.AbCdEf/title /tmp/tmp.AbCdEf/body.md
 ```
 
 On success it prints `{"url":...}`, the issue URL; on failure, `{"error":...}`.

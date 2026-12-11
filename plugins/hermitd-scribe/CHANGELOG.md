@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 ### Added
-- Every filed issue gets a priority label (`priority: high`, `priority: medium` or `priority: low`). The agent proposes one in the preview and the operator can change it; a missing label is created on first use. Set `HERMIT_GH_PRIORITY_LABELS` to use another repo's scheme.
+- Issues follow the target repo's issue forms: the agent picks the matching form, writes the body under its field headings and applies its labels. For a dropdown such as priority, the agent proposes an option in the preview and the operator can change it.
 
 ## [0.1.14] - 2026-12-04
 
