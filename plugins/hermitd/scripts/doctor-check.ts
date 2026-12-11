@@ -1581,7 +1581,7 @@ function checkRoutinePrecheck(p: DoctorPaths = PATHS) {
       // Deliberately NOT "did it fire": the gate fails open, so every error IS
       // followed by a wake and a `fired` — a fire count would suppress this check
       // in exactly the case it exists to catch. What counts is evidence the gate
-      // ever *answered*: a `skipped-precheck` row (a SKIP verdict), or a wake the
+      // ever *answered*: a `skipped-precheck` or `skipped-parked` row (SKIP or PARK), or a wake the
       // errors do not account for (a WAKE verdict). Neither means it never worked,
       // and every fire since has been one the operator meant to skip.
       if (entry.precheck_skips > 0 || entry.starts > entry.precheck_errors || entry.dispatches > entry.precheck_errors) continue;

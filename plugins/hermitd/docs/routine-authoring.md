@@ -96,6 +96,40 @@ produce a report.
    In CronCreate fallback mode the gate still runs, but after the
    wake: same behavior, no token saving.
 
+   **`PARK <code>` holds a routine that is blocked on something only a person can fix.** SKIP
+   means "nothing to do this time"; PARK means "this will keep failing until someone fixes it",
+   for example a CLI whose token check fails. The first PARK consumes the fire without a wake,
+   sends one notice to the routine's chat (its `chat`, else the home chat), and stamps `parked`.
+   Later fires still run the precheck: PARK again is consumed silently as `skipped-parked`, and
+   the first SKIP or WAKE lifts the park (`unparked`) and carries on as usual. While parked, a
+   precheck that errors keeps the park instead of waking. A precheck that can no longer be found
+   or run lifts it and wakes. A park never counts toward `max_consecutive_failures`.
+
+   The notice never carries the script's output. `<code>` is a snake_case token that counts only
+   when it is a key of the routine's `park_notes`; the notice then says the routine is on hold,
+   gives that note, and says it starts again by itself once fixed. Any other code, or a bare
+   `PARK`, is recorded as `other` and gets a generic line:
+
+   ```json
+   {
+     "id": "mail-digest", "skill": "my-plugin:mail-digest", "schedule": "0 8 * * *", "enabled": true,
+     "precheck": "tools/mail-gate.sh",
+     "park_notes": { "mail_token": "The mail login expired. Run the mail CLI's login on the host." }
+   }
+   ```
+
+   ```sh
+   #!/bin/sh
+   mail-cli auth status >/dev/null 2>&1 || { echo "PARK mail_token"; exit 0; }
+   mail-cli count --unread --since "$ROUTINE_LAST_FIRED" | grep -qv '^0$' && echo WAKE || echo SKIP
+   ```
+
+   The notice goes out without a model when the routine's chat can be reached by a built-in
+   sender or a `send_script`, and retries on the next PARK until it lands. Otherwise (a custom
+   channel with no `send_script`, or an agent with no chat) that one fire wakes the session to
+   relay it. `routines.ts health` shows `parked` per routine, and `routines.ts resume <id>` lifts a
+   park so the next fire checks again. Builtin prechecks never park.
+
    Where a gate is not declared, the older in-prompt pattern still works — run the script from the
    routine's execution prompt and branch on its line, the way `hermit-routines` does for its `reflect`
    special case (`skills/hermit-routines/SKILL.md`, Shared execution semantics). That saves the skill
@@ -190,7 +224,7 @@ Artifact retries resolve `{date}` from the original run's start (its schedule ma
 
 A run that could not do its job (the skill is missing, a credential was rejected, a source was unreachable) ends with `routines.ts finish --failed`, its status line saying why. The ledger records `failed-reported` with that line as its detail, and the operator gets a notice. A run that worked and found nothing is not a failure.
 
-Failed runs in a row, reported or contract misses, count toward `max_consecutive_failures` (default 3). The run that reaches it pauses the routine: later fires are consumed as `skipped-auto-paused` (without waking the session under the routine monitor; the CronCreate fallback wakes it to skip), and that run's one notice says the routine is paused and that a reply resumes it. A `fired` run resets the count. `routines.ts resume <id>` (or a reply asking for it in chat) lifts the pause and resets the count. Editing the routine's config entry lifts it too, though the next failure then pauses again. Interrupted runs neither count nor reset. `routines.ts health` shows `paused` per routine. Set `max_consecutive_failures: 0` for a routine that should keep firing however often it fails. Disabling and re-enabling a routine leaves the pause in place; resume it instead.
+Failed runs in a row, reported or contract misses, count toward `max_consecutive_failures` (default 3). The run that reaches it pauses the routine: later fires are consumed as `skipped-auto-paused` (without waking the session under the routine monitor; the CronCreate fallback wakes it to skip), and that run's one notice says the routine is paused and that a reply resumes it. A `fired` run resets the count. `routines.ts resume <id>` (or a reply asking for it in chat) lifts the pause and resets the count. Editing the routine's config entry lifts it too, though the next failure then pauses again. Interrupted runs neither count nor reset. `routines.ts health` shows `paused` per routine. Set `max_consecutive_failures: 0` for a routine that should keep firing however often it fails. Disabling and re-enabling a routine leaves the pause in place; resume it instead. A blocker the precheck can detect on its own is better handled by `PARK` (above), which needs no resume.
 
 ## Where this fits
 

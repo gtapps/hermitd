@@ -579,11 +579,58 @@ describe('channel-send --notice --routine', () => {
       expect(JSON.parse(r.stdout).result.client).toMatchObject({ ok: false, undelivered_saved: true });
       expect(stub.requests.length).toBe(1);
       expect(stub.requests[0].body.chat_id).toBe('12345');
-      expect(stub.requests[0].body.text).toContain('Routine weekly could not post to its chat discord:42');
-      expect(stub.requests[0].body.text).not.toContain('TEAM ONLY');
+      expect(stub.requests[0].body.text).toBe("weekly can't post to its chat, so its messages are coming here.");
       expect(readState(wd, 'watchdog-events.jsonl')).toContain('undelivered-client-notice');
+      expect(readState(wd, 'watchdog-events.jsonl')).toContain('weekly could not post to its chat discord:42');
       const event = JSON.parse(readState(wd, 'routine-metrics.jsonl').trim().split('\n').pop()!);
       expect(event).toMatchObject({ routine_id: 'weekly', event: 'chat-undelivered' });
+    } finally {
+      stub.stop();
+      wd.cleanup();
+    }
+  });
+
+  test('an unreachable owning chat is reported live once a day', async () => {
+    const stub = startHttpStub();
+    const wd = setupChannelWorkdir({}, routines('discord:42'));
+    try {
+      await send(wd, { client: 'ONE' }, stub, 'weekly');
+      await send(wd, { client: 'TWO' }, stub, 'weekly');
+      expect(stub.requests.length).toBe(1);
+      expect(readState(wd, 'watchdog-events.jsonl').split('\n').filter(l => l.includes('"owned-chat-unreachable"')).length).toBe(1);
+      // Both client texts are still saved to Findings.
+      expect(readState(wd, 'watchdog-events.jsonl')).toContain('TWO');
+    } finally {
+      stub.stop();
+      wd.cleanup();
+    }
+  });
+
+  test('an unreachable owning chat reaches home on a non-technical profile', async () => {
+    const stub = startHttpStub();
+    const wd = setupChannelWorkdir({}, routines('discord:42'));
+    try {
+      const cfgPath = hermit(wd.dir, 'config.json');
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+      cfg.operator_profile = 'non-technical';
+      fs.writeFileSync(cfgPath, JSON.stringify(cfg));
+      await send(wd, { client: 'TEAM ONLY' }, stub, 'weekly');
+      expect(stub.requests.map(q => [q.body.chat_id, q.body.text])).toEqual([['12345', "weekly can't post to its chat, so its messages are coming here."]]);
+    } finally {
+      stub.stop();
+      wd.cleanup();
+    }
+  });
+
+  test('an unreachable home chat gets no client part and does not loop', async () => {
+    const stub = startHttpStub();
+    stub.setStatus(400);
+    const wd = setupChannelWorkdir({}, routines('telegram:12345'));
+    try {
+      const r = await send(wd, { client: 'TEAM ONLY' }, stub, 'weekly');
+      expect(r.exitCode).toBe(0);
+      expect(stub.requests.length).toBe(1);
+      expect(readState(wd, 'watchdog-events.jsonl')).toContain('weekly could not post to its chat telegram:12345');
     } finally {
       stub.stop();
       wd.cleanup();
@@ -715,8 +762,7 @@ describe('channel-send --notice --watch', () => {
       expect(JSON.parse(r.stdout).result.client).toMatchObject({ ok: false, undelivered_saved: true });
       expect(stub.requests.length).toBe(1);
       expect(stub.requests[0].body.chat_id).toBe('12345');
-      expect(stub.requests[0].body.text).toContain('Watch weekly could not post to its chat discord:42');
-      expect(stub.requests[0].body.text).not.toContain('TEAM ONLY');
+      expect(stub.requests[0].body.text).toBe("weekly can't post to its chat, so its messages are coming here.");
       expect(readState(wd, 'watchdog-events.jsonl')).toContain('undelivered-client-notice');
       expect(readState(wd, 'routine-metrics.jsonl')).toBe('');
     } finally {
@@ -896,8 +942,8 @@ describe('channel-send --notice --task', () => {
       expect(r.exitCode).toBe(0);
       expect(JSON.parse(r.stdout).result.client).toMatchObject({ ok: false, undelivered_saved: true });
       expect(stub.requests.map(q => q.body.chat_id)).toEqual(['12345']);
-      expect(stub.requests[0].body.text).toContain(`Task ${id} could not post to its chat discord:42`);
-      expect(stub.requests[0].body.text).not.toContain('TEAM ONLY');
+      expect(stub.requests[0].body.text).toBe("A task can't post to its chat, so its messages are coming here.");
+      expect(stub.requests[0].body.text).not.toContain(id);
     } finally {
       stub.stop();
       wd.cleanup();
