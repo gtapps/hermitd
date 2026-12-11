@@ -930,7 +930,11 @@ describe('hermitd-docker restart build arguments', () => {
   }
 });
 
-test('Docker lifecycle renders config in the applied set before validation on up and both restart modes', async () => {
+test.each([
+  [['up'], 'curl'],
+  [['restart'], 'git'],
+  [['restart', '--build'], 'jq'],
+])('Docker lifecycle %p renders config in the applied set before validation', async (args, pkg) => {
   const wd = setupWorkdir();
   const proj = wd.dir;
   try {
@@ -952,18 +956,15 @@ case "$*" in
 esac
 `);
     for (const name of ['sleep', 'docker']) fs.chmodSync(path.join(stub, name), 0o755);
-    for (const [index, args] of [['up'], ['restart'], ['restart', '--build']].entries()) {
-      const pkg = ['curl', 'git', 'jq'][index];
-      const home = freshDockerHome();
-      write(hermit(proj, 'config.json'), JSON.stringify({ channels: {}, docker: { packages: [pkg] } }));
-      const result = await runBash(path.join(SCRIPTS_DIR, 'hermitd-docker.sh'), {
-        args, cwd: proj, env: { HOME: home, PATH: `${stub}:${process.env.PATH}`, EXPECTED_PACKAGE: pkg },
-      });
-      expect(result.exitCode).toBe(0);
-      const set = appliedSet(proj, path.join(home, '.claude'))!;
-      expect(fs.readFileSync(path.join(set, 'Dockerfile.hermit'), 'utf8')).toContain(`      ${pkg} &&`);
-      expect(fs.readFileSync(path.join(proj, 'Dockerfile.hermit'), 'utf8')).toContain('stale');
-    }
+    const home = freshDockerHome();
+    write(hermit(proj, 'config.json'), JSON.stringify({ channels: {}, docker: { packages: [pkg] } }));
+    const result = await runBash(path.join(SCRIPTS_DIR, 'hermitd-docker.sh'), {
+      args, cwd: proj, env: { HOME: home, PATH: `${stub}:${process.env.PATH}`, EXPECTED_PACKAGE: pkg },
+    });
+    expect(result.exitCode).toBe(0);
+    const set = appliedSet(proj, path.join(home, '.claude'))!;
+    expect(fs.readFileSync(path.join(set, 'Dockerfile.hermit'), 'utf8')).toContain(`      ${pkg} &&`);
+    expect(fs.readFileSync(path.join(proj, 'Dockerfile.hermit'), 'utf8')).toContain('stale');
   } finally { wd.cleanup(); }
 });
 

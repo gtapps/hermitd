@@ -108,7 +108,7 @@ function hostNetwork(project: string): boolean {
     && readSettledConfig(path.join(project, '.hermit')).docker?.network_mode === 'host';
 }
 
-export async function run(argv: string[], container = isContainer, configRoot?: string, probe = portFree): Promise<object> {
+export async function run(argv: string[], container = isContainer, configRoot?: string, probe = portFree, adminWaitMs?: number): Promise<object> {
   const [sub, projectArg, ...args] = argv;
   if (container()) throw new Error('host_only');
   if (!projectArg) throw new Error('usage');
@@ -173,12 +173,12 @@ export async function run(argv: string[], container = isContainer, configRoot?: 
     const code = String(args[0] ?? '').trim().toUpperCase();
     if (!code || code.startsWith('-')) throw new Error('usage');
     const name = flagValue(args, '--name');
-    return adminRequest(store, { kind: 'pair', code, ...(name ? { name } : {}) });
+    return adminRequest(store, { kind: 'pair', code, ...(name ? { name } : {}) }, adminWaitMs);
   }
-  if (sub === 'list') return adminRequest(store, { kind: 'list' });
+  if (sub === 'list') return adminRequest(store, { kind: 'list' }, adminWaitMs);
   if (sub === 'revoke') {
     if (!args[0]) throw new Error('usage');
-    return adminRequest(store, { kind: 'revoke', id: args[0] });
+    return adminRequest(store, { kind: 'revoke', id: args[0] }, adminWaitMs);
   }
   throw new Error('usage');
 }

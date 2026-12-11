@@ -6,9 +6,12 @@ type DoctorCheck = {
   installed_version?: string;
 };
 
+// Tests shorten the bound to sit out a hung probe; production keeps 20s.
+const TIMEOUT_MS = Number(process.env.HERMIT_DOCKER_PROBE_TIMEOUT_MS) || 20_000;
+
 function docker(args: string[]) {
-  const result = Bun.spawnSync(['docker', ...args], { timeout: 20_000, stderr: 'pipe' });
-  if (result.exitedDueToTimeout) throw new Error('Docker command timed out after 20 seconds');
+  const result = Bun.spawnSync(['docker', ...args], { timeout: TIMEOUT_MS, stderr: 'pipe' });
+  if (result.exitedDueToTimeout) throw new Error(`Docker command timed out after ${TIMEOUT_MS / 1000} seconds`);
   const stdout = result.stdout.toString().trim();
   const output = [stdout, result.stderr.toString().trim()].filter(Boolean).join('\n');
   return { exitCode: result.exitCode, stdout, output };
@@ -50,7 +53,7 @@ function imageCheck(cid: string): DoctorCheck {
       try {
         result = docker(['run', '--rm', '--name', name, '--pull', 'never', '--network', 'none', '--entrypoint', 'sh', image, '-c', command]);
       } catch (error) {
-        Bun.spawnSync(['docker', 'rm', '-f', name], { timeout: 20_000, stdout: 'ignore', stderr: 'ignore' });
+        Bun.spawnSync(['docker', 'rm', '-f', name], { timeout: TIMEOUT_MS, stdout: 'ignore', stderr: 'ignore' });
         throw error;
       }
       if (result.exitCode === 125 || result.exitCode === null) {

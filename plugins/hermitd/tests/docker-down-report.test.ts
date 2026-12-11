@@ -32,7 +32,10 @@ esac
 `);
   fs.chmodSync(stub, 0o755);
   const result = await runScript('lib/docker-down-report.ts', {
-    args: ['cid'], stdin, env: { PATH: `${bin}:${process.env.PATH}`, DOCKER_MODE: mode, DOCKER_CALLS: path.join(bin, 'calls') },
+    args: ['cid'], stdin, env: {
+      PATH: `${bin}:${process.env.PATH}`, DOCKER_MODE: mode, DOCKER_CALLS: path.join(bin, 'calls'),
+      ...(mode === 'timeout' ? { HERMIT_DOCKER_PROBE_TIMEOUT_MS: '500' } : {}),
+    },
   });
   expect(result.exitCode).toBe(0);
   expect(result.stderr).toBe('');
@@ -63,19 +66,19 @@ test('exit 127 offers a rebuild with the parsed Claude version and capped probe 
 test.each([
   ['unavailable', 'No such image'],
   ['missing', 'No image ID found'],
-  ['timeout', 'timed out after 20 seconds'],
+  ['timeout', 'timed out after 0.5 seconds'],
 ])('image probe %s warns without a rebuild', async (mode, reason) => {
   const [, image] = await report(mode);
   expect(image).toEqual({ id: 'image', status: 'warn', detail: expect.stringContaining(reason) });
-}, 25_000);
+});
 
 test('a timed-out probe removes its named container and still warns', async () => {
   const { checks: [, image], calls } = await run('timeout');
-  expect(image).toEqual({ id: 'image', status: 'warn', detail: expect.stringContaining('timed out after 20 seconds') });
+  expect(image).toEqual({ id: 'image', status: 'warn', detail: expect.stringContaining('timed out after 0.5 seconds') });
   const name = calls.find(line => line.startsWith('run --rm --name '))?.split(' ')[3] ?? '';
   expect(name).toMatch(/^hermitd-probe-[0-9a-f-]{36}$/);
   expect(calls).toContain(`rm -f ${name}`);
-}, 25_000);
+});
 
 test('a probe that finishes removes nothing by name', async () => {
   const { calls } = await run('ok');

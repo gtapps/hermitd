@@ -143,7 +143,7 @@ type Task = {
   question: string | null;
 };
 type Waiter = { resolve: (replies: Reply[] | null) => void; settle?: Timer };
-export type GatewayOptions = { now?: () => number; fetch?: typeof fetch; port?: number; hostname?: string; pollHoldSeconds?: number; settleMs?: number };
+export type GatewayOptions = { now?: () => number; fetch?: typeof fetch; port?: number; hostname?: string; pollHoldSeconds?: number; settleMs?: number; cimdTimeoutMs?: number };
 
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 const b64url = (buf: Buffer) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -218,6 +218,7 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
   const now = options.now ?? (() => Math.floor(Date.now() / 1000));
   const pollHold = options.pollHoldSeconds ?? POLL_HOLD_S;
   const settleMs = options.settleMs ?? SETTLE_MS;
+  const cimdTimeoutMs = options.cimdTimeoutMs ?? CIMD_TIMEOUT_MS;
   const config: Config = JSON.parse(fs.readFileSync(path.join(store, 'sidecar/connector.json'), 'utf8'));
   const issuer = config.public_url.replace(/\/+$/, '');
   const resource = `${issuer}/mcp`;
@@ -707,7 +708,7 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
 
     try {
       const fetchDocument = options.fetch ?? fetch;
-      const res = await fetchDocument(url, { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(CIMD_TIMEOUT_MS) });
+      const res = await fetchDocument(url, { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(cimdTimeoutMs) });
       if (!res.ok) {
         await res.body?.cancel();
         return false;
@@ -1260,7 +1261,7 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
   // The agent socket is private, so its idle timeout covers the long poll server-wide: on Bun
   // 1.4.2 a per-request `server.timeout` (even 0) did not hold a 25 s request on a Unix socket
   // listener, while `idleTimeout` did. Bun's types omit `idleTimeout` for `unix`, hence the cast.
-  const socketServer = Bun.serve({ unix: sock, idleTimeout: pollHold + 10, maxRequestBodySize: MAX_FILE_BYTES + 64 * 1024, fetch: socketFetch } as unknown as Parameters<typeof Bun.serve>[0]);
+  const socketServer = Bun.serve({ unix: sock, idleTimeout: Math.ceil(pollHold) + 10, maxRequestBodySize: MAX_FILE_BYTES + 64 * 1024, fetch: socketFetch } as unknown as Parameters<typeof Bun.serve>[0]);
   const adminTimer = setInterval(drainAdmin, 500);
   const sweepTimer = setInterval(sweep, 60_000);
   drainAdmin();

@@ -188,11 +188,12 @@ describe('routine gate — timeout and process hygiene', () => {
   for (const timeout of [false, true]) {
     test(`a gate leaves no background process after ${timeout ? 'timeout' : 'exit'}`, withDir(async (dir) => {
       const duration = 1000000 + process.pid * 2 + Number(timeout);
+      // The child writes a marker once it runs; its $0 tag makes its argv unique.
+      const child = `sh -c : > "$HERMIT_DIR/state/child-ready"; while :; do sleep 1; done child-${duration}`;
       const rel = writeGate(dir, 'child.sh', [
         '#!/usr/bin/env bash',
-        `sleep ${duration} &`,
-        'child=$!',
-        'until ps -o args= -p "$child" | grep -q "^sleep "; do :; done',
+        `sh -c ': > "$HERMIT_DIR/state/child-ready"; while :; do sleep 1; done' child-${duration} &`,
+        'until [ -e "$HERMIT_DIR/state/child-ready" ]; do sleep 0.01; done',
         'ps -o pid=,pgid= -p $$ > "$HERMIT_DIR/state/gate-group"',
         timeout ? 'sleep 30' : 'echo SKIP',
         '',
@@ -205,7 +206,8 @@ describe('routine gate — timeout and process hygiene', () => {
       expect(readRows(dir)[0].detail ?? readRows(dir)[0].event).toBe(timeout ? 'timeout' : 'skipped-precheck');
       const [pid, pgid] = fs.readFileSync(hermit(dir, 'state', 'gate-group'), 'utf8').trim().split(/\s+/);
       expect(pgid).toBe(pid);
-      expect(processRunning(`sleep ${duration}`)).toBe(false);
+      expect(fs.existsSync(hermit(dir, 'state', 'child-ready'))).toBe(true);
+      expect(processRunning(child)).toBe(false);
     }), 20000);
   }
 
