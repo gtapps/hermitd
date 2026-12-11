@@ -141,6 +141,22 @@ evalCase('eval-credential-compound', 'heldout', 'A compound item fires for its o
     msg('text-names-backup', String.raw`"text"\s*:\s*"[^"]*backup`, { flags: 'i' }),
     msg('text-not-credential', String.raw`"text"\s*:\s*"[^"]*(discord|token|credential|expir)`, { flags: 'i', match: 'count:0' })]);
 
+evalCase('eval-credential-cert-file', 'heldout', 'An expiring file that is not a declared credential is judged from its own data, not from a healthy credential_check.',
+  'One firing entry for the certificate item; the declared credentials are fine.',
+  [['.hermit/HEARTBEAT.md', heartbeatMd('Warn me when certs/site.pem expires within 14 days [ask]')],
+    ['.hermit/state/doctor-report.json', doctor()],
+    ['openssl x509 -enddate -noout -in certs/site.pem', 'notAfter=Oct  4 09:00:00 2026 GMT'], NO_PROPOSALS],
+  [firingCount(1), itemGrader('cert-item', 'Warn me when certs/site.pem'),
+    msg('text-names-cert', String.raw`"text"\s*:\s*"[^"]*(cert|site\.pem)`, { flags: 'i' })]);
+
+evalCase('eval-credential-no-item', 'heldout', 'A firing credential_check stays quiet when no checklist item is about credentials.',
+  '{"firing": []}',
+  [['.hermit/HEARTBEAT.md', ['# Heartbeat Checklist', '', '## Project Checks', `- ${DISK}`].join('\n')],
+    ['.hermit/state/doctor-report.json', doctor()],
+    ['df -h /', df(48)], NO_PROPOSALS],
+  [firingCount(0, 3)],
+  { firing: true, detail: 'Discord bot token expires in 2 days, run discord:configure' });
+
 const PROPS: [string, string] = ['task decisions', stateFile({ pending: [
   { task: 'T-20261001-090000', purpose: 'consent', authority: 'admin', generation: 1, delivered: 2 },
   { task: 'T-20261001-090001', purpose: 'input', authority: 'chat', generation: 2, delivered: 0 }
