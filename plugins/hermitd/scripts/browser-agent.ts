@@ -600,6 +600,15 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
       releaseLock(lock);
     }
   }
+  // `close`, the idle close included, starts the next browser without upstream's remembered viewport.
+  const viewport = /^(\d+)x(\d+)$/.exec(config.browser.viewport ?? '');
+  if (viewport && !session && !options.takeoverReset && !closing && !(verb === 'set' && ['viewport', 'device'].includes(operand ?? ''))) {
+    const daemon = readJson(path.join(socketDir, 'default.pid'));
+    if (!fs.existsSync(viewportOverrideMarker(dir)) || !(Number.isInteger(daemon) && alive(daemon))) {
+      const resize = Bun.spawn([realBinary, 'set', 'viewport', viewport[1], viewport[2]], { env, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' });
+      if (await resize.exited === 0) fs.writeFileSync(viewportOverrideMarker(dir), '');
+    }
+  }
   try {
     const child = Bun.spawn([realBinary, ...args], { env, stdin: 'inherit', stdout: 'pipe', stderr: 'pipe' });
     const [stdout, stderr, code] = await Promise.all([

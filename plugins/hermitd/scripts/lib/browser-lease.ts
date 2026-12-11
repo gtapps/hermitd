@@ -48,16 +48,22 @@ export function browserEventCursor(dir: string): number {
   }
 }
 
-/** Chrome for Testing's managed persistent profile, never a named headless session. */
-export function persistentChromeAlive(dir = hermitDir()): boolean {
+/**
+ * Chrome for Testing's managed persistent profile, never a named headless session.
+ * On a fleet mesh, peers share the PID namespace and the profile path; only this container's mount namespace is ours.
+ */
+export function persistentChromeAlive(dir = hermitDir(), mountNs = (pid: string) => fs.readlinkSync(`/proc/${pid}/ns/mnt`)): boolean {
   if (browserDeployment(dir) === 'docker_host') return true;
   const profile = browserProfile(dir);
+  let own: string | null = null;
+  try { own = mountNs('self'); } catch {}
   return fs.readdirSync('/proc').some(pid => {
     if (!/^\d+$/.test(pid)) return false;
     try {
       const args = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0');
       return args.some(arg => arg === `--user-data-dir=${profile}`)
-        && !args.some(arg => arg.startsWith('--type='));
+        && !args.some(arg => arg.startsWith('--type='))
+        && (own === null || mountNs(pid) === own);
     } catch { return false; }
   });
 }

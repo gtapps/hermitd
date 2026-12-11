@@ -1,7 +1,8 @@
 import { afterAll, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { browserLease, BROWSER_IDLE_MS, sweepBrowserLease } from '../scripts/lib/browser-lease';
+import { browserLease, BROWSER_IDLE_MS, persistentChromeAlive, sweepBrowserLease } from '../scripts/lib/browser-lease';
+import { browserProfile } from '../scripts/lib/browser-runtime';
 import { mutateTask, readTasks } from '../scripts/lib/tasks';
 import { freshDirFactory } from './helpers/workdir';
 import { runScript } from './helpers/run';
@@ -339,3 +340,18 @@ test.each(['hand_back', 'other_task', 'released', 'expired', 'browser_lost', 'se
     expect(browserLease('inspect', undefined, dir, now, opts).pending_store).toBeUndefined();
   },
 );
+
+test('a Chrome on the same profile path in another mount namespace is not this agent\'s', () => {
+  const dir = path.join(freshDir(), '.hermit');
+  fs.mkdirSync(dir, { recursive: true });
+  const child = Bun.spawn([process.execPath, '-e', 'setTimeout(() => {}, 30000)', '--', `--user-data-dir=${browserProfile(dir, 'host')}`], { stdout: 'ignore', stderr: 'ignore' });
+  try {
+    const sameNs = (pid: string) => (pid === 'self' || pid === String(child.pid) ? 'mnt:[1]' : 'mnt:[0]');
+    expect(persistentChromeAlive(dir, sameNs)).toBe(true);
+    expect(persistentChromeAlive(dir, pid => (pid === 'self' ? 'mnt:[1]' : 'mnt:[2]'))).toBe(false);
+    expect(persistentChromeAlive(dir, pid => { if (pid === 'self') return 'mnt:[1]'; throw new Error('EACCES'); })).toBe(false);
+    expect(persistentChromeAlive(dir, () => { throw new Error('EACCES'); })).toBe(true);
+  } finally {
+    child.kill();
+  }
+});
