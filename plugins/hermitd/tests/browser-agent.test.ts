@@ -56,7 +56,7 @@ process.exit(Number((argv[3] === 'save' ? env.TEST_SAVE_EXIT : argv[0] === 'set'
       fs.appendFileSync(${JSON.stringify(path.join(root, 'display-calls'))}, 'ensure\\n');
       return process.env.TEST_BLOCKER ? { blocker: process.env.TEST_BLOCKER } : JSON.parse(fs.readFileSync(${JSON.stringify(path.join(dir, 'state/browser-display.json'))}, 'utf8'));
     } });`], {
-      cwd: root, env: { ...process.env, HOME: root, AGENT_DIR: dir, HERMIT_PLUGIN_ROOT: PLUGIN_ROOT, DISPLAY: ':99', AGENT_BROWSER_PROFILE: '/bad', AGENT_BROWSER_HEADED: '1', AGENT_BROWSER_IDLE_TIMEOUT_MS: '15', XDG_RUNTIME_DIR: '/run/shared', ...file ? { OUTPUT_FILE: file } : {}, ...env }, stdin: stdin === undefined ? 'ignore' : new Blob([stdin]), stdout: 'pipe', stderr: 'pipe',
+      cwd: root, env: { ...process.env, HOME: root, AGENT_DIR: dir, HERMIT_PLUGIN_ROOT: PLUGIN_ROOT, DISPLAY: ':99', AGENT_BROWSER_PROFILE: '/bad', AGENT_BROWSER_HEADED: '1', AGENT_BROWSER_IDLE_TIMEOUT_MS: '15', XDG_RUNTIME_DIR: '/run/shared', WAYLAND_DISPLAY: 'wayland-0', XDG_SESSION_TYPE: 'wayland', ...file ? { OUTPUT_FILE: file } : {}, ...env }, stdin: stdin === undefined ? 'ignore' : new Blob([stdin]), stdout: 'pipe', stderr: 'pipe',
     });
   const runCaptured = async (argv: string[], env: Record<string, string> = {}, options: RunOptions = {}, stdin?: string) => {
     const child = spawnAgent(argv, env, options, stdin);
@@ -254,6 +254,7 @@ test('persistent commands require a live claim, renew it and preserve argv and e
   expect(result.code).toBe(7);
   expect(result.data.argv).toEqual(['open', 'https://example.com/a?x=1&y=two words']);
   expect(result.data.env).toMatchObject({ DISPLAY: ':17', AGENT_BROWSER_HEADED: '1', AGENT_BROWSER_PROFILE: '/home/claude/.claude/browser/profile', AGENT_BROWSER_ARGS: ['--no-sandbox', '--host-resolver-rules=MAP 169.254.* ^NOTFOUND', '--disable-blink-features=AutomationControlled', ...DOCKER_WEBGL, '--window-size=500,1082', '--window-position=0,0'].join('\n'), AGENT_BROWSER_IDLE_TIMEOUT_MS: '0' });
+  for (const key of ['WAYLAND_DISPLAY', 'XDG_SESSION_TYPE']) expect(result.data.env[key]).toBeUndefined();
   expect(browserLease('status', undefined, dir).expires_at!).toBeGreaterThan(before);
 });
 
@@ -354,7 +355,7 @@ test('named sessions strip headed and ambient profile/display and cap live sessi
   const result = await run(['--session', 'one', '--headed', 'open', 'https://example.com']);
   expect(result.code).toBe(0);
   expect(result.data.argv).toEqual(['--session', 'one', 'open', 'https://example.com']);
-  for (const key of ['DISPLAY', 'AGENT_BROWSER_PROFILE', 'AGENT_BROWSER_HEADED']) expect(result.data.env[key]).toBeUndefined();
+  for (const key of ['DISPLAY', 'WAYLAND_DISPLAY', 'XDG_SESSION_TYPE', 'AGENT_BROWSER_PROFILE', 'AGENT_BROWSER_HEADED']) expect(result.data.env[key]).toBeUndefined();
   expect(result.data.env.AGENT_BROWSER_SOCKET_DIR).toBe(socket);
   expect(result.data.env.AGENT_BROWSER_IDLE_TIMEOUT_MS).toBeUndefined();
   fs.writeFileSync(path.join(socket, 'three.pid'), '99999999');

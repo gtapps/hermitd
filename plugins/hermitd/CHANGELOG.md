@@ -14,12 +14,16 @@
 ### Fixed
 
 - When a routine, watch or task can't post to its own chat, the operator's notice is now in the agent's language, goes to the home chat even on a non-technical install, and is sent once a day per chat instead of on every failed message
+- The managed browser now opens on the agent's display on hosts started from a Wayland desktop login
 
 ### Upgrade Instructions
 
 1. [script] A `knowledge.dream_max_budget_usd` of `5`, the shipped default, becomes `10`; any other value stays. Pass the receipt's note, if any, to the operator.
    run: settings-edit .hermit/config.json migrate dream-budget-default
    verify: settings-edit .hermit/config.json migrate dream-budget-default
+
+**Operator action required:** on a host started from a Wayland desktop login, restart the agent once (`hermitd restart`) so a browser that opened off the agent's display is replaced.
+
 - Chat `!compact <instructions>` passes the text to `/compact` to steer the summary, instead of reaching the agent as an ordinary message
 - Helper and task worker reports number every decision still open, earlier unanswered ones included, right after the verdict
 - Routines that read a page in the agent's browser save and reuse a saved flow, unless their skill says not to
