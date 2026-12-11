@@ -33,6 +33,7 @@
     "port": null,
     "host": null,
     "inactivity_timeout": 900,
+    "viewport": null,
     "saved_logins": true,
     "software_webgl": true,
     "chrome_args": [],

@@ -163,6 +163,7 @@ function validateTable(config: Json, rows: Record<string, Spec>, errors: string[
       if (spec.pattern === 'timezone' && !isUsableTimeZone(value)) errors.push(`${dotted}: "${value}" is not a time zone the scheduler can use`);
       if (spec.pattern === 'duration' && Number.isNaN(parseDuration(value, NaN))) errors.push(`${dotted}: must be a duration string (e.g. "30m")`);
       if (spec.pattern === 'time' && !TIME_RE.test(value)) errors.push(`${dotted}: invalid time "${value}"`);
+      if (spec.pattern === 'viewport' && !/^[1-9]\d{2,3}x[1-9]\d{2,3}$/.test(value)) errors.push(`${dotted}: must be WIDTHxHEIGHT, such as "1280x900"`);
     }
     if (spec.kind === 'number' && spec.range && (!Number.isFinite(value) || value < spec.range[0] || value > spec.range[1])) {
       errors.push(`${dotted}: must be in [${spec.range.join(', ')}]`);

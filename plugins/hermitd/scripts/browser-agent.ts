@@ -600,6 +600,16 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
       releaseLock(lock);
     }
   }
+  // `close`, the idle close included, starts the next browser without upstream's remembered viewport.
+  const viewport = /^([1-9]\d{2,3})x([1-9]\d{2,3})$/.exec(config.browser.viewport ?? '');
+  if (viewport && verb !== undefined && !session && !options.takeoverReset && !closing && !(verb === 'set' && ['viewport', 'device'].includes(operand ?? ''))) {
+    const daemon = readJson(path.join(socketDir, 'default.pid'));
+    if (!fs.existsSync(viewportOverrideMarker(dir)) || !(Number.isInteger(daemon) && alive(daemon))) {
+      // The resize may start the daemon, so it carries the command's launch flags.
+      const resize = Bun.spawn([realBinary, ...args.slice(0, args.indexOf(verb)), 'set', 'viewport', viewport[1], viewport[2]], { env, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' });
+      if (await resize.exited === 0) fs.writeFileSync(viewportOverrideMarker(dir), '');
+    }
+  }
   try {
     const child = Bun.spawn([realBinary, ...args], { env, stdin: 'inherit', stdout: 'pipe', stderr: 'pipe' });
     const [stdout, stderr, code] = await Promise.all([

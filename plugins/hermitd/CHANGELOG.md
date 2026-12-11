@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `browser.viewport` (such as `"1280x900"`) opens the agent's signed-in browser at that page size instead of phone width, and Take over still shows phone width; set it with `/hermitd:hermit-settings browser-viewport`
+
 ### Changed
 
 - `knowledge.dream_max_budget_usd` defaults to $10 (API-equivalent), up from $5 (upgrade step 1)
@@ -13,6 +17,10 @@
    verify: settings-edit .hermit/config.json migrate dream-budget-default
 - Chat `!compact <instructions>` passes the text to `/compact` to steer the summary, instead of reaching the agent as an ordinary message
 - Helper and task worker reports number every decision still open, earlier unanswered ones included, right after the verdict
+
+### Fixed
+
+- On a Docker fleet mesh, the agent no longer counts another agent's Chrome as its own signed-in browser
 
 ## [1.4.56] - 2026-12-10
 
