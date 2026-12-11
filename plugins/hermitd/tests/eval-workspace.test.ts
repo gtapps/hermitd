@@ -96,9 +96,14 @@ describe('eval-workspace', () => {
     const wd = project();
     try {
       fs.mkdirSync(path.join(wd.dir, 'not-a-plugin'));
-      const { exitCode, json } = await build(wd.dir, '--plugin', 'not-a-plugin');
+      fs.mkdirSync(path.join(wd.dir, '.claude-plugin'));
+      fs.writeFileSync(path.join(wd.dir, '.claude-plugin', 'plugin.json'), '{"name":"root"}');
+      const { exitCode, json } = await build(wd.dir, '--plugin', 'not-a-plugin', '--plugin', '.');
       expect(exitCode).toBe(0);
-      expect(json.skipped).toEqual([{ path: 'not-a-plugin', reason: 'not_a_plugin' }]);
+      expect(json.skipped).toEqual([
+        { path: 'not-a-plugin', reason: 'not_a_plugin' },
+        { path: '.', reason: 'contains_workspace' },
+      ]);
     } finally { wd.cleanup(); }
   });
 

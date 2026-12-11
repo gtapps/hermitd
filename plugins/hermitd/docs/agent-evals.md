@@ -20,7 +20,7 @@ It creates `agent-evals/` (pass another folder as the second argument) and print
 - `evals/example-reply/`: an example case, with a scaffold that seeds `.hermit/` and the resident prompt your agent runs (your `.hermit/resident-prompt.md` when you have one).
 - `evals/mocks/`: a stand-in reply tool for a chat channel, so cases don't need a real channel.
 
-Commit `evals/`. `plugins/` and `evals/results/` are ignored. Rerun the command after updating hermitd or editing a skill: it replaces `plugins/` and never touches a case that already exists. When its output says `"prompt_changed": true`, your resident prompt changed since the example was written; copy the new prompt into your cases' `append_system_prompt`, or delete the example and rerun to get a fresh one.
+Commit `evals/`. `plugins/` and `evals/results/` are ignored. Rerun the command after updating hermitd or editing a skill, passing the same `--plugin` paths again: it replaces `plugins/` and never touches a case that already exists. A case loads only the folders on its `plugins` line, so when `plugins/` gains a folder after a case was written (your first skill, a new `--plugin`), add `../../plugins/<name>` to that case. When its output says `"prompt_changed": true`, your resident prompt changed since the example was written; copy the new prompt into your cases' `append_system_prompt`, or delete the example and rerun to get a fresh one.
 
 ## 2. Write a case for your skill
 

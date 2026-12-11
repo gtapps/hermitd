@@ -103,6 +103,8 @@ for (const arg of pluginArgs) {
   const src = path.resolve(projectRoot, arg);
   const name = readJson(path.join(src, '.claude-plugin', 'plugin.json'))?.name;
   if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9._-]*$/i.test(name)) skipped.push({ path: arg, reason: 'not_a_plugin' });
+  // A plugin folder that holds the workspace would be copied into itself.
+  else if (workspace === src || workspace.startsWith(src + path.sep)) skipped.push({ path: arg, reason: 'contains_workspace' });
   else if (plugins.some(p => p.name === name)) skipped.push({ path: arg, reason: 'name_taken' });
   else addPlugin(name, src);
 }
