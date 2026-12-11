@@ -71,11 +71,19 @@ describe('parseHarnessCommand grammar', () => {
     });
   });
 
+  test('takes the rest of the line as /compact instructions', () => {
+    expect(parseHarnessCommand('/compact everything')).toEqual({ command: '/compact', arg: 'everything' });
+    expect(parseHarnessCommand('/compact  keep the  current task ')).toEqual({ command: '/compact', arg: 'keep the  current task' });
+    expect(parseHarnessCommand('/compact\u00a0keep it')).toEqual({ command: '/compact', arg: 'keep it' });
+    expect(parseHarnessCommand(`/compact ${'x'.repeat(512)}`)).toEqual({ command: '/compact', arg: 'x'.repeat(512) });
+    expect(parseHarnessCommand(`/compact ${'x'.repeat(513)}`)).toBeNull();
+    expect(parseHarnessCommand('/compact keep\nthis')).toBeNull();
+  });
+
   test('rejects an arg-command with no arg, and a bare-command with one', () => {
     expect(parseHarnessCommand('/model')).toBeNull();
     expect(parseHarnessCommand('/effort')).toBeNull();
     expect(parseHarnessCommand('/clear now')).toBeNull();
-    expect(parseHarnessCommand('/compact everything')).toBeNull();
     // A bare /advisor opens Claude Code's interactive picker — a real blocking dialog
     // (CC 2.1.240, probe-verified) nobody unattended could answer. Must stay null.
     expect(parseHarnessCommand('/advisor')).toBeNull();

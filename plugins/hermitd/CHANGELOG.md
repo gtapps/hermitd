@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Chat `!compact <instructions>` passes the text to `/compact` to steer the summary, instead of reaching the agent as an ordinary message
+
 ## [1.4.56] - 2026-12-10
 
 ### Added
