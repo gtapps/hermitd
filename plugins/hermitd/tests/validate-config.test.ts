@@ -194,3 +194,11 @@ test('chat commands validate names, entries, duplicates, and sessions', () => {
     expect(errors(value).length).toBeGreaterThan(0);
   }
 });
+
+test('a block holding only some of its tunables validates clean', () => {
+  for (const [key, spec] of Object.entries(TABLE)) {
+    if (spec.kind !== 'shape') continue;
+    const r = validate({ [key]: {} });
+    expect([key, r.errors.filter(e => e.startsWith(key)), r.warnings.filter(w => w.startsWith(key))]).toEqual([key, [], []]);
+  }
+});

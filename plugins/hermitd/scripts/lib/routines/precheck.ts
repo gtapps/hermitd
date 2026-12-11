@@ -26,7 +26,7 @@ import { clearEntries, markStarted, readUnfinished, withUnfinished, type Unfinis
 import { latestFires } from '../cron';
 import { readJson, emitJson, flagValue } from '../cli';
 import { hermitDir } from '../cc-compat';
-import { readConfigOrNull } from '../config-read';
+import { readConfigOrNull, readConfigRaw } from '../config-read';
 import { isPaused } from '../pause';
 import { applyHoldGate, isHold, markHoldNotice, pauseFor, readPauses, type RoutinePause } from './failure-pause';
 import { composeHoldNotice } from './hold-notice';
@@ -177,7 +177,7 @@ function captureArtifactBaseline(): void {
   try {
     // Raw, not settled: unreadable config must stay distinct from "no contract"
     // (a settled empty routines list would clear run records here).
-    const config: any = readConfigOrNull(HERMIT_ROOT);
+    const config: any = readConfigRaw(HERMIT_ROOT);
     if (!config || !Array.isArray(config.routines)) return;
     const entry = config.routines.find((r: any) => r && r.id === id);
     const pattern = entry?.expect_artifact;

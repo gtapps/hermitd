@@ -112,8 +112,8 @@ const nowDate = now();
 const nowMinute = floorToMinute(nowDate);
 const windowFloor = new Date(nowMinute.getTime() - WINDOW_MS);
 
-// Raw, not settled: absent/unreadable config must short-circuit before cursor
-// init/pruning below — a settled empty routines list would still run them.
+// Absent/unreadable config (null) must short-circuit before cursor init/pruning
+// below; an empty routines list would still run them.
 const config = readConfigOrNull(hermitDir);
 if (!config) finish([]);
 
