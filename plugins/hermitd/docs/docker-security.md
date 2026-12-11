@@ -279,7 +279,7 @@ A few decisions that operators occasionally ask about:
 
 ## For plugin authors — declaring network requirements
 
-Fleet plugins can declare their network requirements so `/docker-security` surfaces them as pre-checked additions during Prompt 1's fleet-aware seeding sub-step. The declaration format and validation rules are in [Build your agent — Docker network requirements](build-your-agent.md#docker-network-requirements).
+Fleet plugins can declare their network requirements so `/docker-security` surfaces them as pre-checked additions during Prompt 1's fleet-aware seeding sub-step. The declaration format and validation rules are in [Build your agent: Docker network requirements](build-your-agent.md#docker-network-requirements).
 
 ## Troubleshooting
 

@@ -1,6 +1,6 @@
 # Build your agent
 
-Every agent is yours from the moment you run `/hermitd:hatch`. This guide covers how to shape it — from editing a single file to packaging a reusable plugin.
+Every agent is yours from the moment you run `/hermitd:hatch`. This guide covers how to shape it, from editing a single file to packaging a reusable plugin.
 
 The [extension contract](extension-contract.md) lists every extension point, the names that stay stable across releases, and how to turn features off.
 
@@ -8,7 +8,7 @@ The [extension contract](extension-contract.md) lists every extension point, the
 
 ## Start Anywhere
 
-An existing codebase, an empty folder for a personal assistant, a research project — `/hermitd:hatch` adapts to whatever it finds. The wizard scans your folder, asks a few questions, and generates an `OPERATOR.md` that shapes how your agent works for you.
+An existing codebase, an empty folder for a personal assistant, a research project: `/hermitd:hatch` adapts to whatever it finds. The wizard scans your folder, asks a few questions, and generates an `OPERATOR.md` that shapes how your agent works for you.
 
 That's the first customization lever, and for most people it's the only one they need.
 
@@ -16,7 +16,7 @@ That's the first customization lever, and for most people it's the only one they
 
 ## OPERATOR.md — The 80% Case
 
-`OPERATOR.md` is how you turn a generic assistant into _your_ assistant. Budget limits, off-limits directories, naming conventions, communication preferences — write it once, your agent reads it every session.
+`OPERATOR.md` is how you turn a generic assistant into _your_ assistant. Budget limits, off-limits directories, naming conventions, communication preferences: write it once, your agent reads it every session.
 
 See [Getting Started](how-to-use.md#operatormd) for the good/bad examples and formatting tips.
 
@@ -26,7 +26,7 @@ See [Getting Started](how-to-use.md#operatormd) for the good/bad examples and fo
 
 You don't have to design capabilities upfront. After a few sessions, ask:
 
-- **"Suggest specialized agents for this project."** — Your agent reviews its experience and proposes agents based on the kind of work you've been doing. A project heavy on database changes might get a migration specialist. One that keeps hitting CI failures might get a test reviewer.
+- **"Suggest specialized agents for this project."** Your agent reviews its experience and proposes agents based on the kind of work you've been doing. A project heavy on database changes might get a migration specialist. One that keeps hitting CI failures might get a test reviewer.
 - **"What would make you more efficient here?"** — Might suggest workflow changes, new skills, or configuration tweaks.
 - **"Create a self-improvement proposal."** — Formalizes its suggestions into a proposal you can accept or reject.
 
@@ -74,7 +74,7 @@ Once the file exists, your agent can delegate to it by name. For more on [sub-ag
 
 ## Adding Skills
 
-Skills are multi-step workflows invoked with a slash command. Create a directory in `.claude/skills/` with a `SKILL.md` file — the directory name becomes the command. A skill you write yourself is tracked like any project file; one you ask your agent to create for you follows the project's hatch visibility choice instead, private to this install by default.
+Skills are multi-step workflows invoked with a slash command. Create a directory in `.claude/skills/` with a `SKILL.md` file; the directory name becomes the command. A skill you write yourself is tracked like any project file; one you ask your agent to create for you follows the project's hatch visibility choice instead, private to this install by default.
 
 `.claude/skills/deploy/SKILL.md` -> `/deploy`:
 
@@ -179,7 +179,7 @@ Sibling plugins never declare or set this choice, including during hatch. Expose
 
 ### Credential registry
 
-If your plugin holds a credential that expires (OAuth token, API key with a rotation window), declare it in `.claude-plugin/hermit-meta.json` so core's `hermit-doctor` and heartbeat surface its expiry alongside every other installed plugin's credentials — one nag surface instead of a bespoke re-auth check per hermit:
+If your plugin holds a credential that expires (OAuth token, API key with a rotation window), declare it in `.claude-plugin/hermit-meta.json` so core's `hermit-doctor` and heartbeat surface its expiry alongside every other installed plugin's credentials: one nag surface instead of a bespoke re-auth check per hermit:
 
 ```json
 {
@@ -195,7 +195,7 @@ If your plugin holds a credential that expires (OAuth token, API key with a rota
 ```
 
 - `name` (required) — short id shown in the doctor line.
-- `state_path` (optional) — where the credential lives, relative to the agent's state dir. Informational only; the doctor check does not read it.
+- `state_path` (optional): where the credential lives, relative to the agent's state dir. Informational only; the doctor check does not read it.
 - `expiry_probe` (required) — a shell command run via `bash -c` with a 5s timeout. It **must print exactly one line** to stdout:
   - `OK` — credential valid, no known expiry.
   - `EXPIRES:<iso8601>` — valid until the given timestamp.
@@ -257,7 +257,7 @@ Rules: one Debian-bookworm package name per bullet; names must match `^[a-z0-9][
 
 During `/docker-setup`, the wizard reads this section for every mirrored plugin, validates the names, and presents them to the operator in a unified confirmation prompt alongside the project-level signal scan. Approved packages are baked into `Dockerfile.hermit` at build time — no runtime venv or post-install scripts needed.
 
-**Scope:** declare only packages your plugin's own scripts need (plugin-owned). Do not declare the user's project's build deps (e.g. `libsqlite3-dev` for a native addon) — those are live-scanned from the project tree each time `/docker-setup` runs and would drift if declared statically in your plugin.
+**Scope:** declare only packages your plugin's own scripts need (plugin-owned). Do not declare the user's project's build deps (e.g. `libsqlite3-dev` for a native addon); those are live-scanned from the project tree each time `/docker-setup` runs and would drift if declared statically in your plugin.
 
 **Plugin dependencies:** declare apt dependencies rather than silently changing operator config during hatch. The setup wizard combines declarations with the operator's choices in `docker.packages`; the host renderer reads that list before each lifecycle build. Plugin-local caches and installs are not an image dependency declaration.
 
@@ -265,7 +265,7 @@ Operators can add and remove approved packages through `/hermit-settings docker`
 
 ### Docker network requirements
 
-If your plugin needs specific network access — outbound domains for an external API, a LAN IP for a local service — declare them so `/hermitd:docker-security` can surface them as pre-checked additions during the LAN containment + DNS policy prompt.
+If your plugin needs specific network access (outbound domains for an external API, a LAN IP for a local service), declare them so `/hermitd:docker-security` can surface them as pre-checked additions during the LAN containment + DNS policy prompt.
 
 In your `hatch` SKILL.md or in a `DOCKER.md` file at the plugin root, add a `## Docker network requirements` section. Two subsections, both optional:
 
@@ -313,7 +313,7 @@ Short version:
 
 Tag compiled artifacts `foundational` to pin them to every session start regardless of age. Cite the raw source in compiled frontmatter (`source: raw/<type>-<slug>-<date>.md`).
 
-Add a `knowledge-schema.md` to document what your plugin produces and when — this is the behavioral contract operators read. Your `hatch` skill should create `raw/`, `compiled/`, and `raw/.archive/` alongside the core scaffold.
+Add a `knowledge-schema.md` to document what your plugin produces and when: this is the behavioral contract operators read. Your `hatch` skill should create `raw/`, `compiled/`, and `raw/.archive/` alongside the core scaffold.
 
 ### Periodic skill invocation via reflect
 

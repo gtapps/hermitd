@@ -186,7 +186,7 @@ Call them as `.hermit/bin/hermitd-run <verb> ...`.
 Use Claude Code's own switches first. They work the same for hermitd as for any plugin.
 
 - **A whole plugin:** `claude plugin disable <plugin>`, or `/plugin disable <plugin>` in a session ([plugin CLI](https://code.claude.com/docs/en/plugins/cli-reference)). Do not disable hermitd itself; disable the domain plugins you don't use.
-- **One skill from a plugin:** a deny rule such as `Skill(hermitd:browser)` under `permissions.deny` ([permission rule syntax](https://code.claude.com/docs/en/permissions#permission-rule-syntax)). `skillOverrides` turns off your own project and user skills, not plugin skills ([skill visibility](https://code.claude.com/docs/en/skills#override-skill-visibility-from-settings)).
+- **One skill from a plugin:** deny rules such as `Skill(hermitd:browser)` and `Skill(hermitd:browser *)` under `permissions.deny`, so calls with arguments are blocked too ([permission rule syntax](https://code.claude.com/docs/en/permissions#permission-rule-syntax)). `skillOverrides` turns off your own project and user skills, not plugin skills ([skill visibility](https://code.claude.com/docs/en/skills#override-skill-visibility-from-settings)).
 - **A tool or an MCP server:** a deny rule such as `WebFetch` or `mcp__<server>__*`.
 
 Then hermitd's own settings, each through `/hermitd:hermit-settings`:
