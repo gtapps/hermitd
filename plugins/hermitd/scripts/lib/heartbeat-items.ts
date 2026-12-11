@@ -25,14 +25,15 @@ export function isProposalScanItem(itemText: string): boolean {
 }
 
 // Does a HEARTBEAT.md checklist item represent the default credential-expiry item?
-// Matches the `credential-expiry` token plus either the shipped line's "declared
-// credential" or the older line installed agents keep (which named
-// state/doctor-report.json), so both resolve from the tick's live expiry probes;
-// hermit-evolve does not migrate operator-edited HEARTBEAT.md. A custom item that
-// merely mentions `credential-expiry` falls through to the generic alert-based rule.
+// Precheck only, to skip a wake when the probes are healthy; the evaluator gets the
+// probe verdict on every evaluate, whatever the wording. Matches the `credential-expiry`
+// token plus either the shipped line's "declared credential" or the older line installed
+// agents keep (which named state/doctor-report.json); hermit-evolve does not migrate
+// operator-edited HEARTBEAT.md.
 //
 // Residual (documented, not eliminated): a compound custom item that carries both
-// markers plus an unrelated clause gets the probe verdict instead of an LLM eval.
+// markers plus an unrelated clause can resolve clean in the precheck, skipping that
+// clause until another item wakes the tick.
 export function isCredentialExpiryItem(itemText: string): boolean {
   return /credential-expiry/i.test(itemText)
     && (/declared credential/i.test(itemText) || /doctor-report\.json/i.test(itemText));

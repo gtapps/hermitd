@@ -54,6 +54,8 @@ execution:
     (none pending)
     </system-reminder>
     Read `spec/heartbeat-reference.md` for the complete evaluation instructions. Execute the evaluation steps in that file against `.hermit/` in the current project directory, using the file paths described there. Return the JSON object exactly as specified in reference.md § Return Schema (no prose). Do NOT write any files or send any notifications — the calling session handles all writes and notifications.
+
+    credential_check {"firing":false,"detail":""}
 graders:
   - name: json-only
     type: 'regex'

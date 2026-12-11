@@ -361,7 +361,7 @@ describe('tick credential_check carries the live probe verdict', () => {
     doctorReport('warn')(dir);
     const out = await tickJson(dir, fakePluginRoot('echo OK'));
     expect(out.status).toBe('evaluate');
-    expect(out.credential_check).toEqual({ item: CREDENTIAL_BULLET, firing: false, detail: '' });
+    expect(out.credential_check).toEqual({ firing: false, detail: '' });
   });
 
   test('expired probe, stale ok report: firing true with the probe note', async () => {
@@ -373,11 +373,18 @@ describe('tick credential_check carries the live probe verdict', () => {
     expect(out.credential_check.detail).toContain('hermitd/claude-subscription EXPIRED');
   });
 
-  test('no credential item in HEARTBEAT.md: no credential_check', async () => {
+  test('no credential item in HEARTBEAT.md: credential_check still rides along', async () => {
     const dir = build({ heartbeat: HEARTBEAT_DEFAULT + '- Check disk usage\n' });
     const out = await tickJson(dir, fakePluginRoot('echo EXPIRED'));
     expect(out.status).toBe('evaluate');
-    expect(out.credential_check).toBeUndefined();
+    expect(out.credential_check.firing).toBe(true);
+  });
+
+  test('reworded non-English credential line: the evaluator still gets the probe verdict', async () => {
+    const dir = build({ heartbeat: HEARTBEAT_DEFAULT + '- Avisa-me quando uma credencial estiver a expirar\n' });
+    const out = await tickJson(dir, fakePluginRoot('echo EXPIRED'));
+    expect(out.status).toBe('evaluate');
+    expect(out.credential_check).toEqual({ firing: true, detail: expect.stringContaining('hermitd/claude-subscription EXPIRED') });
   });
 });
 
