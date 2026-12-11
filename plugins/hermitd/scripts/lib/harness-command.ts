@@ -25,7 +25,7 @@ export const ARG_RE = /^[A-Za-z0-9._[\]-]{1,64}$/;
 
 /** Free-text args (`/compact` instructions, a configured skill's argument): one line, bounded. */
 export const FREE_TEXT_MAX = 512;
-export const freeText = (arg: unknown) => typeof arg === 'string' && arg.trim() !== '' && arg.length <= FREE_TEXT_MAX && !/\p{Cc}/u.test(arg);
+export const freeText = (arg: unknown) => typeof arg === 'string' && arg.trim() !== '' && arg.length <= FREE_TEXT_MAX && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(arg);
 
 /** Commands taking no argument; `/compact` also takes optional free text (see parseHarnessCommand). */
 export const BARE_COMMANDS = new Set(['/compact', '/clear', '/doctor', '/checkup']);

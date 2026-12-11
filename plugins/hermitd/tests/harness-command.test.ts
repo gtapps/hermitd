@@ -78,6 +78,7 @@ describe('parseHarnessCommand grammar', () => {
     expect(parseHarnessCommand(`/compact ${'x'.repeat(512)}`)).toEqual({ command: '/compact', arg: 'x'.repeat(512) });
     expect(parseHarnessCommand(`/compact ${'x'.repeat(513)}`)).toBeNull();
     expect(parseHarnessCommand('/compact keep\nthis')).toBeNull();
+    expect(parseHarnessCommand('/compact keep\u2028this')).toBeNull();
   });
 
   test('rejects an arg-command with no arg, and a bare-command with one', () => {
