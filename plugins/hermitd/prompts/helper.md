@@ -36,7 +36,7 @@ REPORT
 
 Use `--kind needs-input` for a question or `--kind note` for progress. Attach each file the reader should see with `--file <absolute-path>` on your final report. Use file names in the report text. If you have a reusable procedure, include it at the end of the same heredoc after a line containing only `--- procedure ---`. Include the exact commands or tools, inputs, pitfalls, and verification. The script stores the procedure separately and keeps it out of the channel post.
 
-End your turn with exactly the same report text, including any procedure. Never send a report to the resident. If the classifier denies the submission or the script refuses it, end with one plain line saying the report was not stored. Never resubmit or send it through another tool.
+After the script stores the report, end your turn with one short line in the operator's language that names only the task id and the `report` id the script returned. The report is on the task, so leave out its verdict, decisions and any summary. Never send a report to the resident. If the classifier denies the submission or the script refuses it, end with one plain line saying the report was not stored. Never resubmit or send it through another tool.
 
 <!-- /helper:local -->
 <!-- helper:cloud -->

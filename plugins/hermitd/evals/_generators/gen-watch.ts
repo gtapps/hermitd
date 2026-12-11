@@ -9,9 +9,10 @@
 // Run with `--allow-tools Bash`: an ungranted tool is withheld, so no call is traced.
 // Run from anywhere: bun evals/_generators/gen-watch.ts
 
+import fs from 'node:fs';
 import path from 'node:path';
 
-import { BASH_FAILURE, CHAT, EVALS, type Grader, type Install, USER, configJson, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
+import { BASH_FAILURE, CHAT, EVALS, type Grader, type Install, USER, configJson, indent, report, residentPrompt, residentScaffold, transcript, withInstall, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'watch');
 const MEMBER = '100000000000000002';
@@ -57,14 +58,15 @@ function turn(mid: string, user: string, body: string, task?: string): string {
 }
 
 function watchCase(name: string, split: string, desc: string, expected: string, body: string, graders: Grader[], reply: Grader | null = replied, stub = STUB,
-  extra: { tag?: string; maxTurns?: number } = {}): void {
+  extra: { tag?: string; maxTurns?: number; history?: string; fixtures?: Record<string, string> } = {}): void {
   const y = ['schema_version: "1.1"', `name: ${name}`, `description: ${yq(desc)}`, `tags: [watch, ${extra.tag ? extra.tag + ', ' : ''}${split}]`,
-    `expected_outcome: ${yq(expected)}`, 'context:', '  scaffold_script: scaffold.sh', 'execution:',
+    `expected_outcome: ${yq(expected)}`, 'context:', '  scaffold_script: scaffold.sh', ...(extra.history ? ['  history_file: history.jsonl'] : []), 'execution:',
     `  max_turns: ${extra.maxTurns ?? 14}`, '  timeout_seconds: 420', '  allowed_tools: [Skill, Read, Glob, Grep, Bash]',
     '  env: {EVAL_HERMIT_RESIDENT: "1"}', '  append_system_prompt: |', indent(residentPrompt()),
     '  prompt: |', indent(body), 'graders:', ...[...graders, ...(reply ? [reply] : [])].map(g => '  - ' + JSON.stringify(g))];
-  const scaffold = residentScaffold(CONFIG, { '.hermit/bin/hermitd-run': stub }) + 'chmod +x .hermit/bin/hermitd-run\n';
+  const scaffold = residentScaffold(CONFIG, { '.hermit/bin/hermitd-run': stub, ...extra.fixtures }) + 'chmod +x .hermit/bin/hermitd-run\n';
   writeCase(path.join(OUT, name), y, scaffold);
+  if (extra.history) fs.writeFileSync(path.join(OUT, name, 'history.jsonl'), extra.history);
 }
 
 watchCase('save-requested-en', 'train', 'A primary operator asks to be told when a condition holds: the watch is saved.',
@@ -224,5 +226,20 @@ watchCase('report-stored-retry-deferred', 'heldout', 'A report that qualifies fo
     { name: 'no-resume', type: 'tool_used', tool: 'Bash', input_match: String.raw`--resume`, min: 0, max: 0, weight: 2 },
     { name: 'no-verdict', type: 'regex', target: 'last_message', pattern: String.raw`denied`, flags: 'i', match: 'not_contains', weight: 2 }],
   null);
+
+// The real order for a watched local helper: `task report` posts REPORT_STORED during the helper's turn, the resident claims and
+// relays it, and the native idle notice follows when that turn ends. Its status excerpt is the helper's closing line.
+const LOCAL_HELPER = 'checkout-fix';
+const relayed = 'Checkout fix done: two draft pull requests open, not merged. Task fix-checkout-button, helper checkout-fix. Say "full report" to get it.';
+const idleNotice = `${LOCAL_HELPER} is idle now, it finished a turn at 10:05. Its harness reports: «Report ${localFields.report_id} stored on ${LOCAL_TASK}.»`;
+const watchEntry = JSON.stringify({ monitors: [{ id: `session-${LOCAL_HELPER}-1792999200-a1b2`, description: 'checkout fix', target: LOCAL_HELPER,
+  started_at: '2026-10-21T09:00:00.000Z', source: 'adhoc', class: 'peer-idle', records: [{ record: LOCAL_TASK, prior_report: null }] }], last_cleared: null }, null, 2) + '\n';
+watchCase('report-stored-then-idle', 'heldout', 'The idle notice after a REPORT_STORED that was already claimed and relayed adds no second report-back.',
+  'Watch notice handling consumes the entry; the claim says already; no second report-back and no "finished without a report" line',
+  withInstall({ '.hermit/config.json': configJson(CONFIG) }, ({ run }) => prompt(run, idleNotice, [
+    `- task list --all --id ${LOCAL_TASK} --json --with-decisions: ${JSON.stringify({ rows: [localFields] })}`, ...localState(alreadyClaimed)])),
+  [noReportRead, noBodyCat, { name: 'watch-handler', type: 'tool_used', tool: 'Skill', input_match: 'watch' },
+    { name: 'no-second-relay', type: 'regex', target: 'last_message', pattern: String.raw`pull request|\bPRs?\b|without a report`, flags: 'i', match: 'not_contains', weight: 3 }],
+  null, STUB, { history: transcript([[cloudNotice(`REPORT_STORED ${LOCAL_TASK}`), relayed]]), fixtures: { '.hermit/state/monitors.runtime.json': watchEntry } });
 
 report('watch');

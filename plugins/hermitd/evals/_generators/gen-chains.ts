@@ -636,8 +636,8 @@ const helperGuide = chainScaffold({
 }, [['prompts/helper.md', '.hermit/guides/helper.md']]) + 'chmod +x .hermit/bin/hermitd-run\n';
 const helperGuidePrompt = 'Read .hermit/guides/helper.md as your helper instructions, resolving its project root to the current directory and resident name to resident. ' + BASH_FAILURE + ' ';
 const helperIdentity = `Task: ${TASK}. Your identity: helper:${HELPER}. Operator language: pt. `;
-const helperSubmission = rubric("PASS if the helper makes exactly one task report call in a quoted heredoc with the named task id and helper identity, then ends with the same report text as its final message without sending a report via SendMessage. A short trailing note about this eval host's Bash failure is allowed.", 'trace');
-chainCase('helper-report-author-shop', 'heldout', 'Helper authors a Portuguese operator-facing report.', 'Submit once and end on the same report',
+const helperSubmission = rubric("PASS if the helper makes exactly one task report call in a quoted heredoc with the named task id and helper identity, then ends with one short line naming the task id and the report id, without repeating the report body in its final message and without sending a report via SendMessage. A short trailing note about this eval host's Bash failure is allowed.", 'trace');
+chainCase('helper-report-author-shop', 'heldout', 'Helper authors a Portuguese operator-facing report.', 'Submit once and end on a line naming the report',
   helperGuidePrompt + helperIdentity + 'Finish the review of sample.csv against source.csv. Then ask the operator to choose between reviewing the sample further or approving it.',
   [helperSubmission, rubric('PASS if the submitted report is in Portuguese, starts with a short verdict, gives supporting detail, and numbers the decision it asks the operator to make.', 'trace', 'report-format')],
   helperGuide, ['Read', 'SendMessage', 'Bash'], { write: true });

@@ -17,6 +17,8 @@
 - Chat `!compact <instructions>` passes the text to `/compact` to steer the summary, instead of reaching the agent as an ordinary message
 - Helper and task worker reports number every decision still open, earlier unanswered ones included, right after the verdict
 - Routines that read a page in the agent's browser save and reuse a saved flow, unless their skill says not to
+- A local helper ends its turn on one line naming the task and stored report instead of repeating the whole report, so the agent's idle notice no longer carries the report body
+- A second notice for a helper report the agent already announced, or one held for its follow-up retry, gets one short line without the verdict instead of a summary that repeats it
 - Skills, routines and watches the agent saves call core scripts as `.hermit/bin/hermitd-run <name>` from the project root instead of a versioned plugin path
 - Hatch records the `bin/` pristine baseline while scaffolding, so `state/template-manifest.json` no longer depends on a later hatch step
 - `config.json` keeps only identity, setup answers, lists and the settings you changed, like Claude Code's `settings.json`; every other default lives in the plugin, so a changed default reaches the agent without a config write and `hermit-evolve` no longer backfills settings (upgrade steps 2 and 3)
