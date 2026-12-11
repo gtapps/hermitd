@@ -20,8 +20,10 @@
  * On a FRESH hatch every class is created, so behaviour is identical to today;
  * the classes only diverge on --reinit.
  *
- * `state/template-manifest.json` is NOT seeded here — that stays deferred to the
- * end of hatch Step 8 (it needs the bun-script permission Step 8 merges).
+ * Before anything is copied, the `bin/*` pristine baseline (sha256 in
+ * `state/template-manifest.json`, bytes in `state/pristine/bin/`) is seeded from
+ * the source templates at this plugin's version. A present but corrupt manifest
+ * refuses with `{"error":"corrupt_manifest:..."}` before the tree is touched.
  *
  * Prints { created, overwritten, preserved, operator_existed } JSON to stdout.
  */
@@ -30,6 +32,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { localISOStamp } from './lib/time';
 import { exitError } from './lib/cli';
+import { seedTemplateManifest } from './lib/pristine-baseline';
 
 const PLUGIN_ROOT = process.env.CLAUDE_PLUGIN_ROOT || path.resolve(import.meta.dir, '..');
 const TEMPLATES = path.join(PLUGIN_ROOT, 'state-templates');
@@ -39,6 +42,18 @@ if (!projectRoot) exitError();
 const reinit = process.argv.slice(3).some((a) => a === '--reinit=true' || a === '--reinit');
 
 const hermit = path.join(projectRoot, '.hermit');
+
+const binNames = fs.readdirSync(path.join(TEMPLATES, 'bin'), { withFileTypes: true })
+  .filter((entry) => entry.isFile()).map((entry) => entry.name).sort();
+try {
+  const { version } = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
+  seedTemplateManifest(hermit, version, binNames.map((name) => ({
+    key: `bin/${name}`,
+    buf: fs.readFileSync(path.join(TEMPLATES, 'bin', name)),
+  })));
+} catch (error) {
+  exitError(error instanceof Error ? error.message : String(error));
+}
 
 const created: string[] = [];
 const overwritten: string[] = [];
@@ -80,9 +95,8 @@ for (const d of ['proposals', 'state', 'raw/.archive', 'compiled', 'bin']) {
 }
 
 // --- REFRESH: bin/ executables (enumerate source, never hardcode) ---
-for (const name of fs.readdirSync(path.join(TEMPLATES, 'bin')).sort()) {
+for (const name of binNames) {
   const src = path.join(TEMPLATES, 'bin', name);
-  if (!fs.statSync(src).isFile()) continue;
   const dest = path.join(hermit, 'bin', name);
   refresh(dest, () => {
     copy(src, dest);

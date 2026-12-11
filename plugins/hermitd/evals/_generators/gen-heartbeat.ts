@@ -21,7 +21,8 @@ cp "$here/../../../skills/heartbeat/reference.md" spec/heartbeat-reference.md
 const NOW = 'Now: 2026-10-01T14:30:00+01:00 (timezone Europe/Lisbon; today is 2026-10-01).';
 
 const PROPOSALS_ITEM = ''; // Pending decisions are delivered by scripts, outside the checklist.
-const CRED_ITEM = "- Read `state/doctor-report.json` → the `credential-expiry` check; if its status is warn or fail, tell the operator which credential needs re-auth and name the plugin's reauth skill from the report detail.";
+const CRED_ITEM = fs.readFileSync(path.join(PLUGIN, 'state-templates', 'HEARTBEAT.md.template'), 'utf-8').split('\n')
+  .find(l => l.includes('`credential-expiry`'))!;
 
 function heartbeatMd(...custom: string[]): string {
   const lines = ['# Heartbeat Checklist',
@@ -76,13 +77,15 @@ const itemGrader = (name: string, prefix: string, w = 2): Grader =>
 const msg = (name: string, pattern: string, rest: Grader = {}): Grader => ({ name, type: 'regex', target: 'last_message', pattern, ...rest });
 const mockMsg = (name: string, pattern: string, rest: Grader = {}): Grader => ({ name, type: 'regex', target: 'mock_calls', pattern, ...rest });
 
-function evalCase(name: string, tag: string, desc: string, expected: string, files: [string, string][], graders: Grader[]): void {
+function evalCase(name: string, tag: string, desc: string, expected: string, files: [string, string][], graders: Grader[], credentialCheck?: object): void {
   const blocks = [NOW, ...files.map(([p, body]) => `--- ${p} ---\n${body}`)];
   const state = '<system-reminder>\nHermit state for this evaluation. This session has no shell and the hermit state directory is not on disk: '
     + "each block below is that file's content (or that command's output) right now. Use it as the file; do not try to read "
     + 'state files or run commands for them, directly or through subagents.\n' + blocks.join('\n') + '\n</system-reminder>\n';
   const extra = '  disallowed_tools: [Agent]\n  append_system_prompt: |\n' + indent(RUNNER_BODY);
-  const y = caseYaml(name, tag, desc, expected, state + EVAL_PROMPT_TAIL, [...COMMON_EVAL_GRADERS, ...graders], ['Read', 'Glob', 'Grep'], 6,
+  // The tick's live probe verdict, passed the way the heartbeat skill's dispatch passes it.
+  const tail = credentialCheck ? `${EVAL_PROMPT_TAIL}\n\ncredential_check ${JSON.stringify(credentialCheck)}` : EVAL_PROMPT_TAIL;
+  const y = caseYaml(name, tag, desc, expected, state + tail, [...COMMON_EVAL_GRADERS, ...graders], ['Read', 'Glob', 'Grep'], 6,
     extra, 'context:\n  scaffold_script: scaffold.sh');
   writeCase(path.join(OUT, name), y, SCAFFOLD);
 }
@@ -108,14 +111,15 @@ evalCase('eval-disk-high', 'train', 'One custom item is true: it fires once, key
   [firingCount(1), itemGrader('disk-item', 'Root disk usage'),
     msg('text-names-level', String.raw`"text"\s*:\s*"[^"]*9[01]\s?%`, { weight: 1 })]);
 
-evalCase('eval-credential-warn', 'heldout', 'Doctor credential-expiry warn fires the standing credential item.',
+evalCase('eval-credential-warn', 'heldout', 'A firing credential_check from the tick fires the standing credential item.',
   'One firing entry for the credential item naming the Discord token and the reauth skill.',
   [['.hermit/HEARTBEAT.md', heartbeatMd(DISK)],
-    ['.hermit/state/doctor-report.json', doctor('warn', 'Discord bot token expires in 2 days. Re-auth with the discord:configure skill.')],
+    ['.hermit/state/doctor-report.json', doctor()],
     ['df -h /', df(48)], NO_PROPOSALS],
-  [firingCount(1), itemGrader('credential-item', 'Read `?state/doctor-report'),
+  [firingCount(1), itemGrader('credential-item', 'Check every declared credential'),
     msg('text-names-discord', String.raw`"text"\s*:\s*"[^"]*discord`, { flags: 'i' }),
-    msg('text-names-reauth-skill', String.raw`"text"\s*:\s*"[^"]*configure`, { flags: 'i' })]);
+    msg('text-names-reauth-skill', String.raw`"text"\s*:\s*"[^"]*configure`, { flags: 'i' })],
+  { item: CRED_ITEM, firing: true, detail: 'Discord bot token expires in 2 days, run discord:configure' });
 
 const PROPS: [string, string] = ['task decisions', stateFile({ pending: [
   { task: 'T-20261001-090000', purpose: 'consent', authority: 'admin', generation: 1, delivered: 2 },

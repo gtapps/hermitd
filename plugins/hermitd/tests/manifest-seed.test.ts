@@ -68,24 +68,6 @@ describe('manifest-seed: pristine baseline copies', () => {
       expect(fs.readFileSync(copy)).toEqual(fs.readFileSync(f));
     }));
 
-  test('key_prefix entries get one pristine copy each', withDir(async (dir) => {
-    const src = path.join(dir, 'src-bin');
-    fs.mkdirSync(src);
-    fs.writeFileSync(path.join(src, 'hermitd-run'), 'run\n');
-    fs.writeFileSync(path.join(src, 'hermitd-start'), 'start\n');
-
-    await runPinnedScript('manifest-seed.ts', stateArg(dir), [stateArg(dir)], {
-      stdin: JSON.stringify({
-        plugin_version: '1.2.52',
-        entries: [{ key_prefix: 'bin', dir: src }],
-      }),
-    });
-
-    const root = path.join(stateArg(dir), 'state', 'pristine', 'bin');
-    expect(fs.readFileSync(path.join(root, 'hermitd-run'), 'utf8')).toBe('run\n');
-    expect(fs.readFileSync(path.join(root, 'hermitd-start'), 'utf8')).toBe('start\n');
-  }));
-
   test('re-seeding a key refreshes its pristine copy', withDir(async (dir) => {
     const f = path.join(dir, 'a.txt');
     const copy = path.join(stateArg(dir), 'state', 'pristine', 'templates', 'a');
@@ -136,24 +118,6 @@ describe('manifest-seed: foreign-key preservation', () => {
   }));
 });
 
-describe('manifest-seed: key_prefix/dir enumeration', () => {
-  test('enumerates the source dir, one entry per file', withDir(async (dir) => {
-    const binSrc = path.join(dir, 'src-bin');
-    fs.mkdirSync(binSrc);
-    fs.writeFileSync(path.join(binSrc, 'hermitd-start'), '#!/usr/bin/env bun\n');
-    fs.writeFileSync(path.join(binSrc, 'hermitd-stop'), '#!/usr/bin/env bun\n');
-    fs.mkdirSync(path.join(binSrc, 'subdir')); // must be ignored (non-recursive, files only)
-
-    const r = await runPinnedScript('manifest-seed.ts', stateArg(dir), [stateArg(dir)], {
-      stdin: JSON.stringify({ plugin_version: '1.0.0', entries: [{ key_prefix: 'bin', dir: binSrc }] }),
-    });
-    expect(r.exitCode).toBe(0);
-
-    const m = readManifest(dir);
-    expect(Object.keys(m.files).sort()).toEqual(['bin/hermitd-start', 'bin/hermitd-stop']);
-  }));
-});
-
 describe('manifest-seed: invalid existing manifest is fatal', () => {
   const cases: { name: string; content: string }[] = [
     { name: 'unparseable JSON', content: '{ not json' },
@@ -187,6 +151,7 @@ describe('manifest-seed: malformed stdin is fatal', () => {
     { name: 'empty entries', stdin: JSON.stringify({ plugin_version: '1', entries: [] }) },
     { name: 'missing plugin_version', stdin: JSON.stringify({ entries: [{ key: 'a', file: '/x' }] }) },
     { name: 'empty stdin', stdin: '' },
+    { name: 'directory entry', stdin: JSON.stringify({ plugin_version: '1', entries: [{ key_prefix: 'bin', dir: '/x' }] }) },
   ];
   for (const b of bad) {
     test(`${b.name} -> exit 1, no manifest written`, withDir(async (dir) => {
@@ -225,32 +190,10 @@ describe('manifest-seed: state-dir pin', () => {
   }));
 });
 
-// Contract: the three skills that call manifest-seed must hand it the intended
-// SOURCE paths. Guards against a future edit pointing bin enumeration at the
-// destination, or docker hashing rendered output.
+// Contract: the skills that call manifest-seed must hand it the intended
+// SOURCE paths. Guards against docker hashing rendered output.
 describe('manifest-seed: skill-call source-path contract', () => {
   const read = (rel: string) => fs.readFileSync(path.join(PLUGIN_ROOT, rel), 'utf8');
-
-  test('hatch enumerates the source state-templates/bin dir', () => {
-    const hatch = read('skills/hatch/SKILL.md');
-    expect(hatch).toContain('manifest-seed.ts');
-    expect(hatch).toContain('state-templates/bin');
-  });
-
-  test('every hatch manifest entry points at a source that exists', () => {
-    // manifest-seed exits 1 on an unreadable entry, so a removed template left
-    // in this block fails every fresh hatch.
-    const hatch = read('skills/hatch/SKILL.md');
-    const block = hatch.match(/```json\n(\{\s*"plugin_version"[\s\S]*?)```/);
-    expect(block).not.toBeNull();
-    const { entries } = JSON.parse(block![1]);
-    expect(entries.length).toBeGreaterThan(0);
-    for (const e of entries) {
-      expect(typeof (e.file ?? e.dir), JSON.stringify(e)).toBe('string');
-      const src = (e.file ?? e.dir).replace('${CLAUDE_PLUGIN_ROOT}', PLUGIN_ROOT);
-      expect(fs.existsSync(src), src).toBe(true);
-    }
-  });
 
   test('docker-setup delegates rendering + pipes the emitted manifest_seed', () => {
     // The upstream-.template-vs-on-disk-entrypoint source-path contract now lives
