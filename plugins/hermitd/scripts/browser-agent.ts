@@ -381,6 +381,9 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   // Anonymous sessions keep upstream's idle backstop unless browser.options sets idleTimeout:
   // one nobody closed frees its cap slot.
   delete env.DISPLAY;
+  // Chrome picks Wayland from either variable, so only the managed X display is offered.
+  delete env.WAYLAND_DISPLAY;
+  delete env.XDG_SESSION_TYPE;
   const index = argv.indexOf('--session');
   const equals = argv.find(arg => arg.startsWith('--session='));
   const session = index >= 0 ? argv[index + 1] : equals?.slice('--session='.length);

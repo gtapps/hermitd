@@ -20,6 +20,7 @@
 
 - When a routine, watch or task can't post to its own chat, the operator's notice is now in the agent's language, goes to the home chat even on a non-technical install, and is sent once a day per chat instead of on every failed message
 - On a Docker fleet mesh, the agent no longer counts another agent's Chrome as its own signed-in browser
+- The managed browser now opens on the agent's display on hosts started from a Wayland desktop login
 
 ### Upgrade Instructions
 
@@ -27,6 +28,8 @@
    run: settings-edit .hermit/config.json migrate dream-budget-default
    verify: settings-edit .hermit/config.json migrate dream-budget-default
 2. **Tmux and interactive agents only:** when `browser.enabled` is not false, run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-install.ts >/dev/null 2>&1 &` once in the background so the browser moves to Chrome for Testing 159.0.8154.59. Do not wait for the download. Docker agents skip this step; their image rebuild brings the new browser.
+
+**Operator action required:** on a host started from a Wayland desktop login, restart the agent once (`hermitd restart`) so a browser that opened off the agent's display is replaced.
 
 ## [1.4.56] - 2026-12-10
 
