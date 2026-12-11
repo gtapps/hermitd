@@ -158,7 +158,43 @@ async function templatesMode() {
         .map((e) => e.name)
     : [];
 
-  print({ templates: names });
+  const forms = await Promise.all(
+    names
+      .filter((n: string) => /\.ya?ml$/.test(n))
+      .map(async (n: string) => {
+        try {
+          const file = await ghRequest("GET", `/repos/${owner}/${repo}/contents/.github/ISSUE_TEMPLATE/${encodeURIComponent(n)}`, `Bearer ${token}`);
+          return summarizeForm(Buffer.from(file.content || "", "base64").toString("utf8"));
+        } catch {
+          return null;
+        }
+      })
+  );
+
+  print({ templates: names, forms: forms.filter(Boolean) });
+}
+
+// What the skill needs to fill an issue form by hand: its labels, and each
+// input's heading (GitHub renders answers as `### <label>`) with any options.
+// Not a form engine: anything that does not parse is left out.
+function summarizeForm(yaml: string): Json {
+  let form: Json;
+  try { form = Bun.YAML.parse(yaml); } catch { return null; }
+  if (!form || !Array.isArray(form.body)) return null;
+  const labels = Array.isArray(form.labels)
+    ? form.labels
+    : typeof form.labels === "string" ? form.labels.split(",").map((l: string) => l.trim()).filter(Boolean) : [];
+  const fields = form.body
+    .filter((f: Json) => f?.type !== "markdown" && f?.attributes?.label)
+    .map((f: Json) => ({
+      label: f.attributes.label,
+      type: f.type,
+      required: Boolean(f.validations?.required),
+      ...(Array.isArray(f.attributes.options)
+        ? { options: f.attributes.options.map((o: Json) => String(o?.label ?? o)) }
+        : {}),
+    }));
+  return { name: form.name, description: form.description, labels, fields };
 }
 
 async function commentMode() {
@@ -327,7 +363,7 @@ async function main() {
   print({ url: requireUrl(issue) });
 }
 
-export { buildLabels, requireUrl, deriveType, resolveScope, deriveLabels, buildTitleLine };
+export { buildLabels, summarizeForm, requireUrl, deriveType, resolveScope, deriveLabels, buildTitleLine };
 
 if (import.meta.main) {
   main().catch((err: any) => {

@@ -79,7 +79,7 @@ The operator can un-redact specific items during the preview step if a particula
 
 ### Operator preview
 
-The cleaned title and body are shown to the operator before filing as a single message (body fully inlined, confirmation prompt last). The operator can confirm, edit (iterative — re-previews until satisfied), or cancel. If the target repo defines issue templates under `.github/ISSUE_TEMPLATE/`, the preview adds an informational note naming them — the body doesn't conform to them automatically; use `edit` if that matters for the target repo.
+The cleaned title and body are shown to the operator before filing as a single message (body fully inlined, confirmation prompt last). The operator can confirm, edit (iterative: re-previews until satisfied), or cancel. If the target repo defines issue forms (`.github/ISSUE_TEMPLATE/*.yml`), the agent picks the one that fits (bug report, feature request), writes the body under the form's field headings (`### <label>`) and applies the form's labels, so the issue reads like one filed through the form. For each dropdown, such as a priority field, the preview shows the option the agent proposes and the operator can change it. A repo with only Markdown templates gets an informational note naming them instead.
 
 ## Errors
 

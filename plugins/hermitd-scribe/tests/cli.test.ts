@@ -7,6 +7,7 @@ import { generateKeyPairSync } from "node:crypto";
 import path from "node:path";
 import {
   buildLabels,
+  summarizeForm,
   requireUrl,
   deriveType,
   resolveScope,
@@ -203,6 +204,49 @@ if (process.env.HERMIT_GH_CHECK_LIVE) {
 
 test("whitespace-only title file is rejected after trim", () => {
   assertFails(fullEnv, ["--publish", wsTitleFile, bodyFile], /^empty_title:/);
+});
+
+// --- summarizeForm unit tests ---
+
+test("summarizeForm keeps labels, field headings and dropdown options", () => {
+  const yaml = [
+    "name: Bug",
+    "description: Report a bug",
+    "labels: bug, triage",
+    "body:",
+    "  - type: markdown",
+    "    attributes:",
+    "      value: Thanks!",
+    "  - type: textarea",
+    "    attributes:",
+    "      label: What Happened?",
+    "    validations:",
+    "      required: true",
+    "  - type: dropdown",
+    "    attributes:",
+    "      label: Priority",
+    "      options: [high, medium, low]",
+    "  - type: checkboxes",
+    "    attributes:",
+    "      label: Terms",
+    "      options:",
+    "        - label: I agree",
+  ].join("\n");
+  assertDeepEqual(summarizeForm(yaml), {
+    name: "Bug",
+    description: "Report a bug",
+    labels: ["bug", "triage"],
+    fields: [
+      { label: "What Happened?", type: "textarea", required: true },
+      { label: "Priority", type: "dropdown", required: false, options: ["high", "medium", "low"] },
+      { label: "Terms", type: "checkboxes", required: false, options: ["I agree"] },
+    ],
+  }, "form");
+});
+
+test("summarizeForm drops a form that does not parse", () => {
+  assertEqual(summarizeForm("body: [unclosed"), null, "form");
+  assertEqual(summarizeForm("name: no body"), null, "form");
 });
 
 // --- requireUrl unit tests ---
