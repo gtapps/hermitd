@@ -96,12 +96,20 @@ describe('getPath / setPath / togglePath', () => {
     expect(obj.agent_name).toBe('Atlas');
   });
 
-  test('togglePath: absent → true, then flips', () => {
+  test('togglePath: absent with no default → true, then flips', () => {
     const obj: any = {};
-    togglePath(obj, 'remote');
-    expect(obj.remote).toBe(true);
-    togglePath(obj, 'remote');
-    expect(obj.remote).toBe(false);
+    togglePath(obj, 'custom_flag');
+    expect(obj.custom_flag).toBe(true);
+    togglePath(obj, 'custom_flag');
+    expect(obj.custom_flag).toBe(false);
+  });
+
+  test('togglePath: absent tunable flips its default', () => {
+    const obj: any = {};
+    togglePath(obj, 'ask_gate');
+    expect(obj.ask_gate).toBe(false);
+    togglePath(obj, 'always_on');
+    expect(obj.always_on).toBe(true);
   });
 
   test('togglePath throws on non-boolean current value', () => {
@@ -281,13 +289,13 @@ describe('settings-edit.ts CLI', () => {
     expect(out.agent_name).toBe('Atlas');
   });
 
-  test('toggle flips a boolean and defaults absent → true', async () => {
+  test('toggle flips a boolean, and an absent tunable flips its default', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, { remote: true });
     await runScript('settings-edit.ts', { args: [file, 'toggle', 'remote'] });
     expect(readConfig(file).remote).toBe(false);
     await runScript('settings-edit.ts', { args: [file, 'toggle', 'push_notifications'] });
-    expect(readConfig(file).push_notifications).toBe(true);
+    expect(readConfig(file).push_notifications).toBe(false);
   });
 
   test('toggle refuses a non-boolean value, leaves file unchanged', async () => {
@@ -1118,6 +1126,22 @@ describe('migrate dream-budget-default', () => {
     const custom = seedConfig(freshDir(), validConfig({ knowledge: { dream_max_budget_usd: 7 } }));
     expect((await migrate(custom)).exitCode).toBe(0);
     expect(readConfig(custom).knowledge.dream_max_budget_usd).toBe(7);
+  });
+});
+
+describe('migrate flow-capture', () => {
+  const migrate = (file: string) => runScript('settings-edit.ts', { args: [file, 'migrate', 'flow-capture'] });
+
+  test('adds a missing capture once and keeps one the operator set', async () => {
+    const file = seedConfig(freshDir(), validConfig({ browser: { enabled: true, options: { idleTimeout: 60 } } }));
+    expect((await migrate(file)).exitCode).toBe(0);
+    expect(readConfig(file).browser.options).toEqual({ idleTimeout: 60, capture: ['flow'] });
+    const bytes = fs.readFileSync(file, 'utf8');
+    expect((await migrate(file)).exitCode).toBe(0);
+    expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
+    const off = seedConfig(freshDir(), validConfig({ browser: { enabled: true, options: { capture: [] } } }));
+    expect((await migrate(off)).exitCode).toBe(0);
+    expect(readConfig(off).browser.options).toEqual({ capture: [] });
   });
 });
 

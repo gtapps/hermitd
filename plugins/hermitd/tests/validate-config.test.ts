@@ -21,6 +21,13 @@ test('knowledge.dream_max_budget_usd takes a positive number', () => {
   for (const value of [0, -1, '20', null]) expect(errors(value)).toHaveLength(1);
 });
 
+test('sparse telemetry and backup blocks validate against their defaults', () => {
+  const telemetry = (destination: object) => validate({ telemetry_export: { enabled: true, destination } }).errors.filter(e => e.includes('must be https://'));
+  expect(telemetry({ url: 'http://example.com/hook' })).toHaveLength(1);
+  expect(telemetry({ url: 'http://example.com/hook', bearer_env: null })).toEqual([]);
+  expect(validate({ backup: { enabled: true } }).errors.filter(e => e.startsWith('backup'))).toEqual([]);
+});
+
 test('remote environment names and IDs validate', () => {
   const errors = (environments: unknown) =>
     validate({ remote_environments: environments }).errors.filter(error => error.startsWith('remote_environments'));

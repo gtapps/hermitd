@@ -30,7 +30,7 @@ import { auditConfigChange, readHistory } from './lib/config-audit';
 import { sha256 } from './lib/hash';
 import { persistConfig } from './lib/config-write';
 import { validate, ROUTINE_ID_RE } from './validate-config';
-import { specAt, settleConfig, isWrittenPath, dropDefaults } from './lib/config-read';
+import { specAt, settleConfig, isWrittenPath, dropDefaults, isPlainObject } from './lib/config-read';
 import { flagValue, flagEq, emit, emitJson, exitError, failJson, readJson, isHelp, printUsage } from './lib/cli';
 import { safeForLLM } from './lib/sanitize';
 import { resolveGate, projectRootOf } from './lib/routines/gate';
@@ -194,6 +194,16 @@ const migrations: Record<string, Migration> = {
     config.knowledge.dream_max_budget_usd = 10;
     return { changed: 'knowledge.dream_max_budget_usd', note: 'Nightly memory upkeep may now use about twice as much each night. To change that, ask the agent to set its nightly dream budget (`knowledge.dream_max_budget_usd`).' };
   }),
+  // Agents that skipped the release adding flow capture never got the template's
+  // browser.options; add it missing-only, so a `capture` the operator set stays.
+  'flow-capture': noArgs(config => {
+    config.browser ??= {};
+    if (!isPlainObject(config.browser)) return;
+    const options = config.browser.options ?? {};
+    if (!isPlainObject(options) || Object.hasOwn(options, 'capture')) return;
+    config.browser.options = { ...options, capture: ['flow'] };
+    return { changed: 'browser.options.capture', note: 'Routines that read the same page now save and reuse a browser flow. To turn that off, set `"capture": []` in `browser.options`.' };
+  }),
   // The file keeps only what the operator changed: strip tunables still at their default.
   'drop-defaults': noArgs(config => {
     const removed = dropDefaults(config);
@@ -334,7 +344,8 @@ export function unsetPath(obj: Json, dotted: string): boolean {
 }
 
 export function togglePath(obj: Json, dotted: string): Json {
-  const current = getPath(obj, dotted);
+  // An absent tunable reads as its default, so flip that rather than assume false.
+  const current = getPath(obj, dotted) ?? getPath(settleConfig(obj), dotted);
   if (current !== undefined && typeof current !== 'boolean') {
     throw new Error(`not_boolean:${dotted}`);
   }
@@ -632,7 +643,7 @@ const USAGE: Record<string, string> = {
   set: "settings-edit <config-file> set <dotted.path> '<value>' | --value-stdin   set a leaf, creating parents",
   append: "settings-edit <config-file> append <dotted.path> '<value>' | --value-stdin   append to an array, creating it",
   unset: 'settings-edit <config-file> unset <dotted.path>   delete a leaf, parents stay',
-  toggle: 'settings-edit <config-file> toggle <dotted.path>   flip a boolean, absent becomes true',
+  toggle: 'settings-edit <config-file> toggle <dotted.path>   flip a boolean, absent flips its default (true when it has none)',
   'channel-register': "settings-edit <config-file> channel-register <key> '<json>'   merge channel fields and optional Docker boot entry",
   show: 'settings-edit <config-file> show   settings summary from live values',
   describe: 'settings-edit <config-file> describe <arg>   one registry-backed setting and its stored value',

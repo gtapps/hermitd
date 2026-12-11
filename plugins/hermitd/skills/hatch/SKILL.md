@@ -591,7 +591,7 @@ questions: [
 
 Record `deployment` (one of `docker` / `tmux` / `interactive`), `channel` (one of `none` / `discord` / `telegram`). Map **"Claude app (for now)" to `none`** for Step 5's `channels` overlay.
 
-`push_notifications` is left at its default (`true`) — no follow-up question. Push is dormant whenever a channel is reachable (the runtime guard in prompts/resident.md sends channel-first) and fires only as fallback when a channel is unreachable or absent.
+`push_notifications` is left at its default (`true`), with no follow-up question. Push is dormant whenever a channel is reachable (the runtime guard in prompts/resident.md sends channel-first) and fires only as fallback when a channel is unreachable or absent.
 
 **Derived values from this turn (used in shared Steps 5 and 9):**
 - `permission_mode`: `auto` (same default for both Docker and non-Docker deployments). Generally available to all users across subscription plans and API usage; supported models and provider configuration can vary. If Claude reports it unavailable for the current selection, choose a supported model or run `/hermit-settings permissions` to select another mode.
@@ -614,7 +614,7 @@ Quick replaces Step 4 entirely and applies these defaults silently at the shared
 | Step 5 (end) | persist hatch options | run `ensure-target` with this run's final `hatch_target` before settings or CLAUDE writes |
 | Step 5b | fixed-text localization | run verbatim: generate both translated tables only when `language` is set and not `en`; skip silently otherwise |
 | Advanced Phase 4 equivalent | channels.<name>.* | state_dir + enabled + default_chat_id=null |
-| Quick Turn 2 channel choice | push_notifications | default (true) — don't override |
+| Quick Turn 2 channel choice | push_notifications | default (true); don't override |
 | Advanced Phase 5 browser equivalent | `browser` | template defaults: enabled, default `agent-browser`; ask no browser question, preserve an existing re-init choice |
 | Advanced Phase 5 equivalent | permission_mode, routines | permission_mode = `auto`; routines = morning 08:30 + evening 22:30 |
 | Step 7 | .gitignore append | apply silently (per-line idempotent) |
