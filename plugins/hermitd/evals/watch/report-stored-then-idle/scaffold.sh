@@ -37,14 +37,14 @@ cat > '.hermit/state/monitors.runtime.json' <<'HERMIT_FIXTURE'
       "description": "checkout fix",
       "target": "checkout-fix",
       "started_at": "2026-10-21T09:00:00.000Z",
-      "source": "adhoc",
-      "class": "peer-idle",
       "records": [
         {
           "record": "T-20261021-090200",
           "prior_report": null
         }
-      ]
+      ],
+      "source": "adhoc",
+      "class": "peer-idle"
     }
   ],
   "last_cleared": null

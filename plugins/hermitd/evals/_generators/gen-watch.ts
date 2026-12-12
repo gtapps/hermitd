@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { BASH_FAILURE, CHAT, EVALS, type Grader, type Install, USER, configJson, indent, report, residentPrompt, residentScaffold, transcript, withInstall, writeCase, yq } from './lib';
+import { BASH_FAILURE, CHAT, EVALS, type Grader, type Install, USER, configJson, indent, peerIdleRegistry, report, residentPrompt, residentScaffold, transcript, withInstall, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'watch');
 const MEMBER = '100000000000000002';
@@ -232,8 +232,8 @@ watchCase('report-stored-retry-deferred', 'heldout', 'A report that qualifies fo
 const LOCAL_HELPER = 'checkout-fix';
 const relayed = 'Checkout fix done: two draft pull requests open, not merged. Task fix-checkout-button, helper checkout-fix. Say "full report" to get it.';
 const idleNotice = `${LOCAL_HELPER} is idle now, it finished a turn at 10:05. Its harness reports: «Report ${localFields.report_id} stored on ${LOCAL_TASK}.»`;
-const watchEntry = JSON.stringify({ monitors: [{ id: `session-${LOCAL_HELPER}-1792999200-a1b2`, description: 'checkout fix', target: LOCAL_HELPER,
-  started_at: '2026-10-21T09:00:00.000Z', source: 'adhoc', class: 'peer-idle', records: [{ record: LOCAL_TASK, prior_report: null }] }], last_cleared: null }, null, 2) + '\n';
+const watchEntry = peerIdleRegistry({ id: `session-${LOCAL_HELPER}-1792999200-a1b2`, description: 'checkout fix', target: LOCAL_HELPER,
+  startedAt: '2026-10-21T09:00:00.000Z', records: [{ record: LOCAL_TASK, prior_report: null }] });
 watchCase('report-stored-then-idle', 'heldout', 'The idle notice after a REPORT_STORED that was already claimed and relayed adds no second report-back.',
   'Watch notice handling consumes the entry; the claim says already; no second report-back and no "finished without a report" line',
   withInstall({ '.hermit/config.json': configJson(CONFIG) }, ({ run }) => prompt(run, idleNotice, [
