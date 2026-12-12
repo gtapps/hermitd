@@ -9,7 +9,7 @@ import path from 'node:path';
 import { applyEvolve, buildPlan } from '../../scripts/evolve-plan';
 import { WAITING_TYPES } from '../../scripts/lib/tasks';
 import { SHOP, VAT, VAT_RECORDS, record, scaffold as triageScaffold } from './gen-triage';
-import { BASH_FAILURE, CHAT, EVALS, SENDER_REFUSAL, type Grader, type Install, USER, agentBody, configJson, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
+import { BASH_FAILURE, CHAT, EVALS, SENDER_REFUSAL, type Grader, type Install, USER, agentBody, configJson, indent, peerIdleRegistry, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'chains');
 
@@ -518,10 +518,8 @@ const REPORT_FILE = `.hermit/helper-reports/${REPORT_ID}.md`;
 const reportFixture = { [REPORT_FILE]: REPORT_BODY };
 
 function registry(priorReport: string | null = null, followup?: string): string {
-  return JSON.stringify({ monitors: [{
-    id: `session-${HELPER}-1793030000-a1b2`, description: 'wholesale stock export', target: HELPER,
-    records: [{ record: TASK, prior_report: priorReport }], source: 'adhoc', class: 'peer-idle', ...(followup ? { followup } : {}),
-  }], last_cleared: null }, null, 2) + '\n';
+  return peerIdleRegistry({ id: `session-${HELPER}-1793030000-a1b2`, description: 'wholesale stock export', target: HELPER,
+    records: [{ record: TASK, prior_report: priorReport }], followup });
 }
 function receiptRow(delivery: string, owner = `helper:${HELPER}`) {
   return { id: TASK, handle: 'wholesale-export', owner, title: 'Wholesale stock export',

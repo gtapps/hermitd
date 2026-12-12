@@ -108,6 +108,14 @@ export function decisionFixture(id: string, title: string, overrides: Partial<Ta
 }
 
 /** Write a case directory: case.yaml from its lines, plus an executable scaffold.sh when given. */
+/** A `state/monitors.runtime.json` holding one session watch on `target`, as the watch skill registers it. */
+export function peerIdleRegistry(w: { id: string; target: string; description: string; records: { record: string; prior_report: string | null }[]; followup?: string; startedAt?: string }): string {
+  return JSON.stringify({ monitors: [{
+    id: w.id, description: w.description, target: w.target, ...(w.startedAt ? { started_at: w.startedAt } : {}),
+    records: w.records, source: 'adhoc', class: 'peer-idle', ...(w.followup ? { followup: w.followup } : {}),
+  }], last_cleared: null }, null, 2) + '\n';
+}
+
 export function writeCase(dir: string, yaml: string[], scaffold?: string): void {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'case.yaml'), yaml.join('\n') + '\n');
