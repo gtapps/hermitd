@@ -1,9 +1,15 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.15] - 2026-12-12
 
 ### Added
 - Issues follow the target repo's issue forms: the agent picks the matching form, writes the body under its field headings and applies its labels. For a dropdown such as priority, the agent proposes an option in the preview and the operator can change it.
+
+### Upgrade Instructions
+
+No action required.
+
+No `config.json` changes required.
 
 ## [0.1.14] - 2026-12-04
 
