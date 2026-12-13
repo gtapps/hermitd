@@ -234,10 +234,10 @@ Some work is a fixed sequence of steps where at least one step changes something
 2. **Keep a step-state file.** The flow's script writes one small JSON file with, per step, its name, a status (`pending`, `started`, `done`) and the output later steps need. It marks a step `started` before running it and `done` after. The path is the operator's choice.
 3. **Put a resume pointer on the record.** When the flow starts, one Progress line (`task note`) names the step-state file's path. The record holds the pointer only, never a copy of the state.
 4. **Never retry an effect automatically.** A step that changes something outside (an install, a payment, a publish, a tag) runs once. A step found `started` but not `done` after a crash is ambiguous: the flow reads the outside system back to learn whether the effect landed, and asks the person if it cannot tell. A routine driving such a flow sets `retry_after_crash: false` (see [Interrupted runs](#interrupted-runs)).
-5. **Poll with a timeout.** Waiting for something outside (a restart, a merge) is a loop with a fixed interval and a deadline. Reaching the deadline ends the run as failed (`finish --failed`, see [Failed runs and the failure pause](#failed-runs-and-the-failure-pause)) with a status line that says what it waited for; it never falls through to the next step.
-6. **Close on a read-back.** The record carries a `--check` command that reads the real outcome back from the outside system (the installed version, the published tag) and exits 0 only when it matches. "No longer listed as pending" is not evidence. The check runs with a 30-second default timeout, so it is a single read, not the polling loop.
+5. **Poll with a timeout.** Waiting for something outside (a restart, a merge) is a loop with a fixed interval and a deadline. Reaching the deadline ends the run as failed (`finish --failed`, see [Failed runs and the failure pause](#failed-runs-and-the-failure-pause)) with a status line that says what it waited for; it never falls through to the next step. Each such failure counts toward the failure pause, so a wait that depends on a person (a merge someone has to approve) belongs in a `HOLD` precheck instead.
+6. **Close on a read-back.** The record carries a `--check` command that reads the real outcome back from the outside system (the installed version, the published tag) and exits 0 only when it matches. "No longer listed as pending" is not evidence. After the last step the flow posts its outcome (`task block --result-stdin`) and runs `task-check.ts <id>`, which closes the record on exit 0; the daily run retries the check only on records that carry a result. The check runs with a 30-second default timeout, so it is a single read, not the polling loop.
 
-The approval itself is not a separate mechanism: the flow stops after its prepare steps, the agent records the wait on the task record (`task block --waiting-on`), and the answer arrives through the normal task decision; the flow then starts again from the step after the checkpoint.
+The approval itself is not a separate mechanism: the flow stops after its prepare steps, the agent records the wait on the task record as a decision (`task block --waiting-on` with `--option` choices, or `--decision` JSON whose `resume` names the flow), and the answer arrives through `task answer`; the flow then starts again from the step after the checkpoint. Do not name the approver with `--approver`: a named approver blocks check closure, so the read-back in step 6 would leave the record open.
 
 ### Example: a device update
 
@@ -255,7 +255,7 @@ Closing because the update is no longer offered is the mistake this avoids: an u
 1. Bump the version on a branch.
 2. Open the pull request.
 3. Checkpoint: ask for approval on the task record and stop.
-4. Poll for the merge, with a deadline.
+4. Wait for the merge in a `HOLD` precheck, since a reviewer has to approve it.
 5. Create the tag, only after checking that it does not already exist.
 6. Publish the release.
 7. Read back the published version as the record's check.
