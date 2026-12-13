@@ -44,7 +44,7 @@ claude plugin eval agent-evals --scaffold --case <name> --runs 1 --max-cost-usd 
 
 - The run loads hermitd's real hooks, including the one that injects the session context, and the resident prompt. The chat context a live message would get (which tool to reply with) is a copy pasted into the prompt, because hermitd drops a bare chat message that does not come from a real channel.
 - Mods and other installed plugins are not loaded, and the scaffold seeds a minimal `.hermit/`.
-- Shell commands inside a run go through Claude Code's eval sandbox; see the Claude Code docs for what it allows. If a case grants Bash to run hermitd scripts and they cannot be read, build the workspace outside your home folder.
+- On a Docker install, eval Bash calls fail inside the agent's container: Claude Code's eval sandbox cannot start under the container's protections (`bwrap: Can't mount proc` or `No permissions to create new namespace`); see [Bash Sandbox](security.md#bash-sandbox). In the container, a case that needs a command can state the command's result, then grade both that the skill issued it (`tool_used`) and what it did with the result. Run cases that must execute the real command on the host, from a terminal in the project folder with Claude Code signed in, or in CI as the Claude Code eval docs describe. If a case grants Bash to run hermitd scripts and they cannot be read, build the workspace outside your home folder.
 - Every run spends model usage, about $0.12 per run on Sonnet at low effort for a one-skill case.
 
 Checked with Claude Code 2.1.346.
