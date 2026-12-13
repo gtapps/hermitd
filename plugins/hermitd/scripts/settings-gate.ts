@@ -26,7 +26,7 @@ import { askPathRegex } from './lib/settings/protected-paths';
 import { runHook } from './lib/hook-input';
 import { isSecretPath } from './lib/config-audit';
 import { senderRole, atLeast } from './lib/channel-auth';
-import { conversationKey } from './lib/conversation-key';
+import { conversationKey, coversChat } from './lib/conversation-key';
 import { parseChannelEnvelope } from './lib/channel-envelope';
 import { hermitDir as resolveHermitDir, readTurn, transcriptPath } from './lib/cc-compat';
 import { resolveMaintainerTarget } from './resolve-outbound-channel';
@@ -182,11 +182,11 @@ const ROUTINE_CHAT_LEAF = /^routines\.(\d+)\.chat$/;
 /**
  * Does this write point any routine at a chat other than the one asking?
  *
- * Silent only when each added or changed `chat` equals `turn`, the conversation
- * the current turn arrived from, and its routine is new. A member may have a
- * routine post back into the chat they are in, but never pull an existing
- * routine (the operator's own brief, another chat's digest) into it. Removing a
- * binding sends output home, which exposes nothing, so it stays silent.
+ * Silent only when each added or changed `chat` is the conversation the current
+ * turn arrived from, or the parent chat of its thread, and its routine is new. A
+ * member may have a routine post back into the chat they are in, but never pull an
+ * existing routine (the operator's own brief, another chat's digest) into it.
+ * Removing a binding sends output home, which exposes nothing, so it stays silent.
  */
 export function chatBindingChanged(next: Json[], current: Json[], turn: () => string | null): boolean {
   const before = new Map<string, Json>();
@@ -200,7 +200,7 @@ export function chatBindingChanged(next: Json[], current: Json[], turn: () => st
     if (prior === chat) continue;
     if (prior !== undefined) return true;
     const asking = turn();
-    if (asking === null || chat !== asking) return true;
+    if (!coversChat(chat, asking)) return true;
   }
   return false;
 }
@@ -368,7 +368,7 @@ function routineScopeAsks(dotted: string, turn: () => string | null): boolean {
   const routine = currentRoutines()[Number(m[1])];
   if (!routine) return false;
   const owner = routine.chat ?? null;
-  return owner === null ? !operatorChat(asking) : owner !== asking;
+  return owner === null ? !operatorChat(asking) : !coversChat(owner, asking);
 }
 
 /** A routines container write that arms a precheck or binds a chat. Reads the baseline once. */
@@ -553,9 +553,7 @@ function silentWatchWrite(
   if (!config || (config.monitors !== undefined && !Array.isArray(config.monitors))) return false;
   const monitors: Json[] = config.monitors ?? [];
   const isPrimary = origin.kind === 'terminal' || origin.primary;
-  // Saved watches store their chat without a thread, so a turn in one of its threads is that chat.
-  const inChat = (chat: unknown) => origin.kind === 'channel' && typeof chat === 'string'
-    && (chat === origin.key || (!chat.includes('~') && origin.key.startsWith(`${chat}~`)));
+  const inChat = (chat: unknown) => origin.kind === 'channel' && coversChat(chat, origin.key);
   const owning = (entry: Json) => entry.chat == null
     ? origin.kind === 'terminal' || operatorChat(origin.key)
     : inChat(entry.chat);

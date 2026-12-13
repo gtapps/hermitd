@@ -141,7 +141,19 @@ export type Decision = {
   generation: number;
   resume?: string;
   form?: ElicitationForm;
+  closes_on?: string[];
 };
+
+/**
+ * `closes_on` lists the answers that close the record when given, for a question
+ * whose own answer is the whole of its work. Only a clear verdict counts, so each
+ * entry is one of the decision's own answers; a label left out keeps it open.
+ */
+function validClosesOn(decision: Record<string, unknown>): boolean {
+  if (decision.purpose !== 'input' || decision.form !== undefined || !Array.isArray(decision.closes_on)) return false;
+  const answers: unknown[] = Array.isArray(decision.options) ? decision.options : ['yes', 'no'];
+  return decision.closes_on.every(answer => answers.includes(answer));
+}
 
 export function decodeDecision(value: string): Decision {
   const decision = JSON.parse(value);
@@ -151,8 +163,23 @@ export function decodeDecision(value: string): Decision {
     || (decision.options !== undefined && (!Array.isArray(decision.options) || decision.options.some((x: unknown) => typeof x !== 'string')))
     || (decision.resume !== undefined && typeof decision.resume !== 'string')
     || (decision.form !== undefined && normalizeForm(decision.form) === 'unsupported')
-    || Object.keys(decision).some(key => !['purpose', 'authority', 'options', 'generation', 'resume', 'form'].includes(key))) throw new Error('invalid_decision');
+    || (decision.closes_on !== undefined && !validClosesOn(decision))
+    || Object.keys(decision).some(key => !['purpose', 'authority', 'options', 'generation', 'resume', 'form', 'closes_on'].includes(key))) throw new Error('invalid_decision');
   return decision;
+}
+
+/** A record whose closure belongs to evidence or to a named person never closes on an answer. */
+function ownsItsClosure(record: Task): boolean {
+  return record.check !== null || record.approver !== null || record.kind === 'proposal';
+}
+
+/**
+ * Refuses a question that would close itself on a record owning its own closure.
+ * A check can still arrive after the question was opened, so the answer path tests
+ * it again rather than refusing an edit the question never asked for.
+ */
+function guardClosesOn(record: Task, decision: Decision): void {
+  if (decision.closes_on?.length && ownsItsClosure(record)) throw new Error('invalid_decision');
 }
 
 // A partial inventory must never look like an empty queue to decision readers.
@@ -528,10 +555,17 @@ function answerTask(dir: string, records: Task[], id: string | undefined, flags:
       record.result_at = null;
     } else finish(record, 'confirmed', actor, answer, now);
   } else append(record, 'Decisions', actor, answer, now);
+  // A question that closes on this answer is finished by the answerer: its reason quotes
+  // the verdict they gave, so a brief shows whose answer closed it.
+  const closed = !!decision.closes_on?.includes(answer) && !ownsItsClosure(record);
+  if (closed) finish(record, 'confirmed', actor, `Answered: ${answer}`, now);
   clearWait(record);
   return { record, event, verdict: {
     status: 'match', id: record.id, answer, generation: decision.generation, resume: decision.resume ?? null,
     ...(content === undefined ? {} : { content }),
+    ...(closed ? { closed: true }
+      : decision.purpose === 'input' ? { next: 'resume the answered procedure, then post its result or close the record once that work is done' }
+      : {}),
   } };
 }
 
@@ -628,7 +662,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       if ('tags' in flags) record.tags = flag(flags, 'tags') ?? null;
       record.kind = flag(flags, 'kind') ?? null;
       record.decision = flag(flags, 'decision') ?? null;
-      if (record.decision !== null) decodeDecision(record.decision);
+      const opened = record.decision === null ? null : decodeDecision(record.decision);
       record.waiting_on = waitingOnFlag(record, flags) ?? null;
       record.waiting_since = record.waiting_on === null ? null : now;
       if (record.kind === 'proposal') {
@@ -644,6 +678,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       if (record.waiting_on !== null) progress = false;
       if (flags['body-stdin']) record.body += '\n## Proposal\n' + input;
       record.check = checkFlag(flags);
+      if (opened) guardClosesOn(record, opened);
       card(record, flag(flags, 'card'));
       append(record, 'Progress', requester, 'Opened: ' + record.summary, now);
       if (flags['note-stdin'] && input.trim()) append(record, 'Progress', requester, input.trim(), now);
@@ -776,6 +811,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
         if (record.decision !== null) {
           const next = decodeDecision(record.decision);
           record.decision = JSON.stringify({ ...next, generation: Math.max(next.generation, previousGeneration + 1) });
+          guardClosesOn(record, next);
         }
         if (flags['result-stdin']) {
           if (!line) throw new Error('empty');
@@ -847,7 +883,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       digest = { ...(digest as object), ...closeLearning(dir, record) };
     }
     // A named approver, a check or a proposal's admin decision still owns closure.
-    if (report?.autoClose && HELPER_OWNER.test(report.author) && !record.approver && !record.check && record.kind !== 'proposal') {
+    if (report?.autoClose && HELPER_OWNER.test(report.author) && !ownsItsClosure(record)) {
       const tags = typeof record.tags === 'string' ? JSON.parse(record.tags) as string[] : record.tags;
       if (tags?.includes('auto-close')) finish(record, 'confirmed', report.author, 'Decision-free helper result', now);
     }

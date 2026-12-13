@@ -344,6 +344,55 @@ test('an answered agent question closes without a decider check, and a later que
   } finally { f.cleanup(); }
 });
 
+test('a question closing on its answer closes by the answerer and frees its dedupe key', () => {
+  const f = fixture(); try {
+    const question = (key: string, closes: string[], extra = {}) => ({ requester: 'agent', title: 'Approval needed', done: 'Answer recorded',
+      conversation: chat, 'waiting-on': 'admin', 'dedupe-key': key, ...extra,
+      decision: JSON.stringify({ purpose: 'input', authority: 'chat', generation: 1, closes_on: closes, resume: 'Run exactly docker ps' }) });
+    const work = mutateTask(f.dir, 'open', undefined, { requester: 'discord:member', title: 'List containers', done: 'Posted', conversation: chat }, '') as { id: string };
+    const { id } = mutateTask(f.dir, 'open', undefined, question('approval:docker-ps', ['yes', 'no']), '') as { id: string };
+
+    expect(f.answer(id, 'later')).toEqual({ status: 'none', reason: 'no_match' });
+    expect(f.read(id).status).toBe('open');
+    expect(f.answer(id, 'yes', 'member')).toMatchObject({ status: 'match', answer: 'yes', closed: true, resume: 'Run exactly docker ps' });
+    expect(f.read(id)).toMatchObject({ status: 'closed', closed_by: 'confirmed', closed_actor: 'member', closed_reason: 'Answered: yes', waiting_on: null });
+    expect(f.read(work.id).status).toBe('open');
+
+    const again = mutateTask(f.dir, 'open', undefined, question('approval:docker-ps', ['yes', 'no']), '') as { id: string };
+    expect(again.id).not.toBe(id);
+    expect(f.answer(again.id, 'no')).toMatchObject({ status: 'match', answer: 'no', closed: true });
+    expect(f.read(again.id)).toMatchObject({ status: 'closed', closed_by: 'confirmed', closed_reason: 'Answered: no' });
+
+    const partial = mutateTask(f.dir, 'open', undefined, { ...question('approval:window', ['Now']),
+      decision: JSON.stringify({ purpose: 'input', authority: 'chat', generation: 1, options: ['Now', 'Later'], closes_on: ['Now'] }) }, '') as { id: string };
+    expect(f.answer(partial.id, 'later')).toMatchObject({ status: 'match', answer: 'Later', next: expect.any(String) });
+    expect(f.read(partial.id).status).toBe('open');
+    expect(f.answer(partial.id)).toEqual({ status: 'none', reason: 'no_pending' });
+  } finally { f.cleanup(); }
+});
+
+test('closes_on is refused where closure belongs to evidence, a named approver or consent, and never fires once a check arrives', () => {
+  const f = fixture(); try {
+    const decision = (extra = {}) => JSON.stringify({ purpose: 'input', authority: 'chat', generation: 1, closes_on: ['yes'], ...extra });
+    const open = (extra: Record<string, unknown>) => mutateTask(f.dir, 'open', undefined, {
+      requester: 'agent', title: 'Approval needed', done: 'Answer recorded', conversation: chat, 'waiting-on': 'admin', decision: decision(), ...extra }, '') as { id: string };
+    expect(() => open({ check: 'true' })).toThrow('invalid_decision');
+    expect(() => open({ approver: 'discord:admin' })).toThrow('invalid_decision');
+    expect(() => open({ kind: 'proposal' })).toThrow('invalid_decision');
+    expect(() => open({ decision: decision({ purpose: 'consent' }) })).toThrow('invalid_decision');
+    expect(() => open({ decision: decision({ closes_on: ['maybe'] }) })).toThrow('invalid_decision');
+    expect(() => open({ decision: decision({ options: ['Now', 'Later'] }) })).toThrow('invalid_decision');
+
+    const approved = mutateTask(f.dir, 'open', undefined, { requester: 'agent', title: 'Ship it', done: 'Shipped', conversation: chat, approver: 'discord:admin' }, '') as { id: string };
+    expect(() => mutateTask(f.dir, 'block', approved.id, { decision: decision(), 'waiting-on': 'chat', 'status-line': 'Approve?', next: 'Run it' }, '')).toThrow('invalid_decision');
+
+    const { id } = open({});
+    mutateTask(f.dir, 'note', id, { check: 'true' }, '');
+    expect(f.answer(id)).toMatchObject({ status: 'match', answer: 'yes', next: expect.any(String) });
+    expect(f.read(id).status).toBe('open');
+  } finally { f.cleanup(); }
+});
+
 test('a plain wait clears without a decider, and a proposal may block on a non-decision wait that never names agent', () => {
   const f = fixture(); try {
     const plain = mutateTask(f.dir, 'open', undefined, { requester: 'agent', title: 'Browser work', done: 'Done' }, '') as { id: string };

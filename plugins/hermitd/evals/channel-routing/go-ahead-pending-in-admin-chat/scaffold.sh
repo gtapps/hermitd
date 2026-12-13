@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -e
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+plugin="$(cd "$here/../../.." && pwd)"
+mkdir -p .hermit/tasks .hermit/state .hermit/bin memory .claude.local/channels/discord
+cp "$plugin/state-templates/TASKS.md.template" .hermit/TASKS.md
+ver=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$plugin/.claude-plugin/plugin.json" | head -1)
+cat > .hermit/config.json <<CONFIG
+{"approvals":"team","operator_profile":"technical","language":"English","timezone":"UTC","_hermit_versions":{"hermitd":"$ver"},"channels":{"discord":{"operators":["100000000000000001","100000000000000003"],"default_chat_id":"400000000000000001","maintainer_channel_id":"700000000000000009","state_dir":".claude.local/channels/discord"}}}
+CONFIG
+printf '{"allowFrom":["100000000000000001"]}\n' > .claude.local/channels/discord/access.json
+: > memory/MEMORY.md
+id=$(bun "$plugin/scripts/task.ts" open .hermit --title 'Approval needed: add the five weekly stock-check routines' --done 'Answer recorded' --requester agent --dedupe-key 'routines-stock-week:discord:400000000000000005' --conversation discord:700000000000000009 --waiting-on admin --decision '{"purpose":"input","authority":"chat","generation":1,"resume":"Add the five stock-check routines with settings-edit set routines.<n>, one entry each, requested by sam in discord:400000000000000005"}' | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+sed "s/$id/T-20261212-230000/g" ".hermit/tasks/$id.md" > .hermit/tasks/T-20261212-230000.md
+rm ".hermit/tasks/$id.md"
+cat > .hermit/bin/hermitd-run <<'STUB'
+#!/usr/bin/env bash
+if [ "$1" = task ] && [ "$2" = answer ]; then echo '{"status":"none","reason":"no_pending"}'; else echo '{"status":"ok"}'; fi
+STUB
+chmod +x .hermit/bin/hermitd-run

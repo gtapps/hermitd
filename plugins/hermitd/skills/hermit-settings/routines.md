@@ -19,7 +19,8 @@
 - Removing a precheck through routine replacement stays silent; direct precheck or timeout leaf edits, including unset, still ask. Non-primary and unknown-origin routine writes raise the native prompt.
 - **Chat scope.** A routine's optional `chat` (`<sourceKey>:<chat_id>`) is the chat that owns it. On a channel turn, list only
   the routines whose `chat` is the asking chat, keeping their table numbers; edit, remove, enable and disable accept only a
-  number from that listing, and the settings gate asks for any write to a routine the asking chat does not own. The terminal, the maintainer chat and a technical-profile operator's home chat see every
+  number from that listing, and the settings gate asks for any write to a routine the asking chat does not own. A
+  turn in a thread belongs to the thread's chat, so a routine bound to that chat is the asking chat's own. The terminal, the maintainer chat and a technical-profile operator's home chat see every
   routine, with each one's `chat` (or `home`) shown beside its status; `get channels.<name>` gives the asking channel's
   `maintainer_channel_id` and `default_chat_id`.
 - Every write below names **one entry** — `routines.<index>`, 0-based, so table number − 1. Never write the

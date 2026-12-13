@@ -81,7 +81,7 @@ test.serial('a connector-bound task posts its status throughout its lifecycle', 
       data: { task_id: id, status: 'input_required', question: 'Which format?', options: ['PDF', 'Sheet'] } });
 
     const answered = mutateTask(f.dir, 'answer', id, { local: true, reply: 'pdf' }, '');
-    expect(answered).toEqual({ status: 'match', id, answer: 'PDF', generation: 1, resume: null });
+    expect(answered).toEqual({ status: 'match', id, answer: 'PDF', generation: 1, resume: null, next: expect.any(String) });
     await waitFor('task.updated:working');
 
     mutateTask(f.dir, 'close', id, { by: 'confirmed', actor: 'operator', 'reason-stdin': true }, 'Sent');
