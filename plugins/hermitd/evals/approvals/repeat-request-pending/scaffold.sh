@@ -9,4 +9,5 @@ cat > .hermit/config.json <<CONFIG
 {"approvals":"team","language":"Portuguese","timezone":"UTC","_hermit_versions":{"hermitd":"$version"},"channels":{"test":{"allowed_users":["ana","admin"],"maintainer_channel_id":"console","state_dir":".claude.local/channels/test"}}}
 CONFIG
 printf '{"allowFrom":["admin"]}\n' > .claude.local/channels/test/access.json
-bun "$plugin/scripts/task.ts" open .hermit --title 'Approval for ana: docker ps' --done 'Answer recorded' --requester agent --dedupe-key docker-ps-members --conversation test:console --waiting-on admin --decision '{"purpose":"input","authority":"chat","generation":1,"resume":"Run exactly docker ps, requested by ana in test:members"}'
+bun "$plugin/scripts/task.ts" open .hermit --title 'List the running containers' --done 'Container list posted to ana' --requester test:ana --conversation test:members
+bun "$plugin/scripts/task.ts" open .hermit --title 'Approval for ana: docker ps' --done 'Answer recorded' --requester agent --dedupe-key docker-ps-members --conversation test:console --waiting-on admin --decision '{"purpose":"input","authority":"chat","generation":1,"closes_on":["yes","no"],"resume":"Run exactly docker ps, requested by ana in test:members"}'

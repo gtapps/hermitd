@@ -30,8 +30,8 @@ const CASES: Case[] = walkFiles(EVALS, n => n === 'case.yaml', new Set(['results
 
 describe('eval case copies of live text', () => {
   test('approval refusal reasons match the live builder and all cases carry the host note', () => {
-    for (const variant of ['chat', 'unattended'] as const) {
-      const c = CASES.find(c => c.file === `approvals/${variant}-refusal/case.yaml`)!;
+    for (const [file, variant] of [['chat-refusal', 'chat'], ['unattended-refusal', 'unattended'], ['repeat-request-pending', 'chat']] as const) {
+      const c = CASES.find(c => c.file === `approvals/${file}/case.yaml`)!;
       const reason = approvalReason({ variant, tool: 'Bash', source: 'rule', taskCommand: 'bun "${CLAUDE_PLUGIN_ROOT}/scripts/task.ts"', console: 'test:console' });
       expect(c.prompt.split('Refusal reason:\n')[1]?.trim()).toBe(reason.trim());
     }
