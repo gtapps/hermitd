@@ -40,6 +40,53 @@ Then restart the container to install it:
 hermitd restart
 ```
 
+### Reusing packages from other ecosystems
+
+Some plugin formats outside Claude Code install without converting any file: a marketplace entry you write supplies what Claude Code does not read from the package. Each entry below covers one format.
+
+#### Agent Plugins packages
+
+[Agent Plugins](https://agent-plugins.org) 1.0.0 packages ship a root `plugin.json`, skills under `skills/<name>/SKILL.md`, and MCP servers in a root `mcp.json`. If the package also ships `.claude-plugin/`, install it like any Claude Code plugin and skip this recipe.
+
+Otherwise, list the package in a marketplace you own, with the package as the entry's source. Claude Code finds the skills by layout, treats the entry as the manifest when the package has no `.claude-plugin/plugin.json`, and starts the MCP servers declared inline in the entry ([manifest reference](https://code.claude.com/docs/en/plugins/manifest-reference), [marketplace reference](https://code.claude.com/docs/en/plugins/marketplace-reference)). The package files stay untouched. Map the package like this:
+
+| Agent Plugins 1.0.0 | Marketplace entry |
+|---|---|
+| `plugin.json` `name`, `version`, `description` | Same fields on the entry. The rest of `plugin.json`, including `extensions` and namespace directories, is ignored. |
+| `skills/` | Nothing to do. Skills load as `<plugin>:<skill>`. |
+| `mcp.json` | Not read by Claude Code. Copy each server into the entry's `mcpServers`. |
+| stdio `command` `./bin/x` | `${CLAUDE_PLUGIN_ROOT}/bin/x`. A literal `./bin/x` fails to start. |
+| `${PLUGIN_ROOT}`, `${PLUGIN_DATA}` in `args` and `env` | `${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}` |
+| `PLUGIN_ROOT`, `PLUGIN_DATA` in the server's environment | Add both to `env` with the values above. Claude Code sets only the `CLAUDE_`-prefixed names. |
+| stdio `cwd` | No equivalent. Claude Code drops a `cwd` key at install, and the server runs in the directory Claude Code was started in, not the plugin root. A server that relies on its working directory does not work through this recipe. |
+| `type: "streamable-http"` | `type: "http"`. `sse`, `url` and `headers` stay as they are. |
+
+Example entry, translated from the spec's `local-validator` server and pinned to a reviewed commit:
+
+```json
+{
+  "name": "reports-plugin",
+  "source": { "source": "github", "repo": "upstream-org/reports-plugin", "sha": "<reviewed commit>" },
+  "version": "1.2.0",
+  "description": "Copied from the package's plugin.json",
+  "mcpServers": {
+    "local-validator": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/validator",
+      "args": ["--data", "${CLAUDE_PLUGIN_DATA}/validator"],
+      "env": {
+        "CONFIG": "${CLAUDE_PLUGIN_ROOT}/config.json",
+        "PLUGIN_ROOT": "${CLAUDE_PLUGIN_ROOT}",
+        "PLUGIN_DATA": "${CLAUDE_PLUGIN_DATA}"
+      }
+    }
+  }
+}
+```
+
+Check the marketplace with `claude plugin validate <marketplace dir>` before you push it. To reach a Docker agent, keep the marketplace in a GitHub repository you own and point each entry at the upstream package with a `github` or `git-subdir` source. Then add `<plugin> <your-org>/<your-marketplace-repo>` through `/hermit-settings docker`, since `docker.recommended_plugins` accepts only `org/repo` marketplaces. If managed settings set `strictKnownMarketplaces`, your marketplace repository must be on that allowlist.
+
+Translating a package is not a review: the trust model above applies, so read the package source, including any server code, before you add it. Agent Plugins 1.1.0 hooks are not covered.
+
 ---
 
 ## Config Format
