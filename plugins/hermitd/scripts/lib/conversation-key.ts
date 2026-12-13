@@ -34,3 +34,13 @@ export function baseChat(key: string): string {
   const tilde = key.indexOf('~');
   return tilde < 0 ? key : key.slice(0, tilde);
 }
+
+/**
+ * Does a saved chat cover the conversation a turn arrived from? A chat saved
+ * without a thread covers that chat's threads, so a turn in one of them is that
+ * chat; one naming a thread stays exact, which keeps sibling threads apart.
+ */
+export function coversChat(saved: unknown, asking: string | null): boolean {
+  if (typeof saved !== 'string' || asking === null) return false;
+  return saved === asking || (!saved.includes('~') && baseChat(asking) === saved);
+}

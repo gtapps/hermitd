@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- A question's decision can carry `closes_on`, the answers that close its record when one is given; `task answer` reports `closed` on a record its answer closed and `next` on one that stays open
+
+### Fixed
+
+- Asking from a thread for a routine that posts to that thread's chat no longer needs an admin's approval, and editing such a routine from the thread is silent as well
+- On team approvals, an approval request closes when an approver answers yes or no, instead of staying open and swallowing the next request for the same step
+
 ## [1.4.57] - 2026-12-12
 
 ### Added

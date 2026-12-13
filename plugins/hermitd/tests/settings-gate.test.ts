@@ -904,6 +904,35 @@ describe('routine chat binding', () => {
     expect(asked(await runFrom('555', added('discord:555')))).toBe(false);
   });
 
+  /** The same run from a thread of `chatId`, on a channel that maps thread ids. */
+  async function runFromThread(chatId: string, thread: string, rest: string) {
+    const dir = fixture({
+      channels: { discord: { enabled: true, default_chat_id: '100', allowed_users: ['u1', 'u2'], attributes: { thread_id: 'thread_ts' } } },
+      routines: ROUTINES,
+    });
+    const transcript = path.join(dir, 'transcript.jsonl');
+    fs.writeFileSync(transcript, JSON.stringify({
+      type: 'user',
+      message: { content: `<channel source="plugin:discord:discord" chat_id="${chatId}" thread_ts="${thread}" user_id="u1">every monday post the digest here</channel>` },
+    }) + '\n');
+    const base = JSON.parse(payload({ dir, tool: 'Bash', input: { command: cmd(rest) } }));
+    return runGate(JSON.stringify({ ...base, transcript_path: transcript }), dir);
+  }
+
+  test('a thread binds a new routine to its own chat or itself without a prompt', async () => {
+    expect(asked(await runFromThread('555', 'T1', added('discord:555')))).toBe(false);
+    expect(asked(await runFromThread('555', 'T1', added('discord:555~T1')))).toBe(false);
+    expect(asked(await runFromThread('555', 'T1', added('discord:999')))).toBe(true);
+    expect(asked(await runFromThread('555', 'T1', added('discord:555~T2')))).toBe(true);
+  });
+
+  test('a thread edits a routine bound to its chat without a prompt', async () => {
+    expect(asked(await runFromThread('777', 'T9', 'set routines.1.enabled false'))).toBe(false);
+    expect(asked(await runFromThread('777', 'T9', 'unset routines.1'))).toBe(false);
+    expect(asked(await runFromThread('555', 'T9', 'set routines.1.enabled false'))).toBe(true);
+    expect(asked(await runFromThread('777', 'T9', 'set routines.0.enabled false'))).toBe(true);
+  });
+
   test('a new routine bound to another chat asks', async () => {
     expect(asked(await runFrom('555', added('discord:999')))).toBe(true);
   });
