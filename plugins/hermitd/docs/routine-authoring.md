@@ -226,6 +226,52 @@ A run that could not do its job (the skill is missing, a credential was rejected
 
 Failed runs in a row, reported or contract misses, count toward `max_consecutive_failures` (default 3). The run that reaches it pauses the routine: later fires are consumed as `skipped-auto-paused` (without waking the session under the routine monitor; the CronCreate fallback wakes it to skip), and that run's one notice says the routine is paused and that a reply resumes it. A `fired` run resets the count. `routines.ts resume <id>` (or a reply asking for it in chat) lifts the pause and resets the count. Editing the routine's config entry lifts it too, though the next failure then pauses again. Interrupted runs neither count nor reset. `routines.ts health` shows `paused` per routine. Set `max_consecutive_failures: 0` for a routine that should keep firing however often it fails. Disabling and re-enabling a routine leaves the pause in place; resume it instead. A blocker the precheck can detect on its own is better handled by `HOLD` (above), which needs no resume.
 
+## Deterministic sequences with a human checkpoint
+
+Some work is a fixed sequence of steps where at least one step changes something outside the agent and a person approves before it runs: prepare, approve, apply. This is different from a single gated routine, which decides once whether to wake and then does one job. A sequence has to survive a crash or a stall partway through without repeating an effect or closing on weak evidence.
+
+1. **The task record is the source of truth.** The commitment, the approval and the close live on the [task record](task-records.md). The flow's own files only help it resume.
+2. **Keep a step-state file.** The flow's script writes one small JSON file with, per step, its name, a status (`pending`, `started`, `done`) and the output later steps need. It marks a step `started` before running it and `done` after. The path is the operator's choice.
+3. **Put a resume pointer on the record.** When the flow starts, one Progress line (`task note`) names the step-state file's path. The record holds the pointer only, never a copy of the state.
+4. **Never retry an effect automatically.** A step that changes something outside (an install, a payment, a publish, a tag) runs once. A step found `started` but not `done` after a crash is ambiguous: the flow reads the outside system back to learn whether the effect landed, and asks the person if it cannot tell. A routine driving such a flow sets `retry_after_crash: false` (see [Interrupted runs](#interrupted-runs)).
+5. **Poll with a timeout.** Waiting for something outside (a restart, a merge) is a loop with a fixed interval and a deadline. Reaching the deadline ends the run as failed (`finish --failed`, see [Failed runs and the failure pause](#failed-runs-and-the-failure-pause)) with a status line that says what it waited for; it never falls through to the next step.
+6. **Close on a read-back.** The record carries a `--check` command that reads the real outcome back from the outside system (the installed version, the published tag) and exits 0 only when it matches. "No longer listed as pending" is not evidence. The check runs with a 30-second default timeout, so it is a single read, not the polling loop.
+
+The approval itself is not a separate mechanism: the flow stops after its prepare steps, the agent records the wait on the task record (`task block --waiting-on`), and the answer arrives through the normal task decision; the flow then starts again from the step after the checkpoint.
+
+### Example: a device update
+
+1. Detect that an update is available and note the target version.
+2. Ask for approval on the task record and stop.
+3. After approval, back up, then install exactly once. The install is never re-sent after a crash or a timeout.
+4. Poll for the device to come back, with a deadline.
+5. Read back the installed version and compare it with the target.
+6. The record's check is that read-back, so the task closes only when the versions match.
+
+Closing because the update is no longer offered is the mistake this avoids: an update can disappear from the list without having been installed.
+
+### Example: a release
+
+1. Bump the version on a branch.
+2. Open the pull request.
+3. Checkpoint: ask for approval on the task record and stop.
+4. Poll for the merge, with a deadline.
+5. Create the tag, only after checking that it does not already exist.
+6. Publish the release.
+7. Read back the published version as the record's check.
+
+Each step is marked in the step-state file. A fresh session resumes by reading the task record first, then the state file it points to, and continues at the first step not `done`.
+
+### When a workflow runner earns its place
+
+The pattern above needs no extra component. An external workflow runner such as [Lobster](https://github.com/openclaw/lobster) (typed pipelines, approval gates, resume tokens) is worth evaluating only when one of the following holds; until then it adds a second state store and a second dependency to track.
+
+- A command-line flow stalls or repeats an effect even though it follows this pattern.
+- Three or more flows of five or more command-line steps run weekly or more often, so the step-state scripts become real maintenance.
+- The runner ships a stable release that documents its resume and retry behavior for a plain command-line host.
+
+If a runner is adopted, the task record stays the source of truth, the runner's resume token is stored on the record as a pointer only, and effect steps declare no retry.
+
 ## Where this fits
 
 - [Config Reference § Routines](config-reference.md#routines) — the `routines` array
@@ -237,6 +283,7 @@ Failed runs in a row, reported or contract misses, count toward `max_consecutive
 - `scripts/lib/routines/recover.ts` owns interrupted-run reconciliation, retry context and the recovery report. `unfinished.ts` owns the locked occurrence store.
 - `scripts/lib/routines/finish.ts` — the finalizer that verifies a declared `expect_artifact` and
   owns the fire's terminal ledger row.
+- [Task records](task-records.md): the approval, the check and the close that deterministic sequences rely on.
 
 ## Calling a sibling plugin from a gate
 
