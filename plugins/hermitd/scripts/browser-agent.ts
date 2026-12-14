@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { browserSocketDir, browserDeployment, browserProfile, browserDataDir, browserHostPlatform, browserUserAgent, installedBrowser, managedImageBrowser, MANAGED_BROWSER_MARKER, viewportOverrideMarker, type BrowserDeployment } from './lib/browser-runtime';
+import { browserSocketDir, browserDeployment, browserProfile, browserDataDir, browserHostPlatform, browserUserAgent, chromeBinaryVersion, installedBrowser, systemChrome, managedImageBrowser, MANAGED_BROWSER_MARKER, viewportOverrideMarker, type BrowserDeployment } from './lib/browser-runtime';
 export { browserSocketDir } from './lib/browser-runtime';
 import { ensureDisplay, type DisplayResult } from './browser-display';
 import { hermitDir } from './lib/cc-compat';
@@ -307,7 +307,7 @@ async function changeLogin(
 }
 
 // takeoverReset: the viewer restoring phone width before a person takes over; it holds no claim.
-interface AgentOptions { takeoverReset?: boolean; deployment?: BrowserDeployment; data?: string; browserData?: string; platform?: NodeJS.Platform; waitMs?: number; marker?: string; ensureDisplay?: (dir: string) => Promise<DisplayResult> }
+interface AgentOptions { takeoverReset?: boolean; deployment?: BrowserDeployment; data?: string; browserData?: string; platform?: NodeJS.Platform; waitMs?: number; marker?: string; systemChrome?: string | null; ensureDisplay?: (dir: string) => Promise<DisplayResult> }
 export async function runBrowserAgent(argv: string[], realBinary?: string, chromeAlive = persistentChromeAlive, options: AgentOptions = {}): Promise<number> {
   const dir = hermitDir();
   const projectRoot = path.dirname(dir);
@@ -429,12 +429,15 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   let chromeVersion = install?.chromeVersion;
   const marker = options.marker ?? MANAGED_BROWSER_MARKER;
   const image = host ? null : managedImageBrowser(marker);
-  if (host && install) env.AGENT_BROWSER_EXECUTABLE_PATH = install.chrome;
-  else if (image) {
+  // On a host, browser.chrome picks an installed Google Chrome over the bundled Chrome for Testing.
+  const system = host ? (options.systemChrome !== undefined ? options.systemChrome : systemChrome(dir, options.platform ?? browserHostPlatform())) : null;
+  if (host && install) {
+    env.AGENT_BROWSER_EXECUTABLE_PATH = system ?? install.chrome;
+    if (system) chromeVersion = undefined;
+  } else if (image) {
     env.AGENT_BROWSER_EXECUTABLE_PATH = image.binary;
     chromeVersion = image.chromeVersion;
-  }
-  else delete env.AGENT_BROWSER_EXECUTABLE_PATH;
+  } else delete env.AGENT_BROWSER_EXECUTABLE_PATH;
   if (engine !== 'chrome') {
     delete env.AGENT_BROWSER_EXECUTABLE_PATH;
     env.AGENT_BROWSER_ENGINE = engine;
@@ -542,7 +545,7 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   if (session) {
     // A custom binary does not match the pinned Chrome's user agent.
     const matchUserAgent = config.browser.default_args && !binary && browserOptions.userAgent === undefined;
-    const userAgent = matchUserAgent ? browserUserAgent(chromeVersion, host ? (options.platform ?? browserHostPlatform()) : 'linux') : undefined;
+    const userAgent = matchUserAgent ? browserUserAgent(chromeVersion ?? (system ? chromeBinaryVersion(system) : undefined), host ? (options.platform ?? browserHostPlatform()) : 'linux') : undefined;
     // Chrome's own flag, not AGENT_BROWSER_USER_AGENT: the CDP override empties Sec-CH-UA.
     // Other engines refuse Chrome flags outright, so they launch without any.
     if (engine === 'chrome') env.AGENT_BROWSER_ARGS = [...baseArgs, ...userAgent ? [`--user-agent=${userAgent}`] : []].join('\n');

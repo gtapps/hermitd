@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { hermitDir } from './cc-compat';
-import { browserDeployment, browserProfile } from './browser-runtime';
+import { browserDeployment, browserProfile, type BrowserDeployment } from './browser-runtime';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
 import { mutateTask, pendingDecision, readTasks } from './tasks';
@@ -55,10 +55,19 @@ export function browserEventCursor(dir: string): number {
  */
 export function persistentChromeAlive(dir = hermitDir(), deployment = browserDeployment(dir), mountNs = (pid: string) => fs.readlinkSync(`/proc/${pid}/ns/mnt`)): boolean {
   if (deployment === 'docker_host') return true;
+  return persistentChromePid(dir, deployment, mountNs) !== undefined;
+}
+/** True when the agent's running browser started from a binary since replaced on disk, as a package upgrade does. */
+export function persistentChromeReplaced(dir = hermitDir(), deployment = browserDeployment(dir), exe = (pid: string) => fs.readlinkSync(`/proc/${pid}/exe`)): boolean {
+  const pid = persistentChromePid(dir, deployment);
+  if (pid === undefined) return false;
+  try { return exe(pid).endsWith(' (deleted)'); } catch { return false; }
+}
+function persistentChromePid(dir: string, deployment: BrowserDeployment, mountNs = (pid: string) => fs.readlinkSync(`/proc/${pid}/ns/mnt`)): string | undefined {
   const profile = browserProfile(dir, deployment);
   let own: string | null = null;
   if (deployment === 'container') try { own = mountNs('self'); } catch {}
-  return fs.readdirSync('/proc').some(pid => {
+  return fs.readdirSync('/proc').find(pid => {
     if (!/^\d+$/.test(pid)) return false;
     try {
       const args = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0');

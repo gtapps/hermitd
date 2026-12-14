@@ -5,7 +5,8 @@ import path from 'node:path';
 import { isContainer } from './lib/container';
 import { isHelp } from './lib/cli';
 import { readSettledConfig } from './lib/config-read';
-import { APPARMOR_PROFILE_FILE, BROWSER_PACKAGE_COMMANDS, appArmorProfileMissing, browserAppArmorProfile, browserDataDir, browserDeployment, browserHostPlatform, browserImageProbe, browserRuntimeMode, installedBrowser } from './lib/browser-runtime';
+import { GOOGLE_CHROME_KEY_URL, GOOGLE_CHROME_KEYRING, GOOGLE_CHROME_LIST, googleChromeAptLine } from './lib/browser-pins';
+import { APPARMOR_PROFILE_FILE, BROWSER_PACKAGE_COMMANDS, appArmorProfileMissing, expectedAppArmorProfile, systemChromePath, browserDataDir, browserDeployment, browserHostPlatform, browserImageProbe, browserRuntimeMode, installedBrowser } from './lib/browser-runtime';
 import { installBrowser } from './browser-install';
 import { maybeStartBrowserDisplay } from './browser-display';
 import os from 'node:os';
@@ -23,7 +24,13 @@ interface HostOptions {
   interactive?: (args: string[], options?: { env?: NodeJS.ProcessEnv; input?: string }) => Promise<number>;
   restriction?: () => string;
   profileFile?: string;
+  distroProfile?: () => boolean;
   startDisplay?: typeof maybeStartBrowserDisplay;
+  /** Finds an installed Google Chrome; `systemChromePath` by default. */
+  findChrome?: () => string | null;
+  /** Asks the operator at the terminal: true or false, or null when nobody can answer. */
+  ask?: (question: string) => boolean | null;
+  arch?: string;
 }
 
 const onPath = (name: string) => Bun.which(name, { PATH: process.env.PATH });
@@ -107,6 +114,31 @@ export async function installHostPrerequisites(project: string, options: HostOpt
     else if (which('pacman')) await privileged(['pacman', '-S', '--needed', '--noconfirm', 'tigervnc', 'openbox', 'unzip']);
     else throw new Error('package_manager_unsupported: install Xvnc, openbox and unzip, then rerun hermitd run browser-host');
   }
+  const dir = path.join(project, '.hermit');
+  const config = readSettledConfig(dir);
+  const findChrome = options.findChrome ?? (() => systemChromePath(platform));
+  let system = config.browser.chrome === 'chrome' ? findChrome() : null;
+  // Asked once, at the terminal: a no is saved as browser.chrome, so it is not asked again.
+  if (platform === 'linux' && !system && config.browser.chrome === 'chrome' && !config.browser.executable_path && which('apt-get')) {
+    const arch = ({ x64: 'amd64', arm64: 'arm64' } as Record<string, string>)[options.arch ?? process.arch];
+    const ask = options.ask ?? (question => process.stdin.isTTY ? /^y(es)?$/i.test(prompt(question)?.trim() ?? '') : null);
+    const answer = arch ? ask("Install stable Google Chrome from Google's signed apt repository for the agent's browser? Sites with bot checks accept it, unlike Chrome for Testing (research preview). [y/N]") : null;
+    if (answer === null) log("No Google Chrome on this host, so the agent's browser uses Chrome for Testing. Rerun hermitd run browser-host in a terminal to install Google Chrome, or set browser.chrome to chrome-for-testing with /hermitd:hermit-settings browser-chrome.");
+    else if (answer) {
+      const key = await (options.fetch ?? fetch)(GOOGLE_CHROME_KEY_URL, { signal: AbortSignal.timeout(60_000) });
+      if (!key.ok) throw new Error(`download_failed:google_chrome_key:HTTP ${key.status}`);
+      await privileged(['install', '-D', '-m', '0644', '/dev/stdin', GOOGLE_CHROME_KEYRING], await key.text());
+      await privileged(['tee', GOOGLE_CHROME_LIST], googleChromeAptLine(arch!) + '\n');
+      await privileged(['apt-get', 'update']);
+      await privileged(['apt-get', 'install', '-y', 'google-chrome-stable']);
+      system = findChrome();
+      if (!system) throw new Error('google_chrome_missing: google-chrome-stable installed but /opt/google/chrome/chrome was not found');
+    } else {
+      const saved = await capture([process.execPath, path.join(import.meta.dir, 'settings-edit.ts'), path.join(dir, 'config.json'), 'set', 'browser.chrome', '"chrome-for-testing"']);
+      if (saved.code) throw new Error(`settings_edit_failed:${saved.stderr.trim() || saved.stdout.trim()}`);
+      log("Kept Chrome for Testing and saved browser.chrome as chrome-for-testing. Change it with /hermitd:hermit-settings browser-chrome.");
+    }
+  }
   const data = options.data ?? browserDataDir();
   const installed = await (options.install ?? installBrowser)({ data });
   if ('error' in installed) throw new Error(`browser_install_failed:${installed.error}`);
@@ -114,7 +146,7 @@ export async function installHostPrerequisites(project: string, options: HostOpt
   if (!browser) throw new Error('browser_installing: rerun hermitd run browser-host after installation finishes');
   if (platform !== 'linux') return;
   const missingLibraries = async () => {
-    const result = await capture(['ldd', browser.chrome]);
+    const result = await capture(['ldd', system ?? browser.chrome]);
     const output = result.stdout + result.stderr;
     if (result.code && !output.includes('not found')) throw new Error(`ldd_failed:${output.trim()}`);
     return output.split('\n').filter(line => line.includes('not found')).join('\n');
@@ -132,8 +164,9 @@ export async function installHostPrerequisites(project: string, options: HostOpt
     missing = await missingLibraries();
     if (missing) throw new Error(`chrome_libraries_missing:${missing}`);
   }
-  if (appArmorProfileMissing(data, options)) {
-    await privileged(['tee', options.profileFile ?? APPARMOR_PROFILE_FILE], browserAppArmorProfile(data));
+  const appArmor = { ...options, systemChrome: system };
+  if (appArmorProfileMissing(data, appArmor)) {
+    await privileged(['tee', options.profileFile ?? APPARMOR_PROFILE_FILE], expectedAppArmorProfile(data, appArmor));
     await privileged(['systemctl', 'reload', 'apparmor']);
   }
 }

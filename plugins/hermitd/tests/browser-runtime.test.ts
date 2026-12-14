@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { browserDeployment, browserDataDir, browserProfile, browserEnabled, browserSocketDir, dockerfileHasOwnBrowser, managedImageBrowser, phoneViewport } from '../scripts/lib/browser-runtime';
+import { browserDeployment, browserDataDir, browserProfile, browserEnabled, browserSocketDir, dockerfileHasOwnBrowser, managedImageBrowser, phoneViewport, systemChrome, systemChromePath, expectedAppArmorProfile, browserAppArmorProfile, browserHostPrerequisite } from '../scripts/lib/browser-runtime';
 import { render } from '../scripts/render-docker-templates';
 import { registerProject } from '../scripts/lib/host-registry';
 import { freshDirFactory } from './helpers/workdir';
@@ -77,7 +77,45 @@ test('the image marker names the browser, and the phone page height follows it',
   fs.writeFileSync(marker, 'display=plugin\nchrome=159.0.8154.58\nbinary=/opt/google/chrome/chrome\n');
   expect(managedImageBrowser(marker)).toEqual({ binary: '/opt/google/chrome/chrome', chromeVersion: '159.0.8154.58' });
   expect(phoneViewport(dir, 'container', marker)).toEqual(['500', '991']);
-  expect(phoneViewport(dir, 'host', marker)).toEqual(['500', '935']);
+  expect(phoneViewport(dir, 'host', marker, () => null)).toEqual(['500', '935']);
+  expect(phoneViewport(dir, 'host', marker, () => '/opt/google/chrome/chrome')).toEqual(['500', '991']);
   fs.writeFileSync(path.join(dir, 'config.json'), '{"browser":{"executable_path":"google-chrome"}}');
-  expect(phoneViewport(dir, 'host', marker)).toEqual(['500', '991']);
+  expect(phoneViewport(dir, 'host', marker, () => null)).toEqual(['500', '991']);
+});
+
+test('browser.chrome selects a system Google Chrome only where Google installs it', () => {
+  const home = freshDir(), app = path.join(home, 'Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
+  if (!fs.existsSync('/Applications/Google Chrome.app')) {
+    expect(systemChromePath('darwin', home)).toBeNull();
+    fs.mkdirSync(path.dirname(app), { recursive: true });
+    fs.writeFileSync(app, '', { mode: 0o755 });
+    expect(systemChromePath('darwin', home)).toBe(app);
+  }
+  expect(systemChromePath('win32', home)).toBeNull();
+  const dir = path.join(freshDir(), '.hermit');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'config.json'), '{"browser":{"chrome":"chrome-for-testing"}}');
+  expect(systemChrome(dir, 'linux')).toBeNull();
+  expect(systemChrome(dir, 'darwin')).toBeNull();
+});
+
+test('the AppArmor profile covers a system Chrome only when the distro ships none', () => {
+  const data = '/data/browser', chrome = '/opt/google/chrome/chrome';
+  expect(expectedAppArmorProfile(data, { systemChrome: chrome, distroProfile: () => false })).toBe(browserAppArmorProfile(data, chrome));
+  expect(expectedAppArmorProfile(data, { systemChrome: chrome, distroProfile: () => true })).toBe(browserAppArmorProfile(data));
+  expect(expectedAppArmorProfile(data, { systemChrome: null, distroProfile: () => false })).toBe(browserAppArmorProfile(data));
+  expect(browserAppArmorProfile(data, chrome)).toContain(`profile hermit-google-chrome "${chrome}" flags=(unconfined) {\n  userns,`);
+});
+
+test('host prerequisites check the libraries of the browser that runs', () => {
+  const data = freshDir(), install = path.join(data, '1-2');
+  fs.mkdirSync(path.join(install, 'chrome'), { recursive: true });
+  for (const file of ['agent-browser', 'chrome/chrome']) fs.writeFileSync(path.join(install, file), '', { mode: 0o755 });
+  fs.writeFileSync(path.join(install, 'config.json'), '{}');
+  fs.writeFileSync(path.join(install, 'complete.json'), '{"binary":"agent-browser","chrome":"chrome/chrome"}');
+  const checked: string[] = [];
+  const options = { data, platform: 'linux' as const, which: (name: string) => name, restriction: () => '0', libraries: (chrome: string) => { checked.push(chrome); return null; } };
+  expect(browserHostPrerequisite({ ...options, systemChrome: '/opt/google/chrome/chrome' })).toBeNull();
+  expect(browserHostPrerequisite({ ...options, systemChrome: null })).toBeNull();
+  expect(checked).toEqual(['/opt/google/chrome/chrome', path.join(install, 'chrome/chrome')]);
 });

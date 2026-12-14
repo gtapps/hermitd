@@ -29,7 +29,8 @@ import { getEnabledChannels, isDict } from './lib/channel-config';
 import { APPLY_APPROVED, deploymentState, readApprovalNote } from './lib/approval';
 import { expectedAllowlist } from './render-security-overlay';
 import { current as currentUpgrade, stalled as upgradeAttemptStalled } from './lib/upgrade-attempt';
-import { browserDeployment, browserEnabled, browserHostPlatform, browserHostPrerequisite, browserImageProbe, browserRuntimeMode, type BrowserPrerequisiteOptions } from './lib/browser-runtime';
+import { browserDeployment, browserEnabled, browserHostPlatform, browserHostPrerequisite, browserImageProbe, browserRuntimeMode, systemChrome, type BrowserPrerequisiteOptions } from './lib/browser-runtime';
+import { persistentChromeReplaced } from './lib/browser-lease';
 import { readiness, type ReadinessOptions } from './lib/transcription';
 import { isContainer, managedFloorApplies, MANAGED_SECURITY_SETTINGS } from './lib/container';
 import { readChannelToken, channelStateDir } from './lib/channel-token';
@@ -1758,7 +1759,7 @@ function checkChromeAuth(p: DoctorPaths = PATHS) {
   }
 }
 
-function checkBrowser(p: DoctorPaths = PATHS, options: BrowserPrerequisiteOptions & { deployment?: 'container' | 'docker_host' | 'host'; marker?: () => boolean; drift?: typeof browserHostDrift } = {}) {
+function checkBrowser(p: DoctorPaths = PATHS, options: BrowserPrerequisiteOptions & { deployment?: 'container' | 'docker_host' | 'host'; marker?: () => boolean; drift?: typeof browserHostDrift; replaced?: () => boolean } = {}) {
   const id = 'browser';
   try {
     if (!browserEnabled(p.hermitDir)) return { id, status: 'ok', detail: 'managed browser disabled' };
@@ -1771,10 +1772,14 @@ function checkBrowser(p: DoctorPaths = PATHS, options: BrowserPrerequisiteOption
       // The container cannot see the host's Tailscale; the host-side hermitd doctor checks it.
       return (deployment === 'docker_host' && hostDriftRow(p, options.drift)) || { id, status: 'ok', detail: 'managed browser image present' };
     }
-    const missing = browserHostPrerequisite(options);
+    const linux = (options.platform ?? browserHostPlatform()) === 'linux';
+    const missing = browserHostPrerequisite({ systemChrome: linux ? systemChrome(p.hermitDir, 'linux') : null, ...options });
     if (missing) return { id, status: 'warn', detail: `${missing}; run hermitd run browser-host in the host terminal` };
+    if (linux && (options.replaced ?? (() => persistentChromeReplaced(p.hermitDir, 'host')))()) {
+      return { id, status: 'warn', detail: "Chrome was updated on disk while the agent's browser was running; it loads the update at its next start, after the idle close or now with .hermit/bin/hermitd-run browser-agent close" };
+    }
     const runtimeMode = browserRuntimeMode(p.hermitDir);
-    if (runtimeMode === 'tmux' && (options.platform ?? browserHostPlatform()) === 'linux') {
+    if (runtimeMode === 'tmux' && linux) {
       const display = readJson(path.join(p.stateDir, 'browser-display.json'));
       if (!display?.display || !display.vncSocket || !fs.existsSync(display.vncSocket)) return { id, status: 'warn', detail: 'browser display missing; run hermitd run browser-host in the host terminal' };
     }

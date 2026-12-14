@@ -18,12 +18,23 @@ export const BROWSER_PINS = {
   novnc: { version: '1.7.0', url: 'https://registry.npmjs.org/@novnc/novnc/-/novnc-1.7.0.tgz', checksum: '32689f18d6abe96bc6530828a6bd0b9ae33bda07c083a6575ed255b5a8f2e903' },
 } as const;
 
-// Where each Docker image browser lives; the image marker names the one it carries.
+// Where each Docker image browser lives; the image marker names the one it carries. CHROME_BINARY is
+// also where Google's Linux package puts it on a host.
 export const CFT_BINARY = '/opt/chrome-linux64/chrome';
 export const CHROME_BINARY = '/opt/google/chrome/chrome';
-// `docker.browser` values: the browser build a Docker image carries.
-export const DOCKER_BROWSERS = ['chrome', 'chrome-for-testing'] as const;
-export type DockerBrowser = typeof DOCKER_BROWSERS[number];
+// The app bundles agent-browser's own discovery checks, under /Applications and ~/Applications.
+export const MAC_CHROME_APP = 'Google Chrome.app/Contents/MacOS/Google Chrome';
+// `browser.chrome` values: stable Google Chrome, or the pinned Chrome for Testing build.
+export const CHROME_BUILDS = ['chrome', 'chrome-for-testing'] as const;
+export type ChromeBuild = typeof CHROME_BUILDS[number];
+// Google's signed apt repository, the same lines in a Docker image and on a host. Google's package
+// then moves the source to its own keyring and file on install.
+export const GOOGLE_CHROME_KEY_URL = 'https://dl.google.com/linux/linux_signing_key.pub';
+export const GOOGLE_CHROME_KEYRING = '/etc/apt/keyrings/google-chrome.asc';
+export const GOOGLE_CHROME_LIST = '/etc/apt/sources.list.d/google-chrome.list';
+export function googleChromeAptLine(arch: string): string {
+  return `deb [arch=${arch} signed-by=${GOOGLE_CHROME_KEYRING}] https://dl.google.com/linux/chrome/deb/ stable main`;
+}
 
 export type BrowserSetting = { key?: string; flags: readonly string[]; value?: true; verdict: 'pass' | 'strip' | 'unsafe' };
 // agent-browser settings the wrapper governs, classified for one agent-browser version: classify any

@@ -35,8 +35,8 @@ function config(dir: string, overrides: Record<string, any> = {}) {
   for (const plugin of overrides.channelPlugins ?? []) channels[plugin.plugin === 'custom-plugin' ? 'custom' : plugin.plugin] = plugin;
   fs.writeFileSync(path.join(dir, '.hermit/config.json'), JSON.stringify({
     channels,
-    docker: { packages: input.packages, network_mode: input.networkMode, git_identity_mount: input.gitIdentityMount, fleet_mesh: input.fleetMesh, browser: overrides.dockerBrowser },
-    browser: { enabled: overrides.browser, port: overrides.browserPort },
+    docker: { packages: input.packages, network_mode: input.networkMode, git_identity_mount: input.gitIdentityMount, fleet_mesh: input.fleetMesh },
+    browser: { enabled: overrides.browser, port: overrides.browserPort, chrome: overrides.chromeBuild },
   }));
 }
 
@@ -240,8 +240,8 @@ describe('render-docker-templates.ts', () => {
         network_mode: input.networkMode,
         fleet_mesh: input.fleetMesh,
         git_identity_mount: input.gitIdentityMount,
-        browser: input.browser,
       },
+      browser: { chrome: input.browser },
     }));
 
     expect(deriveRenderInputs(configPath)).toEqual(input);
@@ -385,9 +385,9 @@ test('browser true installs stable Google Chrome from the signed apt repo above 
   expect(image).not.toContain('ENV AGENT_BROWSER_PROFILE');
 });
 
-test('docker.browser chrome-for-testing pins and verifies both architectures', async () => {
+test('browser.chrome chrome-for-testing pins and verifies both architectures', async () => {
   const dir = freshDir();
-  expect((await render(dir, { browser: true, dockerBrowser: 'chrome-for-testing' })).exitCode).toBe(0);
+  expect((await render(dir, { browser: true, chromeBuild: 'chrome-for-testing' })).exitCode).toBe(0);
   const image = dockerfile(dir);
   expect(image).toContain(BROWSER_PINS.chrome.version);
   expect(image).toContain('sha256sum -c -');
@@ -399,10 +399,10 @@ test('docker.browser chrome-for-testing pins and verifies both architectures', a
   expect(image).not.toContain('google-chrome-stable');
 });
 
-test('an unknown docker.browser leaves the config underivable', () => {
+test('an unknown browser.chrome leaves the config underivable', () => {
   const dir = freshDir();
   const configPath = path.join(dir, 'config.json');
-  fs.writeFileSync(configPath, JSON.stringify({ channels: {}, docker: { packages: [], browser: 'chromium' } }));
+  fs.writeFileSync(configPath, JSON.stringify({ channels: {}, docker: { packages: [] }, browser: { chrome: 'chromium' } }));
   expect(deriveRenderInputs(configPath)).toBeNull();
   fs.writeFileSync(configPath, JSON.stringify({ channels: {}, docker: { packages: [] } }));
   expect(deriveRenderInputs(configPath)?.browser).toBe('chrome');

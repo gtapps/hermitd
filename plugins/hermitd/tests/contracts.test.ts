@@ -3785,6 +3785,14 @@ test('browser doctor is warning-only and names the next command', withTmpdir(asy
   expect(checkBrowser(p, options).detail).toContain('hermitd run browser-host');
   expect(checkBrowser(p, { deployment: 'docker_host', marker: () => false }).detail).toContain('hermitd update');
   expect(checkBrowser(p, { deployment: 'container', marker: () => true }).status).toBe('ok');
+  const install = path.join(dir, 'isolated-browser/1-2');
+  fs.mkdirSync(path.join(install, 'chrome'), { recursive: true });
+  for (const file of ['agent-browser', 'chrome/chrome']) fs.writeFileSync(path.join(install, file), '', { mode: 0o755 });
+  fs.writeFileSync(path.join(install, 'config.json'), '{}');
+  fs.writeFileSync(path.join(install, 'complete.json'), '{"binary":"agent-browser","chrome":"chrome/chrome"}');
+  const ready = { ...options, platform: 'linux' as const, systemChrome: null, which: (name: string) => name, libraries: () => null, restriction: () => '0', drift: () => null };
+  expect(checkBrowser(p, { ...ready, replaced: () => true })).toMatchObject({ status: 'warn', detail: expect.stringContaining('browser-agent close') });
+  expect(checkBrowser(p, { ...ready, replaced: () => false }).detail).toBe('managed browser ready');
   writeConfig(dir, { browser: { enabled: false } });
   expect(checkBrowser(p, options).status).toBe('ok');
 }));
