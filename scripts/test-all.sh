@@ -6,7 +6,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-BUN_TEST_SLUGS=(hermitd hermitd-homeassistant hermitd-feed hermitd-connector)
+BUN_TEST_SLUGS=(hermitd hermitd-homeassistant hermitd-feed hermitd-connector hermitd-relay)
 RUN_ALL_SLUGS=(hermitd-dev hermitd-fitness hermitd-scribe hermitd-laravel-forge)
 
 usage() {

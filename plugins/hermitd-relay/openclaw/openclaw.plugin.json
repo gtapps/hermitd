@@ -1,0 +1,17 @@
+{
+  "id": "hermitd-relay",
+  "name": "hermitd relay",
+  "description": "Hands allowlisted conversations to a hermitd agent over an authenticated local API, with no OpenClaw agent turn",
+  "categories": ["other"],
+  "activation": { "onStartup": true },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "conversations": { "type": "array", "items": { "type": "string" } },
+      "listenHost": { "type": "string" },
+      "listenPort": { "type": "number" },
+      "secretFile": { "type": "string" }
+    }
+  }
+}
