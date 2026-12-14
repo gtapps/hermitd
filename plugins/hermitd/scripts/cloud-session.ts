@@ -76,8 +76,9 @@ export async function start(dir: string, options: StartOptions, timeoutMs = LAUN
   if (task.owner !== 'helper:' + options.helper) return { error: 'not_owner' };
   const resident = residentPeerName(dir);
   if (!resident) return { error: 'resident_not_named' };
-  const template = fs.readFileSync(path.resolve(import.meta.dirname, '../prompts/helper.md'), 'utf8');
-  const guidance = renderHelperPrompt(template, 'cloud', { RESIDENT_NAME: resident });
+  const prompts = path.resolve(import.meta.dirname, '../prompts');
+  const template = fs.readFileSync(path.join(prompts, 'helper.md'), 'utf8');
+  const guidance = renderHelperPrompt(template, 'cloud', { RESIDENT_NAME: resident }, fs.readFileSync(path.join(prompts, 'helper-report.md'), 'utf8'));
   const brief = fs.readFileSync(options.promptFile, 'utf8');
   const prompt = `${guidance}\nTask ${task.id} for helper:${options.helper}\n\n${task.title}\n\n${task.body}\n\n${brief}`;
   const state = path.join(dir, 'state');
@@ -158,14 +159,12 @@ export function splitFiles(body: string): { files: string[]; body: string } {
   return { files, body: lines.join('\n') };
 }
 
-// Only regular files inside the folder the sender registered: a report never pulls
-// in a file the helper's own session was not working in.
-function attachable(file: string, cwd: string): boolean {
+// Any regular file on the host, as with `task report --file`: the helper runs as the
+// same user, so a folder rule would protect nothing. The channel-state guards still apply.
+function attachable(file: string): boolean {
   try {
-    const root = fs.realpathSync(cwd);
-    const real = fs.realpathSync(file);
-    const stat = fs.statSync(real);
-    return real.startsWith(root + path.sep) && stat.isFile() && stat.size <= MAX_ATTACHMENT_BYTES;
+    const stat = fs.statSync(fs.realpathSync(file));
+    return stat.isFile() && stat.size <= MAX_ATTACHMENT_BYTES;
   } catch { return false; }
 }
 
@@ -222,7 +221,7 @@ export async function ingest(dir: string, sender: Sender, text: string) {
       const flags: TaskFlags = { as: 'helper:' + helper, kind: claim.kind };
       if (sender.transport === 'local') {
         const split = splitFiles(body);
-        if (split.files.some(file => !attachable(file, peer!.cwd))) throw new Error('invalid_file');
+        if (split.files.some(file => !attachable(file))) throw new Error('invalid_file');
         body = split.body;
         if (split.files.length) flags.file = split.files;
       }

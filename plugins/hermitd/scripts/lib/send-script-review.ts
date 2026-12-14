@@ -24,10 +24,18 @@ export async function reviewSendScripts(hermitDir: string, config: Json, tick: (
     const entry = pins[key];
     // Never pinned: channel-send pins it on first use. No approved text: nothing to compare.
     if (!entry?.hash) continue;
-    let outcome = entry.staged ? 'committed' : null;
-    if (!outcome && pinState(hermitDir, key, pins).state === 'changed') {
-      outcome = reviewScript(hermitDir, key, 'send', { approved: storedText(hermitDir, entry.hash) }).outcome;
+    let outcome: string | null = entry.staged ? 'committed' : null;
+    const current = pinState(hermitDir, key, pins);
+    if (!outcome && current.state === 'changed') {
+      const review = reviewScript(hermitDir, key, 'send', { approved: storedText(hermitDir, entry.hash) });
       tick();
+      outcome = review.outcome;
+      // No verdict: say so once per text, not on every hourly retry.
+      if (review.outcome === 'failed') {
+        const first = review.reason !== 'retry_wait' && review.reason !== 'missing' && entry.retry?.hash !== current.hash;
+        if (first) await notify(hermitDir, config, 'send_script_unreviewed', key);
+        continue;
+      }
     }
     if (outcome !== 'committed' && outcome !== 'refused') continue;
     await notify(hermitDir, config, outcome === 'committed' ? 'script_reviewed' : 'send_script_blocked', key);
@@ -35,7 +43,7 @@ export async function reviewSendScripts(hermitDir: string, config: Json, tick: (
   }
 }
 
-async function notify(hermitDir: string, config: Json, message: 'script_reviewed' | 'send_script_blocked', key: string): Promise<void> {
+async function notify(hermitDir: string, config: Json, message: 'script_reviewed' | 'send_script_blocked' | 'send_script_unreviewed', key: string): Promise<void> {
   try {
     const { sendOperatorNotice } = await import('./channel-send');
     const { loadMessages } = await import('./messages');

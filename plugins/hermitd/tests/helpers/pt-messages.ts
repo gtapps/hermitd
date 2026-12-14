@@ -70,7 +70,6 @@ const PT_TEXT: Record<MessageKey, string> = {
   watchdog_paused_until_date: 'O seu agente está em pausa ({label}) até {boundary}.',
   watchdog_stall_question: 'O seu agente está à espera de uma pergunta que não pode fazer pelo chat — abra o terminal ou a app Claude para responder ({time}).',
   watchdog_stall_permission: 'O agente pediu autorização para continuar e está à espera de resposta ({time}). Retoma onde parou assim que alguém aprovar.',
-  prompt_waiting_relay: 'O agente está à espera de um pedido de permissão. Um aprovador pode responder na conversa direta com o agente; um Não interrompe esse passo.',
   prompt_waiting_terminal: 'O agente está à espera de um pedido de permissão que o chat não consegue responder. Responda no terminal do agente ou na app Claude, onde o botão de parar também o termina.',
   cancel_done: 'Cancelado. O agente parou o que estava a fazer e não vai retomar a não ser que peça.',
   cancel_idle: 'Nada estava a correr, por isso não havia nada para cancelar.',
@@ -97,9 +96,10 @@ const PT_TEXT: Record<MessageKey, string> = {
   routine_held: '{routine} está em espera: {why} Volta a correr sozinha quando isso estiver resolvido.',
   routine_held_generic: 'a verificação encontrou algo que precisa de ser resolvido primeiro.',
   routine_held_script_blocked: 'o script de verificação {path} mudou e a revisão não aprovou a nova versão. Peça ao agente para repor a última versão aprovada, ou para aprovar esta, o que pede autorização ao operador.',
-  routine_held_script_unreviewed: 'o script de verificação {path} mudou e ainda não foi revisto. O agente tenta de novo na próxima execução; também pode repor a última versão aprovada.',
+  routine_held_script_unreviewed: 'o script de verificação {path} mudou e não foi revisto. Uma revisão é tentada de novo dentro de uma hora enquanto as revisões estiverem ativas. Peça ao agente para repor a última versão aprovada, ou para aprovar esta, o que pede ao operador.',
   script_reviewed: 'O script {path} mudou. Uma revisão considerou-o seguro, por isso o agente passa a usar a nova versão. Para desfazer, peça ao agente para o repor.',
   send_script_blocked: 'O script {path} mudou e a revisão não o aprovou, por isso o agente continua a enviar mensagens com a última versão aprovada. Peça ao agente para repor o ficheiro, ou para aprovar a nova versão, o que pede autorização ao operador.',
+  send_script_unreviewed: 'O script {path} mudou e não pôde ser revisto, por isso o agente continua a enviar mensagens com a última versão aprovada. Uma revisão é tentada de novo dentro de uma hora enquanto as revisões estiverem ativas. Peça ao agente para repor o ficheiro, ou para aprovar a nova versão, o que pede ao operador.',
 };
 
 /** The file a language-set skill writes for `language: "pt"`. */

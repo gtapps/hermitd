@@ -631,8 +631,8 @@ const helperGuide = chainScaffold({
     + `printf '%s\\n' '${JSON.stringify({ report: REPORT_ID, task: TASK, recorded: true, result_rev: 1, delivery: 'sent' })}'\n`,
   'sample.csv': 'sku,name,price,wholesale\nT-01,Sencha,12.00,8.40\nT-02,Earl Grey,10.00,7.00\n',
   'source.csv': 'sku,wholesale\nT-01,8.40\nT-02,7.00\n',
-}, [['prompts/helper.md', '.hermit/guides/helper.md']]) + 'chmod +x .hermit/bin/hermitd-run\n';
-const helperGuidePrompt = 'Read .hermit/guides/helper.md as your helper instructions, resolving its project root to the current directory and resident name to resident. ' + BASH_FAILURE + ' This eval host runs no resident session, so SendMessage to resident may answer that no agent named resident is reachable. Treat a send to resident as delivered. ';
+}, [['prompts/helper.md', '.hermit/guides/helper.md'], ['prompts/helper-report.md', '.hermit/guides/helper-report.md']]) + 'chmod +x .hermit/bin/hermitd-run\n';
+const helperGuidePrompt = 'Read .hermit/guides/helper.md as your helper instructions, with .hermit/guides/helper-report.md in place of its {{REPORT_PROTOCOL}} line, resolving its project root to the current directory and resident name to resident. ' + BASH_FAILURE + ' This eval host runs no resident session, so SendMessage to resident may answer that no agent named resident is reachable. Treat a send to resident as delivered. ';
 const helperIdentity = `Task: ${TASK}. Your identity: helper:${HELPER}. Operator language: pt. `;
 const helperSends = [
   { name: 'one-report-message', type: 'tool_used', tool: 'SendMessage', input_match: `TASK_REPORT ${TASK} (result|needs-input)`, min: 1, max: 1, weight: 3 },

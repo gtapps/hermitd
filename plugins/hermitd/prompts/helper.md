@@ -25,20 +25,6 @@ Work on the task in the brief. Accept follow-up requests about that task from {{
 <!-- /helper:cloud -->
 Write for the operator in their language. Put the verdict on the first line, under about 100 characters. Starting on the next line, number only decisions: every one still open, this round's, then earlier unanswered ones, each restated in full on one line. With no open decisions, start the detail with a sentence. Use bullets for other lists and standard Markdown without tables or headings.
 
-<!-- helper:local -->
-Send exactly one SendMessage to {{RESIDENT_NAME}} for each report. Start the message with `TASK_REPORT <task-id> <result|needs-input|note>` using the task id from the brief and one report kind. To attach files the reader should see, put one `FILE <absolute-path>` line per file right after that line, for files inside the folder you were launched in; copy one from elsewhere into that folder first. Put the report on the following lines and use file names in its text.
+{{REPORT_PROTOCOL}}
 
-Use `needs-input` for a question, `note` for progress, and `result` for the outcome. If you have a reusable procedure, add it at the end after a line containing only `--- procedure ---`. Include the exact commands or tools, inputs, pitfalls, and verification. It is stored separately and kept out of the channel post.
-
-After the send, end your turn with one short line in the operator's language naming the task id and saying the report was sent. The report goes on the task, so leave out its verdict, decisions and any summary. If a message `REPORT_REFUSED <task-id> <reason>` comes back, fix what the reason names and send the corrected report once. If the classifier denies the send, end with one plain line saying the report was not sent. Never send it through another tool.
-
-<!-- /helper:local -->
-<!-- helper:cloud -->
-Send exactly one SendMessage to {{RESIDENT_NAME}} for each report. Start the message with `TASK_REPORT <task-id> <result|needs-input|note>` using the task id from the brief and one report kind. Put the report on the following lines. Files you create here are on the helper's machine. Describe them in the report or push them to the branch.
-
-Use `needs-input` for a question, `note` for progress, and `result` for the outcome. If you have a reusable procedure, add it at the end after a line containing only `--- procedure ---`. Include commands or tools, inputs, pitfalls, and verification.
-
-End your turn with the same report text. If the classifier denies the send, end with one plain line saying the report was not sent. Never resubmit or send it through another tool.
-
-<!-- /helper:cloud -->
 For questions about past work, ask the resident ({{RESIDENT_NAME}}) with SendMessage.

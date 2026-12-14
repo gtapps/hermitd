@@ -204,7 +204,7 @@ async function inbox(socket: string) {
   return { messages, close };
 }
 
-test('ingest from a local helper checks the registered sender, copies files under its folder and answers refusals', withDir(async root => {
+test('ingest from a local helper checks the registered sender, copies regular files from any folder and answers refusals', withDir(async root => {
   const f = fixture(root);
   const config = path.join(root, 'cfg');
   const work = path.join(root, 'work');
@@ -221,13 +221,15 @@ test('ingest from a local helper checks the registered sender, copies files unde
   try {
     // A socket no live session registered is not the task's helper.
     expect(await ingest('Report.', 'uds:' + path.join(root, 'other.sock'))).toEqual({ status: 'failed', reason: 'not_bound' });
-    expect(await ingest(`FILE ${path.join(root, 'outside.txt')}\nSee outside.txt.`)).toEqual({ status: 'failed', reason: 'invalid_file' });
-    expect(await ingest(`FILE ${path.join(work, 'shot.png')}\nSee ${path.join(work, 'shot.png')}.`)).toEqual({ status: 'stored' });
-    expect(await ingest(`FILE ${path.join(work, 'shot.png')}\nSee ${path.join(work, 'shot.png')}.`)).toEqual({ status: 'duplicate' });
+    // A folder is not a file to attach.
+    expect(await ingest(`FILE ${work}\nSee work.`)).toEqual({ status: 'failed', reason: 'invalid_file' });
+    expect(await ingest(`FILE ${path.join(root, 'outside.txt')}\nFILE ${path.join(work, 'shot.png')}\nSee ${path.join(work, 'shot.png')}.`)).toEqual({ status: 'stored' });
+    expect(await ingest(`FILE ${path.join(root, 'outside.txt')}\nFILE ${path.join(work, 'shot.png')}\nSee ${path.join(work, 'shot.png')}.`)).toEqual({ status: 'duplicate' });
     const record = readTasks(f.dir)[0];
     const reports = path.join(f.dir, 'helper-reports');
     expect(fs.readFileSync(path.join(reports, record.report_id + '.md'), 'utf8')).toBe('See shot.png.');
     expect(fs.readFileSync(path.join(reports, record.report_id + '.files', 'shot.png'), 'utf8')).toBe('png');
+    expect(fs.readFileSync(path.join(reports, record.report_id + '.files', 'outside.txt'), 'utf8')).toBe('secret');
     expect(JSON.parse(fs.readFileSync(path.join(reports, record.report_id + '.json'), 'utf8')).author).toBe('helper:' + helper);
     // The binding is the task owner: a helper registered under another name is refused.
     mutateTask(f.dir, 'note', f.task, { owner: 'helper:someone-else' }, '');

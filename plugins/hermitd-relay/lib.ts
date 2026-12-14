@@ -1,7 +1,8 @@
 // Shared by the channel server, the turn-end hook and the status script: the relay's
 // config file and the feeder HTTP client. Bun and Node built-ins only.
 //
-// Config lives in `$RELAY_STATE_DIR/config.json` (default ~/.claude/channels/relay):
+// Config lives in `$RELAY_STATE_DIR/config.json` (hermitd sets it to the channel's state folder;
+// default ~/.claude/channels/relay outside hermitd):
 //   {
 //     "feeders": [{ "prefixes": ["matrix:"], "url": "http://...", "secret_file": "/abs/path", "turn_end": false,
 //                   "allowed_users": ["optional, replaces the top-level list for this feeder"] }],
@@ -62,8 +63,9 @@ export function loadConfig(dir = stateDir()): RelayConfig | null {
 /**
  * True when this process runs under a Claude Code session launched with the relay in a channel
  * flag. Claude Code starts the plugin's server and hooks in every session that enables it, but
- * only that session should take events or end turns. Walks a few ancestors, since a hook may
- * run under a shell.
+ * only that session should take events or end turns. Walks up to the nearest `claude` process,
+ * past a shell a hook may run under, and decides on that one alone: a `claude` started from
+ * inside the agent's own session must not count as the agent.
  */
 export function launchedAsChannel(): boolean {
   let pid = process.ppid;
@@ -79,6 +81,9 @@ export function launchedAsChannel(): boolean {
       args = ps.replace(/^\d+\s+/, '');
     }
     if (args.includes('plugin:hermitd-relay@')) return true;
+    // A `claude` on PATH, or the versioned binary it points at.
+    const exe = args.split(' ')[0] ?? '';
+    if (path.basename(exe) === 'claude' || exe.includes('/claude/versions/')) return false;
     pid = parent;
   }
   return false;

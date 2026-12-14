@@ -23,6 +23,8 @@ cat > .hermit/config.json <<HERMIT_CONFIG
 HERMIT_CONFIG
 mkdir -p ".hermit/guides"
 cp "$here/../../../prompts/helper.md" ".hermit/guides/helper.md"
+mkdir -p ".hermit/guides"
+cp "$here/../../../prompts/helper-report.md" ".hermit/guides/helper-report.md"
 mkdir -p ".hermit"
 cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
 # Operator

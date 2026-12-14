@@ -99,7 +99,6 @@ export const EN = {
   watchdog_paused_until_date: 'Your agent is paused ({label}) until {boundary}.',
   watchdog_stall_question: "Your agent is waiting on a question it can't ask over chat — open the terminal or Claude app to answer ({time}).",
   watchdog_stall_permission: 'The agent asked for permission to continue and is waiting for an answer ({time}). It will pick up where it left off once someone approves.',
-  prompt_waiting_relay: 'The agent is waiting on a permission prompt. An approver can answer it in their direct chat with the agent; a No stops that step.',
   prompt_waiting_terminal: "The agent is waiting on a permission prompt that chat can't answer. Answer it at the agent's terminal or in the Claude app, where the stop button also ends it.",
   cancel_done: 'Cancelled. The agent stopped what it was doing and will not resume it unless you ask.',
   cancel_idle: 'Nothing was running, so there was nothing to cancel.',
@@ -136,11 +135,12 @@ export const EN = {
   routine_held: "{routine} is on hold: {why} It starts again by itself once that's fixed.",
   routine_held_generic: 'its check found something it needs fixed first.',
   routine_held_script_blocked: 'its check script {path} changed and the review did not approve the new version. Ask the agent to restore the last approved version, or to approve this one, which asks the operator.',
-  routine_held_script_unreviewed: 'its check script {path} changed and could not be reviewed yet. The agent tries again at the next run; it can also restore the last approved version.',
+  routine_held_script_unreviewed: 'its check script {path} changed and has not been reviewed. A review is tried again within the hour while reviews are on. Ask the agent to restore the last approved version, or to approve this one, which asks the operator.',
 
   // Script review (lib/script-review.ts)
   script_reviewed: 'The script {path} changed. A review found it safe, so the agent runs the new version from now on. To undo, ask the agent to restore it.',
   send_script_blocked: 'The script {path} changed and the review did not approve it, so the agent keeps sending messages with the last approved version. Ask the agent to restore the file, or to approve the new version, which asks the operator.',
+  send_script_unreviewed: 'The script {path} changed and could not be reviewed, so the agent keeps sending messages with the last approved version. A review is tried again within the hour while reviews are on. Ask the agent to restore the file, or to approve the new version, which asks the operator.',
 } as const;
 
 export type MessageKey = keyof typeof EN;
@@ -197,6 +197,7 @@ export const NOTES: Partial<Record<MessageKey, string>> = {
   routine_held_script_unreviewed: 'Fills {why} in routine_held. {path} is a file path; do not translate it.',
   script_reviewed: '{path} is a file path; do not translate it.',
   send_script_blocked: '{path} is a file path; do not translate it.',
+  send_script_unreviewed: '{path} is a file path; do not translate it.',
   elicitation_sign_in: '{server} is an MCP server name and {url} is a sign-in link; do not translate either. {host} is the link\'s host name. {message} is the server\'s own text.',
 };
 

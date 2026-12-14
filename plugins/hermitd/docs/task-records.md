@@ -66,7 +66,7 @@ The close or check digest carries `next`, naming the absolute path of the review
 
 When the closed task read a web page by hand in the agent's browser and an earlier closed task read the same page, the review saves a learned skill that names the site and a flow and points later requests for that lookup to a [saved flow](how-to-use.md#browser-tasks).
 
-Workers, and helpers started before message reports, submit once with the body on stdin:
+Workers submit once with the body on stdin; a helper may use the same command:
 
 ```bash
 .hermit/bin/hermitd-run task report .hermit <task-id> --as helper:<name> --kind result --file /absolute/path/after.png <<'REPORT'
@@ -78,7 +78,7 @@ The existing configuration supports it.
 REPORT
 ```
 
-A helper sends the same text to the resident in one SendMessage, starting with `TASK_REPORT <task-id> <result|needs-input|note>` and then one `FILE <absolute-path>` line per attachment. The resident's prompt hook stores it through the same writer with the sender's helper name as author. A local attachment must be a regular file of at most 20 MiB inside the folder the helper's session registered. A report the writer refuses, or one from a session that is not the task's helper, goes back to the sender as `REPORT_REFUSED <task-id> <reason>`. The same text sent twice is stored once.
+A helper sends the same text to the resident in one SendMessage, starting with `TASK_REPORT <task-id> <result|needs-input|note>` and then one `FILE <absolute-path>` line per attachment. The resident's prompt hook stores it through the same writer with the sender's helper name as author. A local attachment must be a regular file of at most 20 MiB on the host. A report the writer refuses, or one from a session that is not the task's helper, goes back to the sender as `REPORT_REFUSED <task-id> <reason>`. The same text sent twice is stored once.
 
 Workers use `--as worker`; `needs-input` records a requester wait without setting a result, and `note` records progress tagged with the author. A `needs-input` report ending in a `--- maintainer ---` section waits on the maintainer instead: the section stays out of the requester's message and its line becomes the stall's next step. Results reuse `block --result-stdin`, including consent checks, decision generations and `result_rev`. A multiline result is stored as a JSON-quoted scalar and round-trips exactly; Progress, Decisions and Outcome notes stay on one line. Each spawn binds a task. A terminal spawn that opens a record without a source task or conversation adds the `auto-close` tag, which closes on a result with no numbered decisions. A result with decisions stays open for the operator.
 

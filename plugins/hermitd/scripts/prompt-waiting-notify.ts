@@ -2,7 +2,9 @@
 // overlay. Claude Code fires it a few seconds after a permission prompt opens and nobody
 // has answered. A prompt holds the whole turn, and a chat message sent meanwhile is not
 // seen until the prompt closes, so an operator who only watches chat would otherwise see
-// silence. This sends one notice naming what waits and who can answer it.
+// silence. When no chat can answer the prompt, this sends one notice naming what waits
+// and where to answer it; when the permission relay reaches a paired user, that user
+// already has the prompt in chat and nothing is sent.
 //
 // Notify only: it never answers or dismisses the prompt. Fail-open: every path exits 0
 // with no stdout. An operator who wants other wording sets `notices.prompt_waiting: false`
@@ -92,9 +94,11 @@ export function composeNotice(payload: Json, dir: string, config: Json, env: Nod
   if (config.always_on !== true || config.notices?.prompt_waiting === false) return null;
   if (!fs.existsSync(path.join(dir, 'state'))) return null;
   if (isGuest(path.join(dir, 'state'), sessionId(payload))) return null;
+  // The relay already put Allow / Deny in front of a paired user; a second message adds nothing.
+  if (permissionRelayReachesAnyone(dir, config)) return null;
   if (!claimNotice(dir, now)) return null;
   const m = loadMessages(dir, config.language);
-  const text = m.t(permissionRelayReachesAnyone(dir, config) ? 'prompt_waiting_relay' : 'prompt_waiting_terminal');
+  const text = m.t('prompt_waiting_terminal');
   const step = waitingStep(payload.transcript_path);
   return step ? `${text}\n\n${step}` : text;
 }
