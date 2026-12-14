@@ -222,7 +222,7 @@ To use OpenClaw's chat platforms as the agent's channel rather than its tools, s
 
 OpenClaw also ships a stdio MCP server for plugin tools (`dist/mcp/plugin-tools-serve.js`), but in 2026.12.1 some tools it lists fail on every call outside a Gateway-admitted run ([openclaw#216261](https://github.com/openclaw/openclaw/issues/216261)), so this recipe uses the Gateway.
 
-Keep the two policy files in a folder outside the project, here `/home/you/openclaw-policy`, and mount them by absolute path. Inside the project, [auto mode](https://code.claude.com/docs/en/permission-modes) lets the agent edit them without asking you; a Docker agent's container does not mount a folder outside it. First, `openclaw.json`. Name every plugin you want, because the Gateway otherwise loads its full bundled set, including model providers, and `tools.allow` alone does not stop that:
+Keep the two policy files in a folder outside the project, here `/home/you/openclaw-policy`, and mount them by absolute path. Inside the project, [auto mode](https://code.claude.com/docs/en/permission-modes) lets the agent edit them without asking you; a Docker agent's container does not mount a folder outside it. The agent's backup and a move to another host do not carry files outside the project, so copy them by hand and keep the mount paths. First, `openclaw.json`. Name every plugin you want, because the Gateway otherwise loads its full bundled set, including model providers, and `tools.allow` alone does not stop that:
 
 ```json5
 {
