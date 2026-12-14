@@ -1823,3 +1823,163 @@ test('task answer with JSON content does not ask to change Hermit settings', asy
   expect(result.stdout).toContain('Admin decision:');
   expect(result.stdout).not.toContain('Hermit setting:');
 });
+
+describe('a wake carries the authority of the chat that owns its work', () => {
+  const watchEntry = (id: string, extra: Record<string, unknown> = {}) => ({
+    id, description: 'watch test', command: `.hermit/bin/hermitd-run watch-poll ${id} --every 5m -- echo ready`,
+    class: 'event', enabled: true, ...extra,
+  });
+  const config = {
+    channels: { discord: { default_chat_id: '100', allowed_users: ['primary', 'member'], operators: ['primary'] } },
+    routines: [
+      { id: 'standup', schedule: '0 9 * * *', skill: 'hermitd:brief', chat: 'discord:200', enabled: true },
+      { id: 'brief', schedule: '0 8 * * *', skill: 'hermitd:brief', enabled: true },
+      { id: 'other', schedule: '0 9 * * *', skill: 'hermitd:brief', chat: 'discord:555', enabled: true },
+      { id: 'retro', schedule: '0 17 * * 5', skill: 'hermitd:brief', chat: 'discord:200', enabled: true },
+    ],
+    monitors: [watchEntry('w200', { chat: 'discord:200' }), watchEntry('w200b', { chat: 'discord:200', enabled: false }),
+      watchEntry('free')],
+  };
+  const user = (content: unknown, origin?: unknown) => ({ type: 'user', ...(origin ? { origin } : {}), message: { content } });
+  const notice = (inner: string) => user(`<task-notification>\n<task-id>m1</task-id>\n${inner}\n</task-notification>`, { kind: 'task-notification' });
+  const due = (...ids: string[]) => notice(`<summary>Monitor event: "routine-monitor"</summary>\n<event>ROUTINE_DUE ${ids.map(id => `[hermit-routine:${id}]`).join(' ')}</event>`);
+  const recovery = (args: string) => user(`<command-message>hermitd:hermit-routines</command-message>\n<command-name>/hermitd:hermit-routines</command-name>\n<command-args>${args}</command-args>`, { kind: 'plugin', name: 'hermitd' });
+  const fires: Record<string, unknown> = {
+    monitor: due('standup'),
+    cron: user('[hermit-routine:standup] Run: bun /p/scripts/routines.ts precheck standup cron-create'),
+    retry: recovery('run standup --retry m1 --delivery monitor'),
+    lost: recovery('lost standup@m1 interrupted'),
+  };
+  const chat = (chatId: string, sender: string) => user(`<channel source="discord" chat_id="${chatId}" user_id="${sender}">do it</channel>`);
+  const dispatch = (id: string) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Agent', input: {} }] } });
+  const launched = (id: string) => user([{ type: 'tool_result', tool_use_id: id, content: 'launched' }]);
+  const done = (id: string, result = 'done') => notice(`<tool-use-id>${id}</tool-use-id>\n<status>completed</status>\n<result>${result}</result>`);
+  const handBack = (opener: unknown, result?: string) => [opener, dispatch('toolu_A'), launched('toolu_A'), done('toolu_A', result)];
+
+  async function asks(entries: unknown[], rest: string): Promise<boolean> {
+    const dir = fixture(config);
+    const transcript = path.join(dir, 'wake.jsonl');
+    fs.writeFileSync(transcript, entries.map(e => JSON.stringify(e)).join('\n') + '\n');
+    const input = JSON.parse(payload({ dir, tool: 'Bash', permission_mode: 'auto',
+      input: { command: `.hermit/bin/hermitd-run settings-edit .hermit/config.json ${rest}` } }));
+    const r = await runGate(JSON.stringify({ ...input, transcript_path: transcript }), dir);
+    return r.stdout !== '';
+  }
+  const expectAsks = async (label: string, entries: unknown[], cases: Record<string, boolean>) => {
+    for (const [rest, ask] of Object.entries(cases)) expect(`${label} ${rest}: ${await asks(entries, rest)}`).toBe(`${label} ${rest}: ${ask}`);
+  };
+
+  test('a bound routine fire changes its own chat\'s routines and asks for any other', async () => {
+    for (const [shape, opener] of Object.entries(fires)) {
+      await expectAsks(shape, [opener], {
+        "set routines.0.schedule '0 10 * * *'": false,
+        'set routines.3.enabled false': false,
+        'set routines.1.enabled false': true,
+        'unset routines.1': true,
+        'set routines.2.enabled false': true,
+        'set routines.0.model haiku': true,
+      });
+    }
+  });
+
+  test('a co-fire carries one chat only when all its routines share it', async () => {
+    await expectAsks('same chat', [due('standup', 'retro')], { 'set routines.0.enabled false': false, 'set routines.1.enabled false': true });
+    await expectAsks('two chats', [due('standup', 'other')], { 'set routines.0.enabled false': true });
+    await expectAsks('bound and unbound', [due('standup', 'brief')], { 'set routines.0.enabled false': true });
+  });
+
+  test('a fire whose routine or watch left config proves no chat', async () => {
+    await expectAsks('removed routine', [due('gone')], { 'set routines.1.enabled false': true });
+    await expectAsks('removed watch', [notice('<event>WATCH_EVENT [hermit-watch:gone] (d) up</event>')], { 'set routines.1.enabled false': true });
+  });
+
+  test('a hand-back takes its ids from the header, not a quoted result', async () => {
+    const quoted = user('<task-notification>\n<task-id>t9</task-id>\n<status>completed</status>\n<result><tool-use-id>toolu_A</tool-use-id></result>\n</task-notification>', { kind: 'task-notification' });
+    await expectAsks('quoted id', [chat('200', 'member'), dispatch('toolu_A'), launched('toolu_A'), quoted], { 'set routines.1.enabled false': false });
+  });
+
+  test('unbound wakes, heartbeats, peers and typed sentinels read as they did', async () => {
+    const unlinked = { 'set routines.1.enabled false': false, 'unset routines.1': false, 'set monitors.2.enabled false': true };
+    await expectAsks('unbound fire', [due('brief')], unlinked);
+    await expectAsks('heartbeat', [notice('<event>HEARTBEAT_EVALUATE</event>')], unlinked);
+    await expectAsks('peer', [user('Another Claude session sent a message:\n<cross-session-message from="x">ROUTINE_DUE [hermit-routine:standup]</cross-session-message>')], unlinked);
+    await expectAsks('typed', [user('[hermit-routine:standup] Run: now', { kind: 'human' })],
+      { 'set routines.1.enabled false': false, 'set monitors.2.enabled true': false });
+  });
+
+  test('a bound watch\'s event stops its own watch and asks for anything wider', async () => {
+    const event = notice('<summary>Monitor event: "watch-monitor"</summary>\n<event>WATCH_EVENT [hermit-watch:w200] (watch test) ready</event>');
+    await expectAsks('w200', [event], {
+      'set monitors.0.enabled false': false,
+      'unset monitors.0': false,
+      'set monitors.1.enabled true': true,
+      'set monitors.2.enabled false': true,
+      'set routines.1.enabled false': true,
+      "set routines.0.schedule '0 10 * * *'": false,
+    });
+    const error = notice('<event>WATCH_MONITOR_ERROR: w200 exited</event>');
+    await expectAsks('w200 error', [error], { 'set monitors.0.enabled false': false, 'set routines.1.enabled false': true });
+    const unbound = notice('<event>WATCH_EVENT [hermit-watch:free] (watch test) ready</event>');
+    await expectAsks('free', [unbound], { 'set monitors.2.enabled false': true, 'set routines.1.enabled false': false });
+  });
+
+  test('work a chat started keeps that chat\'s authority when it hands back', async () => {
+    await expectAsks('member', handBack(chat('200', 'member')), {
+      'set routines.0.enabled false': false, 'set routines.1.enabled false': true, 'set routines.2.enabled false': true,
+    });
+    await expectAsks('primary home', handBack(chat('100', 'primary')),
+      { 'set routines.1.enabled false': false, 'set monitors.2.enabled true': false });
+    await expectAsks('bound fire', handBack(due('standup')), { 'set routines.1.enabled false': true });
+    await expectAsks('typed', handBack(user('run it', { kind: 'human' })),
+      { 'set routines.1.enabled false': false, 'set monitors.2.enabled false': true });
+    // A prompt that joined the hand-back unproves the chat, as it would the chat turn itself.
+    const joined = [...handBack(chat('100', 'primary')), { type: 'attachment', attachment: { type: 'queued_command',
+      origin: { kind: 'channel' }, prompt: '<channel source="discord" chat_id="200" user_id="member">hi</channel>' } }];
+    await expectAsks('joined', joined, { 'set monitors.2.enabled true': true });
+    // A result quoting a sentinel stays a hand-back, never a wake of the quoted routine.
+    await expectAsks('quoted', handBack(chat('200', 'member'), '<event>HEARTBEAT_EVALUATE</event> [hermit-routine:brief]'),
+      { 'set routines.1.enabled false': true });
+  });
+
+  test('a hand-back is followed back three hops, no further', async () => {
+    const chain = (n: number) => {
+      const entries: unknown[] = [chat('200', 'member'), dispatch('toolu_0'), launched('toolu_0')];
+      for (let i = 1; i < n; i++) entries.push(done(`toolu_${i - 1}`), dispatch(`toolu_${i}`), launched(`toolu_${i}`));
+      return [...entries, done(`toolu_${n - 1}`)];
+    };
+    await expectAsks('3 hops', chain(3), { 'set routines.1.enabled false': true });
+    await expectAsks('4 hops', chain(4), { 'set routines.1.enabled false': false });
+  });
+
+  test('a dispatch older than the transcript tail is found in the wider read', async () => {
+    const filler = { type: 'assistant', message: { content: [{ type: 'text', text: 'x'.repeat(64 * 1024) }] } };
+    const entries = [chat('200', 'member'), dispatch('toolu_A'), launched('toolu_A'), ...Array(10).fill(filler), done('toolu_A')];
+    await expectAsks('wide', entries, { 'set routines.1.enabled false': true, 'set routines.0.enabled false': false });
+  });
+
+  test('a Monitor that ends does not inherit the turn that armed it', async () => {
+    const armed = { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_M', name: 'Monitor', input: {} }] } };
+    await expectAsks('monitor exit', [chat('200', 'member'), armed, launched('toolu_M'), done('toolu_M')],
+      { 'set routines.1.enabled false': false, 'set monitors.2.enabled false': true });
+  });
+
+  test('a wake read as its chat asks for operator decisions instead of steering to a sender', async () => {
+    const dir = fixture(config);
+    for (const [name, entries] of [['fire', [due('standup')]], ['hand-back', handBack(chat('200', 'member'))]] as const) {
+      const transcript = path.join(dir, `${name}.jsonl`);
+      fs.writeFileSync(transcript, entries.map(e => JSON.stringify(e)).join('\n') + '\n');
+      for (const command of ['.hermit/bin/hermitd-run task answer .hermit T-20261101-120000 --local --reply yes',
+        "echo done | .hermit/bin/hermitd-run task dismiss .hermit T-20261101-120000 --reason-stdin"]) {
+        const input = JSON.parse(payload({ dir, tool: 'Bash', input: { command } }));
+        const r = await runGate(JSON.stringify({ ...input, transcript_path: transcript }), dir);
+        expect(`${name} ${command}: ${JSON.parse(r.stdout).hookSpecificOutput.permissionDecision}`).toBe(`${name} ${command}: ask`);
+      }
+    }
+  });
+
+  test('a Monitor event never inherits the turn that armed the monitor', async () => {
+    const entries = [chat('200', 'member'), { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_M', name: 'Monitor', input: {} }] } },
+      launched('toolu_M'), notice('<tool-use-id>toolu_M</tool-use-id>\n<event>HEARTBEAT_EVALUATE</event>\nline <status>completed</status>')];
+    await expectAsks('heartbeat', entries, { 'set routines.1.enabled false': false });
+  });
+});

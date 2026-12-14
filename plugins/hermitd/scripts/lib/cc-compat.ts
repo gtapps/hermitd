@@ -600,13 +600,80 @@ const TURN_TAIL_CAP = 8 * 1024 * 1024;
  * @returns {{ lines: string[], prompt: ReturnType<typeof turnPromptText> }}
  */
 function readTurn(tPath: string): { lines: string[]; prompt: ReturnType<typeof turnPromptText> } {
-  let { lines, readFrom } = readTailLines(tPath, TURN_TAIL_BYTES);
-  let prompt = turnPromptText(lines, lines.length);
-  if (!prompt.boundaryFound && readFrom > 0) {
-    lines = readTailLines(tPath, TURN_TAIL_CAP).lines;
-    prompt = turnPromptText(lines, lines.length);
+  const { lines, readFrom } = readTailLines(tPath, TURN_TAIL_BYTES);
+  const prompt = turnPromptText(lines, lines.length);
+  return !prompt.boundaryFound && readFrom > 0 ? readWideTurn(tPath) : { lines, prompt };
+}
+
+/** The current turn read at the cap: readTurn's one wide read, for a caller that needs an older line. */
+function readWideTurn(tPath: string): { lines: string[]; prompt: ReturnType<typeof turnPromptText> } {
+  const { lines } = readTailLines(tPath, TURN_TAIL_CAP);
+  return { lines, prompt: turnPromptText(lines, lines.length) };
+}
+
+// A subagent-completion notification names the agent it reports on. Measured on live
+// hermit transcripts: every such notification carried a <task-id>, and the dispatch was
+// locatable in-transcript for 264 of 265 of them.
+const RE_TASK_ID = /<task-id>([A-Za-z0-9_-]+)<\/task-id>/;
+const RE_TOOL_USE_ID = /<tool-use-id>([A-Za-z0-9_-]+)<\/tool-use-id>/;
+
+/**
+ * A notification's own tool-use and task ids, from its header only: a <result> can quote
+ * any tag the agent read, and a notification without its own <tool-use-id> would otherwise
+ * take a quoted one.
+ */
+function headerIds(text: string): string[] {
+  const head = text.split(/<(?:status|result|event)>/)[0];
+  return [RE_TOOL_USE_ID.exec(head)?.[1], RE_TASK_ID.exec(head)?.[1]].filter(Boolean) as string[];
+}
+
+/** The tool that started the task a notification reports on (`Agent`, `Bash`, `Monitor`), or null when not in `lines`. */
+function dispatchTool(lines: string[], prompt: { text: string; index: number }): string | null {
+  for (const id of headerIds(prompt.text)) {
+    for (let j = prompt.index - 1; j >= 0; j--) {
+      if (!lines[j].includes(id)) continue;
+      let e: Json;
+      try { e = JSON.parse(lines[j]); } catch { continue; }
+      const name = toolUseNames(e).find(t => t.id === id)?.name;
+      if (name) return name;
+    }
   }
-  return { lines, prompt };
+  return null;
+}
+
+/**
+ * Where the turn that dispatched a completion notification sits, as the `billedIndex` to
+ * hand turnPromptText, or null when `prompt` names no agent or its dispatch is not in
+ * `lines`. Prefers the tool-use id (present on tool-dispatched agents), falling back to
+ * the task id. One hop: the caller decides whether to hop again.
+ * @param {string[]} lines
+ * @param {ReturnType<typeof turnPromptText>} prompt
+ * @returns {number|null}
+ */
+function dispatchIndex(lines: string[], prompt: { text: string; index: number }): number | null {
+  for (const id of headerIds(prompt.text)) {
+    for (let j = prompt.index - 1; j >= 0; j--) {
+      if (!lines[j].includes(id)) continue;
+      let e: Json;
+      try { e = JSON.parse(lines[j]); } catch { continue; }
+      // Match the dispatch STRUCTURALLY, not on "this line contains the id". An agent's id
+      // appears on several earlier lines (CC can notify more than once for one task), and a
+      // first-substring-match returns the nearest of those, which is a real user entry, so
+      // turnPromptText stops on the notification itself.
+      if (e.type === 'assistant') {
+        // The dispatch site: the entry that emitted the tool_use block carrying this id.
+        // Walks from j exclusive; the fallback below passes j+1 because ITS j is a user entry
+        // that may itself be the dispatching turn's prompt (the Agent tool_result case).
+        if (!toolUseNames(e).some(t => t.id === id)) continue;
+        return j;
+      }
+      // A sibling completion notification for the same agent is never the dispatch; keep
+      // walking. Narrow on purpose: every other non-classifying match still stops the scan.
+      if (RE_TASK_ID.test(entryText(e))) continue;
+      return j + 1;
+    }
+  }
+  return null;
 }
 
 /**
@@ -880,6 +947,9 @@ export {
   isSkillInjection,
   turnPromptText,
   readTurn,
+  readWideTurn,
+  dispatchIndex,
+  dispatchTool,
   TURN_TAIL_BYTES,
   TURN_TAIL_CAP,
   isCompactBoundary,

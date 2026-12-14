@@ -9,7 +9,7 @@ import path from 'node:path';
 
 import { calculateCost, calculateRequestsCost, resolvePricing, toPricingTokens, type CostByType, type UsageTokens } from './lib/pricing';
 import { kStr } from './lib/format';
-import { sessionId as ccSessionId, transcriptPath as ccTranscriptPath, readTailLines, entryText, isToolResult, isTurnBoundary, extractUsage, foldUsageByRequest, isCompactBoundary, turnPromptText, toolUseNames, costLogPath, hermitDir, TURN_TAIL_BYTES, TURN_TAIL_CAP } from './lib/cc-compat';
+import { sessionId as ccSessionId, transcriptPath as ccTranscriptPath, readTailLines, isToolResult, isTurnBoundary, extractUsage, foldUsageByRequest, isCompactBoundary, turnPromptText, dispatchIndex, costLogPath, hermitDir, TURN_TAIL_BYTES, TURN_TAIL_CAP } from './lib/cc-compat';
 import { costIndexPath, updateCostIndex, buildMainCostRow, buildSubagentCostRow, appendCostRows } from './lib/cost-log';
 import { todayYMD, thisWeekKey, thisMonthYYYYMM, friendlyBoundary } from './lib/time';
 import { mutateOwnedAlerts, budgetAlertsPath } from './lib/alert-state';
@@ -82,11 +82,8 @@ function priceUsage(model: string, tokens: UsageTokens, requests?: UsageTokens[]
 // agent comes to rest, and that ingestion turn is real cost caused by whatever
 // dispatched the agent. The prompt itself carries no routine/heartbeat marker, so
 // prompt-only classification would bucket it as 'other' — resolveTurnSource hops
-// from these ids back to the dispatching turn instead. Measured on live hermit
-// transcripts: every such notification carried a <task-id>, and the dispatch was
-// locatable in-transcript for 264 of 265 of them.
-const RE_TASK_ID = /<task-id>([A-Za-z0-9_-]+)<\/task-id>/;
-const RE_TOOL_USE_ID = /<tool-use-id>([A-Za-z0-9_-]+)<\/tool-use-id>/;
+// from these ids back to the dispatching turn instead (cc-compat dispatchIndex, which
+// the settings gate shares).
 
 // Classify a turn by its delivered prompt, hopping once through a subagent-completion
 // notification to the turn that dispatched it.
@@ -119,31 +116,9 @@ function resolveTurnSource(lines: string[], billedIndex: number): { source: stri
     return { source: direct, boundaryFound: prompt.boundaryFound, inherited: false };
   }
   // Unclassified: if this turn opened on a subagent-completion notification, attribute it
-  // to the dispatching turn. Prefer the tool-use id (present on tool-dispatched agents),
-  // falling back to the task id. One hop only — a dispatch turn is itself a real prompt.
-  const ids = [RE_TOOL_USE_ID.exec(prompt.text)?.[1], RE_TASK_ID.exec(prompt.text)?.[1]].filter(Boolean) as string[];
-  for (const id of ids) {
-    for (let j = prompt.index - 1; j >= 0; j--) {
-      if (!lines[j].includes(id)) continue;
-      let e: Json;
-      try { e = JSON.parse(lines[j]); } catch { continue; }
-      // Match the dispatch STRUCTURALLY, not on "this line contains the id". An agent's id
-      // appears on several earlier lines — CC can notify more than once for one task — and a
-      // first-substring-match returns the nearest of those, which is a real user entry, so
-      // turnPromptText stops on the notification itself and classifies 'other'.
-      if (e.type === 'assistant') {
-        // The dispatch site: the entry that emitted the tool_use block carrying this id.
-        // Walks from j exclusive; the fallback below passes j+1 because ITS j is a user entry
-        // that may itself be the dispatching turn's prompt (the Agent tool_result case).
-        if (!toolUseNames(e).some(t => t.id === id)) continue;
-        return { source: classifyPrompt(j), boundaryFound: true, inherited: true };
-      }
-      // A sibling completion notification for the same agent is never the dispatch — keep
-      // walking. Narrow on purpose: every other non-classifying match still stops the scan.
-      if (RE_TASK_ID.test(entryText(e))) continue;
-      return { source: classifyPrompt(j + 1), boundaryFound: true, inherited: true };
-    }
-  }
+  // to the dispatching turn. One hop only: a dispatch turn is itself a real prompt.
+  const at = dispatchIndex(lines, prompt);
+  if (at !== null) return { source: classifyPrompt(at), boundaryFound: true, inherited: true };
   return { source: 'other', boundaryFound: true, inherited: false };
 }
 

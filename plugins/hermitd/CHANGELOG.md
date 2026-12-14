@@ -38,6 +38,9 @@
 - On team approvals, an approval request takes yes or no only from a DM-paired approver; anyone else's reply leaves it open instead of closing it without the step running
 - Adding several routines from chat writes each one as a separate readable call, so a routine bound to the asking chat no longer raises an approval prompt
 - Take over shows the full page height when the agent's browser is not Chrome for Testing
+- A routine bound to a chat runs with that chat's permissions, so a member's routine can no longer disable, retime or remove routines outside its chat without a prompt; a run of routines from different chats asks for any routine or watch change
+- An event of a watch bound to a chat runs with that chat's permissions: disabling or removing its own watch stays silent, and changing routines or watches outside the chat asks
+- Work a chat started that finishes in a later turn, such as a background agent handing back, keeps that chat's permissions for routine and watch changes instead of the terminal's
 
 ## [1.4.57] - 2026-12-12
 
