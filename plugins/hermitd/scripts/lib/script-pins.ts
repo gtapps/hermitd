@@ -234,6 +234,8 @@ export function restorePin(hermitDir: string, key: string): { status: 'restored'
     const text = storedText(hermitDir, entry.hash);
     if (text === null) return { status: 'refused', reason: 'approved_text_missing' };
     writeScript(hermitDir, key, text);
+    // A staged send script is the text being undone: promoting it later would bring it back.
+    updatePins(hermitDir, pins => { if (pins[key]) delete pins[key].staged; });
     return { status: 'restored', to: 'approved' };
   }
   const text = storedText(hermitDir, entry.previous);
@@ -249,7 +251,8 @@ export function restorePin(hermitDir: string, key: string): { status: 'restored'
   return { status: 'restored', to: 'previous' };
 }
 
-export type ReviewTicket = { path: string; hash: string; kind: PinKind; expires_at: string };
+/** The review in flight. `failed` names why `review-commit` rejected the run's save. */
+export type ReviewTicket = { path: string; hash: string; kind: PinKind; expires_at: string; failed?: string };
 
 export function writeTicket(hermitDir: string, ticket: ReviewTicket): void {
   fs.mkdirSync(stateDir(hermitDir), { recursive: true });

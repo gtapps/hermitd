@@ -22,6 +22,7 @@ import { writeFileAtomic } from '../md-write';
 import { sha256 } from '../hash';
 import { readJson } from '../cli';
 import { acquireLockWithWait, releaseLock } from '../lockfile';
+import { SCRIPT_HOLD_MESSAGES } from './gate';
 
 type Json = any;
 
@@ -102,6 +103,12 @@ export function applyHoldGate(
   notice: 'pending' | 'sent' = 'pending',
 ): HoldStep {
   if (isHold(pause)) {
+    // A script-pin reason replaces whatever held the routine before, with its own notice: the
+    // fix (restore or approve) differs from the one the earlier notice asked for.
+    const code = gate.code || 'other';
+    if (gate.verdict === 'hold' && code !== pause!.code && Object.hasOwn(SCRIPT_HOLD_MESSAGES, code)) {
+      try { setHold(hermitDir, routine, code, notice); return { step: 'held', code }; } catch { return { step: 'kept' }; }
+    }
     if (gate.verdict === 'hold') return { step: 'kept' };
     if (gate.verdict === 'error' && !gate.resolve) return { step: 'kept', error: gate.detail || 'spawn' };
     // A hold that could not be cleared stays held; the next fire re-runs the gate.

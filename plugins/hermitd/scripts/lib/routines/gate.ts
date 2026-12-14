@@ -381,13 +381,18 @@ export function runGate(routine: Json, hermitDir: string, mark: string): GateVer
   const key = pinKey(hermitDir, String(routine.precheck));
   if (!key) return { verdict: 'error', detail: 'outside-project', resolve: true };
   let reviewed: string | undefined;
-  const pin = pinState(hermitDir, key);
-  if (pin.state === 'blocked') return { verdict: 'hold', code: SCRIPT_BLOCKED };
-  if (pin.state !== 'pinned') {
-    const review = reviewScript(hermitDir, key, 'gate', { approved: storedText(hermitDir, pin.entry?.hash) });
-    if (review.outcome === 'refused') return { verdict: 'hold', code: SCRIPT_BLOCKED };
-    if (review.outcome === 'failed') return { verdict: 'hold', code: SCRIPT_UNREVIEWED };
-    reviewed = key;
+  // A throw here (pins lock busy, unreadable runtime.json) must not abort the whole poll.
+  try {
+    const pin = pinState(hermitDir, key);
+    if (pin.state === 'blocked') return { verdict: 'hold', code: SCRIPT_BLOCKED };
+    if (pin.state !== 'pinned') {
+      const review = reviewScript(hermitDir, key, 'gate', { approved: storedText(hermitDir, pin.entry?.hash) });
+      if (review.outcome === 'refused') return { verdict: 'hold', code: SCRIPT_BLOCKED };
+      if (review.outcome === 'failed') return { verdict: 'hold', code: SCRIPT_UNREVIEWED };
+      reviewed = key;
+    }
+  } catch {
+    return { verdict: 'hold', code: SCRIPT_UNREVIEWED };
   }
 
   const lastFired = (() => {

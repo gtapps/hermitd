@@ -730,7 +730,7 @@ function deny(reason: string): void {
 /**
  * A shell write that lands on config.json without going through settings-edit:
  * a redirect, `cp`/`mv` with it as the destination (the last argument), `tee`
- * onto it, or `sed -i` over it. The path is matched by its
+ * onto it, `sed -i` over it, or `rm`/`unlink`/`mv` taking it away. The path is matched by its
  * `.hermit/config.json` tail, or by a `$`-expanded prefix ending in
  * `config.json`, since the hook cannot resolve the variable.
  */
@@ -738,7 +738,9 @@ const CONFIG_FILE_PATH = String.raw`(?:\S*\.hermit\/|\$\S*\/)(?:${PROTECTED_FILE
 const CONFIG_FILE_WRITE = new RegExp(
   String.raw`>\s*["']?${CONFIG_FILE_PATH}`
   + String.raw`|\b(?:cp|mv)\s[^|;&\n]*?\s["']?${CONFIG_FILE_PATH}(?=\s*(?:[|;&]|$))`
-  + String.raw`|\b(?:tee|sed\s+(?:-\S+\s+)*-i\S*)\s[^|;&\n]*?["']?${CONFIG_FILE_PATH}`,
+  + String.raw`|\b(?:tee|sed\s+(?:-\S+\s+)*-i\S*)\s[^|;&\n]*?["']?${CONFIG_FILE_PATH}`
+  // Removing or moving one away counts too: a missing pin store, for one, re-adopts every script as approved.
+  + String.raw`|\b(?:rm|unlink|mv)\s[^|;&\n]*?["']?${CONFIG_FILE_PATH}`,
   'm',
 );
 
@@ -1057,14 +1059,26 @@ export function protectedMutation(
   for (const m of settingsText.matchAll(SCRIPT_SAVE)) {
     const sub = m[1];
     const target = stripQuotes(m[2] ?? '');
+    const gateAsks = (index: number) => index < 0
+      || originAsks(`routines.${index}.precheck`, 'set', '', true) || routineScopeAsks(`routines.${index}`, turn);
+    const sendAsks = () => { const o = origin(); return o.kind === 'unknown' || (o.kind === 'channel' && !o.primary); };
     let asks = true;
-    if (sub === 'review-commit' || sub === 'restore') asks = false;
-    else if (sub === 'gate') {
-      const index = currentRoutines().findIndex(r => r?.id === target);
-      asks = index < 0 || originAsks(`routines.${index}.precheck`, 'set', '', true) || routineScopeAsks(`routines.${index}`, turn);
-    } else if (sub === 'send') {
-      const o = origin();
-      asks = o.kind === 'unknown' || (o.kind === 'channel' && !o.primary);
+    if (sub === 'review-commit') asks = false;
+    else if (sub === 'gate') asks = gateAsks(currentRoutines().findIndex(r => r?.id === target));
+    else if (sub === 'send') asks = sendAsks();
+    else if (sub === 'restore') {
+      // Putting back the approved text undoes an unreviewed change, open to anyone. Rolling the
+      // approved text back to the one before it is a save, so it follows the save's owner.
+      const pins = require('./lib/script-pins') as typeof import('./lib/script-pins');
+      const dir = hermitDir();
+      const key = pins.pinKey(dir, target);
+      if (key && pins.pinState(dir, key).state !== 'pinned') asks = false;
+      else if (key) {
+        const kind = pins.configuredScripts(readConfigOrNull(dir) ?? {}, dir).get(key);
+        asks = kind === 'send' ? sendAsks()
+          : kind === 'gate' ? gateAsks(currentRoutines().findIndex(r => r?.precheck != null && pins.pinKey(dir, String(r.precheck)) === key))
+          : true;
+      }
     }
     const label = `script-save ${sub}${target ? ` ${target}` : ''}`;
     if (asks && !shown.includes(label)) shown.push(label);

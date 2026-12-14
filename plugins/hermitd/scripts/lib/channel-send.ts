@@ -24,7 +24,7 @@ import { resolve as resolveOutboundChannel, resolveMaintainerTarget, ownedTarget
 import { logMessage, isLoggingEnabled } from './channel-log';
 import { settleConfig, readConfigOrNull, readSettledConfig } from './config-read';
 import { resolveProjectScript, projectRootOf } from './routines/gate';
-import { commitPin, pinKey, pinState, readScript, storedText } from './script-pins';
+import { adoptConfiguredScripts, commitPin, pinKey, pinState, readScript, storedText } from './script-pins';
 import { readChannelToken, channelStateDir } from './channel-token';
 import { recordChannelHealth } from './channel-health';
 import { appendJsonlLine } from './append-jsonl';
@@ -183,6 +183,8 @@ export function noticeHasDirectPath(hermitDir: string, routineId: string): boole
 function approvedSendScript(hermitDir: string, configured: string, abs: string): { abs: string; temporary?: true } | { error: string } {
   const key = pinKey(hermitDir, configured);
   if (!key) return { error: 'outside-project' };
+  // Adopt first: pinning this script alone would create the store and skip adopting the gates.
+  try { adoptConfiguredScripts(hermitDir, () => readSettledConfig(hermitDir)); } catch { /* the pin check below decides */ }
   const pin = pinState(hermitDir, key);
   if (pin.state === 'pinned') return { abs };
   if (!pin.entry?.hash) {

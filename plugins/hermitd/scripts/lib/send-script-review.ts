@@ -10,7 +10,8 @@ import { reviewScript } from './script-review';
 
 type Json = any;
 
-export async function reviewSendScripts(hermitDir: string, config: Json): Promise<void> {
+/** `tick` runs after each review, so a long run of them does not read as a dead monitor. */
+export async function reviewSendScripts(hermitDir: string, config: Json, tick: () => void = () => {}): Promise<void> {
   const keys = new Set<string>();
   for (const ch of Object.values(config?.channels ?? {}) as Json[]) {
     if (ch?.enabled === false || typeof ch?.send_script !== 'string' || !ch.send_script.trim()) continue;
@@ -26,6 +27,7 @@ export async function reviewSendScripts(hermitDir: string, config: Json): Promis
     let outcome = entry.staged ? 'committed' : null;
     if (!outcome && pinState(hermitDir, key, pins).state === 'changed') {
       outcome = reviewScript(hermitDir, key, 'send', { approved: storedText(hermitDir, entry.hash) }).outcome;
+      tick();
     }
     if (outcome !== 'committed' && outcome !== 'refused') continue;
     await notify(hermitDir, config, outcome === 'committed' ? 'script_reviewed' : 'send_script_blocked', key);

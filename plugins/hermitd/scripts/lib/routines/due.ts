@@ -318,7 +318,7 @@ if (reviewed.length) {
 // A send script changed: review it, and say so through the approved one.
 try {
   const { reviewSendScripts } = await import('../send-script-review');
-  await reviewSendScripts(hermitDir, config);
+  await reviewSendScripts(hermitDir, config, writeLiveness);
   writeLiveness();
 } catch { /* fail-soft: sends keep the approved text */ }
 

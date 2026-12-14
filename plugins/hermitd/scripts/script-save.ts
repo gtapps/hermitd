@@ -19,7 +19,7 @@ import { exitError, printJson, readStdinIfFlagged } from './lib/cli';
 import { readSettledConfig } from './lib/config-read';
 import { resolveGate } from './lib/routines/gate';
 import {
-  clearTicket, commitPin, configuredScripts, pinConfiguredScripts, pinKey, pinState, readScript, readTicket, restorePin, sameScript, writeScript, type PinKind,
+  adoptConfiguredScripts, clearTicket, commitPin, configuredScripts, pinConfiguredScripts, pinKey, pinState, readScript, readTicket, restorePin, sameScript, writeScript, writeTicket, type PinKind,
 } from './lib/script-pins';
 
 type Json = any;
@@ -46,6 +46,8 @@ async function save(argv: string[], configured: unknown, kind: PinKind): Promise
 async function main(argv: string[]) {
   const [sub, arg] = argv;
   const config = readSettledConfig(dir);
+  // Adopt first: a first pin here would create the store and skip adopting the other scripts.
+  if (sub !== 'pin-existing') adoptConfiguredScripts(dir, () => config);
   switch (sub) {
     case 'gate': {
       const routine = (Array.isArray(config.routines) ? config.routines : []).find((r: Json) => r?.id === arg);
@@ -64,10 +66,11 @@ async function main(argv: string[]) {
       const ticket = readTicket(dir);
       if (!ticket || ticket.path !== key) return exitError('no_review_open');
       const text = await readStdinIfFlagged(argv, '--script-stdin');
+      const reject = (reason: string) => { writeTicket(dir, { ...ticket, failed: reason }); return exitError(reason); };
       const { hash } = pinState(dir, key);
-      if (hash !== ticket.hash) return exitError('file_changed_during_review');
+      if (hash !== ticket.hash) return reject('file_changed_during_review');
       const disk = readScript(dir, key);
-      if (disk === null || !sameScript(text, disk)) return exitError('content_mismatch');
+      if (disk === null || !sameScript(text, disk)) return reject('content_mismatch');
       // The file's own bytes are pinned, not the heredoc's, so the pin matches what runs.
       commitPin(dir, key, disk, ticket.kind, { stage: ticket.kind === 'send' });
       clearTicket(dir);

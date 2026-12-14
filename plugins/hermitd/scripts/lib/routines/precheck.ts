@@ -113,6 +113,9 @@ function heldSkip(code?: string): never {
  *
  * Returns the reflect verdict to hand over with proceed, or exits on a skip verdict.
  */
+/** A changed gate a review approved on this fire, announced once the gate has run. */
+let reviewedGate: string | undefined;
+
 function reflectGate(routine: Json | null, pause: RoutinePause | null): Json | null {
   if (!routine || routine.precheck === undefined || routine.precheck === null) return null;
 
@@ -127,6 +130,10 @@ function reflectGate(routine: Json | null, pause: RoutinePause | null): Json | n
   }
 
   const gate = runGate(routine, HERMIT_ROOT, consumedMark() || utcISOStamp());
+  if (gate.reviewed) {
+    stamp('gate-reviewed', gate.reviewed);
+    reviewedGate = gate.reviewed;
+  }
   // The run is already awake, so a new hold's one notice is its to send: written as sent.
   const holdStep = applyHoldGate(HERMIT_ROOT, routine, pause, gate, 'sent');
   if (holdStep.step === 'kept') {
@@ -241,6 +248,14 @@ if (pause && (pause.notice === 'pending' || delivery === 'monitor')) {
 // Runs before the `started` stamp: a gate skip means this fire never opened, so it
 // must not leave an attempt the ledger would later read as abandoned.
 const reflect = reflectGate(routine, pause);
+if (reviewedGate) {
+  try {
+    const { sendOperatorNotice } = await import('../channel-send');
+    const { loadMessages } = await import('../messages');
+    const m = loadMessages(HERMIT_ROOT, readConfigOrNull(HERMIT_ROOT)?.language);
+    await sendOperatorNotice(HERMIT_ROOT, { client: m.t('script_reviewed', { path: reviewedGate }), routine: id, timeoutMs: 8000 });
+  } catch { /* fail-soft: the gate-reviewed row stays */ }
+}
 
 if (retryEntry) {
   const claimed = withUnfinished(HERMIT_ROOT, store => {
