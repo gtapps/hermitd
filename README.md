@@ -20,7 +20,7 @@ The agent has its **own browser ([agent-browser](https://github.com/vercel-labs/
 
 Give it ongoing responsibilities: maintain research, monitor systems, run routines, and follow up on unfinished work. Between requests, it checks those responsibilities, carries progress across sessions, and reaches you when something needs attention.
 
-Make it yours: change its [prompt](plugins/hermitd/docs/how-to-use.md#replacing-the-resident-prompt) and [container](plugins/hermitd/docs/always-on.md#customizing-the-container), and add your own [skills, plugins, hooks, and MCP servers](plugins/hermitd/docs/build-your-agent.md). The [extension contract](plugins/hermitd/docs/extension-contract.md) lists every extension point, the names that stay stable across releases, and how to turn features off.
+Make it yours: change its [prompt](plugins/hermitd/docs/how-to-use.md#replacing-the-resident-prompt) and [container](plugins/hermitd/docs/always-on.md#customizing-the-container), and [build your own agent](#build-your-own-agent) on its extension points.
 
 **It's Claude Code.** hermitd is a plugin for Claude Code, no new harness, no wrapper around Claude Code. You get all of Claude Code.
 
@@ -28,7 +28,7 @@ Make it yours: change its [prompt](plugins/hermitd/docs/how-to-use.md#replacing-
 
 | Option | Why hermitd |
 |--------|-------------|
-| [Hermes Agent](https://github.com/NousResearch/hermes-agent), [OpenClaw](https://github.com/openclaw/openclaw) | hermitd runs directly inside Claude Code as a plugin, without a wrapper or separate agent loop. You get Claude.ai, Artifacts, the Claude app, [Remote Control](https://code.claude.com/docs/en/remote-control), and the rest of Claude Code, with your tools, permissions, skills, plugins, and MCP, on your **Claude subscription**. |
+| [Hermes Agent](https://github.com/NousResearch/hermes-agent), [OpenClaw](https://github.com/openclaw/openclaw) | Use hermitd **instead of, or alongside** them. hermitd runs directly inside Claude Code as a plugin, without a wrapper or separate agent loop. You get Claude.ai, Artifacts, the Claude app, [Remote Control](https://code.claude.com/docs/en/remote-control), and the rest of Claude Code, with your tools, permissions, skills, plugins, and MCP, on your **Claude subscription**. Keep OpenClaw's chat platforms, or an ACP front end, with [hermitd-relay](plugins/hermitd-relay/README.md), [reuse their plugins](#reuse-plugins-from-other-agents), or [import your setup](#coming-from-another-agent). |
 | [Claude Projects](https://code.claude.com/docs/en/claude-projects.md) | **Multi-project orchestration**, with your CLIs and tools. Chat through any Claude Code [channel](https://code.claude.com/docs/en/channels). **Significantly cheaper** on routines: [Monitor](https://code.claude.com/docs/en/tools-reference#monitor-tool) and a [precheck](plugins/hermitd/docs/routine-authoring.md) can skip a run without model tokens. |
 | [Claude Tag](https://claude.com/docs/claude-tag/concepts/how-it-works) | It runs locally, **fully customizable**. Use any **Claude Code channel: Discord, Telegram, iMessage, or a custom channel**, and continue the same session in the Claude app or terminal. |
 | [Claude Duet](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet), [ChatGPT Dots](https://learn.chatgpt.com/docs/dots), [Grok Bot](https://docs.x.ai/grok-bot/overview) | It runs locally, **fully customizable**. Routines can be **significantly cheaper**. |
@@ -108,6 +108,10 @@ Builds and starts the container, then walks you through authentication and chann
 
 Optional [Docker security controls](plugins/hermitd/docs/docker-security.md) cover local-network access, DNS policy, resource limits, and plugin installation auditing.
 
+## Coming from another agent
+
+Moving from OpenClaw, Hermes, or any other agent? Type `/hermitd:import-agent` in the agent's terminal or the Claude app. It prints an export prompt for your old agent, which copies its persona, instructions, memory, schedules, and skills into a folder without secrets. Pass that folder, zip, or chat attachment back to the same command. The agent scans it for secrets and injected instructions, shows what each item would become, and applies only the categories, skills, and schedules you approve. Schedules arrive as disabled routines, so switch each off in the old agent before you enable it here. MCP servers and channel pairing come back as steps for you. The command is typed-only: chat cannot start it. [Import from another agent](plugins/hermitd/docs/how-to-use.md#import-from-another-agent)
+
 ## What the plugin adds
 
 - **Continuity.** Persistent working state and archived session handoffs carry progress across compaction and restarts. An external watchdog recovers failed sessions, while context management keeps long-running sessions manageable.
@@ -118,17 +122,46 @@ Optional [Docker security controls](plugins/hermitd/docs/docker-security.md) cov
 
 - **Your network.** Local databases, SSH, LAN devices, filesystem are reachable because the agent runs where they are.
 
+- **Its own browser.** The agent runs stable Google Chrome on hosts and in Docker. Lookups that repeat become saved browser flows, and it can watch a page and report only what changed, at no model cost while the page stays the same.
+
+- **Helpers anywhere.** Helpers start in any folder or repository on the host, or under another configured Claude account. They report back by message, so a helper outside the agent's project needs none of its paths.
+
 - **Token efficiency.** With Claude Code’s [Monitor](https://code.claude.com/docs/en/tools-reference#monitor-tool), heartbeat checks and optional routine prechecks run outside the model. Quiet checks and skipped routines use no model tokens; eligible routines due together can share a wake.
 
 - **Lasting knowledge.** Turn source material in `raw/` into a maintained LLM wiki in `compiled/`, alongside Claude Code's auto memory. `/recall` searches past sessions, knowledge, proposals, and captured channel conversations.
 
 - **Learning from experience.** The agent reviews evidence from its work and operation, saves useful lessons, and verifies proposed behavior changes before bringing them to you for approval.
 
-- **Control and visibility.** Track progress, pending decisions, and usage through the dashboard. Pause is enforced at the tool boundary, and optional usage caps can alert you or pause further work.
+- **Control and visibility.** Track progress, pending decisions, and usage through the dashboard. Pause is enforced at the tool boundary, and optional usage caps can alert you or pause further work. `hermitd update` upgrades the agent from its host, and `hermitd audit` reports what to change without touching anything.
 
 **Part of your project channel.** With passive mode, the agent saves incoming group messages to look back on later, and wakes when someone you allow @mentions it. It also remembers instructions for that channel. Fixed policies you set for a chat change only through an approval prompt, and an optional scheduled review proposes rule updates when the same correction keeps coming up.
 
 **Work that belongs to a chat.** Routines, watches, and reminders created from a chat report back to that chat. A team chat lists and edits its own routines, and changing one it does not own asks for approval. [Third-party channel plugins](plugins/hermitd/docs/channel-plugins.md) can join in: a small send script gives them proactive notices and routine chats, and Docker approves them for you.
+
+## Build your own agent
+
+hermitd is a base, not a finished product. Add [skills, plugins, hooks, and MCP servers](plugins/hermitd/docs/build-your-agent.md), schedule your own [routines](plugins/hermitd/docs/routine-authoring.md), add [chat commands and mods](plugins/hermitd/docs/how-to-use.md#your-own-chat-commands), and tune behavior through config. The [extension contract](plugins/hermitd/docs/extension-contract.md) lists every extension point and the names that stay stable across releases.
+
+- **Test what you build.** `hermitd-run eval-workspace` prepares a folder where `claude plugin eval` runs your own skills with hermitd's hooks and prompt. [Agent evals](plugins/hermitd/docs/agent-evals.md)
+- **Your config stays yours.** `config.json` keeps only identity, setup answers, lists, and the settings you changed, like Claude Code's `settings.json`. Every other default ships with the plugin, so a changed default reaches you without a config write.
+- **Prechecks that know when to wait.** A routine's precheck answers `SKIP`, `WAKE`, or `HOLD`. `HOLD` parks a routine blocked on something only a person can fix, with one notice and silent fires until it clears.
+
+## Safe to leave running
+
+- **Reviewed scripts.** Routine gate scripts and channel send scripts run only as reviewed text. A script changed any other way is reviewed before it runs: a refused gate holds its routine, and a send script keeps its approved text.
+- **No prompt left hanging.** When a permission prompt waits and no paired user can answer it in chat, the agent sends one notice saying what waits and where to answer it. For an agent nobody answers, `unattended_prompts: "deny"` refuses anything that would prompt instead. `!cancel` ends the current turn without pausing the agent.
+- **Permissions follow the chat.** A chat's members manage the routines bound to it, and a routine or watch runs with its chat's permissions, so it cannot change another chat's work without a prompt.
+- **Team approvals.** With `approvals: "team"`, approval-needing work runs only from typed turns or DM-paired approvers, and chat prompts close after 60 seconds. [Access model](plugins/hermitd/docs/access-model.md)
+- **Keys outside the container.** On Docker, the optional [credential proxy](plugins/hermitd/docs/docker-security.md#credential-proxy) adds API keys to the agent's shell HTTPS requests for hosts you map, so the key never enters the container.
+
+## Reuse plugins from other agents
+
+Packages built for other agents can run here. Start with the package's code: if it holds only skills, MCP configuration, and assets, it needs no runtime from its home ecosystem. If it imports its host's plugin API, that host has to run it.
+
+- **Skills-only:** [Agent Plugins 1.0.0 packages](plugins/hermitd/docs/recommended-plugins.md#agent-plugins-packages) and [Agent Skills folders](plugins/hermitd/docs/recommended-plugins.md#agent-skills-folders) such as OpenClaw and ClawHub skills install unchanged through a marketplace entry you write.
+- **Needs its host:** [OpenClaw tool plugins](plugins/hermitd/docs/recommended-plugins.md#openclaw-tool-plugins) and [Hermes tool plugins](plugins/hermitd/docs/recommended-plugins.md#hermes-tool-plugins) run in their own container with no model credentials, and reach the agent as one MCP server.
+
+Only tools carry over: hooks from Agent Plugins 1.1.0 are not covered. Each recipe names the versions it was tested with. Translating a package is not a review, so read its source before you add it.
 
 ## Ask it from your chat
 
