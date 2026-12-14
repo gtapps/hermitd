@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Adding a helper account tells the operator that helpers on it load user instructions (`CLAUDE.md`, `rules/`) only from that account's folder, so its owner links or imports the agent's there if they should apply
+
 ### Fixed
 
 - A sign-in renewal to another Claude account or org restarts the agent as a fresh conversation instead of resuming into Claude Code's account prompt, which waited for someone at the terminal; `/hermitd:relogin` also names any helpers on the agent's folder that will stall at that prompt
