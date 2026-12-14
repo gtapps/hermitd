@@ -110,13 +110,13 @@ Optional [Docker security controls](docs/docker-security.md) cover local-network
 
 ## Coming from another agent
 
-Moving from OpenClaw, Hermes, or any other agent? Type in the agent's terminal or the Claude app:
+Moving from OpenClaw, Hermes, or any other agent? Run this in Claude Code from the agent's folder:
 
 ```text
 /hermitd:import-agent
 ```
 
-It prints an export prompt for your old agent, then reviews the export and applies only what you approve. Schedules arrive as disabled routines. [Import from another agent](docs/how-to-use.md#import-from-another-agent)
+It prints an export prompt for your old agent, then reviews the export and applies only what you approve. While the agent is running, approved items are applied in its own session (`hermitd attach` or the Claude app). Schedules arrive as disabled routines. [Import from another agent](docs/how-to-use.md#import-from-another-agent)
 
 ## What the plugin adds
 
