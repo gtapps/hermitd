@@ -438,7 +438,7 @@ export function approvalReason(input: {
   // By default an approver's own later message in the asking chat raises the prompt in their DM.
   // The model cannot tell who is paired, so the gate decides on the retry.
   const askingChat = variant === 'chat' && anyChat && console
-    ? 'If someone later gives the go-ahead for this step here, run it once more on that turn: a DM-paired approver’s own message raises the prompt in their DM, and anyone else’s is refused again, so then point them to the existing request without opening another. Once the step has run, cancel this request by its id with that sender’s --chat and --user and a reason on stdin. '
+    ? 'If someone later gives the go-ahead for this step here, run it once more on that turn; the gate prompts only a DM-paired approver. If it is refused again, open no other request or notice and tell them it is still waiting for an admin’s approval. Once the step has run, cancel this request by its id with that sender’s --chat and --user and a reason on stdin. '
     : '';
   const request = console
     ? `Open one pending approval question with \`${taskCommand} open .hermit --title "<approval needed>" --done "Answer recorded" --requester agent --dedupe-key "<one key per exact step and asking chat>" --conversation ${JSON.stringify(console)} --waiting-on admin --decision '{"purpose":"input","authority":"approver","generation":1,"closes_on":["yes","no"],"resume":"<the exact step, who asked, in which chat>"}'\`. Deliver it once with channel-send .hermit --notice carrying {"maintainer":"<approval request>","decision":{"task":"<id>","generation":1}}. Add a progress note naming the request’s id to the work’s own task; do not block that task. If the notice is undelivered, say so in the asking chat. `
