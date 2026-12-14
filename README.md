@@ -128,7 +128,7 @@ It prints an export prompt for your old agent, then reviews the export and appli
 
 - **Your network.** Local databases, SSH, LAN devices, filesystem are reachable because the agent runs where they are.
 
-- **Its own browser.** The agent runs Chrome on hosts and in Docker; `browser.executable_path` swaps in another Chromium-based browser, and `browser.options` passes agent-browser settings. Lookups that repeat become saved browser flows, and it can watch a page and report only what changed, at no model cost while the page stays the same.
+- **Its own browser.** The agent runs Chrome on hosts and in Docker by default; `browser.executable_path` swaps in another Chromium-based browser, and `browser.options` passes agent-browser settings. Lookups that repeat become saved browser flows, and it can watch a page and report only what changed, at no model cost while the page stays the same.
 
 - **Helpers anywhere.** Helpers start in any folder or repository on the host, or under another configured Claude account. They report back by message, so a helper outside the agent's project needs none of its paths.
 
