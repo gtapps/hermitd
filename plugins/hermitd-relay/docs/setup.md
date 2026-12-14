@@ -76,7 +76,14 @@ Install `hermitd-relay` from the hermitd marketplace in the agent's project. Wri
 - `allowed_users` holds the platform user ids that may reach the agent and answer permission prompts.
 - `permission_chats` receive Claude Code permission prompts as `yes <code>` / `no <code>`. Use a chat only allowed users can read.
 
-Register the channel with `/hermitd:channel-setup`, choosing **Other**: key `relay`, plugin `hermitd-relay`, marketplace `hermitd`, and `attributes: { "thread_id": "thread_id" }` so threads keep their own tasks. The relay uses the official field names otherwise. Claude Code's channel approval applies as for any third-party channel; see [channel plugins](../../hermitd/docs/channel-plugins.md#approval-and-installation).
+Register the channel with `/hermitd:channel-setup`, choosing **Other**: key `relay`, plugin `hermitd-relay`, marketplace `hermitd`, and `attributes: { "thread_id": "thread_id" }` so threads keep their own tasks. The relay uses the official field names otherwise. Script alerts (watchdog, spend, reminders, and the relay's own self-check alert) need a send path. When the relay is the agent's primary channel, add a wrapper in the project, make it executable, and set it as the channel's `send_script` (for example `"send_script": "tools/relay-send.sh"`):
+
+```sh
+#!/bin/sh
+exec bun --no-install /path/to/hermitd-relay/send.ts
+```
+
+Point the path at the installed plugin folder. Set the channel's `state_dir` to the relay state folder: core then exports it as `RELAY_STATE_DIR` to the channel and passes it to the script as `CHANNEL_STATE_DIR`. Claude Code's channel approval applies as for any third-party channel; see [channel plugins](../../hermitd/docs/channel-plugins.md#approval-and-installation).
 
 ## 4. Check it
 
@@ -109,7 +116,7 @@ Then add a feeder to the relay config: `{ "prefixes": ["acp:"], "url": "http://o
 - A `bindings[]` entry needs no `/acp spawn` command, no owner command and posts no bind notice. It survived a Gateway restart in testing.
 - Set `runtime.acp.cwd`; without it the spawn fails with a misleading "executable could not start" error.
 - `visibleReplies: "automatic"` posts the agent's answer. Under `message_tool`, OpenClaw keeps ACP output private and prepends an English instruction to every prompt.
-- The turn ends when the agent finishes, through the relay's Stop hook (`turn_end`). `--turn-timeout-s` (default 1800) is a safety net.
+- The turn ends when the agent finishes a turn in which it replied there, through the relay's Stop hook (`turn_end`). A prompt the agent leaves unanswered stays open until `--turn-timeout-s` (default 1800).
 - Images sent in the chat reach the agent. Files the agent sends, and messages it starts on its own, go through `--out-route` (the OpenClaw plugin's Gateway send), because ACP v1 has no channel outside a turn and OpenClaw does not post ACP image blocks. Without `--out-route` those calls fail with a clear error.
 - No edit or react over ACP.
 - OpenClaw 2026.12.1 runs ACP agents in Control UI WebChat only from a fixed list of known harnesses, so this adapter serves bound chats, not WebChat. Control UI does show a bound chat's transcript.

@@ -15,7 +15,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { type Feeder, type RelayConfig, feederFetch, feederStatus, loadConfig, stateDir } from './lib';
+import { type Feeder, type RelayConfig, feederFetch, feederStatus, loadConfig, stateDir, feederByPrefix } from './lib';
 
 const NAME = 'relay';
 const PERMISSION_REPLY_RE = /^\s*(y|yes|n|no)\s+([a-km-z]{5})\s*$/i;
@@ -29,17 +29,35 @@ let config: RelayConfig | null = null;
 let configError = '';
 try { config = loadConfig(); } catch (e) { configError = String((e as Error).message ?? e); }
 
+/**
+ * Claude Code starts this server in every session that enables the plugin, but only a session
+ * launched with it in a channel flag delivers its events. Feeders deliver each event once, so
+ * any other session must stay idle and never take a message.
+ */
+function launchedAsChannel(): boolean {
+  let args: string;
+  try { args = fs.readFileSync(`/proc/${process.ppid}/cmdline`, 'utf8').replace(/\0/g, ' '); }
+  catch { args = spawnSync('ps', ['-o', 'args=', '-p', String(process.ppid)], { encoding: 'utf8' }).stdout ?? ''; }
+  return args.includes('plugin:hermitd-relay@');
+}
+
+/** Refuses the relay's own state (feeder secrets, config) as a reply file; its inbox is fine. */
+function assertSendable(p: string) {
+  if (!path.isAbsolute(p)) throw new Error(`not an absolute path: ${p}`);
+  let state = path.resolve(stateDir());
+  try { state = fs.realpathSync(state); } catch {}
+  const real = fs.realpathSync(p);
+  if (real.startsWith(state + path.sep) && !real.startsWith(path.join(state, 'inbox') + path.sep)) throw new Error(`refusing to send relay state file: ${p}`);
+}
+
 const chatFeeder = new Map<string, Feeder>();
-const attachmentFeeder = new Map<string, Feeder>();
+const attachmentFeeder = new Map<string, { feeder: Feeder; name: string }>();
 
 function feederFor(chatId: string): Feeder | null {
   if (!config) return null;
   const seen = chatFeeder.get(chatId);
   if (seen) return seen;
-  let best: Feeder | null = null;
-  let bestLen = -1;
-  for (const f of config.feeders) for (const p of f.prefixes) if (chatId.startsWith(p) && p.length > bestLen) { best = f; bestLen = p.length; }
-  return best ?? (config.feeders.length === 1 ? config.feeders[0] : null);
+  return feederByPrefix(config, chatId);
 }
 
 const instructions = [
@@ -66,18 +84,21 @@ async function callTool(name: string, a: any): Promise<string> {
   if (!config) return `relay not configured: ${configError || `no config.json in ${stateDir()}`}`;
   if (name === 'relay_status') return JSON.stringify(await Promise.all(config.feeders.map(feederStatus)));
   if (name === 'download_attachment') {
-    const f = attachmentFeeder.get(a.attachment_id);
-    if (!f) return 'unknown attachment_id';
-    const res = await feederFetch(f, 'GET', `/attachment?id=${encodeURIComponent(a.attachment_id)}`);
+    const known = attachmentFeeder.get(a.attachment_id);
+    if (!known) return 'unknown attachment_id';
+    const res = await feederFetch(known.feeder, 'GET', `/attachment?id=${encodeURIComponent(a.attachment_id)}`);
     const dir = path.join(stateDir(), 'inbox');
     fs.mkdirSync(dir, { recursive: true });
-    const file = path.join(dir, `${Date.now()}-${String(a.attachment_id).replace(/[^\w.-]/g, '_')}`);
+    // Keep the name's extension: the agent's Read tool picks image handling by it.
+    const ext = path.extname(known.name).replace(/[^\w.]/g, '');
+    const file = path.join(dir, `${Date.now()}-${String(a.attachment_id).replace(/[^\w.-]/g, '_')}${ext}`);
     fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
     return file;
   }
   const f = feederFor(String(a.chat_id ?? ''));
   if (!f) return `no feeder for chat_id ${a.chat_id}`;
   if (name === 'reply') {
+    for (const p of a.files ?? []) assertSendable(p);
     const files = (a.files ?? []).map((p: string) => ({ name: path.basename(p), data_b64: fs.readFileSync(p).toString('base64') }));
     const r: any = await (await feederFetch(f, 'POST', '/send', { chat_id: a.chat_id, text: a.text, thread_id: a.thread_id, reply_to: a.reply_to, files }, 120000)).json();
     return r.ok ? `sent (message_id: ${r.message_id ?? 'unknown'})` : `send failed: ${r.error}`;
@@ -104,7 +125,7 @@ async function onEvent(f: Feeder, ev: any) {
   if (ev.thread_id) meta.thread_id = String(ev.thread_id);
   const att = Array.isArray(ev.attachments) ? ev.attachments.filter((x: any) => x?.id) : [];
   if (att.length) {
-    for (const x of att) attachmentFeeder.set(String(x.id), f);
+    for (const x of att) attachmentFeeder.set(String(x.id), { feeder: f, name: String(x.name ?? '') });
     meta.attachment_ids = att.map((x: any) => x.id).join(',');
     meta.attachment_names = att.map((x: any) => String(x.name ?? x.id).replace(/,/g, '_')).join(',');
   }
@@ -138,7 +159,11 @@ function alertOperator(text: string) {
   const project = process.env.CLAUDE_PROJECT_DIR || process.cwd();
   const runner = path.join(project, '.hermit', 'bin', 'hermitd-run');
   if (!fs.existsSync(runner)) return;
-  spawnSync(runner, ['channel-send', path.join(project, '.hermit'), '--tier', 'maintainer', '-'], { input: text, timeout: 30000, stdio: ['pipe', 'ignore', 'ignore'] });
+  const proc = Bun.spawn([runner, 'channel-send', path.join(project, '.hermit'), '--tier', 'maintainer', '-'], { stdin: new TextEncoder().encode(text), stdout: 'pipe', stderr: 'ignore', timeout: 30000 });
+  void (async () => {
+    const out = (await new Response(proc.stdout).text()).trim();
+    if ((await proc.exited) !== 0 || /"(error|reason)"/.test(out)) log(`operator alert not delivered: ${out.slice(0, 300) || `exit ${proc.exitCode}`}`);
+  })();
 }
 
 const failing = new Map<string, boolean>();
@@ -146,7 +171,9 @@ async function watchStatus() {
   if (!config) return;
   for (const f of config.feeders) {
     const s = await feederStatus(f);
-    const bad = s.reachable && !s.ok;
+    // An unreachable feeder says nothing about its self-check: keep the last known state.
+    if (!s.reachable) continue;
+    const bad = !s.ok;
     if (bad !== (failing.get(f.url) ?? false)) {
       failing.set(f.url, bad);
       alertOperator(bad
@@ -161,13 +188,17 @@ function start() {
   if (started) return;
   started = true;
   if (!config) { log(configError || `no config.json in ${stateDir()}; idle`); return; }
+  if (!launchedAsChannel()) { log('not launched as a channel; idle'); return; }
   for (const f of config.feeders) pullLoop(f);
   watchStatus();
   setInterval(watchStatus, STATUS_INTERVAL_MS);
 }
 
 let buf = '';
-process.stdin.on('data', async (chunk) => {
+process.stdin.setEncoding('utf8');
+// Claude Code closing the connection ends this process, so no orphan keeps taking events.
+process.stdin.on('end', () => process.exit(0));
+process.stdin.on('data', async (chunk: string) => {
   buf += chunk;
   for (let i = buf.indexOf('\n'); i >= 0; i = buf.indexOf('\n')) {
     const line = buf.slice(0, i).trim();

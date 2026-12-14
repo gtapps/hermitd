@@ -4,8 +4,8 @@
 // events (chat_id "acp:<sessionId>"), and the agent's replies stream back as
 // agent_message_chunk updates while the prompt turn is open.
 //
-// A turn ends when the agent runtime reports it finished (POST /idle, sent by the relay's
-// Stop hook), or after --turn-timeout-s as a safety net.
+// A turn ends when the agent finishes a turn after replying to it (POST /idle, sent by the
+// relay's Stop hook), or after --turn-timeout-s as a safety net.
 //
 // ACP v1 has no channel for messages outside a turn, and OpenClaw does not post image
 // blocks. With --out-route=<chat_id> those go through the OpenClaw relay plugin's
@@ -58,7 +58,9 @@ function promptToEvent(sessionId, blocks) {
     const file = path.join(MEDIA_DIR, id);
     fs.writeFileSync(file, Buffer.from(b.data, "base64"));
     files.set(id, file);
-    attachments.push({ id, name: `image-${id}`, mime: b.mimeType, kind: "image", size: fs.statSync(file).size });
+    // The extension lets the agent's Read tool open the file as an image.
+    const ext = String(b.mimeType ?? "").match(/^image\/([a-z0-9]+)$/i)?.[1]?.toLowerCase().replace("jpeg", "jpg");
+    attachments.push({ id, name: `image-${id}${ext ? `.${ext}` : ""}`, mime: b.mimeType, kind: "image", size: fs.statSync(file).size });
   }
   return { chat_id: `acp:${sessionId}`, message_id: rid(), user_id: "acp", user: "acp", text, ts: new Date().toISOString(), attachments };
 }
@@ -95,13 +97,18 @@ async function viaBridge(body) {
 
 const routes = {
   "GET /status": async () => ({ ok: true, kind: "acp", out_route: Boolean(OUT_ROUTE), open_turns: turns.size }),
-  "GET /events": async (url) => {
+  "GET /events": async (url, b, res) => {
+    let gone = false;
+    res.on("close", () => { gone = true; });
     if (!queue.length) await new Promise((r) => { waiters.push(r); setTimeout(r, Math.min(Number(url.searchParams.get("wait") ?? 25), 55) * 1000); });
+    // A poller that left keeps nothing: its events stay queued for the next one.
+    if (gone) return null;
     return { events: queue.splice(0) };
   },
   "POST /send": async (url, b) => {
     const sid = String(b.chat_id ?? "").replace(/^acp:/, "");
     const hasFiles = Array.isArray(b.files) && b.files.length > 0;
+    if (turns.has(sid)) turns.get(sid).replied = true;
     if (!turns.has(sid) || hasFiles) {
       if (!OUT_ROUTE) return { ok: false, error: turns.has(sid) ? "files_need_out_route" : "no_open_turn_and_no_out_route" };
       return viaBridge(b);
@@ -110,7 +117,9 @@ const routes = {
     out({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${b.text ?? ""}\n\n` } } } });
     return { ok: true, message_id };
   },
-  "POST /idle": async () => { const open = [...turns.keys()]; for (const sid of open) endTurn(sid, "end_turn"); return { ok: true, ended: open.length }; },
+  // The Stop hook fires after every agent turn, including turns that served another chat, so
+  // only turns that got a reply end here; an unanswered one waits for --turn-timeout-s.
+  "POST /idle": async () => { const done = [...turns].filter(([, t]) => t.replied).map(([sid]) => sid); for (const sid of done) endTurn(sid, "end_turn"); return { ok: true, ended: done.length }; },
   "POST /edit": async () => ({ ok: false, error: "edit_not_supported_over_acp" }),
   "POST /react": async () => ({ ok: false, error: "react_not_supported_over_acp" }),
   "GET /attachment": async (url, b, res) => {

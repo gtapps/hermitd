@@ -66,8 +66,12 @@ function setup(feeders: { url: string; prefixes: string[] }[]) {
   return { state, project, alerts };
 }
 
+/**
+ * Starts the server under a parent shell whose command line plays a `claude` launched with the
+ * relay in its channel flag. The trailing `; :` keeps the shell alive as the parent.
+ */
 function channel(env: Record<string, string>) {
-  const proc = Bun.spawn([process.execPath, SERVER], { stdin: 'pipe', stdout: 'pipe', stderr: 'ignore', env: { PATH: process.env.PATH ?? '', HOME: os.tmpdir(), ...env } });
+  const proc = Bun.spawn(['sh', '-c', `"${process.execPath}" "${SERVER}"; :`, 'claude', '--channels', 'plugin:hermitd-relay@hermitd'], { stdin: 'pipe', stdout: 'pipe', stderr: 'ignore', env: { PATH: process.env.PATH ?? '', HOME: os.tmpdir(), ...env } });
   cleanup.push(() => proc.kill());
   const lines: any[] = [];
   (async () => {

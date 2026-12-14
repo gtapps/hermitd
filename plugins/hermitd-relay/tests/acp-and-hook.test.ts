@@ -78,6 +78,16 @@ describe('ACP adapter', () => {
     expect((await a.next((m) => m.id === 2)).result).toEqual({ stopReason: 'end_turn' });
   });
 
+  test('/idle leaves a turn open until the agent has replied in it', async () => {
+    const a = await adapter();
+    a.write({ jsonrpc: '2.0', id: 3, method: 'session/prompt', params: { sessionId: a.sid, prompt: [{ type: 'text', text: 'hi' }] } });
+    await (await a.api('GET', '/events?wait=2')).json();
+    expect(await (await a.api('POST', '/idle', {})).json()).toEqual({ ok: true, ended: 0 });
+    expect(a.lines.some((m) => m.id === 3)).toBe(false);
+    await a.api('POST', '/send', { chat_id: `acp:${a.sid}`, text: 'hello' });
+    expect(await (await a.api('POST', '/idle', {})).json()).toEqual({ ok: true, ended: 1 });
+  });
+
   test('without an out-route, a message outside a turn is refused', async () => {
     const a = await adapter();
     expect(await (await a.api('POST', '/send', { chat_id: `acp:${a.sid}`, text: 'later' })).json() as any).toEqual({ ok: false, error: 'no_open_turn_and_no_out_route' });
@@ -95,6 +105,26 @@ describe('ACP adapter', () => {
     const a = await adapter();
     const res = await fetch(`http://127.0.0.1:${a.port}/status`);
     expect(res.status).toBe(401);
+  });
+});
+
+describe('send script', () => {
+  test('posts stdin to the feeder of the chat with the thread, and fails loudly without one', async () => {
+    const got: any[] = [];
+    const s = Bun.serve({ port: 0, async fetch(req) { got.push(await req.json()); return Response.json({ ok: true, message_id: 'x' }); } });
+    cleanup.push(() => s.stop(true));
+    const state = path.join(dir, 'send-state');
+    fs.mkdirSync(state, { recursive: true });
+    fs.writeFileSync(path.join(state, 'secret'), SECRET);
+    fs.writeFileSync(path.join(state, 'config.json'), JSON.stringify({ feeders: [{ prefixes: ['matrix:'], url: `http://127.0.0.1:${s.port}`, secret_file: 'secret' }] }));
+    const send = (chat: string) => {
+      const p = Bun.spawn([process.execPath, '--no-install', path.join(ROOT, 'send.ts')], { stdin: new TextEncoder().encode('watchdog: restarted'), stderr: 'pipe', env: { PATH: process.env.PATH ?? '', CHANNEL_STATE_DIR: state, HERMIT_CHAT_ID: chat, HERMIT_THREAD_ID: 't1' } });
+      return p.exited;
+    };
+    expect(await send('matrix:room:!a')).toBe(0);
+    expect(got).toEqual([{ chat_id: 'matrix:room:!a', text: 'watchdog: restarted', thread_id: 't1' }]);
+    fs.writeFileSync(path.join(state, 'config.json'), JSON.stringify({ feeders: [{ prefixes: ['matrix:'], url: `http://127.0.0.1:${s.port}`, secret_file: 'secret' }, { prefixes: ['acp:'], url: 'http://127.0.0.1:1', secret_file: 'secret' }] }));
+    expect(await send('irc:#x')).toBe(1);
   });
 });
 

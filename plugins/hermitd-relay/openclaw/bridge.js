@@ -164,9 +164,13 @@ export function createBridge(api, loadGatewayClient) {
   const routes = {
     "GET /status": async () => status(),
     "POST /idle": async () => ({ ok: true }),
-    "GET /events": async (url) => {
+    "GET /events": async (url, body, res) => {
       const wait = Math.min(Number(url.searchParams.get("wait") ?? 25), 55) * 1000;
+      let gone = false;
+      res.on("close", () => { gone = true; });
       if (!queue.length) await new Promise((r) => { waiters.push(r); setTimeout(r, wait); });
+      // A poller that left keeps nothing: its events stay queued for the next one.
+      if (gone) return null;
       return { events: queue.splice(0) };
     },
     "POST /send": async (url, body) => {
@@ -229,6 +233,8 @@ export function createBridge(api, loadGatewayClient) {
       if (!res.headersSent) res.writeHead(500).end();
     }
   });
+  // An unhandled listen error (EADDRINUSE on a second load) would throw inside the Gateway.
+  server.on("error", (e) => warn(`feeder API cannot listen: ${e}`));
   server.listen(cfg.listenPort ?? 8081, cfg.listenHost ?? "127.0.0.1");
 
   return { server, status, ready };

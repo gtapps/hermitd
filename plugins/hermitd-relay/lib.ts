@@ -45,6 +45,14 @@ export function loadConfig(dir = stateDir()): RelayConfig | null {
   return { feeders, allowedUsers: new Set(strings(raw.allowed_users)), permissionChats: strings(raw.permission_chats) };
 }
 
+/** The feeder for a chat_id: the longest matching prefix, else the only feeder. */
+export function feederByPrefix(config: RelayConfig, chatId: string): Feeder | null {
+  let best: Feeder | null = null;
+  let bestLen = -1;
+  for (const f of config.feeders) for (const p of f.prefixes) if (chatId.startsWith(p) && p.length > bestLen) { best = f; bestLen = p.length; }
+  return best ?? (config.feeders.length === 1 ? config.feeders[0] : null);
+}
+
 /** One authenticated call to a feeder. Throws on a transport error or a non-2xx answer. */
 export async function feederFetch(f: Feeder, method: string, route: string, body?: unknown, timeoutMs = 30000) {
   const res = await fetch(f.url + route, {
