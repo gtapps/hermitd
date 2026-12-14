@@ -8,10 +8,10 @@ it('names rejected flags and accepted flags', async () => {
   const f = taskFixture();
   try {
     const { id } = await f.open();
-    for (const token of ['--reason', 'stray']) {
+    for (const token of ['--why', 'stray']) {
       const r = await f.run('cancel', [id, '--actor', 'discord:u1', token, 'x']);
       expect(r.exitCode).toBe(1);
-      expect(JSON.parse(r.stdout)).toEqual({ error: `invalid_flag:${token} (accepts --chat --user --actor --reason-stdin)` });
+      expect(JSON.parse(r.stdout)).toEqual({ error: `invalid_flag:${token} (accepts --chat --user --actor --reason --reason-stdin)` });
     }
   } finally { f.cleanup(); }
 });
@@ -24,6 +24,29 @@ for (const verb of ['cancel', 'close']) it(`${verb} reads a piped reason without
       .toMatchObject({ closed_by: verb === 'close' ? 'confirmed' : 'cancelled' });
     const lib = await taskLib();
     expect(lib.decodeTask(f.text(id)).closed_reason).toContain('Operator said it is done');
+  } finally { f.cleanup(); }
+});
+
+for (const verb of ['cancel', 'close']) it(`${verb} takes an inline --reason and reads no stdin`, async () => {
+  const f = taskFixture();
+  try {
+    const { id } = await f.open();
+    const by = verb === 'close' ? ['--by', 'confirmed'] : [];
+    expect(await f.ok(verb, [id, ...by, '--actor', 'discord:u1', '--reason', 'Gabriel: "Perfeito, fecha."'], 'piped text'))
+      .toMatchObject({ closed_by: verb === 'close' ? 'confirmed' : 'cancelled' });
+    const reason = (await taskLib()).decodeTask(f.text(id)).closed_reason;
+    expect(reason).toContain('Gabriel: "Perfeito, fecha."');
+    expect(reason).not.toContain('piped text');
+  } finally { f.cleanup(); }
+});
+
+it('close refuses --reason together with --reason-stdin', async () => {
+  const f = taskFixture();
+  try {
+    const { id } = await f.open();
+    const r = await f.run('close', [id, '--by', 'confirmed', '--actor', 'discord:u1', '--reason', 'a', '--reason-stdin'], 'b');
+    expect(r.exitCode).toBe(1);
+    expect(JSON.parse(r.stdout)).toEqual({ error: 'conflicting_reason' });
   } finally { f.cleanup(); }
 });
 
