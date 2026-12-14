@@ -104,7 +104,7 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
           const actor = env.userId === null ? null : safeForLLM(`${env.sourceKey}:${env.userId}`).slice(0, 160);
           // Only a posted result is confirmed by close; a result-less wait is a question to answer.
           const confirmed = actor && waiting.some(row => row.result)
-            ? '; operator confirmed a row with result_rev: .hermit/bin/hermitd-run task close .hermit <id> --by confirmed --actor <actor> --chat <chat> --user <user> --result-rev <result_rev> --reason-stdin' : '';
+            ? '; operator confirmed a row with result_rev: .hermit/bin/hermitd-run task close .hermit <id> --by confirmed --actor <actor> --chat <chat> --user <user> --result-rev <result_rev> --reason \'<quote of the confirming message>\' (one plain command, no pipe)' : '';
           lines.push(`[waiting task ${waiting.map(row => `${row.id}${row.result ? ` result_rev=${row.result_rev}` : ''}${row.last_worker ? ` last_worker=${row.last_worker}` : ''}${actor ? ` actor=${actor}` : ''}`).join('; ')}; commands (use the row's id, revision and actor): .hermit/bin/hermitd-run task block .hermit <id> --result-stdin; wait answered: .hermit/bin/hermitd-run task answer .hermit <id> --chat <chat> --user <user> --reply <token>; legacy wait: .hermit/bin/hermitd-run task note .hermit <id> --clear-waiting --chat <chat> --user <user>${confirmed}; nothing is owed when this message does not change the task]`);
         }
       }
@@ -143,8 +143,8 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
     // install with no allowed_users still admits it, leaving no identity to close under.
     const actor = env.userId === null ? null : safeForLLM(`${env.sourceKey}:${env.userId}`).slice(0, 160);
     const confirmed = !actor ? '' : record.result
-      ? `; operator confirmed: ${taskCommand} close ${target} --by confirmed --actor ${actor} --chat ${safeForLLM(key)} --user ${safeForLLM(env.userId ?? '<user>')} --result-rev ${record.result_rev} --reason-stdin`
-      : `; requester explicitly says the work is done: ${taskCommand} close ${target} --by confirmed --actor ${actor} --chat ${safeForLLM(key)} --user ${safeForLLM(env.userId ?? '<user>')} --reason-stdin`;
+      ? `; operator confirmed: ${taskCommand} close ${target} --by confirmed --actor ${actor} --chat ${safeForLLM(key)} --user ${safeForLLM(env.userId ?? '<user>')} --result-rev ${record.result_rev} --reason '<quote of the confirming message>' (one plain command, no pipe)`
+      : `; requester explicitly says the work is done: ${taskCommand} close ${target} --by confirmed --actor ${actor} --chat ${safeForLLM(key)} --user ${safeForLLM(env.userId ?? '<user>')} --reason '<quote of the message>' (one plain command, no pipe)`;
     // A named approver confirms in words, so only an approver-free result can finish by a check.
     const finishing = record.result && !latestIsStall && !record.approver && !record.check
       ? `; approved, outcome pending a command can observe: add --check '<command>' [--due <iso>] to the --clear-waiting note`

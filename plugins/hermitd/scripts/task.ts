@@ -10,8 +10,7 @@ import { claimReportReceipt, eligibleHelper, listTasks, migrateWaitingOn, mutate
 import { armAnswer } from './lib/elicitation-store';
 import type { ElicitationContent } from './lib/elicitation-form';
 
-// Verbs whose text has no source but stdin: the reason or note is mandatory, so there is nothing
-// for a flag to select.
+// Verbs whose text is mandatory and read from stdin; close and cancel may give it as `--reason` instead.
 const STDIN_VERBS = new Set(['note', 'lesson', 'close', 'cancel', 'dismiss']);
 
 const allowed: Record<string, string[]> = {
@@ -21,7 +20,7 @@ const allowed: Record<string, string[]> = {
   note: ['chat', 'user', 'actor', 'due', 'card', 'decision', 'approval', 'done', 'clear-waiting', 'if-waiting-since', 'check', 'owner', 'account', 'muted'],
   lesson: ['actor'], 'check-snapshot': [],
   block: ['decision', 'option', 'waiting-on', 'waiting-label', 'result-stdin', 'status-line', 'next'],
-  close: ['local', 'chat', 'user', 'by', 'actor', 'result-rev', 'reason-stdin', 'claim'], cancel: ['chat', 'user', 'actor', 'reason-stdin'], dismiss: ['reason-stdin'],
+  close: ['local', 'chat', 'user', 'by', 'actor', 'result-rev', 'reason', 'reason-stdin', 'claim'], cancel: ['chat', 'user', 'actor', 'reason', 'reason-stdin'], dismiss: ['reason-stdin'],
   'helper-eligible': ['conversation', 'folder'], receipt: ['report'], 'migrate-waiting': [],
   list: ['open', 'all', 'conversation', 'requester', 'handle', 'id', 'dedupe-key', 'dedupe-prefix', 'json', 'owner', 'with-check', 'with-decisions', 'limit'], standup: ['json', 'days'],
 };
@@ -111,11 +110,14 @@ async function main(): Promise<void> {
     if (!Number.isFinite(days) || days <= 0) throw new Error('invalid_days');
     result = taskStandup(dir, days);
   } else {
-    // A check closure takes its reason from its evidence, so an unattended caller needs no pipe.
-    const reads = (STDIN_VERBS.has(verb) && !(verb === 'close' && flags.by === 'check')) || flags['note-stdin'] || flags['body-stdin'] || flags['result-stdin'];
+    // A check closure takes its reason from its evidence, and `--reason` carries it inline, so neither needs a pipe:
+    // one plain command matches the seeded allow rule, which a piped one does not.
+    if (typeof flags.reason === 'string' && flags['reason-stdin']) throw new Error('conflicting_reason');
+    const inline = typeof flags.reason === 'string' ? flags.reason : undefined;
+    const reads = inline === undefined && ((STDIN_VERBS.has(verb) && !(verb === 'close' && flags.by === 'check')) || flags['note-stdin'] || flags['body-stdin'] || flags['result-stdin']);
     // A TTY emits no end of input without Ctrl-D, so an interactive call fails on the empty value
     // instead of waiting for one.
-    const input = reads && !process.stdin.isTTY ? await Bun.stdin.text() : '';
+    const input = inline ?? (reads && !process.stdin.isTTY ? await Bun.stdin.text() : '');
     let threadConversation = false;
     const routedChat = verb === 'open' ? flags.conversation : verb === 'answer' && !id && !flags.local ? flags.chat : undefined;
     if (isKey(routedChat)) {

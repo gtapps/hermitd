@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- `task close` and `task cancel` take the reason inline with `--reason '<text>'`, so closing a record on a chat confirmation is one plain command the seeded allow rule matches; the piped form could be denied by the auto-mode classifier. `--reason-stdin` still works
+
 ## [1.4.58] - 2026-12-14
 
 ### Added
