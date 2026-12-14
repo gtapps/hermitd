@@ -11,7 +11,7 @@ The plugin has two halves:
 
 ## Requirements
 
-- Core `hermitd` 1.4.49 or newer.
+- Core `hermitd` 1.4.58 or newer.
 - OpenClaw 2026.12.1 or newer, running as its own Gateway container, with the chat platform configured there.
 
 ## Set up
