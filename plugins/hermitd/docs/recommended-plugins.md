@@ -174,6 +174,136 @@ Known behavior:
 
 Security: the agent's container reaches only the proxy, with its own token, and holds no Hermes state. Everything inside the Hermes container runs with Hermes's full plugin trust and can read its volume, including any saved sign-in. Keep model provider credentials out of it, so plugin features that call a model fail instead of spending. If a plugin needs a third-party key for its own function, adding one is your decision; use the plugin's own variable name (such as `HERMES_MEET_REALTIME_KEY`), never a provider name such as `OPENAI_API_KEY`, which Hermes could also use for model calls. The container has open egress unless you restrict it. Review a plugin before you install it, as with any plugin on this page.
 
+#### OpenClaw tool plugins
+
+[OpenClaw](https://docs.openclaw.ai) plugins run inside OpenClaw's own runtime, so they cannot load into Claude Code directly. Run OpenClaw in a separate container as a headless Gateway (no channels, no agent, no model credentials) and give the agent one MCP server in front of it. The Gateway already exposes each allowed tool at `POST /tools/invoke`. An off-the-shelf OpenAPI-to-MCP proxy turns that endpoint into one MCP tool. hermitd adds no code: the container goes in your `docker-compose.override.yml`, and the server goes in `.mcp.json`.
+
+This recipe was tested with OpenClaw 2026.12.1, `@ivotoby/openapi-mcp-server` 1.18.0 and Claude Code 2.1.346. It ran the bundled `memory-wiki` plugin and the `google-meet` plugin in observe-only mode, from a scratch Claude Code project, with Chrome both in the `-browser` image and in a separate container. It has not been run behind the network guard. OpenClaw ships releases often, so pin the image by digest and test an upgrade before you move the pin.
+
+OpenClaw also ships a stdio MCP server for plugin tools (`dist/mcp/plugin-tools-serve.js`), but in 2026.12.1 it lists plugin tools and every call fails outside a Gateway-admitted run ([openclaw#216261](https://github.com/openclaw/openclaw/issues/216261)), so this recipe uses the Gateway.
+
+Create `openclaw/` next to the override with three files. First, `openclaw.json`. Name every plugin you want, because the Gateway otherwise loads its full bundled set, including model providers, and `tools.allow` alone does not stop that:
+
+```json5
+{
+  gateway: { mode: "local", bind: "loopback", auth: { mode: "token" } },
+  tools: { allow: ["wiki_search", "wiki_get"] },        // every tool the agent may call
+  plugins: {
+    allow: ["memory-wiki"],                             // every plugin to load, nothing else
+    slots: { memory: "none" },
+    entries: { "memory-wiki": { enabled: true, config: { vaultMode: "isolated" } } },
+  },
+  transcripts: { enabled: false },
+}
+```
+
+An empty `tools.allow` exposes every tool of the loaded plugins, so never leave it empty. Second, `invoke.yaml`, which describes the one endpoint for the proxy:
+
+```yaml
+openapi: 3.0.3
+info: {title: OpenClaw tools invoke, version: "1"}
+paths:
+  /tools/invoke:
+    post:
+      operationId: openclaw_invoke
+      summary: Invoke one allowlisted OpenClaw tool by name
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tool]
+              properties:
+                tool: {type: string, description: "Tool name, for example wiki_search"}
+                args: {type: object, additionalProperties: true}
+      responses: {"200": {description: Tool result}}
+```
+
+Third, the services in `docker-compose.override.yml`. The token is generated into a volume that only the Gateway and the proxy mount. The Gateway listens on loopback inside its own network namespace, which only the proxy shares, so the proxy port is the only thing the agent can reach:
+
+```yaml
+services:
+  openclaw-init:
+    image: ghcr.io/openclaw/openclaw@sha256:<pinned digest>
+    user: "0:0"
+    entrypoint: ["sh","-c","[ -s /secrets/token ] || node -e \"process.stdout.write(require('crypto').randomBytes(32).toString('hex'))\" > /secrets/token; chown 1000:1000 /secrets/token; chmod 400 /secrets/token"]
+    volumes: ["openclaw-secrets:/secrets"]
+    network_mode: none
+  openclaw:
+    image: ghcr.io/openclaw/openclaw@sha256:<pinned digest>
+    depends_on: {openclaw-init: {condition: service_completed_successfully}}
+    entrypoint: ["sh","-c","export OPENCLAW_GATEWAY_TOKEN=$$(cat /secrets/token); exec tini -s -- node /app/docker-entrypoint.mjs node openclaw.mjs gateway"]
+    environment:
+      OPENCLAW_CONFIG_PATH: /home/node/.openclaw/openclaw.json
+      OPENCLAW_CONFIG_READONLY: "1"
+    volumes:
+      - openclaw-state:/home/node/.openclaw
+      - ./openclaw/openclaw.json:/home/node/.openclaw/openclaw.json:ro
+      - openclaw-secrets:/secrets:ro
+  openclaw-tools:
+    image: ghcr.io/openclaw/openclaw@sha256:<pinned digest>
+    depends_on: [openclaw]
+    network_mode: "service:openclaw"
+    entrypoint: ["sh","-c","export API_HEADERS=\"Authorization:Bearer $$(cat /secrets/token)\"; exec npx -y @ivotoby/openapi-mcp-server@1.18.0 --api-base-url http://127.0.0.1:18789 --openapi-spec /spec/invoke.yaml --transport http --host 0.0.0.0 --port 3000"]
+    volumes: ["./openclaw/invoke.yaml:/spec/invoke.yaml:ro","openclaw-secrets:/secrets:ro"]
+volumes: {openclaw-state: {}, openclaw-secrets: {}}
+```
+
+Keep the image's own entrypoint wrapper (`tini` and `docker-entrypoint.mjs`) as shown; replacing it skips OpenClaw's container activation. The proxy runs from the OpenClaw image, which already carries Node and `npx`. Use the proxy's address in `.mcp.json` and approve the server as in [MCP servers](always-on.md#mcp-servers):
+
+```json
+{ "mcpServers": { "openclaw-tools": { "type": "http", "url": "http://openclaw:3000/mcp" } } }
+```
+
+Port 3000 belongs to the `openclaw` service, because the proxy shares its network namespace. With `docker.network_mode: host`, publish it on loopback instead (`ports: ["127.0.0.1:3000:3000"]` on `openclaw`) and use `http://127.0.0.1:3000/mcp`. With the [network guard](docker-security.md) on, the agent's traffic drops private addresses, and in enforce mode names outside the allowlist do not resolve. Give the `openclaw` service a fixed address (`ipv4_address` on a network with a set subnet), add that address as an extra LAN carve-out through `/hermitd:docker-security`, and use the address in the URL.
+
+Claude Code sees one tool, `mcp__openclaw-tools__openclaw-invoke`, which takes a tool name and its arguments. Allow or deny it as a whole in permissions (a `deny` entry removes it from the session). Per-tool control lives in `tools.allow`, which the Gateway enforces: any other tool name returns 404. A short skill that lists the allowed tool names and their arguments helps the model call it.
+
+Install a plugin that is not bundled, such as `@openclaw/google-meet`, once into the state volume. The command needs a writable config, so point it at a scratch copy:
+
+```bash
+docker compose run --rm --no-deps -T -v "$PWD/openclaw/openclaw.json:/run/seed.json:ro" \
+  -e OPENCLAW_CONFIG_PATH=/home/node/.openclaw/install.json -e OPENCLAW_CONFIG_READONLY=0 \
+  --entrypoint sh openclaw -c 'cp /run/seed.json /home/node/.openclaw/install.json \
+  && node dist/index.js plugins install npm:@openclaw/google-meet@<version> --pin; rm /home/node/.openclaw/install.json'
+```
+
+The install record goes to the state volume, not the config ([openclaw#221999](https://github.com/openclaw/openclaw/issues/221999) asks for a config outside any writable folder). Add the plugin to `plugins.allow` and its tools to `tools.allow` in `openclaw.json`, then run `hermitd restart`. Plugin setup and sign-in commands run the same way through `docker compose exec openclaw node dist/index.js <command>`.
+
+Browser plugins (meeting bots and similar) need the `-browser` image variant and a headed Chrome on the virtual display the image ships; headless Chrome is stopped by some sites' bot checks. Add `browser` to `plugins.allow`, set `browser: { enabled: true, headless: false, noSandbox: true }`, give the `openclaw` service `shm_size: "1gb"`, and start the display before the Gateway:
+
+```yaml
+    entrypoint: ["sh","-c","rm -f /tmp/.X99-lock /home/node/.openclaw/browser/*/user-data/Singleton*; (Xvfb :99 -screen 0 1280x800x24 -nolisten tcp &); export DISPLAY=:99; export OPENCLAW_GATEWAY_TOKEN=$$(cat /secrets/token); exec tini -s -- node /app/docker-entrypoint.mjs node openclaw.mjs gateway"]
+```
+
+The `rm` clears locks that a stop and start leaves behind; without it the display does not start and Chrome exits at launch. A browser plugin keeps its session in the Gateway between calls, so a meeting outlives the turn that joined it and survives an agent restart.
+
+Instead of the `-browser` image, you can keep the plain image and attach the Gateway to Chrome in a separate container. Any pinned Chromium image with a virtual display and a profile volume works. Start Chrome there with `--remote-debugging-port=9222 --user-data-dir=<profile volume>`, give both `openclaw` and `openclaw-tools` `network_mode: "service:<chrome service>"`, and point a browser profile at it:
+
+```json5
+  browser: { enabled: true, defaultProfile: "chrome", profiles: { chrome: { cdpUrl: "http://127.0.0.1:9222", attachOnly: true } } },
+```
+
+Chrome binds its debugging port to loopback, so sharing its network namespace is what lets the Gateway reach it, and nothing new is exposed. Port 3000 then belongs to the Chrome service, so use that service's name in `.mcp.json`. `attachOnly` keeps OpenClaw from launching its own Chrome; `headless` and the display settings above no longer apply. Do not point it at the agent's own managed browser: OpenClaw plugins would then drive the agent's signed-in profile and saved logins, bypass the browser wrapper's claim, and lose the meeting when the agent's browser closes after `browser.inactivity_timeout`.
+
+Some sites turn away a signed-out guest. For those, sign a dedicated account in once, made for this purpose and never your own. Use a viewer on the Chrome container's display that is protected by a password and published only on `127.0.0.1`, and reach it from elsewhere through an SSH tunnel. The profile volume keeps the account signed in across restarts. In testing, a signed-in account reached the host's admission prompt, while a signed-out guest was once redirected away from the meeting.
+
+Known behavior:
+
+- The proxy answers `tools/call` with `202 Accepted` and sends the result on the MCP event stream. Claude Code reads it there; a client that only reads the POST body sees nothing.
+- The proxy gives each backend call 30 seconds. A slower tool call, such as a meeting join, reports a timeout while the Gateway keeps working; read the result with the plugin's `status` action.
+- Calls in the first minute after a start can return 500 while the Gateway reloads plugins. Retry after it settles ([openclaw#222000](https://github.com/openclaw/openclaw/issues/222000)).
+- `google-meet` in observe-only mode may not turn Meet captions on, so its transcript stays empty ([openclaw#210952](https://github.com/openclaw/openclaw/issues/210952)). With the Meet tab focused (`browser tabs`, then `browser focus <tab>`), press Meet's captions shortcut: `docker compose exec openclaw sh -c 'OPENCLAW_GATEWAY_TOKEN=$(cat /secrets/token) node dist/index.js browser press c'`. Then check that `status` shows `captioning: true`.
+- One `status` read during a call can briefly show `inCall: false`. Read again before acting on it.
+- `google-meet` status can stay `active` after Meet sends the tab away from the meeting ([openclaw#221998](https://github.com/openclaw/openclaw/issues/221998)), and reports `micMuted: false` with no microphone ([openclaw#221997](https://github.com/openclaw/openclaw/issues/221997)). Check `inCall` rather than `state`.
+- The Gateway makes outbound requests on its own at start, and browser plugins reach their sites and those sites' bot-check providers. The container has open egress unless you restrict it.
+- Unknown keys in `openclaw.json`, such as an unsupported browser profile setting, fail validation and the Gateway exits at start. Check edits with `node dist/index.js config validate` against a writable copy, as in the install command.
+- A plugin listed in `openclaw.json` but not installed stops the first start ("Changed config is a single-file mount and cannot be safely restored"). Install it before you start the Gateway.
+- Sizes measured with 2026.12.1: the image is 2.8 GB on disk, and the `-browser` variant 4.4 GB. The Gateway uses about 1.8 GB of memory with one plugin, or with Chrome in a call, and the proxy about 150 MB. Attached to a separate Chrome, the Gateway used about 1.1 to 1.3 GB, and the Chrome container 0.6 GB idle and 1.4 GB in a call.
+
+Security: the agent's container holds no OpenClaw token or model credentials, and reaches only the proxy. Everything inside the OpenClaw container runs with OpenClaw's full plugin trust, and it can read whatever you put in its volume, including browser profiles you sign in. Keep model provider credentials out of it, so plugin features that call a model fail instead of spending; if a plugin needs a third-party key for its own function, adding one is your decision. Review a plugin before you allow it, as with any plugin on this page.
+
 ---
 
 ## Config Format
