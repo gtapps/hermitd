@@ -1153,6 +1153,8 @@ function renderLaunchOverlay(config: Json): string | null {
   const language = sanitizeLanguage(config.language);
   if (language) overlay.language = language;
   if (!userScopeSetsInbound()) overlay.crossSessionInbound = 'accept';
+  // Opt-in: refuse what would prompt, for an agent nobody answers at a terminal.
+  if (config.unattended_prompts === 'deny') overlay.permissions = { denyInsteadOfPrompting: true };
 
   const overridePath = hermitFile('claude-settings.json');
   let operatorAutoMode: unknown;
@@ -1163,6 +1165,7 @@ function renderLaunchOverlay(config: Json): string | null {
       const generated = { ...overlay };
       Object.assign(overlay, override, generated);
       overlay.env = { ...(isDict(override.env) ? override.env : {}), ...generated.env };
+      if (generated.permissions) overlay.permissions = { ...(isDict(override.permissions) ? override.permissions : {}), ...generated.permissions };
       operatorAutoMode = override.autoMode;
       const merged = mergeOperatorAutoMode(generated.autoMode, operatorAutoMode);
       overlay.autoMode = merged.autoMode;

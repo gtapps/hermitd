@@ -1792,7 +1792,7 @@ describe('renderLaunchOverlay', () => {
     return JSON.parse(fs.readFileSync(OVERLAY, 'utf-8'));
   }
 
-  test('renderOverlayHooks: four exec-form hooks with absolute paths, timeouts and idempotent re-render', () => {
+  test('renderOverlayHooks: five exec-form hooks with absolute paths, timeouts and idempotent re-render', () => {
     renderLaunchOverlay({});
     const hooks = readOverlay().hooks;
     const expected = [
@@ -1800,8 +1800,9 @@ describe('renderLaunchOverlay', () => {
       ['PreToolUse', 'AskUserQuestion', 'ask-gate.ts', 3],
       ['PostToolUse', 'Edit|Write', 'component-privacy.ts', 5],
       ['PermissionDenied', '*', 'permission-denied-notify.ts', 12],
+      ['Notification', 'permission_prompt', 'prompt-waiting-notify.ts', 15],
     ] as const;
-    expect(Object.values(hooks).flat()).toHaveLength(4);
+    expect(Object.values(hooks).flat()).toHaveLength(5);
     for (const [event, matcher, script, timeout] of expected) {
       const entry = hooks[event].find((entry: any) => entry.matcher === matcher);
       expect(entry.hooks).toEqual([{
@@ -2429,6 +2430,18 @@ describe('operator launch settings', () => {
       if (previous === undefined) delete process.env.FOO;
       else process.env.FOO = previous;
     }
+  });
+  test('unattended_prompts deny writes denyInsteadOfPrompting and keeps operator permissions', () => {
+    fs.writeFileSync(overridePath, JSON.stringify({ permissions: { ask: ['Bash(git push*)'], denyInsteadOfPrompting: false } }));
+    const overlay = JSON.parse(fs.readFileSync(renderLaunchOverlay({ unattended_prompts: 'deny' })!, 'utf8'));
+    expect(overlay.permissions).toEqual({ ask: ['Bash(git push*)'], denyInsteadOfPrompting: true });
+  });
+  test('unattended_prompts ask leaves permissions to the operator', () => {
+    fs.writeFileSync(overridePath, JSON.stringify({ permissions: { ask: ['Bash(git push*)'] } }));
+    expect(JSON.parse(fs.readFileSync(renderLaunchOverlay({ unattended_prompts: 'ask' })!, 'utf8')).permissions)
+      .toEqual({ ask: ['Bash(git push*)'] });
+    fs.rmSync(overridePath);
+    expect(JSON.parse(fs.readFileSync(renderLaunchOverlay({})!, 'utf8')).permissions).toBeUndefined();
   });
   test('cannot reintroduce inbound policy when user scope owns it', () => {
     fs.mkdirSync(process.env.CLAUDE_CONFIG_DIR!, { recursive: true });

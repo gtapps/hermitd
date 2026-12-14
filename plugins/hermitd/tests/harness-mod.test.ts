@@ -82,10 +82,21 @@ test('claims in FIFO order and a pause goes first', () => {
   expect(listing(dir, INFLIGHT_DIR)).toHaveLength(3);
 });
 
+test('a cancel needs no command, goes first and is claimable mid-turn', () => {
+  const { dir } = fixture();
+  const now = Date.now();
+  const a = enqueue(dir, chat(), now) as { id: string };
+  const c = enqueue(dir, { source: 'cancel', by: 'u1', commands: [], reply_to: { source: 'telegram', chat_id: '12345' } }, now + 1) as { id: string };
+  expect(claim(dir, 'resident', VERSION, { pauseOnly: true })?.id).toBe(c.id);
+  expect(claim(dir, 'resident', VERSION, { pauseOnly: true })).toBeNull();
+  expect(claim(dir, 'resident', VERSION)?.id).toBe(a.id);
+  expect(() => enqueue(dir, { source: 'chat', commands: [] })).toThrow('invalid_command');
+});
+
 test('/keepalive is valid only without an argument and only from the watchdog', () => {
   const { dir } = fixture();
   const command = { command: '/keepalive', arg: null };
-  const sources: QueueSource[] = ['chat', 'terminal', 'stop', 'update', 'pause', 'recovery'];
+  const sources: QueueSource[] = ['chat', 'terminal', 'stop', 'update', 'pause', 'cancel', 'recovery'];
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ shutdown_skill: '/keepalive' }));
   expect(validCommand(command)).toBe(false);
   for (const source of sources) {
@@ -293,6 +304,43 @@ test('resident intake queues trusted commands and writes only audit state', asyn
     expect(fs.existsSync(path.join(dir, 'state', file))).toBe(false);
   }
   expect(fs.readFileSync(path.join(dir, 'state/runtime.json'), 'utf8')).toBe(before);
+});
+
+test('!cancel queues a cancel request; its finalize replies and marks the cancelled turn', async () => {
+  const stub = startHttpStub();
+  const { wd, dir } = fixture();
+  try {
+    const env = { HERMIT_TELEGRAM_API_URL: stub.url };
+    fs.mkdirSync(path.join(wd.dir, '.claude.local', 'channels', 'telegram'), { recursive: true });
+    fs.writeFileSync(path.join(wd.dir, '.claude.local', 'channels', 'telegram', '.env'), 'TELEGRAM_BOT_TOKEN=t\n');
+    fs.writeFileSync(path.join(dir, 'state/channel-unfinished.json'), JSON.stringify({
+      'telegram:12345': { since: new Date().toISOString(), attempts: 0, not_before: null, last_attempt_at: null },
+    }));
+    const result = await call(wd, 'intake', envelope('!cancel'), 'resident', env);
+    expect(result.decision).toBe('queued');
+    const [name] = listing(dir, QUEUE_DIR);
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'state', QUEUE_DIR, name), 'utf8'))).toMatchObject({ source: 'cancel', commands: [] });
+    expect((await call(wd, 'intake', envelope('!cancel now'), 'resident', env)).decision).toBe('pass');
+    expect(await call(wd, 'claim', 'pause', 'resident', env)).toMatchObject({ decision: 'run', id: result.id, source: 'cancel' });
+    await call(wd, 'finalize', JSON.stringify({ id: result.id, legs: [{ command: 'turn.abort', status: 'ok', text: 'turn aborted' }] }), 'resident', env);
+    expect(stub.requests.at(-1)?.body.text).toContain('Cancelled.');
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'state/cancelled.json'), 'utf8')).by).toBeDefined();
+    expect(fs.existsSync(path.join(dir, 'state/channel-unfinished.json'))).toBe(false);
+
+    fs.rmSync(path.join(dir, 'state/cancelled.json'));
+    const idle = await call(wd, 'intake', envelope('!cancel'), 'resident', env);
+    await call(wd, 'claim', 'pause', 'resident', env);
+    await call(wd, 'finalize', JSON.stringify({ id: idle.id, legs: [{ command: 'turn.abort', status: 'ok', text: 'no turn' }] }), 'resident', env);
+    expect(stub.requests.at(-1)?.body.text).toContain('Nothing was running');
+    expect(fs.existsSync(path.join(dir, 'state/cancelled.json'))).toBe(false);
+
+    const unrun = await call(wd, 'intake', envelope('!cancel'), 'resident', env);
+    await call(wd, 'claim', 'pause', 'resident', env);
+    await call(wd, 'finalize', JSON.stringify({ id: unrun.id, legs: [] }), 'resident', env);
+    expect(stub.requests.at(-1)?.body.text).toContain('did not go through');
+  } finally {
+    stub.stop();
+  }
 });
 
 test('intake refuses with a reply when the mod has not loaded for the session', async () => {

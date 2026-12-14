@@ -102,7 +102,7 @@ Helpers and workers submit operator-facing text through `task report`, inline fo
 
 ### Hooks
 
-The plugin manifest has 21 shared command-hook registrations across 20 scripts. The four resident-only hooks (`pause-gate`, `ask-gate`, `component-privacy`, and `permission-denied-notify`) ride the resident's launch overlay with absolute script paths. Claude Code reads this overlay at launch only, so a rewritten overlay needs a resident restart. Guest and helper sessions launched without it never load the four hooks. `hermitd-start` seeds workspace trust before launch and refuses to boot without a written overlay; `hermit-doctor` checks the overlay and trust configuration with `overlay-hooks`.
+The plugin manifest has 21 shared command-hook registrations across 20 scripts. The five resident-only hooks (`pause-gate`, `ask-gate`, `component-privacy`, `permission-denied-notify`, and `prompt-waiting-notify`) ride the resident's launch overlay with absolute script paths. Claude Code reads this overlay at launch only, so a rewritten overlay needs a resident restart. Guest and helper sessions launched without it never load the five hooks. `hermitd-start` seeds workspace trust before launch and refuses to boot without a written overlay; `hermit-doctor` checks the overlay and trust configuration with `overlay-hooks`.
 
 | Hook | Event and matcher | What it does |
 | ---- | ----------------- | ------------ |
@@ -125,6 +125,7 @@ The plugin manifest has 21 shared command-hook registrations across 20 scripts. 
 | PreCompact stamp | PreCompact | Marks the resident execution unknown and stamps its context reset |
 | Pause gate | PreToolUse `*` (launch overlay) | Binding pause/stop/resume gate: while `state/pause.json` says paused, denies every tool call except channel `reply` and PushNotification |
 | Ask gate | PreToolUse `AskUserQuestion` (launch overlay) | Denies AskUserQuestion on unattended sessions with a redirect to the channel reply tool and a task record holding an admin `input` decision, answered with `task answer` |
+| Prompt waiting notify | Notification `permission_prompt` (launch overlay) | When a permission prompt has waited unanswered, one notice per minute naming the waiting step (tool and description, never the command) and who can answer: an approver in chat when the permission relay reaches one, else the terminal or Claude app; maintainer chat, else primary chat, else `state/watchdog-events.jsonl`. Off with `notices.prompt_waiting: false` |
 | PermissionDenied notify | PermissionDenied `*` (launch overlay) | Maintainer diagnostic (tool + reason), one 30-min window per tool with a suppressed count; maintainer chat, else primary chat on a technical profile, else `state/watchdog-events.jsonl`; no client message |
 | Component privacy | PostToolUse `Edit\|Write` (launch overlay) | Keeps a hermit-created skill or agent private to this install when the operator chose gitignored hatch outputs |
 
@@ -170,6 +171,8 @@ your-project/
 │   │   ├── watch-monitor.runtime.json # Config watch processes (watch poller-owned; emptied by hermitd-start at launch)
 │   │   ├── watch-duties.json         # Config watch duty records (duties.ts; emptied by hermitd-start at launch)
 │   │   ├── operator-pause.json       # Operator/watchdog pause (pause stage/watchdog-owned)
+│   │   ├── cancelled.json            # One-shot do-not-resume note after `!cancel` (harness-mod-owned)
+│   │   ├── prompt-waiting.json       # Last waiting-prompt notice time (prompt-waiting-notify-owned)
 │   │   ├── auto-pause.json           # Budget-breach auto-pause (cost-tracker-owned)
 │   │   ├── budget-alerts.json        # Budget alert dedup (cost-tracker-owned)
 │   │   ├── telemetry-alert.json      # Telemetry export-failure alert dedup (telemetry-export-owned)

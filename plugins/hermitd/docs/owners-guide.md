@@ -32,6 +32,8 @@ You can stop your assistant at any time by sending **`!pause`** (or **`!stop`**)
 
 Send **`!resume`** when you want it to pick back up. Nothing is lost while paused; it just waits.
 
+To drop only what it is doing right now without pausing it, send **`!cancel`**. It stops that work and waits for your next message.
+
 ---
 
 ## Spend
