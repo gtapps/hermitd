@@ -40,6 +40,9 @@ for (const timeout of [false, true]) {
     const result = await runEvidence(command, dir, 1);
     expect(result.timed_out).toBe(timeout);
     if (!timeout) expect(result).toEqual({ exit: 0, output: 'evidence', timed_out: false });
+    // SIGKILL to the group is delivered asynchronously; under CI load the child can still be
+    // listed for a moment after runEvidence returns.
+    for (let i = 0; i < 100 && processRunning(`sleep ${duration}`); i++) await Bun.sleep(20);
     expect(processRunning(`sleep ${duration}`)).toBe(false);
   }));
 }

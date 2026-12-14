@@ -1,0 +1,183 @@
+#!/usr/bin/env node
+// hermitd-relay ACP adapter: a stdio ACP (v1) agent that an ACP client such as OpenClaw's
+// acpx starts. It is a feeder for the relay channel: prompts become front-end-neutral
+// events (chat_id "acp:<sessionId>"), and the agent's replies stream back as
+// agent_message_chunk updates while the prompt turn is open.
+//
+// A turn ends when the agent finishes a turn after replying to it (POST /idle, sent by the
+// relay's Stop hook), or after --turn-timeout-s as a safety net.
+//
+// ACP v1 has no channel for messages outside a turn, and OpenClaw does not post image
+// blocks. With --out-route=<chat_id> those go through the OpenClaw relay plugin's
+// Gateway send instead (POST <bridge-url>/send).
+//
+// Options: --secret-file=<path> (required, shared with the OpenClaw relay plugin)
+//          --port=8082 --host=127.0.0.1 --out-route=<chat_id> --bridge-url=http://127.0.0.1:8081
+//          --media-dir=<dir> --turn-timeout-s=1800
+
+import crypto from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import readline from "node:readline";
+
+const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
+const SECRET = fs.readFileSync(arg("secret-file", process.env.HERMITD_RELAY_SECRET_FILE ?? ""), "utf8").trim();
+const PORT = Number(arg("port", "8082"));
+const HOST = arg("host", "127.0.0.1");
+const OUT_ROUTE = arg("out-route", "");
+const BRIDGE_URL = arg("bridge-url", "http://127.0.0.1:8081").replace(/\/+$/, "");
+// Inbound images stay private to this process: a fresh 0700 folder, removed on exit.
+const MEDIA_DIR = arg("media-dir", "") || fs.mkdtempSync(path.join(os.tmpdir(), "hermitd-relay-acp-"));
+fs.mkdirSync(MEDIA_DIR, { recursive: true, mode: 0o700 });
+const OWN_MEDIA_DIR = !arg("media-dir", "");
+const MAX_FILES = 100;
+const TURN_TIMEOUT_MS = Number(arg("turn-timeout-s", "1800")) * 1000;
+
+const out = (m) => process.stdout.write(JSON.stringify(m) + "\n");
+const rid = () => crypto.randomBytes(6).toString("hex");
+
+const queue = [];
+const waiters = [];
+const turns = new Map();
+const files = new Map();
+const push = (ev) => { queue.push(ev); while (waiters.length) waiters.shift()(); };
+const waitForEvent = (ms) => new Promise((resolve) => {
+  const done = () => { clearTimeout(timer); const i = waiters.indexOf(done); if (i >= 0) waiters.splice(i, 1); resolve(); };
+  const timer = setTimeout(done, ms);
+  waiters.push(done);
+});
+
+function endTurn(sid, stopReason) {
+  const t = turns.get(sid);
+  if (!t) return;
+  clearTimeout(t.timer);
+  turns.delete(sid);
+  // A cancelled prompt the relay has not picked up yet never reaches the agent.
+  if (stopReason === "cancelled") for (let i = queue.length - 1; i >= 0; i--) if (queue[i].message_id === t.messageId) queue.splice(i, 1);
+  out({ jsonrpc: "2.0", id: t.id, result: { stopReason } });
+}
+
+function promptToEvent(sessionId, blocks) {
+  const text = blocks.filter((b) => b?.type === "text").map((b) => b.text).join("\n");
+  const attachments = [];
+  for (const b of blocks) {
+    if (b?.type !== "image" || !b.data) continue;
+    const id = rid();
+    const file = path.join(MEDIA_DIR, id);
+    fs.writeFileSync(file, Buffer.from(b.data, "base64"), { mode: 0o600 });
+    files.set(id, file);
+    for (const [old, p] of files) { if (files.size <= MAX_FILES) break; files.delete(old); fs.rm(p, () => {}); }
+    // The extension lets the agent's Read tool open the file as an image.
+    const ext = String(b.mimeType ?? "").match(/^image\/([a-z0-9]+)$/i)?.[1]?.toLowerCase().replace("jpeg", "jpg");
+    attachments.push({ id, name: `image-${id}${ext ? `.${ext}` : ""}`, mime: b.mimeType, kind: "image", size: fs.statSync(file).size });
+  }
+  return { chat_id: `acp:${sessionId}`, message_id: rid(), user_id: "acp", user: "acp", text, ts: new Date().toISOString(), attachments };
+}
+
+function shutdown(code) {
+  if (OWN_MEDIA_DIR) try { fs.rmSync(MEDIA_DIR, { recursive: true, force: true }); } catch {}
+  process.exit(code);
+}
+
+// The ACP client owns this process: when it closes stdio, free the port and leave.
+readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)).on("line", (line) => {
+  let m;
+  try { m = JSON.parse(line); } catch { return; }
+  const p = m.params ?? {};
+  switch (m.method) {
+    case "initialize":
+      return out({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: true, audio: false, embeddedContext: false } }, authMethods: [], agentInfo: { name: "hermitd-relay-acp", version: "0.0.1" } } });
+    case "authenticate":
+      return out({ jsonrpc: "2.0", id: m.id, result: {} });
+    case "session/new":
+      return out({ jsonrpc: "2.0", id: m.id, result: { sessionId: `s${rid()}` } });
+    case "session/load":
+      return out({ jsonrpc: "2.0", id: m.id, result: null });
+    case "session/prompt":
+    {
+      endTurn(p.sessionId, "cancelled");
+      const ev = promptToEvent(p.sessionId, Array.isArray(p.prompt) ? p.prompt : []);
+      turns.set(p.sessionId, { id: m.id, messageId: ev.message_id, timer: setTimeout(() => endTurn(p.sessionId, "end_turn"), TURN_TIMEOUT_MS) });
+      return push(ev);
+    }
+    case "session/cancel":
+      return endTurn(p.sessionId, "cancelled");
+    default:
+      if (m.id !== undefined && m.method) out({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "method not found" } });
+  }
+});
+
+async function viaBridge(body) {
+  const res = await fetch(`${BRIDGE_URL}/send`, { method: "POST", headers: { authorization: `Bearer ${SECRET}`, "content-type": "application/json" }, body: JSON.stringify({ ...body, chat_id: OUT_ROUTE }) });
+  if (!res.ok) return { ok: false, error: `bridge_http_${res.status}` };
+  return { ...(await res.json()), via: "gateway_send" };
+}
+
+const routes = {
+  "GET /status": async () => ({ ok: true, kind: "acp", out_route: Boolean(OUT_ROUTE), open_turns: turns.size }),
+  "GET /events": async (url, b, res) => {
+    let gone = false;
+    res.on("close", () => { gone = true; });
+    if (!queue.length) await waitForEvent(Math.min(Number(url.searchParams.get("wait") ?? 25), 55) * 1000);
+    // A poller that left keeps nothing: its events stay queued for the next one.
+    if (gone) return null;
+    return { events: queue.splice(0) };
+  },
+  "POST /send": async (url, b) => {
+    const sid = String(b.chat_id ?? "").replace(/^acp:/, "");
+    const hasFiles = Array.isArray(b.files) && b.files.length > 0;
+    const turn = turns.get(sid);
+    if (!turn || hasFiles) {
+      if (!OUT_ROUTE) return { ok: false, error: turn ? "files_need_out_route" : "no_open_turn_and_no_out_route" };
+      const r = await viaBridge(b);
+      // Only a delivered reply lets the Stop hook end the turn.
+      if (r.ok && turn && turns.get(sid) === turn) turn.replied = true;
+      return r;
+    }
+    turn.replied = true;
+    const message_id = `m${rid()}`;
+    out({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${b.text ?? ""}\n\n` } } } });
+    return { ok: true, message_id };
+  },
+  // The Stop hook fires after every agent turn, including turns that served another chat, so
+  // only turns that got a reply end here; an unanswered one waits for --turn-timeout-s.
+  "POST /idle": async () => { const done = [...turns].filter(([, t]) => t.replied).map(([sid]) => sid); for (const sid of done) endTurn(sid, "end_turn"); return { ok: true, ended: done.length }; },
+  "POST /edit": async () => ({ ok: false, error: "edit_not_supported_over_acp" }),
+  "POST /react": async () => ({ ok: false, error: "react_not_supported_over_acp" }),
+  "GET /attachment": async (url, b, res) => {
+    const file = files.get(url.searchParams.get("id") ?? "");
+    if (!file) return { status: 404 };
+    res.writeHead(200, { "content-type": "application/octet-stream" });
+    fs.createReadStream(file).on("error", () => res.destroy()).pipe(res);
+    return null;
+  },
+};
+
+const server = http.createServer(async (req, res) => {
+  try {
+    if (!SECRET || req.headers.authorization !== `Bearer ${SECRET}`) { res.writeHead(401).end(); return; }
+    const url = new URL(req.url ?? "/", "http://acp");
+    const h = routes[`${req.method} ${url.pathname}`];
+    if (!h) { res.writeHead(404).end(); return; }
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const raw = Buffer.concat(chunks).toString("utf8");
+    const o = await h(url, raw ? JSON.parse(raw) : {}, res);
+    if (o === null) return;
+    if (o.status) { res.writeHead(o.status).end(); return; }
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(o));
+  } catch {
+    if (!res.headersSent) res.writeHead(500).end();
+  }
+});
+// acpx may run a short-lived probe of this agent next to the real session; retry while it
+// still holds the port.
+let listenTries = 0;
+server.on("error", (e) => {
+  if (e.code === "EADDRINUSE" && ++listenTries < 30) { setTimeout(() => server.listen(PORT, HOST), 1000); return; }
+  process.stderr.write(`hermitd-relay-acp: ${e}\n`);
+  shutdown(1);
+});
+server.listen(PORT, HOST);

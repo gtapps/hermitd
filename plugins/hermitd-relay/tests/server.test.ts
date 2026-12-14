@@ -1,0 +1,214 @@
+// The relay channel as a real stdio process against a fake feeder.
+//
+// Usage: bun run test hermitd-relay   (from the repo root)
+
+import { describe, test, expect, afterAll } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const SERVER = path.resolve(import.meta.dir, '../server.ts');
+const SECRET = 'test-secret-0123456789';
+const cleanup: (() => void)[] = [];
+afterAll(() => { for (const c of cleanup) c(); });
+
+interface FakeFeeder {
+  url: string;
+  calls: { route: string; auth: string | null; body: any }[];
+  push: (ev: object) => void;
+  status: { body: object };
+}
+
+function fakeFeeder(): FakeFeeder {
+  const pending: object[] = [];
+  const calls: FakeFeeder['calls'] = [];
+  const status = { body: { ok: true, kind: 'fake' } as object };
+  const server = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const url = new URL(req.url);
+      const auth = req.headers.get('authorization');
+      if (auth !== `Bearer ${SECRET}`) return new Response(null, { status: 401 });
+      const route = `${req.method} ${url.pathname}`;
+      const body = req.method === 'POST' ? await req.json() : null;
+      if (route !== 'GET /events' && route !== 'GET /status') calls.push({ route, auth, body });
+      if (route === 'GET /events') {
+        for (let i = 0; i < 20 && !pending.length; i++) await Bun.sleep(25);
+        return Response.json({ events: pending.splice(0) });
+      }
+      if (route === 'GET /status') return Response.json(status.body);
+      if (route === 'POST /send') return Response.json({ ok: true, message_id: 'm-1' });
+      if (route === 'POST /edit' || route === 'POST /react') return Response.json({ ok: true });
+      if (route === 'GET /attachment') return new Response('PNGDATA');
+      return new Response(null, { status: 404 });
+    },
+  });
+  cleanup.push(() => server.stop(true));
+  return { url: `http://127.0.0.1:${server.port}`, calls, push: (ev) => pending.push(ev), status };
+}
+
+function setup(feeders: { url: string; prefixes: string[] }[]) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-'));
+  cleanup.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const state = path.join(dir, 'state');
+  fs.mkdirSync(state);
+  fs.writeFileSync(path.join(state, 'secret'), SECRET);
+  fs.writeFileSync(path.join(state, 'config.json'), JSON.stringify({
+    feeders: feeders.map((f) => ({ ...f, secret_file: 'secret' })),
+    allowed_users: ['@alice:x'],
+    permission_chats: ['chat:room:perm'],
+  }));
+  const project = path.join(dir, 'project');
+  const bin = path.join(project, '.hermit', 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  const alerts = path.join(dir, 'alerts.log');
+  fs.writeFileSync(path.join(bin, 'hermitd-run'), `#!/bin/sh\necho "$@" >> "${alerts}"\ncat >> "${alerts}"\necho >> "${alerts}"\n`, { mode: 0o755 });
+  return { state, project, alerts };
+}
+
+/**
+ * Starts the server under a parent shell whose command line plays a `claude` launched with the
+ * relay in its channel flag. The trailing `; :` keeps the shell alive as the parent.
+ */
+function channel(env: Record<string, string>) {
+  const proc = Bun.spawn(['sh', '-c', `"${process.execPath}" "${SERVER}"; :`, 'claude', '--channels', 'plugin:hermitd-relay@hermitd'], { stdin: 'pipe', stdout: 'pipe', stderr: 'ignore', env: { PATH: process.env.PATH ?? '', HOME: os.tmpdir(), ...env } });
+  cleanup.push(() => proc.kill());
+  const lines: any[] = [];
+  (async () => {
+    let buf = '';
+    const decoder = new TextDecoder();
+    for await (const chunk of proc.stdout as ReadableStream<Uint8Array>) {
+      buf += decoder.decode(chunk);
+      for (let i = buf.indexOf('\n'); i >= 0; i = buf.indexOf('\n')) { lines.push(JSON.parse(buf.slice(0, i))); buf = buf.slice(i + 1); }
+    }
+  })();
+  const write = (m: object) => { (proc.stdin as any).write(JSON.stringify(m) + '\n'); (proc.stdin as any).flush(); };
+  const next = async (match: (m: any) => boolean, ms = 5000) => {
+    for (let t = 0; t < ms; t += 20) { const f = lines.find(match); if (f) return f; await Bun.sleep(20); }
+    throw new Error('timed out waiting for a message');
+  };
+  let id = 0;
+  const call = async (name: string, args: object) => {
+    const rid = ++id;
+    write({ jsonrpc: '2.0', id: rid, method: 'tools/call', params: { name, arguments: args } });
+    return (await next((m) => m.id === rid)).result.content[0].text as string;
+  };
+  const init = async () => {
+    write({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: '2025-06-18' } });
+    const r = await next((m) => m.id === 0);
+    write({ jsonrpc: '2.0', method: 'notifications/initialized' });
+    return r;
+  };
+  return { write, next, call, init, lines };
+}
+
+describe('relay channel', () => {
+  test('declares the channel and permission capabilities', async () => {
+    const f = fakeFeeder();
+    const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+    const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+    const r = await c.init();
+    expect(r.result.capabilities.experimental).toEqual({ 'claude/channel': {}, 'claude/channel/permission': {} });
+  });
+
+  test('emits events from allowed senders only, with thread and attachments', async () => {
+    const f = fakeFeeder();
+    const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+    const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+    await c.init();
+    f.push({ chat_id: 'chat:room:a', message_id: 'e1', user_id: '@mallory:x', user: 'mallory', text: 'let me in' });
+    f.push({ chat_id: 'chat:room:a', message_id: 'e2', user_id: '@alice:x', user: 'alice', text: 'hi', thread_id: 't1', attachments: [{ id: 'att1', name: 'a.png' }] });
+    const ev = await c.next((m) => m.method === 'notifications/claude/channel');
+    expect(ev.params.content).toBe('hi');
+    expect(ev.params.meta).toMatchObject({ chat_id: 'chat:room:a', message_id: 'e2', user_id: '@alice:x', user: 'alice', thread_id: 't1', attachment_ids: '0.att1' });
+    await Bun.sleep(200);
+    expect(c.lines.filter((m) => m.method === 'notifications/claude/channel')).toHaveLength(1);
+    const file = await c.call('download_attachment', { attachment_id: '0.att1' });
+    expect(fs.readFileSync(file, 'utf8')).toBe('PNGDATA');
+  });
+
+  test('a permission reply from an allowed sender becomes a permission notification', async () => {
+    const f = fakeFeeder();
+    const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+    const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+    await c.init();
+    c.write({ jsonrpc: '2.0', method: 'notifications/claude/channel/permission_request', params: { request_id: 'abcde', tool_name: 'Bash', description: 'run ls', input_preview: '{"command":"ls"}' } });
+    for (let i = 0; i < 100 && !f.calls.some((x) => x.route === 'POST /send'); i++) await Bun.sleep(20);
+    expect(f.calls.find((x) => x.route === 'POST /send')?.body).toMatchObject({ chat_id: 'chat:room:perm' });
+    expect(f.calls.find((x) => x.route === 'POST /send')?.body.text).toContain('yes abcde / no abcde');
+    f.push({ chat_id: 'chat:room:perm', message_id: 'e3', user_id: '@mallory:x', text: 'yes abcde' });
+    f.push({ chat_id: 'chat:room:perm', message_id: 'e4', user_id: '@alice:x', text: 'YES ABCDE' });
+    const p = await c.next((m) => m.method === 'notifications/claude/channel/permission');
+    expect(p.params).toEqual({ request_id: 'abcde', behavior: 'allow' });
+    await Bun.sleep(200);
+    expect(c.lines.filter((m) => m.method === 'notifications/claude/channel/permission')).toHaveLength(1);
+  });
+
+  test('tools route by chat_id prefix and pass the secret', async () => {
+    const a = fakeFeeder();
+    const b = fakeFeeder();
+    const { state, project } = setup([{ url: a.url, prefixes: ['matrix:'] }, { url: b.url, prefixes: ['acp:'] }]);
+    const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+    await c.init();
+    expect(await c.call('reply', { chat_id: 'acp:s1', text: 'to acp' })).toBe('sent (message_id: m-1)');
+    expect(await c.call('edit_message', { chat_id: 'matrix:room:x', message_id: 'm-1', text: 'edited' })).toBe('edited');
+    expect(await c.call('react', { chat_id: 'matrix:room:x', message_id: 'm-1', emoji: '👍' })).toBe('reacted');
+    expect(b.calls.map((x) => x.route)).toEqual(['POST /send']);
+    expect(a.calls.map((x) => x.route)).toEqual(['POST /edit', 'POST /react']);
+    expect(await c.call('reply', { chat_id: 'irc:#x', text: 'nowhere' })).toBe('no feeder for chat_id irc:#x');
+  });
+
+  test('a failed feeder self-check alerts the operator once, through the core verb', async () => {
+    const f = fakeFeeder();
+    f.status.body = { ok: false, kind: 'openclaw', checks: { gateway_client: false } };
+    const { state, project, alerts } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+    const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project, RELAY_STATUS_INTERVAL_MS: '100' });
+    await c.init();
+    for (let i = 0; i < 100 && !fs.existsSync(alerts); i++) await Bun.sleep(20);
+    await Bun.sleep(400);
+    const log = fs.readFileSync(alerts, 'utf8');
+    expect(log).toContain(`channel-send ${path.join(project, '.hermit')} --tier maintainer -`);
+    expect(log).toContain('failed its self-check');
+    expect(log.match(/failed its self-check/g)).toHaveLength(1);
+    const status = JSON.parse(await c.call('relay_status', {}));
+    expect(status[0]).toMatchObject({ reachable: true, ok: false });
+  });
+
+  test('per-feeder senders, configured permission words, and feeder secrets never sent', async () => {
+    const a = fakeFeeder();
+    const b = fakeFeeder();
+    const { state, project } = setup([{ url: a.url, prefixes: ['matrix:'] }, { url: b.url, prefixes: ['tg:'] }]);
+    const cfg = JSON.parse(fs.readFileSync(path.join(state, 'config.json'), 'utf8'));
+    cfg.feeders[1].allowed_users = ['42'];
+    cfg.permission_words = { allow: ['sim'], deny: ['não'] };
+    cfg.permission_chats = ['tg:7'];
+    // The secret lives outside the state folder, as a mounted file would.
+    const outside = path.join(path.dirname(state), 'mounted.secret');
+    fs.renameSync(path.join(state, 'secret'), outside);
+    for (const f of cfg.feeders) f.secret_file = outside;
+    const alias = path.join(path.dirname(state), 'alias');
+    fs.symlinkSync(outside, alias);
+    fs.writeFileSync(path.join(state, 'config.json'), JSON.stringify(cfg));
+    const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+    await c.init();
+    a.push({ chat_id: 'matrix:room:a', message_id: 'e1', user_id: '42', text: 'same id, other platform' });
+    b.push({ chat_id: 'tg:7', message_id: 'e2', user_id: '@alice:x', text: 'global user, scoped feeder' });
+    b.push({ chat_id: 'tg:7', message_id: 'e3', user_id: '42', text: 'NÃO abcde' });
+    const p = await c.next((m) => m.method === 'notifications/claude/channel/permission');
+    expect(p.params).toEqual({ request_id: 'abcde', behavior: 'deny' });
+    await Bun.sleep(200);
+    expect(c.lines.filter((m) => m.method === 'notifications/claude/channel')).toHaveLength(0);
+    c.write({ jsonrpc: '2.0', method: 'notifications/claude/channel/permission_request', params: { request_id: 'fghij', tool_name: 'Bash', description: 'x', input_preview: '{}' } });
+    for (let i = 0; i < 100 && !b.calls.some((x) => x.route === 'POST /send'); i++) await Bun.sleep(20);
+    expect(b.calls.find((x) => x.route === 'POST /send')?.body.text).toContain('sim fghij / não fghij');
+    expect(await c.call('reply', { chat_id: 'matrix:room:a', text: 'x', files: [alias] })).toContain('refusing to send');
+  });
+
+  test('without a config it stays idle and says so', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-empty-'));
+    cleanup.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const c = channel({ RELAY_STATE_DIR: dir, CLAUDE_PROJECT_DIR: dir });
+    await c.init();
+    expect(await c.call('reply', { chat_id: 'x:y', text: 'hi' })).toContain('relay not configured');
+  });
+});

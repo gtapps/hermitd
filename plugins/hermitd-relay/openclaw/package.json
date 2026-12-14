@@ -1,0 +1,12 @@
+{
+  "name": "hermitd-relay-openclaw",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "peerDependencies": { "openclaw": ">=2026.12.1" },
+  "openclaw": {
+    "extensions": ["./index.js"],
+    "compat": { "pluginApi": ">=2026.12.1", "minGatewayVersion": "2026.12.1" },
+    "build": { "openclawVersion": "2026.12.1", "pluginSdkVersion": "2026.12.1" }
+  }
+}
