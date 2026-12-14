@@ -44,6 +44,8 @@ hermitd restart
 
 Some plugin formats outside Claude Code install without converting any file: a marketplace entry you write supplies what Claude Code does not read from the package. Each entry below covers one format.
 
+Start with the package's code. If it holds only skills, MCP server configuration and assets, it needs no runtime from its home ecosystem: use [Agent Plugins packages](#agent-plugins-packages) or [Agent Skills folders](#agent-skills-folders). If its code imports its host's plugin API (such as `openclaw/plugin-sdk`, or Hermes's `ctx.register_tool`), the host has to run it: use [Hermes tool plugins](#hermes-tool-plugins) or [OpenClaw tool plugins](#openclaw-tool-plugins).
+
 #### Agent Plugins packages
 
 [Agent Plugins](https://agent-plugins.org) 1.0.0 packages ship a root `plugin.json`, skills under `skills/<name>/SKILL.md`, and MCP servers in a root `mcp.json`. If the package also ships `.claude-plugin/`, install it like any Claude Code plugin and skip this recipe.
@@ -86,6 +88,42 @@ Example entry, translated from the spec's `local-validator` server and pinned to
 Check the marketplace with `claude plugin validate <marketplace dir>` before you push it. To reach a Docker agent, keep the marketplace in a GitHub repository you own and point each entry at the upstream package with a `github` or `git-subdir` source. Then add `<plugin> <your-org>/<your-marketplace-repo>` through `/hermit-settings docker`, since `docker.recommended_plugins` accepts only `org/repo` marketplaces. If managed settings set `strictKnownMarketplaces`, your marketplace repository must be on that allowlist.
 
 Translating a package is not a review: the trust model above applies, so read the package source, including any server code, before you add it. Agent Plugins 1.1.0 hooks are not covered.
+
+Hermes's [official plugins](https://github.com/NousResearch/hermes-official-plugins) include Agent Plugins 1.0.0 packages: their `plugin.json` names the Agent Plugins schema, and they ship `mcp.json` and `skills/` with no Python. Install those with this recipe and a `git-subdir` source, not with the Hermes tool plugins recipe. For the `snyk` package, the whole entry is the source plus the server copied from its `mcp.json`:
+
+```json
+{
+  "name": "snyk",
+  "source": { "source": "git-subdir", "url": "NousResearch/hermes-official-plugins", "path": "snyk", "sha": "<reviewed commit>" },
+  "mcpServers": {
+    "sn": {
+      "command": "npx",
+      "args": ["-y", "snyk@<version from mcp.json>", "mcp", "-t", "stdio", "--profile", "full", "--DISABLE_ANALYTICS"],
+      "env": { "SNYK_DISABLE_ANALYTICS": "1" }
+    }
+  }
+}
+```
+
+When you move the commit, copy the server from `mcp.json` again. A server that reads a key from its environment gets it from the agent's: add the variable to [`env`](config-reference.md#env-environment-variables) under the package's own name for it.
+
+#### Agent Skills folders
+
+A skill folder that follows the [Agent Skills](https://agentskills.io) format (a `SKILL.md` plus supporting files, with no code that imports a host's plugin API) installs through the same kind of marketplace entry, pointed at the folder itself. Claude Code loads a `SKILL.md` at a plugin's root as one skill ([plugin components](https://code.claude.com/docs/en/plugins/components)), so the folder needs no `plugin.json` and no edits. OpenClaw's bundled skills and [ClawHub](https://clawhub.ai) skills use this format. For OpenClaw's `meme-maker` skill:
+
+```json
+{
+  "name": "meme-maker",
+  "source": { "source": "git-subdir", "url": "openclaw/openclaw", "path": "skills/meme-maker", "sha": "<reviewed commit>" },
+  "description": "OpenClaw's meme-maker skill"
+}
+```
+
+Validate, publish and add the marketplace as in [Agent Plugins packages](#agent-plugins-packages). To try a skill in one project without a marketplace, copy the folder to `.claude/skills/<name>/`.
+
+Claude Code ignores OpenClaw's `metadata.openclaw` block, so nothing checks its `requires.bins` and `requires.env` or runs its `install` steps. Provide the binaries yourself (`docker.packages` on a Docker agent) and any variables through [`env`](config-reference.md#env-environment-variables). A body that names files as `{baseDir}/...` works unchanged: Claude Code gives the model the skill's base directory when the skill loads, and in testing the model ran `{baseDir}/scripts/meme.mjs` from the plugin's install folder. A skill that calls tools its plugin registers in OpenClaw needs those tools, so it belongs with [OpenClaw tool plugins](#openclaw-tool-plugins).
+
+Both examples were tested with Claude Code 2.1.346 from a scratch project: Hermes `snyk` at `a42a3b2208` with `snyk@1.1306.0` (the server listed its tools and answered `snyk_version`; no scan was run, since scans need a Snyk account), and OpenClaw `meme-maker` at the `v2026.12.11` tag. Neither has been run behind the network guard; see [Tuning the DNS allowlist](docker-security.md#tuning-the-dns-allowlist) for the hosts a server or script reaches.
 
 #### Hermes tool plugins
 
