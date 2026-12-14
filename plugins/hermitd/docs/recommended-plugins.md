@@ -298,16 +298,19 @@ Port 3000 belongs to the `openclaw` service, because the proxy shares its networ
 
 Claude Code sees one tool, `mcp__openclaw-tools__openclaw-invoke`, which takes a tool name and its arguments. Allow or deny it as a whole in permissions (a `deny` entry removes it from the session). Per-tool control lives in `tools.allow`, which the Gateway enforces: any other tool name returns 404. A short skill that lists the allowed tool names and their arguments helps the model call it.
 
-Install a plugin that is not bundled, such as `@openclaw/google-meet`, once into the state volume. The command needs a writable config, so point it at a scratch copy:
+Install a plugin that is not bundled, such as `@openclaw/google-meet`, once into the state volume. The command needs a writable config, so point it at a scratch copy. Run it from the project folder. A `docker compose` command you type reads the project's files, not the [approved copies](docker-security.md#host-trust-boundary), so run `hermitd approve` first and review any diff:
 
 ```bash
-docker compose run --rm --no-deps -T -v /home/you/openclaw-policy/openclaw.json:/run/seed.json:ro \
+COMPOSE_FILES=(-f docker-compose.hermit.yml)
+[ ! -f docker-compose.security.yml ] || COMPOSE_FILES+=(-f docker-compose.security.yml)
+COMPOSE_FILES+=(-f docker-compose.override.yml)
+docker compose "${COMPOSE_FILES[@]}" run --rm --no-deps -T -v "/home/you/openclaw-policy/openclaw.json:/run/seed.json:ro" \
   -e OPENCLAW_CONFIG_PATH=/home/node/.openclaw/install.json -e OPENCLAW_CONFIG_READONLY=0 \
   --entrypoint sh openclaw -c 'cp /run/seed.json /home/node/.openclaw/install.json \
   && node dist/index.js plugins install npm:@openclaw/google-meet@<version> --pin; rm /home/node/.openclaw/install.json'
 ```
 
-The install record goes to the state volume, not the config ([openclaw#221999](https://github.com/openclaw/openclaw/issues/221999) asks for a config outside any writable folder). Add the plugin to `plugins.allow` and its tools to `tools.allow` in `openclaw.json`, then run `hermitd restart`. Plugin setup and sign-in commands run the same way through `docker compose exec openclaw node dist/index.js <command>`.
+The install record goes to the state volume, not the config ([openclaw#221999](https://github.com/openclaw/openclaw/issues/221999) asks for a config outside any writable folder). Add the plugin to `plugins.allow` and its tools to `tools.allow` in `openclaw.json`, then run `hermitd restart`. Plugin setup and sign-in commands run the same way through `docker compose "${COMPOSE_FILES[@]}" exec openclaw node dist/index.js <command>`. In a new shell, set `COMPOSE_FILES` again before these commands.
 
 Browser plugins (meeting bots and similar) need the `-browser` image variant and a headed Chrome on the virtual display the image ships; headless Chrome is stopped by some sites' bot checks. Add `browser` to `plugins.allow`, set `browser: { enabled: true, headless: false, noSandbox: true }`, give the `openclaw` service `shm_size: "1gb"`, and start the display before the Gateway:
 
@@ -332,7 +335,7 @@ Known behavior:
 - The proxy answers `tools/call` with `202 Accepted` and sends the result on the MCP event stream. Claude Code reads it there; a client that only reads the POST body sees nothing.
 - The proxy gives each backend call 30 seconds. A slower tool call, such as a meeting join, reports a timeout while the Gateway keeps working; read the result with the plugin's `status` action.
 - Calls in the first minute after a start can return 500 while the Gateway reloads plugins. Retry after it settles ([openclaw#222000](https://github.com/openclaw/openclaw/issues/222000)).
-- `google-meet` in observe-only mode may not turn Meet captions on, so its transcript stays empty ([openclaw#210952](https://github.com/openclaw/openclaw/issues/210952)). With the Meet tab focused (`browser tabs`, then `browser focus <tab>`), press Meet's captions shortcut: `docker compose exec openclaw sh -c 'OPENCLAW_GATEWAY_TOKEN=$(cat /secrets/token) node dist/index.js browser press c'`. Then check that `status` shows `captioning: true`.
+- `google-meet` in observe-only mode may not turn Meet captions on, so its transcript stays empty ([openclaw#210952](https://github.com/openclaw/openclaw/issues/210952)). With the Meet tab focused (`browser tabs`, then `browser focus <tab>`), press Meet's captions shortcut: `docker compose "${COMPOSE_FILES[@]}" exec openclaw sh -c 'OPENCLAW_GATEWAY_TOKEN=$(cat /secrets/token) node dist/index.js browser press c'`. Then check that `status` shows `captioning: true`.
 - One `status` read during a call can briefly show `inCall: false`. Read again before acting on it.
 - `google-meet` status can stay `active` after Meet sends the tab away from the meeting ([openclaw#221998](https://github.com/openclaw/openclaw/issues/221998)), and reports `micMuted: false` with no microphone ([openclaw#221997](https://github.com/openclaw/openclaw/issues/221997)). Check `inCall` rather than `state`.
 - The Gateway makes outbound requests on its own at start, and browser plugins reach their sites and those sites' bot-check providers. The container has open egress unless you restrict it.
