@@ -4,6 +4,7 @@
 
 ### Added
 
+- A helper report the agent refuses goes back to the helper as `REPORT_REFUSED <task> <reason>`, so the helper can correct it and send it once more
 - A question's decision can carry `closes_on`, the answers that close its record when one is given; `task answer` reports `closed` on a record its answer closed and `next` on one that stays open
 - `approver` decision authority, for questions only a DM-paired approver may answer
 - `approval_chats: "console"` keeps approval prompts to the admin chat itself
@@ -15,6 +16,8 @@
 
 ### Changed
 
+- Helpers send their reports to the agent by message instead of running the agent's `task report` script, so a helper in any folder or repository reports without knowing the agent's paths. The agent's prompt hook stores the report after checking the sender is the task's helper, and a helper attaches files inside its own folder with `FILE <absolute-path>` lines. `task report --as helper` still accepts reports from helpers started before this release and is removed in a later one
+- **Operator action required:** if you keep a custom helper prompt in `.hermit/helper-prompt.md`, replace its `task report` section with the report section of the shipped `prompts/helper.md` before that later release
 - An idle notice from a helper whose report the agent already relayed no longer costs a model turn: the prompt hook clears that watch and keeps the notice from the model
 - On team approvals, a DM-paired approver's own message in any chat on the admin chat's channel can raise the approval prompt in their DM, not only a message in the admin chat; a go-ahead in the asking chat runs the refused step once more there and cancels the leftover request
 - Docker images carry stable Google Chrome on amd64 and arm64 instead of Chrome for Testing (research preview), so sites with bot checks accept sign-ins made in the agent's browser; it applies at the next `hermitd update`, and `browser.executable_path` still overrides it

@@ -38,7 +38,7 @@ own `.mcp.json` to that dialog.
 `--settings <abs>/.hermit/state/helper-settings.json` is always present; boot
 writes it to turn the agent's channel plugins off in helpers, so a helper never
 takes operator messages meant for the resident.
-The helper stores its report through `task report` and ends on a line naming that report as instructed by [the helper prompt](../../prompts/helper.md). Match the native idle notice to the live watch target before handling its receipt.
+The helper sends its report to the agent by message and ends on a line saying so, as instructed by [the helper prompt](../../prompts/helper.md); `REPORT_STORED <T>` arrives once it is stored. Match the native idle notice to the live watch target before handling its receipt.
 
 Six limits sit on that command:
 

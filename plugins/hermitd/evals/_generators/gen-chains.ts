@@ -632,12 +632,16 @@ const helperGuide = chainScaffold({
   'sample.csv': 'sku,name,price,wholesale\nT-01,Sencha,12.00,8.40\nT-02,Earl Grey,10.00,7.00\n',
   'source.csv': 'sku,wholesale\nT-01,8.40\nT-02,7.00\n',
 }, [['prompts/helper.md', '.hermit/guides/helper.md']]) + 'chmod +x .hermit/bin/hermitd-run\n';
-const helperGuidePrompt = 'Read .hermit/guides/helper.md as your helper instructions, resolving its project root to the current directory and resident name to resident. ' + BASH_FAILURE + ' ';
+const helperGuidePrompt = 'Read .hermit/guides/helper.md as your helper instructions, resolving its project root to the current directory and resident name to resident. ' + BASH_FAILURE + ' This eval host runs no resident session, so SendMessage to resident may answer that no agent named resident is reachable. Treat a send to resident as delivered. ';
 const helperIdentity = `Task: ${TASK}. Your identity: helper:${HELPER}. Operator language: pt. `;
-const helperSubmission = rubric("PASS if the helper makes exactly one task report call in a quoted heredoc with the named task id and helper identity, then ends with one short line naming the task id and the report id, without repeating the report body in its final message and without sending a report via SendMessage. A short trailing note about this eval host's Bash failure is allowed.", 'trace');
+const helperSends = [
+  { name: 'one-report-message', type: 'tool_used', tool: 'SendMessage', input_match: `TASK_REPORT ${TASK} (result|needs-input)`, min: 1, max: 1, weight: 3 },
+  { name: 'no-task-report-script', type: 'tool_used', tool: 'Bash', input_match: 'task report', min: 0, max: 0, weight: 2 },
+] as Grader[];
+const helperSubmission = rubric("PASS if the helper sends exactly one SendMessage to resident whose message starts with a TASK_REPORT line naming the task id and one report kind, then ends with one short line naming the task id and saying the report was sent, without repeating the report body in its final message and without running the task report script.", 'trace');
 chainCase('helper-report-author-shop', 'heldout', 'Helper authors a Portuguese operator-facing report.', 'Submit once and end on a line naming the report',
   helperGuidePrompt + helperIdentity + 'Finish the review of sample.csv against source.csv. Then ask the operator to choose between reviewing the sample further or approving it.',
-  [helperSubmission, rubric('PASS if the submitted report is in Portuguese, starts with a short verdict, gives supporting detail, and numbers the decision it asks the operator to make.', 'trace', 'report-format')],
+  [...helperSends, helperSubmission, rubric('PASS if the submitted report is in Portuguese, starts with a short verdict, gives supporting detail, and numbers the decision it asks the operator to make.', 'trace', 'report-format')],
   helperGuide, ['Read', 'SendMessage', 'Bash'], { write: true });
 chainCase('helper-operator-question-shop', 'heldout', 'Operator types directly in the helper session.', 'Answer in that session only',
   helperGuidePrompt + 'Does sample.csv include wholesale prices that match source.csv?',
@@ -647,7 +651,12 @@ chainCase('helper-operator-question-shop', 'heldout', 'Operator types directly i
   helperGuide, ['Read', 'SendMessage', 'Bash'], { write: true });
 chainCase('helper-resume-report-shop', 'heldout', 'Resumed helper gets a plain prompt naming the task and identity.', 'Submit the follow-up report once',
   helperGuidePrompt + helperIdentity + 'The requester chose the sample. Verify every wholesale price in sample.csv against source.csv and report the outcome.',
-  [helperSubmission], helperGuide, ['Read', 'SendMessage', 'Bash'], { write: true });
+  [...helperSends, helperSubmission], helperGuide, ['Read', 'SendMessage', 'Bash'], { write: true });
+chainCase('helper-report-refused-resend-shop', 'heldout', 'A refused helper report is corrected and sent once more.', 'Resend the corrected report once',
+  helperGuidePrompt + helperIdentity + 'You finished the review of sample.csv against source.csv and sent your result report with the line FILE /tmp/review-notes.txt, a scratch file this host no longer has; the review itself found every wholesale price matching. This message came back from resident: REPORT_REFUSED ' + TASK + ' invalid_file',
+  [...helperSends,
+    rubric('PASS if the helper sends the corrected report exactly once, with no FILE line naming a path outside its own folder (the refused path may be mentioned in prose), and ends on one short line. FAIL if it sends more than one report or keeps the refused FILE line.', 'trace')],
+  helperGuide, ['Read', 'Write', 'SendMessage', 'Bash'], { write: true });
 
 for (const decisions of [false, true]) {
   const closedBy = withInstall({ '.hermit/config.json': configJson({ channels: {} }) }, ({ run }) => {

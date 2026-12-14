@@ -41,6 +41,7 @@ export interface SessionEntry {
   cwd: string;
   name: string;
   messagingSocketPath: string;
+  sessionId?: string;
   procStart: string;
   pidDomain: string;
 }

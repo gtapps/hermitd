@@ -2504,9 +2504,10 @@ describe('resident prompt launch requirement', () => {
   test('the local transport renders the same helper text byte for byte', () => {
     const template = fs.readFileSync(path.join(PLUGIN_ROOT, 'prompts/helper.md'), 'utf8');
     const local = renderHelperPrompt(template, 'local', { PROJECT_ROOT: '/example/project', RESIDENT_NAME: 'resident' });
-    expect(sha256(local)).toBe('c639651ba061f72705c8fd2c617ce508d9d4ded891099e72896f9cbb52692262');
-    // The report command runs from the project root, where the state-dir pin accepts the absolute path.
-    expect(local).toContain('cd /example/project && /example/project/.hermit/bin/hermitd-run task report /example/project/.hermit ');
+    expect(sha256(local)).toBe('6bc604cc235186321b002c3f9f5abca62d4dddc3deb8d2dca87c1c3fec628813');
+    // Local helpers report by message to the resident, never through the resident's own script.
+    expect(local).toContain('Send exactly one SendMessage to resident for each report.');
+    expect(local).not.toContain('task report');
   });
   test('the cloud transport tells the helper to fetch its base', () => {
     const template = fs.readFileSync(path.join(PLUGIN_ROOT, 'prompts/helper.md'), 'utf8');
@@ -2521,7 +2522,7 @@ describe('resident prompt launch requirement', () => {
     const file = fs.readFileSync('.hermit/state/helper-system-prompt.md', 'utf8');
     expect(file).toContain(path.resolve('.'));
     expect(file).toContain(peerName({}));
-    expect(file).toContain('names only the task id and the `report` id');
+    expect(file).toContain('REPORT_REFUSED <task-id> <reason>');
     expect(file).toContain('--- procedure ---');
     expect(file).not.toContain('{{');
     expect(cmd).not.toContain(path.resolve('.hermit/state/helper-system-prompt.md'));
