@@ -116,7 +116,13 @@ Moving from OpenClaw, Hermes, or any other agent? Run this in Claude Code from t
 /hermitd:import-agent
 ```
 
-It prints an export prompt for your old agent, then reviews the export and applies only what you approve. While the agent is running, approved items are applied in its own session (`hermitd attach` or the Claude app). Schedules arrive as disabled routines. [Import from another agent](plugins/hermitd/docs/how-to-use.md#import-from-another-agent)
+It prints an export prompt for your old agent. Then pass the export folder or zip back, or `from chat` for a chat attachment:
+
+```text
+/hermitd:import-agent <folder-or-zip>
+```
+
+The agent reviews the export and applies only what you approve. While the agent is running, approved items are applied in its own session (`hermitd attach` or the Claude app). Schedules arrive as disabled routines. [Import from another agent](plugins/hermitd/docs/how-to-use.md#import-from-another-agent)
 
 ## What the plugin adds
 
