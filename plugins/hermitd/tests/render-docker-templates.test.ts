@@ -11,7 +11,7 @@ import { runScript, PLUGIN_ROOT } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
 import { renderSources } from '../scripts/render-docker-templates';
 import { deriveRenderInputs } from '../scripts/lib/derive-render-inputs';
-import { BROWSER_PINS } from '../scripts/lib/browser-pins';
+import { BROWSER_PINS, CFT_BINARY, CHROME_BINARY } from '../scripts/lib/browser-pins';
 import { mint, readReceipt } from '../scripts/lib/upgrade-attempt';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-rdt-');
@@ -35,7 +35,7 @@ function config(dir: string, overrides: Record<string, any> = {}) {
   for (const plugin of overrides.channelPlugins ?? []) channels[plugin.plugin === 'custom-plugin' ? 'custom' : plugin.plugin] = plugin;
   fs.writeFileSync(path.join(dir, '.hermit/config.json'), JSON.stringify({
     channels,
-    docker: { packages: input.packages, network_mode: input.networkMode, git_identity_mount: input.gitIdentityMount, fleet_mesh: input.fleetMesh },
+    docker: { packages: input.packages, network_mode: input.networkMode, git_identity_mount: input.gitIdentityMount, fleet_mesh: input.fleetMesh, browser: overrides.dockerBrowser },
     browser: { enabled: overrides.browser, port: overrides.browserPort },
   }));
 }
@@ -228,6 +228,7 @@ describe('render-docker-templates.ts', () => {
       networkMode: 'host' as const,
       gitIdentityMount: false,
       fleetMesh: true,
+      browser: 'chrome-for-testing' as const,
       managedCeiling: { bypassLock: true },
     };
     await render(dir, input);
@@ -239,7 +240,7 @@ describe('render-docker-templates.ts', () => {
         network_mode: input.networkMode,
         fleet_mesh: input.fleetMesh,
         git_identity_mount: input.gitIdentityMount,
-
+        browser: input.browser,
       },
     }));
 
@@ -360,29 +361,51 @@ test('browser false is byte-identical to absent and keeps the gated browser bloc
   expect(dockerfile(disabled)).toBe(dockerfile(absent));
   expect(compose(disabled)).toBe(compose(absent));
   expect(dockerfile(disabled)).toContain('# --- managed browser ---\nARG HERMIT_BROWSER=1\nRUN if [ "$HERMIT_BROWSER" = 1 ]; then');
-  expect(dockerfile(disabled)).toContain(`printf 'display=plugin\\nchrome=${BROWSER_PINS.chrome.version}\\n' > /etc/hermit/managed-browser`);
+  expect(dockerfile(disabled)).toContain(`printf 'display=plugin\\nchrome=%s\\nbinary=${CHROME_BINARY}\\n' "$chrome_version" > /etc/hermit/managed-browser`);
   expect(dockerfile(disabled)).not.toContain('ENV AGENT_BROWSER_');
   expect(compose(disabled)).toContain('HERMIT_BROWSER: ${HERMIT_BROWSER:-1}');
 });
 
-test('browser true pins and verifies both architectures above the root operator block', async () => {
+test('browser true installs stable Google Chrome from the signed apt repo above the root operator block', async () => {
   const dir = freshDir();
   expect((await render(dir, { browser: true })).exitCode).toBe(0);
   const image = dockerfile(dir);
   expect(image).toContain('agent-browser@0.45.0');
+  expect(image).toContain(`: "refresh ${BROWSER_PINS.chrome.version}"`);
+  expect(image).toContain('signed-by=/etc/apt/keyrings/google-chrome.asc] https://dl.google.com/linux/chrome/deb/ stable main');
+  expect(image).toContain('fonts-liberation google-chrome-stable && ');
+  const block = image.slice(image.indexOf('# --- managed browser ---'), image.indexOf('# --- end managed browser ---'));
+  expect(block.match(/apt-get update/g)).toHaveLength(1);
+  expect(block.indexOf('google-chrome.list')).toBeLessThan(block.indexOf('apt-get update'));
+  expect(image).toContain(`binary=${CHROME_BINARY}`);
+  expect(image).not.toContain('chrome-for-testing-public');
+  expect(image).toContain(BROWSER_PINS.novnc.checksum);
+  expect(image).toContain('scripts/browser-agent.ts');
+  expect(image.indexOf('npm install -g --allow-scripts')).toBeLessThan(image.indexOf('# Match host UID'));
+  expect(image).not.toContain('ENV AGENT_BROWSER_PROFILE');
+});
+
+test('docker.browser chrome-for-testing pins and verifies both architectures', async () => {
+  const dir = freshDir();
+  expect((await render(dir, { browser: true, dockerBrowser: 'chrome-for-testing' })).exitCode).toBe(0);
+  const image = dockerfile(dir);
   expect(image).toContain(BROWSER_PINS.chrome.version);
   expect(image).toContain('sha256sum -c -');
   expect(image).toContain('amd64) platform=linux64');
   expect(image).toContain('arm64) platform=linux-arm64');
   expect(image).toContain(BROWSER_PINS.chrome.checksums.linux64);
   expect(image).toContain(BROWSER_PINS.chrome.checksums['linux-arm64']);
-  expect(image).toContain('/etc/hermit/managed-browser');
-  expect(image).toContain('scripts/browser-agent.ts');
-  expect(image.indexOf('npm install -g --allow-scripts')).toBeLessThan(image.indexOf('# Match host UID'));
-  expect(image).not.toContain('ENV AGENT_BROWSER_PROFILE');
-  const baseline = freshDir();
-  await render(baseline);
-  expect(compose(dir)).toBe(compose(baseline));
+  expect(image).toContain(`printf 'display=plugin\\nchrome=${BROWSER_PINS.chrome.version}\\nbinary=${CFT_BINARY}\\n' > /etc/hermit/managed-browser`);
+  expect(image).not.toContain('google-chrome-stable');
+});
+
+test('an unknown docker.browser leaves the config underivable', () => {
+  const dir = freshDir();
+  const configPath = path.join(dir, 'config.json');
+  fs.writeFileSync(configPath, JSON.stringify({ channels: {}, docker: { packages: [], browser: 'chromium' } }));
+  expect(deriveRenderInputs(configPath)).toBeNull();
+  fs.writeFileSync(configPath, JSON.stringify({ channels: {}, docker: { packages: [] } }));
+  expect(deriveRenderInputs(configPath)?.browser).toBe('chrome');
 });
 
 test('entrypoint keeps marker-gated admission cleanup and plugin display shutdown', () => {

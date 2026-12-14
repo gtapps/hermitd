@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { BROWSER_PINS } from './lib/browser-pins';
+import { BROWSER_PINS, CFT_BINARY, CHROME_BINARY, type DockerBrowser } from './lib/browser-pins';
 /** Render plugin-owned Docker files from project config. */
 
 import fs from 'node:fs';
@@ -31,6 +31,7 @@ export interface Inputs {
   gitIdentityMount: boolean;
   fleetMesh?: boolean;
   browserPort?: number;
+  browser?: DockerBrowser;
 }
 
 export interface TemplateSources {
@@ -49,29 +50,60 @@ function packagesBlock(packages: string[]): string {
   ].join('\n');
 }
 
-function browserBlock(): string {
+// Stable Chrome sends the "Google Chrome" brand hint that matches its user agent; sites with bot
+// checks refuse sign-ins from Chrome for Testing, which lacks it. Google deletes old debs, so the
+// version is recorded at build time instead of pinned; the Chrome for Testing pin in the refresh
+// line rebuilds this layer on every pin bump.
+function browserInstall(browser: DockerBrowser): { source: string[]; packages: string; install: string[]; marker: string[] } {
+  if (browser === 'chrome') return {
+    source: [
+      `    : "refresh ${BROWSER_PINS.chrome.version}" && \\`,
+      '    curl -fsSL https://dl.google.com/linux/linux_signing_key.pub -o /etc/apt/keyrings/google-chrome.asc && \\',
+      '    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/google-chrome.asc] https://dl.google.com/linux/chrome/deb/ stable main" > /etc/apt/sources.list.d/google-chrome.list && \\',
+    ],
+    packages: ' google-chrome-stable',
+    install: [],
+    marker: [
+      `    chrome_version="$(${CHROME_BINARY} --version 2>/dev/null | sed -n 's/^Google Chrome \\([0-9.]*\\).*/\\1/p')" && test -n "$chrome_version" && \\`,
+      `    mkdir -p /etc/hermit && printf 'display=plugin\\nchrome=%s\\nbinary=${CHROME_BINARY}\\n' "$chrome_version" > /etc/hermit/managed-browser; \\`,
+    ],
+  };
+  return {
+    source: [],
+    packages: '',
+    install: [
+      '    case "$(dpkg --print-architecture)" in \\',
+      `      amd64) platform=linux64; checksum=${BROWSER_PINS.chrome.checksums.linux64} ;; \\`,
+      `      arm64) platform=linux-arm64; checksum=${BROWSER_PINS.chrome.checksums['linux-arm64']} ;; \\`,
+      '      *) exit 1 ;; esac && \\',
+      `    curl -fsSL "https://storage.googleapis.com/chrome-for-testing-public/${BROWSER_PINS.chrome.version}/\${platform}/chrome-\${platform}.zip" -o /tmp/chrome.zip && \\`,
+      '    printf "%s  /tmp/chrome.zip\\n" "$checksum" | sha256sum -c - && \\',
+      '    unzip -q /tmp/chrome.zip -d /opt && \\',
+      '    if [ "$platform" != linux64 ]; then mv "/opt/chrome-${platform}" /opt/chrome-linux64; fi && \\',
+      '    rm /tmp/chrome.zip && \\',
+    ],
+    marker: [`    mkdir -p /etc/hermit && printf 'display=plugin\\nchrome=${BROWSER_PINS.chrome.version}\\nbinary=${CFT_BINARY}\\n' > /etc/hermit/managed-browser; \\`],
+  };
+}
+
+function browserBlock(browser: DockerBrowser): string {
+  const { source, packages, install, marker } = browserInstall(browser);
   return [
     '# --- managed browser ---',
     'ARG HERMIT_BROWSER=1',
-    'RUN if [ "$HERMIT_BROWSER" = 1 ]; then apt-get update && apt-get install -y --no-install-recommends \\',
-    '      tigervnc-standalone-server openbox procps libxcb-shm0 libx11-xcb1 libx11-6 libxcb1 libxext6 libxrandr2 libxcomposite1 libxcursor1 libxdamage1 libxfixes3 libxi6 libgtk-3-0 libpangocairo-1.0-0 libpango-1.0-0 libatk1.0-0t64 libcairo-gobject2 libcairo2 libgdk-pixbuf-2.0-0 libxrender1 libasound2t64 libfreetype6 libfontconfig1 libdbus-1-3 libnss3 libnss3-tools libnspr4 libatk-bridge2.0-0t64 libdrm2 libxkbcommon0 libatspi2.0-0t64 libcups2t64 libxshmfence1 libgbm1 fonts-liberation && \\',
+    'RUN if [ "$HERMIT_BROWSER" = 1 ]; then \\',
+    ...source,
+    '    apt-get update && apt-get install -y --no-install-recommends \\',
+    `      tigervnc-standalone-server openbox procps libxcb-shm0 libx11-xcb1 libx11-6 libxcb1 libxext6 libxrandr2 libxcomposite1 libxcursor1 libxdamage1 libxfixes3 libxi6 libgtk-3-0 libpangocairo-1.0-0 libpango-1.0-0 libatk1.0-0t64 libcairo-gobject2 libcairo2 libgdk-pixbuf-2.0-0 libxrender1 libasound2t64 libfreetype6 libfontconfig1 libdbus-1-3 libnss3 libnss3-tools libnspr4 libatk-bridge2.0-0t64 libdrm2 libxkbcommon0 libatspi2.0-0t64 libcups2t64 libxshmfence1 libgbm1 fonts-liberation${packages} && \\`,
     '    rm -r /var/lib/apt/lists/* && \\',
     `    npm install -g --allow-scripts=agent-browser agent-browser@${BROWSER_PINS.agent.version} && \\`,
-    '    case "$(dpkg --print-architecture)" in \\',
-    `      amd64) platform=linux64; checksum=${BROWSER_PINS.chrome.checksums.linux64} ;; \\`,
-    `      arm64) platform=linux-arm64; checksum=${BROWSER_PINS.chrome.checksums['linux-arm64']} ;; \\`,
-    '      *) exit 1 ;; esac && \\',
-    `    curl -fsSL "https://storage.googleapis.com/chrome-for-testing-public/${BROWSER_PINS.chrome.version}/\${platform}/chrome-\${platform}.zip" -o /tmp/chrome.zip && \\`,
-    '    printf "%s  /tmp/chrome.zip\\n" "$checksum" | sha256sum -c - && \\',
-    '    unzip -q /tmp/chrome.zip -d /opt && \\',
-    '    if [ "$platform" != linux64 ]; then mv "/opt/chrome-${platform}" /opt/chrome-linux64; fi && \\',
-    '    rm /tmp/chrome.zip && \\',
+    ...install,
     `    curl -fsSL ${BROWSER_PINS.novnc.url} -o /tmp/novnc.tgz && \\`,
     `    echo "${BROWSER_PINS.novnc.checksum}  /tmp/novnc.tgz" | sha256sum -c - && \\`,
     '    mkdir -p /opt/novnc && tar xzf /tmp/novnc.tgz -C /opt/novnc --strip-components=1 && rm /tmp/novnc.tgz && \\',
     "    printf '%s\\n' '#!/bin/sh' 'if [ ! -f \"${HERMIT_PLUGIN_ROOT:-}/scripts/browser-agent.ts\" ]; then echo \"agent-browser: hermit plugin unavailable\" >&2; exit 1; fi' 'exec bun \"${HERMIT_PLUGIN_ROOT}/scripts/browser-agent.ts\" \"$@\"' > /usr/local/bin/agent-browser && \\",
     '    chmod 755 /usr/local/bin/agent-browser && \\',
-    `    mkdir -p /etc/hermit && printf 'display=plugin\\nchrome=${BROWSER_PINS.chrome.version}\\n' > /etc/hermit/managed-browser; \\`,
+    ...marker,
     '    fi',
     '# --- end managed browser ---',
   ].join('\n');
@@ -140,7 +172,7 @@ export function renderSources(
   }
 
   const dockerfile = renderTemplate(dockerfileTemplate, {
-    PACKAGES_BLOCK: [packagesBlock(packages), browserBlock(),
+    PACKAGES_BLOCK: [packagesBlock(packages), browserBlock(inputs.browser ?? 'chrome'),
       '# --- transcription ---\nARG HERMIT_TRANSCRIPTION=1\nRUN if [ "$HERMIT_TRANSCRIPTION" = 1 ]; then apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -r /var/lib/apt/lists/*; fi',
     ].filter(Boolean).join('\n\n'),
     MANAGED_CEILING_BLOCK: managedCeilingBlock(inputs.managedCeiling),

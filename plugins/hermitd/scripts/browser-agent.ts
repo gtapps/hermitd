@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { browserSocketDir, browserDeployment, browserProfile, browserDataDir, browserHostPlatform, browserUserAgent, installedBrowser, viewportOverrideMarker, type BrowserDeployment } from './lib/browser-runtime';
+import { browserSocketDir, browserDeployment, browserProfile, browserDataDir, browserHostPlatform, browserUserAgent, installedBrowser, managedImageBrowser, MANAGED_BROWSER_MARKER, viewportOverrideMarker, type BrowserDeployment } from './lib/browser-runtime';
 export { browserSocketDir } from './lib/browser-runtime';
 import { ensureDisplay, type DisplayResult } from './browser-display';
 import { hermitDir } from './lib/cc-compat';
@@ -427,12 +427,12 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   const sessionOptions = engine === 'firefox' ? Object.fromEntries(Object.entries(browserOptions).filter(([key]) => key !== 'capture')) : browserOptions;
   writeFileAtomic(env.AGENT_BROWSER_CONFIG, JSON.stringify(refusedOption ? {} : sessionOptions) + '\n', 0o600);
   let chromeVersion = install?.chromeVersion;
-  const marker = options.marker ?? '/etc/hermit/managed-browser';
+  const marker = options.marker ?? MANAGED_BROWSER_MARKER;
+  const image = host ? null : managedImageBrowser(marker);
   if (host && install) env.AGENT_BROWSER_EXECUTABLE_PATH = install.chrome;
-  else if (host) delete env.AGENT_BROWSER_EXECUTABLE_PATH;
-  else if (fs.existsSync(marker)) {
-    env.AGENT_BROWSER_EXECUTABLE_PATH = '/opt/chrome-linux64/chrome';
-    chromeVersion = fs.readFileSync(marker, 'utf8').split('\n').find(line => line.startsWith('chrome='))?.slice('chrome='.length);
+  else if (image) {
+    env.AGENT_BROWSER_EXECUTABLE_PATH = image.binary;
+    chromeVersion = image.chromeVersion;
   }
   else delete env.AGENT_BROWSER_EXECUTABLE_PATH;
   if (engine !== 'chrome') {
