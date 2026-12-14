@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Adding a helper account tells the operator that helpers on it load user instructions (`CLAUDE.md`, `rules/`) only from that account's folder, so its owner links or imports the agent's there if they should apply
+
 ## [1.4.58] - 2026-12-14
 
 ### Added
