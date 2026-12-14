@@ -60,7 +60,7 @@ If either step fails, run `abort`, tell the operator plainly that nothing change
 
 The new token only takes effect when the claude process restarts — and that restart kills the session running this skill. So:
 
-1. **First**, send the confirmation: "You're signed back in, nothing else needed. Next renewal is due `<expires_at>`, and I'll ask you then."
+1. **First**, send the confirmation: "You're signed back in, nothing else needed. Next renewal is due `<expires_at>`, and I'll ask you then." When the install result has `account_changed: true`, add that the agent restarts as a fresh conversation on the new account, and if `live_helpers` is not empty, one line naming those helpers and saying they will stall at their next message until someone answers their account prompt.
 2. **Then**, as the final act of the skill:
 
 ```
