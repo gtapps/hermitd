@@ -1,5 +1,8 @@
-// Cloud helper bindings and report parsing, shared by `cloud-session` and the
-// UserPromptSubmit stage that intercepts cloud helper reports.
+// Helper report bindings and report parsing, shared by `cloud-session` and the
+// UserPromptSubmit stage that intercepts helper reports sent by message.
+// A cloud row is written at launch. A local row is written at a helper's first
+// report and only carries dedupe keys: the task owner and Claude Code's session
+// registry bind a local helper.
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -13,7 +16,9 @@ export type Binding = {
   session_id: string;
   task: string;
   helper: string;
-  environment: string;
+  /** Absent on a cloud row. */
+  transport?: 'local';
+  environment?: string;
   started_at: string;
   ingested: string[];
 };
@@ -41,6 +46,8 @@ export function bridgeSessionId(from: string): string | undefined {
   const id = from.slice('bridge:'.length);
   return from.startsWith('bridge:') && SESSION_ID.test(id) ? id : undefined;
 }
+
+export const isUdsSender = (from: string): boolean => /^uds:\/[^"\r\n]+\.sock$/.test(from);
 
 export function parseReport(text: string) {
   const newline = text.indexOf('\n');

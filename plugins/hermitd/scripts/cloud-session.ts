@@ -8,14 +8,14 @@ import { pinStateDirOrExit } from './lib/cc-compat';
 import { readConfigOrNull } from './lib/config-read';
 import { acquireLockWithWait, releaseLock } from './lib/lockfile';
 import { writeFileAtomic } from './lib/md-write';
-import { HELPER_OWNER, readTasks, TASK_ID } from './lib/tasks';
+import { HELPER_OWNER, readTasks, TASK_ID, type TaskFlags } from './lib/tasks';
 import { capturePane } from './lib/tmux';
-import { submitHelperReport } from './lib/helper-reports';
+import { noticeStoredReport, submitHelperReport } from './lib/helper-reports';
 import { postToSession } from './lib/peer-post';
 import { renderHelperPrompt } from './lib/helper-prompt';
-import { residentPeerName } from './lib/session-registry';
+import { readRegistry, residentPeerName } from './lib/session-registry';
 import { readRuntimeJson } from './lib/runtime';
-import { type Binding, bindingFile, bridgeSessionId, ENV_ID, parseReport, readCloudBindings, reportKey } from './lib/cloud-bindings';
+import { type Binding, bindingFile, bridgeSessionId, ENV_ID, isUdsSender, parseReport, readCloudBindings, reportKey } from './lib/cloud-bindings';
 
 const LOGIN_RE = /must be logged in|claude\.ai subscription|please run \/login/i;
 const LAUNCH_TIMEOUT_MS = 60_000;
@@ -50,6 +50,16 @@ async function withBindingLock<T>(dir: string, operation: () => T | Promise<T>):
   } finally {
     releaseLock(lock);
   }
+}
+
+// Appends in place. Evicts the oldest closed-task bindings only; an open task keeps its interception.
+function appendBinding(dir: string, entries: Binding[], binding: Binding): void {
+  entries.push(binding);
+  let excess = entries.length - MAX_BINDINGS;
+  if (excess <= 0) return;
+  const open = new Set(readTasks(dir).filter(record => record.status === 'open').map(record => record.id));
+  const kept = entries.filter(entry => open.has(entry.task) || excess-- <= 0);
+  entries.splice(0, entries.length, ...kept);
 }
 
 export async function start(dir: string, options: StartOptions, timeoutMs = LAUNCH_TIMEOUT_MS) {
@@ -114,13 +124,8 @@ export async function start(dir: string, options: StartOptions, timeoutMs = LAUN
     environment: options.environment, started_at: new Date().toISOString(), ingested: [],
   };
   await withBindingLock(dir, () => {
-    let entries = [...readCloudBindings(dir), binding];
-    let excess = entries.length - MAX_BINDINGS;
-    if (excess > 0) {
-      // Evict the oldest closed-task bindings only; an open task keeps its interception.
-      const open = new Set(readTasks(dir).filter(record => record.status === 'open').map(record => record.id));
-      entries = entries.filter(entry => open.has(entry.task) || excess-- <= 0);
-    }
+    const entries = readCloudBindings(dir);
+    appendBinding(dir, entries, binding);
     saveCloudBindings(dir, entries);
   });
   return { status: 'started', session_id: sessionId };
@@ -128,7 +133,7 @@ export async function start(dir: string, options: StartOptions, timeoutMs = LAUN
 
 function lookup(dir: string, flag: string, value: string) {
   const open = new Set(readTasks(dir).filter(task => task.status === 'open').map(task => task.id));
-  const entry = readCloudBindings(dir).findLast(row => open.has(row.task)
+  const entry = readCloudBindings(dir).findLast(row => !row.transport && open.has(row.task)
     && (flag === '--task' ? row.task === value : row.session_id === bridgeSessionId(value)));
   if (!entry) return { status: 'no_match' };
   const { task, helper, environment, session_id } = entry;
@@ -138,29 +143,71 @@ function lookup(dir: string, flag: string, value: string) {
 const REPORT_FAILURES = new Set([
   'not_owner', 'closed', 'empty', 'report_too_long', 'report_outside_state', 'consent_required',
   'not_found', 'invalid_author', 'invalid_kind', 'invalid_report_id', 'report_id_exhausted', 'bindings_busy',
+  'invalid_file', 'not_bound', 'maintainer_delimiter_malformed', 'maintainer_needs_input_kind',
 ]);
 const knownFailure = (reason: unknown) => typeof reason === 'string' && REPORT_FAILURES.has(reason) ? reason : 'operation_failed';
+const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
-async function ingest(dir: string, sessionId: string, text: string) {
+export type Sender = { transport: 'cloud'; sessionId: string } | { transport: 'local'; socket: string };
+
+/** Leading `FILE <absolute path>` lines name a local helper's attachments. */
+export function splitFiles(body: string): { files: string[]; body: string } {
+  const lines = body.split('\n');
+  const files: string[] = [];
+  while (lines.length && /^FILE \/\S/.test(lines[0])) files.push(lines.shift()!.slice('FILE '.length).replace(/\r$/, ''));
+  return { files, body: lines.join('\n') };
+}
+
+// Only regular files inside the folder the sender registered: a report never pulls
+// in a file the helper's own session was not working in.
+function attachable(file: string, cwd: string): boolean {
+  try {
+    const root = fs.realpathSync(cwd);
+    const real = fs.realpathSync(file);
+    const stat = fs.statSync(real);
+    return real.startsWith(root + path.sep) && stat.isFile() && stat.size <= MAX_ATTACHMENT_BYTES;
+  } catch { return false; }
+}
+
+export async function ingest(dir: string, sender: Sender, text: string) {
   const key = reportKey(text);
   let task: string | undefined;
   type Outcome = { status: 'stored' | 'duplicate' } | { status: 'failed'; reason: string };
   const failed = (reason: string): Outcome => ({ status: 'failed', reason });
   let outcome: Outcome;
   let helper = '';
+  let kind = '';
+  let sessionId = sender.transport === 'cloud' ? sender.sessionId : '';
   let claimed = false;
+  const rowOf = (row: Binding) => sender.transport === 'cloud'
+    ? !row.transport && row.session_id === sessionId
+    : row.transport === 'local' && row.session_id === sessionId && row.task === task;
   try {
+    const peer = sender.transport === 'local' ? readRegistry().find(entry => entry.messagingSocketPath === sender.socket) : undefined;
     // Claim the report under the lock and store outside it: storing waits on the
     // channel send, and a second report or a lookup must not time out behind it.
     const claim = await withBindingLock(dir, () => {
       const entries = readCloudBindings(dir);
-      const entry = entries.findLast(row => row.session_id === sessionId);
+      const report = parseReport(text);
+      if (sender.transport === 'local') {
+        if (!report) return failed('invalid_header');
+        task = report.task;
+        // The binding is the task owner: the sender must be a live session registered under that helper name.
+        if (!peer || typeof peer.sessionId !== 'string' || !HELPER_OWNER.test('helper:' + peer.name)) return failed('not_bound');
+        sessionId = peer.sessionId;
+        helper = peer.name;
+        if (!entries.some(rowOf)) {
+          appendBinding(dir, entries, {
+            transport: 'local', session_id: sessionId, task, helper, started_at: new Date().toISOString(), ingested: [],
+          });
+        }
+      }
+      const entry = entries.findLast(rowOf);
       if (!entry) return failed('no_match');
       task = entry.task;
       helper = entry.helper;
       if (entry.ingested.includes(key)) return { status: 'duplicate' } as Outcome;
 
-      const report = parseReport(text);
       if (!report) return failed('invalid_header');
       if (report.task !== task) return failed('wrong_task');
       entry.ingested = [...entry.ingested, key].slice(-20);
@@ -170,7 +217,16 @@ async function ingest(dir: string, sessionId: string, text: string) {
     });
     if ('status' in claim) outcome = claim;
     else {
-      const result = await submitHelperReport(dir, claim.task, { as: 'helper:' + helper, kind: claim.kind }, claim.body);
+      kind = claim.kind;
+      let body = claim.body;
+      const flags: TaskFlags = { as: 'helper:' + helper, kind: claim.kind };
+      if (sender.transport === 'local') {
+        const split = splitFiles(body);
+        if (split.files.some(file => !attachable(file, peer!.cwd))) throw new Error('invalid_file');
+        body = split.body;
+        if (split.files.length) flags.file = split.files;
+      }
+      const result = await submitHelperReport(dir, claim.task, flags, body);
       if (result && typeof result === 'object' && 'recorded' in result && result.recorded === true) {
         outcome = { status: 'stored' };
       } else {
@@ -182,7 +238,7 @@ async function ingest(dir: string, sessionId: string, text: string) {
     outcome = failed(knownFailure(error instanceof Error ? error.message : ''));
     // A busy writer prevents the locked lookup. The atomic binding file still
     // supplies the task name for the failure notice.
-    if (!task) {
+    if (!task && sender.transport === 'cloud') {
       try { task = readCloudBindings(dir).findLast(row => row.session_id === sessionId)?.task; } catch {}
     }
   }
@@ -191,17 +247,23 @@ async function ingest(dir: string, sessionId: string, text: string) {
     try {
       await withBindingLock(dir, () => {
         const entries = readCloudBindings(dir);
-        const entry = entries.findLast(row => row.session_id === sessionId);
+        const entry = entries.findLast(rowOf);
         if (entry) { entry.ingested = entry.ingested.filter(seen => seen !== key); saveCloudBindings(dir, entries); }
       });
     } catch {}
   }
   if (task && TASK_ID.test(task) && outcome.status !== 'duplicate') {
-    const socket = readRuntimeJson(path.join(dir, 'state'))?.inbox_socket;
-    if (typeof socket === 'string' && socket) {
-      await postToSession(socket, outcome.status === 'failed'
-        ? `CLOUD_REPORT_FAILED ${task} ${outcome.reason}`
-        : `CLOUD_REPORT_STORED ${task}`);
+    if (sender.transport === 'local') {
+      // A local helper hears its own refusal and can resend once; the resident wakes only for a stored report.
+      if (outcome.status === 'failed') await postToSession(sender.socket, `REPORT_REFUSED ${task} ${outcome.reason}`);
+      else await noticeStoredReport(dir, task, { as: 'helper:' + helper, kind });
+    } else {
+      const socket = readRuntimeJson(path.join(dir, 'state'))?.inbox_socket;
+      if (typeof socket === 'string' && socket) {
+        await postToSession(socket, outcome.status === 'failed'
+          ? `CLOUD_REPORT_FAILED ${task} ${outcome.reason}`
+          : `CLOUD_REPORT_STORED ${task}`);
+      }
     }
   }
   return outcome;
@@ -238,10 +300,11 @@ if (import.meta.main) {
         emitJson(await lookup(dir, args[0], options[args[0]]));
       }
       case 'ingest': {
-        const options = flags(args, ['--from']);
-        const sessionId = bridgeSessionId(options['--from'] ?? '');
-        if (!sessionId) exitError();
-        emitJson(await ingest(dir, sessionId, await readStdin()));
+        const from = flags(args, ['--from'])['--from'] ?? '';
+        const sessionId = bridgeSessionId(from);
+        if (!sessionId && !isUdsSender(from)) exitError();
+        const sender: Sender = sessionId ? { transport: 'cloud', sessionId } : { transport: 'local', socket: from.slice('uds:'.length) };
+        emitJson(await ingest(dir, sender, await readStdin()));
       }
       default: exitError();
     }

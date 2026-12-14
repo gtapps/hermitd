@@ -3,8 +3,8 @@
 | Helper standard | Local | Remote environment |
 |---|---|---|
 | Launch | `claude --bg` with the boot-written helper prompt | `cloud-session start` with the enrolled Remote Control environment and an inline task brief |
-| Report submission | `task report` with `result`, `needs-input` or `note` | One SendMessage with a `TASK_REPORT` header and the same report kinds |
-| Completion | Idle notice triggers the report receipt | `CLOUD_REPORT_STORED` triggers the report receipt |
+| Report submission | One SendMessage with a `TASK_REPORT` header, kinds `result`, `needs-input` or `note` | The same |
+| Completion | `REPORT_STORED` triggers the report receipt | `CLOUD_REPORT_STORED` triggers the report receipt |
 | Steer | SendMessage to the bound helper by name with `notify_when_idle` | SendMessage to the bound helper by name |
 | Idle check for reuse or status | Match the local helper row and idle status | Find the binding by task, then check the helper's ListAgents row |
 | Local-only flags | `--cwd`, `--worktree`, `--strict-mcp-config`, `--background`, `--switch` | Refused |

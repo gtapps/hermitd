@@ -23,7 +23,7 @@ import { readTasks, encodeTask, mutateTask } from '../scripts/lib/tasks';
 import { assistantEntry } from './helpers/transcript';
 import { markGuest } from '../scripts/lib/guest-marker';
 import { run as conversationStage } from '../scripts/lib/prompt-stages/conversation';
-import { run as cloudReportStage } from '../scripts/lib/prompt-stages/cloud-report';
+import { run as cloudReportStage } from '../scripts/lib/prompt-stages/helper-report';
 import { run as idleNoticeStage } from '../scripts/lib/prompt-stages/idle-notice';
 import { reportKey } from '../scripts/lib/cloud-bindings';
 import { parseChannelEnvelope } from '../scripts/lib/channel-envelope';
@@ -107,6 +107,33 @@ describe('cloud helper report intake', () => {
     const guest = await runHook('guest-session');
     expect(guest.exitCode).toBe(0);
     expect(guest.stdout).not.toContain('"decision":"block"');
+  });
+});
+
+describe('local helper report intake', () => {
+  const socket = 'uds:/run/user/1000/cc-socks/4242.sock';
+  const wrap = (from: string, text: string) =>
+    `<cross-session-message from="${from}" from-name="helper" from-mode="prompting">\n${text}\n</cross-session-message>`;
+
+  test('intercepts a report for a task a helper owns and leaves every other peer message to the model', () => {
+    const wd = trackedWorkdir();
+    const dir = hermit(wd.dir);
+    const { id: owned } = seedTask(dir, 'open', undefined, ['--title', 'Helper work', '--requester', 'discord:u1', '--done', 'Reported', '--owner', 'helper:shop-review']);
+    const { id: resident } = seedTask(dir, 'open', undefined, ['--title', 'Own work', '--requester', 'discord:u1', '--done', 'Done']);
+    const report = `TASK_REPORT ${owned} result\nPrivate report body.`;
+    const calls: string[][] = [];
+    const runStage = (prompt: string) => cloudReportStage({
+      dir, prompt, promptId: 'first', envelope: null, transcriptPath: null, config: () => null, runtime: () => null,
+    }, (...args: string[]) => { calls.push(args); });
+    for (const prompt of [
+      wrap(socket, 'Plain question from a peer.'),
+      wrap(socket, report.replace(owned, resident)),
+      wrap(socket, report.replace(owned, 'T-20000101-000000')),
+      wrap('uds:relative.sock', report),
+    ]) expect(runStage(prompt)).toBeUndefined();
+    expect(calls).toEqual([]);
+    expect(runStage(wrap(socket, report))).toEqual({ block: 'Helper report intercepted' });
+    expect(calls).toEqual([[dir, socket, report]]);
   });
 });
 

@@ -7,6 +7,7 @@ import { start } from '../scripts/cloud-session';
 import { readCloudBindings } from '../scripts/lib/cloud-bindings';
 import { mutateTask, readTasks, encodeTask } from '../scripts/lib/tasks';
 import { runPinnedScript } from './helpers/run';
+import { writeRegistryEntry } from './helpers/registry-fixture';
 import { withDir, writeConfig } from './helpers/workdir';
 
 const helper = 'LaptopHelper';
@@ -188,4 +189,55 @@ test('ingest binds the sender and task, posts only a receipt, and ignores the sa
     `CLOUD_REPORT_STORED ${f.task}`,
     `CLOUD_REPORT_FAILED ${f.task} closed`,
   ]);
+}));
+
+async function inbox(socket: string) {
+  const messages: string[] = [];
+  const server = net.createServer(connection => {
+    let frame = '';
+    connection.setEncoding('utf8');
+    connection.on('data', chunk => { frame += chunk; });
+    connection.on('end', () => { messages.push(JSON.parse(frame).message.content); });
+  });
+  await once(server.listen(socket), 'listening');
+  const close = () => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  return { messages, close };
+}
+
+test('ingest from a local helper checks the registered sender, copies files under its folder and answers refusals', withDir(async root => {
+  const f = fixture(root);
+  const config = path.join(root, 'cfg');
+  const work = path.join(root, 'work');
+  fs.mkdirSync(work);
+  fs.writeFileSync(path.join(work, 'shot.png'), 'png');
+  fs.writeFileSync(path.join(root, 'outside.txt'), 'secret');
+  const helperSocket = path.join(root, 'h.sock');
+  writeRegistryEntry(config, process.pid, { sessionId: 'sess-local', name: helper, cwd: work, messagingSocketPath: helperSocket });
+  const resident = await inbox(path.join(root, 'r.sock'));
+  const sender = await inbox(helperSocket);
+  fs.writeFileSync(path.join(f.dir, 'state', 'runtime.json'), JSON.stringify({ inbox_socket: path.join(root, 'r.sock') }));
+  const ingest = async (text: string, from = 'uds:' + helperSocket) =>
+    JSON.parse((await f.run('ingest', ['--from', from], { CLAUDE_CONFIG_DIR: config }, `TASK_REPORT ${f.task} result\n${text}`)).stdout);
+  try {
+    // A socket no live session registered is not the task's helper.
+    expect(await ingest('Report.', 'uds:' + path.join(root, 'other.sock'))).toEqual({ status: 'failed', reason: 'not_bound' });
+    expect(await ingest(`FILE ${path.join(root, 'outside.txt')}\nSee outside.txt.`)).toEqual({ status: 'failed', reason: 'invalid_file' });
+    expect(await ingest(`FILE ${path.join(work, 'shot.png')}\nSee ${path.join(work, 'shot.png')}.`)).toEqual({ status: 'stored' });
+    expect(await ingest(`FILE ${path.join(work, 'shot.png')}\nSee ${path.join(work, 'shot.png')}.`)).toEqual({ status: 'duplicate' });
+    const record = readTasks(f.dir)[0];
+    const reports = path.join(f.dir, 'helper-reports');
+    expect(fs.readFileSync(path.join(reports, record.report_id + '.md'), 'utf8')).toBe('See shot.png.');
+    expect(fs.readFileSync(path.join(reports, record.report_id + '.files', 'shot.png'), 'utf8')).toBe('png');
+    expect(JSON.parse(fs.readFileSync(path.join(reports, record.report_id + '.json'), 'utf8')).author).toBe('helper:' + helper);
+    // The binding is the task owner: a helper registered under another name is refused.
+    mutateTask(f.dir, 'note', f.task, { owner: 'helper:someone-else' }, '');
+    expect(await ingest('Another report.')).toEqual({ status: 'failed', reason: 'not_owner' });
+    // Dedupe rows never surface as cloud bindings.
+    expect(JSON.parse((await f.run('lookup', ['--task', f.task])).stdout)).toEqual({ status: 'no_match' });
+  } finally {
+    await resident.close();
+    await sender.close();
+  }
+  expect(resident.messages).toEqual([`REPORT_STORED ${f.task}`]);
+  expect(sender.messages).toEqual([`REPORT_REFUSED ${f.task} invalid_file`, `REPORT_REFUSED ${f.task} not_owner`]);
 }));
