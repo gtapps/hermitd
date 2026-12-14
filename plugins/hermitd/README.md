@@ -146,7 +146,7 @@ It prints an export prompt for your old agent, then reviews the export and appli
 
 ## Build your own agent
 
-hermitd is a base, not a finished product. Add [skills, plugins, hooks, and MCP servers](docs/build-your-agent.md), schedule your own [routines](docs/routine-authoring.md), add [chat commands and mods](docs/how-to-use.md#your-own-chat-commands), and tune behavior through config. The [extension contract](docs/extension-contract.md) lists every extension point and the names that stay stable across releases.
+Add [skills, plugins, hooks, and MCP servers](docs/build-your-agent.md), schedule your own [routines](docs/routine-authoring.md), add [chat commands and mods](docs/how-to-use.md#your-own-chat-commands), and tune behavior through config. The [extension contract](docs/extension-contract.md) lists every extension point and the names that stay stable across releases.
 
 - **Test what you build.** `hermitd-run eval-workspace` prepares a folder where `claude plugin eval` runs your own skills with hermitd's hooks and prompt. [Agent evals](docs/agent-evals.md)
 - **Your config stays yours.** `config.json` keeps only identity, setup answers, lists, and the settings you changed, like Claude Code's `settings.json`. Every other default ships with the plugin, so a changed default reaches you without a config write.
