@@ -1248,7 +1248,8 @@ test('a member manages the routines of their own chat; wider routine writes ask'
       `set routines '${JSON.stringify(routines)}'`, 'set routines.0.chat none', 'unset routines.0.chat',
       'set routines.0.chat discord:555', `set routines.0 ${entry({ chat: undefined })}`,
       'set routines.0.model haiku', 'set routines.0.effort low', `set routines.0 ${entry({ effort: 'max' })}`,
-      'set routines.0.precheck scripts/gate.sh']) {
+      'set routines.0.precheck scripts/gate.sh', 'set routines.0.id brief', `set routines.0 ${entry({ id: 'brief' })}`,
+      `set routines.3 ${fresh({ id: 'brief' })}`, `append routines ${fresh({ id: 'other' })}`]) {
       expect(`${operators} ${rest}: ${await asks(rest)}`).toBe(`${operators} ${rest}: true`);
     }
     // An earlier write in the same command shifts indexes, so a chained member write asks.

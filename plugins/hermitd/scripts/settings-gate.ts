@@ -375,8 +375,10 @@ const MEMBER_ASK_FIELDS = ['model', 'effort'];
  * belongs to the chat, so an admitted member there, or in one of its threads, creates,
  * edits, retimes, enables, disables and removes one routine bound to it. Asks for a
  * whole-array write, a routine with no chat or another chat's, moving or clearing a
- * binding, and setting `model` or `effort`. Prechecks and the scope rules ask on
- * their own. `dotted` is the routine's index path, an append already resolved to it.
+ * binding, renaming a routine in place (fires, pauses and history find a routine by
+ * id), and setting `model` or `effort`. Prechecks and the scope rules ask on their
+ * own; the binding rule already asks for an entry that takes another chat's id.
+ * `dotted` is the routine's index path, an append already resolved to it.
  */
 function memberRoutineWriteAsks(dotted: string, verb: string, value: string, asking: string): boolean {
   const m = /^routines\.(\d+)(?:\.([^.]+))?/.exec(dotted);
@@ -387,7 +389,7 @@ function memberRoutineWriteAsks(dotted: string, verb: string, value: string, ask
   const field = m[2];
   if (field === undefined && verb === 'unset') return !prior || !ownsChat(prior.chat, asking);
   if (field !== undefined) {
-    if (!prior || !ownsChat(prior.chat, asking) || field === 'chat') return true;
+    if (!prior || !ownsChat(prior.chat, asking) || field === 'chat' || field === 'id') return true;
     return MEMBER_ASK_FIELDS.includes(field) && verb !== 'unset' && value !== 'none' && value !== 'clear';
   }
   if (verb !== 'set' && verb !== 'append') return true;
