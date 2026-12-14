@@ -430,18 +430,19 @@ export function approvalReason(input: {
   variant: 'chat' | 'console' | 'unattended'; tool: string; source: string; taskCommand: string; console: string | null; anyChat: boolean;
 }): string {
   const { variant, tool, source, taskCommand, console, anyChat } = input;
+  const send = taskCommand.replace(/ task$/, ' channel-send');
   const start = `This ${tool} step was not run: it needs an admin's approval. Do not retry or reword it. An admin can also run it at the terminal or in the Claude app. `;
   const rule = source === 'rule' ? 'An approver can ask in the maintainer chat to delete this step’s entry from permissions.ask; it then stops asking for everyone. ' : '';
-  if (variant === 'unattended') return start + 'Send one maintainer notice with channel-send .hermit --notice carrying {"maintainer":"<step and reason>","fallback":"findings"}. Open no task. ' + rule;
+  if (variant === 'unattended') return start + `Send one maintainer notice with \`${send} .hermit --notice\` carrying {"maintainer":"<step and reason>","fallback":"findings"}. Open no task. ` + rule;
   const consoleNote = variant !== 'console' ? ''
     : anyChat ? 'Only a DM-paired approver’s own message leads to a prompt. ' : 'Only a DM-paired approver’s reply in this console leads to a prompt. ';
   // By default an approver's own later message in the asking chat raises the prompt in their DM.
   // The model cannot tell who is paired, so the gate decides on the retry.
   const askingChat = variant === 'chat' && anyChat && console
-    ? 'If someone later gives the go-ahead for this step here, run it once more on that turn; the gate prompts only a DM-paired approver. If it is refused again, open no other request or notice and tell them it is still waiting for an admin’s approval. Once the step has run, cancel this request by its id with that sender’s --chat and --user and a reason on stdin. '
+    ? 'If someone later gives the go-ahead for this step here, run it once more on that turn; the gate prompts only a DM-paired approver. If it is refused again, open no other request or notice. Once the step has run, cancel this request by its id with that sender’s --chat and --user and a reason on stdin. '
     : '';
   const request = console
-    ? `Open one pending approval question with \`${taskCommand} open .hermit --title "<approval needed>" --done "Answer recorded" --requester agent --dedupe-key "<one key per exact step and asking chat>" --conversation ${JSON.stringify(console)} --waiting-on admin --decision '{"purpose":"input","authority":"approver","generation":1,"closes_on":["yes","no"],"resume":"<the exact step, who asked, in which chat>"}'\`. Deliver it once with channel-send .hermit --notice carrying {"maintainer":"<approval request>","decision":{"task":"<id>","generation":1}}. Add a progress note naming the request’s id to the work’s own task; do not block that task. If the notice is undelivered, say so in the asking chat. `
+    ? `Open one pending approval question with \`${taskCommand} open .hermit --title "<approval needed>" --done "Answer recorded" --requester agent --dedupe-key "<one key per exact step and asking chat>" --conversation ${JSON.stringify(console)} --waiting-on admin --decision '{"purpose":"input","authority":"approver","generation":1,"closes_on":["yes","no"],"resume":"<the exact step, who asked, in which chat>"}'\`. Deliver it once with \`${send} .hermit --notice\` carrying {"maintainer":"<approval request>","decision":{"task":"<id>","generation":1}}. Add a progress note naming the request’s id to the work’s own task; do not block that task. If the notice is undelivered, say so in the asking chat. `
     : 'No reachable admin console with a pairing list is configured. Tell the asking chat the request cannot be delivered; an admin can use the terminal or Claude app. ';
-  return start + 'Tell the asking chat it needs an admin’s approval. ' + consoleNote + request + askingChat + rule;
+  return start + 'Tell the asking chat it needs an admin’s approval, or, when a request for this step was already sent, that it is still waiting for an admin’s answer. ' + consoleNote + request + askingChat + rule;
 }

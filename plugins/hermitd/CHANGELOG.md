@@ -17,6 +17,7 @@
 - Asking from a thread for a routine that posts to that thread's chat no longer needs an admin's approval, and editing such a routine from the thread is silent as well
 - On team approvals, an approval request closes when an approver answers yes or no, instead of staying open and swallowing the next request for the same step
 - On team approvals, an approval request takes yes or no only from a DM-paired approver; anyone else's reply leaves it open instead of closing it without the step running
+- Adding several routines from chat writes each one as a separate readable call, so a routine bound to the asking chat no longer raises an approval prompt
 
 ## [1.4.57] - 2026-12-12
 
