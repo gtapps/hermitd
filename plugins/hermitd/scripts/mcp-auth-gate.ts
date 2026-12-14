@@ -7,7 +7,9 @@ const INSTRUCTION = 'Do not show the sign-in link: a callback pasted in chat can
 export function main(payload: any): void {
   const turn = turnConversation(payload);
   // A wake has no sender and no person at the keyboard, so it proves nothing about authority, and neither does a turn it joined.
-  const origin = turn.kind !== 'unknown' && !turn.proven ? { kind: 'unknown' as const } : turn;
+  // A fire, a watch event or a hand-back reads as its chat, but no sender wrote this turn: still a wake.
+  const wake = turn.kind !== 'unknown' && (!turn.proven || (turn.kind === 'channel' && turn.wake === true));
+  const origin = wake ? { kind: 'unknown' as const } : turn;
   if (payload.hook_event_name === 'PreToolUse') {
     if (origin.kind === 'terminal' || (origin.kind === 'channel' && origin.controller)) return;
     process.stdout.write(JSON.stringify({ hookSpecificOutput: {

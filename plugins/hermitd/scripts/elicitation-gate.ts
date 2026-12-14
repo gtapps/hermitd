@@ -32,7 +32,9 @@ function formContext(dir: string, payload: any, question: Extract<PendingQuestio
   if (form === 'unsupported') return `${introduction} ${UNRELAYABLE}`;
 
   const config = readSettledConfig(dir);
-  const origin = turnConversation(payload);
+  const turn = turnConversation(payload);
+  // A wake read as its chat has no requester present to answer: it routes as any other wake.
+  const origin = turn.kind === 'channel' && turn.wake ? { kind: 'terminal' as const, proven: false } : turn;
   const requester = origin.kind === 'channel' && origin.proven && origin.user && isKey(origin.key)
     ? conversationKey(parseKey(origin.key).source, origin.user)
     : null;

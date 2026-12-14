@@ -30,7 +30,7 @@ import { senderRole, atLeast } from './lib/channel-auth';
 import { cachedChat, isThreadChannelType } from './lib/channel-chats';
 import { conversationKey, coversChat, isKey, parseKey } from './lib/conversation-key';
 import { parseChannelEnvelope } from './lib/channel-envelope';
-import { hermitDir as resolveHermitDir, readTurn, readWideTurn, transcriptPath, dispatchIndex, turnPromptText } from './lib/cc-compat';
+import { hermitDir as resolveHermitDir, readTurn, readWideTurn, transcriptPath, dispatchIndex, dispatchTool, turnPromptText } from './lib/cc-compat';
 import { notificationKind, wakeOwners } from './lib/trigger-source';
 import { channelStateDirs } from './lib/channel-config';
 import { resolveProjectScript } from './lib/routines/gate';
@@ -219,7 +219,9 @@ function currentTurn(tPath: string): ReturnType<typeof readTurn> {
 }
 
 type RoutineOrigin = { kind: 'terminal'; proven: boolean } | { kind: 'unknown' }
-  | { kind: 'channel'; key: string; primary: boolean; controller: boolean; proven: boolean; requester?: string; user: string | null };
+  | { kind: 'channel'; key: string; primary: boolean; controller: boolean; proven: boolean; requester?: string; user: string | null;
+    /** Read from a wake (a fire, a watch event, a hand-back), not from a message a sender wrote in this turn. */
+    wake?: true };
 
 type TurnPrompt = ReturnType<typeof readTurn>['prompt'];
 const UNLINKED: RoutineOrigin = { kind: 'terminal', proven: false };
@@ -233,14 +235,18 @@ const DISPATCH_HOPS = 3;
  */
 function wakeOrigin(owners: { routines: string[]; watches: string[] }, config: Json, joined: boolean): RoutineOrigin {
   const find = (list: unknown, id: string) => (Array.isArray(list) ? list : []).find((item: Json) => item?.id === id);
+  // A fired id no longer in config (the run removed its own routine or watch) proves no chat:
+  // reading it as unbound would let the rest of the run change any routine silently.
+  const chatOf = (list: unknown, id: string) => { const item = find(list, id); return item ? item.chat ?? null : undefined; };
   const chats = new Set<unknown>([
-    ...owners.routines.map(id => find(config?.routines, id)?.chat ?? null),
-    ...owners.watches.map(id => find(config?.monitors, id)?.chat ?? null),
+    ...owners.routines.map(id => chatOf(config?.routines, id)),
+    ...owners.watches.map(id => chatOf(config?.monitors, id)),
   ]);
+  if (chats.has(undefined)) return { kind: 'unknown' };
   if (chats.size !== 1) return { kind: 'unknown' };
   const [key] = chats;
   if (key === null) return UNLINKED;
-  return isKey(key) ? { kind: 'channel', key, primary: false, controller: false, user: null, proven: !joined } : { kind: 'unknown' };
+  return isKey(key) ? { kind: 'channel', key, primary: false, controller: false, user: null, proven: !joined, wake: true } : { kind: 'unknown' };
 }
 
 /**
@@ -272,6 +278,8 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
   // Only a completion hands work back. A Monitor event (a heartbeat) carries the task id of
   // the monitor too, but the turn that armed the monitor did not ask for this wake.
   if (hops === 0 || notificationKind(prompt.text) !== 'completion') return UNLINKED;
+  // A Monitor that ends reports with a status as well; the turn that armed it did not ask for this one either.
+  if (dispatchTool(lines, prompt) === 'Monitor') return UNLINKED;
   const at = dispatchIndex(lines, prompt);
   const earlier = at === null ? null : turnPromptText(lines, at);
   if (!earlier?.boundaryFound) return null;
@@ -279,7 +287,7 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
   if (!origin) return null;
   // A hand-back is not the typed turn itself, and a prompt that joined it unproves a chat.
   if (origin.kind === 'terminal') return UNLINKED;
-  return origin.kind === 'channel' ? { ...origin, proven: origin.proven && !prompt.joined } : origin;
+  return origin.kind === 'channel' ? { ...origin, proven: origin.proven && !prompt.joined, wake: true } : origin;
 }
 
 /**
@@ -1235,7 +1243,9 @@ function main(payload: any): void {
       const value = origin();
       const bypass = payload.permission_mode === 'bypassPermissions';
       const operator = value.kind === 'terminal' && value.proven;
-      if (value.kind === 'channel' && (dismisses || closes || !opaque)) {
+      // Only a turn a sender opened has someone to point at; a bound fire or a hand-back asks below.
+      const senderTurn = value.kind === 'channel' && !value.wake;
+      if (senderTurn && (dismisses || closes || !opaque)) {
         // A deny reason reaches the model, which retries on the sender-attributed path.
         deny(`On a chat turn the sender decides, not the operator: ${[
           ...(answers.length ? ['answer with `task answer [<id>] --chat <key> --user <sender-id> --reply <token>`'] : []),

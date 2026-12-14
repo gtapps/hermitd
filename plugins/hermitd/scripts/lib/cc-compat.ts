@@ -618,6 +618,30 @@ const RE_TASK_ID = /<task-id>([A-Za-z0-9_-]+)<\/task-id>/;
 const RE_TOOL_USE_ID = /<tool-use-id>([A-Za-z0-9_-]+)<\/tool-use-id>/;
 
 /**
+ * A notification's own tool-use and task ids, from its header only: a <result> can quote
+ * any tag the agent read, and a notification without its own <tool-use-id> would otherwise
+ * take a quoted one.
+ */
+function headerIds(text: string): string[] {
+  const head = text.split(/<(?:status|result|event)>/)[0];
+  return [RE_TOOL_USE_ID.exec(head)?.[1], RE_TASK_ID.exec(head)?.[1]].filter(Boolean) as string[];
+}
+
+/** The tool that started the task a notification reports on (`Agent`, `Bash`, `Monitor`), or null when not in `lines`. */
+function dispatchTool(lines: string[], prompt: { text: string; index: number }): string | null {
+  for (const id of headerIds(prompt.text)) {
+    for (let j = prompt.index - 1; j >= 0; j--) {
+      if (!lines[j].includes(id)) continue;
+      let e: Json;
+      try { e = JSON.parse(lines[j]); } catch { continue; }
+      const name = toolUseNames(e).find(t => t.id === id)?.name;
+      if (name) return name;
+    }
+  }
+  return null;
+}
+
+/**
  * Where the turn that dispatched a completion notification sits, as the `billedIndex` to
  * hand turnPromptText, or null when `prompt` names no agent or its dispatch is not in
  * `lines`. Prefers the tool-use id (present on tool-dispatched agents), falling back to
@@ -627,8 +651,7 @@ const RE_TOOL_USE_ID = /<tool-use-id>([A-Za-z0-9_-]+)<\/tool-use-id>/;
  * @returns {number|null}
  */
 function dispatchIndex(lines: string[], prompt: { text: string; index: number }): number | null {
-  const ids = [RE_TOOL_USE_ID.exec(prompt.text)?.[1], RE_TASK_ID.exec(prompt.text)?.[1]].filter(Boolean) as string[];
-  for (const id of ids) {
+  for (const id of headerIds(prompt.text)) {
     for (let j = prompt.index - 1; j >= 0; j--) {
       if (!lines[j].includes(id)) continue;
       let e: Json;
@@ -926,6 +949,7 @@ export {
   readTurn,
   readWideTurn,
   dispatchIndex,
+  dispatchTool,
   TURN_TAIL_BYTES,
   TURN_TAIL_CAP,
   isCompactBoundary,

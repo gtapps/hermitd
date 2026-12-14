@@ -88,3 +88,27 @@ test('a person typing during the turn keeps it proven', async () => {
   expect(await gate('PostToolUse', 'sign in', {}, typed, more)).toBeNull();
   expect(await gate('PreToolUse', channel(), { allowed_users: ['a', 'b'] }, typed, more)).toBeNull();
 });
+
+test('a fire or hand-back read as its chat still cannot finish a sign-in', async () => {
+  const dir = freshDir();
+  const hermit = path.join(dir, '.hermit');
+  fs.mkdirSync(hermit, { recursive: true });
+  fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify({ operator_profile: 'non-technical',
+    channels: { custom: { default_chat_id: 'home' } },
+    routines: [{ id: 'digest', schedule: '0 9 * * *', skill: 'hermitd:brief', chat: 'custom:home', enabled: true }] }));
+  const notice = (inner: string) => ({ type: 'user', origin: { kind: 'task-notification' }, message: { content: `<task-notification>\n${inner}\n</task-notification>` } });
+  const turns: Record<string, any[]> = {
+    fire: [notice('<event>ROUTINE_DUE [hermit-routine:digest]</event>')],
+    'hand-back': [{ type: 'user', message: { content: channel('a', 'home') } },
+      { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_A', name: 'Agent', input: {} }] } },
+      { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_A', content: 'launched' }] } },
+      notice('<task-id>t1</task-id>\n<tool-use-id>toolu_A</tool-use-id>\n<status>completed</status>\n<result>done</result>')],
+  };
+  for (const [name, entries] of Object.entries(turns)) {
+    const transcript = path.join(dir, `${name}.jsonl`);
+    fs.writeFileSync(transcript, entries.map(row => JSON.stringify(row)).join('\n') + '\n');
+    const result = await runScript('mcp-auth-gate.ts', { cwd: dir, env: { AGENT_DIR: hermit },
+      stdin: JSON.stringify({ hook_event_name: 'PreToolUse', transcript_path: transcript, cwd: dir }) });
+    expect(`${name}: ${JSON.parse(result.stdout).hookSpecificOutput.permissionDecision}`).toBe(`${name}: ask`);
+  }
+});
