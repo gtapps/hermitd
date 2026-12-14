@@ -91,7 +91,7 @@ Translating a package is not a review: the trust model above applies, so read th
 
 [OpenClaw](https://docs.openclaw.ai) plugins run inside OpenClaw's own runtime, so they cannot load into Claude Code directly. Run OpenClaw in a separate container as a headless Gateway (no channels, no agent, no model credentials) and give the agent one MCP server in front of it. The Gateway already exposes each allowed tool at `POST /tools/invoke`. An off-the-shelf OpenAPI-to-MCP proxy turns that endpoint into one MCP tool. hermitd adds no code: the container goes in your `docker-compose.override.yml`, and the server goes in `.mcp.json`.
 
-This recipe was tested with OpenClaw 2026.12.1, `@ivotoby/openapi-mcp-server` 1.18.0 and Claude Code 2.1.346. It ran the bundled `memory-wiki` plugin and the `google-meet` plugin in observe-only mode, from a scratch Claude Code project. It has not been run behind the network guard. OpenClaw ships releases often, so pin the image by digest and test an upgrade before you move the pin.
+This recipe was tested with OpenClaw 2026.12.1, `@ivotoby/openapi-mcp-server` 1.18.0 and Claude Code 2.1.346. It ran the bundled `memory-wiki` plugin and the `google-meet` plugin in observe-only mode, from a scratch Claude Code project, with Chrome both in the `-browser` image and in a separate container. It has not been run behind the network guard. OpenClaw ships releases often, so pin the image by digest and test an upgrade before you move the pin.
 
 Create `openclaw/` next to the override with three files. First, `openclaw.json`. Name every plugin you want, because the Gateway otherwise loads its full bundled set, including model providers, and `tools.allow` alone does not stop that:
 
@@ -190,15 +190,28 @@ Browser plugins (meeting bots and similar) need the `-browser` image variant and
 
 The `rm` clears locks that a stop and start leaves behind; without it the display does not start and Chrome exits at launch. A browser plugin keeps its session in the Gateway between calls, so a meeting outlives the turn that joined it and survives an agent restart.
 
+Instead of the `-browser` image, you can keep the plain image and attach the Gateway to Chrome in a separate container. Any pinned Chromium image with a virtual display and a profile volume works. Start Chrome there with `--remote-debugging-port=9222 --user-data-dir=<profile volume>`, give both `openclaw` and `openclaw-tools` `network_mode: "service:<chrome service>"`, and point a browser profile at it:
+
+```json5
+  browser: { enabled: true, defaultProfile: "chrome", profiles: { chrome: { cdpUrl: "http://127.0.0.1:9222", attachOnly: true } } },
+```
+
+Chrome binds its debugging port to loopback, so sharing its network namespace is what lets the Gateway reach it, and nothing new is exposed. Port 3000 then belongs to the Chrome service, so use that service's name in `.mcp.json`. `attachOnly` keeps OpenClaw from launching its own Chrome; `headless` and the display settings above no longer apply. Do not point it at the agent's own managed browser: OpenClaw plugins would then drive the agent's signed-in profile and saved logins, bypass the browser wrapper's claim, and lose the meeting when the agent's browser closes after `browser.inactivity_timeout`.
+
+Some sites turn away a signed-out guest. For those, sign a dedicated account in once, made for this purpose and never your own. Use a viewer on the Chrome container's display that is protected by a password and published only on `127.0.0.1`, and reach it from elsewhere through an SSH tunnel. The profile volume keeps the account signed in across restarts. In testing, a signed-in account reached the host's admission prompt, while a signed-out guest was once redirected away from the meeting.
+
 Known behavior:
 
 - The proxy answers `tools/call` with `202 Accepted` and sends the result on the MCP event stream. Claude Code reads it there; a client that only reads the POST body sees nothing.
 - The proxy gives each backend call 30 seconds. A slower tool call, such as a meeting join, reports a timeout while the Gateway keeps working; read the result with the plugin's `status` action.
 - Calls in the first minute after a start can return 500 while the Gateway reloads plugins. Retry after it settles ([openclaw#222000](https://github.com/openclaw/openclaw/issues/222000)).
-- `google-meet` in observe-only mode may not turn Meet captions on, so its transcript stays empty ([openclaw#210952](https://github.com/openclaw/openclaw/issues/210952)). Press Meet's captions shortcut in the tab: `docker compose exec openclaw sh -c 'OPENCLAW_GATEWAY_TOKEN=$(cat /secrets/token) node dist/index.js browser press c'`.
+- `google-meet` in observe-only mode may not turn Meet captions on, so its transcript stays empty ([openclaw#210952](https://github.com/openclaw/openclaw/issues/210952)). With the Meet tab focused (`browser tabs`, then `browser focus <tab>`), press Meet's captions shortcut: `docker compose exec openclaw sh -c 'OPENCLAW_GATEWAY_TOKEN=$(cat /secrets/token) node dist/index.js browser press c'`. Then check that `status` shows `captioning: true`.
+- One `status` read during a call can briefly show `inCall: false`. Read again before acting on it.
 - `google-meet` status can stay `active` after Meet sends the tab away from the meeting ([openclaw#221998](https://github.com/openclaw/openclaw/issues/221998)), and reports `micMuted: false` with no microphone ([openclaw#221997](https://github.com/openclaw/openclaw/issues/221997)). Check `inCall` rather than `state`.
 - The Gateway makes outbound requests on its own at start, and browser plugins reach their sites and those sites' bot-check providers. The container has open egress unless you restrict it.
-- Sizes measured with 2026.12.1: the image is 2.8 GB on disk, and the `-browser` variant 4.4 GB. The Gateway uses about 1.8 GB of memory with one plugin, or with Chrome in a call, and the proxy about 150 MB.
+- Unknown keys in `openclaw.json`, such as an unsupported browser profile setting, fail validation and the Gateway exits at start. Check edits with `node dist/index.js config validate` against a writable copy, as in the install command.
+- A plugin listed in `openclaw.json` but not installed stops the first start ("Changed config is a single-file mount and cannot be safely restored"). Install it before you start the Gateway.
+- Sizes measured with 2026.12.1: the image is 2.8 GB on disk, and the `-browser` variant 4.4 GB. The Gateway uses about 1.8 GB of memory with one plugin, or with Chrome in a call, and the proxy about 150 MB. Attached to a separate Chrome, the Gateway used about 1.1 to 1.3 GB, and the Chrome container 0.6 GB idle and 1.4 GB in a call.
 
 Security: the agent's container holds no OpenClaw token or model credentials, and reaches only the proxy. Everything inside the OpenClaw container runs with OpenClaw's full plugin trust, and it can read whatever you put in its volume, including browser profiles you sign in. Keep model provider credentials out of it, so plugin features that call a model fail instead of spending; if a plugin needs a third-party key for its own function, adding one is your decision. Review a plugin before you allow it, as with any plugin on this page.
 
