@@ -15,13 +15,18 @@
 
 ### Changed
 
+- An idle notice from a helper whose report the agent already relayed no longer costs a model turn: the prompt hook clears that watch and keeps the notice from the model
 - On team approvals, a DM-paired approver's own message in any chat on the admin chat's channel can raise the approval prompt in their DM, not only a message in the admin chat; a go-ahead in the asking chat runs the refused step once more there and cancels the leftover request
 - Docker images carry stable Google Chrome on amd64 and arm64 instead of Chrome for Testing (research preview), so sites with bot checks accept sign-ins made in the agent's browser; it applies at the next `hermitd update`, and `browser.executable_path` still overrides it
 - On hosts, the agent's browser runs an installed Google Chrome instead of Chrome for Testing (research preview); without one, `hermitd run browser-host` asks once on apt hosts whether to install it from Google's signed apt repository
 - Anyone admitted in a chat, or one of its threads, creates, edits, retimes, enables, disables and removes the routines bound to that chat without a prompt; routines with no chat or another chat's, bindings, prechecks, `model` and `effort` still ask for members, and a bound routine's run is scoped to its chat
+- Evening and daily briefs carry a line saying what the digest left out for length, without guessing another reason
 
 ### Fixed
 
+- A helper working outside the agent's project, such as in another agent's repository or a temporary folder, no longer loses its report: the report command runs from the project root
+- A refused state dir no longer names a meaningless folder when the call runs from outside every project; the error says `foreign_state_dir:cwd_outside_project`
+- Two cloud helper reports that reach the agent within one of its turns are both stored, instead of the second being dropped as a duplicate
 - Asking from a thread for a routine that posts to that thread's chat no longer needs an admin's approval, and editing such a routine from the thread is silent as well
 - A thread of the home or maintainer chat changes the operator's routines and watches without a prompt, as the chat itself does
 - A Discord thread of a routine's or watch's bound chat changes it without a prompt, as threads on other channels already did

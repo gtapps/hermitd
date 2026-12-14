@@ -153,34 +153,38 @@ test('ingest binds the sender and task, posts only a receipt, and ignores the sa
   fs.writeFileSync(path.join(f.dir, 'state', 'runtime.json'), JSON.stringify({ inbox_socket: socket }));
 
   const body = 'Private report text.';
-  const ingest = async (task: string, promptId: string) => {
-    const result = await f.run('ingest', ['--from', 'bridge:session_Test123', '--prompt-id', promptId], {},
-      `TASK_REPORT ${task} result\n${body}`);
-    expect(result.stdout).not.toContain(body);
+  const ingest = async (task: string, text = body) => {
+    const result = await f.run('ingest', ['--from', 'bridge:session_Test123'], {},
+      `TASK_REPORT ${task} result\n${text}`);
+    expect(result.stdout).not.toContain(text);
     return JSON.parse(result.stdout);
   };
   try {
-    expect(await ingest('T-20000101-000000', 'wrong')).toEqual({ status: 'failed', reason: 'wrong_task' });
+    expect(await ingest('T-20000101-000000')).toEqual({ status: 'failed', reason: 'wrong_task' });
     mutateTask(f.dir, 'note', f.task, { owner: 'resident' }, '');
-    expect(await ingest(f.task, 'unowned')).toEqual({ status: 'failed', reason: 'not_owner' });
+    expect(await ingest(f.task)).toEqual({ status: 'failed', reason: 'not_owner' });
     mutateTask(f.dir, 'note', f.task, { owner: 'helper:' + helper }, '');
     const before = readTasks(f.dir)[0].result_rev;
-    expect(await ingest(f.task, 'first')).toEqual({ status: 'stored' });
-    expect(await ingest(f.task, 'first')).toEqual({ status: 'duplicate' });
+    // The refused text above is not remembered, so the same report resent after the fix is stored.
+    expect(await ingest(f.task)).toEqual({ status: 'stored' });
+    expect(await ingest(f.task)).toEqual({ status: 'duplicate' });
     const record = readTasks(f.dir)[0];
     expect(record.result_rev).toBe(before + 1);
     expect(fs.readFileSync(path.join(f.dir, 'helper-reports', record.report_id + '.md'), 'utf8')).toBe(body);
+    // A second, different report is stored even when the hook saw both under one prompt id.
+    expect(await ingest(f.task, 'Second report text.')).toEqual({ status: 'stored' });
     // A report after the task closed still matches its binding and is refused, never passed through.
     fs.writeFileSync(path.join(f.dir, 'tasks', f.task + '.md'), encodeTask({
       ...readTasks(f.dir)[0], status: 'closed', closed_by: 'cancelled', closed_at: new Date().toISOString(),
     }));
-    expect(await ingest(f.task, 'late')).toEqual({ status: 'failed', reason: 'closed' });
+    expect(await ingest(f.task, 'Late report text.')).toEqual({ status: 'failed', reason: 'closed' });
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
   expect(messages).toEqual([
     `CLOUD_REPORT_FAILED ${f.task} wrong_task`,
     `CLOUD_REPORT_FAILED ${f.task} not_owner`,
+    `CLOUD_REPORT_STORED ${f.task}`,
     `CLOUD_REPORT_STORED ${f.task}`,
     `CLOUD_REPORT_FAILED ${f.task} closed`,
   ]);

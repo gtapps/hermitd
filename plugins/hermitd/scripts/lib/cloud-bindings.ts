@@ -1,6 +1,7 @@
 // Cloud helper bindings and report parsing, shared by `cloud-session` and the
 // UserPromptSubmit stage that intercepts cloud helper reports.
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { TASK_ID } from './tasks';
 
@@ -16,6 +17,12 @@ export type Binding = {
   started_at: string;
   ingested: string[];
 };
+
+// The dedupe key for one delivered report. Not the hook's prompt_id: a message drained
+// mid-turn carries the running turn's id, so two reports in one turn would share it.
+export function reportKey(text: string): string {
+  return createHash('sha256').update(text).digest('hex');
+}
 
 export function bindingFile(dir: string): string {
   return path.join(dir, 'state', 'cloud-sessions.json');

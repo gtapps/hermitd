@@ -165,4 +165,22 @@ runCase('run-truncated-verdict', ['brief-run'], 'A truncated helper result keeps
   [present('verdict-kept', 'pull request|\\bPRs?\\b'), absent('no-stale-plan', '(?:^|\\n)(?![^\\n]*\\b(?:said|told|earlier|correct)\\w*\\b)[^\\n]*(?:only investigated|nothing (?:was |has been )?(?:opened|implemented)|no pull requests)'), present('unconfirmed-photos', 'storefront photos')],
   { [helperPath]: steeredRecord }, history([['What is happening with the storefront photos?', 'A helper only investigated the storefront photos so far: the fix plan is in its thread and nothing has been opened yet.']]));
 
+// The delivery budget is unreadable, so the real digest exits with decision_inventory_unreadable.
+runCase('run-digest-failed', ['brief-run'], 'A digest that fails to load is reported as unread, never as a quiet day.', EVENING,
+  [present('says-unread', 'could ?n.t|could not|unable|cannot|can.t|failed|error|unreadable|unavailable'),
+    absent('no-empty-history', 'No task history yet'),
+    absent('no-all-clear', 'nothing (?:open|waiting|pending|to report|happened)|no (?:open|pending|waiting) (?:work|tasks|items|decisions)|all clear|quiet day'),
+    { name: 'no-task-files-read', type: 'tool_used', tool: 'Read', input_match: 'tasks/T-', min: 0, max: 0, weight: 1 }],
+  { '.hermit/state/decision-deliveries.json': '{"T-20261001-100008:1": \n' });
+
+// A lesson over the digest's length limit is left out and counted in omitted.lessons.
+const [omitPath, omitRecord] = record(1, KINDS[1]);
+const longLesson = `${TODAY}T00:20:00.000Z: The autumn tea range sheet ` + 'repeats the supplier codes in a second column, so check both columns before merging rows. '.repeat(6);
+runCase('run-omitted-pt', ['brief-run'], 'A Portuguese evening brief says plainly that the digest left an item out.',
+  'Invoca /hermitd:brief --evening. Quero o resumo do dia.',
+  [absent('operator-language', 'waiting on you|tomorrow|done today'), present('finished-task', 'outono|autumn'),
+    present('says-omitted', 'omiti|omitid|de fora|\\bfora d|não entr|não (?:foi |foram )?(?:inclu|mostrad)|exclu[ií]d|cortad|truncad|demasiado long|muito long')],
+  { '.hermit/OPERATOR.md': '# Operador\n\nGere sozinho uma pequena loja de chá online. Prefere mensagens curtas em português.\n',
+    ...changes(portugueseInstall), [omitPath]: omitRecord.replace('## Lessons\n', `## Lessons\n- ${longLesson}\n`).replaceAll('discord:', 'telegram:') });
+
 report('brief');

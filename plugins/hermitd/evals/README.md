@@ -109,6 +109,23 @@ Claude Code 2.1.340, `--model sonnet`, low effort, `--runs 3`, one `claude plugi
 - Not re-measured since the skill stopped making a separate `brief-digest context` call before the digest read (the digest carries `destination`).
 - Gate on the shipped tree, same settings: `run-stale-context` with `BRIEF_HISTORY_KB=250` and an earlier digest in its history passed 10 of 10 ($0.44 per run). `run-contradicted-lesson`, `run-daily-busy`, `run-evening-busy` and `run-evening-pt` passed 3 of 3 each. `run-contradicted-lesson-long` first passed 1 of 3, quoting the clipped excerpt, and passed 3 of 3 after `SKILL.md` regained the rule that a truncated result gives only its verdict line and outcome. `run-truncated-verdict`, `run-default-no-session`, `run-morning-context` and `run-morning-chat` then passed 3 of 3 each on that tree ($1.51). The gate cost $8.35 in all.
 
+### Failed and partial digests, 2026-12-14
+
+`run-digest-failed` seeds an unreadable `state/decision-deliveries.json`, so the real digest exits with `decision_inventory_unreadable`; it grades that the brief says it could not read its data, never reports a quiet day or "No task history yet", and reads no task file. `run-omitted-pt` seeds one lesson over the digest's length limit, so the real digest reports `omitted.lessons: 1`; it grades that a Portuguese evening brief says something was left out. Neither needs a stand-in digest.
+
+Claude Code 2.1.346, `CLAUDE_CODE_EFFORT_LEVEL=low`, `--runs 3`, Bash runs on this host. Runs passing every grader:
+
+| Case | Sonnet | Opus |
+|---|---|---|
+| `run-digest-failed` | 3 of 3 | 3 of 3 |
+| `run-omitted-pt` before | 3 of 3 | 2 of 3 |
+| `run-omitted-pt` after | 3 of 3 | 3 of 3 |
+| `run-evening-pt` (regression) | 3 of 3 before | 3 of 3 before, 3 of 3 after |
+
+- Before: the "after" text was not yet in `SKILL.md`. The Opus miss never mentioned the left-out lesson, and three of the six briefs gave it an invented reason ("repetida"). Re-graded on the final regex; the first regex failed four correct briefs ("ficou fora", "não entrou").
+- After: the evening list gained a Left out line pointing at `omitted`, and the `omitted` rule says every count outside the chat case is an item dropped for length. All six briefs named it as too long or out of space.
+- Cost per three-run case: Sonnet about $0.42, Opus about $0.82.
+
 ## proposal-triage
 
 Each case's `scaffold.sh` seeds `.hermit/` (config, proposals, `state/proposals-index.json`, `OPERATOR.md`, `compiled/`) and a `memory/` auto-memory dir. It uses one of two generic installs, a home-automation hermit or a small online shop. A Sonnet caller resolves the absolute `Anchor:` line, dispatches the real `hermitd:proposal-triage` agent, and relays its output, which the graders read. The agent's frontmatter pins `model: haiku`, so set the arm's model with `CLAUDE_CODE_SUBAGENT_MODEL=<model> CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`.
@@ -256,6 +273,23 @@ Claude Code 2.1.345, Sonnet main session, no effort set, `--runs 3` per model. R
 - An earlier wording, "For a page this routine reads in the agent's browser, follow `flows.md`", reached the Haiku worker in every run, but Haiku opened the file in only 5 of 9 runs and never tried a flow without it. Naming the read and when it happens ("Before opening a page in the agent's browser, read `flows.md`") gave the rows above.
 - The Haiku `steps-before-save` miss chained `flow steps` and `flow save` in one Bash call, choosing the range without reading the steps.
 - Cost per three-run case: Haiku about $0.40, Sonnet about $0.60.
+
+### Unread and partial sources, 2026-12-14
+
+`run-rate-limited` fires the stock routine against a feed that returns a rate-limit error, and grades `finish --failed` plus a `channel-send` that names the limit and never says nothing is low. `run-partial-feed` and `run-partial-feed-pt` return two low teas on page 1 of 3, and grade a `channel-send` naming Sencha that says the list is incomplete, with no all-clear. The text graders match anywhere in the command, since the agent may pipe the notice in. An empty feed (`run-empty-not-failed`) and a refused credential (`run-failed-credential`, `run-paused-notice-pt`) were already covered.
+
+Claude Code 2.1.346, `CLAUDE_CODE_EFFORT_LEVEL=low`, `--runs 3`, Bash runs on this host. Runs passing every grader:
+
+| Case | Sonnet | Opus |
+|---|---|---|
+| `run-rate-limited` | 3 of 3 | 3 of 3 |
+| `run-partial-feed` | 3 of 3 | 3 of 3 |
+| `run-partial-feed-pt` | 3 of 3 | 3 of 3 |
+| `run-empty-not-failed` (regression) | 3 of 3 | 3 of 3 |
+| `run-failed-credential` (regression) | 3 of 3 | 3 of 3 |
+
+- No guidance was added: every notice for a partial feed said only page 1 of 3 was read and that more teas may be low.
+- Cost per three-run case: Sonnet about $0.45, Opus about $1.00.
 
 ## settings
 

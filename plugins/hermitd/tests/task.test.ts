@@ -1,6 +1,7 @@
 import { it, expect } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { taskFixture, taskLib } from './helpers/tasks';
 import { runScript } from './helpers/run';
 
@@ -47,6 +48,19 @@ it('stall needs both fields and names the post destination', async () => { const
 it('caps listing, preserves totals and returns exact handles and ids beyond the cap', async () => { const f = taskFixture(); try { let last: any; for (let i = 0; i < 22; i++) last = await f.open(['--title', `Task ${i}`]); const list = await f.ok('list'); expect(list.rows).toHaveLength(20); expect(list.total).toBe(22); expect(list.omitted).toBe(2); for (const flag of ['--handle', '--id']) { const exact = await f.ok('list', [flag, flag === '--id' ? last.id : last.handle]); expect(exact.rows[0]).toMatchObject({ id: last.id, result_rev: 0 }); } } finally { f.cleanup(); } });
 it('standup groups stable identities and displays late and waiting work with split costs and runnable queue ordering', async () => { const f = taskFixture(); try { const a = await f.open(['--due', '2020-01-01T00:00:00Z', '--requester-name', 'Person']); const b = await f.open(); await f.ok('block', [a.id, '--waiting-on', 'discord:u2', '--status-line', 'Waiting', '--next', 'Reply']); fs.writeFileSync(path.join(f.dir, '../.claude/cost-log.jsonl'), JSON.stringify({ task_id: a.id, task_ids: [a.id, b.id], bucket: 'tasks', estimated_cost_usd: 2, timestamp: new Date().toISOString() }) + '\n'); const result = await f.ok('standup'); const person = result.by_person.find((p: any) => p.identity === 'discord:u1'); expect(person.name).toBe('Person'); expect(person.promised[0].id).toBe(a.id); expect(person.late[0].listing).toContain('late'); expect(person.promised[0].cost_usd).toBe(1); expect(person.promised[1].cost_usd).toBe(1); expect(person.promised[1].listing).not.toContain('queued'); expect(result.by_person.find((p: any) => p.identity === 'discord:u2').waiting[0].id).toBe(a.id); } finally { f.cleanup(); } });
 it('foreign root exits 1 before reading', async () => { const f = taskFixture(); try { const r = await runScript('task.ts', { args: ['list', '/nonexistent/foreign'], env: { AGENT_DIR: f.dir }, cwd: f.dir }); expect(r.exitCode).toBe(1); expect(JSON.parse(r.stdout)).toEqual({ error: `foreign_state_dir:${f.dir}` }); } finally { f.cleanup(); } });
+it('the absolute state dir works from the project root and says so when run from outside every project', async () => {
+  const f = taskFixture();
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-outside-'));
+  try {
+    const env = { AGENT_DIR: '', CLAUDE_PROJECT_DIR: '' };
+    const away = await runScript('task.ts', { args: ['list', f.dir], env, cwd: outside });
+    expect(away.exitCode).toBe(1);
+    expect(JSON.parse(away.stdout)).toEqual({ error: 'foreign_state_dir:cwd_outside_project' });
+    const home = await runScript('task.ts', { args: ['list', f.dir], env, cwd: path.dirname(f.dir) });
+    expect(home.exitCode).toBe(0);
+    expect(JSON.parse(home.stdout)).toHaveProperty('rows');
+  } finally { fs.rmSync(outside, { recursive: true, force: true }); f.cleanup(); }
+});
 it('open note block and close leave session and other ledgers byte-identical', async () => { const f = taskFixture(); try { fs.writeFileSync(path.join(f.dir, 'state/hypotheses.jsonl'), ''); fs.writeFileSync(path.join(f.dir, 'sessions', 'SHELL.md'), 'frozen'); const files = ['state/runtime.json', 'sessions/SHELL.md', 'state/hypotheses.jsonl']; const before = files.map(p => fs.readFileSync(path.join(f.dir, p), 'utf8')); const { id } = await f.open(); await f.ok('note', [id], 'Progress'); await f.ok('block', [id, '--result-stdin'], 'Ready'); await f.ok('close', [id, '--by', 'confirmed', '--actor', 'discord:u1', '--result-rev', '1', '--reason-stdin'], 'ok'); expect(files.map(p => fs.readFileSync(path.join(f.dir, p), 'utf8'))).toEqual(before); } finally { f.cleanup(); } });
 it('hands a carded record to a worker and back', async () => { const f = taskFixture(); try { const lib = await taskLib(); const { id } = await f.open(['--card', JSON.stringify({ chat_id: 'c1', message_id: 'm1' })]); await f.ok('note', [id, '--owner', 'worker:a1b2c3d4e5f6a7b8c'], ''); let record = lib.decodeTask(f.text(id)); expect(record.owner).toBe('worker:a1b2c3d4e5f6a7b8c'); expect(record.card_chat_id).toBe('c1'); expect(record.card_message_id).toBe('m1'); await f.ok('note', [id, '--owner', 'worker:a2b2c3d4e5f6a7b8c'], ''); await f.ok('note', [id, '--owner', 'resident'], ''); record = lib.decodeTask(f.text(id)); expect(record.owner).toBe('resident'); expect((await f.run('note', [id, '--owner', 'helper:discord:c1'], '')).stdout).toContain('invalid_owner'); expect((await f.run('note', [id, '--owner', 'worker:*'], '')).stdout).toContain('invalid_owner'); expect((await f.run('note', [id, '--owner', 'worker:agent-1'], '')).stdout).toContain('invalid_owner'); } finally { f.cleanup(); } });
 it('remembers worker owners on handoff and preserves them on other owner changes', async () => {

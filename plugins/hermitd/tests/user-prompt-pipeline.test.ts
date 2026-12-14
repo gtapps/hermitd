@@ -24,6 +24,8 @@ import { assistantEntry } from './helpers/transcript';
 import { markGuest } from '../scripts/lib/guest-marker';
 import { run as conversationStage } from '../scripts/lib/prompt-stages/conversation';
 import { run as cloudReportStage } from '../scripts/lib/prompt-stages/cloud-report';
+import { run as idleNoticeStage } from '../scripts/lib/prompt-stages/idle-notice';
+import { reportKey } from '../scripts/lib/cloud-bindings';
 import { parseChannelEnvelope } from '../scripts/lib/channel-envelope';
 import { startHttpStub } from './helpers/http-stub';
 import { runPromptPipeline } from '../scripts/user-prompt-pipeline';
@@ -84,15 +86,15 @@ describe('cloud helper report intake', () => {
     ]) expect(runStage(prompt)).toBeUndefined();
     expect(calls).toEqual([]);
     expect(runStage(wrap(sender, report))).toEqual({ block: 'Cloud helper report intercepted' });
-    expect(calls).toEqual([[dir, sender, 'first', report]]);
-    binding(wd, ['first']);
+    expect(calls).toEqual([[dir, sender, report]]);
+    binding(wd, [reportKey(report)]);
     expect(runStage(wrap(sender, report))).toEqual({ block: 'Cloud helper report intercepted' });
     expect(calls).toHaveLength(1);
   });
 
   test('resident blocks a matched report but a guest receives the ordinary prompt path', async () => {
     const wd = trackedWorkdir();
-    binding(wd, ['first']);
+    binding(wd, [reportKey(report)]);
     markGuest(hermit(wd.dir, 'state'), 'guest-session');
     const runHook = (session_id: string) => pipe({
       stdin: JSON.stringify({ prompt: wrap(sender, report), prompt_id: 'first', session_id }),
@@ -105,6 +107,89 @@ describe('cloud helper report intake', () => {
     const guest = await runHook('guest-session');
     expect(guest.exitCode).toBe(0);
     expect(guest.stdout).not.toContain('"decision":"block"');
+  });
+});
+
+describe('idle notice for an already relayed helper report', () => {
+  const notice = (name: string, tail = 'is idle now, it finished a turn at 11:10. Its harness reports: «Stored report 0123456789.»') =>
+    `[Cross-session idle notice] "${name}", which you asked to be notified about, ${tail}`;
+
+  // One open task per record, with the given report and receipt ids.
+  function setup(records: { report: string | null; receipt: string | null }[]) {
+    const wd = trackedWorkdir();
+    const dir = hermit(wd.dir);
+    const ids = records.map(({ report, receipt }) => {
+      const { id } = seedTask(dir, 'open', undefined, ['--title', 'Helper work', '--requester', 'discord:u1', '--done', 'Reported']);
+      const record = readTasks(dir).find(task => task.id === id)!;
+      fs.writeFileSync(path.join(dir, 'tasks', id + '.md'), encodeTask({ ...record, report_id: report, receipt_report_id: receipt }));
+      return id as string;
+    });
+    return { wd, dir, ids };
+  }
+  const entry = (target: string, records: { record: string; prior_report: string | null }[], extra: Record<string, unknown> = {}) =>
+    ({ id: `session-${target}-1`, class: 'peer-idle', source: 'adhoc', target, records, started_at: '2026-12-14T09:00:00Z', ...extra });
+  const writeRegistry = (dir: string, monitors: unknown[]) =>
+    fs.writeFileSync(path.join(dir, 'state', 'monitors.runtime.json'), JSON.stringify({ monitors, last_cleared: null }));
+  const readRegistry = (dir: string) => JSON.parse(fs.readFileSync(path.join(dir, 'state', 'monitors.runtime.json'), 'utf8')).monitors;
+  const runStage = (dir: string, prompt: string) => idleNoticeStage({
+    dir, prompt, envelope: null, transcriptPath: null, config: () => null, runtime: () => null,
+  });
+  const NEW = 'aaaaaaaaaa';
+  const OLD = 'bbbbbbbbbb';
+
+  test('absorbs the notice and clears the watch when every listed report was claimed', () => {
+    const { dir, ids } = setup([{ report: NEW, receipt: NEW }]);
+    const other = entry('other-helper', [{ record: ids[0], prior_report: null }]);
+    writeRegistry(dir, [entry('helper-a', [{ record: ids[0], prior_report: OLD }]), other]);
+    expect(runStage(dir, notice('helper-a'))).toEqual({ block: 'Helper helper-a went idle after its report was relayed; watch cleared' });
+    expect(readRegistry(dir)).toEqual([other]);
+  });
+
+  test('leaves every notice the agent still has to act on', () => {
+    const cases: [string, { report: string | null; receipt: string | null }[], (ids: string[]) => unknown[], string?][] = [
+      ['no report yet', [{ report: null, receipt: null }], ids => [entry('h', [{ record: ids[0], prior_report: null }])]],
+      ['unchanged baseline', [{ report: OLD, receipt: OLD }], ids => [entry('h', [{ record: ids[0], prior_report: OLD }])]],
+      ['report not claimed', [{ report: NEW, receipt: OLD }], ids => [entry('h', [{ record: ids[0], prior_report: OLD }])]],
+      ['poll to stop', [{ report: NEW, receipt: NEW }], ids => [entry('h', [{ record: ids[0], prior_report: null }], { poll_task_id: 'b1' })]],
+      ['queued switch', [{ report: NEW, receipt: NEW }], ids => [entry('h', [{ record: ids[0], prior_report: null }], { switch: { record: ids[0], model: 'opus' } })]],
+      ['no records', [{ report: NEW, receipt: NEW }], () => [entry('h', [])]],
+      ['one of two records unclaimed', [{ report: NEW, receipt: NEW }, { report: NEW, receipt: null }],
+        ids => [entry('h', ids.map(record => ({ record, prior_report: null })))]],
+      ['a second session with the same name still working', [{ report: NEW, receipt: NEW }, { report: null, receipt: null }],
+        ids => [entry('h', [{ record: ids[0], prior_report: null }]), entry('h', [{ record: ids[1], prior_report: null }])]],
+      ['unknown record', [{ report: NEW, receipt: NEW }], () => [entry('h', [{ record: 'T-20000101-000000', prior_report: null }])]],
+      ['unwatched name', [{ report: NEW, receipt: NEW }], ids => [entry('other', [{ record: ids[0], prior_report: null }])]],
+      ['exit notice', [{ report: NEW, receipt: NEW }], ids => [entry('h', [{ record: ids[0], prior_report: null }])], 'has exited before going idle.'],
+    ];
+    for (const [label, records, monitors, tail] of cases) {
+      const { dir, ids } = setup(records);
+      const registry = monitors(ids);
+      writeRegistry(dir, registry);
+      expect([label, runStage(dir, notice('h', tail))]).toEqual([label, undefined]);
+      expect([label, readRegistry(dir)]).toEqual([label, registry]);
+    }
+  });
+
+  test('a missing registry or an ordinary prompt passes through', () => {
+    const { dir } = setup([]);
+    expect(runStage(dir, notice('h'))).toBeUndefined();
+    expect(runStage(dir, 'Plain operator prompt')).toBeUndefined();
+  });
+
+  test('the resident hook blocks the notice and a guest session does not', async () => {
+    const { wd, dir, ids } = setup([{ report: NEW, receipt: NEW }]);
+    markGuest(path.join(dir, 'state'), 'guest-session');
+    const registry = [entry('helper-a', [{ record: ids[0], prior_report: null }])];
+    const runHook = (session_id: string) => pipe({
+      stdin: JSON.stringify({ prompt: notice('helper-a'), prompt_id: 'p1', session_id }), cwd: wd.dir, env: { AGENT_DIR: dir },
+    });
+    writeRegistry(dir, registry);
+    const guest = await runHook('guest-session');
+    expect(guest.stdout).not.toContain('"decision":"block"');
+    expect(readRegistry(dir)).toEqual(registry);
+    const resident = await runHook('resident-session');
+    expect(JSON.parse(resident.stdout)).toEqual({ decision: 'block', reason: 'Helper helper-a went idle after its report was relayed; watch cleared' });
+    expect(readRegistry(dir)).toEqual([]);
   });
 });
 

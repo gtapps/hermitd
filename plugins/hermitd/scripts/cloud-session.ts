@@ -15,7 +15,7 @@ import { postToSession } from './lib/peer-post';
 import { renderHelperPrompt } from './lib/helper-prompt';
 import { residentPeerName } from './lib/session-registry';
 import { readRuntimeJson } from './lib/runtime';
-import { type Binding, bindingFile, bridgeSessionId, ENV_ID, parseReport, readCloudBindings } from './lib/cloud-bindings';
+import { type Binding, bindingFile, bridgeSessionId, ENV_ID, parseReport, readCloudBindings, reportKey } from './lib/cloud-bindings';
 
 const LOGIN_RE = /must be logged in|claude\.ai subscription|please run \/login/i;
 const LAUNCH_TIMEOUT_MS = 60_000;
@@ -141,14 +141,16 @@ const REPORT_FAILURES = new Set([
 ]);
 const knownFailure = (reason: unknown) => typeof reason === 'string' && REPORT_FAILURES.has(reason) ? reason : 'operation_failed';
 
-async function ingest(dir: string, sessionId: string, promptId: string, text: string) {
+async function ingest(dir: string, sessionId: string, text: string) {
+  const key = reportKey(text);
   let task: string | undefined;
   type Outcome = { status: 'stored' | 'duplicate' } | { status: 'failed'; reason: string };
   const failed = (reason: string): Outcome => ({ status: 'failed', reason });
   let outcome: Outcome;
   let helper = '';
+  let claimed = false;
   try {
-    // Claim the prompt under the lock and store outside it: storing waits on the
+    // Claim the report under the lock and store outside it: storing waits on the
     // channel send, and a second report or a lookup must not time out behind it.
     const claim = await withBindingLock(dir, () => {
       const entries = readCloudBindings(dir);
@@ -156,13 +158,14 @@ async function ingest(dir: string, sessionId: string, promptId: string, text: st
       if (!entry) return failed('no_match');
       task = entry.task;
       helper = entry.helper;
-      if (entry.ingested.includes(promptId)) return { status: 'duplicate' } as Outcome;
+      if (entry.ingested.includes(key)) return { status: 'duplicate' } as Outcome;
 
       const report = parseReport(text);
       if (!report) return failed('invalid_header');
       if (report.task !== task) return failed('wrong_task');
-      entry.ingested = [...entry.ingested, promptId].slice(-20);
+      entry.ingested = [...entry.ingested, key].slice(-20);
       saveCloudBindings(dir, entries);
+      claimed = true;
       return report;
     });
     if ('status' in claim) outcome = claim;
@@ -182,6 +185,16 @@ async function ingest(dir: string, sessionId: string, promptId: string, text: st
     if (!task) {
       try { task = readCloudBindings(dir).findLast(row => row.session_id === sessionId)?.task; } catch {}
     }
+  }
+  // A report that was not stored stays sendable: the same text resent after a fix is not a duplicate.
+  if (claimed && outcome.status === 'failed') {
+    try {
+      await withBindingLock(dir, () => {
+        const entries = readCloudBindings(dir);
+        const entry = entries.findLast(row => row.session_id === sessionId);
+        if (entry) { entry.ingested = entry.ingested.filter(seen => seen !== key); saveCloudBindings(dir, entries); }
+      });
+    } catch {}
   }
   if (task && TASK_ID.test(task) && outcome.status !== 'duplicate') {
     const socket = readRuntimeJson(path.join(dir, 'state'))?.inbox_socket;
@@ -225,11 +238,10 @@ if (import.meta.main) {
         emitJson(await lookup(dir, args[0], options[args[0]]));
       }
       case 'ingest': {
-        const options = flags(args, ['--from', '--prompt-id']);
+        const options = flags(args, ['--from']);
         const sessionId = bridgeSessionId(options['--from'] ?? '');
-        const promptId = options['--prompt-id'];
-        if (!sessionId || !promptId) exitError();
-        emitJson(await ingest(dir, sessionId, promptId, await readStdin()));
+        if (!sessionId) exitError();
+        emitJson(await ingest(dir, sessionId, await readStdin()));
       }
       default: exitError();
     }

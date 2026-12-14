@@ -2504,7 +2504,9 @@ describe('resident prompt launch requirement', () => {
   test('the local transport renders the same helper text byte for byte', () => {
     const template = fs.readFileSync(path.join(PLUGIN_ROOT, 'prompts/helper.md'), 'utf8');
     const local = renderHelperPrompt(template, 'local', { PROJECT_ROOT: '/example/project', RESIDENT_NAME: 'resident' });
-    expect(sha256(local)).toBe('38a8b52db9d197ec1f588c2b47cbc8f3fb510cb77ab5e4cf6ea2a28f85c61bae');
+    expect(sha256(local)).toBe('c639651ba061f72705c8fd2c617ce508d9d4ded891099e72896f9cbb52692262');
+    // The report command runs from the project root, where the state-dir pin accepts the absolute path.
+    expect(local).toContain('cd /example/project && /example/project/.hermit/bin/hermitd-run task report /example/project/.hermit ');
   });
   test('the cloud transport tells the helper to fetch its base', () => {
     const template = fs.readFileSync(path.join(PLUGIN_ROOT, 'prompts/helper.md'), 'utf8');
