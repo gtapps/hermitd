@@ -1,19 +1,34 @@
 # hermitd-relay
 
-Talk to your agent from **any chat platform OpenClaw connects**, or from an **ACP front end**, with no per-platform code and no OpenClaw model.
+Talk to your agent from any chat platform OpenClaw connects, or from an ACP front end. OpenClaw carries the messages; your agent answers in its usual session. No per-platform code and no OpenClaw model.
 
-OpenClaw carries the messages; the agent reads and answers them in its usual session, with its memory and tools. Replies, edits, reactions, files and Claude Code permission prompts go back to the chat.
+Use it where no native channel exists. For Discord or Telegram, a native channel is simpler.
 
-The plugin has two halves:
+## How it works
 
-- **The relay channel** (`server.ts`): a Claude Code channel that knows no platform. It pulls messages from one or more feeders over a small HTTP contract ([feeder contract](docs/feeder-contract.md)), gates senders, and relays permission prompts as `yes <code>` / `no <code>`.
-- **Feeders**: the OpenClaw plugin in `openclaw/` (claims allowlisted chats before OpenClaw would answer them, and sends through a loopback Gateway client), and the ACP adapter in `acp/` (for chats bound to an ACP agent). Any front end that serves the contract can be a feeder.
+- **Relay channel** (`server.ts`): a platform-neutral Claude Code channel. It pulls messages from feeders over the [feeder contract](docs/feeder-contract.md), gates senders and relays permission prompts.
+- **Feeders**: the OpenClaw plugin (`openclaw/`) and the ACP adapter (`acp/`). Any front end that serves the contract can be one.
+- **Sender gates**: OpenClaw's channel access, then the relay's `allowed_users`.
+- **Unclaimed chats** go to OpenClaw, which answers "No model is configured". Limit OpenClaw's channel access to the chats you relay.
 
 ## Requirements
 
 - Core `hermitd` 1.4.58 or newer.
-- OpenClaw 2026.12.1 or newer, running as its own Gateway container, with the chat platform configured there.
+- OpenClaw 2026.12.1 or newer, in a container or on the agent's host.
 
 ## Set up
 
-Follow the [setup guide](docs/setup.md). `bun status.ts` checks every feeder, including the OpenClaw version and the plugin's self-check.
+<details>
+<summary>Prefer a coding assistant? Send it a prompt</summary>
+
+On the machine that runs OpenClaw, open Claude Code, Codex or another coding assistant and send:
+
+```text
+Connect a hermitd agent to my chats by following https://github.com/gtapps/hermitd/blob/main/plugins/hermitd-relay/docs/setup.md. First ask me which folder the agent lives in, which chats it answers, which user ids may reach it, which chat gets permission prompts, and whether the relay is its primary channel. Use the OpenClaw Gateway already on this host or in a container; on the host, keep listenHost at 127.0.0.1. Stop and tell me when the Gateway needs a restart or something needs my approval. Hand me /hermitd:channel-setup with the values to type myself. For an ACP front end, follow the guide's ACP section. Finish by running status.ts.
+```
+
+</details>
+
+Or follow the [setup guide](docs/setup.md). `bun <plugin folder>/status.ts` checks every feeder.
+
+**After an OpenClaw upgrade**, run `status.ts` again. If the self-check fails, the relay alerts you once ([details](docs/setup.md#4-check-it)).
