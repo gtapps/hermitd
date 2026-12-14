@@ -1,6 +1,6 @@
 import { reconcileRoutines } from './lib/routines/recover';
 // JSON-only bridge between the Claude Code mod and core's resident-owned state.
-import { clearRecoveryPending, reconcileChannels } from './lib/channel-recovery';
+import { clearAllConversations, clearRecoveryPending, reconcileChannels } from './lib/channel-recovery';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readConfigOrNull, readSettledConfig } from './lib/config-read';
@@ -20,6 +20,10 @@ import { isOwnTurn } from './lib/context-signal';
 import { clip } from './lib/sanitize';
 import { clearSkillRelay, freeText, renderCommand, writeSkillRelay, writeSwitchVerify } from './lib/harness-command';
 import { sendToChannel } from './lib/channel-send';
+import { CANCEL_COMMAND } from './lib/prompt-stages/command-names';
+import { CANCELLED_FILE } from './lib/prompt-stages/cancel-note';
+import { loadMessages } from './lib/messages';
+import { writeFileAtomic } from './lib/md-write';
 import {
   approvalReason, APPROVAL_CHECK_FAILED, APPROVAL_PROMPT_REFUSED, claim, enqueue, finalize, modLoadedForResident, MOD_LOADED_FILE, QUEUE_PROTOCOL, readInflight, recordLegs, recover, upgradePending, writeModState,
   type Leg, type QueueEntry, type ReplyTarget, type Unanswered,
@@ -119,7 +123,16 @@ async function reply(dir: string, text: string, target: ReplyTarget) {
   return sent.ok ? { decision: 'ok' } : { decision: 'send_failed', text, reply_to: target };
 }
 
-function replyText(entry: QueueEntry, legs: Leg[]): string {
+function cancelText(dir: string, legs: Leg[]): string {
+  const m = loadMessages(dir, readSettledConfig(dir).language);
+  const leg = legs[0];
+  if (leg?.status === 'ok' && leg.text === 'turn aborted') return m.t('cancel_done');
+  if (leg?.status === 'ok' && leg.text === 'no turn') return m.t('cancel_idle');
+  return m.t('cancel_failed'); // also a cancel settled unrun: shutdown, stale session, expiry
+}
+
+function replyText(dir: string, entry: QueueEntry, legs: Leg[]): string {
+  if (entry.source === 'cancel') return cancelText(dir, legs);
   return legs.map((leg, i) => {
     const shown = entry.commands[i] ? renderCommand(entry.commands[i]) : leg.command;
     return `${shown}: ${leg.status === 'unknown' ? 'outcome unknown' : leg.status}${leg.text ? ` (${leg.text})` : ''}`;
@@ -130,7 +143,7 @@ function replyText(entry: QueueEntry, legs: Leg[]): string {
 async function answerUnanswered(dir: string, unanswered: Unanswered[]): Promise<{ relays?: { text: string; reply_to: ReplyTarget }[] }> {
   const relays: { text: string; reply_to: ReplyTarget }[] = [];
   for (const { entry, legs } of unanswered) {
-    const sent = await reply(dir, replyText(entry, legs), entry.reply_to!);
+    const sent = await reply(dir, replyText(dir, entry, legs), entry.reply_to!);
     if (sent.decision === 'send_failed') relays.push({ text: sent.text!, reply_to: entry.reply_to! });
   }
   return relays.length ? { relays } : {};
@@ -200,7 +213,11 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
         const to = binding?.helper ?? (handoff && handoff[1] === helper && handoff[2].length > 8 ? { sessionId: handoff[2] } : helper);
         return { decision: 'forward', to, helper, ...base };
       }
-      const queued = enqueue(dir, { source: 'chat', by: decision.by, commands: decision.commands, reply_to: decision.reply_to });
+      // A cancel ends the running turn without pausing; it carries no command to run.
+      const cancel = decision.commands[0]?.command === CANCEL_COMMAND;
+      const queued = enqueue(dir, cancel
+        ? { source: 'cancel', by: decision.by, commands: [], reply_to: decision.reply_to }
+        : { source: 'chat', by: decision.by, commands: decision.commands, reply_to: decision.reply_to });
       return queued.status === 'queued'
         ? { decision: 'queued', id: queued.id }
         : { decision: 'refuse', reason: REFUSALS[queued.reason] ?? queued.reason, reply_to: decision.reply_to };
@@ -269,8 +286,15 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
         }
       });
       // A started /doctor answers the chat from its own turn.
+      if (entry.source === 'cancel' && legs[0]?.status === 'ok' && legs[0].text === 'turn aborted') {
+        try {
+          writeFileAtomic(path.join(dir, 'state', CANCELLED_FILE), JSON.stringify({ at: new Date().toISOString(), by: entry.by ?? null }) + '\n');
+          // An aborted turn fires no Stop, so its conversation would otherwise be recovered.
+          clearAllConversations(dir);
+        } catch { /* the reply still says what happened */ }
+      }
       if (!entry.reply_to || (legs[0]?.command === '/doctor' && legs[0].status === 'ok')) return { decision: 'ok' };
-      return reply(dir, replyText(entry, legs), entry.reply_to);
+      return reply(dir, replyText(dir, entry, legs), entry.reply_to);
     }
     case 'turn-end': {
       // An interrupted turn fires no Stop or StopFailure; the mod reports its end instead.

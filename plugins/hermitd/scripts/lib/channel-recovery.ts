@@ -73,6 +73,11 @@ export function clearConversations(dir: string, keys: string[]): void {
   withStore(dir, store => { for (const key of keys) delete store[key]; });
 }
 
+/** After an operator cancel: nothing the aborted turn left unfinished comes back through recovery. */
+export function clearAllConversations(dir: string): void {
+  withStore(dir, store => { for (const key of Object.keys(store)) delete store[key]; });
+}
+
 // Open records of a recoverable conversation: a logged channel, not muted. Null when ineligible.
 function openRecords(dir: string, key: string, config: any): Task[] | null {
   if (!isKey(key)) return null;

@@ -27,7 +27,7 @@ import { runHook } from './lib/hook-input';
 import { isSecretPath } from './lib/config-audit';
 import { approvalConsole, isApprover } from './lib/approvers';
 import { senderRole, atLeast } from './lib/channel-auth';
-import { conversationKey, coversChat } from './lib/conversation-key';
+import { conversationKey, coversChat, parseKey } from './lib/conversation-key';
 import { parseChannelEnvelope } from './lib/channel-envelope';
 import { hermitDir as resolveHermitDir, readTurn, transcriptPath } from './lib/cc-compat';
 import { channelStateDirs } from './lib/channel-config';
@@ -333,14 +333,15 @@ function turnChannelSenders(payload: Json): SenderClaim[] | null {
 /** `routines`, or one routine and any of its fields: `routines.<n>[.<field>]`. */
 const ROUTINE_PATH = /^routines(?:\.(\d+)(?:\..+)?)?$/;
 
-/** Is `key` the home or maintainer chat of its channel, where the operator talks? */
+/** Is `key` the home or maintainer chat of its channel, where the operator talks, or a thread of it? */
 function operatorChat(key: string): boolean {
-  const at = key.indexOf(':');
-  const ch = readConfigOrNull(hermitDir())?.channels?.[key.slice(0, at)];
+  const { source } = parseKey(key);
+  const ch = readConfigOrNull(hermitDir())?.channels?.[source];
   if (ch?.members_only === true) return false;
-  const chatId = key.slice(at + 1);
+  // Matched against the id as configured, since a chat id may itself hold a `~`.
+  const rest = key.slice(source.length + 1);
   return [ch?.default_chat_id, ch?.maintainer_channel_id]
-    .some(id => id != null && String(id) === chatId);
+    .some(id => id != null && (rest === String(id) || rest.startsWith(`${id}~`)));
 }
 
 /**

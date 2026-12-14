@@ -8,6 +8,9 @@
 - `approver` decision authority, for questions only a DM-paired approver may answer
 - `approval_chats: "console"` keeps approval prompts to the admin chat itself
 - `docker.browser` chooses the browser a Docker image carries: `chrome` (default) or `chrome-for-testing`, the pinned build, set through `/hermitd:hermit-settings docker-browser`
+- When a permission prompt waits unanswered, the agent sends one notice saying what step waits and where it can be answered; turn it off with `notices.prompt_waiting: false`
+- `!cancel` ends what the agent is doing without pausing it, and the agent does not resume that work unless asked
+- `unattended_prompts: "deny"` refuses anything that would open a permission prompt instead of waiting, for an agent nobody answers at a terminal; it also ends approving from chat
 
 ### Changed
 
@@ -17,6 +20,7 @@
 ### Fixed
 
 - Asking from a thread for a routine that posts to that thread's chat no longer needs an admin's approval, and editing such a routine from the thread is silent as well
+- A thread of the home or maintainer chat changes the operator's routines and watches without a prompt, as the chat itself does
 - On team approvals, an approval request closes when an approver answers yes or no, instead of staying open and swallowing the next request for the same step
 - On team approvals, an approval request takes yes or no only from a DM-paired approver; anyone else's reply leaves it open instead of closing it without the step running
 - Adding several routines from chat writes each one as a separate readable call, so a routine bound to the asking chat no longer raises an approval prompt

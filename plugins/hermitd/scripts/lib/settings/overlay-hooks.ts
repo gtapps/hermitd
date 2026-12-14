@@ -33,6 +33,17 @@ export function overlayHooks(pluginRoot: string) {
         }],
       },
     ],
+    Notification: [
+      {
+        matcher: 'permission_prompt',
+        hooks: [{
+          type: 'command',
+          command: 'bun',
+          args: ['--no-install', path.resolve(pluginRoot, 'scripts', 'prompt-waiting-notify.ts')],
+          timeout: 15,
+        }],
+      },
+    ],
     PostToolUse: [
       {
         matcher: 'Edit|Write',

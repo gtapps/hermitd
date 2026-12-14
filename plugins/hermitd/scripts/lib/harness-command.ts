@@ -11,7 +11,7 @@ import path from 'node:path';
 import { PERMISSION_MODE } from './settings/enums';
 import { resolveSlashCommand } from './channel-slash-address';
 import type { ChannelBotIdentity } from './channel-auth';
-import { PAUSE_COMMANDS, STATUS_COMMANDS, CONVERSATION_COMMANDS, THREAD_HARNESS_COMMANDS } from './prompt-stages/command-names';
+import { CANCEL_COMMAND, PAUSE_COMMANDS, STATUS_COMMANDS, CONVERSATION_COMMANDS, THREAD_HARNESS_COMMANDS } from './prompt-stages/command-names';
 
 type PermissionMode = (typeof PERMISSION_MODE)[number];
 
@@ -38,7 +38,7 @@ export const BARE_COMMANDS = new Set(['/compact', '/clear', '/doctor', '/checkup
 export const ARG_COMMANDS = new Set(['/model', '/effort', '/permission-mode', '/advisor']);
 
 export const RESERVED_BANG_NAMES = new Set([
-  ...PAUSE_COMMANDS, ...STATUS_COMMANDS, ...BARE_COMMANDS, ...ARG_COMMANDS,
+  CANCEL_COMMAND, ...PAUSE_COMMANDS, ...STATUS_COMMANDS, ...BARE_COMMANDS, ...ARG_COMMANDS,
   ...CONVERSATION_COMMANDS, ...THREAD_HARNESS_COMMANDS, 'checkup', 'reload-plugins',
 ].map(name => name.replace(/^\//, '')));
 
@@ -78,6 +78,9 @@ export function parseHarnessCommand(body: string): ParsedCommand | null {
   // not a refusal, it is a fallthrough to the model.
   const parts = trimmed.split(/\s+/);
   const command = parts[0].toLowerCase();
+
+  // Queued as its own request source, never run as a slash command.
+  if (command === CANCEL_COMMAND) return parts.length === 1 ? { command, arg: null } : null;
 
   if (BARE_COMMANDS.has(command)) {
     if (parts.length === 1) return { command: command === '/checkup' ? '/doctor' : command, arg: null };

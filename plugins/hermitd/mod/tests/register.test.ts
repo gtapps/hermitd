@@ -35,7 +35,7 @@ function rig(on: any, options: { id?: () => string; handlers?: Record<string, (p
     else if (verb === 'recover') out = { decision: 'pass' };
     else if (verb === 'claim') {
       const pauseOnly = e.argv[5] === 'pause';
-      const index = queue.findIndex(q => q.source === 'pause');
+      const index = queue.findIndex(q => q.source === 'pause' || q.source === 'cancel');
       const pick = index >= 0 ? index : pauseOnly ? -1 : queue.length ? 0 : -1;
       out = pick >= 0 ? { decision: 'run', ...queue.splice(pick, 1)[0] } : { decision: 'pass' };
     } else out = { decision: 'ok' };
@@ -262,6 +262,23 @@ test('a pause aborts the running main turn at once, ahead of queued work', async
   expect(aborted).toEqual(['main']);
   expect(r.payloads.claim).toContain('pause');
   expect(finalized(r)).toEqual([{ id: 'p', legs: [{ command: 'turn.abort', status: 'ok', text: 'turn aborted' }] }]);
+  expect(r.commands).toEqual([]);
+});
+
+test('a cancel aborts the running main turn mid-turn, ahead of queued work', async ($, on) => {
+  const clock = mock.clock(on);
+  const r = rig(on);
+  const aborted: string[] = [];
+  on('turn.abort', ($, e) => { aborted.push(e.turnId); return { value: undefined }; });
+  on('command.run', ($, e) => { r.commands.push(e.command); return {}; });
+  r.queue.push(entry('a', [{ command: '/advisor', arg: 'opus' }]));
+  await boot($);
+  await $.turn.start({ text: '', turnId: 'main' });
+  await clock.advance(2000);
+  r.queue.push({ id: 'c', source: 'cancel', commands: [], reply_to: { source: 'telegram', chat_id: '12345' } });
+  await clock.advance(2000);
+  expect(aborted).toEqual(['main']);
+  expect(finalized(r)).toEqual([{ id: 'c', legs: [{ command: 'turn.abort', status: 'ok', text: 'turn aborted' }] }]);
   expect(r.commands).toEqual([]);
 });
 
