@@ -14,7 +14,7 @@ chat platform ──> OpenClaw Gateway (its own container)
 ```
 
 - Allowlisted conversations never start an OpenClaw agent turn, so OpenClaw needs no model or provider credentials. A failure inside the plugin still claims the message, so OpenClaw never answers in its place.
-- Messages from other conversations go to OpenClaw as usual. If you run OpenClaw only for the relay, configure no model.
+- Messages from other conversations go to OpenClaw as usual. If you run OpenClaw only for the relay, configure no model, and limit OpenClaw's own channel access lists to the conversations you relay: OpenClaw answers any other conversation it accepts with its own "No model is configured" notice.
 - Two layers gate senders: OpenClaw's own channel access settings, then the relay's `allowed_users`.
 
 ## 1. Run OpenClaw
@@ -119,4 +119,5 @@ Then add a feeder to the relay config: `{ "prefixes": ["acp:"], "url": "http://o
 - The turn ends when the agent finishes a turn in which it replied there, through the relay's Stop hook (`turn_end`). A prompt the agent leaves unanswered stays open until `--turn-timeout-s` (default 1800).
 - Images sent in the chat reach the agent. Files the agent sends, and messages it starts on its own, go through `--out-route` (the OpenClaw plugin's Gateway send), because ACP v1 has no channel outside a turn and OpenClaw does not post ACP image blocks. Without `--out-route` those calls fail with a clear error.
 - No edit or react over ACP.
+- OpenClaw starts the adapter when a bound chat has a session, so after a Gateway restart the ACP feeder is unreachable until that chat's next message. `status.ts` reports `degraded` until then.
 - OpenClaw 2026.12.1 runs ACP agents in Control UI WebChat only from a fixed list of known harnesses, so this adapter serves bound chats, not WebChat. Control UI does show a bound chat's transcript.
