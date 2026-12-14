@@ -87,11 +87,100 @@ Check the marketplace with `claude plugin validate <marketplace dir>` before you
 
 Translating a package is not a review: the trust model above applies, so read the package source, including any server code, before you add it. Agent Plugins 1.1.0 hooks are not covered.
 
+#### Hermes tool plugins
+
+[Hermes Agent](https://github.com/NousResearch/hermes-agent) plugins register their tools inside Hermes, so they cannot load into Claude Code directly. Hermes's official `mcp-serve` plugin already serves Hermes tools over MCP, but only a fixed list of seven built-in tools. [`hermes-mcp-serve-tools.patch`](hermes-mcp-serve-tools.patch) lets its `--tools` option take a comma-separated list of tool names instead, plugin tools included. Bare `--tools` behaves as before, an empty list exposes nothing, and names from toolsets that `mcp-serve` never exposes (terminal, files, code execution, browsers, delegation, memory and similar) are dropped. Run Hermes in its own container with no model credentials, put `mcp-proxy` in front of it for HTTP and a bearer token, and give the agent one MCP server. hermitd adds no code: the container goes in your `docker-compose.override.yml`, and the server goes in `.mcp.json`.
+
+This recipe was tested with the `nousresearch/hermes-agent` image v1.0.3, `hermes-official-plugins` at `a42a3b2208`, `mcp-proxy` 0.15.2 and Claude Code 2.1.346, from a scratch Claude Code project, with the official `google-meet` plugin's tools. It has not been run behind the network guard. Pin the image by digest and the plugins by commit, and test an upgrade before you move either pin; re-apply the patch after any plugin reinstall.
+
+Create `.hermit/docker/hermes-tools/` with three files. Files there count toward [Docker approval](docker-security.md), so a change to them waits for you at the next start. First, a copy of the patch. Second, `tools.list`, one tool name per line; only these reach the agent:
+
+```text
+# tools the agent may call
+meet_join
+meet_status
+meet_transcript
+meet_leave
+```
+
+Third, a `Dockerfile` that adds the proxy to the pinned Hermes image:
+
+```dockerfile
+FROM nousresearch/hermes-agent@sha256:<pinned digest>
+USER root
+RUN /opt/hermes/.venv/bin/python -m venv /opt/mcp-proxy \
+ && /opt/mcp-proxy/bin/pip install --no-cache-dir mcp-proxy==0.15.2 \
+ && ln -s /opt/mcp-proxy/bin/mcp-proxy /usr/local/bin/mcp-proxy
+```
+
+Add a random token to `.env` (for example `HERMES_TOOLS_TOKEN=` followed by the output of `openssl rand -hex 32`). The agent receives it through `env_file`, and the proxy checks it on every request. Then add the service to `docker-compose.override.yml`:
+
+```yaml
+services:
+  hermes-tools:
+    build: .hermit/docker/hermes-tools
+    command: ["sh", "-c", "exec mcp-proxy --host 0.0.0.0 --port 8765 --allowed-host hermes-tools:8765 --pass-environment -- hermes mcp-serve --tools-only --tools \"$$(grep -v -e '^#' -e '^$$' /etc/hermes-tools/tools.list | paste -sd, -)\""]
+    environment:
+      MCP_PROXY_AUTH_TOKEN: ${HERMES_TOOLS_TOKEN:?set HERMES_TOOLS_TOKEN in .env}
+    volumes:
+      - hermes-tools-data:/opt/data
+      - ./.hermit/docker/hermes-tools/tools.list:/etc/hermes-tools/tools.list:ro
+    mem_limit: 3g
+    shm_size: 1g
+    restart: unless-stopped
+volumes:
+  hermes-tools-data: {}
+```
+
+The image's own entrypoint starts the command as its unprivileged `hermes` user and keeps Hermes's state in the volume. The proxy strips its token from the Hermes process's environment. Install the plugins once into the volume, at a commit you reviewed, and apply the patch:
+
+```bash
+COMPOSE_FILES=(-f docker-compose.hermit.yml)
+[ ! -f docker-compose.security.yml ] || COMPOSE_FILES+=(-f docker-compose.security.yml)
+COMPOSE_FILES+=(-f docker-compose.override.yml)
+hx() { docker compose "${COMPOSE_FILES[@]}" run --rm --no-deps -T "$@"; }
+SHA=<reviewed 40-character commit of NousResearch/hermes-official-plugins>
+hx hermes-tools hermes plugins install NousResearch/hermes-official-plugins/mcp-serve --ref "$SHA" --enable --yes-deps
+hx hermes-tools hermes plugins install NousResearch/hermes-official-plugins/google-meet --ref "$SHA" --enable --yes-deps
+hx -v "$PWD/.hermit/docker/hermes-tools/hermes-mcp-serve-tools.patch:/tmp/tools.patch:ro" hermes-tools \
+  sh -c 'cd /opt/data/plugins && git apply /tmp/tools.patch'
+```
+
+The image has no `patch` command, so the patch goes through `git apply`. Run `hermitd restart` and approve the changed override, `.env` variable and files. Add the server to `.mcp.json` and approve it as in [MCP servers](always-on.md#mcp-servers):
+
+```json
+{
+  "mcpServers": {
+    "hermes-tools": {
+      "type": "http",
+      "url": "http://hermes-tools:8765/mcp",
+      "headers": { "Authorization": "Bearer ${HERMES_TOOLS_TOKEN}" }
+    }
+  }
+}
+```
+
+Claude Code sees each listed tool on its own, as `mcp__hermes-tools__<tool>`. `tools.list` is the enforcement: a name that is not on it is unknown to the server. In permissions, `allow` the tools the agent may call without asking, for example `mcp__hermes-tools__meet_status`; any other tool from the server follows the agent's permission mode like any tool without a rule. A `deny` entry for one tool removes it from the session without a bridge restart.
+
+With `docker.network_mode: host`, publish the port on loopback instead (`ports: ["127.0.0.1:8765:8765"]`), add `--allowed-host 127.0.0.1:8765` to the command, and use `http://127.0.0.1:8765/mcp`. With the [network guard](docker-security.md) on, the agent's traffic drops private addresses, and in enforce mode `hermes-tools` does not resolve. Give the service a fixed address (`ipv4_address` on a network with a set subnet), add that address as an extra LAN carve-out through `/hermitd:docker-security`, add `--allowed-host <address>:8765`, and use the address in the URL.
+
+Known behavior:
+
+- The bridge takes about 20 seconds to start. A Claude Code session that connects in that window fails to reach the server; reconnect with `/mcp` or start a new session.
+- Messages from the Hermes process, including the warning for a dropped tool name, do not reach `docker logs`. Check what the server offers with `/mcp` or a `tools/list` call.
+- `web_search` and `web_extract` work without any key through a keyless search backend, and make outbound requests if you list them. `ctx.llm`, the model access Hermes gives plugins, fails because the container has no model provider.
+- `google-meet` joined and tracked its bot across calls, but Google Meet showed its guest "You can't join this video call" before any knock in six attempts, headless and headed on a virtual display. Joining as a signed-in account (`hermes meet auth`, which needs a headed login) was not tested.
+- Sizes measured with v1.0.3: the image with the proxy is 4.8 GB on disk. The bridge uses about 240 MB of memory idle and about 360 MB after a meeting bot ran; memory during a call was not measured.
+
+Security: the agent's container reaches only the proxy, with its own token, and holds no Hermes state. Everything inside the Hermes container runs with Hermes's full plugin trust and can read its volume, including any saved sign-in. Keep model provider credentials out of it, so plugin features that call a model fail instead of spending. If a plugin needs a third-party key for its own function, adding one is your decision; use the plugin's own variable name (such as `HERMES_MEET_REALTIME_KEY`), never a provider name such as `OPENAI_API_KEY`, which Hermes could also use for model calls. The container has open egress unless you restrict it. Review a plugin before you install it, as with any plugin on this page.
+
 #### OpenClaw tool plugins
 
 [OpenClaw](https://docs.openclaw.ai) plugins run inside OpenClaw's own runtime, so they cannot load into Claude Code directly. Run OpenClaw in a separate container as a headless Gateway (no channels, no agent, no model credentials) and give the agent one MCP server in front of it. The Gateway already exposes each allowed tool at `POST /tools/invoke`. An off-the-shelf OpenAPI-to-MCP proxy turns that endpoint into one MCP tool. hermitd adds no code: the container goes in your `docker-compose.override.yml`, and the server goes in `.mcp.json`.
 
 This recipe was tested with OpenClaw 2026.12.1, `@ivotoby/openapi-mcp-server` 1.18.0 and Claude Code 2.1.346. It ran the bundled `memory-wiki` plugin and the `google-meet` plugin in observe-only mode, from a scratch Claude Code project, with Chrome both in the `-browser` image and in a separate container. It has not been run behind the network guard. OpenClaw ships releases often, so pin the image by digest and test an upgrade before you move the pin.
+
+OpenClaw also ships a stdio MCP server for plugin tools (`dist/mcp/plugin-tools-serve.js`), but in 2026.12.1 it lists plugin tools and every call fails outside a Gateway-admitted run ([openclaw#216261](https://github.com/openclaw/openclaw/issues/216261)), so this recipe uses the Gateway.
 
 Create `openclaw/` next to the override with three files. First, `openclaw.json`. Name every plugin you want, because the Gateway otherwise loads its full bundled set, including model providers, and `tools.allow` alone does not stop that:
 

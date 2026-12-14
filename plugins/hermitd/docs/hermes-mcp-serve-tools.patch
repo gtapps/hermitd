@@ -1,0 +1,132 @@
+--- a/mcp-serve/bridge.py
++++ b/mcp-serve/bridge.py
+@@ -905,7 +905,7 @@
+ 
+ 
+ def create_mcp_server(event_bridge: Optional[EventBridge] = None, include_tools: bool = False,
+-                      tools_only: bool = False) -> MCPServer:
++                      tools_only: bool = False, tool_names: Optional[tuple[str, ...]] = None) -> MCPServer:
+     """Create and return the Hermes MCP server.
+ 
+     *include_tools* (``--tools``) adds the curated Hermes tool surface
+@@ -924,12 +924,13 @@
+     if tools_only or include_tools:
+         from .hermes_tools import register_hermes_tools
+         reserved = () if tools_only else _TOOL_NAMES
+-        logger.info("exposed %d Hermes tools over MCP", register_hermes_tools(mcp, reserved=reserved))
++        logger.info("exposed %d Hermes tools over MCP",
++                    register_hermes_tools(mcp, reserved=reserved, names=tool_names))
+     return mcp
+ 
+ 
+ def run_mcp_server(verbose: bool = False, include_tools: bool = False, accept_hooks: bool = False,
+-                   tools_only: bool = False) -> None:
++                   tools_only: bool = False, tool_names: Optional[tuple[str, ...]] = None) -> None:
+     """Start the Hermes MCP server on stdio."""
+     if not _MCP_SERVER_AVAILABLE:
+         print(f"Error: MCP server requires the 'mcp' package.\n{_MCP_INSTALL_HINT}", file=sys.stderr)
+@@ -943,7 +944,8 @@
+     if bridge is not None:
+         bridge.prime()  # baseline now; the first events_poll / events_wait starts the poll thread
+         bridge._auto_start = True
+-    server = create_mcp_server(event_bridge=bridge, include_tools=include_tools, tools_only=tools_only)
++    server = create_mcp_server(event_bridge=bridge, include_tools=include_tools, tools_only=tools_only,
++                               tool_names=tool_names)
+     import asyncio
+ 
+     async def _run():
+--- a/mcp-serve/cli.py
++++ b/mcp-serve/cli.py
+@@ -6,10 +6,11 @@
+ def setup_cli(parser) -> None:
+     parser.add_argument("-v", "--verbose", action="store_true", help="Enable verbose logging on stderr")
+     parser.add_argument(
+-        "--tools", action="store_true",
++        "--tools", nargs="?", const=True, default=False, metavar="NAMES",
+         help="Also expose Hermes' web, vision, image generation, skills and TTS tools to the "
+              "MCP client, under this profile's credentials (off by default; never terminal, file or "
+-             "kanban tools)")
++             "kanban tools). With NAMES (comma-separated tool names) expose exactly those registered "
++             "tools instead, plugin tools included; an empty NAMES exposes none")
+     parser.add_argument(
+         "--tools-only", action="store_true",
+         help="Expose ONLY Hermes' own tool face (web, vision, image generation, skills and TTS) "
+@@ -23,6 +24,9 @@
+ def handle_cli(args) -> None:
+     from .bridge import run_mcp_server
+ 
+-    run_mcp_server(verbose=bool(getattr(args, "verbose", False)), include_tools=bool(getattr(args, "tools", False)),
++    tools = getattr(args, "tools", False)
++    # Bare --tools keeps the curated list; --tools a,b names the tools; --tools "" names none.
++    names = tuple(n.strip() for n in tools.split(",") if n.strip()) if isinstance(tools, str) else None
++    run_mcp_server(verbose=bool(getattr(args, "verbose", False)), include_tools=tools is not False,
+                    accept_hooks=bool(getattr(args, "accept_hooks", False)),
+-                   tools_only=bool(getattr(args, "tools_only", False)))
++                   tools_only=bool(getattr(args, "tools_only", False)), tool_names=names)
+--- a/mcp-serve/hermes_tools.py
++++ b/mcp-serve/hermes_tools.py
+@@ -118,9 +118,33 @@
+     return _dispatch
+ 
+ 
+-def available_tool_specs() -> dict[str, dict]:
++# Toolsets no MCP client may be handed, whatever names the host passes to ``--tools``: a shell,
++# this machine's files, code execution, a browser or desktop driver, and tools that need a running agent.
++_NEVER_EXPOSED_TOOLSETS = frozenset({
++    "terminal", "file", "code_execution", "process", "browser", "browser-use", "browser-cdp",
++    "computer_use", "desktop_ui", "kanban", "delegation", "memory", "session_search", "todo", "clarify",
++    "cronjob",
++})
++
++
++def _never_exposed(name: str) -> bool:
++    """True (and logged) when *name* belongs to a toolset in :data:`_NEVER_EXPOSED_TOOLSETS`."""
++    from tools.registry import registry
++
++    entry = registry.get_entry(name)
++    toolset = getattr(entry, "toolset", None)
++    if toolset in _NEVER_EXPOSED_TOOLSETS:
++        logger.warning("not exposing %s: toolset %s is never exposed over MCP", name, toolset)
++        return True
++    return False
++
++
++def available_tool_specs(names: Optional[tuple[str, ...]] = None) -> dict[str, dict]:
+     """``{name: function spec}`` for every :data:`EXPOSED_TOOLS` entry this process can dispatch, within
+-    the toolsets the profile enables for the CLI. Dropped arguments are removed from the parameters."""
++    the toolsets the profile enables for the CLI. Dropped arguments are removed from the parameters.
++
++    *names* (``--tools a,b``) replaces the curated list with exactly those registered tools, minus any in
++    a never-exposed toolset; an empty tuple offers nothing."""
+     from hermes_cli.config import load_config
+     from hermes_cli.tools_config import _get_platform_tools
+     from model_tools import get_tool_definitions
+@@ -135,8 +159,8 @@
+         if isinstance(td, dict) and td.get("type") == "function"
+     }
+     specs = {}
+-    for name in EXPOSED_TOOLS:
+-        if name not in defs:
++    for name in (EXPOSED_TOOLS if names is None else names):
++        if name not in defs or (names is not None and _never_exposed(name)):
+             continue
+         spec = json.loads(json.dumps(defs[name]))  # never mutate the registry's schema
+         params = spec.setdefault("parameters", {"type": "object", "properties": {}})
+@@ -148,14 +172,15 @@
+     return specs
+ 
+ 
+-def register_hermes_tools(mcp: Any, *, reserved: tuple[str, ...] = ()) -> int:
++def register_hermes_tools(mcp: Any, *, reserved: tuple[str, ...] = (),
++                          names: Optional[tuple[str, ...]] = None) -> int:
+     """Register the available :data:`EXPOSED_TOOLS` on *mcp*; returns how many were registered.
+ 
+     A name in *reserved* (the bridge's own tools) is never replaced."""
+     from .bridge import _wrap_mcp_error_result
+ 
+     count = 0
+-    for name, spec in available_tool_specs().items():
++    for name, spec in available_tool_specs(names).items():
+         if name in reserved:
+             continue
+         description = spec.get("description") or f"Hermes {name} tool"
