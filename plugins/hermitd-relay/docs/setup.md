@@ -21,6 +21,8 @@ chat platform ──> OpenClaw Gateway (its own container)
 
 Run the Gateway as a separate container next to the agent, as in [OpenClaw tool plugins](../../hermitd/docs/recommended-plugins.md#openclaw-tool-plugins), and configure the channel you want (Matrix, Mattermost, Slack, and so on) by OpenClaw's own docs. Give the container about 1 GiB of memory per Gateway.
 
+If a Gateway already runs on the agent's host (a native install, not a container), use it: keep `listenHost` at its default `127.0.0.1` in step 2 and point the feeder `url` at `http://127.0.0.1:8081` in step 3.
+
 Create a random secret and keep it in a file only the two halves can read, for example `openssl rand -hex 32 > relay.secret`. Mount it into the Gateway container.
 
 ## 2. Install the OpenClaw plugin
