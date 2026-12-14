@@ -5,6 +5,7 @@
 ### Fixed
 
 - `task close` and `task cancel` take the reason inline with `--reason '<text>'`, so closing a record on a chat confirmation is one plain command the seeded allow rule matches; the piped form could be denied by the auto-mode classifier. `--reason-stdin` still works
+- A sign-in renewal to another Claude account or org restarts the agent as a fresh conversation instead of resuming into Claude Code's account prompt, which waited for someone at the terminal; `/hermitd:relogin` also names any helpers on the agent's folder that will stall at that prompt
 
 ## [1.4.58] - 2026-12-14
 
