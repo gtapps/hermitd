@@ -32,7 +32,7 @@ function sentinelLine(text: string): string {
     const event = t.match(/<event>([\s\S]*?)<\/event>/);
     return event ? event[1].trim() : '';
   }
-  if (t.startsWith('Another Claude session sent a message') || t.startsWith('Message from @')) {
+  if (isPeerFrame(t)) {
     const nl = t.indexOf('\n');
     const body = nl === -1 ? '' : t.slice(nl + 1).trim();
     // The harness wraps a socket post in <cross-session-message from=… from-name=…
@@ -43,6 +43,40 @@ function sentinelLine(text: string): string {
     return inner ? inner[1].trim() : body;
   }
   return t;
+}
+
+// Wake grammar shared by classifySource and wakeOwners. Routine ids share the config
+// charset, plugin namespace separators included; watch ids have no colon.
+const ROUTINE_DUE = /^ROUTINE_DUE((?:\s+\[hermit-routine:[A-Za-z0-9._:-]+\])+)/;
+const ROUTINE_ID = /\[hermit-routine:([A-Za-z0-9._:-]+)\]/g;
+const CRON_ROUTINE = /^\[hermit-routine:([A-Za-z0-9._:-]+)\]/;
+const WATCH_EVENT = /^WATCH_EVENT \[hermit-watch:([A-Za-z0-9._-]+)\]/;
+const WATCH_ERROR = /^WATCH_MONITOR_ERROR: ([A-Za-z0-9._-]+)(?:\s|$)/;
+
+/**
+ * A task notification is a Monitor event (`<event>`) or a background task's completion
+ * (`<status>`, then `<result>`). Decided by whichever tag comes first: a completion's result
+ * or an event's line can quote the other tag, but only after its own.
+ */
+function notificationKind(text: string): 'event' | 'completion' | null {
+  const t = text.trim();
+  if (!t.startsWith('<task-notification')) return null;
+  const event = t.indexOf('<event>');
+  const status = t.indexOf('<status>');
+  if (event >= 0 && (status < 0 || event < status)) return 'event';
+  return status >= 0 ? 'completion' : null;
+}
+
+const isPeerFrame = (t: string): boolean =>
+  t.startsWith('Another Claude session sent a message') || t.startsWith('Message from @');
+
+// A recovery run the core mod queues as `/hermitd:hermit-routines run <id> --retry` or
+// `lost <id>@<mark>`. Only the plugin-stamped opener counts, so a typed copy does not.
+function recoveryRoutineId(t: string, opener?: Json): string | null {
+  if (opener?.type !== 'user' || opener.origin?.kind !== 'plugin' || opener.origin?.name !== 'hermitd'
+      || !/<command-name>\/?hermitd:hermit-routines<\/command-name>/.test(t)) return null;
+  const args = t.match(/<command-args>([^<]*)<\/command-args>/)?.[1] ?? '';
+  return args.match(/^run ([A-Za-z0-9._:-]+) --retry(?:\s|$)/)?.[1] ?? args.match(/^lost ([A-Za-z0-9._:-]+)@/)?.[1] ?? null;
 }
 
 // Classify a turn's trigger source from the text of its triggering entry. Only the
@@ -66,32 +100,25 @@ function classifySource(triggerText: string, opener?: Json): string {
   // Anchored at the turn opener: a channel message or summary that quotes the tag is not an evolve.
   if (/^\/(?:hermitd:)?hermit-evolve(?:\s|$)/.test(t)
       || /^(?:<command-message>[^<]*<\/command-message>\s*)?<command-name>\/?(?:hermitd:)?hermit-evolve<\/command-name>/.test(t)) return 'upgrade';
-  if (opener?.type === 'user' && opener.origin?.kind === 'plugin' && opener.origin?.name === 'hermitd'
-      && /<command-name>\/?hermitd:hermit-routines<\/command-name>/.test(t)) {
-    const args = t.match(/<command-args>([^<]*)<\/command-args>/)?.[1] ?? '';
-    const retry = args.match(/^run ([A-Za-z0-9._:-]+) --retry(?:\s|$)/);
-    const lost = args.match(/^lost ([A-Za-z0-9._:-]+)@/);
-    const id = retry?.[1] ?? lost?.[1];
-    if (id) return `routine:${id.slice(0, 64)}`;
-  }
+  const recovery = recoveryRoutineId(t, opener);
+  if (recovery) return `routine:${recovery.slice(0, 64)}`;
   const line = sentinelLine(t);
   if (line === 'HEARTBEAT_EVALUATE') return 'heartbeat';
-  const watchMatch = line.match(/^WATCH_EVENT \[hermit-watch:([A-Za-z0-9._-]+)\]/)
-    ?? line.match(/^WATCH_MONITOR_ERROR: ([A-Za-z0-9._-]+)(?:\s|$)/);
+  const watchMatch = line.match(WATCH_EVENT) ?? line.match(WATCH_ERROR);
   if (watchMatch) return `watch:${watchMatch[1].slice(0, 64)}`;
   // Monitor co-fire: a ROUTINE_DUE line naming ≥2 distinct routine ids means one wake turn
   // ran multiple routines. Attribute the shared turn to a synthetic `routine:multi` bucket
   // rather than mis-charging the whole turn to the first id (which would inflate that
   // routine's per-run cost and mask the others in the doctor's routine-cost check).
-  const routineDue = line.match(/^ROUTINE_DUE((?:\s+\[hermit-routine:[A-Za-z0-9._:-]+\])+)/);
+  const routineDue = line.match(ROUTINE_DUE);
   if (routineDue) {
-    const ids = new Set([...routineDue[1].matchAll(/\[hermit-routine:([A-Za-z0-9._:-]+)\]/g)].map((m) => m[1]));
+    const ids = new Set([...routineDue[1].matchAll(ROUTINE_ID)].map((m) => m[1]));
     if (ids.size >= 2) return 'routine:multi';
     if (ids.size === 1) return `routine:${[...ids][0].slice(0, 64)}`;
   }
   // CronCreate-delivered routine: the id opens the prompt. Strict charset — must match a
   // real routine id, never a placeholder or glob.
-  const routineMatch = line.match(/^\[hermit-routine:([A-Za-z0-9._:-]+)\]/);
+  const routineMatch = line.match(CRON_ROUTINE);
   // Length-cap to 64 chars so ids can't overflow markdown table cells
   if (routineMatch) return `routine:${routineMatch[1].slice(0, 64)}`;
   // Inbound-channel envelope (see lib/channel-envelope.ts): source is plugin-qualified
@@ -127,10 +154,31 @@ function classifySource(triggerText: string, opener?: Json): string {
   // quotes this frame is not a peer post, and billing it 'peer' would also suppress
   // cost-tracker's dispatch hop (which only runs on 'other') and lose the turn's cost
   // for the routine that dispatched it.
-  if (t.startsWith('Another Claude session sent a message') || t.startsWith('Message from @')) {
+  if (isPeerFrame(t)) {
     return 'peer';
   }
   return 'other';
 }
 
-export { classifySource };
+/**
+ * The routine and watch ids a wake turn runs, or null when the turn is no wake. The
+ * settings gate reads these to judge a fire as a turn from the chat its routine or watch
+ * is bound to. Same grammar as classifySource, ids unclipped. A peer post is never a wake
+ * here: any session on the host can send one, so its sentinel proves no fire. Nor is an
+ * agent's completion, whose <result> can quote any text the agent read.
+ */
+function wakeOwners(triggerText: string, opener?: Json): { routines: string[]; watches: string[] } | null {
+  const t = triggerText.trim();
+  if (!t || isPeerFrame(t) || notificationKind(t) === 'completion') return null;
+  const recovery = recoveryRoutineId(t, opener);
+  if (recovery) return { routines: [recovery], watches: [] };
+  const line = sentinelLine(t);
+  const watch = line.match(WATCH_EVENT) ?? line.match(WATCH_ERROR);
+  if (watch) return { routines: [], watches: [watch[1]] };
+  const due = line.match(ROUTINE_DUE);
+  if (due) return { routines: [...new Set([...due[1].matchAll(ROUTINE_ID)].map((m) => m[1]))], watches: [] };
+  const cron = line.match(CRON_ROUTINE);
+  return cron ? { routines: [cron[1]], watches: [] } : null;
+}
+
+export { classifySource, wakeOwners, notificationKind };
