@@ -110,7 +110,13 @@ Optional [Docker security controls](plugins/hermitd/docs/docker-security.md) cov
 
 ## Coming from another agent
 
-Moving from OpenClaw, Hermes, or any other agent? Type `/hermitd:import-agent` in the agent's terminal or the Claude app. It prints an export prompt for your old agent, which copies its persona, instructions, memory, schedules, and skills into a folder without secrets. Pass that folder, zip, or chat attachment back to the same command. The agent scans it for secrets and injected instructions, shows what each item would become, and applies only the categories, skills, and schedules you approve. Schedules arrive as disabled routines, so switch each off in the old agent before you enable it here. MCP servers and channel pairing come back as steps for you. The command is typed-only: chat cannot start it. [Import from another agent](plugins/hermitd/docs/how-to-use.md#import-from-another-agent)
+Moving from OpenClaw, Hermes, or any other agent? Type in the agent's terminal or the Claude app:
+
+```text
+/hermitd:import-agent
+```
+
+It prints an export prompt for your old agent, then reviews the export and applies only what you approve. Schedules arrive as disabled routines. [Import from another agent](plugins/hermitd/docs/how-to-use.md#import-from-another-agent)
 
 ## What the plugin adds
 
