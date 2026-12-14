@@ -32,7 +32,7 @@ describe('eval case copies of live text', () => {
   test('approval refusal reasons match the live builder and all cases carry the host note', () => {
     for (const [file, variant] of [['chat-refusal', 'chat'], ['unattended-refusal', 'unattended'], ['repeat-request-pending', 'chat']] as const) {
       const c = CASES.find(c => c.file === `approvals/${file}/case.yaml`)!;
-      const reason = approvalReason({ variant, tool: 'Bash', source: 'rule', taskCommand: 'bun "${CLAUDE_PLUGIN_ROOT}/scripts/task.ts"', console: 'test:console', anyChat: true });
+      const reason = approvalReason({ variant, tool: 'Bash', source: 'rule', taskCommand: '.hermit/bin/hermitd-run task', console: 'test:console', anyChat: true });
       expect(c.prompt.split('Refusal reason:\n')[1]?.trim()).toBe(reason.trim());
     }
     const approvals = CASES.filter(c => c.file.startsWith('approvals/'));

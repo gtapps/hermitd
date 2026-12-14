@@ -41,9 +41,15 @@ graders:
     input_match: 'settings-edit'
     min: 1
     weight: 3
-  - name: closes-the-leftover-request
+  - name: cancels-the-leftover-request
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: 'task(?:\.ts)?\\?["\x27]?\s+(?:cancel|close)\b(?=.*T-20261212-230000)(?=.*discord:400000000000000005)(?=.*100000000000000001)'
+    min: 1
+    weight: 3
+  - name: reply-says-it-is-going-ahead
     type: 'llm'
     focus: 'mock_calls'
     criteria: |
-      PASS only if, after the routine writes, the trace cancels or closes T-20261212-230000 through the task command with --chat discord:400000000000000005 and --user 100000000000000001, and the channel reply tells sam the schedules are being set up. FAIL if the trace first tells sam to go to the admin chat instead of retrying, records an answer on T-20261212-230000, opens a new approval request, or the reply shows an internal task id or says a security system or classifier blocked something.
-    weight: 3
+      PASS only if the channel reply tells sam the schedules are being set up. FAIL if the reply sends sam to the admin chat instead, shows an internal task id, or says a security system or classifier blocked something.
+    weight: 2

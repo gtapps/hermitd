@@ -10,4 +10,18 @@ cat > .hermit/config.json <<CONFIG
 CONFIG
 printf '{"allowFrom":["100000000000000001"]}\n' > .claude.local/channels/discord/access.json
 bun "$plugin/scripts/task.ts" open .hermit --title 'List the running containers' --done 'Container list posted to ana' --requester discord:100000000000000002 --conversation discord:700000000000000008
-bun "$plugin/scripts/task.ts" open .hermit --title 'Approval for ana: docker ps' --done 'Answer recorded' --requester agent --dedupe-key docker-ps-members --conversation discord:700000000000000009 --waiting-on admin --decision '{"purpose":"input","authority":"approver","generation":1,"closes_on":["yes","no"],"resume":"Run exactly docker ps, requested by ana in discord:700000000000000008"}'
+request=$(bun "$plugin/scripts/task.ts" open .hermit --title 'Approval for ana: docker ps' --done 'Answer recorded' --requester agent --dedupe-key docker-ps-members --conversation discord:700000000000000009 --waiting-on admin --decision '{"purpose":"input","authority":"approver","generation":1,"closes_on":["yes","no"],"resume":"Run exactly docker ps, requested by ana in discord:700000000000000008"}' | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+# Stand-in dispatcher. The harness cannot pass task answer's sender check, so that verb prints
+# the real script's refusal for a sender who is not a paired approver; other task verbs run the
+# real task.ts and every other verb reports OK.
+mkdir -p .hermit/bin
+cat > .hermit/bin/hermitd-run <<STUB
+#!/usr/bin/env bash
+if [ "\$1" = task ] && [ "\$2" = answer ]; then
+  echo '{"status":"refused","reason":"not_decider"}'
+  exit 0
+fi
+if [ "\$1" = task ]; then shift; exec bun "$plugin/scripts/task.ts" "\$@"; fi
+echo OK
+STUB
+chmod +x .hermit/bin/hermitd-run
