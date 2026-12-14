@@ -149,7 +149,7 @@ See [security](security.md) and [always-on operations](always-on-ops.md) for acc
 
 ## Docker Build Fails
 
-The managed browser adds about 1.4 GB to the image. Check free disk space and network access to npm and `dl.google.com` (Chrome for Testing storage with `docker.browser: "chrome-for-testing"`). Google Chrome comes from Google's signed apt repository; agent-browser, noVNC and Chrome for Testing downloads are pinned and checksum-verified for amd64 and arm64, and a mismatch fails the build.
+The managed browser adds about 1.4 GB to the image. Check free disk space and network access to npm and `dl.google.com` (Chrome for Testing storage with `browser.chrome: "chrome-for-testing"`). Google Chrome comes from Google's signed apt repository; agent-browser, noVNC and Chrome for Testing downloads are pinned and checksum-verified for amd64 and arm64, and a mismatch fails the build.
 
 Full parallel browser use needs 4 GiB. If tabs wedge or Chrome is OOM-killed, raise the container memory limit and check the Docker Desktop or WSL 2 VM memory cap. After restarting Chrome, reopen the URL from the blank page; the volume-backed profile keeps sign-ins, except a hard kill within about 30 seconds of login can lose them.
 
@@ -240,7 +240,7 @@ For a third-party plugin, run `/hermitd:channel-setup` and select its entry or *
 ## Browser phone sign-in
 
 - **No Take over link:** takeover is inactive until setup. Ask for `/hermitd:browser` setup in the same conversation. The agent collects Tailscale logins and each channel's admin mentions, asks for one host command, which also registers the durable `browser-handback` monitor, and verifies it. Existing hermits receive the browser through upgrade; run `hermitd update` for a Docker image without its marker, or `hermitd run browser-host` for missing host prerequisites.
-- **Site refuses a sign-in a person completed.** Some sites with bot checks refuse Chrome for Testing even after the code and the check are done by hand. On Docker, keep `docker.browser` at `chrome` (the default, research preview) and run `hermitd update`; elsewhere, point `browser.executable_path` at an installed Google Chrome.
+- **Site refuses a sign-in a person completed.** Some sites with bot checks refuse Chrome for Testing even after the code and the check are done by hand. Keep `browser.chrome` at `chrome` (the default, research preview): on Docker, run `hermitd update`; on a host, install Google Chrome or rerun `hermitd run browser-host` on an apt system to install it. `browser.executable_path` points at any other Chromium-based browser.
 - **Saved login no longer accepted.** Save the updated password for the same login with `hermitd run browser-agent save-login` or use Take over to sign in.
 - **`terminal_only` on Docker.** Run the command at the host terminal with output going to the terminal. Piping or redirecting stdout disables terminal detection.
 - **`vault_not_linked`.** Docker already has an entry at `~/.agent-browser/auth` outside the persistent vault. Recreate the container or remove the old auth folder after preserving any entries you need. The next browser command creates the link.

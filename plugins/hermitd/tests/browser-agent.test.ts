@@ -49,9 +49,9 @@ if (argv[2] === 'auth' && argv[3] === 'list') {
 if (env.TEST_STDERR) console.error(env.TEST_STDERR);
 process.exit(Number((argv[3] === 'save' ? env.TEST_SAVE_EXIT : argv[0] === 'set' ? env.TEST_SET_EXIT : undefined) ?? env.TEST_EXIT ?? 0));
 `, { mode: 0o755 });
-  type RunOptions = { deployment?: 'host' | 'container'; data?: string; platform?: NodeJS.Platform; takeoverReset?: boolean };
+  type RunOptions = { deployment?: 'host' | 'container'; data?: string; platform?: NodeJS.Platform; takeoverReset?: boolean; systemChrome?: string | null };
   // With a file, a shell appends stdout and stderr to it the way the Bash tool collects output.
-  const spawnAgent = (argv: string[], env: Record<string, string>, options: RunOptions, stdin: string | undefined, file?: string) => Bun.spawn([...file ? ['sh', '-c', 'exec "$@" >>"$OUTPUT_FILE" 2>&1', 'sh'] : [], process.execPath, '-e', `import { runBrowserAgent } from ${JSON.stringify(path.join(PLUGIN_ROOT, 'scripts/browser-agent.ts'))}; process.exitCode = await runBrowserAgent(${JSON.stringify(argv)}, ${JSON.stringify(binary)}, () => true, { deployment: 'container', browserData: ${JSON.stringify(browserData)}, marker: ${JSON.stringify(path.join(root, 'marker'))}, ...${JSON.stringify(options)}, ensureDisplay: async () => {
+  const spawnAgent = (argv: string[], env: Record<string, string>, options: RunOptions, stdin: string | undefined, file?: string) => Bun.spawn([...file ? ['sh', '-c', 'exec "$@" >>"$OUTPUT_FILE" 2>&1', 'sh'] : [], process.execPath, '-e', `import { runBrowserAgent } from ${JSON.stringify(path.join(PLUGIN_ROOT, 'scripts/browser-agent.ts'))}; process.exitCode = await runBrowserAgent(${JSON.stringify(argv)}, ${JSON.stringify(binary)}, () => true, { deployment: 'container', systemChrome: null, browserData: ${JSON.stringify(browserData)}, marker: ${JSON.stringify(path.join(root, 'marker'))}, ...${JSON.stringify(options)}, ensureDisplay: async () => {
       const fs = await import('node:fs');
       fs.appendFileSync(${JSON.stringify(path.join(root, 'display-calls'))}, 'ensure\\n');
       return process.env.TEST_BLOCKER ? { blocker: process.env.TEST_BLOCKER } : JSON.parse(fs.readFileSync(${JSON.stringify(path.join(dir, 'state/browser-display.json'))}, 'utf8'));
@@ -755,6 +755,23 @@ test('host anonymous sessions derive the Chrome major from the installed directo
   expect((await run(['--session', 'public', 'snapshot'], {}, options)).data.env.AGENT_BROWSER_ARGS).toContain('Chrome/157.0.0.0');
   fs.renameSync(path.join(data, '0.41.0-preview-157.0.1.2'), path.join(data, '0.41.0-unknown'));
   expect((await run(['--session', 'public', 'snapshot'], {}, options)).data.env.AGENT_BROWSER_ARGS).not.toContain('--user-agent=');
+});
+
+test('a host system Google Chrome replaces the bundled Chrome and reports its own version for the user agent', async () => {
+  const { dir, root, run } = fixture();
+  const data = path.join(dir, '../browser-data');
+  const install = path.join(data, '0.41.0-156.0.8078.80');
+  fs.mkdirSync(path.join(install, 'chrome'), { recursive: true });
+  for (const file of ['agent-browser', 'chrome/chrome']) fs.writeFileSync(path.join(install, file), '', { mode: 0o755 });
+  fs.writeFileSync(path.join(install, 'config.json'), '{}');
+  fs.writeFileSync(path.join(install, 'complete.json'), '{"binary":"agent-browser","chrome":"chrome/chrome"}');
+  const system = path.join(root, 'google-chrome');
+  fs.writeFileSync(system, '#!/bin/sh\necho "Google Chrome 160.0.8195.19 "\n', { mode: 0o755 });
+  const options = { deployment: 'host' as const, data, platform: 'linux' as const, systemChrome: system };
+  const anonymous = await run(['--session', 'public', 'snapshot'], {}, options);
+  expect(anonymous.data.env.AGENT_BROWSER_EXECUTABLE_PATH).toBe(system);
+  expect(anonymous.data.env.AGENT_BROWSER_ARGS).toContain('Chrome/160.0.0.0');
+  expect((await run(['--session', 'public', 'snapshot'], {}, { ...options, systemChrome: null })).data.env.AGENT_BROWSER_EXECUTABLE_PATH).toBe(path.join(install, 'chrome/chrome'));
 });
 
 test('Docker display blockers name the image rebuild', async () => {

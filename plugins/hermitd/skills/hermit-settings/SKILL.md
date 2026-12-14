@@ -102,7 +102,7 @@ Compose the summary from its JSON: per area (`identity`, `operational`, `artifac
 
 **Scalar and enum arguments, one shape.**
 
-These arguments each write one value: `name`, `timezone`, `escalation`, `remote`, `chrome`, `browser`, `browser-default`, `browser-use-when-fetch-fails`, `browser-inactivity-timeout`, `browser-viewport`, `browser-saved-logins`, `browser-software-webgl`, `browser-executable-path`, `docker-browser`, `browser-engine`, `browser-engine-path`, `browser-default-args`, `transcription`, `transcription-echo`, `auth-mode`, `model`, `delegation-model`, `delegation-effort`, `boot-skill`, `permissions`, `push-notifications`, `unattended-prompts`, `prompt-waiting-notice`, `skills-learning`, `skills-notify`, `reflection`, `artifact-dashboard`, `artifact-weekly-review`, `artifact-backend`.
+These arguments each write one value: `name`, `timezone`, `escalation`, `remote`, `chrome`, `browser`, `browser-default`, `browser-use-when-fetch-fails`, `browser-inactivity-timeout`, `browser-viewport`, `browser-saved-logins`, `browser-software-webgl`, `browser-executable-path`, `browser-chrome`, `browser-engine`, `browser-engine-path`, `browser-default-args`, `transcription`, `transcription-echo`, `auth-mode`, `model`, `delegation-model`, `delegation-effort`, `boot-skill`, `permissions`, `push-notifications`, `unattended-prompts`, `prompt-waiting-notice`, `skills-learning`, `skills-notify`, `reflection`, `artifact-dashboard`, `artifact-weekly-review`, `artifact-backend`.
 
 With a value, write it with
 

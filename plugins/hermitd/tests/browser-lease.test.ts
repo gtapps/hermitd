@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { browserLease, BROWSER_IDLE_MS, persistentChromeAlive, sweepBrowserLease } from '../scripts/lib/browser-lease';
+import { browserLease, BROWSER_IDLE_MS, persistentChromeAlive, persistentChromeReplaced, sweepBrowserLease } from '../scripts/lib/browser-lease';
 import { browserProfile } from '../scripts/lib/browser-runtime';
 import { mutateTask, readTasks } from '../scripts/lib/tasks';
 import { freshDirFactory } from './helpers/workdir';
@@ -348,6 +348,17 @@ async function spawnReady(profileArg: string) {
   await child.stdout.getReader().read();
   return child;
 }
+
+test.skipIf(process.platform !== 'linux')('a running browser whose binary was replaced on disk is reported', async () => {
+  const dir = path.join(freshDir(), '.hermit');
+  fs.mkdirSync(dir, { recursive: true });
+  expect(persistentChromeReplaced(dir, 'host', () => '/opt/google/chrome/chrome (deleted)')).toBe(false);
+  const child = await spawnReady(`--user-data-dir=${browserProfile(dir, 'host')}`);
+  try {
+    expect(persistentChromeReplaced(dir, 'host')).toBe(false);
+    expect(persistentChromeReplaced(dir, 'host', pid => pid === String(child.pid) ? '/opt/google/chrome/chrome (deleted)' : '/bin/true')).toBe(true);
+  } finally { child.kill(); }
+});
 
 // The liveness scan reads /proc, which only Linux has.
 test.skipIf(process.platform !== 'linux')('in a container, a Chrome on the same profile path in another mount namespace is not this agent\'s', async () => {

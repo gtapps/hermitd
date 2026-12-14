@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setupBrowserHost, tailscaleCLI, installHostPrerequisites } from '../scripts/browser-host';
 import { browserAppArmorProfile } from '../scripts/lib/browser-runtime';
+import { GOOGLE_CHROME_KEYRING, GOOGLE_CHROME_LIST } from '../scripts/lib/browser-pins';
 import { render } from '../scripts/render-docker-templates';
 import { freshDirFactory } from './helpers/workdir';
 const { freshDir, cleanup } = freshDirFactory('browser-host-');
@@ -200,7 +201,7 @@ test.serial('the viewer re-renders the security files from config, with no secon
 function hostFixture() {
   const project = freshDir(), data = path.join(project, 'data'), folder = path.join(data, '1-2');
   fs.mkdirSync(path.join(project, '.hermit/state'), { recursive: true });
-  fs.writeFileSync(path.join(project, '.hermit/config.json'), '{"browser":{"enabled":true}}');
+  fs.writeFileSync(path.join(project, '.hermit/config.json'), '{"browser":{"enabled":true,"chrome":"chrome-for-testing"}}');
   fs.mkdirSync(path.join(folder, 'chrome'), { recursive: true });
   for (const file of ['agent-browser', 'chrome/chrome']) fs.writeFileSync(path.join(folder, file), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   fs.writeFileSync(path.join(folder, 'config.json'), '{}');
@@ -218,6 +219,8 @@ function hostFixture() {
       return 0;
     },
     restriction: () => '1', startDisplay: (() => { calls.push(['display']); }) as any,
+    findChrome: () => null as string | null, ask: (() => null) as (question: string) => boolean | null,
+    distroProfile: () => false, arch: 'x64',
   };
   return { project, data, folder, calls, profileFile, options };
 }
@@ -250,6 +253,60 @@ test('Chrome dependency install uses a throwaway HOME and rechecks ldd', async (
     interactive: async (args, extra) => { expect(args).toEqual([path.join(f.folder, 'agent-browser'), 'install', '--with-deps']); home = extra!.env!.HOME!; expect(fs.existsSync(home)).toBe(true); return 0; },
   });
   expect(probes).toBe(2); expect(fs.existsSync(home)).toBe(false);
+});
+function chromeFixture() {
+  const f = hostFixture();
+  fs.writeFileSync(path.join(f.project, '.hermit/config.json'), '{"browser":{"enabled":true}}');
+  return f;
+}
+test('a system Google Chrome is used without a question, with ldd and AppArmor aimed at it', async () => {
+  const f = chromeFixture();
+  await installHostPrerequisites(f.project, { ...f.options, findChrome: () => '/opt/google/chrome/chrome', ask: () => { throw new Error('unexpected question'); } });
+  expect(f.calls).toContainEqual(['ldd', '/opt/google/chrome/chrome']);
+  expect(fs.readFileSync(f.profileFile, 'utf8')).toBe(browserAppArmorProfile(f.data, '/opt/google/chrome/chrome'));
+  expect(fs.readFileSync(f.profileFile, 'utf8')).toContain('profile hermit-google-chrome "/opt/google/chrome/chrome"');
+  f.calls.length = 0;
+  fs.rmSync(f.profileFile);
+  await installHostPrerequisites(f.project, { ...f.options, findChrome: () => '/opt/google/chrome/chrome', distroProfile: () => true });
+  expect(fs.readFileSync(f.profileFile, 'utf8')).toBe(browserAppArmorProfile(f.data));
+});
+test('a yes installs google-chrome-stable from Google\'s signed apt repository', async () => {
+  const f = chromeFixture(); let installed = false;
+  const questions: string[] = [];
+  await installHostPrerequisites(f.project, { ...f.options, findChrome: () => installed ? '/opt/google/chrome/chrome' : null,
+    ask: question => { questions.push(question); return true; }, fetch: async () => new Response('KEY'),
+    interactive: async (args, extra) => {
+      f.calls.push(args);
+      if (args.includes('google-chrome-stable')) installed = true;
+      if (args[1] === 'install') expect([args[5], args[6], extra!.input]).toEqual(['/dev/stdin', GOOGLE_CHROME_KEYRING, 'KEY']);
+      if (args[1] === 'tee' && args[2] === GOOGLE_CHROME_LIST) expect(extra!.input).toBe(`deb [arch=amd64 signed-by=${GOOGLE_CHROME_KEYRING}] https://dl.google.com/linux/chrome/deb/ stable main\n`);
+      return 0;
+    } });
+  expect(questions).toHaveLength(1);
+  const sudo = f.calls.filter(args => args[0] === 'sudo').map(args => args.slice(1, 3).join(' '));
+  expect(sudo).toEqual(['install -D', `tee ${GOOGLE_CHROME_LIST}`, 'apt-get update', 'apt-get install', 'tee ' + f.profileFile, 'systemctl reload']);
+  expect(f.calls).toContainEqual(['ldd', '/opt/google/chrome/chrome']);
+});
+test('a no keeps Chrome for Testing and saves browser.chrome so it is not asked again', async () => {
+  const f = chromeFixture(), messages: string[] = [];
+  await installHostPrerequisites(f.project, { ...f.options, ask: () => false, log: line => messages.push(line) });
+  const save = f.calls.find(args => args.includes('settings-edit.ts') || args.some(arg => arg.endsWith('settings-edit.ts')));
+  expect(save?.slice(-3)).toEqual(['set', 'browser.chrome', '"chrome-for-testing"']);
+  expect(messages.join('\n')).toContain('/hermitd:hermit-settings browser-chrome');
+  expect(f.calls.some(args => args.includes('google-chrome-stable'))).toBe(false);
+  expect(f.calls).toContainEqual(['ldd', path.join(f.folder, 'chrome/chrome')]);
+});
+test('without a terminal the offer is skipped with one line naming the setting', async () => {
+  const f = chromeFixture(), messages: string[] = [];
+  await installHostPrerequisites(f.project, { ...f.options, ask: () => null, log: line => messages.push(line) });
+  expect(messages).toEqual([expect.stringContaining('browser.chrome')]);
+  expect(f.calls.some(args => args.includes('google-chrome-stable') || args.some(arg => arg.endsWith('settings-edit.ts')))).toBe(false);
+});
+test('no offer without apt-get or with browser.executable_path set', async () => {
+  const f = chromeFixture();
+  await installHostPrerequisites(f.project, { ...f.options, restriction: () => '0', which: name => name === 'apt-get' ? null : '/fake/' + name });
+  fs.writeFileSync(path.join(f.project, '.hermit/config.json'), '{"browser":{"enabled":true,"executable_path":"/usr/bin/chromium"}}');
+  await installHostPrerequisites(f.project, { ...f.options, restriction: () => '0' });
 });
 test('macOS takeover refuses before any installation', async () => {
   const f = hostFixture();

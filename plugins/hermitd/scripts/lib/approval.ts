@@ -148,7 +148,7 @@ function trackedValues(config: Values, inputs: ReturnType<typeof deriveRenderInp
     'docker.network_mode': inputs?.networkMode,
     'docker.git_identity_mount': inputs?.gitIdentityMount,
     'docker.fleet_mesh': inputs?.fleetMesh,
-    'docker.browser': inputs?.browser,
+    'browser.chrome': inputs?.browser,
     'docker.security.managed_ceiling': inputs?.managedCeiling,
     'channel mounts': inputs?.channels,
     'channel plugins': inputs?.channelPlugins,

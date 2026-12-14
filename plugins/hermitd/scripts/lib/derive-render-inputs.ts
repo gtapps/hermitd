@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import type { Inputs } from '../render-docker-templates';
-import { DOCKER_BROWSERS } from './browser-pins';
+import { CHROME_BUILDS } from './browser-pins';
 import { channelStateDirKey, getEnabledChannels, isDict } from './channel-config';
 
 function readJson(file: string): any | null {
@@ -27,8 +27,8 @@ export function deriveRenderInputs(configPath: string): Inputs | null {
   const browserPort = config.browser?.port ?? undefined;
   if (browserPort !== undefined && (!Number.isInteger(browserPort) || browserPort < 1 || browserPort > 65535)) return null;
   const fleetMesh = config.docker.fleet_mesh ?? false;
-  const browser = config.docker.browser ?? 'chrome';
-  if (!DOCKER_BROWSERS.includes(browser)) return null;
+  const browser = config.browser?.chrome ?? 'chrome';
+  if (!CHROME_BUILDS.includes(browser)) return null;
   if (!Array.isArray(packages) || packages.some((pkg: unknown) => typeof pkg !== 'string')) return null;
   if (networkMode !== 'bridge' && networkMode !== 'host') return null;
   if (typeof fleetMesh !== 'boolean') return null;

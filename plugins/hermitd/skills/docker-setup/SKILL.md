@@ -142,7 +142,7 @@ Collect choices for config; the renderer reads only `<PROJECT_ROOT>/.hermit/conf
 - `docker.git_identity_mount`: Step 1 preflight `gitconfig_exists`. If false, note: "No ~/.gitconfig found; commits inside the container have no host author identity. Create one and enable docker.git_identity_mount, or configure Git inside the container."
 - `browser.enabled`: Step 2 browser choice. Preserve `browser.port` on reruns; the renderer puts it on netguard when LAN containment is enabled, otherwise in the base stack.
 - Channel configuration from Step 7 drives state-directory env and mount lines and the managed channel approval drop-in.
-- `docker.browser`: preserve the config value, absent means `chrome`.
+- `browser.chrome`: preserve the config value, absent means `chrome`.
 - `docker.fleet_mesh`: preserve the config value, absent means false. When true, the external volumes and pid namespace holder in `docs/always-on.md` must exist before startup.
 
 Auth does not affect rendering. API keys belong in `.env` (`env_file` delivers them); subscription credentials live on the named volume. Never put the setup token in `.env`.

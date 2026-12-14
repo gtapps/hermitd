@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { BROWSER_PINS, CFT_BINARY, CHROME_BINARY, type DockerBrowser } from './lib/browser-pins';
+import { BROWSER_PINS, CFT_BINARY, CHROME_BINARY, GOOGLE_CHROME_KEY_URL, GOOGLE_CHROME_KEYRING, GOOGLE_CHROME_LIST, googleChromeAptLine, type ChromeBuild } from './lib/browser-pins';
 /** Render plugin-owned Docker files from project config. */
 
 import fs from 'node:fs';
@@ -31,7 +31,7 @@ export interface Inputs {
   gitIdentityMount: boolean;
   fleetMesh?: boolean;
   browserPort?: number;
-  browser?: DockerBrowser;
+  browser?: ChromeBuild;
 }
 
 export interface TemplateSources {
@@ -54,12 +54,12 @@ function packagesBlock(packages: string[]): string {
 // checks refuse sign-ins from Chrome for Testing, which lacks it. Google deletes old debs, so the
 // version is recorded at build time instead of pinned; the Chrome for Testing pin in the refresh
 // line rebuilds this layer on every pin bump.
-function browserInstall(browser: DockerBrowser): { source: string[]; packages: string; install: string[]; marker: string[] } {
+function browserInstall(browser: ChromeBuild): { source: string[]; packages: string; install: string[]; marker: string[] } {
   if (browser === 'chrome') return {
     source: [
       `    : "refresh ${BROWSER_PINS.chrome.version}" && \\`,
-      '    curl -fsSL https://dl.google.com/linux/linux_signing_key.pub -o /etc/apt/keyrings/google-chrome.asc && \\',
-      '    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/google-chrome.asc] https://dl.google.com/linux/chrome/deb/ stable main" > /etc/apt/sources.list.d/google-chrome.list && \\',
+      `    curl -fsSL ${GOOGLE_CHROME_KEY_URL} -o ${GOOGLE_CHROME_KEYRING} && \\`,
+      `    echo "${googleChromeAptLine('$(dpkg --print-architecture)')}" > ${GOOGLE_CHROME_LIST} && \\`,
     ],
     packages: ' google-chrome-stable',
     install: [],
@@ -86,7 +86,7 @@ function browserInstall(browser: DockerBrowser): { source: string[]; packages: s
   };
 }
 
-function browserBlock(browser: DockerBrowser): string {
+function browserBlock(browser: ChromeBuild): string {
   const { source, packages, install, marker } = browserInstall(browser);
   return [
     '# --- managed browser ---',

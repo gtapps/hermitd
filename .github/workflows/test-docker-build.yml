@@ -47,7 +47,7 @@ jobs:
           mkdir -p build/.hermit
           docker_browser=chrome
           if [ "${{ matrix.shape }}" = browser-cft ]; then docker_browser=chrome-for-testing; fi
-          echo '{"docker":{"packages":[],"git_identity_mount":true,"browser":"'"$docker_browser"'"},"channels":{},"browser":{"enabled":true}}' > build/.hermit/config.json
+          echo '{"docker":{"packages":[],"git_identity_mount":true},"channels":{},"browser":{"enabled":true,"chrome":"'"$docker_browser"'"}}' > build/.hermit/config.json
           bun plugins/hermitd/scripts/render-docker-templates.ts "$PWD/build"
           if [ "${{ matrix.shape }}" = hook ]; then
             cat > build/docker-build.hermit-local.sh <<'HOOK'
