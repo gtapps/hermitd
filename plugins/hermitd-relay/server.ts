@@ -9,16 +9,15 @@
  * The feeders that ship with this plugin are listed in its README.
  *
  * The server gates senders itself (allowed_users) before emitting anything, and relays
- * Claude Code permission prompts to permission_chats as "yes <code>" / "no <code>".
+ * Claude Code permission prompts to permission_chats as "<allow word> <code>" / "<deny word> <code>"
+ * (permission_words in the config, English by default).
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { type Feeder, type RelayConfig, feederFetch, feederStatus, loadConfig, stateDir, feederByPrefix } from './lib';
+import { type Feeder, type RelayConfig, feederFetch, feederStatus, loadConfig, stateDir, feederByPrefix, launchedAsChannel } from './lib';
 
 const NAME = 'relay';
-const PERMISSION_REPLY_RE = /^\s*(y|yes|n|no)\s+([a-km-z]{5})\s*$/i;
 const STATUS_INTERVAL_MS = Number(process.env.RELAY_STATUS_INTERVAL_MS) || 5 * 60 * 1000;
 
 const log = (msg: string) => process.stderr.write(`hermitd-relay: ${msg}\n`);
@@ -29,29 +28,35 @@ let config: RelayConfig | null = null;
 let configError = '';
 try { config = loadConfig(); } catch (e) { configError = String((e as Error).message ?? e); }
 
-/**
- * Claude Code starts this server in every session that enables the plugin, but only a session
- * launched with it in a channel flag delivers its events. Feeders deliver each event once, so
- * any other session must stay idle and never take a message.
- */
-function launchedAsChannel(): boolean {
-  let args: string;
-  try { args = fs.readFileSync(`/proc/${process.ppid}/cmdline`, 'utf8').replace(/\0/g, ' '); }
-  catch { args = spawnSync('ps', ['-o', 'args=', '-p', String(process.ppid)], { encoding: 'utf8' }).stdout ?? ''; }
-  return args.includes('plugin:hermitd-relay@');
-}
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const permissionReplyRe = (c: RelayConfig) =>
+  new RegExp(`^\\s*(${[...c.permissionWords.allow, ...c.permissionWords.deny].map(escapeRe).join('|')})\\s+([a-km-z]{5})\\s*$`, 'iu');
 
-/** Refuses the relay's own state (feeder secrets, config) as a reply file; its inbox is fine. */
+/**
+ * Refuses the relay's own state (config, secrets) and every configured feeder secret as a
+ * reply file, through any alias; the inbox of downloaded attachments is fine.
+ */
 function assertSendable(p: string) {
   if (!path.isAbsolute(p)) throw new Error(`not an absolute path: ${p}`);
   let state = path.resolve(stateDir());
   try { state = fs.realpathSync(state); } catch {}
   const real = fs.realpathSync(p);
   if (real.startsWith(state + path.sep) && !real.startsWith(path.join(state, 'inbox') + path.sep)) throw new Error(`refusing to send relay state file: ${p}`);
+  if (config?.feeders.some((f) => f.secretPath === real)) throw new Error(`refusing to send a feeder secret: ${p}`);
+}
+
+/** The inbox for downloads, refused when it resolves anywhere but inside the state folder. */
+function inboxDir(): string {
+  const state = path.resolve(stateDir());
+  const dir = path.join(state, 'inbox');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (fs.realpathSync(dir) !== path.join(fs.realpathSync(state), 'inbox')) throw new Error('relay inbox resolves outside the relay state folder');
+  return dir;
 }
 
 const chatFeeder = new Map<string, Feeder>();
-const attachmentFeeder = new Map<string, { feeder: Feeder; name: string }>();
+// Attachment ids are only unique per feeder, so the agent gets a relay-owned handle.
+const attachments = new Map<string, { feeder: Feeder; id: string; name: string }>();
 
 function feederFor(chatId: string): Feeder | null {
   if (!config) return null;
@@ -76,7 +81,7 @@ const tools = [
     inputSchema: { type: 'object', properties: { chat_id: { type: 'string' }, message_id: { type: 'string' }, emoji: { type: 'string' } }, required: ['chat_id', 'message_id', 'emoji'] } },
   { name: 'download_attachment', description: 'Download an inbound attachment by id. Returns a local path to Read.',
     inputSchema: { type: 'object', properties: { attachment_id: { type: 'string' } }, required: ['attachment_id'] } },
-  { name: 'relay_status', description: 'Check every feeder: reachability and its own self-check (for example the OpenClaw version).',
+  { name: 'relay_status', description: 'Check every feeder: reachability and its own self-check.',
     inputSchema: { type: 'object', properties: {} } },
 ];
 
@@ -84,15 +89,13 @@ async function callTool(name: string, a: any): Promise<string> {
   if (!config) return `relay not configured: ${configError || `no config.json in ${stateDir()}`}`;
   if (name === 'relay_status') return JSON.stringify(await Promise.all(config.feeders.map(feederStatus)));
   if (name === 'download_attachment') {
-    const known = attachmentFeeder.get(a.attachment_id);
+    const known = attachments.get(String(a.attachment_id));
     if (!known) return 'unknown attachment_id';
-    const res = await feederFetch(known.feeder, 'GET', `/attachment?id=${encodeURIComponent(a.attachment_id)}`);
-    const dir = path.join(stateDir(), 'inbox');
-    fs.mkdirSync(dir, { recursive: true });
+    const res = await feederFetch(known.feeder, 'GET', `/attachment?id=${encodeURIComponent(known.id)}`);
     // Keep the name's extension: the agent's Read tool picks image handling by it.
     const ext = path.extname(known.name).replace(/[^\w.]/g, '');
-    const file = path.join(dir, `${Date.now()}-${String(a.attachment_id).replace(/[^\w.-]/g, '_')}${ext}`);
-    fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
+    const file = path.join(inboxDir(), `${Date.now()}-${String(a.attachment_id).replace(/[^\w.-]/g, '_')}${ext}`);
+    fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()), { flag: 'wx', mode: 0o600 });
     return file;
   }
   const f = feederFor(String(a.chat_id ?? ''));
@@ -112,11 +115,11 @@ async function callTool(name: string, a: any): Promise<string> {
 }
 
 async function onEvent(f: Feeder, ev: any) {
-  if (!config || typeof ev?.chat_id !== 'string' || !config.allowedUsers.has(String(ev.user_id))) return;
+  if (!config || typeof ev?.chat_id !== 'string' || !(f.allowedUsers ?? config.allowedUsers).has(String(ev.user_id))) return;
   chatFeeder.set(ev.chat_id, f);
-  const m = PERMISSION_REPLY_RE.exec(ev.text ?? '');
+  const m = permissionReplyRe(config).exec(ev.text ?? '');
   if (m) {
-    const allow = m[1].toLowerCase().startsWith('y');
+    const allow = config.permissionWords.allow.includes(m[1].toLowerCase());
     notify('notifications/claude/channel/permission', { request_id: m[2].toLowerCase(), behavior: allow ? 'allow' : 'deny' });
     feederFetch(f, 'POST', '/react', { chat_id: ev.chat_id, message_id: ev.message_id, emoji: allow ? '✅' : '❌' }).catch(() => {});
     return;
@@ -125,8 +128,13 @@ async function onEvent(f: Feeder, ev: any) {
   if (ev.thread_id) meta.thread_id = String(ev.thread_id);
   const att = Array.isArray(ev.attachments) ? ev.attachments.filter((x: any) => x?.id) : [];
   if (att.length) {
-    for (const x of att) attachmentFeeder.set(String(x.id), { feeder: f, name: String(x.name ?? '') });
-    meta.attachment_ids = att.map((x: any) => x.id).join(',');
+    const feederNo = config.feeders.indexOf(f);
+    const handles = att.map((x: any) => {
+      const handle = `${feederNo}.${String(x.id).replace(/[^\w.-]/g, '_')}`;
+      attachments.set(handle, { feeder: f, id: String(x.id), name: String(x.name ?? '') });
+      return handle;
+    });
+    meta.attachment_ids = handles.join(',');
     meta.attachment_names = att.map((x: any) => String(x.name ?? x.id).replace(/,/g, '_')).join(',');
   }
   notify('notifications/claude/channel', { content: ev.text || '(attachment)', meta });
@@ -145,27 +153,29 @@ async function pullLoop(f: Feeder) {
 
 async function onPermissionRequest(p: any) {
   if (!config) return;
-  const text = `🔐 ${p.tool_name}: ${p.description}\n${p.input_preview}\n\nyes ${p.request_id} / no ${p.request_id}`;
+  const { allow, deny } = config.permissionWords;
+  const text = `🔐 ${p.tool_name}: ${p.description}\n${p.input_preview}\n\n${allow[0]} ${p.request_id} / ${deny[0]} ${p.request_id}`;
   for (const chat_id of config.permissionChats) {
     const f = feederFor(chat_id);
     if (f) await feederFetch(f, 'POST', '/send', { chat_id, text }).catch((e) => log(`permission prompt to ${chat_id} failed: ${e}`));
   }
 }
 
-// Operator alert through the agent's own channel, via the core verb, when a feeder
-// reports a failed self-check. Fires on each transition, not on every poll.
-function alertOperator(text: string) {
+// Operator alert through the agent's own channel, via the core verb. Resolves true once
+// delivered (or when there is no agent to deliver to, after logging it).
+async function alertOperator(text: string): Promise<boolean> {
   log(text);
   const project = process.env.CLAUDE_PROJECT_DIR || process.cwd();
   const runner = path.join(project, '.hermit', 'bin', 'hermitd-run');
-  if (!fs.existsSync(runner)) return;
+  if (!fs.existsSync(runner)) return true;
   const proc = Bun.spawn([runner, 'channel-send', path.join(project, '.hermit'), '--tier', 'maintainer', '-'], { stdin: new TextEncoder().encode(text), stdout: 'pipe', stderr: 'ignore', timeout: 30000 });
-  void (async () => {
-    const out = (await new Response(proc.stdout).text()).trim();
-    if ((await proc.exited) !== 0 || /"(error|reason)"/.test(out)) log(`operator alert not delivered: ${out.slice(0, 300) || `exit ${proc.exitCode}`}`);
-  })();
+  const out = (await new Response(proc.stdout).text()).trim();
+  if ((await proc.exited) !== 0 || /"(error|reason)"/.test(out)) { log(`operator alert not delivered: ${out.slice(0, 300) || `exit ${proc.exitCode}`}`); return false; }
+  return true;
 }
 
+// The state the operator was last told about, per feeder. A transition counts as told only
+// once its alert is delivered, so a failed delivery is retried on the next poll.
 const failing = new Map<string, boolean>();
 async function watchStatus() {
   if (!config) return;
@@ -175,10 +185,11 @@ async function watchStatus() {
     if (!s.reachable) continue;
     const bad = !s.ok;
     if (bad !== (failing.get(f.url) ?? false)) {
-      failing.set(f.url, bad);
-      alertOperator(bad
-        ? `Relay feeder ${f.url} failed its self-check: ${JSON.stringify(s.detail)}. Its chats keep being held, so nothing answers them until it is fixed.`
+      const detail = JSON.stringify(s.detail ?? null).slice(0, 500);
+      const told = await alertOperator(bad
+        ? `Relay feeder ${f.url} failed its self-check: ${detail}. Its status shows which checks failed and which chats it still holds.`
         : `Relay feeder ${f.url} passes its self-check again.`);
+      if (told) failing.set(f.url, bad);
     }
   }
 }
@@ -187,8 +198,12 @@ let started = false;
 function start() {
   if (started) return;
   started = true;
-  if (!config) { log(configError || `no config.json in ${stateDir()}; idle`); return; }
   if (!launchedAsChannel()) { log('not launched as a channel; idle'); return; }
+  if (!config) {
+    log(configError || `no config.json in ${stateDir()}; idle`);
+    if (configError) void alertOperator(`The relay channel cannot start: ${configError}. Fix its config.json in ${stateDir()} and restart the agent.`);
+    return;
+  }
   for (const f of config.feeders) pullLoop(f);
   watchStatus();
   setInterval(watchStatus, STATUS_INTERVAL_MS);

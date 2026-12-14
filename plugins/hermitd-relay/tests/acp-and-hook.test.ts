@@ -88,6 +88,14 @@ describe('ACP adapter', () => {
     expect(await (await a.api('POST', '/idle', {})).json()).toEqual({ ok: true, ended: 1 });
   });
 
+  test('a prompt cancelled before the relay picks it up is never delivered', async () => {
+    const a = await adapter();
+    a.write({ jsonrpc: '2.0', id: 4, method: 'session/prompt', params: { sessionId: a.sid, prompt: [{ type: 'text', text: 'never mind' }] } });
+    a.write({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: a.sid } });
+    expect((await a.next((m) => m.id === 4)).result).toEqual({ stopReason: 'cancelled' });
+    expect((await (await a.api('GET', '/events?wait=1')).json() as any).events).toEqual([]);
+  });
+
   test('without an out-route, a message outside a turn is refused', async () => {
     const a = await adapter();
     expect(await (await a.api('POST', '/send', { chat_id: `acp:${a.sid}`, text: 'later' })).json() as any).toEqual({ ok: false, error: 'no_open_turn_and_no_out_route' });
@@ -145,9 +153,12 @@ describe('turn-end hook', () => {
       { url: `http://127.0.0.1:${acp.port}`, secret_file: 'secret', turn_end: true },
       { url: `http://127.0.0.1:${oc.port}`, secret_file: 'secret' },
     ] }));
-    const r = Bun.spawn([process.execPath, '--no-install', hook], { stdin: 'pipe', env: { PATH: process.env.PATH ?? '', RELAY_STATE_DIR: state, HOME: dir } });
-    (r.stdin as any).end('{"hook_event_name":"Stop"}');
-    expect(await r.exited).toBe(0);
+    // The parent shell's command line plays a `claude` launched with the relay as a channel.
+    const asChannel = (channels: string) => Bun.spawn(['sh', '-c', `"${process.execPath}" --no-install "${hook}"; :`, 'claude', '--channels', channels],
+      { stdin: new TextEncoder().encode('{"hook_event_name":"Stop"}'), env: { PATH: process.env.PATH ?? '', RELAY_STATE_DIR: state, HOME: dir } }).exited;
+    expect(await asChannel('plugin:other@x')).toBe(0);
+    expect(hits).toEqual([]);
+    expect(await asChannel('plugin:hermitd-relay@hermitd')).toBe(0);
     expect(hits).toEqual(['acp /idle']);
   });
 

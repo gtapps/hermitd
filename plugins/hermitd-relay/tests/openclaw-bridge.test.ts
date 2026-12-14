@@ -72,6 +72,9 @@ describe('OpenClaw bridge', () => {
     await hooks.get('message_received')!({ messageId: 'e9', media: [{ path: path.join(dir, 'missing.png') }] }, { channelId: 'matrix', conversationId: 'room:!ok' });
     const poisoned = { get messageId() { return 'e9'; }, get senderId() { throw new Error('boom'); } };
     expect(await hooks.get('before_dispatch')!(poisoned, { channelId: 'matrix', conversationId: 'room:!ok' })).toEqual({ handled: true });
+    const early = { get messageId(): string { throw new Error('boom'); } };
+    expect(await hooks.get('before_dispatch')!(early, { channelId: 'matrix', conversationId: 'room:!ok' })).toEqual({ handled: true });
+    expect(await hooks.get('before_dispatch')!(early, { channelId: 'matrix', conversationId: 'room:!other' })).toBeUndefined();
   });
 
   test('outbound goes through the Gateway client with verbatim targets', async () => {

@@ -62,6 +62,14 @@ export function createBridge(api, loadGatewayClient) {
   const attachments = new Map();
   const unlisted = [];
   const push = (ev) => { queue.push(ev); while (waiters.length) waiters.shift()(); };
+  // A long poll waits for the next event or its deadline, and leaves no waiter behind either way.
+  const waitForEvent = (ms) => new Promise((resolve) => {
+    const done = () => { clearTimeout(timer); const i = waiters.indexOf(done); if (i >= 0) waiters.splice(i, 1); resolve(); };
+    const timer = setTimeout(done, ms);
+    waiters.push(done);
+  });
+  // Message ids are only unique per platform account, so facts are keyed by both.
+  const factKey = (ctx, messageId) => `${ctx?.channelId ?? ""}|${ctx?.accountId ?? ""}|${messageId}`;
 
   const register = (hook, fn) => {
     try { if (typeof api.on !== "function") return false; api.on(hook, fn); return true; } catch (e) { warn(`cannot register ${hook}: ${e}`); return false; }
@@ -69,7 +77,7 @@ export function createBridge(api, loadGatewayClient) {
 
   checks.message_received = register("message_received", async (event, ctx) => {
     if (!event?.messageId) return;
-    facts.set(event.messageId, {
+    facts.set(factKey(ctx, event.messageId), {
       conversation: String(ctx?.conversationId ?? ""), channel: ctx?.channelId,
       threadId: event.threadId ?? null,
       senderName: event.metadata?.senderName ?? event.metadata?.senderUsername,
@@ -81,8 +89,9 @@ export function createBridge(api, loadGatewayClient) {
   checks.before_dispatch = register("before_dispatch", async (event, ctx) => {
     let chatId = "";
     try {
-      let f = facts.get(event.messageId);
-      for (let i = 0; !f && checks.message_received && i < 20; i++) { await new Promise((r) => setTimeout(r, 25)); f = facts.get(event.messageId); }
+      const key = factKey(ctx, event.messageId);
+      let f = facts.get(key);
+      for (let i = 0; !f && checks.message_received && i < 20; i++) { await new Promise((r) => setTimeout(r, 25)); f = facts.get(key); }
       const channel = ctx?.channelId ?? event.channel ?? f?.channel;
       chatId = `${channel}:${f?.conversation || String(ctx?.conversationId ?? "")}`;
       if (!allowed.has(chatId)) {
@@ -103,7 +112,9 @@ export function createBridge(api, loadGatewayClient) {
       return { handled: true };
     } catch (e) {
       warn(`claim failed: ${e}`);
-      return allowed.has(chatId) ? { handled: true } : undefined;
+      // Failed before the chat was known: fall back to the dispatch context alone.
+      const fallback = chatId || `${ctx?.channelId}:${ctx?.conversationId}`;
+      return allowed.has(fallback) ? { handled: true } : undefined;
     }
   });
 
@@ -168,7 +179,7 @@ export function createBridge(api, loadGatewayClient) {
       const wait = Math.min(Number(url.searchParams.get("wait") ?? 25), 55) * 1000;
       let gone = false;
       res.on("close", () => { gone = true; });
-      if (!queue.length) await new Promise((r) => { waiters.push(r); setTimeout(r, wait); });
+      if (!queue.length) await waitForEvent(wait);
       // A poller that left keeps nothing: its events stay queued for the next one.
       if (gone) return null;
       return { events: queue.splice(0) };
@@ -211,7 +222,7 @@ export function createBridge(api, loadGatewayClient) {
       const p = attachments.get(url.searchParams.get("id") ?? "");
       if (!p || !fs.existsSync(p)) return { status: 404 };
       res.writeHead(200, { "content-type": "application/octet-stream" });
-      fs.createReadStream(p).pipe(res);
+      fs.createReadStream(p).on("error", () => res.destroy()).pipe(res);
       return null;
     },
   };
@@ -222,8 +233,9 @@ export function createBridge(api, loadGatewayClient) {
       const url = new URL(req.url ?? "/", "http://relay");
       const h = routes[`${req.method} ${url.pathname}`];
       if (!h) { res.writeHead(404).end(); return; }
-      let raw = "";
-      for await (const c of req) raw += c;
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const raw = Buffer.concat(chunks).toString("utf8");
       const out = await h(url, raw ? JSON.parse(raw) : {}, res);
       if (out === null) return;
       if (out.status) { res.writeHead(out.status).end(); return; }

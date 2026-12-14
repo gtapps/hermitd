@@ -73,8 +73,8 @@ Install `hermitd-relay` from the hermitd marketplace in the agent's project. Wri
 ```
 
 - `secret_file` is relative to the state folder, or absolute.
-- `allowed_users` holds the platform user ids that may reach the agent and answer permission prompts.
-- `permission_chats` receive Claude Code permission prompts as `yes <code>` / `no <code>`. Use a chat only allowed users can read.
+- `allowed_users` holds the platform user ids that may reach the agent and answer permission prompts. User ids are only unique per platform, so with more than one feeder give each feeder its own `allowed_users` list, which replaces the top-level one for that feeder.
+- `permission_chats` receive Claude Code permission prompts as `yes <code>` / `no <code>`. Use a chat only allowed users can read. `permission_words` sets the words in any language, for example `{ "allow": ["sim", "s"], "deny": ["não", "n"] }`; the first of each is shown in the prompt.
 
 Register the channel with `/hermitd:channel-setup`, choosing **Other**: key `relay`, plugin `hermitd-relay`, marketplace `hermitd`, and `attributes: { "thread_id": "thread_id" }` so threads keep their own tasks. The relay uses the official field names otherwise. Script alerts (watchdog, spend, reminders, and the relay's own self-check alert) need a send path. When the relay is the agent's primary channel, add a wrapper in the project, make it executable, and set it as the channel's `send_script` (for example `"send_script": "tools/relay-send.sh"`):
 
@@ -89,7 +89,7 @@ Point the path at the installed plugin folder. Set the channel's `state_dir` to 
 
 `bun <plugin folder>/status.ts` prints each feeder's status. For OpenClaw it includes `openclaw_version`, the result of each check (`version`, `secret`, `message_received`, `before_dispatch`, `gateway_client`) and the conversations being claimed. The agent can run the same check with its `relay_status` tool.
 
-When the OpenClaw side fails its self-check, for example after an OpenClaw upgrade renames an SDK piece, the plugin keeps claiming the allowlisted chats so OpenClaw never answers them, and the relay alerts the operator once through the agent's channel.
+When the OpenClaw side fails its self-check, for example after an OpenClaw upgrade renames an SDK piece, the plugin keeps claiming the allowlisted chats so OpenClaw never answers them, and the relay alerts the operator once through the agent's channel. The one exception is `before_dispatch` itself: if OpenClaw no longer accepts that hook, nothing can claim the chats, so OpenClaw handles them as it would any chat (with no model configured, it answers with its own notice). The status shows `before_dispatch: false` and an empty `claiming` list, and the alert carries that status; disable the channel in OpenClaw or roll back the upgrade.
 
 ## ACP front ends
 

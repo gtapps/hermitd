@@ -28,7 +28,11 @@ const PORT = Number(arg("port", "8082"));
 const HOST = arg("host", "127.0.0.1");
 const OUT_ROUTE = arg("out-route", "");
 const BRIDGE_URL = arg("bridge-url", "http://127.0.0.1:8081").replace(/\/+$/, "");
-const MEDIA_DIR = arg("media-dir", path.join(os.tmpdir(), "hermitd-relay-acp"));
+// Inbound images stay private to this process: a fresh 0700 folder, removed on exit.
+const MEDIA_DIR = arg("media-dir", "") || fs.mkdtempSync(path.join(os.tmpdir(), "hermitd-relay-acp-"));
+fs.mkdirSync(MEDIA_DIR, { recursive: true, mode: 0o700 });
+const OWN_MEDIA_DIR = !arg("media-dir", "");
+const MAX_FILES = 100;
 const TURN_TIMEOUT_MS = Number(arg("turn-timeout-s", "1800")) * 1000;
 
 const out = (m) => process.stdout.write(JSON.stringify(m) + "\n");
@@ -39,12 +43,19 @@ const waiters = [];
 const turns = new Map();
 const files = new Map();
 const push = (ev) => { queue.push(ev); while (waiters.length) waiters.shift()(); };
+const waitForEvent = (ms) => new Promise((resolve) => {
+  const done = () => { clearTimeout(timer); const i = waiters.indexOf(done); if (i >= 0) waiters.splice(i, 1); resolve(); };
+  const timer = setTimeout(done, ms);
+  waiters.push(done);
+});
 
 function endTurn(sid, stopReason) {
   const t = turns.get(sid);
   if (!t) return;
   clearTimeout(t.timer);
   turns.delete(sid);
+  // A cancelled prompt the relay has not picked up yet never reaches the agent.
+  if (stopReason === "cancelled") for (let i = queue.length - 1; i >= 0; i--) if (queue[i].message_id === t.messageId) queue.splice(i, 1);
   out({ jsonrpc: "2.0", id: t.id, result: { stopReason } });
 }
 
@@ -53,11 +64,11 @@ function promptToEvent(sessionId, blocks) {
   const attachments = [];
   for (const b of blocks) {
     if (b?.type !== "image" || !b.data) continue;
-    fs.mkdirSync(MEDIA_DIR, { recursive: true });
     const id = rid();
     const file = path.join(MEDIA_DIR, id);
-    fs.writeFileSync(file, Buffer.from(b.data, "base64"));
+    fs.writeFileSync(file, Buffer.from(b.data, "base64"), { mode: 0o600 });
     files.set(id, file);
+    for (const [old, p] of files) { if (files.size <= MAX_FILES) break; files.delete(old); fs.rm(p, () => {}); }
     // The extension lets the agent's Read tool open the file as an image.
     const ext = String(b.mimeType ?? "").match(/^image\/([a-z0-9]+)$/i)?.[1]?.toLowerCase().replace("jpeg", "jpg");
     attachments.push({ id, name: `image-${id}${ext ? `.${ext}` : ""}`, mime: b.mimeType, kind: "image", size: fs.statSync(file).size });
@@ -65,7 +76,13 @@ function promptToEvent(sessionId, blocks) {
   return { chat_id: `acp:${sessionId}`, message_id: rid(), user_id: "acp", user: "acp", text, ts: new Date().toISOString(), attachments };
 }
 
-readline.createInterface({ input: process.stdin }).on("line", (line) => {
+function shutdown(code) {
+  if (OWN_MEDIA_DIR) try { fs.rmSync(MEDIA_DIR, { recursive: true, force: true }); } catch {}
+  process.exit(code);
+}
+
+// The ACP client owns this process: when it closes stdio, free the port and leave.
+readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)).on("line", (line) => {
   let m;
   try { m = JSON.parse(line); } catch { return; }
   const p = m.params ?? {};
@@ -79,9 +96,12 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     case "session/load":
       return out({ jsonrpc: "2.0", id: m.id, result: null });
     case "session/prompt":
+    {
       endTurn(p.sessionId, "cancelled");
-      turns.set(p.sessionId, { id: m.id, timer: setTimeout(() => endTurn(p.sessionId, "end_turn"), TURN_TIMEOUT_MS) });
-      return push(promptToEvent(p.sessionId, Array.isArray(p.prompt) ? p.prompt : []));
+      const ev = promptToEvent(p.sessionId, Array.isArray(p.prompt) ? p.prompt : []);
+      turns.set(p.sessionId, { id: m.id, messageId: ev.message_id, timer: setTimeout(() => endTurn(p.sessionId, "end_turn"), TURN_TIMEOUT_MS) });
+      return push(ev);
+    }
     case "session/cancel":
       return endTurn(p.sessionId, "cancelled");
     default:
@@ -100,7 +120,7 @@ const routes = {
   "GET /events": async (url, b, res) => {
     let gone = false;
     res.on("close", () => { gone = true; });
-    if (!queue.length) await new Promise((r) => { waiters.push(r); setTimeout(r, Math.min(Number(url.searchParams.get("wait") ?? 25), 55) * 1000); });
+    if (!queue.length) await waitForEvent(Math.min(Number(url.searchParams.get("wait") ?? 25), 55) * 1000);
     // A poller that left keeps nothing: its events stay queued for the next one.
     if (gone) return null;
     return { events: queue.splice(0) };
@@ -108,11 +128,15 @@ const routes = {
   "POST /send": async (url, b) => {
     const sid = String(b.chat_id ?? "").replace(/^acp:/, "");
     const hasFiles = Array.isArray(b.files) && b.files.length > 0;
-    if (turns.has(sid)) turns.get(sid).replied = true;
-    if (!turns.has(sid) || hasFiles) {
-      if (!OUT_ROUTE) return { ok: false, error: turns.has(sid) ? "files_need_out_route" : "no_open_turn_and_no_out_route" };
-      return viaBridge(b);
+    const turn = turns.get(sid);
+    if (!turn || hasFiles) {
+      if (!OUT_ROUTE) return { ok: false, error: turn ? "files_need_out_route" : "no_open_turn_and_no_out_route" };
+      const r = await viaBridge(b);
+      // Only a delivered reply lets the Stop hook end the turn.
+      if (r.ok && turn && turns.get(sid) === turn) turn.replied = true;
+      return r;
     }
+    turn.replied = true;
     const message_id = `m${rid()}`;
     out({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${b.text ?? ""}\n\n` } } } });
     return { ok: true, message_id };
@@ -126,7 +150,7 @@ const routes = {
     const file = files.get(url.searchParams.get("id") ?? "");
     if (!file) return { status: 404 };
     res.writeHead(200, { "content-type": "application/octet-stream" });
-    fs.createReadStream(file).pipe(res);
+    fs.createReadStream(file).on("error", () => res.destroy()).pipe(res);
     return null;
   },
 };
@@ -137,8 +161,9 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://acp");
     const h = routes[`${req.method} ${url.pathname}`];
     if (!h) { res.writeHead(404).end(); return; }
-    let raw = "";
-    for await (const c of req) raw += c;
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const raw = Buffer.concat(chunks).toString("utf8");
     const o = await h(url, raw ? JSON.parse(raw) : {}, res);
     if (o === null) return;
     if (o.status) { res.writeHead(o.status).end(); return; }
@@ -153,5 +178,6 @@ let listenTries = 0;
 server.on("error", (e) => {
   if (e.code === "EADDRINUSE" && ++listenTries < 30) { setTimeout(() => server.listen(PORT, HOST), 1000); return; }
   process.stderr.write(`hermitd-relay-acp: ${e}\n`);
+  shutdown(1);
 });
 server.listen(PORT, HOST);

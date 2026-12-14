@@ -120,10 +120,10 @@ describe('relay channel', () => {
     f.push({ chat_id: 'chat:room:a', message_id: 'e2', user_id: '@alice:x', user: 'alice', text: 'hi', thread_id: 't1', attachments: [{ id: 'att1', name: 'a.png' }] });
     const ev = await c.next((m) => m.method === 'notifications/claude/channel');
     expect(ev.params.content).toBe('hi');
-    expect(ev.params.meta).toMatchObject({ chat_id: 'chat:room:a', message_id: 'e2', user_id: '@alice:x', user: 'alice', thread_id: 't1', attachment_ids: 'att1' });
+    expect(ev.params.meta).toMatchObject({ chat_id: 'chat:room:a', message_id: 'e2', user_id: '@alice:x', user: 'alice', thread_id: 't1', attachment_ids: '0.att1' });
     await Bun.sleep(200);
     expect(c.lines.filter((m) => m.method === 'notifications/claude/channel')).toHaveLength(1);
-    const file = await c.call('download_attachment', { attachment_id: 'att1' });
+    const file = await c.call('download_attachment', { attachment_id: '0.att1' });
     expect(fs.readFileSync(file, 'utf8')).toBe('PNGDATA');
   });
 
@@ -172,6 +172,36 @@ describe('relay channel', () => {
     expect(log.match(/failed its self-check/g)).toHaveLength(1);
     const status = JSON.parse(await c.call('relay_status', {}));
     expect(status[0]).toMatchObject({ reachable: true, ok: false });
+  });
+
+  test('per-feeder senders, configured permission words, and feeder secrets never sent', async () => {
+    const a = fakeFeeder();
+    const b = fakeFeeder();
+    const { state, project } = setup([{ url: a.url, prefixes: ['matrix:'] }, { url: b.url, prefixes: ['tg:'] }]);
+    const cfg = JSON.parse(fs.readFileSync(path.join(state, 'config.json'), 'utf8'));
+    cfg.feeders[1].allowed_users = ['42'];
+    cfg.permission_words = { allow: ['sim'], deny: ['não'] };
+    cfg.permission_chats = ['tg:7'];
+    // The secret lives outside the state folder, as a mounted file would.
+    const outside = path.join(path.dirname(state), 'mounted.secret');
+    fs.renameSync(path.join(state, 'secret'), outside);
+    for (const f of cfg.feeders) f.secret_file = outside;
+    const alias = path.join(path.dirname(state), 'alias');
+    fs.symlinkSync(outside, alias);
+    fs.writeFileSync(path.join(state, 'config.json'), JSON.stringify(cfg));
+    const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+    await c.init();
+    a.push({ chat_id: 'matrix:room:a', message_id: 'e1', user_id: '42', text: 'same id, other platform' });
+    b.push({ chat_id: 'tg:7', message_id: 'e2', user_id: '@alice:x', text: 'global user, scoped feeder' });
+    b.push({ chat_id: 'tg:7', message_id: 'e3', user_id: '42', text: 'NÃO abcde' });
+    const p = await c.next((m) => m.method === 'notifications/claude/channel/permission');
+    expect(p.params).toEqual({ request_id: 'abcde', behavior: 'deny' });
+    await Bun.sleep(200);
+    expect(c.lines.filter((m) => m.method === 'notifications/claude/channel')).toHaveLength(0);
+    c.write({ jsonrpc: '2.0', method: 'notifications/claude/channel/permission_request', params: { request_id: 'fghij', tool_name: 'Bash', description: 'x', input_preview: '{}' } });
+    for (let i = 0; i < 100 && !b.calls.some((x) => x.route === 'POST /send'); i++) await Bun.sleep(20);
+    expect(b.calls.find((x) => x.route === 'POST /send')?.body.text).toContain('sim fghij / não fghij');
+    expect(await c.call('reply', { chat_id: 'matrix:room:a', text: 'x', files: [alias] })).toContain('refusing to send');
   });
 
   test('without a config it stays idle and says so', async () => {

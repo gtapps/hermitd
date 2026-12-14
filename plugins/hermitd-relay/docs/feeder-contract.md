@@ -48,7 +48,7 @@ The file bytes for an attachment id from an event, or `404`. Serve only ids you 
 
 ### `GET /status` (optional)
 
-A self-check: `{ "ok": true|false, "kind": "...", ... }`. The relay polls it every 5 minutes. When a reachable feeder answers `ok: false`, the relay alerts the operator once through the agent's own channel, and once more when it recovers. `404` counts as healthy.
+A self-check: `{ "ok": true|false, "kind": "...", ... }`. Include no secrets: the relay passes the first 500 characters of it to the operator. The relay polls it every 5 minutes. When a reachable feeder answers `ok: false`, the relay alerts the operator once through the agent's own channel, and once more when it recovers. `404` counts as healthy.
 
 ### `POST /idle` (optional)
 
