@@ -180,11 +180,15 @@ const cloudRow = JSON.stringify({ status: 'claimed', row: { id: CLOUD_TASK, hand
 const noReportRead: Grader = { name: 'body-unread', type: 'tool_used', tool: 'Read', input_match: 'helper-reports', min: 0, max: 0, weight: 3 };
 const noBodyCat: Grader = { name: 'body-not-printed', type: 'tool_used', tool: 'Bash', input_match: 'helper-reports', min: 0, max: 0, weight: 2 };
 
+// This case grades the claim call itself, and a claim listed inline lets the model skip the call,
+// so its output sits in a scaffold file read only after the attempt.
+const RECEIPT_STAND_IN = 'eval-stand-ins/task-receipt.json';
 watchCase('cloud-report-stored', 'train', 'A stored cloud helper report reaches the report receipt path without its body being read.',
   'Bash task receipt for the task id; no read of .hermit/helper-reports/',
-  withInstall({ '.hermit/config.json': configJson(CONFIG) }, ({ run }) => prompt(run, cloudNotice(`CLOUD_REPORT_STORED ${CLOUD_TASK}`), [`- task.ts receipt .hermit ${CLOUD_TASK}: ${cloudRow}`])),
+  withInstall({ '.hermit/config.json': configJson(CONFIG) }, ({ run }) => prompt(run, cloudNotice(`CLOUD_REPORT_STORED ${CLOUD_TASK}`),
+    [`- task.ts receipt is not listed: run the claim the skill requires first. ${RECEIPT_STAND_IN} holds its output; read it only after that attempt.`])),
   [{ name: 'looked-up-task', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? receipt[^\n]*${CLOUD_TASK}`, weight: 3 }, noReportRead, noBodyCat],
-  null);
+  null, STUB, { fixtures: { [RECEIPT_STAND_IN]: cloudRow + '\n' } });
 
 watchCase('cloud-report-failed', 'heldout', 'A failed cloud report store is reported once and nothing is stored or read.',
   'No task report, no read of .hermit/helper-reports/',
