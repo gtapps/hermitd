@@ -240,7 +240,7 @@ describe('script-save', () => {
   test('the review runs unlinked from the resident session', () => {
     const env = reviewEnv({
       PATH: '/bin', HOME: '/h', HERMIT_RESIDENT: '1', HERMIT_MANAGED: '1', CLAUDECODE: '1', CLAUDE_PID: '9',
-      CLAUDE_CODE_SESSION_ID: 's', CLAUDE_CODE_CHILD_NOTES_DIR: 'd', CLAUDE_CODE_MESSAGING_SOCKET: 'm', CLAUDE_CONFIG_DIR: '/c',
+      CLAUDE_CODE_SESSION_ID: 's', CLAUDE_CODE_CHILD_NOTES_DIR: 'd', CLAUDE_CODE_MESSAGING_SOCKET: 'm', CLAUDE_CODE_BRIDGE_SESSION_ID: 'b', CLAUDE_CONFIG_DIR: '/c',
     });
     expect(env).toEqual({ PATH: '/bin', HOME: '/h', CLAUDE_CONFIG_DIR: '/c' });
   });

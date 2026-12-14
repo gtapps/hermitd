@@ -36,7 +36,8 @@ export type ReviewOutcome =
   | { outcome: 'refused'; hash: string }
   | { outcome: 'failed'; reason: 'daily_limit' | 'timeout' | 'review_failed' | 'missing' };
 
-const SESSION_LINK = /^CLAUDE_CODE_(?:SESSION_|CHILD_|MESSAGING_)/;
+// BRIDGE_ is the Remote Control link, present when the agent runs with Remote Control.
+const SESSION_LINK = /^CLAUDE_CODE_(?:SESSION_|CHILD_|MESSAGING_|BRIDGE_)/;
 
 /** The monitor's environment minus everything that marks the resident or links to its session. */
 export function reviewEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
