@@ -62,6 +62,7 @@ import { run as firstChat } from './lib/prompt-stages/first-chat';
 import { run as harnessVerify } from './lib/prompt-stages/harness-verify';
 import { run as cancelNote } from './lib/prompt-stages/cancel-note';
 import { run as cloudReport } from './lib/prompt-stages/cloud-report';
+import { run as idleNotice } from './lib/prompt-stages/idle-notice';
 import { run as shutdownGate } from './lib/prompt-stages/shutdown-gate';
 import { run as channelStatusResponder } from './lib/prompt-stages/channel-status-responder';
 
@@ -184,8 +185,9 @@ export async function runPromptPipeline(raw: string, harnessMode = false,
     await stage('prompt-context', promptContext, ctx);
     await stage('conversation', conversation, ctx);
     if (harnessMode && ctx.skipHarnessCommand) return;
-    // Before the audit: a cloud helper report the model never sees is not operator activity.
+    // Before the audit: a cloud helper report or an absorbed idle notice the model never sees is not operator activity.
     if (!guest) await stage('cloud-report', cloudReport, ctx);
+    if (!guest) await stage('idle-notice', idleNotice, ctx);
     // The reminder stage runs BEFORE the audit: it resolves passive-chat membership
     // and self-mention over the network and warms lib/channel-chats.ts's cache, which
     // record-operator-action's cache-only gate then reads. Auditing first misclassified
