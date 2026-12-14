@@ -72,7 +72,7 @@ Yes. Docker is the guided always-on path, not a requirement. Use `hermitd-start`
 
 Send `!stop` or `!pause` from your channel and the assistant is blocked from every action except replying to you, until you send `!resume`. Between turns this takes effect immediately. If the assistant is mid-task when your message lands, the rest of that task can run to completion before the block takes hold: Claude Code delivers a mid-task channel message to the assistant as steering rather than interrupting it, so a remote `!stop` is reliable but not guaranteed to be an instant kill mid-task. (`!snooze 2h` pauses for a set time; `!resume` clears it.)
 
-To stop only the current work, send `!cancel`: the core mod ends the running turn without pausing, and the next message tells the assistant not to resume it. One limit applies to `!cancel` and `!stop` alike: while a permission prompt is open, Claude Code does not hand a chat message over until the prompt closes. The agent then sends a notice saying what is waiting (`prompt_waiting_notice`). An approver's No on the relayed prompt, the stop button in the Claude app, or `hermitd pause on` at the host end it at once.
+To stop only the current work, send `!cancel`: the core mod ends the running turn without pausing, and the next message tells the assistant not to resume it. One limit applies to `!cancel` and `!stop` alike: while a permission prompt is open, Claude Code does not hand a chat message over until the prompt closes. The agent then sends a notice saying what is waiting (`notices.prompt_waiting`). An approver's No on the relayed prompt, the stop button in the Claude app, or `hermitd pause on` at the host end it at once.
 
 ---
 

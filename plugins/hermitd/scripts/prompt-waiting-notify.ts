@@ -5,7 +5,7 @@
 // silence. This sends one notice naming what waits and who can answer it.
 //
 // Notify only: it never answers or dismisses the prompt. Fail-open: every path exits 0
-// with no stdout. An operator who wants other wording sets `prompt_waiting_notice: false`
+// with no stdout. An operator who wants other wording sets `notices.prompt_waiting: false`
 // and adds their own Notification hook.
 
 import fs from 'node:fs';
@@ -89,7 +89,7 @@ export function claimNotice(dir: string, now: number): boolean {
 export function composeNotice(payload: Json, dir: string, config: Json, env: NodeJS.ProcessEnv, now: number): string | null {
   if (payload?.notification_type !== 'permission_prompt') return null;
   if (env.HERMIT_MANAGED !== '1') return null; // an attended session shows the prompt itself
-  if (config.always_on !== true || config.prompt_waiting_notice === false) return null;
+  if (config.always_on !== true || config.notices?.prompt_waiting === false) return null;
   if (!fs.existsSync(path.join(dir, 'state'))) return null;
   if (isGuest(path.join(dir, 'state'), sessionId(payload))) return null;
   if (!claimNotice(dir, now)) return null;

@@ -123,7 +123,7 @@ describe('prompt-waiting-notify', () => {
       wd.cleanup();
     }
     const stub2 = startHttpStub();
-    const off = setupChannelWorkdir({ prompt_waiting_notice: false });
+    const off = setupChannelWorkdir({ notices: { prompt_waiting: false } });
     try {
       await run(PAYLOAD, off.dir, stub2.url);
       expect(stub2.requests).toHaveLength(0);

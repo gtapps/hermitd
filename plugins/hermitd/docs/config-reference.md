@@ -38,7 +38,7 @@ Like Claude Code's `settings.json`, the file holds only what was written: identi
 | `approval_chats` | `any` \| `console` | `"any"` | With team approvals, where a DM-paired approver's own message can raise a prompt: any chat on the maintainer chat's channel, or only the maintainer chat itself without a thread; see [`approvals`](#approvals). |
 | `ask_gate` | boolean | `true` | See [`ask_gate`](#ask_gate) below. |
 | `unattended_prompts` | `ask` \| `deny` | `"ask"` | `deny` starts the agent with Claude Code's `permissions.denyInsteadOfPrompting`: anything that would open a permission prompt is refused at once and the model is told not to retry. Use it for an agent nobody answers at a terminal. It also turns off approving from chat through the permission relay, and questions and plan approvals stop appearing. Takes effect at the next start. |
-| `prompt_waiting_notice` | boolean | `true` | When a permission prompt has waited a few seconds unanswered, sends one notice to the maintainer chat (else the primary chat) saying what waits and who can answer it. A chat message sent while a prompt is open is not seen until the prompt closes. Set `false` to replace it with your own `Notification` hook. |
+| `notices` | object | `{"prompt_waiting": true}` | Built-in operator notices. See [`notices`](#notices). |
 | `quality_gate` | object | `{"tier": "budget"}` | Post-implementation quality gate at step (e.5) of the shared proposal task apply procedure. `tier` is one of: `"budget"` (never runs `/simplify`; default), `"balanced"` (makes an inline per-implementation run/skip decision from the proposal category and touched files), `"quality"` (always runs `/simplify`). Cleanup cost depends on the native command, selected models, and target. Anything outside the enum or a missing key resolves to `budget` at runtime (default-safe). The run/skip decision itself is owned by `proposal.ts quality-gate`, which reads this key and the proposal's `category` and returns one verdict to every caller — the tiers above describe intent, the verb is the authority. Tune via `/hermit-settings quality-gate`. |
 | `budget` | object | `{"daily_usd": null, "weekly_usd": null, "monthly_usd": null, "action": "alert"}` | Spend caps checked at every Stop. See [`budget`](#budget) below. |
 | `telemetry_export` | object | `{"enabled": false, ...}` | Optional health/cost bundle export to a webhook. See [`telemetry_export`](#telemetry_export) below. |
@@ -391,6 +391,14 @@ Channel conversations interrupted by a crash, API failure or Esc are retried whe
 | `max_age` | duration string | `"6h"` | Expire unfinished conversations after this age. Units are `s`, `m` or `h`. |
 
 Recovery stops after two attempts. API outages refund attempts and defer the next probe by 10, then 30, then 60 minutes.
+
+## `notices`
+
+Built-in notices the agent sends to the maintainer chat, else the primary chat, else its event log. Set one to `false` to silence it or to replace it with your own hook.
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `prompt_waiting` | boolean | `true` | When a permission prompt has waited a few seconds unanswered, sends one notice saying what step waits and who can answer it, at most once a minute. A chat message sent while a prompt is open is not seen until the prompt closes. Replace it with your own `Notification` hook by setting `false`. |
 
 ## `context_hygiene`
 

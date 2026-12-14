@@ -83,7 +83,7 @@ export const TABLE: Record<string, Spec> = {
   approvals: str('personal'),
   approval_chats: str('any', { enum: ['any', 'console'] }),
   unattended_prompts: str('ask', { enum: ['ask', 'deny'] }),
-  prompt_waiting_notice: bool(true),
+  notices: shape({ prompt_waiting: bool(true) }),
   routine_max_lateness_minutes: num(60),
   routines: arr,
   monitors: arr,

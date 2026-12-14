@@ -129,7 +129,7 @@ const ROWS: readonly SettingRow[] = [
   { arg: 'unattended-prompts', path: 'unattended_prompts', group: 'Operational',
     label: 'Unattended prompts', hint: "'deny' refuses what would open a permission prompt; also ends chat approval through the relay",
     applies: 'next hermitd-start' },
-  { arg: 'prompt-waiting-notice', path: 'prompt_waiting_notice', group: 'Operational',
+  { arg: 'prompt-waiting-notice', path: 'notices.prompt_waiting', group: 'Operational',
     label: 'Prompt waiting notice', hint: 'one chat notice when a permission prompt waits unanswered' },
   { arg: 'quality-gate', path: 'quality_gate.tier',
     group: 'Operational', label: 'Quality gate', hint: 'cleanup pass after an accepted-proposal build',
