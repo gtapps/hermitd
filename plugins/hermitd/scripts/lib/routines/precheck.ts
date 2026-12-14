@@ -6,7 +6,7 @@
 // Usage: bun routines.ts precheck <routine-id> [delivery]
 // Output (stdout, one JSON line): {"status":"skip","reason":"unknown_id"|"paused"|"auto_paused"|"gate_skip"|"held"} |
 // {"status":"proceed"}, the latter carrying the routine's `skill` and, when set, its
-// `model`, `effort` and `reflect_after`, so the skill dispatches without reading config;
+// `model`, `effort`, `reflect_after` and `chat`, so the skill dispatches without reading config;
 // optionally with `reflect`: the reflect gate's run verdict object, so the skill does
 // not re-run that script (which would append its observation rows a second time).
 // A `held` skip carries `notice` ({client, maintainer, fallback}, the
@@ -272,7 +272,7 @@ if (!retryEntry && routine && typeof routine.skill === 'string') {
 }
 captureArtifactBaseline();
 // What the skill dispatches from: the skill, plus each optional field the routine sets.
-const dispatch = routine ? { skill: routine.skill, ...Object.fromEntries(['model', 'effort', 'reflect_after']
+const dispatch = routine ? { skill: routine.skill, ...Object.fromEntries(['model', 'effort', 'reflect_after', 'chat']
   .filter(key => routine[key] != null).map(key => [key, routine[key]])) } : {};
 
 emitJson({ ...PROCEED, ...dispatch, ...(reflect ? { reflect } : {}), ...(retryEntry ? { retry: retryContext(HERMIT_ROOT, retryEntry) } : {}) });

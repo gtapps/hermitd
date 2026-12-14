@@ -200,7 +200,7 @@ export function chatBindingChanged(next: Json[], current: Json[], turn: () => st
     if (prior === chat) continue;
     if (prior !== undefined) return true;
     const asking = turn();
-    if (!coversChat(chat, asking)) return true;
+    if (!ownsChat(chat, asking)) return true;
   }
   return false;
 }
@@ -334,20 +334,69 @@ function turnChannelSenders(payload: Json): SenderClaim[] | null {
 /** `routines`, or one routine and any of its fields: `routines.<n>[.<field>]`. */
 const ROUTINE_PATH = /^routines(?:\.(\d+)(?:\..+)?)?$/;
 
+/**
+ * The parent chat id of a Discord thread, else null. A Discord thread arrives under
+ * its own chat id; the prompt stage cached its parent on arrival. Cache-only, so the
+ * gate stays synchronous; a missing or errored entry is not a thread.
+ */
+function discordThreadParent(key: string): string | null {
+  const { source, chat } = parseKey(key);
+  if (source !== 'discord' || key.slice(source.length + 1) !== chat) return null;
+  const cached = cachedChat(hermitDir(), chat);
+  const parent = isThreadChannelType(cached) ? cached?.parent_id : null;
+  return parent || null;
+}
+
+/** Does a saved chat own the asking conversation? A Discord thread counts as a thread of its parent. */
+function ownsChat(saved: unknown, asking: string | null): boolean {
+  if (coversChat(saved, asking)) return true;
+  const parent = asking === null ? null : discordThreadParent(asking);
+  return parent !== null && coversChat(saved, `${parseKey(asking!).source}:${parent}`);
+}
+
 /** Is `key` the home or maintainer chat of its channel, where the operator talks, or a thread of it? */
 function operatorChat(key: string): boolean {
-  const { source, chat } = parseKey(key);
+  const { source } = parseKey(key);
   const ch = readConfigOrNull(hermitDir())?.channels?.[source];
   if (ch?.members_only === true) return false;
   // Matched against the id as configured, since a chat id may itself hold a `~`.
   const rest = key.slice(source.length + 1);
   const home = [ch?.default_chat_id, ch?.maintainer_channel_id].filter(id => id != null).map(String);
   if (home.some(id => rest === id || rest.startsWith(`${id}~`))) return true;
-  // A Discord thread arrives under its own chat id; the prompt stage cached its parent on arrival.
-  if (source !== 'discord' || rest !== chat) return false;
-  const cached = cachedChat(hermitDir(), chat);
-  const parent = isThreadChannelType(cached) ? cached?.parent_id : null;
-  return !!parent && home.includes(parent);
+  const parent = discordThreadParent(key);
+  return parent !== null && home.includes(parent);
+}
+
+/** Routine fields that pick what a run pays for; `!model` and `!effort` are operator commands too. */
+const MEMBER_ASK_FIELDS = ['model', 'effort'];
+
+/**
+ * Does a member's write reach past the chat they are in? A chat's standing work
+ * belongs to the chat, so an admitted member there, or in one of its threads, creates,
+ * edits, retimes, enables, disables and removes one routine bound to it. Asks for a
+ * whole-array write, a routine with no chat or another chat's, moving or clearing a
+ * binding, and setting `model` or `effort`. Prechecks and the scope rules ask on
+ * their own. `dotted` is the routine's index path, an append already resolved to it.
+ */
+function memberRoutineWriteAsks(dotted: string, verb: string, value: string, asking: string): boolean {
+  const m = /^routines\.(\d+)(?:\.([^.]+))?/.exec(dotted);
+  if (!m) return true;
+  const routines = currentRoutines();
+  const index = Number(m[1]);
+  const prior = routines[index];
+  const field = m[2];
+  if (field === undefined && verb === 'unset') return !prior || !ownsChat(prior.chat, asking);
+  if (field !== undefined) {
+    if (!prior || !ownsChat(prior.chat, asking) || field === 'chat') return true;
+    return MEMBER_ASK_FIELDS.includes(field) && verb !== 'unset' && value !== 'none' && value !== 'clear';
+  }
+  if (verb !== 'set' && verb !== 'append') return true;
+  let entry: Json;
+  try { entry = JSON.parse(value); } catch { return true; }
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry) || !entry.id) return true;
+  if (MEMBER_ASK_FIELDS.some(f => entry[f] != null && entry[f] !== prior?.[f])) return true;
+  if (!prior) return index !== routines.length || !ownsChat(entry.chat, asking);
+  return !ownsChat(prior.chat, asking) || entry.chat !== prior.chat;
 }
 
 /**
@@ -366,7 +415,7 @@ function routineScopeAsks(dotted: string, turn: () => string | null): boolean {
   const routine = currentRoutines()[Number(m[1])];
   if (!routine) return false;
   const owner = routine.chat ?? null;
-  return owner === null ? !operatorChat(asking) : !coversChat(owner, asking);
+  return owner === null ? !operatorChat(asking) : !ownsChat(owner, asking);
 }
 
 /** A routines container write that arms a precheck or binds a chat. Reads the baseline once. */
@@ -385,14 +434,17 @@ const HEREDOC_BODY = /^[^\n]*<<-?\s*(['"]?)(\w+)\1[^\n]*\n([\s\S]*?)\n[ \t]*\2[ 
  * same origin, precheck, binding and scope rules at the index it lands on. An
  * entry the hook cannot read asks, as an opaque write does.
  */
-function proposalRoutineAsks(rest: string, turn: () => string | null, originAsks: () => boolean): string | null {
+function proposalRoutineAsks(
+  rest: string, turn: () => string | null, originAsks: (dotted: string, verb: string, value: string, lone: boolean) => boolean,
+): string | null {
   const body = HEREDOC_BODY.exec(rest)?.[3];
   const entry = body === undefined ? null : parseRoutineWrite(body);
   if (!entry || entry.length !== 1) return 'routines';
   const current = currentRoutines();
   const index = current.findIndex(r => r && r.id === entry[0].id);
   const dotted = `routines.${index >= 0 ? index : current.length}`;
-  return originAsks() || precheckSetChanged(body!, current)
+  // An upsert finds its routine by id, so no earlier write can shift what it reaches.
+  return originAsks(dotted, 'set', body!, true) || precheckSetChanged(body!, current)
     || chatBindingChanged(entry, current, turn) || routineScopeAsks(dotted, turn) ? dotted : null;
 }
 
@@ -551,7 +603,7 @@ function silentWatchWrite(
   if (!config || (config.monitors !== undefined && !Array.isArray(config.monitors))) return false;
   const monitors: Json[] = config.monitors ?? [];
   const isPrimary = origin.kind === 'terminal' || origin.primary;
-  const inChat = (chat: unknown) => origin.kind === 'channel' && coversChat(chat, origin.key);
+  const inChat = (chat: unknown) => origin.kind === 'channel' && ownsChat(chat, origin.key);
   const owning = (entry: Json) => entry.chat == null
     ? origin.kind === 'terminal' || operatorChat(origin.key)
     : inChat(entry.chat);
@@ -922,9 +974,13 @@ export function protectedMutation(
 ): string[] | null {
   listen ??= channelAccessAsks(command, settingsText);
   const turn = () => { const value = origin(); return value.kind === 'channel' ? value.key : null; };
-  const originAsks = () => {
-    const value = origin();
-    return value.kind === 'unknown' || (value.kind === 'channel' && !value.primary);
+  // A member alone in the turn manages the routines of the chat they are in; anything wider asks.
+  // `lone` says no earlier write in the command can shift the index judged against the file.
+  const originAsks = (dotted: string, verb: string, value: string, lone: boolean) => {
+    const o = origin();
+    if (o.kind === 'unknown') return true;
+    if (o.kind !== 'channel' || o.primary) return false;
+    return !o.proven || !lone || memberRoutineWriteAsks(dotted, verb, value, o.key);
   };
   const targets = inspectedWrites?.targets ?? shellWriteTargets(command);
   const channelFiles = inspectedWrites?.channelFiles ?? channelFileLabels(targets, cwd, origin);
@@ -975,6 +1031,7 @@ export function protectedMutation(
     return m ? [m] : [];
   });
   if (matches.length === 0) return shown.length ? shown : null;
+  const writes = matches.filter(call => WRITE_VERBS.has(call[2])).length;
 
   for (const m of matches) {
     const verb = m[2];
@@ -1023,7 +1080,7 @@ export function protectedMutation(
     }
     const scopePath = verb === 'append' && dotted === 'routines'
       ? `routines.${currentRoutines().length}` : dotted;
-    const needsAsk = (ROUTINE_PATH.test(dotted) && originAsks())
+    const needsAsk = (ROUTINE_PATH.test(dotted) && originAsks(scopePath, verb, value, simulable && writes === 1))
       || ASK_PATH.test(dotted)
       || (ROUTINES_CONTAINER.test(dotted) && value !== ''
         && routinesWriteAsks(value, turn))

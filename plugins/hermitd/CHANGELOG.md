@@ -18,11 +18,13 @@
 - On team approvals, a DM-paired approver's own message in any chat on the admin chat's channel can raise the approval prompt in their DM, not only a message in the admin chat; a go-ahead in the asking chat runs the refused step once more there and cancels the leftover request
 - Docker images carry stable Google Chrome on amd64 and arm64 instead of Chrome for Testing (research preview), so sites with bot checks accept sign-ins made in the agent's browser; it applies at the next `hermitd update`, and `browser.executable_path` still overrides it
 - On hosts, the agent's browser runs an installed Google Chrome instead of Chrome for Testing (research preview); without one, `hermitd run browser-host` asks once on apt hosts whether to install it from Google's signed apt repository
+- Anyone admitted in a chat, or one of its threads, creates, edits, retimes, enables, disables and removes the routines bound to that chat without a prompt; routines with no chat or another chat's, bindings, prechecks, `model` and `effort` still ask for members, and a bound routine's run is scoped to its chat
 
 ### Fixed
 
 - Asking from a thread for a routine that posts to that thread's chat no longer needs an admin's approval, and editing such a routine from the thread is silent as well
 - A thread of the home or maintainer chat changes the operator's routines and watches without a prompt, as the chat itself does
+- A Discord thread of a routine's or watch's bound chat changes it without a prompt, as threads on other channels already did
 - A Discord thread of the home or maintainer chat changes the operator's routines and watches without a prompt, as the chat itself does
 - On team approvals, an approval request closes when an approver answers yes or no, instead of staying open and swallowing the next request for the same step
 - On team approvals, an approval request takes yes or no only from a DM-paired approver; anyone else's reply leaves it open instead of closing it without the step running
