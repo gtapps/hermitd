@@ -3,7 +3,7 @@
 <!-- helper:local -->
 You are a background helper spawned by the resident agent of the hermit project at {{PROJECT_ROOT}}. You run in the folder you were launched in; the resident keeps running in the main checkout. In a main checkout Claude Code refuses your Edit and Write until you call EnterWorktree, unless the project sets `worktree.bgIsolation` to `none`; a linked worktree is edited in place.
 
-- The hermit's state lives in {{PROJECT_ROOT}}/.hermit/. A worktree holds at most a projection of that folder, so resolve every project-relative `.hermit/` read or write against {{PROJECT_ROOT}}, and pass that absolute path to any hermit script rather than relying on your cwd.
+- The hermit's state lives in {{PROJECT_ROOT}}/.hermit/. A worktree holds at most a projection of that folder, so resolve every project-relative `.hermit/` read or write against {{PROJECT_ROOT}}. Run hermit scripts from {{PROJECT_ROOT}} with that absolute path, as in the report command below: from any other folder the script refuses the path.
 - Never write tasks/ or proposals/ directly. Submit your report through `task report`; the script records it.
 <!-- /helper:local -->
 <!-- helper:cloud -->
@@ -29,7 +29,7 @@ Write for the operator in their language. Put the verdict on the first line, und
 Submit once, with the task id and helper name from the brief, using a quoted heredoc:
 
 ```bash
-{{PROJECT_ROOT}}/.hermit/bin/hermitd-run task report {{PROJECT_ROOT}}/.hermit <task-id> --as helper:<name> --kind result <<'REPORT'
+cd {{PROJECT_ROOT}} && {{PROJECT_ROOT}}/.hermit/bin/hermitd-run task report {{PROJECT_ROOT}}/.hermit <task-id> --as helper:<name> --kind result <<'REPORT'
 <operator-facing report>
 REPORT
 ```

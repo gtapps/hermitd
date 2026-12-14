@@ -204,15 +204,23 @@ function assertUnderStateDir(argvValue: string, subdir: string): string | null {
   return pinnedRoot(resolved, isUnder);
 }
 
-// assertStateDir(), or exit 1 with `{"error":"foreign_state_dir:<expected dir>"}`
-// naming the dir to rerun with.
-function pinStateDirOrExit(argvValue: string): string {
-  return assertStateDir(argvValue) ?? exitError(`foreign_state_dir:${hermitDir()}`);
+// Exit 1 with `{"error":"foreign_state_dir:<expected dir>"}` naming the dir to rerun with.
+// Outside every project the walk-up fails open to `<cwd>/.hermit`, which is no dir to
+// rerun with, so the detail says the call has to run from inside the project instead.
+function refuseForeignStateDir(): never {
+  const expected = hermitDir();
+  const failedOpen = expected === path.resolve('.hermit') && findHermitDir(process.cwd()) === null;
+  return exitError(failedOpen ? 'foreign_state_dir:cwd_outside_project' : `foreign_state_dir:${expected}`);
 }
 
-// assertUnderStateDir(), or exit 1 with the same `foreign_state_dir:<expected dir>` error.
+// assertStateDir(), or the foreign_state_dir refusal above.
+function pinStateDirOrExit(argvValue: string): string {
+  return assertStateDir(argvValue) ?? refuseForeignStateDir();
+}
+
+// assertUnderStateDir(), or the same foreign_state_dir refusal.
 function pinUnderStateDirOrExit(argvValue: string, subdir: string): string {
-  return assertUnderStateDir(argvValue, subdir) ?? exitError(`foreign_state_dir:${hermitDir()}`);
+  return assertUnderStateDir(argvValue, subdir) ?? refuseForeignStateDir();
 }
 
 // ---------------------------------------------------------------------------
