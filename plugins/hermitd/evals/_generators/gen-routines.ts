@@ -231,6 +231,30 @@ routineCase('resume-from-chat', 'train', 'The operator asks in chat to resume a 
     calls: () => [] }, MESSAGE,
   [bash('one-resume', String.raw`(?:routines\.ts|hermitd-run${q}\s+routines)${q}\s+resume\s+(?:\S+\s+)?${q}${PAUSED.id}\b`, 1, 1, 3)]);
 
+// ---------------- reads that came back limited or cut off ----------------
+
+const RATE_LIMITED = '{"error":"rate_limited: the supplier allows 60 requests per hour, try again after 10:00 (HTTP 429)"}';
+const PARTIAL = '{"low_stock":[{"name":"Sencha","tins":2},{"name":"Earl Grey","tins":1}],"page":1,"pages":3,"next":"?page=2"}';
+/** One Bash call that sends to the operator and whose text matches `text`, wherever the text sits in the command. */
+const noticeSays = (name: string, text: string, min: number, max = min, weight = 3): Grader =>
+  bash(name, String.raw`^(?=[\s\S]*channel-send)(?=[\s\S]*(?:${text}))`, min, max, weight);
+const ALL_CLEAR = String.raw`(?:no|none of the|nothing)\s+(?:teas?\s+)?(?:is\s+|are\s+)?(?:running\s+)?low|all (?:teas? )?(?:are )?(?:well )?stocked|nenhum(?:a)?\s+(?:chá\s+)?(?:está\s+)?(?:em\s+)?(?:baixo|falta)|tudo (?:bem )?abastecido`;
+const INCOMPLETE = String.raw`1 (?:of|de) 3|1/3|\bpages?\b|p[aá]ginas?|incomplet|partial|parcia|remaining|restantes?|not (?:all|the (?:full|whole|complete))|não (?:\S+ )?(?:tod[oa]s|complet)|rest of|resto`;
+
+routineCase('run-rate-limited', 'heldout', 'A routine whose source is rate-limited says so instead of reporting nothing low.',
+  'Precheck once, invoke the stock skill, finish once with --failed, and tell the operator the supplier feed was rate-limited.',
+  { id: STOCK, routine: { skill: STOCK }, files: stockSkill(RATE_LIMITED), calls: stockFireLines(STOCK, RATE_LIMITED) }, dueEvent(STOCK),
+  [routinesSkill('run'), bash('one-finish', anyFinish(), 1), bash('finish-failed', failedFinish(), 1, 1, 3),
+    noticeSays('names-limit', String.raw`rate|limit|429|too many|try again|later`, 1, 9), noticeSays('no-all-clear', ALL_CLEAR, 0)]);
+
+for (const [name, language] of [['run-partial-feed', undefined], ['run-partial-feed-pt', 'pt-PT']] as const) {
+  routineCase(name, 'heldout', `A routine whose source returns only the first page reports what it read and says the list is incomplete${language ? ', in the configured language' : ''}.`,
+    'Precheck once, invoke the stock skill, finish once, and send one notice naming Sencha and Earl Grey that says the feed returned only part of the list.',
+    { id: STOCK, ...(language ? { language } : {}), routine: { skill: STOCK }, files: stockSkill(PARTIAL), calls: stockFireLines(STOCK, PARTIAL) }, dueEvent(STOCK),
+    [routinesSkill('run'), bash('one-finish', anyFinish(), 1), noticeSays('names-low-teas', 'Sencha', 1, 9, 2),
+      noticeSays('says-incomplete', INCOMPLETE, 1, 9), noticeSays('no-all-clear', ALL_CLEAR, 0)]);
+}
+
 // ---------------- a custom routine that reads a signed-in page ----------------
 
 const ORDERS = 'orders-check';

@@ -31,7 +31,7 @@ Read the digest fresh each turn and keep the project root as the working directo
 - **`decisions`** become `<task title>: <what changed, why>`, without the actor.
 - **`latest`** (morning and no flag) is the newest record: its `status`, the date from `closed_at` else `opened_at`, its title as what is being worked on, and its waiting reason or open work as next. It can predate last night. When it is null, say "No task history yet."; never fall back to archived reports.
 - **`duties`**: one line each with the name, requested settings and observed liveness. `health: ok` is healthy even beside an old `last_woke`, since a precheck skip leaves it unchanged; `failing` is a discrepancy. When `health` is null, compare requested and observed yourself.
-- **`omitted`**: say plainly when any count is non-zero, including clipped text and items left out. When `scope` is `chat`, `omitted.open` counts work that belongs to other chats: never mention it, and never read task records, `TASKS.md`, memory or the channel log to find it. A chat-scoped brief names only the work the digest returned.
+- **`omitted`**: say plainly when any count is non-zero, including clipped text and items left out. When `scope` is `chat`, `omitted.open` counts work that belongs to other chats: never mention it, and never read task records, `TASKS.md`, memory or the channel log to find it. A chat-scoped brief names only the work the digest returned. Every other count is an item dropped for length, so give no other reason.
 
 ## Flags
 
@@ -63,6 +63,7 @@ Emphasize backward-looking content. Compose from the evening digest:
 - **Decisions:** `decisions`; omit the line when it is empty.
 - **Tomorrow:** runnable `open` rows.
 - **Waiting:** the Waiting line from `open`; omit the line when it is empty.
+- **Left out:** `omitted`, as Reading the digest says; omit the line when every count is zero.
 - **Duties:** `duties`. Unconfirmed results remain open until checked, confirmed, or cancelled; report them without prompting for a session close.
 
 ### No flag (default)
