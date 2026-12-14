@@ -2,6 +2,7 @@
 export const PROTECTED_PATHS: readonly string[] = [
   'permission_mode',
   'approvals',
+  'approval_chats',
   'operator_profile',
   'agent_name',
   'env',

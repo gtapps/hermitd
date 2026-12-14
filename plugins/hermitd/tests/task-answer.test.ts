@@ -640,3 +640,64 @@ test('quick form answers arm through answer and decide, including decline', asyn
     expect(() => f.openRecord({ ...base, unexpected: true }, { kind: false })).toThrow('invalid_decision');
   } finally { f.cleanup(); }
 });
+
+// Approval questions take answers only from a DM-paired approver, by the same check the approvals gate uses.
+function approverFixture(paired = true) {
+  const f = taskFixture();
+  f.put('config.json', { channels: {
+    custom: { operators: ['boss'], allowed_users: ['admin', 'member', 'boss'], default_chat_id: 'home', maintainer_channel_id: 'console' },
+    other: { allowed_users: ['admin'] },
+  } });
+  const state = path.join(f.dir, '..', '.claude.local', 'channels', 'custom');
+  fs.mkdirSync(state, { recursive: true });
+  if (paired) fs.writeFileSync(path.join(state, 'access.json'), JSON.stringify({ allowFrom: ['admin'] }));
+  const read = (id: string) => decodeTask(f.text(id));
+  const open = () => mutateTask(f.dir, 'open', undefined, { requester: 'agent', title: 'Approval needed', done: 'Answer recorded',
+    conversation: 'custom:console', 'waiting-on': 'admin', 'dedupe-key': 'approval:docker-ps',
+    decision: JSON.stringify({ purpose: 'input', authority: 'approver', generation: 1, closes_on: ['yes', 'no'], resume: 'Run exactly docker ps' }) }, '') as { id: string };
+  const answer = (id: string, user: string, reply = 'yes', chat = 'custom:console') => mutateTask(f.dir, 'answer', id, { chat, user, reply }, '') as any;
+  const cancel = (id: string, chat: string, user: string) => mutateTask(f.dir, 'cancel', id,
+    { actor: `${chat.split(':')[0]}:${user}`, chat, user, 'reason-stdin': true }, 'Ran on the approver’s own turn');
+  return { ...f, read, open, answer, cancel };
+}
+
+test('approver authority takes an answer only from a DM-paired approver, not a member or an unpaired operator', () => {
+  const f = approverFixture(); try {
+    const { id } = f.open();
+    const before = f.text(id);
+    expect(f.answer(id, 'member')).toEqual({ status: 'refused', reason: 'not_decider' });
+    expect(f.answer(id, 'boss')).toEqual({ status: 'refused', reason: 'not_decider' });
+    expect(f.text(id)).toBe(before);
+    expect(f.answer(id, 'admin')).toMatchObject({ status: 'match', answer: 'yes', closed: true, resume: 'Run exactly docker ps' });
+    expect(f.read(id)).toMatchObject({ status: 'closed', closed_by: 'confirmed', closed_actor: 'admin', closed_reason: 'Answered: yes' });
+  } finally { f.cleanup(); }
+});
+
+test('approver authority without a pairing list admits nobody', () => {
+  const f = approverFixture(false); try {
+    const { id } = f.open();
+    for (const user of ['admin', 'boss', 'member']) expect(f.answer(id, user)).toEqual({ status: 'refused', reason: 'not_decider' });
+    expect(f.read(id).status).toBe('open');
+  } finally { f.cleanup(); }
+});
+
+test('an approver cancels an approval request by id from the asking chat; others cannot', () => {
+  const f = approverFixture(); try {
+    const { id } = f.open();
+    expect(() => f.cancel(id, 'custom:members', 'member')).toThrow('not_decider');
+    expect(() => f.cancel(id, 'custom:members', 'boss')).toThrow('not_decider');
+    // The same id on another channel is not that channel's approver.
+    expect(() => f.cancel(id, 'other:x', 'admin')).toThrow('not_decider');
+    expect(f.read(id).status).toBe('open');
+    f.cancel(id, 'custom:members~thread', 'admin');
+    expect(f.read(id)).toMatchObject({ status: 'closed', closed_by: 'cancelled', closed_actor: 'custom:admin' });
+    expect(f.open().id).not.toBe(id);
+  } finally { f.cleanup(); }
+});
+
+test('an unknown decision authority is refused', () => {
+  const f = approverFixture(); try {
+    expect(() => mutateTask(f.dir, 'open', undefined, { requester: 'agent', title: 'Q', done: 'A', conversation: 'custom:console', 'waiting-on': 'admin',
+      decision: JSON.stringify({ purpose: 'input', authority: 'owner', generation: 1 }) }, '')).toThrow('invalid_decision');
+  } finally { f.cleanup(); }
+});

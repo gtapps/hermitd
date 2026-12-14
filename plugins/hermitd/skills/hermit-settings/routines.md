@@ -51,9 +51,10 @@
     For a primary sender, binding a new routine here keeps the existing checks; any other `chat` value raises
     the native permission prompt.
   - Append it with `set routines.<count> '<entry as JSON>'`, where `<count>` is the number of routines in the
-    latest listing (the first free index). A duplicate id is only a warning, so check the id against the
-    listed ones before writing; an invalid cron is refused by the script — relay its error rather than
-    retrying.
+    latest listing (the first free index). Write each routine as its own call with a literal index and the JSON
+    in single quotes: a variable, escape or stdin value hides the entry from the settings check, which then raises
+    the permission prompt. A duplicate id is only a warning, so check the id against the listed ones before
+    writing; an invalid cron is refused by the script — relay its error rather than retrying.
 - **Edit:** select by number, then `set routines.<index>.<field> <value>` (one call per changed field; siblings are preserved).
 - **Remove:** select by number, then `unset routines.<index>` — one call, and the remaining entries close the gap.
 - **Enable/disable:** select by number, `set routines.<index>.enabled true|false`.

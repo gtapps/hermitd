@@ -81,6 +81,7 @@ export const TABLE: Record<string, Spec> = {
   push_notifications: bool(true),
   ask_gate: bool(true),
   approvals: str('personal'),
+  approval_chats: str('any', { enum: ['any', 'console'] }),
   routine_max_lateness_minutes: num(60),
   routines: arr,
   monitors: arr,

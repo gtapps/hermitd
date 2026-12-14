@@ -151,7 +151,9 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
       if (!sessionId || runtime?.cc_session_id !== sessionId) throw new Error('session mismatch');
       const input = JSON.parse(payload);
       if (!['check', 'prompt'].includes(input.event)) throw new Error('invalid event');
-      const { approvalTurn, approvalConsole } = await import('./settings-gate');
+      const { approvalTurn } = await import('./settings-gate');
+      const { approvalConsole } = await import('./lib/approvers');
+      const { parseKey } = await import('./lib/conversation-key');
       const tDir = transcriptDirFor(path.dirname(dir), runtime.config_dir);
       const transcript = path.join(tDir, `${sessionId}.jsonl`);
       if (path.dirname(transcript) !== tDir) throw new Error('invalid session');
@@ -160,11 +162,14 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
       if (turn.kind === 'admin_chat') return input.event === 'check'
         ? { decision: 'pass' } : { decision: 'decline', after_seconds: 60 };
       if (input.event === 'prompt') return { decision: 'deny', reason: APPROVAL_PROMPT_REFUSED };
-      const console = approvalConsole(dir, readSettledConfig(dir));
+      const config = readSettledConfig(dir);
+      const console = approvalConsole(dir, config);
       return { decision: 'deny', reason: approvalReason({
         variant: turn.channel ? turn.conversation === console?.key ? 'console' : 'chat' : 'unattended',
         tool: typeof input.tool === 'string' ? input.tool : 'approval', source: input.source,
         taskCommand: '.hermit/bin/hermitd-run task', console: console?.key ?? null,
+        // Only the console's channel has approvers, so a chat elsewhere is never told a go-ahead there can work.
+        anyChat: config.approval_chats !== 'console' && !!turn.conversation && parseKey(turn.conversation).source === console?.channel,
       }) };
     } catch {
       return { decision: 'deny', reason: APPROVAL_CHECK_FAILED };

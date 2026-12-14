@@ -480,7 +480,7 @@ export function proposalLabel(p: ProposalRow, meta: string[]): string {
 // on a non-technical install, stay a title with the answer options.
 function renderWaiting(state: DashboardState): string {
   const s = state.strings;
-  const sentence: Record<string, string> = { admin: s.waiting_row_admin, requester: s.waiting_row_requester, chat: s.waiting_row_chat };
+  const sentence: Record<string, string> = { admin: s.waiting_row_admin, requester: s.waiting_row_requester, chat: s.waiting_row_chat, approver: s.waiting_row_approver };
   const rows = state.waiting.map(row => {
     const title = fmt(sentence[row.authority], { title: escapeHtml(row.title) });
     const meta = (row.options ?? []).map(escapeHtml);
