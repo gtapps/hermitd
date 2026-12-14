@@ -38,6 +38,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { lastRoutineFire } from './history';
 import { writeFileAtomic } from '../md-write';
+import { adoptConfiguredScripts, pinKey, pinState, storedText } from '../script-pins';
+import { readSettledConfig } from '../config-read';
+import { reviewScript } from '../script-review';
 
 type Json = any;
 
@@ -51,6 +54,16 @@ export type GateVerdict = {
   code?: string;
   /** Present on a reflect `wake`: reflect-precheck's parsed run verdict for the skill. */
   reflect?: Json;
+  /** The script's project-relative path, when a review approved its new text on this fire. */
+  reviewed?: string;
+};
+
+/** Hold codes for a script that has no approved text to run (lib/script-pins.ts), with their notice lines. */
+export const SCRIPT_BLOCKED = 'script_blocked';
+export const SCRIPT_UNREVIEWED = 'script_unreviewed';
+export const SCRIPT_HOLD_MESSAGES: Record<string, 'routine_held_script_blocked' | 'routine_held_script_unreviewed'> = {
+  [SCRIPT_BLOCKED]: 'routine_held_script_blocked',
+  [SCRIPT_UNREVIEWED]: 'routine_held_script_unreviewed',
 };
 
 export const BUILTIN_REFLECT = 'reflect';
@@ -363,6 +376,25 @@ export function runGate(routine: Json, hermitDir: string, mark: string): GateVer
     return { verdict: 'error', detail: 'unknown-builtin' };
   }
 
+  // Only reviewed text runs: a file changed by any route but `script-save` is reviewed first.
+  try { adoptConfiguredScripts(hermitDir, () => readSettledConfig(hermitDir)); } catch { /* the pin check below decides */ }
+  const key = pinKey(hermitDir, String(routine.precheck));
+  if (!key) return { verdict: 'error', detail: 'outside-project', resolve: true };
+  let reviewed: string | undefined;
+  // A throw here (pins lock busy, unreadable runtime.json) must not abort the whole poll.
+  try {
+    const pin = pinState(hermitDir, key);
+    if (pin.state === 'blocked') return { verdict: 'hold', code: SCRIPT_BLOCKED };
+    if (pin.state !== 'pinned') {
+      const review = reviewScript(hermitDir, key, 'gate', { approved: storedText(hermitDir, pin.entry?.hash) });
+      if (review.outcome === 'refused') return { verdict: 'hold', code: SCRIPT_BLOCKED };
+      if (review.outcome === 'failed') return { verdict: 'hold', code: SCRIPT_UNREVIEWED };
+      reviewed = key;
+    }
+  } catch {
+    return { verdict: 'hold', code: SCRIPT_UNREVIEWED };
+  }
+
   const lastFired = (() => {
     try {
       return lastRoutineFire(path.join(hermitDir, 'state', 'routine-metrics.jsonl'), routine.id);
@@ -371,11 +403,12 @@ export function runGate(routine: Json, hermitDir: string, mark: string): GateVer
     }
   })();
 
-  return scriptVerdict(routine, spawnGate(
+  const verdict = scriptVerdict(routine, spawnGate(
     [resolved.abs],
     projectRoot,
     gateEnv(routine.id, hermitDir, lastFired),
     timeoutMs,
     path.join(hermitDir, 'state'),
   ));
+  return reviewed ? { ...verdict, reviewed } : verdict;
 }

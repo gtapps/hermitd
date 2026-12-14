@@ -15,6 +15,7 @@ import { setupWorkdir, type Workdir } from './helpers/workdir';
 import { dutyRows } from '../scripts/lib/duty-summary';
 import { routineEventHealth } from '../scripts/lib/routines/history';
 import { composeHoldNotice } from '../scripts/lib/routines/hold-notice';
+import { pinFixtureScript } from './helpers/script-pins';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
 const readJson = (p: string): any => { try { return JSON.parse(fs.readFileSync(p, 'utf-8')); } catch { return null; } };
@@ -53,11 +54,13 @@ function setup(dir: string, opts: { routine?: any; channels?: any } = {}) {
 function gate(dir: string, line: string, exit = 0) {
   fs.mkdirSync(path.join(dir, 'tools'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'tools', 'gate.sh'), `#!/bin/sh\necho '${line}'\nexit ${exit}\n`, { mode: 0o755 });
+  pinFixtureScript(dir, 'tools/gate.sh');
 }
 
 function sendScript(dir: string, exit: number) {
   fs.mkdirSync(path.join(dir, 'tools'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'tools', 'send.sh'), `#!/bin/sh\ncat >> sent.out\necho >> sent.out\nexit ${exit}\n`, { mode: 0o755 });
+  pinFixtureScript(dir, 'tools/send.sh', 'send');
 }
 
 // Per workdir, since tests may run concurrently.

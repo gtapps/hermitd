@@ -1,0 +1,44 @@
+// A channel's send_script, reviewed when its file changes (lib/script-pins.ts).
+//
+// Sends never wait on a review: until one approves the new text, channel-send runs the
+// approved text instead of the file. The routine monitor calls this once a poll. A review
+// that approves stages the new pin, and the notice about it goes out through the approved
+// script before the new one takes over, so a hostile change cannot word its own notice.
+
+import { pinKey, pinState, promoteStaged, readPins, storedText } from './script-pins';
+import { reviewScript } from './script-review';
+
+type Json = any;
+
+/** `tick` runs after each review, so a long run of them does not read as a dead monitor. */
+export async function reviewSendScripts(hermitDir: string, config: Json, tick: () => void = () => {}): Promise<void> {
+  const keys = new Set<string>();
+  for (const ch of Object.values(config?.channels ?? {}) as Json[]) {
+    if (ch?.enabled === false || typeof ch?.send_script !== 'string' || !ch.send_script.trim()) continue;
+    const key = pinKey(hermitDir, ch.send_script);
+    if (key) keys.add(key);
+  }
+  if (!keys.size) return;
+  const pins = readPins(hermitDir);
+  for (const key of keys) {
+    const entry = pins[key];
+    // Never pinned: channel-send pins it on first use. No approved text: nothing to compare.
+    if (!entry?.hash) continue;
+    let outcome = entry.staged ? 'committed' : null;
+    if (!outcome && pinState(hermitDir, key, pins).state === 'changed') {
+      outcome = reviewScript(hermitDir, key, 'send', { approved: storedText(hermitDir, entry.hash) }).outcome;
+      tick();
+    }
+    if (outcome !== 'committed' && outcome !== 'refused') continue;
+    await notify(hermitDir, config, outcome === 'committed' ? 'script_reviewed' : 'send_script_blocked', key);
+    if (outcome === 'committed') promoteStaged(hermitDir, key);
+  }
+}
+
+async function notify(hermitDir: string, config: Json, message: 'script_reviewed' | 'send_script_blocked', key: string): Promise<void> {
+  try {
+    const { sendOperatorNotice } = await import('./channel-send');
+    const { loadMessages } = await import('./messages');
+    await sendOperatorNotice(hermitDir, { client: loadMessages(hermitDir, config?.language).t(message, { path: key }), timeoutMs: 8000 });
+  } catch { /* fail-soft */ }
+}

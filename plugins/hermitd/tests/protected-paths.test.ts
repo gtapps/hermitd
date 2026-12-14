@@ -49,8 +49,7 @@ const EXPECTED_PATHS = [
   'docker.recommended_plugins',
   'docker.fleet_mesh', 'browser',
   'transcription',
-  'routines.<n>.precheck',
-  'routines.<n>.precheck_timeout_s',
+  'script_review',
 ];
 
 describe('protected settings paths', () => {
@@ -65,6 +64,10 @@ describe('protected settings paths', () => {
   });
   test('named remote environments require the settings gate', () => {
     expect(askPathRegex().test('remote_environments.laptop.local')).toBe(true);
+  });
+  test('routine prechecks are guarded by their script pin, not the settings gate', () => {
+    expect(askPathRegex().test('routines.0.precheck')).toBe(false);
+    expect(askPathRegex().test('script_review.model')).toBe(true);
   });
   test('the protected surface stays complete', () => {
     expect(PROTECTED_PATHS).toEqual(EXPECTED_PATHS);

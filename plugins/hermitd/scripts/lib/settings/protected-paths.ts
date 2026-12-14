@@ -46,8 +46,7 @@ export const PROTECTED_PATHS: readonly string[] = [
   'docker.recommended_plugins',
   'docker.fleet_mesh', 'browser',
   'transcription',
-  'routines.<n>.precheck',
-  'routines.<n>.precheck_timeout_s',
+  'script_review',
 ];
 
 /** Channel selection and routine leaves match exactly; other entries protect subtrees. */
@@ -58,7 +57,7 @@ export function askPathRegex(): RegExp {
       if (segment === '<n>') return '\\d+';
       return segment;
     }).join('\\.');
-    const exact = path === 'channels.primary' || path.startsWith('routines.');
+    const exact = path === 'channels.primary';
     return `^${pattern}${exact ? '' : '(\\..+)?'}$`;
   }).join('|'));
 }

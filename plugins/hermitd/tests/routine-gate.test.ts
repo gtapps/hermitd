@@ -15,6 +15,7 @@ import { runScript, processRunning } from './helpers/run';
 import { verdictLine } from '../scripts/doctor-check';
 import { setupWorkdir, type Workdir } from './helpers/workdir';
 import { validatePrecheckValue, validatePrecheckTimeout, resolveGate, resolveProjectScript } from '../scripts/lib/routines/gate';
+import { pinFixtureScript } from './helpers/script-pins';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
 const schedulePath = (dir: string) => hermit(dir, 'state', 'routine-schedule.json');
@@ -40,6 +41,7 @@ function writeGate(dir: string, name: string, body: string): string {
   const abs = path.join(dir, rel);
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   fs.writeFileSync(abs, body, { mode: 0o755 });
+  pinFixtureScript(dir, rel);
   return rel;
 }
 

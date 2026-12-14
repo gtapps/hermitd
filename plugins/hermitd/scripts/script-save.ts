@@ -1,0 +1,104 @@
+#!/usr/bin/env bun
+// Save and pin the scripts the agent runs unattended (lib/script-pins.ts).
+//
+//   script-save gate <routine-id> --script-stdin      write and pin a routine's precheck script
+//   script-save send <channel> --script-stdin         write and pin a channel's send_script
+//   script-save review-commit <path> --script-stdin   pin a reviewed file (the headless review only)
+//   script-save restore <path>                        undo the last change, one step
+//   script-save approve <path>                        pin the file as it is, after the native ask
+//   script-save pin-existing                          pin every configured script not pinned yet
+//
+// The script text travels in the Bash call (a quoted heredoc) so the auto-mode classifier
+// reviews it before it is saved. `approve` and `pin-existing` skip that review, so the
+// settings gate asks for them natively.
+
+import path from 'node:path';
+
+import { hermitDir as resolveHermitDir } from './lib/cc-compat';
+import { exitError, printJson, readStdinIfFlagged } from './lib/cli';
+import { readSettledConfig } from './lib/config-read';
+import { resolveGate } from './lib/routines/gate';
+import {
+  adoptConfiguredScripts, clearTicket, commitPin, configuredScripts, pinConfiguredScripts, pinKey, pinState, readScript, readTicket, restorePin, sameScript, writeScript, writeTicket, type PinKind,
+} from './lib/script-pins';
+
+type Json = any;
+
+const dir = resolveHermitDir();
+const root = path.dirname(path.resolve(dir));
+
+function keyOf(configured: unknown): string {
+  const key = typeof configured === 'string' && configured.trim() ? pinKey(dir, configured) : null;
+  if (!key) exitError('path_outside_project');
+  return key!;
+}
+
+/** Write the script from the call's heredoc and pin it: the classifier has just reviewed that text. */
+async function save(argv: string[], configured: unknown, kind: PinKind): Promise<void> {
+  const key = keyOf(configured);
+  const text = await readStdinIfFlagged(argv, '--script-stdin');
+  if (!text.trim()) exitError('empty_script');
+  writeScript(dir, key, text);
+  commitPin(dir, key, text, kind);
+  printJson({ status: 'saved', path: key });
+}
+
+async function main(argv: string[]) {
+  const [sub, arg] = argv;
+  const config = readSettledConfig(dir);
+  // Adopt first: a first pin here would create the store and skip adopting the other scripts.
+  if (sub !== 'pin-existing') adoptConfiguredScripts(dir, () => config);
+  switch (sub) {
+    case 'gate': {
+      const routine = (Array.isArray(config.routines) ? config.routines : []).find((r: Json) => r?.id === arg);
+      if (!routine) return exitError('unknown_routine');
+      if (routine.precheck === undefined) return exitError('no_precheck');
+      if (resolveGate(routine.precheck, root).kind === 'builtin') return exitError('builtin_precheck');
+      return save(argv, routine.precheck, 'gate');
+    }
+    case 'send': {
+      const channel = config.channels?.[arg];
+      if (!channel?.send_script) return exitError('no_send_script');
+      return save(argv, channel.send_script, 'send');
+    }
+    case 'review-commit': {
+      const key = keyOf(arg);
+      const ticket = readTicket(dir);
+      if (!ticket || ticket.path !== key) return exitError('no_review_open');
+      const text = await readStdinIfFlagged(argv, '--script-stdin');
+      const reject = (reason: string) => { writeTicket(dir, { ...ticket, failed: reason }); return exitError(reason); };
+      const { hash } = pinState(dir, key);
+      if (hash !== ticket.hash) return reject('file_changed_during_review');
+      const disk = readScript(dir, key);
+      if (disk === null || !sameScript(text, disk)) return reject('content_mismatch');
+      // The file's own bytes are pinned, not the heredoc's, so the pin matches what runs.
+      commitPin(dir, key, disk, ticket.kind, { stage: ticket.kind === 'send' });
+      clearTicket(dir);
+      return printJson({ status: 'saved', path: key });
+    }
+    case 'restore': {
+      const key = keyOf(arg);
+      const result = restorePin(dir, key);
+      return printJson(result.status === 'restored' ? { ...result, path: key } : result);
+    }
+    case 'approve': {
+      const key = keyOf(arg);
+      const kind = configuredScripts(config, dir).get(key);
+      if (!kind) return exitError('not_configured');
+      const disk = readScript(dir, key);
+      if (disk === null) return exitError('missing_script');
+      commitPin(dir, key, disk, kind);
+      return printJson({ status: 'approved', path: key });
+    }
+    case 'pin-existing': {
+      const { pinned, missing } = pinConfiguredScripts(dir, config);
+      return printJson({ status: 'ok', pinned, ...(missing.length ? { missing } : {}) });
+    }
+    default:
+      return exitError('usage: script-save gate|send|review-commit|restore|approve|pin-existing');
+  }
+}
+
+if (import.meta.main) {
+  main(process.argv.slice(2)).catch(e => exitError(`script_save_failed:${e?.message ?? e}`));
+}

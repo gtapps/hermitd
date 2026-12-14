@@ -14,9 +14,9 @@
 
   (or "No routines configured" if empty)
   Gate = the routine's `precheck`, run by the routine monitor before it wakes the session;
-  `—` means the routine always wakes it. Adding or changing one raises the native permission prompt.
+  `—` means the routine always wakes it.
   ```
-- Removing a precheck through routine replacement stays silent; direct precheck or timeout leaf edits, including unset, still ask. Anyone admitted in a chat manages the routines bound to it; a member's write past them, and an unknown-origin write, raises the native prompt.
+- A gate script is written with `.hermit/bin/hermitd-run script-save gate <routine-id> --script-stdin` and the script in one quoted heredoc, after the routine's `precheck` names its path; a gate written any other way is reviewed before it runs. Anyone admitted in a chat manages the routines bound to it; a member's write past them, and an unknown-origin write, raises the native prompt.
 - **Chat scope.** A routine's optional `chat` (`<sourceKey>:<chat_id>`) is the chat that owns it. On a channel turn, list only
   the routines whose `chat` is the asking chat, keeping their table numbers; edit, remove, enable and disable accept only a
   number from that listing, and the settings gate asks for any write to a routine the asking chat does not own. A
