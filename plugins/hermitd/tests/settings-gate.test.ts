@@ -945,6 +945,41 @@ describe('routine chat binding', () => {
     expect(asked(await runFromThread('100', 'T1', 'set routines.0.enabled false', 'u1', { members_only: true }))).toBe(true);
   });
 
+  test('a Discord thread of the home or maintainer chat edits the operator routines without a prompt', async () => {
+    // A Discord thread arrives under its own chat id, with its parent cached on arrival.
+    async function runFromDiscordThread(entry: unknown, rest: string, userId = 'u1', channel: Record<string, unknown> = {}) {
+      const dir = fixture({
+        channels: { discord: { enabled: true, default_chat_id: '100', maintainer_channel_id: '900', allowed_users: ['u1', 'u2'], ...channel } },
+        routines: ROUTINES,
+      });
+      if (entry !== undefined) {
+        fs.writeFileSync(path.join(dir, '.hermit', 'state', 'channel-chats.json'),
+          JSON.stringify({ discord: { chats: { T1: entry } } }));
+      }
+      const transcript = path.join(dir, 'transcript.jsonl');
+      fs.writeFileSync(transcript, JSON.stringify({
+        type: 'user',
+        message: { content: `<channel source="plugin:discord:discord" chat_id="T1" user_id="${userId}">pause the brief</channel>` },
+      }) + '\n');
+      const base = JSON.parse(payload({ dir, tool: 'Bash', input: { command: cmd(rest) } }));
+      return runGate(JSON.stringify({ ...base, transcript_path: transcript }), dir);
+    }
+    const at = new Date().toISOString();
+    const thread = (parent_id: string, type = 11) => ({ parent_id, guild_id: 'g', type, fetched_at: at });
+    const edit = 'set routines.0.enabled false';
+    expect(asked(await runFromDiscordThread(thread('100'), edit))).toBe(false);
+    expect(asked(await runFromDiscordThread(thread('100'), `set routines '${JSON.stringify(ROUTINES)}'`))).toBe(false);
+    expect(asked(await runFromDiscordThread(thread('900', 12), edit))).toBe(false);
+    // The sender check, other chats, members-only channels and unknown threads still ask.
+    expect(asked(await runFromDiscordThread(thread('100'), edit, 'u2'))).toBe(true);
+    expect(asked(await runFromDiscordThread(thread('555'), edit))).toBe(true);
+    expect(asked(await runFromDiscordThread(thread('100'), edit, 'u1', { members_only: true }))).toBe(true);
+    expect(asked(await runFromDiscordThread(undefined, edit))).toBe(true);
+    expect(asked(await runFromDiscordThread({ error: 'network', fetched_at: at }, edit))).toBe(true);
+    // A text channel's parent is its category, which never makes it a thread of home.
+    expect(asked(await runFromDiscordThread(thread('100', 0), edit))).toBe(true);
+  });
+
   test('a new routine bound to another chat asks', async () => {
     expect(asked(await runFrom('555', added('discord:999')))).toBe(true);
   });
@@ -1097,6 +1132,29 @@ describe('watch mutations', () => {
     // A watch with no chat is the operator's: a thread of the home chat owns it, another chat's thread does not.
     expect(await asks('set monitors.0.enabled false', 'primary', '100')).toBe(false);
     expect(await asks('set monitors.0.enabled false', 'primary')).toBe(true);
+  });
+
+  test('a Discord thread of the home chat owns the watches with no chat', async () => {
+    async function asks(parent: string) {
+      const dir = fixture({
+        channels: { discord: { default_chat_id: '100', allowed_users: ['primary', 'member'], operators: ['primary'] } },
+        monitors: entries,
+      });
+      fs.writeFileSync(path.join(dir, '.hermit', 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: {
+        T1: { parent_id: parent, guild_id: 'g', type: 11, fetched_at: new Date().toISOString() },
+      } } }));
+      const transcript = path.join(dir, 'watch.jsonl');
+      const content = '<channel source="discord" chat_id="T1" user_id="primary">stop it</channel>';
+      fs.writeFileSync(transcript, JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { content } }) + '\n');
+      const input = JSON.parse(payload({ dir, tool: 'Bash', permission_mode: 'auto',
+        input: { command: '.hermit/bin/hermitd-run settings-edit .hermit/config.json set monitors.0.enabled false' } }));
+      input.transcript_path = transcript;
+      const result = await runGate(JSON.stringify(input), dir);
+      expect(result.exitCode).toBe(0);
+      return result.stdout !== '';
+    }
+    expect(await asks('100')).toBe(false);
+    expect(await asks('555')).toBe(true);
   });
 
   test('direct script form follows the same watch rules', async () => {

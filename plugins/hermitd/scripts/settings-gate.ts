@@ -27,6 +27,7 @@ import { runHook } from './lib/hook-input';
 import { isSecretPath } from './lib/config-audit';
 import { approvalConsole, isApprover } from './lib/approvers';
 import { senderRole, atLeast } from './lib/channel-auth';
+import { cachedChat, isThreadChannelType } from './lib/channel-chats';
 import { conversationKey, coversChat, parseKey } from './lib/conversation-key';
 import { parseChannelEnvelope } from './lib/channel-envelope';
 import { hermitDir as resolveHermitDir, readTurn, transcriptPath } from './lib/cc-compat';
@@ -335,13 +336,18 @@ const ROUTINE_PATH = /^routines(?:\.(\d+)(?:\..+)?)?$/;
 
 /** Is `key` the home or maintainer chat of its channel, where the operator talks, or a thread of it? */
 function operatorChat(key: string): boolean {
-  const { source } = parseKey(key);
+  const { source, chat } = parseKey(key);
   const ch = readConfigOrNull(hermitDir())?.channels?.[source];
   if (ch?.members_only === true) return false;
   // Matched against the id as configured, since a chat id may itself hold a `~`.
   const rest = key.slice(source.length + 1);
-  return [ch?.default_chat_id, ch?.maintainer_channel_id]
-    .some(id => id != null && (rest === String(id) || rest.startsWith(`${id}~`)));
+  const home = [ch?.default_chat_id, ch?.maintainer_channel_id].filter(id => id != null).map(String);
+  if (home.some(id => rest === id || rest.startsWith(`${id}~`))) return true;
+  // A Discord thread arrives under its own chat id; the prompt stage cached its parent on arrival.
+  if (source !== 'discord' || rest !== chat) return false;
+  const cached = cachedChat(hermitDir(), chat);
+  const parent = isThreadChannelType(cached) ? cached?.parent_id : null;
+  return !!parent && home.includes(parent);
 }
 
 /**

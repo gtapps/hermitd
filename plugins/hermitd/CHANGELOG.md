@@ -21,6 +21,7 @@
 
 - Asking from a thread for a routine that posts to that thread's chat no longer needs an admin's approval, and editing such a routine from the thread is silent as well
 - A thread of the home or maintainer chat changes the operator's routines and watches without a prompt, as the chat itself does
+- A Discord thread of the home or maintainer chat changes the operator's routines and watches without a prompt, as the chat itself does
 - On team approvals, an approval request closes when an approver answers yes or no, instead of staying open and swallowing the next request for the same step
 - On team approvals, an approval request takes yes or no only from a DM-paired approver; anyone else's reply leaves it open instead of closing it without the step running
 - Adding several routines from chat writes each one as a separate readable call, so a routine bound to the asking chat no longer raises an approval prompt
