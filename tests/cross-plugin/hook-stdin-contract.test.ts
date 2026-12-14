@@ -153,6 +153,12 @@ const SPECS: Spec[] = [
     failExit: 0,
   },
   {
+    name: 'relay/turn-end',
+    script: 'plugins/hermitd-relay/hooks/turn-end.ts',
+    benign: { hook_event_name: 'Stop', session_id: 's' },
+    failExit: 0, // Not a gate: a no-op without a relay config, and it always exits 0.
+  },
+  {
     name: 'feed/fetch-guard',
     script: 'plugins/hermitd-feed/hooks/fetch-guard.ts',
     // No feed-sources.md in the sandbox cwd → the allowlist read fails open.

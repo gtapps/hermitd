@@ -16,13 +16,17 @@ const isShippedSource = (name: string) => /\.(?:[cm]?[jt]s|tsx)$/.test(name) && 
 const allowed = (spec: string) =>
   spec.startsWith('.') || spec.startsWith('/') || spec.startsWith('node:') || spec.startsWith('bun:')
   || spec === 'bun' || builtinModules.includes(spec);
+// Code that OpenClaw loads as its own plugin imports OpenClaw's host SDK, which the
+// Gateway provides; it never runs under Claude Code or `bun --no-install`.
+const OPENCLAW_HOSTED = `hermitd-relay${path.sep}openclaw${path.sep}`;
+const hostAllowed = (file: string, spec: string) => file.includes(OPENCLAW_HOSTED) && spec.startsWith('openclaw/plugin-sdk/');
 
 test('shipped plugin code imports no packages', () => {
   const files = walkFiles(PLUGINS, isShippedSource, SKIP_DIRS);
   const offenders = files.flatMap((file) =>
     [...fs.readFileSync(file, 'utf8').matchAll(SPECIFIER)]
       .map((m) => m[2])
-      .filter((spec) => !allowed(spec))
+      .filter((spec) => !allowed(spec) && !hostAllowed(file, spec))
       .map((spec) => `${path.relative(PLUGINS, file)}: ${spec}`));
   expect(offenders).toEqual([]);
   // Path-resolution guard: an empty scan means the walk is broken, not that all is well.

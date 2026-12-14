@@ -218,6 +218,8 @@ Security: the agent's container reaches only the proxy, with its own token, and 
 
 This recipe was tested with OpenClaw 2026.12.1, `@ivotoby/openapi-mcp-server` 1.18.0 and Claude Code 2.1.346. It ran the bundled `memory-wiki` plugin and the `google-meet` plugin in observe-only mode, from a scratch Claude Code project, with Chrome both in the `-browser` image and in a separate container. It has not been run behind the network guard. OpenClaw ships releases often, so pin the image by digest and test an upgrade before you move the pin.
 
+To use OpenClaw's chat platforms as the agent's channel rather than its tools, see [`hermitd-relay`](../../hermitd-relay/docs/setup.md).
+
 OpenClaw also ships a stdio MCP server for plugin tools (`dist/mcp/plugin-tools-serve.js`), but in 2026.12.1 it lists plugin tools and every call fails outside a Gateway-admitted run ([openclaw#216261](https://github.com/openclaw/openclaw/issues/216261)), so this recipe uses the Gateway.
 
 Create `openclaw/` next to the override with three files. First, `openclaw.json`. Name every plugin you want, because the Gateway otherwise loads its full bundled set, including model providers, and `tools.allow` alone does not stop that:

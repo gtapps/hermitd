@@ -1,0 +1,17 @@
+{
+  "description": "Relay turn end: tells ACP-style feeders the agent finished its turn.",
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun",
+            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/hooks/turn-end.ts"],
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

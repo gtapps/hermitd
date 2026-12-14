@@ -1,0 +1,55 @@
+# Feeder contract
+
+The relay channel (`server.ts`) knows no chat platform and no agent front end. Anything that serves this small HTTP contract can feed it: the OpenClaw plugin in `openclaw/`, the ACP adapter in `acp/`, or a front end you write yourself. A feeder can be written in any language.
+
+## Transport
+
+- Plain HTTP. Every request carries `Authorization: Bearer <secret>`. Answer any other request with `401`.
+- JSON bodies and answers, UTF-8.
+- The relay is the only client. It long-polls one feeder at a time per configured entry.
+
+## Identifiers
+
+- `chat_id`: a string the feeder chooses. It must be stable for one conversation and unique across feeders. Start it with a prefix that names the feeder or platform (`matrix:`, `acp:`), because the relay routes outbound calls by prefix when it has not yet seen the chat inbound.
+- `message_id`, `thread_id`, `user_id`: opaque strings, passed back unchanged.
+
+## Routes
+
+### `GET /events?wait=<seconds>` (required)
+
+Long poll. Answer as soon as at least one event is queued, or with an empty list after `wait` seconds (the relay asks for 25; cap it at 55).
+
+```json
+{ "events": [
+  { "chat_id": "matrix:room:!abc:example.org", "message_id": "$ev1", "thread_id": null,
+    "user_id": "@alice:example.org", "user": "Alice", "text": "hello", "ts": "2026-12-14T12:00:00.000Z",
+    "attachments": [{ "id": "a1b2", "name": "photo.png", "mime": "image/png", "kind": "image", "size": 1234 }] }
+] }
+```
+
+An event is delivered once. The relay drops events from senders not in its `allowed_users` and turns `yes <code>` / `no <code>` from allowed senders into permission answers, so the feeder sends every message of a conversation it handles.
+
+### `POST /send` (required)
+
+```json
+{ "chat_id": "...", "text": "...", "thread_id": "optional", "reply_to": "optional message_id",
+  "files": [{ "name": "a.png", "data_b64": "..." }] }
+```
+
+Answer `{ "ok": true, "message_id": "..." }` or `{ "ok": false, "error": "<token>" }`. A feeder may ignore `reply_to`.
+
+### `POST /edit` and `POST /react` (optional)
+
+`{ "chat_id", "message_id", "text" }` and `{ "chat_id", "message_id", "emoji" }`. Answer `{ "ok": true }`, or `{ "ok": false, "error": "..." }` when the front end has no such action.
+
+### `GET /attachment?id=<id>` (required when events carry attachments)
+
+The file bytes for an attachment id from an event, or `404`. Serve only ids you issued.
+
+### `GET /status` (optional)
+
+A self-check: `{ "ok": true|false, "kind": "...", ... }`. The relay polls it every 5 minutes. When a reachable feeder answers `ok: false`, the relay alerts the operator once through the agent's own channel, and once more when it recovers. `404` counts as healthy.
+
+### `POST /idle` (optional)
+
+Sent by the relay's Stop hook, to feeders whose config entry has `"turn_end": true`, when the agent finishes a turn. A front end that waits for the end of a turn, such as ACP, closes its open turns here. Answer `{ "ok": true }`.
