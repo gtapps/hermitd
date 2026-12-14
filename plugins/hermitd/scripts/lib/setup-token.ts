@@ -47,6 +47,28 @@ export function claudeStateFile(configDir?: string): string {
   return path.join(configDir ?? (process.env.CLAUDE_CONFIG_DIR || os.homedir()), '.claude.json');
 }
 
+/** The account and org a state file is signed in to, or null when unreadable. */
+function signedInOwner(stateFile: string): string | null {
+  try {
+    const account = JSON.parse(fs.readFileSync(stateFile, 'utf8'))?.oauthAccount;
+    return typeof account?.accountUuid === 'string' ? `${account.accountUuid}/${account.organizationUuid ?? ''}` : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * True when a staged sign-in belongs to a different account or org than the live
+ * one. Claude Code holds a resumed session whose account changed at a dialog that
+ * needs a person, so the restart after such a commit starts fresh. Either side
+ * unreadable counts as unchanged, so an ordinary renewal keeps resuming.
+ */
+export function signInSwitchesAccount(stagedDir: string, liveStateFile = claudeStateFile()): boolean {
+  const staged = signedInOwner(claudeStateFile(stagedDir));
+  const live = signedInOwner(liveStateFile);
+  return staged !== null && live !== null && staged !== live;
+}
+
 /**
  * True when this process's environment carries a credential Claude Code uses
  * INSTEAD of a stored login: an API key, a bearer token, or a cloud provider.

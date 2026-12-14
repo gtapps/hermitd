@@ -284,7 +284,7 @@ test('interactive mode → exit 0, no events', withHermit(async (h) => {
 
 describe('staged credential commit', () => {
   /** A staging dir holding a sign-in, plus the pointer the mint leaves behind. */
-  function stage(h: Hermit, accessToken: string, stagedAt = new Date().toISOString()): { configDir: string; stagedDir: string } {
+  function stage(h: Hermit, accessToken: string, stagedAt = new Date().toISOString(), accountChanged?: boolean): { configDir: string; stagedDir: string } {
     const configDir = path.join(h.dir, 'claude-config');
     const stagedDir = path.join(configDir, '.hermit-login-staging');
     fs.mkdirSync(stagedDir, { recursive: true });
@@ -303,7 +303,7 @@ describe('staged credential commit', () => {
     fs.writeFileSync(path.join(stagedDir, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'new@x' } }));
     fs.writeFileSync(
       state(h, 'pending-credential.json'),
-      JSON.stringify({ staged_dir: stagedDir, staged_at: stagedAt }),
+      JSON.stringify({ staged_dir: stagedDir, staged_at: stagedAt, ...(accountChanged === undefined ? {} : { account_changed: accountChanged }) }),
     );
     return { configDir, stagedDir };
   }
@@ -330,6 +330,30 @@ describe('staged credential commit', () => {
     expect(fs.existsSync(state(h, 'pending-credential.json'))).toBe(false);
     expect(readJson(path.join(h.dir, '.hermit', 'config.json')).auth_mode).toBe('login');
     expect(fs.readFileSync(eventsFile(h), 'utf-8')).toContain('credential-committed');
+  }));
+
+  test('a sign-in the mint marked as another account restarts fresh', withHermit(async (h) => {
+    writeConfig(h);
+    writeFakeTmux(h, 1);
+    writeFakePgrep(h, 1);
+    const { configDir } = stage(h, 'sk-ant-oat01-freshfreshfresh', undefined, true);
+    const r = await watchdog(h, 'run', { env: { CLAUDE_CONFIG_DIR: configDir, CLAUDE_CODE_OAUTH_TOKEN: '' } });
+    expect(r.exitCode).toBe(0);
+    const events = fs.readFileSync(eventsFile(h), 'utf-8');
+    expect(events).toContain('credential-committed');
+    expect(events).toContain('fresh: account-changed');
+  }));
+
+  test('a same-account staged sign-in does not mark the restart as an account change', withHermit(async (h) => {
+    writeConfig(h);
+    writeFakeTmux(h, 1);
+    writeFakePgrep(h, 1);
+    const { configDir } = stage(h, 'sk-ant-oat01-freshfreshfresh', undefined, false);
+    const r = await watchdog(h, 'run', { env: { CLAUDE_CONFIG_DIR: configDir, CLAUDE_CODE_OAUTH_TOKEN: '' } });
+    expect(r.exitCode).toBe(0);
+    const events = fs.readFileSync(eventsFile(h), 'utf-8');
+    expect(events).toContain('credential-committed');
+    expect(events).not.toContain('account-changed');
   }));
 
   test('a staged sign-in commits oauthAccount to ~/.claude.json when CLAUDE_CONFIG_DIR is unset', withHermit(async (h) => {
