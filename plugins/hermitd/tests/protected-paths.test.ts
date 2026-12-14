@@ -47,7 +47,7 @@ const EXPECTED_PATHS = [
   'docker.security',
   'docker.packages',
   'docker.recommended_plugins',
-  'docker.fleet_mesh', 'browser',
+  'docker.fleet_mesh', 'docker.browser', 'browser',
   'transcription',
   'routines.<n>.precheck',
   'routines.<n>.precheck_timeout_s',

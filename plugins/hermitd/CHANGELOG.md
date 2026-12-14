@@ -7,6 +7,7 @@
 - A question's decision can carry `closes_on`, the answers that close its record when one is given; `task answer` reports `closed` on a record its answer closed and `next` on one that stays open
 - `approver` decision authority, for questions only a DM-paired approver may answer
 - `approval_chats: "console"` keeps approval prompts to the admin chat itself
+- `docker.browser` chooses the browser a Docker image carries: `chrome` (default) or `chrome-for-testing`, the pinned build, set through `/hermitd:hermit-settings docker-browser`
 - When a permission prompt waits unanswered, the agent sends one notice saying what step waits and where it can be answered; turn it off with `notices.prompt_waiting: false`
 - `!cancel` ends what the agent is doing without pausing it, and the agent does not resume that work unless asked
 - `unattended_prompts: "deny"` refuses anything that would open a permission prompt instead of waiting, for an agent nobody answers at a terminal; it also ends approving from chat
@@ -14,6 +15,7 @@
 ### Changed
 
 - On team approvals, a DM-paired approver's own message in any chat on the admin chat's channel can raise the approval prompt in their DM, not only a message in the admin chat; a go-ahead in the asking chat runs the refused step once more there and cancels the leftover request
+- Docker images carry stable Google Chrome on amd64 and arm64 instead of Chrome for Testing (research preview), so sites with bot checks accept sign-ins made in the agent's browser; it applies at the next `hermitd update`, and `browser.executable_path` still overrides it
 
 ### Fixed
 
@@ -22,6 +24,7 @@
 - On team approvals, an approval request closes when an approver answers yes or no, instead of staying open and swallowing the next request for the same step
 - On team approvals, an approval request takes yes or no only from a DM-paired approver; anyone else's reply leaves it open instead of closing it without the step running
 - Adding several routines from chat writes each one as a separate readable call, so a routine bound to the asking chat no longer raises an approval prompt
+- Take over shows the full page height when the agent's browser is not Chrome for Testing
 
 ## [1.4.57] - 2026-12-12
 

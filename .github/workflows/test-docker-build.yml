@@ -34,6 +34,8 @@ jobs:
             runner: ubuntu-latest
           - shape: browser-arm64
             runner: ubuntu-24.04-arm
+          - shape: browser-cft
+            runner: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -43,7 +45,9 @@ jobs:
       - name: Render from config
         run: |
           mkdir -p build/.hermit
-          echo '{"docker":{"packages":[],"git_identity_mount":true},"channels":{},"browser":{"enabled":true}}' > build/.hermit/config.json
+          docker_browser=chrome
+          if [ "${{ matrix.shape }}" = browser-cft ]; then docker_browser=chrome-for-testing; fi
+          echo '{"docker":{"packages":[],"git_identity_mount":true,"browser":"'"$docker_browser"'"},"channels":{},"browser":{"enabled":true}}' > build/.hermit/config.json
           bun plugins/hermitd/scripts/render-docker-templates.ts "$PWD/build"
           if [ "${{ matrix.shape }}" = hook ]; then
             cat > build/docker-build.hermit-local.sh <<'HOOK'
@@ -78,20 +82,33 @@ jobs:
         run: |
           docker run --rm -i --entrypoint bash \
             -v "$PWD/plugins/hermitd:/plugin:ro" \
-            -e HERMIT_PLUGIN_ROOT=/plugin \
+            -e HERMIT_PLUGIN_ROOT=/plugin -e SHAPE=${{ matrix.shape }} \
             hermit-ci:${{ matrix.shape }} -s <<'BROWSER_CHECK'
           set -e
           test -f /opt/novnc/core/rfb.js
           test -f /etc/hermit/managed-browser
           test "$(command -v agent-browser)" = /usr/local/bin/agent-browser
           test "$(agent-browser --session ci --version)" = "agent-browser 0.45.0"
-          /opt/chrome-linux64/chrome --version | grep -F "159.0.8154.59"
+          if [ "$SHAPE" = browser-cft ]; then
+            /opt/chrome-linux64/chrome --version | grep -F "159.0.8154.59"
+            grep -qx 'binary=/opt/chrome-linux64/chrome' /etc/hermit/managed-browser
+            export EXPECT_BRAND=Chromium
+          else
+            /opt/google/chrome/chrome --version | grep -F "Google Chrome"
+            grep -qx 'binary=/opt/google/chrome/chrome' /etc/hermit/managed-browser
+            grep -qx "chrome=$(/opt/google/chrome/chrome --version 2>/dev/null | sed -n 's/^Google Chrome \([0-9.]*\).*/\1/p')" /etc/hermit/managed-browser
+            export EXPECT_BRAND='Google Chrome'
+          fi
           bun - <<'BROWSER_SMOKE'
           const server = Bun.serve({
             port: 0,
             hostname: '127.0.0.1',
-            fetch: () => new Response('<title>Hermit browser CI</title><p>Local page</p>', { headers: { 'content-type': 'text/html' } }),
+            fetch: req => {
+              brands ??= req.headers.get('sec-ch-ua') ?? '';
+              return new Response('<title>Hermit browser CI</title><p>Local page</p>', { headers: { 'content-type': 'text/html' } });
+            },
           });
+          let brands: string | undefined;
           try {
             for (const args of [
               ['open', server.url.href],
@@ -104,6 +121,7 @@ jobs:
               if (await child.exited !== 0) throw new Error('Browser command failed');
               if (args[0] === 'get' && !output.includes('Hermit browser CI')) throw new Error('Wrong page title');
             }
+            if (!brands?.includes(`"${process.env.EXPECT_BRAND}"`)) throw new Error(`Brand hints lack ${process.env.EXPECT_BRAND}: ${brands}`);
           } finally {
             server.stop();
           }

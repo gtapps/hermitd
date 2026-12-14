@@ -5,7 +5,7 @@ import type { ServerWebSocket, Socket } from 'bun';
 import { hermitDir } from './lib/cc-compat';
 import { browserLease, humanGeneration, persistentChromeAlive } from './lib/browser-lease';
 import { isContainer } from './lib/container';
-import { browserSocketDir, browserViewerPaths, PHONE_VIEWPORT, viewportOverrideMarker } from './lib/browser-runtime';
+import { browserSocketDir, browserViewerPaths, phoneViewport, viewportOverrideMarker } from './lib/browser-runtime';
 import { readSettledConfig } from './lib/config-read';
 
 interface ViewerSocket { generation: number; login: string; bridge?: Socket; closed: boolean }
@@ -19,7 +19,7 @@ interface ViewerOptions {
 // A child process keeps the wrapper's output off the viewer's readiness pipe.
 async function resetViewport(dir: string): Promise<number> {
   const agent = JSON.stringify(path.join(import.meta.dir, 'browser-agent.ts'));
-  const child = Bun.spawn([process.execPath, '-e', `import { runBrowserAgent } from ${agent}; process.exitCode = await runBrowserAgent(${JSON.stringify(['set', 'viewport', ...PHONE_VIEWPORT])}, undefined, undefined, { takeoverReset: true });`], { env: { ...process.env, AGENT_DIR: dir }, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', timeout: 30_000, killSignal: 'SIGKILL' });
+  const child = Bun.spawn([process.execPath, '-e', `import { runBrowserAgent } from ${agent}; process.exitCode = await runBrowserAgent(${JSON.stringify(['set', 'viewport', ...phoneViewport(dir)])}, undefined, undefined, { takeoverReset: true });`], { env: { ...process.env, AGENT_DIR: dir }, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', timeout: 30_000, killSignal: 'SIGKILL' });
   return child.exited;
 }
 

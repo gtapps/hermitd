@@ -18,6 +18,13 @@ export const BROWSER_PINS = {
   novnc: { version: '1.7.0', url: 'https://registry.npmjs.org/@novnc/novnc/-/novnc-1.7.0.tgz', checksum: '32689f18d6abe96bc6530828a6bd0b9ae33bda07c083a6575ed255b5a8f2e903' },
 } as const;
 
+// Where each Docker image browser lives; the image marker names the one it carries.
+export const CFT_BINARY = '/opt/chrome-linux64/chrome';
+export const CHROME_BINARY = '/opt/google/chrome/chrome';
+// `docker.browser` values: the browser build a Docker image carries.
+export const DOCKER_BROWSERS = ['chrome', 'chrome-for-testing'] as const;
+export type DockerBrowser = typeof DOCKER_BROWSERS[number];
+
 export type BrowserSetting = { key?: string; flags: readonly string[]; value?: true; verdict: 'pass' | 'strip' | 'unsafe' };
 // agent-browser settings the wrapper governs, classified for one agent-browser version: classify any
 // new flags and update agent_version with each pin bump. One verdict covers a setting's browser.options

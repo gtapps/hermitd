@@ -489,6 +489,12 @@ test('container executable path follows the managed image marker', async () => {
   expect(await ensureDisplay(dir, { deployment: 'container', platform: 'linux', marker, available: false })).toEqual({ blocker: 'display_start_failed' });
   fs.writeFileSync(marker, 'display=plugin\nchrome=156.bad\n');
   expect((await run(argv)).data.env.AGENT_BROWSER_ARGS).not.toContain('--user-agent=');
+  fs.writeFileSync(marker, 'display=plugin\nchrome=159.0.8154.58\nbinary=/opt/google/chrome/chrome\n');
+  const chrome = await run(argv);
+  expect(chrome.data.env.AGENT_BROWSER_EXECUTABLE_PATH).toBe('/opt/google/chrome/chrome');
+  expect(chrome.data.env.AGENT_BROWSER_ARGS).toContain('Chrome/159.0.0.0');
+  fs.writeFileSync(marker, 'display=plugin\nchrome=159.0.8154.58\nbinary=opt/google/chrome/chrome\n');
+  expect((await run(argv)).data.env.AGENT_BROWSER_EXECUTABLE_PATH).toBe('/opt/chrome-linux64/chrome');
 });
 
 test('browser config turns software WebGL off and appends operator Chrome flags', async () => {
