@@ -167,7 +167,7 @@ Tune from a terminal with `/hermit-settings`, or change permitted settings from 
 | `channels.<name>.maintainer_channel_id` | optional separate chat for technical alerts, diagnostics, and usage details |
 | `push_notifications` | native/mobile push on alerts: **`true`** |
 | `remote` | remote control; `false` also requires approval for cross-machine peer messages; **`true`** |
-| `approvals` | auto-mode approval policy: **`personal`** (existing behavior) or `team` (typed turns and DM-paired approvers in the maintainer chat; chat prompts close after 60 seconds); effective at next start |
+| `approvals` | auto-mode approval policy: **`personal`** (existing behavior) or `team` (typed turns and DM-paired approvers in chats on the maintainer chat's channel, narrowed to the maintainer chat by `approval_chats: "console"`; chat prompts close after 60 seconds); effective at next start |
 | `ask_gate` | route unattended questions to a paired channel: **`true`** |
 | `budget` | optional daily / weekly / monthly caps; **`alert`** or binding `pause` action |
 | `artifacts` | dashboard / weekly review: **dashboard enabled** |

@@ -889,6 +889,15 @@ test('park classifies typed, admin console and other turns for both events', asy
   }
   expect((await call(wd, 'loaded', '', 'guest')).approvals).toBe('team');
 
+  // A refused chat on the console's channel hears that an approver's go-ahead there can work; one on another channel does not.
+  const refusal = async (source: string) => {
+    fs.writeFileSync(path.join(transcripts, 'resident.jsonl'), JSON.stringify({ type: 'user', origin: { kind: 'channel' }, message: { content: `<channel source="${source}" chat_id="members" user_id="member">run it</channel>` } }) + '\n');
+    return (await call(wd, 'park', JSON.stringify({ event: 'check', tool: 'Bash', source: 'rule' }))).reason as string;
+  };
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ ...config, channels: { ...config.channels, other: {} } }));
+  expect(await refusal('custom')).toContain('gives the go-ahead for this step');
+  expect(await refusal('other')).not.toContain('gives the go-ahead for this step');
+
   // Console-only mode refuses the same approver outside the console, and its reason says nothing of a retry.
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ ...config, approval_chats: 'console' }));
   fs.writeFileSync(path.join(transcripts, 'resident.jsonl'), JSON.stringify({ type: 'user', origin: { kind: 'channel' }, message: { content: '<channel source="custom" chat_id="members" user_id="admin">go ahead</channel>' } }) + '\n');
