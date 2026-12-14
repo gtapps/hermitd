@@ -1205,7 +1205,7 @@ function main(payload: any): void {
     const taskText = COMMAND_SUBSTITUTION.test(blanked) ? command : blanked;
     const settingsText = settingsScriptText(command, blanked);
     if (/\btask(?:\.ts)?\s+decide\b/.test(command.replace(/['"\\]/g, ''))) {
-      const value = turnConversation(payload);
+      const value = origin();
       const tPath = transcriptPath(payload);
       const boundary = value.kind === 'terminal' && value.proven && tPath
         ? currentTurn(tPath).prompt.text.match(/^<command-message>hermitd:task-decide<\/command-message>\n<command-name>\/hermitd:task-decide<\/command-name>(?:\n<command-args>([^\n]*)<\/command-args>)?$/) : null;
