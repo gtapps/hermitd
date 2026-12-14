@@ -39,8 +39,8 @@ export type PinEntry = {
   staged?: string;
   /** Texts a review refused. They stay held until restored or approved. */
   blocked?: string[];
-  /** Reviews started today, for `script_review.daily_limit`. */
-  reviews?: { date: string; count: number };
+  /** The last review started for a text that differs from the pin, so one that ended with no verdict waits before the next. */
+  retry?: { hash: string; at: string };
 };
 
 export type Pins = Record<string, PinEntry>;
@@ -205,13 +205,16 @@ export function recordBlocked(hermitDir: string, key: string, kind: PinKind, has
   });
 }
 
-/** Count one review for today; false when `limit` reviews already ran. */
-export function takeReview(hermitDir: string, key: string, kind: PinKind, date: string, limit: number): boolean {
+/** A text that got no verdict is reviewed again at most this often. */
+export const REVIEW_RETRY_MS = 60 * 60 * 1000;
+
+/** Record a review of `hash` starting now; false while the last one of that text started under an hour ago. */
+export function takeReview(hermitDir: string, key: string, kind: PinKind, hash: string, now: Date): boolean {
   return updatePins(hermitDir, pins => {
     const entry = pins[key] ??= placeholder(kind);
-    const count = entry.reviews?.date === date ? entry.reviews.count : 0;
-    if (count >= limit) return false;
-    entry.reviews = { date, count: count + 1 };
+    const last = entry.retry?.hash === hash ? Date.parse(entry.retry.at) : NaN;
+    if (now.getTime() - last < REVIEW_RETRY_MS) return false;
+    entry.retry = { hash, at: now.toISOString() };
     return true;
   });
 }

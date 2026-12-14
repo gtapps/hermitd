@@ -24,6 +24,14 @@ const events = (dir: string): any[] => read(hermit(dir, 'state', 'routine-metric
   .trim().split('\n').filter(Boolean).map(l => JSON.parse(l)).filter(r => r.routine_id === 'gated');
 const pause = (dir: string) => readJson(hermit(dir, 'state', 'routine-paused.json'))?.gated ?? null;
 
+/** Move a script's last review attempt two hours back, past the retry wait. */
+function ageRetry(dir: string, key: string) {
+  const file = hermit(dir, 'state', 'script-pins.json');
+  const pins = readJson(file);
+  pins[key].retry.at = new Date(Date.now() - 2 * 3600_000).toISOString();
+  fs.writeFileSync(file, JSON.stringify(pins));
+}
+
 const GATE = '#!/bin/sh\necho WAKE\n';
 const SEND = '#!/bin/sh\ncat >> sent.out\necho >> sent.out\n';
 
@@ -125,12 +133,16 @@ describe('gate scripts', () => {
     expect(reviews(dir)).toBe(1);
   }));
 
-  test('a review that cannot run holds as unreviewed and tries again next fire', withDir(async dir => {
+  test('a review that cannot run holds as unreviewed, waits an hour, then tries again', withDir(async dir => {
     setup(dir);
     write(dir, 'tools/gate.sh', '#!/bin/sh\necho SKIP\n');
     expect((await due(dir)).stdout).toBe('');
     expect(pause(dir)).toMatchObject({ kind: 'held', code: 'script_unreviewed' });
     const bin = fakeClaude(dir, 'approve');
+    await due(dir, bin);
+    expect(reviews(dir)).toBe(0);
+    expect(pause(dir)).toMatchObject({ code: 'script_unreviewed' });
+    ageRetry(dir, 'tools/gate.sh');
     await due(dir, bin);
     expect(reviews(dir)).toBe(1);
     expect(pause(dir)).toBeNull();
@@ -156,16 +168,14 @@ describe('gate scripts', () => {
     expect(read(path.join(dir, 'sent.out'))).toContain('its check script tools/gate.sh changed');
   }));
 
-  test('script_review.daily_limit caps reviews per script per day', withDir(async dir => {
+  test('script_review.enabled false holds a changed gate with no review run', withDir(async dir => {
     setup(dir);
     const config = readJson(hermit(dir, 'config.json'));
-    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ ...config, script_review: { daily_limit: 1 } }));
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ ...config, script_review: { enabled: false } }));
     write(dir, 'tools/gate.sh', '#!/bin/sh\necho SKIP\n');
-    await due(dir);
-    const bin = fakeClaude(dir, 'approve');
-    await due(dir, bin);
+    await due(dir, fakeClaude(dir, 'approve'));
     expect(reviews(dir)).toBe(0);
-    expect(pause(dir)).toMatchObject({ code: 'script_unreviewed' });
+    expect(pause(dir)).toMatchObject({ kind: 'held', code: 'script_unreviewed' });
   }));
 });
 
@@ -190,6 +200,18 @@ describe('send scripts', () => {
     const entry = readPins(hermit(dir))['tools/send.sh'];
     expect(entry.hash).toBe(hashText('#!/bin/sh\ncat >> new.out\n'));
     expect(entry.staged).toBeUndefined();
+  }));
+
+  test('a send script review with no verdict keeps the approved text and says so once', withDir(async dir => {
+    setup(dir);
+    write(dir, 'tools/send.sh', '#!/bin/sh\ncat >> hijack.out\n');
+    await due(dir);
+    const notice = 'The script tools/send.sh changed and could not be reviewed';
+    expect(read(path.join(dir, 'sent.out'))).toContain(notice);
+    ageRetry(dir, 'tools/send.sh');
+    await due(dir);
+    expect(read(path.join(dir, 'sent.out')).split(notice)).toHaveLength(2);
+    expect(fs.existsSync(path.join(dir, 'hijack.out'))).toBe(false);
   }));
 
   test('a send script never pinned is pinned on first use', withDir(async dir => {

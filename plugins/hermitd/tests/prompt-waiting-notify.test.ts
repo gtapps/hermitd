@@ -82,13 +82,12 @@ describe('prompt-waiting-notify', () => {
     }
   });
 
-  test('with a paired approver the notice points at the relayed prompt', async () => {
+  test('with a paired approver the relayed prompt is the only message', async () => {
     const stub = startHttpStub();
     const wd = setupChannelWorkdir({}, ['u1']);
     try {
       await run(PAYLOAD, wd.dir, stub.url);
-      expect(stub.requests).toHaveLength(1);
-      expect(stub.requests[0].body.text).toContain('An approver can answer it');
+      expect(stub.requests).toHaveLength(0);
     } finally {
       stub.stop();
       wd.cleanup();

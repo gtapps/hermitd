@@ -38,7 +38,7 @@ import { artifactGrantApplies, generatedAutoMode, mergeOperatorAutoMode, operato
 import { overlayHooks } from './lib/settings/overlay-hooks';
 import { registerProject } from './lib/host-registry';
 import { writeFileAtomic } from './lib/md-write';
-import { renderHelperPrompt } from './lib/helper-prompt';
+import { renderHelperPrompt, renderReportProtocol, withReportProtocol } from './lib/helper-prompt';
 import { buildResidentPrompt, resolveResumeTarget } from './lib/resident-prompt';
 export { resolveResumeTarget } from './lib/resident-prompt';
 
@@ -596,11 +596,15 @@ function writeSystemPrompts(residentName: string): void {
   const resident = buildResidentPrompt(hermitFile('..'));
   const vars = { PROJECT_ROOT: hermitFile('..'), RESIDENT_NAME: residentName };
   const helperOverride = readPromptOverride('helper-prompt.md');
+  const reportTemplate = readShippedPrompt('helper-report.md');
   // The operator's file gets the known values without renderTemplate's
-  // leftover check: a stray `{{...}}` there must not stop boot.
+  // leftover check: a stray `{{...}}` there must not stop boot. The report
+  // protocol is the plugin's either way, in the file's slot or appended.
   const helper = helperOverride !== null
-    ? Object.entries(vars).reduce((text, [key, value]) => text.replaceAll(`{{${key}}}`, value), helperOverride)
-    : `${renderHelperPrompt(readShippedPrompt('helper.md'), 'local', vars)}\n${rules}`;
+    ? withReportProtocol(
+      Object.entries(vars).reduce((text, [key, value]) => text.replaceAll(`{{${key}}}`, value), helperOverride),
+      renderReportProtocol(reportTemplate, 'local', vars))
+    : `${renderHelperPrompt(readShippedPrompt('helper.md'), 'local', vars, reportTemplate)}\n${rules}`;
   writeFileAtomic(path.resolve(STATE_DIR, 'helper-system-prompt.md'), helper);
   writeFileAtomic(path.resolve(STATE_DIR, 'resident-system-prompt.md'), resident);
 }

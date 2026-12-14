@@ -22,7 +22,6 @@ import { readJson } from './cli';
 import { readSettledConfig } from './config-read';
 import { readRuntime } from './hermit-status';
 import { writeFileAtomic } from './md-write';
-import { todayYMD } from './time';
 import { generatedAutoMode, mergeOperatorAutoMode } from './settings/operator-auto-mode';
 import { readSeedPatterns } from './settings/seed-patterns';
 import { clearTicket, pinState, recordBlocked, readPins, readTicket, takeReview, writeTicket, type PinKind } from './script-pins';
@@ -34,7 +33,7 @@ const PLUGIN_ROOT = path.resolve(import.meta.dirname, '../..');
 export type ReviewOutcome =
   | { outcome: 'committed'; hash: string }
   | { outcome: 'refused'; hash: string }
-  | { outcome: 'failed'; reason: 'daily_limit' | 'timeout' | 'review_failed' | 'missing' };
+  | { outcome: 'failed'; reason: 'disabled' | 'retry_wait' | 'timeout' | 'review_failed' | 'missing' };
 
 // BRIDGE_ is the Remote Control link, present when the agent runs with Remote Control.
 const SESSION_LINK = /^CLAUDE_CODE_(?:SESSION_|CHILD_|MESSAGING_|BRIDGE_)/;
@@ -85,7 +84,8 @@ function renderSettings(hermitDir: string, config: Json): string {
 /**
  * Review the file at `key` once. A clean exit without a save records its text as refused,
  * so it stays held without another review; a timeout or failed launch does not, so a
- * later fire tries again, up to `script_review.daily_limit` reviews a day per script.
+ * later fire tries again, at most once an hour for the same text. With
+ * `script_review.enabled: false` nothing runs and the text waits for restore or approve.
  */
 export function reviewScript(
   hermitDir: string, key: string, kind: PinKind,
@@ -96,9 +96,9 @@ export function reviewScript(
   const review = config.script_review ?? {};
   const before = pinState(hermitDir, key);
   if (!before.hash) return { outcome: 'failed', reason: 'missing' };
-  if (!takeReview(hermitDir, key, kind, todayYMD(config.timezone, now), review.daily_limit ?? 3)) {
-    return { outcome: 'failed', reason: 'daily_limit' };
-  }
+  if (!takeReview(hermitDir, key, kind, before.hash, now)) return { outcome: 'failed', reason: 'retry_wait' };
+  // Recorded like a review, so a caller that tells the operator does so once per text.
+  if (review.enabled === false) return { outcome: 'failed', reason: 'disabled' };
   const timeoutMs = (review.timeout_s ?? 120) * 1000;
   const project = path.dirname(path.resolve(hermitDir));
   const env = reviewEnv();
@@ -114,8 +114,11 @@ export function reviewScript(
       '--restricted', '--tools', 'Read,Bash', '--strict-mcp-config', '--no-session-persistence',
       '--permission-mode', 'auto', '--permission-prompts', 'none',
       '--settings', renderSettings(hermitDir, config),
-      '--model', review.model ?? 'opus', '--max-turns', '4', '--output-format', 'json',
+      '--max-turns', '4', '--output-format', 'json',
     ];
+    // Unset means the agent's own model, as for `delegation.model`; with no model in config either, Claude Code's default.
+    const model = review.model || config.model;
+    if (model) argv.push('--model', model);
     result = spawnSync('claude', argv, {
       // AGENT_DIR pins the save to this agent's state whatever the run's cwd resolves to; the
       // agent's own config dir carries its sign-in, as for `hermitd audit`.

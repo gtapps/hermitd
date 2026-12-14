@@ -55,12 +55,13 @@ openclaw plugins install /path/to/openclaw --force --accept-capabilities
 - `conversations` lists `<channel>:<conversation>` ids exactly as OpenClaw names them. To find one, send a message in the chat, then read `recent_unlisted` from `GET /status` (step 4).
 - `listenHost` defaults to `127.0.0.1`. Use `0.0.0.0` only inside a container network the agent shares, and publish the port to nobody else.
 - Outbound calls use the Gateway's own token from `OPENCLAW_GATEWAY_TOKEN` (or `gateway.auth.token`) on a loopback connection.
+- WhatsApp does not pass inbound messages to plugins' `message_received` hook unless you opt in with `channels.whatsapp.pluginHooks.messageReceived: true` (or per account under `channels.whatsapp.accounts.<id>`). Without it the relay still claims the chat, but each message waits about half a second and arrives without its thread, sender name or media.
 
 Restart the Gateway after config changes; a hot reload of plugin config was unreliable in testing.
 
 ## 3. Configure the relay channel
 
-Install `hermitd-relay` from the hermitd marketplace in the agent's project. Write its config in the relay state folder, `~/.claude/channels/relay/` by default (`RELAY_STATE_DIR` overrides it):
+Install `hermitd-relay` from the hermitd marketplace in the agent's project. Write its config in the relay state folder. Under hermitd that is `.claude.local/channels/relay/` in the agent's project, or the channel's `state_dir` when set, which the agent passes to the relay as `RELAY_STATE_DIR`. Outside hermitd it is `~/.claude/channels/relay/` unless `RELAY_STATE_DIR` says otherwise:
 
 ```json
 {
@@ -83,7 +84,7 @@ Register the channel with `/hermitd:channel-setup`, choosing **Other**: key `rel
 exec bun --no-install /path/to/hermitd-relay/send.ts
 ```
 
-Point the path at the installed plugin folder. Set the channel's `state_dir` to the relay state folder: core then exports it as `RELAY_STATE_DIR` to the channel and passes it to the script as `CHANNEL_STATE_DIR`. Claude Code's channel approval applies as for any third-party channel; see [channel plugins](../../hermitd/docs/channel-plugins.md#approval-and-installation).
+Point the path at the installed plugin folder. The agent passes the relay state folder from step 3 to the channel as `RELAY_STATE_DIR` and to the script as `CHANNEL_STATE_DIR`; set the channel's `state_dir` only to move it. Claude Code's channel approval applies as for any third-party channel; see [channel plugins](../../hermitd/docs/channel-plugins.md#approval-and-installation).
 
 ## 4. Check it
 

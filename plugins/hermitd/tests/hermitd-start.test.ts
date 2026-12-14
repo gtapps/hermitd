@@ -64,7 +64,7 @@ import {
 import { transcriptDirFor } from '../scripts/lib/cc-compat';
 import { readRuntimeState } from '../scripts/lib/runtime';
 import { SETTLED_KEYS, settleConfig } from '../scripts/lib/config-read';
-import { renderHelperPrompt } from '../scripts/lib/helper-prompt';
+import { renderHelperPrompt, renderReportProtocol } from '../scripts/lib/helper-prompt';
 import { sha256 } from '../scripts/lib/hash';
 import { automodeAllowEntry, AUTOMODE_WATCH_ALLOW_ENTRY, SEALED_SETTINGS_OPS, TERMINAL_ONLY_SETTINGS_OPS } from '../scripts/lib/settings/automode-entries';
 import { operatorAutoModeFingerprint } from '../scripts/lib/settings/operator-auto-mode';
@@ -2500,18 +2500,23 @@ test('overlay-missing: buildClaudeCommand exits 1 and prints the refusal when st
   }
 });
 
+const REPORT_TEMPLATE = fs.readFileSync(path.join(PLUGIN_ROOT, 'prompts/helper-report.md'), 'utf8');
+
 describe('resident prompt launch requirement', () => {
   test('the local transport renders the same helper text byte for byte', () => {
     const template = fs.readFileSync(path.join(PLUGIN_ROOT, 'prompts/helper.md'), 'utf8');
-    const local = renderHelperPrompt(template, 'local', { PROJECT_ROOT: '/example/project', RESIDENT_NAME: 'resident' });
-    expect(sha256(local)).toBe('6bc604cc235186321b002c3f9f5abca62d4dddc3deb8d2dca87c1c3fec628813');
+    const local = renderHelperPrompt(template, 'local', { PROJECT_ROOT: '/example/project', RESIDENT_NAME: 'resident' }, REPORT_TEMPLATE);
+    expect(sha256(local)).toBe('817a425b39df7ae2b02414e1495f9cba1ec9bc3e32ab2b93a77bba3db6de595d');
     // Local helpers report by message to the resident, never through the resident's own script.
     expect(local).toContain('Send exactly one SendMessage to resident for each report.');
     expect(local).not.toContain('task report');
   });
   test('the cloud transport tells the helper to fetch its base', () => {
     const template = fs.readFileSync(path.join(PLUGIN_ROOT, 'prompts/helper.md'), 'utf8');
-    expect(renderHelperPrompt(template, 'cloud', { RESIDENT_NAME: 'resident' })).toContain('git fetch origin');
+    const cloud = renderHelperPrompt(template, 'cloud', { RESIDENT_NAME: 'resident' }, REPORT_TEMPLATE);
+    expect(cloud).toContain('git fetch origin');
+    expect(cloud).toContain('Send exactly one SendMessage to resident for each report.');
+    expect(cloud).not.toContain('FILE <absolute-path>');
   });
   test('command appends the absolute resident path', async () => {
     const { cmd } = await runBuildClaudeCommand({}, CLAUDE_FETCH_FAILS);
@@ -2555,9 +2560,19 @@ describe('resident prompt launch requirement', () => {
     await runBuildClaudeCommand({}, CLAUDE_FETCH_FAILS);
     const rules = fs.readFileSync(path.join(PLUGIN_ROOT, 'prompts/rules.md'), 'utf8');
     const resident = fs.readFileSync(path.join(PLUGIN_ROOT, 'prompts/resident.md'), 'utf8');
+    const protocol = renderReportProtocol(REPORT_TEMPLATE, 'local', { PROJECT_ROOT: path.resolve('.'), RESIDENT_NAME: peerName({}) });
     expect(fs.readFileSync('.hermit/state/helper-system-prompt.md', 'utf8'))
-      .toBe(`# My helpers\n\nReport to ${peerName({})} at ${path.resolve('.')}; keep {{OTHER}}.\n`);
+      .toBe(`# My helpers\n\nReport to ${peerName({})} at ${path.resolve('.')}; keep {{OTHER}}.\n\n${protocol}\n`);
     expect(fs.readFileSync('.hermit/state/resident-system-prompt.md', 'utf8')).toBe(`${resident}\n${rules}`);
+  });
+  test('operator helper-prompt.md gets the report section in its slot', async () => {
+    fs.writeFileSync('.hermit/helper-prompt.md', '# My helpers\n\n{{REPORT_PROTOCOL}}\n\nBe brief.\n');
+    await runBuildClaudeCommand({}, CLAUDE_FETCH_FAILS);
+    const file = fs.readFileSync('.hermit/state/helper-system-prompt.md', 'utf8');
+    expect(file).toStartWith('# My helpers\n\nHow to send a report.');
+    expect(file).toEndWith('\n\nBe brief.\n');
+    expect(file).toContain(`Send exactly one SendMessage to ${peerName({})} for each report.`);
+    expect(file).not.toContain('{{');
   });
   test('blank helper-prompt.md falls back to the shipped helper prompt', async () => {
     await runBuildClaudeCommand({}, CLAUDE_FETCH_FAILS);

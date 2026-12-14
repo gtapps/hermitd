@@ -1,6 +1,9 @@
 {
   "name": "hermitd-relay",
   "version": "0.0.1",
+  "engines": {
+    "claude-code": ">=2.1.337"
+  },
   "dependencies": [
     {
       "name": "hermitd",

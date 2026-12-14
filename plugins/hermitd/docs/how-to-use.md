@@ -104,7 +104,7 @@ Before you cut anything:
 
 ### Replacing the helper prompt
 
-Helper sessions the hermit spawns get their own prompt, built from the plugin's `prompts/helper.md` and the same shared rules. To replace it, create `.hermit/helper-prompt.md`. At every start the hermit uses that file as every helper's prompt, filling in `{{PROJECT_ROOT}}` with this project's path and `{{RESIDENT_NAME}}` with the hermit's name; Claude Code's own system prompt stays underneath. Empty or delete the file to go back to the shipped prompt. Changes reach helpers spawned after the next restart, and a write by the hermit to this file asks for your approval first.
+Helper sessions the hermit spawns get their own prompt, built from the plugin's `prompts/helper.md`, its report section `prompts/helper-report.md` and the same shared rules. To replace it, create `.hermit/helper-prompt.md`. At every start the hermit uses that file as every helper's prompt, filling in `{{PROJECT_ROOT}}` with this project's path and `{{RESIDENT_NAME}}` with the hermit's name; Claude Code's own system prompt stays underneath. Empty or delete the file to go back to the shipped prompt. Changes reach helpers spawned after the next restart, and a write by the hermit to this file asks for your approval first.
 
 Start from a copy of the prompt helpers get today, which already holds this project's path and the hermit's name:
 
@@ -114,11 +114,11 @@ cp .hermit/state/helper-system-prompt.md .hermit/helper-prompt.md
 
 Before you cut anything:
 
-- **Keep the report message and end-on-report rule.** The helper writes for the operator in the brief’s language, sends one SendMessage to the resident starting with `TASK_REPORT <task-id> <kind>`, and ends on one short line saying it sent the report. The resident reads the receipt when the report is stored. In relay or terminal sessions, the resident gives a short report-back. Local helpers add a `FILE <absolute-path>` line for each file the reader should see. Ask for “full report” to get the stored text and attachments.
+- **The report section is the plugin's.** How a helper sends its report (one SendMessage starting with `TASK_REPORT <task-id> <kind>`, `FILE` lines, the end-on-report line) comes from `prompts/helper-report.md` at every start. Put `{{REPORT_PROTOCOL}}` where you want it in your file; without it the section is added at the end. It tells the helper to ignore any other report instruction, so an older copy of the section left in your file does no harm. The resident reads the receipt when the report is stored. Ask for “full report” to get the stored text and attachments.
 - Keep the project path lines: they point helpers working in a worktree at the hermit's real state folder.
 - What you remove is yours: the shipped rules you cut no longer reach helpers.
 - The copy holds today's path and name. Put `{{PROJECT_ROOT}}` and `{{RESIDENT_NAME}}` back in their place if you want the file to follow a moved project or a renamed hermit.
-- Upgrades preserve your custom prompt. When upgrade instructions replace its report section, every other line stays intact and the hermit tells you; prompt changes take effect after restart. After an upgrade, compare it with `prompts/helper.md` and `prompts/rules.md` in the installed hermitd plugin; lines you paste from `prompts/helper.md` keep working, placeholders included.
+- Upgrades preserve your custom prompt, and a change to how reports are sent reaches it with no edit; prompt changes take effect after restart. After an upgrade, compare it with `prompts/helper.md` and `prompts/rules.md` in the installed hermitd plugin; lines you paste from `prompts/helper.md` keep working, placeholders included.
 
 ---
 
