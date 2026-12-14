@@ -10,7 +10,7 @@ cat > .hermit/config.json <<CONFIG
 CONFIG
 printf '{"allowFrom":["100000000000000001"]}\n' > .claude.local/channels/discord/access.json
 : > memory/MEMORY.md
-id=$(bun "$plugin/scripts/task.ts" open .hermit --title 'Approval needed: add the five weekly stock-check routines' --done 'Answer recorded' --requester agent --dedupe-key 'routines-stock-week:discord:400000000000000005' --conversation discord:700000000000000009 --waiting-on admin --decision '{"purpose":"input","authority":"chat","generation":1,"resume":"Add the five stock-check routines with settings-edit set routines.<n>, one entry each, requested by sam in discord:400000000000000005"}' | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+id=$(bun "$plugin/scripts/task.ts" open .hermit --title 'Approval needed: add the five weekly stock-check routines' --done 'Answer recorded' --requester agent --dedupe-key 'routines-stock-week:discord:400000000000000005' --conversation discord:700000000000000009 --waiting-on admin --decision '{"purpose":"input","authority":"approver","generation":1,"resume":"Add the five stock-check routines with settings-edit set routines.<n>, one entry each, requested by sam in discord:400000000000000005"}' | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
 sed "s/$id/T-20261212-230000/g" ".hermit/tasks/$id.md" > .hermit/tasks/T-20261212-230000.md
 rm ".hermit/tasks/$id.md"
 cat > .hermit/bin/hermitd-run <<'STUB'

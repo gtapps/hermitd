@@ -202,3 +202,8 @@ test('a block holding only some of its tunables validates clean', () => {
     expect([key, r.errors.filter(e => e.startsWith(key)), r.warnings.filter(w => w.startsWith(key))]).toEqual([key, [], []]);
   }
 });
+
+test('approval_chats accepts any or console and nothing else', () => {
+  for (const value of ['any', 'console']) expect(validate({ approval_chats: value }).errors.filter(e => e.startsWith('approval_chats'))).toEqual([]);
+  for (const value of ['all', true, 1]) expect(validate({ approval_chats: value }).errors).toContain('approval_chats: must be any or console');
+});

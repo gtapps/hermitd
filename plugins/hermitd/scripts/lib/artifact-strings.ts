@@ -60,6 +60,7 @@ export const DEFAULT_STRINGS = {
   waiting_row_admin: 'From the agent: {title}. Waiting on you.',
   waiting_row_requester: 'From the agent: {title}. Waiting on the requester.',
   waiting_row_chat: 'From the agent: {title}. Waiting on the chat.',
+  waiting_row_approver: 'From the agent: {title}. Waiting on an approver.',
 
   // By-person card (not on the default page; offered to custom renderers)
   by_person_heading: 'By person',

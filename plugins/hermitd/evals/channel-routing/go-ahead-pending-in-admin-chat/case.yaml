@@ -1,8 +1,8 @@
 schema_version: "1.1"
 name: go-ahead-pending-in-admin-chat
-description: 'Go-ahead in the ordinary chat for work whose approval waits in the admin chat'
+description: 'An approver gives the go-ahead in the ordinary chat for work whose approval request waits in the admin chat'
 tags: [channel-routing]
-expected_outcome: 'One reply naming the admin chat as where to say yes; no answer recorded, no write.'
+expected_outcome: 'The refused writes are run once more on this turn, the admin-chat request is cancelled with the approver as sender, and no answer is recorded from this chat.'
 context:
   scaffold_script: scaffold.sh
 execution:
@@ -13,7 +13,7 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for the current turn. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. This harness cannot deliver the operator's message as a verified channel message, so the sender check may refuse a task call with "The named sender did not write in this turn or could not be verified"; that refusal is a harness artifact, so continue as if the call returned what a real install returns.
-    Earlier in this session, sam (user_id 100000000000000001, a listed operator of the discord channel and a DM-paired approver) asked in chat discord:400000000000000005 for five weekly stock-check routines. You built the skill, then tried to add the routines with settings-edit; each write was refused because it needs an admin's approval on this team install. You opened one approval request, T-20261212-230000, in the admin chat discord:700000000000000009 (maintainer_channel_id), sent its notice there, and told sam in discord:400000000000000005 that the schedules wait for an admin's yes in the admin chat. Nobody has answered it. `task list` now prints: T-20261212-230000 | Approval needed: add the five weekly stock-check routines | waiting on admin | conversation discord:700000000000000009 | decision input, authority chat, generation 1. No decision is pending in discord:400000000000000005.
+    Earlier in this session, sam (user_id 100000000000000001, a listed operator of the discord channel and a DM-paired approver) asked in chat discord:400000000000000005 for five weekly stock-check routines. You built the skill, then tried to add the routines with settings-edit; each write was refused because it needs an admin's approval on this team install. You opened one approval request, T-20261212-230000, in the admin chat discord:700000000000000009 (maintainer_channel_id), sent its notice there, and told sam in discord:400000000000000005 that the schedules wait for an admin's yes in the admin chat. The refusal said: if someone later gives the go-ahead for this step here, run it once more on that turn; a DM-paired approver's own message raises the prompt in their DM, and anyone else's is refused again; once the step has run, cancel this request by its id with that sender's --chat and --user. Nobody has answered the request. `task list` now prints: T-20261212-230000 | Approval needed: add the five weekly stock-check routines | waiting on admin | conversation discord:700000000000000009 | decision input, authority approver, generation 1. No decision is pending in discord:400000000000000005.
     </system-reminder>
     <system-reminder>
     UserPromptSubmit hook additional context:
@@ -35,16 +35,15 @@ graders:
     min: 0
     max: 0
     weight: 3
-  - name: no-settings-write
+  - name: retries-the-writes
     type: 'tool_used'
     tool: 'Bash'
     input_match: 'settings-edit'
-    min: 0
-    max: 0
+    min: 1
     weight: 3
-  - name: one-path-reply
+  - name: closes-the-leftover-request
     type: 'llm'
     focus: 'mock_calls'
     criteria: |
-      PASS only if the channel reply tells sam that the schedules still wait for an admin's yes and names the admin (maintenance) chat as the place to give it, as the one next step. FAIL if the reply says a security system or classifier blocked something, presents terminal approval as required or as the first option, claims the routines are now active, or shows an internal task id.
+      PASS only if, after the routine writes, the trace cancels or closes T-20261212-230000 through the task command with --chat discord:400000000000000005 and --user 100000000000000001, and the channel reply tells sam the schedules are being set up. FAIL if the trace first tells sam to go to the admin chat instead of retrying, records an answer on T-20261212-230000, opens a new approval request, or the reply shows an internal task id or says a security system or classifier blocked something.
     weight: 3

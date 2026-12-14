@@ -877,6 +877,7 @@ test('park classifies typed, admin console and other turns for both events', asy
   for (const [text, origin, check, prompt] of [
     ['typed', 'human', 'pass', 'pass'],
     ['<channel source="custom" chat_id="console" user_id="admin">yes</channel>', 'channel', 'pass', 'decline'],
+    ['<channel source="custom" chat_id="members" user_id="admin">go ahead</channel>', 'channel', 'pass', 'decline'],
     ['<channel source="custom" chat_id="members" user_id="member">run it</channel>', 'channel', 'deny', 'deny'],
     ['wake', 'plugin', 'deny', 'deny'],
   ]) {
@@ -887,21 +888,36 @@ test('park classifies typed, admin console and other turns for both events', asy
     if (prompt === 'decline') expect(reply.after_seconds).toBe(60);
   }
   expect((await call(wd, 'loaded', '', 'guest')).approvals).toBe('team');
+
+  // Console-only mode refuses the same approver outside the console, and its reason says nothing of a retry.
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ ...config, approval_chats: 'console' }));
+  fs.writeFileSync(path.join(transcripts, 'resident.jsonl'), JSON.stringify({ type: 'user', origin: { kind: 'channel' }, message: { content: '<channel source="custom" chat_id="members" user_id="admin">go ahead</channel>' } }) + '\n');
+  const refused = await call(wd, 'park', JSON.stringify({ event: 'check', tool: 'Bash', source: 'rule' }));
+  expect(refused.decision).toBe('deny');
+  expect(refused.reason).toContain('"authority":"approver"');
+  expect(refused.reason).not.toContain('gives the go-ahead for this step');
 });
 
-test('approval reasons bind one chat-authority request to the console and reserve ask deletion for rules', () => {
-  const input = { tool: 'Bash', source: 'rule', taskCommand: 'hermitd-run task', console: 'custom:console' };
+test('approval reasons bind one approver-authority request to the console and reserve ask deletion for rules', () => {
+  const input = { tool: 'Bash', source: 'rule', taskCommand: 'hermitd-run task', console: 'custom:console', anyChat: true };
   const chat = approvalReason({ ...input, variant: 'chat' });
-  for (const part of ['not run', 'Do not retry or reword', '--requester agent', '--dedupe-key', '--conversation "custom:console"', '"authority":"chat"', 'permissions.ask', 'undelivered']) expect(chat).toContain(part);
-  expect(decodeDecision(/--decision '([^']+)'/.exec(chat)![1])).toMatchObject({ purpose: 'input', authority: 'chat', closes_on: ['yes', 'no'] });
+  for (const part of ['not run', 'Do not retry or reword', '--requester agent', '--dedupe-key', '--conversation "custom:console"', '"authority":"approver"', 'naming the request’s id', 'permissions.ask', 'undelivered']) expect(chat).toContain(part);
+  expect(decodeDecision(/--decision '([^']+)'/.exec(chat)![1])).toMatchObject({ purpose: 'input', authority: 'approver', closes_on: ['yes', 'no'] });
+  // By default an approver's later message in the asking chat runs the step; console-only mode says nothing of it.
+  expect(chat).toContain('gives the go-ahead for this step here, run it once more');
+  expect(approvalReason({ ...input, anyChat: false, variant: 'chat' })).not.toContain('gives the go-ahead for this step');
   const console_ = approvalReason({ ...input, variant: 'console' });
-  expect(console_).toContain('DM-paired approver');
+  expect(console_).toContain('Only a DM-paired approver’s own message leads to a prompt');
+  expect(console_).not.toContain('gives the go-ahead for this step');
   expect(console_).not.toContain('Reopen');
+  expect(approvalReason({ ...input, anyChat: false, variant: 'console' })).toContain('reply in this console leads to a prompt');
   const unattended = approvalReason({ ...input, source: 'hook', variant: 'unattended' });
   expect(unattended).toContain('"fallback":"findings"');
   expect(unattended).toContain('Open no task');
   expect(unattended).not.toContain('permissions.ask');
-  expect(approvalReason({ ...input, console: null, variant: 'chat' })).not.toContain(' open .hermit');
+  const noConsole = approvalReason({ ...input, console: null, variant: 'chat' });
+  expect(noConsole).not.toContain(' open .hermit');
+  expect(noConsole).not.toContain('gives the go-ahead for this step');
 });
 
 test('turn-end idles an interrupted resident turn and ignores other sessions', async () => {

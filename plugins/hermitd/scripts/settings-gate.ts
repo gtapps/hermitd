@@ -25,12 +25,11 @@ import { byArg } from './lib/settings/registry';
 import { askPathRegex } from './lib/settings/protected-paths';
 import { runHook } from './lib/hook-input';
 import { isSecretPath } from './lib/config-audit';
+import { approvalConsole, isApprover } from './lib/approvers';
 import { senderRole, atLeast } from './lib/channel-auth';
 import { conversationKey, coversChat } from './lib/conversation-key';
 import { parseChannelEnvelope } from './lib/channel-envelope';
 import { hermitDir as resolveHermitDir, readTurn, transcriptPath } from './lib/cc-compat';
-import { resolveMaintainerTarget } from './resolve-outbound-channel';
-import { channelStateDir } from './lib/channel-token';
 import { channelStateDirs } from './lib/channel-config';
 import { resolveProjectScript } from './lib/routines/gate';
 import { clip, safeForLLM } from './lib/sanitize';
@@ -249,17 +248,6 @@ export function turnConversation(payload: Json): RoutineOrigin {
 
 export type ApprovalTurn = { kind: 'typed' | 'admin_chat' | 'other'; channel: boolean; conversation?: string; command?: string };
 
-/** The admin console exists only when the channel has DM-paired approvers. */
-export function approvalConsole(dir: string, config: Json): { key: string; channel: string; chat: string; approvers: string[] } | null {
-  const target = resolveMaintainerTarget(config?.channels);
-  if (!target) return null;
-  try {
-    const access = JSON.parse(fs.readFileSync(path.join(channelStateDir(dir, target.id, config.channels[target.id]), 'access.json'), 'utf8'));
-    const approvers = Array.isArray(access.allowFrom) ? access.allowFrom.filter((id: unknown) => typeof id === 'string' && id.length > 0) : [];
-    return approvers.length ? { key: conversationKey(target.id, target.chat_id), channel: target.id, chat: target.chat_id, approvers } : null;
-  } catch { return null; }
-}
-
 function isLaunchPrompt(text: string, launch: unknown): boolean {
   if (typeof launch !== 'string' || !launch) return false;
   if (text === launch) return true;
@@ -298,8 +286,11 @@ export function approvalTurn(payload: Json, dir = hermitDir()): ApprovalTurn {
       const conversation = conversationKey(envelope.sourceKey, envelope.chatId, envelope.thread);
       const console = approvalConsole(dir, config);
       // A peer can post a forged envelope; only a real channel delivery counts.
-      const admin = console && origin?.kind === 'channel' && !envelope.thread && envelope.sourceKey === console.channel
-        && envelope.chatId === console.chat && envelope.userId !== null && console.approvers.includes(envelope.userId);
+      const approver = origin?.kind === 'channel' && isApprover(console, envelope.sourceKey, envelope.userId);
+      // `approval_chats: "console"` keeps the prompt in the console's own top level; by
+      // default an approver's own message in any chat on the console's channel can raise it.
+      const admin = approver && (config?.approval_chats !== 'console'
+        || (!envelope.thread && envelope.chatId === console!.chat));
       return { kind: admin && !background ? 'admin_chat' : 'other', channel: true, conversation };
     }
     const runtime = JSON.parse(fs.readFileSync(path.join(dir, 'state/runtime.json'), 'utf8'));

@@ -17,6 +17,7 @@ import { allocateTaskShares, BY_TASK_RETENTION_DAYS, computeIndex, readCostIndex
 import { todayYMD } from './time';
 import { collectToolUseIds, costLogPath, transcriptDirFor } from './cc-compat';
 import { senderRole, isAllowedSender, isAdminRoute } from './channel-auth';
+import { approvalConsole, isApprover } from './approvers';
 import { appendEvent, respondedEvent } from './proposals/event';
 import { REVIEW_CALLS } from './learned-skills';
 import { readDeliveryBudget } from './decisions';
@@ -136,7 +137,7 @@ export function readTasks(dir: string): Task[] {
 
 export type Decision = {
   purpose: 'consent' | 'input' | 'result';
-  authority: 'admin' | 'requester' | 'chat';
+  authority: 'admin' | 'requester' | 'chat' | 'approver';
   options?: string[];
   generation: number;
   resume?: string;
@@ -158,7 +159,7 @@ function validClosesOn(decision: Record<string, unknown>): boolean {
 export function decodeDecision(value: string): Decision {
   const decision = JSON.parse(value);
   if (!decision || !['consent', 'input', 'result'].includes(decision.purpose)
-    || !['admin', 'requester', 'chat'].includes(decision.authority)
+    || !['admin', 'requester', 'chat', 'approver'].includes(decision.authority)
     || !Number.isInteger(decision.generation) || decision.generation < 1
     || (decision.options !== undefined && (!Array.isArray(decision.options) || decision.options.some((x: unknown) => typeof x !== 'string')))
     || (decision.resume !== undefined && typeof decision.resume !== 'string')
@@ -427,6 +428,9 @@ function canDecide(dir: string, record: Task, flags: TaskFlags, decision: Decisi
   try { checkKey(chat); } catch { return false; }
   const { source, chat: chatId } = parseKey(chat);
   const config = readSettledConfig(dir);
+  // Only someone the permission relay reaches can answer an approval question, so the
+  // record never names a decider the native prompt would not have asked.
+  if (decision.authority === 'approver') return isApprover(approvalConsole(dir, config), source, user);
   if (senderRole(config, source, user, chatId) === 'operator') return true;
   if (senderParent !== null && senderRole(config, source, user, senderParent) === 'operator') return true;
   if (decision.authority === 'requester') return record.requester === user || record.requester === `${source}:${user}`;

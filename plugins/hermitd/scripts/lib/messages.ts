@@ -142,7 +142,7 @@ export const NOTES: Partial<Record<MessageKey, string>> = {
   pause_reason_watchdog: 'Fills {label} in "Paused ({label}) until you resume it."',
   pause_reason_request: 'Fills {label} in "Paused ({label}) until you resume it."',
   status_working_on: '{age} is a locale-formatted relative time since the task was opened.',
-  status_decisions_count: '{decider} is the authority for the pending decision: admin, requester, or chat.',
+  status_decisions_count: '{decider} is the authority for the pending decision: admin, requester, chat, or approver.',
   status_waiting_confirm: 'Follows status_waiting_header; {age} is a locale-formatted relative time.',
   status_waiting_answer: 'Follows status_waiting_header; {age} is a locale-formatted relative time.',
   scheduled_count: 'Count only, for admitted senders without access to details; {n} includes routines and saved watches.',

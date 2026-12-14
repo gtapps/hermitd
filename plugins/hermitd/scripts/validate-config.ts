@@ -872,6 +872,10 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
     errors.push('approvals: must be personal or team');
   }
 
+  if (config.approval_chats !== undefined && !['any', 'console'].includes(config.approval_chats)) {
+    errors.push('approval_chats: must be any or console');
+  }
+
   if (config.ask_gate !== undefined && typeof config.ask_gate !== 'boolean') {
     errors.push('ask_gate: must be a boolean');
   }
