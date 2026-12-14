@@ -180,7 +180,7 @@ docker compose run --rm --no-deps -T -v "$PWD/openclaw/openclaw.json:/run/seed.j
   && node dist/index.js plugins install npm:@openclaw/google-meet@<version> --pin; rm /home/node/.openclaw/install.json'
 ```
 
-The install record goes to the state volume, not the config. Add the plugin to `plugins.allow` and its tools to `tools.allow` in `openclaw.json`, then run `hermitd restart`. Plugin setup and sign-in commands run the same way through `docker compose exec openclaw node dist/index.js <command>`.
+The install record goes to the state volume, not the config ([openclaw#221999](https://github.com/openclaw/openclaw/issues/221999) asks for a config outside any writable folder). Add the plugin to `plugins.allow` and its tools to `tools.allow` in `openclaw.json`, then run `hermitd restart`. Plugin setup and sign-in commands run the same way through `docker compose exec openclaw node dist/index.js <command>`.
 
 Browser plugins (meeting bots and similar) need the `-browser` image variant and a headed Chrome on the virtual display the image ships; headless Chrome is stopped by some sites' bot checks. Add `browser` to `plugins.allow`, set `browser: { enabled: true, headless: false, noSandbox: true }`, give the `openclaw` service `shm_size: "1gb"`, and start the display before the Gateway:
 
@@ -194,7 +194,9 @@ Known behavior:
 
 - The proxy answers `tools/call` with `202 Accepted` and sends the result on the MCP event stream. Claude Code reads it there; a client that only reads the POST body sees nothing.
 - The proxy gives each backend call 30 seconds. A slower tool call, such as a meeting join, reports a timeout while the Gateway keeps working; read the result with the plugin's `status` action.
-- Calls in the first minute after a start can return 500 while the Gateway reloads plugins. Retry after it settles.
+- Calls in the first minute after a start can return 500 while the Gateway reloads plugins. Retry after it settles ([openclaw#222000](https://github.com/openclaw/openclaw/issues/222000)).
+- `google-meet` in observe-only mode may not turn Meet captions on, so its transcript stays empty ([openclaw#210952](https://github.com/openclaw/openclaw/issues/210952)). Press Meet's captions shortcut in the tab: `docker compose exec openclaw sh -c 'OPENCLAW_GATEWAY_TOKEN=$(cat /secrets/token) node dist/index.js browser press c'`.
+- `google-meet` status can stay `active` after Meet sends the tab away from the meeting ([openclaw#221998](https://github.com/openclaw/openclaw/issues/221998)), and reports `micMuted: false` with no microphone ([openclaw#221997](https://github.com/openclaw/openclaw/issues/221997)). Check `inCall` rather than `state`.
 - The Gateway makes outbound requests on its own at start, and browser plugins reach their sites and those sites' bot-check providers. The container has open egress unless you restrict it.
 - Sizes measured with 2026.12.1: the image is 2.8 GB on disk, and the `-browser` variant 4.4 GB. The Gateway uses about 1.8 GB of memory with one plugin, or with Chrome in a call, and the proxy about 150 MB.
 
