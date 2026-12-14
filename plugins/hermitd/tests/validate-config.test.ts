@@ -207,3 +207,13 @@ test('approval_chats accepts any or console and nothing else', () => {
   for (const value of ['any', 'console']) expect(validate({ approval_chats: value }).errors.filter(e => e.startsWith('approval_chats'))).toEqual([]);
   for (const value of ['all', true, 1]) expect(validate({ approval_chats: value }).errors).toContain('approval_chats: must be any or console');
 });
+
+test('unattended_prompts accepts ask or deny and nothing else', () => {
+  for (const value of ['ask', 'deny']) expect(validate({ unattended_prompts: value }).errors.filter(e => e.startsWith('unattended_prompts'))).toEqual([]);
+  for (const value of ['never', true, 1]) expect(validate({ unattended_prompts: value }).errors).toContain('unattended_prompts: must be ask or deny');
+});
+
+test('prompt_waiting_notice must be a boolean', () => {
+  expect(validate({ prompt_waiting_notice: false }).errors.filter(e => e.startsWith('prompt_waiting_notice'))).toEqual([]);
+  expect(validate({ prompt_waiting_notice: 'off' }).errors).toContain('prompt_waiting_notice: must be a boolean');
+});

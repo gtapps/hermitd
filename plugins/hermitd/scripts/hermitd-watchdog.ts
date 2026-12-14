@@ -44,8 +44,7 @@ import { postToSession } from './lib/peer-post';
 import { findResident, type SessionEntry } from './lib/session-registry';
 import { costLogPath, transcriptDirFor } from './lib/cc-compat';
 import { parseKeepaliveUsage } from './lib/cost-log';
-import { getEnabledChannels } from './lib/channel-config';
-import { channelStateDir } from './lib/channel-token';
+import { permissionRelayReachesAnyone } from './lib/permission-relay';
 import { readConfigOrNull, readSettledConfig } from './lib/config-read';
 import { evaluateBackupDue } from './lib/backup';
 import { isPaused, pauseReasonLabel } from './lib/pause';
@@ -324,14 +323,6 @@ export function composeStallQuestionMessage(timezone: string, m: Messages = OPER
 /** Operator-language notice for a native permission prompt the channel relay delivered to approvers. */
 export function composeStallPermissionMessage(timezone: string, m: Messages = OPERATOR_MESSAGES): string {
   return m.t('watchdog_stall_permission', { time: nowHHMM(timezone) });
-}
-
-/** True when an enabled channel's access.json lists at least one paired user, the relay's audience. */
-function permissionRelayReachesAnyone(config: Json, world: World): boolean {
-  return getEnabledChannels(config).some((name) => {
-    const access = world.files.readJson(path.join(channelStateDir(world.paths.hermitRoot, name, config.channels[name]), 'access.json'));
-    return Array.isArray(access?.allowFrom) && access.allowFrom.length > 0;
-  });
 }
 
 /** Operator-language message for a session that stopped consuming its queued notifications. */
@@ -2390,7 +2381,7 @@ function stallQuestion({ world, config, timezone, snap }: RecoveryContext): Deci
     if (!watchdogState.stall_question_notified) {
       const waitingFor = typeof resident?.waitingFor === 'string' && resident.waitingFor ? resident.waitingFor : undefined;
       world.notify.operator(
-        waitingFor === 'permission prompt' && permissionRelayReachesAnyone(config, world)
+        waitingFor === 'permission prompt' && permissionRelayReachesAnyone(world.paths.hermitRoot, config, (file) => world.files.readJson(file))
           ? composeStallPermissionMessage(timezone, OPERATOR_MESSAGES)
           : composeStallQuestionMessage(timezone, OPERATOR_MESSAGES, waitingFor));
       appendEvent('stall-question-detected', `pending dialog, session alive${waitingFor ? `: ${waitingFor}` : ''}`, world);

@@ -255,7 +255,7 @@ async function readEffort($: EngineInterface, dir: string) {
   }
 }
 
-// A pause ends the running turn natively: a dialog it holds closes unanswered, and
+// A pause or a cancel ends the running turn natively: a dialog it holds closes unanswered, and
 // later commands keep working, which an Escape keystroke would not allow.
 async function runPause($: EngineInterface, entry: Decision) {
   let leg: Leg = { command: 'turn.abort', status: 'ok', text: 'no turn' };
@@ -364,7 +364,8 @@ async function loadSession($: EngineInterface, id: string) {
 async function hasPause($: EngineInterface, dir: string, names: string[]): Promise<boolean> {
   for (const name of names) {
     try {
-      if (JSON.parse(String(await $.fs.read(`${dir}/${name}`))).source === 'pause') return true;
+      const source = JSON.parse(String(await $.fs.read(`${dir}/${name}`))).source;
+      if (source === 'pause' || source === 'cancel') return true;
     } catch {}
   }
   return false;
@@ -419,13 +420,13 @@ async function tick($: EngineInterface) {
     const dir = `${stateDir}/harness-queue`;
     const names = (await $.fs.list(dir).catch(() => [])).filter(e => e.kind === 'file' && e.name.endsWith('.json')).map(e => e.name);
     if (names.length === 0) return;
-    // Idle: the claim itself puts a pause first. Mid-turn or mid-run, only a pause may
-    // go ahead, so the files are read for one only then.
+    // Idle: the claim itself puts a pause or cancel first. Mid-turn or mid-run, only those
+    // may go ahead, so the files are read for one only then.
     if (!idle && !(await hasPause($, dir, names))) return;
     const claimed = await bridge($, 'claim', idle ? JSON.stringify({ lastTurnCompleteAt }) : 'pause');
     await relayUnanswered($, claimed);
     if (claimed.decision !== 'run') return;
-    if (claimed.source === 'pause') await runPause($, claimed);
+    if (claimed.source === 'pause' || claimed.source === 'cancel') await runPause($, claimed);
     else start($, claimed);
   } catch {
     // The next tick tries again; a bridge failure must not stop the timer.

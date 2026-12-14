@@ -38,7 +38,9 @@ export const OUTCOMES_DIR = 'harness-outcomes';
 const OUTCOME_RETENTION_MS = 24 * 3600 * 1000;
 const KEEPALIVE_MAX_AGE_MS = 3 * 60 * 1000;
 
-export type QueueSource = 'chat' | 'terminal' | 'watchdog' | 'stop' | 'update' | 'pause' | 'recovery';
+export type QueueSource = 'chat' | 'terminal' | 'watchdog' | 'stop' | 'update' | 'pause' | 'cancel' | 'recovery';
+/** Sources that end the running turn instead of running commands; they go first and may claim mid-turn. */
+export const ABORT_SOURCES = new Set<QueueSource>(['pause', 'cancel']);
 export type LegStatus = 'ok' | 'failed' | 'unknown' | 'skipped';
 export type Leg = { command: string; status: LegStatus; text: string; submitted_at?: string };
 export type QueueRequest = {
@@ -198,7 +200,7 @@ export function enqueue(dir: string, request: QueueRequest, now = Date.now()): E
     || !request.commands.every(command => command?.command === '/keepalive'
       ? request.source === 'watchdog' && command.arg === null
       : validCommand(command) || (request.source === 'stop' && isShutdownSkill(dir, command)))
-    || (request.source !== 'pause' && request.commands.length === 0)) throw new Error('invalid_command');
+    || (!ABORT_SOURCES.has(request.source) && request.commands.length === 0)) throw new Error('invalid_command');
   return withQueueLock(dir, () => {
     const runtime = readRuntimeJson(path.join(dir, 'state'));
     if (!modLoadedForResident(dir)) return { status: 'skipped', reason: 'mod_not_loaded' };
@@ -318,7 +320,7 @@ function sweep(dir: string, now: number, unanswered: Unanswered[]): Listed[] {
   return live;
 }
 
-const SESSION_BOUND = new Set<QueueSource>(['watchdog', 'stop', 'pause', 'recovery']);
+const SESSION_BOUND = new Set<QueueSource>(['watchdog', 'stop', 'pause', 'cancel', 'recovery']);
 
 /**
  * Admits the next request for the caller's session and moves it in flight. A pause
@@ -335,7 +337,7 @@ export function claim(
     const entries = sweep(dir, now, unanswered);
     const runtime = readRuntimeJson(path.join(dir, 'state')) ?? {};
     if (runtime.transition || runtime.shutdown_completed_at) return null;
-    const ordered = [...entries.filter(e => e.entry.source === 'pause'), ...entries.filter(e => e.entry.source !== 'pause')];
+    const ordered = [...entries.filter(e => ABORT_SOURCES.has(e.entry.source)), ...entries.filter(e => !ABORT_SOURCES.has(e.entry.source))];
     const bootId = readBootId(dir);
     for (const listed of ordered) {
       const { file, entry } = listed;
@@ -348,7 +350,7 @@ export function claim(
         settle(dir, listed, legsFor(entry, 'unknown', 'shutdown'), unanswered, now);
         continue;
       }
-      if (options.pauseOnly && entry.source !== 'pause') continue;
+      if (options.pauseOnly && !ABORT_SOURCES.has(entry.source)) continue;
       if (entry.source === 'recovery') {
         // An unreadable recovery state leaves this entry waiting; it never stalls the queue.
         let verdict: 'run' | 'wait' | 'done' = 'wait';

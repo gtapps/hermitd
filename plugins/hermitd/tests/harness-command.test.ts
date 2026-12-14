@@ -5,6 +5,7 @@ import os from 'node:os';
 
 import {
   parseHarnessCommand,
+  RESERVED_BANG_NAMES,
   writePendingCommand,
   readPendingCommand,
   clearPendingCommand,
@@ -27,6 +28,12 @@ function tmpRoot(): string {
 }
 
 describe('parseHarnessCommand grammar', () => {
+  test('parses a bare /cancel and nothing longer', () => {
+    expect(parseHarnessCommand('/cancel')).toEqual({ command: '/cancel', arg: null });
+    expect(parseHarnessCommand('/CANCEL')).toEqual({ command: '/cancel', arg: null });
+    expect(parseHarnessCommand('/cancel now')).toBeNull();
+    expect(RESERVED_BANG_NAMES.has('cancel')).toBe(true);
+  });
   test('does not parse the watchdog-only keep-alive command', () => {
     expect(parseHarnessCommand('/keepalive')).toBeNull();
     expect(parseHarnessCommand('/keepalive ping')).toBeNull();
@@ -360,7 +367,7 @@ describe('chat command resolution', () => {
     expect(resolveChatCommand('@bot !issues hi', config, { username: 'bot', userId: null })?.arg).toBe('hi');
     expect(resolveChatCommand('!missing', config)).toBeNull();
     expect(resolveChatCommand('!pause', config)).toBeNull();
-    const expected = [...PAUSE_COMMANDS, ...STATUS_COMMANDS, ...BARE_COMMANDS, ...ARG_COMMANDS, ...CONVERSATION_COMMANDS, ...THREAD_HARNESS_COMMANDS, 'checkup', 'reload-plugins'].map(name => name.replace(/^\//, ''));
+    const expected = ['cancel', ...PAUSE_COMMANDS, ...STATUS_COMMANDS, ...BARE_COMMANDS, ...ARG_COMMANDS, ...CONVERSATION_COMMANDS, ...THREAD_HARNESS_COMMANDS, 'checkup', 'reload-plugins'].map(name => name.replace(/^\//, ''));
     expect(RESERVED_BANG_NAMES).toEqual(new Set(expected));
   });
 });

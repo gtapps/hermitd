@@ -876,6 +876,14 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
     errors.push('approval_chats: must be any or console');
   }
 
+  if (config.unattended_prompts !== undefined && !['ask', 'deny'].includes(config.unattended_prompts)) {
+    errors.push('unattended_prompts: must be ask or deny');
+  }
+
+  if (config.prompt_waiting_notice !== undefined && typeof config.prompt_waiting_notice !== 'boolean') {
+    errors.push('prompt_waiting_notice: must be a boolean');
+  }
+
   if (config.ask_gate !== undefined && typeof config.ask_gate !== 'boolean') {
     errors.push('ask_gate: must be a boolean');
   }

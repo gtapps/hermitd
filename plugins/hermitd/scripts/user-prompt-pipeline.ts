@@ -60,6 +60,7 @@ import { run as harnessCommand } from './lib/prompt-stages/harness-command';
 import { run as skillRelay } from './lib/prompt-stages/skill-relay';
 import { run as firstChat } from './lib/prompt-stages/first-chat';
 import { run as harnessVerify } from './lib/prompt-stages/harness-verify';
+import { run as cancelNote } from './lib/prompt-stages/cancel-note';
 import { run as cloudReport } from './lib/prompt-stages/cloud-report';
 import { run as shutdownGate } from './lib/prompt-stages/shutdown-gate';
 import { run as channelStatusResponder } from './lib/prompt-stages/channel-status-responder';
@@ -159,7 +160,7 @@ export async function runPromptPipeline(raw: string, harnessMode = false,
       if (!fs.existsSync(dir) || !sessionId || ctx.runtime()?.cc_session_id !== sessionId) return;
       const env = ctx.envelope;
       const parsed = resolveCommand(ctx);
-      if (!env || !parsed || !('session' in parsed) && !['/model', '/effort', '/compact', '/clear', '/advisor', '/doctor'].includes(parsed.command)
+      if (!env || !parsed || !('session' in parsed) && !['/model', '/effort', '/compact', '/clear', '/advisor', '/doctor', '/cancel'].includes(parsed.command)
         || !atLeast(senderRole(ctx.config(), env.source, env.userId, env.chatId), 'controller')) return;
     }
     const guest = isGuest(path.join(dir, 'state'), sessionId);
@@ -233,6 +234,7 @@ export async function runPromptPipeline(raw: string, harnessMode = false,
     // turn destroy the marker with the report unread — stage() skips it entirely
     // once a block is settled, so the marker survives for the next real prompt.
     await stage('harness-verify', harnessVerify, ctx);
+    await stage('cancel-note', cancelNote, ctx);
     if (operatorActivityKept) await stage('first-chat', firstChat, ctx);
     const env = ctx.envelope;
     if (!blockReason && env && isAllowedSender(ctx.config(), env.source, env.userId) && isLoggingEnabled(ctx.config(), env.source)) {
