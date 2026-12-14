@@ -146,28 +146,28 @@ It prints an export prompt for your old agent, then reviews the export and appli
 
 ## Build your own agent
 
-Add [skills, plugins, hooks, and MCP servers](docs/build-your-agent.md), schedule your own [routines](docs/routine-authoring.md), add [chat commands and mods](docs/how-to-use.md#your-own-chat-commands), and tune behavior through config. The [extension contract](docs/extension-contract.md) lists every extension point and the names that stay stable across releases.
+Add [skills, plugins, hooks, MCP servers](docs/build-your-agent.md), [routines](docs/routine-authoring.md), and [chat commands and mods](docs/how-to-use.md#your-own-chat-commands). The [extension contract](docs/extension-contract.md) lists every extension point.
 
-- **Test what you build.** `hermitd-run eval-workspace` prepares a folder where `claude plugin eval` runs your own skills with hermitd's hooks and prompt. [Agent evals](docs/agent-evals.md)
-- **Your config stays yours.** `config.json` keeps only identity, setup answers, lists, and the settings you changed, like Claude Code's `settings.json`. Every other default ships with the plugin, so a changed default reaches you without a config write.
-- **Prechecks that know when to wait.** A routine's precheck answers `SKIP`, `WAKE`, or `HOLD`. `HOLD` parks a routine blocked on something only a person can fix, with one notice and silent fires until it clears.
+- **Test it:** `hermitd-run eval-workspace` runs your skills under `claude plugin eval` with hermitd's hooks and prompt. [Agent evals](docs/agent-evals.md)
+- **Config:** `config.json` keeps only the settings you changed; defaults ship with the plugin.
+- **Prechecks:** answer `SKIP`, `WAKE`, or `HOLD`, which parks a routine until a person fixes what blocks it.
 
 ## Safe to leave running
 
-- **Reviewed scripts.** Routine gate scripts and channel send scripts run only as reviewed text. A script changed any other way is reviewed before it runs: a refused gate holds its routine, and a send script keeps its approved text.
-- **No prompt left hanging.** When a permission prompt waits and no paired user can answer it in chat, the agent sends one notice saying what waits and where to answer it. For an agent nobody answers, `unattended_prompts: "deny"` refuses anything that would prompt instead. `!cancel` ends the current turn without pausing the agent.
-- **Permissions follow the chat.** A chat's members manage the routines bound to it, and a routine or watch runs with its chat's permissions, so it cannot change another chat's work without a prompt.
-- **Team approvals.** With `approvals: "team"`, approval-needing work runs only from typed turns or DM-paired approvers, and chat prompts close after 60 seconds. [Access model](docs/access-model.md)
-- **Keys outside the container.** On Docker, the optional [credential proxy](docs/docker-security.md#credential-proxy) adds API keys to the agent's shell HTTPS requests for hosts you map, so the key never enters the container.
+- **Reviewed scripts:** routine gate and channel send scripts run only as reviewed text.
+- **No prompt left hanging:** a notice when a permission prompt waits unanswered, `unattended_prompts: "deny"` for an agent nobody answers, and `!cancel` to end the current turn.
+- **Chat-scoped permissions:** a routine or watch runs with its chat's permissions and cannot change another chat's work without a prompt.
+- **[Team approvals](docs/access-model.md):** only typed turns or DM-paired approvers can approve.
+- **[Credential proxy](docs/docker-security.md#credential-proxy):** on Docker, API keys stay outside the agent's container.
 
 ## Reuse plugins from other agents
 
-Packages built for other agents can run here. Start with the package's code: if it holds only skills, MCP configuration, and assets, it needs no runtime from its home ecosystem. If it imports its host's plugin API, that host has to run it.
+If a package holds only skills and MCP configuration, it installs as is. If it imports its host's plugin API, the host runs it beside the agent.
 
-- **Skills-only:** [Agent Plugins 1.0.0 packages](docs/recommended-plugins.md#agent-plugins-packages) and [Agent Skills folders](docs/recommended-plugins.md#agent-skills-folders) such as OpenClaw and ClawHub skills install unchanged through a marketplace entry you write.
-- **Needs its host:** [OpenClaw tool plugins](docs/recommended-plugins.md#openclaw-tool-plugins) and [Hermes tool plugins](docs/recommended-plugins.md#hermes-tool-plugins) run in their own container with no model credentials, and reach the agent as one MCP server.
+- **Skills-only:** [Agent Plugins 1.0.0 packages](docs/recommended-plugins.md#agent-plugins-packages) and [Agent Skills folders](docs/recommended-plugins.md#agent-skills-folders), such as OpenClaw and ClawHub skills.
+- **Needs its host:** [OpenClaw](docs/recommended-plugins.md#openclaw-tool-plugins) and [Hermes](docs/recommended-plugins.md#hermes-tool-plugins) tool plugins, served to the agent as one MCP server.
 
-Only tools carry over: hooks from Agent Plugins 1.1.0 are not covered. Each recipe names the versions it was tested with. Translating a package is not a review, so read its source before you add it.
+Tools only; Agent Plugins 1.1.0 hooks are not covered. Review each package before you add it.
 
 ## Ask it from your chat
 
