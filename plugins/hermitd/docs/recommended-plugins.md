@@ -131,7 +131,7 @@ Both examples were tested with Claude Code 2.1.346 from a scratch project: Herme
 
 This recipe was tested with the `nousresearch/hermes-agent` image v1.0.3, `hermes-official-plugins` at `a42a3b2208`, `mcp-proxy` 0.15.2 and Claude Code 2.1.346, from a scratch Claude Code project, with the official `google-meet` plugin's tools. It has not been run behind the network guard. Pin the image by digest and the plugins by commit, and test an upgrade before you move either pin; re-apply the patch after any plugin reinstall.
 
-Create `.hermit/docker/hermes-tools/` with three files. Files there count toward [Docker approval](docker-security.md), so a change to them waits for you at the next start. First, a copy of the patch. Second, `tools.list`, one tool name per line; only these reach the agent:
+Keep the policy file, `tools.list`, in a folder outside the project, here `/home/you/hermes-policy`, and mount it by absolute path. Inside the project, [auto mode](https://code.claude.com/docs/en/permission-modes) lets the agent edit it without asking you; a Docker agent's container does not mount a folder outside it. The agent's backup and a move to another host do not carry a file outside the project, so copy it by hand and keep the mount path. It takes one tool name per line; only these reach the agent:
 
 ```text
 # tools the agent may call
@@ -141,7 +141,7 @@ meet_transcript
 meet_leave
 ```
 
-Third, a `Dockerfile` that adds the proxy to the pinned Hermes image:
+Then create `.hermit/docker/hermes-tools/` with two files. Files there count toward [Docker approval](docker-security.md), so a change to them waits for you at the next start. First, a copy of the patch. Second, a `Dockerfile` that adds the proxy to the pinned Hermes image:
 
 ```dockerfile
 FROM nousresearch/hermes-agent@sha256:<pinned digest>
@@ -162,7 +162,7 @@ services:
       MCP_PROXY_AUTH_TOKEN: ${HERMES_TOOLS_TOKEN:?set HERMES_TOOLS_TOKEN in .env}
     volumes:
       - hermes-tools-data:/opt/data
-      - ./.hermit/docker/hermes-tools/tools.list:/etc/hermes-tools/tools.list:ro
+      - /home/you/hermes-policy/tools.list:/etc/hermes-tools/tools.list:ro
     mem_limit: 3g
     shm_size: 1g
     restart: unless-stopped
