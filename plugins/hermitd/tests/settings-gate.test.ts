@@ -905,15 +905,15 @@ describe('routine chat binding', () => {
   });
 
   /** The same run from a thread of `chatId`, on a channel that maps thread ids. */
-  async function runFromThread(chatId: string, thread: string, rest: string) {
+  async function runFromThread(chatId: string, thread: string, rest: string, userId = 'u1', channel: Record<string, unknown> = {}) {
     const dir = fixture({
-      channels: { discord: { enabled: true, default_chat_id: '100', allowed_users: ['u1', 'u2'], attributes: { thread_id: 'thread_ts' } } },
+      channels: { discord: { enabled: true, default_chat_id: '100', allowed_users: ['u1', 'u2'], attributes: { thread_id: 'thread_ts' }, ...channel } },
       routines: ROUTINES,
     });
     const transcript = path.join(dir, 'transcript.jsonl');
     fs.writeFileSync(transcript, JSON.stringify({
       type: 'user',
-      message: { content: `<channel source="plugin:discord:discord" chat_id="${chatId}" thread_ts="${thread}" user_id="u1">every monday post the digest here</channel>` },
+      message: { content: `<channel source="plugin:discord:discord" chat_id="${chatId}" thread_ts="${thread}" user_id="${userId}">every monday post the digest here</channel>` },
     }) + '\n');
     const base = JSON.parse(payload({ dir, tool: 'Bash', input: { command: cmd(rest) } }));
     return runGate(JSON.stringify({ ...base, transcript_path: transcript }), dir);
@@ -931,6 +931,18 @@ describe('routine chat binding', () => {
     expect(asked(await runFromThread('777', 'T9', 'unset routines.1'))).toBe(false);
     expect(asked(await runFromThread('555', 'T9', 'set routines.1.enabled false'))).toBe(true);
     expect(asked(await runFromThread('777', 'T9', 'set routines.0.enabled false'))).toBe(true);
+  });
+
+  test('a thread of the home or maintainer chat edits the operator routines without a prompt', async () => {
+    const all = `set routines '${JSON.stringify(ROUTINES)}'`;
+    const maintainer = { maintainer_channel_id: '900' };
+    expect(asked(await runFromThread('100', 'T1', 'set routines.0.enabled false'))).toBe(false);
+    expect(asked(await runFromThread('100', 'T1', all))).toBe(false);
+    expect(asked(await runFromThread('900', 'T1', 'set routines.0.enabled false', 'u1', maintainer))).toBe(false);
+    // The sender check, other chats and members-only channels are unchanged.
+    expect(asked(await runFromThread('100', 'T1', 'set routines.0.enabled false', 'u2'))).toBe(true);
+    expect(asked(await runFromThread('555', 'T1', all))).toBe(true);
+    expect(asked(await runFromThread('100', 'T1', 'set routines.0.enabled false', 'u1', { members_only: true }))).toBe(true);
   });
 
   test('a new routine bound to another chat asks', async () => {
@@ -1062,13 +1074,13 @@ describe('watch mutations', () => {
 
   test('a thread of the watch chat owns its thread-less watches', async () => {
     const threaded = [...entries, watch('other-thread', { chat: 'discord:555~T2' })];
-    async function asks(rest: string, sender = 'member') {
+    async function asks(rest: string, sender = 'member', chatId = '555') {
       const dir = fixture({
         channels: { discord: { default_chat_id: '100', allowed_users: ['primary', 'member'], operators: ['primary'], attributes: { thread_id: 'thread_ts' } } },
         monitors: threaded,
       });
       const transcript = path.join(dir, 'watch.jsonl');
-      const content = `<channel source="discord" chat_id="555" thread_ts="T1" user_id="${sender}">yes</channel>`;
+      const content = `<channel source="discord" chat_id="${chatId}" thread_ts="T1" user_id="${sender}">yes</channel>`;
       fs.writeFileSync(transcript, JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { content } }) + '\n');
       const input = JSON.parse(payload({ dir, tool: 'Bash', permission_mode: 'auto',
         input: { command: `.hermit/bin/hermitd-run settings-edit .hermit/config.json ${rest}` } }));
@@ -1082,6 +1094,9 @@ describe('watch mutations', () => {
     expect(await asks(append(watch('new', { enabled: false, chat: 'discord:555' })))).toBe(false);
     expect(await asks('set monitors.3.enabled false')).toBe(true);
     expect(await asks('set monitors.2.enabled true')).toBe(true);
+    // A watch with no chat is the operator's: a thread of the home chat owns it, another chat's thread does not.
+    expect(await asks('set monitors.0.enabled false', 'primary', '100')).toBe(false);
+    expect(await asks('set monitors.0.enabled false', 'primary')).toBe(true);
   });
 
   test('direct script form follows the same watch rules', async () => {
