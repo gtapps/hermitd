@@ -244,6 +244,7 @@ for (const routine of eligible) {
     // written by finish(), so without this a slow gate reads as a dead monitor and
     // earns a watchdog re-arm — a paid turn to recover from working as designed.
     writeLiveness();
+    if (gate.reviewed) pendingStamps.push([id, 'gate-reviewed', gate.reviewed]);
     // A runtime error while held keeps the hold without a wake: the gate's
     // fail-open rule would otherwise wake a known-blocked routine on every flaky check.
     const holdStep = applyHoldGate(hermitDir, routine, pause, gate);
@@ -299,6 +300,27 @@ if (scheduleChanged) {
 
 // Persist succeeded (or nothing changed) — now flush the deferred skip stamps.
 for (const [id, event, detail] of pendingStamps) stamp(id, event, detail);
+
+// A review approved a changed gate script: say so once, with the undo. Best effort:
+// a chat-less agent keeps the `gate-reviewed` ledger row.
+const reviewed = pendingStamps.filter(row => row[1] === 'gate-reviewed');
+if (reviewed.length) {
+  const { noticeHasDirectPath, sendOperatorNotice } = await import('../channel-send');
+  const { loadMessages } = await import('../messages');
+  const m = loadMessages(hermitDir, config?.language);
+  for (const [routine, , script] of reviewed) {
+    if (!noticeHasDirectPath(hermitDir, routine)) continue;
+    try { await sendOperatorNotice(hermitDir, { client: m.t('script_reviewed', { path: script! }), routine, timeoutMs: 8000 }); }
+    catch { /* fail-soft: the ledger row stays */ }
+  }
+}
+
+// A send script changed: review it, and say so through the approved one.
+try {
+  const { reviewSendScripts } = await import('../send-script-review');
+  await reviewSendScripts(hermitDir, config);
+  writeLiveness();
+} catch { /* fail-soft: sends keep the approved text */ }
 
 // A hold's notice: sent here when a script can reach the routine's chat, marked
 // sent only once its client leg lands, so a failed send retries on the next HOLD.

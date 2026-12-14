@@ -96,6 +96,10 @@ const PT_TEXT: Record<MessageKey, string> = {
   owned_chat_unreachable_task: 'Uma tarefa não consegue publicar no seu chat, por isso as mensagens vêm para aqui.',
   routine_held: '{routine} está em espera: {why} Volta a correr sozinha quando isso estiver resolvido.',
   routine_held_generic: 'a verificação encontrou algo que precisa de ser resolvido primeiro.',
+  routine_held_script_blocked: 'o script de verificação {path} mudou e a revisão não aprovou a nova versão. Peça ao agente para repor a última versão aprovada, ou para aprovar esta, o que pede autorização ao operador.',
+  routine_held_script_unreviewed: 'o script de verificação {path} mudou e ainda não foi revisto. O agente tenta de novo na próxima execução; também pode repor a última versão aprovada.',
+  script_reviewed: 'O script {path} mudou. Uma revisão considerou-o seguro, por isso o agente passa a usar a nova versão. Para desfazer, peça ao agente para o repor.',
+  send_script_blocked: 'O script {path} mudou e a revisão não o aprovou, por isso o agente continua a enviar mensagens com a última versão aprovada. Peça ao agente para repor o ficheiro, ou para aprovar a nova versão, o que pede autorização ao operador.',
 };
 
 /** The file a language-set skill writes for `language: "pt"`. */

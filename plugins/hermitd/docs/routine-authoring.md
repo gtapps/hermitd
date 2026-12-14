@@ -91,8 +91,11 @@ produce a report.
    keep tokens out of the gate script and the monitor's env, in a file under `.claude.local/` that
    the script reads. Hatch gitignores that directory and backup never commits it. Child processes
    the precheck starts are stopped when it exits or times out. Keep it read-only and cheap:
-   mutation belongs in the skill, which only runs when the gate says so. Declaring a gate from chat
-   raises Claude Code's native permission prompt (see [`docs/security.md`](security.md) § Settings from chat).
+   mutation belongs in the skill, which only runs when the gate says so. Save the script with
+   `.hermit/bin/hermitd-run script-save gate <routine-id> --script-stdin` and the script in one quoted
+   heredoc, so the auto-mode classifier reviews it as it is saved. A gate written any other way is
+   reviewed before its next run, and a refused change holds the routine (`script_blocked`) until it is
+   restored or approved (see [`docs/security.md`](security.md) § Script pins).
    In CronCreate fallback mode the gate still runs, but after the
    wake: same behavior, no token saving.
 

@@ -33,7 +33,6 @@ import { parseChannelEnvelope } from './lib/channel-envelope';
 import { hermitDir as resolveHermitDir, readTurn, readWideTurn, transcriptPath, dispatchIndex, dispatchTool, turnPromptText } from './lib/cc-compat';
 import { notificationKind, wakeOwners } from './lib/trigger-source';
 import { channelStateDirs } from './lib/channel-config';
-import { resolveProjectScript } from './lib/routines/gate';
 import { clip, safeForLLM } from './lib/sanitize';
 
 type Json = any;
@@ -129,35 +128,10 @@ function migrateArgs(call: RegExpExecArray, command: string): string[] | null {
 /**
  * The container spellings judged by value: the whole array, and one indexed entry.
  * `setPath` splits on `.` and indexes arrays, so `set routines.0 '<object>'`
- * replaces a whole routine, precheck included, without ever naming the field, which
+ * replaces a whole routine, chat binding included, without ever naming the field, which
  * a leaf-only rule would wave through without a prompt.
  */
 const ROUTINES_CONTAINER = /^routines(\.\d+)?$/;
-
-/**
- * Does this `set routines[.<n>] <json>` add or change any `precheck`?
- *
- * The add/edit flow in hermit-settings writes the entire array back, so a
- * field-level rule alone would be bypassed by every legitimate-looking array
- * write. Compared by id: a reordered array with the same gates is not a change.
- * Unparseable input counts as changed: an opaque write must not skip the ask
- * a legible one would raise.
- */
-export function precheckSetChanged(value: string, current: Json[]): boolean {
-  const gateOf = (r: Json) => (r && r.precheck != null ? `${String(r.precheck)}\u0000${r.precheck_timeout_s ?? ''}` : null);
-  const before = new Map<string, string | null>();
-  for (const r of Array.isArray(current) ? current : []) {
-    if (r && r.id) before.set(String(r.id), gateOf(r));
-  }
-  const next = parseRoutineWrite(value);
-  if (!next) return true;
-  for (const r of next) {
-    const gate = gateOf(r);
-    if (gate === null) continue; // dropping a gate is a de-escalation, not an arming
-    if (!r || !r.id || before.get(String(r.id)) !== gate) return true;
-  }
-  return false;
-}
 
 /**
  * A routines container value as an array of routine objects, or null when it is
@@ -442,7 +416,7 @@ const MEMBER_ASK_FIELDS = ['model', 'effort'];
  * edits, retimes, enables, disables and removes one routine bound to it. Asks for a
  * whole-array write, a routine with no chat or another chat's, moving or clearing a
  * binding, renaming a routine in place (fires, pauses and history find a routine by
- * id), and setting `model` or `effort`. Prechecks and the scope rules ask on their
+ * id), and setting `model` or `effort`. The scope rules ask on their
  * own; the binding rule already asks for an entry that takes another chat's id.
  * `dotted` is the routine's index path, an append already resolved to it.
  */
@@ -486,12 +460,14 @@ function routineScopeAsks(dotted: string, turn: () => string | null): boolean {
   return owner === null ? !operatorChat(asking) : !ownsChat(owner, asking);
 }
 
-/** A routines container write that arms a precheck or binds a chat. Reads the baseline once. */
+/** A routines container write that binds a chat. An opaque value asks, as a legible one could. */
 function routinesWriteAsks(value: string, turn: () => string | null): boolean {
-  const current = currentRoutines();
-  return precheckSetChanged(value, current)
-    || chatBindingChanged(parseRoutineWrite(value) ?? [], current, turn);
+  const next = parseRoutineWrite(value);
+  return !next || chatBindingChanged(next, currentRoutines(), turn);
 }
+
+/** `script-save <sub> [<target>]`, the reviewed write of a gate or send script. */
+const SCRIPT_SAVE = /\bscript-save(?:\.ts)?["']?\s+([a-z-]+)(?:[ \t]+('[^']*'|"[^"]*"|[^\s;&|<>]+))?/g;
 
 /** `proposal.ts routine`, which upserts one routine by id from a heredoc entry. */
 const PROPOSAL_ROUTINE = /proposal(?:\.ts)?["']?\s+routine\b/g;
@@ -499,7 +475,7 @@ const HEREDOC_BODY = /^[^\n]*<<-?\s*(['"]?)(\w+)\1[^\n]*\n([\s\S]*?)\n[ \t]*\2[ 
 
 /**
  * An accepted routine proposal is a routine write like any other, so it gets the
- * same origin, precheck, binding and scope rules at the index it lands on. An
+ * same origin, binding and scope rules at the index it lands on. An
  * entry the hook cannot read asks, as an opaque write does.
  */
 function proposalRoutineAsks(
@@ -512,7 +488,7 @@ function proposalRoutineAsks(
   const index = current.findIndex(r => r && r.id === entry[0].id);
   const dotted = `routines.${index >= 0 ? index : current.length}`;
   // An upsert finds its routine by id, so no earlier write can shift what it reaches.
-  return originAsks(dotted, 'set', body!, true) || precheckSetChanged(body!, current)
+  return originAsks(dotted, 'set', body!, true)
     || chatBindingChanged(entry, current, turn) || routineScopeAsks(dotted, turn) ? dotted : null;
 }
 
@@ -559,21 +535,6 @@ function configScripts(): ConfigScript[] {
   let root: string;
   try { root = fs.realpathSync(path.dirname(dir)); } catch { return []; }
   const scripts: ConfigScript[] = [];
-  const addScript = (value: unknown, setting: string) => {
-    const resolved = resolveProjectScript(value, root);
-    // A missing or non-executable configured path still runs once it is written and made executable.
-    const real = resolved.kind === 'script' ? resolved.abs
-      : resolved.detail === 'not-executable' ? resolvedTarget(String(value).trim(), root) : null;
-    if (real?.startsWith(root + path.sep)) scripts.push({ path: real, setting, display: String(value).trim() });
-  };
-  if (Array.isArray(config.routines)) {
-    config.routines.forEach((routine: Json, index: number) => addScript(routine?.precheck, `routines[${index}].precheck`));
-  }
-  if (config.channels && typeof config.channels === 'object' && !Array.isArray(config.channels)) {
-    for (const [name, channel] of Object.entries(config.channels) as [string, Json][]) {
-      addScript(channel?.send_script, `channels.${name}.send_script`);
-    }
-  }
   if (Array.isArray(config.monitors)) {
     config.monitors.forEach((monitor: Json, index: number) => {
       if (typeof monitor?.command !== 'string') return;
@@ -610,9 +571,9 @@ function scriptWriteLabel(target: string, cwd: string, scripts: ConfigScript[]):
 }
 
 /**
- * The routines array as it stands on disk, for the value-aware precheck rule.
- * An unreadable config yields an empty baseline, which makes every declared gate
- * in the incoming write look new: the strict direction.
+ * The routines array as it stands on disk, for the value-aware routine rules.
+ * An unreadable config yields an empty baseline, which makes every routine in
+ * the incoming write look new: the strict direction.
  */
 function currentRoutines(): Json[] {
   let config: Json = null;
@@ -783,7 +744,7 @@ const CONFIG_FILE_WRITE = new RegExp(
 
 /** Command substitution, which still runs inside double quotes and unquoted-tag heredocs. */
 const COMMAND_SUBSTITUTION = /\$\(|`/;
-const SETTINGS_SCRIPT_MENTION = /\b(?:channel-access|settings-edit|proposal)\b/;
+const SETTINGS_SCRIPT_MENTION = /\b(?:channel-access|settings-edit|proposal|script-save)\b/;
 /** Text that re-runs quoted or heredoc text as code: a shell, an interpreter, or a command runner. */
 const RUNS_SHELL_TEXT = /\b(?:(?:ba|z|da|k|c|tc|a|mk|ya|pw)?sh|fish|eval|source|[gnm]?awk|perl|python[\d.]*|ruby|php|node|deno|tmux|screen|watch|ssh|su|script|parallel|xargs)\b|\bbun\s+(?:-\S+\s+)*(?:(?:-e|--eval|-p|--print)\b|run\s+-(?!\S))|(?:^|[;&|]\s*)\.\s/m;
 
@@ -1080,13 +1041,33 @@ export function protectedMutation(
   // before the bare-word form. The value alternation does the same: a routines
   // write carries a JSON array, which has spaces in it, and a bare `\S+` would
   // capture only up to the first one. That truncation is not merely cosmetic
-  // for the prompt label: precheckSetChanged() would then parse a fragment, fail,
+  // for the prompt label: the chat-binding rule would then parse a fragment, fail,
   // and raise a prompt for every routine add. A single-quoted value may splice
   // apostrophes as `'\''`, so the label keeps the text after one.
   for (const m of command.matchAll(PROPOSAL_ROUTINE)) {
     if (!settingsText.startsWith('proposal', m.index)) continue;
     const asked = proposalRoutineAsks(command.slice(m.index + m[0].length), turn, originAsks);
     if (asked && !shown.includes(asked)) shown.push(asked);
+  }
+
+  // Script saves (lib/script-pins.ts). The text rides the call, so the classifier reviews it;
+  // the ask is about who may change what runs unattended. A gate follows its routine's
+  // owner, a send script is the operator's, a review commit and an undo are silent, and
+  // approving or pinning text nothing reviewed asks.
+  for (const m of settingsText.matchAll(SCRIPT_SAVE)) {
+    const sub = m[1];
+    const target = stripQuotes(m[2] ?? '');
+    let asks = true;
+    if (sub === 'review-commit' || sub === 'restore') asks = false;
+    else if (sub === 'gate') {
+      const index = currentRoutines().findIndex(r => r?.id === target);
+      asks = index < 0 || originAsks(`routines.${index}.precheck`, 'set', '', true) || routineScopeAsks(`routines.${index}`, turn);
+    } else if (sub === 'send') {
+      const o = origin();
+      asks = o.kind === 'unknown' || (o.kind === 'channel' && !o.primary);
+    }
+    const label = `script-save ${sub}${target ? ` ${target}` : ''}`;
+    if (asks && !shown.includes(label)) shown.push(label);
   }
 
   // Calls are found in the blanked text, so a heredoc mention cannot swallow the call after it;

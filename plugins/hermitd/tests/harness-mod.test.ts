@@ -761,6 +761,7 @@ test('claim and recover return the settled requests that await a chat reply', ()
 function customChannel(wd: Workdir, dir: string, script = '#!/bin/sh\ncat >> reply.out\necho >> reply.out\n') {
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: { custom: { allowed_users: ['U1'], send_script: 'send.sh' } } }));
   fs.writeFileSync(path.join(wd.dir, 'send.sh'), script, { mode: 0o755 });
+  pinFixtureScript(wd.dir, 'send.sh', 'send');
 }
 const customChat = () => ({ ...chat(), reply_to: { source: 'custom', chat_id: 'C1' } });
 
@@ -873,6 +874,7 @@ test('recovery never treats a long-running in-flight turn as completed without a
 });
 
 import { markStarted, readUnfinished, stampInterrupted, withUnfinished, clearEntries } from '../scripts/lib/routines/unfinished';
+import { pinFixtureScript } from './helpers/script-pins';
 for (const scenario of ['ready', 'gone', 'live', 'paused', 'skill', 'expired', 'optout', 'disabled', 'superseded', 'lost', 'unknown']) {
   test(`routine recovery claim checks ${scenario}`, () => {
     const { dir } = fixture();

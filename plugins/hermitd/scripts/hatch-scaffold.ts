@@ -122,6 +122,8 @@ seedIfAbsent(path.join(hermit, 'knowledge-schema.md'), () =>
 seedIfAbsent(path.join(hermit, 'state', 'alert-state.json'), () =>
   copy(path.join(TEMPLATES, 'alert-state.json.template'), path.join(hermit, 'state', 'alert-state.json')),
 );
+// An empty pin store marks an agent born with script pins (lib/script-pins.ts adoptConfiguredScripts).
+seedIfAbsent(path.join(hermit, 'state', 'script-pins.json'), () => fs.writeFileSync(path.join(hermit, 'state', 'script-pins.json'), '{}\n'));
 seedIfAbsent(path.join(hermit, 'state', 'reflection-state.json'), () => {
   const reflectionState = {
     last_reflection: null,

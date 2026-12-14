@@ -24,6 +24,7 @@ import { resolve as resolveOutboundChannel, resolveMaintainerTarget, ownedTarget
 import { logMessage, isLoggingEnabled } from './channel-log';
 import { settleConfig, readConfigOrNull, readSettledConfig } from './config-read';
 import { resolveProjectScript, projectRootOf } from './routines/gate';
+import { commitPin, pinKey, pinState, readScript, storedText } from './script-pins';
 import { readChannelToken, channelStateDir } from './channel-token';
 import { recordChannelHealth } from './channel-health';
 import { appendJsonlLine } from './append-jsonl';
@@ -174,6 +175,30 @@ export function noticeHasDirectPath(hermitDir: string, routineId: string): boole
   }
 }
 
+/**
+ * What a send runs (lib/script-pins.ts): the file while it is the approved text, else the
+ * approved text from a private copy until a review approves the file. A script never
+ * pinned is pinned as it is on first use; changes after that are reviewed.
+ */
+function approvedSendScript(hermitDir: string, configured: string, abs: string): { abs: string; temporary?: true } | { error: string } {
+  const key = pinKey(hermitDir, configured);
+  if (!key) return { error: 'outside-project' };
+  const pin = pinState(hermitDir, key);
+  if (pin.state === 'pinned') return { abs };
+  if (!pin.entry?.hash) {
+    if (pin.state === 'blocked') return { error: 'script-blocked' };
+    const text = readScript(hermitDir, key);
+    if (text === null) return { error: 'missing' };
+    commitPin(hermitDir, key, text, 'send');
+    return { abs };
+  }
+  const text = storedText(hermitDir, pin.entry.hash);
+  if (text === null) return { error: 'approved-text-missing' };
+  const copy = path.join(hermitDir, 'state', `.send-script-${process.pid}-${Date.now()}`);
+  writeFileAtomic(copy, text, 0o700, { enforceMode: true });
+  return { abs: copy, temporary: true };
+}
+
 async function sendScript(
   hermitDir: string, channelId: string, channel: Json,
   target: { chat_id: string; thread?: string | null }, text: string, deadline: number,
@@ -182,6 +207,8 @@ async function sendScript(
     const root = projectRootOf(hermitDir);
     const script = resolveProjectScript(channel.send_script, root);
     if (script.kind === 'invalid') return { ok: false, error: script.detail };
+    const run = approvedSendScript(hermitDir, String(channel.send_script), script.abs);
+    if ('error' in run) return { ok: false, error: run.error };
     const env: Record<string, string> = {
       PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin',
       HERMIT_DIR: path.resolve(hermitDir),
@@ -189,7 +216,7 @@ async function sendScript(
       CHANNEL_STATE_DIR: path.resolve(channelStateDir(hermitDir, channelId, channel)),
     };
     if (target.thread != null) env.HERMIT_THREAD_ID = target.thread;
-    const child = Bun.spawn([script.abs], {
+    const child = Bun.spawn([run.abs], {
       cwd: root, env, stdin: new Blob([text]), stdout: 'ignore', stderr: 'ignore',
       timeout: Math.max(1, Math.ceil(deadline - performance.now())), killSignal: 'SIGKILL',
       detached: true,
@@ -199,6 +226,7 @@ async function sendScript(
     finally {
       try { process.kill(-child.pid, 'SIGKILL'); }
       catch { /* best effort: the group is already gone */ }
+      if (run.temporary) { try { fs.rmSync(run.abs); } catch { /* next send reuses the name */ } }
     }
     return code === 0 ? { ok: true } : { ok: false, error: `exit:${code}` };
   } catch (e: any) {

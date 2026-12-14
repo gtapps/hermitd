@@ -28,3 +28,13 @@ if (stray) {
   }
   process.env.TMPDIR = fallback;
 }
+
+// No test may reach the real Claude Code CLI: a changed gate or send script starts a
+// headless review (lib/script-review.ts), which would be a paid run. This stand-in
+// fails, so an unpinned script in a fixture reads as "could not be reviewed". Tests
+// that exercise the review put their own `claude` earlier on PATH.
+{
+  const bin = fs.mkdtempSync(`${os.tmpdir()}/hermit-no-claude-`);
+  fs.writeFileSync(`${bin}/claude`, '#!/bin/sh\necho "tests stub out claude" >&2\nexit 1\n', { mode: 0o755 });
+  process.env.PATH = `${bin}:${process.env.PATH ?? ''}`;
+}

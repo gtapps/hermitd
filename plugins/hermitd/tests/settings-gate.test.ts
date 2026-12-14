@@ -119,7 +119,6 @@ describe('settings-gate ask list', () => {
       ['set env.X foo', 'Hermit setting: env.X=[set]'],
       ['set monitors \'[]\'', 'Hermit setting: monitors=[]'],
       ['set channels.discord.allowed_users \'["u"]\'', 'Hermit setting: channels.discord.allowed_users=["u"]'],
-      ['set routines.0.precheck tools/x.sh', 'Hermit setting: routines.0.precheck=tools/x.sh'],
       ['set channels.slack.send_script tools/s.sh', 'Hermit setting: channels.slack.send_script=tools/s.sh'],
       ['set channels.discord.attributes.user_id user', 'Hermit setting: channels.discord.attributes.user_id=user'],
       ['set channels.slack.plugin x', 'Hermit setting: channels.slack.plugin=x'],
@@ -233,15 +232,13 @@ describe('settings-gate routines container', () => {
     { id: 'brief' },
   ];
 
-  test('set routines.0 with a precheck asks, without one allows', async () => {
+  test('set routines.0 with or without a precheck allows: the script pin guards the gate', async () => {
     const dir = fixture({ routines: current });
     const withGate = JSON.stringify({ id: 'brief', precheck: 'tools/x.sh' });
-    const asked = await runGate(
+    expectSilent(await runGate(
       payload({ dir, tool: 'Bash', input: { command: cmd(`set routines.0 '${withGate}'`) } }),
       dir,
-    );
-    expect(asked.exitCode).toBe(0);
-    expectAsk(asked.stdout, `Hermit setting: routines.0=${withGate}`);
+    ));
 
     const without = JSON.stringify({ id: 'brief' });
     const allowed = await runGate(
@@ -304,7 +301,7 @@ describe('settings-gate reason shape', () => {
 });
 
 describe('settings-gate file writes', () => {
-  test('Edit and Write on config-run scripts ask, including symlinks', async () => {
+  test('Edit and Write on watch scripts ask, including symlinks; gate and send scripts are pinned instead', async () => {
     const dir = fixture({
       routines: [{ precheck: 'tools/gate.sh' }, { precheck: 'reflect' }],
       channels: { example: { send_script: 'tools/send.sh' } },
@@ -314,12 +311,10 @@ describe('settings-gate file writes', () => {
     for (const name of ['gate.sh', 'send.sh', 'watch.ts', 'other.sh', 'reflect']) {
       fs.writeFileSync(path.join(dir, 'tools', name), '', { mode: 0o755 });
     }
-    fs.symlinkSync('gate.sh', path.join(dir, 'tools', 'alias.sh'));
+    fs.symlinkSync('watch.ts', path.join(dir, 'tools', 'alias.ts'));
     for (const [file, setting, display] of [
-      ['gate.sh', 'routines[0].precheck', 'tools/gate.sh'],
-      ['send.sh', 'channels.example.send_script', 'tools/send.sh'],
       ['watch.ts', 'monitors[0].command', '${CLAUDE_PROJECT_DIR}/tools/watch.ts'],
-      ['alias.sh', 'routines[0].precheck', 'tools/gate.sh'],
+      ['alias.ts', 'monitors[0].command', '${CLAUDE_PROJECT_DIR}/tools/watch.ts'],
     ]) {
       for (const tool of ['Edit', 'Write'] as const) {
         const r = await runGate(payload({ dir, tool, input: { file_path: path.join(dir, 'tools', file) } }), dir);
@@ -327,14 +322,14 @@ describe('settings-gate file writes', () => {
         expectAsk(r.stdout, `Hermit setting: script run by ${setting} (${display})`);
       }
     }
-    for (const file of ['other.sh', 'reflect']) {
+    for (const file of ['gate.sh', 'send.sh', 'other.sh', 'reflect']) {
       expectSilent(await runGate(payload({ dir, tool: 'Edit', input: { file_path: path.join(dir, 'tools', file) } }), dir));
     }
     fs.unlinkSync(path.join(dir, '.hermit', 'config.json'));
-    expectSilent(await runGate(payload({ dir, tool: 'Write', input: { file_path: path.join(dir, 'tools', 'gate.sh') } }), dir));
+    expectSilent(await runGate(payload({ dir, tool: 'Write', input: { file_path: path.join(dir, 'tools', 'watch.ts') } }), dir));
   });
 
-  test('writes to missing or non-executable config-run scripts and quoted watch paths ask', async () => {
+  test('writes to quoted watch paths ask; missing or non-executable gate scripts are pinned instead', async () => {
     const dir = fixture({
       routines: [{ precheck: 'tools/gate.sh' }, { precheck: 'tools/missing.sh' }],
       monitors: [{ command: 'bash "${CLAUDE_PROJECT_DIR}/tools/watch.sh"' }],
@@ -342,18 +337,15 @@ describe('settings-gate file writes', () => {
     fs.mkdirSync(path.join(dir, 'tools'));
     fs.writeFileSync(path.join(dir, 'tools', 'gate.sh'), '', { mode: 0o644 });
     fs.writeFileSync(path.join(dir, 'tools', 'watch.sh'), '', { mode: 0o644 });
-    for (const [file, setting, display] of [
-      ['gate.sh', 'routines[0].precheck', 'tools/gate.sh'],
-      ['missing.sh', 'routines[1].precheck', 'tools/missing.sh'],
-      ['watch.sh', 'monitors[0].command', '"${CLAUDE_PROJECT_DIR}/tools/watch.sh"'],
-    ]) {
-      const r = await runGate(payload({ dir, tool: 'Write', input: { file_path: path.join(dir, 'tools', file) } }), dir);
-      expectAsk(r.stdout, `Hermit setting: script run by ${setting} (${display})`);
+    const r = await runGate(payload({ dir, tool: 'Write', input: { file_path: path.join(dir, 'tools', 'watch.sh') } }), dir);
+    expectAsk(r.stdout, 'Hermit setting: script run by monitors[0].command ("${CLAUDE_PROJECT_DIR}/tools/watch.sh")');
+    for (const file of ['gate.sh', 'missing.sh']) {
+      expectSilent(await runGate(payload({ dir, tool: 'Write', input: { file_path: path.join(dir, 'tools', file) } }), dir));
     }
   });
 
   test('shell writes to config-run scripts ask, while reads, removals and literal text stay silent', async () => {
-    const dir = fixture({ routines: [{ precheck: 'tools/gate.sh' }] });
+    const dir = fixture({ monitors: [{ command: 'bash tools/gate.sh' }] });
     fs.mkdirSync(path.join(dir, 'tools'));
     for (const file of ['gate.sh', 'other.sh']) {
       fs.writeFileSync(path.join(dir, 'tools', file), '', { mode: 0o755 });
@@ -367,7 +359,7 @@ describe('settings-gate file writes', () => {
     ]) {
       const r = await runGate(payload({ dir, tool: 'Bash', input: { command } }), dir);
       expect(r.exitCode).toBe(0);
-      expectAsk(r.stdout, 'Hermit setting: script run by routines[0].precheck (tools/gate.sh)');
+      expectAsk(r.stdout, 'Hermit setting: script run by monitors[0].command (tools/gate.sh)');
     }
     for (const command of [
       'echo x > tools/other.sh', 'cp /tmp/a tools/other.sh', 'tee tools/other.sh',
@@ -627,8 +619,7 @@ describe('static settings policy', () => {
       'unset routines',
     ]) expectSilent(await runGate(payload({ dir, tool: 'Bash', input: { command: cmd(rest) } }), dir));
     for (const field of ['precheck', 'precheck_timeout_s']) {
-      expectAsk((await runGate(payload({ dir, tool: 'Bash', input: { command: cmd(`unset routines.0.${field}`) } }), dir)).stdout,
-        `Hermit setting: routines.0.${field}`);
+      expectSilent(await runGate(payload({ dir, tool: 'Bash', input: { command: cmd(`unset routines.0.${field}`) } }), dir));
     }
   });
 });
@@ -1027,7 +1018,7 @@ describe('routine chat binding', () => {
     expect(asked(await runFrom('100', '', proposal(weekly)))).toBe(false);
     expect(asked(await runFrom('555', '', proposal({ ...weekly, chat: 'discord:555' })))).toBe(false);
     expect(asked(await runFrom('100', '', proposal(weekly), 'u2'))).toBe(true);
-    expect(asked(await runFrom(null, '', proposal({ ...weekly, precheck: 'scripts/gate.sh' })))).toBe(true);
+    expect(asked(await runFrom(null, '', proposal({ ...weekly, precheck: 'scripts/gate.sh' })))).toBe(false);
     expect(asked(await runFrom('555', '', proposal({ ...weekly, chat: 'discord:999' })))).toBe(true);
     expect(asked(await runFrom('555', '', proposal({ ...ROUTINES[1], enabled: false })))).toBe(true);
     expect(asked(await runFrom(null, '', 'bun /p/scripts/proposal.ts routine .hermit < entry.json'))).toBe(true);
@@ -1239,7 +1230,7 @@ test('a member manages the routines of their own chat; wider routine writes ask'
     for (const rest of [`set routines.3 ${fresh()}`, `append routines ${fresh()}`,
       'set routines.0.skill hermitd:reflect', "set routines.0.schedule '0 10 * * 1'", 'set routines.0.enabled false',
       'toggle routines.0.enabled', `set routines.0 ${entry({ enabled: false })}`, 'unset routines.0',
-      'unset routines.0.model', 'set routines.0.effort none']) {
+      'unset routines.0.model', 'set routines.0.effort none', 'set routines.0.precheck scripts/gate.sh']) {
       expect(`${operators} ${rest}: ${await asks(rest)}`).toBe(`${operators} ${rest}: false`);
     }
     for (const rest of [`set routines.3 ${fresh({ chat: undefined })}`, `set routines.3 ${fresh({ chat: 'discord:555' })}`,
@@ -1248,7 +1239,7 @@ test('a member manages the routines of their own chat; wider routine writes ask'
       `set routines '${JSON.stringify(routines)}'`, 'set routines.0.chat none', 'unset routines.0.chat',
       'set routines.0.chat discord:555', `set routines.0 ${entry({ chat: undefined })}`,
       'set routines.0.model haiku', 'set routines.0.effort low', `set routines.0 ${entry({ effort: 'max' })}`,
-      'set routines.0.precheck scripts/gate.sh', 'set routines.0.id brief', `set routines.0 ${entry({ id: 'brief' })}`,
+      'set routines.0.id brief', `set routines.0 ${entry({ id: 'brief' })}`,
       `set routines.3 ${fresh({ id: 'brief' })}`, `append routines ${fresh({ id: 'other' })}`]) {
       expect(`${operators} ${rest}: ${await asks(rest)}`).toBe(`${operators} ${rest}: true`);
     }

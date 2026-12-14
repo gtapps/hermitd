@@ -86,6 +86,8 @@ export const TABLE: Record<string, Spec> = {
   unattended_prompts: str('ask', { enum: ['ask', 'deny'] }),
   notices: shape({ prompt_waiting: bool(true) }),
   routine_max_lateness_minutes: num(60),
+  // Headless review of a changed gate or send script (lib/script-review.ts).
+  script_review: shape({ model: str('opus'), timeout_s: num(120, { range: [10, 600] }), daily_limit: num(3, { range: [0, 50] }) }),
   routines: arr,
   monitors: arr,
   chat_commands: arr,

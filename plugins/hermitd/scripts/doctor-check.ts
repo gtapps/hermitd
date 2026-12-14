@@ -39,6 +39,7 @@ import { siblingPluginDirs, versionedCacheCoreDir, readHermitMeta, readCoreName 
 import { doctorAlertsPath, readAlertState, mutateOwnedAlerts, DOCTOR_PREFIX } from './lib/alert-state';
 import { readDenials } from './lib/denial-log';
 import { readRoutineHistory } from './lib/routines/history';
+import { configuredScripts, pinState, readPins } from './lib/script-pins';
 import { promptTokensOf, compactibleTokens, isOwnTurn } from './lib/context-signal';
 import { readContextSurface } from './lib/context-surface';
 import { configuredAccounts, sessionsLinked } from './lib/accounts';
@@ -1562,6 +1563,30 @@ function checkRoutineMonitor(p: DoctorPaths = PATHS) {
  * routine-monitor: that one returns early in fallback mode and whenever no session
  * is active, and a gate can be failing in exactly those states.
  */
+/** Gate and send scripts whose file is not the reviewed text (lib/script-pins.ts). */
+function checkScriptPins(p: DoctorPaths = PATHS) {
+  try {
+    const read = readConfigOrCovered('script-pins', p);
+    if ('covered' in read) return read.covered;
+    const scripts = configuredScripts(read.config, p.hermitDir);
+    if (scripts.size === 0) return { id: 'script-pins', status: 'ok', detail: 'script-pins: no gate or send scripts' };
+    const pins = readPins(p.hermitDir);
+    const off: string[] = [];
+    for (const [key, kind] of scripts) {
+      const { state } = pinState(p.hermitDir, key, pins);
+      if (state === 'pinned' || state === 'missing' || (state === 'unpinned' && kind === 'send')) continue;
+      off.push(`${key} (${state})`);
+    }
+    if (!off.length) return { id: 'script-pins', status: 'ok', detail: `script-pins: ${scripts.size} script(s) match their reviewed text` };
+    return {
+      id: 'script-pins', status: 'warn',
+      detail: `script-pins: ${off.join(', ')} not the reviewed text. A changed gate holds its routine and a changed send script sends with the approved text until a review approves it. Restore with \`hermitd-run script-save restore <path>\` or approve with \`hermitd-run script-save approve <path>\`.`,
+    };
+  } catch (e: any) {
+    return { id: 'script-pins', status: 'fail', detail: `check failed: ${e.message}` };
+  }
+}
+
 function checkRoutinePrecheck(p: DoctorPaths = PATHS) {
   const { hermitDir, stateDir } = p;
   try {
@@ -2657,6 +2682,7 @@ async function runAllChecks(p: DoctorPaths = PATHS, repair = true, outbound = tr
     checkHeartbeat(p),
     checkRoutineMonitor(p),
     checkRoutinePrecheck(p),
+    checkScriptPins(p),
     checkStalePluginPath(p),
     checkRawSize(p),
     ...(outbound ? [checkCredentialExpiry(p)] : []),

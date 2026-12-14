@@ -13,6 +13,8 @@
 - When a permission prompt waits unanswered, the agent sends one notice saying what step waits and where it can be answered; turn it off with `notices.prompt_waiting: false`
 - `!cancel` ends what the agent is doing without pausing it, and the agent does not resume that work unless asked
 - `unattended_prompts: "deny"` refuses anything that would open a permission prompt instead of waiting, for an agent nobody answers at a terminal; it also ends approving from chat
+- Routine gate scripts and channel `send_script`s run only as reviewed text. The agent saves one with `hermitd-run script-save gate|send ... --script-stdin`, so the auto-mode classifier reviews it as it is saved and a benign script needs no permission prompt. A file changed any other way is reviewed by a short `claude -p` run before it runs (`script_review`, Opus by default, up to 3 reviews per script a day); an approved change runs and the operator hears once with the undo, a refused one holds the routine, and a send script keeps sending with the approved text until a review approves the change
+- `hermitd doctor` warns about a gate or send script that is not its reviewed text
 
 ### Changed
 
@@ -22,7 +24,8 @@
 - On team approvals, a DM-paired approver's own message in any chat on the admin chat's channel can raise the approval prompt in their DM, not only a message in the admin chat; a go-ahead in the asking chat runs the refused step once more there and cancels the leftover request
 - Docker images carry stable Google Chrome on amd64 and arm64 instead of Chrome for Testing (research preview), so sites with bot checks accept sign-ins made in the agent's browser; it applies at the next `hermitd update`, and `browser.executable_path` still overrides it
 - On hosts, the agent's browser runs an installed Google Chrome instead of Chrome for Testing (research preview); without one, `hermitd run browser-host` asks once on apt hosts whether to install it from Google's signed apt repository
-- Anyone admitted in a chat, or one of its threads, creates, edits, retimes, enables, disables and removes the routines bound to that chat without a prompt; routines with no chat or another chat's, bindings, prechecks, `model` and `effort` still ask for members, and a bound routine's run is scoped to its chat
+- Anyone admitted in a chat, or one of its threads, creates, edits, retimes, enables, disables and removes the routines bound to that chat without a prompt; routines with no chat or another chat's, bindings, `model` and `effort` still ask for members, and a bound routine's run is scoped to its chat
+- Adding, changing or removing a routine's `precheck`, and editing a gate or send script, no longer raises a permission prompt; the script's review replaces it. `script-save approve`, which pins text no review approved, asks instead
 - Evening and daily briefs carry a line saying what the digest left out for length, without guessing another reason
 
 ### Fixed
@@ -41,6 +44,12 @@
 - A routine bound to a chat runs with that chat's permissions, so a member's routine can no longer disable, retime or remove routines outside its chat without a prompt; a run of routines from different chats asks for any routine or watch change
 - An event of a watch bound to a chat runs with that chat's permissions: disabling or removing its own watch stays silent, and changing routines or watches outside the chat asks
 - Work a chat started that finishes in a later turn, such as a background agent handing back, keeps that chat's permissions for routine and watch changes instead of the terminal's
+
+### Upgrade Instructions
+
+1. [script] Pin the gate and send scripts already configured, as the operator approved them under the earlier prompt, so they keep running unchanged. Pass the receipt's `pinned` list, if any, to the operator.
+   run: script-save pin-existing
+   verify: script-save pin-existing
 
 ## [1.4.57] - 2026-12-12
 

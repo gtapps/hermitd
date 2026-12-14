@@ -174,6 +174,7 @@ describe('routine-precheck — wake gate in fallback delivery', () => {
     const rel = path.join('tools', 'gate.sh');
     fs.mkdirSync(path.join(dir, 'tools'), { recursive: true });
     fs.writeFileSync(path.join(dir, rel), body, { mode: 0o755 });
+    pinFixtureScript(dir, rel);
     return rel;
   };
 
@@ -227,6 +228,7 @@ describe('routine-precheck — wake gate in fallback delivery', () => {
 
 import { markDispatched, readUnfinished, stampInterrupted } from '../scripts/lib/routines/unfinished';
 import { readRunRecord, writeRunRecord } from '../scripts/lib/routines/run-record';
+import { pinFixtureScript } from './helpers/script-pins';
 
 const retryRoutine = { id: 'retry-me', skill: 'test:run', schedule: '* * * * *', enabled: true, expect_artifact: 'raw/retry.md' };
 function retryFixture(dir: string) {
