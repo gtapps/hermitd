@@ -18,6 +18,7 @@
 - On team approvals, a DM-paired approver's own message in any chat on the admin chat's channel can raise the approval prompt in their DM, not only a message in the admin chat; a go-ahead in the asking chat runs the refused step once more there and cancels the leftover request
 - Docker images carry stable Google Chrome on amd64 and arm64 instead of Chrome for Testing (research preview), so sites with bot checks accept sign-ins made in the agent's browser; it applies at the next `hermitd update`, and `browser.executable_path` still overrides it
 - On hosts, the agent's browser runs an installed Google Chrome instead of Chrome for Testing (research preview); without one, `hermitd run browser-host` asks once on apt hosts whether to install it from Google's signed apt repository
+- Evening and daily briefs carry a line saying what the digest left out for length, without guessing another reason
 
 ### Fixed
 
