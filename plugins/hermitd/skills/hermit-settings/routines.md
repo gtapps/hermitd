@@ -16,7 +16,7 @@
   Gate = the routine's `precheck`, run by the routine monitor before it wakes the session;
   `—` means the routine always wakes it. Adding or changing one raises the native permission prompt.
   ```
-- Removing a precheck through routine replacement stays silent; direct precheck or timeout leaf edits, including unset, still ask. Non-primary and unknown-origin routine writes raise the native prompt.
+- Removing a precheck through routine replacement stays silent; direct precheck or timeout leaf edits, including unset, still ask. Anyone admitted in a chat manages the routines bound to it; a member's write past them, and an unknown-origin write, raises the native prompt.
 - **Chat scope.** A routine's optional `chat` (`<sourceKey>:<chat_id>`) is the chat that owns it. On a channel turn, list only
   the routines whose `chat` is the asking chat, keeping their table numbers; edit, remove, enable and disable accept only a
   number from that listing, and the settings gate asks for any write to a routine the asking chat does not own. A
@@ -47,9 +47,8 @@
   - Enabled (yes/no, default yes)
   - On every channel turn, including the home chat and any configured channel, add
     `"chat": "<sourceKey>:<chat_id>"` for the asking chat. Reply-tool skills can reach it; script notices need
-    a direct sender or `send_script`. Non-primary routine writes raise the native permission prompt.
-    For a primary sender, binding a new routine here keeps the existing checks; any other `chat` value raises
-    the native permission prompt.
+    a direct sender or `send_script`. Binding a new routine here keeps the existing checks; any other `chat`
+    value raises the native permission prompt, and so does a member setting `model` or `effort`.
   - Append it with `set routines.<count> '<entry as JSON>'`, where `<count>` is the number of routines in the
     latest listing (the first free index). Write each routine as its own call with a literal index and the JSON
     in single quotes: a variable, escape or stdin value hides the entry from the settings check, which then raises

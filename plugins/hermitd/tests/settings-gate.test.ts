@@ -1134,6 +1134,37 @@ describe('watch mutations', () => {
     expect(await asks('set monitors.0.enabled false', 'primary')).toBe(true);
   });
 
+  test('a Discord thread of the watch chat owns its watches', async () => {
+    async function asks(parent: string | null, rest: string, sender = 'member') {
+      const dir = fixture({
+        channels: { discord: { default_chat_id: '100', allowed_users: ['primary', 'member'], operators: ['primary'] } },
+        monitors: entries,
+      });
+      if (parent !== null) {
+        fs.writeFileSync(path.join(dir, '.hermit', 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: {
+          T1: { parent_id: parent, guild_id: 'g', type: 11, fetched_at: new Date().toISOString() },
+        } } }));
+      }
+      const transcript = path.join(dir, 'watch.jsonl');
+      const content = `<channel source="discord" chat_id="T1" user_id="${sender}">stop it</channel>`;
+      fs.writeFileSync(transcript, JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { content } }) + '\n');
+      const input = JSON.parse(payload({ dir, tool: 'Bash', permission_mode: 'auto',
+        input: { command: `.hermit/bin/hermitd-run settings-edit .hermit/config.json ${rest}` } }));
+      input.transcript_path = transcript;
+      const result = await runGate(JSON.stringify(input), dir);
+      expect(result.exitCode).toBe(0);
+      return result.stdout !== '';
+    }
+    expect(await asks('555', 'set monitors.1.enabled false')).toBe(false);
+    expect(await asks('555', 'unset monitors.1')).toBe(false);
+    expect(await asks('555', append(watch('new', { enabled: false, chat: 'discord:555' })))).toBe(false);
+    expect(await asks('555', 'set monitors.2.enabled true', 'primary')).toBe(false);
+    // Enabling stays with a primary sender; other chats' threads and unknown threads ask.
+    expect(await asks('555', 'set monitors.2.enabled true')).toBe(true);
+    expect(await asks('777', 'set monitors.1.enabled false')).toBe(true);
+    expect(await asks(null, 'set monitors.1.enabled false')).toBe(true);
+  });
+
   test('a Discord thread of the home chat owns the watches with no chat', async () => {
     async function asks(parent: string) {
       const dir = fixture({
@@ -1187,24 +1218,84 @@ test('an apostrophe spliced into a single-quoted value stays in the ask label', 
 });
 
 
-test('routine writes ask for non-primary, empty operators and unreadable origins', async () => {
+test('a member manages the routines of their own chat; wider routine writes ask', async () => {
+  const routines = [
+    { id: 'review', schedule: '0 9 * * 1', skill: 'hermitd:brief', chat: 'discord:100', enabled: true },
+    { id: 'brief', schedule: '0 8 * * *', skill: 'hermitd:brief', enabled: true },
+    { id: 'other', schedule: '0 9 * * 1', skill: 'hermitd:brief', chat: 'discord:555', enabled: true },
+  ];
+  const entry = (fields: Record<string, unknown>) => `'${JSON.stringify({ ...routines[0], ...fields })}'`;
+  const fresh = (fields: Record<string, unknown> = {}) => entry({ id: 'new', ...fields });
   for (const operators of [undefined, []]) {
-    const dir = fixture({ channels: { discord: { allowed_users: ['primary', 'member'], operators } },
-      routines: [{ id: 'review', chat: 'discord:100', enabled: true }] });
+    const dir = fixture({ channels: { discord: { allowed_users: ['primary', 'member'], operators } }, routines });
     const transcript = path.join(dir, 'member.jsonl');
-    fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: {
-      content: '<channel source="discord" chat_id="100" user_id="member">request</channel>',
-    } }) + '\n');
-    for (const rest of ["set routines.1 '{\"id\":\"new\",\"chat\":\"discord:100\"}'",
-      'set routines.0.skill hermitd:brief', 'set routines.0.enabled true', 'unset routines.0']) {
+    const member = '<channel source="discord" chat_id="100" user_id="member">request</channel>';
+    fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { content: member } }) + '\n');
+    const asks = async (rest: string, transcriptPath = transcript) => {
       const input = JSON.parse(payload({ dir, tool: 'Bash', input: { command: cmd(rest) } }));
-      const r = await runGate(JSON.stringify({ ...input, transcript_path: transcript }), dir);
-      expect(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision).toBe('ask');
+      const r = await runGate(JSON.stringify({ ...input, transcript_path: transcriptPath }), dir);
+      return r.stdout.trim() !== '' && JSON.parse(r.stdout).hookSpecificOutput.permissionDecision === 'ask';
+    };
+    for (const rest of [`set routines.3 ${fresh()}`, `append routines ${fresh()}`,
+      'set routines.0.skill hermitd:reflect', "set routines.0.schedule '0 10 * * 1'", 'set routines.0.enabled false',
+      'toggle routines.0.enabled', `set routines.0 ${entry({ enabled: false })}`, 'unset routines.0',
+      'unset routines.0.model', 'set routines.0.effort none']) {
+      expect(`${operators} ${rest}: ${await asks(rest)}`).toBe(`${operators} ${rest}: false`);
     }
-    const input = JSON.parse(payload({ dir, tool: 'Bash', input: { command: cmd('unset routines.0') } }));
-    const r = await runGate(JSON.stringify({ ...input, transcript_path: path.join(dir, 'missing') }), dir);
+    for (const rest of [`set routines.3 ${fresh({ chat: undefined })}`, `set routines.3 ${fresh({ chat: 'discord:555' })}`,
+      `set routines.5 ${fresh()}`, `set routines.3 ${fresh({ model: 'haiku' })}`,
+      'set routines.1.enabled false', 'unset routines.1', 'set routines.2.enabled false',
+      `set routines '${JSON.stringify(routines)}'`, 'set routines.0.chat none', 'unset routines.0.chat',
+      'set routines.0.chat discord:555', `set routines.0 ${entry({ chat: undefined })}`,
+      'set routines.0.model haiku', 'set routines.0.effort low', `set routines.0 ${entry({ effort: 'max' })}`,
+      'set routines.0.precheck scripts/gate.sh', 'set routines.0.id brief', `set routines.0 ${entry({ id: 'brief' })}`,
+      `set routines.3 ${fresh({ id: 'brief' })}`, `append routines ${fresh({ id: 'other' })}`]) {
+      expect(`${operators} ${rest}: ${await asks(rest)}`).toBe(`${operators} ${rest}: true`);
+    }
+    // An earlier write in the same command shifts indexes, so a chained member write asks.
+    const chained = `${cmd('unset routines.0')} && ${cmd(`set routines.0 ${entry({ enabled: false })}`)}`;
+    const input = JSON.parse(payload({ dir, tool: 'Bash', input: { command: chained } }));
+    const r = await runGate(JSON.stringify({ ...input, transcript_path: transcript }), dir);
     expect(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision).toBe('ask');
+    // A second sender joining the turn, or an unreadable origin, leaves no single member to trust.
+    const joined = path.join(dir, 'joined.jsonl');
+    fs.writeFileSync(joined, [JSON.stringify({ type: 'user', message: { content: member } }),
+      JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command', origin: { kind: 'channel' },
+        prompt: '<channel source="discord" chat_id="555" user_id="primary">hi</channel>' } })].join('\n') + '\n');
+    expect(await asks('set routines.0.enabled false', joined)).toBe(true);
+    expect(await asks('unset routines.0', path.join(dir, 'missing'))).toBe(true);
   }
+});
+
+test('a member in a Discord thread manages the routines bound to its parent chat', async () => {
+  const routines = [{ id: 'review', schedule: '0 9 * * 1', skill: 'hermitd:brief', chat: 'discord:100', enabled: true },
+    { id: 'pinned', schedule: '0 9 * * 1', skill: 'hermitd:brief', chat: 'discord:T2', enabled: true }];
+  async function asks(entry: unknown, rest: string) {
+    const dir = fixture({ channels: { discord: { allowed_users: ['primary', 'member'] } }, routines });
+    if (entry !== undefined) {
+      fs.writeFileSync(path.join(dir, '.hermit', 'state', 'channel-chats.json'),
+        JSON.stringify({ discord: { chats: { T1: entry } } }));
+    }
+    const transcript = path.join(dir, 'member.jsonl');
+    fs.writeFileSync(transcript, JSON.stringify({ type: 'user',
+      message: { content: '<channel source="discord" chat_id="T1" user_id="member">pause it</channel>' } }) + '\n');
+    const input = JSON.parse(payload({ dir, tool: 'Bash', input: { command: cmd(rest) } }));
+    const r = await runGate(JSON.stringify({ ...input, transcript_path: transcript }), dir);
+    return r.stdout.trim() !== '' && JSON.parse(r.stdout).hookSpecificOutput.permissionDecision === 'ask';
+  }
+  const at = new Date().toISOString();
+  const thread = (parent_id: string, type = 11) => ({ parent_id, guild_id: 'g', type, fetched_at: at });
+  const add = (chat: string) => `set routines.2 '${JSON.stringify({ id: 'new', schedule: '0 9 * * *', skill: 'hermitd:brief', chat, enabled: true })}'`;
+  expect(await asks(thread('100'), 'set routines.0.enabled false')).toBe(false);
+  expect(await asks(thread('100', 12), 'unset routines.0')).toBe(false);
+  expect(await asks(thread('100'), add('discord:100'))).toBe(false);
+  expect(await asks(thread('100'), add('discord:T1'))).toBe(false);
+  // A sibling thread's routine, another chat's thread, and an unknown or non-thread entry still ask.
+  expect(await asks(thread('100'), 'set routines.1.enabled false')).toBe(true);
+  expect(await asks(thread('555'), 'set routines.0.enabled false')).toBe(true);
+  expect(await asks(undefined, 'set routines.0.enabled false')).toBe(true);
+  expect(await asks({ error: 'network', fetched_at: at }, 'set routines.0.enabled false')).toBe(true);
+  expect(await asks(thread('100', 0), 'set routines.0.enabled false')).toBe(true);
 });
 
 test('browser-default-on migration requests permission when it turns the managed browser off', async () => {
