@@ -335,11 +335,13 @@ const ROUTINE_PATH = /^routines(?:\.(\d+)(?:\..+)?)?$/;
 
 /** Is `key` the home or maintainer chat of its channel, where the operator talks, or a thread of it? */
 function operatorChat(key: string): boolean {
-  const { source, chat } = parseKey(key);
+  const { source } = parseKey(key);
   const ch = readConfigOrNull(hermitDir())?.channels?.[source];
   if (ch?.members_only === true) return false;
+  // Matched against the id as configured, since a chat id may itself hold a `~`.
+  const rest = key.slice(source.length + 1);
   return [ch?.default_chat_id, ch?.maintainer_channel_id]
-    .some(id => id != null && String(id) === chat);
+    .some(id => id != null && (rest === String(id) || rest.startsWith(`${id}~`)));
 }
 
 /**
