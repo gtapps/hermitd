@@ -218,9 +218,9 @@ Security: the agent's container reaches only the proxy, with its own token, and 
 
 This recipe was tested with OpenClaw 2026.12.1, `@ivotoby/openapi-mcp-server` 1.18.0 and Claude Code 2.1.346. It ran the bundled `memory-wiki` plugin and the `google-meet` plugin in observe-only mode, from a scratch Claude Code project, with Chrome both in the `-browser` image and in a separate container. It has not been run behind the network guard. OpenClaw ships releases often, so pin the image by digest and test an upgrade before you move the pin.
 
-OpenClaw also ships a stdio MCP server for plugin tools (`dist/mcp/plugin-tools-serve.js`), but in 2026.12.1 it lists plugin tools and every call fails outside a Gateway-admitted run ([openclaw#216261](https://github.com/openclaw/openclaw/issues/216261)), so this recipe uses the Gateway.
+OpenClaw also ships a stdio MCP server for plugin tools (`dist/mcp/plugin-tools-serve.js`), but in 2026.12.1 some tools it lists fail on every call outside a Gateway-admitted run ([openclaw#216261](https://github.com/openclaw/openclaw/issues/216261)), so this recipe uses the Gateway.
 
-Create `openclaw/` next to the override with three files. First, `openclaw.json`. Name every plugin you want, because the Gateway otherwise loads its full bundled set, including model providers, and `tools.allow` alone does not stop that:
+Keep the two policy files in a folder outside the project, here `/home/you/openclaw-policy`, and mount them by absolute path. Inside the project, [auto mode](https://code.claude.com/docs/en/permission-modes) lets the agent edit them without asking you; a Docker agent's container does not mount a folder outside it. First, `openclaw.json`. Name every plugin you want, because the Gateway otherwise loads its full bundled set, including model providers, and `tools.allow` alone does not stop that:
 
 ```json5
 {
@@ -258,7 +258,7 @@ paths:
       responses: {"200": {description: Tool result}}
 ```
 
-Third, the services in `docker-compose.override.yml`. The token is generated into a volume that only the Gateway and the proxy mount. The Gateway listens on loopback inside its own network namespace, which only the proxy shares, so the proxy port is the only thing the agent can reach:
+Then add the services to `docker-compose.override.yml`. The token is generated into a volume that only the Gateway and the proxy mount. The Gateway listens on loopback inside its own network namespace, which only the proxy shares, so the proxy port is the only thing the agent can reach:
 
 ```yaml
 services:
@@ -277,14 +277,14 @@ services:
       OPENCLAW_CONFIG_READONLY: "1"
     volumes:
       - openclaw-state:/home/node/.openclaw
-      - ./openclaw/openclaw.json:/home/node/.openclaw/openclaw.json:ro
+      - /home/you/openclaw-policy/openclaw.json:/home/node/.openclaw/openclaw.json:ro
       - openclaw-secrets:/secrets:ro
   openclaw-tools:
     image: ghcr.io/openclaw/openclaw@sha256:<pinned digest>
     depends_on: [openclaw]
     network_mode: "service:openclaw"
     entrypoint: ["sh","-c","export API_HEADERS=\"Authorization:Bearer $$(cat /secrets/token)\"; exec npx -y @ivotoby/openapi-mcp-server@1.18.0 --api-base-url http://127.0.0.1:18789 --openapi-spec /spec/invoke.yaml --transport http --host 0.0.0.0 --port 3000"]
-    volumes: ["./openclaw/invoke.yaml:/spec/invoke.yaml:ro","openclaw-secrets:/secrets:ro"]
+    volumes: ["/home/you/openclaw-policy/invoke.yaml:/spec/invoke.yaml:ro","openclaw-secrets:/secrets:ro"]
 volumes: {openclaw-state: {}, openclaw-secrets: {}}
 ```
 
@@ -301,7 +301,7 @@ Claude Code sees one tool, `mcp__openclaw-tools__openclaw-invoke`, which takes a
 Install a plugin that is not bundled, such as `@openclaw/google-meet`, once into the state volume. The command needs a writable config, so point it at a scratch copy:
 
 ```bash
-docker compose run --rm --no-deps -T -v "$PWD/openclaw/openclaw.json:/run/seed.json:ro" \
+docker compose run --rm --no-deps -T -v /home/you/openclaw-policy/openclaw.json:/run/seed.json:ro \
   -e OPENCLAW_CONFIG_PATH=/home/node/.openclaw/install.json -e OPENCLAW_CONFIG_READONLY=0 \
   --entrypoint sh openclaw -c 'cp /run/seed.json /home/node/.openclaw/install.json \
   && node dist/index.js plugins install npm:@openclaw/google-meet@<version> --pin; rm /home/node/.openclaw/install.json'
@@ -340,7 +340,7 @@ Known behavior:
 - A plugin listed in `openclaw.json` but not installed stops the first start ("Changed config is a single-file mount and cannot be safely restored"). Install it before you start the Gateway.
 - Sizes measured with 2026.12.1: the image is 2.8 GB on disk, and the `-browser` variant 4.4 GB. The Gateway uses about 1.8 GB of memory with one plugin, or with Chrome in a call, and the proxy about 150 MB. Attached to a separate Chrome, the Gateway used about 1.1 to 1.3 GB, and the Chrome container 0.6 GB idle and 1.4 GB in a call.
 
-Security: the agent's container holds no OpenClaw token or model credentials, and reaches only the proxy. Everything inside the OpenClaw container runs with OpenClaw's full plugin trust, and it can read whatever you put in its volume, including browser profiles you sign in. Keep model provider credentials out of it, so plugin features that call a model fail instead of spending; if a plugin needs a third-party key for its own function, adding one is your decision. Review a plugin before you allow it, as with any plugin on this page.
+Security: the agent's container holds no OpenClaw token or model credentials, and reaches only the proxy. The proxy has no inbound authentication, so anything that reaches port 3000 can call every allowed tool: keep it on loopback or the internal Compose network. Everything inside the OpenClaw container runs with OpenClaw's full plugin trust, and it can read whatever you put in its volume, including browser profiles you sign in. Keep model provider credentials out of it, so plugin features that call a model fail instead of spending; if a plugin needs a third-party key for its own function, adding one is your decision. Review a plugin before you allow it, as with any plugin on this page.
 
 ---
 
