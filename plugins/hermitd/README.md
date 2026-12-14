@@ -119,10 +119,8 @@ Moving from OpenClaw, Hermes, or any other agent? Run this in Claude Code from t
 It prints an export prompt for your old agent. Then pass the export folder or zip back, or `from chat` for a chat attachment:
 
 ```text
-/hermitd:import-agent <folder-or-zip>
+/hermitd:import-agent path/to/export
 ```
-
-The agent reviews the export and applies only what you approve. While the agent is running, approved items are applied in its own session (`hermitd attach` or the Claude app). Schedules arrive as disabled routines. [Import from another agent](docs/how-to-use.md#import-from-another-agent)
 
 ## What the plugin adds
 
@@ -134,7 +132,7 @@ The agent reviews the export and applies only what you approve. While the agent 
 
 - **Your network.** Local databases, SSH, LAN devices, filesystem are reachable because the agent runs where they are.
 
-- **Its own browser.** The agent runs Chrome on hosts and in Docker by default; `browser.executable_path` swaps in another Chromium-based browser, and `browser.options` passes agent-browser settings. Lookups that repeat become saved browser flows, and it can watch a page and report only what changed, at no model cost while the page stays the same.
+- **Its own browser.** The agent runs Chrome on hosts and in Docker by default; `browser.executable_path` swaps in another Chromium-based browser, and `browser.options` passes [agent-browser settings](docs/config-reference.md#browser). Lookups that repeat become saved browser flows, and it can watch a page and report only what changed, at no model cost while the page stays the same.
 
 - **Helpers anywhere.** Helpers start in any folder or repository on the host, or under another configured Claude account. They report back by message, so a helper outside the agent's project needs none of its paths.
 
