@@ -2400,10 +2400,10 @@ function checkOverlayHooks(p: DoctorPaths = PATHS) {
       if (readRuntimeJson(p.stateDir) === null) {
         return result('ok', 'No launch overlay yet: written at the first `hermitd-start` boot.');
       }
-      return result('fail', 'Launch overlay missing after a boot: the resident carries none of the five resident-only hooks.');
+      return result('fail', 'Launch overlay missing after a boot: the resident carries none of the six resident-only hooks.');
     }
     // A malformed overlay is worse than an absent one: Claude Code rejects the
-    // --settings file outright, so the resident boots with none of the five gates.
+    // --settings file outright, so the resident boots with none of the six gates.
     return result('fail', `Launch overlay unreadable: ${error?.message ?? error}.`);
   }
   if (!isDict(overlay?.hooks)) return result('warn', 'Launch overlay hooks key missing or malformed.');

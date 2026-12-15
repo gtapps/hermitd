@@ -58,6 +58,12 @@ const SPECS: Spec[] = [
     failExit: 0,
   },
   {
+    name: 'core/worktree-gate',
+    script: 'plugins/hermitd/scripts/worktree-gate.ts',
+    benign: BASH_LS,
+    failExit: 0, // other tools pass the tool-name check; runHook exits 0
+  },
+  {
     name: 'core/cache-edit-guard',
     script: 'plugins/hermitd/scripts/cache-edit-guard.ts',
     benign: BENIGN_EDIT,

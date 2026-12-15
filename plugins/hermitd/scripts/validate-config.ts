@@ -895,6 +895,10 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
     errors.push('ask_gate: must be a boolean');
   }
 
+  if (config.worktree_gate !== undefined && typeof config.worktree_gate !== 'boolean') {
+    errors.push('worktree_gate: must be a boolean');
+  }
+
   if (config.settings_from_chat !== undefined) {
     warnings.push(retiredKeyWarning('settings_from_chat'));
   }

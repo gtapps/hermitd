@@ -37,6 +37,7 @@ Like Claude Code's `settings.json`, the file holds only what was written: identi
 | `approvals` | `personal` \| `team` | `"personal"` | Approval policy in auto mode; see [`approvals`](#approvals). Takes effect at the next start. |
 | `approval_chats` | `any` \| `console` | `"any"` | With team approvals, where a DM-paired approver's own message can raise a prompt: any chat on the maintainer chat's channel, or only the maintainer chat itself without a thread; see [`approvals`](#approvals). |
 | `ask_gate` | boolean | `true` | See [`ask_gate`](#ask_gate) below. |
+| `worktree_gate` | boolean | `true` | See [`worktree_gate`](#worktree_gate) below. |
 | `unattended_prompts` | `ask` \| `deny` | `"ask"` | `deny` starts the agent with Claude Code's `permissions.denyInsteadOfPrompting`: anything that would open a permission prompt is refused at once and the model is told not to retry. Use it for an agent nobody answers at a terminal. It also turns off approving from chat through the permission relay, and questions and plan approvals stop appearing. Takes effect at the next start. |
 | `notices` | object | `{"prompt_waiting": true}` | Built-in operator notices. See [`notices`](#notices). |
 | `quality_gate` | object | `{"tier": "budget"}` | Post-implementation quality gate at step (e.5) of the shared proposal task apply procedure. `tier` is one of: `"budget"` (never runs `/simplify`; default), `"balanced"` (makes an inline per-implementation run/skip decision from the proposal category and touched files), `"quality"` (always runs `/simplify`). Cleanup cost depends on the native command, selected models, and target. Anything outside the enum or a missing key resolves to `budget` at runtime (default-safe). The run/skip decision itself is owned by `proposal.ts quality-gate`, which reads this key and the proposal's `category` and returns one verdict to every caller — the tiers above describe intent, the verb is the authority. Tune via `/hermit-settings quality-gate`. |
@@ -227,6 +228,16 @@ Single boolean. When `true` (default), a PreToolUse hook denies `AskUserQuestion
 ```
 
 Set to `false` to opt out entirely, or launch a one-off session with `HERMIT_ASK_GATE=off` to bypass the gate for that session only. Validated by `validate-config.ts`.
+
+## `worktree_gate`
+
+Single boolean. When `true` (default), the resident and its subagents are refused `EnterWorktree`, which would move the agent's working folder out of its launch folder for good, and are pointed at a `/hermitd:spawn-session --worktree` helper or the Agent tool's `isolation: "worktree"` instead. Helpers and a hand-launched `claude` keep the tool.
+
+```json
+"worktree_gate": true
+```
+
+Set to `false` when your own skills should run the always-on session inside a worktree; the change applies without a restart.
 
 ---
 

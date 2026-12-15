@@ -21,6 +21,15 @@ export function overlayHooks(pluginRoot: string) {
           timeout: 3,
         }],
       },
+      {
+        matcher: 'EnterWorktree',
+        hooks: [{
+          type: 'command',
+          command: 'bun',
+          args: ['--no-install', path.resolve(pluginRoot, 'scripts', 'worktree-gate.ts')],
+          timeout: 3,
+        }],
+      },
     ],
     PermissionDenied: [
       {

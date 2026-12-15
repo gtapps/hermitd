@@ -81,6 +81,7 @@ export const TABLE: Record<string, Spec> = {
   chrome: bool(false),
   push_notifications: bool(true),
   ask_gate: bool(true),
+  worktree_gate: bool(true),
   approvals: str('personal'),
   approval_chats: str('any', { enum: ['any', 'console'] }),
   unattended_prompts: str('ask', { enum: ['ask', 'deny'] }),

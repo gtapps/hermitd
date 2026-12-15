@@ -1202,7 +1202,7 @@ function renderLaunchOverlay(config: Json): string | null {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     writeFileAtomic(file, JSON.stringify(overlay, null, 2) + '\n');
   } catch (e: any) {
-    console.log(`[hermit] launch overlay not written (${e?.message ?? e}): refusing to start without pause-gate, ask-gate, component-privacy and permission-denied-notify`);
+    console.log(`[hermit] launch overlay not written (${e?.message ?? e}): refusing to start without pause-gate, ask-gate, worktree-gate, component-privacy and permission-denied-notify`);
     return null;
   }
   const fingerprintFile = path.resolve(STATE_DIR, 'operator-auto-mode.json');
