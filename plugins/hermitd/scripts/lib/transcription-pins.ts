@@ -2,7 +2,11 @@
 export const TRANSCRIPTION_PINS = {
   version: '0.3.0',
   engine: {
-    'linux-x64': { url: 'https://github.com/NVIDIA/NeMo-Speech.cpp/releases/download/v0.3.0/nemo-speech-0.3.0-linux-x86_64-cpu.tar.gz', checksum: '255f12b722ab15b2a38a51cf125d56e3fa97058b528f7e895b39d6a473deb06e' },
+    'linux-x64': {
+      url: 'https://github.com/NVIDIA/NeMo-Speech.cpp/releases/download/v0.3.0/nemo-speech-0.3.0-linux-x86_64-cpu.tar.gz',
+      checksum: '255f12b722ab15b2a38a51cf125d56e3fa97058b528f7e895b39d6a473deb06e',
+      requiredCpuFlags: ['sse4_2', 'avx', 'avx2', 'fma', 'f16c', 'bmi2'],
+    },
     'linux-arm64': { url: 'https://github.com/NVIDIA/NeMo-Speech.cpp/releases/download/v0.3.0/nemo-speech-0.3.0-linux-aarch64-cpu.tar.gz', checksum: '56858eaf50d19b05902c043f65d0057352bdc107ae380c41053bfbddfc204bf1' },
     'darwin-arm64': { url: 'https://github.com/NVIDIA/NeMo-Speech.cpp/releases/download/v0.3.0/nemo-speech-0.3.0-macos-aarch64-cpu.tar.gz', checksum: '2c3a7a719b778daeb14f147e011891f16e4b2ac62388d8b8d8b365cc2eebdf15' },
   },

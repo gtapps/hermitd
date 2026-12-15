@@ -3801,9 +3801,14 @@ test('transcription doctor is read-only and warning-only for every readiness ver
   const { checkTranscription, resolvePaths } = await import('../scripts/doctor-check');
   const p = resolvePaths(path.join(dir, '.hermit'), PLUGIN_ROOT);
   writeConfig(dir, {});
-  const options = { platform: 'linux' as const, arch: 'x64', musl: false, docker: false, which: () => null };
+  const options = { platform: 'linux' as const, arch: 'x64', musl: false, docker: false, cpuFlags: ['sse4_2', 'avx', 'avx2', 'fma', 'f16c', 'bmi2'], which: () => null };
   expect(checkTranscription(p, options)).toMatchObject({ id: 'transcription', status: 'ok' });
   expect(checkTranscription(p, { ...options, which: name => `/bin/${name}` }).status).toBe('ok');
+  const nonAvx = checkTranscription(p, { ...options, cpuFlags: ['sse4_2'] });
+  expect(nonAvx.status).toBe('warn');
+  expect(nonAvx.detail).toContain('avx2');
+  expect(nonAvx.detail).not.toContain('transcribe --prepare');
+  expect(checkTranscription(p, { ...options, cpuFlags: ['sse4_2'], which: name => `/bin/${name}` }).status).toBe('ok');
   const mac = { ...options, platform: 'darwin' as const, musl: true };
   expect(checkTranscription(p, { ...mac, arch: 'arm64' })).toMatchObject({ status: 'warn', detail: expect.stringContaining('brew install ffmpeg') });
   expect(checkTranscription(p, { ...mac, arch: 'x64' })).toMatchObject({ status: 'warn', detail: expect.stringContaining('nemo-speech on PATH') });

@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Local voice-note readiness, installation and transcription detect Linux x64 CPUs missing x86-64-v3 features before downloading or running the pinned `nemo-speech` archive, verify the CPU backend with `nemo-speech doctor` during install, and preserve subprocess signal details privately when `stderr` is empty.
 - Local voice notes longer than 30 seconds decode with `nemo-speech --stream --asr.streaming.rnnt_right_context -1` and CPU inference caps `--asr.backend.threads` at 8, keeping CPU time linear and avoiding quadratic offline attention allocations and high-core thread contention on multi-minute recordings
 - Automatic upgrades no longer stop when the agent loads an identical copy of the pinned plugin from another directory.
 - The agent keeps the original update attempt across restart when the installed version includes a commit identifier.

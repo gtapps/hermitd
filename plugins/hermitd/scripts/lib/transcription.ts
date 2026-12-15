@@ -6,7 +6,7 @@ import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
 import { readSettledConfig } from './config-read';
 
-export interface Pin { url: string; checksum: string }
+export interface Pin { url: string; checksum: string; requiredCpuFlags?: readonly string[] }
 export interface TranscriptionPins {
   version: string;
   engine: Record<'linux-x64' | 'linux-arm64' | 'darwin-arm64', Pin>;
@@ -20,6 +20,7 @@ export interface EngineOptions {
   platform?: NodeJS.Platform;
   arch?: string;
   musl?: boolean;
+  cpuFlags?: Iterable<string> | null;
   pins?: TranscriptionPins;
 }
 export function transcriptionDir(projectRoot: string): string {
@@ -33,6 +34,43 @@ export function remaining(deadline: number, limit = 300_000): number {
 export function isMusl(): boolean {
   const report = process.report.getReport() as { header: { glibcVersionRuntime?: string } };
   return !report.header.glibcVersionRuntime;
+}
+function readLinuxX64CpuFlags(): Set<string> | null {
+  if (process.platform !== 'linux' || process.arch !== 'x64') return null;
+  try {
+    const content = fs.readFileSync('/proc/cpuinfo', 'utf8');
+    const match = /^flags\s*:\s*(.*)$/m.exec(content);
+    if (!match) return null;
+    return new Set(match[1].trim().split(/\s+/).filter(Boolean));
+  } catch {
+    return null;
+  }
+}
+export function missingCpuFlags(
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+  options: { pins?: TranscriptionPins; cpuFlags?: Iterable<string> | null } = {},
+): string[] {
+  const pins: TranscriptionPins = options.pins ?? TRANSCRIPTION_PINS;
+  const targetKey = `${platform}-${arch}`;
+  if (!Object.hasOwn(pins.engine, targetKey)) return [];
+  const required = pins.engine[targetKey as keyof TranscriptionPins['engine']].requiredCpuFlags;
+  if (!required?.length) return [];
+  const detected = options.cpuFlags !== undefined
+    ? (options.cpuFlags === null ? null : new Set(options.cpuFlags))
+    : readLinuxX64CpuFlags();
+  if (!detected) return [];
+  return required.filter(flag => !detected.has(flag));
+}
+export function unsupportedCpuReason(missing: readonly string[]): string {
+  return `Automatic transcription install requires x86-64-v3 CPU features (missing: ${missing.join(', ')}); install a locally built nemo-speech on PATH or configure GROQ_API_KEY/OPENAI_API_KEY`;
+}
+export function processFailureDetail(result: { exitCode: number | null; signalCode?: string | null; stderr: string }): string {
+  const stderr = result.stderr.trim();
+  if (stderr) return result.signalCode ? `${stderr} (${result.signalCode})` : stderr;
+  if (result.signalCode) return `signal ${result.signalCode}`;
+  if (typeof result.exitCode === 'number') return `exit ${result.exitCode}`;
+  return 'unknown_exit';
 }
 function platformDir(options: Pick<EngineOptions, 'projectRoot' | 'platform' | 'arch'>): string {
   return path.join(transcriptionDir(options.projectRoot), `${options.platform ?? process.platform}-${options.arch ?? process.arch}`);
@@ -64,6 +102,8 @@ export interface ReadinessOptions {
   platform?: NodeJS.Platform;
   arch?: string;
   musl?: boolean;
+  cpuFlags?: Iterable<string> | null;
+  pins?: TranscriptionPins;
   which?: (name: string) => string | null;
   docker?: boolean;
 }
@@ -84,6 +124,9 @@ export function readiness(options: ReadinessOptions): { status: 'disabled' | 're
     return { status: 'unsupported', reason: `Unsupported platform: ${platform}` };
   } else if ((options.musl ?? isMusl()) || !['x64', 'arm64'].includes(arch)) {
     return { status: 'unsupported', reason: 'Automatic transcription install requires Linux glibc x64 or arm64' };
+  } else {
+    const missing = missingCpuFlags(platform, arch, options);
+    if (missing.length > 0) return { status: 'unsupported', reason: unsupportedCpuReason(missing) };
   }
   const installed = installedEngine(options.projectRoot, platform, arch);
   if (installed && (ffmpeg || installed.ffmpeg)) return { status: 'ready', reason: 'Installed engine and ffmpeg ready' };
@@ -102,7 +145,9 @@ function command(argv: string[], deadline: number): void {
   // Install children never see the boot environment's credentials.
   const env = Object.fromEntries(['PATH', 'HOME', 'LANG'].flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]!]]));
   const result = Bun.spawnSync(argv, { env, timeout: remaining(deadline), stdout: 'pipe', stderr: 'pipe' });
-  if (result.exitCode !== 0) throw new Error(`${argv[0]}:${result.stderr.toString().trim()}`);
+  if (result.exitCode !== 0 || result.signalCode) {
+    throw new Error(`${argv[0]}:${processFailureDetail({ exitCode: result.exitCode, signalCode: result.signalCode, stderr: result.stderr.toString() })}`);
+  }
 }
 async function download(pin: Pin, file: string, options: EngineOptions): Promise<void> {
   const response = await (options.fetch ?? fetch)(pin.url, { signal: AbortSignal.timeout(remaining(options.deadline)) });
@@ -134,10 +179,14 @@ export async function installEngine(options: EngineOptions): Promise<{ status: '
   try {
     const platform = options.platform ?? process.platform;
     const arch = options.arch ?? process.arch;
-    const pins = options.pins ?? TRANSCRIPTION_PINS;
+    const pins: TranscriptionPins = options.pins ?? TRANSCRIPTION_PINS;
     const targetKey = `${platform}-${arch}`;
     if (!Object.hasOwn(pins.engine, targetKey) || (platform === 'linux' && (options.musl ?? isMusl()))) {
       throw new Error('unsupported_platform:Linux glibc x64/arm64 or Apple Silicon macOS required');
+    }
+    const missing = missingCpuFlags(platform, arch, { pins, cpuFlags: options.cpuFlags });
+    if (missing.length > 0) {
+      throw new Error(`unsupported_cpu:${unsupportedCpuReason(missing)}`);
     }
     const enginePin = pins.engine[targetKey as keyof TranscriptionPins['engine']];
     if (activeInstalls.has(data)) throw new Error('install_in_progress');
@@ -160,7 +209,7 @@ export async function installEngine(options: EngineOptions): Promise<{ status: '
     const binary = findFile(unpack, 'nemo-speech');
     if (!binary || path.basename(path.dirname(binary)) !== 'bin') throw new Error('engine_binary_missing');
     const stage = path.dirname(path.dirname(binary));
-    command([binary, '--version'], options.deadline);
+    command([binary, 'doctor'], options.deadline);
     if (bundled) {
       const ffmpegArchive = path.join(temp, 'ffmpeg.tar.xz');
       await download(pins.ffmpeg[arch as keyof TranscriptionPins['ffmpeg']], ffmpegArchive, options);
@@ -190,7 +239,10 @@ export async function installEngine(options: EngineOptions): Promise<{ status: '
 }
 export const TRANSCRIPTION_MODEL = 'nemotron-3.5';
 
-export function ensureModels(binary: string, run: (argv: string[], limit?: number) => { exitCode: number; stderr: string }): void {
+export function ensureModels(
+  binary: string,
+  run: (argv: string[], limit?: number) => { exitCode: number | null; signalCode?: string | null; stderr: string },
+): void {
   const pull = run([binary, 'pull', TRANSCRIPTION_MODEL], Infinity);
-  if (pull.exitCode !== 0) throw new Error(`model_pull_failed:${pull.stderr}`);
+  if (pull.exitCode !== 0 || pull.signalCode) throw new Error(`model_pull_failed:${processFailureDetail(pull)}`);
 }

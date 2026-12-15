@@ -12,12 +12,13 @@ function tar(dir: string, target: string, flags: string): Uint8Array {
   if (result.exitCode) throw new Error(result.stderr.toString());
   return fs.readFileSync(target);
 }
-function fixture(root: string) {
+const X64_V3_FLAGS = ['sse4_2', 'avx', 'avx2', 'fma', 'f16c', 'bmi2'] as const;
+function fixture(root: string, engineScript = '#!/bin/sh\n[ "$1" = "doctor" ] && test -f "$(dirname "$0")/../lib/fixture"\n') {
   const contents = new Map<string, Uint8Array>();
   const engine = path.join(root, 'fixture-engine');
   fs.mkdirSync(path.join(engine, 'bin'), { recursive: true });
   fs.mkdirSync(path.join(engine, 'lib'));
-  fs.writeFileSync(path.join(engine, 'bin/nemo-speech'), '#!/bin/sh\n[ "$1" = "--version" ] && test -f "$(dirname "$0")/../lib/fixture"\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(engine, 'bin/nemo-speech'), engineScript, { mode: 0o755 });
   fs.writeFileSync(path.join(engine, 'lib/fixture'), 'fixture library');
   contents.set('engine', tar(engine, path.join(root, 'engine.tgz'), 'czf'));
   const ffmpeg = path.join(root, 'fixture-ffmpeg/bin');
@@ -27,7 +28,11 @@ function fixture(root: string) {
   const pin = (name: string) => ({ url: name, checksum: hash(contents.get(name)!) });
   const pins: TranscriptionPins = {
     version: '0.3.0',
-    engine: { 'linux-x64': pin('engine'), 'linux-arm64': pin('engine'), 'darwin-arm64': pin('engine') },
+    engine: {
+      'linux-x64': { ...pin('engine'), requiredCpuFlags: X64_V3_FLAGS },
+      'linux-arm64': pin('engine'),
+      'darwin-arm64': pin('engine'),
+    },
     ffmpeg: { x64: pin('ffmpeg'), arm64: pin('ffmpeg') },
   };
   const requests: string[] = [];
@@ -35,7 +40,7 @@ function fixture(root: string) {
     requests.push(String(url));
     return new Response(contents.get(String(url))!);
   }) as unknown as typeof fetch;
-  return { pins, requests, fetch: fetcher, projectRoot: root, deadline: Date.now() + 10_000, platform: 'linux' as const, arch: 'x64', musl: false };
+  return { pins, requests, fetch: fetcher, projectRoot: root, deadline: Date.now() + 10_000, platform: 'linux' as const, arch: 'x64', musl: false, cpuFlags: X64_V3_FLAGS };
 }
 
 describe('transcription engine', () => {
@@ -100,7 +105,37 @@ describe('transcription engine', () => {
       expect(argv).toEqual(['/path/nemo-speech', 'pull', 'nemotron-3.5']);
       return { exitCode: 1, stderr: 'download failed' };
     })).toThrow('model_pull_failed:download failed');
+    expect(() => ensureModels('/path/nemo-speech', () => ({ exitCode: null, signalCode: 'SIGKILL', stderr: '' }))).toThrow('model_pull_failed:signal SIGKILL');
   });
+  test('non-AVX and AVX1-only Linux x64 CPUs report unsupported before install while PATH binary wins', withDir(async root => {
+    const base = { projectRoot: root, enabled: true, platform: 'linux' as const, arch: 'x64', musl: false };
+    for (const flags of [['sse4_2'], ['sse4_2', 'avx']]) {
+      const check = readiness({ ...base, cpuFlags: flags, which: () => null });
+      expect(check.status).toBe('unsupported');
+      expect(check.reason).toContain('avx2');
+      expect(check.reason).toContain('PATH');
+      expect(readiness({ ...base, docker: true, cpuFlags: flags, which: name => name === 'ffmpeg' ? '/usr/bin/ffmpeg' : null }).status).toBe('unsupported');
+      expect(readiness({ ...base, cpuFlags: flags, which: name => `/usr/local/bin/${name}` }).status).toBe('ready');
+    }
+    expect(readiness({ ...base, cpuFlags: null, which: () => null }).status).toBe('first_use');
+
+    const options = fixture(root);
+    const installed = await installEngine({ ...options, cpuFlags: ['sse4_2'] });
+    expect(installed).toHaveProperty('error', expect.stringContaining('unsupported_cpu:'));
+    expect(options.requests).toEqual([]);
+    const errorFile = path.join(transcriptionDir(root), 'install-error.json');
+    expect(fs.statSync(errorFile).mode & 0o777).toBe(0o600);
+    expect(installedEngine(root, 'linux', 'x64')).toBeNull();
+  }));
+  test('installEngine records signal detail privately when doctor traps with SIGILL and empty stderr', withDir(async root => {
+    const options = fixture(root, '#!/bin/sh\nkill -ILL $$\n');
+    const result = await installEngine({ ...options, which: () => '/usr/bin/ffmpeg' });
+    expect(result).toHaveProperty('error', expect.stringContaining('signal SIGILL'));
+    const errorFile = path.join(transcriptionDir(root), 'install-error.json');
+    expect(fs.readFileSync(errorFile, 'utf8')).toContain('signal SIGILL');
+    expect(fs.statSync(errorFile).mode & 0o777).toBe(0o600);
+    expect(installedEngine(root, 'linux', 'x64')).toBeNull();
+  }));
 });
 
 import { normalizeLanguage, transcribe, wavDurationSeconds } from '../scripts/transcribe';
@@ -412,6 +447,70 @@ describe('transcribe verb', () => {
     expect(echoed).toBe(false);
     expect(tempDir).toBeTruthy();
     expect(fs.existsSync(tempDir)).toBe(false);
+  }));
+  test('non-AVX x64 skips managed and pre-existing installs, never uploads without credentials, and falls back when keyed', withDir(async root => {
+    const n = note(root, { transcription: { echo: false } });
+    const preinstalled = path.join(transcriptionDir(root), 'linux-x64', '0.3.0');
+    fs.mkdirSync(path.join(preinstalled, 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(preinstalled, 'bin/nemo-speech'), '#!/bin/sh\nkill -ILL $$\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(preinstalled, 'complete.json'), JSON.stringify({ version: '0.3.0', binary: 'nemo-speech', ffmpeg: null }));
+    const unexpected = async () => { throw new Error('must not run'); };
+    const base = {
+      dir: n.dir, platform: 'linux' as const, arch: 'x64', cpuFlags: ['sse4_2'], container: true,
+      which: (name: string) => name === 'ffmpeg' ? '/usr/bin/ffmpeg' : null,
+      install: unexpected, models: unexpected,
+    };
+
+    expect((await transcribe(['--prepare'], { ...base, env: {} })).result).toEqual({
+      status: 'unavailable',
+      reason: expect.stringContaining('unsupported_cpu:'),
+      path: '',
+    });
+    expect((await transcribe(n.argv, { ...base, env: {}, fetch: unexpected as unknown as typeof fetch })).result).toEqual({
+      status: 'unavailable',
+      reason: expect.stringContaining('unsupported_cpu:'),
+      path: n.file,
+    });
+    const cloud = await transcribe(n.argv, {
+      ...base, env: { GROQ_API_KEY: 'test' },
+      fetch: (async () => Response.json({ text: 'cloud words' })) as unknown as typeof fetch,
+    });
+    expect(cloud.result).toMatchObject({ status: 'ok', provider: 'groq', transcript: 'cloud words' });
+  }));
+  test('compatible custom PATH binary transcribes locally on non-AVX x64 without installing', withDir(async root => {
+    const n = note(root, { transcription: { echo: false } });
+    const unexpected = async () => { throw new Error('install must not run'); };
+    const opts = {
+      dir: n.dir, platform: 'linux' as const, arch: 'x64', cpuFlags: ['sse4_2'],
+      which: (name: string) => `/custom/${name}`, install: unexpected, models,
+      run: localRun('custom path ok'),
+    };
+    expect((await transcribe(['--prepare'], opts)).result).toEqual({ status: 'ready' });
+    expect((await transcribe(n.argv, opts)).result).toEqual({
+      status: 'ok', transcript: 'custom path ok', provider: 'nemo-speech', recorded: false, echo: 'off',
+    });
+  }));
+  test('real child SIGILL with empty stderr preserves signal detail privately and never uploads without credentials', withDir(async root => {
+    const n = note(root, { transcription: { echo: false } });
+    const binDir = path.join(root, 'fake-bin');
+    fs.mkdirSync(binDir, { recursive: true });
+    const wavBytes = pcm16Wav(32_000).toString('base64');
+    fs.writeFileSync(
+      path.join(binDir, 'ffmpeg'),
+      `#!/bin/sh\nfor last; do :; done\nprintf '%s' '${wavBytes}' | base64 -d > "$last"\n`,
+      { mode: 0o755 },
+    );
+    fs.writeFileSync(path.join(binDir, 'nemo-speech'), '#!/bin/sh\nkill -ILL $$\n', { mode: 0o755 });
+    let uploads = 0;
+    const out = await transcribe(n.argv, {
+      dir: n.dir,
+      which: name => path.join(binDir, name),
+      models,
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, LANG: process.env.LANG },
+      fetch: (async () => { uploads++; return new Response(); }) as unknown as typeof fetch,
+    });
+    expect(out.result).toEqual({ status: 'unavailable', reason: 'nemo_speech_failed:signal SIGILL', path: n.file });
+    expect(uploads).toBe(0);
   }));
 });
 
