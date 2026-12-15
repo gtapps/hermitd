@@ -179,7 +179,7 @@ alternate invocation, or weaker permission mode. The exceptions are
    `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts note .hermit <T-id>`,
    where `<T-id>` is that open record's id, not the bg id (the note is
    timestamped for you).
-   Ownership was bound before launch. On a failed launch, return the bound record to `--owner resident`; do not leave it assigned to an absent helper. With `--task`, note `Handed to helper <n> (<sid>); helper record <helper-task-id>.` on the source task after launch.
+   Ownership was bound before launch. On a failed launch, return the bound record to `--owner resident`; do not leave it assigned to an absent helper. With `--task`, note `Handed to helper <n> (<sid>); helper record <helper-task-id>.` on the source task after launch. The first check set on the helper record is copied to a source task that has none, and a pass on the helper record runs the source's check too, so the source closes on the same evidence; until then the source is not queued work.
 
 4. Invoke `/hermitd:watch session <n> "<first 40 chars of the operator prompt>" --id <bg-id> --fresh-launch --record <T-id> --prior-report <id|null>`, adding `--account <name>` with `--account`. Use the baseline read by `task list --id <T-id> --json` before launch.
    When the watch reports the helper blocked on its `waitingFor`, add nothing:

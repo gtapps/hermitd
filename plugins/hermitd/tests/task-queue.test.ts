@@ -30,7 +30,7 @@ test('waiting proposal opens atomically with a verbatim body and stays out of th
     expect(record.waiting_since).not.toBeNull();
     expect(record.body).toContain('## Proposal\n' + body);
     expect(receipt.queued).toBe(false);
-    expect(lib.isRunnable(record)).toBe(false);
+    expect(lib.isRunnable(record, [])).toBe(false);
     expect(lib.currentWork(lib.readTasks(f.dir))).toBeNull();
   } finally { f.cleanup(); }
 });

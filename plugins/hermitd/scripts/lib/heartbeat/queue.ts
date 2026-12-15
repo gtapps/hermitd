@@ -21,7 +21,8 @@ function acknowledgements(dir: string): Record<string, string> {
 export function pendingQueue(dir: string, nowMs = resolveHermitNowMs()): QueueNotice | undefined {
   const minutes = readSettledConfig(dir).tasks.queue_nudge_minutes;
   const acked = acknowledgements(dir);
-  const record = readTasks(dir).find(row => isRunnable(row)
+  const records = readTasks(dir);
+  const record = records.find(row => isRunnable(row, records)
     && nowMs - Date.parse(row.opened_at) > minutes * 60_000 && acked[row.id] !== token(row));
   return record ? { task_id: record.id, handle: record.handle, title: record.title, ack: token(record) } : undefined;
 }
@@ -30,7 +31,8 @@ export function acknowledgeQueue(dir: string, ack: string): { acknowledged: bool
   const lock = path.join(dir, 'state/tasks.lock');
   if (!acquireLockWithWait(lock, 2000)) return { acknowledged: false, reason: 'lock_unavailable' };
   try {
-    const record = readTasks(dir).find(row => isRunnable(row) && token(row) === ack);
+    const records = readTasks(dir);
+    const record = records.find(row => isRunnable(row, records) && token(row) === ack);
     if (!record) return { acknowledged: false, reason: 'changed' };
     const acked = acknowledgements(dir);
     acked[record.id] = ack;

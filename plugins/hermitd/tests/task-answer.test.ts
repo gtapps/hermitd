@@ -32,7 +32,7 @@ test('admin consent refuses members, isolates chats, records consent and one met
     expect(f.text(id)).toBe(before);
     expect(f.answer(id)).toMatchObject({ status: 'match', id, answer: 'yes' });
     expect(f.read(id)).toMatchObject({ approved_rev: '0', approved_by: 'admin', approver: null, waiting_on: null });
-    expect(isRunnable(f.read(id))).toBe(true);
+    expect(isRunnable(f.read(id), [])).toBe(true);
     expect(f.answer(id)).toEqual({ status: 'none', reason: 'no_pending' });
   } finally { f.cleanup(); }
 });
