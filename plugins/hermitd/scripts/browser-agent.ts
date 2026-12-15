@@ -504,9 +504,12 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   }
   // connect attaches like --cdp; doctor --fix reinstalls Chrome and purges state the wrapper manages.
   if (verb === 'connect' && !unsafe.has('cdp')) flagRefusal ??= { flag: 'connect', unsafe: 'cdp' };
-  // poppy join runs its --authorizer shell command outside the wrapper's permission rules. Refused even
-  // on a closing call, and on the flag itself in case a flag value the wrapper misreads hides the verb.
-  if (verb === 'poppy' || argv.some(arg => arg === '--authorizer' || arg.startsWith('--authorizer='))) { printJson({ error: 'browser_flag_refused:poppy' }); return 1; }
+  // poppy join runs its --authorizer shell command outside the wrapper's permission rules, so it needs the
+  // operator's `poppy` token. Checked even on a closing call, and on the flag itself in case a flag value
+  // the wrapper misreads hides the verb.
+  if (!unsafe.has('poppy') && (verb === 'poppy' || argv.some(arg => arg === '--authorizer' || arg.startsWith('--authorizer=')))) {
+    printJson({ error: 'browser_flag_refused:poppy', unsafe: 'poppy' }); return 1;
+  }
   if (verb === 'doctor') flagRefusal ??= !session ? { flag: 'doctor' } : argv.includes('--fix') ? { flag: '--fix' } : undefined;
   // A close drops refused flags instead, so it never leaves a browser running.
   if (flagRefusal && !closingCall) { printJson({ error: `browser_flag_refused:${flagRefusal.flag}`, ...flagRefusal.unsafe ? { unsafe: flagRefusal.unsafe } : {} }); return 1; }

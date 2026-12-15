@@ -709,15 +709,18 @@ test('doctor needs a named session and never runs --fix', async () => {
   expect((await run(['--session', 'public', 'doctor', '--quick'])).data.argv).toEqual(['--session', 'public', 'doctor', '--quick']);
 });
 
-test('poppy join is refused, and an optional bool or a value after a new flag is never read as the command', async () => {
-  const { run } = fixture();
-  expect(await run(['--session', 'public', 'poppy', 'join', 'https://example.com', '--authorizer', 'true'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:poppy' } });
-  expect(await run(['--session', 'public', 'poppy', 'join', 'https://example.com', '--authorizer', 'true', 'close'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:poppy' } });
-  expect(await run(['--session', 'public', '--webgpu', 'true', 'poppy', 'join', 'https://example.com', '--authorizer=true'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:poppy' } });
+test('poppy join needs its unsafe token, and an optional bool or a value after a new flag is never read as the command', async () => {
+  const { root, run } = fixture();
+  expect(await run(['--session', 'public', 'poppy', 'join', 'https://example.com', '--authorizer', 'true'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:poppy', unsafe: 'poppy' } });
+  expect(await run(['--session', 'public', 'poppy', 'join', 'https://example.com', '--authorizer', 'true', 'close'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:poppy', unsafe: 'poppy' } });
+  expect(await run(['--session', 'public', '--webgpu', 'true', 'poppy', 'join', 'https://example.com', '--authorizer=true'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:poppy', unsafe: 'poppy' } });
   for (const flags of [['--observe', 'true'], ['--smooth-scrolling', 'false'], ['--max-sessions', '5'], ['--capabilities', '{}']]) {
     expect(await run(['--session', 'public', ...flags, 'doctor', '--fix'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:--fix' } });
   }
   expect((await run(['--session', 'public', '--observe', 'click', '@e1'])).data.argv).toEqual(['--session', 'public', '--observe', 'click', '@e1']);
+  writeConfig(root, { browser: { unsafe: ['poppy'] } });
+  const join = ['--session', 'public', 'poppy', 'join', 'https://example.com', '--authorizer', 'true'];
+  expect((await run(join)).data.argv).toEqual(join);
 });
 
 test('skills and session list or id take no claim and no session slot', async () => {
