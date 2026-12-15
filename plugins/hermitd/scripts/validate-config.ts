@@ -829,8 +829,18 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
     config.chat_commands.forEach((entry: Json, i: number) => {
       const object = isDict(entry);
       const name = typeof entry === 'string' ? entry : object ? entry.name : null;
-      if ((!object && typeof entry !== 'string') || (object && Object.keys(entry).some(key => key !== 'name' && key !== 'session'))) {
-        errors.push(`chat_commands[${i}]: must be a name or an object with name and session`);
+      if ((!object && typeof entry !== 'string') || (object && Object.keys(entry).some(key => !['name', 'session', 'chat', 'script'].includes(key)))) {
+        errors.push(`chat_commands[${i}]: must be a name or an object with name, session, chat and script`);
+      }
+      if (object && entry.script !== undefined && (typeof entry.script !== 'string' || !entry.script.trim())) {
+        errors.push(`chat_commands[${i}]: script must be a project-relative path`);
+      }
+      if (object && entry.chat !== undefined && entry.chat !== null && !isKey(entry.chat)) {
+        errors.push(`chat_commands[${i}]: chat must be a conversation key`);
+      }
+      // A script command runs in the core mod; a helper session runs mod commands only.
+      if (object && entry.script !== undefined && entry.session === 'helper') {
+        errors.push(`chat_commands[${i}]: a script command runs in the resident, not a helper`);
       }
       if (typeof name !== 'string' || !/^[a-z0-9_-]{1,64}$/.test(name)) {
         errors.push(`chat_commands[${i}]: invalid name`);

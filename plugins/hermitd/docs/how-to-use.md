@@ -177,7 +177,11 @@ You're always in control. Hermit suggests. You decide.
 
 ### Your own chat commands
 
-You can expose an operator-authored mod command by listing its name in `.hermit/config.json`, for example `"chat_commands": ["issues"]`. Only controllers may run these commands. They run after the current turn and post their output in the asking conversation. The output also enters the session's transcript.
+A chat command is either a script or a mod command. Both need the core mod loaded, and both answer in the asking conversation.
+
+**A script command** is the lighter one, and the one members can use. Ask the agent for it: it saves the script with `.hermit/bin/hermitd-run script-save command <name> [--chat <conversation key>] --script-stdin`, which pins it and adds `{ "name": "<name>", "script": ".hermit/commands/<name>", "chat": "<key>" }` to `chat_commands`. Controllers can run any script command; a member can run one bound to the chat they are in. The text after `!<name>` reaches the script as one argument, never as shell input. The script runs with a 30-second limit and its output, cut at 4000 characters, goes straight to the chat: it never enters the agent's conversation, so it cannot steer the agent. A script changed by any route but `script-save` is checked before it runs, and the asker is told it is being checked (see [Script pins](security.md#script-pins)).
+
+**A mod command** comes from one of the agent's own mods, a Claude Code plugin with a hooks module. Ask the agent to make one: it writes every file into one `.hermit/bin/hermitd-run mod-install <name> --bundle-stdin --chat-command` call, so the auto-mode classifier reads the code first, and the call validates, pins and installs the mod in the agent's mod marketplace (`.claude/mods/`) and loads it. Nobody types `/reload-plugins`. Only you can do this, from the terminal or your own chat; `mod-remove <name>` takes one away and leaves its files. Only controllers may run mod commands. They run after the current turn, and their output also enters the session's transcript. A mod changed outside `mod-install` stays off until a review approves it (see [Mod pins](security.md#mod-pins)).
 
 A small mod can register a command and return text:
 

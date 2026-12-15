@@ -1089,3 +1089,21 @@ test('a sibling-only update queues its evolve run although the core stamp is cur
   await call(wd, 'loaded');
   expect(queuedUpgrades(dir)[0].commands).toEqual([{ command: '/hermitd:hermit-evolve', arg: `unattended ${id}` }]);
 });
+
+test('a member runs a script command only in the chat it is bound to', async () => {
+  const { wd, dir } = fixture();
+  const file = path.join(dir, 'config.json');
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  config.channels.telegram.allowed_users = ['u1', 'u2'];
+  config.chat_commands = ['issues',
+    { name: 'weather', script: '.hermit/commands/weather', chat: 'telegram:12345' },
+    { name: 'elsewhere', script: '.hermit/commands/elsewhere', chat: 'telegram:999' },
+    { name: 'unbound', script: '.hermit/commands/unbound' }];
+  fs.writeFileSync(file, JSON.stringify(config));
+  expect(await call(wd, 'intake', envelope('!weather lisbon today', 'u2'))).toEqual({
+    decision: 'script', name: 'weather', args: 'lisbon today', reply_to: { source: 'telegram', chat_id: '12345' },
+  });
+  for (const body of ['!elsewhere', '!unbound', '!issues']) expect((await call(wd, 'intake', envelope(body, 'u2'))).decision).not.toMatch(/^(script|chat)$/);
+  expect((await call(wd, 'intake', envelope('!elsewhere'))).decision).toBe('script');
+  expect(listing(dir, QUEUE_DIR)).toEqual([]);
+});

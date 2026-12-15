@@ -3,6 +3,8 @@
 //
 //   script-save gate <routine-id> --script-stdin      write and pin a routine's precheck script
 //   script-save send <channel> --script-stdin         write and pin a channel's send_script
+//   script-save command <name> [--chat <key>] --script-stdin
+//                                                      write and pin a script chat command, adding its entry
 //   script-save review-commit <path> --script-stdin   pin a reviewed file (the headless review only)
 //   script-save restore <path>                        undo the last change, one step
 //   script-save approve <path>                        pin the file as it is, after the native ask
@@ -18,6 +20,10 @@ import { hermitDir as resolveHermitDir } from './lib/cc-compat';
 import { exitError, printJson, readStdinIfFlagged } from './lib/cli';
 import { readSettledConfig } from './lib/config-read';
 import { resolveGate } from './lib/routines/gate';
+import { persistConfig } from './lib/config-write';
+import { isKey } from './lib/conversation-key';
+import { RESERVED_BANG_NAMES } from './lib/harness-command';
+import { modNameOf } from './lib/mod-bundle';
 import {
   adoptConfiguredScripts, clearTicket, commitPin, configuredScripts, pinConfiguredScripts, pinKey, pinState, readScript, readTicket, restorePin, sameScript, writeScript, writeTicket, type PinKind,
 } from './lib/script-pins';
@@ -43,6 +49,41 @@ async function save(argv: string[], configured: unknown, kind: PinKind): Promise
   printJson({ status: 'saved', path: key });
 }
 
+const COMMAND_NAME = /^[a-z0-9_-]{1,64}$/;
+
+/**
+ * A script chat command: the entry's own script path, or `.hermit/commands/<name>` for a new
+ * one. `--chat` binds it to a chat, whose members may then run it there.
+ */
+async function saveCommand(argv: string[], name: string, config: Json): Promise<void> {
+  if (typeof name !== 'string' || !COMMAND_NAME.test(name) || RESERVED_BANG_NAMES.has(name)) return exitError('invalid_name');
+  const chatAt = argv.indexOf('--chat');
+  const chat = chatAt >= 0 ? argv[chatAt + 1] : undefined;
+  if (chatAt >= 0 && !isKey(chat)) return exitError('invalid_chat');
+  const list: Json[] = Array.isArray(config.chat_commands) ? config.chat_commands : [];
+  const existing = list.find(entry => (typeof entry === 'string' ? entry : entry?.name) === name);
+  if (existing !== undefined && (typeof existing === 'string' || typeof existing?.script !== 'string')) return exitError('name_in_use');
+  const script: string = existing?.script ?? `.hermit/commands/${name}`;
+  const key = keyOf(script);
+  const text = await readStdinIfFlagged(argv, '--script-stdin');
+  if (!text.trim()) return exitError('empty_script');
+  writeScript(dir, key, text);
+  commitPin(dir, key, text, 'command');
+  const result = persistConfig({
+    hermitDir: dir, actor: 'script-save',
+    mutate: (current: Json) => {
+      const entries: Json[] = Array.isArray(current?.chat_commands) ? current.chat_commands : [];
+      const at = entries.findIndex(entry => entry?.name === name);
+      const entry = { ...(at >= 0 ? entries[at] : { name }), script, ...(chat ? { chat } : {}) };
+      if (at >= 0 && JSON.stringify(entries[at]) === JSON.stringify(entry)) return null;
+      const next = at >= 0 ? entries.map((item, i) => (i === at ? entry : item)) : [...entries, entry];
+      return { after: { ...current, chat_commands: next } };
+    },
+  });
+  if (result.newErrors.length) return exitError(`config_rejected:${result.newErrors[0]}`);
+  return printJson({ status: 'saved', path: key, name, ...(chat ? { chat } : {}) });
+}
+
 async function main(argv: string[]) {
   const [sub, arg] = argv;
   const config = readSettledConfig(dir);
@@ -61,6 +102,7 @@ async function main(argv: string[]) {
       if (!channel?.send_script) return exitError('no_send_script');
       return save(argv, channel.send_script, 'send');
     }
+    case 'command': return saveCommand(argv, arg, config);
     case 'review-commit': {
       const key = keyOf(arg);
       const ticket = readTicket(dir);
@@ -79,7 +121,13 @@ async function main(argv: string[]) {
     case 'restore': {
       const key = keyOf(arg);
       const result = restorePin(dir, key);
-      return printJson(result.status === 'restored' ? { ...result, path: key } : result);
+      if (result.status !== 'restored') return printJson(result);
+      // A restored mod is loaded again; a restored script runs at its next use.
+      if (modNameOf(key)) {
+        const { queueReload } = await import('./mod-install');
+        return printJson({ ...result, path: key, reload: queueReload(dir) });
+      }
+      return printJson({ ...result, path: key });
     }
     case 'approve': {
       const key = keyOf(arg);
@@ -88,6 +136,10 @@ async function main(argv: string[]) {
       const disk = readScript(dir, key);
       if (disk === null) return exitError('missing_script');
       commitPin(dir, key, disk, kind);
+      if (kind === 'mod') {
+        const { queueReload } = await import('./mod-install');
+        return printJson({ status: 'approved', path: key, reload: queueReload(dir) });
+      }
       return printJson({ status: 'approved', path: key });
     }
     case 'pin-existing': {
@@ -95,7 +147,7 @@ async function main(argv: string[]) {
       return printJson({ status: 'ok', pinned, ...(missing.length ? { missing } : {}) });
     }
     default:
-      return exitError('usage: script-save gate|send|review-commit|restore|approve|pin-existing');
+      return exitError('usage: script-save gate|send|command|review-commit|restore|approve|pin-existing');
   }
 }
 

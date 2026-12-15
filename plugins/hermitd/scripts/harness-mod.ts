@@ -188,6 +188,11 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
       return { decision: 'deny', reason: APPROVAL_CHECK_FAILED };
     }
   }
+  // Every session in the folder judges the agent's mods as they load, helpers too.
+  if (verb === 'mod-check') {
+    const { checkMod } = await import('./lib/mod-pins');
+    return checkMod(dir, payload, ownVersion());
+  }
   const runtime = readRuntimeJson(path.join(dir, 'state'));
   if (!fs.existsSync(dir) || !sessionId || runtime?.cc_session_id !== sessionId) return verb === 'loaded' && fs.existsSync(dir)
     ? { decision: 'pass', approvals: readSettledConfig(dir).approvals } : { decision: 'pass' };
@@ -204,6 +209,7 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
         const { command, arg } = decision.commands[0];
         if (arg !== null && !freeText(arg)) return refuse('Arguments must be one line, at most 512 characters, with no control characters.');
         const base = { command, args: arg, reply_to: decision.reply_to };
+        if (decision.chat.script) return { decision: 'script', name: command.slice(1), args: arg, reply_to: decision.reply_to };
         if (decision.chat.session !== 'helper' || !HELPER_OWNER.test(decision.chat.owner)) return { decision: 'chat', ...base };
         const helper = decision.chat.owner.slice('helper:'.length);
         const task = readTasks(dir).find(record => record.id === decision.chat!.task);
@@ -295,6 +301,31 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
       }
       if (!entry.reply_to || (legs[0]?.command === '/doctor' && legs[0].status === 'ok')) return { decision: 'ok' };
       return reply(dir, replyText(dir, entry, legs), entry.reply_to);
+    }
+    case 'command-run': {
+      const input = JSON.parse(payload) as { name?: string; args?: string | null; reply_to?: ReplyTarget };
+      if (typeof input.name !== 'string' || !input.reply_to) return { decision: 'ok' };
+      const { runChatScript } = await import('./lib/command-run');
+      const failed: string[] = [];
+      // Sent straight to the chat; a reply that cannot be delivered is dropped, not relayed through the session.
+      const outcome = await runChatScript(dir, input.name, input.args ?? null, async text => {
+        const sent = await reply(dir, text, input.reply_to!);
+        if (sent.decision === 'send_failed') failed.push(text);
+      });
+      return { decision: 'ok', outcome, ...(failed.length ? { undelivered: failed.length } : {}) };
+    }
+    case 'mod-review': {
+      // Only the resident reviews, so a refusal in a helper does not start a second run.
+      const { reviewMod } = await import('./lib/mod-pins');
+      const review = reviewMod(dir, payload);
+      if (review?.notice) {
+        try {
+          const { sendOperatorNotice } = await import('./lib/channel-send');
+          const config = readSettledConfig(dir);
+          await sendOperatorNotice(dir, { client: loadMessages(dir, config.language).t(review.notice, { name: review.name }), timeoutMs: 8000 });
+        } catch { /* fail-soft: doctor still names the mod */ }
+      }
+      return { decision: 'ok', ...(review ? { outcome: review.outcome } : {}) };
     }
     case 'turn-end': {
       // An interrupted turn fires no Stop or StopFailure; the mod reports its end instead.

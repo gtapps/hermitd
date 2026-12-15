@@ -40,6 +40,8 @@ import { doctorAlertsPath, readAlertState, mutateOwnedAlerts, DOCTOR_PREFIX } fr
 import { readDenials } from './lib/denial-log';
 import { readRoutineHistory } from './lib/routines/history';
 import { configuredScripts, pinState, readPins } from './lib/script-pins';
+import { readMarketplace } from './lib/mod-bundle';
+import { keysBeforeCore } from './mod-install';
 import { promptTokensOf, compactibleTokens, isOwnTurn } from './lib/context-signal';
 import { readContextSurface } from './lib/context-surface';
 import { configuredAccounts, sessionsLinked } from './lib/accounts';
@@ -1563,13 +1565,16 @@ function checkRoutineMonitor(p: DoctorPaths = PATHS) {
  * routine-monitor: that one returns early in fallback mode and whenever no session
  * is active, and a gate can be failing in exactly those states.
  */
-/** Gate and send scripts whose file is not the reviewed text (lib/script-pins.ts). */
+/** Gate, send and command scripts and agent mods whose files are not the reviewed text (lib/script-pins.ts). */
 function checkScriptPins(p: DoctorPaths = PATHS) {
   try {
     const read = readConfigOrCovered('script-pins', p);
     if ('covered' in read) return read.covered;
     const scripts = configuredScripts(read.config, p.hermitDir);
-    if (scripts.size === 0) return { id: 'script-pins', status: 'ok', detail: 'script-pins: no gate or send scripts' };
+    const root = path.dirname(path.resolve(p.hermitDir));
+    const market = readMarketplace(root);
+    const early = market ? keysBeforeCore(root, market.name) : [];
+    if (scripts.size === 0 && !early.length) return { id: 'script-pins', status: 'ok', detail: 'script-pins: no gate, send or command scripts and no agent mods' };
     const pins = readPins(p.hermitDir);
     const off: string[] = [];
     for (const [key, kind] of scripts) {
@@ -1577,11 +1582,12 @@ function checkScriptPins(p: DoctorPaths = PATHS) {
       if (state === 'pinned' || state === 'missing' || (state === 'unpinned' && kind === 'send')) continue;
       off.push(`${key} (${state})`);
     }
-    if (!off.length) return { id: 'script-pins', status: 'ok', detail: `script-pins: ${scripts.size} script(s) match their reviewed text` };
-    return {
-      id: 'script-pins', status: 'warn',
-      detail: `script-pins: ${off.join(', ')} not the reviewed text. A changed gate holds its routine and a changed send script sends with the approved text until a review approves it. Restore with \`hermitd-run script-save restore <path>\` or approve with \`hermitd-run script-save approve <path>\`.`,
-    };
+    const counts = ['gate', 'send', 'command', 'mod'].map(kind => `${[...scripts.values()].filter(k => k === kind).length} ${kind}`).join(', ');
+    if (!off.length && !early.length) return { id: 'script-pins', status: 'ok', detail: `script-pins: ${counts}; all match their reviewed text` };
+    const parts: string[] = [];
+    if (off.length) parts.push(`${off.join(', ')} not the reviewed text. A changed gate holds its routine, a changed send script sends with the approved text, a changed command script is checked before it runs and a changed mod stays off, until a review approves it. Restore with \`hermitd-run script-save restore <path>\` or approve with \`hermitd-run script-save approve <path>\`.`);
+    if (early.length) parts.push(`${early.join(', ')} load before hermitd, so the core mod cannot check them. Run \`hermitd-run mod-install pin-existing\` to install them after hermitd.`);
+    return { id: 'script-pins', status: 'warn', detail: `script-pins: ${parts.join(' ')}` };
   } catch (e: any) {
     return { id: 'script-pins', status: 'fail', detail: `check failed: ${e.message}` };
   }
@@ -2902,7 +2908,7 @@ export {
   checkCost, checkProposals, checkDependencies, checkVersionCurrency,
   checkDockerSecurity, checkDockerApproval, checkReflectLoop, checkScheduler,
   checkWatchdog, checkContextAge, checkRoutineCost, checkKeepalive, checkHeartbeat, checkRoutineMonitor,
-  checkRoutinePrecheck, checkStalePluginPath, checkRawSize, hostDriftRow,
+  checkRoutinePrecheck, checkScriptPins, checkStalePluginPath, checkRawSize, hostDriftRow,
   checkCredentialExpiry, checkChromeAuth, checkBrowser, checkTranscription, checkModelPricingKnown, checkMemorySize, checkContextScan, checkVoiceCarrier, checkMessageCatalog, checkOverlayHooks, checkHarnessMod, upgradeStalled, checkClassifierDenials, checkChannelLiveness, checkPeerInbox, checkConnector, checkBackup,
   satisfiesRange, cidrOverlap,
   // Tests build their own paths for a scratch dir; the CLI runs on the argv-derived default.

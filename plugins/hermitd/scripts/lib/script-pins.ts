@@ -1,8 +1,9 @@
 // Script pins: the reviewed text of every script the agent runs unattended from config.
 //
-// A routine gate (`routines[].precheck`) and a channel `send_script` run with no model
-// and no permission check in the loop, so the only review their text gets is when it is
-// saved. A pin records the hash of the text that was reviewed: through the classifier
+// A routine gate (`routines[].precheck`), a channel `send_script`, a script chat command
+// (`chat_commands[].script`) and an agent mod (`.claude/mods/<name>`, pinned as its whole
+// folder, lib/mod-bundle.ts) run with no model and no permission check in the loop, so the
+// only review their text gets is when it is saved. A pin records the hash of the text that was reviewed: through the classifier
 // when `script-save` carried it in a Bash call, through a headless review when the file
 // changed by any other route (lib/script-review.ts), or through the native prompt when
 // the operator approved it. A gate whose file no longer matches its pin does not run
@@ -22,11 +23,13 @@ import path from 'node:path';
 import { sha256 } from './hash';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
+import { listedMods, modKey, modNameOf, parseBundle, readModBundle, writeModFolder } from './mod-bundle';
 import { resolveGate } from './routines/gate';
 
 type Json = any;
 
-export type PinKind = 'gate' | 'send';
+export type PinKind = 'gate' | 'send' | 'mod' | 'command';
+const PIN_KINDS = new Set<PinKind>(['gate', 'send', 'mod', 'command']);
 
 export type PinEntry = {
   /** The approved text's hash; empty while no text was ever approved. */
@@ -117,7 +120,9 @@ export function pinKey(hermitDir: string, configured: string): string | null {
 
 const pinAbs = (hermitDir: string, key: string) => path.join(realRoot(hermitDir), key);
 
+/** A script's text; an agent mod's (`.claude/mods/<name>`) is its folder as a bundle (lib/mod-bundle.ts). */
 export function readScript(hermitDir: string, key: string): string | null {
+  if (modNameOf(key)) return readModBundle(pinAbs(hermitDir, key));
   try { return fs.readFileSync(pinAbs(hermitDir, key), 'utf8'); } catch { return null; }
 }
 
@@ -222,6 +227,13 @@ export function takeReview(hermitDir: string, key: string, kind: PinKind, hash: 
 /** Write a script file, executable, without leaving a partial one behind. */
 export function writeScript(hermitDir: string, key: string, text: string): void {
   const abs = pinAbs(hermitDir, key);
+  const mod = modNameOf(key);
+  if (mod) {
+    const parsed = parseBundle(text, mod);
+    if ('error' in parsed) throw new Error(`invalid_bundle:${parsed.error}`);
+    writeModFolder(abs, parsed.files);
+    return;
+  }
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   writeFileAtomic(abs, text, 0o755, { enforceMode: true });
 }
@@ -265,7 +277,7 @@ export function writeTicket(hermitDir: string, ticket: ReviewTicket): void {
 export function readTicket(hermitDir: string, now = new Date()): ReviewTicket | null {
   try {
     const t: Json = JSON.parse(fs.readFileSync(ticketFile(hermitDir), 'utf8'));
-    if (typeof t?.path !== 'string' || typeof t?.hash !== 'string' || (t.kind !== 'gate' && t.kind !== 'send')) return null;
+    if (typeof t?.path !== 'string' || typeof t?.hash !== 'string' || !PIN_KINDS.has(t.kind)) return null;
     return Date.parse(t.expires_at) > now.getTime() ? t : null;
   } catch {
     return null;
@@ -276,7 +288,7 @@ export function clearTicket(hermitDir: string): void {
   try { fs.rmSync(ticketFile(hermitDir)); } catch { /* already gone */ }
 }
 
-/** Every configured gate and send script, by pin key. */
+/** Every configured gate, send and command script and every listed agent mod, by pin key. */
 export function configuredScripts(config: Json, hermitDir: string): Map<string, PinKind> {
   const out = new Map<string, PinKind>();
   const projectRoot = path.dirname(path.resolve(hermitDir));
@@ -290,6 +302,12 @@ export function configuredScripts(config: Json, hermitDir: string): Map<string, 
     const key = pinKey(hermitDir, ch.send_script);
     if (key && !out.has(key)) out.set(key, 'send');
   }
+  for (const entry of Array.isArray(config.chat_commands) ? config.chat_commands : []) {
+    if (typeof entry?.script !== 'string' || !entry.script.trim()) continue;
+    const key = pinKey(hermitDir, entry.script);
+    if (key && !out.has(key)) out.set(key, 'command');
+  }
+  for (const name of listedMods(projectRoot)) if (!out.has(modKey(name))) out.set(modKey(name), 'mod');
   return out;
 }
 

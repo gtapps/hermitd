@@ -2,8 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- `mod-install <name> --bundle-stdin [--chat-command]` saves, pins, installs and loads one of the agent's own mods in a single call, with every file in the call for the auto-mode classifier to read; `mod-remove <name>` uninstalls it. Both run only from the operator's own turn, with no permission prompt
+- The agent's mods load only as the version that was reviewed: a mod changed by any other route stays off on every plugin load, gets a review, and loads again once the review approves it, or the operator hears once with a one-reply restore
+- Chat commands backed by a script: `script-save command <name> [--chat <key>] --script-stdin` saves a pinned script and lists it in `chat_commands`. Members can run one bound to their own chat; the reply goes to that chat and never enters the agent's conversation, and a changed script is checked before it runs
+
 ### Changed
 
+- Claude Code 2.1.347 or later is required
 - Adding a helper account tells the operator that helpers on it load user instructions (`CLAUDE.md`, `rules/`) only from that account's folder, so its owner links or imports the agent's there if they should apply
 
 ### Fixed
@@ -12,6 +19,12 @@
 - `task close` and `task cancel` take the reason inline with `--reason '<text>'`, so closing a record on a chat confirmation is one plain command the seeded allow rule matches; the piped form could be denied by the auto-mode classifier. `--reason-stdin` still works
 - A sign-in renewal to another Claude account or org restarts the agent as a fresh conversation instead of resuming into Claude Code's account prompt, which waited for someone at the terminal; `/hermitd:relogin` also names any helpers on the agent's folder that will stall at that prompt
 - A chat request to let someone talk in a chat, or to turn a chat on or off, reaches the approval prompt instead of being refused as a channel plugin protection, including when it arrives while the agent is busy
+
+### Upgrade Instructions
+
+1. [script] Pin the agent's installed mods as they are, as the operator installed them, and reinstall any that load before hermitd so the core mod checks them. Pass the receipt's `pinned`, `moved` and `failed` lists, if any, to the operator.
+   run: mod-install pin-existing
+   verify: mod-install pin-existing
 
 ## [1.4.58] - 2026-12-14
 
