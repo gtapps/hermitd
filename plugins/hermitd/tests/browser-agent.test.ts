@@ -696,6 +696,7 @@ test('command-line flags that attach, keep or weaken the browser need their brow
     expect((await run(['--session', 'public', ...argv])).data.argv).toEqual(['--session', 'public', ...argv]);
   }
   expect(JSON.parse(fs.readFileSync(path.join(socket, 'policy.json'), 'utf8')).deny).not.toContain('state_load');
+  expect(await run(['--session', 'public', '--ignore-https-errors', 'true', 'doctor', '--fix'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:--fix' } });
   expect(await run(['--session', 'public', '--auto-connect', 'snapshot'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:--auto-connect', unsafe: 'autoConnect' } });
 });
 
@@ -720,7 +721,8 @@ test('poppy join needs its unsafe token, and an optional bool or a value after a
   expect(await run(['--session', 'public', 'poppy', 'join', 'https://example.com', '--authorizer', 'true'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:poppy', unsafe: 'poppy' } });
   expect(await run(['--session', 'public', 'poppy', 'join', 'https://example.com', '--authorizer', 'true', 'close'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:poppy', unsafe: 'poppy' } });
   expect(await run(['--session', 'public', '--webgpu', 'true', 'poppy', 'join', 'https://example.com', '--authorizer=true'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:poppy', unsafe: 'poppy' } });
-  for (const flags of [['--observe', 'true'], ['--smooth-scrolling', 'false'], ['--max-sessions', '5'], ['--capabilities', '{}']]) {
+  for (const flags of [['--observe', 'true'], ['--smooth-scrolling', 'false'], ['--max-sessions', '5'], ['--capabilities', '{}'], ['--webgpu', 'true'],
+    ['--pin-tab', 'false'], ['--relaunch', 'true'], ['--use-system-ca', 'true'], ['--no-webmcp', 'false'], ['-v', 'true'], ['--quick', 'true']]) {
     expect(await run(['--session', 'public', ...flags, 'doctor', '--fix'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:--fix' } });
   }
   expect((await run(['--session', 'public', '--observe', 'click', '@e1'])).data.argv).toEqual(['--session', 'public', '--observe', 'click', '@e1']);

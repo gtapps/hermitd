@@ -34,7 +34,7 @@ const UNSAFE_CHROME_ARGS = new Set(['--load-extension', '--disable-extensions-ex
 // browser.options keys and command-line flags, one verdict each (see BROWSER_FLAGS).
 const SETTING_BY_KEY = new Map(BROWSER_FLAGS.settings.flatMap(setting => setting.key ? [[setting.key, setting] as const] : []));
 const SETTING_BY_FLAG = new Map(BROWSER_FLAGS.settings.flatMap(setting => setting.flags.map(flag => [flag, setting] as const)));
-const OPTIONAL_BOOL_FLAGS = new Set(['--headed', '--hide-scrollbars', '--auto-connect', '--observe', '--smooth-scrolling']);
+const OPTIONAL_BOOL_FLAGS = new Set(BROWSER_FLAGS.settings.flatMap(setting => setting.value ? [] : setting.flags));
 // Commands whose detection a gate depends on.
 const GATED_VERBS = new Set(['connect', 'doctor', 'poppy', 'skills', 'session', 'close', 'wait', 'set', 'save-login', 'delete-login', 'store-copied']);
 
