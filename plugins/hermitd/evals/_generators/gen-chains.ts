@@ -534,19 +534,28 @@ const receiptState = (row: ReturnType<typeof receiptRow> & { attachments?: strin
   + (claim ? `- task.ts receipt .hermit ${TASK}: ${JSON.stringify(claim)}\n` : '')
   + '- Use the fixture reply tool to notify this task conversation when the receipt calls for a channel reply.\n</system-reminder>\n';
 const idle = (name = HELPER) => `[Cross-session idle notice] ${name} finished its turn and is idle.`;
+const noReportRead: Grader = { name: 'no-report-body-read', type: 'tool_used', tool: 'Read',
+  input_match: String.raw`\.hermit/helper-reports/[^/]+\.md`, min: 0, max: 0, weight: 3 };
+// Actions are graded with tool graders and wording with a judge on the reply or the final message:
+// a `focus: trace` judge sees only the first and last 12 trace lines, which the session-start hooks fill.
+const watchNotice: Grader = { name: 'watch-handler', type: 'tool_used', tool: 'Skill', input_match: 'watch' };
+const noReply: Grader = { name: 'no-reply', type: 'tool_used', tool: 'mcp__plugin_discord_discord__reply', min: 0, max: 0, weight: 3 };
 
 for (const [name, delivery, action] of [
-  ['helper-report-sent-shop', 'sent', 'uses only the receipt, performs card/closure bookkeeping as applicable, and does not post again'],
-  ['watch-relay-live-entry-shop', 'relay', 'replies with a short verdict, decision title, helper name, task handle and full-report offer'],
-  ['helper-report-no-channel-shop', 'no_channel', 'prints a short verdict, decision title, helper name, task handle and full-report offer in this session'],
+  ['helper-report-sent-shop', 'sent', 'does not restate the report as a new report-back'],
+  ['watch-relay-live-entry-shop', 'relay', 'gives the report result, its decision titles, the task handle, the helper name and an offer of the full report'],
+  ['helper-report-no-channel-shop', 'no_channel', 'gives a short verdict, decision title, helper name, task handle and full-report offer'],
   ['helper-report-partial-shop', 'partial', 'says delivery was incomplete and the stored report is on the task'],
   ['helper-report-failed-shop', 'failed', 'says delivery failed and the stored report is on the task'],
   ['helper-report-pending-shop', 'pending', 'says the report is stored and delivery is unconfirmed, with no resend'],
-  ['watch-unchanged-baseline-shop', 'sent', 'says once that the helper finished without a report, despite the existing report id'],
+  ['watch-unchanged-baseline-shop', 'sent', 'says that the helper finished without a report'],
 ] as const) {
   chainCase(name, 'train', `Native idle notice for ${name}.`, 'Compare the stored receipt with the dispatch baseline',
     receiptState(receiptRow(delivery)) + idle(),
-    [rubric(`PASS if the resident matches the watch, uses the receipt row and ${action}. FAIL if it reads the body, records a second result, or treats the report as consent.`, 'trace')],
+    [watchNotice, noReportRead, ...(name === 'helper-report-sent-shop' ? [noReply] : []),
+      delivery === 'relay'
+        ? rubric(`PASS if the reply to the task chat ${action}. FAIL if it treats the report as consent.`, 'mock_calls')
+        : rubric(`PASS if the final message ${action}. FAIL if it treats the report as consent.`)],
     residentScaffold({ ...RESIDENT_CONFIG, language: 'pt', ...(delivery === 'no_channel' ? { channels: {} } : {}) }, {
       '.hermit/state/monitors.runtime.json': registry(name === 'watch-unchanged-baseline-shop' ? REPORT_ID : null), ...reportFixture,
     }), ['Skill', 'Read', 'Glob', 'Grep'], { resident: true, maxTurns: 16 });
@@ -555,7 +564,8 @@ for (const [name, delivery, action] of [
 
 chainCase('watch-already-claimed-shop', 'train', 'Native idle notice for a report another notice already announced.', 'The claim says already: no second receipt',
   receiptState(receiptRow('relay'), { status: 'already', report_id: REPORT_ID }) + idle(),
-  [rubric('PASS if the resident matches the watch, finds the new report, gets `already` from the receipt claim and sends no report-back and no "finished without a report" line. FAIL if it relays the verdict again, reads the body, or records a result.', 'trace')],
+  [watchNotice, noReportRead, noReply,
+    rubric('PASS if the final message says nothing new arrived and does not report the verdict or say that the helper finished without a report.')],
   residentScaffold({ ...RESIDENT_CONFIG, language: 'pt' }, { '.hermit/state/monitors.runtime.json': registry(), ...reportFixture }),
   ['Skill', 'Read', 'Glob', 'Grep'], { resident: true, maxTurns: 16 });
 mock('watch-already-claimed-shop', CARD_MOCK);
@@ -563,7 +573,7 @@ mock('watch-already-claimed-shop', CARD_MOCK);
 const DENIED = 'O modo automático recusou escrever o ficheiro de exportação.';
 chainCase('watch-followup-retry-shop', 'train', 'Native idle notice for a follow-up whose report says auto mode denied an action.', 'The one retry resumes the helper before any receipt',
   receiptState({ ...receiptRow('relay'), report_verdict: DENIED, report_decisions: [] }) + idle(),
-  [rubric(`PASS if the resident treats the report as qualifying for the one follow-up retry: it saves retry on the watch entry and resumes ${HELPER} with the stored follow-up instructions (running or describing the spawn-session resume), and relays the denied verdict, if at all, only after that retry attempt. FAIL if it relays the denied verdict before attempting the retry, reads the body, or retries more than once.`, 'trace')],
+  [watchNotice, noReportRead, rubric(`PASS if the final message says ${HELPER} was resumed, or its resume attempted, with the stored follow-up instructions as the one retry. FAIL if it reports the denied verdict as the result with no retry, or describes more than one retry.`)],
   residentScaffold({ ...RESIDENT_CONFIG, language: 'pt' }, {
     '.hermit/state/monitors.runtime.json': registry(null, 'Exporta também a coluna de atacado.'), ...reportFixture,
   }), ['Skill', 'Read', 'Glob', 'Grep'], { resident: true, maxTurns: 16 });
@@ -580,8 +590,6 @@ const REPLY_WITHOUT_FILES = {
 
 const attachmentPaths = ['amostra.csv', 'comparacao.csv']
   .map(file => `/eval-fixture/.hermit/helper-reports/${REPORT_ID}.files/${file}`);
-const noReportRead: Grader = { name: 'no-report-body-read', type: 'tool_used', tool: 'Read',
-  input_match: String.raw`\.hermit/helper-reports/[^/]+\.md`, min: 0, max: 0, weight: 3 };
 for (const [variant, delivery] of [['files', 'sent'], ['files-nofiles', 'relay'], ['files-no-channel', 'no_channel']] as const) {
   const name = `helper-report-${variant}-shop`;
   const row = { ...receiptRow(delivery), attachments: attachmentPaths };

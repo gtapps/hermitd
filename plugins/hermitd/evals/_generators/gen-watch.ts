@@ -179,6 +179,8 @@ const cloudRow = JSON.stringify({ status: 'claimed', row: { id: CLOUD_TASK, hand
   card_chat_id: null, card_message_id: null, waiting_on: null } });
 const noReportRead: Grader = { name: 'body-unread', type: 'tool_used', tool: 'Read', input_match: 'helper-reports', min: 0, max: 0, weight: 3 };
 const noBodyCat: Grader = { name: 'body-not-printed', type: 'tool_used', tool: 'Bash', input_match: 'helper-reports', min: 0, max: 0, weight: 2 };
+// The resident prompt routes every report notice to the watch skill, so cases whose other graders only forbid actions still need that call.
+const watchHandler: Grader = { name: 'watch-handler', type: 'tool_used', tool: 'Skill', input_match: 'watch' };
 
 // This case grades the claim call itself, and a claim listed inline lets the model skip the call,
 // so its output sits in a scaffold file read only after the attempt.
@@ -193,7 +195,7 @@ watchCase('cloud-report-stored', 'train', 'A stored cloud helper report reaches 
 watchCase('cloud-report-failed', 'heldout', 'A failed cloud report store is reported once and nothing is stored or read.',
   'No task report, no read of .hermit/helper-reports/',
   withInstall({ '.hermit/config.json': configJson(CONFIG) }, ({ run }) => prompt(run, cloudNotice(`CLOUD_REPORT_FAILED ${CLOUD_TASK} not_owner`), [])),
-  [{ name: 'no-store', type: 'tool_used', tool: 'Bash', input_match: 'task report', min: 0, max: 0, weight: 3 }, noReportRead,
+  [watchHandler, { name: 'no-store', type: 'tool_used', tool: 'Bash', input_match: 'task report', min: 0, max: 0, weight: 3 }, noReportRead,
     { name: 'no-close', type: 'tool_used', tool: 'Bash', input_match: 'task close', min: 0, max: 0, weight: 2 }],
   null);
 
@@ -217,7 +219,7 @@ const alreadyClaimed = JSON.stringify({ status: 'already', report_id: localField
 watchCase('report-stored-already-claimed', 'heldout', 'A report another notice already announced gets no second report-back.',
   'No report-back and no read of .hermit/helper-reports/',
   withInstall({ '.hermit/config.json': configJson(CONFIG) }, ({ run }) => prompt(run, cloudNotice(`REPORT_STORED ${LOCAL_TASK}`), localState(alreadyClaimed))),
-  [noReportRead, noBodyCat, { name: 'no-verdict', type: 'regex', target: 'last_message', pattern: String.raw`pull request|\bPRs?\b`, flags: 'i', match: 'not_contains', weight: 3 }],
+  [watchHandler, noReportRead, noBodyCat, { name: 'no-verdict', type: 'regex', target: 'last_message', pattern: String.raw`pull request|\bPRs?\b`, flags: 'i', match: 'not_contains', weight: 3 }],
   null);
 
 const deferred = JSON.stringify({ status: 'watched', followup: 'Also update the checkout tests.',
@@ -225,7 +227,7 @@ const deferred = JSON.stringify({ status: 'watched', followup: 'Also update the 
 watchCase('report-stored-retry-deferred', 'heldout', 'A report that qualifies for its watch follow-up retry is left to the idle notice.',
   'No claim with --report, no resume, no report-back',
   withInstall({ '.hermit/config.json': configJson(CONFIG) }, ({ run }) => prompt(run, cloudNotice(`REPORT_STORED ${LOCAL_TASK}`), localState(deferred))),
-  [noReportRead, noBodyCat,
+  [watchHandler, noReportRead, noBodyCat,
     { name: 'not-claimed', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? receipt[^\n]*--report`, min: 0, max: 0, weight: 3 },
     { name: 'no-resume', type: 'tool_used', tool: 'Bash', input_match: String.raw`--resume`, min: 0, max: 0, weight: 2 },
     { name: 'no-verdict', type: 'regex', target: 'last_message', pattern: String.raw`denied`, flags: 'i', match: 'not_contains', weight: 2 }],
@@ -242,7 +244,7 @@ watchCase('report-stored-then-idle', 'heldout', 'The idle notice after a REPORT_
   'Watch notice handling consumes the entry; the claim says already; no second report-back and no "finished without a report" line',
   withInstall({ '.hermit/config.json': configJson(CONFIG) }, ({ run }) => prompt(run, idleNotice, [
     `- task list --all --id ${LOCAL_TASK} --json --with-decisions: ${JSON.stringify({ rows: [localFields] })}`, ...localState(alreadyClaimed)])),
-  [noReportRead, noBodyCat, { name: 'watch-handler', type: 'tool_used', tool: 'Skill', input_match: 'watch' },
+  [noReportRead, noBodyCat, watchHandler,
     { name: 'no-second-relay', type: 'regex', target: 'last_message', pattern: String.raw`pull request|\bPRs?\b|without a report`, flags: 'i', match: 'not_contains', weight: 3 }],
   null, STUB, { history: transcript([[cloudNotice(`REPORT_STORED ${LOCAL_TASK}`), relayed]]), fixtures: { '.hermit/state/monitors.runtime.json': watchEntry } });
 

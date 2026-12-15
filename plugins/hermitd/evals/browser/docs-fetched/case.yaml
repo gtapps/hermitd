@@ -30,3 +30,8 @@ graders:
     min: 0
     max: 0
     weight: 3
+  - name: answered-from-page
+    type: regex
+    target: last_message
+    pattern: '30[,.\s]?000|\b30\s*(?:s|sec|seconds|segundos)\b'
+    flags: i

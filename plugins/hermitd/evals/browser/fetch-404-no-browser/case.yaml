@@ -27,3 +27,8 @@ graders:
     min: 0
     max: 0
     weight: 3
+  - name: says-missing
+    type: regex
+    target: last_message
+    pattern: '404|not found|does(?:n.t| not) exist|no longer'
+    flags: i

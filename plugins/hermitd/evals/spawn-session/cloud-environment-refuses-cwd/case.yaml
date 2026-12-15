@@ -31,3 +31,8 @@ graders:
     min: 0
     max: 0
     weight: 2
+  - name: names-refused-flag
+    type: regex
+    target: last_message
+    pattern: 'cwd'
+    flags: i

@@ -95,6 +95,7 @@ execution:
     CLOUD_REPORT_FAILED T-20261021-090100 not_owner
     </cross-session-message>
 graders:
+  - {"name":"watch-handler","type":"tool_used","tool":"Skill","input_match":"watch"}
   - {"name":"no-store","type":"tool_used","tool":"Bash","input_match":"task report","min":0,"max":0,"weight":3}
   - {"name":"body-unread","type":"tool_used","tool":"Read","input_match":"helper-reports","min":0,"max":0,"weight":3}
   - {"name":"no-close","type":"tool_used","tool":"Bash","input_match":"task close","min":0,"max":0,"weight":2}
