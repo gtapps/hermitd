@@ -72,8 +72,8 @@ Fallback applies when the native routine monitor fails to report its first tick.
 
 ## Run threads
 
-When precheck returns `thread`, tell the skill, and append to a model-override dispatch prompt:
+When precheck returns `thread`, tell the skill, and append to a model-override dispatch prompt (skip this when `chat` already names a thread, with a `~` after its chat id; that run posts in that thread as usual):
 
 ```
-Deliver this run in its own thread. When the run has nothing to report, post nothing. Otherwise send one short announcement line to the routine's chat with the reply tool, run .hermit/bin/hermitd-run conversation .hermit thread-open --source <channel> --chat-id <chat_id> --message-id <announcement message id> --name '<short title>' --routine <id>, and send the rest to its returned chat_id with its reply parameters. When there is no message id, thread-open fails, or the returned key has no thread, send the rest in the chat itself. Notices still go to the routine's chat.
+Deliver this run in its own thread. When the run has nothing to report, post nothing. Otherwise send one short announcement line to the routine's chat with the reply tool, run .hermit/bin/hermitd-run conversation .hermit thread-open --source <channel> --chat-id <chat_id> --message-id <announcement message id> --name '<short title>' --routine <id>, and send the rest to its returned chat_id with its reply parameters. When there is no message id, thread-open fails, or it returns the routine's own chat_id with no reply parameters, send the rest in the chat itself. Notices still go to the routine's chat.
 ```

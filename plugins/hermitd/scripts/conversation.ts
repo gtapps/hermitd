@@ -65,7 +65,9 @@ async function main(): Promise<void> {
         // of its own; DMs and existing threads are their own thread.
         const chat = await lookupChat(dir, config, opts.chat_id, true);
         if (!chat) throw new Error('lookup_failed');
-        if (isThreadChannelType(chat) && threadRecords(dir).some(record => !agentQuestion(record) && record.conversation === conversationKey(opts.source, chatId))) {
+        // A routine run opens no task, so an open task in the routine's own thread is no reason to
+        // send it elsewhere: it gets the thread's own key and posts there.
+        if (!opts.routine && isThreadChannelType(chat) && threadRecords(dir).some(record => !agentQuestion(record) && record.conversation === conversationKey(opts.source, chatId))) {
           const parent = chat.parent_id ? await lookupChat(dir, config, chat.parent_id, true) : null;
           printJson(isGuildChannelType(parent)
             ? { status: 'thread_busy', chat_id: chat.parent_id }
@@ -87,7 +89,7 @@ async function main(): Promise<void> {
       }
       const key = conversationKey(opts.source, chatId, thread);
       checkKey(key);
-      if (thread && threadRecords(dir).some(record => !agentQuestion(record) && record.conversation === key)) {
+      if (thread && !opts.routine && threadRecords(dir).some(record => !agentQuestion(record) && record.conversation === key)) {
         printJson({ status: 'thread_busy', chat_id: chatId });
         return;
       }

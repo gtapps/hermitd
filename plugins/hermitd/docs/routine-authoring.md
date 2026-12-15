@@ -231,8 +231,8 @@ The thread comes from the same verb task threads use, with `--routine` so no tas
 
 It prints `key`, the destination `chat_id` and any `reply` parameters. On Discord a text or
 announcement channel gets a native thread; a channel with a mapped `attributes.thread_id` gets a
-threaded reply to the announcement. Where the returned `key` has no thread (a DM, a channel without
-threads), or the call fails, send the output in the chat itself. A custom skill can make the same
+threaded reply to the announcement. Where it returns the routine's own `chat_id` with no `reply`
+parameters (a DM, a channel without threads), or the call fails, send the output in the chat itself. A custom skill can make the same
 call on its own when it wants a thread without the config key.
 
 Replies in the thread reach the agent under the parent chat's rules: in a `passive_chats` chat a

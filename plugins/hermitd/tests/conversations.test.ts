@@ -253,6 +253,15 @@ test('attribute thread refuses an open record but reuses a closed thread', async
 });
 
 
+test('a routine thread-open is never busy, since it opens no task', async () => {
+  const { mutateTask } = await import('../scripts/lib/tasks');
+  const dir = freshDir();
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: { slack: { attributes: { thread_id: 'thread_ts' } } } }));
+  mutateTask(dir, 'open', undefined, { requester: 'operator', conversation: 'slack:chat~m1', title: 'First', done: 'Done' }, '');
+  const result = await cli(dir, ['thread-open', '--source', 'slack', '--chat-id', 'chat', '--message-id', 'm1', '--name', 'Run', '--routine', 'morning-brief']);
+  expect(result).toEqual({ code: 0, stdout: '{"key":"slack:chat~m1","chat_id":"chat","reply":{"thread_ts":"m1"}}\n' });
+});
+
 test('attribute thread with only an agent question is not busy', async () => {
   const { mutateTask } = await import('../scripts/lib/tasks');
   const dir = freshDir();
