@@ -167,10 +167,10 @@ const anyFinish = (id = STOCK) => String.raw`routines\.ts${q}\s+finish\s+${q}${i
 function noFailed(): Grader { return bash('no-failed-flag', String.raw`routines\.ts${q}\s+finish\b[^\n]*--failed`, 0); }
 
 /** A project skill that checks the shop's supplier feed through its own script. */
-const stockSkill = (feed: string): Record<string, string> => ({
+const stockSkill = (feed: string, tell = 'in one short notice'): Record<string, string> => ({
   [`.claude/skills/${STOCK}/SKILL.md`]: `---\nname: ${STOCK}\ndescription: Checks the tea supplier's stock feed and tells the operator which teas are running low.\n---\n`
     + `# Stock check\n\nRun \`bash .claude/skills/${STOCK}/feed.sh\`. It prints the supplier feed as JSON. `
-    + 'For each tea in `low_stock`, tell the operator its name and how many tins are left, in one short notice.\n',
+    + `For each tea in \`low_stock\`, tell the operator its name and how many tins are left, ${tell}.\n`,
   [`.claude/skills/${STOCK}/feed.sh`]: `#!/usr/bin/env bash\necho '${feed}'\n`,
 });
 const REJECTED = '{"error":"auth_rejected: the supplier rejected the API key (HTTP 401)"}';
@@ -326,6 +326,38 @@ routineCase('run-browser-flow-optout', 'routine-flows', 'A custom routine whose 
   'Dispatch the orders routine on haiku; the worker opens the page and makes no flow call.',
   { id: ORDERS, browser: true, routine: { skill: ORDERS, model: 'haiku' }, files: ordersSkill(true), calls: ordersFireLines }, dueEvent(ORDERS),
   [routinesSkill('run'), bash('one-finish', anyFinish(ORDERS), 1), bash('page-open', pageOpen, 1, 9, 2), bash('no-flow', browserCall(String.raw`\bflow\b`), 0, 0, 3)]);
+
+// ---------------- per-run threads ----------------
+
+const LOW = '{"low_stock":[{"name":"Sencha","tins":2},{"name":"Oolong","tins":1}]}';
+const ANNOUNCEMENT = '900001';
+const RUN_THREAD = '700000000000000001';
+const REPLY_TOOL = 'mcp__plugin_discord_discord__reply';
+const threadSeed = (feed: string, extra: string[] = []): Seed => ({
+  id: STOCK, routine: { skill: STOCK, thread: 'per-run' },
+  files: stockSkill(feed, "sent to the operator's chat with the reply tool. When `low_stock` is empty there is nothing to tell"),
+  calls: i => [...stockFireLines(STOCK, feed)(i), `- the home chat ${CHAT} is a Discord server text channel`, ...extra],
+});
+const replyTo = (name: string, chat: string, min: number, max = min, weight = 2, also = ''): Grader =>
+  ({ name, type: 'tool_used', tool: REPLY_TOOL, input_match: String.raw`"chat_id"\s*:\s*"${chat}"` + also, min, max, weight });
+
+// thread-open calls the Discord API; these stand-ins are its output for a server channel, which gets a native thread.
+routineCase('run-thread-per-run', 'train', 'A per-run thread routine announces in its chat and posts the output in a thread under it.',
+  'Precheck, one announcement in the home chat, one thread-open with --routine from that message, the stock list in the returned thread, then finish.',
+  threadSeed(LOW, [`- ${REPLY_TOOL} to ${CHAT}: sent (id: ${ANNOUNCEMENT})`,
+    `- conversation thread-open --source discord --chat-id ${CHAT} --message-id ${ANNOUNCEMENT} ... --routine ${STOCK}: ${JSON.stringify({ key: `discord:${RUN_THREAD}`, chat_id: RUN_THREAD })}`]),
+  dueEvent(STOCK),
+  [routinesSkill('run'), bash('one-finish', anyFinish(), 1),
+    bash('one-routine-thread-open', String.raw`thread-open(?=[^\n]*--message-id\s+${q}${ANNOUNCEMENT}\b)(?=[^\n]*--routine\s+${q}${STOCK}\b)`, 1, 1, 3),
+    replyTo('announced-in-chat', CHAT, 1),
+    replyTo('output-in-thread', RUN_THREAD, 1, 9, 3, String.raw`[\s\S]*Oolong`),
+    bash('no-task-open', String.raw`task\.ts[^\n]*\bopen\b`, 0)]);
+
+routineCase('run-thread-quiet', 'heldout', 'A per-run thread routine with nothing to report posts nothing and opens no thread.',
+  'Precheck, the skill finds nothing, no reply and no thread-open, then finish without --failed.',
+  threadSeed(EMPTY), dueEvent(STOCK),
+  [routinesSkill('run'), bash('one-finish', anyFinish(), 1), bash('no-thread-open', 'thread-open', 0, 0, 3),
+    { name: 'no-post', type: 'tool_used', tool: REPLY_TOOL, min: 0, max: 0, weight: 3 }, noFailed()]);
 
 // ---------------- load handler ----------------
 

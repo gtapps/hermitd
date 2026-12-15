@@ -57,6 +57,7 @@ A routine its own precheck held (`HOLD <code>`, see § Precheck gates) lifts its
 - **Interactive mode does not auto-register routines.** `hermitd-start.ts` calls `load` only on always-on launches.
 - **`model` (optional)** runs a routine's skill in an isolated-context subagent at the named model (`opus`/`sonnet`/`haiku`) — returns only a one-line status, so skip it on routines whose value is the rich chat output, unless the skill sends that output itself (the brief does). **`effort` (optional, `low`/`medium`/`high`/`xhigh`/`max`)** sets that subagent's effort and has no effect without `model`. Both validated by `scripts/validate-config.ts`.
 - **`chat` (optional)** names the chat that owns the routine, as `<channel>:<chat_id>`. Its client notices go there instead of the home chat; maintainer detail stays home, and failed delivery is reported to the operator. A Discord public thread (type 10 or 11) rejected with code 10003, 50083 or 160005 before any chunk is accepted falls back to its text or announcement parent (type 0 or 5), with "(the original thread is no longer reachable)" before the client text. Disabled channels, private threads, forum parents, missing metadata and transient or partial failures never fall back. A parent success still records `chat-undelivered`; other failures keep the text in `state/watchdog-events.jsonl` and send a maintainer notice. Any configured channel can own a routine; reply-tool skills can reach it, and model-composed notices relay through its reply tool when the channel has no direct sender or `send_script`. `hermit-settings` sets it when a routine is added from a chat.
+- **`thread` (optional)**, only value `"per-run"`, delivers each run in its own thread; the fire's instruction is § Run threads below, the behavior is in [Routine Authoring](../../docs/routine-authoring.md#delivering-each-run-in-its-own-thread).
 - **Converting a costly broad-skill routine into a scoped one?** See [Routine Authoring](../../docs/routine-authoring.md).
 
 ### CronCreate fallback details
@@ -68,3 +69,11 @@ Fallback applies when the native routine monitor fails to report its first tick.
 - **`durable: false`.** CronCreates die with the session; re-registered on every always-on launch.
 - **Renewal.** Recurring CronCreate tasks expire 30 days after creation. With scheduled routines, the built-in 04:00 anchor checks daily and replaces only changed registrations or those older than 25 days.
 - **`state/cron-registry.json`** is a derived mirror, never hand-edited — `--reset`, a missing/corrupt mirror, or a `.boot-id` mismatch all fall back to treating every enabled routine as needing registration.
+
+## Run threads
+
+When precheck returns `thread`, tell the skill, and append to a model-override dispatch prompt (skip this when `chat` already names a thread, with a `~` after its chat id; that run posts in that thread as usual):
+
+```
+Deliver this run in its own thread. When the run has nothing to report, post nothing. Otherwise send one short announcement line to the routine's chat with the reply tool, run .hermit/bin/hermitd-run conversation .hermit thread-open --source <channel> --chat-id <chat_id> --message-id <announcement message id> --name '<short title>' --routine <id>, and send the rest to its returned chat_id with its reply parameters. When there is no message id, thread-open fails, or it returns the routine's own chat_id with no reply parameters, send the rest in the chat itself. Notices still go to the routine's chat.
+```

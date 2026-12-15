@@ -215,6 +215,31 @@ This is a receipt, not a substitute for the skill writing correctly. The skill s
 atomically and validate its own output before returning; the declaration only catches the case
 where it didn't and said otherwise.
 
+## Delivering each run in its own thread
+
+Set `"thread": "per-run"` on a routine to keep a busy chat readable: each run that has something to
+report posts one short announcement line in the routine's chat, and the output goes in a thread
+under that line. The fire tells the skill to do this, so any skill that sends through the channel's
+reply tool works unchanged. A run with nothing to report posts nothing, so no empty thread is left.
+
+The thread comes from the same verb task threads use, with `--routine` so no task record is expected:
+
+```sh
+.hermit/bin/hermitd-run conversation .hermit thread-open --source discord \
+  --chat-id <chat_id> --message-id <announcement message id> --name 'Morning brief' --routine morning-brief
+```
+
+It prints `key`, the destination `chat_id` and any `reply` parameters. On Discord a text or
+announcement channel gets a native thread; a channel with a mapped `attributes.thread_id` gets a
+threaded reply to the announcement. Where it returns the routine's own `chat_id` with no `reply`
+parameters (a DM, a channel without threads), or the call fails, send the output in the chat itself. A custom skill can make the same
+call on its own when it wants a thread without the config key.
+
+Replies in the thread reach the agent under the parent chat's rules: in a `passive_chats` chat a
+mention is still needed, and the channel plugin must deliver thread messages. The agent answers from
+the thread's history; no run record ties the thread to the routine. Hold, lost-run and failure
+notices keep going to the routine's chat.
+
 ## Interrupted runs
 
 An unclean shutdown or resident API failure makes an unfinished occurrence eligible for one retry within six hours. This applies in both monitor and CronCreate fallback modes. Recovery runs through the mod's idle reconciliation, including custom boot skills; a pause holds the retry inside the window. API failures back off by 10, 30, then 60 minutes per new failure stamp.

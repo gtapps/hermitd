@@ -302,6 +302,9 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
         }
       }
       validateChat(r.chat, `routines[${i}]`, 'routine');
+      if (r.thread != null && r.thread !== 'per-run') {
+        errors.push(`routines[${i}]: thread must be "per-run" (omit to post flat in the routine's chat)`);
+      }
       if (r.precheck !== undefined && r.precheck !== null) {
         const preErr = validatePrecheckValue(r.precheck);
         if (preErr) {
