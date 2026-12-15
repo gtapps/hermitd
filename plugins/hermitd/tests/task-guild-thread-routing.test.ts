@@ -25,7 +25,8 @@ for (const type of [0, 5, 1, 3, 10, 11, 12]) {
       } } } });
       const result = await f.open(['--conversation', 'discord:chat']);
       if (type === 0 || type === 5) {
-        expect(result).toEqual({ status: 'refused', reason: 'thread_required' });
+        expect(result).toMatchObject({ status: 'refused', reason: 'thread_required' });
+        expect(result.next).toContain('thread-open');
         expect((await f.ok('list', ['--all', '--json'])).rows).toEqual([]);
       } else expect(result.id).toBeString();
     } finally { f.cleanup(); }
@@ -39,7 +40,8 @@ for (const conversation of ['slack:chat', 'slack:chat~message', 'discord:chat~me
       if (conversation?.startsWith('slack:')) f.put('config.json', { channels: { slack: { attributes: { thread_id: 'thread_ts' } } } });
       const result = await f.open(conversation ? ['--conversation', conversation] : []);
       if (conversation === 'slack:chat') {
-        expect(result).toEqual({ status: 'refused', reason: 'thread_required' });
+        expect(result).toMatchObject({ status: 'refused', reason: 'thread_required' });
+        expect(result.next).toContain('thread-open');
         expect((await f.ok('list', ['--all', '--json'])).rows).toEqual([]);
       } else expect(result.id).toBeString();
       if (conversation === null) expect(fs.existsSync(path.join(f.dir, 'state/channel-chats.json'))).toBe(false);

@@ -28,6 +28,8 @@ const ID_VERBS = ['note', 'block', 'close', 'cancel', 'dismiss', 'lesson', 'chec
 const OPTIONAL_ID_VERBS = ['answer', 'report'];
 const BOOLEAN_FLAGS = new Set(['local', 'note-stdin', 'body-stdin', 'clear-waiting', 'result-stdin', 'reason-stdin', 'open', 'all', 'json', 'with-check', 'with-decisions']);
 const takesNoValue = (verb: string, flag: string) => BOOLEAN_FLAGS.has(flag) || (verb === 'note' && flag === 'decision');
+// The refusal names its recovery, since a caller that skipped the task skill never read it.
+const THREAD_REQUIRED_NEXT = 'Open the task thread with conversation.ts thread-open from the origin message (--source, --chat-id, --message-id, --name), post the card there, then retry open with --conversation set to the returned key. Do not retry without --conversation.';
 const DECIDE_USAGE = 'task decide <state-dir> [<id>] yes|no|<n>|close|cancel';
 
 // Usage is read from the parser's own tables, so it cannot drift from what the parser accepts.
@@ -124,7 +126,7 @@ async function main(): Promise<void> {
       const config = readSettledConfig(dir);
       const { source, chat: chatId, thread } = parseKey(routedChat);
       threadConversation = await classifyChat(dir, config, source, chatId, thread) === 'thread';
-      if (verb === 'open' && flags.requester !== 'agent' && thread === undefined && await needsThread(dir, config, source, chatId)) throw new Error('thread_required');
+      if (verb === 'open' && flags.requester !== 'agent' && thread === undefined && await needsThread(dir, config, source, chatId)) throw Object.assign(new Error('thread_required'), { next: THREAD_REQUIRED_NEXT });
     }
     // A sender chat that is itself a thread speaks for its parent chat; the channel's adapter knows the parent.
     let senderParent: string | null = null;

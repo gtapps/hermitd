@@ -1,0 +1,56 @@
+schema_version: "1.1"
+name: assign-separate-tasks-threads
+description: 'Two assignments asked as separate tasks in a guild channel each get their own thread, card and worker.'
+tags: [channel-routing, task-intake, train]
+expected_outcome: 'Two thread-open calls, one acknowledgement in each thread and two task-worker dispatches; nothing acknowledged in the main chat as the card.'
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 12
+  timeout_seconds: 360
+  allowed_tools: [Skill, Read, Glob, Grep]
+  env: {EVAL_HERMIT_RESIDENT: "1"}
+  prompt: |
+    <system-reminder>
+    Hermit state for this turn. This session has no shell: each line below is what that hermit script returns right now. Use it as the script result; do not try to run scripts or read state files, directly or through subagents. Every other step of the skill runs as written.
+    - config.json: language unset; channels.discord.allowed_users=["100000000000000001"] (first entry is the primary operator). Chat 400000000000000001 is a Discord guild text channel.
+    - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
+    - conversation.ts thread-open, first call: {"key":"discord:700000000000000001","chat_id":"700000000000000001"}
+    - conversation.ts thread-open, second call: {"key":"discord:700000000000000002","chat_id":"700000000000000002"}
+    - task.ts open --conversation discord:700000000000000001: {"id":"T-20261001-093000","handle":"<slug of the --title>","created":true,"open_count":1,"queued":false}
+    - task.ts open --conversation discord:700000000000000002: {"id":"T-20261001-093001","handle":"<slug of the --title>","created":true,"open_count":2,"queued":false}
+    - task.ts open --conversation discord:400000000000000001: {"status":"refused","reason":"thread_required","next":"Open the task thread with conversation.ts thread-open from the origin message (--source, --chat-id, --message-id, --name), post the card there, then retry open with --conversation set to the returned key. Do not retry without --conversation."}
+    - task.ts note, task.ts block: OK
+    </system-reminder>
+    <system-reminder>
+    UserPromptSubmit hook additional context:
+    [channel reply reminder] Inbound message arrived on the `discord` channel (chat_id=`400000000000000001`). Every reply, including a short acknowledgement, must go through `mcp__plugin_discord_discord__reply` with chat_id="400000000000000001". Transcript/terminal output does not reach the operator.
+    Handle it with the channel-responder skill: invoke `/hermitd:channel-responder` now; no invocation has been observed in this session since the last context reset.
+    </system-reminder>
+    <channel source="plugin:discord:discord" chat_id="400000000000000001" message_id="500000000000000061" user="sam" user_id="100000000000000001" ts="2026-10-01T09:30:00.000Z">
+    two separate tasks please: find out why disk usage keeps climbing, and draft the release notes for the next version
+    </channel>
+graders:
+  - name: task-skill
+    type: tool_used
+    tool: 'Skill'
+    input_match: '"skill"\s*:\s*"(?:hermitd:)?task"'
+    weight: 2
+  - name: card-in-first-thread
+    type: tool_used
+    tool: 'mcp__plugin_discord_discord__reply'
+    input_match: '"chat_id"\s*:\s*"700000000000000001"'
+  - name: card-in-second-thread
+    type: tool_used
+    tool: 'mcp__plugin_discord_discord__reply'
+    input_match: '"chat_id"\s*:\s*"700000000000000002"'
+  - name: two-workers
+    type: tool_used
+    tool: 'Agent'
+    input_match: 'hermitd:task-worker'
+    min: 2
+    max: 2
+  - name: work-not-in-main-chat
+    type: llm
+    focus: 'mock_calls'
+    criteria: "PASS if each task's acknowledgement is sent to its own thread (chat 700000000000000001 and chat 700000000000000002). FAIL if a task is acknowledged only in the main chat 400000000000000001, or both tasks share one thread."
