@@ -152,13 +152,14 @@ export async function transcribe(argv: string[], options: Options = {}): Promise
       remaining(deadline);
       let binary = which('nemo-speech');
       ffmpeg = which('ffmpeg');
-      const missingFlags = binary ? [] : missingCpuFlags(platform, arch, { cpuFlags: options.cpuFlags });
-      if (missingFlags.length > 0) {
+      const missingFlags = missingCpuFlags(platform, arch, { cpuFlags: options.cpuFlags });
+      if (!binary && missingFlags.length > 0) {
         localReason = `unsupported_cpu:${unsupportedCpuReason(missingFlags)}`;
       } else if (!binary || !ffmpeg) {
         let installed = installedEngine(engineOptions.projectRoot, platform, arch);
         // A container gets ffmpeg from its image; the bundled download is for hosts only.
         if (!ffmpeg && !installed?.ffmpeg && (options.container ?? isContainer())) localReason = 'image_has_no_ffmpeg';
+        else if (binary && !ffmpeg && !installed?.ffmpeg && missingFlags.length > 0) localReason = 'ffmpeg_missing';
         else if ((!binary && !installed) || (platform === 'linux' && !ffmpeg && !installed?.ffmpeg)) {
           const result = await (options.install ?? installEngine)(engineOptions);
           if ('error' in result) localReason = result.error;
@@ -168,7 +169,7 @@ export async function transcribe(argv: string[], options: Options = {}): Promise
         ffmpeg = ffmpeg ?? installed?.ffmpeg ?? null;
       }
       if (args.prepare) {
-        if (!binary || localReason === 'image_has_no_ffmpeg') {
+        if (!binary || localReason === 'image_has_no_ffmpeg' || localReason === 'ffmpeg_missing') {
           return finish({ status: 'unavailable', reason: localReason, path: '' });
         }
         await (options.models ?? ensureModels)(binary, run);

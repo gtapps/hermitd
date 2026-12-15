@@ -76,7 +76,7 @@ describe('transcription engine', () => {
   }));
   test('readiness never writes and reports default first use', withDir(root => {
     const before = fs.readdirSync(root, { recursive: true });
-    expect(readiness({ projectRoot: root, platform: 'linux', arch: 'x64', musl: false, which: () => null }).status).toBe('first_use');
+    expect(readiness({ projectRoot: root, platform: 'linux', arch: 'x64', musl: false, cpuFlags: X64_V3_FLAGS, which: () => null }).status).toBe('first_use');
     expect(readiness({ projectRoot: root, enabled: false }).status).toBe('disabled');
     expect(readiness({ projectRoot: root, platform: 'darwin', arch: 'arm64', which: () => null }).reason).toContain('brew install ffmpeg');
     expect(readiness({ projectRoot: root, platform: 'linux', musl: true, which: () => null }).status).toBe('unsupported');
@@ -85,7 +85,7 @@ describe('transcription engine', () => {
   test('container readiness follows the image and ignores an old install error', withDir(async root => {
     fs.mkdirSync(transcriptionDir(root), { recursive: true });
     fs.writeFileSync(path.join(transcriptionDir(root), 'install-error.json'), JSON.stringify({ error: 'tar: xz: Cannot exec' }));
-    const docker = { projectRoot: root, enabled: true, platform: 'linux' as const, arch: 'x64', musl: false, docker: true };
+    const docker = { projectRoot: root, enabled: true, platform: 'linux' as const, arch: 'x64', musl: false, cpuFlags: X64_V3_FLAGS, docker: true };
     expect(readiness({ ...docker, which: () => null })).toEqual({ status: 'unavailable', reason: 'Voice notes unavailable: image has no ffmpeg' });
     expect(readiness({ ...docker, which: name => name === 'ffmpeg' ? '/usr/bin/ffmpeg' : null }).status).toBe('first_use');
     expect(readiness({ ...docker, which: name => `/usr/bin/${name}` }).status).toBe('ready');
@@ -118,6 +118,14 @@ describe('transcription engine', () => {
       expect(readiness({ ...base, cpuFlags: flags, which: name => `/usr/local/bin/${name}` }).status).toBe('ready');
     }
     expect(readiness({ ...base, cpuFlags: null, which: () => null }).status).toBe('first_use');
+    expect(readiness({ ...base, docker: true, cpuFlags: ['sse4_2'], which: name => name === 'nemo-speech' ? '/usr/local/bin/nemo-speech' : null })).toEqual({
+      status: 'unavailable',
+      reason: 'Voice notes unavailable: image has no ffmpeg',
+    });
+    expect(readiness({ ...base, docker: false, cpuFlags: ['sse4_2'], which: name => name === 'nemo-speech' ? '/usr/local/bin/nemo-speech' : null })).toEqual({
+      status: 'unsupported',
+      reason: 'Install ffmpeg on PATH',
+    });
 
     const options = fixture(root);
     const installed = await installEngine({ ...options, cpuFlags: ['sse4_2'] });
@@ -312,7 +320,7 @@ describe('transcribe verb', () => {
     const calls: string[] = [];
     let pullExit = 0;
     const out = (argv: string[]) => transcribe(argv, {
-      dir: n.dir, container: false, which: name => name === 'ffmpeg' ? name : null,
+      dir: n.dir, container: false, cpuFlags: X64_V3_FLAGS, which: name => name === 'ffmpeg' ? name : null,
       install: async () => {
         calls.push('install');
         fs.mkdirSync(path.dirname(binary), { recursive: true });
@@ -350,15 +358,15 @@ describe('transcribe verb', () => {
     const n = note(root, { transcription: { echo: false } });
     const unexpected = async () => { throw new Error('install requested'); };
     for (const argv of [['--prepare'], n.argv]) {
-      const out = await transcribe(argv, { dir: n.dir, container: true, env: {}, which: () => null, install: unexpected, models: unexpected });
+      const out = await transcribe(argv, { dir: n.dir, container: true, cpuFlags: X64_V3_FLAGS, env: {}, which: () => null, install: unexpected, models: unexpected });
       expect(out.result).toMatchObject({ status: 'unavailable', reason: 'image_has_no_ffmpeg' });
     }
     let installs = 0;
-    await transcribe(['--prepare'], { dir: n.dir, container: true, which: name => name === 'ffmpeg' ? '/usr/bin/ffmpeg' : null, install: async () => { installs++; return { error: 'fixture missing' }; } });
+    await transcribe(['--prepare'], { dir: n.dir, container: true, cpuFlags: X64_V3_FLAGS, which: name => name === 'ffmpeg' ? '/usr/bin/ffmpeg' : null, install: async () => { installs++; return { error: 'fixture missing' }; } });
     expect(installs).toBe(1);
     if (process.platform === 'linux' && ['x64', 'arm64'].includes(process.arch)) {
       expect(await installEngine({ ...fixture(root), arch: process.arch, which: () => null })).toHaveProperty('status', 'ready');
-      const out = await transcribe(['--prepare'], { dir: n.dir, container: true, which: () => null, install: unexpected, models });
+      const out = await transcribe(['--prepare'], { dir: n.dir, container: true, cpuFlags: X64_V3_FLAGS, which: () => null, install: unexpected, models });
       expect(out.result).toEqual({ status: 'ready' });
     }
   }));
@@ -489,6 +497,9 @@ describe('transcribe verb', () => {
     expect((await transcribe(n.argv, opts)).result).toEqual({
       status: 'ok', transcript: 'custom path ok', provider: 'nemo-speech', recorded: false, echo: 'off',
     });
+    expect((await transcribe(['--prepare'], {
+      ...opts, container: false, which: name => name === 'nemo-speech' ? '/custom/nemo-speech' : null, models: unexpected,
+    })).result).toEqual({ status: 'unavailable', reason: 'ffmpeg_missing', path: '' });
   }));
   test('real child SIGILL with empty stderr preserves signal detail privately and never uploads without credentials', withDir(async root => {
     const n = note(root, { transcription: { echo: false } });

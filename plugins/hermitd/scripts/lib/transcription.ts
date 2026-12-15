@@ -126,7 +126,13 @@ export function readiness(options: ReadinessOptions): { status: 'disabled' | 're
     return { status: 'unsupported', reason: 'Automatic transcription install requires Linux glibc x64 or arm64' };
   } else {
     const missing = missingCpuFlags(platform, arch, options);
-    if (missing.length > 0) return { status: 'unsupported', reason: unsupportedCpuReason(missing) };
+    if (missing.length > 0) {
+      if (!binary) return { status: 'unsupported', reason: unsupportedCpuReason(missing) };
+      const installed = installedEngine(options.projectRoot, platform, arch);
+      if (installed?.ffmpeg) return { status: 'ready', reason: 'PATH engine and ffmpeg ready' };
+      if (options.docker) return { status: 'unavailable', reason: 'Voice notes unavailable: image has no ffmpeg' };
+      return { status: 'unsupported', reason: 'Install ffmpeg on PATH' };
+    }
   }
   const installed = installedEngine(options.projectRoot, platform, arch);
   if (installed && (ffmpeg || installed.ffmpeg)) return { status: 'ready', reason: 'Installed engine and ffmpeg ready' };
