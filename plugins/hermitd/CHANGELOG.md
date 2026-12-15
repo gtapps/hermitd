@@ -13,6 +13,7 @@
 - Claude Code 2.1.347 or later is required
 - The agent's browser uses agent-browser 0.45.1 instead of 0.45.0, with smooth scrolling off and safer saved-flow replays; Docker agents get it on the next image rebuild (upgrade step 2)
 - The browser skill adds `--observe` to page-changing commands for the changed part of the page instead of a fresh snapshot; `"observe": true` in `browser.options` turns it on for every command
+- The browser skill reports an engine that cannot start or run a command (`engine_*`, `driver_*`, `unknown_engine`, `action_unsupported`) and continues the task in a Chrome session
 - Adding a helper account tells the operator that helpers on it load user instructions (`CLAUDE.md`, `rules/`) only from that account's folder, so its owner links or imports the agent's there if they should apply
 
 ### Fixed
