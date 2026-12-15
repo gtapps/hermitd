@@ -1281,7 +1281,9 @@ function clearChannelFailureCache(cmd: string[]): void {
  */
 function execvp(cmd: string[]): never {
   releaseLock(LIFECYCLE_LOCK);
-  const res = spawnSync(cmd[0], cmd.slice(1), { stdio: 'inherit' });
+  const env = { ...process.env };
+  for (const key of UPGRADE_ENV_VARS) delete env[key];
+  const res = spawnSync(cmd[0], cmd.slice(1), { stdio: 'inherit', env });
   process.exit(res.status ?? 1);
 }
 

@@ -201,3 +201,66 @@ describe('core pin', () => {
     } finally { p.wd.cleanup(); }
   });
 });
+
+test('equal manifests cannot hide changed migrations or escaping links', () => {
+  const p = project([]);
+  try {
+    const loaded = p.cache('1.4.59');
+    const pinned = loaded + '-07c8acec9d03';
+    const migration = path.join(loaded, 'scripts', 'migration.ts');
+    fs.mkdirSync(path.dirname(migration));
+    fs.writeFileSync(migration, 'before');
+    fs.cpSync(loaded, pinned, { recursive: true });
+    p.writePins([pin('user', undefined, pinned)]);
+    const config = path.join(p.hermitDir, 'config.json');
+    const original = '{"_hermit_versions":{"hermitd":"1.4.58"}}';
+    fs.writeFileSync(config, original);
+    expect(loadedCoreUnpinned(p.hermitDir, loaded)).toBe(false);
+    fs.writeFileSync(migration, 'after!');
+    expect(loadedCoreUnpinned(p.hermitDir, loaded)).toBe(true);
+    const result = finalize({ hermitDir: p.hermitDir, core: '1.4.59', pluginRoot: loaded, siblings: [] });
+    expect(result.errors.map(error => error.code)).toContain('core_unpinned');
+    expect(fs.readFileSync(config, 'utf8')).toBe(original);
+    fs.writeFileSync(migration, 'before');
+    for (const root of [loaded, pinned]) fs.symlinkSync(config, path.join(root, 'escape'));
+    expect(loadedCoreUnpinned(p.hermitDir, loaded)).toBe(true);
+  } finally { p.wd.cleanup(); }
+});
+
+test('a shadowed user pin allows its exact path but not a separately fetched copy', () => {
+  const p = project([]);
+  try {
+    const user = p.cache('1.4.59');
+    const copy = user + '-copy';
+    fs.cpSync(user, copy, { recursive: true });
+    p.writePins([pin('user', undefined, user), pin('local', p.wd.dir, p.cache('1.4.58'))]);
+    expect(loadedCoreUnpinned(p.hermitDir, user)).toBe(false);
+    expect(loadedCoreUnpinned(p.hermitDir, copy)).toBe(true);
+  } finally { p.wd.cleanup(); }
+});
+
+test('a directory swapped for a link during traversal cannot establish identity', () => {
+  const p = project([]);
+  const open = fs.opendirSync;
+  try {
+    const loaded = p.cache('1.4.59');
+    const pinned = loaded + '-copy';
+    fs.cpSync(loaded, pinned, { recursive: true });
+    p.writePins([pin('user', undefined, pinned)]);
+    const child = path.join(loaded, '.claude-plugin');
+    let swapped = false;
+    fs.opendirSync = (dir, options) => {
+      if (dir === child) {
+        fs.renameSync(child, path.join(p.wd.dir, 'original'));
+        fs.symlinkSync(path.join(pinned, '.claude-plugin'), child);
+        swapped = true;
+      }
+      return open(dir, options);
+    };
+    expect(loadedCoreUnpinned(p.hermitDir, loaded)).toBe(true);
+    expect(swapped).toBe(true);
+  } finally {
+    fs.opendirSync = open;
+    p.wd.cleanup();
+  }
+});

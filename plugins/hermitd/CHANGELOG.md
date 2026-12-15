@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Automatic upgrades no longer stop when the agent loads an identical copy of the pinned plugin from another directory.
+- The agent keeps the original update attempt across restart when the installed version includes a commit identifier.
+- Interactive starts and recovery after a failed tmux launch no longer inherit the previous update's attempt or actor.
+
 ## [1.4.59] - 2026-12-15
 
 ### Added
