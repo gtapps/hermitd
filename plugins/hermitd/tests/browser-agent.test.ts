@@ -713,6 +713,7 @@ test('doctor needs a named session and never runs --fix', async () => {
   browserLease('claim', 'task', dir);
   expect(await run(['--task', 'task', 'doctor'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:doctor' } });
   expect(await run(['--json', '--session', 'public', 'doctor', '--fix'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:--fix' } });
+  expect(await run(['--session', 'public', 'doctor', '--fix=true'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:--fix' } });
   expect((await run(['--session', 'public', 'doctor', '--quick'])).data.argv).toEqual(['--session', 'public', 'doctor', '--quick']);
 });
 
