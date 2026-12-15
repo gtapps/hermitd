@@ -197,17 +197,29 @@ function summarizeForm(yaml: string): Json {
   return { name: form.name, description: form.description, labels, fields };
 }
 
+function parsePublishStdin(raw: string): { title: string; body: string } {
+  const normalized = raw.replace(/\r\n/g, "\n");
+  const newline = normalized.indexOf("\n");
+  const title = (newline === -1 ? normalized : normalized.slice(0, newline)).trim();
+  if (!title) throw new Fail("empty_title");
+  const body = newline === -1 ? "" : normalized.slice(newline + 1).replace(/^\n+/, "");
+  if (!body.trim()) throw new Fail("empty_body");
+  return { title, body };
+}
+
 async function commentMode() {
   const issueNumber = parseInt(process.argv[3], 10);
-  const bodyFile = process.argv[4];
-  if (!issueNumber || issueNumber <= 0 || !bodyFile) throw new Fail("usage:--comment <issue-number> <body-file>");
+  if (!issueNumber || issueNumber <= 0 || process.argv[4] !== "--stdin" || process.argv.length > 5) {
+    throw new Fail("usage:--comment <issue-number> --stdin");
+  }
 
   const env = loadEnv();
+  const body = await Bun.stdin.text();
+  if (!body.trim()) throw new Fail("empty_body");
+
   const token = await getInstallToken(env);
   const { owner, repo } = env;
 
-  const body = readFileSync(bodyFile, "utf8");
-  if (!body.trim()) throw new Fail(`empty_body:${bodyFile}`);
   const comment = await ghRequest(
     "POST",
     `/repos/${owner}/${repo}/issues/${issueNumber}/comments`,
@@ -335,20 +347,16 @@ async function main() {
     return;
   }
 
-  // Filing is named, not the fallthrough: `--publish` and `--comment` are what
-  // the seeded permissions.ask rules match on, and a read mode must never be
+  // Filing is named and reads stdin directly so the full text travels in the
+  // Bash heredoc (visible to the auto-mode classifier) and a read mode is never
   // one typo away from a publish.
-  if (process.argv[2] !== "--publish") throw new Fail("usage:--publish <title-file> <body-file> [label...]");
+  if (process.argv[2] !== "--publish" || process.argv[3] !== "--stdin") {
+    throw new Fail("usage:--publish --stdin [label...]");
+  }
 
-  const titleFile = process.argv[3];
-  const bodyFile = process.argv[4];
-  const extraLabels = process.argv.slice(5);
-
-  if (!titleFile || !bodyFile) throw new Fail("usage:--publish <title-file> <body-file> [label...]");
-
+  const extraLabels = process.argv.slice(4);
   const env = loadEnv();
-
-  const { title, body: issueBody } = readTitleAndBody(titleFile, bodyFile);
+  const { title, body: issueBody } = parsePublishStdin(await Bun.stdin.text());
 
   const token = await getInstallToken(env);
   const { owner, repo } = env;
@@ -363,7 +371,7 @@ async function main() {
   print({ url: requireUrl(issue) });
 }
 
-export { buildLabels, summarizeForm, requireUrl, deriveType, resolveScope, deriveLabels, buildTitleLine };
+export { buildLabels, summarizeForm, requireUrl, parsePublishStdin, deriveType, resolveScope, deriveLabels, buildTitleLine };
 
 if (import.meta.main) {
   main().catch((err: any) => {
