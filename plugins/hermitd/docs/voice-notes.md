@@ -6,7 +6,7 @@ Use `/hermitd:hermit-settings transcription` to turn transcription off. Disabled
 
 ## Local transcription
 
-The agent uses NeMo-Speech v0.3.0 with the Nemotron 3.5 ASR model and automatic language detection. Tmux and Docker deployments prepare the engine and model in the background at boot. Hatch starts the same preparation for interactive installs. A voice note can also trigger preparation if needed.
+The agent uses NeMo-Speech v0.3.0 with the Nemotron 3.5 ASR model and automatic language detection. Recordings longer than 30 seconds decode with cache-aware streaming (1.12-second chunks) so CPU time stays linear and avoids quadratic attention memory growth while returning one complete transcript. Tmux and Docker deployments prepare the engine and model in the background at boot. Hatch starts the same preparation for interactive installs. A voice note can also trigger preparation if needed.
 
 Automatic installation supports Linux glibc x64 and arm64 and Apple Silicon macOS. A `nemo-speech` executable on PATH takes priority. Intel Mac users supply `nemo-speech` on PATH. The automatic install lives under `.claude.local/nemo-speech/<platform>-<arch>/<version>/`, and the model uses about 742 MB of disk per agent under `.claude.local/nemo-speech/models/`. Peak transcription memory measured at two CPUs was about 1 GiB. Engine archives come from GitHub and the engine pulls the model from Hugging Face with `curl` from PATH. Both are checked against pinned SHA-256 hashes.
 

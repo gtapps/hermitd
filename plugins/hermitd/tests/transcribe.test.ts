@@ -103,8 +103,31 @@ describe('transcription engine', () => {
   });
 });
 
-import { normalizeLanguage, transcribe } from '../scripts/transcribe';
+import { normalizeLanguage, transcribe, wavDurationSeconds } from '../scripts/transcribe';
 import { logMessage, searchLog } from '../scripts/lib/channel-log';
+function pcm16Wav(dataSize: number, extraChunk?: Buffer): Buffer {
+  const sampleRate = 16_000;
+  const byteRate = sampleRate * 2;
+  const fmt = Buffer.alloc(24);
+  fmt.write('fmt ', 0);
+  fmt.writeUInt32LE(16, 4);
+  fmt.writeUInt16LE(1, 8);
+  fmt.writeUInt16LE(1, 10);
+  fmt.writeUInt32LE(sampleRate, 12);
+  fmt.writeUInt32LE(byteRate, 16);
+  fmt.writeUInt16LE(2, 20);
+  fmt.writeUInt16LE(16, 22);
+  const dataHdr = Buffer.alloc(8);
+  dataHdr.write('data', 0);
+  dataHdr.writeUInt32LE(dataSize, 4);
+  const parts = extraChunk ? [fmt, extraChunk, dataHdr] : [fmt, dataHdr];
+  const headerLen = 12 + parts.reduce((sum, part) => sum + part.length, 0);
+  const riff = Buffer.alloc(12);
+  riff.write('RIFF', 0);
+  riff.writeUInt32LE(headerLen - 8 + dataSize, 4);
+  riff.write('WAVE', 8);
+  return Buffer.concat([riff, ...parts, Buffer.alloc(dataSize)]);
+}
 function note(root: string, config: object = {}) {
   const dir = path.join(root, '.hermit');
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: { custom: { enabled: true } }, ...config }));
@@ -166,7 +189,7 @@ describe('transcribe verb', () => {
     expect(calls[0][0]).toBe('/path/ffmpeg');
     expect(calls[1]).toEqual([
       '/path/nemo-speech', '--quiet', 'transcribe', calls[0].at(-1)!, '--model', 'nemotron-3.5',
-      '--language', 'auto', '--device', 'cpu', '--asr.backend.threads', String(os.availableParallelism()), '--no-warmup',
+      '--language', 'auto', '--device', 'cpu', '--asr.backend.threads', String(Math.min(8, os.availableParallelism())), '--no-warmup',
     ]);
     expect(fs.existsSync(path.dirname(calls[0].at(-1)!))).toBe(false);
     expect(searchLog(n.dir, ['kumquats'])[0].sender).toBe('Alice');
@@ -323,6 +346,73 @@ describe('transcribe verb', () => {
     expect(normalizeLanguage('es_ES')).toBe('es');
     for (const input of [undefined, '', 'english', '--bad', 'p']) expect(normalizeLanguage(input)).toBeUndefined();
   });
+  test('wavDurationSeconds parses standard and metadata-prefixed WAVs and ignores invalid files', withDir(root => {
+    const standard = path.join(root, 'standard.wav');
+    fs.writeFileSync(standard, pcm16Wav(10 * 32_000));
+    expect(wavDurationSeconds(standard)).toBe(10);
+
+    // Odd-sized LIST chunk verifies RIFF word-alignment padding before data.
+    const listBody = Buffer.from('INFOabc');
+    const listChunk = Buffer.concat([Buffer.from('LIST'), Buffer.alloc(4), listBody, Buffer.alloc(1)]);
+    listChunk.writeUInt32LE(listBody.length, 4);
+    const withMeta = path.join(root, 'meta.wav');
+    fs.writeFileSync(withMeta, pcm16Wav(135 * 32_000, listChunk));
+    expect(wavDurationSeconds(withMeta)).toBe(135);
+
+    const bad = path.join(root, 'not-a-wav.wav');
+    fs.writeFileSync(bad, 'not audio data at all');
+    expect(wavDurationSeconds(bad)).toBeUndefined();
+    expect(wavDurationSeconds(path.join(root, 'missing.wav'))).toBeUndefined();
+  }));
+  test('short WAVs stay on offline mode while recordings over 30 s enable cache-aware streaming', withDir(async root => {
+    for (const [seconds, expectStream] of [[15, false], [30, false], [135, true]] as const) {
+      const n = note(root, { transcription: { echo: true } });
+      logMessage(n.dir, { source: 'custom', chat_id: 'chat', message_id: `msg-${seconds}`, direction: 'in', sender: 'Bob', text: '(voice)' });
+      const calls: string[][] = [];
+      let echoes = 0;
+      const out = await transcribe(['--file', n.file, '--channel', 'custom', '--chat', 'chat', '--message-id', `msg-${seconds}`], {
+        dir: n.dir, which: name => `/path/${name}`, models,
+        send: async (_dir, text) => { echoes++; expect(text).toBe('🎙️ "complete transcript"'); return { ok: true }; },
+        run: argv => {
+          calls.push(argv);
+          if (argv[0] === '/path/ffmpeg') {
+            fs.writeFileSync(argv.at(-1)!, pcm16Wav(seconds * 32_000));
+            return { exitCode: 0, stdout: '', stderr: '' };
+          }
+          return { exitCode: 0, stdout: 'complete transcript\n', stderr: '' };
+        },
+      });
+      expect(out.result).toEqual({ status: 'ok', transcript: 'complete transcript', provider: 'nemo-speech', recorded: true, echo: 'sent' });
+      expect(echoes).toBe(1);
+      expect(calls[1].includes('--stream')).toBe(expectStream);
+      if (expectStream) {
+        expect(calls[1].slice(-3)).toEqual(['--stream', '--asr.streaming.rnnt_right_context', '-1']);
+      }
+      expect(fs.existsSync(path.dirname(calls[0].at(-1)!))).toBe(false);
+    }
+  }));
+  test('a failing long recording returns unavailable with no partial echo, no cloud upload and no leftover temp files', withDir(async root => {
+    const n = note(root, { transcription: { echo: true } });
+    let tempDir = '';
+    let echoed = false;
+    const out = await transcribe(n.argv, {
+      dir: n.dir, which: name => `/path/${name}`, models, env: {},
+      send: async () => { echoed = true; return { ok: true }; },
+      fetch: (async () => { throw new Error('unexpected cloud upload'); }) as unknown as typeof fetch,
+      run: argv => {
+        if (argv[0] === '/path/ffmpeg') {
+          tempDir = path.dirname(argv.at(-1)!);
+          fs.writeFileSync(argv.at(-1)!, pcm16Wav(135 * 32_000));
+          return { exitCode: 0, stdout: '', stderr: '' };
+        }
+        return { exitCode: 137, stdout: 'partial output that must be discarded', stderr: 'timed out' };
+      },
+    });
+    expect(out.result).toEqual({ status: 'unavailable', reason: 'nemo_speech_failed:timed out', path: n.file });
+    expect(echoed).toBe(false);
+    expect(tempDir).toBeTruthy();
+    expect(fs.existsSync(tempDir)).toBe(false);
+  }));
 });
 
 test.skipIf(process.env.HERMIT_LIVE_TRANSCRIBE !== '1')('live voice engine prepares, transcribes speech and leaves silence empty', withDir(async root => {
@@ -348,21 +438,47 @@ test.skipIf(process.env.HERMIT_LIVE_TRANSCRIBE !== '1')('live voice engine prepa
   expect(speech.transcript.toLowerCase()).toContain('satellite');
 
   const silent = path.join(path.dirname(n.file), 'silence.wav');
-  const sampleRate = 16_000;
-  const dataSize = 2 * sampleRate * 2; // Two seconds of mono PCM16.
-  const wav = Buffer.alloc(44 + dataSize);
-  wav.write('RIFF', 0);
-  wav.writeUInt32LE(wav.length - 8, 4);
-  wav.write('WAVEfmt ', 8);
-  wav.writeUInt32LE(16, 16);
-  wav.writeUInt16LE(1, 20); // PCM
-  wav.writeUInt16LE(1, 22); // Mono
-  wav.writeUInt32LE(sampleRate, 24);
-  wav.writeUInt32LE(sampleRate * 2, 28);
-  wav.writeUInt16LE(2, 32);
-  wav.writeUInt16LE(16, 34);
-  wav.write('data', 36);
-  wav.writeUInt32LE(dataSize, 40);
-  fs.writeFileSync(silent, wav);
+  fs.writeFileSync(silent, pcm16Wav(2 * 32_000));
   expect(await invoke(['--file', silent, ...n.argv.slice(2)])).toEqual({ status: 'empty', path: silent });
+
+  // Build a 135+ s clip: repeat only the first part of FLEURS ("...thousands of miles...")
+  // and append one full copy at the end so "satellite" exists only in the final ~2 seconds.
+  const engine = installedEngine(root)!;
+  const ffmpeg = Bun.which('ffmpeg') ?? engine.ffmpeg!;
+  const decoded = path.join(root, 'fleurs.wav');
+  const conv = Bun.spawnSync([ffmpeg, '-nostdin', '-loglevel', 'error', '-y', '-i', n.file, '-ar', '16000', '-ac', '1', decoded], { stderr: 'pipe' });
+  if (conv.exitCode !== 0) throw new Error(conv.stderr.toString());
+  const raw = fs.readFileSync(decoded);
+  let offset = 12;
+  let dataLen = 0;
+  while (offset + 8 <= raw.length) {
+    const id = raw.toString('ascii', offset, offset + 4);
+    const size = raw.readUInt32LE(offset + 4);
+    if (id === 'data') { dataLen = size; offset += 8; break; }
+    offset += 8 + size + (size % 2);
+  }
+  const fullPcm = raw.subarray(offset, offset + dataLen);
+  const prefixLen = Math.floor(dataLen * 0.58) & ~1;
+  const prefixPcm = fullPcm.subarray(0, prefixLen);
+  const gap = Buffer.alloc(Math.floor(0.3 * 16_000) * 2);
+  const tailSeconds = fullPcm.length / 32_000;
+  const prefixCopies = Math.ceil((136 - tailSeconds) / (prefixPcm.length / 32_000 + 0.3));
+  const chunks: Buffer[] = [];
+  for (let i = 0; i < prefixCopies; i++) {
+    chunks.push(prefixPcm, gap);
+  }
+  chunks.push(fullPcm);
+  const longPcm = Buffer.concat(chunks);
+  const longHeader = pcm16Wav(0);
+  longHeader.writeUInt32LE(36 + longPcm.length, 4);
+  longHeader.writeUInt32LE(longPcm.length, 40);
+  const longFile = path.join(path.dirname(n.file), 'long.wav');
+  fs.writeFileSync(longFile, Buffer.concat([longHeader, longPcm]));
+  expect(wavDurationSeconds(longFile)).toBeGreaterThan(135);
+  const longSpeech = await invoke(['--file', longFile, ...n.argv.slice(2)]);
+  expect(longSpeech).toMatchObject({ status: 'ok', provider: 'nemo-speech' });
+  const lower = longSpeech.transcript.toLowerCase();
+  expect((lower.match(/thousands/g) ?? []).length).toBeGreaterThanOrEqual(prefixCopies - 2);
+  expect(lower.slice(0, -80)).not.toContain('satellite');
+  expect(lower.slice(-80)).toContain('satellite');
 }), 720_000);

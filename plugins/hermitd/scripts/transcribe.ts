@@ -12,8 +12,45 @@ import { loadMessages } from './lib/messages';
 import { isContainer } from './lib/container';
 import { ensureModels, installedEngine, installEngine, remaining, transcriptionDir, TRANSCRIPTION_MODEL, type EngineOptions } from './lib/transcription';
 
+const STREAM_THRESHOLD_SECONDS = 30;
+
 export function normalizeLanguage(value?: string): string | undefined {
   return value?.match(/^([a-z]{2})(?:[-_][a-z]{2})?$/i)?.[1].toLowerCase();
+}
+export function wavDurationSeconds(wavPath: string): number | undefined {
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(wavPath, 'r');
+    const fileSize = fs.fstatSync(fd).size;
+    if (fileSize < 44) return undefined;
+    const riff = Buffer.alloc(12);
+    if (fs.readSync(fd, riff, 0, 12, 0) !== 12) return undefined;
+    if (riff.toString('ascii', 0, 4) !== 'RIFF' || riff.toString('ascii', 8, 12) !== 'WAVE') return undefined;
+    let byteRate = 0;
+    let dataBytes: number | undefined;
+    const chunk = Buffer.alloc(8);
+    for (let offset = 12, steps = 0; offset + 8 <= fileSize && steps < 64; steps++) {
+      if (fs.readSync(fd, chunk, 0, 8, offset) !== 8) break;
+      const id = chunk.toString('ascii', 0, 4);
+      const size = chunk.readUInt32LE(4);
+      const body = offset + 8;
+      if (id === 'fmt ' && size >= 16 && body + 12 <= fileSize) {
+        const fmt = Buffer.alloc(12);
+        if (fs.readSync(fd, fmt, 0, 12, body) === 12) byteRate = fmt.readUInt32LE(8);
+      } else if (id === 'data') {
+        dataBytes = size === 0xffffffff || body + size > fileSize ? fileSize - body : size;
+        if (byteRate > 0) return dataBytes / byteRate;
+      }
+      const next = body + size + (size % 2);
+      if (next <= offset) break;
+      offset = next;
+    }
+    return byteRate > 0 && dataBytes !== undefined ? dataBytes / byteRate : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) try { fs.closeSync(fd); } catch {}
+  }
 }
 interface Options {
   dir?: string;
@@ -134,9 +171,15 @@ export async function transcribe(argv: string[], options: Options = {}): Promise
       if (binary && ffmpeg) {
         // A long pull leaves the cloud fallback its own 60-second window.
         await (options.models ?? ensureModels)(binary, argv => run(argv, Math.max(1_000, deadline - Date.now() - 60_000)));
+        const audio = convert(ffmpeg);
+        const duration = wavDurationSeconds(audio);
+        const streaming = duration !== undefined && duration > STREAM_THRESHOLD_SECONDS
+          ? ['--stream', '--asr.streaming.rnnt_right_context', '-1']
+          : [];
         const recognized = run([
-          binary, '--quiet', 'transcribe', convert(ffmpeg), '--model', TRANSCRIPTION_MODEL, '--language', 'auto',
-          '--device', 'cpu', '--asr.backend.threads', String(os.availableParallelism()), '--no-warmup',
+          binary, '--quiet', 'transcribe', audio, '--model', TRANSCRIPTION_MODEL, '--language', 'auto',
+          '--device', 'cpu', '--asr.backend.threads', String(Math.min(8, os.availableParallelism())), '--no-warmup',
+          ...streaming,
         ]);
         remaining(deadline);
         if (recognized.exitCode !== 0) throw new Error(`nemo_speech_failed:${recognized.stderr}`);
