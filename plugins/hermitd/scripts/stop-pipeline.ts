@@ -7,7 +7,7 @@ import { readTurn, transcriptPath } from './lib/cc-compat';
 import { turnEnded } from './lib/turn-state';
 // stop-pipeline.ts — unified Stop hook
 // Reads stdin once, runs all stop stages in sequence, touches heartbeat.
-// Stages, in order: cost tracking, harness commands, heartbeat, working-folder drift notice.
+// Stages, in order: cost tracking, harness commands, heartbeat.
 // Stage output goes to stderr. A channel checkpoint (intake or reply) may emit a Stop block on stdout.
 
 import { run as costTracker } from './cost-tracker';
@@ -18,8 +18,6 @@ import { intakeBlockReason } from './lib/intake-checkpoint';
 import { replyBlockReason } from './lib/reply-checkpoint';
 import { resolveHermitNowMs } from './lib/time';
 import { writeFileAtomic } from './lib/md-write';
-import { cwdDriftNotice } from './lib/cwd-drift';
-import { sendOperatorNotice } from './lib/channel-send';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -169,15 +167,6 @@ async function main(): Promise<void> {
     };
     writeFileAtomic(SNAPSHOT_FILE, JSON.stringify(snapshot, null, 2) + '\n', undefined, { temporary: `${SNAPSHOT_FILE}.tmp` });
   } catch {}
-
-  // Last, since it may send: tell the operator once when the turn ended outside the launch root.
-  // A blocked Stop continues the turn, so its own later Stop decides.
-  if (!blocked) {
-    try {
-      const text = cwdDriftNotice(payload, HERMIT_DIR, () => readSettledConfig(HERMIT_DIR), process.env);
-      if (text) await sendOperatorNotice(HERMIT_DIR, { maintainer: { text, fallback: 'client' }, timeoutMs: 8000 });
-    } catch (e: any) { console.error(`[stop-pipeline] cwd-drift: ${e.message}`); }
-  }
 }
 
 main().catch(e => { console.error(`[stop-pipeline] ${e.message}`); });

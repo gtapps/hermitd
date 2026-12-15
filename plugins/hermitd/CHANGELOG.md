@@ -7,7 +7,7 @@
 - `mod-install <name> --bundle-stdin [--chat-command]` saves, pins, installs and loads one of the agent's own mods in a single call, with every file in the call for the auto-mode classifier to read; `mod-remove <name>` uninstalls it. Both run only from the operator's own turn, with no permission prompt
 - The agent's mods load only as the version that was reviewed: a mod changed by any other route stays off on every plugin load, gets a review, and loads again once the review approves it, or the operator hears once with a one-reply restore
 - Chat commands backed by a script: `script-save command <name> [--chat <key>] --script-stdin` saves a pinned script and lists it in `chat_commands`. Members can run one bound to their own chat; the reply goes to that chat and never enters the agent's conversation, and a changed script is checked before it runs
-- An always-on agent whose turn ends outside the folder it was launched in, such as inside a worktree it entered, tells the operator once how to bring it back; it re-arms when the agent returns. Helpers and task workers stay silent. Turn it off with `notices.cwd_drift: false`
+- The always-on agent refuses `EnterWorktree`, which would move its working folder out of the folder it was launched in and leave its own chores failing there; it is pointed at a worktree helper or Agent worktree isolation instead. Helpers keep worktrees. Turn it off with `worktree_gate: false`. The agent gets it at its next start
 
 ### Changed
 

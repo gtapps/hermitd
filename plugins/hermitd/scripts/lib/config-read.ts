@@ -81,10 +81,11 @@ export const TABLE: Record<string, Spec> = {
   chrome: bool(false),
   push_notifications: bool(true),
   ask_gate: bool(true),
+  worktree_gate: bool(true),
   approvals: str('personal'),
   approval_chats: str('any', { enum: ['any', 'console'] }),
   unattended_prompts: str('ask', { enum: ['ask', 'deny'] }),
-  notices: shape({ prompt_waiting: bool(true), cwd_drift: bool(true) }),
+  notices: shape({ prompt_waiting: bool(true) }),
   routine_max_lateness_minutes: num(60),
   // Headless review of a changed gate or send script (lib/script-review.ts).
   script_review: shape({ enabled: bool(true), model: str(null), timeout_s: num(120, { range: [10, 240] }) }),

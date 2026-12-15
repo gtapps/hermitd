@@ -102,7 +102,7 @@ Workers submit operator-facing text through `task report`, inline for auto-mode 
 
 ### Hooks
 
-The plugin manifest has 21 shared command-hook registrations across 20 scripts. The five resident-only hooks (`pause-gate`, `ask-gate`, `component-privacy`, `permission-denied-notify`, and `prompt-waiting-notify`) ride the resident's launch overlay with absolute script paths. Claude Code reads this overlay at launch only, so a rewritten overlay needs a resident restart. Guest and helper sessions launched without it never load the five hooks. `hermitd-start` seeds workspace trust before launch and refuses to boot without a written overlay; `hermit-doctor` checks the overlay and trust configuration with `overlay-hooks`.
+The plugin manifest has 21 shared command-hook registrations across 20 scripts. The six resident-only hooks (`pause-gate`, `ask-gate`, `worktree-gate`, `component-privacy`, `permission-denied-notify`, and `prompt-waiting-notify`) ride the resident's launch overlay with absolute script paths. Claude Code reads this overlay at launch only, so a rewritten overlay needs a resident restart. Guest and helper sessions launched without it never load the six hooks. `hermitd-start` seeds workspace trust before launch and refuses to boot without a written overlay; `hermit-doctor` checks the overlay and trust configuration with `overlay-hooks`.
 
 | Hook | Event and matcher | What it does |
 | ---- | ----------------- | ------------ |
@@ -119,12 +119,13 @@ The plugin manifest has 21 shared command-hook registrations across 20 scripts. 
 | Model switch gate | PreModelSwitch | `model-switch-gate.ts` allows the resident's current queued model switch. |
 | Permission gate | PermissionRequest | In team mode `permission-gate.ts` refuses worker prompts and gives paired maintainer-chat prompts 60 seconds for an answer. |
 | Context loader | SessionStart | Classifies residency, seeds resident activity when absent, and loads session context; on a managed session (`HERMIT_MANAGED=1`) also stamps the launch env into `runtime.json` |
-| Stop pipeline | Stop | Runs cost tracking, permission-mode and doctor delivery, the heartbeat stamp, and on the always-on resident one working-folder drift notice when the turn ends outside the launch folder (off with `notices.cwd_drift: false`); a channel checkpoint (intake or reply) may block the stop |
+| Stop pipeline | Stop | Runs cost tracking, permission-mode and doctor delivery, and the heartbeat stamp; a channel checkpoint (intake or reply) may block the stop |
 | StopFailure stamp | StopFailure | Records the turn's typed upstream failure to `state/stop-failure.json`; the watchdog classifies from it and notifies |
 | Subagent cost | SubagentStop | Captures async-dispatched subagent token cost from the subagent transcript |
 | PreCompact stamp | PreCompact | Marks the resident execution unknown and stamps its context reset |
 | Pause gate | PreToolUse `*` (launch overlay) | Binding pause/stop/resume gate: while `state/pause.json` says paused, denies every tool call except channel `reply` and PushNotification |
 | Ask gate | PreToolUse `AskUserQuestion` (launch overlay) | Denies AskUserQuestion on unattended sessions with a redirect to the channel reply tool and a task record holding an admin `input` decision, answered with `task answer` |
+| Worktree gate | PreToolUse `EnterWorktree` (launch overlay) | Denies EnterWorktree on the managed resident, including its subagents, and points the model at a `--worktree` helper or Agent worktree isolation, so the resident's working folder never leaves its launch folder. Helpers launch without the overlay and keep worktrees. Off with `worktree_gate: false` |
 | Prompt waiting notify | Notification `permission_prompt` (launch overlay) | When a permission prompt has waited unanswered, when no paired user gets it through the permission relay, one notice per minute naming the waiting step (tool and description, never the command) and saying to answer at the terminal or in the Claude app; maintainer chat, else primary chat, else `state/watchdog-events.jsonl`. Off with `notices.prompt_waiting: false` |
 | PermissionDenied notify | PermissionDenied `*` (launch overlay) | Maintainer diagnostic (tool + reason), one 30-min window per tool with a suppressed count; maintainer chat, else primary chat on a technical profile, else `state/watchdog-events.jsonl`; no client message |
 | Component privacy | PostToolUse `Edit\|Write` (launch overlay) | Keeps a hermit-created skill or agent private to this install when the operator chose gitignored hatch outputs |

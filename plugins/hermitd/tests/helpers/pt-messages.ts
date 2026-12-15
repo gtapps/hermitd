@@ -71,7 +71,6 @@ const PT_TEXT: Record<MessageKey, string> = {
   watchdog_stall_question: 'O seu agente está à espera de uma pergunta que não pode fazer pelo chat — abra o terminal ou a app Claude para responder ({time}).',
   watchdog_stall_permission: 'O agente pediu autorização para continuar e está à espera de resposta ({time}). Retoma onde parou assim que alguém aprovar.',
   prompt_waiting_terminal: 'O agente está à espera de um pedido de permissão que o chat não consegue responder. Responda no terminal do agente ou na app Claude, onde o botão de parar também o termina.',
-  cwd_drift: 'A pasta de trabalho do agente mudou de {root} para {cwd}, por isso as tarefas que corre a partir da sua própria pasta podem ficar bloqueadas. Peça-lhe para sair dessa worktree mantendo o trabalho, ou para voltar a {root}.',
   cancel_done: 'Cancelado. O agente parou o que estava a fazer e não vai retomar a não ser que peça.',
   cancel_idle: 'Nada estava a correr, por isso não havia nada para cancelar.',
   cancel_failed: 'O cancelamento não passou. Tente de novo, ou use o botão de parar na app Claude.',

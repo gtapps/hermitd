@@ -224,6 +224,11 @@ test('unattended_prompts accepts ask or deny and nothing else', () => {
   for (const value of ['never', true, 1]) expect(validate({ unattended_prompts: value }).errors).toContain('unattended_prompts: must be ask or deny');
 });
 
+test('worktree_gate must be a boolean', () => {
+  expect(validate({ worktree_gate: false }).errors.filter(e => e.startsWith('worktree_gate'))).toEqual([]);
+  expect(validate({ worktree_gate: 'off' }).errors).toContain('worktree_gate: must be a boolean');
+});
+
 test('notices.prompt_waiting must be a boolean', () => {
   expect(validate({ notices: { prompt_waiting: false } }).errors.filter(e => e.startsWith('notices'))).toEqual([]);
   expect(validate({ notices: { prompt_waiting: 'off' } }).errors).toContain('notices.prompt_waiting: expected boolean, got string');

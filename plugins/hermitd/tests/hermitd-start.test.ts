@@ -1792,17 +1792,18 @@ describe('renderLaunchOverlay', () => {
     return JSON.parse(fs.readFileSync(OVERLAY, 'utf-8'));
   }
 
-  test('renderOverlayHooks: five exec-form hooks with absolute paths, timeouts and idempotent re-render', () => {
+  test('renderOverlayHooks: six exec-form hooks with absolute paths, timeouts and idempotent re-render', () => {
     renderLaunchOverlay({});
     const hooks = readOverlay().hooks;
     const expected = [
       ['PreToolUse', '*', 'pause-gate.ts', 3],
       ['PreToolUse', 'AskUserQuestion', 'ask-gate.ts', 3],
+      ['PreToolUse', 'EnterWorktree', 'worktree-gate.ts', 3],
       ['PostToolUse', 'Edit|Write', 'component-privacy.ts', 5],
       ['PermissionDenied', '*', 'permission-denied-notify.ts', 12],
       ['Notification', 'permission_prompt', 'prompt-waiting-notify.ts', 15],
     ] as const;
-    expect(Object.values(hooks).flat()).toHaveLength(5);
+    expect(Object.values(hooks).flat()).toHaveLength(6);
     for (const [event, matcher, script, timeout] of expected) {
       const entry = hooks[event].find((entry: any) => entry.matcher === matcher);
       expect(entry.hooks).toEqual([{
@@ -2393,7 +2394,7 @@ describe('operator launch settings', () => {
     fs.writeFileSync(overridePath, JSON.stringify({ hooks: { PreToolUse: [opA], Stop: [opB] } }));
     const overlay = JSON.parse(fs.readFileSync(renderLaunchOverlay({})!, 'utf8'));
     expect(overlay.hooks.PreToolUse.map((e: any) => e.hooks[0].args?.at(-1) ?? e.hooks[0].command)).toEqual([
-      path.join(PLUGIN_ROOT, 'scripts/pause-gate.ts'), path.join(PLUGIN_ROOT, 'scripts/ask-gate.ts'), 'operator-a',
+      path.join(PLUGIN_ROOT, 'scripts/pause-gate.ts'), path.join(PLUGIN_ROOT, 'scripts/ask-gate.ts'), path.join(PLUGIN_ROOT, 'scripts/worktree-gate.ts'), 'operator-a',
     ]);
     expect(overlay.hooks.PostToolUse).toHaveLength(1);
     expect(overlay.hooks.PermissionDenied).toHaveLength(1);
@@ -2407,7 +2408,7 @@ describe('operator launch settings', () => {
       const { out } = captureLog(() => renderLaunchOverlay({}));
       const overlay = JSON.parse(fs.readFileSync('.hermit/state/claude-settings.overlay.json', 'utf8'));
       expect(out).toContain('[hermit] WARNING');
-      expect(overlay.hooks.PreToolUse).toHaveLength(2);
+      expect(overlay.hooks.PreToolUse).toHaveLength(3);
       expect(overlay.model).toBe('sonnet');
     }
   });
@@ -2492,7 +2493,7 @@ test('overlay-missing: buildClaudeCommand exits 1 and prints the refusal when st
     ]);
     expect(exitCode).toBe(1);
     expect(out).toContain('[hermit] launch overlay not written (');
-    expect(out).toContain('refusing to start without pause-gate, ask-gate, component-privacy and permission-denied-notify');
+    expect(out).toContain('refusing to start without pause-gate, ask-gate, worktree-gate, component-privacy and permission-denied-notify');
     expect(err).toBe('');
     expect(fs.readdirSync('.hermit/state')).toEqual([]);
   } finally {
