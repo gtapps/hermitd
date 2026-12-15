@@ -1,13 +1,13 @@
 export const BROWSER_PINS = {
-  agent: { version: '0.45.0', url: 'https://registry.npmjs.org/agent-browser/-/agent-browser-0.45.0.tgz', integrity: 'sha512-lzdtbRwTthLy/2FyxYBWpiI7rg6CGojoVjym1UP59hWwdTYDGSO13XwzQiEvYaInvDstHmNC5UBW7rXp6vMXMA==',
+  agent: { version: '0.45.1', url: 'https://registry.npmjs.org/agent-browser/-/agent-browser-0.45.1.tgz', integrity: 'sha512-Uqhols+f/lDzeUCIfbqlAFuDg2i0BoPRLruFN+hoXJVsGENUVfB77Cgs0MI5WgtqIw3Jp+dWFqsgsI+MyaM/6Q==',
     // Upstream ships each native binary as its own @agent-browser/cli-<key> package.
     native: {
-      'linux-x64-gnu': 'sha512-3Ep+BDxFHLEqPElw/68w1OWJNs+/ucQ9RvJ47O2weqsXCLvjiDF2pmVhteXcMgbH0hUI3QK6+LG3/2ZIuC2jBQ==',
-      'linux-x64-musl': 'sha512-Tv3kZpTPFUZ7HFJj4yv5RX7ZkYaopnV9ARanKqpNI2H+hyHpV1Nb9icVLyshZdUCMRyU5rem6+YD5ZIXjv2HOg==',
-      'linux-arm64-gnu': 'sha512-CpYFt3QaKtnKoytgXHt/pdQjN5ZSC179YrXXhLATEGxNhyJgfuSyHGPrAtfSJ1EKDEWwhcf7Lm1yn7UKBiT8XQ==',
-      'linux-arm64-musl': 'sha512-LN9wXyxic18Lotfdm0K3KN/Q5dHkYJgXL+ppx4PyGMe2p0mGdOmvQsrNLF+e2iyk9+KLWWN8Y7DnJ9kejrGs3w==',
-      'darwin-x64': 'sha512-ILY9co+hxsupMFvKsh+qi3+5I2QiDM44eEgf/3S8scKpP4rVX/vXEk6gScJQ9fw4qQyg37A58JLqbVSZbKUsbw==',
-      'darwin-arm64': 'sha512-5oXJso0waXDJ4JhRlf0HMFWPfzCVGCDsAmQKrN05cDluqCCUj55ImWK0XEtiFkjwdJDpHJIJV3f6OOJD+K85Bg==',
+      'linux-x64-gnu': 'sha512-Qx8QtvN/t893L5IlOCPhM5N36k0687ER++Ha+z/80i7k9WiFbEwYM/uPbBuJIRntuoc6mHI5TSxeBNFm4RaQvA==',
+      'linux-x64-musl': 'sha512-pNTzP0ISDf6u1jhoyqTM9ISfeFp/nE29fx3paYp52kugjG4TiB6dbPAkwX/Dk33rotxGBuUw4+4cp7p+hBDB3A==',
+      'linux-arm64-gnu': 'sha512-9vX0bkQ/HbkJ5fkt/i2Yie2wM8uKZLE2jMn8PhhQwh/J8hTdSJu6yCmmmha2KJFHbefGtAfTu/AYk+8eN4T56A==',
+      'linux-arm64-musl': 'sha512-5nwemF2F+afFQLzGoK4q+M0KeyU/tbgA9eTWkOizjWPVDj8V8WWLygJHGeBY8t6ewsn9xqnVIy3UoDdZnzaiaQ==',
+      'darwin-x64': 'sha512-p8oXKsVm0upt1GrE0tWNouL4PtrBpW3GI0vfhzACjF8hDodB8kvEdDLj22OrolLUy+Gl0SskbbtAaKQ/hAWYJg==',
+      'darwin-arm64': 'sha512-aXZ6WQx0vTf+vnxytm1B7ycprkcJ82NA8PzCXj9XisvhTeD0OqlJGMeKxgXXtEdZWY1/CI0oEUbMotcX4p2mfg==',
     } },
   chrome: { version: '159.0.8154.59', checksums: {
     linux64: '90a50ae501264dcba9ebacf3986475a8ca4fc42c455d06e431da85bea4cca423',
@@ -45,7 +45,7 @@ export type BrowserSetting = { key?: string; flags: readonly string[]; value?: t
 // the wrapper does not manage.
 // pass: reaches agent-browser unchanged; listed so its value is never read as the command.
 export const BROWSER_FLAGS: { agent_version: string; settings: readonly BrowserSetting[] } = {
-  agent_version: '0.45.0',
+  agent_version: '0.45.1',
   settings: [
     { key: 'session', flags: [], verdict: 'strip' },
     { key: 'sessionName', flags: ['--session-name'], value: true, verdict: 'strip' },
@@ -72,8 +72,8 @@ export const BROWSER_FLAGS: { agent_version: string; settings: readonly BrowserS
     { key: 'allowFileAccess', flags: ['--allow-file-access'], verdict: 'unsafe' },
     { key: 'ignoreHttpsErrors', flags: ['--ignore-https-errors'], verdict: 'unsafe' },
     { key: 'caCert', flags: ['--ca-cert'], value: true, verdict: 'unsafe' },
-    { flags: ['--hide-scrollbars'], verdict: 'pass' },
+    { flags: ['--hide-scrollbars', '--observe', '--smooth-scrolling'], verdict: 'pass' },
     { flags: ['--headers', '--proxy', '--proxy-bypass', '--device', '--screenshot-dir', '--screenshot-quality', '--screenshot-format',
-      '--input-mode', '--color-scheme', '--download-path', '--max-output', '--allowed-domains', '--capture', '--confirm-actions', '--model'], value: true, verdict: 'pass' },
+      '--input-mode', '--color-scheme', '--download-path', '--max-output', '--allowed-domains', '--capture', '--confirm-actions', '--model', '--max-sessions', '--capabilities'], value: true, verdict: 'pass' },
   ],
 };

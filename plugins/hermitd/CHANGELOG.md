@@ -11,10 +11,15 @@
 ### Changed
 
 - Claude Code 2.1.347 or later is required
+- The agent's browser uses agent-browser 0.45.1 instead of 0.45.0, with smooth scrolling off and safer saved-flow replays; Docker agents get it on the next image rebuild (upgrade step 2)
+- The browser skill adds `--observe` to page-changing commands for the changed part of the page instead of a fresh snapshot; `"observe": true` in `browser.options` turns it on for every command
+- The agent's browser keeps smooth scrolling on, as in a person's browser; `"smoothScrolling": false` in `browser.options` or `browser.default_args: false` turns it off
+- The browser skill reports an engine that cannot start or run a command (`engine_*`, `driver_*`, `unknown_engine`, `action_unsupported`) and continues the task in a Chrome session
 - Adding a helper account tells the operator that helpers on it load user instructions (`CLAUDE.md`, `rules/`) only from that account's folder, so its owner links or imports the agent's there if they should apply
 
 ### Fixed
 
+- The browser wrapper refuses `poppy join`, whose authorizer runs a shell command, unless `browser.unsafe` lists `poppy`, and reads the values of new agent-browser flags as values, so they cannot hide the command from its checks
 - A `task open` refused with `thread_required` names the next step: open the thread from the origin message and retry with the returned key
 - `task close` and `task cancel` take the reason inline with `--reason '<text>'`, so closing a record on a chat confirmation is one plain command the seeded allow rule matches; the piped form could be denied by the auto-mode classifier. `--reason-stdin` still works
 - A sign-in renewal to another Claude account or org restarts the agent as a fresh conversation instead of resuming into Claude Code's account prompt, which waited for someone at the terminal; `/hermitd:relogin` also names any helpers on the agent's folder that will stall at that prompt
@@ -29,6 +34,7 @@
 1. [script] Pin the agent's installed mods as they are, as the operator installed them, and reinstall any that load before hermitd so the core mod checks them. Pass the receipt's `pinned`, `moved` and `failed` lists, if any, to the operator.
    run: mod-install pin-existing
    verify: mod-install pin-existing
+2. **Tmux and interactive agents only:** when `browser.enabled` is not false, run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-install.ts >/dev/null 2>&1 &` once in the background so the browser moves to agent-browser 0.45.1. Do not wait for the download. Docker agents skip this step; their image rebuild brings the new browser.
 
 ## [1.4.58] - 2026-12-14
 

@@ -565,11 +565,17 @@ test('every inherited AGENT_BROWSER_ variable is stripped and only browser.optio
   for (const key of Object.keys(ambient).filter(key => key !== 'AGENT_BROWSER_CONFIG')) expect(result.data.env[key]).toBeUndefined();
   const file = path.join(socket, 'config.json');
   expect(result.data.env.AGENT_BROWSER_CONFIG).toBe(file);
-  expect(fs.readFileSync(file, 'utf8')).toBe('{}\n');
+  expect(fs.readFileSync(file, 'utf8')).toBe('{"smoothScrolling":true}\n');
   expect(fs.statSync(file).mode & 0o777).toBe(0o600);
   writeConfig(root, { browser: { options: { proxy: 'http://p:1', idleTimeout: '10m', colorScheme: 'dark' } } });
   expect((await run(['--session', 'public', 'snapshot'])).code).toBe(0);
-  expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ proxy: 'http://p:1', idleTimeout: '10m', colorScheme: 'dark' });
+  expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ smoothScrolling: true, proxy: 'http://p:1', idleTimeout: '10m', colorScheme: 'dark' });
+  writeConfig(root, { browser: { options: { smoothScrolling: false } } });
+  expect((await run(['--session', 'public', 'snapshot'])).code).toBe(0);
+  expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ smoothScrolling: false });
+  writeConfig(root, { browser: { default_args: false } });
+  expect((await run(['--session', 'public', 'snapshot'])).code).toBe(0);
+  expect(fs.readFileSync(file, 'utf8')).toBe('{}\n');
 });
 
 test('flows are kept in the agent browser data folder and Firefox runs without flow capture', async () => {
@@ -578,15 +584,15 @@ test('flows are kept in the agent browser data folder and Firefox runs without f
   writeConfig(root, { browser: { options: { capture: ['flow'], colorScheme: 'dark' } } });
   const anonymous = await run(['--session', 'public', 'snapshot'], { AGENT_BROWSER_FLOWS_DIR: '/elsewhere' });
   expect(anonymous.data.env.AGENT_BROWSER_FLOWS_DIR).toBe(flows);
-  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ capture: ['flow'], colorScheme: 'dark' });
+  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ smoothScrolling: true, capture: ['flow'], colorScheme: 'dark' });
   browserLease('claim', 'task', dir);
   const persistent = await run(['--task', 'task', 'snapshot']);
   expect(persistent.data.env.AGENT_BROWSER_FLOWS_DIR).toBe(flows);
-  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ capture: ['flow'], colorScheme: 'dark' });
+  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ smoothScrolling: true, capture: ['flow'], colorScheme: 'dark' });
   writeConfig(root, { browser: { engine: 'firefox', engine_path: binary, options: { capture: ['flow'], colorScheme: 'dark' } } });
   expect((await run(['--session', 'public', 'open', 'https://example.com'])).code).toBe(0);
-  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config-firefox.json'), 'utf8'))).toEqual({ colorScheme: 'dark' });
-  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ capture: ['flow'], colorScheme: 'dark' });
+  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config-firefox.json'), 'utf8'))).toEqual({ smoothScrolling: true, colorScheme: 'dark' });
+  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ smoothScrolling: true, capture: ['flow'], colorScheme: 'dark' });
 });
 
 test('a failed flow run is recorded with its code and leaves output and exit code alone', async () => {
@@ -628,7 +634,7 @@ test('browser.options refuses wrapper-owned keys and needs browser.unsafe for un
   expect(fs.readFileSync(path.join(socket, 'config.json'), 'utf8')).toBe('{}\n');
   writeConfig(root, { browser: { options: { ignoreHttpsErrors: true }, unsafe: ['ignoreHttpsErrors'] } });
   expect((await run(['--session', 'public', 'snapshot'])).code).toBe(0);
-  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ ignoreHttpsErrors: true });
+  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ smoothScrolling: true, ignoreHttpsErrors: true });
 });
 
 test('browser.default_args off keeps the metadata block and sandbox switch and drops the rest', async () => {
@@ -707,6 +713,20 @@ test('doctor needs a named session and never runs --fix', async () => {
   expect(await run(['--task', 'task', 'doctor'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:doctor' } });
   expect(await run(['--json', '--session', 'public', 'doctor', '--fix'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:--fix' } });
   expect((await run(['--session', 'public', 'doctor', '--quick'])).data.argv).toEqual(['--session', 'public', 'doctor', '--quick']);
+});
+
+test('poppy join needs its unsafe token, and an optional bool or a value after a new flag is never read as the command', async () => {
+  const { root, run } = fixture();
+  expect(await run(['--session', 'public', 'poppy', 'join', 'https://example.com', '--authorizer', 'true'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:poppy', unsafe: 'poppy' } });
+  expect(await run(['--session', 'public', 'poppy', 'join', 'https://example.com', '--authorizer', 'true', 'close'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:poppy', unsafe: 'poppy' } });
+  expect(await run(['--session', 'public', '--webgpu', 'true', 'poppy', 'join', 'https://example.com', '--authorizer=true'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:poppy', unsafe: 'poppy' } });
+  for (const flags of [['--observe', 'true'], ['--smooth-scrolling', 'false'], ['--max-sessions', '5'], ['--capabilities', '{}']]) {
+    expect(await run(['--session', 'public', ...flags, 'doctor', '--fix'])).toMatchObject({ code: 1, data: { error: 'browser_flag_refused:--fix' } });
+  }
+  expect((await run(['--session', 'public', '--observe', 'click', '@e1'])).data.argv).toEqual(['--session', 'public', '--observe', 'click', '@e1']);
+  writeConfig(root, { browser: { unsafe: ['poppy'] } });
+  const join = ['--session', 'public', 'poppy', 'join', 'https://example.com', '--authorizer', 'true'];
+  expect((await run(join)).data.argv).toEqual(join);
 });
 
 test('skills and session list or id take no claim and no session slot', async () => {

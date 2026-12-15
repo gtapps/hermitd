@@ -370,7 +370,7 @@ test('browser true installs stable Google Chrome from the signed apt repo above 
   const dir = freshDir();
   expect((await render(dir, { browser: true })).exitCode).toBe(0);
   const image = dockerfile(dir);
-  expect(image).toContain('agent-browser@0.45.0');
+  expect(image).toContain('agent-browser@0.45.1');
   expect(image).toContain(`: "refresh ${BROWSER_PINS.chrome.version}"`);
   expect(image).toContain('signed-by=/etc/apt/keyrings/google-chrome.asc] https://dl.google.com/linux/chrome/deb/ stable main');
   expect(image).toContain('fonts-liberation google-chrome-stable && ');

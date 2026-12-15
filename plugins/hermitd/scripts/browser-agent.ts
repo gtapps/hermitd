@@ -34,9 +34,9 @@ const UNSAFE_CHROME_ARGS = new Set(['--load-extension', '--disable-extensions-ex
 // browser.options keys and command-line flags, one verdict each (see BROWSER_FLAGS).
 const SETTING_BY_KEY = new Map(BROWSER_FLAGS.settings.flatMap(setting => setting.key ? [[setting.key, setting] as const] : []));
 const SETTING_BY_FLAG = new Map(BROWSER_FLAGS.settings.flatMap(setting => setting.flags.map(flag => [flag, setting] as const)));
-const OPTIONAL_BOOL_FLAGS = new Set(['--headed', '--hide-scrollbars', '--auto-connect']);
+const OPTIONAL_BOOL_FLAGS = new Set(['--headed', '--hide-scrollbars', '--auto-connect', '--observe', '--smooth-scrolling']);
 // Commands whose detection a gate depends on.
-const GATED_VERBS = new Set(['connect', 'doctor', 'skills', 'session', 'close', 'wait', 'set', 'save-login', 'delete-login', 'store-copied']);
+const GATED_VERBS = new Set(['connect', 'doctor', 'poppy', 'skills', 'session', 'close', 'wait', 'set', 'save-login', 'delete-login', 'store-copied']);
 
 /** An absolute path or a bare command name on PATH; Bun.which refuses directories and non-executables. */
 function findExecutable(value: string, PATH: string): string | null {
@@ -424,7 +424,9 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   // agent-browser refuses to launch Firefox with flow capture, so that engine runs without it,
   // from its own file so a concurrent Chrome call never reads the Firefox options or the reverse.
   env.AGENT_BROWSER_CONFIG = path.join(socketDir, engine === 'firefox' ? 'config-firefox.json' : 'config.json');
-  const sessionOptions = engine === 'firefox' ? Object.fromEntries(Object.entries(browserOptions).filter(([key]) => key !== 'capture')) : browserOptions;
+  // default_args keeps Chrome's and Firefox's own smooth scrolling, which agent-browser turns off; browser.options can override it.
+  const scrollDefault = config.browser.default_args && ['chrome', 'firefox'].includes(engine) ? { smoothScrolling: true } : {};
+  const sessionOptions = { ...scrollDefault, ...engine === 'firefox' ? Object.fromEntries(Object.entries(browserOptions).filter(([key]) => key !== 'capture')) : browserOptions };
   writeFileAtomic(env.AGENT_BROWSER_CONFIG, JSON.stringify(refusedOption ? {} : sessionOptions) + '\n', 0o600);
   let chromeVersion = install?.chromeVersion;
   const marker = options.marker ?? MANAGED_BROWSER_MARKER;
@@ -504,6 +506,12 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   }
   // connect attaches like --cdp; doctor --fix reinstalls Chrome and purges state the wrapper manages.
   if (verb === 'connect' && !unsafe.has('cdp')) flagRefusal ??= { flag: 'connect', unsafe: 'cdp' };
+  // poppy join runs its --authorizer shell command outside the wrapper's permission rules, so it needs the
+  // operator's `poppy` token. Checked even on a closing call, and on the flag itself in case a flag value
+  // the wrapper misreads hides the verb.
+  if (!unsafe.has('poppy') && (verb === 'poppy' || argv.some(arg => arg === '--authorizer' || arg.startsWith('--authorizer=')))) {
+    printJson({ error: 'browser_flag_refused:poppy', unsafe: 'poppy' }); return 1;
+  }
   if (verb === 'doctor') flagRefusal ??= !session ? { flag: 'doctor' } : argv.includes('--fix') ? { flag: '--fix' } : undefined;
   // A close drops refused flags instead, so it never leaves a browser running.
   if (flagRefusal && !closingCall) { printJson({ error: `browser_flag_refused:${flagRefusal.flag}`, ...flagRefusal.unsafe ? { unsafe: flagRefusal.unsafe } : {} }); return 1; }
