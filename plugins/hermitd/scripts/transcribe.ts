@@ -10,7 +10,7 @@ import { enrichInbound } from './lib/channel-log';
 import { sendToChannel } from './lib/channel-send';
 import { loadMessages } from './lib/messages';
 import { isContainer } from './lib/container';
-import { ensureModels, installedEngine, installEngine, remaining, transcriptionDir, TRANSCRIPTION_MODEL, type EngineOptions } from './lib/transcription';
+import { ensureModels, installedEngine, installEngine, missingCpuFlags, processFailureDetail, remaining, transcriptionDir, TRANSCRIPTION_MODEL, unsupportedCpuReason, type EngineOptions } from './lib/transcription';
 
 const STREAM_THRESHOLD_SECONDS = 30;
 
@@ -58,11 +58,14 @@ interface Options {
   which?: (name: string) => string | null;
   fetch?: typeof fetch;
   env?: Record<string, string | undefined>;
-  run?: (argv: string[], options: { env: Record<string, string>; timeout: number }) => { exitCode: number; stdout: string; stderr: string };
+  run?: (argv: string[], options: { env: Record<string, string>; timeout: number }) => { exitCode: number | null; signalCode?: string | null; stdout: string; stderr: string };
   install?: typeof installEngine;
   models?: typeof ensureModels;
   send?: typeof sendToChannel;
   container?: boolean;
+  platform?: NodeJS.Platform;
+  arch?: string;
+  cpuFlags?: Iterable<string> | null;
 }
 type Result = { status: 'disabled' | 'empty'; path: string }
   | { status: 'unavailable'; reason: string; path: string }
@@ -117,7 +120,9 @@ export async function transcribe(argv: string[], options: Options = {}): Promise
   if (raw === null || config.transcription.enabled === false) return finish(args.prepare ? { status: 'disabled' } : { status: 'disabled', path: file });
   const language = normalizeLanguage((args['--language'] as string | undefined) ?? config.language ?? undefined);
   const which = options.which ?? (name => Bun.which(name));
-  const engineOptions: EngineOptions = { projectRoot: path.dirname(dir), deadline, which, fetch: options.fetch };
+  const platform = options.platform ?? process.platform;
+  const arch = options.arch ?? process.arch;
+  const engineOptions: EngineOptions = { projectRoot: path.dirname(dir), deadline, which, fetch: options.fetch, platform, arch, cpuFlags: options.cpuFlags };
   const env = options.env ?? process.env;
   const childEnv = Object.fromEntries(['PATH', 'HOME', 'LANG'].flatMap(key => env[key] === undefined ? [] : [[key, env[key]!]]));
   childEnv.NEMO_SPEECH_MODEL_DIR = path.join(transcriptionDir(engineOptions.projectRoot), 'models');
@@ -125,7 +130,7 @@ export async function transcribe(argv: string[], options: Options = {}): Promise
     const timeout = remaining(deadline, limit);
     if (options.run) return options.run(command, { env: childEnv, timeout });
     const child = Bun.spawnSync(command, { env: childEnv, timeout, killSignal: 'SIGKILL', stdout: 'pipe', stderr: 'pipe' });
-    return { exitCode: child.exitCode, stdout: child.stdout.toString(), stderr: child.stderr.toString() };
+    return { exitCode: child.exitCode, signalCode: child.signalCode, stdout: child.stdout.toString(), stderr: child.stderr.toString() };
   };
   let localReason = 'local_engine_unavailable';
   let transcript: string | undefined;
@@ -137,7 +142,7 @@ export async function transcribe(argv: string[], options: Options = {}): Promise
     temp ??= fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-transcribe-'));
     const target = path.join(temp, 'note.wav');
     const converted = run([ffmpeg, '-nostdin', '-loglevel', 'error', '-y', '-i', file, '-ar', '16000', '-ac', '1', target]);
-    if (converted.exitCode !== 0) throw new Error(`ffmpeg_failed:${converted.stderr}`);
+    if (converted.exitCode !== 0 || converted.signalCode) throw new Error(`ffmpeg_failed:${processFailureDetail(converted)}`);
     wav = target;
     return wav;
   };
@@ -147,20 +152,24 @@ export async function transcribe(argv: string[], options: Options = {}): Promise
       remaining(deadline);
       let binary = which('nemo-speech');
       ffmpeg = which('ffmpeg');
-      if (!binary || !ffmpeg) {
-        let installed = installedEngine(engineOptions.projectRoot);
+      const missingFlags = missingCpuFlags(platform, arch, { cpuFlags: options.cpuFlags });
+      if (!binary && missingFlags.length > 0) {
+        localReason = `unsupported_cpu:${unsupportedCpuReason(missingFlags)}`;
+      } else if (!binary || !ffmpeg) {
+        let installed = installedEngine(engineOptions.projectRoot, platform, arch);
         // A container gets ffmpeg from its image; the bundled download is for hosts only.
         if (!ffmpeg && !installed?.ffmpeg && (options.container ?? isContainer())) localReason = 'image_has_no_ffmpeg';
-        else if ((!binary && !installed) || (process.platform === 'linux' && !ffmpeg && !installed?.ffmpeg)) {
+        else if (binary && !ffmpeg && !installed?.ffmpeg && missingFlags.length > 0) localReason = 'ffmpeg_missing';
+        else if ((!binary && !installed) || (platform === 'linux' && !ffmpeg && !installed?.ffmpeg)) {
           const result = await (options.install ?? installEngine)(engineOptions);
           if ('error' in result) localReason = result.error;
-          installed = installedEngine(engineOptions.projectRoot);
+          installed = installedEngine(engineOptions.projectRoot, platform, arch);
         }
         binary ??= installed?.binary ?? null;
         ffmpeg = ffmpeg ?? installed?.ffmpeg ?? null;
       }
       if (args.prepare) {
-        if (!binary || localReason === 'image_has_no_ffmpeg') {
+        if (!binary || localReason === 'image_has_no_ffmpeg' || localReason === 'ffmpeg_missing') {
           return finish({ status: 'unavailable', reason: localReason, path: '' });
         }
         await (options.models ?? ensureModels)(binary, run);
@@ -182,7 +191,7 @@ export async function transcribe(argv: string[], options: Options = {}): Promise
           ...streaming,
         ]);
         remaining(deadline);
-        if (recognized.exitCode !== 0) throw new Error(`nemo_speech_failed:${recognized.stderr}`);
+        if (recognized.exitCode !== 0 || recognized.signalCode) throw new Error(`nemo_speech_failed:${processFailureDetail(recognized)}`);
         transcript = recognized.stdout.trim();
       }
     } catch (error) {
