@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- Local voice notes longer than 30 seconds decode with `nemo-speech --stream --asr.streaming.rnnt_right_context -1` and CPU inference caps `--asr.backend.threads` at 8, keeping CPU time linear and memory bounded instead of hitting quadratic offline attention timeouts or high-core thread contention on multi-minute recordings
+- Local voice notes longer than 30 seconds decode with `nemo-speech --stream --asr.streaming.rnnt_right_context -1` and CPU inference caps `--asr.backend.threads` at 8, keeping CPU time linear and avoiding quadratic offline attention allocations and high-core thread contention on multi-minute recordings
 
 ## [1.4.59] - 2026-12-15
 

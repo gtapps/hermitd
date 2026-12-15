@@ -441,7 +441,8 @@ test.skipIf(process.env.HERMIT_LIVE_TRANSCRIBE !== '1')('live voice engine prepa
   fs.writeFileSync(silent, pcm16Wav(2 * 32_000));
   expect(await invoke(['--file', silent, ...n.argv.slice(2)])).toEqual({ status: 'empty', path: silent });
 
-  // Build a 135+ s clip from the FLEURS fixture to exercise the streaming path end to end.
+  // Build a 135+ s clip: repeat only the first part of FLEURS ("...thousands of miles...")
+  // and append one full copy at the end so "satellite" exists only in the final ~2 seconds.
   const engine = installedEngine(root)!;
   const ffmpeg = Bun.which('ffmpeg') ?? engine.ffmpeg!;
   const decoded = path.join(root, 'fleurs.wav');
@@ -456,14 +457,17 @@ test.skipIf(process.env.HERMIT_LIVE_TRANSCRIBE !== '1')('live voice engine prepa
     if (id === 'data') { dataLen = size; offset += 8; break; }
     offset += 8 + size + (size % 2);
   }
-  const pcm = raw.subarray(offset, offset + dataLen);
+  const fullPcm = raw.subarray(offset, offset + dataLen);
+  const prefixLen = Math.floor(dataLen * 0.58) & ~1;
+  const prefixPcm = fullPcm.subarray(0, prefixLen);
   const gap = Buffer.alloc(Math.floor(0.3 * 16_000) * 2);
-  const copies = Math.ceil(136 / (dataLen / 32_000 + 0.3));
+  const tailSeconds = fullPcm.length / 32_000;
+  const prefixCopies = Math.ceil((136 - tailSeconds) / (prefixPcm.length / 32_000 + 0.3));
   const chunks: Buffer[] = [];
-  for (let i = 0; i < copies; i++) {
-    chunks.push(pcm);
-    if (i < copies - 1) chunks.push(gap);
+  for (let i = 0; i < prefixCopies; i++) {
+    chunks.push(prefixPcm, gap);
   }
+  chunks.push(fullPcm);
   const longPcm = Buffer.concat(chunks);
   const longHeader = pcm16Wav(0);
   longHeader.writeUInt32LE(36 + longPcm.length, 4);
@@ -473,6 +477,8 @@ test.skipIf(process.env.HERMIT_LIVE_TRANSCRIBE !== '1')('live voice engine prepa
   expect(wavDurationSeconds(longFile)).toBeGreaterThan(135);
   const longSpeech = await invoke(['--file', longFile, ...n.argv.slice(2)]);
   expect(longSpeech).toMatchObject({ status: 'ok', provider: 'nemo-speech' });
-  expect((longSpeech.transcript.toLowerCase().match(/satellite/g) ?? []).length).toBeGreaterThanOrEqual(copies - 1);
-  expect(longSpeech.transcript.toLowerCase().slice(-80)).toContain('satellite');
+  const lower = longSpeech.transcript.toLowerCase();
+  expect((lower.match(/thousands/g) ?? []).length).toBeGreaterThanOrEqual(prefixCopies - 2);
+  expect(lower.slice(0, -80)).not.toContain('satellite');
+  expect(lower.slice(-80)).toContain('satellite');
 }), 720_000);
