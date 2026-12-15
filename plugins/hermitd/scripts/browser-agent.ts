@@ -34,9 +34,9 @@ const UNSAFE_CHROME_ARGS = new Set(['--load-extension', '--disable-extensions-ex
 // browser.options keys and command-line flags, one verdict each (see BROWSER_FLAGS).
 const SETTING_BY_KEY = new Map(BROWSER_FLAGS.settings.flatMap(setting => setting.key ? [[setting.key, setting] as const] : []));
 const SETTING_BY_FLAG = new Map(BROWSER_FLAGS.settings.flatMap(setting => setting.flags.map(flag => [flag, setting] as const)));
-const OPTIONAL_BOOL_FLAGS = new Set(['--headed', '--hide-scrollbars', '--auto-connect']);
+const OPTIONAL_BOOL_FLAGS = new Set(['--headed', '--hide-scrollbars', '--auto-connect', '--observe', '--smooth-scrolling']);
 // Commands whose detection a gate depends on.
-const GATED_VERBS = new Set(['connect', 'doctor', 'skills', 'session', 'close', 'wait', 'set', 'save-login', 'delete-login', 'store-copied']);
+const GATED_VERBS = new Set(['connect', 'doctor', 'poppy', 'skills', 'session', 'close', 'wait', 'set', 'save-login', 'delete-login', 'store-copied']);
 
 /** An absolute path or a bare command name on PATH; Bun.which refuses directories and non-executables. */
 function findExecutable(value: string, PATH: string): string | null {
@@ -504,6 +504,8 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   }
   // connect attaches like --cdp; doctor --fix reinstalls Chrome and purges state the wrapper manages.
   if (verb === 'connect' && !unsafe.has('cdp')) flagRefusal ??= { flag: 'connect', unsafe: 'cdp' };
+  // poppy join runs its --authorizer shell command outside the wrapper's permission rules.
+  if (verb === 'poppy') flagRefusal ??= { flag: 'poppy' };
   if (verb === 'doctor') flagRefusal ??= !session ? { flag: 'doctor' } : argv.includes('--fix') ? { flag: '--fix' } : undefined;
   // A close drops refused flags instead, so it never leaves a browser running.
   if (flagRefusal && !closingCall) { printJson({ error: `browser_flag_refused:${flagRefusal.flag}`, ...flagRefusal.unsafe ? { unsafe: flagRefusal.unsafe } : {} }); return 1; }

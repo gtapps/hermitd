@@ -59,6 +59,8 @@ For public, anonymous work use a unique `--session <name>` (letters, numbers, hy
 
 Read upstream command guidance with `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-agent.ts skills get core`; do not guess command syntax. Substitute `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-agent.ts` for every `agent-browser` executable in upstream’s `skills get core` text, including command examples; its flags still pass through this wrapper.
 
+Add `--observe` to an `open`, click, fill or `wait` whose result you would otherwise check with `snapshot -i`. The reply then carries the interactive tree or what changed in it. It tracks interactive elements only, so `unchanged` does not mean the page text stayed the same: read text with `get text` or a scoped `snapshot`.
+
 In a routine, or a lookup the person says will come back, follow [flows.md](flows.md). To tell someone when a page changes, follow [page-changes.md](page-changes.md).
 
 When the operator asks for a recording of a task in the agent's browser, or to see how one went, follow [recording.md](recording.md). While a recording runs, stop it before any sign-in, Take over link or `browser-store-copied` step.
@@ -87,6 +89,7 @@ Handle wrapper results before continuing. When a result or the `disabled` state 
 | `browser_arg_refused:<flag>` | Report that `browser.chrome_args` holds a flag the browser refuses, naming it; the operator removes it with `/hermitd:hermit-settings browser-chrome-args`. |
 | `browser_flag_refused:<flag>` | The wrapper refused that flag or command. With `unsafe` in the result, the operator can allow it by adding that token to `browser.unsafe` (`/hermitd:hermit-settings`): name the flag and token, and change nothing yourself. Without `unsafe`, there is no opt-in: do the task without it. |
 | `browser_executable_missing:<value>` | Report that `browser.executable_path` is set to that value, which is not a browser on this machine; the operator fixes the path or clears it with `/hermitd:hermit-settings browser-executable-path` to use the Chrome that `browser.chrome` chooses. |
+| `engine_*`, `driver_*`, `unknown_engine`, `action_unsupported` | The `browser.engine` session cannot start or run that command. Report the code and the engine, which the operator installs or changes with `/hermitd:hermit-settings browser-engine`, then continue this task in a session with `--engine chrome`. |
 | `saved_logins_off` | Saved logins are turned off on this install. Use Take over. Change the setting only when asked. |
 | `store_pending` | This task prepared a secret store: repeat `browser-store-copied` with the same name and file, or run `browser-store-copied-cancel` (Commands). |
 
