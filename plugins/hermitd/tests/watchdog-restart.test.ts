@@ -103,6 +103,8 @@ const scenarios: Record<string, { expected: string; planned?: Planned }> = {
   'rules-after-recent-restart': { expected: 'resume', planned: { reason: 'rules', requested: false } },
   'upgrade-after-recent-restart': { expected: 'resume', planned: { reason: 'upgrade', requested: false } },
   'planned-loop': { expected: 'fresh: planned-loop', planned: REQUESTED },
+  'account-changed': { expected: 'fresh: account-changed', planned: REQUESTED },
+  'account-changed-detected': { expected: 'fresh: account-changed' },
 };
 
 for (const [scenario, { expected, planned }] of Object.entries(scenarios)) {
@@ -130,6 +132,7 @@ for (const [scenario, { expected, planned }] of Object.entries(scenarios)) {
       ...(priorPlanned.length ? { planned_restarts: priorPlanned } : {}),
     });
 
+    f.effects.accountChanged = scenario.startsWith('account-changed');
     if (planned) {
       await doRestart(f.world, 'resident', planned.reason, runtime, 'UTC', planned.requested);
     } else {

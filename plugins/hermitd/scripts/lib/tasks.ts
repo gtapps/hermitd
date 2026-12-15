@@ -34,7 +34,7 @@ export { TASK_ID } from './task-decide-args';
 // Callers branch on these, so the CLIs print them as an exit-0 refusal, not an error.
 const TASK_REFUSALS = new Set(['thread_required', 'thread_busy', 'not_found', 'not_open', 'owner_busy', 'result_rev_required', 'stale_result', 'stale_check', 'stale_wait', 'approver_required', 'check_needs_evidence', 'no_open_check', 'watch_not_found', 'not_decider', 'consent_required', 'answer_required', 'not_proposal']);
 export function reportTaskError(error: unknown): void {
-  if (error instanceof Error && TASK_REFUSALS.has(error.message)) printJson({ status: 'refused', reason: error.message, ...('needs' in error ? { needs: error.needs } : {}), ...('result_rev' in error ? { result_rev: error.result_rev } : {}) });
+  if (error instanceof Error && TASK_REFUSALS.has(error.message)) printJson({ status: 'refused', reason: error.message, ...('needs' in error ? { needs: error.needs } : {}), ...('result_rev' in error ? { result_rev: error.result_rev } : {}), ...('next' in error ? { next: error.next } : {}) });
   else failJson(error);
 }
 const SLUG = /^[\w.:~+@;=-]+$/;

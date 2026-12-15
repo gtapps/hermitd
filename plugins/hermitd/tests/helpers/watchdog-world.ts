@@ -8,7 +8,7 @@ export const noRestartEffects: World['restart'] = {
   captureTree: () => ({ pids: [], capped: false }),
   kill: () => {},
   verifyExited: async () => ({ orphaned: false, reportedPids: [] }),
-  commitCredential: () => {},
+  commitCredential: () => false,
   writeRuntime: () => {},
   start: () => false,
 };
@@ -27,7 +27,7 @@ export function watchdogWorld() {
   const restarts: string[] = [];
   const keys: string[] = [];
   const steps: string[] = [];
-  const effects = { survivors: [] as number[], startPresent: true, startArgs: [] as string[][], alivePids: [] as unknown[] };
+  const effects = { survivors: [] as number[], accountChanged: false, startPresent: true, startArgs: [] as string[][], alivePids: [] as unknown[] };
   const lockHeld = () => fs.existsSync(path.join(stateDir, '.lifecycle.lock'));
   const step = (name: string) => { steps.push(lockHeld() ? `${name} (locked)` : name); };
   const now = Date.now();
@@ -62,7 +62,7 @@ export function watchdogWorld() {
         step('verify');
         return { orphaned: effects.survivors.length > 0, reportedPids: effects.survivors };
       },
-      commitCredential: () => { step('commit'); },
+      commitCredential: () => { step('commit'); return effects.accountChanged; },
       writeRuntime: runtime => { step('runtime'); world.files.writeJson(path.join(stateDir, 'runtime.json'), runtime); },
       start: args => { step('start'); effects.startArgs.push(args); return effects.startPresent; },
     },

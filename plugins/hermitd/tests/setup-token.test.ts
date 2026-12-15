@@ -15,6 +15,7 @@ import {
   msUntilExpiry,
   resolveAuthMode,
   readTokenRecord,
+  signInSwitchesAccount,
   readTokenValue,
   tokenFilePath,
   tokenModeActive,
@@ -45,6 +46,29 @@ function withDirs<T>(fn: (hermitDir: string, configDir: string) => T): () => T {
     }
   };
 }
+
+describe('signInSwitchesAccount', () => {
+  const owner = (accountUuid: string, organizationUuid?: string) => ({ oauthAccount: { accountUuid, organizationUuid, emailAddress: 'a@x' } });
+  const cases: [string, unknown, unknown, boolean][] = [
+    ['same account and org', owner('acc-1', 'org-1'), owner('acc-1', 'org-1'), false],
+    ['another org', owner('acc-1', 'org-2'), owner('acc-1', 'org-1'), true],
+    ['another account', owner('acc-2', 'org-1'), owner('acc-1', 'org-1'), true],
+    ['no live identity', owner('acc-2', 'org-1'), { projects: {} }, false],
+    ['unreadable live file', owner('acc-2', 'org-1'), '{not json', false],
+    ['no live file', owner('acc-2', 'org-1'), null, false],
+    ['no staged identity', { projects: {} }, owner('acc-1', 'org-1'), false],
+  ];
+  for (const [name, staged, live, expected] of cases) {
+    test(name, withDirs((_, configDir) => {
+      const stagedDir = path.join(configDir, '.hermit-login-staging');
+      fs.mkdirSync(stagedDir);
+      fs.writeFileSync(path.join(stagedDir, '.claude.json'), JSON.stringify(staged));
+      const liveFile = path.join(configDir, '.claude.json');
+      if (live !== null) fs.writeFileSync(liveFile, typeof live === 'string' ? live : JSON.stringify(live));
+      expect(signInSwitchesAccount(stagedDir, liveFile)).toBe(expected);
+    }));
+  }
+});
 
 describe('token storage', () => {
   test('installs the token 0600 and writes a 1-year record', withDirs((hermitDir, configDir) => {

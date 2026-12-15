@@ -1594,6 +1594,12 @@ describe('task sender binding', () => {
     }
   });
 
+  test('a plain close with a quoted inline reason binds its sender like the piped form', async () => {
+    const close = (user: string) => `.hermit/bin/hermitd-run task close .hermit T-20261101-120000 --by confirmed --actor discord:${user} --chat discord:100 --user ${user} --result-rev 1 --reason 'Gabriel: "Perfeito; fecha | a tarefa --user other"'`;
+    expectSilent(await gate(close('admin'), [opener(channel('member', '200')), queued(channel('admin'))]));
+    expectDeny(await gate(close('member'), [opener(channel('admin'))]));
+  });
+
   test('a message queued mid-turn binds its sender even when the turn opened over 512 KB earlier', async () => {
     const padding = Array.from({ length: 40 }, () => ({ type: 'assistant', message: { content: [{ type: 'text', text: 'x'.repeat(20 * 1024) }] } }));
     const entries = [opener(channel('member', '200')), ...padding, queued(channel('admin'))];

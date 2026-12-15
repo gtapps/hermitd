@@ -10,8 +10,7 @@ import { claimReportReceipt, eligibleHelper, listTasks, migrateWaitingOn, mutate
 import { armAnswer } from './lib/elicitation-store';
 import type { ElicitationContent } from './lib/elicitation-form';
 
-// Verbs whose text has no source but stdin: the reason or note is mandatory, so there is nothing
-// for a flag to select.
+// Verbs whose text is mandatory and read from stdin; close and cancel may give it as `--reason` instead.
 const STDIN_VERBS = new Set(['note', 'lesson', 'close', 'cancel', 'dismiss']);
 
 const allowed: Record<string, string[]> = {
@@ -21,7 +20,7 @@ const allowed: Record<string, string[]> = {
   note: ['chat', 'user', 'actor', 'due', 'card', 'decision', 'approval', 'done', 'clear-waiting', 'if-waiting-since', 'check', 'owner', 'account', 'muted'],
   lesson: ['actor'], 'check-snapshot': [],
   block: ['decision', 'option', 'waiting-on', 'waiting-label', 'result-stdin', 'status-line', 'next'],
-  close: ['local', 'chat', 'user', 'by', 'actor', 'result-rev', 'reason-stdin', 'claim'], cancel: ['chat', 'user', 'actor', 'reason-stdin'], dismiss: ['reason-stdin'],
+  close: ['local', 'chat', 'user', 'by', 'actor', 'result-rev', 'reason', 'reason-stdin', 'claim'], cancel: ['chat', 'user', 'actor', 'reason', 'reason-stdin'], dismiss: ['reason-stdin'],
   'helper-eligible': ['conversation', 'folder'], receipt: ['report'], 'migrate-waiting': [],
   list: ['open', 'all', 'conversation', 'requester', 'handle', 'id', 'dedupe-key', 'dedupe-prefix', 'json', 'owner', 'with-check', 'with-decisions', 'limit'], standup: ['json', 'days'],
 };
@@ -29,6 +28,8 @@ const ID_VERBS = ['note', 'block', 'close', 'cancel', 'dismiss', 'lesson', 'chec
 const OPTIONAL_ID_VERBS = ['answer', 'report'];
 const BOOLEAN_FLAGS = new Set(['local', 'note-stdin', 'body-stdin', 'clear-waiting', 'result-stdin', 'reason-stdin', 'open', 'all', 'json', 'with-check', 'with-decisions']);
 const takesNoValue = (verb: string, flag: string) => BOOLEAN_FLAGS.has(flag) || (verb === 'note' && flag === 'decision');
+// The refusal names its recovery, since a caller that skipped the task skill never read it.
+const THREAD_REQUIRED_NEXT = 'Open the task thread with conversation.ts thread-open from the origin message (--source, --chat-id, --message-id, --name), post the card there, then retry open with --conversation set to the returned key. Do not retry without --conversation.';
 const DECIDE_USAGE = 'task decide <state-dir> [<id>] yes|no|<n>|close|cancel';
 
 // Usage is read from the parser's own tables, so it cannot drift from what the parser accepts.
@@ -111,18 +112,21 @@ async function main(): Promise<void> {
     if (!Number.isFinite(days) || days <= 0) throw new Error('invalid_days');
     result = taskStandup(dir, days);
   } else {
-    // A check closure takes its reason from its evidence, so an unattended caller needs no pipe.
-    const reads = (STDIN_VERBS.has(verb) && !(verb === 'close' && flags.by === 'check')) || flags['note-stdin'] || flags['body-stdin'] || flags['result-stdin'];
+    // A check closure takes its reason from its evidence, and `--reason` carries it inline, so neither needs a pipe:
+    // one plain command matches the seeded allow rule, which a piped one does not.
+    if (typeof flags.reason === 'string' && flags['reason-stdin']) throw new Error('conflicting_reason');
+    const inline = typeof flags.reason === 'string' ? flags.reason : undefined;
+    const reads = inline === undefined && ((STDIN_VERBS.has(verb) && !(verb === 'close' && flags.by === 'check')) || flags['note-stdin'] || flags['body-stdin'] || flags['result-stdin']);
     // A TTY emits no end of input without Ctrl-D, so an interactive call fails on the empty value
     // instead of waiting for one.
-    const input = reads && !process.stdin.isTTY ? await Bun.stdin.text() : '';
+    const input = inline ?? (reads && !process.stdin.isTTY ? await Bun.stdin.text() : '');
     let threadConversation = false;
     const routedChat = verb === 'open' ? flags.conversation : verb === 'answer' && !id && !flags.local ? flags.chat : undefined;
     if (isKey(routedChat)) {
       const config = readSettledConfig(dir);
       const { source, chat: chatId, thread } = parseKey(routedChat);
       threadConversation = await classifyChat(dir, config, source, chatId, thread) === 'thread';
-      if (verb === 'open' && flags.requester !== 'agent' && thread === undefined && await needsThread(dir, config, source, chatId)) throw new Error('thread_required');
+      if (verb === 'open' && flags.requester !== 'agent' && thread === undefined && await needsThread(dir, config, source, chatId)) throw Object.assign(new Error('thread_required'), { next: THREAD_REQUIRED_NEXT });
     }
     // A sender chat that is itself a thread speaks for its parent chat; the channel's adapter knows the parent.
     let senderParent: string | null = null;

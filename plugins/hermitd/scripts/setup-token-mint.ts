@@ -63,6 +63,7 @@ import {
   mintSessionName,
   readTokenRecord,
   resolveAuthMode,
+  signInSwitchesAccount,
   tokenModeActive,
 } from './lib/setup-token';
 import { sendToChannel } from './lib/channel-send';
@@ -480,7 +481,7 @@ async function runMintFlow(io: OperatorIO, mode: string, requireAck: boolean): P
   // in flight" flag that the /relogin preflight and the watchdog both read, and
   // leaving it behind makes the next renewal look already-running.
   if (AUTH_TARGET === 'login') {
-    const expiresAt = writePendingCredential();
+    const { expiresAt } = writePendingCredential();
     // killMintPane, not cleanupMint: the staged credential and its pointer have to
     // survive until the watchdog commits them inside the restart boundary.
     killMintPane();
@@ -513,16 +514,30 @@ async function runMintFlow(io: OperatorIO, mode: string, requireAck: boolean): P
  * operator-facing date formatter renders an invalid date as "in about a year",
  * which on a ~30-day login would be a lie the operator acts on.
  */
-function writePendingCredential(): string | null {
+function writePendingCredential(): { expiresAt: string | null; accountChanged: boolean } {
   const { expiresAt } = loginStatus(LOGIN_STAGING_DIR);
+  // Decided while both identities are on disk: the watchdog commit overwrites the live one.
+  const accountChanged = signInSwitchesAccount(LOGIN_STAGING_DIR);
   fs.mkdirSync(path.dirname(PENDING_CREDENTIAL_FILE), { recursive: true });
   // Atomic: the watchdog reads this file from another process on its own schedule,
   // so a torn read would look like "no credential pending" and skip the commit.
   writeFileAtomic(
     PENDING_CREDENTIAL_FILE,
-    JSON.stringify({ staged_dir: LOGIN_STAGING_DIR, staged_at: new Date().toISOString() }, null, 2) + '\n',
+    JSON.stringify({ staged_dir: LOGIN_STAGING_DIR, staged_at: new Date().toISOString(), account_changed: accountChanged }, null, 2) + '\n',
   );
-  return expiresAt === null ? null : new Date(expiresAt).toISOString();
+  return { expiresAt: expiresAt === null ? null : new Date(expiresAt).toISOString(), accountChanged };
+}
+
+/** Background helpers running on the agent's own config folder, by name. Unreadable reads as none. */
+function liveHelpers(): string[] {
+  const listed = spawnSync('claude', ['agents', '--json'], { encoding: 'utf8' });
+  try {
+    if (listed.status !== 0) return [];
+    return (JSON.parse(listed.stdout) as { id?: string | null; name?: string }[])
+      .filter(row => row.id).map(row => row.name ?? row.id!);
+  } catch {
+    return [];
+  }
 }
 
 function writeRelayUnreachable(): void {
@@ -661,10 +676,13 @@ async function main(): Promise<void> {
         if (!staged) {
           code = abortMint('no_sign_in_captured');
         } else {
-          const expiresAt = writePendingCredential();
+          const { expiresAt, accountChanged } = writePendingCredential();
           killMintPane();
           clearMarker();
-          console.log(JSON.stringify({ ok: true, expires_at: expiresAt }));
+          console.log(JSON.stringify({
+            ok: true, expires_at: expiresAt, account_changed: accountChanged,
+            ...(accountChanged ? { live_helpers: liveHelpers() } : {}),
+          }));
         }
         break;
       }

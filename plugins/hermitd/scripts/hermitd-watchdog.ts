@@ -123,7 +123,8 @@ export type World = {
     captureTree(sessionName: string): ProcTree;
     kill(sessionName: string): void;
     verifyExited(tree: ProcTree): Promise<{ orphaned: boolean; reportedPids: number[] }>;
-    commitCredential(): void;
+    /** True when the committed sign-in switched the agent to another account or org. */
+    commitCredential(): boolean;
     writeRuntime(runtime: Json): void;
     /** Spawn hermitd-start; false when the start binary is missing. */
     start(args: string[]): boolean;
@@ -817,11 +818,12 @@ function clearPendingCredential(stagedDir?: string): void {
  * wait is dropped and the restart proceeds on whatever the live dir already holds.
  *
  * Never throws: this runs between the kill and the spawn inside doRestart, where an
- * exception would abort the restart with the session already dead.
+ * exception would abort the restart with the session already dead. Returns true only
+ * when it committed a sign-in the mint marked as another account or org.
  */
-function commitPendingCredential(): void {
+function commitPendingCredential(): boolean {
   const pending = readJson(PENDING_CREDENTIAL_JSON);
-  if (!pending || typeof pending.staged_dir !== 'string' || !pending.staged_dir) return;
+  if (!pending || typeof pending.staged_dir !== 'string' || !pending.staged_dir) return false;
 
   const stagedDir: string = pending.staged_dir;
   const configDir = defaultConfigDir();
@@ -836,7 +838,7 @@ function commitPendingCredential(): void {
   if (stagedAge === null || stagedAge * 1000 > PENDING_CREDENTIAL_MAX_AGE_MS) {
     clear();
     appendEvent('credential-commit-skipped', `stale staging (${stagedAge === null ? 'undated' : `${Math.round(stagedAge / 60)}m old`})`);
-    return;
+    return false;
   }
 
   // Re-checked here, not trusted from the mint: the mint ran minutes to hours ago.
@@ -847,7 +849,7 @@ function commitPendingCredential(): void {
   if (state === 'lapsed') {
     clear();
     appendEvent('credential-commit-skipped', state);
-    return;
+    return false;
   }
 
   const live = credentialsFilePath(configDir);
@@ -877,11 +879,13 @@ function commitPendingCredential(): void {
       stdio: 'ignore',
     });
     appendEvent('credential-committed', state === 'usable' ? 'login' : 'login (no status verdict)');
+    return pending.account_changed === true;
   } catch (e) {
     // The write is atomic, so a failure leaves the live file as it was and the
     // restart proceeds on the credential the hermit already had.
     appendEvent('credential-commit-skipped', `commit failed: ${e}`);
     clear();
+    return false;
   }
 }
 
@@ -967,7 +971,9 @@ export async function doRestart(world: World, sessionName: string, reason: strin
     // verifiably dead and the new one has not started. A renewal written at any
     // other time can be clobbered by the resident's own ~8-hourly refresh, which is
     // why the mint stages it and leaves the commit here.
-    fx.commitCredential();
+    // A resumed session whose account changed waits at Claude Code's account dialog
+    // for a person, so a sign-in to another account or org starts fresh.
+    const accountChanged = fx.commitCredential();
 
     // Release before spawning hermitd-start (it re-acquires)
     releaseLock(lock);
@@ -986,7 +992,7 @@ export async function doRestart(world: World, sessionName: string, reason: strin
     const loopSkip = planned
       ? (recentPlanned.length >= PLANNED_RESTART_CAP ? 'planned-loop' : null)
       : (sinceLast !== null && sinceLast < RESUME_LOOP_GUARD_SECS ? 'recent-restart' : null);
-    const initialSkip = typeof id !== 'string' || !id.trim() ? 'no-session-id' : loopSkip;
+    const initialSkip = typeof id !== 'string' || !id.trim() ? 'no-session-id' : accountChanged ? 'account-changed' : loopSkip;
     if (planned) ws.planned_restarts = [...recentPlanned, worldStamp(world)];
     else ws.last_restart_at = worldStamp(world);
     writeWatchdogState(ws, world);
