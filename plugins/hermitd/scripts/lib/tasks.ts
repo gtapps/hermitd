@@ -371,6 +371,22 @@ function card(record: Task, value: string | undefined): void {
   record.card_message_id = input.message_id;
 }
 
+// A helper record keyed `helper:<T>` does T's work, so the check that proves it done proves T done too.
+// The first check is copied onto an open T that has none and no posted result (a revision bump would
+// stale a pending acceptance). On an approved proposal a first check keeps consent. A T that already
+// has a different check keeps it: replacing it is a consent change the agent takes in the open.
+function mirrorCheck(record: Task, records: Task[], now: string): { source: Task | null; digest: Record<string, string> } | null {
+  const sourceId = record.dedupe_key?.startsWith('helper:') ? record.dedupe_key.slice('helper:'.length) : null;
+  const source = sourceId && records.find(r => r.id === sourceId && r.status === 'open');
+  if (!source || source.check === record.check) return null;
+  if (source.check !== null) return { source: null, digest: { source_check_differs: source.id } };
+  if (source.result) return null;
+  source.check = record.check;
+  source.result_rev++;
+  append(source, 'Progress', 'hermit', `Completion check copied from helper record ${record.id}.`, now);
+  return { source, digest: { check_mirrored_to: source.id } };
+}
+
 // This is the only transition that assigns closed_by or closes a record.
 function finish(record: Task, by: 'check' | 'confirmed' | 'cancelled', actor: string, reason: string, now: string): void {
   record.status = 'closed';
@@ -597,6 +613,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
     let digest: unknown;
     let progress = true;
     let event: Record<string, unknown> | undefined;
+    let checkSet = false;
     if (verb === 'decide') {
       const token = required(flags, 'token');
       const pending = records.filter(record => pendingDecision(record));
@@ -682,6 +699,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       if (record.waiting_on !== null) progress = false;
       if (flags['body-stdin']) record.body += '\n## Proposal\n' + input;
       record.check = checkFlag(flags);
+      checkSet = record.check !== null;
       if (opened) guardClosesOn(record, opened);
       card(record, flag(flags, 'card'));
       append(record, 'Progress', requester, 'Opened: ' + record.summary, now);
@@ -696,7 +714,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
         if (record.status !== 'open') throw new Error('closed');
         if (report.author === 'worker' ? !record.owner.startsWith('worker:') : report.author !== record.owner) throw new Error('not_owner');
       }
-      if (verb === 'check-snapshot') return { check: record.check, result_rev: record.result_rev, status: record.status };
+      if (verb === 'check-snapshot') return { check: record.check, result_rev: record.result_rev, status: record.status, dedupe_key: record.dedupe_key, title: record.title, conversation: record.conversation };
       if (verb === 'check-result' && (record.status !== 'open' || !record.check || !/^\d+$/.test(flag(flags, 'result-rev') ?? '') || Number(flags['result-rev']) !== record.result_rev)) throw new Error('stale_check');
       const muteOnly = verb === 'note' && !input.trim() && 'muted' in flags && Object.keys(flags).every(k => k === 'muted' || k === 'actor');
       if (record.status !== 'open' && !muteOnly) throw new Error('not_open');
@@ -735,7 +753,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
         if (line) append(record, flags.decision ? 'Decisions' : 'Progress', actor, line, now);
         const checkChanged = 'check' in flags && record.check !== checkFlag(flags);
         const replacesCheck = checkChanged && record.check !== null;
-        if (checkChanged) { record.check = checkFlag(flags); record.result_rev++; }
+        if (checkChanged) { record.check = checkFlag(flags); record.result_rev++; checkSet = record.check !== null; }
         if ('due' in flags) record.due = dateFlag(flags, 'due');
         card(record, flag(flags, 'card'));
         if ('owner' in flags) {
@@ -783,7 +801,9 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
             if (line) append(record, 'Outcome', 'hermit', line, now);
           }
         } else append(record, 'Progress', 'hermit', `check:exit-${exit} ${line}`, now);
-        digest = { id, closed_by: record.closed_by, result_rev: record.result_rev };
+        // A close carries what its announcement needs: which record, and its own chat when it has one.
+        digest = { id, closed_by: record.closed_by, result_rev: record.result_rev,
+          ...(record.status === 'closed' ? { title: record.title, conversation: record.conversation } : {}) };
       } else if (verb === 'block') {
         const previous = decision ?? (record.decision ? decodeDecision(record.decision) : null);
         const previousGeneration = previous?.generation ?? 0;
@@ -891,12 +911,20 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       const tags = typeof record.tags === 'string' ? JSON.parse(record.tags) as string[] : record.tags;
       if (tags?.includes('auto-close')) finish(record, 'confirmed', report.author, 'Decision-free helper result', now);
     }
+    const mirror = checkSet ? mirrorCheck(record, records, now) : null;
+    if (mirror) digest = { ...(digest as object), ...mirror.digest };
     let encoded = encodeTask(record);
     if (report) {
       report.store(record);
       encoded = encodeTask(record);
     }
     fs.mkdirSync(path.join(dir, 'tasks'), { recursive: true });
+    // The source is written first: a crash between the writes leaves the helper record without
+    // its check, so the same note is retried and the mirror is then a no-op.
+    if (mirror?.source) {
+      writeFileAtomic(path.join(dir, 'tasks', mirror.source.id + '.md'), encodeTask(mirror.source));
+      if (before) noticeTaskChange(before.get(mirror.source.id) ?? null, mirror.source);
+    }
     writeFileAtomic(path.join(dir, 'tasks', record.id + '.md'), encoded);
     if (before) noticeTaskChange(before.get(record.id) ?? null, record);
     if (progress && !report?.author.startsWith('helper:')) bindTaskTurn(dir, record.id);
@@ -1067,7 +1095,7 @@ export function taskListing(record: Task, records: Task[], shared = false): stri
   // a named approver still confirms in words, so that record stays unconfirmed.
   if (record.result) labels.push(record.check && !record.waiting_on && !record.approver ? 'finishing' : 'unconfirmed');
   else if (record.waiting_on) labels.push(waitingText(record));
-  if (isRunnable(record) && records.some(r => isRunnable(r) && (r.opened_at < record.opened_at || r.opened_at === record.opened_at && r.id < record.id))) labels.push('queued');
+  if (isRunnable(record, records) && records.some(r => isRunnable(r, records) && (r.opened_at < record.opened_at || r.opened_at === record.opened_at && r.id < record.id))) labels.push('queued');
   if (shared) labels.push('shared');
   return labels.length ? labels : ['open'];
 }
@@ -1081,15 +1109,17 @@ export function latestWaitIsStall(record: Task): boolean {
 function isInProgress(record: Task): boolean {
   return record.status === 'open' && !record.result && !record.waiting_on;
 }
-export function isRunnable(record: Task): boolean {
-  return isInProgress(record) && record.owner === 'resident';
+// A source task whose work a helper holds under its `helper:<id>` record waits on that record, not the queue.
+export function isRunnable(record: Task, records: Task[]): boolean {
+  return isInProgress(record) && record.owner === 'resident'
+    && !records.some(r => r.status === 'open' && r.dedupe_key === `helper:${record.id}`);
 }
 // The resident's first runnable record, else the first one a worker or helper runs.
 export function currentWork(records: Task[]): Task | null {
-  return records.find(isRunnable) ?? records.find(isInProgress) ?? null;
+  return records.find(r => isRunnable(r, records)) ?? records.find(isInProgress) ?? null;
 }
 function nextQueued(records: Task[]) {
-  const next = records.find(isRunnable);
+  const next = records.find(r => isRunnable(r, records));
   return next ? { id: next.id, handle: next.handle, title: next.title } : null;
 }
 function checkFlag(flags: TaskFlags): string | null {

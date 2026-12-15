@@ -82,7 +82,9 @@ async function main() {
   const rows = readRows(file);
   const date = new Date(resolveHermitNowMs());
   if (verb === 'due') {
-    const taskCheckDue = readTasks(dir).some(record => record.status === 'open' && record.result && 'check' in record && record.check);
+    // The daily run checks approved proposals and ordinary records with a result (skills/later/SKILL.md).
+    const taskCheckDue = readTasks(dir).some(record => record.status === 'open' && record.check
+      && (record.result || (record.kind === 'proposal' && record.approved_rev !== null)));
     console.log(taskCheckDue || rows.some(row => row.state === 'pending' && new Date(row.due) <= date) ? 'WAKE' : 'SKIP');
     return;
   }

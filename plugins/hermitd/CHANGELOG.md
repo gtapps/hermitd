@@ -19,6 +19,10 @@
 - `task close` and `task cancel` take the reason inline with `--reason '<text>'`, so closing a record on a chat confirmation is one plain command the seeded allow rule matches; the piped form could be denied by the auto-mode classifier. `--reason-stdin` still works
 - A sign-in renewal to another Claude account or org restarts the agent as a fresh conversation instead of resuming into Claude Code's account prompt, which waited for someone at the terminal; `/hermitd:relogin` also names any helpers on the agent's folder that will stall at that prompt
 - A chat request to let someone talk in a chat, or to turn a chat on or off, reaches the approval prompt instead of being refused as a channel plugin protection, including when it arrives while the agent is busy
+- A task handed to a helper, such as an approved proposal, closes when the helper's pull request merges: the helper record's first completion check is copied to the source task, and a passing check on the helper record runs the source's check in the same run
+- A task whose work a helper holds is no longer queued work, so the heartbeat stops nudging the agent to pick it up while the helper runs
+- The daily check run also wakes for approved proposals with a check, announces each record it closes in that record's own chat, and reports once when a check has failed on three separate days
+- A heartbeat queue pickup that is refused or fails is reported to the operator before the notice is acknowledged, instead of being acknowledged silently
 
 ### Upgrade Instructions
 

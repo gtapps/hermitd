@@ -118,7 +118,7 @@ After a survivor-blocked stop the shutdown gate keeps the channel silent, becaus
 
 ## Queued Task Not Picked Up
 
-- Ask for open resident tasks. A runnable record must have `owner: resident`, no result and no `waiting_on` value.
+- Ask for open resident tasks. A runnable record must have `owner: resident`, no result, no `waiting_on` value and no open `helper:<id>` record.
 - Close/cancel returns the next runnable record immediately. For unattended pickup, check heartbeat liveness and `tasks.queue_nudge_minutes` (default 60).
 - Conservative escalation notifies the requester; balanced and autonomous escalation continue work in that turn.
 - A notice already acknowledged for the current record state does not repeat. Changing the result revision changes its acknowledgement token.
