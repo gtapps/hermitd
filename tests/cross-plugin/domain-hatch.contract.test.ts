@@ -76,12 +76,12 @@ describe('discovery', () => {
     expect(HATCHES.map((h) => h.slug)).toEqual(expected);
   });
 
-  test('scribe reads the shared target without resolving or stamping it', () => {
+  test('scribe verifies the core floor through preflight without resolving or stamping settings targets', () => {
     const text = fs.readFileSync(path.join(PLUGINS_DIR, 'hermitd-scribe/skills/hatch/SKILL.md'), 'utf8');
     expect(text).toContain('domain-hatch preflight hermitd-scribe');
-    expect(text).toContain('Map `target` (or `target_default` when absent)');
     expect(text).not.toContain('hatch-options.json');
     expect(text).not.toContain('domain-hatch ensure-target');
+    expect(text).not.toContain('native-permissions.ts');
     expect(text).toContain('If it prints `error`');
   });
 

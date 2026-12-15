@@ -11,7 +11,7 @@ Files GitHub issues via a configured GitHub App so they're attributed to a bot i
 
 ## Install
 
-Requires `hermitd` ≥1.4.28. Upgrade core with `/hermitd:hermit-evolve` before installing or running this plugin.
+Requires `hermitd` ≥1.4.60. Upgrade core with `/hermitd:hermit-evolve` before installing or running this plugin.
 
 ```bash
 claude plugin install hermitd-scribe --marketplace gtapps/hermitd --scope local
@@ -48,7 +48,7 @@ Set them in your project `.env` (loaded by Docker hermit via `env_file:`) or in 
 
 ## Setup
 
-Run `/hermitd-scribe:hatch` after configuring the env vars above. It installs publication approval rules and stamps `_hermit_versions["hermitd-scribe"]` in `.hermit/config.json`. Re-run hatch after an upgrade to refresh the approval rules.
+Run `/hermitd-scribe:hatch` after configuring the env vars above. It verifies the core version floor and stamps `_hermit_versions["hermitd-scribe"]` in `.hermit/config.json`. Publishing and commenting are gated by the plugin's `publish-gate` hook (proven operator turns only, with no native permission prompt).
 
 ## Usage
 
@@ -109,12 +109,14 @@ The cleaned title and body are shown to the operator before filing as a single m
 hermitd-scribe/
   ├── agents/
   │     └── issue-sanitizer.md  redacts non-hermit content from draft body
-  ├── scripts/
+  ├── hooks/
+  │     ├── hooks.json          PreToolUse Bash hook filtered to *file-issue.ts*
+  │     └── publish-gate.ts     allows --publish/--comment only on proven operator turns
   ├── skills/hatch/
-  │     └── SKILL.md            publication approval rules + version stamp
+  │     └── SKILL.md            core preflight check + version stamp
   └── skills/hermit-scribe/
-        ├── SKILL.md            trigger phrases + filing flow
-        └── file-issue.ts       stdlib: JWT → install token → POST /issues; --check flag
+        ├── SKILL.md            trigger phrases + preview-and-wait filing flow
+        └── file-issue.ts       stdlib: JWT → install token → POST /issues; --stdin, --check, --templates, classify
 ```
 
 `file-issue.ts` is a single-shot script run with Bun: signs an RS256 JWT from the App private key, exchanges it for an installation access token at `POST /app/installations/{id}/access_tokens`, then `POST /repos/{owner}/{repo}/issues` with the derived label set (`hermit-filed` always, plus any extra labels passed as trailing positional args). Two HTTPS round-trips per invocation. Bun is required (Claude Code already provides it).
@@ -126,19 +128,23 @@ Manual smoke checks (no network needed; both should fail cleanly on the missing 
 ```bash
 # Missing key file: exits non-zero with a clear error
 HERMIT_GH_APP_ID=1 HERMIT_GH_APP_INSTALL_ID=2 HERMIT_GH_APP_KEY_FILE=/nonexistent \
-  bun "$CLAUDE_PLUGIN_ROOT/skills/hermit-scribe/file-issue.ts" --publish /dev/null /dev/null
+  bun "$CLAUDE_PLUGIN_ROOT/skills/hermit-scribe/file-issue.ts" --publish --stdin <<'EOF'
+t
+
+b
+EOF
 
 # Extra label args parse cleanly and reach token acquisition
-TMP_DIR="$(mktemp -d)" && (
-  trap 'rm -r "$TMP_DIR"' EXIT
-  printf 't\n' > "$TMP_DIR/t" && printf 'b\n' > "$TMP_DIR/b.md" && \
-  HERMIT_GH_APP_ID=1 HERMIT_GH_APP_INSTALL_ID=2 HERMIT_GH_APP_KEY_FILE=/nonexistent \
-    bun "$CLAUDE_PLUGIN_ROOT/skills/hermit-scribe/file-issue.ts" --publish \
-    "$TMP_DIR/t" "$TMP_DIR/b.md" enhancement homeassistant-hermit
-)
+HERMIT_GH_APP_ID=1 HERMIT_GH_APP_INSTALL_ID=2 HERMIT_GH_APP_KEY_FILE=/nonexistent \
+  bun "$CLAUDE_PLUGIN_ROOT/skills/hermit-scribe/file-issue.ts" --publish --stdin \
+  enhancement homeassistant-hermit <<'EOF'
+t
+
+b
+EOF
 ```
 
-The script takes two positional file paths: title file (single line, trimmed) and body file (markdown). Both are read directly; nothing is interpolated into shell commands. Unit tests: `bun run test hermitd-scribe` from the repo root.
+`--publish --stdin` reads the issue title from line 1 and the markdown body after the blank line; `--comment <issue-number> --stdin` reads the comment body from stdin. Both use single-quoted heredocs so nothing is interpolated into shell commands and the auto-mode classifier reads the full text. Unit tests: `bun run test hermitd-scribe` from the repo root.
 
 ## License
 

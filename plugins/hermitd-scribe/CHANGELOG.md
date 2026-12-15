@@ -1,5 +1,25 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Issue filing and commenting wait for explicit operator confirmation after the sanitized preview (using a separate admin question record on channel turns) and run without a native permission prompt; a `PreToolUse` `publish-gate` hook backed by core `hermitd-run turn-origin` denies non-operator, wake, and joined turns
+- `file-issue.ts --publish --stdin [label...]` and `--comment <issue-number> --stdin` read the title and body from stdin via a single-quoted heredoc instead of temp files, so the auto-mode classifier inspects the full text leaving the machine
+- Core `>=1.4.60` and Claude Code `>=2.1.347` are required
+
+### Removed
+
+- Static `permissions.ask` seeding (`state-templates/native-permissions.json` and `scripts/native-permissions.ts`) from `/hermitd-scribe:hatch`
+
+### Upgrade Instructions
+
+**Operator action required:** remove `Bash(*file-issue.ts* --publish *)` and `Bash(*file-issue.ts* --comment *)` from `permissions.ask` in `.claude/settings.local.json` (or `.claude/settings.json`), otherwise Claude Code keeps raising the native permission prompt.
+
+**Leftover check:** The operator's own files may still call `file-issue.ts --publish <title-file> <body-file>` or `file-issue.ts --comment <issue-number> <body-file>`. Find those invocations, ask once before changing anything, and replace each with `file-issue.ts --publish --stdin [label...] <<'EOF'` (title on line 1, blank line, body) or `file-issue.ts --comment <issue-number> --stdin <<'EOF'`.
+
+No `config.json` changes required.
+
 ## [0.1.15] - 2026-12-12
 
 ### Added

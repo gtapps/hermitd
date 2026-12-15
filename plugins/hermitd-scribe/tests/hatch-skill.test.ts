@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
-// Structural lint for the version stamp, native approval installation and report.
+// Structural lint for the core preflight check and version stamp.
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -32,15 +32,12 @@ test("stamps _hermit_versions[\"hermitd-scribe\"] into config.json", () => {
   assertTrue(text.includes('_hermit_versions["hermitd-scribe"]'), 'contains the stamp key');
 });
 
-test("installs native rules before stamping, including current versions", () => {
-  const install = text.indexOf('scripts/native-permissions.ts');
-  const update = text.indexOf('### 2. Stamp version');
-  assertTrue(install > 0 && install < update, 'approval installation precedes version stamp');
-  assertTrue(text.includes('including when the version is current'), 'version skips cannot skip approval installation');
-  assertTrue(text.includes('If it fails, stop.'), 'installation failure stops the hatch');
-  assertTrue(text.includes('deny_conflicts') && text.indexOf('deny_conflicts', text.indexOf('### 3. Final report')) > 0, 'final report names deny conflicts');
-  assertTrue(text.includes('domain-hatch preflight hermitd-scribe'), 'uses core target resolution');
-  assertTrue(text.includes('`.claude/settings.local.json`') && text.includes('`.claude/settings.json`'), 'both project settings scopes are supported');
+test("runs core preflight before stamping and does not seed native permissions", () => {
+  const preflight = text.indexOf('domain-hatch preflight hermitd-scribe');
+  const stamp = text.indexOf('### 2. Stamp version');
+  assertTrue(preflight > 0 && preflight < stamp, 'preflight precedes version stamp');
+  assertTrue(text.includes('If it prints `error`'), 'stops on preflight error');
+  assertTrue(!text.includes('scripts/native-permissions.ts'), 'no longer installs native permission asks');
 });
 
 console.log("");

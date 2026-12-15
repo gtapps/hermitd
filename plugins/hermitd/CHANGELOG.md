@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `hermitd-run turn-origin` reports the current turn's origin and whether it belongs to the operator (`{kind, primary, proven, wake, operator}`) from a `PreToolUse` hook payload on stdin, for domain plugin gates
+
 ### Fixed
 
 - Automatic upgrades no longer stop when the agent loads an identical copy of the pinned plugin from another directory.

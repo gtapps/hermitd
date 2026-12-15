@@ -9,6 +9,7 @@ import {
   buildLabels,
   summarizeForm,
   requireUrl,
+  parsePublishStdin,
   deriveType,
   resolveScope,
   deriveLabels,
@@ -34,9 +35,10 @@ function test(name: string, fn: () => void) {
   }
 }
 
-function run(env: Json, args: string[]) {
+function run(env: Json, args: string[], input?: string) {
   return spawnSync(process.execPath, [SCRIPT, ...args], {
     env: { PATH: process.env.PATH, ...env },
+    input,
     encoding: "utf8",
   });
 }
@@ -53,8 +55,8 @@ function assertMatch(actual: string, pattern: RegExp, label: string) {
   }
 }
 
-function assertFails(env: Json, args: string[], pattern: RegExp) {
-  const r = run(env, args);
+function assertFails(env: Json, args: string[], pattern: RegExp, input?: string) {
+  const r = run(env, args, input);
   assertEqual(r.status, 1, "exit code");
   assertMatch(JSON.parse(r.stdout).error, pattern, "error");
 }
@@ -81,52 +83,65 @@ const fullEnv = {
   HERMIT_GH_APP_KEY_FILE: keyFile,
 };
 
+const validStdin = "valid issue title\n\nissue body content\n";
+
 console.log("hermit-scribe CLI tests");
 
-test("one arg prints usage and exits 1", () => {
-  assertFails({}, ["--publish", titleFile], /^usage:--publish /);
+test("--publish without --stdin prints usage and exits 1", () => {
+  assertFails({}, ["--publish"], /^usage:--publish --stdin /);
+  assertFails({}, ["--publish", titleFile, bodyFile], /^usage:--publish --stdin /);
 });
 
-// Filing must stay behind the named verb: the seeded permissions.ask rule
-// matches on `--publish`, so a bare positional call reaching the API would
-// publish with no operator checkpoint.
 test("bare positional args no longer file an issue", () => {
-  assertFails({}, [titleFile, bodyFile], /^usage:--publish /);
+  assertFails({}, [titleFile, bodyFile], /^usage:--publish --stdin /);
+});
+
+test("--comment without --stdin prints usage and exits 1", () => {
+  assertFails({}, ["--comment", "42", bodyFile], /^usage:--comment <issue-number> --stdin$/);
+  assertFails({}, ["--comment", "0", "--stdin"], /^usage:--comment <issue-number> --stdin$/);
+});
+
+test("--comment with empty stdin body is rejected", () => {
+  assertFails(fullEnv, ["--comment", "42", "--stdin"], /^empty_body$/, "  \n\t\n");
 });
 
 test("missing HERMIT_GH_APP_ID is named in error", () => {
-  assertFails({}, ["--publish", titleFile, bodyFile], /^missing_env:HERMIT_GH_APP_ID$/);
+  assertFails({}, ["--publish", "--stdin"], /^missing_env:HERMIT_GH_APP_ID$/, validStdin);
 });
 
 test("missing HERMIT_GH_APP_INSTALL_ID is named in error", () => {
   assertFails(
     { HERMIT_GH_APP_ID: "1" },
-    ["--publish", titleFile, bodyFile],
-    /^missing_env:HERMIT_GH_APP_INSTALL_ID$/
+    ["--publish", "--stdin"],
+    /^missing_env:HERMIT_GH_APP_INSTALL_ID$/,
+    validStdin
   );
 });
 
 test("missing HERMIT_GH_APP_KEY_FILE is named in error", () => {
   assertFails(
     { HERMIT_GH_APP_ID: "1", HERMIT_GH_APP_INSTALL_ID: "2" },
-    ["--publish", titleFile, bodyFile],
-    /^missing_env:HERMIT_GH_APP_KEY_FILE$/
+    ["--publish", "--stdin"],
+    /^missing_env:HERMIT_GH_APP_KEY_FILE$/,
+    validStdin
   );
 });
 
 test("HERMIT_GH_REPO with too many slashes is rejected", () => {
   assertFails(
     { ...fullEnv, HERMIT_GH_REPO: "a/b/c" },
-    ["--publish", titleFile, bodyFile],
-    /^invalid_repo:a\/b\/c$/
+    ["--publish", "--stdin"],
+    /^invalid_repo:a\/b\/c$/,
+    validStdin
   );
 });
 
 test("HERMIT_GH_REPO with no slash is rejected", () => {
   assertFails(
     { ...fullEnv, HERMIT_GH_REPO: "single" },
-    ["--publish", titleFile, bodyFile],
-    /^invalid_repo:single$/
+    ["--publish", "--stdin"],
+    /^invalid_repo:single$/,
+    validStdin
   );
 });
 
@@ -202,8 +217,17 @@ if (process.env.HERMIT_GH_CHECK_LIVE) {
   });
 }
 
-test("whitespace-only title file is rejected after trim", () => {
-  assertFails(fullEnv, ["--publish", wsTitleFile, bodyFile], /^empty_title:/);
+test("whitespace-only title or empty body on stdin is rejected", () => {
+  assertFails(fullEnv, ["--publish", "--stdin"], /^empty_title$/, "   \n\nbody line\n");
+  assertFails(fullEnv, ["--publish", "--stdin"], /^empty_body$/, "valid title\n\n   \n");
+});
+
+test("parsePublishStdin splits line 1 title and strips leading blank lines from body", () => {
+  assertDeepEqual(
+    parsePublishStdin("feat(scribe): title\r\n\r\n### Context\r\nBody\r\n"),
+    { title: "feat(scribe): title", body: "### Context\nBody\n" },
+    "parsed"
+  );
 });
 
 // --- summarizeForm unit tests ---
@@ -294,8 +318,9 @@ test("buildLabels deduplicates hermit-filed if passed explicitly", () => {
 test("trailing label args do not break arg parsing (reaches token acquisition)", () => {
   assertFails(
     { ...fullEnv, HERMIT_GH_APP_KEY_FILE: "/nonexistent/key.pem" },
-    ["--publish", titleFile, bodyFile, "bug", "homeassistant-hermit"],
-    /^missing_key_file:/
+    ["--publish", "--stdin", "bug", "homeassistant-hermit"],
+    /^missing_key_file:/,
+    validStdin
   );
 });
 
