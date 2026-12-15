@@ -1,6 +1,6 @@
 ---
 name: channel-access
-description: Manage chat access. Let someone talk in a chat, remove them, see who can talk here, open a chat to everyone, turn a chat off, or remove someone who is no longer an approver.
+description: Manage chat access. Let someone talk in a chat, remove them, see who can talk here, open a chat to everyone, turn a chat off, or remove someone who is no longer an approver. Also for chat requests, even queued mid-turn. Writes are approval-gated, so a channel plugin's access rule does not cover it.
 ---
 
 # Channel access

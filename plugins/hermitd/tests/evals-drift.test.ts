@@ -68,7 +68,8 @@ describe('eval case copies of live text', () => {
   });
 
   test('channel reminder and nudge in every channel case match the UserPromptSubmit pipeline', async () => {
-    const routed = CASES.filter(c => c.prompt.includes('<channel '));
+    // A message queued mid-turn reaches the model inside Claude Code's wrapper with no UserPromptSubmit run.
+    const routed = CASES.filter(c => c.prompt.includes('<channel ') && !c.prompt.includes('while you were working:'));
     expect(routed.length).toBeGreaterThan(0);
     // Each case gets its own workdir, so the pipeline runs are independent; batch them so a
     // loaded host running other suites does not get dozens of bun processes at once.
