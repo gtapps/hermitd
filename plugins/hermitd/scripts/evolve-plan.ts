@@ -47,7 +47,7 @@ import { assertStateDir, pinStateDirOrExit } from './lib/cc-compat';
 
 import { sha256 } from './lib/hash';
 import { cmpSemver } from './lib/semver';
-import { loadedCoreUnpinned } from './lib/core-pin';
+import { coreIdentity } from './lib/core-pin';
 import { isPlainObject } from './lib/config-read';
 import { seedTemplateManifest, type PristineBaseline } from './lib/pristine-baseline';
 import { appendEvent, current, isTerminal, join, mint, parseActor, pendingFinalize, readReceipt, updateAttempt } from './lib/upgrade-attempt';
@@ -497,7 +497,9 @@ function buildPlan({ hermitDir, pluginRoot, pluginListJsonPath }: {
   plan.loaded_core_older_than_applied = to != null && cmpSemver(from, to) > 0;
   // The loaded core is not the copy this project's next start loads (a sibling's dependency
   // range or a `/plugin` session fetched it), so its stamp would name a version that never runs.
-  plan.loaded_core_unpinned = loadedCoreUnpinned(hermitDir, pluginRoot);
+  const identity = coreIdentity(hermitDir, pluginRoot);
+  plan.loaded_core_unpinned = identity.status === 'mismatch';
+  if (identity.status === 'mismatch') plan.pin_detail = identity.detail;
 
   try {
     const cl = fs.readFileSync(path.join(pluginRoot, 'CHANGELOG.md'), 'utf8');
@@ -692,7 +694,8 @@ function recordPlan(dir: string, id: string, plan: Json): void {
       : plan.loaded_core_older_than_applied ? 'loaded_core_older_than_applied' : null);
   if (blocked) {
     plan.blocked = blocked;
-    appendEvent(dir, id, 'blocked', { reason: blocked, detail: plan.blocked_detail ?? plan.errors });
+    const detail = blocked === 'loaded_core_unpinned' ? plan.pin_detail : plan.blocked_detail ?? plan.errors;
+    appendEvent(dir, id, 'blocked', { reason: blocked, detail });
   } else {
     if (plan.work_pending) {
       const snapshot = writeSnapshot(dir, plan.to, id);

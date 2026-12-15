@@ -201,3 +201,28 @@ describe('core pin', () => {
     } finally { p.wd.cleanup(); }
   });
 });
+
+test('equal manifests cannot hide changed migrations or escaping links', () => {
+  const p = project([]);
+  try {
+    const loaded = p.cache('1.4.59');
+    const pinned = loaded + '-07c8acec9d03';
+    const migration = path.join(loaded, 'scripts', 'migration.ts');
+    fs.mkdirSync(path.dirname(migration));
+    fs.writeFileSync(migration, 'before');
+    fs.cpSync(loaded, pinned, { recursive: true });
+    p.writePins([pin('user', undefined, pinned)]);
+    const config = path.join(p.hermitDir, 'config.json');
+    const original = '{"_hermit_versions":{"hermitd":"1.4.58"}}';
+    fs.writeFileSync(config, original);
+    expect(loadedCoreUnpinned(p.hermitDir, loaded)).toBe(false);
+    fs.writeFileSync(migration, 'after!');
+    expect(loadedCoreUnpinned(p.hermitDir, loaded)).toBe(true);
+    const result = finalize({ hermitDir: p.hermitDir, core: '1.4.59', pluginRoot: loaded, siblings: [] });
+    expect(result.errors.map(error => error.code)).toContain('core_unpinned');
+    expect(fs.readFileSync(config, 'utf8')).toBe(original);
+    fs.writeFileSync(migration, 'before');
+    for (const root of [loaded, pinned]) fs.symlinkSync(config, path.join(root, 'escape'));
+    expect(loadedCoreUnpinned(p.hermitDir, loaded)).toBe(true);
+  } finally { p.wd.cleanup(); }
+});

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { mint } from '../scripts/lib/upgrade-attempt';
+import { appendEvent, current, mint, readReceipt } from '../scripts/lib/upgrade-attempt';
 import { readLedger } from '../scripts/lib/upgrade-ledger';
 import { PLUGIN_ROOT, runBash } from './helpers/run';
 import { hermit, withDir } from './helpers/workdir';
@@ -52,7 +52,7 @@ function fixture(cwd: string, route: 'marketplace' | 'env', pinned: boolean) {
     expect(r.exitCode).toBe(0);
     return JSON.parse(r.stdout);
   };
-  return { dir, root, config, run };
+  return { dir, root, config, run, cfg, env };
 }
 
 for (const route of ['marketplace', 'env'] as const) {
@@ -75,4 +75,56 @@ test('hermitd-run uses the launched marketplace copy without a pin for this proj
   const f = fixture(cwd, 'marketplace', false);
   const marketplaceVersion = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, MANIFEST), 'utf8')).version;
   expect(await f.run('evolve-plan', f.dir)).toMatchObject({ to: marketplaceVersion, loaded_core_unpinned: false });
+}));
+
+test('boot joins the installed attempt and dispatches through the equivalent loaded copy', withDir(async cwd => {
+  const { dir, root, config, run, cfg, env } = fixture(cwd, 'marketplace', true);
+  const version = '1.0.1-07c8acec9d03';
+  const pin = path.join(path.dirname(root), version);
+  fs.cpSync(root, pin, { recursive: true });
+  fs.mkdirSync(path.join(root, '.in_use'));
+  fs.writeFileSync(path.join(root, '.in_use', 'session'), 'active');
+  fs.writeFileSync(path.join(cfg, 'plugins', 'installed_plugins.json'), JSON.stringify({
+    version: 2, plugins: { 'hermitd@mp': [{ scope: 'local', projectPath: cwd, installPath: pin, version }] },
+  }));
+  const state = path.join(dir, 'state');
+  fs.writeFileSync(path.join(state, '.boot-id'), 'boot');
+  fs.writeFileSync(path.join(state, 'runtime.json'), JSON.stringify({ config_dir: cfg, cc_session_id: 'session' }));
+  const { attempt_id: id } = mint(dir, { source: 'update' });
+  appendEvent(dir, id, 'stage', { stage: 'confirmed', state: 'updating' });
+  appendEvent(dir, id, 'stage', { stage: 'pins_moved', state: 'updating', installed: { hermitd: version } });
+  appendEvent(dir, id, 'stage', { stage: 'restarting', state: 'restarting' });
+  const boot = Bun.spawnSync([process.execPath, path.join(root, 'scripts/harness-mod.ts'), 'loaded', 'session'], {
+    cwd, env: { ...process.env, ...env, HERMIT_RESIDENT: '1' },
+  });
+  expect(boot.stdout.toString()).toContain('"decision":"ok"');
+  expect(current(dir)?.stages.restarted).toBeTruthy();
+  const queue = path.join(state, 'harness-queue');
+  const entries = fs.readdirSync(queue).map(name => JSON.parse(fs.readFileSync(path.join(queue, name), 'utf8')));
+  expect(entries).toMatchObject([{ commands: [{ arg: `unattended ${id}` }] }]);
+  const attempt = ['--attempt', id];
+  const upgrade = () => run('upgrade-run', ...attempt, '--context', 'full');
+  expect(await upgrade()).toMatchObject({ state: 'migrating' });
+  const step = await run('evolve-steps', 'next', ...attempt);
+  expect(step.plugin_root).toBe(root);
+  await run('evolve-steps', 'record', step.id, 'done', ...attempt);
+  expect(await upgrade()).toMatchObject({ state: 'finalized' });
+  expect(JSON.parse(fs.readFileSync(config, 'utf8'))._hermit_versions.hermitd).toBe('1.0.1');
+}));
+
+test('a different migration blocks the runner with both roots in the receipt', withDir(async cwd => {
+  const { dir, root, config, env } = fixture(cwd, 'marketplace', true);
+  const loaded = root + '-other';
+  fs.cpSync(root, loaded, { recursive: true });
+  fs.appendFileSync(path.join(loaded, 'scripts/state-tmp-sweep.ts'), '\n// changed');
+  const { attempt_id: id } = mint(dir, { source: 'evolve' });
+  const result = Bun.spawnSync([
+    process.execPath, path.join(loaded, 'scripts/upgrade-run.ts'), '--attempt', id, '--context', 'full',
+  ], { cwd, env: { ...process.env, ...env } });
+  expect(JSON.parse(result.stdout.toString()).state).toBe('blocked');
+  expect(readReceipt(dir, id).at(-1)).toMatchObject({
+    event: 'blocked', reason: 'loaded_core_unpinned',
+    detail: { executing_root: loaded, pins: [root], reason: 'payload_differs' },
+  });
+  expect(JSON.parse(fs.readFileSync(config, 'utf8'))._hermit_versions.hermitd).toBe('1.0.0');
 }));

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readConfigOrNull, readSettledConfig } from './lib/config-read';
 import { cmpSemver } from './lib/semver';
-import { loadedCoreUnpinned } from './lib/core-pin';
+import { coreIdentity, loadedCoreUnpinned } from './lib/core-pin';
 import { requestRestart } from './lib/request-restart';
 import { costLogPath, hermitDir, transcriptDirFor } from './lib/cc-compat';
 import { readJson } from './lib/cli';
@@ -57,6 +57,14 @@ function recordKeepaliveCost(dir: string, entry: QueueEntry, legs: Leg[], now: n
   updateCostIndex(log, costIndexPath(dir), readSettledConfig(dir).timezone ?? 'UTC');
 }
 
+// The installed label can differ from the manifest. Only the pin carrying
+// that label may prove the association, not another scope's unrelated copy.
+function matchesBoot(dir: string, installed: string | undefined, version: string): boolean {
+  if (!installed) return false;
+  const identity = coreIdentity(dir, path.join(import.meta.dir, '..'), installed === version ? undefined : installed);
+  return identity.status === 'matched' || (identity.status === 'absent' && installed === version);
+}
+
 /** An agent that starts with a version gap migrates from the queue after its boot turn. A
  *  managed session then restarts once when quiet so the next boot runs on the migrated state;
  *  a session the operator launched directly has no restart path and keeps running. */
@@ -65,7 +73,7 @@ function queueStartUpgrade(dir: string): void {
   const version = ownVersion();
   const active = current(dir);
   const installed = active?.installed.hermitd ?? active?.targets.find(entry => entry.plugin === 'hermitd')?.to;
-  const attempt = active && !isTerminal(active) && installed === version ? active : null;
+  const attempt = active && !isTerminal(active) && matchesBoot(dir, installed, version) ? active : null;
   const applied = String(config?._hermit_versions?.hermitd ?? '0.0.0');
   // A sibling-only update leaves the core stamp current but still needs its evolve run.
   const siblingPending = attempt !== null && applied === version && (attempt.runner_end === null || attempt.runner_end === 'partial') &&
@@ -78,7 +86,7 @@ function queueStartUpgrade(dir: string): void {
     return;
   }
   // A copy the next start does not load must not be applied: its stamp would loop restarts.
-  if (loadedCoreUnpinned(dir, path.join(import.meta.dir, '..'))) return;
+  if (!attempt && loadedCoreUnpinned(dir, path.join(import.meta.dir, '..'))) return;
   const queue = () => {
     if (upgradePending(dir, version)) return;
     const queued = enqueue(dir, {
@@ -102,7 +110,7 @@ function recordUpgradeBoot(dir: string, version: string, bootId: string | null):
   withLock(dir, 'loaded', () => {
     const active = current(dir);
     if (active?.attempt_id !== attempt.attempt_id || isTerminal(active)) return;
-    if (active.state === 'restarting' && !active.stages.restarted && active.installed.hermitd === version) {
+    if (active.state === 'restarting' && !active.stages.restarted && matchesBoot(dir, active.installed.hermitd, version)) {
       appendEvent(dir, active.attempt_id, 'stage', { stage: 'restarted', state: 'restarting' });
     }
     if (active.restart_requested_boot_id && active.restart_requested_boot_id !== bootId && !active.stages.second_restart) {
