@@ -40,6 +40,16 @@ claude plugin eval agent-evals --scaffold --case <name> --runs 1 --max-cost-usd 
 
 `--case` picks one case and `--runs 1` runs it once, a cheap first check; without them every case runs three times. See the Claude Code docs for `--model`, the report and the other flags.
 
+## 4. Keep the cases honest and tune against them
+
+Claude Code's built-in `claude-api` skill has eval guides that work on these cases. `claude plugin eval` stays the runner; the guides decide what to check and what to change. Each costs model usage, and the ones that run the suite ask before spending.
+
+- **Check the cases when you add or change them.** Ask Claude whether `agent-evals/evals/` is a trustworthy eval. The skill's eval checklist looks for graders that are too loose or too strict, cases that pass when the agent does nothing, behavior tested in only one direction, and answers the agent can read. A case whose graders only forbid things (`min: 0` with `max: 0`, or `match: not_contains`) passes on an empty turn, so give it one grader for the reply or action it should produce.
+- **Split before you tune.** Tag each case `train` or `heldout` beside a tag for its skill, drawn at random rather than by which cases fail. `--tag` keeps a case that has any of the listed tags, so select one skill by its own tag and read the split from the JSON result.
+- **Tune skill wording when a group of cases regresses.** `/claude-api hillclimb` reads only `train` transcripts, proposes one wording change at a time, and keeps it only when `heldout` improves. A pass rate moves by about `1/sqrt(cases × runs)` from noise alone, so a handful of cases at three runs shows only large changes.
+- **Draft cases for what nothing covers yet.** `claude plugin eval init` proposes cases and graders in this format, and `/claude-api build-eval` helps pick realistic inputs and a grading method. Keep what you use as `case.yaml` folders under `evals/` and run each once before trusting it.
+- **Audit the prompts now and then.** `/claude-api prompt-audit` reports skill and instruction text written for older models, and `/claude-api harness-audit` does the same for your own code that calls the Claude API. Both report and propose a diff without editing. To run one on a schedule, add a routine as in [Plugin checks](routine-authoring.md#plugin-checks), so its findings reach you through the usual proposal path.
+
 ## What differs from a live agent
 
 - The run loads hermitd's real hooks, including the one that injects the session context, and the resident prompt. The chat context a live message would get (which tool to reply with) is a copy pasted into the prompt, because hermitd drops a bare chat message that does not come from a real channel.
