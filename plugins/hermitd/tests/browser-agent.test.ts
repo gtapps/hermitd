@@ -565,11 +565,17 @@ test('every inherited AGENT_BROWSER_ variable is stripped and only browser.optio
   for (const key of Object.keys(ambient).filter(key => key !== 'AGENT_BROWSER_CONFIG')) expect(result.data.env[key]).toBeUndefined();
   const file = path.join(socket, 'config.json');
   expect(result.data.env.AGENT_BROWSER_CONFIG).toBe(file);
-  expect(fs.readFileSync(file, 'utf8')).toBe('{}\n');
+  expect(fs.readFileSync(file, 'utf8')).toBe('{"smoothScrolling":true}\n');
   expect(fs.statSync(file).mode & 0o777).toBe(0o600);
   writeConfig(root, { browser: { options: { proxy: 'http://p:1', idleTimeout: '10m', colorScheme: 'dark' } } });
   expect((await run(['--session', 'public', 'snapshot'])).code).toBe(0);
-  expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ proxy: 'http://p:1', idleTimeout: '10m', colorScheme: 'dark' });
+  expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ smoothScrolling: true, proxy: 'http://p:1', idleTimeout: '10m', colorScheme: 'dark' });
+  writeConfig(root, { browser: { options: { smoothScrolling: false } } });
+  expect((await run(['--session', 'public', 'snapshot'])).code).toBe(0);
+  expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ smoothScrolling: false });
+  writeConfig(root, { browser: { default_args: false } });
+  expect((await run(['--session', 'public', 'snapshot'])).code).toBe(0);
+  expect(fs.readFileSync(file, 'utf8')).toBe('{}\n');
 });
 
 test('flows are kept in the agent browser data folder and Firefox runs without flow capture', async () => {
@@ -578,15 +584,15 @@ test('flows are kept in the agent browser data folder and Firefox runs without f
   writeConfig(root, { browser: { options: { capture: ['flow'], colorScheme: 'dark' } } });
   const anonymous = await run(['--session', 'public', 'snapshot'], { AGENT_BROWSER_FLOWS_DIR: '/elsewhere' });
   expect(anonymous.data.env.AGENT_BROWSER_FLOWS_DIR).toBe(flows);
-  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ capture: ['flow'], colorScheme: 'dark' });
+  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ smoothScrolling: true, capture: ['flow'], colorScheme: 'dark' });
   browserLease('claim', 'task', dir);
   const persistent = await run(['--task', 'task', 'snapshot']);
   expect(persistent.data.env.AGENT_BROWSER_FLOWS_DIR).toBe(flows);
-  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ capture: ['flow'], colorScheme: 'dark' });
+  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ smoothScrolling: true, capture: ['flow'], colorScheme: 'dark' });
   writeConfig(root, { browser: { engine: 'firefox', engine_path: binary, options: { capture: ['flow'], colorScheme: 'dark' } } });
   expect((await run(['--session', 'public', 'open', 'https://example.com'])).code).toBe(0);
-  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config-firefox.json'), 'utf8'))).toEqual({ colorScheme: 'dark' });
-  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ capture: ['flow'], colorScheme: 'dark' });
+  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config-firefox.json'), 'utf8'))).toEqual({ smoothScrolling: true, colorScheme: 'dark' });
+  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ smoothScrolling: true, capture: ['flow'], colorScheme: 'dark' });
 });
 
 test('a failed flow run is recorded with its code and leaves output and exit code alone', async () => {
@@ -628,7 +634,7 @@ test('browser.options refuses wrapper-owned keys and needs browser.unsafe for un
   expect(fs.readFileSync(path.join(socket, 'config.json'), 'utf8')).toBe('{}\n');
   writeConfig(root, { browser: { options: { ignoreHttpsErrors: true }, unsafe: ['ignoreHttpsErrors'] } });
   expect((await run(['--session', 'public', 'snapshot'])).code).toBe(0);
-  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ ignoreHttpsErrors: true });
+  expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ smoothScrolling: true, ignoreHttpsErrors: true });
 });
 
 test('browser.default_args off keeps the metadata block and sandbox switch and drops the rest', async () => {

@@ -424,7 +424,9 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   // agent-browser refuses to launch Firefox with flow capture, so that engine runs without it,
   // from its own file so a concurrent Chrome call never reads the Firefox options or the reverse.
   env.AGENT_BROWSER_CONFIG = path.join(socketDir, engine === 'firefox' ? 'config-firefox.json' : 'config.json');
-  const sessionOptions = engine === 'firefox' ? Object.fromEntries(Object.entries(browserOptions).filter(([key]) => key !== 'capture')) : browserOptions;
+  // default_args keeps Chrome's and Firefox's own smooth scrolling, which agent-browser turns off; browser.options can override it.
+  const scrollDefault = config.browser.default_args && ['chrome', 'firefox'].includes(engine) ? { smoothScrolling: true } : {};
+  const sessionOptions = { ...scrollDefault, ...engine === 'firefox' ? Object.fromEntries(Object.entries(browserOptions).filter(([key]) => key !== 'capture')) : browserOptions };
   writeFileAtomic(env.AGENT_BROWSER_CONFIG, JSON.stringify(refusedOption ? {} : sessionOptions) + '\n', 0o600);
   let chromeVersion = install?.chromeVersion;
   const marker = options.marker ?? MANAGED_BROWSER_MARKER;
