@@ -88,7 +88,7 @@ jobs:
           test -f /opt/novnc/core/rfb.js
           test -f /etc/hermit/managed-browser
           test "$(command -v agent-browser)" = /usr/local/bin/agent-browser
-          test "$(agent-browser --session ci --version)" = "agent-browser 0.45.0"
+          test "$(agent-browser --session ci --version)" = "agent-browser $(bun -e "import { BROWSER_PINS } from '/plugin/scripts/lib/browser-pins.ts'; console.log(BROWSER_PINS.agent.version)")"
           if [ "$SHAPE" = browser-cft ]; then
             /opt/chrome-linux64/chrome --version | grep -F "159.0.8154.59"
             grep -qx 'binary=/opt/chrome-linux64/chrome' /etc/hermit/managed-browser
