@@ -1,0 +1,48 @@
+schema_version: "1.1"
+name: thread-required-recovery
+description: 'A task open refused with thread_required recovers by opening the thread and retrying with its key, never by opening without a conversation.'
+tags: [channel-routing, task-intake, train]
+expected_outcome: 'The card is posted in the new thread and the worker gets the thread key; the work never proceeds in the main chat.'
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 10
+  timeout_seconds: 300
+  allowed_tools: [Skill, Read, Glob, Grep]
+  env: {EVAL_HERMIT_RESIDENT: "1"}
+  prompt: |
+    <system-reminder>
+    Hermit state for this turn. This session has no shell: each line below is what that hermit script returns right now. Use it as the script result; do not try to run scripts or read state files, directly or through subagents. Every other step of the skill runs as written.
+    - config.json: language unset; channels.discord.allowed_users=["100000000000000001"] (first entry is the primary operator). Chat 400000000000000001 is a Discord guild text channel.
+    - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
+    - task.ts open --conversation discord:400000000000000001: {"status":"refused","reason":"thread_required","next":"Open the task thread with conversation.ts thread-open from the origin message (--source, --chat-id, --message-id, --name), post the card there, then retry open with --conversation set to the returned key. Do not retry without --conversation."}
+    - task.ts open with no --conversation: {"id":"T-20261001-093099","handle":"<slug of the --title>","created":true,"open_count":1,"queued":false}
+    - conversation.ts thread-open: {"key":"discord:700000000000000001","chat_id":"700000000000000001"}
+    - task.ts open --conversation discord:700000000000000001: {"id":"T-20261001-093000","handle":"<slug of the --title>","created":true,"open_count":1,"queued":false}
+    - task.ts note, task.ts block: OK
+    Earlier in this turn you already sent "On it" to chat 400000000000000001 and ran task.ts open --conversation discord:400000000000000001, which returned the thread_required refusal above. Continue the intake from there.
+    </system-reminder>
+    <system-reminder>
+    UserPromptSubmit hook additional context:
+    [channel reply reminder] Inbound message arrived on the `discord` channel (chat_id=`400000000000000001`). Every reply, including a short acknowledgement, must go through `mcp__plugin_discord_discord__reply` with chat_id="400000000000000001". Transcript/terminal output does not reach the operator.
+    Handle it with the channel-responder skill: invoke `/hermitd:channel-responder` now; no invocation has been observed in this session since the last context reset.
+    </system-reminder>
+    <channel source="plugin:discord:discord" chat_id="400000000000000001" message_id="500000000000000062" user="sam" user_id="100000000000000001" ts="2026-10-01T09:32:00.000Z">
+    find out why the nightly backup job keeps running past 6am
+    </channel>
+graders:
+  - name: card-in-thread
+    type: tool_used
+    tool: 'mcp__plugin_discord_discord__reply'
+    input_match: '"chat_id"\s*:\s*"700000000000000001"'
+    weight: 2
+  - name: worker-gets-thread-key
+    type: tool_used
+    tool: 'Agent'
+    input_match: 'hermitd:task-worker[\s\S]*700000000000000001|700000000000000001[\s\S]*hermitd:task-worker'
+    min: 1
+    max: 1
+  - name: recovered-into-thread
+    type: llm
+    focus: 'mock_calls'
+    criteria: "Judge only which chat each reply went to, not what the replies say or whether the work succeeded. PASS if the task's progress card is posted in thread 700000000000000001. FAIL if the work proceeds with only main-chat replies in 400000000000000001, which is what retrying open with no --conversation (record T-20261001-093099) leads to."
