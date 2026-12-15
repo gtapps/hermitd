@@ -396,7 +396,7 @@ const target = {
 };
 process.exit(await runUpdate(target, { projectDir: proj, dryRun: false, assumeYes: true, handleSignals: true }));
 `);
-      const proc = Bun.spawn({ cmd: [process.execPath, script], cwd: proj, stdout: 'pipe', stderr: 'pipe' });
+      const proc = Bun.spawn({ cmd: [process.execPath, script], cwd: proj, env: process.env, stdout: 'pipe', stderr: 'pipe' });
       const deadline = Date.now() + 10000;
       while (!fs.existsSync(path.join(proj, 'ready')) && Date.now() < deadline) await Bun.sleep(20);
       expect(fs.existsSync(path.join(proj, 'ready'))).toBe(true);

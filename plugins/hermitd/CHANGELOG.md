@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- An agent restarted by `hermitd update` no longer keeps that update's attempt, so a later self-update, `hermitd approve` or evolve run from it records a new attempt instead of reusing the finished one
 - The browser wrapper refuses `poppy join`, whose authorizer runs a shell command, unless `browser.unsafe` lists `poppy`, and reads the values of new agent-browser flags as values, so they cannot hide the command from its checks
 - The browser wrapper reads a `true` or `false` after any agent-browser 0.45.1 boolean flag, such as `--webgpu`, `--pin-tab`, `--relaunch`, `--use-system-ca`, `--no-webmcp`, `--allow-file-access` or `--quick`, as that flag's value, so it cannot hide the command from its checks
 - A `task open` refused with `thread_required` names the next step: open the thread from the origin message and retry with the returned key
