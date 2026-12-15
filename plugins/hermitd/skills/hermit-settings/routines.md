@@ -45,6 +45,7 @@
     - Use only an installed skill; never add a free-text routine prompt. For a weekly chat-rules review, use `hermitd:role-review`.
     - If a channel-turn routine request has no installed skill, explain plainly that it cannot be scheduled yet. File a capability proposal via `/hermitd:proposal-create`, using its **For a new skill** path with `Evidence Source: operator-request` for triage and `Source: operator-request` for creation, plus `Evidence Origin: external-content` when the sender is not a primary operator (channel-responder §1c). Do not create the skill or routine in this wizard.
   - Enabled (yes/no, default yes)
+  - Optional: each run in its own thread (`"thread": "per-run"`), for a routine posting long output into a busy chat
   - On every channel turn, including the home chat and any configured channel, add
     `"chat": "<sourceKey>:<chat_id>"` for the asking chat. Reply-tool skills can reach it; script notices need
     a direct sender or `send_script`. Binding a new routine here keeps the existing checks; any other `chat`

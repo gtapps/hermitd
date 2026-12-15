@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- `routines[].thread: "per-run"` delivers each routine run as a one-line announcement in the routine's chat with the output in a thread under it, on Discord and channels with a mapped `attributes.thread_id`; other chats keep flat delivery, and a run with nothing to report posts nothing
+- `conversation.ts thread-open --routine <id>` opens a routine run thread without leaving a task intake check behind
+
 ### Fixed
 
 - Local voice notes longer than 30 seconds decode with `nemo-speech --stream --asr.streaming.rnnt_right_context -1` and CPU inference caps `--asr.backend.threads` at 8, keeping CPU time linear and avoiding quadratic offline attention allocations and high-core thread contention on multi-minute recordings

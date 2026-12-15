@@ -56,7 +56,7 @@ async function main(): Promise<void> {
       // One routing decision for every channel, printed as JSON: `key` is the task
       // thread's conversation key, `chat_id` the reply destination, and `reply` the
       // parameter every reply in the thread carries.
-      require(['source', 'chat_id', 'message_id', 'name'], ['thread_id']);
+      require(['source', 'chat_id', 'message_id', 'name'], ['thread_id', 'routine']);
       let chatId = opts.chat_id;
       let thread: string | undefined;
       let reply: Record<string, string> | undefined;
@@ -91,17 +91,21 @@ async function main(): Promise<void> {
         printJson({ status: 'thread_busy', chat_id: chatId });
         return;
       }
-      // Best-effort: the thread already exists, so a failed ack must not report thread-open as failed.
-      try {
-        fs.mkdirSync(path.join(dir, 'state'), { recursive: true });
-        appendJsonlLine(path.join(dir, 'state', 'intake-acks.jsonl'), JSON.stringify({
-          at: new Date().toISOString(),
-          channel: opts.source,
-          chat_id: chatId,
-          key,
-          session_id: null,
-        }));
-      } catch { /* fail-open */ }
+      // A routine run thread (`--routine <id>`) gets no task record, so it leaves no intake ack
+      // for the Stop checkpoint. Best-effort: the thread already exists, so a failed ack must
+      // not report thread-open as failed.
+      if (!opts.routine) {
+        try {
+          fs.mkdirSync(path.join(dir, 'state'), { recursive: true });
+          appendJsonlLine(path.join(dir, 'state', 'intake-acks.jsonl'), JSON.stringify({
+            at: new Date().toISOString(),
+            channel: opts.source,
+            chat_id: chatId,
+            key,
+            session_id: null,
+          }));
+        } catch { /* fail-open */ }
+      }
       console.log(JSON.stringify({ key, chat_id: chatId, reply }));
       return;
     }

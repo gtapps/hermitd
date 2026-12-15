@@ -202,6 +202,23 @@ describe('stop-pipeline — channel intake checkpoint', () => {
     expect(turnExists(dir)).toBe(false);
   }));
 
+  test('a routine run thread leaves no intake check; a task thread-open still blocks', withDir(async (dir) => {
+    const threadOpen = (extra: string[]) => runScript('conversation.ts', {
+      cwd: dir,
+      env: { AGENT_DIR: hermit(dir) },
+      args: [hermit(dir), 'thread-open', '--source', 'fakechat', '--chat-id', 'C1', '--message-id', 'M1', '--name', 'Run', ...extra],
+    });
+    writeTurn(dir);
+    expect((await threadOpen(['--routine', 'morning-brief'])).exitCode).toBe(0);
+    let r = await runStop(dir);
+    expect(r.stdout.trim()).toBe('');
+
+    writeTurn(dir);
+    expect((await threadOpen([])).exitCode).toBe(0);
+    r = await runStop(dir);
+    expect(JSON.parse(r.stdout).decision).toBe('block');
+  }));
+
   test('two acks in one chat with a single record: blocked', withDir(async (dir) => {
     writeTurn(dir);
     writeChats(dir, 'dm', 1);

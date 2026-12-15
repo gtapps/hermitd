@@ -144,6 +144,13 @@ test('max_consecutive_failures is an optional non-negative integer', () => {
   for (const value of [-1, 1.5, '3', null]) expect(errs(value)).toHaveLength(1);
 });
 
+test('thread accepts only per-run', () => {
+  const routine = { id: 'r', skill: 'test:run', schedule: '0 9 * * *', enabled: true };
+  const errs = (thread: unknown) => validate({ routines: [{ ...routine, thread }] }).errors.filter(e => e.includes('thread'));
+  for (const value of ['per-run', undefined, null]) expect(errs(value)).toEqual([]);
+  for (const value of ['always', true, 1]) expect(errs(value)).toHaveLength(1);
+});
+
 test('hold_notes maps snake_case codes to short notes and needs a script precheck', () => {
   const routine = { id: 'r', skill: 'test:run', schedule: '0 9 * * *', enabled: true, precheck: 'tools/gate.sh' };
   const check = (extra: any) => validate({ routines: [{ ...routine, ...extra }] });

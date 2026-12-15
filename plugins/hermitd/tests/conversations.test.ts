@@ -193,6 +193,14 @@ test('successful thread-open appends one intake ack for its destination', async 
   expect(Number.isFinite(Date.parse(ack.at))).toBe(true);
 });
 
+test('a routine thread-open prints the same routing and writes no intake ack', async () => {
+  const dir = freshDir();
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: { slack: { attributes: { thread_id: 'thread_ts' } } } }));
+  const result = await cli(dir, ['thread-open', '--source', 'slack', '--chat-id', 'C1', '--message-id', '17.5', '--name', 'Run', '--routine', 'morning-brief']);
+  expect(result).toEqual({ code: 0, stdout: '{"key":"slack:C1~17.5","chat_id":"C1","reply":{"thread_ts":"17.5"}}\n' });
+  expect(fs.existsSync(path.join(dir, 'state/intake-acks.jsonl'))).toBe(false);
+});
+
 test('failed thread-open writes no intake ack', async () => {
   const dir = freshDir();
   fs.writeFileSync(path.join(dir, 'config.json'), '{}');

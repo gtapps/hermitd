@@ -118,11 +118,11 @@ describe('routine-precheck', () => {
 
   test('proceed carries the routine skill and its set dispatch fields', withDir(async (dir) => {
     fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ routines: [
-      { id: 'heavy', schedule: '0 9 * * *', skill: 'my-plugin:thing', enabled: true, model: 'haiku', effort: 'low', reflect_after: true, chat: 'discord:555' },
+      { id: 'heavy', schedule: '0 9 * * *', skill: 'my-plugin:thing', enabled: true, model: 'haiku', effort: 'low', reflect_after: true, chat: 'discord:555', thread: 'per-run' },
       { id: 'plain', schedule: '0 9 * * *', skill: 'my-plugin:other', enabled: true, model: null },
     ] }));
     const heavy = await runScript('routines.ts', { args: ['precheck', 'heavy', 'monitor'], cwd: dir });
-    expect(JSON.parse(heavy.stdout)).toEqual({ status: 'proceed', skill: 'my-plugin:thing', model: 'haiku', effort: 'low', reflect_after: true, chat: 'discord:555' });
+    expect(JSON.parse(heavy.stdout)).toEqual({ status: 'proceed', skill: 'my-plugin:thing', model: 'haiku', effort: 'low', reflect_after: true, chat: 'discord:555', thread: 'per-run' });
     const plain = await runScript('routines.ts', { args: ['precheck', 'plain', 'monitor'], cwd: dir });
     expect(JSON.parse(plain.stdout)).toEqual({ status: 'proceed', skill: 'my-plugin:other' });
   }));
