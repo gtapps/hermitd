@@ -12,26 +12,22 @@
 
 Run it on your own machine and your **Claude subscription**, for **you** or **your team**.
 
-**Multi-project orchestration**: The agent can start and orchestrate sessions in any project it can reach. Tasks, saved watches, and pending decisions survive a restart.
+Make it yours: change its [prompt](plugins/hermitd/docs/how-to-use.md#replacing-the-resident-prompt) and [container](plugins/hermitd/docs/always-on.md#customizing-the-container), add skills, routines, hooks, MCP servers and mods, and [build your own agent](#build-your-own-agent) on its extension points. [Run native Claude Code evals](plugins/hermitd/docs/agent-evals.md) with your agent's prompt and hooks.
 
-Connect **Discord, Telegram, iMessage, or a custom Claude Code [channel](https://code.claude.com/docs/en/channels)**. Take over the same session in the Claude app via [Remote Control](https://code.claude.com/docs/en/remote-control), or your terminal.
+**Multi-user, channel-agnostic.** Connect **Discord, Telegram, iMessage, any compatible Claude Code [channel](https://code.claude.com/docs/en/channels)**, or any [chat platform supported by OpenClaw](https://docs.openclaw.ai/channels) through [hermitd-relay](plugins/hermitd-relay/README.md) (research preview). Configure [channel access, operator permissions and approval policies](plugins/hermitd/docs/access-model.md).
 
-The agent has its **own browser ([agent-browser](https://github.com/vercel-labs/agent-browser))**. Take over and Hand back when you want, for example a login. Or use [Chrome on your laptop](https://code.claude.com/docs/en/chrome), including when the agent runs on another machine.
+**Its own browser ([agent-browser](https://github.com/vercel-labs/agent-browser)).** Repeated lookups can become [saved flows](plugins/hermitd/docs/how-to-use.md#browser-tasks). The agent can replay the underlying request in one call instead of navigating the page again. Take over from your phone when needed, or use [Chrome on your laptop](https://code.claude.com/docs/en/chrome), even when the agent runs elsewhere.
 
-Give it ongoing responsibilities: maintain research, monitor systems, run routines, and follow up on unfinished work. Between requests, it checks those responsibilities, carries progress across sessions, and reaches you when something needs attention.
-
-Make it yours: change its [prompt](plugins/hermitd/docs/how-to-use.md#replacing-the-resident-prompt) and [container](plugins/hermitd/docs/always-on.md#customizing-the-container), and [build your own agent](#build-your-own-agent) on its extension points.
-
-**It's Claude Code.** hermitd is a plugin for Claude Code, no new harness, no wrapper around Claude Code. You get all of Claude Code.
+**It's Claude Code.** No new harness, no wrapper. Continue the same session in your terminal or the Claude app via [Remote Control](https://code.claude.com/docs/en/remote-control). Use native [plugins](https://code.claude.com/docs/en/plugins), [Artifacts](https://code.claude.com/docs/en/artifacts) and [evals](https://code.claude.com/docs/en/plugin-evals).
 
 ## How it compares
 
 | Option | Why hermitd |
 |--------|-------------|
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent), [OpenClaw](https://github.com/openclaw/openclaw) | Use hermitd **instead of, or alongside** them. hermitd runs directly inside Claude Code as a plugin, without a wrapper or separate agent loop. You get Claude.ai, Artifacts, the Claude app, [Remote Control](https://code.claude.com/docs/en/remote-control), and the rest of Claude Code, with your tools, permissions, skills, plugins, and MCP, on your **Claude subscription**. Keep OpenClaw's chat platforms, or an ACP front end, with [hermitd-relay](plugins/hermitd-relay/README.md), [reuse their plugins](#reuse-plugins-from-other-agents), or [import your setup](#coming-from-another-agent). |
-| [Claude Projects](https://code.claude.com/docs/en/claude-projects.md) | **Multi-project orchestration**, with your CLIs and tools. Chat through any Claude Code [channel](https://code.claude.com/docs/en/channels). **Significantly cheaper** on routines: [Monitor](https://code.claude.com/docs/en/tools-reference#monitor-tool) and a [precheck](plugins/hermitd/docs/routine-authoring.md) can skip a run without model tokens. |
-| [Claude Tag](https://claude.com/docs/claude-tag/concepts/how-it-works) | It runs locally, **fully customizable**. Use any **Claude Code channel: Discord, Telegram, iMessage, or a custom channel**, and continue the same session in the Claude app or terminal. |
-| [Claude Duet](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet), [ChatGPT Dots](https://learn.chatgpt.com/docs/dots), [Grok Bot](https://docs.x.ai/grok-bot/overview) | It runs locally, **fully customizable**. Routines can be **significantly cheaper**. |
+| [Claude Projects](https://code.claude.com/docs/en/claude-projects.md) | Your own **always-on agent**, running on your machines with your CLIs and tools. Connect your team's existing [channels](https://code.claude.com/docs/en/channels), customize its behavior and orchestrate work across projects. [Monitor](https://code.claude.com/docs/en/tools-reference#monitor-tool) and [prechecks](plugins/hermitd/docs/routine-authoring.md) can skip routine runs without model tokens. |
+| [Claude Tag](https://claude.com/docs/claude-tag/concepts/how-it-works) | Run locally, **fully customizable**. Connect through **Claude Code channels** or OpenClaw via [hermitd-relay](plugins/hermitd-relay/README.md) (research preview). Continue the same session in the Claude app or terminal. |
+| [Claude Duet](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet), [ChatGPT Dots](https://learn.chatgpt.com/docs/dots), [Grok Bot](https://docs.x.ai/grok-bot/overview) | **Self-hosted, multi-user and fully customizable.** Run in your team's existing channels with your own tools, integrations, access controls and approval policies. |
 | [Self-hosted Claude Managed Agents](https://claude.com/resources/articles/self-hosted-claude-managed-agents) | hermitd runs on **your Claude subscription**, so its work draws on your plan instead of per-token API billing. An [API key](plugins/hermitd/docs/faq.md#can-i-use-an-api-key-instead-of-a-subscription) works too. |
 
 <a id="quick-start"></a>
@@ -110,16 +106,10 @@ Optional [Docker security controls](plugins/hermitd/docs/docker-security.md) cov
 
 ## Coming from another agent
 
-Moving from OpenClaw, Hermes, or any other agent? Run this in Claude Code from the agent's folder:
+Moving from OpenClaw, Hermes, or any other agent? Run this in Claude Code from your new hermitd agent's folder:
 
 ```text
 /hermitd:import-agent
-```
-
-It prints an export prompt for your old agent. Then pass the export folder or zip back, or `from chat` for a chat attachment:
-
-```text
-/hermitd:import-agent path/to/export
 ```
 
 ## What the plugin adds
@@ -144,7 +134,7 @@ It prints an export prompt for your old agent. Then pass the export folder or zi
 
 - **Control and visibility.** Track progress, pending decisions, and usage through the dashboard. Pause is enforced at the tool boundary, and optional usage caps can alert you or pause further work. From the host, `hermitd doctor` checks health and applies safe repairs with `--fix`, `hermitd audit` reports what to change without touching anything, and `hermitd update` upgrades the agent.
 
-**Part of your project channel.** With passive mode, the agent saves incoming group messages to look back on later, and wakes when someone you allow @mentions it. It also remembers instructions for that channel. Fixed policies you set for a chat change only through an approval prompt, and an optional scheduled review proposes rule updates when the same correction keeps coming up.
+**Part of your team's channels.** Team members can assign work, receive results and manage the routines that belong to their chat. Each channel keeps its own instructions, [access controls and approval policies](plugins/hermitd/docs/access-model.md). On supported channels, passive mode captures group messages without model calls and wakes on mentions from people you allow. Fixed policies you set for a chat change only through an approval prompt, and an optional scheduled review proposes rule updates when the same correction keeps coming up.
 
 **Work that belongs to a chat.** Routines, watches, and reminders created from a chat report back to that chat. A team chat lists and edits its own routines, and changing one it does not own asks for approval. [Third-party channel plugins](plugins/hermitd/docs/channel-plugins.md) can join in: a small send script gives them proactive notices and routine chats, and Docker approves them for you.
 
@@ -152,7 +142,7 @@ It prints an export prompt for your old agent. Then pass the export folder or zi
 
 Add [skills, plugins, hooks, MCP servers](plugins/hermitd/docs/build-your-agent.md), [routines](plugins/hermitd/docs/routine-authoring.md), and [chat commands and mods](plugins/hermitd/docs/how-to-use.md#your-own-chat-commands). The [extension contract](plugins/hermitd/docs/extension-contract.md) lists every extension point.
 
-- **Test it:** `hermitd-run eval-workspace` runs your skills under `claude plugin eval` with hermitd's hooks and prompt. [Agent evals](plugins/hermitd/docs/agent-evals.md)
+- **[Evals](plugins/hermitd/docs/agent-evals.md):** Assess your agent's behavior across scenarios with its own prompt, skills, hooks and simulated chat.
 - **Config:** `config.json` keeps only the settings you changed; defaults ship with the plugin.
 - **Prechecks:** answer `SKIP`, `WAKE`, or `HOLD`, which parks a routine until a person fixes what blocks it.
 
@@ -170,6 +160,7 @@ If a package holds only skills and MCP configuration, it installs as is. If it i
 
 - **Skills-only:** [Agent Plugins 1.0.0 packages](plugins/hermitd/docs/recommended-plugins.md#agent-plugins-packages) and [Agent Skills folders](plugins/hermitd/docs/recommended-plugins.md#agent-skills-folders), such as OpenClaw and ClawHub skills.
 - **Needs its host:** [OpenClaw](plugins/hermitd/docs/recommended-plugins.md#openclaw-tool-plugins) and [Hermes](plugins/hermitd/docs/recommended-plugins.md#hermes-tool-plugins) tool plugins, served to the agent as one MCP server.
+- **Chat platforms:** OpenClaw and ACP front ends through [hermitd-relay](plugins/hermitd-relay/README.md) (research preview). OpenClaw only carries the messages; Claude Code remains the agent. This is transport, separate from tool plugins that need their own runtime.
 
 Tools only; Agent Plugins 1.1.0 hooks are not covered. Review each package before you add it.
 
@@ -177,15 +168,15 @@ Tools only; Agent Plugins 1.1.0 hooks are not covered. Review each package befor
 
 | Ask | What it does |
 |-----|--------------|
-| “Start X in `~/code/api` on Opus at high effort, in its own worktree.” | Starts a session in any project, on your model and effort. |
+| “Start X in `~/code/api` on Opus at high effort, in its own worktree.” | Starts a session in any project, on your model and effort. Take it over in the Claude app via Remote Control when the agent has it on, or with `claude attach` in a terminal. |
 | “Tell me when my session in `~/code/web` finishes.” | Watches your other Claude Code sessions. |
 | `!pause` · `!snooze 2h` · `!model sonnet` · `!effort high` | Claude Code controls, straight from chat. |
 | `!status` · `!scheduled` | See work in progress, what’s waiting on you, and this chat’s routines and watches without a model turn. |
 | Voice messages | The agent transcribes it and replies in text in the same chat. See [voice-note requirements and controls](plugins/hermitd/docs/voice-notes.md). |
+| “Write an eval for my refund skill.” | Creates a [scenario](plugins/hermitd/docs/agent-evals.md) to evaluate how your agent handles refund requests. |
 | “`/later` check tomorrow whether those errors have returned.” | Checks whether a fix held up over time. |
-| “remind me Monday at 14:00 to pay the invoice” | Delivers a durable reminder at the due minute in monitor mode, even after a restart. |
 | “Download last month's invoices from the supplier portal.” | Uses its [own managed browser](plugins/hermitd/docs/how-to-use.md#browser-tasks) by default and offers phone Take over and Hand back on Docker and Linux/WSL2 tmux. The operator's Chrome is opt-in for their account. |
-| “When I ask for a status update, include blockers.” | Remembers instructions for that channel. |
+| “Keep a private release page with failed CI and blocked PRs.” | Publishes a private [Artifact](plugins/hermitd/docs/artifacts.md) from what your `gh` CLI can read, and refreshes the same page in place instead of sending a new link. |
 | “What else could you be doing for me?” | [Make me proactive](plugins/hermitd/skills/make-me-proactive/SKILL.md) offers standing jobs such as reminders and watches. Say yes to set one up, or ask to “brainstorm capabilities” for new capability ideas. |
 
 <a id="configure-it"></a>
@@ -293,6 +284,8 @@ a learned skill           Remember  Note it  Candidate
                                               you accept the result
 ```
 
+With skill learning enabled, the agent can recognize repeated browser lookups across completed tasks and [save a skill](plugins/hermitd/docs/task-records.md) that reuses the flow.
+
 Reflection runs daily when something is due, after routines configured to reflect, and on scheduled skill checks. Suggestion paths check memory first, so nothing memory already records is proposed again. Close-time learning reviews delegated and longer tasks and edits only learned skills; a needed routine or agent becomes a proposal. Proposals are [task records](plugins/hermitd/docs/task-records.md) waiting for admin consent.
 
 ## Cost
@@ -323,6 +316,8 @@ result in your chat  +  usage recorded
 See [budgets](plugins/hermitd/docs/config-reference.md#budget) and [routine scheduling](plugins/hermitd/docs/routine-authoring.md) for configuration and scheduler fallback behavior.
 
 ## Remote work
+
+**Multi-project orchestration**: The agent can start and orchestrate sessions in any project it can reach. Tasks, saved watches, and pending decisions survive a restart.
 
 - **Reach your agent.** Use a connected channel or open the running session in the Claude app with [Remote Control](https://code.claude.com/docs/en/remote-control). With [hermitd-connector](plugins/hermitd-connector/README.md), paired users can ask for work by voice or text in Claude, ChatGPT, Grok, or Gemini. They can receive files, and apps that support background tasks can follow longer replies.
 - **Delegate across projects.** [`/spawn-session`](plugins/hermitd/skills/spawn-session/SKILL.md) starts a Claude Code helper in a Git project. Choose a folder, model, and effort. Local helpers use worktree isolation by default. Pass `--worktree` to create one at launch. You can also send a helper to a [remote-controlled machine](https://code.claude.com/docs/en/remote-control) or run one locally under another configured Claude account.
