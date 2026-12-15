@@ -140,6 +140,12 @@ export const EN = {
   // Script review (lib/script-review.ts)
   script_reviewed: 'The script {path} changed. A review found it safe, so the agent runs the new version from now on. To undo, ask the agent to restore it.',
   send_script_blocked: 'The script {path} changed and the review did not approve it, so the agent keeps sending messages with the last approved version. Ask the agent to restore the file, or to approve the new version, which asks the operator.',
+  chat_command_checking: '!{name} changed since it was last checked, so it is being checked before it runs. The answer follows here.',
+  chat_command_blocked: '!{name} changed and the check did not approve it, so it does not run. Ask the agent to restore the last approved version.',
+  chat_command_unreviewed: '!{name} changed and could not be checked, so it does not run now. Try again later, or ask the agent to restore the last approved version.',
+  mod_reviewed: 'The mod {name} changed. A review found it safe, so the agent loads the new version from now on. To undo, ask the agent to restore it.',
+  mod_blocked: 'The mod {name} changed and the review did not approve it, so it stays off. Ask the agent to restore the last approved version, or to install the new version again, which has it checked as it is saved.',
+  mod_unreviewed: 'The mod {name} changed and could not be reviewed, so it stays off. A review is tried again at a later plugin reload while reviews are on. Ask the agent to restore the last approved version, or to install the new version again, which has it checked as it is saved.',
   send_script_unreviewed: 'The script {path} changed and could not be reviewed, so the agent keeps sending messages with the last approved version. A review is tried again within the hour while reviews are on. Ask the agent to restore the file, or to approve the new version, which asks the operator.',
 } as const;
 
@@ -198,6 +204,12 @@ export const NOTES: Partial<Record<MessageKey, string>> = {
   script_reviewed: '{path} is a file path; do not translate it.',
   send_script_blocked: '{path} is a file path; do not translate it.',
   send_script_unreviewed: '{path} is a file path; do not translate it.',
+  chat_command_checking: '!{name} is a chat command; do not translate it.',
+  chat_command_blocked: '!{name} is a chat command; do not translate it.',
+  chat_command_unreviewed: '!{name} is a chat command; do not translate it.',
+  mod_reviewed: '{name} is a mod name; do not translate it.',
+  mod_blocked: '{name} is a mod name; do not translate it.',
+  mod_unreviewed: '{name} is a mod name; do not translate it.',
   elicitation_sign_in: '{server} is an MCP server name and {url} is a sign-in link; do not translate either. {host} is the link\'s host name. {message} is the server\'s own text.',
 };
 

@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing';
-import { classifyStdout, isCommandPrompt } from '../register';
+import { classifyStdout, isCommandPrompt, judgeAgentMod } from '../register';
 import type { ModelForkResult, ProcessRunResult } from 'claude-code';
 
 // Complete event inputs, so each test states only the fields the mod reads.
@@ -845,4 +845,53 @@ test('a chat command waits for the main turn to end', async ($, on) => {
   await $.turn.complete(completed('main'));
   await clock.settle();
   expect(r.commands).toEqual(['issues']);
+});
+
+// plugin.register: the agent's own mods load only as their reviewed text (scripts/mod-install.ts).
+// The test engine has no process noun, so the judge gets a `$` whose process.run records each call.
+function judging(answer: () => unknown) {
+  const runs: { argv: string[]; cwd?: string }[] = [];
+  let reviews = 0;
+  const $ = { process: { run: async (argv: string[], init: { cwd?: string }) => {
+    runs.push({ argv, cwd: init.cwd });
+    const out = answer();
+    return { exitCode: 0, stdout: out === undefined ? '' : JSON.stringify(out), stderr: '', isStdoutTruncated: false, isStderrTruncated: false };
+  } } } as any;
+  const judge = (root: string, name = 'weather') =>
+    judgeAgentMod($, { name, root }, async () => ({ allow: true as const }), '/plugin', () => { reviews++; }) as Promise<any>;
+  return { runs, judge, reviews: () => reviews };
+}
+
+test('a plugin outside the agent mods folder loads with no bridge call', async () => {
+  const j = judging(() => ({ decision: 'refuse', state: 'changed' }));
+  expect(await j.judge('/home/u/.claude/plugins/cache/x/1.0.0', 'x')).toEqual({ allow: true });
+  expect(await j.judge('/agent/.claude/mods/weather/sub')).toEqual({ allow: true });
+  expect(j.runs).toHaveLength(0);
+});
+
+test('a pinned agent mod loads, judged from its own agent folder', async () => {
+  const j = judging(() => ({ decision: 'pass' }));
+  expect(await j.judge('/agent/.claude/mods/weather')).toEqual({ allow: true });
+  expect(j.runs).toEqual([{ argv: ['bash', '/plugin/scripts/hermitd-exec.sh', 'harness-mod', 'mod-check', '', '/agent/.claude/mods/weather'], cwd: '/agent' }]);
+  expect(j.reviews()).toBe(0);
+});
+
+test('a changed agent mod is refused and starts one review', async () => {
+  const j = judging(() => ({ decision: 'refuse', state: 'changed', name: 'weather' }));
+  expect((await j.judge('/agent/.claude/mods/weather')).refuse).toContain('weather');
+  expect(j.reviews()).toBe(1);
+});
+
+test('a mod a review refused stays off without another review', async () => {
+  const j = judging(() => ({ decision: 'refuse', state: 'blocked', name: 'weather' }));
+  expect((await j.judge('/agent/.claude/mods/weather')).refuse).toBeDefined();
+  expect(j.reviews()).toBe(0);
+});
+
+test('an unreadable verdict refuses the agent mod only', async () => {
+  const j = judging(() => undefined);
+  expect((await j.judge('/agent/.claude/mods/weather')).refuse).toBeDefined();
+  expect(await j.judge('/opt/plugins/other', 'other')).toEqual({ allow: true });
+  expect(j.runs).toHaveLength(1);
+  expect(j.reviews()).toBe(0);
 });

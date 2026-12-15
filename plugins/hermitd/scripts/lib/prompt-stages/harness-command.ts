@@ -2,10 +2,13 @@
 
 import { clip, safeForLLM } from '../sanitize';
 import { senderLabel } from '../channel-envelope';
-import { senderRole, atLeast, controlRefusal, channelBotIdentity } from '../channel-auth';
+import { senderRole, atLeast, controlRefusal, channelBotIdentity, type SenderRole } from '../channel-auth';
 import { parseHarnessCommand, resolveChatCommand, writePendingCommand, renderCommand, permissionModeRefusal } from '../harness-command';
 import { resolveSlashCommand } from '../channel-slash-address';
+import { conversationKey, coversChat } from '../conversation-key';
 import type { ReplyTarget } from '../harness-mod';
+
+type ChatCommand = NonNullable<ReturnType<typeof resolveChatCommand>>;
 import type { StageContext, StageResult } from './types';
 
 export function resolveCommand(ctx: StageContext) {
@@ -14,6 +17,13 @@ export function resolveCommand(ctx: StageContext) {
   const addressed = resolveSlashCommand(env.body, channelBotIdentity(ctx.config(), env.source));
   return (addressed ? parseHarnessCommand(`${addressed.command}${addressed.rest}`) : null)
     ?? resolveChatCommand(env.body, ctx.config(), channelBotIdentity(ctx.config(), env.source));
+}
+
+/** A sender at controller or above runs any command; a member runs only a script command bound to the chat they are in. */
+export function mayRun(parsed: NonNullable<ReturnType<typeof resolveCommand>>, env: NonNullable<StageContext['envelope']>, role: SenderRole): boolean {
+  if (atLeast(role, 'controller')) return true;
+  const script = 'session' in parsed ? (parsed as ChatCommand) : null;
+  return role === 'member' && !!script?.script && coversChat(script.chat, conversationKey(env.sourceKey, env.chatId, env.thread));
 }
 
 export function run(ctx: StageContext): StageResult | void {
@@ -25,7 +35,8 @@ export function run(ctx: StageContext): StageResult | void {
 
   const role = senderRole(config, env.source, env.userId, env.chatId);
   if (role === 'none' || !config) return; // not admitted, or no readable config: silent no-op
-  if (!atLeast(role, 'controller')) return { context: controlRefusal(parsed.command) };
+  if (!mayRun(parsed, env, role)) return { context: controlRefusal(parsed.command) };
+  const script = 'session' in parsed ? (parsed as ChatCommand) : null;
 
   if (ctx.harnessMode) {
     const reply_to: ReplyTarget = { source: env.sourceKey, chat_id: env.chatId };
@@ -36,7 +47,10 @@ export function run(ctx: StageContext): StageResult | void {
     }
     return { harness: {
       decision: 'run', commands: [{ command: parsed.command, arg: parsed.arg }], dir, reply_to,
-      ...('session' in parsed ? { chat: { session: parsed.session === 'helper' ? 'helper' as const : 'resident' as const, owner: ctx.conversation?.owner ?? 'resident', task: ctx.conversation?.task_id } } : {}),
+      ...('session' in parsed ? { chat: {
+        session: parsed.session === 'helper' ? 'helper' as const : 'resident' as const, owner: ctx.conversation?.owner ?? 'resident', task: ctx.conversation?.task_id,
+        ...(script?.script ? { script: true } : {}),
+      } } : {}),
       by: safeForLLM(clip(senderLabel(env), 64)),
     } };
   }

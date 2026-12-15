@@ -99,6 +99,12 @@ const PT_TEXT: Record<MessageKey, string> = {
   routine_held_script_unreviewed: 'o script de verificação {path} mudou e não foi revisto. Uma revisão é tentada de novo dentro de uma hora enquanto as revisões estiverem ativas. Peça ao agente para repor a última versão aprovada, ou para aprovar esta, o que pede ao operador.',
   script_reviewed: 'O script {path} mudou. Uma revisão considerou-o seguro, por isso o agente passa a usar a nova versão. Para desfazer, peça ao agente para o repor.',
   send_script_blocked: 'O script {path} mudou e a revisão não o aprovou, por isso o agente continua a enviar mensagens com a última versão aprovada. Peça ao agente para repor o ficheiro, ou para aprovar a nova versão, o que pede autorização ao operador.',
+  chat_command_checking: '!{name} mudou desde a última verificação, por isso está a ser verificado antes de correr. A resposta segue aqui.',
+  chat_command_blocked: '!{name} mudou e a verificação não o aprovou, por isso não corre. Peça ao agente para repor a última versão aprovada.',
+  chat_command_unreviewed: '!{name} mudou e não pôde ser verificado, por isso não corre agora. Tente mais tarde, ou peça ao agente para repor a última versão aprovada.',
+  mod_reviewed: 'O mod {name} mudou. Uma revisão considerou-o seguro, por isso o agente passa a carregar a nova versão. Para desfazer, peça ao agente para o repor.',
+  mod_blocked: 'O mod {name} mudou e a revisão não o aprovou, por isso fica desligado. Peça ao agente para repor a última versão aprovada, ou para instalar de novo a nova versão, que é verificada ao ser guardada.',
+  mod_unreviewed: 'O mod {name} mudou e não pôde ser revisto, por isso fica desligado. Uma revisão é tentada de novo num recarregamento de plugins posterior enquanto as revisões estiverem ativas. Peça ao agente para repor a última versão aprovada, ou para instalar de novo a nova versão, que é verificada ao ser guardada.',
   send_script_unreviewed: 'O script {path} mudou e não pôde ser revisto, por isso o agente continua a enviar mensagens com a última versão aprovada. Uma revisão é tentada de novo dentro de uma hora enquanto as revisões estiverem ativas. Peça ao agente para repor o ficheiro, ou para aprovar a nova versão, o que pede ao operador.',
 };
 

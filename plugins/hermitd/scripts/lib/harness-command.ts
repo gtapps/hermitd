@@ -42,12 +42,17 @@ export const RESERVED_BANG_NAMES = new Set([
   ...CONVERSATION_COMMANDS, ...THREAD_HARNESS_COMMANDS, 'checkup', 'reload-plugins',
 ].map(name => name.replace(/^\//, '')));
 
-export function resolveChatCommand(body: string, config: any, identity: ChannelBotIdentity = { username: null, userId: null }): (ParsedCommand & { session: 'resident' | 'helper' }) | null {
+export function resolveChatCommand(body: string, config: any, identity: ChannelBotIdentity = { username: null, userId: null }): (ParsedCommand & { session: 'resident' | 'helper'; script?: string; chat?: string | null }) | null {
   const addressed = resolveSlashCommand(body, identity);
   if (!addressed || RESERVED_BANG_NAMES.has(addressed.command.slice(1)) || !Array.isArray(config?.chat_commands)) return null;
   const entry = config.chat_commands.find((item: any) => (typeof item === 'string' ? item : item?.name) === addressed.command.slice(1));
   if (!entry) return null;
-  return { command: addressed.command, arg: addressed.rest.trim() || null, session: typeof entry === 'object' && entry.session === 'helper' ? 'helper' : 'resident' };
+  const session = typeof entry === 'object' && entry.session === 'helper' ? 'helper' : 'resident';
+  // A script command runs its pinned script in the core mod (scripts/lib/command-run.ts), bound to `chat` when set.
+  if (typeof entry === 'object' && typeof entry.script === 'string' && entry.script.trim()) {
+    return { command: addressed.command, arg: addressed.rest.trim() || null, session, script: entry.script, chat: typeof entry.chat === 'string' ? entry.chat : null };
+  }
+  return { command: addressed.command, arg: addressed.rest.trim() || null, session };
 }
 
 export type ParsedCommand = { command: string; arg: string | null };

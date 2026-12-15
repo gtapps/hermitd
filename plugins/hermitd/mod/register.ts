@@ -10,7 +10,7 @@ type Entry = {
   legs?: Leg[];
 };
 type Decision = Partial<Entry> & {
-  decision: 'pass' | 'run' | 'refuse' | 'ok' | 'queued' | 'send_failed' | 'deny' | 'chat' | 'forward';
+  decision: 'pass' | 'run' | 'refuse' | 'ok' | 'queued' | 'send_failed' | 'deny' | 'chat' | 'forward' | 'script';
   command?: string;
   args?: string | null;
   to?: string | { sessionId: string };
@@ -55,6 +55,37 @@ async function bridge($: EngineInterface, verb: string, payload = ''): Promise<D
   ], { cwd });
   if (result.exitCode !== 0 || !result.stdout.trim()) throw new Error(`Harness bridge ${verb} failed`);
   return JSON.parse(result.stdout);
+}
+
+// An agent mod is a folder in the agent's own mod marketplace (scripts/mod-install.ts).
+const AGENT_MOD = /^(.*)\/\.claude\/mods\/[a-z0-9][a-z0-9-]{0,63}\/?$/;
+
+type Registering = { name: string; root: string };
+
+/**
+ * The verdict on a plugin about to load. Anything but one of the agent's mods passes with no
+ * bridge call. An agent mod is judged by the bridge from its agent's folder, which needs no
+ * session, and loads only when it is the reviewed text; a refusal other than an earlier
+ * review's starts a review, which the caller runs outside the hook.
+ */
+export async function judgeAgentMod<R>(
+  $: EngineInterface, e: Registering, next: () => Promise<R>, pluginRoot: string, startReview: () => void,
+): Promise<R | { refuse: string }> {
+  const project = AGENT_MOD.exec(e.root)?.[1];
+  if (!project) return next();
+  let verdict: { decision?: string; state?: string };
+  try {
+    const result = await $.process.run([
+      'bash', `${pluginRoot}/scripts/hermitd-exec.sh`, 'harness-mod', 'mod-check', '', e.root,
+    ], { cwd: project });
+    if (result.exitCode !== 0 || !result.stdout?.trim()) throw new Error('mod check failed');
+    verdict = JSON.parse(result.stdout);
+  } catch {
+    return { refuse: `${e.name}: its review state could not be read, so it stays off` };
+  }
+  if (verdict.decision === 'pass') return next();
+  if (verdict.state !== 'blocked') startReview();
+  return { refuse: `${e.name} is not the reviewed version (${verdict.state ?? 'unknown'}), so it stays off until a review approves it` };
 }
 
 let timer: { cancel(): void } | undefined;
@@ -451,6 +482,13 @@ async function park($: EngineInterface, payload: object): Promise<Decision> {
 }
 
 export const register: Register = on => {
+  // The agent's mods load after hermitd (mod-install keeps their keys after its own), so
+  // each one is judged here: it loads only while its files are the reviewed text. A refused
+  // mod is reviewed outside this hook, which has a short budget.
+  on('plugin.register', ($, e, next) => judgeAgentMod($, e, () => next(e), $.plugin.root, () => {
+    try { $.clock.after(0, () => { bridge($, 'mod-review', e.root).catch(() => undefined); }); } catch { /* the next load tries again */ }
+  }));
+
   on('tool.check', async ($, e, next) => {
     const result = await next(e);
     if (result.decision !== 'ask') return result;
@@ -475,6 +513,9 @@ export const register: Register = on => {
     } else if (result.decision === 'chat') {
       pendingChats.push(result);
       schedule($);
+    } else if (result.decision === 'script') {
+      // A script command runs in the bridge and answers its chat directly; the session never sees its output.
+      $.clock.after(0, () => { bridge($, 'command-run', JSON.stringify({ name: result.name, args: result.args ?? null, reply_to: result.reply_to })).catch(() => undefined); });
     } else if (result.decision === 'forward') {
       $.clock.after(0, () => forwardChat($, result));
     } else if (result.decision === 'refuse' && !result.silent) {

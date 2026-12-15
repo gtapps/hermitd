@@ -195,6 +195,17 @@ test('chat commands validate names, entries, duplicates, and sessions', () => {
   }
 });
 
+test('script chat commands take a chat binding and a script, and never a helper session', () => {
+  const errors = (chat_commands: unknown) => validate({ chat_commands }).errors.filter(e => e.startsWith('chat_commands'));
+  expect(errors([{ name: 'weather', script: '.hermit/commands/weather', chat: 'telegram:123' }, { name: 'mine', script: 'bin/mine.sh' }])).toEqual([]);
+  for (const value of [
+    [{ name: 'x', script: '' }], [{ name: 'x', script: 42 }], [{ name: 'x', script: 'a', chat: 'not a key' }],
+    [{ name: 'x', script: 'a', session: 'helper' }],
+  ]) {
+    expect(errors(value).length).toBeGreaterThan(0);
+  }
+});
+
 test('a block holding only some of its tunables validates clean', () => {
   for (const [key, spec] of Object.entries(TABLE)) {
     if (spec.kind !== 'shape') continue;

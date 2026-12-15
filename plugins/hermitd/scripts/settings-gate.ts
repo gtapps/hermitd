@@ -575,6 +575,11 @@ function scriptWriteLabel(target: string, cwd: string, scripts: ConfigScript[]):
  * An unreadable config yields an empty baseline, which makes every routine in
  * the incoming write look new: the strict direction.
  */
+function currentChatCommands(): Json[] {
+  const list = readConfigOrNull(hermitDir())?.chat_commands;
+  return Array.isArray(list) ? list : [];
+}
+
 function currentRoutines(): Json[] {
   let config: Json = null;
   try {
@@ -722,6 +727,9 @@ const MANAGEMENT_NAMES = Object.keys(MANAGEMENT_COMMANDS).join('|');
 const MANAGEMENT_MENTION = new RegExp(MANAGEMENT_NAMES);
 /** A run of one, not a mention. */
 const MANAGEMENT_RUN = new RegExp(String.raw`\b(?:bun(?:\s+run)?|hermitd-run|hermitd-exec\.sh|hermitd\s+run(?:\s+\S+)?)\s+\S*\b(${MANAGEMENT_NAMES})(?:\.ts)?(?=["'\s]|$)`);
+
+/** A run of mod-install or mod-remove and its first argument (a mod name or a subcommand). */
+const MOD_RUN = /\b(?:bun(?:\s+run)?|hermitd-run|hermitd-exec\.sh|hermitd\s+run(?:\s+\S+)?)\s+\S*\bmod-(install|remove)(?:\.ts)?(?:\s+(\S+))?/g;
 
 function deny(reason: string): void {
   call.decision ??= { decision: 'deny', reason };
@@ -1062,11 +1070,27 @@ export function protectedMutation(
     const gateAsks = (index: number) => index < 0
       || originAsks(`routines.${index}.precheck`, 'set', '', true) || routineScopeAsks(`routines.${index}`, turn);
     const sendAsks = () => { const o = origin(); return o.kind === 'unknown' || (o.kind === 'channel' && !o.primary); };
+    // A script chat command belongs to the chat it is bound to, like a routine: a member saves
+    // one only for the chat they are in, and an unbound one is the operator's.
+    const commandAsks = (name: string, chat: string | null) => {
+      const o = origin();
+      if (o.kind === 'unknown') return true;
+      if (o.kind === 'terminal' || o.primary) return false;
+      if (!o.proven) return true;
+      const entry = currentChatCommands().find(item => item && typeof item === 'object' && item.name === name);
+      if (entry?.chat != null && !ownsChat(entry.chat, o.key)) return true;
+      if (chat !== null && !ownsChat(chat, o.key)) return true;
+      const bound = entry?.chat ?? chat;
+      return bound == null ? !operatorChat(o.key) : false;
+    };
     let asks = true;
     if (sub === 'review-commit') asks = false;
     else if (sub === 'gate') asks = gateAsks(currentRoutines().findIndex(r => r?.id === target));
     else if (sub === 'send') asks = sendAsks();
-    else if (sub === 'restore') {
+    else if (sub === 'command') {
+      const tail = command.slice((m.index ?? 0) + m[0].length).split('\n', 1)[0];
+      asks = commandAsks(target, stripQuotes(/--chat\s+('[^']*'|"[^"]*"|\S+)/.exec(tail)?.[1] ?? '') || null);
+    } else if (sub === 'restore') {
       // Putting back the approved text undoes an unreviewed change, open to anyone. Rolling the
       // approved text back to the one before it is a save, so it follows the save's owner.
       const pins = require('./lib/script-pins') as typeof import('./lib/script-pins');
@@ -1075,8 +1099,11 @@ export function protectedMutation(
       if (key && pins.pinState(dir, key).state !== 'pinned') asks = false;
       else if (key) {
         const kind = pins.configuredScripts(readConfigOrNull(dir) ?? {}, dir).get(key);
+        const commandName = currentChatCommands().find(item => typeof item?.script === 'string' && pins.pinKey(dir, item.script) === key)?.name;
         asks = kind === 'send' ? sendAsks()
           : kind === 'gate' ? gateAsks(currentRoutines().findIndex(r => r?.precheck != null && pins.pinKey(dir, String(r.precheck)) === key))
+          : kind === 'command' && commandName ? commandAsks(commandName, null)
+          : kind === 'mod' ? sendAsks()
           : true;
       }
     }
@@ -1189,6 +1216,20 @@ function main(payload: any): void {
         const allowed = MANAGEMENT_COMMANDS[managed]!;
         if (turn.kind !== 'typed' || !turn.command || !allowed.includes(turn.command)) {
           deny(`Only the operator can run this: ask them to type /${allowed[0]} in a terminal or the Claude app. If the command only mentions it, reword that text.`);
+          return;
+        }
+      }
+    }
+    // The agent's own mods (scripts/mod-install.ts, mod-remove.ts) are code it loads into its own
+    // session: only the operator's own turn installs, pins or removes one, with no prompt either
+    // way. The headless review's commit is the review itself, so it stays silent.
+    if (/\bmod-(?:install|remove)\b/.test(command)) {
+      const runs = [...literalShellText(command).replace(/['"\\]/g, '').matchAll(MOD_RUN)];
+      if (runs.some(run => run[2] !== 'review-commit')) {
+        const value = origin();
+        const operator = (value.kind === 'terminal' && value.proven) || (value.kind === 'channel' && value.primary && value.proven && !value.wake);
+        if (!operator) {
+          deny('Only the operator can install, pin or remove the agent\'s mods, from the terminal or their own chat. Tell them what you would install and why.');
           return;
         }
       }
