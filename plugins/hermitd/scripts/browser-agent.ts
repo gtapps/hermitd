@@ -34,7 +34,7 @@ const UNSAFE_CHROME_ARGS = new Set(['--load-extension', '--disable-extensions-ex
 // browser.options keys and command-line flags, one verdict each (see BROWSER_FLAGS).
 const SETTING_BY_KEY = new Map(BROWSER_FLAGS.settings.flatMap(setting => setting.key ? [[setting.key, setting] as const] : []));
 const SETTING_BY_FLAG = new Map(BROWSER_FLAGS.settings.flatMap(setting => setting.flags.map(flag => [flag, setting] as const)));
-const OPTIONAL_BOOL_FLAGS = new Set(['--headed', '--hide-scrollbars', '--auto-connect', '--observe', '--smooth-scrolling']);
+const OPTIONAL_BOOL_FLAGS = new Set(BROWSER_FLAGS.settings.flatMap(setting => setting.value ? [] : setting.flags));
 // Commands whose detection a gate depends on.
 const GATED_VERBS = new Set(['connect', 'doctor', 'poppy', 'skills', 'session', 'close', 'wait', 'set', 'save-login', 'delete-login', 'store-copied']);
 
@@ -512,7 +512,7 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   if (!unsafe.has('poppy') && (verb === 'poppy' || argv.some(arg => arg === '--authorizer' || arg.startsWith('--authorizer=')))) {
     printJson({ error: 'browser_flag_refused:poppy', unsafe: 'poppy' }); return 1;
   }
-  if (verb === 'doctor') flagRefusal ??= !session ? { flag: 'doctor' } : argv.includes('--fix') ? { flag: '--fix' } : undefined;
+  if (verb === 'doctor') flagRefusal ??= !session ? { flag: 'doctor' } : argv.some(arg => arg === '--fix' || arg.startsWith('--fix=')) ? { flag: '--fix' } : undefined;
   // A close drops refused flags instead, so it never leaves a browser running.
   if (flagRefusal && !closingCall) { printJson({ error: `browser_flag_refused:${flagRefusal.flag}`, ...flagRefusal.unsafe ? { unsafe: flagRefusal.unsafe } : {} }); return 1; }
   const deny = ['auth_save', 'auth_delete', 'credentials_set', 'credentials_delete', ...unsafe.has('state') ? [] : ['state_load']];

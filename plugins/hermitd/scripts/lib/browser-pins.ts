@@ -39,7 +39,8 @@ export function googleChromeAptLine(arch: string): string {
 export type BrowserSetting = { key?: string; flags: readonly string[]; value?: true; verdict: 'pass' | 'strip' | 'unsafe' };
 // agent-browser settings the wrapper governs, classified for one agent-browser version: classify any
 // new flags and update agent_version with each pin bump. One verdict covers a setting's browser.options
-// key and its command-line flags; `value` marks flags that take a value. Unlisted keys and flags pass.
+// key and its command-line flags; `value` marks flags that take a value. A listed flag without `value`
+// takes an optional true or false, as upstream's GLOBAL_BOOL_FLAGS reads it. Unlisted keys and flags pass.
 // strip: the wrapper sets it itself (the key is refused, the flag dropped). unsafe: allowed only when
 // browser.unsafe lists the key; cdp, autoConnect, provider, restore and state attach or keep a browser
 // the wrapper does not manage.
@@ -72,7 +73,9 @@ export const BROWSER_FLAGS: { agent_version: string; settings: readonly BrowserS
     { key: 'allowFileAccess', flags: ['--allow-file-access'], verdict: 'unsafe' },
     { key: 'ignoreHttpsErrors', flags: ['--ignore-https-errors'], verdict: 'unsafe' },
     { key: 'caCert', flags: ['--ca-cert'], value: true, verdict: 'unsafe' },
-    { flags: ['--hide-scrollbars', '--observe', '--smooth-scrolling'], verdict: 'pass' },
+    { flags: ['--hide-scrollbars', '--observe', '--smooth-scrolling', '--json', '--webgpu', '--no-webmcp', '--debug', '--no-auto-connect',
+      '--pin-tab', '--no-pin-tab', '--no-ca-cert', '--use-system-ca', '--annotate', '--content-boundaries', '--confirm-interactive',
+      '--no-auto-dialog', '--relaunch', '-v', '--verbose', '-q', '--quiet', '--offline', '--quick', '--fix'], verdict: 'pass' },
     { flags: ['--headers', '--proxy', '--proxy-bypass', '--device', '--screenshot-dir', '--screenshot-quality', '--screenshot-format',
       '--input-mode', '--color-scheme', '--download-path', '--max-output', '--allowed-domains', '--capture', '--confirm-actions', '--model', '--max-sessions', '--capabilities'], value: true, verdict: 'pass' },
   ],

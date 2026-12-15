@@ -20,6 +20,7 @@
 ### Fixed
 
 - The browser wrapper refuses `poppy join`, whose authorizer runs a shell command, unless `browser.unsafe` lists `poppy`, and reads the values of new agent-browser flags as values, so they cannot hide the command from its checks
+- The browser wrapper reads a `true` or `false` after any agent-browser 0.45.1 boolean flag, such as `--webgpu`, `--pin-tab`, `--relaunch`, `--use-system-ca`, `--no-webmcp`, `--allow-file-access` or `--quick`, as that flag's value, so it cannot hide the command from its checks
 - A `task open` refused with `thread_required` names the next step: open the thread from the origin message and retry with the returned key
 - `task close` and `task cancel` take the reason inline with `--reason '<text>'`, so closing a record on a chat confirmation is one plain command the seeded allow rule matches; the piped form could be denied by the auto-mode classifier. `--reason-stdin` still works
 - A sign-in renewal to another Claude account or org restarts the agent as a fresh conversation instead of resuming into Claude Code's account prompt, which waited for someone at the terminal; `/hermitd:relogin` also names any helpers on the agent's folder that will stall at that prompt
