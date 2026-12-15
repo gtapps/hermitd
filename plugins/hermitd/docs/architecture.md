@@ -119,7 +119,7 @@ The plugin manifest has 21 shared command-hook registrations across 20 scripts. 
 | Model switch gate | PreModelSwitch | `model-switch-gate.ts` allows the resident's current queued model switch. |
 | Permission gate | PermissionRequest | In team mode `permission-gate.ts` refuses worker prompts and gives paired maintainer-chat prompts 60 seconds for an answer. |
 | Context loader | SessionStart | Classifies residency, seeds resident activity when absent, and loads session context; on a managed session (`HERMIT_MANAGED=1`) also stamps the launch env into `runtime.json` |
-| Stop pipeline | Stop | Runs cost tracking, permission-mode and doctor delivery, and the heartbeat stamp; a channel checkpoint (intake or reply) may block the stop |
+| Stop pipeline | Stop | Runs cost tracking, permission-mode and doctor delivery, the heartbeat stamp, and on the always-on resident one working-folder drift notice when the turn ends outside the launch folder (off with `notices.cwd_drift: false`); a channel checkpoint (intake or reply) may block the stop |
 | StopFailure stamp | StopFailure | Records the turn's typed upstream failure to `state/stop-failure.json`; the watchdog classifies from it and notifies |
 | Subagent cost | SubagentStop | Captures async-dispatched subagent token cost from the subagent transcript |
 | PreCompact stamp | PreCompact | Marks the resident execution unknown and stamps its context reset |

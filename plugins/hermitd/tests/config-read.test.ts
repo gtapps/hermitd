@@ -31,6 +31,8 @@ describe('settleConfig degenerate inputs', () => {
     ['unattended prompts deny survives', { unattended_prompts: 'deny' }, 'unattended_prompts', 'deny'],
     ['prompt waiting notice defaults on', {}, 'notices.prompt_waiting', true],
     ['prompt waiting notice accepts false', { notices: { prompt_waiting: false } }, 'notices.prompt_waiting', false],
+    ['cwd drift notice defaults on', {}, 'notices.cwd_drift', true],
+    ['cwd drift notice accepts false', { notices: { cwd_drift: false } }, 'notices.cwd_drift', false],
     ['git identity mount defaults on', {}, 'docker.git_identity_mount', true],
     ['git identity mount accepts false', { docker: { git_identity_mount: false } }, 'docker.git_identity_mount', false],
     ['git identity mount rejects strings', { docker: { git_identity_mount: 'false' } }, 'docker.git_identity_mount', true],

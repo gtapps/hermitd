@@ -134,6 +134,8 @@ const ROWS: readonly SettingRow[] = [
     applies: 'next hermitd-start' },
   { arg: 'prompt-waiting-notice', path: 'notices.prompt_waiting', group: 'Operational',
     label: 'Prompt waiting notice', hint: 'one chat notice when a permission prompt waits unanswered' },
+  { arg: 'cwd-drift-notice', path: 'notices.cwd_drift', group: 'Operational',
+    label: 'Working folder drift notice', hint: "one chat notice when the agent's working folder leaves its launch folder" },
   { arg: 'quality-gate', path: 'quality_gate.tier',
     group: 'Operational', label: 'Quality gate', hint: 'cleanup pass after an accepted-proposal build',
     tableExempt: true },

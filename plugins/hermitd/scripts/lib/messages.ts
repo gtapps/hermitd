@@ -100,6 +100,7 @@ export const EN = {
   watchdog_stall_question: "Your agent is waiting on a question it can't ask over chat — open the terminal or Claude app to answer ({time}).",
   watchdog_stall_permission: 'The agent asked for permission to continue and is waiting for an answer ({time}). It will pick up where it left off once someone approves.',
   prompt_waiting_terminal: "The agent is waiting on a permission prompt that chat can't answer. Answer it at the agent's terminal or in the Claude app, where the stop button also ends it.",
+  cwd_drift: "The agent's working folder moved from {root} to {cwd}, so chores it runs from its own folder may be blocked. Ask it to leave that worktree and keep the work, or to go back to {root}.",
   cancel_done: 'Cancelled. The agent stopped what it was doing and will not resume it unless you ask.',
   cancel_idle: 'Nothing was running, so there was nothing to cancel.',
   cancel_failed: 'The cancel did not go through. Try again, or use the stop button in the Claude app.',
