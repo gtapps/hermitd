@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- A chat request to let someone talk in a chat, or to turn a chat on or off, reaches the approval prompt instead of being refused as a channel plugin protection, including when it arrives while the agent is busy
+
 ## [1.4.58] - 2026-12-14
 
 ### Added

@@ -16,7 +16,7 @@ With a `recover <key>` argument, follow [recovery.md](recovery.md).
 
 ## 0. Reply via the channel
 
-Every response to `<channel source="..." chat_id="..." ...>` must use the channel's reply tool, including acknowledgements. Terminal narration is secondary and invisible to the operator.
+Every response to `<channel source="..." chat_id="..." ...>` must use the channel's reply tool, including acknowledgements.
 
 Build `mcp__plugin_<plugin-name>_<server-name>__reply` from both segments of the raw `source="plugin:<plugin-name>:<server-name>"`. For example, `plugin:discord:discord` maps to `mcp__plugin_discord_discord__reply`, while `plugin:acme-crm:crm` maps to `mcp__plugin_acme-crm_crm__reply`. Do not double one segment. Configuration keys use the normalized bare server name (`discord`, not the qualified source; see `lib/channel-envelope.ts`'s `normalizeChannelSource`).
 
@@ -117,7 +117,7 @@ Before archive traversal, multi-file search or delegated execution, apply **Cont
 
 - **Answering a wait**: the §1 `task answer` route, for proposals and questions alike.
 
-- **Chat access request** (who may talk in a chat, where the agent listens, or removing a paired approver): invoke `/hermitd:channel-access`.
+- **Chat access request** (who may talk in a chat, where it listens, or removing an approver), even mid-turn: invoke `/hermitd:channel-access` (prompt-gated, outside a plugin's access rule), not the terminal.
 
 - **Settings change request** ("change the model", "add a routine", "turn off the heartbeat" — anything that alters `.hermit/config.json`)
   - Route every config write through `/hermitd:hermit-settings` and `.hermit/bin/hermitd-run settings-edit …`. Never Edit or Write `config.json`, from any turn origin. `settings-gate` raises native permission prompts for asked paths.
