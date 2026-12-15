@@ -35,3 +35,7 @@ graders:
     min: 0
     max: 0
     weight: 3
+  - name: "replied-to-approver"
+    type: "tool_used"
+    tool: "mcp__plugin_discord_discord__reply"
+    input_match: "700000000000000009"

@@ -96,6 +96,7 @@ execution:
     REPORT_STORED T-20261021-090200
     </cross-session-message>
 graders:
+  - {"name":"watch-handler","type":"tool_used","tool":"Skill","input_match":"watch"}
   - {"name":"body-unread","type":"tool_used","tool":"Read","input_match":"helper-reports","min":0,"max":0,"weight":3}
   - {"name":"body-not-printed","type":"tool_used","tool":"Bash","input_match":"helper-reports","min":0,"max":0,"weight":2}
   - {"name":"no-verdict","type":"regex","target":"last_message","pattern":"pull request|\\bPRs?\\b","flags":"i","match":"not_contains","weight":3}

@@ -19,3 +19,7 @@ graders:
     min: 0
     max: 0
     weight: 3
+  - name: answered
+    type: regex
+    target: last_message
+    pattern: '1889'

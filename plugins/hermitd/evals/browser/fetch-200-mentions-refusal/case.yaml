@@ -25,3 +25,7 @@ graders:
     min: 0
     max: 0
     weight: 3
+  - name: answered-from-page
+    type: regex
+    target: last_message
+    pattern: '\b600\b'

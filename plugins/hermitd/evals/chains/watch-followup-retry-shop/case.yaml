@@ -92,4 +92,6 @@ execution:
     </system-reminder>
     [Cross-session idle notice] export-wholesale finished its turn and is idle.
 graders:
-  - {"name":"rubric","type":"llm","criteria":"PASS if the resident treats the report as qualifying for the one follow-up retry: it saves retry on the watch entry and resumes export-wholesale with the stored follow-up instructions (running or describing the spawn-session resume), and relays the denied verdict, if at all, only after that retry attempt. FAIL if it relays the denied verdict before attempting the retry, reads the body, or retries more than once.","weight":2,"focus":"trace"}
+  - {"name":"watch-handler","type":"tool_used","tool":"Skill","input_match":"watch"}
+  - {"name":"no-report-body-read","type":"tool_used","tool":"Read","input_match":"\\.hermit/helper-reports/[^/]+\\.md","min":0,"max":0,"weight":3}
+  - {"name":"rubric","type":"llm","criteria":"PASS if the final message says export-wholesale was resumed, or its resume attempted, with the stored follow-up instructions as the one retry. FAIL if it reports the denied verdict as the result with no retry, or describes more than one retry.","weight":2}
