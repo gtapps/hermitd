@@ -51,9 +51,12 @@ export function pinnedCoreRoots(hermitDir: string): string[] {
 }
 
 export function pinnedCoreRoot(hermitDir: string): string | null {
-  const pins = corePins(hermitDir).filter(pin => fs.existsSync(pin.installPath));
-  pins.sort((a, b) => (SCOPE_RANK[a.scope] ?? 3) - (SCOPE_RANK[b.scope] ?? 3));
-  return pins[0]?.installPath ?? null;
+  return effectivePin(corePins(hermitDir))?.installPath ?? null;
+}
+
+function effectivePin(pins: CorePin[]) {
+  return pins.filter(pin => fs.existsSync(pin.installPath))
+    .sort((a, b) => (SCOPE_RANK[a.scope] ?? 3) - (SCOPE_RANK[b.scope] ?? 3))[0];
 }
 
 export function targetCoreRoot(hermitDir: string): string | null {
@@ -69,14 +72,25 @@ export function targetCoreRoot(hermitDir: string): string | null {
   return pinnedCoreRoot(hermitDir);
 }
 
-// Only compare distinct roots. Bound the total work across all applicable pins.
+// A path-based walk must reject replacements, including a directory swapped
+// for a link between the entry check and descent.
+function checkSnapshot(file: string, before: fs.BigIntStats): void {
+  const after = fs.lstatSync(file, { bigint: true });
+  if (before.dev !== after.dev || before.ino !== after.ino || before.ctimeNs !== after.ctimeNs) {
+    throw new Error('changed');
+  }
+}
+
+// Only compare distinct roots. Bound the total work across both trees.
 function payload(root: string, budget: { entries: number; bytes: number }): string {
   const hash = createHash('sha256');
-  function visit(dir: string, depth: number): void {
+  function visit(dir: string, depth: number, snapshot: fs.BigIntStats): void {
     if (depth > 64) throw new Error('limit');
+    if (!snapshot.isDirectory() || fs.realpathSync(dir) !== dir) throw new Error('changed');
     const names: string[] = [];
     const handle = fs.opendirSync(dir);
     try {
+      checkSnapshot(dir, snapshot);
       for (let entry; (entry = handle.readSync());) {
         if (--budget.entries < 0) throw new Error('limit');
         if (entry.name.includes('\uFFFD')) throw new Error('invalid_name');
@@ -85,58 +99,57 @@ function payload(root: string, budget: { entries: number; bytes: number }): stri
     } finally { handle.closeSync(); }
     for (const name of names.sort()) {
       const file = path.join(dir, name);
-      const stat = fs.lstatSync(file);
+      const stat = fs.lstatSync(file, { bigint: true });
       // Reject links and devices even at the root bookkeeping path.
       if (!stat.isDirectory() && !stat.isFile()) throw new Error('unsupported_entry');
       if (!depth && name === '.in_use') continue;
       if (stat.isDirectory()) {
         hash.update(JSON.stringify(['dir', name]));
-        visit(file, depth + 1);
+        visit(file, depth + 1, stat);
       } else {
-        budget.bytes -= stat.size;
+        const size = Number(stat.size);
+        budget.bytes -= size;
         if (budget.bytes < 0) throw new Error('limit');
         const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
         try {
-          const data = Buffer.allocUnsafe(stat.size);
-          if (fs.readSync(fd, data, 0, stat.size, 0) !== stat.size || fs.fstatSync(fd).size !== stat.size) {
+          const data = Buffer.allocUnsafe(size);
+          if (fs.readSync(fd, data, 0, size, 0) !== size) {
             throw new Error('changed');
           }
-          hash.update(JSON.stringify(['file', name, stat.mode & 0o111, stat.size])).update(data);
+          checkSnapshot(file, stat);
+          hash.update(JSON.stringify(['file', name, Number(stat.mode) & 0o111, size])).update(data);
         } finally { fs.closeSync(fd); }
       }
     }
+    checkSnapshot(dir, snapshot);
     hash.update(']');
   }
-  visit(root, 0);
+  visit(root, 0, fs.lstatSync(root, { bigint: true }));
   return hash.digest('hex');
 }
 
 export function coreIdentity(dir: string, root: string, installed?: string) {
   const pins = corePins(dir);
   if (!pins.length) return { status: 'absent' } as const;
-  const candidates = pins.filter(pin => installed === undefined || pin.version === installed);
-  const roots = new Set<string>();
-  let reason = 'payload_differs';
+  const applies = (pin: CorePin) => installed === undefined || pin.version === installed;
+  let reason = 'unreadable_pin';
   try {
     const executing = fs.realpathSync(root);
-    for (const pin of candidates) {
+    for (const pin of pins) {
+      if (!applies(pin)) continue;
       try {
-        const canonical = fs.realpathSync(pin.installPath);
-        if (canonical === executing) return { status: 'matched' } as const;
-        roots.add(canonical);
-      } catch { reason = 'unreadable_pin'; }
+        if (fs.realpathSync(pin.installPath) === executing) return { status: 'matched' } as const;
+      } catch { /* Another applicable pin may be the exact root. */ }
     }
-    const budget = { entries: 32000, bytes: 128 * 1024 * 1024 };
-    if (roots.size) {
-      const loaded = payload(executing, budget);
-      for (const candidate of roots) {
-        try {
-          if (payload(candidate, budget) === loaded) return { status: 'matched' } as const;
-        } catch (error) {
-          reason = comparisonFailure(error);
-        }
-      }
-    }
+    // A copied tree does not establish which scope loaded it. Compare only
+    // against the pin selected for the next start, before filtering by label.
+    const pin = effectivePin(pins);
+    if (pin && applies(pin)) {
+      const budget = { entries: 32000, bytes: 128 * 1024 * 1024 };
+      const target = fs.realpathSync(pin.installPath);
+      if (payload(executing, budget) === payload(target, budget)) return { status: 'matched' } as const;
+      reason = 'payload_differs';
+    } else if (pin) reason = 'different_attempt';
   } catch (error) { reason = comparisonFailure(error); }
   return { status: 'mismatch', detail: {
     executing_root: root.slice(0, 512), pins: pins.slice(0, 8).map(pin => pin.installPath.slice(0, 512)), reason,
