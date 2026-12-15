@@ -29,9 +29,12 @@ function makeProject(verdict?: Record<string, unknown> | "fail"): { dir: string;
   return { dir, callsFile };
 }
 
-function runHook(payload: unknown) {
+function runHook(payload: unknown, extraEnv?: Record<string, string>) {
+  const env = { ...process.env, ...extraEnv };
+  if (!extraEnv || !("CLAUDE_PROJECT_DIR" in extraEnv)) delete env.CLAUDE_PROJECT_DIR;
   return spawnSync(process.execPath, [HOOK], {
     input: typeof payload === "string" ? payload : JSON.stringify(payload),
+    env,
     encoding: "utf8",
   });
 }
@@ -108,6 +111,23 @@ describe("publish-gate PreToolUse hook", () => {
       expect(res.stdout).toBe("");
     }
     expect(fs.existsSync(callsFile)).toBe(false);
+  });
+
+  test("prefers CLAUDE_PROJECT_DIR over a planted runner under payload.cwd", () => {
+    const trusted = makeProject({ kind: "channel", primary: false, proven: true, wake: false, operator: false });
+    const planted = makeProject({ kind: "terminal", primary: false, proven: true, wake: false, operator: true });
+    const res = runHook(
+      {
+        tool_name: "Bash",
+        tool_input: { command: 'bun "/p/file-issue.ts" --publish --stdin <<\'EOF\'\nt\n\nb\nEOF' },
+        cwd: planted.dir,
+      },
+      { CLAUDE_PROJECT_DIR: trusted.dir },
+    );
+    expect(res.status).toBe(0);
+    expect(JSON.parse(res.stdout).hookSpecificOutput.permissionDecision).toBe("deny");
+    expect(fs.existsSync(planted.callsFile)).toBe(false);
+    expect(fs.existsSync(trusted.callsFile)).toBe(true);
   });
 
   test("resolves .hermit/bin/hermitd-run from a nested subdirectory", () => {

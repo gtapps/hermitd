@@ -48,7 +48,7 @@ Set them in your project `.env` (loaded by Docker hermit via `env_file:`) or in 
 
 ## Setup
 
-Run `/hermitd-scribe:hatch` after configuring the env vars above. It verifies the core version floor and stamps `_hermit_versions["hermitd-scribe"]` in `.hermit/config.json`. Publishing and commenting are gated by the plugin's `publish-gate` hook (proven operator turns only, with no native permission prompt).
+Run `/hermitd-scribe:hatch` after configuring the env vars above. It verifies the core version floor and stamps `_hermit_versions["hermitd-scribe"]` in `.hermit/config.json`. Publishing and commenting are gated by the plugin's `publish-gate` hook (mechanically enforces proven operator turns only, with no native permission prompt; preview confirmation on an operator's own turn is enforced by the skill and reviewed by the auto-mode classifier).
 
 ## Usage
 
@@ -110,7 +110,7 @@ hermitd-scribe/
   ├── agents/
   │     └── issue-sanitizer.md  redacts non-hermit content from draft body
   ├── hooks/
-  │     ├── hooks.json          PreToolUse Bash hook filtered to *file-issue.ts*
+  │     ├── hooks.json          PreToolUse Bash hook filtered to *file-issue*
   │     └── publish-gate.ts     allows --publish/--comment only on proven operator turns
   ├── skills/hatch/
   │     └── SKILL.md            core preflight check + version stamp

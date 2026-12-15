@@ -124,33 +124,33 @@ Stop here and wait for the operator's confirmation (publish, edit, change a drop
 
 **Step 5: publish on the operator's confirmation turn.**
 
-Run one Bash call passing the cleaned title on line 1, a blank line, and the cleaned body in a single-quoted heredoc on stdin. Append the `labels` from Step 1 `classify` and the form's `labels` from Step 1c as trailing arguments. Omit `hermit-filed`; the script always adds it.
+Run one Bash call passing the cleaned title on line 1, a blank line, and the cleaned body in a single-quoted heredoc on stdin. Pick a delimiter tag that does not appear on any line of the title or body (for example `HERMIT_SCRIBE_EOF_<random>`), and verify it is absent before running the call. Append the `labels` from Step 1 `classify` and the form's `labels` from Step 1c as trailing arguments. Omit `hermit-filed`; the script always adds it.
 
 ```bash
-bun "${CLAUDE_SKILL_DIR}/file-issue.ts" --publish --stdin <type-label> [<scope-label>] <<'EOF'
+bun "${CLAUDE_SKILL_DIR}/file-issue.ts" --publish --stdin <type-label> [<scope-label>] <<'HERMIT_SCRIBE_EOF'
 <cleaned title>
 
 <cleaned body>
-EOF
+HERMIT_SCRIBE_EOF
 ```
 
 For example, a `capability` proposal scoped to `homeassistant-hermit`:
 ```bash
-bun "${CLAUDE_SKILL_DIR}/file-issue.ts" --publish --stdin enhancement homeassistant-hermit <<'EOF'
+bun "${CLAUDE_SKILL_DIR}/file-issue.ts" --publish --stdin enhancement homeassistant-hermit <<'HERMIT_SCRIBE_EOF'
 feat(homeassistant): integrate HA History API
 
 ### Context
 ...
-EOF
+HERMIT_SCRIBE_EOF
 ```
 
 For an ad-hoc issue (no proposal), pass only the form's `labels`, or no label args when no form was used:
 ```bash
-bun "${CLAUDE_SKILL_DIR}/file-issue.ts" --publish --stdin <<'EOF'
+bun "${CLAUDE_SKILL_DIR}/file-issue.ts" --publish --stdin <<'HERMIT_SCRIBE_EOF'
 <cleaned title>
 
 <cleaned body>
-EOF
+HERMIT_SCRIBE_EOF
 ```
 
 The `publish-gate` hook allows `--publish` only on a proven operator turn (terminal or primary-operator channel turn). On success the script prints `{"url":...}`; on failure, `{"error":...}`.
@@ -206,12 +206,12 @@ If the operator requests edits, regenerate and show the complete preview, then w
 
 **Step 4: post on the operator's confirmation turn.**
 
-Run one Bash call passing the cleaned comment body in a single-quoted heredoc on stdin:
+Run one Bash call passing the cleaned comment body in a single-quoted heredoc on stdin, using a delimiter tag that does not appear on any line of the body:
 
 ```bash
-bun "${CLAUDE_SKILL_DIR}/file-issue.ts" --comment {issue-number} --stdin <<'EOF'
+bun "${CLAUDE_SKILL_DIR}/file-issue.ts" --comment {issue-number} --stdin <<'HERMIT_SCRIBE_EOF'
 <cleaned comment body>
-EOF
+HERMIT_SCRIBE_EOF
 ```
 
 On success it prints `{"url":...}`, the comment URL; on failure, `{"error":...}`.

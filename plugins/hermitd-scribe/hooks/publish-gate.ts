@@ -1,4 +1,4 @@
-// PreToolUse hook (matcher "Bash", if "Bash(*file-issue.ts*)"): allows
+// PreToolUse hook (matcher "Bash", if "Bash(*file-issue*)"): allows
 // `file-issue.ts --publish` and `--comment` only on a proven operator turn
 // (terminal or primary-operator channel turn, via core's `hermitd-run
 // turn-origin`). Denies every other turn with no native permission prompt.
@@ -27,7 +27,11 @@ export function needsOperatorTurn(command: string): boolean {
   return true;
 }
 
-export function findHermitdRun(startDir: string): string | null {
+export function findHermitdRun(startDir: string, projectDir = process.env.CLAUDE_PROJECT_DIR): string | null {
+  if (projectDir && projectDir.trim()) {
+    const pinned = path.join(path.resolve(projectDir), ".hermit", "bin", "hermitd-run");
+    return fs.existsSync(pinned) ? pinned : null;
+  }
   let dir = path.resolve(startDir);
   while (true) {
     const candidate = path.join(dir, ".hermit", "bin", "hermitd-run");

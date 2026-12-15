@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "if": "Bash(*file-issue.ts*)",
+            "if": "Bash(*file-issue*)",
             "command": "bun",
             "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/hooks/publish-gate.ts"],
             "timeout": 5
