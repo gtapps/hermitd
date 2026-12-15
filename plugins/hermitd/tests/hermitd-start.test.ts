@@ -2858,6 +2858,14 @@ describe('tmux client environment and launch file', () => {
     expect(tmuxClientEnv(inside, 'token', ['CFG_KEY'])).toEqual({ PATH: '/bin' });
   });
 
+  test("an update's attempt never reaches the agent session", () => {
+    const upgrade = { HERMIT_UPGRADE_ATTEMPT: 'U-1', HERMIT_UPGRADE_ACTOR: 'operator:terminal' };
+    for (const mode of ['login', 'token', 'external'] as const) {
+      expect(tmuxClientEnv({ PATH: '/bin', ...upgrade }, mode)).toEqual({ PATH: '/bin' });
+    }
+    expect(buildLaunchEnv([], [], {}, 'token')).toContain('unset HERMIT_UPGRADE_ATTEMPT HERMIT_UPGRADE_ACTOR\n');
+  });
+
   test('everything the start adds is exported to the agent session', () => {
     const content = buildLaunchEnv(['OLD'], FORWARDED, added, 'token');
     for (const [key, value] of Object.entries(added)) expect(content).toContain(`export ${key}=${value}\n`);

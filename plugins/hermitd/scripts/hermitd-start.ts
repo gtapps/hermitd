@@ -844,6 +844,8 @@ export function reconcileEnvKeys(seen: unknown, current: string[], forwarded: st
   return { stale, seen: [...new Set([...stored, ...current])] };
 }
 
+const UPGRADE_ENV_VARS = ['HERMIT_UPGRADE_ATTEMPT', 'HERMIT_UPGRADE_ACTOR'];
+
 /**
  * The environment handed to the tmux client, taken before this script adds anything.
  * A tmux server keeps the environment of whoever started it and gives it to every later
@@ -851,11 +853,13 @@ export function reconcileEnvKeys(seen: unknown, current: string[], forwarded: st
  * connector socket travel only in the agent's own launch file. A sign-in agent also
  * drops an inherited setup token, which would outrank its sign-in. Started from inside
  * the agent (a restart it asked for, its own shell), this environment is that launch
- * file's, so what it exported (`configKeys` included) is dropped too.
+ * file's, so what it exported (`configKeys` included) is dropped too. The upgrade attempt
+ * an update hands its own scripts ends with that update, so a restart it runs drops it.
  */
 export function tmuxClientEnv(env: NodeJS.ProcessEnv, mode: AuthMode, configKeys: string[] = []): NodeJS.ProcessEnv {
   const copy = { ...env };
   if (mode === 'login') delete copy[TOKEN_ENV_VAR];
+  for (const key of UPGRADE_ENV_VARS) delete copy[key];
   if (copy.HERMIT_RESIDENT) {
     for (const key of [TOKEN_ENV_VAR, 'AGENT_HOOK_PROFILE', 'HERMIT_CONNECTOR_SOCKET', 'HERMIT_MANAGED', 'HERMIT_RESIDENT', ...configKeys]) delete copy[key];
   }
@@ -870,6 +874,8 @@ export function buildLaunchEnv(stale: string[], forwarded: string[], env: NodeJS
   // hooks. This script runs from the marketplace checkout, which no install pin names, so an
   // exported or inherited value would point every Bash call at the wrong copy.
   let content = `unset CLAUDE_PLUGIN_ROOT\n`;
+  // A tmux server started during an update can hold that update's attempt.
+  content += `unset ${UPGRADE_ENV_VARS.join(' ')}\n`;
   for (const key of stale) content += `unset ${key}\n`;
   // A tmux server started by another start can hold a setup token.
   if (mode === 'login') content += `unset ${TOKEN_ENV_VAR}\n`;

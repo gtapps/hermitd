@@ -6,6 +6,10 @@ import { ancestorGit } from './workdir';
 // can set explicit overrides after preload when exercising env precedence.
 delete process.env.DISCORD_STATE_DIR;
 delete process.env.TELEGRAM_STATE_DIR;
+// An inherited update attempt makes every fixture update join a missing attempt.
+// Bun.spawn without `env` ignores these deletes; spawns that run an update pass `env: process.env`.
+delete process.env.HERMIT_UPGRADE_ATTEMPT;
+delete process.env.HERMIT_UPGRADE_ACTOR;
 
 // Spawned scripts inherit process.env, so one default covers every mock Discord
 // server: the 2s production lookup bound aborts under parallel test load.
