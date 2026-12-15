@@ -11,7 +11,7 @@ Files GitHub issues via a configured GitHub App so they're attributed to a bot i
 
 ## Install
 
-Requires `hermitd` ≥1.4.60. Upgrade core with `/hermitd:hermit-evolve` before installing or running this plugin.
+Requires `hermitd` ≥1.4.57. Upgrade core with `/hermitd:hermit-evolve` before installing or running this plugin.
 
 ```bash
 claude plugin install hermitd-scribe --marketplace gtapps/hermitd --scope local
@@ -48,7 +48,7 @@ Set them in your project `.env` (loaded by Docker hermit via `env_file:`) or in 
 
 ## Setup
 
-Run `/hermitd-scribe:hatch` after configuring the env vars above. It verifies the core version floor and stamps `_hermit_versions["hermitd-scribe"]` in `.hermit/config.json`. Publishing and commenting are gated by the plugin's `publish-gate` hook (mechanically enforces proven operator turns only, with no native permission prompt; preview confirmation on an operator's own turn is enforced by the skill and reviewed by the auto-mode classifier).
+Run `/hermitd-scribe:hatch` after configuring the env vars above. It verifies the core version floor and stamps `_hermit_versions["hermitd-scribe"]` in `.hermit/config.json`. Publishing and commenting run without a native permission prompt: the skill pauses for operator confirmation after the sanitized preview, and the full text rides inline on stdin so Claude Code's auto-mode classifier reviews it.
 
 ## Usage
 
@@ -109,9 +109,6 @@ The cleaned title and body are shown to the operator before filing as a single m
 hermitd-scribe/
   ├── agents/
   │     └── issue-sanitizer.md  redacts non-hermit content from draft body
-  ├── hooks/
-  │     ├── hooks.json          PreToolUse Bash hook filtered to *file-issue*
-  │     └── publish-gate.ts     allows --publish/--comment only on proven operator turns
   ├── skills/hatch/
   │     └── SKILL.md            core preflight check + version stamp
   └── skills/hermit-scribe/

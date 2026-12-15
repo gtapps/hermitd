@@ -4,9 +4,8 @@
 
 ### Changed
 
-- Issue filing and commenting wait for explicit operator confirmation after the sanitized preview (using a separate admin question record on channel turns) and run without a native permission prompt; a `PreToolUse` `publish-gate` hook backed by core `hermitd-run turn-origin` mechanically denies non-operator, wake, and joined turns (waiting for preview confirmation on an operator's own turn is enforced by the skill and reviewed by the auto-mode classifier)
+- Issue filing and commenting wait for explicit operator confirmation after the sanitized preview (using a separate admin question record on channel turns) and run without a native permission prompt
 - `file-issue.ts --publish --stdin [label...]` and `--comment <issue-number> --stdin` read the title and body from stdin via a single-quoted heredoc instead of temp files, so the auto-mode classifier inspects the full text leaving the machine
-- Core `>=1.4.60` and Claude Code `>=2.1.347` are required
 
 ### Removed
 

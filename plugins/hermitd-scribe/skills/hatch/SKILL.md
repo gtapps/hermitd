@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # Activate hermit-scribe
 
-Hatch checks the core prerequisite and registers the plugin version. There are no routines, channels, or seeded permission rules; the plugin's `publish-gate` hook enforces operator-turn publishing.
+Hatch checks the core prerequisite and registers the plugin version. There are no routines, channels, or seeded permission rules.
 
 ## Plan
 

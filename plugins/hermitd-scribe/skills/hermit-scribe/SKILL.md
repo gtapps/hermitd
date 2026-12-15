@@ -153,7 +153,7 @@ bun "${CLAUDE_SKILL_DIR}/file-issue.ts" --publish --stdin <<'HERMIT_SCRIBE_EOF'
 HERMIT_SCRIBE_EOF
 ```
 
-The `publish-gate` hook allows `--publish` only on a proven operator turn (terminal or primary-operator channel turn). On success the script prints `{"url":...}`; on failure, `{"error":...}`.
+On success the script prints `{"url":...}`; on failure, `{"error":...}`.
 
 **Step 6: back-write and report.**
 

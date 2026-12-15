@@ -171,12 +171,6 @@ const SPECS: Spec[] = [
     benign: { tool_name: 'WebFetch', tool_input: { url: 'https://example.com/x' } },
     failExit: 0,
   },
-  {
-    name: 'scribe/publish-gate',
-    script: 'plugins/hermitd-scribe/hooks/publish-gate.ts',
-    benign: BASH_LS,
-    failExit: 0,
-  },
 ];
 
 let sandbox: string;
