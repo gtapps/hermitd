@@ -46,7 +46,7 @@ export type Spec =
   | { kind: 'string'; def: string | null; enum?: readonly string[]; pattern?: 'duration' | 'time' | 'timezone' | 'viewport'; nullable?: boolean }
   | { kind: 'boolean'; def: boolean | null }
   | { kind: 'number'; def: number | null; range?: [number, number]; nullable?: boolean }
-  | { kind: 'array' }
+  | { kind: 'array'; def?: readonly string[] }
   | { kind: 'map' }
   | { kind: 'shape'; sub: Record<string, Spec> };
 
@@ -99,7 +99,8 @@ export const TABLE: Record<string, Spec> = {
   docker: shape({ packages: arr, recommended_plugins: arr, fleet_mesh: bool(false), git_identity_mount: bool(true) }),
   browser: shape({ enabled: bool(true), default: str('agent-browser', { enum: ['agent-browser', 'chrome'] }), use_when_fetch_fails: bool(true), admins: arr, port: num(null, { range: [1, 65535] }), host: str(null), inactivity_timeout: num(900, { range: [0, Infinity] }), viewport: str(null, { pattern: 'viewport' }), saved_logins: bool(true), software_webgl: bool(true), chrome_args: arr, executable_path: str(null), chrome: str('chrome', { enum: CHROME_BUILDS }), engine: str('chrome', { enum: ['chrome', 'firefox', 'lightpanda', 'obscura'] }), engine_path: str(null), default_args: bool(true), unsafe: arr, options: map }),
   transcription: shape({ enabled: bool(true), echo: bool(true) }),
-  tasks: shape({ duties_open_records: bool(true), queue_nudge_minutes: num(60, { range: [1, Infinity] }) }),
+  // Apply procedures whose proposals the home or maintainer chat may consent to (lib/tasks.ts chatDecidable).
+  tasks: shape({ duties_open_records: bool(true), queue_nudge_minutes: num(60, { range: [1, Infinity] }), chat_decided_proposals: { kind: 'array', def: ['/hermitd:make-me-proactive apply'] } }),
   heartbeat: shape({
     enabled: bool(true),
     every: str('30m', { pattern: 'duration' }),
@@ -214,7 +215,7 @@ function settleValue(spec: Spec, raw: Json): Json {
     case 'number':
       return typeof raw === 'number' && Number.isFinite(raw) ? raw : spec.def;
     case 'array':
-      return Array.isArray(raw) ? raw : [];
+      return Array.isArray(raw) ? raw : [...(spec.def ?? [])];
     case 'map':
       return isPlainObject(raw) ? raw : {};
     case 'shape': {
@@ -253,7 +254,7 @@ export function dropDefaults(config: Record<string, Json>): string[] {
 
 // A map is never a default: its entries are the operator's.
 function isDefault(spec: Spec, value: Json): boolean {
-  if (spec.kind === 'array') return Array.isArray(value) && value.length === 0;
+  if (spec.kind === 'array') return Array.isArray(value) && JSON.stringify(value) === JSON.stringify(spec.def ?? []);
   return spec.kind !== 'map' && spec.kind !== 'shape' && value === spec.def;
 }
 

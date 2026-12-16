@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `tasks.chat_decided_proposals` (default `["/hermitd:make-me-proactive apply"]`) lists apply procedures whose proposals the home or maintainer chat may consent to; `proposal.ts create` takes `Decided-In: home` or a chat key for them, rebinds any other chat to the home chat, and every other proposal stays the admin's
+- `hermit-doctor` check `maintainer-deciders` warns when people paired on a channel with a maintainer chat are missing from its `operators` list, so they cannot answer the agent's decisions there
+
+### Changed
+
+- The agent's proactive offers are asked in the home chat, or the maintainer chat when asked for there, and that chat's allowed senders answer them, instead of every offer going to the maintainer chat, where the operator never saw it. A yes the setup step cannot use asks the admin again in the maintainer chat
+- Answering a pending decision in the maintainer chat as someone outside its `operators` list is refused with the list named, instead of reporting nothing pending
+- A decision asked in a chat with no script send path is handed to the reply tool and counts as one of its two deliveries
+
+### Upgrade Instructions
+
+No `config.json` changes required. To keep every proposal with the admin, ask the agent to set `tasks.chat_decided_proposals` to `[]`.
+
 ## [1.4.60] - 2026-12-15
 
 ### Added

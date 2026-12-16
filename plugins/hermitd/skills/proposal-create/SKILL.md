@@ -1,6 +1,6 @@
 ---
 name: proposal-create
-description: Opens an admin-decided proposal task for a high-leverage improvement discovered during work. Only for ideas with real impact — not trivial fixes. Use when you discover something worth operationalizing.
+description: Opens a consent-gated proposal task for a high-leverage improvement discovered during work. Only for ideas with real impact, not trivial fixes. Use when you discover something worth operationalizing.
 ---
 
 Record notes only inside an open record's turn, using `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts note .hermit <id>` with the note on stdin. Otherwise skip record notes. Never edit a task file directly.
@@ -26,7 +26,7 @@ A caller that already triaged the candidate in its own batch supplies the verdic
 - `Triage-Recorded: <CREATE line>`: the caller also ran the `gate` verb on that verdict and got `create` (reflect does). Skip this section: no anchor, no dispatch and no `gate` call, since the verdict is already in the metrics.
 - `Triage-Verdict: <CREATE | SUPPRESS | DUPLICATE line>`: the caller recorded nothing. Skip the triage dispatch and run that line through the `gate` call below.
 
-A proposal is always admin-decided, including external-content findings. Never apply its change before `task answer` records consent.
+A proposal is admin-decided, including external-content findings, unless `Decided-In:` below applies. Never apply its change before `task answer` records consent.
 
 Pin the hermit root before dispatching:
 ```bash
@@ -100,7 +100,7 @@ Findings: <optional one-line summary>
 HERMIT_PROPOSAL
 ```
 
-The script opens a waiting `kind: proposal` task with requester `agent`, an admin consent decision, and the proposal body in `## Proposal`. It records `created` metrics in the same invocation. It returns one `{id, handle, created}` receipt; use the task id for cross-references and its handle in operator copy. A repeated slug returns the existing open or cancelled task with `created: false`, which you return as `DUPLICATE`. Completed tasks are background.
+The script opens a waiting `kind: proposal` task with requester `agent`, a consent decision (the admin's, or the `Decided-In:` chat's), and the proposal body in `## Proposal`. It records `created` metrics in the same invocation. It returns one `{id, handle, created}` receipt; use the task id for cross-references and its handle in operator copy. A repeated slug returns the existing open or cancelled task with `created: false`, which you return as `DUPLICATE`. Completed tasks are background.
 
 `{"error":…}` means creation failed: report it without guessing an id. `warnings: ["metrics_append_failed"]` means the record exists but its metrics append failed; report the warning and do not retry the whole call. No implementation starts here. Normal task intake reads [apply.md](apply.md), which also says when an admin instruction is consent.
 
@@ -110,6 +110,7 @@ Header fields:
 - `Self-Eval-Key:`: optional; preserve the exact `self_eval_key` supplied by heartbeat so later decisions remain linked to that checklist item. Omit for other proposals.
 - `Dedupe-Key:` is an optional stable key for matching open and cancelled proposals. `Self-Eval-Key:` takes precedence.
 - `Resume:` is an optional owning procedure to continue with the recorded consent verdict.
+- `Decided-In:` is optional: `home` or a `<sourceKey>:<chat_id>` key names the chat whose allowed senders may consent, for a proposal whose `Resume:` procedure `tasks.chat_decided_proposals` lists. Only the home or maintainer chat decides; any other chat is rebound to the home chat. The receipt's `decided_in` names the chat that decides (null: the admin), and a `decided_in_*` warning says why it differs from the request.
 - `Session:` — optional; defaults to the active session from `state/runtime.json` when omitted.
 - `Category:` — optional (default `improvement`); one of:
   - `improvement` — workflow or tooling fix

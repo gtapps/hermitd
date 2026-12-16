@@ -4,6 +4,7 @@ import { readSeedPatterns } from './lib/settings/seed-patterns';
 import { readTargetState, settingsFile } from './lib/domain-hatch/target';
 import { isLoggingEnabled } from './lib/channel-log';
 import { readAccess } from './channel-access';
+import { senderRole } from './lib/channel-auth';
 // Fail-open: a failing check records "fail" in its own entry; the orchestrator
 // never crashes and the process always exits 0.
 
@@ -1963,6 +1964,30 @@ function checkPassiveChats(p: DoctorPaths = PATHS) {
   }
 }
 
+// The maintainer chat answers the agent's decisions only from operators: with an `operators`
+// list (or `allowed_users`, whose first entry is the operator) a paired person outside it can
+// approve tool use there but cannot answer a pending decision.
+function checkMaintainerDeciders(p: DoctorPaths = PATHS) {
+  const id = 'maintainer-deciders';
+  const tier = 2;
+  try {
+    const config = readConfigOrNull(p.hermitDir);
+    const warnings: string[] = [];
+    for (const [name, channel] of Object.entries<Json>(config?.channels ?? {})) {
+      if (!channel?.maintainer_channel_id || channel.enabled === false) continue;
+      if (Array.isArray(channel.operators) && !channel.operators.length) { warnings.push(`${name}: operators names nobody, so no one in the maintainer chat can answer the agent's decisions`); continue; }
+      let paired: string[] = [];
+      try { paired = readAccess(path.join(channelStateDir(p.hermitDir, name, channel), 'access.json')).allowFrom ?? []; } catch { continue; }
+      // The same rule `task answer` decides with.
+      const missing = paired.filter(user => senderRole(config, name, user, String(channel.maintainer_channel_id)) !== 'operator');
+      if (missing.length) warnings.push(`${name}: ${missing.length} paired ${missing.length === 1 ? 'person' : 'people'} can approve tool use but cannot answer the agent's decisions; add them to channels.${name}.operators if they should`);
+    }
+    return { id, tier, status: warnings.length ? 'warn' : 'ok', detail: warnings.join('; ') || 'maintainer chat deciders match the operators list' };
+  } catch {
+    return { id, tier, status: 'warn', detail: 'could not verify who answers decisions in the maintainer chat' };
+  }
+}
+
 function checkMemorySize(p: DoctorPaths = PATHS) {
   const CLAUDE_WARN_LINES = 200;
   const MEMORY_WARN_LINES = 160;
@@ -2698,6 +2723,7 @@ async function runAllChecks(p: DoctorPaths = PATHS, repair = true, outbound = tr
     checkModelPricingKnown(p),
     checkMemorySize(p),
     checkPassiveChats(p),
+    checkMaintainerDeciders(p),
     checkContextScan(p),
     checkVoiceCarrier(p),
     checkMessageCatalog(p),
@@ -2903,6 +2929,7 @@ function verdictLine(checks: Json[], predates: (id: string) => boolean = () => f
 export {
   verdictLine,
   checkPassiveChats,
+  checkMaintainerDeciders,
   checkPermissionRules,
   checkRuntime, checkConfig, checkAccounts, checkHooks, checkStateFiles,
   checkCost, checkProposals, checkDependencies, checkVersionCurrency,

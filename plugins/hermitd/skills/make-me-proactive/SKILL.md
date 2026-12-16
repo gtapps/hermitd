@@ -80,10 +80,11 @@ Category: improvement
 Tags: ["make-me-proactive"]
 Dedupe-Key: proactive:<subject_key>
 Resume: /hermitd:make-me-proactive apply
+Decided-In: <the asking chat's <sourceKey>:<chat_id> on demand from a chat, home on the routine; omit from the terminal>
 ```
 
 Use `## Context` for the reason in one line, `## Proposed Solution` for the kind, owner and full recipe, `## References` for the cited items, and `## Verification` for the kind's receipt check in [apply.md](apply.md). In Proposed Solution include "Apply with `/hermitd:make-me-proactive apply <this task's id>`". If the create call allocated the id after writing the body, resolve the placeholder to the current task id at intake. Only a new CREATE receipt becomes an offer.
 
 ## 4. Deliver offers
 
-Send each new proposal as its own `bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-send.ts .hermit --notice` with `{"client":"<offer_text>","decision":{"task":"<id>","generation":1}}` on stdin. Keep one decision per message. Follow [Operator Notification](../../prompts/resident.md#operator-notification) when no channel is enabled. On demand, answer the asking turn in one line or list the offers in the terminal. With zero new offers, stay silent on the routine or say nothing new fits on demand.
+Send each new proposal as its own `bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-send.ts .hermit --notice` with `{"client":"<offer_text>","decision":{"task":"<id>","generation":1}}` on stdin. Keep one decision per message. Follow [Operator Notification](../../prompts/resident.md#operator-notification) when no channel is enabled. On demand, answer the asking turn in one line or list the offers in the terminal. When a receipt's `decided_in` is not the asking chat, tell the asker only that the offers went to the owner's chat, quoting no offer text. With zero new offers, stay silent on the routine or say nothing new fits on demand.

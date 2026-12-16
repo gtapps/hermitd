@@ -152,6 +152,7 @@ function validateTable(config: Json, rows: Record<string, Spec>, errors: string[
     if (spec.kind === 'array' || spec.kind === 'map') {
       const valid = spec.kind === 'array' ? Array.isArray(value) : typeof value === 'object' && !Array.isArray(value);
       if (!valid) errors.push(`${dotted}: expected ${spec.kind === 'array' ? 'array' : 'object'}, got ${Array.isArray(value) ? 'array' : typeof value}`);
+      else if (spec.kind === 'array' && spec.def && value.some((entry: Json) => typeof entry !== 'string')) errors.push(`${dotted}: entries must be strings`);
       continue;
     }
     if (typeof value !== spec.kind) {
