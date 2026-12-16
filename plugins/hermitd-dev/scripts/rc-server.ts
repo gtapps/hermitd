@@ -17,9 +17,9 @@
 // boot writes for helpers (every enabled channel's plugin off), so a spawned
 // session never opens a second channel connection.
 //
-// Reached via: .hermit/bin/hermitd-run rc-server <subcommand>
+// Reached through the Dev operator skill or the opt-in cleanup routine.
 // Subcommands: start | stop | status | gc | sweep, each printing one JSON object
-// (sweep, the routine monitor's unattended gc, prints `OK`).
+// The routine calls precheck (SKIP/WAKE) and sweep (the age-gated action).
 //
 // Status is a single one-shot pane capture, never a tail: the server's TUI
 // redraws its status line continuously and floods any log follower.
@@ -27,14 +27,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { HOST, tmuxSessionAlive, capturePane as tmuxCapturePane } from './lib/tmux';
-import { emit, emitJson, exitError } from './lib/cli';
-import { sha256 } from './lib/hash';
+import { createHash } from 'node:crypto';
 
-type Json = any;
+type Json = Record<string, unknown>;
 
-const TMUX_SESSION = 'hermit-rc-gate';
-const SETTINGS_FILE = path.resolve('.hermit', 'state', 'helper-settings.json');
+// Use the physical project path, not its basename or the Git root: two
+// agents can have identical folder names or live under the same repo root.
+const PROJECT = fs.realpathSync(process.cwd());
+const SESSION = 'hermit-dev-rc-' + sha256(PROJECT).slice(0, 32);
+const SETTINGS_FILE = path.join(PROJECT, '.hermit', 'state', 'helper-settings.json');
 // tmux user option on the gate's session: the hash of the settings file it opened with.
 const SETTINGS_OPTION = '@hermit_settings';
 const READY_TIMEOUT_MS = 60_000;
@@ -45,26 +46,33 @@ const CAPACITY_RE = /Capacity[:\s]+(\d+)\s*\/\s*(\d+)/i;
 const READY_RE = /\bReady\b/;
 const LOGIN_RE = /must be logged in|claude\.ai subscription|please run \/login/i;
 
-function sh(cmd: string, args: string[]): { status: number; stdout: string; stderr: string } {
-  const r = spawnSync(cmd, args, { encoding: 'utf-8' });
-  return { status: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
+function sh(cmd: string, args: string[]): { status: number; stdout: string } {
+  const r = spawnSync(cmd, args, { encoding: 'utf-8', timeout: 5000 });
+  return { status: r.status ?? 1, stdout: r.stdout ?? '' };
 }
 
-function sessionAlive(): boolean {
-  return tmuxSessionAlive(TMUX_SESSION);
+function sha256(data: string | Buffer): string {
+  return createHash('sha256').update(data).digest('hex');
 }
 
-// The shared helper caps the capture at 5s, so a wedged server can't hang a verb.
-// The pane is the only source of the link: `claude remote-control` has no option
-// that prints it, and its screen carries no hyperlink escape. Joined, because the
-// server prints the link on one line that tmux wraps at the pane edge.
-function capturePane(): string {
-  return tmuxCapturePane(TMUX_SESSION, HOST, true) ?? '';
+// Look up the exact name, then use the immutable tmux ID for every operation.
+// Bare tmux names can match prefixes; an ID also cannot be retargeted to a
+// new same-name session if the original exits between calls.
+function sessionId(): string | undefined {
+  const r = sh('tmux', ['list-sessions', '-F', '#{session_name} #{session_id}']);
+  return r.status === 0
+    ? r.stdout.split('\n').find(line => line.startsWith(SESSION + ' '))?.split(' ')[1]?.match(/^\$\d+$/)?.[0]
+    : undefined;
 }
 
-function repoRoot(): string {
+// Join wrapped lines to recover the URL. Bound captures on a wedged tmux.
+function capturePane(id: string): string {
+  return sh('tmux', ['capture-pane', '-p', '-J', '-t', id]).stdout;
+}
+
+function repoRoot(): string | undefined {
   const r = sh('git', ['rev-parse', '--show-toplevel']);
-  return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : process.cwd();
+  return r.status === 0 ? r.stdout.trim() || undefined : undefined;
 }
 
 /**
@@ -90,15 +98,18 @@ function settingsHash(): string {
  * after its content changes, which a boot with a different channel set does. A gate
  * opened without the file has no stored hash and reads as stale too.
  */
-function staleSettings(): { stale_settings?: true } {
-  const opened = sh('tmux', ['show-options', '-qv', '-t', TMUX_SESSION, SETTINGS_OPTION]).stdout.trim();
+function staleSettings(id: string): { stale_settings?: true } {
+  const opened = sh('tmux', ['show-options', '-qv', '-t', id, SETTINGS_OPTION]).stdout.trim();
   return opened && opened === settingsHash() ? {} : { stale_settings: true };
 }
 
 /** Gate status, plus live spawn worktrees when any can be inspected. */
 function status(): Json {
-  const out = sessionAlive() ? { ...statusFromPane(capturePane()), ...staleSettings() } : { status: 'down' };
-  const worktrees = bridgeWorktrees(repoRoot());
+  const id = sessionId();
+  const out = id ? { ...statusFromPane(capturePane(id)), ...staleSettings(id) } : { status: 'down' };
+  const root = repoRoot();
+  if (!root) return out;
+  const worktrees = bridgeWorktrees(root);
   if (worktrees.length === 0) return out;
   const cwds = liveCwds();
   if (cwds === null) return out;
@@ -106,36 +117,43 @@ function status(): Json {
 }
 
 function start(): Json {
-  if (sessionAlive()) {
-    const pane = capturePane();
-    return { ...statusFromPane(pane), ...staleSettings(), url: pane.match(URL_RE)?.[0] ?? null, already_open: true };
+  const existing = sessionId();
+  if (existing) {
+    const pane = capturePane(existing);
+    return { ...statusFromPane(pane), ...staleSettings(existing), url: pane.match(URL_RE)?.[0] ?? null, already_open: true };
   }
 
   const settings = settingsHash();
   if (!settings) return { status: 'refused', reason: 'helper_settings_missing' };
+  const root = repoRoot();
+  if (!root) return { status: 'refused', reason: 'git_root_missing' };
   // A shell string, so tmux runs it through its default shell (`-c`, which reads
   // only non-interactive startup files such as zsh's .zshenv) to find `claude`.
   const cmd = `claude remote-control --spawn worktree --no-create-session-in-dir --settings '${SETTINGS_FILE.replaceAll("'", "'\\''")}'`;
-  const r = sh('tmux', ['new-session', '-d', '-s', TMUX_SESSION, '-c', repoRoot(), cmd]);
-  if (r.status !== 0) return { error: 'tmux_failed' };
-  sh('tmux', ['set-option', '-t', TMUX_SESSION, SETTINGS_OPTION, settings]);
+  const r = sh('tmux', ['new-session', '-d', '-P', '-F', '#{session_id}', '-s', SESSION, '-c', root, cmd]);
+  const id = r.stdout.trim();
+  if (r.status !== 0 || !/^\$\d+$/.test(id)) return { error: 'tmux_failed' };
+  if (sh('tmux', ['set-option', '-t', id, SETTINGS_OPTION, settings]).status !== 0) {
+    sh('tmux', ['kill-session', '-t', id]);
+    return { error: 'tmux_failed' };
+  }
 
   const deadline = Date.now() + READY_TIMEOUT_MS;
   while (Date.now() < deadline) {
     Bun.sleepSync(POLL_MS);
-    if (!sessionAlive()) return { error: 'server_exited' };
-    const pane = capturePane();
+    if (sessionId() !== id) return { error: 'server_exited' };
+    const pane = capturePane(id);
     // Auth is the one failure worth naming: Remote Control rejects setup-token
     // installs outright, and no workaround exists on this side.
     if (LOGIN_RE.test(pane)) {
-      sh('tmux', ['kill-session', '-t', TMUX_SESSION]);
+      sh('tmux', ['kill-session', '-t', id]);
       return { status: 'refused', reason: 'login_required' };
     }
     const url = pane.match(URL_RE);
     if (url || READY_RE.test(pane)) return { status: 'ready', url: url?.[0] ?? null };
   }
 
-  // The session is left running for inspection (`tmux -u attach -t hermit-rc-gate`).
+  // Leave this exact session running for inspection.
   return { error: 'ready_timeout' };
 }
 
@@ -237,7 +255,7 @@ function worktreeAgeMs(dir: string): number {
   try {
     return Date.now() - fs.statSync(path.join(dir, '.git')).mtimeMs;
   } catch {
-    return Infinity; // not a worktree we created — no reason to hold the sweep back
+    return -Infinity; // Unknown age is not eligible for an unattended action.
   }
 }
 
@@ -246,83 +264,103 @@ function worktreeAgeMs(dir: string): number {
  * derived: a worktree's directory name and its branch name are independent, so
  * guessing one from the other leaves stray branches behind.
  */
-function worktreeBranches(root: string): Map<string, string> {
+function worktreeBranches(root: string): Map<string, string> | undefined {
+  const r = sh('git', ['-C', root, 'worktree', 'list', '--porcelain', '-z']);
+  if (r.status !== 0) return undefined;
   const byPath = new Map<string, string>();
   let current = '';
-  for (const line of sh('git', ['-C', root, 'worktree', 'list', '--porcelain']).stdout.split('\n')) {
-    if (line.startsWith('worktree ')) current = line.slice(9);
-    else if (line.startsWith('branch ')) byPath.set(current, line.slice(7).replace(/^refs\/heads\//, ''));
+  for (const field of r.stdout.split('\0')) {
+    if (!field) current = '';
+    else if (field.startsWith('worktree ')) current = field.slice(9);
+    else if (current && field.startsWith('branch refs/heads/')) byPath.set(current, field.slice(18));
   }
   return byPath;
 }
 
-/**
- * Sweep worktrees left behind by phone-spawned sessions. Archiving a spawned
- * session from the Claude app reads as a crash to the server and orphans a
- * *locked* worktree, so unlock comes first and `git worktree remove` needs a
- * --force fallback.
- *
- * A dirty worktree is never swept. Once the lock is gone the only thing
- * `remove` still refuses is uncommitted work, so the --force fallback would be
- * a delete of exactly that. An orphan holding a spawned session's unsaved work
- * is the operator's to resolve; gc reports it and moves on. Committed work is
- * covered separately, by deleting the branch with -d rather than -D.
- *
- * `auto` marks the unattended timer sweep (the `sweep` verb), which skips
- * brand-new worktrees, per AUTO_SWEEP_MIN_AGE_MS. `kept` lists worktrees holding
- * uncommitted changes; `failed`, ones git would not remove.
- */
-function gc(auto = false): Json {
-  const root = repoRoot();
-  const worktrees = bridgeWorktrees(root);
-  const result = { removed: [] as string[], kept: [] as string[], failed: [] as string[] };
-  if (worktrees.length === 0) return result;
+type SweepResult =
+  | { removed: string[]; kept: string[]; failed: string[] }
+  | { status: 'skip'; reason: 'liveness_unknown' | 'worktrees_unknown' };
 
-  const cwds = liveCwds();
-  if (cwds === null) return { status: 'skip', reason: 'liveness_unknown' };
+function clean(dir: string): boolean {
+  const r = sh('git', ['--no-optional-locks', '-C', dir, 'status', '--porcelain', '--untracked-files=all']);
+  return r.status === 0 && !r.stdout.trim();
+}
+
+function oldEnoughForSweep(dir: string): boolean {
+  return worktreeAgeMs(dir) >= AUTO_SWEEP_MIN_AGE_MS;
+}
+
+function precheck(): void {
+  const root = repoRoot();
+  const worktrees = root ? bridgeWorktrees(root) : [];
+  const branches = root && worktrees.length ? worktreeBranches(root) : undefined;
+  const eligible = branches ? worktrees.filter(({ dir }) => branches.has(dir) && oldEnoughForSweep(dir)) : [];
+  const cwds = eligible.length ? liveCwds() : null;
+  const candidate = cwds && eligible.some(({ dir }) => !inUse(cwds, dir) && clean(dir));
+  console.log(candidate ? 'WAKE' : 'SKIP');
+}
+
+/** Manual cleanup and stop have no age cutoff; unattended cleanup does. */
+function gc(auto = false): SweepResult {
+  const result = { removed: [] as string[], kept: [] as string[], failed: [] as string[] };
+  const root = repoRoot();
+  if (!root) return result;
+  const worktrees = bridgeWorktrees(root);
+  if (!worktrees.length) return result;
 
   const branches = worktreeBranches(root);
+  if (!branches) return { status: 'skip', reason: 'worktrees_unknown' };
+  const cwds = liveCwds();
+  if (!cwds) return { status: 'skip', reason: 'liveness_unknown' };
+
   for (const { name, dir } of worktrees) {
-    if (inUse(cwds, dir)) continue;
-    if (auto && worktreeAgeMs(dir) < AUTO_SWEEP_MIN_AGE_MS) continue;
-    // Untracked files count: a spawned session's new files are usually the work.
-    if (sh('git', ['-C', dir, 'status', '--porcelain']).stdout.trim()) {
+    if (inUse(cwds, dir) || (auto && !oldEnoughForSweep(dir))) continue;
+    // Leave detached and unregistered worktrees alone: there may be no ref
+    // holding their commits. A failed status is not evidence of a clean tree.
+    const branch = branches.get(dir);
+    if (!branch || !clean(dir)) {
       result.kept.push(name);
       continue;
     }
-    sh('git', ['-C', root, 'worktree', 'unlock', dir]); // absent lock → non-zero, ignored
-    if (
-      sh('git', ['-C', root, 'worktree', 'remove', dir]).status !== 0 &&
-      sh('git', ['-C', root, 'worktree', 'remove', '--force', dir]).status !== 0
-    ) {
+    const currentCwds = liveCwds();
+    if (!currentCwds || inUse(currentCwds, dir)) continue;
+    sh('git', ['-C', root, 'worktree', 'unlock', dir]);
+    // Never force removal: Git is the final guard against edits made since
+    // the precheck or status call.
+    if (sh('git', ['-C', root, 'worktree', 'remove', dir]).status !== 0) {
       result.failed.push(name);
       continue;
     }
-    // -d, not -D: the dirty check above only catches *uncommitted* work, so a
-    // session that committed and never pushed still reads as clean here. -d
-    // refuses an unmerged branch, leaving a stray local branch rather than
-    // destroying the commits behind it.
-    const branch = branches.get(dir);
-    if (branch) sh('git', ['-C', root, 'branch', '-d', branch]);
+    // Require ancestry from the Git root's HEAD, even when a branch upstream
+    // would otherwise let branch -d drop the local ref.
+    if (sh('git', ['-C', root, 'merge-base', '--is-ancestor', 'refs/heads/' + branch, 'HEAD']).status === 0) {
+      sh('git', ['-C', root, 'branch', '-d', '--', branch]);
+    }
     result.removed.push(name);
   }
-  if (result.removed.length) sh('git', ['-C', root, 'worktree', 'prune']);
   return result;
 }
 
 function stop(): Json {
-  const alive = sessionAlive();
-  if (alive) sh('tmux', ['kill-session', '-t', TMUX_SESSION]);
+  const id = sessionId();
+  if (id && sh('tmux', ['kill-session', '-t', id]).status !== 0) return { error: 'tmux_failed' };
   const swept = gc();
-  const empty = !swept.status && !swept.removed.length && !swept.kept.length && !swept.failed.length;
-  return { status: alive ? 'closed' : 'down', ...(empty ? {} : { gc: swept }) };
+  const empty = 'removed' in swept && !swept.removed.length && !swept.kept.length && !swept.failed.length;
+  return { status: id ? 'closed' : 'down', ...(empty ? {} : { gc: swept }) };
 }
 
-switch (process.argv[2]) {
-  case 'start': emitJson(start());
-  case 'stop': emitJson(stop());
-  case 'status': emitJson(status());
-  case 'gc': emitJson(gc());
-  case 'sweep': gc(true); emit('OK');
-  default: exitError();
+function emit(out: Json): void {
+  console.log(JSON.stringify(out));
+  if ('error' in out) process.exitCode = 1;
+}
+
+if (process.argv.length !== 3) emit({ error: 'usage' });
+else switch (process.argv[2]) {
+  case 'start': emit(start()); break;
+  case 'stop': emit(stop()); break;
+  case 'status': emit(status()); break;
+  case 'gc': emit(gc()); break;
+  case 'precheck': precheck(); break;
+  case 'sweep': emit(gc(true)); break;
+  default: emit({ error: 'usage' });
 }
