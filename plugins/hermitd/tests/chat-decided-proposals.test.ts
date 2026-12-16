@@ -34,10 +34,11 @@ function setup(telegram: object = {}, top: object = {}): Workdir & { hermit: str
   return { ...wd, hermit, put };
 }
 
-const proposal = (tags: string[], decidedIn?: string) => [
-  'Title: Remind about the workshop seats',
-  `Tags: ${JSON.stringify(tags)}`,
-  'Resume: /hermitd:make-me-proactive apply',
+const OFFER = '/hermitd:make-me-proactive apply';
+const proposal = (resume: string | null, decidedIn?: string, title = 'Remind about the workshop seats') => [
+  `Title: ${title}`,
+  'Tags: ["make-me-proactive"]',
+  ...(resume ? [`Resume: ${resume}`] : []),
   ...(decidedIn ? [`Decided-In: ${decidedIn}`] : []),
   '---',
   '## Proposed Solution',
@@ -58,32 +59,46 @@ const delivered = (dir: string) => {
 };
 
 describe('opening a chat-decided proposal', () => {
-  test('a listed tag with Decided-In: home is decided in the home chat', () => {
+  test('a listed apply procedure with Decided-In: home is decided in the home chat', () => {
     const wd = setup();
     try {
-      const out = verbCreate(wd.hermit, proposal(['make-me-proactive'], 'home'));
+      const out = verbCreate(wd.hermit, proposal(OFFER, 'home'));
       expect(out.warnings).toBeUndefined();
+      expect(out.decided_in).toBe(HOME);
       expect(read(wd.hermit, out.id)).toMatchObject({ conversation: HOME, waiting_on: 'chat', kind: 'proposal' });
-      expect(decision(wd.hermit, out.id)).toMatchObject({ purpose: 'consent', authority: 'chat', generation: 1 });
+      expect(decision(wd.hermit, out.id)).toMatchObject({ purpose: 'consent', authority: 'chat', generation: 1, resume: OFFER });
     } finally { wd.cleanup(); }
   });
 
-  test('the asking chat key binds the offer to that chat', () => {
+  test('the maintainer chat may decide an offer asked for there', () => {
     const wd = setup();
     try {
-      const out = verbCreate(wd.hermit, proposal(['make-me-proactive'], 'telegram:-100777'));
-      expect(read(wd.hermit, out.id)).toMatchObject({ conversation: 'telegram:-100777', waiting_on: 'chat' });
+      const out = verbCreate(wd.hermit, proposal(OFFER, `telegram:${MAINTAINER}`));
+      expect(out.warnings).toBeUndefined();
+      expect(read(wd.hermit, out.id)).toMatchObject({ conversation: `telegram:${MAINTAINER}`, waiting_on: 'chat' });
     } finally { wd.cleanup(); }
   });
 
-  for (const [name, tags, config, warning] of [
-    ['an unlisted tag', ['improvement'], {}, 'decided_in_not_listed'],
-    ['an emptied list', ['make-me-proactive'], { tasks: { chat_decided_proposals: [] } }, 'decided_in_not_listed'],
+  for (const [name, key] of [['a member chat', 'telegram:-100777'], ['a thread of the home chat', `${HOME}~7`]] as const) {
+    test(`an offer asked for in ${name} is rebound to the home chat`, () => {
+      const wd = setup();
+      try {
+        const out = verbCreate(wd.hermit, proposal(OFFER, key));
+        expect(out).toMatchObject({ decided_in: HOME, warnings: ['decided_in_rebound_home'] });
+        expect(read(wd.hermit, out.id)).toMatchObject({ conversation: HOME, waiting_on: 'chat' });
+      } finally { wd.cleanup(); }
+    });
+  }
+
+  for (const [name, resume, config] of [
+    ['no Resume', null, {}],
+    ['a Resume the list does not name', '/hermitd:proposal-create apply', {}],
+    ['an emptied list', OFFER, { tasks: { chat_decided_proposals: [] } }],
   ] as const) test(`${name} stays the admin's consent with a warning`, () => {
     const wd = setup({}, config);
     try {
-      const out = verbCreate(wd.hermit, proposal([...tags], 'home'));
-      expect(out.warnings).toEqual([warning]);
+      const out = verbCreate(wd.hermit, proposal(resume, 'home'));
+      expect(out).toMatchObject({ decided_in: null, warnings: ['decided_in_not_listed'] });
       expect(read(wd.hermit, out.id)).toMatchObject({ conversation: null, waiting_on: 'admin' });
       expect(decision(wd.hermit, out.id).authority).toBe('admin');
     } finally { wd.cleanup(); }
@@ -93,23 +108,31 @@ describe('opening a chat-decided proposal', () => {
     const wd = setup();
     try {
       wd.put({ channels: {} });
-      expect(verbCreate(wd.hermit, proposal(['make-me-proactive'], 'home')).warnings).toEqual(['decided_in_no_home_chat']);
-      const bad = verbCreate(wd.hermit, proposal(['make-me-proactive'], 'not a key').replace('workshop', 'other'));
-      expect(bad.warnings).toEqual(['decided_in_invalid']);
+      expect(verbCreate(wd.hermit, proposal(OFFER, 'home')).warnings).toEqual(['decided_in_no_home_chat']);
+      expect(verbCreate(wd.hermit, proposal(OFFER, 'telegram:-100777', 'Other')).warnings).toEqual(['decided_in_rebound_home', 'decided_in_no_home_chat']);
+      expect(verbCreate(wd.hermit, proposal(OFFER, 'not a key', 'Third')).warnings).toEqual(['decided_in_invalid']);
     } finally { wd.cleanup(); }
   });
 
-  test('the task writer refuses a chat consent the config does not list, or one with no chat', () => {
+  test('the task writer refuses a chat consent for an unlisted procedure, a scoped chat or no chat', () => {
     const wd = setup();
     try {
-      const open = (tags: string[], conversation?: string) => () => mutateTask(wd.hermit, 'open', undefined, {
-        requester: 'agent', title: 'Widen', done: 'Widen', kind: 'proposal', tags: JSON.stringify(tags),
+      const open = (resume: string | undefined, conversation?: string) => () => mutateTask(wd.hermit, 'open', undefined, {
+        requester: 'agent', title: 'Widen', done: 'Widen', kind: 'proposal', tags: '["make-me-proactive"]',
         ...(conversation ? { conversation } : {}), 'waiting-on': 'chat',
-        decision: JSON.stringify({ purpose: 'consent', authority: 'chat', generation: 1 }),
+        decision: JSON.stringify({ purpose: 'consent', authority: 'chat', generation: 1, ...(resume ? { resume } : {}) }),
       }, '');
-      expect(open(['improvement'], HOME)).toThrow('invalid_decision');
-      expect(open(['make-me-proactive'])).toThrow('invalid_decision');
+      expect(open(undefined, HOME)).toThrow('invalid_decision');
+      expect(open('/hermitd:proposal-create apply', HOME)).toThrow('invalid_decision');
+      expect(open(OFFER, 'telegram:-100777')).toThrow('invalid_decision');
+      expect(open(OFFER)).toThrow('invalid_decision');
+      expect(open(OFFER, HOME)).not.toThrow();
     } finally { wd.cleanup(); }
+  });
+
+  test('the generic apply path leaves a chat yes to the owning procedure', () => {
+    const apply = fs.readFileSync(path.resolve(import.meta.dir, '..', 'skills', 'proposal-create', 'apply.md'), 'utf8');
+    expect(apply).toContain('A proposal whose consent decision has authority `chat` is applied only by its `decision.resume` procedure.');
   });
 });
 
@@ -117,7 +140,7 @@ describe('answering and delivering', () => {
   test("the home chat's allowed sender consents and approved_rev is set; others cannot", () => {
     const wd = setup();
     try {
-      const { id } = verbCreate(wd.hermit, proposal(['make-me-proactive'], 'home'));
+      const { id } = verbCreate(wd.hermit, proposal(OFFER, 'home'));
       expect(answer(wd.hermit, HOME, 'stranger', id)).toMatchObject({ status: 'refused', reason: 'not_decider' });
       expect(answer(wd.hermit, 'telegram:-100777', 'staff')).toEqual({ status: 'none', reason: 'no_pending' });
       expect(answer(wd.hermit, HOME, 'staff')).toMatchObject({ status: 'match', id, answer: 'yes' });
@@ -129,8 +152,8 @@ describe('answering and delivering', () => {
     const stub = startHttpStub();
     const wd = setup();
     try {
-      const offer = verbCreate(wd.hermit, proposal(['make-me-proactive'], 'home')).id;
-      const admin = verbCreate(wd.hermit, proposal(['improvement']).replace('workshop', 'setup')).id;
+      const offer = verbCreate(wd.hermit, proposal(OFFER, 'home')).id;
+      const admin = verbCreate(wd.hermit, proposal(null, undefined, 'Tidy the setup')).id;
       expect(JSON.parse((await notice(wd, stub.url, offer)).stdout).status).toBe('delivered');
       expect(JSON.parse((await notice(wd, stub.url, admin)).stdout).status).toBe('delivered');
       expect(stub.requests.map(q => q.body.chat_id)).toEqual(['12345', MAINTAINER]);
@@ -142,7 +165,7 @@ describe('answering and delivering', () => {
     const stub = startHttpStub();
     const wd = setup();
     try {
-      const { id } = verbCreate(wd.hermit, proposal(['make-me-proactive'], 'home'));
+      const { id } = verbCreate(wd.hermit, proposal(OFFER, 'home'));
       expect(answer(wd.hermit, HOME, 'staff')).toMatchObject({ status: 'match' });
       mutateTask(wd.hermit, 'block', id, {
         decision: JSON.stringify({ purpose: 'consent', authority: 'admin', generation: 2 }), 'waiting-on': 'admin',
@@ -163,7 +186,7 @@ describe('answering and delivering', () => {
     try {
       wd.put({ channels: { primary: 'custom', custom: { default_chat_id: 'C1' },
         telegram: { enabled: true, default_chat_id: '12345', state_dir: '.claude.local/channels/telegram' } } });
-      const { id } = verbCreate(wd.hermit, proposal(['make-me-proactive'], 'home'));
+      const { id } = verbCreate(wd.hermit, proposal(OFFER, 'home'));
       expect(read(wd.hermit, id).conversation).toBe('custom:C1');
       const out = JSON.parse((await notice(wd, stub.url, id)).stdout);
       expect(out).toMatchObject({ status: 'relay', relay: { channel: 'custom', chat_id: 'C1' } });
@@ -175,7 +198,7 @@ describe('answering and delivering', () => {
   test('the dashboard and the home chat brief list the offer as the chat to decide', async () => {
     const wd = setup({}, { timezone: 'UTC' });
     try {
-      const { id } = verbCreate(wd.hermit, proposal(['make-me-proactive'], 'home'));
+      const { id } = verbCreate(wd.hermit, proposal(OFFER, 'home'));
       expect(loadWaiting(wd.hermit, false)).toMatchObject([{ id, authority: 'chat', purpose: 'consent' }]);
       const brief = await briefDigest(wd.hermit, 'daily', new Date(), { chat: HOME });
       expect(brief.decisions_pending).toMatchObject([{ id, authority: 'chat', purpose: 'consent' }]);
@@ -187,7 +210,7 @@ describe('who answers in the maintainer chat', () => {
   test('a member outside the operators list hears which list decides; the operator answers', () => {
     const wd = setup({ operators: ['owner'] });
     try {
-      const { id } = verbCreate(wd.hermit, proposal(['improvement']));
+      const { id } = verbCreate(wd.hermit, proposal(null));
       const console = `telegram:${MAINTAINER}`;
       expect(answer(wd.hermit, console, 'helper')).toEqual({ status: 'refused', reason: 'not_decider', setting: 'channels.telegram.operators' });
       expect(answer(wd.hermit, console, 'helper', id)).toEqual({ status: 'refused', reason: 'not_decider', setting: 'channels.telegram.operators' });
@@ -200,7 +223,7 @@ describe('who answers in the maintainer chat', () => {
   test('without a list, everyone in the maintainer chat answers', () => {
     const wd = setup({ allowed_users: undefined });
     try {
-      const { id } = verbCreate(wd.hermit, proposal(['improvement']));
+      const { id } = verbCreate(wd.hermit, proposal(null));
       expect(answer(wd.hermit, `telegram:${MAINTAINER}`, 'anyone')).toMatchObject({ status: 'match', id });
     } finally { wd.cleanup(); }
   });
@@ -224,9 +247,9 @@ describe('who answers in the maintainer chat', () => {
 
 describe('tasks.chat_decided_proposals config', () => {
   test('defaults to the proactive offers, keeps an explicit empty list and drops the default', () => {
-    expect(settleConfig({}).tasks.chat_decided_proposals).toEqual(['make-me-proactive']);
+    expect(settleConfig({}).tasks.chat_decided_proposals).toEqual([OFFER]);
     expect(settleConfig({ tasks: { chat_decided_proposals: [] } }).tasks.chat_decided_proposals).toEqual([]);
-    const written = { tasks: { chat_decided_proposals: ['make-me-proactive'] } };
+    const written = { tasks: { chat_decided_proposals: [OFFER] } };
     expect(dropDefaults(written)).toContain('tasks.chat_decided_proposals');
     const emptied = { tasks: { chat_decided_proposals: [] } };
     expect(dropDefaults(emptied)).toEqual([]);
@@ -236,13 +259,13 @@ describe('tasks.chat_decided_proposals config', () => {
     const wd = setup();
     try {
       const config: any = {};
-      applyEdit(config, 'append', ['tasks.chat_decided_proposals', '"capability-brainstorm"'], wd.hermit);
-      expect(config.tasks.chat_decided_proposals).toEqual(['make-me-proactive', 'capability-brainstorm']);
+      applyEdit(config, 'append', ['tasks.chat_decided_proposals', '"/my-lab:offers apply"'], wd.hermit);
+      expect(config.tasks.chat_decided_proposals).toEqual([OFFER, '/my-lab:offers apply']);
     } finally { wd.cleanup(); }
   });
 
   test('validation wants a list of strings', () => {
-    expect(validate({ tasks: { chat_decided_proposals: 'make-me-proactive' } }).errors.join('\n')).toContain('tasks.chat_decided_proposals: expected array');
+    expect(validate({ tasks: { chat_decided_proposals: OFFER } }).errors.join('\n')).toContain('tasks.chat_decided_proposals: expected array');
     expect(validate({ tasks: { chat_decided_proposals: [1] } }).errors.join('\n')).toContain('entries must be strings');
   });
 });

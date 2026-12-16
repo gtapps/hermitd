@@ -485,7 +485,7 @@ Modify with `/hermit-settings routines`.
 | Key | Type | Default | Purpose |
 | --- | --- | --- | --- |
 | `tasks.duties_open_records` | boolean | `true` | Let heartbeat and watch skills open deduplicated records when a human must act. |
-| `tasks.chat_decided_proposals` | string[] | `["make-me-proactive"]` | Proposal tags whose consent the chat they were offered in may give: the offer goes to that chat (`Decided-In:` on the proposal) and its allowed senders answer it. Every other proposal is the admin's to decide. `[]` sends every proposal to the admin. |
+| `tasks.chat_decided_proposals` | string[] | `["/hermitd:make-me-proactive apply"]` | Apply procedures whose proposals the home or maintainer chat may consent to: the offer goes to that chat (`Decided-In:` on the proposal, with that procedure as `Resume:`) and its allowed senders answer it, and only that procedure acts on the yes. An offer asked for in any other chat goes to the home chat. Every other proposal is the admin's to decide. `[]` sends every proposal to the admin. |
 
 Task policy wording lives in operator-owned `TASKS.md`. Transition validity and closure evidence stay in code. See [Task records](task-records.md).
 

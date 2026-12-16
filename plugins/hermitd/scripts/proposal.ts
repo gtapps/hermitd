@@ -43,19 +43,23 @@ export function parseStringArray(raw: string | null): string[] | null {
 }
 
 // `Decided-In: home` or a `<source>:<chat>` key asks for the offer to be decided in that chat.
-// Only tags listed in `tasks.chat_decided_proposals` qualify; anything else stays the admin's
-// consent, with a warning naming why.
-function chatDecider(stateDir: string, raw: string | null, tags: string[], warnings: string[]): string | null {
+// Only a `Resume:` procedure listed in `tasks.chat_decided_proposals` qualifies, and only the home or
+// maintainer chat decides: any other chat rebinds to the home chat. Otherwise the admin consents,
+// with a warning naming why.
+function chatDecider(stateDir: string, raw: string | null, resume: string | null, warnings: string[]): string | null {
   if (!raw) return null;
   const config = readSettledConfig(stateDir);
-  if (!chatDecidable(config, tags)) { warnings.push('decided_in_not_listed'); return null; }
-  if (raw === 'home') {
-    const home = homeChatKey(config.channels);
-    if (!home) warnings.push('decided_in_no_home_chat');
-    return home;
+  const listed = config.tasks?.chat_decided_proposals;
+  if (!resume || !Array.isArray(listed) || !listed.includes(resume)) { warnings.push('decided_in_not_listed'); return null; }
+  if (raw !== 'home') {
+    if (!isKey(raw)) { warnings.push('decided_in_invalid'); return null; }
+    if (chatDecidable(config, resume, raw)) return raw;
+    warnings.push('decided_in_rebound_home');
   }
-  if (!isKey(raw)) { warnings.push('decided_in_invalid'); return null; }
-  return raw;
+  const home = homeChatKey(config.channels);
+  if (home && chatDecidable(config, resume, home)) return home;
+  warnings.push('decided_in_no_home_chat');
+  return null;
 }
 
 export function verbCreate(stateDir: string, stdin: string): Verdict {
@@ -77,7 +81,7 @@ export function verbCreate(stateDir: string, stdin: string): Verdict {
   const resume = grabHeader(header, 'Resume');
   const dedupeKey = grabHeader(header, 'Dedupe-Key');
   const warnings: string[] = [];
-  const decidedIn = chatDecider(stateDir, grabHeader(header, 'Decided-In'), tags, warnings);
+  const decidedIn = chatDecider(stateDir, grabHeader(header, 'Decided-In'), resume, warnings);
   let receipt: { id: string; handle: string; created: boolean };
   try {
     receipt = mutateTask(stateDir, 'open', undefined, {
@@ -97,7 +101,7 @@ export function verbCreate(stateDir: string, stdin: string): Verdict {
       if (error) warnings.push('metrics_append_failed');
     } catch { warnings.push('metrics_append_failed'); }
   }
-  return withWarnings({ id: receipt.id, handle: receipt.handle, created: receipt.created }, warnings);
+  return withWarnings({ id: receipt.id, handle: receipt.handle, created: receipt.created, ...(grabHeader(header, 'Decided-In') ? { decided_in: decidedIn } : {}) }, warnings);
 }
 
 export function proposalDigest(root: string): Verdict {

@@ -429,13 +429,14 @@ function reviewCallsReached(dir: string, record: Task): boolean {
   return ids.size >= REVIEW_CALLS;
 }
 
-// A proposal opens on the admin's consent unless it carries a tag the operator listed in
-// `tasks.chat_decided_proposals`: then the chat it is offered in may consent. Model-written
-// headers cannot widen this, because the list is config.
-export function chatDecidable(config: ReturnType<typeof readSettledConfig>, tags: Task['tags']): boolean {
+// A proposal opens on the admin's consent unless its decision resumes an apply procedure the
+// operator listed in `tasks.chat_decided_proposals` and it is asked in the home or maintainer chat:
+// then that chat may consent. Only the listed procedure applies a chat yes (proposal-create/apply.md).
+export function chatDecidable(config: ReturnType<typeof readSettledConfig>, resume: string | undefined, conversation: string | null): boolean {
   const listed = config.tasks?.chat_decided_proposals;
-  const own = typeof tags === 'string' ? JSON.parse(tags) as string[] : tags ?? [];
-  return Array.isArray(listed) && own.some(tag => listed.includes(tag));
+  if (!Array.isArray(listed) || !resume || !listed.includes(resume) || conversation === null) return false;
+  const { source, chat, thread } = parseKey(conversation);
+  return thread === undefined && isAdminRoute(config, source, chat);
 }
 
 export function pendingDecision(record: Task): Decision | null {
@@ -709,7 +710,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
         record.approver = null;
         if (record.decision === null) record.decision = JSON.stringify({ purpose: 'consent', authority: 'admin', generation: 1 });
         const consent = decodeDecision(record.decision);
-        const chatDecided = consent.authority === 'chat' && conversation !== null && chatDecidable(readSettledConfig(dir), record.tags);
+        const chatDecided = consent.authority === 'chat' && chatDecidable(readSettledConfig(dir), consent.resume, conversation);
         if (consent.purpose !== 'consent' || (consent.authority !== 'admin' && !chatDecided)) throw new Error('invalid_decision');
         record.waiting_on = consent.authority;
         record.waiting_since = now;
