@@ -1,6 +1,6 @@
 ---
 name: hermit-evolve
-description: Upgrades agent configuration and templates after a plugin update and reports the recorded outcome.
+description: Upgrades agent configuration and templates after a plugin update. Queued automatically at boot; type it only after updating a domain plugin by hand or to recover a pending upgrade.
 disable-model-invocation: true
 ---
 

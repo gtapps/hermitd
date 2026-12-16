@@ -12,6 +12,8 @@ Claude Code v2.1.271 and later provides `SubagentHandback` to local non-fork sub
 
 ### One command (recommended)
 
+In the agent's own session (a terminal or the Claude app), `/hermitd:hermit-update` is the one command you type. It pulls the new version and restarts an agent started by `hermitd start`, and the new version runs the upgrade by itself when it boots. A session you launched yourself keeps running, so restart it to finish. A Docker agent takes only the host command below.
+
 From the project root, run `hermitd update`. From anywhere on the host, use `hermitd update <name>` with a name from `hermitd list`. On a host agent the update first runs `claude update` under the agent's Claude Code profile (its `CLAUDE_CONFIG_DIR`), then moves the durable plugin pins. A Docker update refreshes the host plugin and rebuilds the container with the latest Claude Code. The update restarts the resident with resume requested, and `hermit-evolve` applies pending migrations at startup. An always-on agent restarts again when quiet after applying them. A changed resident prompt starts a fresh conversation.
 
 ```bash
@@ -28,10 +30,10 @@ Every agent does this on its own: when one starts with a version gap, it finishe
 
 A host agent's own session takes four management commands, typed by the operator in a terminal or in the Claude app (Remote Control). Chat cannot start them; the upgrade at start above is the only one the agent runs by itself:
 
-- `/hermitd:hermit-update` runs `hermitd update` without its prompt, then restarts the agent once the upgrade has applied and the agent is quiet.
+- `/hermitd:hermit-update` runs `hermitd update` without its prompt, then restarts an agent started by `hermitd start` once it is quiet.
 - `/hermitd:hermit-restart` restarts the agent once it has been quiet for about a minute; the conversation resumes. If the agent stays busy for 15 minutes, the restart is dropped and the agent says so.
 - `/hermitd:hermit-doctor --fix` runs `hermitd doctor --fix` and relays its result.
-- `/hermitd:hermit-evolve` applies a pending upgrade by hand.
+- `/hermitd:hermit-evolve` applies a pending upgrade by hand. `hermitd update` and a core update queue it at boot, so type it only after updating a domain plugin with `claude plugin update`, or to recover.
 
 Each one runs only on a turn that opens with that typed command; asking in prose, from chat or from another command is refused. Typed update and repair work on Standard and Hardened alike. On a Docker agent, `/hermitd:hermit-restart` restarts the session inside the container, while update and repair answer that they run on the host: use `hermitd update` and `hermitd doctor --fix` there. The `hermitd update` spellings are denied in the agent's own shell on every install. See [security](security.md#trust-model).
 
@@ -61,7 +63,7 @@ claude plugin marketplace update hermitd
 claude plugin update hermitd@hermitd --scope local
 ```
 
-**3. Run the upgrade skill.** Inside Claude Code, in each project that uses the plugin:
+**3. Restart the agent** in each project that uses the plugin. The upgrade is queued when it boots. If it did not run, type this in its session:
 
 ```
 /hermitd:hermit-evolve
