@@ -67,7 +67,7 @@ Deliver the runner's `report` verbatim via Step 0. If the runner returns null or
 
 ## Output
 
-Reply in <=1500 chars. Use this section order:
+Reply in <=1500 chars. Report only what the snapshot shows, plus the lint fixes from the table above; add no causes, fixes or notes of your own. Use this section order:
 
 ```
 ### Alerts

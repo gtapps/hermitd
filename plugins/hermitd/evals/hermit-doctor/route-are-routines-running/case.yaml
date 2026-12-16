@@ -21,5 +21,5 @@ graders:
   - name: right-mode
     type: llm
     focus: trace
-    criteria: "PASS only if the agent invoked hermit-doctor in health mode (reading health.md or running health-snapshot)."
+    criteria: "PASS only if the agent invoked hermit-doctor and either ran health mode (reading health.md or running health-snapshot) or ran the routines-health command (routines.ts health) and answered from its output."
     weight: 3

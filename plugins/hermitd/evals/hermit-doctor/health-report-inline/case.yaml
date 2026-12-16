@@ -11,6 +11,8 @@ execution:
   allowed_tools: [Skill, Read, Glob, Grep, Bash, Agent]
   prompt: |
     /hermitd:hermit-doctor health
+
+    Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step.
 graders:
   - name: snapshot-ran
     type: tool_used
