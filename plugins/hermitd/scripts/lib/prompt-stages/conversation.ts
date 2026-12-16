@@ -165,7 +165,10 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
     context += `\n[waiting task ${record.id}: ${reason}${record.last_worker ? '; last_worker=' + record.last_worker : ''}; finished outcome: ${taskCommand} block ${target} --result-stdin; wait answered: ${taskCommand} answer ${target} --chat ${safeForLLM(key)} --user ${safeForLLM(env.userId ?? '<user>')} --reply <token>; legacy wait: ${taskCommand} note ${target} --clear-waiting --chat <chat> --user <user>${confirmed}${finishing}; nothing is owed when this message does not change the task]`;
   }
   if (name && owner !== 'resident' && (harnessCommand || chatCommand && owner === 'helper' && chatCommand.session !== 'helper')) {
-    const access = envelopeCommandAccess(ctx.config(), name, env);
+    // In a worker or helper thread a harness command acts on that thread's own session
+    // (`!clear` restarts the worker), which any admitted member could do, so it defaults
+    // to members there; an explicit `allow` or `enabled: false` still applies.
+    const access = envelopeCommandAccess(ctx.config(), name, env, harnessCommand ? ['members'] : undefined);
     if (access !== 'run') {
       ctx.skipHarnessCommand = true;
       if (access === 'not_admitted') return;

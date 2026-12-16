@@ -17,6 +17,8 @@ interface Sender {
   sourceKey: string;
   userId: string | null;
   conversationKey: string;
+  /** The raw chat id, which may itself hold a `~` that parseKey would read as a thread. */
+  chatId?: string;
 }
 
 export type ChatCommandAccess = 'run' | 'off' | 'not_allowed' | 'not_admitted';
@@ -42,18 +44,18 @@ export function isChatCommandAllow(item: unknown): item is string {
   return /^user:[\w-]+:[^\s:<>]+$/.test(item);
 }
 
-export function chatCommandAccess(config: ChatCommandConfig, name: string, sender: Sender): ChatCommandAccess {
+export function chatCommandAccess(config: ChatCommandConfig, name: string, sender: Sender, defaultAllow?: string[]): ChatCommandAccess {
   const { source, sourceKey, userId, conversationKey } = sender;
   if (!isAllowedSender(config, source, userId)) return 'not_admitted';
   if (name === 'reload-plugins') return 'not_allowed';
   const entry = chatCommandEntry(config, name);
   if (entry?.enabled === false) return 'off';
-  const allow = entry?.allow ?? [MEMBER_DEFAULTS.has(name) ? 'members' : 'operators'];
+  const allow = entry?.allow ?? defaultAllow ?? [MEMBER_DEFAULTS.has(name) ? 'members' : 'operators'];
   if (!Array.isArray(allow)) return 'not_allowed';
   const permitted = allow.some(item => {
     if (!isChatCommandAllow(item)) return false;
     if (item === 'members') return true;
-    if (item === 'operators') return atLeast(senderRole(config, source, userId, parseKey(conversationKey).chat), 'controller');
+    if (item === 'operators') return atLeast(senderRole(config, source, userId, sender.chatId ?? parseKey(conversationKey).chat), 'controller');
     if (item.startsWith('chat:')) return coversChat(item.slice(5), conversationKey);
     return userId !== null && item === `user:${sourceKey}:${userId}`;
   });
@@ -64,8 +66,8 @@ export function enabledAddedCommands(config: ChatCommandConfig): [string, ChatCo
   return Object.entries(chatCommands(config)).filter(([name, entry]) => entry && !RESERVED_BANG_NAMES.has(name) && entry.enabled !== false);
 }
 
-export function envelopeCommandAccess(config: ChatCommandConfig, name: string, env: ChannelEnvelope): ChatCommandAccess {
-  return chatCommandAccess(config, name, { ...env, conversationKey: conversationKey(env.sourceKey, env.chatId, env.thread) });
+export function envelopeCommandAccess(config: ChatCommandConfig, name: string, env: ChannelEnvelope, defaultAllow?: string[]): ChatCommandAccess {
+  return chatCommandAccess(config, name, { ...env, conversationKey: conversationKey(env.sourceKey, env.chatId, env.thread) }, defaultAllow);
 }
 
 export function chatCommandRefusal(name: string, access: 'off' | 'not_allowed'): string {
