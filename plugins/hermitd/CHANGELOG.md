@@ -15,6 +15,8 @@
 - Answering a pending decision in the maintainer chat as someone outside its `operators` list is refused with the list named, instead of reporting nothing pending
 - A decision asked in a chat with no script send path is handed to the reply tool and counts as one of its two deliveries
 
+- Remote Control spawning of new worktree sessions is no longer built into core. Resident remote access, delegation, and model and effort switching are unchanged.
+
 ### Upgrade Instructions
 
 1. [script] Existing `chat_commands` lists become maps keyed by command name. Script chat bindings become `allow` entries.
@@ -24,6 +26,21 @@
 **Leftover check:** References to the `chat_commands` array and its `chat` field use the keyed map and `allow`.
 
 To keep every proposal with the admin, ask the agent to set `tasks.chat_decided_proposals` to `[]`.
+
+If the project used the standalone spawn gate, follow [the coordinated Dev migration](https://github.com/gtapps/hermitd/blob/main/plugins/hermitd-dev/docs/rc-gate.md#upgrade-from-core). A stale allow rule alone does not establish use. Inspect without editing first; report actual calls separately from stale entries. Show the exact four-rule removal diff where applicable and wait for approval before changing either settings file. Do not remove any custom rule. Do not switch an active legacy gate without the operator identifying its project and choosing the time.
+
+  touches: .claude/settings.json .claude/settings.local.json .hermit/config.json
+
+**Leftover check:** `/hermitd:rc-gate` was removed; the opt-in replacement is `/hermitd-dev:rc-gate`.
+
+**Leftover check:** `hermitd-run rc-server start` was removed; opening the gate now uses the Dev skill with `start`.
+
+**Leftover check:** `hermitd-run rc-server status` was removed; checking the gate now uses the Dev skill with `status`.
+
+**Leftover check:** `hermitd-run rc-server stop` was removed; closing the gate now uses the Dev skill with `stop`.
+
+**Leftover check:** `hermitd-run rc-server gc` was removed; manual cleanup now uses the Dev skill with `gc`.
+
 
 ## [1.4.60] - 2026-12-15
 

@@ -35,7 +35,7 @@ hermitd start
 
 **Engineering discipline skills.** Two autonomous skills for recurring dev situations: `diagnosing-bugs` builds a tight, red-capable feedback loop before hypothesising (complements `/code-review`'s static reading — it doesn't run repros); `resolving-merge-conflicts` resolves in-progress git conflicts autonomously in 5 steps — never `--abort`, always runs project checks after.
 
-Two hooks, hatch, and three generic development skills.
+**Optional Remote Control spawning.** An operator can [open a per-agent gate](docs/rc-gate.md) from Dev and start independent worktree sessions from the Claude app. Nothing opens or runs automatically on install.
 
 ---
 
@@ -78,7 +78,7 @@ claude plugin update hermitd-dev@hermitd --scope local
 /hermitd-dev:hatch
 ```
 
-Core `hermit-evolve` runs dev migrations on upgrade.
+Core `hermit-evolve` runs dev migrations on upgrade. If you used the old core spawn gate, follow [the one-time migration](docs/rc-gate.md#upgrade-from-core).
 
 ---
 

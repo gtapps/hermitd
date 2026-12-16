@@ -141,6 +141,16 @@ Call them as `.hermit/bin/hermitd-run <verb> ...`.
 - `mod-install`
 - `mod-remove`
 
+### Helper launch settings (read only)
+
+- `.hermit/state/helper-settings.json`
+
+Core writes this Claude Code settings file when the resident boots. Read it
+relative to the agent project, not its Git root. Launchers for independent
+sessions can pass the file as `--settings` to avoid starting extra connections
+for the resident's configured channel plugins. Refuse the launch if the file is
+unavailable. The file is core-owned; do not write or cache it across launches.
+
 ### Hook profiles
 
 - `minimal`
