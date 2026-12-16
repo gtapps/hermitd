@@ -18,7 +18,7 @@ Like Claude Code's `settings.json`, the file holds only what was written: identi
 | `voice` | object | `{"style": null, "prose": null}` | How the hermit talks to you, rendered into Claude Code's `outputStyle`. See [`voice`](#voice--voice) below. |
 | `operator_profile` | string | `"technical"` | Audience of the person on the primary channel: `"technical"` (the maintainer runs the box, so technical/ops/spend detail may reach the primary chat) or `"non-technical"` (a client/end-user, not the maintainer). `non-technical` forces technical alerts and spend figures to a channel's [`maintainer_channel_id`](#channels) (with no client-chat fallback when none is set) and deflects client-chat spend questions with a plain "handled by your provider" reply. When something has to be done outside the chat, a client chat is told the provider handles it (with the detail sent to the maintainer chat) when a maintainer chat is set, or pointed to the Claude app on a claude.ai sign-in with `remote` on; otherwise it keeps the default "terminal or the Claude app" wording. It also scopes the primary chat's recall when `non-technical`. It does not decide who may change settings. See [`docs/security.md`](security.md) § Settings from chat. The agent sees the profile in its session context, so a change made outside the agent reaches it at the next session start or compaction: restart the agent after switching an install to `non-technical`. |
 | `channel_recovery` | object | `{"enabled": true, "max_age": "6h"}` | Retry unfinished channel conversations. See [`channel_recovery`](#channel_recovery). |
-| `chat_commands` | array | `[]` | Chat commands, each a mod command name or `{name, session?, script?, chat?}`. `session` is `"resident"` (default) or `"helper"`. `script` (a project-relative path, saved with `script-save command`) makes it a script command, and `chat` (a conversation key) lets that chat's members run it; a script command never takes `session: "helper"`. Reserved built-in chat command names cannot be listed. |
+| `chat_commands` | object | `{}` | Chat command policy keyed by name, without the leading `!`. See [`chat_commands`](#chat_commands). |
 | `channels` | object | `{}` | Channel configuration keyed by channel name. See [`channels`](#channels) section. |
 | `remote` | boolean | `true` | Enable Remote Control via claude.ai/code, for the resident session and for background helpers `/spawn-session` launches. When `false`, boot sets `isolatePeerMachines: true`, so cross-machine peer messages require approval. Remote Control itself only connects on a claude.ai sign-in — see `auth_mode` below. |
 | `remote_environments` | object | `{}` | Named Remote Control spawn environments for helpers. Each name maps to an `env_` ID, listed by `/remote-env`. Requires `remote: true` and a claude.ai login. |
@@ -48,6 +48,34 @@ Like Claude Code's `settings.json`, the file holds only what was written: identi
 | `storage_drift` | object | `{"ignore": []}` | `storage_drift.ignore` lists extra top-level directories inside `.hermit/` that the storage-drift detector should not flag. |
 
 ---
+
+## `chat_commands`
+
+Each key is a built-in or added command name. Names use 1 to 64 lowercase letters, digits, underscores or hyphens. `reload-plugins` is reserved.
+
+```json
+{
+  "chat_commands": {
+    "model": { "enabled": false },
+    "clear": { "allow": ["chat:example:home"] },
+    "cancel": { "allow": ["operators", "user:example:123"] }
+  }
+}
+```
+
+- `enabled` is a boolean and defaults to `true`.
+- `allow` lists who can run the command. An empty list grants nobody access.
+- `session` is `"resident"` by default. Set it to `"helper"` for an added mod command that runs in a helper.
+- `script` is a project-relative path for an added script command. Use `script-save command` to save and pin it. A script command runs in the resident. Built-ins accept only `enabled` and `allow`.
+
+An admitted sender can run a command when any `allow` item matches:
+
+- `"operators"` matches chat controllers, including the pinned home fallback described in the [access model](access-model.md#control-commands).
+- `"members"` matches every admitted sender.
+- `"chat:<conversation key>"` matches a chat and its threads, or just the named thread when the key includes a thread.
+- `"user:<channel>:<id>"` matches a sender by channel key and user ID.
+
+An omitted `allow` defaults to `["operators"]` for `pause`, `stop`, `resume`, `snooze`, `cancel`, `release`, `model`, `effort`, `advisor`, `permission-mode`, `compact`, `clear`, `doctor`, `checkup`, and added commands. It defaults to `["members"]` for `status`, `scheduled`, `help`, `mute`, `unmute`, and `restart`. Status and schedule detail still follows the sender's role.
 
 ## Settings Change History
 

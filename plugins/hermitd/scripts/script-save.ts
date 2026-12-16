@@ -14,6 +14,7 @@
 // reviews it before it is saved. `approve` and `pin-existing` skip that review, so the
 // settings gate asks for them natively.
 
+import { chatCommandEntry, chatCommands } from './lib/chat-commands';
 import path from 'node:path';
 
 import { hermitDir as resolveHermitDir } from './lib/cc-compat';
@@ -60,9 +61,8 @@ async function saveCommand(argv: string[], name: string, config: Json): Promise<
   const chatAt = argv.indexOf('--chat');
   const chat = chatAt >= 0 ? argv[chatAt + 1] : undefined;
   if (chatAt >= 0 && !isKey(chat)) return exitError('invalid_chat');
-  const list: Json[] = Array.isArray(config.chat_commands) ? config.chat_commands : [];
-  const existing = list.find(entry => (typeof entry === 'string' ? entry : entry?.name) === name);
-  if (existing !== undefined && (typeof existing === 'string' || typeof existing?.script !== 'string')) return exitError('name_in_use');
+  const existing = chatCommandEntry(config, name);
+  if (Object.hasOwn(chatCommands(config), name) && typeof existing?.script !== 'string') return exitError('name_in_use');
   const script: string = existing?.script ?? `.hermit/commands/${name}`;
   const key = keyOf(script);
   const text = await readStdinIfFlagged(argv, '--script-stdin');
@@ -72,12 +72,11 @@ async function saveCommand(argv: string[], name: string, config: Json): Promise<
   const result = persistConfig({
     hermitDir: dir, actor: 'script-save',
     mutate: (current: Json) => {
-      const entries: Json[] = Array.isArray(current?.chat_commands) ? current.chat_commands : [];
-      const at = entries.findIndex(entry => entry?.name === name);
-      const entry = { ...(at >= 0 ? entries[at] : { name }), script, ...(chat ? { chat } : {}) };
-      if (at >= 0 && JSON.stringify(entries[at]) === JSON.stringify(entry)) return null;
-      const next = at >= 0 ? entries.map((item, i) => (i === at ? entry : item)) : [...entries, entry];
-      return { after: { ...current, chat_commands: next } };
+      const entries = chatCommands(current);
+      const previous = chatCommandEntry(current, name);
+      const entry = { ...previous, script, ...(chat ? { allow: [`chat:${chat}`] } : {}) };
+      if (JSON.stringify(previous) === JSON.stringify(entry)) return null;
+      return { after: { ...current, chat_commands: { ...entries, [name]: entry } } };
     },
   });
   if (result.newErrors.length) return exitError(`config_rejected:${result.newErrors[0]}`);

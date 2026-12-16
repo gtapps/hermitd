@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PERMISSION_MODE } from './settings/enums';
 import { resolveSlashCommand } from './channel-slash-address';
+import { chatCommandEntry } from './chat-commands';
 import type { ChannelBotIdentity } from './channel-auth';
 import { CANCEL_COMMAND, PAUSE_COMMANDS, STATUS_COMMANDS, CONVERSATION_COMMANDS, THREAD_HARNESS_COMMANDS } from './prompt-stages/command-names';
 
@@ -42,17 +43,16 @@ export const RESERVED_BANG_NAMES = new Set([
   ...CONVERSATION_COMMANDS, ...THREAD_HARNESS_COMMANDS, 'checkup', 'reload-plugins',
 ].map(name => name.replace(/^\//, '')));
 
-export function resolveChatCommand(body: string, config: any, identity: ChannelBotIdentity = { username: null, userId: null }): (ParsedCommand & { session: 'resident' | 'helper'; script?: string; chat?: string | null }) | null {
+export function resolveChatCommand(body: string, config: any, identity: ChannelBotIdentity = { username: null, userId: null }): (ParsedCommand & { session: 'resident' | 'helper'; script?: string }) | null {
   const addressed = resolveSlashCommand(body, identity);
-  if (!addressed || RESERVED_BANG_NAMES.has(addressed.command.slice(1)) || !Array.isArray(config?.chat_commands)) return null;
-  const entry = config.chat_commands.find((item: any) => (typeof item === 'string' ? item : item?.name) === addressed.command.slice(1));
-  if (!entry) return null;
-  const session = typeof entry === 'object' && entry.session === 'helper' ? 'helper' : 'resident';
-  // A script command runs its pinned script in the core mod (scripts/lib/command-run.ts), bound to `chat` when set.
-  if (typeof entry === 'object' && typeof entry.script === 'string' && entry.script.trim()) {
-    return { command: addressed.command, arg: addressed.rest.trim() || null, session, script: entry.script, chat: typeof entry.chat === 'string' ? entry.chat : null };
-  }
-  return { command: addressed.command, arg: addressed.rest.trim() || null, session };
+  if (!addressed) return null;
+  const name = addressed.command.slice(1);
+  if (RESERVED_BANG_NAMES.has(name)) return null;
+  const entry = chatCommandEntry(config, name);
+  if (!entry || typeof entry !== 'object') return null;
+  const session = entry.session === 'helper' ? 'helper' : 'resident';
+  const script = typeof entry.script === 'string' && entry.script.trim() ? entry.script : undefined;
+  return { command: addressed.command, arg: addressed.rest.trim() || null, session, ...(script ? { script } : {}) };
 }
 
 export type ParsedCommand = { command: string; arg: string | null };

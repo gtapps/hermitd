@@ -1,7 +1,7 @@
 // Script pins: the reviewed text of every script the agent runs unattended from config.
 //
 // A routine gate (`routines[].precheck`), a channel `send_script`, a script chat command
-// (`chat_commands[].script`) and an agent mod (`.claude/mods/<name>`, pinned as its whole
+// (`chat_commands.<name>.script`) and an agent mod (`.claude/mods/<name>`, pinned as its whole
 // folder, lib/mod-bundle.ts) run with no model and no permission check in the loop, so the
 // only review their text gets is when it is saved. A pin records the hash of the text that was reviewed: through the classifier
 // when `script-save` carried it in a Bash call, through a headless review when the file
@@ -17,6 +17,7 @@
 // The settings gate asks on recognized writes to the pins file and the ticket, and the
 // auto-mode policy covers other routes (docs/security.md § Script pins).
 
+import { chatCommands } from './chat-commands';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -302,7 +303,7 @@ export function configuredScripts(config: Json, hermitDir: string): Map<string, 
     const key = pinKey(hermitDir, ch.send_script);
     if (key && !out.has(key)) out.set(key, 'send');
   }
-  for (const entry of Array.isArray(config.chat_commands) ? config.chat_commands : []) {
+  for (const entry of Object.values(chatCommands(config))) {
     if (typeof entry?.script !== 'string' || !entry.script.trim()) continue;
     const key = pinKey(hermitDir, entry.script);
     if (key && !out.has(key)) out.set(key, 'command');

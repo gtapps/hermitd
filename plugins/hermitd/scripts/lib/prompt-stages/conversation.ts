@@ -2,6 +2,7 @@ import { CONVERSATION_COMMANDS, THREAD_HARNESS_COMMANDS } from './command-names'
 export { CONVERSATION_COMMANDS, THREAD_HARNESS_COMMANDS } from './command-names';
 import { conversationKey } from '../conversation-key';
 import { conversationRecords, agentQuestion, decodeDecision, latestWaitIsStall, readTasks, threadRecords, taskListing, waitingText, type Task } from '../tasks';
+import { chatCommandRefusal, chatCommands, enabledAddedCommands, envelopeCommandAccess } from '../chat-commands';
 import { resolveChatCommand } from '../harness-command';
 import { resolveSlashCommand } from '../channel-slash-address';
 import { channelBotIdentity, isAdminRoute, isAllowedSender, senderRole, isSelfMentioned } from '../channel-auth';
@@ -27,8 +28,12 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   const addressed = resolveSlashCommand(env.body, channelBotIdentity(ctx.config(), env.source));
   const name = addressed?.command.slice(1);
   const chatCommand = resolveChatCommand(env.body, ctx.config(), channelBotIdentity(ctx.config(), env.source));
-  const chatNames = Array.isArray(ctx.config()?.chat_commands) ? ctx.config().chat_commands.map((entry: any) => typeof entry === 'string' ? entry : entry?.name).filter((name: unknown) => typeof name === 'string').join(', ') : '';
-  const chatHelp = chatNames ? `\n[chat commands: ${chatNames}]` : '';
+  let chatHelp = '';
+  if (name === 'help') {
+    const chatNames = enabledAddedCommands(ctx.config()).map(([command]) => command).join(', ');
+    const offNames = Object.entries(chatCommands(ctx.config())).filter(([, entry]) => entry?.enabled === false).map(([command]) => command).join(', ');
+    chatHelp = (chatNames ? `\n[chat commands: ${chatNames}]` : '') + (offNames ? `\n[chat commands off: ${offNames}]` : '');
+  }
   const args = addressed?.rest.trim() ?? '';
   const conversationCommand = !!name && CONVERSATION_COMMANDS.includes(name) && !args;
   // Harness commands sent into a worker-owned thread belong to the thread, not the
@@ -39,6 +44,11 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   const chatType = await classifyChat(ctx.dir, ctx.config(), env.sourceKey, env.chatId, env.thread);
   const inThread = chatType === 'thread';
   const sharedRestart = chatType === 'shared' && name === 'restart';
+  if (name && (conversationCommand || sharedRestart)) {
+    const access = envelopeCommandAccess(ctx.config(), name, env);
+    if (access === 'not_admitted') return;
+    if (access !== 'run') return { context: chatCommandRefusal(name, access) };
+  }
   // A command outside a task thread only adds the open-tasks line, so an unreadable
   // task file cannot cost it its annotation.
   let records: Task[] = [];
@@ -153,6 +163,14 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
       ? `; approved, outcome pending a command can observe: add --check '<command>' [--due <iso>] to the --clear-waiting note`
       : '';
     context += `\n[waiting task ${record.id}: ${reason}${record.last_worker ? '; last_worker=' + record.last_worker : ''}; finished outcome: ${taskCommand} block ${target} --result-stdin; wait answered: ${taskCommand} answer ${target} --chat ${safeForLLM(key)} --user ${safeForLLM(env.userId ?? '<user>')} --reply <token>; legacy wait: ${taskCommand} note ${target} --clear-waiting --chat <chat> --user <user>${confirmed}${finishing}; nothing is owed when this message does not change the task]`;
+  }
+  if (name && owner !== 'resident' && (harnessCommand || chatCommand && owner === 'helper' && chatCommand.session !== 'helper')) {
+    const access = envelopeCommandAccess(ctx.config(), name, env);
+    if (access !== 'run') {
+      ctx.skipHarnessCommand = true;
+      if (access === 'not_admitted') return;
+      return { context: `${context}\n${chatCommandRefusal(name, access)}` };
+    }
   }
   if (chatCommand && owner === 'helper' && chatCommand.session !== 'helper') {
     ctx.skipHarnessCommand = true;

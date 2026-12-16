@@ -8,15 +8,11 @@ export { PAUSE_COMMANDS } from './command-names';
 // Mid-turn channel arrivals are queued and run UserPromptSubmit individually
 // (CC 2.1.263), so these keywords are handled when each queued prompt is delivered.
 //
-// Gated on the controller role (lib/channel-auth.ts senderRole). A sender who is
-// not admitted is a silent no-op: no state change, no stdout, so the mechanism
-// can't be probed by an unauthorized prompt. An admitted member gets a refusal
-// line for the model to relay.
-
 import { clip, safeForLLM } from '../sanitize';
 import { senderLabel } from '../channel-envelope';
 import { setPause, clearPause, parseSnoozeDuration } from '../pause';
-import { senderRole, atLeast, controlRefusal, channelBotIdentity } from '../channel-auth';
+import { channelBotIdentity } from '../channel-auth';
+import { chatCommandRefusal, envelopeCommandAccess } from '../chat-commands';
 import { resolveSlashCommand } from '../channel-slash-address';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,7 +29,6 @@ export function run(ctx: StageContext): StageResult | void {
   const env = ctx.envelope;
   if (!env) return;
   const sourceRaw = env.source;
-  const userId = env.userId;
   const body = env.body;
   if (!body) return;
 
@@ -67,10 +62,11 @@ export function run(ctx: StageContext): StageResult | void {
   else if (addressed.command === PAUSE_COMMANDS[4] && snoozeMatch) { action = 'snooze'; durationRaw = snoozeMatch[1]; }
   if (!action) return;
 
-  // Stricter gate than a plain reply: pausing is state-mutating.
-  const role = senderRole(config, sourceRaw, userId, env.chatId);
-  if (role === 'none' || !config) return;
-  if (!atLeast(role, 'controller')) return { context: controlRefusal(addressed.command) };
+  if (!config) return;
+  const name = addressed.command.slice(1);
+  const access = envelopeCommandAccess(config, name, env);
+  if (access === 'not_admitted') return;
+  if (access !== 'run') return { context: chatCommandRefusal(name, access) };
 
   const by = safeForLLM(clip(senderLabel(env), MAX_BY_LEN));
 

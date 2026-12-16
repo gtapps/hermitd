@@ -1,4 +1,5 @@
 import { describe, test, expect, afterAll } from 'bun:test';
+import { validate } from '../scripts/validate-config';
 import { specAt } from '../scripts/lib/config-read';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -1507,4 +1508,30 @@ test('an env key that is not a valid variable name is refused, and one already t
   const kept = seedConfig(freshDir(), validConfig({ env: { 'A;touch x;B': '1' } }));
   expect((await runScript('settings-edit.ts', { args: [kept, 'set', 'env.GOOD', '"1"'] })).exitCode).toBe(0);
   expect(readConfig(kept).env).toEqual({ 'A;touch x;B': '1', GOOD: '1' });
+});
+
+describe('migrate chat-commands-map', () => {
+  const migrate = (file: string) => runScript('settings-edit.ts', { args: [file, 'migrate', 'chat-commands-map'] });
+
+  test('converts names, helper entries and scripts with chat bindings once', async () => {
+    const file = seedConfig(freshDir(), validConfig({ chat_commands: [
+      'issues', { name: 'other', session: 'helper' }, { name: 'report', script: 'bin/report', chat: 'example:room' },
+    ] }));
+    expect((await migrate(file)).exitCode).toBe(0);
+    const config = readConfig(file);
+    expect(config.chat_commands).toEqual({ issues: {}, other: { session: 'helper' }, report: { script: 'bin/report', allow: ['chat:example:room'] } });
+    expect(validate(config).errors).toEqual([]);
+    const bytes = fs.readFileSync(file, 'utf8');
+    expect((await migrate(file)).exitCode).toBe(0);
+    expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
+  });
+
+  test('leaves an existing map and a missing key alone', async () => {
+    for (const settings of [{ chat_commands: { pause: { enabled: false } } }, {}]) {
+      const file = seedConfig(freshDir(), validConfig(settings));
+      const bytes = fs.readFileSync(file, 'utf8');
+      expect((await migrate(file)).exitCode).toBe(0);
+      expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
+    }
+  });
 });

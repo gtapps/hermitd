@@ -64,6 +64,18 @@ const SHIPPED_ENV_DEFAULTS: [key: string, value: string, note: string][] = [
     + 'To change that window, run /autocompact, or set CLAUDE_CODE_AUTO_COMPACT_WINDOW with /hermitd:hermit-settings env.'],
 ];
 const migrations: Record<string, Migration> = {
+  'chat-commands-map': noArgs(config => {
+    if (!Array.isArray(config.chat_commands)) return;
+    config.chat_commands = Object.fromEntries(config.chat_commands.map((entry: Json) => {
+      if (typeof entry === 'string') return [entry, {}];
+      const { name, session, script, chat } = entry;
+      return [name, {
+        ...(session !== undefined ? { session } : {}),
+        ...(script !== undefined ? { script } : {}),
+        ...(typeof chat === 'string' ? { allow: [`chat:${chat}`] } : {}),
+      }];
+    }));
+  }),
   'timezone-check': noArgs(config => {
     const timezone = config.timezone;
     if (timezone == null) return { timezone_check: 'unset' };

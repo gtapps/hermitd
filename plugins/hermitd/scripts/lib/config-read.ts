@@ -91,7 +91,7 @@ export const TABLE: Record<string, Spec> = {
   script_review: shape({ enabled: bool(true), model: str(null), timeout_s: num(120, { range: [10, 240] }) }),
   routines: arr,
   monitors: arr,
-  chat_commands: arr,
+  chat_commands: map,
   env: map,
   boot_skill: str(null),
   shutdown_skill: str(null),

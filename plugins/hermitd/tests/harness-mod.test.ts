@@ -1035,7 +1035,7 @@ test('chat command intake routes directly, enforces readiness and validates argu
   const { wd, dir } = fixture();
   const file = path.join(dir, 'config.json');
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
-  config.chat_commands = ['issues'];
+  config.chat_commands = { issues: {} };
   fs.writeFileSync(file, JSON.stringify(config));
   expect(await call(wd, 'intake', envelope('!issues'))).toMatchObject({ decision: 'chat', command: '/issues', args: null });
   expect(await call(wd, 'intake', envelope('!issues hello'))).toMatchObject({ decision: 'chat', args: 'hello' });
@@ -1054,7 +1054,7 @@ test('helper chat forwarding uses its own task handoff, cloud binding, or name',
   const { wd, dir } = fixture();
   const file = path.join(dir, 'config.json');
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
-  config.chat_commands = [{ name: 'issues', session: 'helper' }];
+  config.chat_commands = { issues: { session: 'helper' }, hidden: { session: 'helper', enabled: false } };
   config.channels.telegram.attributes = { thread_id: 'message_thread_id' };
   fs.writeFileSync(file, JSON.stringify(config));
   expect(seedTask(dir, 'open', undefined, ['--title', 'Review result', '--done', 'Result verified', '--owner', 'helper:review', '--requester', 'telegram:u1', '--conversation', 'telegram:12345~7']).id).toMatch(/^T-/);
@@ -1095,10 +1095,12 @@ test('a member runs a script command only in the chat it is bound to', async () 
   const file = path.join(dir, 'config.json');
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
   config.channels.telegram.allowed_users = ['u1', 'u2'];
-  config.chat_commands = ['issues',
-    { name: 'weather', script: '.hermit/commands/weather', chat: 'telegram:12345' },
-    { name: 'elsewhere', script: '.hermit/commands/elsewhere', chat: 'telegram:999' },
-    { name: 'unbound', script: '.hermit/commands/unbound' }];
+  config.chat_commands = {
+    issues: {},
+    weather: { script: '.hermit/commands/weather', allow: ['operators', 'chat:telegram:12345'] },
+    elsewhere: { script: '.hermit/commands/elsewhere', allow: ['operators', 'chat:telegram:999'] },
+    unbound: { script: '.hermit/commands/unbound' },
+  };
   fs.writeFileSync(file, JSON.stringify(config));
   expect(await call(wd, 'intake', envelope('!weather lisbon today', 'u2'))).toEqual({
     decision: 'script', name: 'weather', args: 'lisbon today', reply_to: { source: 'telegram', chat_id: '12345' },

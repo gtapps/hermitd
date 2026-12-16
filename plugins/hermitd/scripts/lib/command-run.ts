@@ -1,4 +1,4 @@
-// A script chat command (`chat_commands[]` entry with `script`), run by the core mod's
+// A script chat command (`chat_commands.<name>` entry with `script`), run by the core mod's
 // bridge for a member or controller who sent `!<name> [text]`.
 //
 // Only the reviewed text runs (lib/script-pins.ts, kind `command`): a script that changed
@@ -6,6 +6,7 @@
 // argv value, never shell input. The reply goes straight to the asking chat and is never
 // appended to the agent's conversation, so what the script prints is not model input.
 
+import { chatCommandEntry } from './chat-commands';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
@@ -21,9 +22,8 @@ type Json = any;
 export const OUTPUT_CAP = 4000;
 
 export function scriptEntry(config: Json, name: string): Json | null {
-  const list = Array.isArray(config?.chat_commands) ? config.chat_commands : [];
-  const entry = list.find((item: Json) => item && typeof item === 'object' && item.name === name);
-  return typeof entry?.script === 'string' && entry.script.trim() ? entry : null;
+  const entry = chatCommandEntry(config, name);
+  return entry?.enabled !== false && typeof entry?.script === 'string' && entry.script.trim() ? entry : null;
 }
 
 /** The script's output, or a status line prefixed by the command name when it gave none. */

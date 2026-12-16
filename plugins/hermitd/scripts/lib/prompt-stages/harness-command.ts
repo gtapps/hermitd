@@ -2,28 +2,26 @@
 
 import { clip, safeForLLM } from '../sanitize';
 import { senderLabel } from '../channel-envelope';
-import { senderRole, atLeast, controlRefusal, channelBotIdentity, type SenderRole } from '../channel-auth';
+import { channelBotIdentity } from '../channel-auth';
+import { chatCommandRefusal, envelopeCommandAccess } from '../chat-commands';
 import { parseHarnessCommand, resolveChatCommand, writePendingCommand, renderCommand, permissionModeRefusal } from '../harness-command';
 import { resolveSlashCommand } from '../channel-slash-address';
-import { conversationKey, coversChat } from '../conversation-key';
 import type { ReplyTarget } from '../harness-mod';
 
-type ChatCommand = NonNullable<ReturnType<typeof resolveChatCommand>>;
 import type { StageContext, StageResult } from './types';
 
 export function resolveCommand(ctx: StageContext) {
   const env = ctx.envelope;
   if (!env?.body) return null;
   const addressed = resolveSlashCommand(env.body, channelBotIdentity(ctx.config(), env.source));
-  return (addressed ? parseHarnessCommand(`${addressed.command}${addressed.rest}`) : null)
+  if (!addressed) return null;
+  const parsed = parseHarnessCommand(`${addressed.command}${addressed.rest}`)
     ?? resolveChatCommand(env.body, ctx.config(), channelBotIdentity(ctx.config(), env.source));
+  return parsed && { ...parsed, name: addressed.command.slice(1) };
 }
 
-/** A sender at controller or above runs any command; a member runs only a script command bound to the chat they are in. */
-export function mayRun(parsed: NonNullable<ReturnType<typeof resolveCommand>>, env: NonNullable<StageContext['envelope']>, role: SenderRole): boolean {
-  if (atLeast(role, 'controller')) return true;
-  const script = 'session' in parsed ? (parsed as ChatCommand) : null;
-  return role === 'member' && !!script?.script && coversChat(script.chat, conversationKey(env.sourceKey, env.chatId, env.thread));
+export function mayRun(parsed: NonNullable<ReturnType<typeof resolveCommand>>, env: NonNullable<StageContext['envelope']>, config: ReturnType<StageContext['config']>) {
+  return config ? envelopeCommandAccess(config, parsed.name, env) : 'not_admitted';
 }
 
 export function run(ctx: StageContext): StageResult | void {
@@ -31,12 +29,9 @@ export function run(ctx: StageContext): StageResult | void {
   const parsed = resolveCommand(ctx);
   if (!env || !parsed) return;
   const dir = ctx.dir;
-  const config = ctx.config();
-
-  const role = senderRole(config, env.source, env.userId, env.chatId);
-  if (role === 'none' || !config) return; // not admitted, or no readable config: silent no-op
-  if (!mayRun(parsed, env, role)) return { context: controlRefusal(parsed.command) };
-  const script = 'session' in parsed ? (parsed as ChatCommand) : null;
+  const access = mayRun(parsed, env, ctx.config());
+  if (access === 'not_admitted') return;
+  if (access !== 'run') return { context: chatCommandRefusal(parsed.name, access) };
 
   if (ctx.harnessMode) {
     const reply_to: ReplyTarget = { source: env.sourceKey, chat_id: env.chatId };
@@ -49,7 +44,7 @@ export function run(ctx: StageContext): StageResult | void {
       decision: 'run', commands: [{ command: parsed.command, arg: parsed.arg }], dir, reply_to,
       ...('session' in parsed ? { chat: {
         session: parsed.session === 'helper' ? 'helper' as const : 'resident' as const, owner: ctx.conversation?.owner ?? 'resident', task: ctx.conversation?.task_id,
-        ...(script?.script ? { script: true } : {}),
+        ...('script' in parsed && parsed.script ? { script: true } : {}),
       } } : {}),
       by: safeForLLM(clip(senderLabel(env), 64)),
     } };
