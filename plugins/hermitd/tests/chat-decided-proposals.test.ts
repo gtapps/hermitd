@@ -220,6 +220,17 @@ describe('who answers in the maintainer chat', () => {
     } finally { wd.cleanup(); }
   });
 
+  test('an offer decided in the maintainer chat takes consent only from the listed operators', () => {
+    const wd = setup({ operators: ['owner'], allowed_users: undefined });
+    try {
+      const console = `telegram:${MAINTAINER}`;
+      const { id } = verbCreate(wd.hermit, proposal(OFFER, console));
+      expect(read(wd.hermit, id).waiting_on).toBe('chat');
+      expect(answer(wd.hermit, console, 'helper', id)).toMatchObject({ status: 'refused', reason: 'not_decider' });
+      expect(answer(wd.hermit, console, 'owner', id)).toMatchObject({ status: 'match', id });
+    } finally { wd.cleanup(); }
+  });
+
   test('without a list, everyone in the maintainer chat answers', () => {
     const wd = setup({ allowed_users: undefined });
     try {

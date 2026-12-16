@@ -2,7 +2,7 @@
 
 Inputs: the existing task id, its `## Proposal`, recorded consent, current project state and any answered input decision. The resident and `hermitd:task-worker` use this same procedure. Implement nothing while a consent decision is pending. A worker performs the reads itself and returns its report to the resident, which owns record transitions.
 
-A proposal whose consent decision has authority `chat` is applied only by its `decision.resume` procedure. Reached any other way, implement nothing and renew the admin's consent: `task block <id> --decision '{"purpose":"consent","authority":"admin","generation":<next>}' --waiting-on admin` with a status line and next step.
+A proposal whose consent decision has authority `chat` is applied only by its `decision.resume` procedure. Reached here instead, implement nothing from this file: run that procedure with the task id (`<resume> <id>`), or from a worker return it as the next step. Renew the admin's consent only when the record has no `resume`: `task block <id> --decision '{"purpose":"consent","authority":"admin","generation":<next>}' --waiting-on admin` with a status line and next step.
 
 ## When an instruction is consent
 

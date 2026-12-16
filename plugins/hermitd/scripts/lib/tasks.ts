@@ -460,7 +460,13 @@ function canDecide(dir: string, record: Task, flags: TaskFlags, decision: Decisi
   if (senderRole(config, source, user, chatId) === 'operator') return true;
   if (senderParent !== null && senderRole(config, source, user, senderParent) === 'operator') return true;
   if (decision.authority === 'requester') return record.requester === user || record.requester === `${source}:${user}`;
-  return decision.authority === 'chat' && record.conversation === chat && isAllowedSender(config, source, user);
+  if (decision.authority !== 'chat' || record.conversation !== chat) return false;
+  // In a maintainer chat with an `operators` (or `allowed_users`) list, only the listed operators
+  // consent to a proposal, as they decide everything else there.
+  const entry = channelEntry(config, source);
+  if (record.kind === 'proposal' && String(entry?.maintainer_channel_id ?? '') === chatId
+    && (entry?.operators !== undefined || entry?.allowed_users !== undefined)) return false;
+  return isAllowedSender(config, source, user);
 }
 
 const namesSender = (flags: TaskFlags) => 'chat' in flags || 'user' in flags;
