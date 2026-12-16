@@ -16,7 +16,8 @@ hermitd is built on Claude Code, so Claude Code's own [skills](https://code.clau
 | MCP servers | The agent needs a tool from an outside system | [MCP servers](always-on.md#mcp-servers), [Claude Code MCP](https://code.claude.com/docs/en/mcp) |
 | Routines, with prechecks | Work runs on a schedule, and a script can often tell that nothing changed | [Routine authoring](routine-authoring.md) |
 | Watches | Work reacts to an outside event or a changed value | [`monitors` in the config reference](config-reference.md#routines), [Relationship to heartbeat and monitors](always-on-ops.md#relationship-to-heartbeat-and-monitors) |
-| Mods and chat commands | A chat command should answer without a model turn, or Claude Code's interface should change | [Your own chat commands](how-to-use.md#your-own-chat-commands) |
+| Mods and chat commands | A chat command should answer without a model turn, or Claude Code's interface should change | [Mods](mods.md), [Your own chat commands](how-to-use.md#your-own-chat-commands) |
+| Lab packaging | Several client agents should get the same plugins at a version you pin | [Package your agent for a lab](package-for-a-lab.md) |
 | Channels | People talk to the agent on a chat app hermitd does not ship | [Channel plugins](channel-plugins.md) |
 | Config | You change a built-in behavior: approvals, budget, browser, transcription, routines | [Configuration reference](config-reference.md), `/hermitd:hermit-settings` |
 | Container | The agent's Docker image needs packages, services or network rules | [Customizing the container](always-on.md#customizing-the-container) |
@@ -137,6 +138,8 @@ Call them as `.hermit/bin/hermitd-run <verb> ...`.
 - `watch-poll`
 - `mcp-server`
 - `eval-workspace`
+- `mod-install`
+- `mod-remove`
 
 ### Hook profiles
 
