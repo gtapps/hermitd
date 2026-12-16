@@ -14,6 +14,7 @@ import { briefDigest } from '../scripts/lib/brief-digest';
 import { settleConfig, dropDefaults } from '../scripts/lib/config-read';
 import { validate } from '../scripts/validate-config';
 import { checkMaintainerDeciders, resolvePaths } from '../scripts/doctor-check';
+import { applyEdit } from '../scripts/settings-edit';
 
 const HOME = 'telegram:12345';
 const MAINTAINER = '999';
@@ -229,6 +230,15 @@ describe('tasks.chat_decided_proposals config', () => {
     expect(dropDefaults(written)).toContain('tasks.chat_decided_proposals');
     const emptied = { tasks: { chat_decided_proposals: [] } };
     expect(dropDefaults(emptied)).toEqual([]);
+  });
+
+  test('appending a tag keeps the shipped default', () => {
+    const wd = setup();
+    try {
+      const config: any = {};
+      applyEdit(config, 'append', ['tasks.chat_decided_proposals', '"capability-brainstorm"'], wd.hermit);
+      expect(config.tasks.chat_decided_proposals).toEqual(['make-me-proactive', 'capability-brainstorm']);
+    } finally { wd.cleanup(); }
   });
 
   test('validation wants a list of strings', () => {

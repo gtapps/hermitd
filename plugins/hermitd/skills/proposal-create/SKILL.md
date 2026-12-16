@@ -1,6 +1,6 @@
 ---
 name: proposal-create
-description: Opens a consent-gated proposal task for a high-leverage improvement discovered during work. Only for ideas with real impact — not trivial fixes. Use when you discover something worth operationalizing.
+description: Opens a consent-gated proposal task for a high-leverage improvement discovered during work. Only for ideas with real impact, not trivial fixes. Use when you discover something worth operationalizing.
 ---
 
 Record notes only inside an open record's turn, using `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts note .hermit <id>` with the note on stdin. Otherwise skip record notes. Never edit a task file directly.

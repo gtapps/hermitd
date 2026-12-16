@@ -94,6 +94,9 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
             && (task.conversation === key || task.conversation === null || adminRoute) && decodeDecision(task.decision).authority === 'admin').length;
         } catch { /* an unreadable record costs only this count */ }
         if (admin) lines.push(`[admin decisions waiting on you: ${admin}; ${answerHint}]`);
+        // A proposal this chat decides is not an admin decision, so the count above misses it.
+        const chatDecided = inChat.filter(row => row.kind === 'proposal' && row.waiting_on === 'chat').length;
+        if (chatDecided) lines.push(`[agent proposal waits in this chat: ${chatDecided}; ${answerHint}]`);
       } else if (proposalCount) lines.push(`[agent proposal waits in this chat: ${proposalCount}; ${answerHint}]`);
       const rows = people.slice(0, 5);
       if (people.length) {

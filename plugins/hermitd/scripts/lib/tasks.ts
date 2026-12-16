@@ -508,7 +508,8 @@ function answerTask(dir: string, records: Task[], id: string | undefined, flags:
   // The maintainer chat is the admin console, but with an `operators` (or `allowed_users`) list only
   // the listed people decide there: a refusal names that list so the reply can say who to add.
   const entry = sender ? channelEntry(config, sender.source) : undefined;
-  const listed = !!sender && String(entry?.maintainer_channel_id ?? '') === sender.chat && (entry?.operators !== undefined || entry?.allowed_users !== undefined);
+  const listed = !!sender && String(entry?.maintainer_channel_id ?? '') === sender.chat && (entry?.operators !== undefined || entry?.allowed_users !== undefined)
+    && senderRole(config, sender.source, required(flags, 'user'), sender.chat) !== 'operator';
   // An approver question is the DM-paired approvers', so it never names the operators list.
   const refused = (record?: Task) => ({ verdict: { status: 'refused', reason: 'not_decider',
     ...(listed && (!record || pendingDecision(record)?.authority === 'admin') ? { setting: `channels.${sender!.source}.operators` } : {}) } });

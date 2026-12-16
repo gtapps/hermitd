@@ -607,7 +607,9 @@ export function applyEdit(config: Json, op: string, args: string[], hermitDir: s
     case 'append': {
       const dotted = args[0];
       if (!dotted || args.length < 2) throw new Error('usage');
-      const current = getPath(config, dotted);
+      // An unwritten list starts from its TABLE default, so appending keeps the shipped entries.
+      const spec = specAt(dotted);
+      const current = getPath(config, dotted) ?? (spec?.kind === 'array' && spec.def ? [...spec.def] : undefined);
       if (current !== undefined && !Array.isArray(current)) throw new Error(`not_an_array:${dotted}`);
       const value = parseValue(args[1]);
       if (typeof value?.id === 'string' && current?.some((entry: Json) => entry?.id === value.id)) {
