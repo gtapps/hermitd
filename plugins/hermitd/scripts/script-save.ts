@@ -72,6 +72,8 @@ async function saveCommand(argv: string[], name: string, config: Json): Promise<
   const result = persistConfig({
     hermitDir: dir, actor: 'script-save',
     mutate: (current: Json) => {
+      // An unmigrated list would read as empty and be overwritten with this one entry.
+      if (Array.isArray(current?.chat_commands)) throw new Error('chat_commands_not_migrated');
       const entries = chatCommands(current);
       const previous = chatCommandEntry(current, name);
       const entry = { ...previous, script, ...(chat ? { allow: [`chat:${chat}`] } : {}) };

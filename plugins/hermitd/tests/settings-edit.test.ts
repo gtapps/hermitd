@@ -1515,11 +1515,11 @@ describe('migrate chat-commands-map', () => {
 
   test('converts names, helper entries and scripts with chat bindings once', async () => {
     const file = seedConfig(freshDir(), validConfig({ chat_commands: [
-      'issues', { name: 'other', session: 'helper' }, { name: 'report', script: 'bin/report', chat: 'example:room' },
+      'issues', { name: 'other', session: 'helper', chat: 'example:room' }, { name: 'report', script: 'bin/report', chat: 'example:room' },
     ] }));
     expect((await migrate(file)).exitCode).toBe(0);
     const config = readConfig(file);
-    expect(config.chat_commands).toEqual({ issues: {}, other: { session: 'helper' }, report: { script: 'bin/report', allow: ['chat:example:room'] } });
+    expect(config.chat_commands).toEqual({ issues: {}, other: { session: 'helper' }, report: { script: 'bin/report', allow: ['operators', 'chat:example:room'] } });
     expect(validate(config).errors).toEqual([]);
     const bytes = fs.readFileSync(file, 'utf8');
     expect((await migrate(file)).exitCode).toBe(0);

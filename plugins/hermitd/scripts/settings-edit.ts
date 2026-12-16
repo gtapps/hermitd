@@ -72,7 +72,8 @@ const migrations: Record<string, Migration> = {
       return [name, {
         ...(session !== undefined ? { session } : {}),
         ...(script !== undefined ? { script } : {}),
-        ...(typeof chat === 'string' ? { allow: [`chat:${chat}`] } : {}),
+        // A chat binding let that chat's members run a script command; controllers kept it everywhere.
+        ...(typeof chat === 'string' && typeof script === 'string' ? { allow: ['operators', `chat:${chat}`] } : {}),
       }];
     }));
   }),

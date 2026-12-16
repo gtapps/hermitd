@@ -189,6 +189,8 @@ function setChatCommand(dir: string, name: string): void {
   const result = persistConfig({
     hermitDir: dir, actor: 'mod-install',
     mutate: (config: Json) => {
+      // An unmigrated list would read as empty and be overwritten with this one entry.
+      if (Array.isArray(config?.chat_commands)) throw new Error('chat_commands_not_migrated');
       const entries = chatCommands(config);
       if (Object.hasOwn(entries, name)) return null;
       return { after: { ...config, chat_commands: { ...entries, [name]: {} } } };
