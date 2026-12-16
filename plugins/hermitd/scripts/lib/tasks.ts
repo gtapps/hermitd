@@ -16,7 +16,7 @@ import { readContextSurface } from './context-surface';
 import { allocateTaskShares, BY_TASK_RETENTION_DAYS, computeIndex, readCostIndex, costIndexPath } from './cost-log';
 import { todayYMD } from './time';
 import { collectToolUseIds, costLogPath, transcriptDirFor } from './cc-compat';
-import { senderRole, isAllowedSender, isAdminRoute } from './channel-auth';
+import { senderRole, isAllowedSender, isAdminRoute, channelEntry } from './channel-auth';
 import { approvalConsole, isApprover } from './approvers';
 import { appendEvent, respondedEvent } from './proposals/event';
 import { REVIEW_CALLS } from './learned-skills';
@@ -429,6 +429,15 @@ function reviewCallsReached(dir: string, record: Task): boolean {
   return ids.size >= REVIEW_CALLS;
 }
 
+// A proposal opens on the admin's consent unless it carries a tag the operator listed in
+// `tasks.chat_decided_proposals`: then the chat it is offered in may consent. Model-written
+// headers cannot widen this, because the list is config.
+export function chatDecidable(config: ReturnType<typeof readSettledConfig>, tags: Task['tags']): boolean {
+  const listed = config.tasks?.chat_decided_proposals;
+  const own = typeof tags === 'string' ? JSON.parse(tags) as string[] : tags ?? [];
+  return Array.isArray(listed) && own.some(tag => listed.includes(tag));
+}
+
 export function pendingDecision(record: Task): Decision | null {
   return record.status === 'open' && record.waiting_on && record.decision ? decodeDecision(record.decision) : null;
 }
@@ -496,18 +505,27 @@ function answerTask(dir: string, records: Task[], id: string | undefined, flags:
   const config = sender && readSettledConfig(dir);
   const onAdminRoute = !!sender && (isAdminRoute(config, sender.source, sender.chat) || isAdminRoute(config, sender.source, senderParent));
   const adminRouted = (record: Task, decision = pendingDecision(record)) => decision?.authority === 'admin' && (record.conversation === null || onAdminRoute);
+  // The maintainer chat is the admin console, but with an `operators` (or `allowed_users`) list only
+  // the listed people decide there: a refusal names that list so the reply can say who to add.
+  const entry = sender ? channelEntry(config, sender.source) : undefined;
+  const listed = !!sender && String(entry?.maintainer_channel_id ?? '') === sender.chat && (entry?.operators !== undefined || entry?.allowed_users !== undefined);
+  // An approver question is the DM-paired approvers', so it never names the operators list.
+  const refused = (record?: Task) => ({ verdict: { status: 'refused', reason: 'not_decider',
+    ...(listed && (!record || pendingDecision(record)?.authority === 'admin') ? { setting: `channels.${sender!.source}.operators` } : {}) } });
   const candidates = records.filter(record => {
     const decision = pendingDecision(record);
     return decision && (local || record.conversation === chat || (adminRouted(record, decision) && (!threadConversation || id !== undefined) && canDecide(dir, record, flags, decision, senderParent)));
   });
   // Naming an admin decision asked here shows it exists, so a non-admin learns it waits for the admin.
   const named = id && !local ? records.find(record => record.id === id) : undefined;
-  if (named && !candidates.includes(named) && adminRouted(named)) return { verdict: { status: 'refused', reason: 'not_decider' } };
+  if (named && !candidates.includes(named) && adminRouted(named)) return refused(named);
+  // A non-operator's reply there to a pending admin question hears who decides, not "nothing pending".
+  if (!candidates.length && !id && listed && records.some(record => adminRouted(record))) return refused();
   if (!candidates.length) return { verdict: { status: 'none', reason: local && id ? 'no_match' : 'no_pending' } };
   const target = id ? candidates.find(record => record.id === id) : undefined;
   if (id && !target) return { verdict: { status: 'none', reason: 'no_match' } };
   const permitted = local ? candidates : candidates.filter(record => canDecide(dir, record, flags, pendingDecision(record)!, senderParent));
-  if (!permitted.length || (target && !permitted.includes(target))) return { verdict: { status: 'refused', reason: 'not_decider' } };
+  if (!permitted.length || (target && !permitted.includes(target))) return refused(target ?? permitted[0] ?? candidates[0]);
   const ambiguous = (reason: string, choices: Task[]) => ({ verdict: { status: 'ambiguous', reason, choices: choices.map(record => ({ id: record.id, title: record.title, options: pendingDecision(record)!.options ?? ['yes', 'no'] })) } });
   if (!id && permitted.length > 1) return ambiguous('multiple_pending', permitted);
   const record = target ?? permitted[0];
@@ -689,8 +707,10 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       if (record.kind === 'proposal') {
         record.approver = null;
         if (record.decision === null) record.decision = JSON.stringify({ purpose: 'consent', authority: 'admin', generation: 1 });
-        if (decodeDecision(record.decision).purpose !== 'consent' || decodeDecision(record.decision).authority !== 'admin') throw new Error('invalid_decision');
-        record.waiting_on = 'admin';
+        const consent = decodeDecision(record.decision);
+        const chatDecided = consent.authority === 'chat' && conversation !== null && chatDecidable(readSettledConfig(dir), record.tags);
+        if (consent.purpose !== 'consent' || (consent.authority !== 'admin' && !chatDecided)) throw new Error('invalid_decision');
+        record.waiting_on = consent.authority;
         record.waiting_since = now;
       }
       record.waiting_label = waitingLabelFlag(flags);

@@ -1,6 +1,8 @@
 // Task-backed proposal entry, gates, metrics and routine installation.
 import fs from 'node:fs';
-import { readConfigRaw } from './lib/config-read';
+import { readConfigRaw, readSettledConfig } from './lib/config-read';
+import { homeChatKey } from './lib/home-chat';
+import { isKey } from './lib/conversation-key';
 import path from 'node:path';
 import { emit, emitJson, exitError, readStdin } from './lib/cli';
 import { pinStateDirOrExit, memoryDirFor } from './lib/cc-compat';
@@ -9,7 +11,7 @@ import { auditConfigChange } from './lib/config-audit';
 import { writeFileAtomic } from './lib/md-write';
 import { slugify } from './lib/prop-id';
 import { utcISOStamp } from './lib/time';
-import { mutateTask, readTaskInventory } from './lib/tasks';
+import { chatDecidable, mutateTask, readTaskInventory } from './lib/tasks';
 import { run as runGate } from './lib/proposals/gate';
 import { run as runMetrics } from './lib/proposals/metrics';
 import { run as runEvent } from './lib/proposals/event';
@@ -40,6 +42,22 @@ export function parseStringArray(raw: string | null): string[] | null {
   return null;
 }
 
+// `Decided-In: home` or a `<source>:<chat>` key asks for the offer to be decided in that chat.
+// Only tags listed in `tasks.chat_decided_proposals` qualify; anything else stays the admin's
+// consent, with a warning naming why.
+function chatDecider(stateDir: string, raw: string | null, tags: string[], warnings: string[]): string | null {
+  if (!raw) return null;
+  const config = readSettledConfig(stateDir);
+  if (!chatDecidable(config, tags)) { warnings.push('decided_in_not_listed'); return null; }
+  if (raw === 'home') {
+    const home = homeChatKey(config.channels);
+    if (!home) warnings.push('decided_in_no_home_chat');
+    return home;
+  }
+  if (!isKey(raw)) { warnings.push('decided_in_invalid'); return null; }
+  return raw;
+}
+
 export function verbCreate(stateDir: string, stdin: string): Verdict {
   const sep = /^---[ \t]*$/m.exec(stdin);
   if (!sep) return { error: 'missing_separator' };
@@ -58,16 +76,19 @@ export function verbCreate(stateDir: string, stdin: string): Verdict {
   const selfEvalKey = grabHeader(header, 'Self-Eval-Key');
   const resume = grabHeader(header, 'Resume');
   const dedupeKey = grabHeader(header, 'Dedupe-Key');
+  const warnings: string[] = [];
+  const decidedIn = chatDecider(stateDir, grabHeader(header, 'Decided-In'), tags, warnings);
   let receipt: { id: string; handle: string; created: boolean };
   try {
     receipt = mutateTask(stateDir, 'open', undefined, {
       requester: 'agent', title, done: title, kind: 'proposal',
-      'waiting-on': 'admin', decision: JSON.stringify({ purpose: 'consent', authority: 'admin', generation: 1, ...(resume ? { resume } : {}) }),
+      ...(decidedIn ? { conversation: decidedIn } : {}),
+      'waiting-on': decidedIn ? 'chat' : 'admin',
+      decision: JSON.stringify({ purpose: 'consent', authority: decidedIn ? 'chat' : 'admin', generation: 1, ...(resume ? { resume } : {}) }),
       'dedupe-key': selfEvalKey ? `self-eval:${selfEvalKey}` : dedupeKey || `proposal:${slugify(title)}`,
       source, category, tags: JSON.stringify(tags), 'body-stdin': true,
     }, body) as typeof receipt;
   } catch (error: any) { return { error: error.message }; }
-  const warnings: string[] = [];
   if (receipt.created) {
     try {
       const error = appendJsonlLine(path.join(stateDir, 'state', 'proposal-metrics.jsonl'), JSON.stringify({

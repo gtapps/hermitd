@@ -583,11 +583,12 @@ export async function sendOperatorNotice(hermitDir: string, notice: OperatorNoti
     const admin = pending.decision.authority === 'admin';
     const text = notice.maintainer?.text ?? notice.client;
     if (!text || (!admin && !pending.task.conversation)) return { client: { ok: false, error: 'decision_destination_missing' } };
-    const result = await deliverOperatorNotice(hermitDir, { ...notice, routine: undefined, watch: undefined, relay: false,
+    // A chat-decided ask may go to the caller's reply tool; that hand-off spends a delivery.
+    const result = await deliverOperatorNotice(hermitDir, { ...notice, routine: undefined, watch: undefined, relay: !admin && notice.relay === true,
       client: admin ? undefined : text,
       maintainer: admin ? { text, fallback: 'primary' } : undefined,
     }, admin ? null : pending.task.conversation);
-    if (admin ? result.maintainer?.delivered && result.maintainer.route !== 'findings' : result.client?.ok) {
+    if (admin ? result.maintainer?.delivered && result.maintainer.route !== 'findings' : result.client?.ok || !!result.relay) {
       budget[key] = { ...budget[key], delivered: pending.delivered + 1 };
       writeFileAtomic(budgetPath, JSON.stringify(budget) + '\n');
     }
