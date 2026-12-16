@@ -1155,24 +1155,33 @@ describe('task-backed proposal readers', () => {
 // ============================================================
 
 describe('analytics skills contract', () => {
-  const ANALYTICS_SKILLS = ['hermit-evolution', 'hermit-health'];
-
-  function readSkill(slug: string): string {
-    const p = path.join(SKILLS, slug, 'SKILL.md');
+  test('hermit-doctor frontmatter name matches directory and links all three mode files', () => {
+    const p = path.join(SKILLS, 'hermit-doctor', 'SKILL.md');
     expect(fs.existsSync(p)).toBe(true);
-    return read(p);
-  }
-
-  test('frontmatter name matches directory', () => {
-    for (const slug of ANALYTICS_SKILLS) {
-      const content = readSkill(slug);
-      const parts = split3(content, '---\n');
-      expect(parts.length).toBe(3); // missing closing --- of frontmatter
-      expect(parts[0]).toBe(''); // content before opening --- delimiter
-      const head = parts[1];
-      expect(head).toContain(`name: ${slug}`);
-      expect(head).toContain('description:');
+    const content = read(p);
+    const parts = split3(content, '---\n');
+    expect(parts.length).toBe(3); // missing closing --- of frontmatter
+    expect(parts[0]).toBe(''); // content before opening --- delimiter
+    const head = parts[1];
+    expect(head).toContain('name: hermit-doctor');
+    expect(head).toContain('description:');
+    expect(head).not.toContain('model:');
+    expect(head).not.toContain('disable-model-invocation:');
+    for (const modeFile of ['fix.md', 'health.md', 'trends.md']) {
+      expect(content).toContain(`(${modeFile})`);
+      expect(fs.existsSync(path.join(SKILLS, 'hermit-doctor', modeFile))).toBe(true);
     }
+  });
+
+  test('health.md only references top-level JSON keys emitted by health-snapshot.ts', () => {
+    const healthDoc = read(path.join(SKILLS, 'hermit-doctor', 'health.md'));
+    const snapshotSrc = read(path.join(SCRIPTS, 'health-snapshot.ts'));
+    const expectedKeys = ['alerts', 'tasks', 'routines', 'knowledge', 'channels', 'recent', 'dispatch'];
+    for (const key of expectedKeys) {
+      expect(snapshotSrc).toContain(`${key}:`);
+      expect(healthDoc).toContain(`\`${key}\``);
+    }
+    expect(healthDoc).not.toContain('config.json');
   });
 });
 
@@ -1362,7 +1371,7 @@ describe('model-invocable inventory', () => {
       return fs.existsSync(skillPath)
         && isModelInvocationDisabled(fs.readFileSync(skillPath, 'utf8'));
     }).sort();
-    expect(flagged).toEqual(['channel-setup', 'docker-security', 'docker-setup', 'doctor-fix', 'hatch', 'hermit-audit', 'hermit-evolve', 'hermit-restart', 'hermit-update', 'import-agent', 'task-decide']);
+    expect(flagged).toEqual(['channel-setup', 'docker-security', 'docker-setup', 'hatch', 'hermit-audit', 'hermit-evolve', 'hermit-restart', 'hermit-update', 'import-agent', 'task-decide']);
   });
 });
 
@@ -2081,26 +2090,26 @@ describe('brief composition contract', () => {
 });
 
 // ============================================================
-// hermit-evolution delegation contract (TestHermitEvolutionDelegationContract)
+// hermit-doctor trends delegation contract
 //
-// hermit-evolution dispatches the weekly-review / session-report / proposal-metrics
+// hermit-doctor trends dispatches the weekly-review / session-report / proposal-metrics
 // reads (and bun script runs) to skill-eval-runner to keep that heavy context
 // off the main session.
 // Guards against: losing the fully-qualified agent reference and
-// producer/consumer schema drift between reference.md and SKILL.md.
+// producer/consumer schema drift between trends-reference.md and trends.md.
 // ============================================================
 
-describe('hermit-evolution delegation contract', () => {
-  const skill = read(path.join(SKILLS, 'hermit-evolution', 'SKILL.md'));
-  const refFile = read(path.join(SKILLS, 'hermit-evolution', 'reference.md'));
+describe('hermit-doctor trends delegation contract', () => {
+  const skill = read(path.join(SKILLS, 'hermit-doctor', 'trends.md'));
+  const refFile = read(path.join(SKILLS, 'hermit-doctor', 'trends-reference.md'));
 
-  test('SKILL.md dispatches skill-eval-runner fully-qualified with reference.md', () => {
+  test('trends.md dispatches skill-eval-runner fully-qualified with trends-reference.md', () => {
     expect(skill).toContain('hermitd:skill-eval-runner');
-    expect(skill).toContain('skills/hermit-evolution/reference.md');
+    expect(skill).toContain('skills/hermit-doctor/trends-reference.md');
   });
 
-  test('schema block is byte-identical in reference.md and SKILL.md', () => {
-    const block = (text: string) => extractBlock(text, '<!-- hermit-evolution-eval-schema:start -->', '<!-- hermit-evolution-eval-schema:end -->');
+  test('schema block is byte-identical in trends-reference.md and trends.md', () => {
+    const block = (text: string) => extractBlock(text, '<!-- doctor-trends-eval-schema:start -->', '<!-- doctor-trends-eval-schema:end -->');
     expect(block(refFile)).toBe(block(skill));
   });
 });

@@ -6,7 +6,7 @@ description: "Full-text search over the recorded past: task records, session rep
 
 Retrieve relevant history from task records, session reports, compiled artifacts, and proposals by keyword search.
 
-**Not `/hermit-health`** — that synthesizes a snapshot of the hermit's current state (alerts, routines, fragile zones, stale proposals, recent learnings). This skill does full-text retrieval: you give it a query, it returns matching history with `file:line` snippets.
+**Not `/hermit-doctor health`** — that synthesizes a snapshot of the hermit's current state (alerts, routines, fragile zones, stale proposals, recent learnings). This skill does full-text retrieval: you give it a query, it returns matching history with `file:line` snippets.
 
 ## Step 0 — Channel reply
 

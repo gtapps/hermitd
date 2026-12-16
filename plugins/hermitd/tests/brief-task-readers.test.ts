@@ -49,9 +49,9 @@ describe('task-based reader instructions', () => {
     expect(read('skills/reflect/branches.md')).toContain('include `Task records:`');
   });
 
-  test('health reads task lessons without legacy fallback', () => {
-    const skill = read('skills/hermit-health/SKILL.md');
-    expect(skill).toContain('task-report.ts .hermit --limit 5');
+  test('health reads snapshot without legacy fallback', () => {
+    const skill = read('skills/hermit-doctor/health.md');
+    expect(skill).toContain('health-snapshot .hermit');
     expect(skill).not.toContain('SHELL.md');
     expect(skill).not.toContain('S-*-REPORT.md');
   });

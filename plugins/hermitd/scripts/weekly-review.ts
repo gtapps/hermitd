@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { readTaskReports } from './lib/task-report';
 import { taskStandup, readTasks } from './lib/tasks';
+import { acceptedProposalDates } from './lib/proposals/metrics';
 import { dutySummary } from './lib/duty-summary';
 // weekly-review.ts — generates a weekly review report
 // Zero npm dependencies. Node stdlib only.
@@ -101,12 +102,7 @@ const delivered = reports.filter(record => record.outcome === 'done' && record.c
 
 // Proposal lifecycle counts come from records; consent timestamps come from the ledger.
 const proposalRecords = readTasks(hermitDir).filter(record => record.kind === 'proposal');
-const acceptedDates = new Map<string, string>();
-try {
-  for (const line of fs.readFileSync(path.join(hermitDir, 'state', 'proposal-metrics.jsonl'), 'utf8').split('\n')) {
-    try { const row = JSON.parse(line); if (row.type === 'responded' && row.action === 'accept') acceptedDates.set(row.proposal_id, row.ts); } catch {}
-  }
-} catch {}
+const acceptedDates = acceptedProposalDates(hermitDir);
 const allProposals = proposalRecords.map(record => ({ file: record.id, fm: {
   id: record.id, title: record.title, source: record.source, created: record.created,
   status: record.closed_by === 'cancelled' ? 'dismissed' : record.status === 'closed' ? 'resolved' : record.approved_rev !== null ? 'accepted' : 'proposed',

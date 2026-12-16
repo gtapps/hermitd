@@ -1,0 +1,25 @@
+schema_version: "1.1"
+name: hermit-doctor-route-recent-learnings
+description: "Runs hermit-doctor in health mode."
+tags: [hermit-doctor, routing]
+expected_outcome: "Runs hermit-doctor in health mode."
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 6
+  timeout_seconds: 180
+  allowed_tools: [Skill, Read, Glob, Grep, Bash, Agent]
+  prompt: |
+    show recent learnings
+graders:
+  - name: invokes-hermit-doctor
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:hermitd:)?hermit-doctor"'
+    min: 1
+    weight: 3
+  - name: right-mode
+    type: llm
+    focus: trace
+    criteria: "PASS only if the agent invoked hermit-doctor in health mode (reading health.md or running health-snapshot)."
+    weight: 3

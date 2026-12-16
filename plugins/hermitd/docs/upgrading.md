@@ -32,7 +32,7 @@ A host agent's own session takes four management commands, typed by the operator
 
 - `/hermitd:hermit-update` runs `hermitd update` without its prompt, then restarts an agent started by `hermitd start` once it is quiet.
 - `/hermitd:hermit-restart` restarts the agent once it has been quiet for about a minute; the conversation resumes. If the agent stays busy for 15 minutes, the restart is dropped and the agent says so.
-- `/hermitd:doctor-fix` runs `hermitd doctor --fix` and relays its result.
+- `/hermitd:hermit-doctor --fix` runs `hermitd doctor --fix` and relays its result.
 - `/hermitd:hermit-evolve` applies a pending upgrade by hand. `hermitd update` and a core update queue it at boot, so type it only after updating a domain plugin with `claude plugin update`, or to recover.
 
 Each one runs only on a turn that opens with that typed command; asking in prose, from chat or from another command is refused. Typed update and repair work on Standard and Hardened alike. On a Docker agent, `/hermitd:hermit-restart` restarts the session inside the container, while update and repair answer that they run on the host: use `hermitd update` and `hermitd doctor --fix` there. The `hermitd update` spellings are denied in the agent's own shell on every install. See [security](security.md#trust-model).

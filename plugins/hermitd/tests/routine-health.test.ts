@@ -433,7 +433,7 @@ describe('routines.ts health — CLI', () => {
   });
 });
 
-// Both documented callers (skills/reflect/reference.md, skills/hermit-evolution/
+// Both documented callers (skills/reflect/reference.md, skills/hermit-doctor/trends-reference.md)
 // reference.md) pass the relative `.hermit`, and a `cd` earlier in the
 // session moves what that resolves to. Resolving it against the process cwd made
 // the reader report `source: missing`, which both skills treat as "emit no

@@ -2040,7 +2040,7 @@ export function maybeContextCompact(config: Json, world: World = REAL_WORLD): Hy
     setHygieneEval(world, watchdogState, 'fired', prompt, compactible);
     writeWatchdogState(watchdogState, world);
     // Both token counts travel in the event so the next cost-log entry gives a
-    // before/after for free — feeds /hermit-evolution and threshold calibration.
+    // before/after for free — feeds /hermit-doctor trends and threshold calibration.
     appendEvent('context-compact', `prompt tokens ${prompt} (compactible ~${compactible}) over threshold ${threshold}, cc_session_id ${sessionId}`, world);
   } finally {
     releaseLock(lifecycleLockPath(world));

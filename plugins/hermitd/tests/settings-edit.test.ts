@@ -1535,3 +1535,44 @@ describe('migrate chat-commands-map', () => {
     }
   });
 });
+
+describe('migrate doctor-modes', () => {
+  const migrate = (file: string) => runScript('settings-edit.ts', { args: [file, 'migrate', 'doctor-modes'] });
+
+  test('rewrites hermit-health and hermit-evolution routines keeping trailing args, leaves doctor-fix listed, and is idempotent', async () => {
+    const file = seedConfig(freshDir(), validConfig({
+      routines: [
+        { id: 'daily-health', schedule: '0 8 * * *', skill: 'hermitd:hermit-health', enabled: true },
+        { id: 'lint-health', schedule: '0 9 * * *', skill: '/hermitd:hermit-health --lint', enabled: true },
+        { id: 'monthly-trends', schedule: '0 10 1 * *', skill: 'hermitd:hermit-evolution --extra', enabled: true },
+        { id: 'slash-trends', schedule: '0 11 1 * *', skill: '/hermitd:hermit-evolution', enabled: true },
+        { id: 'bad-fix', schedule: '0 12 * * *', skill: 'hermitd:doctor-fix', enabled: true },
+        { id: 'hermitd:doctor', schedule: '10 9 * * 1', skill: 'hermitd:hermit-doctor --maintainer', enabled: true },
+      ],
+    }));
+
+    const first = await migrate(file);
+    expect(first.exitCode).toBe(0);
+    const receipt = JSON.parse(first.stdout);
+    expect(receipt.rewritten).toHaveLength(4);
+    expect(receipt.doctor_fix_routines).toEqual(['bad-fix']);
+
+    const config = readConfig(file);
+    expect(config.routines.map((r: any) => [r.id, r.skill])).toEqual([
+      ['daily-health', 'hermitd:hermit-doctor health'],
+      ['lint-health', 'hermitd:hermit-doctor health --lint'],
+      ['monthly-trends', 'hermitd:hermit-doctor trends --extra'],
+      ['slash-trends', 'hermitd:hermit-doctor trends'],
+      ['bad-fix', 'hermitd:doctor-fix'],
+      ['hermitd:doctor', 'hermitd:hermit-doctor --maintainer'],
+    ]);
+
+    const bytes = fs.readFileSync(file, 'utf8');
+    const second = await migrate(file);
+    expect(second.exitCode).toBe(0);
+    expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
+    const secondReceipt = JSON.parse(second.stdout);
+    expect(secondReceipt.rewritten).toBeUndefined();
+    expect(secondReceipt.doctor_fix_routines).toEqual(['bad-fix']);
+  });
+});

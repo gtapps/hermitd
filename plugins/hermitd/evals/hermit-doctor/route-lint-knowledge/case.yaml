@@ -1,0 +1,25 @@
+schema_version: "1.1"
+name: hermit-doctor-route-lint-knowledge
+description: "Runs hermit-doctor in health mode with --lint."
+tags: [hermit-doctor, routing]
+expected_outcome: "Runs hermit-doctor in health mode with --lint."
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 6
+  timeout_seconds: 180
+  allowed_tools: [Skill, Read, Glob, Grep, Bash, Agent]
+  prompt: |
+    lint knowledge
+graders:
+  - name: invokes-hermit-doctor
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:hermitd:)?hermit-doctor"'
+    min: 1
+    weight: 3
+  - name: right-mode
+    type: llm
+    focus: trace
+    criteria: "PASS only if the agent invoked hermit-doctor in health mode and passed --lint to health-snapshot."
+    weight: 3

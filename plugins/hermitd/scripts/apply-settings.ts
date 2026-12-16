@@ -219,6 +219,7 @@ const HERMIT_ALLOW = [
   'Bash(.hermit/bin/hermitd-run channel-send *)',
   'Bash(.hermit/bin/hermitd-run transcribe *)',
   'Bash(.hermit/bin/hermitd-run brief-digest .hermit *)',
+  'Bash(.hermit/bin/hermitd-run health-snapshot *)',
   'Bash(.hermit/bin/hermitd-run observations observe *)',
   'Bash(.hermit/bin/hermitd-run cloud-session lookup *)',
   // The later skill's bookkeeping verbs. `add` and `check` are deliberately

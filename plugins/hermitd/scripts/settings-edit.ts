@@ -64,6 +64,35 @@ const SHIPPED_ENV_DEFAULTS: [key: string, value: string, note: string][] = [
     + 'To change that window, run /autocompact, or set CLAUDE_CODE_AUTO_COMPACT_WINDOW with /hermitd:hermit-settings env.'],
 ];
 const migrations: Record<string, Migration> = {
+  'doctor-modes': noArgs(config => {
+    if (!Array.isArray(config.routines)) return;
+    const rewritten: Array<{ id: string; from: string; to: string }> = [];
+    const doctorFixRoutines: string[] = [];
+    for (const routine of config.routines) {
+      if (!routine || typeof routine.skill !== 'string') continue;
+      const tokens = routine.skill.trim().split(/\s+/);
+      const head = tokens[0]?.replace(/^\//, '');
+      const rest = tokens.slice(1).join(' ');
+      if (head === 'hermitd:hermit-health') {
+        const next = rest ? `hermitd:hermit-doctor health ${rest}` : 'hermitd:hermit-doctor health';
+        rewritten.push({ id: String(routine.id ?? ''), from: routine.skill, to: next });
+        routine.skill = next;
+      } else if (head === 'hermitd:hermit-evolution') {
+        const next = rest ? `hermitd:hermit-doctor trends ${rest}` : 'hermitd:hermit-doctor trends';
+        rewritten.push({ id: String(routine.id ?? ''), from: routine.skill, to: next });
+        routine.skill = next;
+      } else if (head === 'hermitd:doctor-fix') {
+        doctorFixRoutines.push(String(routine.id ?? routine.skill));
+      }
+    }
+    const receipt: Json = {};
+    if (rewritten.length) receipt.rewritten = rewritten;
+    if (doctorFixRoutines.length) {
+      receipt.doctor_fix_routines = doctorFixRoutines;
+      receipt.note = 'Routines invoking hermitd:doctor-fix were left unchanged because a scheduled routine can never pass the typed --fix gate; remove or replace them manually.';
+    }
+    return Object.keys(receipt).length ? receipt : undefined;
+  }),
   'chat-commands-map': noArgs(config => {
     if (!Array.isArray(config.chat_commands)) return;
     config.chat_commands = Object.fromEntries(config.chat_commands.map((entry: Json) => {

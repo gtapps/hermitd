@@ -43,7 +43,7 @@ claude plugin install hermitd-homeassistant --marketplace gtapps/hermitd --scope
 
 **Routines that respect your day.** Morning and evening briefs (morning off until you confirm the house profile; evening confirms security before night), daily context refresh, weekly `hermitd-homeassistant:ha-patterns` and `hermitd-homeassistant:ha-safety-audit`, daily `hermitd-homeassistant:ha-integration-health` and `hermitd-homeassistant:ha-update-check`. Need a different cadence or a new routine? Just ask; hermit sets it up.
 
-**Everything is searchable.** HA sessions, proposals, pattern findings, and cost tracking land in your hermit's compiled knowledge and auto-memory — surfaceable on demand via `/hermit-health`, greppable from the state tree.
+**Everything is searchable.** HA sessions, proposals, pattern findings, and cost tracking land in your hermit's compiled knowledge and auto-memory — surfaceable on demand via `/hermit-doctor health`, greppable from the state tree.
 
 ---
 

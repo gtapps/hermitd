@@ -74,6 +74,7 @@ export const TABLE: Record<string, Spec> = {
   model: str('sonnet', { nullable: true }),
   effort: str(null),
   delegation: shape({ model: str(null, { enum: ROUTINE_MODEL }), effort: str(null, { enum: EFFORT }) }),
+  health: shape({ model: str(null, { enum: ROUTINE_MODEL }), effort: str(null, { enum: EFFORT }) }),
   permission_mode: str('auto'),
   tmux_session_name: str('hermit-{project_name}'),
   auto_session: bool(true),

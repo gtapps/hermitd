@@ -239,9 +239,7 @@ Ask for an update from your terminal or connected chat:
 |---------|-------------------|
 | `/brief` | Current status and a summary of recent work. |
 | `/recall` | Search past sessions, knowledge, proposals, and captured conversations. |
-| `/hermit-health` | Alerts, routines, channels, blockers, and recent learnings. |
-| `/hermit-doctor` | Diagnostics for the installation, runtime, scheduling, credentials, and permissions. |
-| `/hermit-evolution` | Cost trends, proposal activity, routines, and what the agent has produced over time. |
+| `/hermit-doctor` | Diagnostics for the installation, runtime, scheduling, credentials, and permissions (`--fix` for safe repairs, `health` for alerts/routines/channels/blockers/learnings, `trends` for cost trends and evolution). |
 | `/cost-reflect` | A breakdown of usage by token type, session, and what triggered the work. |
 | `/hermit-dashboard-design` | A dashboard designed around what your agent actually tracks. |
 

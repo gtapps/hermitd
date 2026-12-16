@@ -288,7 +288,7 @@ export function turnConversation(payload: Json): RoutineOrigin {
   }
 }
 
-export type ApprovalTurn = { kind: 'typed' | 'admin_chat' | 'other'; channel: boolean; conversation?: string; command?: string };
+export type ApprovalTurn = { kind: 'typed' | 'admin_chat' | 'other'; channel: boolean; conversation?: string; command?: string; args?: string };
 
 function isLaunchPrompt(text: string, launch: unknown): boolean {
   if (typeof launch !== 'string' || !launch) return false;
@@ -337,8 +337,10 @@ export function approvalTurn(payload: Json, dir = hermitDir()): ApprovalTurn {
     }
     const runtime = JSON.parse(fs.readFileSync(path.join(dir, 'state/runtime.json'), 'utf8'));
     if (origin?.kind !== 'human' || background || isLaunchPrompt(text, runtime.launch_prompt)) return other;
-    const command = /^<command-message>[^<]*<\/command-message>\n<command-name>\/([^<\s]+)<\/command-name>/.exec(text)?.[1];
-    return { kind: 'typed', channel: false, command };
+    const parsed = /^<command-message>[^<]*<\/command-message>\n<command-name>\/([^<\s]+)<\/command-name>(?:\n<command-args>([\s\S]*?)<\/command-args>)?/.exec(text);
+    const command = parsed?.[1];
+    const args = command ? (parsed?.[2]?.trim() ?? '') : undefined;
+    return { kind: 'typed', channel: false, command, args };
   } catch { return other; }
 }
 
@@ -717,11 +719,11 @@ function ask(reason: string): void {
   call.decision ??= { decision: 'ask', reason };
 }
 
-/** Agent management scripts, and the typed commands that may run each. */
-const MANAGEMENT_COMMANDS: Record<string, string[]> = {
-  'request-restart': ['hermitd:hermit-restart', 'hermitd:channel-setup'],
-  'self-update': ['hermitd:hermit-update'],
-  'doctor-fix': ['hermitd:doctor-fix'],
+/** Agent management scripts, and the typed commands (plus required flag, if any) that may run each. */
+const MANAGEMENT_COMMANDS: Record<string, Array<{ command: string; flag?: string }>> = {
+  'request-restart': [{ command: 'hermitd:hermit-restart' }, { command: 'hermitd:channel-setup' }],
+  'self-update': [{ command: 'hermitd:hermit-update' }],
+  'doctor-fix': [{ command: 'hermitd:hermit-doctor', flag: '--fix' }],
 };
 const MANAGEMENT_NAMES = Object.keys(MANAGEMENT_COMMANDS).join('|');
 const MANAGEMENT_MENTION = new RegExp(MANAGEMENT_NAMES);
@@ -1216,8 +1218,14 @@ function main(payload: any): void {
       if (managed) {
         const turn = approvalTurn(payload);
         const allowed = MANAGEMENT_COMMANDS[managed]!;
-        if (turn.kind !== 'typed' || !turn.command || !allowed.includes(turn.command)) {
-          deny(`Only the operator can run this: ask them to type /${allowed[0]} in a terminal or the Claude app. If the command only mentions it, reword that text.`);
+        const argTokens = (turn.args ?? '').split(/\s+/).filter(Boolean);
+        const matches = turn.kind === 'typed' && Boolean(turn.command) && allowed.some(rule =>
+          rule.command === turn.command && (!rule.flag || argTokens.includes(rule.flag)),
+        );
+        if (!matches) {
+          const first = allowed[0]!;
+          const typed = first.flag ? `${first.command} ${first.flag}` : first.command;
+          deny(`Only the operator can run this: ask them to type /${typed} in a terminal or the Claude app. If the command only mentions it, reword that text.`);
           return;
         }
       }

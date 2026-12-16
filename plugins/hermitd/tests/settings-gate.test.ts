@@ -1778,27 +1778,29 @@ describe('management commands run only on their own typed command', () => {
   test('each command passes silently on its own typed command', async () => {
     expectSilent(await gate(RESTART, slash('hermitd:hermit-restart')));
     expectSilent(await gate(UPDATE, slash('hermitd:hermit-update')));
-    expectSilent(await gate(REPAIR, slash('hermitd:doctor-fix')));
+    expectSilent(await gate(REPAIR, slash('hermitd:hermit-doctor', '--fix')));
     expectSilent(await gate('bun /p/scripts/request-restart.ts "/proj/.hermit"', slash('hermitd:channel-setup', 'discord')));
   });
 
   test('another command, typed prose, and every non-typed turn are refused', async () => {
     expectRefused(await gate(UPDATE, slash('hermitd:hermit-restart')), 'hermitd:hermit-update');
-    expectRefused(await gate(REPAIR, slash('hermitd:channel-setup')), 'hermitd:doctor-fix');
+    expectRefused(await gate(REPAIR, slash('hermitd:hermit-doctor')), 'hermitd:hermit-doctor --fix');
+    expectRefused(await gate(REPAIR, slash('hermitd:channel-setup')), 'hermitd:hermit-doctor --fix');
     expectRefused(await gate(RESTART, 'please restart yourself'), 'hermitd:hermit-restart');
     const chat = '<channel source="discord" chat_id="1" user_id="admin">restart</channel>';
     expectRefused(await gate(RESTART, chat, undefined), 'hermitd:hermit-restart');
     expectRefused(await gate(RESTART, chat, { kind: 'channel' }), 'hermitd:hermit-restart');
+    expectRefused(await gate(REPAIR, chat, { kind: 'channel' }), 'hermitd:hermit-doctor --fix');
     expectRefused(await gate(UPDATE, slash('hermitd:hermit-update'), { kind: 'peer' }), 'hermitd:hermit-update');
     expectRefused(await gate(UPDATE, slash('hermitd:hermit-update'), { kind: 'plugin', name: 'hermitd' }), 'hermitd:hermit-update');
     expectRefused(await gate(UPDATE, 'wake', { kind: 'task-notification' }), 'hermitd:hermit-update');
     expectRefused(await gate(UPDATE, slash('hermitd:hermit-update'), { kind: 'human' }, { bg: true }), 'hermitd:hermit-update');
     expectRefused(await gate(UPDATE, slash('hermitd:hermit-update'), { kind: 'human' }, { launch: '/hermitd:hermit-update' }), 'hermitd:hermit-update');
     expectRefused(await gate(`bun "/p/scripts/self-update.ts" .hermit`, 'update please'), 'hermitd:hermit-update');
-    expectRefused(await gate('bash /p/scripts/hermitd-exec.sh doctor-fix .hermit', 'fix it'), 'hermitd:doctor-fix');
+    expectRefused(await gate('bash /p/scripts/hermitd-exec.sh doctor-fix .hermit', 'fix it'), 'hermitd:hermit-doctor --fix');
     expectRefused(await gate('hermitd run self-update .hermit', 'update please'), 'hermitd:hermit-update');
     expectRefused(await gate('hermitd run myagent request-restart .hermit --when-quiet', 'restart'), 'hermitd:hermit-restart');
-    expectRefused(await gate('bun run /p/scripts/doctor-fix.ts .hermit', 'fix it'), 'hermitd:doctor-fix');
+    expectRefused(await gate('bun run /p/scripts/doctor-fix.ts .hermit', 'fix it'), 'hermitd:hermit-doctor --fix');
   });
 
   test('reading, testing or mentioning the scripts is untouched', async () => {
