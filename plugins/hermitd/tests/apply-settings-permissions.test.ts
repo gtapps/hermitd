@@ -405,6 +405,7 @@ describe('literal-path hermitd-run grants', () => {
     'Bash(.hermit/bin/hermitd-run role-review .hermit get *)',
     'Bash(.hermit/bin/hermitd-run role-review .hermit resolve *)',
     'Bash(.hermit/bin/hermitd-run channel-send *)',
+    'Bash(.hermit/bin/hermitd-run health-snapshot *)',
     'Bash(.hermit/bin/hermitd-run observations observe *)',
     'Bash(.hermit/bin/hermitd-run task note *)',
   'Bash(.hermit/bin/hermitd-run task report *)',

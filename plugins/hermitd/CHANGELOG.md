@@ -7,6 +7,8 @@
 - Per-command `enabled` and `allow` settings for built-in and added chat commands
 - `tasks.chat_decided_proposals` (default `["/hermitd:make-me-proactive apply"]`) lists apply procedures whose proposals the home or maintainer chat may consent to; `proposal.ts create` takes `Decided-In: home` or a chat key for them, rebinds any other chat to the home chat, and every other proposal stays the admin's
 - `hermit-doctor` check `maintainer-deciders` warns when people paired on a channel with a maintainer chat are missing from its `operators` list, so they cannot answer the agent's decisions there
+- `/hermitd:hermit-doctor` modes `--fix` (safe repairs, typed only), `health` (state-of-the-hermit snapshot via `.hermit/bin/hermitd-run health-snapshot .hermit`), and `trends` (cost and evolution report)
+- `health.model` and `health.effort` config keys (both default `null`, managed via `/hermitd:hermit-settings health-model` and `/hermitd:hermit-settings health-effort`) to optionally dispatch `hermit-doctor health` through `hermitd:skill-eval-runner`
 
 ### Changed
 
@@ -14,6 +16,12 @@
 - The agent's proactive offers are asked in the home chat, or the maintainer chat when asked for there, and that chat's allowed senders answer them, instead of every offer going to the maintainer chat, where the operator never saw it. A yes the setup step cannot use asks the admin again in the maintainer chat
 - Answering a pending decision in the maintainer chat as someone outside its `operators` list is refused with the list named, instead of reporting nothing pending
 - A decision asked in a chat with no script send path is handed to the reply tool and counts as one of its two deliveries
+- Safe repairs now require typing `/hermitd:hermit-doctor --fix` in a terminal or the Claude app; the settings gate requires both the typed command and the `--fix` argument
+- Typed `/hermitd:hermit-doctor health` runs inline on the session model by default instead of pinning Haiku; set `health.model` to dispatch it to another model
+
+### Removed
+
+- Standalone `doctor-fix`, `hermit-health`, and `hermit-evolution` skills, folded into `/hermitd:hermit-doctor` as `--fix`, `health`, and `trends`
 
 ### Upgrade Instructions
 
@@ -21,7 +29,14 @@
    run: settings-edit .hermit/config.json migrate chat-commands-map
    verify: settings-edit .hermit/config.json migrate chat-commands-map
 
-**Leftover check:** References to the `chat_commands` array and its `chat` field use the keyed map and `allow`.
+2. [script] Rewrite scheduled routines calling `hermitd:hermit-health` or `hermitd:hermit-evolution` to `hermitd:hermit-doctor health` and `hermitd:hermit-doctor trends`, leaving any `hermitd:doctor-fix` routine listed for manual removal.
+   run: settings-edit .hermit/config.json migrate doctor-modes
+   verify: settings-edit .hermit/config.json migrate doctor-modes
+
+3. Check `.hermit/OPERATOR.md` and project-local skills under `.claude/skills/` for references to `doctor-fix`, `hermit-health`, or `hermit-evolution`. Show any proposed replacements (`/hermitd:hermit-doctor --fix`, `/hermitd:hermit-doctor health`, `/hermitd:hermit-doctor trends`) as a diff for the operator to confirm before writing.
+   touches: .hermit/OPERATOR.md, .claude/skills/*/SKILL.md
+
+**Leftover check:** References to the `chat_commands` array and its `chat` field use the keyed map and `allow`; no routines, `OPERATOR.md` notes, or project skills still name `doctor-fix`, `hermit-health`, or `hermit-evolution`.
 
 To keep every proposal with the admin, ask the agent to set `tasks.chat_decided_proposals` to `[]`.
 

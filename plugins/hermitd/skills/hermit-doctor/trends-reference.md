@@ -1,6 +1,6 @@
-# Hermit Evolution — Evaluation Reference
+# Hermit Doctor Trends — Evaluation Reference
 
-This file is the instruction spec for the isolated-context subagent dispatched by SKILL.md.
+This file is the instruction spec for the isolated-context subagent dispatched by `trends.md`.
 The subagent reads files and runs scripts in a fresh context (no inherited session state), then
 returns the assembled evolution report. The calling main session decides where to deliver it
 (channel reply vs conversation) — this spec produces the report text, it does not send anything.
@@ -98,10 +98,10 @@ no data rather than showing a heading with an empty body; keep each bullet to on
 
 Return a single JSON object — no prose, no markdown wrapping. The field is required.
 
-<!-- hermit-evolution-eval-schema:start -->
+<!-- doctor-trends-eval-schema:start -->
 ```json
 {
   "report": "<assembled ≤1500-char report, section structure above>"
 }
 ```
-<!-- hermit-evolution-eval-schema:end -->
+<!-- doctor-trends-eval-schema:end -->

@@ -1,11 +1,20 @@
 ---
 name: hermit-doctor
-description: Runs the hermit's health checks (runtime, config, hooks, state integrity, cost and spend, scheduling and watchdog, channels, credentials, permissions, docker, backup) and reports the summary. Use when diagnosing an install or after suspicious behavior. Activates on messages like "health check", "diagnose the hermit", "what's wrong", "run diagnostic".
+description: "Inspect the hermit in four modes: (1) default health checks (runtime, config, hooks, state integrity, cost, scheduling, channels, credentials, permissions, docker, backup) and safe repairs (`--fix`); (2) state-of-the-hermit health snapshot (`health`: alerts, pending decisions, routines, knowledge lint, channels, fragile zones, recent learnings); (3) cost and evolution trends (`trends`: cost trend, proposal velocity, routines and watches, top outputs, growth since hatch). Activates on messages like 'health check', 'diagnose the hermit', 'what's wrong', 'run diagnostic', 'how's the hermit', 'is anything broken', 'hermitd status', 'are routines running', 'what's stuck', 'any fragile zones', 'recent learnings', 'check knowledge', 'lint knowledge', 'how am I trending', 'cost trend', 'evolution report', 'am I improving', 'proposal velocity', 'monthly report', 'what did I produce last month'."
 ---
 
 Record notes only inside an open record's turn, using `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts note .hermit <id>` with the note on stdin. Otherwise skip record notes. Never edit a task file directly.
 
 # Hermit Doctor
+
+## Modes
+
+Pick the mode from the argument or the operator's request:
+
+- **Checks (default, or `--maintainer` alone):** run the diagnostic check flow below.
+- **`--fix` (safe repairs, typed by the operator):** follow [fix.md](fix.md).
+- **`health` (state-of-the-hermit snapshot, alerts, pending decisions, routine engagement, knowledge lint, fragile zones, recent learnings):** follow [health.md](health.md).
+- **`trends` (cost trend, proposal velocity, monthly evolution report, top outputs, growth since hatch):** follow [trends.md](trends.md).
 
 Runs health checks against the current hermitd install (`channel-liveness`
 is the only one that performs outbound API calls — see Notes) and surfaces the summary. Safe
@@ -16,6 +25,10 @@ crash left ahead of intact ledger rows are stripped, with the original kept as `
 
 ## Commands
 - `task-note`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts note .hermit`
+- `cost-report-reflect`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/cost-report.ts reflect .hermit`
+- `proposal-metrics`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/proposal.ts metrics .hermit`
+- `routines-health`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts health .hermit`
+- `plugin-root`: `${CLAUDE_PLUGIN_ROOT}`
 
 ## Notification route
 
@@ -123,7 +136,7 @@ the row's own tier and the operator's config, not by the flag.
 Per-check semantics and status rules: `${CLAUDE_SKILL_DIR}/reference.md`, read only when a row
 needs interpreting.
 
-This skill reports findings. Safe repairs run when the operator types `/hermitd:doctor-fix` in a terminal or the Claude app. The command queues a pending upgrade once and reinstalls an already-authorized watchdog scheduler. For a Docker agent, use `hermitd doctor --fix` in a terminal on its host. If the container is down and its image is missing its runtime, the command rebuilds the image and starts the container. In chat, name the applicable typed command as the next step. Remaining findings list the manual actions.
+This skill reports findings. Safe repairs run when the operator types `/hermitd:hermit-doctor --fix` in a terminal or the Claude app. The command queues a pending upgrade once and reinstalls an already-authorized watchdog scheduler. For a Docker agent, use `hermitd doctor --fix` in a terminal on its host. If the container is down and its image is missing its runtime, the command rebuilds the image and starts the container. In chat, name the applicable typed command as the next step. Remaining findings list the manual actions.
 
 ## Notes
 

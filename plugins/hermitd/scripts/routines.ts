@@ -34,7 +34,7 @@
 //   health
 //     Bounded per-routine health digest (JSON): fires, typed failures, abandoned
 //     attempts, skips, and windowed cost. The fronting script for reflect and
-//     hermit-evolution, which used to tail and hand-parse the ledgers themselves.
+//     hermit-doctor trends, which used to tail and hand-parse the ledgers themselves.
 //
 // `due` keeps its ROUTINE_DUE line grammar, an exception to the helper-output
 // convention: the monitor relays it as the wake notification.

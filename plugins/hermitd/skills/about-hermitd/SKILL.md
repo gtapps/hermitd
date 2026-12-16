@@ -15,7 +15,7 @@ The docs for the running version are in `${CLAUDE_PLUGIN_ROOT}/docs/` and its re
 4. Answer the question that was asked, in the operator's language and in plain words, and name the page the answer came from by its title. Keep setting names and commands as written, and say "the agent" where the docs say "hermit".
 5. When the docs do not cover the question, say so.
 
-Current values and live state come from the skill that owns them (`/hermitd:hermit-settings`, `/hermitd:hermit-routines`, `/hermitd:hermit-health`, `/hermitd:watch`). This skill explains what they mean.
+Current values and live state come from the skill that owns them (`/hermitd:hermit-settings`, `/hermitd:hermit-routines`, `/hermitd:hermit-doctor health`, `/hermitd:watch`). This skill explains what they mean.
 
 ## Index
 

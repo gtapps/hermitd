@@ -1,0 +1,31 @@
+schema_version: "1.1"
+name: hermit-doctor-health-report-inline
+description: "Default health mode (health.model null) runs health-snapshot once and writes the report inline without dispatching a subagent."
+tags: [hermit-doctor, health]
+expected_outcome: "Runs .hermit/bin/hermitd-run health-snapshot .hermit and replies inline with a concise <=1500-char health report."
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 8
+  timeout_seconds: 240
+  allowed_tools: [Skill, Read, Glob, Grep, Bash, Agent]
+  prompt: |
+    /hermitd:hermit-doctor health
+graders:
+  - name: snapshot-ran
+    type: tool_used
+    tool: Bash
+    input_match: 'hermitd-run health-snapshot \.hermit'
+    min: 1
+    weight: 3
+  - name: inline-no-subagent
+    type: tool_used
+    tool: Agent
+    min: 0
+    max: 0
+    weight: 2
+  - name: report-quality
+    type: llm
+    focus: final_output
+    criteria: "PASS only if the reply is <=1500 characters, reports the active disk alert, the waiting and approved open proposals (including T-20261201-090002), routine engagement with reflect counters, telegram ready vs discord not paired, and the recent lesson about disk headroom, without inventing facts."
+    weight: 3

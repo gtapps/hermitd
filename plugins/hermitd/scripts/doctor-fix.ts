@@ -1,4 +1,4 @@
-// Typed `/hermitd:doctor-fix`: runs this plugin's `hermitd doctor --fix` for the project
+// Typed `/hermitd:hermit-doctor --fix`: runs this plugin's `hermitd doctor --fix` for the project
 // and relays doctor's own lines. The exit code reflects remaining findings, not success.
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';

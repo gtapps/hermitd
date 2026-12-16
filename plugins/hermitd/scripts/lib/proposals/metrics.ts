@@ -8,7 +8,7 @@ import { shortProposalId } from '../prop-id';
 
 type Json = any;
 
-// Kill thresholds behind the per-source verdicts in the hermit-evolution report
+// Kill thresholds behind the per-source verdicts in the hermit-doctor trends report
 const MIN_SAMPLE = 8;
 const KILL_SURVIVAL_PCT = 25;
 const KILL_ACCEPT_PCT = 30;
@@ -230,6 +230,20 @@ export function reflectSuppressions(stateDir: string): { total: number; by_code:
     byCode[code] = (byCode[code] ?? 0) + 1;
   }
   return { total, by_code: byCode };
+}
+
+/** Map of proposal_id to accepted timestamp from state/proposal-metrics.jsonl. */
+export function acceptedProposalDates(stateDir: string): Map<string, string> {
+  const dates = new Map<string, string>();
+  for (const line of readMetrics(stateDir).split('\n')) {
+    try {
+      const row = JSON.parse(line);
+      if (row && typeof row === 'object' && row.type === 'responded' && row.action === 'accept') {
+        dates.set(row.proposal_id, row.ts);
+      }
+    } catch {}
+  }
+  return dates;
 }
 
 // process.exit inside emitJson ends the process without throwing, so the catch sees only report() failures.

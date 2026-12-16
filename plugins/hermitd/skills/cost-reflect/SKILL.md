@@ -1,6 +1,6 @@
 ---
 name: cost-reflect
-description: "The 'why is my bill high' skill: audits where spend goes across token categories and per-session attribution. Invoke for questions like 'cost breakdown', 'which sessions are expensive', 'what's driving spend', or 'cold start costs'. Not for week-over-week trend lines (use hermit-evolution) or simple total-spend summaries."
+description: "The 'why is my bill high' skill: audits where spend goes across token categories and per-session attribution. Invoke for questions like 'cost breakdown', 'which sessions are expensive', 'what's driving spend', or 'cold start costs'. Not for week-over-week trend lines (use hermit-doctor trends) or simple total-spend summaries."
 ---
 # Cost Reflect
 
@@ -55,5 +55,5 @@ To set a preferred channel, add `"primary": "<channel-name>"` inside `channels` 
 
 - **Scheduling:** this skill doesn't self-register a routine. To run it on a schedule, add
   `hermitd:cost-reflect --maintainer` as a routine via `/hermitd:hermit-settings`.
-- **What it measures:** cold-start turns are context warm-ups with no prior cache hit; `by_type` shares are of rows that record a split. For week-over-week totals, use `/hermitd:hermit-evolution` instead.
+- **What it measures:** cold-start turns are context warm-ups with no prior cache hit; `by_type` shares are of rows that record a split. For week-over-week totals, use `/hermitd:hermit-doctor trends` instead.
 - **Non-technical installs** (the session's `operator_profile` line says `non-technical`): a client-chat spend question never reaches this skill, since `channel-responder` deflects it with a plain "handled by your provider" reply. Spend figures stay maintainer-side (terminal, maintainer chat, weekly review), so a channel-tagged run here is expected only from a maintainer-audience surface.

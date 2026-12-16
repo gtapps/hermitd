@@ -28,42 +28,13 @@ import { search } from './lib/search';
 import { dbExists, dbPath } from './lib/channel-log';
 import { browserDeployment, browserEnabled, browserProfile, type BrowserDeployment } from './lib/browser-runtime';
 import { summarizeFlows } from './lib/flow-failures';
+import { file, readJsonFile, verb, type Json, type Source, type Status } from './lib/source-readers';
 
-type Json = any;
-type Status = 'ok' | 'unavailable' | 'error';
-interface Source { status: Status; from: string; data: Json; note?: string }
-
-const PLUGIN_ROOT = path.resolve(import.meta.dir, '..');
 const MAX_CHARS = 30_000;
-const CHILD_TIMEOUT_MS = 60_000;
 const DOCTOR_TIMEOUT_MS = 120_000;
 const OUTBOUND_CHECKS = ['channel-liveness', 'peer-inbox', 'connector', 'credential-expiry'];
 const SECTIONS = ['health', 'cost', 'routines', 'work', 'trend', 'behavior', 'learning', 'inventory', 'follow_ups'] as const;
 type Section = typeof SECTIONS[number];
-
-async function verb(stateDir: string, from: string, script: string, args: string[], timeoutMs = CHILD_TIMEOUT_MS): Promise<Source> {
-  const proc = Bun.spawn([process.execPath, path.join(PLUGIN_ROOT, 'scripts', script), ...args], {
-    cwd: path.dirname(stateDir),
-    env: { ...process.env, AGENT_DIR: stateDir },
-    stdin: 'ignore', stdout: 'pipe', stderr: 'ignore',
-  });
-  const timer = setTimeout(() => proc.kill(), timeoutMs);
-  const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-  clearTimeout(timer);
-  if (code !== 0) return { status: 'error', from, data: { exit: code } };
-  let data: Json;
-  try { data = JSON.parse(stdout); } catch { return { status: 'error', from, data: null }; }
-  const unavailable = data && typeof data === 'object' && !Array.isArray(data)
-    && (data.status === 'unavailable' || 'error' in data);
-  return { status: unavailable ? 'unavailable' : 'ok', from, data };
-}
-
-function file(from: string, read: () => Json): Source {
-  try { return { status: 'ok', from, data: read() }; }
-  catch { return { status: 'unavailable', from, data: null }; }
-}
-
-const readJsonFile = (p: string): Json => JSON.parse(fs.readFileSync(p, 'utf8'));
 
 
 function pick(row: Json, keys: string[]): Json {
