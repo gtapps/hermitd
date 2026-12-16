@@ -166,9 +166,21 @@ The generated Compose file uses `pid: "container:hermit-fleet-pidns"` so peer re
 
 ---
 
-## Auth
+## Account and sign-in
 
-**OAuth login (recommended for Pro/Max):** After the container starts for the first time, run `claude /login` inside it:
+**Which account.** Anthropic's [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) page says which terms cover each plan and which uses each sign-in method is for. Free, Pro, Max and Ultra plans fall under the Consumer Terms. Team, Enterprise, Claude API keys and cloud providers (Amazon Bedrock, Google Cloud, Microsoft Foundry) fall under the Commercial Terms. Read that page before running an agent for a company or for other people, and ask [Anthropic sales](https://www.anthropic.com/contact-sales) when your case is unclear.
+
+**Which sign-in.** Set by [`auth_mode`](config-reference.md) or your environment:
+
+| Sign-in | Remote Control | claude.ai connectors | Chrome | Renewal | Billing |
+| --- | --- | --- | --- | --- | --- |
+| `login` (`claude /login`) | Yes | Yes | Yes | About every 30 days, from chat | Plan usage |
+| `token` (`claude setup-token`) | No | No | No | About yearly, from chat | Plan usage |
+| API key or cloud provider | No | No | No | None here; you manage the key | Per token |
+
+See [Authentication](https://code.claude.com/docs/en/authentication) for how each method works and which one wins when several are present. An `ANTHROPIC_API_KEY` in `.env` takes precedence over a sign-in and moves the agent to per-token billing. To call the API from your own skills while the agent stays on its plan, see the [FAQ](faq.md#can-i-use-an-api-key-instead-of-a-subscription).
+
+**OAuth login:** After the container starts for the first time, run `claude /login` inside it:
 
 ```bash
 hermitd docker login
