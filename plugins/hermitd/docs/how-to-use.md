@@ -181,23 +181,7 @@ A chat command is either a script or a mod command. Both need the core mod loade
 
 **A script command** is the lighter one, and the one members can use. Ask the agent for it: it saves the script with `.hermit/bin/hermitd-run script-save command <name> [--chat <conversation key>] --script-stdin`, which pins it and adds `{ "name": "<name>", "script": ".hermit/commands/<name>", "chat": "<key>" }` to `chat_commands`. Controllers can run any script command; a member can run one bound to the chat they are in. The text after `!<name>` reaches the script as one argument, never as shell input. The script runs with a 30-second limit and its output, cut at 4000 characters, goes straight to the chat: it never enters the agent's conversation, so it cannot steer the agent. A script changed by any route but `script-save` is checked before it runs, and the asker is told it is being checked (see [Script pins](security.md#script-pins)).
 
-**A mod command** comes from one of the agent's own mods, a Claude Code plugin with a hooks module. Ask the agent to make one: it writes every file into one `.hermit/bin/hermitd-run mod-install <name> --bundle-stdin --chat-command` call, so the auto-mode classifier reads the code first, and the call validates, pins and installs the mod in the agent's mod marketplace (`.claude/mods/`) and loads it. Nobody types `/reload-plugins`. Only you can do this, from the terminal or your own chat; `mod-remove <name>` takes one away and leaves its files. Only controllers may run mod commands. They run after the current turn, and their output also enters the session's transcript. A mod changed outside `mod-install` stays off until a review approves it (see [Mod pins](security.md#mod-pins)).
-
-A small mod can register a command and return text:
-
-```ts
-import type { Register } from 'claude-code';
-export const register: Register = on => {
-  on('session.start', async ($, e, next) => {
-    const result = await next(e);
-    await $.command.register({ name: 'issues', description: 'List issues' });
-    return result;
-  });
-  on('command.run', { command: 'issues' }, async () => ({ text: 'No issues' }));
-};
-```
-
-For a helper-owned conversation, use `{ "name": "issues", "session": "helper" }` to run the command in that helper. A local helper answers without a model turn only when the hermitd plugin and its mod are loaded where it runs. Cloud helpers answer through their model.
+**A mod command** comes from one of the agent's own mods, a Claude Code plugin with a hooks module. Ask the agent to make one: it installs the mod with `.hermit/bin/hermitd-run mod-install <name> --bundle-stdin --chat-command`, which pins and loads it. Only you can install or remove a mod, and only controllers may run mod commands. See [Mods](mods.md) for install, removal, pins and an example.
 
 For every other extension point, the names that stay stable across releases and how to turn features off, see the [extension contract](extension-contract.md).
 

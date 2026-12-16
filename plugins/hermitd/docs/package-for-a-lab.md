@@ -1,0 +1,26 @@
+# Package your agent for a lab
+
+This page is for a lab or team that runs several hermitd agents for clients and wants each one to get the same skills, subagents, hooks and MCP servers at a version you choose. hermitd adds no mechanism for this: everything below is native Claude Code. Follow the linked Claude Code pages for the exact fields, since they own them.
+
+## 1. Package your customizations as a plugin
+
+Put your skills, subagents, hooks and MCP servers in one or more Claude Code plugins. See [Building a Reusable Agent Plugin](build-your-agent.md#building-a-reusable-agent-plugin) for how a plugin layers on hermitd core, and [Plugins](https://code.claude.com/docs/en/plugins) for the format. Add [evals](extension-contract.md#evals) so you can prove a release works before clients get it.
+
+## 2. Publish a private marketplace and pin versions
+
+Keep a marketplace in a repository you own. Pin each plugin entry to a tag or commit, and use separate marketplaces or refs as release channels (for example a canary channel for your own test agent and a stable one for clients). See [Plugin marketplaces](https://code.claude.com/docs/en/plugin-marketplaces) for sources, `ref` and `sha` pinning, private repositories and release channels. Run `claude plugin validate <marketplace dir>` before you push.
+
+## 3. Point each agent at it
+
+Choose one route per agent:
+
+- **Managed settings**, when you control the machine or image: register the marketplace with `extraKnownMarketplaces`, turn plugins on with `enabledPlugins`, and restrict sources with `strictKnownMarketplaces`. See [Settings](https://code.claude.com/docs/en/settings) and [Plugin marketplaces](https://code.claude.com/docs/en/plugin-marketplaces).
+- **Docker agents through hermitd**: add `<plugin> <your-org>/<your-marketplace-repo>` with `/hermitd:hermit-settings docker`. The constraints of `docker.recommended_plugins` and the `strictKnownMarketplaces` allowlist are in [Recommended plugins](recommended-plugins.md).
+
+## 4. Seed container images
+
+For images that should start without cloning marketplaces at runtime, install your plugins into a directory at build time and point `CLAUDE_CODE_PLUGIN_SEED_DIR` at it at runtime. Seeded plugins still need to be enabled. See [Plugin marketplaces](https://code.claude.com/docs/en/plugin-marketplaces) for the procedure, and put the build steps in your [container customizations](always-on.md#customizing-the-container).
+
+## 5. Roll out
+
+Move the stable channel's ref to release. Agents pick up the new version on their next plugin update. Rerun your evals after every hermitd upgrade as well, since your plugins depend on core. Mods stay per agent; see [Mods](mods.md).
