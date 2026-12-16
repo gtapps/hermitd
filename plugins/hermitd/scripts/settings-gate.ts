@@ -337,8 +337,9 @@ export function approvalTurn(payload: Json, dir = hermitDir()): ApprovalTurn {
     }
     const runtime = JSON.parse(fs.readFileSync(path.join(dir, 'state/runtime.json'), 'utf8'));
     if (origin?.kind !== 'human' || background || isLaunchPrompt(text, runtime.launch_prompt)) return other;
-    const command = /^<command-message>[^<]*<\/command-message>\n<command-name>\/([^<\s]+)<\/command-name>/.exec(text)?.[1];
-    const args = command ? (/<command-args>([\s\S]*?)<\/command-args>/.exec(text)?.[1]?.trim() ?? '') : undefined;
+    const parsed = /^<command-message>[^<]*<\/command-message>\n<command-name>\/([^<\s]+)<\/command-name>(?:\n<command-args>([\s\S]*?)<\/command-args>)?/.exec(text);
+    const command = parsed?.[1];
+    const args = command ? (parsed?.[2]?.trim() ?? '') : undefined;
     return { kind: 'typed', channel: false, command, args };
   } catch { return other; }
 }

@@ -102,6 +102,7 @@ describe('health-snapshot', () => {
         { id: 'hermitd:dream', schedule: '0 1 * * *', skill: 'hermitd:dream', enabled: false },
       ],
       channels: {
+        primary: 'telegram',
         telegram: { default_chat_id: '12345' },
         discord: {},
       },
@@ -134,6 +135,7 @@ describe('health-snapshot', () => {
       title: 'Waiting proposal',
       kind: 'proposal',
       decision: JSON.stringify({ purpose: 'consent', authority: 'admin', generation: 1 }),
+      waiting_on: 'admin',
       waiting_since: twoDaysAgo,
       opened_at: twoDaysAgo,
     });
@@ -141,6 +143,7 @@ describe('health-snapshot', () => {
       id: 'T-20261201-000002',
       title: 'Approved open proposal',
       kind: 'proposal',
+      decision: JSON.stringify({ purpose: 'consent', authority: 'admin', generation: 1 }),
       approved_rev: '1',
       opened_at: tenDaysAgo,
     });

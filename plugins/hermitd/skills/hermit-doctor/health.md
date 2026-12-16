@@ -24,7 +24,7 @@ The script prints one JSON object with top-level keys `alerts`, `tasks`, `routin
 
 ## Step 2 — Inline or runner dispatch
 
-Check `dispatch` in the Step 1 JSON:
+Check `dispatch` in the Step 1 JSON (if you are already running inside `hermitd:skill-eval-runner`, skip this dispatch step, assemble the report from Step 1's JSON, and return only the JSON object below):
 
 - When `dispatch.model` is `null`: assemble the report in this session directly from the Step 1 JSON and deliver it via Step 0.
 - When `dispatch.model` is a string: dispatch `hermitd:skill-eval-runner` once via the Agent tool. Pass `model` as that string; pass `effort` from `dispatch.effort` when it is a string, or omit `effort` when `dispatch.effort` is `null`. Point the runner at `skills/hermit-doctor/health.md` under `plugin-root` (from `SKILL.md` Commands) and tell it whether `--lint` was requested. The runner executes `.hermit/bin/hermitd-run health-snapshot .hermit` (with `--lint` if requested) itself and returns a single JSON object matching the schema below, with no prose:

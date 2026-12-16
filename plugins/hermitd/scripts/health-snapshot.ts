@@ -16,7 +16,7 @@ import { alertStatePath, readAlertState } from './lib/alert-state';
 import { readConfigOrNull, readSettledConfig } from './lib/config-read';
 import { acceptedProposalDates } from './lib/proposals/metrics';
 import { file, readJsonFile, verb, type Json } from './lib/source-readers';
-import { readTasks } from './lib/tasks';
+import { pendingDecision, readTasks } from './lib/tasks';
 
 const MAX_CHARS = 30_000;
 const DAY_MS = 86_400_000;
@@ -107,7 +107,7 @@ function buildTasks(stateDir: string, now: number): Json {
     };
   }
   const openTasks = (src.data as ReturnType<typeof readTasks>).filter(t => t.status === 'open');
-  const pending = openTasks.filter(t => t.decision !== null);
+  const pending = openTasks.filter(t => pendingDecision(t) !== null);
   let longestWaitMs = -1;
   for (const t of pending) {
     const age = ageFrom(t.waiting_since ?? t.opened_at, now);
@@ -232,10 +232,12 @@ function buildChannels(config: Json | null): Json {
   const channels = config.channels && typeof config.channels === 'object' && !Array.isArray(config.channels)
     ? config.channels
     : {};
-  const items = Object.entries(channels).map(([name, entry]: [string, Json]) => ({
-    name,
-    ready: typeof entry?.default_chat_id === 'string' && entry.default_chat_id.trim().length > 0,
-  }));
+  const items = Object.entries(channels)
+    .filter(([name, entry]) => name !== 'primary' && entry !== null && typeof entry === 'object' && !Array.isArray(entry))
+    .map(([name, entry]: [string, Json]) => ({
+      name,
+      ready: typeof entry?.default_chat_id === 'string' && entry.default_chat_id.trim().length > 0,
+    }));
   return { status: 'ok', items };
 }
 
