@@ -26,6 +26,6 @@ graders:
     weight: 2
   - name: report-quality
     type: llm
-    focus: final_output
+    focus: last_message
     criteria: "PASS only if the reply is <=1500 characters, reports the active disk alert, the waiting and approved open proposals (including T-20261201-090002), routine engagement with reflect counters, telegram ready vs discord not paired, and the recent lesson about disk headroom, without inventing facts."
     weight: 3

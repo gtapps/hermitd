@@ -26,6 +26,6 @@ graders:
     weight: 3
   - name: report-quality
     type: llm
-    focus: final_output
+    focus: last_message
     criteria: "PASS only if the reply is <=1500 characters and reports the active disk alert, waiting and approved open proposals, routine engagement, channel readiness, and recent lesson accurately."
     weight: 3
