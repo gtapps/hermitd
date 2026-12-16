@@ -201,8 +201,7 @@ const HERMIT_ALLOW = [
   // The two routes above exist because a domain plugin can't resolve core's
   // path. The ones below exist for a different reason: they are the routes the
   // model reaches for with no pre-resolved path of its own: channel-send and
-  // observations during a turn, and the
-  // rc-server four from the rc-gate skill once the operator invokes it. Their
+  // observations during a turn. Their
   // `bun */scripts/*.ts*` twins above are wildcarded-interpreter rules, which
   // auto mode suspends (docs/security.md § Auto-mode Classifier) — so on the
   // fleet's default permission mode the model was left deriving a versioned
@@ -222,17 +221,6 @@ const HERMIT_ALLOW = [
   'Bash(.hermit/bin/hermitd-run brief-digest .hermit *)',
   'Bash(.hermit/bin/hermitd-run health-snapshot *)',
   'Bash(.hermit/bin/hermitd-run observations observe *)',
-  // The rc-gate skill's four verbs. The skill is operator-invoked, but the Bash
-  // calls it then makes still face the classifier, and their wildcarded twins
-  // are suspended there. Every verb is argless, so each grant is exact rather
-  // than prefixed — nothing follows the verb to widen it. `start` needs no tier above
-  // the everyday one: a spawned session is visible only to the claude.ai account
-  // signed in on this machine, so opening the gate changes where the operator can
-  // spawn from, never who can.
-  'Bash(.hermit/bin/hermitd-run rc-server start)',
-  'Bash(.hermit/bin/hermitd-run rc-server stop)',
-  'Bash(.hermit/bin/hermitd-run rc-server status)',
-  'Bash(.hermit/bin/hermitd-run rc-server gc)',
   'Bash(.hermit/bin/hermitd-run cloud-session lookup *)',
   // The later skill's bookkeeping verbs. `add` and `check` are deliberately
   // absent: `check` runs a shell command stored days earlier, and a grant

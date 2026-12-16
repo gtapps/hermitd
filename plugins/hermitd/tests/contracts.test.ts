@@ -1371,7 +1371,7 @@ describe('model-invocable inventory', () => {
       return fs.existsSync(skillPath)
         && isModelInvocationDisabled(fs.readFileSync(skillPath, 'utf8'));
     }).sort();
-    expect(flagged).toEqual(['channel-setup', 'docker-security', 'docker-setup', 'hatch', 'hermit-audit', 'hermit-evolve', 'hermit-restart', 'hermit-update', 'import-agent', 'rc-gate', 'task-decide']);
+    expect(flagged).toEqual(['channel-setup', 'docker-security', 'docker-setup', 'hatch', 'hermit-audit', 'hermit-evolve', 'hermit-restart', 'hermit-update', 'import-agent', 'task-decide']);
   });
 });
 

@@ -15,11 +15,11 @@ reachable. Both can be on; neither implies the other.
 
 ## Verbs
 
-All four are `.hermit/bin/hermitd-run rc-server <verb>`:
+All four are `bun "${CLAUDE_PLUGIN_ROOT}/scripts/rc-server.ts" <verb>`. Use the resolved, literal Dev plugin path for the approved command. Do not self-invoke or open the gate unless the operator invokes this skill.
 
 | Verb | What it does | `status` |
 |---|---|---|
-| `start` | opens the gate (tmux session `hermit-rc-gate`), waits for the server | `ready` with `url`, or `refused` |
+| `start` | opens this project's gate, waits for the server | `ready` with `url`, or `refused` |
 | `status` | one pane read | `down`, `starting` (not serving yet), `ready`, or `connected` (`connected`/`capacity`); `live_spawns` when spawn worktrees exist; `stale_settings` when the gate has to be reopened |
 | `stop` | closes the gate, then sweeps | `closed` / `down`, with any sweep under `gc` |
 | `gc` | sweeps worktrees left by archived spawns | `skip` if liveness is unknown; else lists `removed`, `kept` (uncommitted work), `failed` |
@@ -50,7 +50,7 @@ new sessions either load the agent's channel plugins or do not start, until the
 gate is closed and reopened. Closing ends the sessions it is serving, so say
 both and let the operator pick the moment.
 
-Leftover worktrees are swept automatically while the routine monitor runs. Run
+Leftover worktrees are swept automatically only when the operator opts in to the Dev cleanup routine. Run
 `gc` for an on-demand sweep that reports `kept`; `stop` already sweeps. A `kept`
 entry means that worktree holds uncommitted work: say it is there and let the
 operator decide, never delete it for them.
