@@ -19,7 +19,7 @@
 
 No `config.json` changes required. To keep every proposal with the admin, ask the agent to set `tasks.chat_decided_proposals` to `[]`.
 
-If the project used the standalone spawn gate, follow [the coordinated Dev migration](../hermitd-dev/docs/rc-gate.md#upgrade-from-core). A stale allow rule alone does not establish use. Inspect without editing first; report actual calls separately from stale entries. Show the exact four-rule removal diff where applicable and wait for approval before changing either settings file. Do not remove any custom rule. Do not switch an active legacy gate without the operator identifying its project and choosing the time.
+If the project used the standalone spawn gate, follow [the coordinated Dev migration](https://github.com/gtapps/hermitd/blob/main/plugins/hermitd-dev/docs/rc-gate.md#upgrade-from-core). A stale allow rule alone does not establish use. Inspect without editing first; report actual calls separately from stale entries. Show the exact four-rule removal diff where applicable and wait for approval before changing either settings file. Do not remove any custom rule. Do not switch an active legacy gate without the operator identifying its project and choosing the time.
 
   touches: .claude/settings.json .claude/settings.local.json .hermit/config.json
 

@@ -15,7 +15,8 @@ Prefer a coding assistant? Send it this prompt:
 > on the machine. Show the exact settings and routine changes, ask before
 > applying them, then verify the setup without opening a gate for me.
 
-Manually, install Dev in the project, boot the resident once to generate the
+Manually, install Dev in the project with the coordinated Core version that
+removes the legacy gate. Boot the resident once to generate the
 helper settings, and sign in to a Claude subscription on the machine running
 the agent. Setup-token auth is not supported. Run
 `/hermitd-dev:rc-gate start` yourself when ready; it prints an app link if ready.
@@ -65,7 +66,7 @@ install path changes; remove only old version-specific grants you recognize.
 Cleanup only inspects registered `bridge-*` worktrees at the Git root. It
 keeps live, dirty, untracked, detached and uninspectable worktrees, preserves
 unmerged branch refs, and never forces removal. The routine also excludes
-worktrees younger than two minutes. Manual `gc` and cleanup after `stop`
+worktrees younger than two minutes or with initialized submodules. Manual `gc` and cleanup after `stop`
 have no age cutoff, so don't run them during a spawn.
 
 ## Upgrade from core

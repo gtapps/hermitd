@@ -7,7 +7,7 @@ const legacy = new Set(operatorVerbs.map(verb => 'Bash(.hermit/bin/hermitd-run r
 export function permissionDiff(allow: readonly string[], devScript: string, optIn: boolean, sweep: boolean) {
   // Avoid wildcard or ambiguous permission syntax. For unusual install paths
   // have the operator use the native per-call prompt instead.
-  if (!path.isAbsolute(devScript) || !/^[a-zA-Z0-9_/.@+-]+$/.test(devScript)) {
+  if ((optIn || sweep) && (!path.isAbsolute(devScript) || !/^[a-zA-Z0-9_/.@+-]+$/.test(devScript))) {
     throw new Error('unsupported_plugin_path');
   }
   const exact = (verb: string) => 'Bash(bun ' + devScript + ' ' + verb + ')';

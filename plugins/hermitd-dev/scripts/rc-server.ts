@@ -286,6 +286,13 @@ function clean(dir: string): boolean {
   return r.status === 0 && !r.stdout.trim();
 }
 
+function noInitializedSubmodules(dir: string): boolean {
+  // Git refuses non-forced removal of a worktree with a populated submodule.
+  // '-' means uninitialized. On failure, leave the tree for manual inspection.
+  const r = sh('git', ['--no-optional-locks', '-C', dir, 'submodule', 'status']);
+  return r.status === 0 && r.stdout.split('\n').every(line => line === '' || line.startsWith('-'));
+}
+
 function oldEnoughForSweep(dir: string): boolean {
   return worktreeAgeMs(dir) >= AUTO_SWEEP_MIN_AGE_MS;
 }
@@ -296,7 +303,7 @@ function precheck(): void {
   const branches = root && worktrees.length ? worktreeBranches(root) : undefined;
   const eligible = branches ? worktrees.filter(({ dir }) => branches.has(dir) && oldEnoughForSweep(dir)) : [];
   const cwds = eligible.length ? liveCwds() : null;
-  const candidate = cwds && eligible.some(({ dir }) => !inUse(cwds, dir) && clean(dir));
+  const candidate = cwds && eligible.some(({ dir }) => !inUse(cwds, dir) && clean(dir) && noInitializedSubmodules(dir));
   console.log(candidate ? 'WAKE' : 'SKIP');
 }
 
@@ -318,7 +325,7 @@ function gc(auto = false): SweepResult {
     // Leave detached and unregistered worktrees alone: there may be no ref
     // holding their commits. A failed status is not evidence of a clean tree.
     const branch = branches.get(dir);
-    if (!branch || !clean(dir)) {
+    if (!branch || !clean(dir) || (auto && !noInitializedSubmodules(dir))) {
       result.kept.push(name);
       continue;
     }

@@ -23,6 +23,12 @@ test('only exact legacy grants are in the removal diff and opt-in is per exact c
   expect(() => permissionDiff([], '/tmp/*/rc-server.ts', true, true)).toThrow('unsupported_plugin_path');
 });
 
+test('an install path with spaces still permits a legacy-only diff', () => {
+  const withSpaces = '/path with spaces/rc-server.ts';
+  expect(permissionDiff([old, ...custom], withSpaces, false, false)).toEqual({ add: [], remove: [old] });
+  expect(() => permissionDiff([old], withSpaces, true, false)).toThrow('unsupported_plugin_path');
+});
+
 test('reading an affected configuration cannot apply a declined change or modify custom fields', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rc-grants-'));
   const file = path.join(dir, '.claude/settings.local.json');

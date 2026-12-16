@@ -155,6 +155,27 @@ describe('rc-server.ts', () => {
     }
   });
 
+  it('a clean aged worktree with an initialized submodule does not wake the routine', async () => {
+    const wd = setupGitWorkdir();
+    const source = setupGitWorkdir();
+    try {
+      git(wd.dir, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', source.dir, 'module');
+      git(wd.dir, '-c', 'user.name=test', '-c', 'user.email=test@test', '-c', 'commit.gpgsign=false',
+        'commit', '-qm', 'track the submodule');
+      const wt = path.join(wd.dir, '.claude', 'worktrees', 'bridge-submodule');
+      git(wd.dir, 'worktree', 'add', '-qb', 'cse-session-submodule', wt);
+      git(wt, '-c', 'protocol.file.allow=always', 'submodule', 'update', '--init', '-q');
+      git(wd.dir, 'worktree', 'lock', wt);
+      ageWorktree(wt, 10);
+      expect(git(wt, 'status', '--porcelain')).toBe('');
+      expect((await rcServer(wd.dir, ['precheck'])).stdout.trim()).toBe('SKIP');
+      expect(JSON.parse((await rcServer(wd.dir, ['sweep'])).stdout)).toEqual({
+        removed: [], kept: ['bridge-submodule'], failed: [],
+      });
+      expect(git(wd.dir, 'worktree', 'list', '--porcelain')).toContain('locked');
+    } finally { wd.cleanup(); source.cleanup(); }
+  });
+
   it('gc on a repo with no bridge worktrees is a no-op', async () => {
     const wd = setupGitWorkdir();
     try {
