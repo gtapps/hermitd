@@ -1,3 +1,4 @@
+import { enabledAddedCommands } from './lib/chat-commands';
 import { reconcileRoutines } from './lib/routines/recover';
 // JSON-only bridge between the Claude Code mod and core's resident-owned state.
 import { clearAllConversations, clearRecoveryPending, reconcileChannels } from './lib/channel-recovery';
@@ -162,8 +163,8 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
   // A peer's name is only its claim, so a helper runs only the commands the operator exposed to helpers.
   if (verb === 'peer-name') {
     if (!fs.existsSync(dir)) return { error: 'no_hermit_dir' };
-    const listed = readConfigOrNull(dir)?.chat_commands;
-    const commands = Array.isArray(listed) ? listed.filter(item => item?.session === 'helper' && typeof item.name === 'string').map(item => item.name) : [];
+    const commands = enabledAddedCommands(readConfigOrNull(dir))
+      .filter(([, entry]) => entry.session === 'helper').map(([name]) => name);
     return { name: residentPeerName(dir), commands };
   }
   if (verb === 'park') {

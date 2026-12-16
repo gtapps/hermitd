@@ -1092,6 +1092,27 @@ describe('conversation commands', () => {
       expect(fs.existsSync(hermit(wd.dir, 'state', 'pending-harness-command.json'))).toBe(false);
     });
   }
+  for (const [owner, body, annotation] of [
+    ['worker:a1b2c3d4e5f6a7b8c', '!clear', '[conversation command: restart]'],
+    ['helper:review', '!model sonnet', '[conversation command: helper-switch --model sonnet]'],
+  ]) {
+    test(`a member's ${body} in a task thread acts on that thread unless allow narrows it`, async () => {
+      const wd = setupThreadWorkdir();
+      const file = hermit(wd.dir, 'config.json');
+      const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+      config.channels.discord.allowed_users = ['u1', 'u2'];
+      fs.writeFileSync(file, JSON.stringify(config));
+      expect((await openThreadTask(wd, 'discord:thread', owner, false)).exitCode).toBe(0);
+      const member = () => pipe({ stdin: JSON.stringify({ prompt: threadEnvelope(body, 'u2') }), cwd: wd.dir });
+      expect((await member()).stdout).toContain(annotation);
+      const name = body.split(' ')[0].slice(1);
+      config.chat_commands = { [name]: { allow: ['operators'] } };
+      fs.writeFileSync(file, JSON.stringify(config));
+      const narrowed = (await member()).stdout;
+      expect(narrowed).toContain(`!${name} refused: it is not open to this sender.`);
+      expect(narrowed).not.toContain(annotation);
+    });
+  }
   for (const body of ['!help', '!mute', '!unmute', '!restart']) {
     test(`annotates ${body}, including while muted`, async () => {
       const wd = setupThreadWorkdir();
@@ -1384,13 +1405,42 @@ test('chat commands respect helper thread routing and appear in help', async () 
     const wd = setupThreadWorkdir();
     const file = hermit(wd.dir, 'config.json');
     const config = JSON.parse(fs.readFileSync(file, 'utf8'));
-    config.chat_commands = ['issues', { name: 'helpercmd', session: 'helper' }];
+    config.chat_commands = { issues: {}, helpercmd: { session: 'helper' }, hidden: { enabled: false }, model: { enabled: false } };
     fs.writeFileSync(file, JSON.stringify(config));
     expect((await openThreadTask(wd, 'discord:thread', owner, false)).exitCode).toBe(0);
     const resident = await runThread(wd, '!issues', '');
     expect(resident.stdout.includes('does not reach the resident')).toBe(owner.startsWith('helper:'));
     const helper = await runThread(wd, '!helpercmd', '');
     expect(helper.stdout).not.toContain('does not reach the resident');
-    expect((await runThread(wd, '!help', '')).stdout).toContain('[chat commands: issues, helpercmd]');
+    const help = (await runThread(wd, '!help', '')).stdout;
+    expect(help).toContain('[chat commands: issues, helpercmd]');
+    expect(help).toContain('[chat commands off: hidden, model]');
   }
 });
+
+for (const policy of [{ enabled: false }, { allow: [] }]) {
+  const reason = 'enabled' in policy ? 'it is off' : 'it is not open to this sender';
+  for (const [command, body] of [
+    ['pause', '!pause'], ['status', '!status'], ['help', '!help'],
+    ['clear', '!clear'], ['permission-mode', '!permission-mode auto'], ['report', '!report'],
+    ['checkup', '!checkup'],
+  ]) {
+    test(`!${command} carries one refusal when ${reason}`, async () => {
+      const wd = setupThreadWorkdir();
+      const file = hermit(wd.dir, 'config.json');
+      const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+      config.chat_commands = { [command]: policy };
+      fs.writeFileSync(file, JSON.stringify(config));
+      writeRuntime(wd, { runtime_mode: 'headless', tmux_session: 'hermit-test' });
+      if (command === 'clear') expect((await openThreadTask(wd, 'discord:thread', 'helper:review', false)).exitCode).toBe(0);
+      const result = await runThread(wd, body, '');
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout.match(/\[control\]/g)).toHaveLength(1);
+      expect(result.stdout).toContain(`!${command} refused: ${reason}. Tell the sender in one line.`);
+      expect(result.stdout).not.toContain('[conversation command:');
+      expect(result.stdout).not.toContain('Deterministic delivery');
+      expect(fs.existsSync(hermit(wd.dir, 'state', 'pause.json'))).toBe(false);
+      expect(fs.existsSync(hermit(wd.dir, 'state', 'pending-harness-command.json'))).toBe(false);
+    });
+  }
+}

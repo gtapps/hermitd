@@ -104,7 +104,7 @@ describe('mod pins', () => {
       name: 'a-mods', owner: { name: 'a' }, plugins: [{ name: 'weather', source: './weather' }, { name: 'elsewhere', source: '../x' }],
     }));
     expect(listedMods(dir)).toEqual(['weather']);
-    const scripts = configuredScripts({ chat_commands: ['issues', { name: 'w', script: '.hermit/commands/w', chat: 'telegram:1' }] }, path.join(dir, '.hermit'));
+    const scripts = configuredScripts({ chat_commands: { issues: {}, w: { enabled: false, script: '.hermit/commands/w', allow: ['chat:telegram:1'] } } }, path.join(dir, '.hermit'));
     expect([...scripts]).toEqual([['.hermit/commands/w', 'command'], ['.claude/mods/weather', 'mod']]);
   }));
 });

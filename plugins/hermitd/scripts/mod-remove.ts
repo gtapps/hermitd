@@ -5,6 +5,7 @@
 // from `chat_commands` and from the pin store, and queues a plugin reload. The folder stays
 // on disk, so putting the mod back is a `mod-install` of the same files.
 
+import { chatCommands } from './lib/chat-commands';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -43,9 +44,11 @@ function main(argv: string[]) {
   persistConfig({
     hermitDir: dir, actor: 'mod-remove',
     mutate: (config: Json) => {
-      const list: Json[] = Array.isArray(config?.chat_commands) ? config.chat_commands : [];
-      const kept = list.filter(entry => !(entry === name || (entry?.name === name && entry.script === undefined)));
-      return kept.length === list.length ? null : { after: { ...config, chat_commands: kept } };
+      const entries = chatCommands(config);
+      if (!Object.hasOwn(entries, name) || entries[name]?.script !== undefined) return null;
+      const kept = { ...entries };
+      delete kept[name];
+      return { after: { ...config, chat_commands: kept } };
     },
   });
   updatePins(dir, pins => { delete pins[modKey(name)]; });

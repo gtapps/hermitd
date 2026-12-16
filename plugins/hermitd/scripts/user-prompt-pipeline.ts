@@ -38,7 +38,7 @@ import { resolveCommand, mayRun } from './lib/prompt-stages/harness-command';
 import { markUnfinished } from './lib/channel-recovery';
 import { conversationKey } from './lib/conversation-key';
 import { isLoggingEnabled } from './lib/channel-log';
-import { isAllowedSender, senderRole } from './lib/channel-auth';
+import { isAllowedSender } from './lib/channel-auth';
 import type { HarnessDecision } from './lib/harness-mod';
 import { openOperatorTurn, turnStarted } from './lib/turn-state';
 import { classifySource } from './lib/trigger-source';
@@ -162,7 +162,7 @@ export async function runPromptPipeline(raw: string, harnessMode = false,
       const env = ctx.envelope;
       const parsed = resolveCommand(ctx);
       if (!env || !parsed || !('session' in parsed) && !['/model', '/effort', '/compact', '/clear', '/advisor', '/doctor', '/cancel'].includes(parsed.command)
-        || !mayRun(parsed, env, senderRole(ctx.config(), env.source, env.userId, env.chatId))) return;
+        || mayRun(parsed, env, ctx.config()) !== 'run') return;
     }
     const guest = isGuest(path.join(dir, 'state'), sessionId);
     residentAdmitted = !guest;

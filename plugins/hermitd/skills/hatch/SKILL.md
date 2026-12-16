@@ -218,7 +218,7 @@ For routines — if Yes: use the config defaults (`active_hours.start = 08:00`, 
 
 ### 5. Write config.json
 
-**Source of truth: `${CLAUDE_SKILL_DIR}/../../state-templates/config.json.template`.** `hatch-config.ts` reads it as the base: identity placeholders, every answer key at its default, and the seeded lists and maps (`routines`, `monitors`, `chat_commands`, `scheduled_checks`, `channels`, `remote_environments`, `accounts`, `env`). Tunable defaults live in code, so the written file holds only what the operator chose. Do NOT maintain a parallel inline default object here; anything written inline in this skill drifts.
+**Source of truth: `${CLAUDE_SKILL_DIR}/../../state-templates/config.json.template`.** `hatch-config.ts` reads it as the base: identity placeholders, every answer key at its default, and the seeded lists and maps (`routines`, `monitors`, the `chat_commands` map, `scheduled_checks`, `channels`, `remote_environments`, `accounts`, `env`). Tunable defaults live in code, so the written file holds only what the operator chose. Do NOT maintain a parallel inline default object here; anything written inline in this skill drifts.
 
 Build an **answers payload** from the wizard's collected answers, then run:
 

@@ -194,23 +194,33 @@ describe('session-check config validation', () => {
   });
 });
 
-test('chat commands validate names, entries, duplicates, and sessions', () => {
+test('chat commands validate their map keys and fields', () => {
   const errors = (chat_commands: unknown) => validate({ chat_commands }).errors.filter(e => e.startsWith('chat_commands'));
-  expect(errors(['issues', { name: 'other', session: 'helper' }, { name: 'local', session: 'resident' }])).toEqual([]);
-  for (const value of ['wrong', [42], [{}], ['UPPER'], ['x'.repeat(65)], ['a', { name: 'a' }], ['pause'], [{ name: 'x', session: 'worker' }], [{ name: 'x', extra: true }]]) {
+  expect(errors({
+    issues: {}, other: { session: 'helper' }, pause: { enabled: false },
+    mine: { session: 'resident', script: 'bin/mine.sh', allow: ['operators', 'members', 'chat:example:room', 'user:example:id'] },
+  })).toEqual([]);
+  for (const value of [
+    [], null, 'wrong', { UPPER: {} }, { ['x'.repeat(65)]: {} }, { x: null }, { x: [] },
+    { x: { extra: true } }, { x: { enabled: 'false' } }, { x: { allow: 'members' } },
+    ...[42, 'member', 'chat:bad', 'user:example:', 'user::id'].map(item => ({ x: { allow: [item] } })),
+    { 'reload-plugins': {} }, { pause: { script: 'bin/pause' } }, { pause: { session: 'resident' } },
+    { x: { session: 'worker' } }, { x: { script: '' } }, { x: { script: 42 } }, { x: { script: 'a', session: 'helper' } },
+  ]) {
     expect(errors(value).length).toBeGreaterThan(0);
   }
 });
 
-test('script chat commands take a chat binding and a script, and never a helper session', () => {
-  const errors = (chat_commands: unknown) => validate({ chat_commands }).errors.filter(e => e.startsWith('chat_commands'));
-  expect(errors([{ name: 'weather', script: '.hermit/commands/weather', chat: 'telegram:123' }, { name: 'mine', script: 'bin/mine.sh' }])).toEqual([]);
-  for (const value of [
-    [{ name: 'x', script: '' }], [{ name: 'x', script: 42 }], [{ name: 'x', script: 'a', chat: 'not a key' }],
-    [{ name: 'x', script: 'a', session: 'helper' }],
-  ]) {
-    expect(errors(value).length).toBeGreaterThan(0);
+test('chat command warnings flag an unavailable resume and a member permission-mode grant', () => {
+  for (const resume of [{ enabled: false }, { allow: [] }]) {
+    const { errors, warnings } = validate({ chat_commands: { resume, 'permission-mode': { allow: ['members'] } } });
+    expect(errors.filter(e => e.startsWith('chat_commands'))).toEqual([]);
+    expect(warnings.filter(w => w.startsWith('chat_commands'))).toEqual([
+      expect.stringContaining('chat_commands.resume'), expect.stringContaining('chat_commands.permission-mode'),
+    ]);
   }
+  expect(validate({ chat_commands: { pause: { enabled: false }, stop: { allow: [] }, resume: { enabled: false } } })
+    .warnings.filter(w => w.startsWith('chat_commands'))).toEqual([]);
 });
 
 test('a block holding only some of its tunables validates clean', () => {

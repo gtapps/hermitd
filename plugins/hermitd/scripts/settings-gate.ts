@@ -14,6 +14,7 @@
 // chat). What the text does show is judged strictly: a target the shell would
 // expand at run time is asked, because the hook cannot know what it names.
 
+import { chatCommandEntry, chatCommands } from './lib/chat-commands';
 import { PROTECTED_FILES } from './lib/settings/protected-files';
 import { parseDecideArgs, canonicalDecideCommand } from './lib/task-decide-args';
 import fs from 'node:fs';
@@ -570,16 +571,15 @@ function scriptWriteLabel(target: string, cwd: string, scripts: ConfigScript[]):
   return script && `script run by ${script.setting} (${script.display})`;
 }
 
+function currentChatCommand(name: string) {
+  return chatCommandEntry(readConfigOrNull(hermitDir()), name);
+}
+
 /**
  * The routines array as it stands on disk, for the value-aware routine rules.
  * An unreadable config yields an empty baseline, which makes every routine in
  * the incoming write look new: the strict direction.
  */
-function currentChatCommands(): Json[] {
-  const list = readConfigOrNull(hermitDir())?.chat_commands;
-  return Array.isArray(list) ? list : [];
-}
-
 function currentRoutines(): Json[] {
   let config: Json = null;
   try {
@@ -1077,11 +1077,11 @@ export function protectedMutation(
       if (o.kind === 'unknown') return true;
       if (o.kind === 'terminal' || o.primary) return false;
       if (!o.proven) return true;
-      const entry = currentChatCommands().find(item => item && typeof item === 'object' && item.name === name);
-      if (entry?.chat != null && !ownsChat(entry.chat, o.key)) return true;
+      const allow = currentChatCommand(name)?.allow;
+      const bindings = Array.isArray(allow) ? allow.filter(item => typeof item === 'string' && item.startsWith('chat:')).map(item => item.slice(5)) : [];
+      if (bindings.some(binding => !ownsChat(binding, o.key))) return true;
       if (chat !== null && !ownsChat(chat, o.key)) return true;
-      const bound = entry?.chat ?? chat;
-      return bound == null ? !operatorChat(o.key) : false;
+      return bindings.length === 0 && chat === null && !operatorChat(o.key);
     };
     let asks = true;
     if (sub === 'review-commit') asks = false;
@@ -1098,8 +1098,10 @@ export function protectedMutation(
       const key = pins.pinKey(dir, target);
       if (key && pins.pinState(dir, key).state !== 'pinned') asks = false;
       else if (key) {
-        const kind = pins.configuredScripts(readConfigOrNull(dir) ?? {}, dir).get(key);
-        const commandName = currentChatCommands().find(item => typeof item?.script === 'string' && pins.pinKey(dir, item.script) === key)?.name;
+        const config = readConfigOrNull(dir);
+        const kind = pins.configuredScripts(config ?? {}, dir).get(key);
+        const commandName = Object.entries(chatCommands(config))
+          .find(([, entry]) => typeof entry?.script === 'string' && pins.pinKey(dir, entry.script) === key)?.[0];
         asks = kind === 'send' ? sendAsks()
           : kind === 'gate' ? gateAsks(currentRoutines().findIndex(r => r?.precheck != null && pins.pinKey(dir, String(r.precheck)) === key))
           : kind === 'command' && commandName ? commandAsks(commandName, null)

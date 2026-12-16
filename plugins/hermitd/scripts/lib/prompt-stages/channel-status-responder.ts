@@ -1,3 +1,4 @@
+import { chatCommandRefusal, envelopeCommandAccess } from '../chat-commands';
 import { STATUS_COMMANDS } from './command-names';
 export { STATUS_COMMANDS } from './command-names';
 // UserPromptSubmit stage: deterministic status and scheduled-work replies.
@@ -269,8 +270,11 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   const addressed = resolveSlashCommand(envelope.body, channelBotIdentity(config, envelope.source));
   if (!addressed || !STATUS_COMMANDS.includes(addressed.command) || addressed.rest.length > 0) return;
 
+  const name = addressed.command.slice(1);
+  const access = envelopeCommandAccess(config, name, envelope);
+  if (access === 'not_admitted') return;
+  if (access !== 'run') return { context: chatCommandRefusal(name, access) };
   const role = senderRole(config, envelope.source, envelope.userId, envelope.chatId);
-  if (role === 'none') return;
 
   // Full status only for a controller; any other admitted sender gets a redacted, coarse reply.
   const trusted = atLeast(role, 'controller');

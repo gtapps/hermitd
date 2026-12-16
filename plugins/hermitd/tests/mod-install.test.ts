@@ -87,7 +87,7 @@ describe('mod-install', () => {
     expect(pinState(hermit(r.dir), '.claude/mods/weather').state).toBe('pinned');
     expect(readJson(path.join(r.dir, '.claude/mods/.claude-plugin/marketplace.json')).plugins).toEqual([{ name: 'weather', source: './weather' }]);
     expect(settingsKeys(r.dir, 'settings.local.json')).toEqual(['hermitd@hermitd', 'weather@ada-bot-mods']);
-    expect(readJson(hermit(r.dir, 'config.json')).chat_commands).toEqual(['weather']);
+    expect(readJson(hermit(r.dir, 'config.json')).chat_commands).toEqual({ weather: {} });
     const installs = r.calls().filter(c => c.argv[1] === 'install');
     expect(installs).toEqual([{ argv: ['plugin', 'install', 'weather@ada-bot-mods', '--scope', 'local'], cwd: r.dir }]);
   }));
@@ -171,7 +171,7 @@ describe('mod-install', () => {
     expect(out).toEqual({ status: 'removed', name: 'weather', id: 'weather@ada-bot-mods', files_kept: true, reload: 'mod_not_loaded' });
     expect(settingsKeys(r.dir, 'settings.local.json')).toEqual(['hermitd@hermitd']);
     expect(readJson(path.join(r.dir, '.claude/mods/.claude-plugin/marketplace.json')).plugins).toEqual([]);
-    expect(readJson(hermit(r.dir, 'config.json')).chat_commands).toEqual([]);
+    expect(readJson(hermit(r.dir, 'config.json')).chat_commands).toEqual({});
     expect(readPins(hermit(r.dir))['.claude/mods/weather']).toBeUndefined();
     expect(JSON.parse((await runScript('mod-remove.ts', { args: ['weather'], env: r.env })).stdout)).toEqual({ error: 'unknown_mod' });
   }));

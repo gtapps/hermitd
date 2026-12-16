@@ -361,7 +361,7 @@ describe('chat command resolution', () => {
     const { PAUSE_COMMANDS } = await import('../scripts/lib/prompt-stages/pause-keyword');
     const { STATUS_COMMANDS } = await import('../scripts/lib/prompt-stages/channel-status-responder');
     const { CONVERSATION_COMMANDS, THREAD_HARNESS_COMMANDS } = await import('../scripts/lib/prompt-stages/conversation');
-    const config = { chat_commands: ['issues', { name: 'other', session: 'helper' }, 'pause'] };
+    const config = { chat_commands: { issues: {}, other: { session: 'helper' }, pause: {} } };
     expect(resolveChatCommand('!issues', config)).toEqual({ command: '/issues', arg: null, session: 'resident' });
     expect(resolveChatCommand('!other@bot hello', config, { username: 'bot', userId: null })).toEqual({ command: '/other', arg: 'hello', session: 'helper' });
     expect(resolveChatCommand('@bot !issues hi', config, { username: 'bot', userId: null })?.arg).toBe('hi');

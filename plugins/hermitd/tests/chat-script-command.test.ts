@@ -41,17 +41,17 @@ describe('script-save command', () => {
   test('writes the script, pins it and lists the command, bound to a chat', withDir(async dir => {
     expect(await save(dir, ['weather', '--chat', 'telegram:12345'], '#!/bin/sh\necho hi\n'))
       .toEqual({ status: 'saved', path: '.hermit/commands/weather', name: 'weather', chat: 'telegram:12345' });
-    expect(readJson(hermit(dir, 'config.json')).chat_commands).toEqual([{ name: 'weather', script: '.hermit/commands/weather', chat: 'telegram:12345' }]);
+    expect(readJson(hermit(dir, 'config.json')).chat_commands).toEqual({ weather: { script: '.hermit/commands/weather', allow: ['chat:telegram:12345'] } });
     expect(pinState(hermit(dir), '.hermit/commands/weather').state).toBe('pinned');
     expect(await save(dir, ['weather'], '#!/bin/sh\necho v2\n')).toMatchObject({ status: 'saved' });
-    expect(readJson(hermit(dir, 'config.json')).chat_commands).toHaveLength(1);
+    expect(Object.keys(readJson(hermit(dir, 'config.json')).chat_commands)).toEqual(['weather']);
     expect(await save(dir, ['pause'], 'x')).toEqual({ error: 'invalid_name' });
     expect(await save(dir, ['w2', '--chat', 'nope'], 'x')).toEqual({ error: 'invalid_chat' });
   }));
 
   test('a name a mod command uses is not taken over', withDir(async dir => {
     const config = readJson(hermit(dir, 'config.json'));
-    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ ...config, chat_commands: ['issues'] }));
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ ...config, chat_commands: { issues: {} } }));
     expect(await save(dir, ['issues'], '#!/bin/sh\necho x\n')).toEqual({ error: 'name_in_use' });
   }));
 });
@@ -61,6 +61,16 @@ describe('running a script command', () => {
     await save(dir, ['echo'], '#!/bin/sh\nfor a in "$@"; do printf "%s|" "$a"; done; echo "n=$#"\n');
     expect(await ask(dir, 'echo', 'a b; rm -r x $(id)')).toEqual({ outcome: 'ran', sent: ['a b; rm -r x $(id)|n=1'] });
     expect((await ask(dir, 'echo', null)).sent).toEqual(['n=0']);
+  }));
+
+  test('a disabled script keeps its pin and does not run', withDir(async dir => {
+    await save(dir, ['echo'], '#!/bin/sh\necho ran\n');
+    const file = hermit(dir, 'config.json');
+    const config = readJson(file);
+    config.chat_commands.echo.enabled = false;
+    fs.writeFileSync(file, JSON.stringify(config));
+    expect((await ask(dir, 'echo', null)).outcome).toBe('unavailable');
+    expect(pinState(hermit(dir), '.hermit/commands/echo').state).toBe('pinned');
   }));
 
   test('caps the output and reports a failure or no output', withDir(async dir => {

@@ -1,6 +1,7 @@
+import { isChatCommandAllow } from './lib/chat-commands';
 import fs from 'node:fs';
 import { CHANNEL_FORMATS } from './lib/channel-format';
-import { TABLE, specAt, type Spec } from './lib/config-read';
+import { TABLE, specAt, isPlainObject, type Spec } from './lib/config-read';
 import { parseDuration, isUsableTimeZone } from './lib/time';
 import path from 'node:path';
 import { safeForLLM } from './lib/sanitize';
@@ -826,37 +827,45 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
     }
   }
 
-  if (config.chat_commands !== undefined && !Array.isArray(config.chat_commands)) {
-    errors.push('chat_commands: must be an array');
-  } else if (Array.isArray(config.chat_commands)) {
-    const names = new Set<string>();
-    config.chat_commands.forEach((entry: Json, i: number) => {
-      const object = isDict(entry);
-      const name = typeof entry === 'string' ? entry : object ? entry.name : null;
-      if ((!object && typeof entry !== 'string') || (object && Object.keys(entry).some(key => !['name', 'session', 'chat', 'script'].includes(key)))) {
-        errors.push(`chat_commands[${i}]: must be a name or an object with name, session, chat and script`);
+  if (config.chat_commands !== undefined && !isPlainObject(config.chat_commands)) {
+    errors.push('chat_commands: must be an object');
+  } else if (isPlainObject(config.chat_commands)) {
+    const commands = config.chat_commands;
+    for (const [name, entry] of Object.entries(commands)) {
+      const key = `chat_commands.${name}`;
+      if (!/^[a-z0-9_-]{1,64}$/.test(name)) errors.push(`${key}: invalid name`);
+      if (name === 'reload-plugins') errors.push(`${key}: reserved name`);
+      if (!isPlainObject(entry)) {
+        errors.push(`${key}: must be an object`);
+        continue;
       }
-      if (object && entry.script !== undefined && (typeof entry.script !== 'string' || !entry.script.trim())) {
-        errors.push(`chat_commands[${i}]: script must be a project-relative path`);
+      if (Object.keys(entry).some(field => !['enabled', 'allow', 'session', 'script'].includes(field))) {
+        errors.push(`${key}: only enabled, allow, session and script are supported`);
       }
-      if (object && entry.chat !== undefined && entry.chat !== null && !isKey(entry.chat)) {
-        errors.push(`chat_commands[${i}]: chat must be a conversation key`);
+      if (entry.enabled !== undefined && typeof entry.enabled !== 'boolean') errors.push(`${key}.enabled: must be a boolean`);
+      if (entry.allow !== undefined && (!Array.isArray(entry.allow) || !entry.allow.every(isChatCommandAllow))) {
+        errors.push(`${key}.allow: expected an array of operators, members, chat:<conversation key> or user:<channel>:<id>`);
       }
-      // A script command runs in the core mod; a helper session runs mod commands only.
-      if (object && entry.script !== undefined && entry.session === 'helper') {
-        errors.push(`chat_commands[${i}]: a script command runs in the resident, not a helper`);
+      if (RESERVED_BANG_NAMES.has(name) && (entry.script !== undefined || entry.session !== undefined)) {
+        errors.push(`${key}: built-in commands cannot set script or session`);
       }
-      if (typeof name !== 'string' || !/^[a-z0-9_-]{1,64}$/.test(name)) {
-        errors.push(`chat_commands[${i}]: invalid name`);
-      } else {
-        if (names.has(name)) errors.push(`chat_commands[${i}]: duplicate name`);
-        if (RESERVED_BANG_NAMES.has(name)) errors.push(`chat_commands[${i}]: reserved name`);
-        names.add(name);
+      if (entry.script !== undefined && (typeof entry.script !== 'string' || !entry.script.trim())) {
+        errors.push(`${key}.script: must be a project-relative path`);
       }
-      if (object && entry.session !== undefined && !['resident', 'helper'].includes(entry.session)) {
-        errors.push(`chat_commands[${i}]: invalid session`);
-      }
-    });
+      if (entry.script !== undefined && entry.session === 'helper') errors.push(`${key}: a script command runs in the resident, not a helper`);
+      if (entry.session !== undefined && !['resident', 'helper'].includes(entry.session)) errors.push(`${key}.session: invalid session`);
+    }
+    const reachable = (name: string) => {
+      const entry = commands[name];
+      return entry?.enabled !== false && (entry?.allow === undefined || Array.isArray(entry.allow) && entry.allow.some(isChatCommandAllow));
+    };
+    if ((reachable('pause') || reachable('stop')) && !reachable('resume')) {
+      warnings.push('chat_commands.resume: pause or stop is reachable from chat while resume is unavailable');
+    }
+    const permissionAllow = commands['permission-mode']?.allow;
+    if (Array.isArray(permissionAllow) && permissionAllow.includes('members')) {
+      warnings.push('chat_commands.permission-mode: members can be granted permission-mode access');
+    }
   }
 
   if (config.monitors !== undefined && !Array.isArray(config.monitors)) {
