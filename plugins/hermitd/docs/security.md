@@ -407,7 +407,7 @@ To lock these settings for every Claude Code session on the machine, use a [mana
 - **Docker.** Keep the folder on the config volume, under `/home/claude/.claude/accounts/<name>`, and sign in with `hermitd docker bash`, then `CLAUDE_CONFIG_DIR=<dir> claude` and `/login`. Backups of that volume then include that account's sign-in.
 - **Remote Control** registers a helper on the account that launched it, so it appears in that account's Claude app.
 
-Use an account only for work that belongs to it. Personal plans are for non-commercial use under Anthropic's [Consumer Terms](https://www.anthropic.com/legal/consumer-terms).
+Use an account only for work that belongs to it. Anthropic's [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) page says which terms cover each plan; see [Account and sign-in](always-on.md#account-and-sign-in).
 
 ## Login Token Handling
 

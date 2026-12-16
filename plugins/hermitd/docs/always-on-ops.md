@@ -12,7 +12,7 @@ tmux-based setup for running your hermit without Docker, plus the lifecycle refe
 | **Bun 1.4.2+**           | Hooks, scripts | Every hook and helper script runs on Bun |
 | **Claude Code v2.1.337+** | Channels, sandbox | Minimum supported version |
 
-tmux is required. Channels are optional.
+tmux is required. Channels are optional. To choose an account and sign-in method, see [Account and sign-in](always-on.md#account-and-sign-in).
 
 ---
 

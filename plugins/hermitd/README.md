@@ -98,7 +98,7 @@ Run the guided setup in Claude Code:
 
 Builds and starts the container, then walks you through authentication and channel pairing. Requires Docker Compose v2.17 or newer.
 
-[Docker setup](docs/always-on.md)
+[Docker setup](docs/always-on.md) · [Choose an account and sign-in](docs/always-on.md#account-and-sign-in)
 
 **Customize the container.** Ask the agent to add tools, packages, or services to its Docker setup. For example: “Add ffmpeg to the container.”
 
