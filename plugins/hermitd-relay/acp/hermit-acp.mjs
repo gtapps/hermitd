@@ -94,7 +94,7 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
     case "session/new":
       return out({ jsonrpc: "2.0", id: m.id, result: { sessionId: `s${rid()}` } });
     case "session/load":
-      return out({ jsonrpc: "2.0", id: m.id, result: null });
+      return out({ jsonrpc: "2.0", id: m.id, result: {} });
     case "session/prompt":
     {
       endTurn(p.sessionId, "cancelled");
