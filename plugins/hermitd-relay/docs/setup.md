@@ -124,6 +124,14 @@ Then add a feeder to the relay config: `{ "prefixes": ["acp:"], "url": "http://o
 - OpenClaw starts the adapter when a bound chat has a session, so after a Gateway restart the ACP feeder is unreachable until that chat's next message. `status.ts` reports `degraded` until then.
 - OpenClaw 2026.12.1 runs ACP agents in Control UI WebChat only from a fixed list of known harnesses, so this adapter serves bound chats, not WebChat. Control UI does show a bound chat's transcript.
 
+### T3 Code conversations and delegated work
+
+T3 Code can launch the ACP adapter to talk to a resident. That connection carries chat. If the resident also needs to launch work in T3, connect its Claude Code session separately using [T3 outside agents](https://t3.codes/docs/outside-agents). This is optional for chat.
+
+- Verify the MCP endpoint from the resident's runtime. A container's loopback address belongs to the container. For a server on the host, use an authorized [HTTPS route](https://t3.codes/docs/remote-access) reachable from the container. Follow [MCP enrollment](../../hermitd/docs/always-on.md#mcp-servers) for project servers.
+- Sign in separately for each resident. Confirm the intended access and project before launching work. Keep tokens out of feeder configuration. A Claude channel permission reply cannot approve a T3 worker action.
+- Test delivery in the original conversation after acknowledging a request. Once the ACP turn closes, a worker completion does not reopen it. Follow [delivery and recovery](#acp-delivery-and-recovery). An alternate destination is a separate chat. Keep an unconfirmed result pending and never report a successful delivery based on worker completion alone.
+
 ### Native ACP permissions
 
 **Enabling this delegates Claude Code permission decisions to the ACP client’s policy.** A client can answer without a click. In T3 Code 0.1.16 run the agent’s threads in `approval-required` mode for a visible prompt. Full access or automatic policies can answer silently, including approving a request. Leave this off unless you trust every conversation on that feeder with resident tool previews and decisions, including requests originating elsewhere.
