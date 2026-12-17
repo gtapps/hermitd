@@ -470,14 +470,9 @@ function canDecide(dir: string, record: Task, flags: TaskFlags, decision: Decisi
   // record never names a decider the native prompt would not have asked.
   if (decision.authority === 'approver') return isApprover(approvalConsole(dir, config), source, user);
   // Ahead of the operator check: on a home chat with neither list every member counts as an operator.
-  // The named admin follows senderRole()'s list precedence: the listed `operators`, else the first `allowed_users` entry.
+  // The named admin is senderRole()'s list operator (no chat): the listed `operators`, else the first `allowed_users` entry.
   const deciders = proposalDeciders(config, record, decision, chat);
-  if (deciders) {
-    const entry = channelEntry(config, source);
-    const admin = entry.operators !== undefined ? Array.isArray(entry.operators) && entry.operators.includes(user)
-      : Array.isArray(entry.allowed_users) && entry.allowed_users[0] === user;
-    return isAllowedSender(config, source, user) && (admin || deciders.includes(user));
-  }
+  if (deciders) return isAllowedSender(config, source, user) && (senderRole(config, source, user, null) === 'operator' || deciders.includes(user));
   if (senderRole(config, source, user, chatId) === 'operator') return true;
   if (senderParent !== null && senderRole(config, source, user, senderParent) === 'operator') return true;
   if (decision.authority === 'requester') return record.requester === user || record.requester === `${source}:${user}`;
@@ -562,7 +557,7 @@ function answerTask(dir: string, records: Task[], id: string | undefined, flags:
   const target = id ? candidates.find(record => record.id === id) : undefined;
   if (id && !target) return { verdict: { status: 'none', reason: 'no_match' } };
   const permitted = local ? candidates : candidates.filter(record => canDecide(dir, record, flags, pendingDecision(record)!, senderParent));
-  if (!permitted.length || (target && !permitted.includes(target))) return refused(target ?? permitted[0] ?? candidates[0]);
+  if (!permitted.length || (target && !permitted.includes(target))) return refused(target ?? candidates.find(record => settingFor(record)) ?? candidates[0]);
   const ambiguous = (reason: string, choices: Task[]) => ({ verdict: { status: 'ambiguous', reason, choices: choices.map(record => ({ id: record.id, title: record.title, options: pendingDecision(record)!.options ?? ['yes', 'no'] })) } });
   if (!id && permitted.length > 1) return ambiguous('multiple_pending', permitted);
   const record = target ?? permitted[0];

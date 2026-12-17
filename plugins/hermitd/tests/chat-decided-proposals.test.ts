@@ -236,6 +236,16 @@ describe('proposal_deciders in the home chat', () => {
     } finally { listed.cleanup(); }
   });
 
+  test('a reply with no id names the setting even when another question waits first', () => {
+    const wd = setup({ proposal_deciders: ['helper'] });
+    try {
+      mutateTask(wd.hermit, 'open', undefined, { requester: 'telegram:owner', conversation: HOME, title: 'Which venue?', done: 'Answered', 'waiting-on': 'requester',
+        decision: JSON.stringify({ purpose: 'input', authority: 'requester', generation: 1 }) }, '');
+      offer(wd.hermit);
+      expect(answer(wd.hermit, HOME, 'staff')).toEqual(SETTING);
+    } finally { wd.cleanup(); }
+  });
+
   test('a listed decider that allowed_users does not admit is refused', () => {
     const wd = setup({ proposal_deciders: ['outsider'] });
     try {
