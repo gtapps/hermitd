@@ -4,6 +4,7 @@
 
 ### Added
 
+- Deferred text results can wait for the next prompt in the original ACP conversation with `result_db`.
 - Optional native ACP permission prompts delegate decisions to the client policy through `native_permission_user`.
 
 ### Fixed

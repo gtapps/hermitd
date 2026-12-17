@@ -65,3 +65,11 @@ Set `native_permission_user` on a feeder to a trusted sender ID in its effective
 The relay sends one request per eligible feeder without waiting to notify other destinations. Only show it to the named user in an unambiguous active conversation. Hold the HTTP response for a structured selection, then return `{ "request_id": "abcde", "behavior": "allow" }` or the same with `"deny"`. Return `{}` for no decision. Never infer a decision from chat text or forward the request to an alternate route.
 
 The first matching decision consumes the request. Discard outstanding work when the connection closes, the turn ends or the two-minute deadline expires. No decision leaves other approval paths available.
+
+### Deferred results (optional)
+
+A feeder with `result_db` shares a private SQLite file in the relay state directory with the channel. Use a distinct basename per feeder. Only the feeder creates eligible origins after a normal acknowledged turn ends. The channel can fill each origin once through `submit_result`, even while the feeder is offline. The original chat and inbound message ID identify one immutable text result. No thread, file, permission or notice support.
+
+On an allowed unthreaded event the channel calls `POST /reconcile` with `chat_id` and the new `message_id` before notifying the resident. Return `{ "ok": false }` for a stale contact. Otherwise claim pending results only for this chat, emit them as separate output without answering the new request and return `{ "ok": true }`. Never send these through an out-route. A failed reconciliation must not suppress the incoming event.
+
+The feeder owns the `results` table. Use `origin TEXT PRIMARY KEY` (unique inbound message ID across all chats), `chat TEXT NOT NULL`, `state TEXT NOT NULL`, nullable `body TEXT` and `digest TEXT`. A feeder can add defaulted columns for retention. Register `ready` only after a normal close. The relay atomically replaces `ready` with `pending`, the UTF-8 body and its lowercase hexadecimal SHA-256 digest. Claim each row conditionally as `uncertain` before writing. After a successful stream write, set `emitted` and clear the body. Preserve the digest for identical retries. Never recreate expired origins.

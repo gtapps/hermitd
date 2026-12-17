@@ -389,3 +389,61 @@ describe('native ACP permissions', () => {
     });
   }
 });
+
+test('verified results survive disconnect and never answer the next prompt', async () => {
+  const state = fs.mkdtempSync(path.join(dir, 'results-'));
+  const flags = [`--result-db=${state}/results.sqlite`, '--out-route=elsewhere', `--bridge-url=http://127.0.0.1:${bridge.port}`];
+  const a = await adapter(flags);
+  const chat_id = `acp:${a.sid}`;
+  fs.writeFileSync(path.join(state, 'config.json'), JSON.stringify({
+    feeders: [{ prefixes: ['acp:'], url: `http://127.0.0.1:${a.port}`, secret_file: secretFile, result_db: 'results.sqlite' }],
+  }));
+  const submit = async (args: object) => {
+    const input = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'submit_result', arguments: args } });
+    const proc = Bun.spawn([process.execPath, path.join(ROOT, 'server.ts')], {
+      env: { PATH: process.env.PATH, RELAY_STATE_DIR: state }, stdin: new TextEncoder().encode(input + '\n'), stdout: 'pipe',
+    });
+    const output = await new Response(proc.stdout).text();
+    return JSON.parse(output).result.content[0].text;
+  };
+  type Adapter = Awaited<ReturnType<typeof startAdapter>>;
+  const prompt = async (client: Adapter, sessionId: string, id: number) => {
+    client.write({ jsonrpc: '2.0', id, method: 'session/prompt', params: { sessionId, prompt: [{ type: 'text', text: 'request' }] } });
+    return (await (await client.api('GET', '/events?wait=2')).json() as any).events[0].message_id;
+  };
+  const post = async (client: Adapter, route: string, body: object) =>
+    (await client.api('POST', route, body)).json() as Promise<any>;
+  const cancelled = await prompt(a, a.sid, 2);
+  await post(a, '/send', { chat_id, reply_to: cancelled, text: 'ack' });
+  a.write({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: a.sid } });
+  await a.next(m => m.id === 2);
+  const message_id = await prompt(a, a.sid, 3);
+  await post(a, '/send', { chat_id, reply_to: message_id, text: 'ack' });
+  await post(a, '/idle', {});
+  await a.close();
+  const result = { chat_id, message_id, text: 'verified' };
+  expect(await submit({ ...result, message_id: cancelled })).toBe('unknown_or_cancelled_origin');
+  expect(await submit({ ...result, chat_id: 'acp:B' })).toBe('unknown_or_cancelled_origin');
+  expect(await submit(result)).toBe('pending');
+  expect(await submit(result)).toBe('pending');
+  expect(await submit({ ...result, text: 'changed' })).toBe('result_conflict');
+  const b = await startAdapter(flags, a.port);
+  b.write({ jsonrpc: '2.0', id: 4, method: 'session/load', params: { sessionId: a.sid } });
+  await b.next(m => m.id === 4);
+  const other = await prompt(b, 'B', 5);
+  await post(b, '/reconcile', { chat_id: 'acp:B', message_id: other });
+  expect(b.lines.some(m => m.method === 'session/update')).toBe(false);
+  const current = await prompt(b, a.sid, 6);
+  expect(await post(b, '/send', { chat_id, reply_to: message_id, text: 'late' })).toMatchObject({ error: 'stale_reply' });
+  expect(await post(b, '/reconcile', { chat_id, message_id })).toEqual({ ok: false });
+  for (let i = 0; i < 2; i++) await post(b, '/reconcile', { chat_id, message_id: current });
+  const update = await b.next(m => m.method === 'session/update');
+  expect(update.params).toMatchObject({ sessionId: a.sid, update: { content: { text: 'verified\n\n' } } });
+  expect(await post(b, '/idle', {})).toEqual({ ok: true, ended: 0 });
+  expect(await submit(result)).toBe('emitted');
+  await post(b, '/send', { chat_id, text: 'new answer' });
+  expect(await post(b, '/idle', {})).toEqual({ ok: true, ended: 1 });
+  await b.next(m => m.id === 6);
+  expect(b.lines.filter(m => m.method === 'session/update')).toHaveLength(2);
+  await b.close();
+});

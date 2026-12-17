@@ -48,7 +48,7 @@ function fakeFeeder(permissionAnswer?: object): FakeFeeder {
   return { url: `http://127.0.0.1:${server.port}`, calls, push: (ev) => pending.push(ev), status };
 }
 
-function setup(feeders: { url: string; prefixes: string[]; native_permission_user?: string; allowed_users?: string[] }[]) {
+function setup(feeders: { url: string; prefixes: string[]; result_db?: string; native_permission_user?: string; allowed_users?: string[] }[]) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-'));
   cleanup.push(() => fs.rmSync(dir, { recursive: true, force: true }));
   const state = path.join(dir, 'state');
@@ -126,6 +126,20 @@ describe('relay channel', () => {
     expect(c.lines.filter((m) => m.method === 'notifications/claude/channel')).toHaveLength(1);
     const file = await c.call('download_attachment', { attachment_id: '0.att1' });
     expect(fs.readFileSync(file, 'utf8')).toBe('PNGDATA');
+  });
+
+  test('only authorized chat prompts trigger reconciliation, even when the feeder declines', async () => {
+    const f = fakeFeeder();
+    const { state, project } = setup([{ url: f.url, prefixes: ['chat:'], result_db: 'results.sqlite' }]);
+    const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+    await c.init();
+    const event = { chat_id: 'chat:A', user_id: '@alice:x', text: 'request' };
+    f.push({ ...event, message_id: 'blocked', user_id: 'other' });
+    f.push({ ...event, message_id: 'permission', text: 'yes abcde' });
+    f.push({ ...event, message_id: 'current' });
+    await c.next(m => m.params?.meta?.message_id === 'current');
+    expect(f.calls.filter(call => call.route === 'POST /reconcile').map(call => call.body))
+      .toEqual([{ chat_id: 'chat:A', message_id: 'current' }]);
   });
 
   test('native permissions require an allowed sender and a matching structured decision', async () => {

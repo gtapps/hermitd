@@ -40,11 +40,50 @@ const OWN_MEDIA_DIR = !arg("media-dir", "");
 const MAX_FILES = 100;
 const TURN_TIMEOUT_MS = Number(arg("turn-timeout-s", "1800")) * 1000;
 
-const out = (m) => process.stdout.write(JSON.stringify(m) + "\n");
+const out = (m, callback) => process.stdout.write(JSON.stringify(m) + "\n", callback);
 const rid = () => crypto.randomBytes(6).toString("hex");
 
 const queue = [];
 const waiters = [];
+const resultPath = arg("result-db", "");
+const results = resultPath ? await openResults(resultPath) : null;
+
+async function openResults(file) {
+  const { DatabaseSync } = await import("node:sqlite");
+  fs.closeSync(fs.openSync(file, "a", 0o600));
+  const db = new DatabaseSync(file);
+  db.exec(`PRAGMA busy_timeout = 1000;
+    CREATE TABLE IF NOT EXISTS results (
+      origin TEXT PRIMARY KEY, chat TEXT NOT NULL, state TEXT NOT NULL,
+      body TEXT, digest TEXT, created INTEGER DEFAULT (unixepoch())
+    );
+    CREATE INDEX IF NOT EXISTS by_chat ON results(chat, state);
+    DELETE FROM results WHERE state IN ('ready', 'emitted') AND created < unixepoch('-30 days')`);
+  return db;
+}
+
+function reconcile({ chat_id, message_id }) {
+  if (!results || typeof chat_id !== "string" || !chat_id.startsWith("acp:")) return { ok: false };
+  const sessionId = chat_id.slice(4);
+  const turn = turns.get(sessionId);
+  if (!turn || turn.messageId !== message_id) return { ok: false };
+  // Claim before writing. A crash or broken pipe must never trigger a blind replay.
+  const pending = results.prepare("SELECT origin, body FROM results WHERE chat = ? AND state = 'pending' ORDER BY rowid LIMIT 16").all(chat_id);
+  if (!pending.length) return { ok: true };
+  const claim = results.prepare("UPDATE results SET state = 'uncertain' WHERE origin = ? AND state = 'pending'");
+  const confirm = results.prepare("UPDATE results SET state = 'emitted', body = NULL WHERE origin = ?");
+  for (const { origin, body } of pending) {
+    if (!claim.run(origin).changes) continue;
+    const update = { sessionUpdate: "agent_message_chunk", messageId: `result-${origin}`, content: { type: "text", text: body + "\n\n" } };
+    out({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update } }, (error) => {
+      if (error) return;
+      try { confirm.run(origin); }
+      catch { console.error("Could not confirm result write"); }
+    });
+  }
+  return { ok: true };
+}
+
 const turns = new Map();
 const permissions = new Map();
 const files = new Map();
@@ -65,6 +104,10 @@ function endTurn(sid, stopReason) {
   clearTimeout(t.timer);
   turns.delete(sid);
   for (const pending of permissions.values()) if (pending.turn === t) pending.finish();
+  if (results && t.acknowledged && stopReason === "end_turn") {
+    try { results.prepare("INSERT INTO results(origin, chat, state) VALUES (?, ?, 'ready')").run(t.messageId, `acp:${sid}`); }
+    catch { console.error("Could not register result origin"); }
+  }
   // A cancelled prompt the relay has not picked up yet never reaches the agent.
   if (stopReason === "cancelled") for (let i = queue.length - 1; i >= 0; i--) if (queue[i].message_id === t.messageId) queue.splice(i, 1);
   out({ jsonrpc: "2.0", id: t.id, result: { stopReason } });
@@ -217,11 +260,13 @@ const routes = {
     if (gone) return null;
     return { events: queue.splice(0) };
   },
+  "POST /reconcile": (url, body) => reconcile(body),
   "POST /permission": (url, body, res) => requestPermission(body, res),
   "POST /send": async (url, b) => {
     const sid = String(b.chat_id ?? "").replace(/^acp:/, "");
     const hasFiles = Array.isArray(b.files) && b.files.length > 0;
     const turn = turns.get(sid);
+    if ((turn || results) && b.reply_to != null && b.reply_to !== turn?.messageId) return { ok: false, error: "stale_reply" };
     if (!turn || hasFiles) {
       if (!OUT_ROUTE) return { ok: false, error: turn ? "files_need_out_route" : "no_open_turn_and_no_out_route" };
       const r = await viaBridge(b);
@@ -229,6 +274,7 @@ const routes = {
       if (r.ok && turn && turns.get(sid) === turn) turn.replied = true;
       return r;
     }
+    if (b.reply_to === turn.messageId) turn.acknowledged = true;
     turn.replied = true;
     const message_id = `m${rid()}`;
     out({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${b.text ?? ""}\n\n` } } } });
