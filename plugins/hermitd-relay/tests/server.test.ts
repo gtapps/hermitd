@@ -133,6 +133,7 @@ describe('relay channel', () => {
     const { state, project } = setup([{ url: f.url, prefixes: ['chat:'], result_db: 'results.sqlite' }]);
     const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
     await c.init();
+    expect(await c.call('submit_result', { chat_id: 'chat:A', message_id: 'old', text: 'result' })).toBe('results_unavailable');
     const event = { chat_id: 'chat:A', user_id: '@alice:x', text: 'request' };
     f.push({ ...event, message_id: 'blocked', user_id: 'other' });
     f.push({ ...event, message_id: 'permission', text: 'yes abcde' });

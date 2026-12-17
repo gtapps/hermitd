@@ -78,7 +78,7 @@ const resultsEnabled = config?.feeders.some(f => f.resultDb);
 const tools = [
   ...(resultsEnabled ? [{
     name: 'submit_result',
-    description: 'For a deferred task, acknowledge with reply using reply_to set to the inbound message_id. After that turn ends submit one verified result with that original message_id and chat_id. Never submit permissions or raw worker output. Retry with identical text to check status. Pending means waiting for the next prompt. Emitted does not confirm display.',
+    description: 'For a deferred task, acknowledge with a text-only reply using reply_to set to the inbound message_id. After that turn ends submit one verified result with that original message_id and chat_id. Never submit permissions or raw worker output. Retry with identical text to check status. Pending means waiting for the next prompt. Emitted does not confirm display.',
     inputSchema: { type: 'object', additionalProperties: false, properties: { chat_id: { type: 'string' }, message_id: { type: 'string' }, text: { type: 'string' } }, required: ['chat_id', 'message_id', 'text'] },
   }] : []),
   { name: 'reply', description: 'Send a message to a chat. Pass chat_id, and thread_id when the inbound message had one. Optional reply_to (a message_id) and files (absolute paths).',
@@ -99,8 +99,9 @@ function submitResult(f: Feeder, args: Record<string, unknown>): string {
   if (Object.keys(args).length !== 3 || typeof chat_id !== 'string' || typeof message_id !== 'string' ||
       typeof text !== 'string' || !text.trim() || Buffer.byteLength(text) > 65536) return 'invalid_result';
   const digest = createHash('sha256').update(text).digest('hex');
-  const db = new Database(f.resultDb, { readwrite: true });
+  let db: Database | undefined;
   try {
+    db = new Database(f.resultDb, { readwrite: true });
     db.exec('PRAGMA busy_timeout = 1000');
     db.run("UPDATE results SET body = ?, digest = ?, state = 'pending' WHERE chat = ? AND origin = ? AND state = 'ready'",
       [text, digest, chat_id, message_id]);
@@ -108,8 +109,10 @@ function submitResult(f: Feeder, args: Record<string, unknown>): string {
       'SELECT state, digest FROM results WHERE chat = ? AND origin = ?').get(chat_id, message_id);
     if (!receipt) return 'unknown_or_cancelled_origin';
     return receipt.digest === digest ? receipt.state : 'result_conflict';
+  } catch {
+    return 'results_unavailable';
   } finally {
-    db.close();
+    db?.close();
   }
 }
 

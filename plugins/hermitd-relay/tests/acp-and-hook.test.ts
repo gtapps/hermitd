@@ -2,6 +2,7 @@
 // side, and the Stop hook that ends its turns.
 
 import { describe, test, expect, afterAll } from 'bun:test';
+import { Database } from 'bun:sqlite';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -220,6 +221,9 @@ describe('ACP adapter', () => {
     const { events } = await (await a.api('GET', '/events?wait=2')).json() as any;
     expect(events[0]).toMatchObject({ chat_id: `acp:${a.sid}`, user_id: 'acp', text: 'what is 2+2' });
     expect(await (await a.api('GET', `/attachment?id=${events[0].attachments[0].id}`)).text()).toBe('IMG');
+    expect(await (await a.api('POST', '/send', { chat_id: `acp:${a.sid}`, reply_to: 'older', text: 'late' })).json())
+      .toEqual({ ok: false, error: 'stale_reply' });
+    expect(await (await a.api('POST', '/idle', {})).json()).toEqual({ ok: true, ended: 0 });
     expect(await (await a.api('POST', '/send', { chat_id: `acp:${a.sid}`, text: '4' })).json() as any).toMatchObject({ ok: true });
     const chunk = await a.next((m) => m.method === 'session/update');
     expect(chunk.params.update).toMatchObject({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '4\n\n' } });
@@ -413,6 +417,11 @@ test('verified results survive disconnect and never answer the next prompt', asy
   };
   const post = async (client: Adapter, route: string, body: object) =>
     (await client.api('POST', route, body)).json() as Promise<any>;
+  const bridged = await prompt(a, a.sid, 10);
+  expect(await post(a, '/send', { chat_id, reply_to: bridged, files: [{ name: 'a.png', data_b64: 'AA==' }] }))
+    .toMatchObject({ via: 'gateway_send' });
+  await post(a, '/idle', {});
+  expect(await submit({ chat_id, message_id: bridged, text: 'result' })).toBe('unknown_or_cancelled_origin');
   const cancelled = await prompt(a, a.sid, 2);
   await post(a, '/send', { chat_id, reply_to: cancelled, text: 'ack' });
   a.write({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: a.sid } });
@@ -446,4 +455,21 @@ test('verified results survive disconnect and never answer the next prompt', asy
   await b.next(m => m.id === 6);
   expect(b.lines.filter(m => m.method === 'session/update')).toHaveLength(2);
   await b.close();
+});
+
+test('startup expires only old unused origins and emitted receipts', async () => {
+  const file = path.join(dir, 'expiry.sqlite');
+  const flags = [`--result-db=${file}`];
+  await (await startAdapter(flags)).close();
+  const db = new Database(file);
+  try {
+    for (const state of ['ready', 'emitted', 'uncertain', 'pending']) {
+      db.run("INSERT INTO results(origin, chat, state, created) VALUES (?, 'A', ?, unixepoch('now', '-31 days'))", [state, state]);
+    }
+    db.run("INSERT INTO results(origin, chat, state) VALUES ('recent', 'A', 'ready')");
+    await (await startAdapter(flags)).close();
+    expect(db.query('SELECT origin FROM results ORDER BY origin').values()).toEqual([['pending'], ['recent'], ['uncertain']]);
+  } finally {
+    db.close();
+  }
 });

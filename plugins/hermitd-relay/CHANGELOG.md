@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- ACP replies targeting an older prompt can no longer end a newer turn, even with pending results disabled.
 - ACP chat commands can reach the agent through wrappers spanning one or more text blocks with `--command-envelope`.
 
 ## [0.0.2] - 2026-12-17

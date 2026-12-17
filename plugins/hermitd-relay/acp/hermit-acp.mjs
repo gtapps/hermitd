@@ -58,7 +58,7 @@ async function openResults(file) {
       body TEXT, digest TEXT, created INTEGER DEFAULT (unixepoch())
     );
     CREATE INDEX IF NOT EXISTS by_chat ON results(chat, state);
-    DELETE FROM results WHERE state IN ('ready', 'emitted') AND created < unixepoch('-30 days')`);
+    DELETE FROM results WHERE state IN ('ready', 'emitted') AND created < unixepoch('now', '-30 days')`);
   return db;
 }
 

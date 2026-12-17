@@ -176,6 +176,8 @@ Only a single line starting with a bang command qualifies. To avoid triggering c
 
 ### ACP delivery and recovery
 
+On every ACP feeder, an explicit `reply_to` must match the open prompt's inbound message ID. A mismatch returns `stale_reply` and leaves the current prompt unanswered. With pending results enabled, a targeted reply after closure also returns `stale_reply`. Use `submit_result` for eligible deferred work.
+
 Use one active adapter per listening address and port. The adapter retries brief conflicts during client probes. If startup fails with `EADDRINUSE`, check which process owns the address and port before reconnecting.
 
 | State | Delivery |
@@ -190,8 +192,8 @@ Check `relay_status` or `bun <plugin folder>/status.ts`. A reachable ACP feeder 
 
 For a resident that finishes work after acknowledging a request, enable this on a trusted local feeder. Use Node 22.13 or newer with `node:sqlite`. Add `"result_db": "results.sqlite"` to its relay config entry and pass `--result-db=/absolute/path/to/relay/state/results.sqlite` to the adapter. Both processes must see the same writable file and directory on local storage. For containers, mount the private relay state directory at the corresponding paths. Give each feeder its own database and restrict directory access to the two processes. Restart both. Omit both settings to leave this off.
 
-1. For deferred work, have the resident acknowledge via `reply` with the original `chat_id` and `reply_to` set to the inbound `message_id`. Save those IDs with the task. Only a normally ended, acknowledged prompt qualifies. A cancelled or superseded prompt does not.
-2. After verification, use `submit_result` with that `chat_id`, original `message_id` and final `text` (up to 64 KiB). Use one result per prompt. Keep worker reports and permission requests separate. Repeating the same call checks the receipt. Changed text returns `result_conflict`. An unknown or cancelled origin cannot accept a result.
+1. For deferred work, have the resident send a text-only acknowledgment via `reply` with the original `chat_id` and `reply_to` set to the inbound `message_id`. Files travel through the out-route and cannot acknowledge the original conversation. Save those IDs with the task. Only a normally ended, acknowledged prompt qualifies. A cancelled or superseded prompt does not.
+2. After verification, use `submit_result` with that `chat_id`, original `message_id` and final `text` (up to 64 KiB). Use one result per prompt. Keep worker reports and permission requests separate. Repeating the same call checks the receipt. Changed text returns `result_conflict`. An unknown or cancelled origin cannot accept a result. For `results_unavailable`, check both database settings and file access, then retry with identical text because the write may have succeeded.
 3. `pending` waits for the next allowed prompt in that conversation, even across a restart. Loading alone does not deliver it. The adapter writes up to 16 waiting results per contact before the resident handles that prompt. The prompt still needs its own answer. `emitted` means the output stream accepted the write. It cannot confirm client display. If a write stays `uncertain`, check the conversation manually before taking further action. The adapter never retries an uncertain write automatically.
 
 Unprompted delivery after a turn closes is unavailable. T3 Code display and history behavior for late updates still need live verification. Ordinary failed sends stay failed. No fallback destination is used for results.
