@@ -283,6 +283,8 @@ Fleet plugins can declare their network requirements so `/docker-security` surfa
 
 ## Troubleshooting
 
+If a healthy resident loses access to a host service after restart, [check the route and host bridge](../skills/docker-customize/host-networking.md). With LAN containment enabled, `hermit-netguard` owns the network attachment.
+
 ### `conflicting options: port publishing and the container type network mode`
 
 Your `docker-compose.hermit.yml` has a `ports:` block on the `hermit` service. With LAN containment on, hermit joins `hermit-netguard`'s network namespace — Docker forbids port publishing on a container that joins another container's netns. Only the netns owner (`hermit-netguard`) can publish ports.
