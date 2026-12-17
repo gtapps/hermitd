@@ -134,13 +134,17 @@ T3 Code can launch the ACP adapter to talk to a resident. That connection carrie
 
 ### Native ACP permissions
 
-**Enabling this delegates Claude Code permission decisions to the ACP client’s policy.** A client can answer without a click. In T3 Code 0.1.16 run the agent’s threads in `approval-required` mode for a visible prompt. Full access or automatic policies can answer silently, including approving a request. Leave this off unless you trust every conversation on that feeder with resident tool previews and decisions, including requests originating elsewhere.
+**Enabling this delegates Claude Code permission decisions to the ACP client’s policy.** A client can answer without a click. Leave this off unless you trust every conversation on that feeder with resident tool previews and decisions, including requests originating elsewhere.
+
+For visible native prompts in T3 Code, use **Supervised** (`approval-required`). In a live test with simulated permission requests on T3 Code 0.1.16, Supervised waited for a choice. **Auto** and **Full access** both approved without showing a prompt.
 
 Add `"native_permission_user": "acp"` to the ACP feeder entry and include `"acp"` in its effective `allowed_users`. Restart the relay and adapter. The setting is off by default. All ACP sessions share that sender ID. No individual conversation IDs are needed. This replaces text permission prompts and answers for that feeder only.
 
 The sender ID must match exactly, including whitespace. If it is missing from the effective allowlist, the relay logs a startup warning and skips permission delivery to that feeder.
 
-The adapter sends `session/request_permission` with kind `other` when exactly one turn is open. It never uses `--out-route` for these prompts. With zero or multiple turns, cancellation, timeout, disconnect or an unsupported client, use the terminal or another configured permission chat. The adapter ignores late clicks even if the client still shows a prompt after the two-minute timeout or turn end.
+The adapter sends `session/request_permission` with kind `other` when exactly one turn is open. It never uses `--out-route` for these prompts. With no open turn, the relay still sends the prompt as text to configured `permission_chats` on other feeders. With multiple turns, cancellation, timeout, disconnect or an unsupported client, use the terminal or another configured permission chat.
+
+The adapter ignores answers after the two-minute timeout or turn end. In the same T3 Code test, the expired prompt stayed visible, but clicking **Approve** after timeout sent no verdict to Claude Code.
 
 To check setup, trigger a harmless tool request that needs approval. Confirm the client shows the preview and waits for your selection before allowing it.
 
