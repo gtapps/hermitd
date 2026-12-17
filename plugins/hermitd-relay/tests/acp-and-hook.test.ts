@@ -76,6 +76,9 @@ describe('ACP adapter', () => {
   test('persistent bind conflict fails without completing an unserved prompt', async () => {
     const a = await startAdapter(['--turn-timeout-s=0.1'], bridge.port, true);
     a.write({ jsonrpc: '2.0', id: 2, method: 'session/prompt', params: { sessionId: 'busy', prompt: [] } });
+    // A later response on the same input stream proves the prompt was processed.
+    a.write({ jsonrpc: '2.0', id: 3, method: 'session/new', params: {} });
+    await a.next((m) => m.id === 3);
     expect(await a.proc.exited).toBe(1);
     await a.drained;
     const diagnostic = await new Response(a.proc.stderr).text();
@@ -89,6 +92,9 @@ describe('ACP adapter', () => {
     cleanup.push(() => probe.stop(true));
     const a = await startAdapter(['--turn-timeout-s=0.5'], probe.port);
     a.write({ jsonrpc: '2.0', id: 2, method: 'session/prompt', params: { sessionId: 'probe', prompt: [] } });
+    // A later response on the same input stream proves the prompt was processed.
+    a.write({ jsonrpc: '2.0', id: 3, method: 'session/new', params: {} });
+    await a.next((m) => m.id === 3);
     await probe.stop(true);
     const { events } = await (await a.api('GET', '/events?wait=1')).json() as any;
     expect(events).toHaveLength(1);
@@ -127,8 +133,7 @@ describe('ACP adapter', () => {
     });
     expect(await late.exited).toBe(1);
     const failure = JSON.parse(await new Response(late.stderr).text());
-    expect(failure.error).toBeTruthy();
-    expect(failure.error).not.toContain('send_failed:');
+    expect(failure.error).toContain('ECONNREFUSED');
 
     const resumed = await startAdapter([], first.port);
     resumed.write({ jsonrpc: '2.0', id: 'load-1', method: 'session/load', params: { sessionId, cwd: dir, mcpServers: [] } });

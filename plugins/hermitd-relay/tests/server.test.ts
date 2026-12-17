@@ -169,7 +169,9 @@ describe('relay channel', () => {
     };
     expect((await reply(11)).content[0].text).toBe('send failed: declined');
     await feeder.stop(true);
-    expect((await reply(12)).isError).toBe(true);
+    const refused = await reply(12);
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0].text).toContain('ECONNREFUSED');
     expect(JSON.parse(await c.call('relay_status', {}))[0].reachable).toBe(false);
   });
 
