@@ -1088,14 +1088,15 @@ export function protectedMutation(
     const dir = hermitDir();
     const sharesCommand = (config: Json, key: string) => Object.values(chatCommands(config))
       .some(entry => typeof entry?.script === 'string' && pins.pinKey(dir, entry.script) === key);
-    const commandAsks = (name: string, tail: string) => {
+    // Blank only stdin data. Shell work before or alongside the writer can redirect its target.
+    const rest = literalShellText(command, false).slice(m.index + m[0].length);
+    const saveArgs = /^[ \t]+(?:--chat[ \t]+('[^']+'|"[^"]+"|[^\s;&|<>]+)[ \t]+)?--script-stdin[ \t]*<<[ \t]*'([A-Za-z_]\w*)'[ \t]*\n\s*\2\s*$/.exec(rest);
+    const commandAsks = (name: string) => {
       const o = origin();
       if (o.kind === 'unknown') return true;
       if (o.kind === 'terminal' || o.primary) return false;
-      // Only a literal save header proves which binding the writer will receive.
-      const args = /^\s*(?:--chat\s+('[^']*'|"[^"]*"|[^\s<>]+)\s+)?--script-stdin\s*(?:<<'[^']+'\s*)?$/.exec(tail);
-      if (!o.proven || !args || !/^[a-z0-9_-]+$/.test(name)) return true;
-      const chat = stripQuotes(args[1] ?? '');
+      if (!o.proven || !saveArgs || !/^[a-z0-9_-]+$/.test(name)) return true;
+      const chat = stripQuotes(saveArgs[1] ?? '');
       if (chat && (!isKey(chat) || !ownsChat(chat, o.key))) return true;
       const config = readConfigOrNull(dir);
       if (!config || (config.chat_commands !== undefined && !isPlainObject(config.chat_commands))) return true;
@@ -1121,10 +1122,8 @@ export function protectedMutation(
       }
     }
     else if (sub === 'send') asks = sendAsks();
-    else if (sub === 'command') {
-      const tail = command.slice((m.index ?? 0) + m[0].length).split('\n', 1)[0];
-      asks = commandAsks(target, tail);
-    } else if (sub === 'restore') {
+    else if (sub === 'command') asks = commandAsks(target);
+    else if (sub === 'restore') {
       // Putting back the approved text undoes an unreviewed change, open to anyone. Rolling the
       // approved text back to the one before it is a save, so it follows the save's owner.
       const key = pins.pinKey(dir, target);
@@ -1143,11 +1142,13 @@ export function protectedMutation(
           : true;
       }
     }
-    // Earlier shell work can change what the checked path resolves to before the writer runs.
-    if (!asks && (sub === 'command' || sub === 'gate' || sub === 'restore')
-      && /[;&|\n`$()<>]/.test(command.slice(0, m.index))) {
+    if (!asks && (sub === 'command' || sub === 'gate' || sub === 'restore')) {
       const o = origin();
-      asks = o.kind === 'unknown' || (o.kind === 'channel' && !o.primary);
+      if (o.kind === 'unknown' || (o.kind === 'channel' && !o.primary)) {
+        const prefix = command.slice(0, m.index).trim();
+        const standalone = sub === 'restore' ? !rest.trim() : saveArgs && (sub === 'command' || !saveArgs[1]);
+        asks = prefix !== '.hermit/bin/hermitd-run' || !standalone || /[$`\\*?\[\]{}]/.test(target);
+      }
     }
     const label = `script-save ${sub}${target ? ` ${target}` : ''}`;
     if (asks && !shown.includes(label)) shown.push(label);

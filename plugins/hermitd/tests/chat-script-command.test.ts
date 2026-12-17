@@ -165,6 +165,20 @@ describe('settings gate on script-save command', () => {
     expect(decide(dir, cmd('weather --chat telegram:12345'), 'u2')).toMatchObject({ decision: 'ask' });
   }));
 
+  test('member saves and recovery must be standalone even when shell work follows', withDir(dir => {
+    configure(dir, {}, { routines: [{ id: 'check', chat: 'telegram:555', precheck: 'tools/check.sh' }] });
+    const create = cmd('mine --chat telegram:555');
+    const gate = cmd('check').replace('script-save command', 'script-save gate');
+    for (const call of [create, gate, restore]) {
+      expect(decide(dir, call, 'u2', '555')).toBeNull();
+      for (const compound of [`AGENT_DIR=other ${call}`, `${call}\necho next`,
+        call.replace(/$/m, ' & echo next'), call.replace(/$/m, ' | cat')]) {
+        expect(decide(dir, compound, 'u2', '555')).toMatchObject({ decision: 'ask' });
+        expect(decide(dir, compound, 'u1', '555')).toBeNull();
+      }
+    }
+  }));
+
   test('all aliases count for saves and pinned rollback, in either order', withDir(async dir => {
     await save(dir, ['weather'], 'echo one');
     await save(dir, ['weather'], 'echo two');
