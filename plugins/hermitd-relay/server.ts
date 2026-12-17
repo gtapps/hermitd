@@ -81,7 +81,7 @@ const tools = [
     description: 'For a deferred task, acknowledge with a text-only reply using reply_to set to the inbound message_id. After that turn ends submit one verified result with that original message_id and chat_id. Never submit permissions or raw worker output. Retry with identical text to check status. Pending means waiting for the next prompt. Emitted does not confirm display.',
     inputSchema: { type: 'object', additionalProperties: false, properties: { chat_id: { type: 'string' }, message_id: { type: 'string' }, text: { type: 'string' } }, required: ['chat_id', 'message_id', 'text'] },
   }] : []),
-  { name: 'reply', description: 'Send a message to a chat. Pass chat_id, and thread_id when the inbound message had one. Optional reply_to (a message_id) and files (absolute paths).',
+  { name: 'reply', description: 'Send a message to a chat. Pass chat_id, and thread_id when the inbound message had one. When answering a request, set reply_to to its inbound message_id. Never drop or replace it to bypass stale_reply. Optional files use absolute paths.',
     inputSchema: { type: 'object', properties: { chat_id: { type: 'string' }, text: { type: 'string' }, thread_id: { type: 'string' }, reply_to: { type: 'string' }, files: { type: 'array', items: { type: 'string' } } }, required: ['chat_id', 'text'] } },
   { name: 'edit_message', description: 'Edit a message you sent earlier, for interim progress.',
     inputSchema: { type: 'object', properties: { chat_id: { type: 'string' }, message_id: { type: 'string' }, text: { type: 'string' } }, required: ['chat_id', 'message_id', 'text'] } },
