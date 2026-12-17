@@ -29,7 +29,7 @@ async function freePort() {
   return p;
 }
 
-async function adapter(extra: string[] = []) {
+async function startAdapter(extra: string[] = []) {
   const port = await freePort();
   const proc = Bun.spawn(['node', path.join(ROOT, 'acp/hermit-acp.mjs'), `--secret-file=${secretFile}`, `--port=${port}`, `--media-dir=${path.join(dir, 'media')}`, ...extra],
     { stdin: 'pipe', stdout: 'pipe', stderr: 'ignore' });
@@ -57,12 +57,46 @@ async function adapter(extra: string[] = []) {
     throw new Error('adapter API never came up');
   };
   write({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: 1 } });
-  write({ jsonrpc: '2.0', id: 1, method: 'session/new', params: { cwd: dir, mcpServers: [] } });
-  const sid = (await next((m) => m.id === 1)).result.sessionId as string;
-  return { write, next, api, sid, lines, port };
+  await next((m) => m.id === 0);
+  const close = async () => {
+    await proc.stdin.end();
+    return proc.exited;
+  };
+  return { write, next, api, lines, port, close };
+}
+
+async function adapter(extra: string[] = []) {
+  const a = await startAdapter(extra);
+  a.write({ jsonrpc: '2.0', id: 1, method: 'session/new', params: { cwd: dir, mcpServers: [] } });
+  const sid = (await a.next((m) => m.id === 1)).result.sessionId as string;
+  return { ...a, sid };
 }
 
 describe('ACP adapter', () => {
+  test('session/load after restart continues the original chat', async () => {
+    const first = await adapter();
+    const sessionId = first.sid;
+    const chat_id = `acp:${sessionId}`;
+    const turn = async (a: Awaited<ReturnType<typeof startAdapter>>, id: number, text: string) => {
+      a.write({ jsonrpc: '2.0', id, method: 'session/prompt', params: { sessionId, prompt: [{ type: 'text', text }] } });
+      const { events } = await (await a.api('GET', '/events?wait=2')).json() as any;
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({ chat_id, text });
+      await a.api('POST', '/send', { chat_id, text: 'reply' });
+      const chunk = await a.next((m) => m.method === 'session/update');
+      expect(chunk.params).toMatchObject({ sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { text: 'reply\n\n' } } });
+      await a.api('POST', '/idle', {});
+      expect((await a.next((m) => m.id === id)).result).toEqual({ stopReason: 'end_turn' });
+    };
+
+    await turn(first, 2, 'before restart');
+    expect(await first.close()).toBe(0);
+    const resumed = await startAdapter();
+    resumed.write({ jsonrpc: '2.0', id: 'load-1', method: 'session/load', params: { sessionId, cwd: dir, mcpServers: [] } });
+    expect(await resumed.next((m) => m.id === 'load-1')).toEqual({ jsonrpc: '2.0', id: 'load-1', result: {} });
+    await turn(resumed, 3, 'after restart');
+  });
+
   test('a prompt becomes an event, a reply streams back, and /idle ends the turn', async () => {
     const a = await adapter();
     expect((await a.next((m) => m.id === 0)).result).toMatchObject({ protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: true } } });

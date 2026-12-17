@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- ACP clients can resume conversations after an adapter restart because `session/load` returns an empty object.
+
 ## [0.0.1] - 2026-12-14
 
 ### Added
