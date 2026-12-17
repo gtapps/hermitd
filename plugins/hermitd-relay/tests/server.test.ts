@@ -353,3 +353,19 @@ test('a corrupt deferred store cannot block the active prompt or reroute older r
   expect(f.calls.map(c => c.body.reply_to)).toEqual(['now']);
   await current.close();
 });
+
+test('malformed closure IDs do not poison subsequent polls', async () => {
+  const f = fakeFeeder();
+  const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+  const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+  await c.init();
+  const event = { chat_id: 'chat:A', user_id: '@alice:x', text: 'request' };
+  for (const message_id of ['x'.repeat(20000), '\ud800']) {
+    f.push({ type: 'closed', chat_id: event.chat_id, message_id, outcome: 'ended' });
+  }
+  f.push({ ...event, message_id: 'first' });
+  await c.next(m => m.params?.meta?.message_id === 'first');
+  f.push({ ...event, message_id: 'next' });
+  await c.next(m => m.params?.meta?.message_id === 'next');
+  await c.close();
+});

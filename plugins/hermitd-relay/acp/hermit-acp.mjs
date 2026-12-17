@@ -277,8 +277,9 @@ const routes = {
       if (r.ok && turn && turns.get(sid) === turn) turn.replied = true;
       return r;
     }
-    turn.textReply = turn.replied = true;
-    return stream(sid, `m${rid()}`, b.text);
+    const receipt = await stream(sid, `m${rid()}`, b.text);
+    if (turns.get(sid) === turn) turn.textReply = turn.replied = true;
+    return receipt;
   },
   // The Stop hook fires after every agent turn, including turns that served another chat, so
   // only turns that got a reply end here; an unanswered one waits for --turn-timeout-s.

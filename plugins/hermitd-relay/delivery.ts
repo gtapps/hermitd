@@ -80,7 +80,8 @@ export async function contact(f: Feeder, chat: string, origin: string) {
   const deadline = performance.now() + 3000;
   for (const item of pending) {
     const remaining = Math.ceil(deadline - performance.now());
-    if (remaining <= 0 || await offer(f, chat, key, origin, item, remaining) !== 'sent') break;
+    // Leave the next result pending rather than claim it with a nearly expired timeout.
+    if (remaining < 500 || await offer(f, chat, key, origin, item, remaining) !== 'sent') break;
   }
 }
 

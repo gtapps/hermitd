@@ -74,7 +74,7 @@ const instructions = [
 ].join('\n');
 
 const tools = [
-  { name: 'reply', description: 'Send a message to a chat. Pass chat_id, and thread_id when the inbound message had one. When answering a request, set reply_to to its inbound message_id. Keep that ID for a delayed verified text result. Never drop it to bypass stale_reply. Pending means saved for the next contact. Do not resend pending or uncertain replies. Optional files use absolute paths.',
+  { name: 'reply', description: 'Send a message to a chat. Pass chat_id, and thread_id when the inbound message had one. When answering a request, set reply_to to its inbound message_id. Keep that ID for a delayed verified text result. After stale_reply on a just-closed prompt, retry once with identical text and the same reply_to. Never drop the target. Pending means saved for the next contact. Do not resend pending or uncertain replies. Optional files use absolute paths.',
     inputSchema: { type: 'object', properties: { chat_id: { type: 'string' }, text: { type: 'string' }, thread_id: { type: 'string' }, reply_to: { type: 'string' }, files: { type: 'array', items: { type: 'string' } } }, required: ['chat_id', 'text'] } },
   { name: 'edit_message', description: 'Edit a message you sent earlier, for interim progress.',
     inputSchema: { type: 'object', properties: { chat_id: { type: 'string' }, message_id: { type: 'string' }, text: { type: 'string' } }, required: ['chat_id', 'message_id', 'text'] } },
@@ -153,8 +153,10 @@ async function pullLoop(f: Feeder) {
   let confirmed: string[] = [];
   for (;;) {
     try {
-      const { events } = (await (await feederFetch(f, 'GET', '/events?wait=25', undefined, 60000, confirmed)).json()) as any;
+      const batch = confirmed;
       confirmed = [];
+      const { events } = (await (await feederFetch(f, 'GET', '/events?wait=25', undefined, 60000, batch)).json()) as any;
+      let headerBytes = 0;
       let retry = false;
       for (const ev of events ?? []) {
         if (ev?.type !== 'closed') {
@@ -164,7 +166,11 @@ async function pullLoop(f: Feeder) {
         if (typeof ev.chat_id !== 'string' || typeof ev.message_id !== 'string' || !ev.message_id) continue;
         try {
           closeOrigin(f, ev.chat_id, ev.message_id, ev.outcome === 'ended');
-          confirmed.push(ev.message_id);
+          const size = encodeURIComponent(ev.message_id).length + 1;
+          if (confirmed.length < 64 && headerBytes + size <= 4096) {
+            confirmed.push(ev.message_id);
+            headerBytes += size;
+          } else retry = true;
         } catch { retry = true; }
       }
       if (retry) {
