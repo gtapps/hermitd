@@ -115,7 +115,7 @@ describe('ACP adapter', () => {
     expect(await inbound(a, viaTool, last)).toBe(viaTool + '\n' + last);
     const trusted = await adapter([layout, `--command-preamble=${notice}`]);
     expect(await inbound(trusted, viaTool, last)).toBe('!clear');
-    for (const request of [`${notice} !clear`, `${notice}\nmore\n!clear`, `${notice}\n!approve abcde`, 'Other\n!clear']) {
+    for (const request of [`  ${notice}\n!clear`, `${notice} \n!clear`, `${notice} !clear`, `${notice}\nmore\n!clear`, `${notice}\n!approve abcde`, 'Other\n!clear']) {
       const prompt = first.replace('!clear', request);
       expect(await inbound(trusted, prompt, last)).toBe(prompt + '\n' + last);
     }

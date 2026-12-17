@@ -92,19 +92,20 @@ function commandEnvelope(spec) {
 
 function commandText(blocks, text) {
   if (!envelope || blocks.length !== envelope.length) return text;
-  let request;
+  let request = "";
   for (const [i, block] of blocks.entries()) {
     if (block?.type !== "text" || typeof block.text !== "string") return text;
     const match = envelope[i].exec(block.text);
     if (!match) return text;
-    if (match[1] !== undefined) request = match[1].trim();
+    if (match[1] !== undefined) request = match[1];
   }
   // Only an explicitly trusted, complete first line may precede the command.
-  if (preamble && request?.startsWith(preamble)) {
-    const rest = request.slice(preamble.length);
-    if (!/^\r?\n/.test(rest)) return text;
-    request = rest.trim();
+  if (preamble) {
+    request = request.replace(/^(?:[ \t]*\r?\n)+/, "");
+    const firstLine = /^([^\r\n]*)\r?\n/.exec(request);
+    if (firstLine?.[1] === preamble) request = request.slice(firstLine[0].length);
   }
+  request = request.trim();
   if (!request || !/^![a-z0-9_-]+(?:\s|$)/i.test(request) || /[\r\n\u2028\u2029]/.test(request)) return text;
   // Permission words are configurable. Never expose a possible permission reply to server.ts.
   return /\s[a-km-z]{5}$/iu.test(request) ? text : request;
