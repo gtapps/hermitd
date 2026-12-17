@@ -1,11 +1,19 @@
 # Changelog
 
-## [Unreleased]
+## [0.0.2] - 2026-12-17
 
 ### Fixed
 
 - ACP prompts waiting for a listening port no longer time out as completed before the adapter can serve them.
 - ACP clients can resume conversations after an adapter restart because `session/load` returns an empty object.
+
+### Upgrade Instructions
+
+No action required.
+
+**Operator action required:** restart the ACP adapter (`acp/hermit-acp.mjs`), for example by restarting the Gateway that launches it, so it loads the fixes.
+
+No `config.json` changes required.
 
 ## [0.0.1] - 2026-12-14
 
