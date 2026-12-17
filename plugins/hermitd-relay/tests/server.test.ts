@@ -3,6 +3,7 @@
 // Usage: bun run test hermitd-relay   (from the repo root)
 
 import { describe, test, expect, afterAll } from 'bun:test';
+import { Database } from 'bun:sqlite';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,7 +20,7 @@ interface FakeFeeder {
   status: { body: object };
 }
 
-function fakeFeeder(permissionAnswer?: object): FakeFeeder {
+function fakeFeeder(permissionAnswer?: object, late?: () => Response): FakeFeeder {
   const pending: object[] = [];
   const calls: FakeFeeder['calls'] = [];
   const status = { body: { ok: true, kind: 'fake' } as object };
@@ -30,14 +31,15 @@ function fakeFeeder(permissionAnswer?: object): FakeFeeder {
       const auth = req.headers.get('authorization');
       if (auth !== `Bearer ${SECRET}`) return new Response(null, { status: 401 });
       const route = `${req.method} ${url.pathname}`;
-      const body = req.method === 'POST' ? await req.json() : null;
+      const body: any = req.method === 'POST' ? await req.json() : null;
       if (route !== 'GET /events' && route !== 'GET /status') calls.push({ route, auth, body });
       if (route === 'GET /events') {
         for (let i = 0; i < 20 && !pending.length; i++) await Bun.sleep(25);
-        return Response.json({ events: pending.splice(0) });
+        return Response.json({ events: req.signal.aborted ? [] : pending.splice(0) });
       }
       if (route === 'GET /status') return Response.json(status.body);
       if (route === 'POST /permission') return Response.json(permissionAnswer ?? {});
+      if (route === 'POST /send' && body.late && late) return late();
       if (route === 'POST /send') return Response.json({ ok: true, message_id: 'm-1' });
       if (route === 'POST /edit' || route === 'POST /react') return Response.json({ ok: true });
       if (route === 'GET /attachment') return new Response('PNGDATA');
@@ -100,7 +102,7 @@ function channel(env: Record<string, string>, stderr: 'ignore' | ReturnType<type
     write({ jsonrpc: '2.0', method: 'notifications/initialized' });
     return r;
   };
-  return { write, next, call, init, lines };
+  return { write, next, call, init, lines, close: async () => { await proc.stdin.end(); await proc.exited; } };
 }
 
 describe('relay channel', () => {
@@ -257,4 +259,113 @@ describe('relay channel', () => {
     await c.init();
     expect(await c.call('reply', { chat_id: 'x:y', text: 'hi' })).toContain('relay not configured');
   });
+});
+
+test('one reply tool holds a closed result across restart and flushes only on authorized contact', async () => {
+  let wait = true;
+  const f = fakeFeeder(undefined, () => Response.json(wait ? { ok: false, error: 'wait' } : { ok: true }));
+  const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+  const env = { RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project };
+  const c = channel(env);
+  await c.init();
+  c.write({ jsonrpc: '2.0', id: 100, method: 'tools/list' });
+  expect((await c.next(m => m.id === 100)).result.tools.map((t: any) => t.name)).not.toContain('submit_result');
+  const ev = { chat_id: 'chat:A', user_id: '@alice:x', deferred: true, text: 'request' };
+  f.push({ ...ev, message_id: 'a1' });
+  f.push({ type: 'closed', chat_id: ev.chat_id, message_id: 'a1', outcome: 'ended' });
+  f.push({ ...ev, message_id: 'a2' });
+  f.push({ type: 'closed', chat_id: ev.chat_id, message_id: 'a2', outcome: 'cancelled' });
+  f.push({ ...ev, chat_id: 'chat:B', message_id: 'b1' });
+  await c.next(m => m.params?.meta?.message_id === 'b1');
+  const reply = { chat_id: ev.chat_id, reply_to: 'a1', text: 'verified' };
+  expect(await c.call('reply', { ...reply, chat_id: 'chat:B' })).toContain('wrong_destination');
+  expect(await c.call('reply', { ...reply, reply_to: 'a2' })).toContain('cancelled');
+  expect(await c.call('reply', reply)).toBe('pending');
+  expect(await c.call('reply', reply)).toBe('pending');
+  expect(await c.call('reply', { ...reply, text: 'changed' })).toContain('result_conflict');
+  expect(f.calls).toEqual([]);
+  await c.close();
+  const file = path.join(state, fs.readdirSync(state).find(name => name.endsWith('.sqlite'))!);
+  expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+  const old = new Database(file);
+  old.run("UPDATE replies SET created = unixepoch('now', '-31 days')");
+  old.close();
+  const resumed = channel(env);
+  await resumed.init();
+  f.push({ ...ev, message_id: 'a3', user_id: 'blocked' });
+  f.push({ ...ev, message_id: 'a4', text: 'yes abcde' });
+  f.push({ ...ev, message_id: 'b2', chat_id: 'chat:B' });
+  f.push({ ...ev, message_id: 'a5' });
+  await resumed.next(m => m.params?.meta?.message_id === 'a5');
+  const sends = () => f.calls.filter(c => c.route === 'POST /send').map(c => c.body);
+  expect(sends()).toEqual([{ ...reply, late: true, contact_id: 'a5' }]);
+  wait = false;
+  f.push({ ...ev, message_id: 'a6' });
+  await resumed.next(m => m.params?.meta?.message_id === 'a6');
+  expect(await resumed.call('reply', reply)).toBe('sent');
+  expect(sends()).toHaveLength(2);
+  expect(sends()[1].contact_id).toBe('a6');
+  await resumed.close();
+  const reopened = new Database(file);
+  expect(reopened.query("SELECT origin FROM replies WHERE origin IN ('a1','a2')").values()).toEqual([['a1']]);
+  reopened.close();
+});
+
+test('a late send with a lost receipt stays uncertain across contacts', async () => {
+  const f = fakeFeeder(undefined, () => new Response('broken'));
+  const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+  const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+  await c.init();
+  const chat_id = 'chat:A';
+  const event = { chat_id, user_id: '@alice:x', deferred: true, text: 'hello' };
+  f.push({ ...event, message_id: 'aa' });
+  f.push({ type: 'closed', chat_id, message_id: 'aa', outcome: 'ended' });
+  f.push({ ...event, message_id: 'bb' });
+  await c.next(m => m.params?.meta?.message_id === 'bb');
+  const result = { chat_id, reply_to: 'aa', text: 'done' };
+  expect(await c.call('reply', result)).toBe('uncertain');
+  f.push({ ...event, message_id: 'cc' });
+  await c.next(m => m.params?.meta?.message_id === 'cc');
+  expect(await c.call('reply', result)).toBe('uncertain');
+  expect(f.calls).toHaveLength(1);
+  await c.close();
+});
+
+test('a corrupt deferred store cannot block the active prompt or reroute older replies', async () => {
+  const f = fakeFeeder();
+  const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+  const env = { RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project };
+  const chat_id = 'chat:A';
+  const event = { chat_id, user_id: '@alice:x', deferred: true, text: 'request' };
+  const first = channel(env);
+  await first.init();
+  f.push({ ...event, message_id: 'old' });
+  await first.next(m => m.params?.meta?.message_id === 'old');
+  await first.close();
+  const file = path.join(state, fs.readdirSync(state).find(name => name.endsWith('.sqlite'))!);
+  fs.writeFileSync(file, 'invalid database');
+  const current = channel(env);
+  await current.init();
+  f.push({ ...event, message_id: 'now' });
+  await current.next(m => m.params?.meta?.message_id === 'now');
+  expect(await current.call('reply', { chat_id, reply_to: 'now', text: 'answer' })).toContain('sent');
+  expect(await current.call('reply', { chat_id, reply_to: 'old', text: 'late' })).not.toContain('sent');
+  expect(f.calls.map(c => c.body.reply_to)).toEqual(['now']);
+  await current.close();
+});
+
+test('malformed closure IDs do not poison subsequent polls', async () => {
+  const f = fakeFeeder();
+  const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+  const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+  await c.init();
+  const event = { chat_id: 'chat:A', user_id: '@alice:x', text: 'request' };
+  for (const message_id of ['x'.repeat(20000), '\ud800']) {
+    f.push({ type: 'closed', chat_id: event.chat_id, message_id, outcome: 'ended' });
+  }
+  f.push({ ...event, message_id: 'first' });
+  await c.next(m => m.params?.meta?.message_id === 'first');
+  f.push({ ...event, message_id: 'next' });
+  await c.next(m => m.params?.meta?.message_id === 'next');
+  await c.close();
 });

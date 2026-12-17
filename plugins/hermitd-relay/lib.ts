@@ -103,10 +103,12 @@ export function feederByPrefix(config: RelayConfig, chatId: string): Feeder | nu
 }
 
 /** One authenticated call to a feeder. Throws on a transport error or a non-2xx answer. */
-export async function feederFetch(f: Feeder, method: string, route: string, body?: unknown, timeout: number | AbortSignal = 30000) {
+export async function feederFetch(f: Feeder, method: string, route: string, body?: unknown, timeout: number | AbortSignal = 30000, closed?: string[]) {
   const res = await fetch(f.url + route, {
     method,
-    headers: { authorization: `Bearer ${f.secret}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+    headers: { authorization: `Bearer ${f.secret}`,
+      ...(closed && { 'X-Relay-Lifecycle': '1', 'X-Relay-Closed': closed.map(encodeURIComponent).join(',') }),
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: typeof timeout === 'number' ? AbortSignal.timeout(timeout) : timeout,
   });

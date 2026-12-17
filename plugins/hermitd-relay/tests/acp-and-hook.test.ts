@@ -220,6 +220,9 @@ describe('ACP adapter', () => {
     const { events } = await (await a.api('GET', '/events?wait=2')).json() as any;
     expect(events[0]).toMatchObject({ chat_id: `acp:${a.sid}`, user_id: 'acp', text: 'what is 2+2' });
     expect(await (await a.api('GET', `/attachment?id=${events[0].attachments[0].id}`)).text()).toBe('IMG');
+    expect(await (await a.api('POST', '/send', { chat_id: `acp:${a.sid}`, reply_to: 'older', text: 'late' })).json())
+      .toEqual({ ok: false, error: 'stale_reply' });
+    expect(await (await a.api('POST', '/idle', {})).json()).toEqual({ ok: true, ended: 0 });
     expect(await (await a.api('POST', '/send', { chat_id: `acp:${a.sid}`, text: '4' })).json() as any).toMatchObject({ ok: true });
     const chunk = await a.next((m) => m.method === 'session/update');
     expect(chunk.params.update).toMatchObject({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '4\n\n' } });
@@ -388,4 +391,65 @@ describe('native ACP permissions', () => {
       await a.close();
     });
   }
+});
+
+test('confirmed closure, cancellation and distinct late output on an authorized contact', async () => {
+  const a = await adapter(['--out-route=elsewhere', `--bridge-url=http://127.0.0.1:${bridge.port}`]);
+  const chat_id = `acp:${a.sid}`;
+  const poll = async (ack = '', wait = 2) => {
+    const res = await fetch(`http://127.0.0.1:${a.port}/events?wait=${wait}`, {
+      headers: { authorization: `Bearer ${SECRET}`, 'X-Relay-Lifecycle': '1', 'X-Relay-Closed': ack },
+    });
+    return (await res.json() as any).events;
+  };
+  const prompt = (id: number) => a.write({ jsonrpc: '2.0', id, method: 'session/prompt', params: { sessionId: a.sid, prompt: [] } });
+  const send = async (args: object) => (await a.api('POST', '/send', { chat_id, ...args })).json() as Promise<any>;
+  prompt(10);
+  const [first] = await poll();
+  expect(first.deferred).toBe(true);
+  await send({ text: 'ack' });
+  await a.api('POST', '/idle', {});
+  const ended = [{ type: 'closed', chat_id, message_id: first.message_id, outcome: 'ended' }];
+  expect(await poll()).toEqual(ended);
+  expect(await poll()).toEqual(ended);
+  expect(await poll(first.message_id, 0)).toEqual([]);
+  await a.next(m => m.id === 10);
+  const late = { reply_to: first.message_id, late: true, text: 'verified' };
+  const before = bridgeCalls.length;
+  expect(await send(late)).toEqual({ ok: false, error: 'wait' });
+  expect(bridgeCalls.length).toBe(before);
+  prompt(11);
+  const [second] = await poll();
+  prompt(12);
+  const [closed, current] = await poll();
+  expect(closed).toMatchObject({ outcome: 'cancelled', message_id: second.message_id });
+  await poll(second.message_id, 0);
+  expect(await send({ ...late, contact_id: second.message_id })).toMatchObject({ error: 'wait' });
+  expect(await send({ ...late, contact_id: current.message_id })).toMatchObject({ ok: true });
+  expect(await (await a.api('POST', '/idle', {})).json()).toEqual({ ok: true, ended: 0 });
+  await send({ text: 'new answer' });
+  a.write({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: a.sid } });
+  expect((await poll())[0]).toMatchObject({ outcome: 'cancelled', message_id: current.message_id });
+  await poll(current.message_id, 0);
+  await a.next(m => m.id === 12);
+  const updates = a.lines.filter(m => m.method === 'session/update').map(m => m.params.update);
+  expect(updates.map(u => u.content.text.trim())).toEqual(['ack', 'verified', 'new answer']);
+  expect(updates.every(u => !!u.messageId)).toBe(true);
+  expect(new Set(updates.map(u => u.messageId)).size).toBe(3);
+  await a.close();
+});
+
+test('a timed out unanswered prompt cannot authorize a result when the poller disappears', async () => {
+  const a = await adapter(['--turn-timeout-s=0.3']);
+  const poll = async () => {
+    const response = await fetch(`http://127.0.0.1:${a.port}/events?wait=2`, {
+      headers: { authorization: `Bearer ${SECRET}`, 'X-Relay-Lifecycle': '1' },
+    });
+    return (await response.json() as any).events[0];
+  };
+  a.write({ jsonrpc: '2.0', id: 20, method: 'session/prompt', params: { sessionId: a.sid, prompt: [] } });
+  const event = await poll();
+  expect((await a.next(m => m.id === 20)).result.stopReason).toBe('end_turn');
+  expect(await poll()).toMatchObject({ type: 'closed', message_id: event.message_id, outcome: 'cancelled' });
+  await a.close();
 });
