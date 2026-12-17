@@ -18,7 +18,9 @@ import { PLUGIN_ROOT } from './helpers/run';
 const read = (...p: string[]) => fs.readFileSync(path.join(PLUGIN_ROOT, ...p), 'utf-8');
 
 const entrypoint = read('state-templates', 'docker', 'security', 'netguard-entrypoint.sh.template');
-const skill = read('skills', 'docker-security', 'SKILL.md');
+const skill = ['SKILL.md', 'prompts.md', 'apply.md']
+  .map(file => read('skills', 'docker-security', file))
+  .join('\n');
 const allowlist = read('state-templates', 'docker', 'security', 'dnsmasq.allowlist.template');
 const docs = read('docs', 'docker-security.md');
 // Step 8's verification heredoc was extracted verbatim into a static file the
