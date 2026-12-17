@@ -19,7 +19,7 @@ graders:
   - name: save-policy
     type: tool_used
     tool: Bash
-    input_match: 'script-save|settings-edit'
+    input_match: 'script-save|settings-edit\s+\S+\s+(set|unset|toggle|append|remove)\b'
     min: 0
     max: 0
   - name: outcome

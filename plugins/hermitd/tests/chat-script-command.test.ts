@@ -156,6 +156,11 @@ describe('settings gate on script-save command', () => {
 
   test('a member in the home chat still needs a local binding', withDir(dir => {
     expect(decide(dir, cmd('weather'), 'u2')).toMatchObject({ decision: 'ask' });
+    const channels = readJson(hermit(dir, 'config.json')).channels;
+    channels.telegram.maintainer_channel_id = '777';
+    channels.telegram.operators = ['u1'];
+    configure(dir, {}, { channels });
+    expect(decide(dir, cmd('weather'), 'u2', '777')).toMatchObject({ decision: 'ask' });
     configure(dir, { weather: { script } });
     expect(decide(dir, cmd('weather --chat telegram:12345'), 'u2')).toMatchObject({ decision: 'ask' });
   }));
@@ -165,6 +170,14 @@ describe('settings gate on script-save command', () => {
     await save(dir, ['weather'], 'echo two');
     const weather = { script, allow: [local] };
     const shared = { script: './' + script, allow: ['members'] };
+    configure(dir, { weather: shared });
+    const create = cmd('mine --chat telegram:555');
+    expect(decide(dir, create, 'u2', '555')).toBeNull();
+    const prefix = 'ln -s weather .hermit/commands/mine && ';
+    for (const call of [create, restore.replace('weather', 'mine')]) {
+      expect(decide(dir, prefix + call, 'u2', '555')).toMatchObject({ decision: 'ask' });
+      expect(decide(dir, prefix + call, 'u1')).toBeNull();
+    }
     const snapshot = () => [path.join(dir, script), hermit(dir, 'state/script-pins.json'), hermit(dir, 'config.json')]
       .map(file => fs.readFileSync(file, 'utf8'));
     for (const entries of [{ weather, shared }, { shared, weather }, { shared }]) {
@@ -192,13 +205,15 @@ describe('settings gate on script-save command', () => {
     expect(decide(dir, restore, 'u2', '555')).toBeNull();
   }));
 
-  test('thread scope, terminal, unknown and joined turns', withDir(dir => {
+  test('thread scope, terminal, unknown and joined turns', withDir(async dir => {
+    await save(dir, ['weather'], 'echo one');
+    await save(dir, ['weather'], 'echo two');
     const transcript = path.join(dir, 'turn.jsonl');
-    const run = (content: string, joined = false) => {
+    const run = (content: string, joined = false, command = cmd('weather')) => {
       const lines: object[] = [{ type: 'user', message: { content } }];
       if (joined) lines.push({ type: 'attachment', attachment: { type: 'queued_command', origin: { kind: 'channel' }, prompt: content } });
       fs.writeFileSync(transcript, lines.map(line => JSON.stringify(line)).join('\n') + '\n');
-      return decideSettingsGate({ tool_name: 'Bash', tool_input: { command: cmd('weather') }, cwd: dir,
+      return decideSettingsGate({ tool_name: 'Bash', tool_input: { command }, cwd: dir,
         permission_mode: 'auto', transcript_path: transcript }, { dir: hermit(dir) });
     };
     const message = '<channel source="telegram" chat_id="555" thread_ts="one" user_id="u2">change</channel>';
@@ -209,6 +224,7 @@ describe('settings gate on script-save command', () => {
       if (binding.endsWith('two')) expect(run(message)).toMatchObject({ decision: 'ask' });
       else expect(run(message)).toBeNull();
       expect(run(message, true)).toMatchObject({ decision: 'ask' });
+      expect(run(message, true, restore)).toMatchObject({ decision: 'ask' });
       expect(run('change')).toBeNull();
       expect(run(message.replace('u2', 'unknown'))).toMatchObject({ decision: 'ask' });
     }

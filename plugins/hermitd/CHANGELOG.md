@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- New member commands require a local chat binding even in the home or maintainer chat
 - Member edits and rollbacks of scripts shared beyond their chat require operator approval
 
 ## [1.4.61] - 2026-12-17

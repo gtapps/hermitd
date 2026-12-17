@@ -1141,6 +1141,12 @@ export function protectedMutation(
           : true;
       }
     }
+    // Earlier shell work can change what the checked path resolves to before the writer runs.
+    if (!asks && (sub === 'command' || sub === 'gate' || sub === 'restore')
+      && /[;&|\n`$()<>]/.test(command.slice(0, m.index))) {
+      const o = origin();
+      asks = o.kind === 'unknown' || (o.kind === 'channel' && !o.primary);
+    }
     const label = `script-save ${sub}${target ? ` ${target}` : ''}`;
     if (asks && !shown.includes(label)) shown.push(label);
   }
