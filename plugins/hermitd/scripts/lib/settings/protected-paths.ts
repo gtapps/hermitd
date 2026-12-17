@@ -26,7 +26,7 @@ export const PROTECTED_PATHS: readonly string[] = [
   'channels.<name>.members_only',
   'channels.<name>.shared_chats',
   'channels.<name>.operators',
-  'channels.<name>.offer_deciders',
+  'channels.<name>.proposal_deciders',
   'channels.<name>.passive_chats',
   'channels.<name>.instructions',
   'channels.<name>.format',

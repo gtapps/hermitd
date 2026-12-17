@@ -5,7 +5,7 @@
 ### Added
 
 - `/hermitd:chat-commands` guides chat command creation, changes and undo
-- `channels.<name>.offer_deciders` names who may accept the agent's offers in the home chat besides the channel's admin; off by default because only the operator knows who should decide
+- `channels.<name>.proposal_deciders` names who may accept the agent's offers in the home chat besides the channel's admin; off by default because only the operator knows who should decide
 
 ### Fixed
 

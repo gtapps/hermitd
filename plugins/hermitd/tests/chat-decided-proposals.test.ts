@@ -206,12 +206,12 @@ describe('answering and delivering', () => {
   });
 });
 
-describe('offer_deciders in the home chat', () => {
-  const SETTING = { status: 'refused', reason: 'not_decider', setting: 'channels.telegram.offer_deciders' };
+describe('proposal_deciders in the home chat', () => {
+  const SETTING = { status: 'refused', reason: 'not_decider', setting: 'channels.telegram.proposal_deciders' };
   const offer = (dir: string) => verbCreate(dir, proposal(OFFER, 'home')).id;
 
   test('a listed decider consents; another member hears the setting; a stranger hears nothing more', () => {
-    const wd = setup({ allowed_users: ['owner', 'staff', 'helper'], offer_deciders: ['helper'] });
+    const wd = setup({ allowed_users: ['owner', 'staff', 'helper'], proposal_deciders: ['helper'] });
     try {
       const id = offer(wd.hermit);
       expect(answer(wd.hermit, HOME, 'staff', id)).toEqual(SETTING);
@@ -222,13 +222,13 @@ describe('offer_deciders in the home chat', () => {
   });
 
   test('the named admin consents unlisted: the first allowed user, or a listed operator', () => {
-    const first = setup({ offer_deciders: [] });
+    const first = setup({ proposal_deciders: [] });
     try {
       const id = offer(first.hermit);
       expect(answer(first.hermit, HOME, 'staff', id)).toEqual(SETTING);
       expect(answer(first.hermit, HOME, 'owner', id)).toMatchObject({ status: 'match', id });
     } finally { first.cleanup(); }
-    const listed = setup({ operators: ['staff'], offer_deciders: [] });
+    const listed = setup({ operators: ['staff'], proposal_deciders: [] });
     try {
       const id = offer(listed.hermit);
       expect(answer(listed.hermit, HOME, 'owner', id)).toEqual(SETTING);
@@ -237,7 +237,7 @@ describe('offer_deciders in the home chat', () => {
   });
 
   test('a listed decider that allowed_users does not admit is refused', () => {
-    const wd = setup({ offer_deciders: ['outsider'] });
+    const wd = setup({ proposal_deciders: ['outsider'] });
     try {
       const id = offer(wd.hermit);
       expect(answer(wd.hermit, HOME, 'outsider', id)).toEqual({ status: 'refused', reason: 'not_decider' });
@@ -250,7 +250,7 @@ describe('offer_deciders in the home chat', () => {
       const id = offer(open.hermit);
       expect(answer(open.hermit, HOME, 'anyone', id)).toMatchObject({ status: 'match', id });
     } finally { open.cleanup(); }
-    const named = setup({ allowed_users: undefined, offer_deciders: ['helper'] }, { operator_profile: 'technical' });
+    const named = setup({ allowed_users: undefined, proposal_deciders: ['helper'] }, { operator_profile: 'technical' });
     try {
       const id = offer(named.hermit);
       expect(answer(named.hermit, HOME, 'anyone', id)).toEqual(SETTING);
@@ -259,13 +259,13 @@ describe('offer_deciders in the home chat', () => {
   });
 
   test('validation wants a list of strings and warns on an id allowed_users does not admit', () => {
-    expect(validate({ channels: { telegram: { offer_deciders: 'staff' } } }).errors.join('\n')).toContain('channels.telegram.offer_deciders: must be an array');
-    expect(validate({ channels: { telegram: { offer_deciders: [1] } } }).errors.join('\n')).toContain('channels.telegram.offer_deciders: every entry must be a string');
-    expect(validate({ channels: { telegram: { allowed_users: ['owner'], offer_deciders: ['outsider'] } } }).warnings.join('\n')).toContain('channels.telegram.offer_deciders: includes an id absent from allowed_users');
+    expect(validate({ channels: { telegram: { proposal_deciders: 'staff' } } }).errors.join('\n')).toContain('channels.telegram.proposal_deciders: must be an array');
+    expect(validate({ channels: { telegram: { proposal_deciders: [1] } } }).errors.join('\n')).toContain('channels.telegram.proposal_deciders: every entry must be a string');
+    expect(validate({ channels: { telegram: { allowed_users: ['owner'], proposal_deciders: ['outsider'] } } }).warnings.join('\n')).toContain('channels.telegram.proposal_deciders: includes an id absent from allowed_users');
   });
 
   test('a home chat that is also the maintainer chat keeps the operators rule', () => {
-    const wd = setup({ maintainer_channel_id: '12345', operators: ['owner'], offer_deciders: ['staff'] });
+    const wd = setup({ maintainer_channel_id: '12345', operators: ['owner'], proposal_deciders: ['staff'] });
     try {
       const id = offer(wd.hermit);
       expect(answer(wd.hermit, HOME, 'staff', id)).toEqual({ status: 'refused', reason: 'not_decider' });
@@ -282,7 +282,7 @@ describe('who answers in the maintainer chat', () => {
       const console = `telegram:${MAINTAINER}`;
       expect(answer(wd.hermit, console, 'helper')).toEqual({ status: 'refused', reason: 'not_decider', setting: 'channels.telegram.operators' });
       expect(answer(wd.hermit, console, 'helper', id)).toEqual({ status: 'refused', reason: 'not_decider', setting: 'channels.telegram.operators' });
-      // Without `offer_deciders` the home chat stays plain: no config names reach the operator's chat.
+      // Without `proposal_deciders` the home chat stays plain: no config names reach the operator's chat.
       expect(answer(wd.hermit, HOME, 'staff', id)).toEqual({ status: 'refused', reason: 'not_decider' });
       expect(answer(wd.hermit, console, 'owner')).toMatchObject({ status: 'match', id });
     } finally { wd.cleanup(); }
