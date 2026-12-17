@@ -106,7 +106,6 @@ describe('health-snapshot', () => {
         telegram: { default_chat_id: '12345' },
         discord: {},
       },
-      health: { model: 'haiku', effort: 'medium' },
     }));
 
     fs.writeFileSync(path.join(hermit, 'state/alert-state.json'), JSON.stringify({
@@ -165,7 +164,7 @@ describe('health-snapshot', () => {
     const res = runSnapshot(root);
     expect(res.code).toBe(0);
     expect(res.stdout.length).toBeLessThan(30_000);
-    expect(Object.keys(res.json).sort()).toEqual(['alerts', 'channels', 'dispatch', 'knowledge', 'recent', 'routines', 'tasks']);
+    expect(Object.keys(res.json).sort()).toEqual(['alerts', 'channels', 'knowledge', 'recent', 'routines', 'tasks']);
 
     expect(res.json.alerts.status).toBe('ok');
     expect(res.json.alerts.active_count).toBe(1);
@@ -211,7 +210,6 @@ describe('health-snapshot', () => {
     expect(res.json.recent.status).toBe('ok');
     expect(res.json.recent.items.some((r: any) => r.lessons.includes('Always verify the lockfile before upgrading'))).toBe(true);
 
-    expect(res.json.dispatch).toEqual({ model: 'haiku', effort: 'medium' });
 
     // With --lint, findings are included
     const lintRes = runSnapshot(root, ['.hermit', '--lint']);
@@ -220,7 +218,7 @@ describe('health-snapshot', () => {
     expect(typeof lintRes.json.knowledge.findings).toBe('object');
   });
 
-  test('handles missing sources gracefully with exit 0 and null dispatch defaults', () => {
+  test('handles missing sources gracefully with exit 0', () => {
     const { root, hermit } = makeProject();
     // Remove state dir contents completely — nothing exists in .hermit/state
     const res = runSnapshot(root);
@@ -232,7 +230,6 @@ describe('health-snapshot', () => {
     expect(res.json.routines.status).toBe('unavailable');
     expect(res.json.routines.reflect.status).toBe('unavailable');
     expect(res.json.channels.status).toBe('unavailable');
-    expect(res.json.dispatch).toEqual({ model: null, effort: null });
 
     // Verify it wrote nothing
     expect(fs.readdirSync(path.join(hermit, 'state'))).toEqual([]);

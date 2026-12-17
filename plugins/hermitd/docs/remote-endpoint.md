@@ -51,24 +51,9 @@ operator before enabling them; native permissions still apply.
 
 ### Upgrade review
 
-- Inspect `permissions.allow` in both `.claude/settings.json` and
-  `.claude/settings.local.json` if present. Released Core seeded these exact
-  entries. They can survive an upgrade and are not evidence of gate use:
-  ```text
-  Bash(.hermit/bin/hermitd-run rc-server start)
-  Bash(.hermit/bin/hermitd-run rc-server status)
-  Bash(.hermit/bin/hermitd-run rc-server stop)
-  Bash(.hermit/bin/hermitd-run rc-server gc)
-  ```
-  Report actual calls separately. The runner still accepts `gc` as an internal
-  alias for `cleanup`. Don't replace the old grants with new ones.
-- If you tested the unreleased Dev version, look for version-specific
-  `rc-server.ts` grants, a `hermitd-dev:rc-sweep` routine in
-  `.hermit/config.json` and its local precheck. A leftover routine may still
-  wake or run obsolete code. Report these separately; don't repoint it.
-- Show the exact proposed removals per file and obtain explicit operator
-  approval before editing. No automatic changes. Preserve unrelated and
-  customized rules, routines and local scripts.
+- The update command removes the four grants older releases seeded from the
+  settings file used to set up the agent. An identical rule elsewhere has no
+  effect outside a typed `/hermitd:rc-gate` turn.
 - A previously opened gate can still serve sessions even when the new
   project-specific `status` says `down`. A tmux name alone doesn't establish
   ownership. Before opening another gate, have the operator identify the

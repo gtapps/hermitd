@@ -41,8 +41,6 @@ describe('settleConfig degenerate inputs', () => {
     ['malformed lateness limit -> default', { routine_max_lateness_minutes: '15' }, 'routine_max_lateness_minutes', 60],
     ['missing config -> container empty', undefined, 'routines', []],
     ['missing config -> nested default', undefined, 'heartbeat.every', '30m'],
-    ['missing health -> null model and effort', {}, 'health', { model: null, effort: null }],
-    ['custom health model and effort survive', { health: { model: 'haiku', effort: 'medium' } }, 'health', { model: 'haiku', effort: 'medium' }],
     ['missing transcription -> enabled with echo', {}, 'transcription', { enabled: true, echo: true }],
     ['transcription disabled stays disabled', { transcription: { enabled: false } }, 'transcription.enabled', false],
     ['transcription echo off stays off', { transcription: { echo: false } }, 'transcription.echo', false],
@@ -258,11 +256,11 @@ describe('drop-defaults strip', () => {
     });
   }
 
-  test('the dense template strips to the written skeleton', () => {
+  test('the dense template strips to the written skeleton plus retired keys', () => {
     const stripped = structuredClone(dense);
     dropDefaults(stripped);
-    // toEqual ignores key order: the strip lands exactly on the new template.
-    expect(stripped).toEqual(template);
+    // The retired health block is now unknown, so cleanup preserves it.
+    expect(stripped).toEqual({ ...template, health: dense.health });
   });
 
   test('custom, malformed, unknown and null-disable values stay', () => {

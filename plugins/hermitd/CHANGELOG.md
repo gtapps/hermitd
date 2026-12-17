@@ -8,7 +8,6 @@
 - `tasks.chat_decided_proposals` (default `["/hermitd:make-me-proactive apply"]`) lists apply procedures whose proposals the home or maintainer chat may consent to; `proposal.ts create` takes `Decided-In: home` or a chat key for them, rebinds any other chat to the home chat, and every other proposal stays the admin's
 - `hermit-doctor` check `maintainer-deciders` warns when people paired on a channel with a maintainer chat are missing from its `operators` list, so they cannot answer the agent's decisions there
 - `/hermitd:hermit-doctor` modes `--fix` (safe repairs, typed only), `health` (state-of-the-hermit snapshot via `.hermit/bin/hermitd-run health-snapshot .hermit`), and `trends` (cost and evolution report)
-- `health.model` and `health.effort` config keys (both default `null`, managed via `/hermitd:hermit-settings health-model` and `/hermitd:hermit-settings health-effort`) to optionally dispatch `hermit-doctor health` through `hermitd:skill-eval-runner`
 
 ### Changed
 
@@ -19,8 +18,9 @@
 - Answering a pending decision in the maintainer chat as someone outside its `operators` list is refused with the list named, instead of reporting nothing pending
 - A decision asked in a chat with no script send path is handed to the reply tool and counts as one of its two deliveries
 - Safe repairs now require typing `/hermitd:hermit-doctor --fix` in a terminal or the Claude app; the settings gate requires both the typed command and the `--fix` argument
-- Typed `/hermitd:hermit-doctor health` runs inline on the session model by default instead of pinning Haiku; set `health.model` to dispatch it to another model
+- Typed `/hermitd:hermit-doctor health` runs inline on the session model instead of pinning Haiku; a scheduled run uses its routine's `model`
 - The operator-only `/hermitd:rc-gate` uses project-specific gates without seeded command grants. `stop` no longer cleans worktrees, and the routine monitor no longer sweeps them automatically. Use `cleanup` separately. Resident Remote Control and delegation are unchanged.
+- `/hermitd:rc-gate start` is refused unless the agent folder is the Git top level and the machine has an interactive Claude.ai login, and gate commands outside a typed `/hermitd:rc-gate <action>` are denied
 
 ### Removed
 
@@ -43,12 +43,7 @@
 
 To keep every proposal with the admin, ask the agent to set `tasks.chat_decided_proposals` to `[]`.
 
-4. Follow [the Core spawn gate upgrade review](docs/remote-endpoint.md#upgrade-review). Inspect legacy grants in both `.claude/settings.json` and `.claude/settings.local.json`, any tester routines and any existing gates without changing them. Report findings separately. Show exact per-file diffs and wait for explicit operator approval before removing any obsolete grant or routine. Preserve custom entries. Leave running gates to the operator.
-   touches: .claude/settings.json .claude/settings.local.json .hermit/config.json
-
-**Leftover check:** Find operator-owned instructions or skills calling `/hermitd-dev:rc-gate`. Propose the matching typed `/hermitd:rc-gate` action, using `cleanup` for `gc`. Show the diff and ask before editing.
-
-**Leftover check:** Find calls to `hermitd-dev/scripts/rc-server.ts`, including versioned plugin paths. Propose the Core equivalent for manual calls and flag automation for review. Never repoint it automatically. Ask before changing any files.
+4. Run `tmux has-session -t hermit-rc-gate`. Only when it succeeds, tell the operator once that a Remote Control gate opened before this upgrade may still be serving sessions while `/hermitd:rc-gate status` reports `down`, and point them to [the upgrade review](docs/remote-endpoint.md#upgrade-review). Never stop, restart or clean up a gate during the upgrade. When the command fails or is unavailable, report nothing.
 
 **Leftover check:** `hermitd-run rc-server stop` no longer sweeps or returns a `gc` result. Use a separate, explicitly requested `hermitd-run rc-server cleanup` for worktree removal.
 

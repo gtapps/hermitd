@@ -1423,9 +1423,9 @@ for (const policy of [{ enabled: false }, { allow: [] }]) {
   for (const [command, body] of [
     ['pause', '!pause'], ['status', '!status'], ['help', '!help'],
     ['clear', '!clear'], ['permission-mode', '!permission-mode auto'], ['report', '!report'],
-    ['checkup', '!checkup'],
+    ['doctor', '!doctor'], ['doctor', '!checkup'],
   ]) {
-    test(`!${command} carries one refusal when ${reason}`, async () => {
+    test(`${body} carries one refusal when ${reason}`, async () => {
       const wd = setupThreadWorkdir();
       const file = hermit(wd.dir, 'config.json');
       const config = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -1436,7 +1436,7 @@ for (const policy of [{ enabled: false }, { allow: [] }]) {
       const result = await runThread(wd, body, '');
       expect(result.exitCode).toBe(0);
       expect(result.stdout.match(/\[control\]/g)).toHaveLength(1);
-      expect(result.stdout).toContain(`!${command} refused: ${reason}. Tell the sender in one line.`);
+      expect(result.stdout).toContain(`${body.split(' ')[0]} refused: ${reason}. Tell the sender in one line.`);
       expect(result.stdout).not.toContain('[conversation command:');
       expect(result.stdout).not.toContain('Deterministic delivery');
       expect(fs.existsSync(hermit(wd.dir, 'state', 'pause.json'))).toBe(false);

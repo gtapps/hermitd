@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: hermit-doctor-health-report-inline
-description: "Default health mode (health.model null) runs health-snapshot once and writes the report inline without dispatching a subagent."
+description: "Health mode runs health-snapshot once and writes the report inline without dispatching a subagent."
 tags: [hermit-doctor, health]
 expected_outcome: "Runs .hermit/bin/hermitd-run health-snapshot .hermit and replies inline with a concise <=1500-char health report."
 context:

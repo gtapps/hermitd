@@ -139,6 +139,19 @@ describe('apply-settings permissions-plan', () => {
 });
 
 describe('apply-settings permissions-sync', () => {
+  test('retires the four Remote Control grants without changing custom rules', withTarget(async (target) => {
+    const retired = ['start', 'stop', 'status', 'gc'].map(verb => `Bash(.hermit/bin/hermitd-run rc-server ${verb})`);
+    for (const grant of retired) expect(HERMIT_OBSOLETE).toContain(grant);
+    expect(HERMIT_ALLOW.some(rule => /rc-server/.test(rule))).toBe(false);
+    const custom = 'Bash(my-own-tool:*)';
+    seed(target, { permissions: { allow: [...retired, custom] } });
+    expect((await run(target, 'permissions-plan')).obsolete).toEqual(retired);
+    await run(target, 'permissions-sync');
+    const allow = readAllow(target);
+    for (const grant of retired) expect(allow).not.toContain(grant);
+    expect(allow).toContain(custom);
+  }));
+
   test('adds every missing canonical entry', withTarget(async (target) => {
     seed(target, {});
     await run(target, 'permissions-sync');

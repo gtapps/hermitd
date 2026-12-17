@@ -5,7 +5,7 @@
 //   .hermit/bin/hermitd-run health-snapshot .hermit [--lint]
 //
 // Prints one JSON object under 30,000 characters with keys:
-//   alerts, tasks, routines, knowledge, channels, recent, dispatch
+//   alerts, tasks, routines, knowledge, channels, recent
 // Writes nothing. Missing or unreadable sources are reported inside their own
 // section while exit code stays 0. Real failures print {"error":"<token>"} with exit 1.
 
@@ -13,7 +13,7 @@ import path from 'node:path';
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { failJson, printJson } from './lib/cli';
 import { alertStatePath, readAlertState } from './lib/alert-state';
-import { readConfigOrNull, readSettledConfig } from './lib/config-read';
+import { readConfigOrNull } from './lib/config-read';
 import { acceptedProposalDates } from './lib/proposals/metrics';
 import { file, readJsonFile, verb, type Json } from './lib/source-readers';
 import { pendingDecision, readTasks } from './lib/tasks';
@@ -309,7 +309,6 @@ async function main() {
   const stateDir = pinStateDirOrExit(dirArg);
   const now = Date.now();
   const config = readConfigOrNull(stateDir);
-  const settled = readSettledConfig(stateDir);
 
   const [routinesHealth, knowledgeLint, recentTasks] = await Promise.all([
     verb(stateDir, 'routines health', 'routines.ts', ['health', stateDir]),
@@ -324,10 +323,6 @@ async function main() {
     knowledge: buildKnowledge(knowledgeLint, lint),
     channels: buildChannels(config),
     recent: buildRecent(recentTasks),
-    dispatch: {
-      model: settled.health?.model ?? null,
-      effort: settled.health?.effort ?? null,
-    },
   });
 
   printJson(snapshot);

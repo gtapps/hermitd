@@ -76,7 +76,12 @@ async function saveCommand(argv: string[], name: string, config: Json): Promise<
       if (Array.isArray(current?.chat_commands)) throw new Error('chat_commands_not_migrated');
       const entries = chatCommands(current);
       const previous = chatCommandEntry(current, name);
-      const entry = { ...previous, script, ...(chat ? { allow: [`chat:${chat}`] } : {}) };
+      const entry = { ...previous, script };
+      if (chat) {
+        const allow = previous?.allow ?? ['operators'];
+        const binding = `chat:${chat}`;
+        if (!allow.includes(binding)) entry.allow = [...allow, binding];
+      }
       if (JSON.stringify(previous) === JSON.stringify(entry)) return null;
       return { after: { ...current, chat_commands: { ...entries, [name]: entry } } };
     },

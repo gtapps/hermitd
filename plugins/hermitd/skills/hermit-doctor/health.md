@@ -20,24 +20,11 @@ Add `--lint` only when the operator explicitly asked to check or lint knowledge 
 .hermit/bin/hermitd-run health-snapshot .hermit --lint
 ```
 
-The script prints one JSON object with top-level keys `alerts`, `tasks`, `routines`, `knowledge`, `channels`, `recent`, and `dispatch`. It writes nothing. Do not read state files or settings directly for this mode.
+The script prints one JSON object with top-level keys `alerts`, `tasks`, `routines`, `knowledge`, `channels`, and `recent`. It writes nothing. Do not read state files or settings directly for this mode.
 
-## Step 2 — Inline or runner dispatch
+## Step 2: Write the report
 
-Check `dispatch` in the Step 1 JSON (if you are already running inside `hermitd:skill-eval-runner`, skip this dispatch step, assemble the report from Step 1's JSON, and return only the JSON object below):
-
-- When `dispatch.model` is `null`: assemble the report in this session directly from the Step 1 JSON and deliver it via Step 0.
-- When `dispatch.model` is a string: dispatch `hermitd:skill-eval-runner` once via the Agent tool. Pass `model` as that string; pass `effort` from `dispatch.effort` when it is a string, or omit `effort` when `dispatch.effort` is `null`. Point the runner at `skills/hermit-doctor/health.md` under `plugin-root` (from `SKILL.md` Commands) and tell it whether `--lint` was requested. The runner executes `.hermit/bin/hermitd-run health-snapshot .hermit` (with `--lint` if requested) itself and returns a single JSON object matching the schema below, with no prose:
-
-<!-- doctor-health-eval-schema:start -->
-```json
-{
-  "report": "<assembled <=1500-char report>"
-}
-```
-<!-- doctor-health-eval-schema:end -->
-
-Deliver the runner's `report` verbatim via Step 0. If the runner returns null or malformed JSON, fall back to assembling the report from your Step 1 JSON.
+Compose the report inline from the Step 1 snapshot and deliver it via Step 0.
 
 ## Analysis
 

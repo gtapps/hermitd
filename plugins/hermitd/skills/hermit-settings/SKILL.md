@@ -42,8 +42,6 @@ On a channel-tagged turn, every free-form `Ask:` prompt in this skill is deliver
 /hermitd:hermit-settings model           — set Claude model
 /hermitd:hermit-settings delegation-model — model for background helpers and task workers
 /hermitd:hermit-settings delegation-effort — effort for background helpers and task workers
-/hermitd:hermit-settings health-model    — model for hermit-doctor health reports (none = inline on session model)
-/hermitd:hermit-settings health-effort   — effort for hermit-doctor health runner dispatch
 /hermitd:hermit-settings brief          — configure morning brief
 /hermitd:hermit-settings permissions    — configure unattended mode
 /hermitd:hermit-settings heartbeat      — enable/disable, interval, quiet mode, active hours, check model and effort, clean recheck cooldown
@@ -104,7 +102,7 @@ Compose the summary from its JSON: per area (`identity`, `operational`, `artifac
 
 **Scalar and enum arguments, one shape.**
 
-These arguments each write one value: `name`, `timezone`, `escalation`, `remote`, `chrome`, `browser`, `browser-default`, `browser-use-when-fetch-fails`, `browser-inactivity-timeout`, `browser-viewport`, `browser-saved-logins`, `browser-software-webgl`, `browser-executable-path`, `browser-chrome`, `browser-engine`, `browser-engine-path`, `browser-default-args`, `transcription`, `transcription-echo`, `auth-mode`, `model`, `delegation-model`, `delegation-effort`, `health-model`, `health-effort`, `boot-skill`, `permissions`, `push-notifications`, `unattended-prompts`, `prompt-waiting-notice`, `skills-learning`, `skills-notify`, `reflection`, `artifact-dashboard`, `artifact-weekly-review`, `artifact-backend`.
+These arguments each write one value: `name`, `timezone`, `escalation`, `remote`, `chrome`, `browser`, `browser-default`, `browser-use-when-fetch-fails`, `browser-inactivity-timeout`, `browser-viewport`, `browser-saved-logins`, `browser-software-webgl`, `browser-executable-path`, `browser-chrome`, `browser-engine`, `browser-engine-path`, `browser-default-args`, `transcription`, `transcription-echo`, `auth-mode`, `model`, `delegation-model`, `delegation-effort`, `boot-skill`, `permissions`, `push-notifications`, `unattended-prompts`, `prompt-waiting-notice`, `skills-learning`, `skills-notify`, `reflection`, `artifact-dashboard`, `artifact-weekly-review`, `artifact-backend`.
 
 With a value, write it with
 

@@ -27,7 +27,6 @@ Like Claude Code's `settings.json`, the file holds only what was written: identi
 | `model` | string | `"sonnet"` | Session model passed to Claude Code (e.g., `"opus"`). |
 | `effort` | string \| null | `null` | Override reasoning effort, passed as `--effort` at boot (e.g. `"high"`). This is the main control for reasoning cost; `null` uses the model's default. Re-asserted on every start, so a channel `!effort` change reverts on restart, **only when set**: at the default `null` no flag is passed, and the `!effort` override the core mod keeps in `state/effort-override.json` survives restarts. Mutually exclusive in practice with `env.CLAUDE_CODE_EFFORT_LEVEL`, which pins the session's own level. |
 | `delegation` | object | `{"model": null, "effort": null}` | Model (`opus`, `sonnet`, `haiku`) and effort (`low`, `medium`, `high`, `xhigh`, `max`) for work the agent hands off: background helpers that `/spawn-session` launches and `hermitd:task-worker` dispatches. Heartbeat, routines and other subagents keep their own settings. A model or effort named in the request wins for that one dispatch; `null` keeps the built-in default (a helper takes the box default, a worker the session model at its own `medium` effort). A resumed helper keeps the options it was launched with. `env.CLAUDE_CODE_EFFORT_LEVEL` overrides the effort for task workers. Applies at the next dispatch. |
-| `health` | object | `{"model": null, "effort": null}` | Model (`opus`, `sonnet`, `haiku`) and effort (`low`, `medium`, `high`, `xhigh`, `max`) for `/hermitd:hermit-doctor health`. When `model` is `null` (default), the health report runs inline on the current session model from one script call. When `model` is set, the skill dispatches `hermitd:skill-eval-runner` at that model and `effort` (if set). Manage with `/hermitd:hermit-settings health-model` and `/hermitd:hermit-settings health-effort`. |
 | `permission_mode` | string | `"auto"` | Claude Code permission mode: `default`, `acceptEdits`, `auto`, `plan`, `dontAsk`, `bypassPermissions`. `auto` (default) is generally available to all users across subscription plans and API usage; supported models and provider configuration can vary. If Claude reports it unavailable for the current selection, choose a supported model or switch via `/hermit-settings permissions`. Re-asserted on every start, so a channel `!permission-mode` change reverts on restart. See [permission modes docs](https://code.claude.com/docs/en/permission-modes). |
 | `tmux_session_name` | string | `"hermit-{project}"` | tmux session name for always-on mode. |
 | `auto_session` | boolean | `true` | Run resident boot initialization on launch. |
@@ -52,7 +51,7 @@ Like Claude Code's `settings.json`, the file holds only what was written: identi
 
 ## `chat_commands`
 
-Each key is a built-in or added command name. Names use 1 to 64 lowercase letters, digits, underscores or hyphens. `reload-plugins` is reserved.
+Each key is a built-in or added command name. Names use 1 to 64 lowercase letters, digits, underscores or hyphens. `reload-plugins` is reserved. `checkup` is an alias for `doctor` and follows its entry. It cannot be a separate key.
 
 ```json
 {
@@ -76,7 +75,7 @@ An admitted sender can run a command when any `allow` item matches:
 - `"chat:<conversation key>"` matches a chat and its threads, or just the named thread when the key includes a thread.
 - `"user:<channel>:<id>"` matches a sender by channel key and user ID.
 
-An omitted `allow` defaults to `["operators"]` for `pause`, `stop`, `resume`, `snooze`, `cancel`, `release`, `model`, `effort`, `advisor`, `permission-mode`, `compact`, `clear`, `doctor`, `checkup`, and added commands. It defaults to `["members"]` for `status`, `scheduled`, `help`, `mute`, `unmute`, and `restart`. Status and schedule detail still follows the sender's role.
+An omitted `allow` defaults to `["operators"]` for `pause`, `stop`, `resume`, `snooze`, `cancel`, `release`, `model`, `effort`, `advisor`, `permission-mode`, `compact`, `clear`, `doctor`, and added commands. It defaults to `["members"]` for `status`, `scheduled`, `help`, `mute`, `unmute`, and `restart`. Status and schedule detail still follows the sender's role.
 
 ## Settings Change History
 
