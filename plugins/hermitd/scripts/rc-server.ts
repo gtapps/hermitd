@@ -132,7 +132,7 @@ function loginEnvironment(): Record<string, string> | undefined {
   const dir = path.join(PROJECT, '.hermit');
   if (configExists(dir)) {
     const config = readConfigRaw(dir);
-    if (!isPlainObject(config) || ('auth_mode' in config && config.auth_mode !== 'login')) return;
+    if (!isPlainObject(config) || (config.auth_mode != null && config.auth_mode !== 'login')) return;
   }
   try {
     fs.lstatSync(tokenFilePath(defaultConfigDir()));
@@ -377,8 +377,9 @@ function gc(auto = false): SweepResult {
       result.kept.push(name);
       continue;
     }
-    const ancestry = sh('git', ['-C', root, 'merge-base', '--is-ancestor', 'refs/heads/' + branch, 'HEAD']);
-    if (ancestry.status !== 0 && ancestry.status !== 1) {
+    const ancestry = () => sh('git', ['-C', root, 'merge-base', '--is-ancestor', 'refs/heads/' + branch, 'HEAD']).status;
+    const before = ancestry();
+    if (before !== 0 && before !== 1) {
       result.kept.push(name);
       continue;
     }
@@ -392,7 +393,7 @@ function gc(auto = false): SweepResult {
     }
     // Require ancestry from the Git root's HEAD, even when a branch upstream
     // would otherwise let branch -d drop the local ref.
-    if (ancestry.status === 0) {
+    if (before === 0 && ancestry() === 0) {
       sh('git', ['-C', root, 'branch', '-d', '--', branch]);
     }
     result.removed.push(name);

@@ -44,6 +44,10 @@ To keep every proposal with the admin, ask the agent to set `tasks.chat_decided_
 4. Follow [the Core spawn gate upgrade review](docs/remote-endpoint.md#upgrade-review). Inspect legacy grants in both `.claude/settings.json` and `.claude/settings.local.json`, any tester routines and any existing gates without changing them. Report findings separately. Show exact per-file diffs and wait for explicit operator approval before removing any obsolete grant or routine. Preserve custom entries. Leave running gates to the operator.
    touches: .claude/settings.json .claude/settings.local.json .hermit/config.json
 
+**Leftover check:** Find operator-owned instructions or skills calling `/hermitd-dev:rc-gate`. Propose the matching typed `/hermitd:rc-gate` action, using `cleanup` for `gc`. Show the diff and ask before editing.
+
+**Leftover check:** Find calls to `hermitd-dev/scripts/rc-server.ts`, including versioned plugin paths. Propose the Core equivalent for manual calls and flag automation for review. Never repoint it automatically. Ask before changing any files.
+
 **Leftover check:** `hermitd-run rc-server stop` no longer sweeps or returns a `gc` result. Use a separate, explicitly requested `hermitd-run rc-server cleanup` for worktree removal.
 
 **Leftover check:** The typed `/hermitd:rc-gate gc` action is now `/hermitd:rc-gate cleanup`. The runner retains `gc` as an internal compatibility alias.

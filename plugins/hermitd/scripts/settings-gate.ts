@@ -728,7 +728,9 @@ const MANAGEMENT_COMMANDS: Record<string, Array<{ command: string; flag?: string
 const MANAGEMENT_NAMES = Object.keys(MANAGEMENT_COMMANDS).join('|');
 const MANAGEMENT_MENTION = new RegExp(MANAGEMENT_NAMES);
 /** A run of one, not a mention. */
-const MANAGEMENT_RUN = new RegExp(String.raw`\b(?:bun(?:\s+run)?|hermitd-run|hermitd-exec\.sh|hermitd\s+run(?:\s+\S+)?)\s+\S*\b(${MANAGEMENT_NAMES})(?:\.ts)?(?=["'\s]|$)`);
+const MANAGEMENT_PREFIX = String.raw`\b(?:bun(?:\s+run)?|hermitd-run|hermitd-exec\.sh|hermitd\s+run(?:\s+\S+)?)\s+\S*\b`;
+const MANAGEMENT_RUN = new RegExp(String.raw`${MANAGEMENT_PREFIX}(${MANAGEMENT_NAMES})(?:\.ts)?(?=["'\s]|$)`);
+const RC_RUN = new RegExp(String.raw`${MANAGEMENT_PREFIX}rc-server(?:\.ts)?\s+(start|status|stop|cleanup|gc)(?=[\s;&|)]|$)`, 'g');
 
 /** A run of mod-install or mod-remove and its first argument (a mod name or a subcommand). */
 const MOD_RUN = /\b(?:bun(?:\s+run)?|hermitd-run|hermitd-exec\.sh|hermitd\s+run(?:\s+\S+)?)\s+\S*\bmod-(install|remove)(?:\.ts)?(?:\s+(\S+))?/g;
@@ -1212,6 +1214,18 @@ function main(payload: any): void {
       .test(literalShellText(command).replace(/['"\\]/g, ''))) {
       ask('Restore operator files from the upgrade snapshot');
       return;
+    }
+    // A surviving Bash grant is not operator intent. Leave internal routine verbs separate.
+    if (command.includes('rc-server')) {
+      const runs = literalShellText(command).replace(/['"\\]/g, '').matchAll(RC_RUN);
+      for (const [, action] of runs) {
+        const verb = action === 'gc' ? 'cleanup' : action;
+        const turn = approvalTurn(payload);
+        if (turn.kind !== 'typed' || turn.command !== 'hermitd:rc-gate' || turn.args?.trim() !== verb) {
+          deny(`Only the operator can run this: ask them to type /hermitd:rc-gate ${verb} in a terminal or the Claude app.`);
+          return;
+        }
+      }
     }
     if (MANAGEMENT_MENTION.test(command)) {
       const managed = MANAGEMENT_RUN.exec(literalShellText(command).replace(/['"\\]/g, ''))?.[1];

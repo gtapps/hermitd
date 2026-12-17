@@ -249,6 +249,29 @@ describe('rc-server.ts', () => {
     }
   });
 
+  it('preserves a branch advanced to its upstream during worktree removal', async () => {
+    const wd = setupGitWorkdir();
+    try {
+      const wt = path.join(wd.dir, '.claude/worktrees/bridge-race');
+      git(wd.dir, 'checkout', '-qb', 'upstream');
+      git(wd.dir, '-c', 'user.name=test', '-c', 'user.email=test@test', '-c', 'commit.gpgsign=false',
+        'commit', '-qm', 'upstream change', '--allow-empty');
+      git(wd.dir, 'checkout', '-q', 'main');
+      git(wd.dir, 'worktree', 'add', '-qb', 'topic', wt);
+      git(wd.dir, 'branch', '--set-upstream-to=upstream', 'topic');
+      fs.writeFileSync(path.join(wd.dir, 'bin/git'), `#!/bin/sh
+real="${Bun.which('git')}"
+if [ "$3 $4" = "worktree remove" ]; then
+  "$real" "$@" || exit 1
+  exec "$real" branch -f topic upstream
+fi
+exec "$real" "$@"
+`, { mode: 0o755 });
+      expect(JSON.parse((await rcServer(wd.dir, ['cleanup'])).stdout).removed).toEqual(['bridge-race']);
+      expect(git(wd.dir, 'rev-parse', 'topic')).toBe(git(wd.dir, 'rev-parse', 'upstream'));
+    } finally { wd.cleanup(); }
+  });
+
   it('gc keeps a bridge worktree holding uncommitted work', async () => {
     const wd = setupGitWorkdir();
     try {
@@ -431,6 +454,7 @@ exec "${Bun.which('git')}" "$@"
     try {
       const file = writeHelperSettings(wd.dir);
       const tmux = fakeGateTmux(wd.dir);
+      fs.writeFileSync(path.join(wd.dir, '.hermit/config.json'), '{"auth_mode":null}');
       const bin = path.join(wd.dir, 'bin/claude');
       fs.renameSync(bin, bin + '-auth');
       fs.writeFileSync(bin, `#!/bin/sh

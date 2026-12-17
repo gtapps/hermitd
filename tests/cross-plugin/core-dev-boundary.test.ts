@@ -106,7 +106,8 @@ function violations(root: string, file: string, source: string): string[] {
     // Only the explicit gate can launch independent sessions. No grants,
     // background jobs or lifecycle hooks should invoke it.
     if (/^(scripts|hooks|state-templates)\//.test(localPath) && localPath !== 'scripts/rc-server.ts') {
-      check(source, CORE_GATE, 'core gate reference');
+      // The settings gate validates typed intent, but must never launch a gate.
+      if (localPath !== 'scripts/settings-gate.ts') check(source, CORE_GATE, 'core gate reference');
       check(source, /--spawn(?:=|\s+)worktree\b/g, 'core gate reference');
     }
     if (!GENERIC_SIBLING_FIXTURES.has(localPath)) {
