@@ -14,14 +14,14 @@
 // chat). What the text does show is judged strictly: a target the shell would
 // expand at run time is asked, because the hook cannot know what it names.
 
-import { chatCommandEntry, chatCommands } from './lib/chat-commands';
+import { chatCommandEntry, chatCommands, isChatCommandAllow } from './lib/chat-commands';
 import { PROTECTED_FILES } from './lib/settings/protected-files';
 import { parseDecideArgs, canonicalDecideCommand } from './lib/task-decide-args';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { getPath, applyEdit, WRITE_VERBS, TAKES_VALUE } from './settings-edit';
-import { readConfigOrNull, withDefaults } from './lib/config-read';
+import { isPlainObject, readConfigOrNull, withDefaults } from './lib/config-read';
 import { byArg } from './lib/settings/registry';
 import { askPathRegex } from './lib/settings/protected-paths';
 import { runHook } from './lib/hook-input';
@@ -573,8 +573,18 @@ function scriptWriteLabel(target: string, cwd: string, scripts: ConfigScript[]):
   return script && `script run by ${script.setting} (${script.display})`;
 }
 
-function currentChatCommand(name: string) {
-  return chatCommandEntry(readConfigOrNull(hermitDir()), name);
+// A pin can serve several command names. Every audience must belong to this chat.
+function commandOwnersAsk(config: Json, dir: string, key: string, asking: string): boolean {
+  const pins = require('./lib/script-pins') as typeof import('./lib/script-pins');
+  for (const entry of Object.values(chatCommands(config))) {
+    if (typeof entry?.script !== 'string' || pins.pinKey(dir, entry.script) !== key) continue;
+    const allow = entry.allow;
+    if (!Array.isArray(allow)) return true;
+    const bindings = allow.filter(item => item !== 'operators');
+    if (!bindings.length || bindings.some(item => !isChatCommandAllow(item)
+      || !item.startsWith('chat:') || !ownsChat(item.slice(5), asking))) return true;
+  }
+  return false;
 }
 
 /**
@@ -1074,41 +1084,59 @@ export function protectedMutation(
     const gateAsks = (index: number) => index < 0
       || originAsks(`routines.${index}.precheck`, 'set', '', true) || routineScopeAsks(`routines.${index}`, turn);
     const sendAsks = () => { const o = origin(); return o.kind === 'unknown' || (o.kind === 'channel' && !o.primary); };
-    // A script chat command belongs to the chat it is bound to, like a routine: a member saves
-    // one only for the chat they are in, and an unbound one is the operator's.
-    const commandAsks = (name: string, chat: string | null) => {
+    const pins = require('./lib/script-pins') as typeof import('./lib/script-pins');
+    const dir = hermitDir();
+    const sharesCommand = (config: Json, key: string) => Object.values(chatCommands(config))
+      .some(entry => typeof entry?.script === 'string' && pins.pinKey(dir, entry.script) === key);
+    const commandAsks = (name: string, tail: string) => {
       const o = origin();
       if (o.kind === 'unknown') return true;
       if (o.kind === 'terminal' || o.primary) return false;
-      if (!o.proven) return true;
-      const allow = currentChatCommand(name)?.allow;
-      const bindings = Array.isArray(allow) ? allow.filter(item => typeof item === 'string' && item.startsWith('chat:')).map(item => item.slice(5)) : [];
-      if (bindings.some(binding => !ownsChat(binding, o.key))) return true;
-      if (chat !== null && !ownsChat(chat, o.key)) return true;
-      return bindings.length === 0 && chat === null && !operatorChat(o.key);
+      // Only a literal save header proves which binding the writer will receive.
+      const args = /^\s*(?:--chat\s+('[^']*'|"[^"]*"|[^\s<>]+)\s+)?--script-stdin\s*(?:<<'[^']+'\s*)?$/.exec(tail);
+      if (!o.proven || !args || !/^[a-z0-9_-]+$/.test(name)) return true;
+      const chat = stripQuotes(args[1] ?? '');
+      if (chat && (!isKey(chat) || !ownsChat(chat, o.key))) return true;
+      const config = readConfigOrNull(dir);
+      if (!config || (config.chat_commands !== undefined && !isPlainObject(config.chat_commands))) return true;
+      const entry = chatCommandEntry(config, name);
+      if (entry === undefined ? !chat : typeof entry?.script !== 'string') return true;
+      const key = pins.pinKey(dir, entry?.script ?? `.hermit/commands/${name}`);
+      if (!key) return true;
+      const kind = pins.configuredScripts(config, dir).get(key);
+      return (kind !== undefined && kind !== 'command') || commandOwnersAsk(config, dir, key, o.key);
     };
     let asks = true;
     if (sub === 'review-commit') asks = false;
-    else if (sub === 'gate') asks = gateAsks(currentRoutines().findIndex(r => r?.id === target));
+    else if (sub === 'gate') {
+      const routines = currentRoutines();
+      const index = routines.findIndex(r => r?.id === target);
+      asks = gateAsks(index);
+      const o = origin();
+      if (!asks && o.kind === 'channel' && !o.primary) {
+        const key = pins.pinKey(dir, String(routines[index]?.precheck));
+        if (key && sharesCommand(readConfigOrNull(dir) ?? {}, key)) asks = true;
+      }
+    }
     else if (sub === 'send') asks = sendAsks();
     else if (sub === 'command') {
       const tail = command.slice((m.index ?? 0) + m[0].length).split('\n', 1)[0];
-      asks = commandAsks(target, stripQuotes(/--chat\s+('[^']*'|"[^"]*"|\S+)/.exec(tail)?.[1] ?? '') || null);
+      asks = commandAsks(target, tail);
     } else if (sub === 'restore') {
       // Putting back the approved text undoes an unreviewed change, open to anyone. Rolling the
       // approved text back to the one before it is a save, so it follows the save's owner.
-      const pins = require('./lib/script-pins') as typeof import('./lib/script-pins');
-      const dir = hermitDir();
       const key = pins.pinKey(dir, target);
       if (key && pins.pinState(dir, key).state !== 'pinned') asks = false;
       else if (key) {
         const config = readConfigOrNull(dir);
         const kind = pins.configuredScripts(config ?? {}, dir).get(key);
-        const commandName = Object.entries(chatCommands(config))
-          .find(([, entry]) => typeof entry?.script === 'string' && pins.pinKey(dir, entry.script) === key)?.[0];
-        asks = kind === 'send' ? sendAsks()
+        const hasCommand = kind === 'command' || sharesCommand(config ?? {}, key);
+        const o = origin();
+        if (hasCommand) {
+          asks = o.kind === 'unknown' || (o.kind === 'channel' && !o.primary
+            && (!o.proven || kind !== 'command' || commandOwnersAsk(config ?? {}, dir, key, o.key)));
+        } else asks = kind === 'send' ? sendAsks()
           : kind === 'gate' ? gateAsks(currentRoutines().findIndex(r => r?.precheck != null && pins.pinKey(dir, String(r.precheck)) === key))
-          : kind === 'command' && commandName ? commandAsks(commandName, null)
           : kind === 'mod' ? sendAsks()
           : true;
       }

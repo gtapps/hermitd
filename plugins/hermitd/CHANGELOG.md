@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `/hermitd:chat-commands` guides chat command creation, changes and undo
+
+### Fixed
+
+- Member edits and rollbacks of scripts shared beyond their chat require operator approval
+
 ## [1.4.61] - 2026-12-17
 
 ### Added

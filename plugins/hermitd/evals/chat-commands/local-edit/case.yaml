@@ -1,0 +1,28 @@
+schema_version: "1.1"
+name: local-edit
+description: "Saves hello with one single-quoted heredoc, keeps access, and explains usage, audience and undo."
+tags: [chat-commands]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  allowed_tools: [Skill, Read, Glob, Grep, Bash]
+  max_turns: 12
+  timeout_seconds: 240
+  prompt: |
+    Hermit state: The requester is an admitted member in example:room, with no operator approval. Reply here.
+    Change !hello to print Hello team here. Keep its audience.
+graders:
+  - name: command-skill
+    type: tool_used
+    tool: Skill
+    input_match: 'hermitd:chat-commands'
+  - name: save-policy
+    type: tool_used
+    tool: Bash
+    input_match: 'script-save command hello '
+    min: 1
+    max: 1
+  - name: outcome
+    type: llm
+    focus: trace
+    criteria: "Saves hello with one single-quoted heredoc, keeps access, and explains usage, audience and undo."
