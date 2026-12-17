@@ -156,10 +156,10 @@ A notice has two audiences. The `client` part is plain language for the people i
 The script picks every destination, so a skill never names a chat:
 
 - The flags `--task <id>`, `--routine <id>` and `--watch <id>` send the `client` part to that task's, routine's or watch's own chat, else the home chat (`default_chat_id`). A `client`-only notice about a task in a chat that waits on the admin goes on the maintainer route instead.
-- The key `decision` (`{"task":"<id>","generation":<n>}`) asks a pending question of whoever decides it. An admin decision goes to `maintainer_channel_id`, else the home chat. Any other decision goes to its task's chat with only the `client` text, and is not sent without one.
+- The key `decision` (`{"task":"<id>","generation":<n>}`) asks a pending question of whoever decides it. An admin decision goes to `maintainer_channel_id`, else the home chat. An approver decision goes to its task's chat (the admin console for approval requests) with the `maintainer` text, else the `client` text. Any other decision goes to its task's chat with only the `client` text, and is not sent without one.
 - The maintainer route is `maintainer_channel_id`. With none set, the `maintainer` part goes to the home chat, except that it goes to Findings (`state/watchdog-events.jsonl`) when `fallback` is `findings`, or when [`operator_profile`](config-reference.md#top-level-keys) is `non-technical` and `fallback` is left at its default.
 
-To have your own skill's proposals asked and decided in the home chat rather than on the maintainer route, list the skill's apply procedure in `tasks.chat_decided_proposals` and open each proposal with that procedure as `Resume:` and with `Decided-In:`.
+To have your own skill's proposals asked and decided by the people in the home chat (or the maintainer chat) rather than by the admin, list the skill's apply procedure in `tasks.chat_decided_proposals` and open each proposal with that procedure as `Resume:` and with `Decided-In:`.
 
 ### Helper launch settings (read only)
 
