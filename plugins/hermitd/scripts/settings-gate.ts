@@ -1088,6 +1088,9 @@ export function protectedMutation(
     const dir = hermitDir();
     const sharesCommand = (config: Json, key: string) => Object.values(chatCommands(config))
       .some(entry => typeof entry?.script === 'string' && pins.pinKey(dir, entry.script) === key);
+    // A doctor check's script is the operator's, whatever other kind shares its path.
+    const sharesCheck = (config: Json, key: string) => pins.doctorChecks(config)
+      .some(check => pins.pinKey(dir, check.script) === key);
     // Blank only stdin data. Shell work before or alongside the writer can redirect its target.
     const rest = literalShellText(command, false).slice(m.index + m[0].length);
     const saveArgs = /^[ \t]+(?:--chat[ \t]+('[^']+'|"[^"]+"|[^\s;&|<>]+)[ \t]+)?--script-stdin[ \t]*<<[ \t]*'([A-Za-z_]\w*)'[ \t]*\n\s*\2\s*$/.exec(rest);
@@ -1107,7 +1110,7 @@ export function protectedMutation(
       // A new name does not establish ownership of a redirected target.
       if (!key || (!entry && key !== defaultPath)) return true;
       const kind = pins.configuredScripts(config, dir).get(key);
-      return (kind !== undefined && kind !== 'command') || commandOwnersAsk(config, dir, key, o.key);
+      return (kind !== undefined && kind !== 'command') || sharesCheck(config, key) || commandOwnersAsk(config, dir, key, o.key);
     };
     let asks = true;
     if (sub === 'review-commit') asks = false;
@@ -1118,7 +1121,8 @@ export function protectedMutation(
       const o = origin();
       if (!asks && o.kind === 'channel' && !o.primary) {
         const key = pins.pinKey(dir, String(routines[index]?.precheck));
-        if (key && sharesCommand(readConfigOrNull(dir) ?? {}, key)) asks = true;
+        const config = readConfigOrNull(dir) ?? {};
+        if (key && (sharesCommand(config, key) || sharesCheck(config, key))) asks = true;
       }
     }
     else if (sub === 'send' || sub === 'check') asks = sendAsks();
@@ -1133,7 +1137,8 @@ export function protectedMutation(
         const kind = pins.configuredScripts(config ?? {}, dir).get(key);
         const hasCommand = kind === 'command' || sharesCommand(config ?? {}, key);
         const o = origin();
-        if (hasCommand) {
+        if (sharesCheck(config ?? {}, key)) asks = sendAsks();
+        else if (hasCommand) {
           asks = o.kind === 'unknown' || (o.kind === 'channel' && !o.primary
             && (!o.proven || kind !== 'command' || commandOwnersAsk(config ?? {}, dir, key, o.key)));
         } else asks = kind === 'send' ? sendAsks()

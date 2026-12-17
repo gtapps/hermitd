@@ -1587,7 +1587,7 @@ function checkScriptPins(p: DoctorPaths = PATHS) {
     const counts = ['gate', 'send', 'command', 'check', 'mod'].map(kind => `${[...scripts.values()].filter(k => k === kind).length} ${kind}`).join(', ');
     if (!off.length && !early.length) return { id: 'script-pins', status: 'ok', detail: `script-pins: ${counts}; all match their reviewed text` };
     const parts: string[] = [];
-    if (off.length) parts.push(`${off.join(', ')} not the reviewed text. A changed gate holds its routine, a changed send script sends with the approved text, a changed command script is checked before it runs, a changed doctor check is skipped and a changed mod stays off, until a review approves it. Restore with \`hermitd-run script-save restore <path>\` or approve with \`hermitd-run script-save approve <path>\`.`);
+    if (off.length) parts.push(`${off.join(', ')} not the reviewed text. A changed gate holds its routine, a changed send script sends with the approved text, a changed command script is checked before it runs, a changed mod stays off, until a review approves it; a changed doctor check is skipped until it is restored or approved. Restore with \`hermitd-run script-save restore <path>\` or approve with \`hermitd-run script-save approve <path>\`.`);
     if (early.length) parts.push(`${early.join(', ')} load before hermitd, so the core mod cannot check them. Run \`hermitd-run mod-install pin-existing\` to install them after hermitd.`);
     return { id: 'script-pins', status: 'warn', detail: `script-pins: ${parts.join(' ')}` };
   } catch (e: any) {

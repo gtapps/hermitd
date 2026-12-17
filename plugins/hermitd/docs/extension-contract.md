@@ -53,7 +53,7 @@ Every doctor run, the scheduled one included, runs the checks side by side with 
 
 - Print your own fixed wording in the detail, not raw text from an outside system: the agent reads the detail when it writes the notice.
 - Keep a check self-contained. Only the listed file is pinned, so a script it calls can change without review.
-- A check gets `PATH`, `HOME`, `LANG`, `HERMIT_DIR` and `DOCTOR_CHECK_ID`, never the session's credentials. Read a secret from your own file.
+- A check gets `PATH`, `HOME`, `LANG`, `HERMIT_DIR` and `DOCTOR_CHECK_ID`, plus `CLAUDE_CONFIG_DIR` and `HERMIT_PLUGIN_ROOT` when they are set, never the session's credentials. Read a secret from your own file.
 - `timeout_s` is 1 to 20 seconds (default 5), and at most 10 checks run.
 
 ### Recipe: react to task events at zero tokens

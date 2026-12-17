@@ -77,6 +77,14 @@ describe('doctor custom checks: protocol', () => {
     expect(rows[10].detail).toContain('1 doctor check(s) skipped');
   }));
 
+  test('a repeated id runs only its first entry', withDir(async (dir) => {
+    const rows = await run(dir, [
+      { id: 'dup', script: script(dir, 'ok.sh', 'echo OK') },
+      { id: 'dup', script: script(dir, 'warn.sh', 'echo "WARN second"') },
+    ]);
+    expect(rows).toEqual([{ id: 'custom:dup', status: 'ok', detail: 'ok' }]);
+  }));
+
   test('no checks configured gives no rows', withDir(async (dir) => {
     expect(await runCustomChecks(hermit(dir), {})).toEqual([]);
     expect(await runCustomChecks(hermit(dir), { doctor: {} })).toEqual([]);
@@ -84,12 +92,13 @@ describe('doctor custom checks: protocol', () => {
 });
 
 describe('doctor custom checks: only reviewed text runs', () => {
-  test('an unpinned script does not run and names restore and approve', withDir(async (dir) => {
+  test('a never-saved script does not run and names save and approve, not restore', withDir(async (dir) => {
     const rel = script(dir, 'new.sh', 'touch ran; echo OK', false);
     const [row] = await run(dir, [{ id: 'new', script: rel }]);
     expect(row.status).toBe('warn');
-    expect(row.detail).toContain(`script-save restore ${rel}`);
+    expect(row.detail).toContain('script-save check new');
     expect(row.detail).toContain(`script-save approve ${rel}`);
+    expect(row.detail).not.toContain('restore');
     expect(fs.existsSync(path.join(dir, 'ran'))).toBe(false);
   }));
 
@@ -99,6 +108,7 @@ describe('doctor custom checks: only reviewed text runs', () => {
     const [row] = await run(dir, [{ id: 'edited', script: rel }]);
     expect(row.status).toBe('warn');
     expect(row.detail).toContain('not the reviewed text');
+    expect(row.detail).toContain(`script-save restore ${rel}`);
     expect(fs.existsSync(path.join(dir, 'ran'))).toBe(false);
   }));
 

@@ -35,7 +35,10 @@ export function validCheckTimeout(value: unknown): value is number {
  * already reports it.
  */
 export async function runCustomChecks(hermitDir: string, config: Json): Promise<CustomCheckRow[]> {
-  const entries = doctorChecks(config).filter(e => typeof e.id === 'string' && CUSTOM_CHECK_ID.test(e.id));
+  // A repeated id would share one ledger key, so only its first entry runs.
+  const seen = new Set<string>();
+  const entries = doctorChecks(config).filter(e => typeof e.id === 'string' && CUSTOM_CHECK_ID.test(e.id)
+    && !seen.has(e.id) && !!seen.add(e.id));
   const pins = readPins(hermitDir);
   const rows = await Promise.all(entries.slice(0, MAX_CUSTOM_CHECKS).map(e => runOne(hermitDir, e, pins)));
   if (entries.length > MAX_CUSTOM_CHECKS) {
@@ -58,6 +61,9 @@ async function runOne(hermitDir: string, entry: Json, pins: ReturnType<typeof re
     const { state } = pinState(hermitDir, key, pins);
     if (state === 'missing') {
       return row('warn', `script ${key} is missing. Save it with \`hermitd-run script-save check ${entry.id} --script-stdin\`.`);
+    }
+    if (state === 'unpinned') {
+      return row('warn', `${key} was never saved for review, so it did not run. Save it with \`hermitd-run script-save check ${entry.id} --script-stdin\` or approve it as it is with \`hermitd-run script-save approve ${key}\`.`);
     }
     if (state !== 'pinned') {
       return row('warn', `${key} is not the reviewed text, so it did not run. Restore it with \`hermitd-run script-save restore ${key}\` or approve it with \`hermitd-run script-save approve ${key}\`.`);
