@@ -124,6 +124,14 @@ Then add a feeder to the relay config: `{ "prefixes": ["acp:"], "url": "http://o
 - OpenClaw starts the adapter when a bound chat has a session, so after a Gateway restart the ACP feeder is unreachable until that chat's next message. `status.ts` reports `degraded` until then.
 - OpenClaw 2026.12.1 runs ACP agents in Control UI WebChat only from a fixed list of known harnesses, so this adapter serves bound chats, not WebChat. Control UI does show a bound chat's transcript.
 
+### Native ACP permissions
+
+**Enabling this delegates Claude Code permission decisions to the ACP client’s policy.** A client can answer without a click. In T3 Code 0.1.16 run the agent’s threads in `approval-required` mode for a visible prompt. Full access or automatic policies can answer silently, including approving a request. Leave this off unless you trust every conversation on that feeder with resident tool previews and decisions, including requests originating elsewhere.
+
+Add `"native_permission_user": "acp"` to the ACP feeder entry and include `"acp"` in its effective `allowed_users`. Restart the relay and adapter. The setting is off by default. All ACP sessions share that sender ID. No individual conversation IDs are needed. This replaces text permission prompts and answers for that feeder only.
+
+The adapter sends `session/request_permission` with kind `other` when exactly one turn is open. It never uses `--out-route` for these prompts. With zero or multiple turns, cancellation, timeout, disconnect or an unsupported client, use the terminal or another configured permission chat. To check setup, trigger a harmless tool request that needs approval. Confirm the client shows the preview and waits for your selection before allowing it.
+
 ### Commands inside wrapped prompts
 
 By default the adapter forwards the full prompt text. If a trusted client always wraps the operator's input in a fixed sequence of tags, add an argument such as `--command-envelope=context,@request,runtime` to the adapter launch command. List the tags in order and mark the operator's field with `@`. For example:

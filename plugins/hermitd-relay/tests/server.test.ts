@@ -19,7 +19,7 @@ interface FakeFeeder {
   status: { body: object };
 }
 
-function fakeFeeder(): FakeFeeder {
+function fakeFeeder(permissionAnswer?: object): FakeFeeder {
   const pending: object[] = [];
   const calls: FakeFeeder['calls'] = [];
   const status = { body: { ok: true, kind: 'fake' } as object };
@@ -37,6 +37,7 @@ function fakeFeeder(): FakeFeeder {
         return Response.json({ events: pending.splice(0) });
       }
       if (route === 'GET /status') return Response.json(status.body);
+      if (route === 'POST /permission') return Response.json(permissionAnswer ?? {});
       if (route === 'POST /send') return Response.json({ ok: true, message_id: 'm-1' });
       if (route === 'POST /edit' || route === 'POST /react') return Response.json({ ok: true });
       if (route === 'GET /attachment') return new Response('PNGDATA');
@@ -47,7 +48,7 @@ function fakeFeeder(): FakeFeeder {
   return { url: `http://127.0.0.1:${server.port}`, calls, push: (ev) => pending.push(ev), status };
 }
 
-function setup(feeders: { url: string; prefixes: string[] }[]) {
+function setup(feeders: { url: string; prefixes: string[]; native_permission_user?: string; allowed_users?: string[] }[]) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-'));
   cleanup.push(() => fs.rmSync(dir, { recursive: true, force: true }));
   const state = path.join(dir, 'state');
@@ -125,6 +126,32 @@ describe('relay channel', () => {
     expect(c.lines.filter((m) => m.method === 'notifications/claude/channel')).toHaveLength(1);
     const file = await c.call('download_attachment', { attachment_id: '0.att1' });
     expect(fs.readFileSync(file, 'utf8')).toBe('PNGDATA');
+  });
+
+  test('native permissions require an allowed sender and a matching structured decision', async () => {
+    const native = fakeFeeder({ request_id: 'abcde', behavior: 'deny' });
+    const blocked = fakeFeeder();
+    const text = fakeFeeder();
+    const { state, project } = setup([
+      { url: native.url, prefixes: ['native:'], native_permission_user: '@alice:x' },
+      { url: blocked.url, prefixes: ['blocked:'], native_permission_user: '@alice:x', allowed_users: [] },
+      { url: text.url, prefixes: ['chat:'] },
+    ]);
+    const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+    await c.init();
+    const params = { request_id: 'abcde', tool_name: 'Read', description: 'inspect', input_preview: 'file' };
+    const method = 'notifications/claude/channel/permission';
+    c.write({ jsonrpc: '2.0', method: method + '_request', params });
+    expect((await c.next(m => m.method === method)).params).toEqual({ request_id: 'abcde', behavior: 'deny' });
+    expect(native.calls[0]).toMatchObject({ route: 'POST /permission', body: { ...params, user_id: '@alice:x' } });
+    c.write({ jsonrpc: '2.0', method: method + '_request', params: { ...params, request_id: 'fghij' } });
+    native.push({ chat_id: 'native:a', message_id: '1', user_id: '@alice:x', text: 'yes fghij' });
+    await c.next(m => m.params?.content === 'yes fghij');
+    await Bun.sleep(100);
+    expect(blocked.calls).toHaveLength(0);
+    expect(native.calls).toHaveLength(2);
+    expect(text.calls.map(call => call.route)).toEqual(['POST /send', 'POST /send']);
+    expect(c.lines.filter(m => m.method === method)).toHaveLength(1);
   });
 
   test('a permission reply from an allowed sender becomes a permission notification', async () => {

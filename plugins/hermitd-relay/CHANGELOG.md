@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Optional native ACP permission prompts delegate decisions to the client policy through `native_permission_user`.
+
 ### Fixed
 
 - ACP chat commands can reach the agent through wrappers spanning one or more text blocks with `--command-envelope`.
