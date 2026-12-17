@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- ACP prompts waiting for a listening port no longer time out as completed before the adapter can serve them.
 - ACP clients can resume conversations after an adapter restart because `session/load` returns an empty object.
 
 ## [0.0.1] - 2026-12-14

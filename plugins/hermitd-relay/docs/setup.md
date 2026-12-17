@@ -119,8 +119,19 @@ Then add a feeder to the relay config: `{ "prefixes": ["acp:"], "url": "http://o
 - A `bindings[]` entry needs no `/acp spawn` command, no owner command and posts no bind notice. It survived a Gateway restart in testing.
 - Set `runtime.acp.cwd`; without it the spawn fails with a misleading "executable could not start" error.
 - `visibleReplies: "automatic"` posts the agent's answer. Under `message_tool`, OpenClaw keeps ACP output private and prepends an English instruction to every prompt.
-- The turn ends when the agent finishes a turn in which it replied there, through the relay's Stop hook (`turn_end`). A prompt the agent leaves unanswered stays open until `--turn-timeout-s` (default 1800).
-- Images sent in the chat reach the agent. Files the agent sends, and messages it starts on its own, go through `--out-route` (the OpenClaw plugin's Gateway send), because ACP v1 has no channel outside a turn and OpenClaw does not post ACP image blocks. Without `--out-route` those calls fail with a clear error.
+- Images sent in the chat reach the agent. Files always require `--out-route` because OpenClaw does not post ACP image blocks.
 - No edit or react over ACP.
 - OpenClaw starts the adapter when a bound chat has a session, so after a Gateway restart the ACP feeder is unreachable until that chat's next message. `status.ts` reports `degraded` until then.
 - OpenClaw 2026.12.1 runs ACP agents in Control UI WebChat only from a fixed list of known harnesses, so this adapter serves bound chats, not WebChat. Control UI does show a bound chat's transcript.
+
+### ACP delivery and recovery
+
+Use one active adapter per listening address and port. The adapter retries brief conflicts during client probes. If startup fails with `EADDRINUSE`, check which process owns the address and port before reconnecting.
+
+| State | Delivery |
+|---|---|
+| Open turn | Text streams to the original chat. The Stop hook ends a replied turn when `turn_end` is enabled. An unanswered turn times out after `--turn-timeout-s` (default 1800), starting once the adapter can listen. |
+| Running adapter, no open turn | An explicit `--out-route` forwards the message through the OpenClaw plugin's Gateway send. Without it the feeder rejects the send with `no_open_turn_and_no_out_route`. |
+| Connection refused | The send did not reach the feeder. The out-route runs inside the adapter and cannot forward messages after it exits. |
+
+Check `relay_status` or `bun <plugin folder>/status.ts`. A reachable ACP feeder reports its open turn count and whether an out-route is configured. An unreachable endpoint alone does not identify the cause. Reconnect the ACP client, load the saved session and request a fresh update. Loading does not replay a refused message.

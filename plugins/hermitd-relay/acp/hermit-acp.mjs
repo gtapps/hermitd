@@ -49,6 +49,10 @@ const waitForEvent = (ms) => new Promise((resolve) => {
   waiters.push(done);
 });
 
+function turnTimer(sid) {
+  return setTimeout(() => endTurn(sid, "end_turn"), TURN_TIMEOUT_MS);
+}
+
 function endTurn(sid, stopReason) {
   const t = turns.get(sid);
   if (!t) return;
@@ -99,7 +103,7 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
     {
       endTurn(p.sessionId, "cancelled");
       const ev = promptToEvent(p.sessionId, Array.isArray(p.prompt) ? p.prompt : []);
-      turns.set(p.sessionId, { id: m.id, messageId: ev.message_id, timer: setTimeout(() => endTurn(p.sessionId, "end_turn"), TURN_TIMEOUT_MS) });
+      turns.set(p.sessionId, { id: m.id, messageId: ev.message_id, timer: server.listening ? turnTimer(p.sessionId) : undefined });
       return push(ev);
     }
     case "session/cancel":
@@ -172,11 +176,16 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) res.writeHead(500).end();
   }
 });
+// A prompt queued during bind retries cannot be served until the listener is ready.
+server.once("listening", () => {
+  for (const [sid, turn] of turns) turn.timer ??= turnTimer(sid);
+});
 // acpx may run a short-lived probe of this agent next to the real session; retry while it
 // still holds the port.
+const listenLimit = process.env.HERMITD_RELAY_TEST_BIND_ATTEMPTS === "2" ? 2 : 30;
 let listenTries = 0;
 server.on("error", (e) => {
-  if (e.code === "EADDRINUSE" && ++listenTries < 30) { setTimeout(() => server.listen(PORT, HOST), 1000); return; }
+  if (e.code === "EADDRINUSE" && ++listenTries < listenLimit) { setTimeout(() => server.listen(PORT, HOST), 1000); return; }
   process.stderr.write(`hermitd-relay-acp: ${e}\n`);
   shutdown(1);
 });

@@ -29,13 +29,13 @@ async function freePort() {
   return p;
 }
 
-async function startAdapter(extra: string[] = []) {
-  const port = await freePort();
+async function startAdapter(extra: string[] = [], bindPort?: number, shortRetry = false) {
+  const port = bindPort ?? await freePort();
   const proc = Bun.spawn(['node', path.join(ROOT, 'acp/hermit-acp.mjs'), `--secret-file=${secretFile}`, `--port=${port}`, `--media-dir=${path.join(dir, 'media')}`, ...extra],
-    { stdin: 'pipe', stdout: 'pipe', stderr: 'ignore' });
+    { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', env: { ...process.env, HERMITD_RELAY_TEST_BIND_ATTEMPTS: shortRetry ? '2' : undefined } });
   cleanup.push(() => proc.kill());
   const lines: any[] = [];
-  (async () => {
+  const drained = (async () => {
     let buf = '';
     const d = new TextDecoder();
     for await (const chunk of proc.stdout as ReadableStream<Uint8Array>) {
@@ -62,7 +62,7 @@ async function startAdapter(extra: string[] = []) {
     await proc.stdin.end();
     return proc.exited;
   };
-  return { write, next, api, lines, port, close };
+  return { write, next, api, lines, port, close, proc, drained };
 }
 
 async function adapter(extra: string[] = []) {
@@ -73,6 +73,36 @@ async function adapter(extra: string[] = []) {
 }
 
 describe('ACP adapter', () => {
+  test('persistent bind conflict fails without completing an unserved prompt', async () => {
+    const a = await startAdapter(['--turn-timeout-s=0.1'], bridge.port, true);
+    a.write({ jsonrpc: '2.0', id: 2, method: 'session/prompt', params: { sessionId: 'busy', prompt: [] } });
+    // A later response on the same input stream proves the prompt was processed.
+    a.write({ jsonrpc: '2.0', id: 3, method: 'session/new', params: {} });
+    await a.next((m) => m.id === 3);
+    expect(await a.proc.exited).toBe(1);
+    await a.drained;
+    const diagnostic = await new Response(a.proc.stderr).text();
+    expect(diagnostic).toContain('EADDRINUSE');
+    expect(diagnostic).toContain(String(bridge.port));
+    expect(a.lines.filter((m) => m.id === 2 || m.method === 'session/update')).toEqual([]);
+  });
+
+  test('a short probe releases the port before the queued turn starts timing out', async () => {
+    const probe = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
+    cleanup.push(() => probe.stop(true));
+    const a = await startAdapter(['--turn-timeout-s=0.5'], probe.port);
+    a.write({ jsonrpc: '2.0', id: 2, method: 'session/prompt', params: { sessionId: 'probe', prompt: [] } });
+    // A later response on the same input stream proves the prompt was processed.
+    a.write({ jsonrpc: '2.0', id: 3, method: 'session/new', params: {} });
+    await a.next((m) => m.id === 3);
+    await probe.stop(true);
+    const { events } = await (await a.api('GET', '/events?wait=1')).json() as any;
+    expect(events).toHaveLength(1);
+    expect(events[0].chat_id).toBe('acp:probe');
+    expect(a.lines.some((m) => m.id === 2)).toBe(false);
+    expect((await a.next((m) => m.id === 2)).result).toEqual({ stopReason: 'end_turn' });
+  });
+
   test('session/load after restart continues the original chat', async () => {
     const first = await adapter();
     const sessionId = first.sid;
@@ -91,10 +121,29 @@ describe('ACP adapter', () => {
 
     await turn(first, 2, 'before restart');
     expect(await first.close()).toBe(0);
-    const resumed = await startAdapter();
+    const state = path.join(dir, 'offline');
+    fs.mkdirSync(state);
+    fs.writeFileSync(path.join(state, 'secret'), SECRET);
+    fs.writeFileSync(path.join(state, 'config.json'), JSON.stringify({
+      feeders: [{ prefixes: ['acp:'], url: `http://127.0.0.1:${first.port}`, secret_file: 'secret' }],
+    }));
+    const late = Bun.spawn([process.execPath, '--no-install', path.join(ROOT, 'send.ts')], {
+      stdin: new TextEncoder().encode('late'), stderr: 'pipe',
+      env: { PATH: process.env.PATH ?? '', CHANNEL_STATE_DIR: state, HERMIT_CHAT_ID: chat_id },
+    });
+    expect(await late.exited).toBe(1);
+    const failure = JSON.parse(await new Response(late.stderr).text());
+    expect(failure.error).toContain('ECONNREFUSED');
+
+    const resumed = await startAdapter([], first.port);
     resumed.write({ jsonrpc: '2.0', id: 'load-1', method: 'session/load', params: { sessionId, cwd: dir, mcpServers: [] } });
     expect(await resumed.next((m) => m.id === 'load-1')).toEqual({ jsonrpc: '2.0', id: 'load-1', result: {} });
     await turn(resumed, 3, 'after restart');
+    expect(await (await resumed.api('GET', '/events?wait=0')).json()).toEqual({ events: [] });
+    expect(await resumed.close()).toBe(0);
+    await resumed.drained;
+    expect(resumed.lines.filter((m) => m.method === 'session/update')).toHaveLength(1);
+    expect(resumed.lines.filter((m) => m.id === 3)).toHaveLength(1);
   });
 
   test('a prompt becomes an event, a reply streams back, and /idle ends the turn', async () => {
@@ -137,7 +186,16 @@ describe('ACP adapter', () => {
 
   test('with an out-route, messages outside a turn and files go through the bridge', async () => {
     const a = await adapter([`--out-route=matrix:room:!bound`, `--bridge-url=http://127.0.0.1:${bridge.port}`]);
-    const r = await (await a.api('POST', '/send', { chat_id: `acp:${a.sid}`, text: 'done later', files: [{ name: 'a.png', data_b64: 'AA==' }] })).json() as any;
+    const chat_id = `acp:${a.sid}`;
+    a.write({ jsonrpc: '2.0', id: 2, method: 'session/prompt', params: { sessionId: a.sid, prompt: [] } });
+    await a.api('GET', '/events?wait=2');
+    await a.api('POST', '/send', { chat_id, text: 'reply' });
+    await a.api('POST', '/idle');
+    await a.next((m) => m.id === 2);
+    const before = bridgeCalls.length;
+    await a.api('POST', '/send', { chat_id, text: 'late' });
+    expect(bridgeCalls.slice(before)).toEqual([{ route: '/send', body: { chat_id: 'matrix:room:!bound', text: 'late' } }]);
+    const r = await (await a.api('POST', '/send', { chat_id, text: 'done later', files: [{ name: 'a.png', data_b64: 'AA==' }] })).json() as any;
     expect(r).toMatchObject({ ok: true, message_id: '$via-gateway', via: 'gateway_send' });
     expect(bridgeCalls.at(-1)).toMatchObject({ route: '/send', body: { chat_id: 'matrix:room:!bound', text: 'done later' } });
     expect(await (await a.api('GET', '/status')).json() as any).toMatchObject({ ok: true, kind: 'acp', out_route: true });
