@@ -47,6 +47,7 @@ export const PROTECTED_PATHS: readonly string[] = [
   'docker.fleet_mesh', 'browser',
   'transcription',
   'script_review',
+  'doctor.checks',
 ];
 
 /** Channel selection and routine leaves match exactly; other entries protect subtrees. */

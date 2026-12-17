@@ -254,6 +254,25 @@ describe('script-save', () => {
     expect(pinned.pinned.sort()).toEqual(['tools/gate.sh', 'tools/send.sh']);
   }));
 
+  test('check writes a doctor check\'s script and pins it; an unknown id is refused', withDir(async dir => {
+    setup(dir);
+    const config = readJson(hermit(dir, 'config.json'));
+    config.doctor = { checks: [{ id: 'export', script: 'tools/checks/export.sh' }] };
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(config));
+    const env = { AGENT_DIR: hermit(dir) };
+    const body = '#!/bin/sh\necho OK\n';
+    const saved = await runScript('script-save.ts', { args: ['check', 'export', '--script-stdin'], stdin: body, env });
+    expect(JSON.parse(saved.stdout)).toEqual({ status: 'saved', path: 'tools/checks/export.sh' });
+    expect(pinState(hermit(dir), 'tools/checks/export.sh').state).toBe('pinned');
+    expect(readPins(hermit(dir))['tools/checks/export.sh'].kind).toBe('check');
+    const unknown = await runScript('script-save.ts', { args: ['check', 'nope', '--script-stdin'], stdin: body, env });
+    expect(JSON.parse(unknown.stdout)).toEqual({ error: 'unknown_check' });
+    // A check is a configured script: approve and pin-existing find it.
+    write(dir, 'tools/checks/export.sh', '#!/bin/sh\necho WARN edited\n');
+    expect(JSON.parse((await runScript('script-save.ts', { args: ['approve', 'tools/checks/export.sh'], env })).stdout))
+      .toEqual({ status: 'approved', path: 'tools/checks/export.sh' });
+  }));
+
   test('a heredoc body and a file without a final newline compare equal', () => {
     expect(sameScript('#!/bin/sh\necho x', '#!/bin/sh\necho x\n')).toBe(true);
     expect(sameScript('#!/bin/sh\necho x\n', '#!/bin/sh\necho y\n')).toBe(false);
@@ -288,6 +307,25 @@ describe('settings gate on script-save', () => {
     expect(decide(dir, `${run} pin-existing`)).toMatchObject({ decision: 'ask' });
     expect(decide(dir, `${run} gate nope --script-stdin <<'G'\nx\nG`)).toMatchObject({ decision: 'ask' });
     expect(decide(dir, `cat <<'G'\n${run} approve tools/gate.sh\nG`)).toBeNull();
+  }));
+
+  test('saving a doctor check is the operator\'s: silent from the terminal, asks from an unknown origin', withDir(dir => {
+    setup(dir);
+    const config = readJson(hermit(dir, 'config.json'));
+    config.doctor = { checks: [{ id: 'export', script: 'tools/checks/export.sh' }] };
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(config));
+    write(dir, 'tools/checks/export.sh', '#!/bin/sh\necho OK\n');
+    pinFixtureScript(dir, 'tools/checks/export.sh', 'check');
+    const save = `.hermit/bin/hermitd-run script-save check export --script-stdin <<'G'\n#!/bin/sh\necho OK\nG`;
+    expect(decide(dir, save)).toBeNull();
+    const unknown = (command: string) => decideSettingsGate(
+      { tool_name: 'Bash', tool_input: { command }, cwd: dir, permission_mode: 'auto' }, { dir: hermit(dir) });
+    expect(unknown(save)).toMatchObject({ decision: 'ask', reason: expect.stringContaining('script-save check export') });
+    // Rolling a pinned check back follows the same owner; undoing an unreviewed change does not ask.
+    const restore = '.hermit/bin/hermitd-run script-save restore tools/checks/export.sh';
+    expect(unknown(restore)).toMatchObject({ decision: 'ask' });
+    write(dir, 'tools/checks/export.sh', '#!/bin/sh\necho WARN edited\n');
+    expect(unknown(restore)).toBeNull();
   }));
 
   test('rolling the approved text back follows the owner; undoing an unreviewed change does not ask', withDir(dir => {

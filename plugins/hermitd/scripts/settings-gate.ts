@@ -42,7 +42,7 @@ type Json = any;
 const ASK_PATH = askPathRegex();
 
 /** Only these unprotected parents can replace protected content. */
-const ASK_CONTAINER = /^(voice|channels|telemetry_export|artifacts|docker)$|^channels\.[^.]+$/;
+const ASK_CONTAINER = /^(voice|channels|telemetry_export|artifacts|docker|doctor)$|^channels\.[^.]+$/;
 
 /** One channel entry, whose existence is itself enrollment. */
 const CHANNEL_ENTRY = /^channels\.[^.]+$/;
@@ -1076,7 +1076,7 @@ export function protectedMutation(
 
   // Script saves (lib/script-pins.ts). The text rides the call, so the classifier reviews it;
   // the ask is about who may change what runs unattended. A gate follows its routine's
-  // owner, a send script is the operator's, a review commit and an undo are silent, and
+  // owner, a send script and a doctor check are the operator's, a review commit and an undo are silent, and
   // approving or pinning text nothing reviewed asks.
   for (const m of settingsText.matchAll(SCRIPT_SAVE)) {
     const sub = m[1];
@@ -1121,7 +1121,7 @@ export function protectedMutation(
         if (key && sharesCommand(readConfigOrNull(dir) ?? {}, key)) asks = true;
       }
     }
-    else if (sub === 'send') asks = sendAsks();
+    else if (sub === 'send' || sub === 'check') asks = sendAsks();
     else if (sub === 'command') asks = commandAsks(target);
     else if (sub === 'restore') {
       // Putting back the approved text undoes an unreviewed change, open to anyone. Rolling the
@@ -1138,7 +1138,7 @@ export function protectedMutation(
             && (!o.proven || kind !== 'command' || commandOwnersAsk(config ?? {}, dir, key, o.key)));
         } else asks = kind === 'send' ? sendAsks()
           : kind === 'gate' ? gateAsks(currentRoutines().findIndex(r => r?.precheck != null && pins.pinKey(dir, String(r.precheck)) === key))
-          : kind === 'mod' ? sendAsks()
+          : kind === 'mod' || kind === 'check' ? sendAsks()
           : true;
       }
     }

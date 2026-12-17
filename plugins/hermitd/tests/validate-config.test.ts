@@ -15,6 +15,23 @@ test('standalone clear settings are validated and the retired flag is ignored', 
   expect(validate({ tasks: { queue_nudge_minutes: -1 } }).errors.some(e => e.includes('queue_nudge_minutes'))).toBe(true);
 });
 
+test('doctor.checks entries are validated field by field', () => {
+  const run = (checks: unknown) => validate({ doctor: { checks } });
+  const errors = (checks: unknown) => run(checks).errors.filter(e => e.startsWith('doctor.checks'));
+  const ok = { id: 'order-export', script: 'tools/checks/export.sh' };
+  expect(errors([ok, { id: 'b', script: 'b.sh', timeout_s: 20, tier: 'maintainer' }])).toEqual([]);
+  expect(errors('tools/x.sh')).toHaveLength(1);
+  expect(errors(['x'])).toHaveLength(1);
+  for (const id of ['', 'Upper', '-lead', 'a b', 'x'.repeat(65), 3]) expect(errors([{ ...ok, id }])).toHaveLength(1);
+  expect(errors([ok, ok])[0]).toContain('used by another check');
+  for (const script of ['doctor', '/abs/x.sh', '../x.sh', '', 7]) expect(errors([{ ...ok, script }])).toHaveLength(1);
+  for (const timeout_s of [0, 21, 2.5, '5']) expect(errors([{ ...ok, timeout_s }])).toHaveLength(1);
+  expect(errors([{ ...ok, tier: 'client' }])).toHaveLength(1);
+  const many = Array.from({ length: 11 }, (_, i) => ({ id: `c${i}`, script: 'x.sh' }));
+  expect(errors(many)).toEqual([]);
+  expect(run(many).warnings.some(w => w.startsWith('doctor.checks: only the first 10'))).toBe(true);
+});
+
 test('knowledge.dream_max_budget_usd takes a positive number', () => {
   const errors = (value: unknown) => validate({ knowledge: { dream_max_budget_usd: value } }).errors.filter(e => e.includes('dream_max_budget_usd'));
   expect(errors(20)).toEqual([]); expect(errors(0.5)).toEqual([]);

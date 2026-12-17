@@ -15,6 +15,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { mutateTask } from '../scripts/lib/tasks';
 import { runScript, PLUGIN_ROOT } from './helpers/run';
+import { pinFixtureScript } from './helpers/script-pins';
 
 // Serial by necessity, not by taste: bunfig.toml's `concurrentTestGlob`
 // runs every `beforeEach`, then every body, then every `afterEach`, so
@@ -265,6 +266,29 @@ describe('doctor-check CLI', () => {
       expect(second.escalation.new.map((n: any) => n.id)).not.toContain(id);
     }
   }, 60_000);
+
+  test.serial('a custom check finding is offered once and survives --gate and default runs alternating', async () => {
+    const rel = path.join('tools', 'check.sh');
+    fs.mkdirSync(path.join(dir, 'tools'), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), '#!/bin/sh\necho "WARN export stalled"\n', { mode: 0o755 });
+    pinFixtureScript(dir, rel, 'check');
+    fs.writeFileSync(path.join(hermit, 'config.json'),
+      JSON.stringify({ timezone: 'UTC', doctor: { checks: [{ id: 'export', script: rel }] } }), 'utf-8');
+    const run = async (...args: string[]) =>
+      await runScript('doctor-check.ts', { args: [hermit, ...args], cwd: dir });
+
+    const first = JSON.parse((await run()).stdout);
+    expect(first.checks.at(-1)).toEqual({ id: 'custom:export', status: 'warn', detail: 'export stalled' });
+    expect(first.escalation.new.map((n: any) => n.id)).toContain('custom:export');
+    await run('--mark-notified', ...first.escalation.new.map((n: any) => n.id));
+
+    // The gate run must see the check too, or escalate() would resolve it and re-offer it next run.
+    await run('--gate');
+    const third = JSON.parse((await run()).stdout);
+    expect(third.escalation.new.map((n: any) => n.id)).not.toContain('custom:export');
+    expect(third.escalation.resolved).not.toContain('custom:export');
+    expect(readLedger()['doctor:custom:export'].notified).toBe(true);
+  }, 90_000);
 
   test.serial('decision check counts task waits instead of legacy proposal files', async () => {
     fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify({ timezone: 'UTC' }), 'utf-8');

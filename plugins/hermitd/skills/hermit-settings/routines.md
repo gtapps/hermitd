@@ -80,3 +80,13 @@ The morning brief is the `hermitd:morning` routine, delivered to the outbound ch
   - `remove <id>`: remove the session entry and `set scheduled_checks '<remaining array>'`, then remove its state from `state/reflection-state.json`.
   - Refuse interval additions or cadence edits: periodic checks belong in `routines`. Point the operator to `/hermitd:hermit-settings routines`.
 - Preserve other entries and custom keys when writing the array. Session checks run at task completion; changes take effect on the next task completion.
+
+## doctor-checks
+
+- Show `get doctor.checks` as a numbered table: id, script, timeout, and `maintainer` when `tier` is set. Empty: "No doctor checks configured".
+- A doctor check is a project script every doctor run executes with no model. It prints one line, `OK [detail]`, `WARN <detail>` or `FAIL <detail>`, and its finding reaches the operator once per episode as the row `custom:<id>`. Suggest that the detail use the script's own fixed words rather than raw text from an outside system, and that the script stay self-contained, since only the listed file is pinned.
+- Ask: add / edit / remove / done.
+  - **Add:** ask for an id (1 to 64 lowercase letters, digits or hyphens), the script's project-relative path, an optional `timeout_s` (1 to 20, default 5), and whether findings go to the maintainer only (`tier: "maintainer"`). Write the entry first with `set doctor.checks.<n> '<entry JSON>'`, `<n>` the current count, then save the script with `.hermit/bin/hermitd-run script-save check <id> --script-stdin` and the script in one quoted heredoc. Writing the entry raises the native prompt. Saving the script is the operator's, so it asks outside the operator's own turn. A script written any other way does not run until the operator types `script-save approve <path>`.
+  - **Edit:** `set doctor.checks.<index>.<field> <value>`. A changed script is saved again with `script-save check`.
+  - **Remove:** `unset doctor.checks.<index>`, then re-run `get doctor.checks` before the next write, because indices shift.
+- At most 10 checks run. Changes take effect on the next doctor run.
