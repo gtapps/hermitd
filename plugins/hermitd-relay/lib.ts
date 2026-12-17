@@ -24,7 +24,6 @@ export interface Feeder {
   secretPath: string;
   turnEnd: boolean;
   nativePermissionUser?: string;
-  resultDb?: string;
   /** Senders allowed through this feeder; null means the top-level list. */
   allowedUsers: Set<string> | null;
 }
@@ -46,7 +45,7 @@ export function loadConfig(dir = stateDir()): RelayConfig | null {
   if (!fs.existsSync(file)) return null;
   const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.feeders)) throw new Error('config_invalid:feeders');
-  const feeders: Feeder[] = raw.feeders.map((f: any, i: number): Feeder => {
+  const feeders = raw.feeders.map((f: any, i: number): Feeder => {
     if (typeof f?.url !== 'string' || typeof f?.secret_file !== 'string') throw new Error(`config_invalid:feeders[${i}]`);
     const secretPath = path.isAbsolute(f.secret_file) ? f.secret_file : path.join(dir, f.secret_file);
     const secret = fs.readFileSync(secretPath, 'utf8').trim();
@@ -57,15 +56,8 @@ export function loadConfig(dir = stateDir()): RelayConfig | null {
     if (nativePermissionUser !== undefined && (typeof nativePermissionUser !== 'string' || !nativePermissionUser.trim())) {
       throw new Error(`config_invalid:feeders[${i}].native_permission_user`);
     }
-    const name = f.result_db;
-    if (name !== undefined && (typeof name !== 'string' || !/^[a-zA-Z0-9_-]+\.sqlite$/.test(name))) {
-      throw new Error(`config_invalid:feeders[${i}].result_db`);
-    }
-    const resultDb = name && path.join(dir, name);
-    return { prefixes, resultDb, nativePermissionUser, url: f.url.replace(/\/+$/, ''), secret, secretPath: fs.realpathSync(secretPath), turnEnd: f.turn_end === true, allowedUsers };
+    return { prefixes, nativePermissionUser, url: f.url.replace(/\/+$/, ''), secret, secretPath: fs.realpathSync(secretPath), turnEnd: f.turn_end === true, allowedUsers };
   });
-  const databases = feeders.flatMap(f => f.resultDb ? [f.resultDb] : []);
-  if (new Set(databases).size !== databases.length) throw new Error('config_invalid:duplicate_result_db');
   const words = (v: unknown, fallback: string[]) => { const w = strings(v).map((s) => s.trim().toLowerCase()).filter(Boolean); return w.length ? w : fallback; };
   return {
     feeders, allowedUsers: new Set(strings(raw.allowed_users)), permissionChats: strings(raw.permission_chats),
@@ -111,10 +103,12 @@ export function feederByPrefix(config: RelayConfig, chatId: string): Feeder | nu
 }
 
 /** One authenticated call to a feeder. Throws on a transport error or a non-2xx answer. */
-export async function feederFetch(f: Feeder, method: string, route: string, body?: unknown, timeout: number | AbortSignal = 30000) {
+export async function feederFetch(f: Feeder, method: string, route: string, body?: unknown, timeout: number | AbortSignal = 30000, closed?: string[]) {
   const res = await fetch(f.url + route, {
     method,
-    headers: { authorization: `Bearer ${f.secret}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+    headers: { authorization: `Bearer ${f.secret}`,
+      ...(closed && { 'X-Relay-Lifecycle': '1', 'X-Relay-Closed': closed.map(encodeURIComponent).join(',') }),
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: typeof timeout === 'number' ? AbortSignal.timeout(timeout) : timeout,
   });

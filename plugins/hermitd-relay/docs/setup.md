@@ -176,26 +176,28 @@ Only a single line starting with a bang command qualifies. To avoid triggering c
 
 ### ACP delivery and recovery
 
-On every ACP feeder, an explicit `reply_to` must match the open prompt's inbound message ID. A mismatch returns `stale_reply` and leaves the current prompt unanswered. With pending results enabled, a targeted reply after closure also returns `stale_reply`. Use `submit_result` for eligible deferred work.
+On every ACP feeder, an explicit `reply_to` must match the open prompt's inbound message ID. A mismatch returns `stale_reply` and leaves the current prompt unanswered. The relay handles eligible replies after closure as described below. An unknown target cannot use the out-route.
 
 Use one active adapter per listening address and port. The adapter retries brief conflicts during client probes. If startup fails with `EADDRINUSE`, check which process owns the address and port before reconnecting.
 
 | State | Delivery |
 |---|---|
 | Open turn | Text streams to the original chat. The Stop hook ends a replied turn when `turn_end` is enabled. An unanswered turn times out after `--turn-timeout-s` (default 1800), starting once the adapter can listen. |
-| Running adapter, no open turn | An explicit `--out-route` forwards the message through the OpenClaw plugin's Gateway send. Without it the feeder rejects the send with `no_open_turn_and_no_out_route`. |
+| Running adapter, no open turn | For untargeted sends an explicit `--out-route` forwards the message through the OpenClaw plugin's Gateway send. Without it the feeder rejects the send with `no_open_turn_and_no_out_route`. |
 | Connection refused | The send did not reach the feeder. The out-route runs inside the adapter and cannot forward messages after it exits. |
 
 Check `relay_status` or `bun <plugin folder>/status.ts`. A reachable ACP feeder reports its open turn count and whether an out-route is configured. An unreachable endpoint alone does not identify the cause. Reconnect the ACP client, load the saved session and request a fresh update. Loading does not replay a refused message.
 
 ### Pending results in the original conversation
 
-For a resident that finishes work after acknowledging a request, enable this on a trusted local feeder. Use Node 22.13 or newer with `node:sqlite`. Add `"result_db": "results.sqlite"` to its relay config entry and pass `--result-db=/absolute/path/to/relay/state/results.sqlite` to the adapter. Both processes must see the same writable file and directory on local storage. For containers, mount the private relay state directory at the corresponding paths. Give each feeder its own database and restrict directory access to the two processes. Restart both. Omit both settings to leave this off. If the configured database cannot open or initialize, the adapter stops before accepting chat. Check the Node version, directory permissions and database locks before restarting.
+The ACP adapter and relay negotiate this automatically over authenticated HTTP. Update both together. Direct OpenClaw chats and other feeders without lifecycle events keep their existing delivery paths.
 
-1. For deferred work, have the resident send a text-only acknowledgment via `reply` with the original `chat_id` and `reply_to` set to the inbound `message_id`. Files travel through the out-route and cannot acknowledge the original conversation. Deferred results support text only. Save those IDs with the task. Only a normally ended, acknowledged prompt qualifies. A cancelled or superseded prompt does not.
-2. After verification, use `submit_result` with that `chat_id`, original `message_id` and final `text` (up to 64 KiB). Use one result per prompt. Keep worker reports and permission requests separate. Repeating the same call checks the receipt. Changed text returns `result_conflict`. An unknown or cancelled origin cannot accept a result. An `origin_unconfirmed` result was not stored. Wait for the original turn to end. If this persists, check the adapter logs and retain the result for manual reconciliation. For `results_unavailable`, check both database settings and file access, then retry with identical text because the write may have succeeded.
-3. `pending` waits for the next allowed prompt in that conversation, even across a restart. Loading alone does not deliver it. The adapter writes up to 16 waiting results per contact before the resident handles that prompt. The prompt still needs its own answer. `emitted` means the output stream accepted the write. It cannot confirm client display. If a write stays `uncertain`, check the conversation manually before taking further action. The adapter never retries an uncertain write automatically.
+1. For a deferred task, keep the original `chat_id` and inbound `message_id`. Use `reply` with that chat and `reply_to` set to the inbound ID for both the acknowledgment and the verified result. An ordinary reply without a target answers the current prompt.
+2. After an acknowledged prompt ends normally, the relay accepts one delayed text result up to 64 KiB. It can accept it even while the adapter is offline. Repeating identical text returns the stored receipt. Different text returns `result_conflict`. Cancelled, superseded or unconfirmed prompts cannot authorize a delayed result.
+3. The relay offers the result during an authorized open prompt in that conversation or holds it for the next one. It releases up to 16 waiting results per contact. Each gets its own assistant message. The new prompt still needs an answer. Loading alone does not release results.
 
-Unprompted delivery after a turn closes is unavailable. T3 Code display and history behavior for late updates still need live verification. Ordinary failed sends stay failed. No fallback destination is used for results.
+`pending` means saved. `sent` confirms a stream write, not display. For `uncertain`, check the conversation manually. The relay does not retry uncertain writes. If a disconnect interrupts closure confirmation, keep the result for manual reconciliation. Never remove a stale target to force delivery.
 
-The database retains pending and uncertain text until resolved. A successful write clears the text. On adapter startup, unconfirmed reservations, unused origins and emitted receipts older than 30 days from registration expire. Retire a feeder's database when changing its audience. Stop both processes before removing it, after checking outstanding results.
+Only resident text replies participate. Files, threads, script sends and permissions stay outside the queue. Send files during an active prompt through the existing explicit out-route. Delayed results never take that route. This adapter does not send unprompted updates after closure.
+
+The relay stores receipts and waiting text in its private state file `deferred-<feeder hash>.sqlite`. Keep the feeder URL, secret and conversation IDs stable. Changing the URL or secret isolates older entries. Sent text is cleared. On opening the database, the relay expires records older than 30 days except pending and uncertain deliveries. Review those before retiring a feeder.

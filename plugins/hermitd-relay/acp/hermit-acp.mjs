@@ -7,13 +7,13 @@
 // A turn ends when the agent finishes a turn after replying to it (POST /idle, sent by the
 // relay's Stop hook), or after --turn-timeout-s as a safety net.
 //
-// ACP v1 has no channel for messages outside a turn, and OpenClaw does not post image
+// This adapter sends chat output only during a turn, and OpenClaw does not post image
 // blocks. With --out-route=<chat_id> those go through the OpenClaw relay plugin's
 // Gateway send instead (POST <bridge-url>/send).
 //
 // Options: --secret-file=<path> (required, shared with the OpenClaw relay plugin)
 //          --port=8082 --host=127.0.0.1 --out-route=<chat_id> --bridge-url=http://127.0.0.1:8081
-//          --media-dir=<dir> --turn-timeout-s=1800 --result-db=<path>
+//          --media-dir=<dir> --turn-timeout-s=1800
 
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -33,8 +33,6 @@ const preamble = arg("command-preamble", "");
 if (preamble && (!envelope || !preamble.trim() || /[\r\n\u2028\u2029]/.test(preamble))) {
   throw new Error("Invalid --command-preamble: supply one line with --command-envelope");
 }
-const resultPath = arg("result-db", "");
-const results = resultPath ? await openResults(resultPath) : null;
 // Inbound images stay private to this process: a fresh 0700 folder, removed on exit.
 const MEDIA_DIR = arg("media-dir", "") || fs.mkdtempSync(path.join(os.tmpdir(), "hermitd-relay-acp-"));
 fs.mkdirSync(MEDIA_DIR, { recursive: true, mode: 0o700 });
@@ -48,46 +46,26 @@ const rid = () => crypto.randomBytes(6).toString("hex");
 const queue = [];
 const waiters = [];
 
-async function openResults(file) {
-  const { DatabaseSync } = await import("node:sqlite");
-  fs.closeSync(fs.openSync(file, "a", 0o600));
-  const db = new DatabaseSync(file);
-  db.exec(`PRAGMA busy_timeout = 1000;
-    CREATE TABLE IF NOT EXISTS results (
-      origin TEXT PRIMARY KEY, chat TEXT NOT NULL, state TEXT NOT NULL,
-      body TEXT, digest TEXT, created INTEGER DEFAULT (unixepoch())
-    );
-    CREATE INDEX IF NOT EXISTS by_chat ON results(chat, state);
-    DELETE FROM results WHERE state IN ('unconfirmed', 'ready', 'emitted') AND created < unixepoch('now', '-30 days')`);
-  return db;
-}
-
-function reconcile({ chat_id, message_id }) {
-  if (!results || typeof chat_id !== "string" || !chat_id.startsWith("acp:")) return { ok: false };
-  const sessionId = chat_id.slice(4);
-  const turn = turns.get(sessionId);
-  if (!turn || turn.messageId !== message_id) return { ok: false };
-  // Claim before writing. A crash or broken pipe must never trigger a blind replay.
-  const pending = results.prepare("SELECT origin, body FROM results WHERE chat = ? AND state = 'pending' ORDER BY rowid LIMIT 16").all(chat_id);
-  if (!pending.length) return { ok: true };
-  const claim = results.prepare("UPDATE results SET state = 'uncertain' WHERE origin = ? AND state = 'pending'");
-  const confirm = results.prepare("UPDATE results SET state = 'emitted', body = NULL WHERE origin = ?");
-  for (const { origin, body } of pending) {
-    if (!claim.run(origin).changes) continue;
-    const update = { sessionUpdate: "agent_message_chunk", messageId: `result-${origin}`, content: { type: "text", text: body + "\n\n" } };
-    out({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update } }, (error) => {
-      if (error) return;
-      try { confirm.run(origin); }
-      catch { console.error("Could not confirm result write"); }
-    });
-  }
-  return { ok: true };
+// Retain terminal events until the relay confirms recording them. Never hold a
+// client turn indefinitely when the poller disappears.
+const closures = new Map();
+function closeEvent(sid, turn, stopReason, finish) {
+  const id = turn.messageId;
+  const event = { type: "closed", chat_id: `acp:${sid}`, message_id: id,
+    outcome: stopReason === "end_turn" && turn.textReply ? "ended" : "cancelled" };
+  let sent = false;
+  const complete = () => { if (!sent) { sent = true; finish(); } };
+  const timer = setTimeout(complete, 1000);
+  const expiry = setTimeout(() => closures.delete(id), 60000);
+  closures.set(id, { event, confirm() { clearTimeout(timer); clearTimeout(expiry); complete(); closures.delete(id); } });
+  wakePollers();
 }
 
 const turns = new Map();
 const permissions = new Map();
 const files = new Map();
-const push = (ev) => { queue.push(ev); while (waiters.length) waiters.shift()(); };
+function wakePollers() { while (waiters.length) waiters.shift()(); }
+const push = (ev) => { queue.push(ev); wakePollers(); };
 const waitForEvent = (ms) => new Promise((resolve) => {
   const done = () => { clearTimeout(timer); const i = waiters.indexOf(done); if (i >= 0) waiters.splice(i, 1); resolve(); };
   const timer = setTimeout(done, ms);
@@ -104,16 +82,11 @@ function endTurn(sid, stopReason) {
   clearTimeout(t.timer);
   turns.delete(sid);
   for (const pending of permissions.values()) if (pending.turn === t) pending.finish();
-  if (results && t.acknowledged) {
-    const sql = stopReason === "end_turn"
-      ? "UPDATE results SET state = 'ready' WHERE origin = ? AND state = 'unconfirmed'"
-      : "DELETE FROM results WHERE origin = ? AND state = 'unconfirmed'";
-    try { results.prepare(sql).run(t.messageId); }
-    catch { console.error("Could not confirm result origin"); }
-  }
   // A cancelled prompt the relay has not picked up yet never reaches the agent.
   if (stopReason === "cancelled") for (let i = queue.length - 1; i >= 0; i--) if (queue[i].message_id === t.messageId) queue.splice(i, 1);
-  out({ jsonrpc: "2.0", id: t.id, result: { stopReason } });
+  const finish = () => out({ jsonrpc: "2.0", id: t.id, result: { stopReason } });
+  if (t.deferred) closeEvent(sid, t, stopReason, finish);
+  else finish();
 }
 
 // Match each text block separately. Only the marked field can supply a command.
@@ -253,23 +226,50 @@ async function viaBridge(body) {
   return { ...(await res.json()), via: "gateway_send" };
 }
 
+function stream(sessionId, message_id, text) {
+  const update = { sessionUpdate: "agent_message_chunk", messageId: message_id, content: { type: "text", text: `${text ?? ""}\n\n` } };
+  return new Promise((resolve, reject) => {
+    out({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update } },
+      error => error ? reject(error) : resolve({ ok: true, message_id }));
+  });
+}
+
 const routes = {
   "GET /status": async () => ({ ok: true, kind: "acp", out_route: Boolean(OUT_ROUTE), open_turns: turns.size }),
   "GET /events": async (url, b, res) => {
     let gone = false;
     res.on("close", () => { gone = true; });
-    if (!queue.length) await waitForEvent(Math.min(Number(url.searchParams.get("wait") ?? 25), 55) * 1000);
+    const lifecycle = res.req.headers["x-relay-lifecycle"] === "1";
+    if (lifecycle) {
+      for (const id of (res.req.headers["x-relay-closed"] ?? "").split(",")) closures.get(id)?.confirm();
+    }
+    if (!queue.length && !(lifecycle && closures.size)) await waitForEvent(Math.min(Number(url.searchParams.get("wait") ?? 25), 55) * 1000);
     // A poller that left keeps nothing: its events stay queued for the next one.
     if (gone) return null;
-    return { events: queue.splice(0) };
+    const events = queue.splice(0);
+    if (!lifecycle) return { events };
+    for (const ev of events) {
+      const turn = turns.get(ev.chat_id.slice(4));
+      if (turn?.messageId === ev.message_id) turn.deferred = ev.deferred = true;
+    }
+    const closed = [];
+    for (const { event } of closures.values()) {
+      closed.push(event);
+      if (closed.length === 64) break;
+    }
+    return { events: [...closed, ...events] };
   },
-  "POST /reconcile": (url, body) => reconcile(body),
   "POST /permission": (url, body, res) => requestPermission(body, res),
   "POST /send": async (url, b) => {
     const sid = String(b.chat_id ?? "").replace(/^acp:/, "");
     const hasFiles = Array.isArray(b.files) && b.files.length > 0;
     const turn = turns.get(sid);
-    if ((turn || results) && b.reply_to != null && b.reply_to !== turn?.messageId) return { ok: false, error: "stale_reply" };
+    if (b.late === true) {
+      if (!turn?.deferred || b.contact_id !== turn.messageId || !b.reply_to || b.reply_to === turn.messageId ||
+          hasFiles || b.thread_id || b.chat_id !== `acp:${sid}`) return { ok: false, error: "wait" };
+      return stream(sid, `result-${b.reply_to}`, b.text);
+    }
+    if (b.reply_to != null && b.reply_to !== turn?.messageId) return { ok: false, error: "stale_reply" };
     if (!turn || hasFiles) {
       if (!OUT_ROUTE) return { ok: false, error: turn ? "files_need_out_route" : "no_open_turn_and_no_out_route" };
       const r = await viaBridge(b);
@@ -277,16 +277,8 @@ const routes = {
       if (r.ok && turn && turns.get(sid) === turn) turn.replied = true;
       return r;
     }
-    // Reserve before streaming so a failed close leaves a distinguishable, ineligible origin.
-    if (results && b.reply_to === turn.messageId && !turn.acknowledged) {
-      try { results.prepare("INSERT INTO results(origin, chat, state) VALUES (?, ?, 'unconfirmed')").run(turn.messageId, `acp:${sid}`); }
-      catch { return { ok: false, error: "results_unavailable" }; }
-      turn.acknowledged = true;
-    }
-    turn.replied = true;
-    const message_id = `m${rid()}`;
-    out({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${b.text ?? ""}\n\n` } } } });
-    return { ok: true, message_id };
+    turn.textReply = turn.replied = true;
+    return stream(sid, `m${rid()}`, b.text);
   },
   // The Stop hook fires after every agent turn, including turns that served another chat, so
   // only turns that got a reply end here; an unanswered one waits for --turn-timeout-s.

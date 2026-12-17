@@ -66,10 +66,14 @@ The relay sends one request per eligible feeder without waiting to notify other 
 
 The first matching decision consumes the request. Discard outstanding work when the connection closes, the turn ends or the two-minute deadline expires. No decision leaves other approval paths available.
 
-### Deferred results (optional)
+### Deferred replies (optional)
 
-A feeder with `result_db` shares a private SQLite file in the relay state directory with the channel. Use a distinct basename per feeder. Only the feeder creates eligible origins after a normal acknowledged turn ends. The channel can fill each origin once through `submit_result`, even while the feeder is offline. The original chat and inbound message ID identify one immutable text result. No thread, file, permission or notice support.
+A relay that supports deferred replies sends `X-Relay-Lifecycle: 1` on event polls. Other feeders can ignore it. A participating feeder marks each supported unthreaded prompt with `deferred: true` and gives it a unique, never reused `message_id`. On completion return a control event through the same stream:
 
-On an allowed unthreaded event the channel calls `POST /reconcile` with `chat_id` and the new `message_id` before notifying the resident. Return `{ "ok": false }` for a stale contact. Otherwise claim pending results only for this chat, emit them as separate output without answering the new request and return `{ "ok": true }`. Never send these through an out-route. A failed reconciliation must not suppress the incoming event.
+```json
+{"type":"closed","chat_id":"chat:A","message_id":"origin","outcome":"ended"}
+```
 
-The feeder owns the `results` table. Use `origin TEXT PRIMARY KEY` (unique inbound message ID across all chats), `chat TEXT NOT NULL`, `state TEXT NOT NULL`, nullable `body TEXT` and `digest TEXT`. A feeder can add defaulted columns for retention. Reserve an `unconfirmed` origin before acknowledging. If reservation fails, reject the acknowledgment with `results_unavailable`. Delete the reservation on cancellation. Change it to `ready` only after a normal close. An unresolved reservation returns `origin_unconfirmed` and cannot accept a result. The relay atomically replaces `ready` with `pending`, the UTF-8 body and its lowercase hexadecimal SHA-256 digest. Claim each row conditionally as `uncertain` before writing. After a successful stream write, set `emitted` and clear the body. Preserve the digest for identical retries. Never recreate expired origins.
+Only a normally ended prompt with a text reply qualifies as `ended`. Use `cancelled` for cancellation, replacement or an unanswered timeout. A control event cannot create a prompt. The relay records closure only for a matching authorized prompt and echoes processed IDs in the next poll's `X-Relay-Closed` header (comma-separated, percent-encoded IDs, at most 64 per batch within the HTTP header limit). Repeat unconfirmed closures while connected. Allow a short bounded wait for confirmation before ending the client turn. A lost closure never grants permission to deliver.
+
+The relay stores one immutable text result per ended origin privately. It reuses `POST /send` with `late: true`, `reply_to` naming the closed origin and `contact_id` naming a different, currently authorized prompt. Verify the exact open contact. Emit a distinct assistant message without answering that prompt, or return `{ "ok": false, "error": "wait" }` before emitting anything. Never use an alternate destination. Return `ok: true` only after writing. A lost response leaves delivery uncertain. Permissions, threads, files and script sends do not participate.

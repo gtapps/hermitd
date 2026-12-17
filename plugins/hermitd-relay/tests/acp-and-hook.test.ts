@@ -2,7 +2,6 @@
 // side, and the Stop hook that ends its turns.
 
 import { describe, test, expect, afterAll } from 'bun:test';
-import { Database } from 'bun:sqlite';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -394,98 +393,63 @@ describe('native ACP permissions', () => {
   }
 });
 
-test('verified results survive disconnect and never answer the next prompt', async () => {
-  const state = fs.mkdtempSync(path.join(dir, 'results-'));
-  const flags = [`--result-db=${state}/results.sqlite`, '--out-route=elsewhere', `--bridge-url=http://127.0.0.1:${bridge.port}`];
-  const a = await adapter(flags);
+test('confirmed closure, cancellation and distinct late output on an authorized contact', async () => {
+  const a = await adapter(['--out-route=elsewhere', `--bridge-url=http://127.0.0.1:${bridge.port}`]);
   const chat_id = `acp:${a.sid}`;
-  fs.writeFileSync(path.join(state, 'config.json'), JSON.stringify({
-    feeders: [{ prefixes: ['acp:'], url: `http://127.0.0.1:${a.port}`, secret_file: secretFile, result_db: 'results.sqlite' }],
-  }));
-  const submit = async (args: object) => {
-    const input = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'submit_result', arguments: args } });
-    const proc = Bun.spawn([process.execPath, path.join(ROOT, 'server.ts')], {
-      env: { PATH: process.env.PATH, RELAY_STATE_DIR: state }, stdin: new TextEncoder().encode(input + '\n'), stdout: 'pipe',
+  const poll = async (ack = '', wait = 2) => {
+    const res = await fetch(`http://127.0.0.1:${a.port}/events?wait=${wait}`, {
+      headers: { authorization: `Bearer ${SECRET}`, 'X-Relay-Lifecycle': '1', 'X-Relay-Closed': ack },
     });
-    const output = await new Response(proc.stdout).text();
-    return JSON.parse(output).result.content[0].text;
+    return (await res.json() as any).events;
   };
-  type Adapter = Awaited<ReturnType<typeof startAdapter>>;
-  const prompt = async (client: Adapter, sessionId: string, id: number) => {
-    client.write({ jsonrpc: '2.0', id, method: 'session/prompt', params: { sessionId, prompt: [{ type: 'text', text: 'request' }] } });
-    return (await (await client.api('GET', '/events?wait=2')).json() as any).events[0].message_id;
-  };
-  const post = async (client: Adapter, route: string, body: object) =>
-    (await client.api('POST', route, body)).json() as Promise<any>;
-  const bridged = await prompt(a, a.sid, 10);
-  expect(await post(a, '/send', { chat_id, reply_to: bridged, files: [{ name: 'a.png', data_b64: 'AA==' }] }))
-    .toMatchObject({ via: 'gateway_send' });
-  await post(a, '/idle', {});
-  expect(await submit({ chat_id, message_id: bridged, text: 'result' })).toBe('unknown_or_cancelled_origin');
-  const locked = await prompt(a, a.sid, 11);
-  const db = new Database(path.join(state, 'results.sqlite'));
-  const ack = { chat_id, reply_to: locked, text: 'ack' };
-  try {
-    db.exec('BEGIN IMMEDIATE');
-    expect(await post(a, '/send', ack)).toEqual({ ok: false, error: 'results_unavailable' });
-    db.exec('ROLLBACK');
-    expect(await post(a, '/idle', {})).toMatchObject({ ended: 0 });
-    expect(await post(a, '/send', ack)).toMatchObject({ ok: true });
-    db.exec('BEGIN IMMEDIATE');
-    expect(await post(a, '/idle', {})).toMatchObject({ ended: 1 });
-    db.exec('ROLLBACK');
-  } finally {
-    db.close();
-  }
-  expect(await submit({ chat_id, message_id: locked, text: 'result' })).toBe('origin_unconfirmed');
-  const cancelled = await prompt(a, a.sid, 2);
-  await post(a, '/send', { chat_id, reply_to: cancelled, text: 'ack' });
+  const prompt = (id: number) => a.write({ jsonrpc: '2.0', id, method: 'session/prompt', params: { sessionId: a.sid, prompt: [] } });
+  const send = async (args: object) => (await a.api('POST', '/send', { chat_id, ...args })).json() as Promise<any>;
+  prompt(10);
+  const [first] = await poll();
+  expect(first.deferred).toBe(true);
+  await send({ text: 'ack' });
+  await a.api('POST', '/idle', {});
+  const ended = [{ type: 'closed', chat_id, message_id: first.message_id, outcome: 'ended' }];
+  expect(await poll()).toEqual(ended);
+  expect(await poll()).toEqual(ended);
+  expect(await poll(first.message_id, 0)).toEqual([]);
+  await a.next(m => m.id === 10);
+  const late = { reply_to: first.message_id, late: true, text: 'verified' };
+  const before = bridgeCalls.length;
+  expect(await send(late)).toEqual({ ok: false, error: 'wait' });
+  expect(bridgeCalls.length).toBe(before);
+  prompt(11);
+  const [second] = await poll();
+  prompt(12);
+  const [closed, current] = await poll();
+  expect(closed).toMatchObject({ outcome: 'cancelled', message_id: second.message_id });
+  await poll(second.message_id, 0);
+  expect(await send({ ...late, contact_id: second.message_id })).toMatchObject({ error: 'wait' });
+  expect(await send({ ...late, contact_id: current.message_id })).toMatchObject({ ok: true });
+  expect(await (await a.api('POST', '/idle', {})).json()).toEqual({ ok: true, ended: 0 });
+  await send({ text: 'new answer' });
   a.write({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: a.sid } });
-  await a.next(m => m.id === 2);
-  const message_id = await prompt(a, a.sid, 3);
-  await post(a, '/send', { chat_id, reply_to: message_id, text: 'ack' });
-  await post(a, '/idle', {});
+  expect((await poll())[0]).toMatchObject({ outcome: 'cancelled', message_id: current.message_id });
+  await poll(current.message_id, 0);
+  await a.next(m => m.id === 12);
+  const updates = a.lines.filter(m => m.method === 'session/update').map(m => m.params.update);
+  expect(updates.map(u => u.content.text.trim())).toEqual(['ack', 'verified', 'new answer']);
+  expect(updates.every(u => !!u.messageId)).toBe(true);
+  expect(new Set(updates.map(u => u.messageId)).size).toBe(3);
   await a.close();
-  const result = { chat_id, message_id, text: 'verified' };
-  expect(await submit({ ...result, message_id: cancelled })).toBe('unknown_or_cancelled_origin');
-  expect(await submit({ ...result, chat_id: 'acp:B' })).toBe('unknown_or_cancelled_origin');
-  expect(await submit(result)).toBe('pending');
-  expect(await submit(result)).toBe('pending');
-  expect(await submit({ ...result, text: 'changed' })).toBe('result_conflict');
-  const b = await startAdapter(flags, a.port);
-  b.write({ jsonrpc: '2.0', id: 4, method: 'session/load', params: { sessionId: a.sid } });
-  await b.next(m => m.id === 4);
-  const other = await prompt(b, 'B', 5);
-  await post(b, '/reconcile', { chat_id: 'acp:B', message_id: other });
-  expect(b.lines.some(m => m.method === 'session/update')).toBe(false);
-  const current = await prompt(b, a.sid, 6);
-  expect(await post(b, '/send', { chat_id, reply_to: message_id, text: 'late' })).toMatchObject({ error: 'stale_reply' });
-  expect(await post(b, '/reconcile', { chat_id, message_id })).toEqual({ ok: false });
-  for (let i = 0; i < 2; i++) await post(b, '/reconcile', { chat_id, message_id: current });
-  const update = await b.next(m => m.method === 'session/update');
-  expect(update.params).toMatchObject({ sessionId: a.sid, update: { content: { text: 'verified\n\n' } } });
-  expect(await post(b, '/idle', {})).toEqual({ ok: true, ended: 0 });
-  expect(await submit(result)).toBe('emitted');
-  await post(b, '/send', { chat_id, text: 'new answer' });
-  expect(await post(b, '/idle', {})).toEqual({ ok: true, ended: 1 });
-  await b.next(m => m.id === 6);
-  expect(b.lines.filter(m => m.method === 'session/update')).toHaveLength(2);
-  await b.close();
 });
 
-test('startup expires only old unused origins and emitted receipts', async () => {
-  const file = path.join(dir, 'expiry.sqlite');
-  const flags = [`--result-db=${file}`];
-  await (await startAdapter(flags)).close();
-  const db = new Database(file);
-  try {
-    for (const state of ['ready', 'emitted', 'uncertain', 'pending']) {
-      db.run("INSERT INTO results(origin, chat, state, created) VALUES (?, 'A', ?, unixepoch('now', '-31 days'))", [state, state]);
-    }
-    db.run("INSERT INTO results(origin, chat, state) VALUES ('recent', 'A', 'ready')");
-    await (await startAdapter(flags)).close();
-    expect(db.query('SELECT origin FROM results ORDER BY origin').values()).toEqual([['pending'], ['recent'], ['uncertain']]);
-  } finally {
-    db.close();
-  }
+test('a timed out unanswered prompt cannot authorize a result when the poller disappears', async () => {
+  const a = await adapter(['--turn-timeout-s=0.3']);
+  const poll = async () => {
+    const response = await fetch(`http://127.0.0.1:${a.port}/events?wait=2`, {
+      headers: { authorization: `Bearer ${SECRET}`, 'X-Relay-Lifecycle': '1' },
+    });
+    return (await response.json() as any).events[0];
+  };
+  a.write({ jsonrpc: '2.0', id: 20, method: 'session/prompt', params: { sessionId: a.sid, prompt: [] } });
+  const event = await poll();
+  expect((await a.next(m => m.id === 20)).result.stopReason).toBe('end_turn');
+  expect(await poll()).toMatchObject({ type: 'closed', message_id: event.message_id, outcome: 'cancelled' });
+  await a.close();
 });
