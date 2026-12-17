@@ -124,6 +124,20 @@ Then add a feeder to the relay config: `{ "prefixes": ["acp:"], "url": "http://o
 - OpenClaw starts the adapter when a bound chat has a session, so after a Gateway restart the ACP feeder is unreachable until that chat's next message. `status.ts` reports `degraded` until then.
 - OpenClaw 2026.12.1 runs ACP agents in Control UI WebChat only from a fixed list of known harnesses, so this adapter serves bound chats, not WebChat. Control UI does show a bound chat's transcript.
 
+### Commands inside wrapped prompts
+
+By default the adapter forwards the full prompt text. If a trusted client always wraps the operator's input in a fixed sequence of tags, add an argument such as `--command-envelope=context,@request,runtime` to the adapter launch command. List the tags in order and mark the operator's field with `@`. For example:
+
+```text
+<context>Client instructions</context>
+<request>!clear</request>
+<runtime>Session details</runtime>
+```
+
+This sends `!clear` through the usual command and authorization checks. Enable this only when the client controls the wrapper and keeps other content out of the marked field.
+
+The envelope must fill one text block with unique, flat tags and no attributes. Tag names start with an ASCII letter or underscore and can also contain digits and hyphens. Whitespace between tags is optional. The adapter keeps the original text for mixed or multiple blocks, nested or malformed tags, ordinary prose and multiline requests. Only a single line starting with a bang command qualifies. To avoid triggering configurable permission replies, commands ending in a separate five-letter permission ID such as `abcde` also keep their wrapper. This includes ordinary arguments that resemble IDs, such as `!model haiku`. Send those commands as bare text.
+
 ### ACP delivery and recovery
 
 Use one active adapter per listening address and port. The adapter retries brief conflicts during client probes. If startup fails with `EADDRINUSE`, check which process owns the address and port before reconnecting.

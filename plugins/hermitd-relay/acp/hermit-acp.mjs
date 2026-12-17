@@ -28,6 +28,7 @@ const PORT = Number(arg("port", "8082"));
 const HOST = arg("host", "127.0.0.1");
 const OUT_ROUTE = arg("out-route", "");
 const BRIDGE_URL = arg("bridge-url", "http://127.0.0.1:8081").replace(/\/+$/, "");
+const envelope = commandEnvelope(arg("command-envelope", ""));
 // Inbound images stay private to this process: a fresh 0700 folder, removed on exit.
 const MEDIA_DIR = arg("media-dir", "") || fs.mkdtempSync(path.join(os.tmpdir(), "hermitd-relay-acp-"));
 fs.mkdirSync(MEDIA_DIR, { recursive: true, mode: 0o700 });
@@ -63,8 +64,32 @@ function endTurn(sid, stopReason) {
   out({ jsonrpc: "2.0", id: t.id, result: { stopReason } });
 }
 
+// Match a complete sequence of flat tags. Only the marked field can supply a command.
+function commandEnvelope(spec) {
+  if (!spec) return null;
+  const fields = spec.split(",");
+  const names = fields.map(field => field.replace(/^@/, ""));
+  if (fields.filter(field => field.startsWith("@")).length !== 1 ||
+      new Set(names).size !== names.length || names.some(name => !/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(name))) {
+    throw new Error("Invalid --command-envelope: mark one unique tag with @");
+  }
+  const parts = names.map((name, i) => {
+    const content = fields[i].startsWith("@") ? "([^<]*)" : "[^<]*";
+    return `<${name}>${content}</${name}>`;
+  });
+  return new RegExp(`^\\s*${parts.join("\\s*")}\\s*$`);
+}
+
+function commandText(text) {
+  const request = envelope?.exec(text)?.[1].trim();
+  if (!request || !/^![a-z0-9_-]+(?:\s|$)/i.test(request) || /[\r\n\u2028\u2029]/.test(request)) return text;
+  // Permission words are configurable. Never expose a possible permission reply to server.ts.
+  return /\s[a-km-z]{5}$/iu.test(request) ? text : request;
+}
+
 function promptToEvent(sessionId, blocks) {
-  const text = blocks.filter((b) => b?.type === "text").map((b) => b.text).join("\n");
+  const raw = blocks.filter((b) => b?.type === "text").map((b) => b.text).join("\n");
+  const text = blocks.length === 1 ? commandText(raw) : raw;
   const attachments = [];
   for (const b of blocks) {
     if (b?.type !== "image" || !b.data) continue;

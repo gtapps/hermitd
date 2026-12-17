@@ -73,6 +73,47 @@ async function adapter(extra: string[] = []) {
 }
 
 describe('ACP adapter', () => {
+  // Based on the example in #1999, not a live capture.
+  const wrap = (request: string) => `<t3_code_instructions>…</t3_code_instructions>\n<user_request>\n${request}\n</user_request>\n<runtime_info>…</runtime_info>`;
+  const option = '--command-envelope=t3_code_instructions,@user_request,runtime_info';
+
+  async function inbound(a: Awaited<ReturnType<typeof adapter>>, ...texts: string[]) {
+    const prompt = texts.map(text => ({ type: 'text', text }));
+    a.write({ jsonrpc: '2.0', id: 2, method: 'session/prompt', params: { sessionId: a.sid, prompt } });
+    const { events } = await (await a.api('GET', '/events?wait=2')).json() as any;
+    a.write({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: a.sid } });
+    return events[0].text;
+  }
+
+  test('invalid envelope settings fail before creating media storage', () => {
+    const media = path.join(dir, 'invalid-media');
+    for (const spec of ['request', '@a,@b', '@a,a', '@a.*']) {
+      const result = Bun.spawnSync(['node', path.join(ROOT, 'acp/hermit-acp.mjs'), `--secret-file=${secretFile}`, `--media-dir=${media}`, `--command-envelope=${spec}`]);
+      expect(result.stderr.toString()).toContain('Invalid --command-envelope');
+      expect(fs.existsSync(media)).toBe(false);
+    }
+  });
+
+  test('only a configured envelope exposes a command from its marked field', async () => {
+    expect(await inbound(await adapter(), wrap('!clear'))).toBe(wrap('!clear'));
+    const a = await adapter([option]);
+    expect(await inbound(a, wrap('!clear'))).toBe('!clear');
+    expect(await inbound(a, wrap('!compact résumé 日本語'))).toBe('!compact résumé 日本語');
+    const custom = await adapter(['--command-envelope=@input,context']);
+    expect(await inbound(custom, '<input>!report</input><context>!clear</context>')).toBe('!report');
+  });
+
+  test('ordinary, ambiguous and permission-like prompts keep their original text', async () => {
+    const a = await adapter([option]);
+    for (const text of [
+      '!clear', wrap('Olá'), wrap('yes abcde'), wrap('!custom abcde'), wrap('!model haiku'), wrap('!clear\nmore'),
+      wrap('hello').replace('…', '!pause'),
+      wrap('!clear') + ' extra', wrap('!clear').replace('</runtime_info>', ''),
+      wrap('!clear</user_request><user_request>!pause'), wrap('<quoted>!clear</quoted>'),
+    ]) expect(await inbound(a, text)).toBe(text);
+    expect(await inbound(a, wrap('!clear'), '')).toBe(wrap('!clear') + '\n');
+  });
+
   test('persistent bind conflict fails without completing an unserved prompt', async () => {
     const a = await startAdapter(['--turn-timeout-s=0.1'], bridge.port, true);
     a.write({ jsonrpc: '2.0', id: 2, method: 'session/prompt', params: { sessionId: 'busy', prompt: [] } });
