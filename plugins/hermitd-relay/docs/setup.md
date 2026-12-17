@@ -124,6 +124,36 @@ Then add a feeder to the relay config: `{ "prefixes": ["acp:"], "url": "http://o
 - OpenClaw starts the adapter when a bound chat has a session, so after a Gateway restart the ACP feeder is unreachable until that chat's next message. `status.ts` reports `degraded` until then.
 - OpenClaw 2026.12.1 runs ACP agents in Control UI WebChat only from a fixed list of known harnesses, so this adapter serves bound chats, not WebChat. Control UI does show a bound chat's transcript.
 
+### Commands inside wrapped prompts
+
+By default the adapter forwards the full prompt text. If a trusted client always wraps the operator's input in a fixed sequence of tags, add an argument such as `--command-envelope=context,@request,runtime` to the adapter launch command. List the tags in order and mark the operator's field with `@`. For example:
+
+```text
+<context>Client instructions</context>
+<request>!clear</request>
+<runtime>Session details</runtime>
+```
+
+This sends `!clear` through the usual command and authorization checks. Enable this only when the client controls the wrapper and keeps other content out of the marked field.
+
+Use commas between fields in one text block and `+` between blocks. For example, T3 Code 0.1.16 sends the instructions and request together, then two context fields in a second block:
+
+```text
+--command-envelope=t3_code_instructions,@user_request+runtime_info,pull_request_linking
+```
+
+Some clients label requests from automation with a fixed first line inside the request field. By default these remain ordinary messages. Only if you trust that automation to issue commands, pass `--command-preamble=Exact first line` as one additional argument. This permits that exact line followed by a newline and a command. Direct commands still work. Never use a label that identifies an untrusted source.
+
+For the T3 Code 0.1.16 CLI, the additional argument for trusted tool messages is:
+
+```text
+--command-preamble=[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]
+```
+
+All blocks must be text and match the configured order. Use unique tag names without attributes. Names start with an ASCII letter or underscore and can also contain digits and hyphens. Whitespace between tags is optional. Context can contain placeholders such as `<cmd>`. A repeated wrapper tag, a `<` in the request, an extra block or an attachment leaves the original prompt intact.
+
+Only a single line starting with a bang command qualifies. To avoid triggering configurable permission replies, commands ending in a separate five-letter permission ID such as `abcde` also keep their wrapper. This includes ordinary arguments that resemble IDs, such as `!model haiku`. Send those commands as bare text.
+
 ### ACP delivery and recovery
 
 Use one active adapter per listening address and port. The adapter retries brief conflicts during client probes. If startup fails with `EADDRINUSE`, check which process owns the address and port before reconnecting.
