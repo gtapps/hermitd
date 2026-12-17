@@ -23,6 +23,7 @@ export interface Feeder {
   /** Real path of the secret file, so the reply tool can refuse to send it. */
   secretPath: string;
   turnEnd: boolean;
+  nativePermissionUser?: string;
   /** Senders allowed through this feeder; null means the top-level list. */
   allowedUsers: Set<string> | null;
 }
@@ -51,7 +52,11 @@ export function loadConfig(dir = stateDir()): RelayConfig | null {
     if (!secret) throw new Error(`config_invalid:feeders[${i}].secret_file`);
     const prefixes = Array.isArray(f.prefixes) ? f.prefixes.filter((p: unknown) => typeof p === 'string') : [];
     const allowedUsers = Array.isArray(f.allowed_users) ? new Set(strings(f.allowed_users)) : null;
-    return { prefixes, url: f.url.replace(/\/+$/, ''), secret, secretPath: fs.realpathSync(secretPath), turnEnd: f.turn_end === true, allowedUsers };
+    const nativePermissionUser = f.native_permission_user;
+    if (nativePermissionUser !== undefined && (typeof nativePermissionUser !== 'string' || !nativePermissionUser.trim())) {
+      throw new Error(`config_invalid:feeders[${i}].native_permission_user`);
+    }
+    return { prefixes, nativePermissionUser, url: f.url.replace(/\/+$/, ''), secret, secretPath: fs.realpathSync(secretPath), turnEnd: f.turn_end === true, allowedUsers };
   });
   const words = (v: unknown, fallback: string[]) => { const w = strings(v).map((s) => s.trim().toLowerCase()).filter(Boolean); return w.length ? w : fallback; };
   return {
@@ -98,12 +103,12 @@ export function feederByPrefix(config: RelayConfig, chatId: string): Feeder | nu
 }
 
 /** One authenticated call to a feeder. Throws on a transport error or a non-2xx answer. */
-export async function feederFetch(f: Feeder, method: string, route: string, body?: unknown, timeoutMs = 30000) {
+export async function feederFetch(f: Feeder, method: string, route: string, body?: unknown, timeout: number | AbortSignal = 30000) {
   const res = await fetch(f.url + route, {
     method,
     headers: { authorization: `Bearer ${f.secret}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
     body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: typeof timeout === 'number' ? AbortSignal.timeout(timeout) : timeout,
   });
   if (!res.ok) throw new Error(`http_${res.status}:${route}`);
   return res;

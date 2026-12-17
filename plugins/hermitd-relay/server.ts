@@ -117,10 +117,12 @@ async function callTool(name: string, a: any): Promise<string> {
 async function onEvent(f: Feeder, ev: any) {
   if (!config || typeof ev?.chat_id !== 'string' || !(f.allowedUsers ?? config.allowedUsers).has(String(ev.user_id))) return;
   chatFeeder.set(ev.chat_id, f);
-  const m = permissionReplyRe(config).exec(ev.text ?? '');
+  const m = !f.nativePermissionUser && permissionReplyRe(config).exec(ev.text ?? '');
   if (m) {
+    const request_id = m[2].toLowerCase();
+    pendingPermissions.get(request_id)?.abort();
     const allow = config.permissionWords.allow.includes(m[1].toLowerCase());
-    notify('notifications/claude/channel/permission', { request_id: m[2].toLowerCase(), behavior: allow ? 'allow' : 'deny' });
+    notify('notifications/claude/channel/permission', { request_id, behavior: allow ? 'allow' : 'deny' });
     feederFetch(f, 'POST', '/react', { chat_id: ev.chat_id, message_id: ev.message_id, emoji: allow ? '✅' : '❌' }).catch(() => {});
     return;
   }
@@ -151,13 +153,44 @@ async function pullLoop(f: Feeder) {
   }
 }
 
+// A held HTTP response binds the answer to this invocation, even if a code is reused.
+const pendingPermissions = new Map<string, AbortController>();
+
+async function requestNativePermissions(config: RelayConfig, p: any) {
+  const { request_id, tool_name, description, input_preview } = p;
+  const feeders = config.feeders.filter(f => f.nativePermissionUser && (f.allowedUsers ?? config.allowedUsers).has(f.nativePermissionUser));
+  if (!feeders.length || typeof request_id !== 'string' || !/^[a-km-z]{5}$/.test(request_id)) return;
+
+  pendingPermissions.get(request_id)?.abort();
+  const controller = new AbortController();
+  pendingPermissions.set(request_id, controller);
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]);
+  try {
+    await Promise.all(feeders.map(async f => {
+      try {
+        const body = { user_id: f.nativePermissionUser, request_id, tool_name, description, input_preview };
+        const response = await feederFetch(f, 'POST', '/permission', body, signal);
+        const answer: any = await response.json();
+        if (signal.aborted || answer?.request_id !== request_id || !['allow', 'deny'].includes(answer.behavior)) return;
+        controller.abort();
+        notify('notifications/claude/channel/permission', { request_id, behavior: answer.behavior });
+      } catch (e) {
+        if (!signal.aborted) log(`native permission request failed: ${e}`);
+      }
+    }));
+  } finally {
+    if (pendingPermissions.get(request_id) === controller) pendingPermissions.delete(request_id);
+  }
+}
+
 async function onPermissionRequest(p: any) {
   if (!config) return;
+  void requestNativePermissions(config, p);
   const { allow, deny } = config.permissionWords;
   const text = `🔐 ${p.tool_name}: ${p.description}\n${p.input_preview}\n\n${allow[0]} ${p.request_id} / ${deny[0]} ${p.request_id}`;
   for (const chat_id of config.permissionChats) {
     const f = feederFor(chat_id);
-    if (f) await feederFetch(f, 'POST', '/send', { chat_id, text }).catch((e) => log(`permission prompt to ${chat_id} failed: ${e}`));
+    if (f && !f.nativePermissionUser) await feederFetch(f, 'POST', '/send', { chat_id, text }).catch((e) => log(`permission prompt to ${chat_id} failed: ${e}`));
   }
 }
 
@@ -204,7 +237,12 @@ function start() {
     if (configError) void alertOperator(`The relay channel cannot start: ${configError}. Fix its config.json in ${stateDir()} and restart the agent.`);
     return;
   }
-  for (const f of config.feeders) pullLoop(f);
+  for (const [index, f] of config.feeders.entries()) {
+    if (f.nativePermissionUser && !(f.allowedUsers ?? config.allowedUsers).has(f.nativePermissionUser)) {
+      log(`feeders[${index}].native_permission_user is missing from allowed_users. This feeder cannot answer permission requests.`);
+    }
+    pullLoop(f);
+  }
   watchStatus();
   setInterval(watchStatus, STATUS_INTERVAL_MS);
 }

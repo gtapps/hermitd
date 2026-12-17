@@ -27,7 +27,7 @@ Long poll. Answer as soon as at least one event is queued, or with an empty list
 ] }
 ```
 
-An event is delivered once. The relay drops events from senders not in its `allowed_users` and turns `yes <code>` / `no <code>` from allowed senders into permission answers, so the feeder sends every message of a conversation it handles.
+Deliver each message once. The relay drops events from senders outside its `allowed_users`. By default it turns `yes <code>` / `no <code>` from allowed senders into permission answers. With `native_permission_user` set, those messages remain ordinary chat input.
 
 ### `POST /send` (required)
 
@@ -53,3 +53,15 @@ A self-check: `{ "ok": true|false, "kind": "...", ... }`. Include no secrets: th
 ### `POST /idle` (optional)
 
 Sent by the relay's Stop hook, to feeders whose config entry has `"turn_end": true`, when the agent finishes a turn. A front end that waits for the end of a turn, such as ACP, closes its open turns here. Answer `{ "ok": true }`.
+
+### `POST /permission` (opt-in)
+
+Set `native_permission_user` on a feeder to a trusted sender ID in its effective `allowed_users`. This replaces text permission delivery and disables text answers on that feeder. Ordinary events remain chat input. Other feeders retain their own settings.
+
+```json
+{ "user_id": "operator", "request_id": "abcde", "tool_name": "Bash", "description": "List files", "input_preview": "ls" }
+```
+
+The relay sends one request per eligible feeder without waiting to notify other destinations. Only show it to the named user in an unambiguous active conversation. Hold the HTTP response for a structured selection, then return `{ "request_id": "abcde", "behavior": "allow" }` or the same with `"deny"`. Return `{}` for no decision. Never infer a decision from chat text or forward the request to an alternate route.
+
+The first matching decision consumes the request. Discard outstanding work when the connection closes, the turn ends or the two-minute deadline expires. No decision leaves other approval paths available.

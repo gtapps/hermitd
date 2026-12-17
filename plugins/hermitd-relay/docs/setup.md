@@ -132,6 +132,18 @@ T3 Code can launch the ACP adapter to talk to a resident. That connection carrie
 - Sign in separately for each resident. Confirm the intended access and project before launching work. Keep tokens out of feeder configuration. A Claude channel permission reply cannot approve a T3 worker action.
 - Test delivery in the original conversation after acknowledging a request. Once the ACP turn closes, a worker completion does not reopen it. Follow [delivery and recovery](#acp-delivery-and-recovery). An alternate destination is a separate chat. Keep an unconfirmed result pending and never report a successful delivery based on worker completion alone.
 
+### Native ACP permissions
+
+**Enabling this delegates Claude Code permission decisions to the ACP client’s policy.** A client can answer without a click. In T3 Code 0.1.16 run the agent’s threads in `approval-required` mode for a visible prompt. Full access or automatic policies can answer silently, including approving a request. Leave this off unless you trust every conversation on that feeder with resident tool previews and decisions, including requests originating elsewhere.
+
+Add `"native_permission_user": "acp"` to the ACP feeder entry and include `"acp"` in its effective `allowed_users`. Restart the relay and adapter. The setting is off by default. All ACP sessions share that sender ID. No individual conversation IDs are needed. This replaces text permission prompts and answers for that feeder only.
+
+The sender ID must match exactly, including whitespace. If it is missing from the effective allowlist, the relay logs a startup warning and skips permission delivery to that feeder.
+
+The adapter sends `session/request_permission` with kind `other` when exactly one turn is open. It never uses `--out-route` for these prompts. With zero or multiple turns, cancellation, timeout, disconnect or an unsupported client, use the terminal or another configured permission chat. The adapter ignores late clicks even if the client still shows a prompt after the two-minute timeout or turn end.
+
+To check setup, trigger a harmless tool request that needs approval. Confirm the client shows the preview and waits for your selection before allowing it.
+
 ### Commands inside wrapped prompts
 
 By default the adapter forwards the full prompt text. If a trusted client always wraps the operator's input in a fixed sequence of tags, add an argument such as `--command-envelope=context,@request,runtime` to the adapter launch command. List the tags in order and mark the operator's field with `@`. For example:

@@ -46,6 +46,7 @@ const rid = () => crypto.randomBytes(6).toString("hex");
 const queue = [];
 const waiters = [];
 const turns = new Map();
+const permissions = new Map();
 const files = new Map();
 const push = (ev) => { queue.push(ev); while (waiters.length) waiters.shift()(); };
 const waitForEvent = (ms) => new Promise((resolve) => {
@@ -63,6 +64,7 @@ function endTurn(sid, stopReason) {
   if (!t) return;
   clearTimeout(t.timer);
   turns.delete(sid);
+  for (const pending of permissions.values()) if (pending.turn === t) pending.finish();
   // A cancelled prompt the relay has not picked up yet never reaches the agent.
   if (stopReason === "cancelled") for (let i = queue.length - 1; i >= 0; i--) if (queue[i].message_id === t.messageId) queue.splice(i, 1);
   out({ jsonrpc: "2.0", id: t.id, result: { stopReason } });
@@ -129,6 +131,35 @@ function promptToEvent(sessionId, blocks) {
   return { chat_id: `acp:${sessionId}`, message_id: rid(), user_id: "acp", user: "acp", text, ts: new Date().toISOString(), attachments };
 }
 
+// The relay has no originating session ID. Never guess between concurrent turns.
+function requestPermission(body, res) {
+  const { user_id, request_id, tool_name, description, input_preview } = body;
+  if (user_id !== "acp" || turns.size !== 1 || res.destroyed ||
+      typeof request_id !== "string" || !/^[a-km-z]{5}$/.test(request_id)) return {};
+  const [sessionId, turn] = turns.entries().next().value;
+  const id = `permission-${rid()}`;
+  return new Promise((resolve) => {
+    const finish = (behavior) => {
+      if (!permissions.delete(id)) return;
+      clearTimeout(timer);
+      res.off("close", closed);
+      resolve(behavior ? { request_id, behavior } : {});
+    };
+    const closed = () => finish();
+    const timer = setTimeout(closed, 120000);
+    res.once("close", closed);
+    permissions.set(id, { turn, finish });
+    out({ jsonrpc: "2.0", id, method: "session/request_permission", params: {
+      sessionId,
+      toolCall: { toolCallId: id, kind: "other", title: `${tool_name}: ${description}`, rawInput: { preview: input_preview } },
+      options: [
+        { optionId: "allow", kind: "allow_once", name: "✓" },
+        { optionId: "deny", kind: "reject_once", name: "✗" },
+      ],
+    } });
+  });
+}
+
 function shutdown(code) {
   if (OWN_MEDIA_DIR) try { fs.rmSync(MEDIA_DIR, { recursive: true, force: true }); } catch {}
   process.exit(code);
@@ -138,6 +169,14 @@ function shutdown(code) {
 readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)).on("line", (line) => {
   let m;
   try { m = JSON.parse(line); } catch { return; }
+  if (!m || typeof m !== "object") return;
+  if (!("method" in m)) {
+    const choice = m.result?.outcome;
+    const valid = m.jsonrpc === "2.0" && !("error" in m) && choice?.outcome === "selected" &&
+      (choice.optionId === "allow" || choice.optionId === "deny");
+    permissions.get(m.id)?.finish(valid ? choice.optionId : undefined);
+    return;
+  }
   const p = m.params ?? {};
   switch (m.method) {
     case "initialize":
@@ -178,6 +217,7 @@ const routes = {
     if (gone) return null;
     return { events: queue.splice(0) };
   },
+  "POST /permission": (url, body, res) => requestPermission(body, res),
   "POST /send": async (url, b) => {
     const sid = String(b.chat_id ?? "").replace(/^acp:/, "");
     const hasFiles = Array.isArray(b.files) && b.files.length > 0;

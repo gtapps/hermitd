@@ -326,3 +326,66 @@ describe('turn-end hook', () => {
     expect(run(path.join(dir, 'none'), 'not json').exitCode).toBe(0);
   });
 });
+
+describe('native ACP permissions', () => {
+  const body = { user_id: 'acp', request_id: 'abcde', tool_name: 'Read', description: 'inspect', input_preview: 'file' };
+  const prompt = (sessionId: string, id = 2) => ({ jsonrpc: '2.0', method: 'session/prompt', id, params: { sessionId, prompt: [] } });
+  const selected = (id: string, optionId: string) => ({ jsonrpc: '2.0', id, result: { outcome: { outcome: 'selected', optionId } } });
+
+  test('asks with a non-read kind and waits for a matching one-time decision', async () => {
+    const a = await adapter(['--out-route=elsewhere']);
+    const request = async () => (await a.api('POST', '/permission', body)).json();
+    expect(await request()).toEqual({});
+    a.write(prompt('second', 9));
+    await a.api('GET', '/events');
+    a.write(prompt(a.sid));
+    await a.api('GET', '/events');
+    expect(await request()).toEqual({});
+    a.write({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: 'second' } });
+    await a.next(m => m.id === 9);
+    a.write(prompt(a.sid));
+    await a.api('GET', '/events');
+    for (const behavior of ['allow', 'deny']) {
+      const prior = a.lines.length;
+      const response = request();
+      const rpc = await a.next((m) => a.lines.indexOf(m) >= prior && m.method === 'session/request_permission');
+      expect(rpc.params).toMatchObject({ sessionId: a.sid, toolCall: { kind: 'other', rawInput: { preview: 'file' } } });
+      expect(rpc.params.options.map((o: any) => o.kind)).toEqual(['allow_once', 'reject_once']);
+      a.write(selected('wrong', 'allow'));
+      expect(await Promise.race([response, Bun.sleep(60).then(() => 'waiting')])).toBe('waiting');
+      a.write(selected(rpc.id, behavior));
+      a.write(selected(rpc.id, 'allow'));
+      expect(await response).toEqual({ request_id: 'abcde', behavior });
+    }
+    await a.close();
+  });
+
+  for (const action of ['cancel', 'replace', 'idle', 'timeout', 'disconnect', 'invalid', 'cancelled', 'error']) {
+    test(`${action} leaves the request unanswered`, async () => {
+      const a = await adapter(action === 'timeout' ? ['--turn-timeout-s=0.5'] : []);
+      a.write(prompt(a.sid));
+      await a.api('GET', '/events');
+      const response = fetch(`http://127.0.0.1:${a.port}/permission`, {
+        method: 'POST', headers: { authorization: `Bearer ${SECRET}` }, body: JSON.stringify(body),
+      }).then(r => r.json()).catch(() => 'closed');
+      const { id } = await a.next(m => m.method === 'session/request_permission');
+      if (action === 'disconnect') {
+        await a.close();
+        expect(await response).toBe('closed');
+        return;
+      }
+      if (action === 'cancel') a.write({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: a.sid } });
+      if (action === 'replace') a.write(prompt(a.sid, 3));
+      if (action === 'idle') {
+        await a.api('POST', '/send', { chat_id: `acp:${a.sid}`, text: 'ok' });
+        await a.api('POST', '/idle');
+      }
+      if (action === 'invalid') a.write(selected(id, 'allow_always'));
+      if (action === 'cancelled') a.write({ jsonrpc: '2.0', id, result: { outcome: { outcome: 'cancelled' } } });
+      if (action === 'error') a.write({ ...selected(id, 'allow'), error: { code: -32601 } });
+      expect(await response).toEqual({});
+      a.write(selected(id, 'allow'));
+      await a.close();
+    });
+  }
+});
