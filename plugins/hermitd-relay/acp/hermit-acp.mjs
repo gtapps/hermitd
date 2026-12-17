@@ -241,7 +241,7 @@ const routes = {
     res.on("close", () => { gone = true; });
     const lifecycle = res.req.headers["x-relay-lifecycle"] === "1";
     if (lifecycle) {
-      for (const id of (res.req.headers["x-relay-closed"] ?? "").split(",")) closures.get(id)?.confirm();
+      for (const id of (res.req.headers["x-relay-closed"] ?? "").split(",")) closures.get(decodeURIComponent(id))?.confirm();
     }
     if (!queue.length && !(lifecycle && closures.size)) await waitForEvent(Math.min(Number(url.searchParams.get("wait") ?? 25), 55) * 1000);
     // A poller that left keeps nothing: its events stay queued for the next one.

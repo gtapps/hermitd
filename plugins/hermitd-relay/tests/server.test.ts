@@ -330,3 +330,26 @@ test('a late send with a lost receipt stays uncertain across contacts', async ()
   expect(f.calls).toHaveLength(1);
   await c.close();
 });
+
+test('a corrupt deferred store cannot block the active prompt or reroute older replies', async () => {
+  const f = fakeFeeder();
+  const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+  const env = { RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project };
+  const chat_id = 'chat:A';
+  const event = { chat_id, user_id: '@alice:x', deferred: true, text: 'request' };
+  const first = channel(env);
+  await first.init();
+  f.push({ ...event, message_id: 'old' });
+  await first.next(m => m.params?.meta?.message_id === 'old');
+  await first.close();
+  const file = path.join(state, fs.readdirSync(state).find(name => name.endsWith('.sqlite'))!);
+  fs.writeFileSync(file, 'invalid database');
+  const current = channel(env);
+  await current.init();
+  f.push({ ...event, message_id: 'now' });
+  await current.next(m => m.params?.meta?.message_id === 'now');
+  expect(await current.call('reply', { chat_id, reply_to: 'now', text: 'answer' })).toContain('sent');
+  expect(await current.call('reply', { chat_id, reply_to: 'old', text: 'late' })).not.toContain('sent');
+  expect(f.calls.map(c => c.body.reply_to)).toEqual(['now']);
+  await current.close();
+});

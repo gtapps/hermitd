@@ -7,6 +7,10 @@
 - Delayed `reply` text can wait for the next prompt in the original ACP conversation.
 - Optional native ACP permission prompts delegate decisions to the client policy through `native_permission_user`.
 
+### Changed
+
+- ACP replies with an explicit `reply_to` no longer use `--out-route` after the targeted prompt closes.
+
 ### Fixed
 
 - ACP replies targeting an older prompt can no longer end a newer turn.

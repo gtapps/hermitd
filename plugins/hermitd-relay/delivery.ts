@@ -18,7 +18,8 @@ function store(f: Feeder): Database {
   if (db) return db;
   fs.closeSync(fs.openSync(file(f), 'a', 0o600));
   const d = new Database(file(f));
-  d.exec(`PRAGMA busy_timeout = 1000;
+  try {
+    d.exec(`PRAGMA busy_timeout = 1000;
     CREATE TABLE IF NOT EXISTS replies (
       scope TEXT NOT NULL, origin TEXT NOT NULL, state TEXT NOT NULL,
       digest TEXT, body TEXT, created INTEGER DEFAULT (unixepoch()),
@@ -27,6 +28,10 @@ function store(f: Feeder): Database {
     CREATE INDEX IF NOT EXISTS by_origin ON replies(origin);
     CREATE INDEX IF NOT EXISTS backlog ON replies(scope, state);
     DELETE FROM replies WHERE state NOT IN ('pending', 'uncertain') AND created < unixepoch('now', '-30 days')`);
+  } catch (error) {
+    d.close();
+    throw error;
+  }
   stores.set(f, d);
   return d;
 }
@@ -40,7 +45,7 @@ export function closeOrigin(f: Feeder, chat: string, origin: string, ended: bool
 
 interface Held { origin: string; body: string }
 
-async function offer(f: Feeder, chat: string, key: string, contact: string, item: Held) {
+async function offer(f: Feeder, chat: string, key: string, contact: string, item: Held, timeout = 3000) {
   const d = store(f);
   // Only a definitive refusal before emission permits automatic retry.
   const claim = d.run("UPDATE replies SET state = 'uncertain' WHERE scope = ? AND origin = ? AND state = 'pending'",
@@ -50,7 +55,7 @@ async function offer(f: Feeder, chat: string, key: string, contact: string, item
   try {
     const response = await feederFetch(f, 'POST', '/send', {
       chat_id: chat, reply_to: item.origin, contact_id: contact, late: true, text: item.body,
-    }, 3000);
+    }, timeout);
     const r: any = await response.json();
     if (r.ok === true) state = 'sent';
     else if (r.ok === false) state = r.error === 'wait' ? 'pending' : 'failed';
@@ -66,12 +71,16 @@ async function offer(f: Feeder, chat: string, key: string, contact: string, item
 
 export async function contact(f: Feeder, chat: string, origin: string) {
   const key = scope(f, chat);
+  // Ordinary replies to the active prompt need no durable state. The feeder
+  // still checks the exact target at send time.
+  contacts.set(key, origin);
   const d = store(f);
   if (!d.run("INSERT OR IGNORE INTO replies(scope, origin, state) VALUES (?, ?, 'open')", [key, origin]).changes) return;
-  contacts.set(key, origin);
   const pending = d.query<Held, [string]>("SELECT origin, body FROM replies WHERE scope = ? AND state = 'pending' ORDER BY rowid LIMIT 16").all(key);
+  const deadline = performance.now() + 3000;
   for (const item of pending) {
-    if (await offer(f, chat, key, origin, item) !== 'sent') break;
+    const remaining = Math.ceil(deadline - performance.now());
+    if (remaining <= 0 || await offer(f, chat, key, origin, item, remaining) !== 'sent') break;
   }
 }
 
@@ -79,6 +88,7 @@ export async function contact(f: Feeder, chat: string, origin: string) {
 export async function deferredReply(f: Feeder, a: { chat_id: string; reply_to?: string; text: string; files?: string[]; thread_id?: string }) {
   if (!a.reply_to || (!stores.has(f) && !fs.existsSync(file(f)))) return;
   const key = scope(f, a.chat_id);
+  if (contacts.get(key) === a.reply_to) return;
   const d = store(f);
   const row = d.query<{ state: string; digest: string | null }, [string, string]>(
     'SELECT state, digest FROM replies WHERE scope = ? AND origin = ?').get(key, a.reply_to);
