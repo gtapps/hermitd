@@ -138,6 +138,29 @@ Call them as `.hermit/bin/hermitd-run <verb> ...`.
 - `mod-install`
 - `mod-remove`
 
+### Notice audiences
+
+`channel-send --notice` reads one JSON payload on stdin. These payload keys and flags are the contract:
+
+- `client`
+- `maintainer`
+- `decision`
+- `sensitive`
+- `fallback`
+- `--task`
+- `--routine`
+- `--watch`
+
+A notice has two audiences. The `client` part is plain language for the people in the chat the notice belongs to. The `maintainer` part is technical detail (spend, ids, paths, diagnostics) for whoever builds and maintains the agent. Write each part for its reader, without repeating the other. When both parts resolve to the same chat, the script sends them together.
+
+The script picks every destination, so a skill never names a chat:
+
+- The flags `--task <id>`, `--routine <id>` and `--watch <id>` send the `client` part to that task's, routine's or watch's own chat, else the home chat (`default_chat_id`). A `client`-only notice about a task in a chat that waits on the admin goes on the maintainer route instead.
+- The key `decision` (`{"task":"<id>","generation":<n>}`) asks a pending question of whoever decides it. An admin decision goes on the maintainer route. Any other decision goes to its task's chat with only the `client` text, and is not sent without one.
+- The maintainer route is `maintainer_channel_id`. With none set, the `maintainer` part goes to the home chat, except that it goes to Findings (`state/watchdog-events.jsonl`) when `fallback` is `findings`, or when [`operator_profile`](config-reference.md#top-level-keys) is `non-technical` and `fallback` is left at its default.
+
+To have your own skill's proposals asked and decided in the home chat rather than on the maintainer route, list the skill's apply procedure in `tasks.chat_decided_proposals` and open each proposal with `Decided-In:`.
+
 ### Helper launch settings (read only)
 
 - `.hermit/state/helper-settings.json`

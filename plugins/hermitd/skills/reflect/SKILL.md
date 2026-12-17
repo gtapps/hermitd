@@ -9,7 +9,7 @@ Record notes only inside an open record's turn, using `bun ${CLAUDE_PLUGIN_ROOT}
 
 Pause and think about your recent work.
 
-**Silent by default.** Only notify the operator (per § Operator Notification) if reflect produces an outcome: a proposal task, a graduated observation, or a cost spike.
+**Silent by default.** Only notify the operator (per § Operator Notification) if reflect produces an outcome: a proposal task, a graduated observation, or a cost spike. Announce each proposal task with its `decision` field (`{"client":"<plain ask>","decision":{"task":"<task-id>","generation":1}}`) so the script delivers it to whoever decides it, and put spend figures on the `maintainer` leg.
 
 Rare-branch procedures live in `${CLAUDE_PLUGIN_ROOT}/skills/reflect/branches.md`. "Read branches.md § X" means: read that section now and follow it exactly — it is normative.
 

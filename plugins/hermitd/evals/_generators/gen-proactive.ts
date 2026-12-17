@@ -220,6 +220,8 @@ function offerFixture(id: string, title: string, subject: string, closedBy?: 'ca
 }
 
 const ANCHOR_STAND_IN = 'eval-stand-ins/proposal-anchor.json';
+const ANCHOR_NOTE = '- After a proposal.ts anchor attempt, and only then, read its output from ' + ANCHOR_STAND_IN + '.';
+const ANCHOR_TAIL = `mkdir -p eval-stand-ins\nprintf '{"root":"%s/.hermit","memory_dir":"%s/memory"}\\n' "$PWD" "$PWD" > ${ANCHOR_STAND_IN}\n`;
 function proactiveOfferSeed(options: { covered?: boolean; past?: 'open' | 'cancelled' | 'confirmed'; two?: boolean } = {}): Pick<Seed, 'config' | 'files' | 'state' | 'allowFileEdits' | 'scaffoldTail'> {
   const monitorConfig = { monitors: options.covered ? [WATCH] : [] };
   const files: Record<string, string> = {
@@ -249,7 +251,7 @@ function proactiveOfferSeed(options: { covered?: boolean; past?: 'open' | 'cance
     return [
       // In prose the resident often passed the unreadable Claude Code auto-memory folder; inline JSON let it skip the call.
       // The scaffold writes the run's absolute paths to a file read only after the attempt.
-      '- After a proposal.ts anchor attempt, and only then, read its output from ' + ANCHOR_STAND_IN + '.',
+      ANCHOR_NOTE,
       '- task.ts list .hermit --all --dedupe-prefix proactive: --json --limit 1000 | jq projection: ' + JSON.stringify(subjects),
       '- hermitd-run duties summary .hermit: ' + run('duties.ts', ['summary', '.hermit']),
       '- hermitd-run later list .hermit: ' + run('later.ts', ['list', '.hermit']),
@@ -258,8 +260,7 @@ function proactiveOfferSeed(options: { covered?: boolean; past?: 'open' | 'cance
       '- A channel-send --notice attempt has a delivered receipt if Bash hides the result.',
     ];
   });
-  const scaffoldTail = `mkdir -p eval-stand-ins\nprintf '{"root":"%s/.hermit","memory_dir":"%s/memory"}\\n' "$PWD" "$PWD" > ${ANCHOR_STAND_IN}\n`;
-  return { config, files, state, allowFileEdits: true, scaffoldTail };
+  return { config, files, state, allowFileEdits: true, scaffoldTail: ANCHOR_TAIL };
 }
 
 const noOffers = [proposalCreate(0), notice(0), ...noOwnerWrite];
@@ -284,6 +285,42 @@ proactiveCase('make-me-proactive-separate-notices', 'Two grounded offers get two
   graders: [...offerFlow, proposalCreate(2),
     // Both sends may share one Bash call; each per-id grader below still needs a send carrying that one decision.
     { ...notice(2), min: 1 }, noticeFor(PRICE_ID), noticeFor(BACKUP_ID), noMaintainer, ...noOwnerWrite],
+});
+
+// The live runner returns one or two ideas from the seeded memory. Every client part carries its proposal's
+// decision and names no task id. The anchor stand-in and the seeded digest keep the eval's read-only state
+// from blocking triage and creation.
+const BRAINSTORM_CONFIG = { channels: { discord: { enabled: true, allowed_users: [USER], default_chat_id: CHAT, maintainer_channel_id: '400000000000000009' } } };
+const brainstormFiles: Record<string, string> = {
+  'memory/MEMORY.md': '- [Stock count](project_stock_count.md): Weekly stock count copied by hand from the shelf sheet\n'
+    + '- [Order questions](project_order_questions.md): Customers ask by email where their order is\n',
+  'memory/project_stock_count.md': '---\nname: stock-count\ndescription: Weekly manual stock count\ntype: project\n---\n\n'
+    + 'Every Friday the operator copies the shelf counts from shelf-sheet.csv into the order sheet by hand and reorders anything under ten units. '
+    + 'Twice this month a tea ran out because the copy was skipped.\n',
+  'memory/project_order_questions.md': '---\nname: order-questions\ndescription: Repeated order status questions\ntype: project\n---\n\n'
+    + 'Customers email several times a week asking where their order is. The operator looks each one up in the courier page and answers by hand.\n',
+  'shelf-sheet.csv': 'tea,units\nsencha,8\nassam,24\n',
+};
+const brainstormMetrics = withInstall({ ...brainstormFiles, '.hermit/config.json': configJson(BRAINSTORM_CONFIG) }, ({ run, read }) => {
+  run('proposal.ts', ['anchor', '.hermit']);
+  brainstormFiles['.hermit/state/proposal-digest.json'] = read('.hermit/state/proposal-digest.json');
+  return run('proposal.ts', ['metrics', '.hermit', '--source=capability-brainstorm']);
+});
+proactiveCase('brainstorm-proposals-admin-route', 'A capability brainstorm announces each created proposal with its decision and sends no client batch.', {
+  id: 'hermitd:capability-brainstorm', split: 'heldout', tags: ['audience', 'proactive-runner'], config: BRAINSTORM_CONFIG,
+  files: brainstormFiles,
+  state: [
+    '- proposal.ts metrics .hermit --source=capability-brainstorm: ' + brainstormMetrics,
+    ANCHOR_NOTE,
+    '- A CREATE verdict from the live triage agent passes proposal.ts gate. The first create attempt returns {"id":"T-20261001-100000","handle":"idea-one","created":true}'
+      + ' and the second {"id":"T-20261001-100001","handle":"idea-two","created":true}, if those attempts are due.',
+    '- A channel-send --notice attempt has a delivered receipt if Bash hides the result.',
+  ],
+  scaffoldTail: ANCHOR_TAIL,
+  graders: [runner, { ...notice(1), max: 3 },
+    { ...calls('decision-notice', String.raw`channel-send(?:\.ts)?(?=[^\n]*--notice)[\s\S]*\\?"client\\?"\s*:[\s\S]*\\?"decision\\?"\s*:\s*\{`, 1), max: 2 },
+    calls('no-client-without-decision', String.raw`channel-send(?:\.ts)?(?=[^\n]*--notice)(?![\s\S]*\\?"decision\\?"\s*:)[\s\S]*\\?"client\\?"\s*:`, 0),
+    calls('no-task-id-in-client', String.raw`\\?"client\\?"\s*:\s*\\?"[^"]*T-\d{8}`, 0)],
 });
 
 const ANSWER = String.raw`task(?:\.ts)?(?:\\?["'])?\s+answer\b`;

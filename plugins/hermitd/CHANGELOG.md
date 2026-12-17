@@ -11,6 +11,8 @@
 - New member commands require a local chat binding even in the home or maintainer chat
 - Operator approval for redirected new command paths and member command saves, gate saves or restores in compound shell calls
 - Member edits and rollbacks of scripts shared beyond their chat require operator approval
+- A question decided in the home chat carries only its plain text, and is not sent when it has none
+- Capability brainstorm and reflect proposals are asked of whoever decides them, one per message, with no task ids in chat; suppressed and duplicate ideas go to the maintainer
 
 ## [1.4.61] - 2026-12-17
 

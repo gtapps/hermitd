@@ -56,7 +56,7 @@ The runner reads memory topic files, compiled artifacts, and codebase shape in a
 ```
 <!-- brainstorm-eval-schema:end -->
 
-**Failure policy:** if the runner returns null or malformed JSON, treat as a zero-ideas result — proceed to Steps 3–5 with `ideas: []`, `discarded: []`, `inputs_scanned: []`, and note the failure in the batch message as `0 ideas emitted (analysis-runner failed)`.
+**Failure policy:** if the runner returns null or malformed JSON, treat as a zero-ideas result and proceed to Steps 3–5 with `ideas: []`, `discarded: []`, `inputs_scanned: []`, and note the failure in step 4's maintainer line as `0 ideas emitted (analysis-runner failed)`.
 
 ## 3. Create proposals (single-pass via `/hermitd:proposal-create`)
 
@@ -80,28 +80,21 @@ Set the proposal task metadata:
 
 Do NOT invoke `proposal-triage` directly in this skill — `/hermitd:proposal-create` already does it.
 
-## 4. Emit batch message
+## 4. Announce the outcome
 
-Send one message per `prompts/resident.md` § Operator Notification (`channel-send.ts --notice`; it asks for decisions, so it needs a `client` leg):
-
-```
-🧠 Capability brainstorm (<N> idea(s))
-
-1. **<short title>** — <one-line description>
-   _Grounding: <item 1>, <item 2>_
-   _Friction: <one-sentence pain>_
-   _Estimated effort: <hours|days>_
-   T-... created  ·  (or: suppressed — <code>  ·  or: duplicate of T-...)
-
-2. **<short title>** — ...
+Each created proposal is its own decision. Send it as its own `bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-send.ts .hermit --notice` with `{"client":"<idea text>","decision":{"task":"<task-id>","generation":1}}` on stdin, one proposal per message. The script delivers it to whoever decides that proposal and counts the delivery. Write the idea text in the operator's configured language, with no task id:
 
 ```
-
-
-If zero ideas were generated or all were suppressed/duplicated, the message is:
+🧠 Capability idea: **<short title>**
+<one-line description>
+Why: <one-sentence friction>
+Effort: <hours|days>
+Want me to go ahead?
 ```
-🧠 Capability brainstorm — 0 ideas emitted (<reason: thin context | all suppressed | all duplicates>)
-```
+
+Suppressed and duplicate ideas, and a run that created no proposal, are bookkeeping for whoever maintains the agent. Send them once as `{"maintainer":"<lines>"}`, one line per idea (`<short title>: suppressed, <code>` or `<short title>: duplicate of <task-id>`), or for a run with nothing created, `Capability brainstorm: 0 ideas emitted (<thin context | all suppressed | all duplicates>)`.
+
+Follow [Operator Notification](../../prompts/resident.md#operator-notification) when no channel is enabled. When the operator asked for ideas, also answer the asking turn in one line.
 
 ## 5. Write compiled artifact (non-empty runs only)
 
