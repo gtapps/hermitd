@@ -34,6 +34,8 @@ The hook runs as claude under `set -euo pipefail`. Anchor paths to `${PROJECT_DI
 
 ## Volumes, ports and env
 
+For Linux firewall rules tied to a bridge interface, see [Host networking after a restart](host-networking.md) before changing the override.
+
 Write `<project-root>/docker-compose.override.yml`, preserving existing operator content. The stack order is base, security overlay if present, then operator override if present; the operator override wins. Use `!override` for a replacement list and `!reset` to remove an inherited value, rather than assuming ordinary list merging removes base entries. Keep API keys in `.env`; keys exported only in the host shell do not reach the container.
 
 Before each validation command on the host, select the files again:
