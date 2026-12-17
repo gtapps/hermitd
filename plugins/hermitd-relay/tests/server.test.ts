@@ -71,8 +71,8 @@ function setup(feeders: { url: string; prefixes: string[]; native_permission_use
  * Starts the server under a parent shell whose command line plays a `claude` launched with the
  * relay in its channel flag. The trailing `; :` keeps the shell alive as the parent.
  */
-function channel(env: Record<string, string>) {
-  const proc = Bun.spawn(['sh', '-c', `"${process.execPath}" "${SERVER}"; :`, 'claude', '--channels', 'plugin:hermitd-relay@hermitd'], { stdin: 'pipe', stdout: 'pipe', stderr: 'ignore', env: { PATH: process.env.PATH ?? '', HOME: os.tmpdir(), ...env } });
+function channel(env: Record<string, string>, stderr: 'ignore' | ReturnType<typeof Bun.file> = 'ignore') {
+  const proc = Bun.spawn(['sh', '-c', `"${process.execPath}" "${SERVER}"; :`, 'claude', '--channels', 'plugin:hermitd-relay@hermitd'], { stdin: 'pipe', stdout: 'pipe', stderr, env: { PATH: process.env.PATH ?? '', HOME: os.tmpdir(), ...env } });
   cleanup.push(() => proc.kill());
   const lines: any[] = [];
   (async () => {
@@ -137,7 +137,8 @@ describe('relay channel', () => {
       { url: blocked.url, prefixes: ['blocked:'], native_permission_user: '@alice:x', allowed_users: [] },
       { url: text.url, prefixes: ['chat:'] },
     ]);
-    const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+    const warnings = Bun.file(path.join(state, 'warnings.log'));
+    const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project }, warnings);
     await c.init();
     const params = { request_id: 'abcde', tool_name: 'Read', description: 'inspect', input_preview: 'file' };
     const method = 'notifications/claude/channel/permission';
@@ -148,6 +149,7 @@ describe('relay channel', () => {
     native.push({ chat_id: 'native:a', message_id: '1', user_id: '@alice:x', text: 'yes fghij' });
     await c.next(m => m.params?.content === 'yes fghij');
     await Bun.sleep(100);
+    expect(await warnings.text()).toContain('feeders[1].native_permission_user is missing from allowed_users');
     expect(blocked.calls).toHaveLength(0);
     expect(native.calls).toHaveLength(2);
     expect(text.calls.map(call => call.route)).toEqual(['POST /send', 'POST /send']);

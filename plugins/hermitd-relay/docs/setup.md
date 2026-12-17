@@ -130,7 +130,11 @@ Then add a feeder to the relay config: `{ "prefixes": ["acp:"], "url": "http://o
 
 Add `"native_permission_user": "acp"` to the ACP feeder entry and include `"acp"` in its effective `allowed_users`. Restart the relay and adapter. The setting is off by default. All ACP sessions share that sender ID. No individual conversation IDs are needed. This replaces text permission prompts and answers for that feeder only.
 
-The adapter sends `session/request_permission` with kind `other` when exactly one turn is open. It never uses `--out-route` for these prompts. With zero or multiple turns, cancellation, timeout, disconnect or an unsupported client, use the terminal or another configured permission chat. To check setup, trigger a harmless tool request that needs approval. Confirm the client shows the preview and waits for your selection before allowing it.
+The sender ID must match exactly, including whitespace. If it is missing from the effective allowlist, the relay logs a startup warning and skips permission delivery to that feeder.
+
+The adapter sends `session/request_permission` with kind `other` when exactly one turn is open. It never uses `--out-route` for these prompts. With zero or multiple turns, cancellation, timeout, disconnect or an unsupported client, use the terminal or another configured permission chat. The adapter ignores late clicks even if the client still shows a prompt after the two-minute timeout or turn end.
+
+To check setup, trigger a harmless tool request that needs approval. Confirm the client shows the preview and waits for your selection before allowing it.
 
 ### Commands inside wrapped prompts
 

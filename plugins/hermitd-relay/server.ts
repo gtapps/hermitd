@@ -237,7 +237,12 @@ function start() {
     if (configError) void alertOperator(`The relay channel cannot start: ${configError}. Fix its config.json in ${stateDir()} and restart the agent.`);
     return;
   }
-  for (const f of config.feeders) pullLoop(f);
+  for (const [index, f] of config.feeders.entries()) {
+    if (f.nativePermissionUser && !(f.allowedUsers ?? config.allowedUsers).has(f.nativePermissionUser)) {
+      log(`feeders[${index}].native_permission_user is missing from allowed_users. This feeder cannot answer permission requests.`);
+    }
+    pullLoop(f);
+  }
   watchStatus();
   setInterval(watchStatus, STATUS_INTERVAL_MS);
 }

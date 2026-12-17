@@ -27,7 +27,7 @@ Long poll. Answer as soon as at least one event is queued, or with an empty list
 ] }
 ```
 
-An event is delivered once. The relay drops events from senders not in its `allowed_users` and turns `yes <code>` / `no <code>` from allowed senders into permission answers, so the feeder sends every message of a conversation it handles.
+Deliver each message once. The relay drops events from senders outside its `allowed_users`. By default it turns `yes <code>` / `no <code>` from allowed senders into permission answers. With `native_permission_user` set, those messages remain ordinary chat input.
 
 ### `POST /send` (required)
 
