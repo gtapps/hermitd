@@ -7,6 +7,8 @@ description: View or change hermit configuration and approval rules for this pro
 
 View or modify the hermit configuration for this project.
 
+For creating or revising a chat command, use `/hermitd:chat-commands`. Manage its `chat_commands` access and enabled state here.
+
 ## Commands
 - `accounts`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/accounts.ts`
 - `artifact-render`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/artifact.ts render <type> .hermit`

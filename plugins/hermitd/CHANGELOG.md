@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `/hermitd:chat-commands` guides chat command creation, changes and undo
+
+### Fixed
+
+- New member commands require a local chat binding even in the home or maintainer chat
+- Operator approval for redirected new command paths and member command saves, gate saves or restores in compound shell calls
+- Member edits and rollbacks of scripts shared beyond their chat require operator approval
+
 ## [1.4.61] - 2026-12-17
 
 ### Added
