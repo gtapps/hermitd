@@ -581,8 +581,8 @@ export async function sendOperatorNotice(hermitDir: string, notice: OperatorNoti
     budget[key] = { delivered: pending.delivered, attempted_at: new Date(resolveHermitNowMs()).toISOString() };
     writeFileAtomic(budgetPath, JSON.stringify(budget) + '\n');
     const admin = pending.decision.authority === 'admin';
-    // A chat-decided ask goes to that chat, so it carries only the client text.
-    const text = admin ? (notice.maintainer?.text ?? notice.client) : notice.client;
+    // An admin or approver ask goes to an admin chat. Any other goes to a chat the client reads, so it carries only the client text.
+    const text = admin || pending.decision.authority === 'approver' ? (notice.maintainer?.text ?? notice.client) : notice.client;
     if (!text || (!admin && !pending.task.conversation)) return { client: { ok: false, error: 'decision_destination_missing' } };
     // A chat-decided ask may go to the caller's reply tool; that hand-off spends a delivery.
     const result = await deliverOperatorNotice(hermitDir, { ...notice, routine: undefined, watch: undefined, relay: !admin && notice.relay === true,

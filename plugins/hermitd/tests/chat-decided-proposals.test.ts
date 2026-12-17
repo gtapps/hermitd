@@ -186,6 +186,19 @@ describe('answering and delivering', () => {
     } finally { stub.stop(); wd.cleanup(); }
   });
 
+  test('an approval request with only a maintainer text still reaches the admin console', async () => {
+    const stub = startHttpStub();
+    const wd = setup();
+    try {
+      const { id } = mutateTask(wd.hermit, 'open', undefined, { requester: 'agent', title: 'Approval needed', done: 'Answer recorded',
+        conversation: `telegram:${MAINTAINER}`, 'waiting-on': 'admin',
+        decision: JSON.stringify({ purpose: 'input', authority: 'approver', generation: 1, closes_on: ['yes', 'no'] }) }, '') as { id: string };
+      const out = await send(wd, stub.url, { maintainer: 'Run the gated step?', decision: { task: id, generation: 1 } });
+      expect(JSON.parse(out.stdout).status).toBe('delivered');
+      expect(stub.requests.map(q => [q.body.chat_id, q.body.text])).toEqual([[MAINTAINER, 'Run the gated step?']]);
+    } finally { stub.stop(); wd.cleanup(); }
+  });
+
   test('a yes the apply step cannot use renews consent with the admin, asked in the maintainer chat', async () => {
     const stub = startHttpStub();
     const wd = setup();
