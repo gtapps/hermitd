@@ -29,7 +29,7 @@ With multiple networks, repeat for each destination. Attachment order alone cann
 
 ## Pin the bridge only when needed
 
-**Validated with `docker compose config` only.** Live verification across two restarts is outstanding. Choose the example that matches your network. Choose a unique bridge name per network on the host (at most 15 characters). Check `ip link`, `ip route show table all` and the subnets of existing Docker networks for conflicts, including VPN routes and other residents. Avoid the gateway, reserved addresses and other endpoints.
+**Validated with `docker compose config` only.** Live verification across two restarts is outstanding. Use the example that matches your network. Choose a unique bridge name per network on the host (at most 15 characters). Check `ip link`, `ip route show table all` and the subnets of existing Docker networks for conflicts, including VPN routes and other residents. Avoid the gateway, reserved addresses and other endpoints.
 
 Save the existing `docker-compose.override.yml` or record that it was absent. Merge the relevant keys into that file, keeping existing settings. Leave generated files untouched.
 
@@ -68,6 +68,6 @@ Keep `hermit` on `network_mode: service:hermit-netguard` with its `service_healt
 
 ## Verify and roll back
 
-1. [Validate the merged stack](SKILL.md#volumes-ports-and-env) in base, security overlay, operator override order. Review the diff and approve the intended changes on the host. Keep host access limited to the intended interface, source, destination, protocol and port. Coordinate any rule replacement with the host administrator.
-2. Run `hermitd restart` twice, completing the checks after each restart. Refresh container IDs, resolve the destination again and repeat the route and service checks. Record the network ID, bridge name and source each time. The ID can change. The intended bridge and source should stay fixed. With containment, verify Netguard becomes healthy before Hermit starts and previously blocked traffic remains blocked.
-3. If checks fail, stop before the next restart. Restore the saved override or remove only the additions if the file was new. Validate, review and approve the restored stack. Run `hermitd restart` if running or `hermitd start` if stopped. Recheck the actual route and service. Have the administrator reconcile any stale rules with the restored configuration, since rollback can create another bridge.
+1. [Validate the merged stack](SKILL.md#volumes-ports-and-env) in base, security overlay, operator override order. Review the diff and approve the intended changes on the host. Keep host access limited to the intended interface, source, destination, protocol and port. If the bridge name or source address changes, have the host administrator replace the old match with the new values without widening access.
+2. Run `hermitd restart` twice, completing the checks after each restart. Refresh container IDs, resolve the destination again and repeat the route and service checks. Record the network ID, bridge name and source each time. The ID can change. The intended bridge and source should stay fixed. With containment, verify Netguard becomes healthy before `hermit` starts and previously blocked traffic remains blocked.
+3. If checks fail, stop before the next restart. Restore the saved override. If you created it for this change, delete it only if it still contains just this change. Preserve any later edits. Validate, review and approve the restored stack. Run `hermitd restart` if running or `hermitd start` if stopped. Recheck the actual route and service. Have the administrator reconcile any stale rules with the restored configuration, since rollback can create another bridge.
