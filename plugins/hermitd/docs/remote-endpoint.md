@@ -1,113 +1,80 @@
-# Always-Reachable Remote Endpoint (Linux/systemd)
+# Remote Control sessions and helper environments
 
-Turn a machine into a **phone-spawnable endpoint**: a supervised
-`claude remote-control` server per project, so you can start new sessions from
-the Claude app without anyone at the keyboard.
+[Remote Control](https://code.claude.com/docs/en/remote-control) can make a
+running resident reachable through `config.remote`. That is independent of
+the remote environments configured for delegated work.
 
-This is the unattended sibling of the hermit's own spawn gate
-(`/hermitd:rc-gate`, backed by `hermitd-run rc-server`). The gate is
-better when you want to open and close it yourself, per session; this recipe is
-better when nothing is running and you still want the machine reachable after a
-reboot or a network flap.
+## Operator-only spawn gate
 
-## Prerequisites
+To start **new** sessions from the Claude app or claude.ai/code, type
+[`/hermitd:rc-gate start`](../skills/rc-gate/SKILL.md) yourself in a terminal
+session or the Claude app, not in channel chat. Core never opens this gate at
+boot. It needs a committed Git checkout, tmux, the helper settings generated
+by `hermitd-start`, and an **interactive Claude.ai OAuth login** (`/login`) on
+the machine. A setup-token, API key or cloud-provider credentials won't work.
+Changing `remote` doesn't open or close this gate.
 
-- **A claude.ai `/login` on this machine, and `auth_mode: login` on the hermit.**
-  Remote Control rejects setup-token auth outright ("must be logged in… only
-  available with claude.ai subscriptions"). A credential is an either/or per
-  machine, not an addition, so the hermit has to be told which one it runs on:
-  set it with `/hermitd:hermit-settings auth-mode login` (or
-  `hermitd-run settings-edit .hermit/config.json set auth_mode login`),
-  then sign in with `hermitd-docker login` — under Docker that switches a running
-  token hermit through the staged relay and restarts it. A hermit left on
-  `auth_mode: token` keeps hydrating `CLAUDE_CODE_OAUTH_TOKEN` at boot, and
-  `remote: true` stays inert on it with no error.
-- Linux with systemd user units. macOS/launchd is unwritten; the unit below does
-  not translate directly.
-- A machine that stays awake. Laptops sleep; this recipe assumes a box that
-  doesn't.
+Keep the link private. Anyone with access to the signed-in account can start
+sessions while the gate is open. Each runs in a separate worktree with native
+Claude Code permissions, not under resident governance or its strict hook
+profile. The gate passes `.hermit/state/helper-settings.json` to suppress the
+resident's channel plugins. If `status` reports `stale_settings`, finish active
+work and reopen the gate to pick up the current channel settings.
 
-## The unit
-
-`~/.config/systemd/user/claude-rc@.service` — a template unit, one instance per
-project. Keep it installed with no instances enabled until you enroll a folder.
-
-```ini
-[Unit]
-Description=Claude Remote Control gate for %I
-After=network-online.target
-
-[Service]
-Type=simple
-WorkingDirectory=/%I
-ExecStart=/usr/bin/script -qfc "/usr/local/bin/claude remote-control --spawn worktree --no-create-session-in-dir" /dev/null
-Restart=on-failure
-RestartSec=15
-
-[Install]
-WantedBy=default.target
-```
-
-Four details are load-bearing, each of which failed before being fixed:
-
-- **`WorkingDirectory=/%I`** — the leading slash is required. `%I` unescapes the
-  path without it and systemd refuses with "path is not absolute".
-- **Absolute `claude` path.** User units get no shell PATH. Substitute the output
-  of `which claude`.
-- **`/usr/bin/script -qfc "…" /dev/null`.** The server wants a pty; under bare
-  systemd it never reaches Ready. The `script` wrapper supplies one.
-- **`Restart=on-failure` + `RestartSec=15`.** The server self-exits after ~10
-  minutes of failed reconnects, so without supervision the endpoint is reachable
-  only until the first network flap. Verified: `kill -9` of MainPID → scheduled
-  restart → active with a new PID, and a quick restart stays inside the ~4h
-  session-resume window.
-
-## Enroll a project
+Type the same skill with `status`, `stop` or `cleanup`. From the agent project
+the equivalent commands are:
 
 ```sh
-systemctl --user enable --now claude-rc@$(systemd-escape -p /path/to/project)
-loginctl enable-linger "$USER"   # only needed for reboot-before-login
+.hermit/bin/hermitd-run rc-server start
+.hermit/bin/hermitd-run rc-server status
+.hermit/bin/hermitd-run rc-server stop
+.hermit/bin/hermitd-run rc-server cleanup
 ```
 
-One enroll line per project. Instances run side by side: two projects were
-verified active simultaneously, each reaching Ready with its own environment id,
-each appearing as a separate environment in the app picker with its own
-32-session capacity. No account-level cap was observed at n=2; larger n is
-untested.
+These are separate choices, not a sequence. **Stopping ends the sessions
+served by the gate but leaves worktrees alone.** Run cleanup only when no
+spawn is starting. It inspects registered `.claude/worktrees/bridge-*` trees
+at the Git root, skips live trees, leaves dirty or detached trees alone and
+preserves unmerged branches. A worktree is not a security sandbox.
 
-Check with `systemctl --user status 'claude-rc@*'`. Don't tail the journal for
-status — the server's TUI redraws continuously and floods any follower.
+### Optional unattended cleanup
 
-## Flags
+There is no default schedule or standing grant. If the operator separately
+requests unattended cleanup, use an existing [routine](routine-authoring.md)
+with a reviewed project-local precheck script that runs
+`.hermit/bin/hermitd-run rc-server precheck`. This internal check only inspects:
+`SKIP` consumes the fire; `WAKE` indicates a candidate. Have the routine run
+the internal `.hermit/bin/hermitd-run rc-server sweep` action, which rechecks
+eligibility and excludes young worktrees and initialized submodules. Never
+schedule manual `cleanup` instead. Review the routine and script with the
+operator before enabling them; native permissions still apply.
 
-- `--spawn worktree` puts every phone-spawned session in its own git worktree,
-  so spawns never collide with each other or with work in the folder.
-- `--no-create-session-in-dir` suppresses the session the server otherwise
-  pre-creates in the project directory (the default exists so a device has
-  somewhere to type immediately). For an endpoint it prevents a second session
-  squatting in the folder. Trade: with that flag the server's sessions archive
-  when it stops.
+### Upgrade review
 
-## Caveats
-
-- **No worktree GC here.** Archiving a spawned session from the Claude app reads
-  as a crash to the server and leaves a *locked* worktree behind. The recipe does
-  not clean those up; run `hermitd run rc-server gc` in
-  the project, or unlock/remove/prune by hand.
-- **In an agent's folder, pass the agent's helper settings.** A spawned session
-  loads the plugins enabled in the folder, the agent's channel plugins included,
-  and a second channel connection can take messages meant for the agent. Add
-  `--settings <project>/.hermit/state/helper-settings.json` to that folder's
-  instance only, through a `systemctl --user edit claude-rc@<escaped-path>`
-  drop-in that clears and resets `ExecStart=`, not the shared template (the gate
-  does this itself). Claude Code reads the file once: after an agent restart
-  that changes its enabled channels, restart the unit, or no new session starts.
-- **Anyone who can reach your Claude account can spawn sessions into an enrolled
-  folder** while its instance is running. Enroll deliberately, and
-  `systemctl --user disable --now` the instance when you don't need it.
-- **This recipe is disposable by design.** Server mode, capacity limits and
-  resume flags all point at Anthropic shipping a supervised daemon; when that
-  lands, delete the unit and keep using the CLI.
+- Inspect `permissions.allow` in both `.claude/settings.json` and
+  `.claude/settings.local.json` if present. Released Core seeded these exact
+  entries. They can survive an upgrade and are not evidence of gate use:
+  ```text
+  Bash(.hermit/bin/hermitd-run rc-server start)
+  Bash(.hermit/bin/hermitd-run rc-server status)
+  Bash(.hermit/bin/hermitd-run rc-server stop)
+  Bash(.hermit/bin/hermitd-run rc-server gc)
+  ```
+  Report actual calls separately. The runner still accepts `gc` as an internal
+  alias for `cleanup`. Don't replace the old grants with new ones.
+- If you tested the unreleased Dev version, look for version-specific
+  `rc-server.ts` grants, a `hermitd-dev:rc-sweep` routine in
+  `.hermit/config.json` and its local precheck. A leftover routine may still
+  wake or run obsolete code. Report these separately; don't repoint it.
+- Show the exact proposed removals per file and obtain explicit operator
+  approval before editing. No automatic changes. Preserve unrelated and
+  customized rules, routines and local scripts.
+- A previously opened gate can still serve sessions even when the new
+  project-specific `status` says `down`. A tmux name alone doesn't establish
+  ownership. Before opening another gate, have the operator identify the
+  project, finish active sessions and choose when to close the old gate
+  using its original version. Warn that the previous `stop` also attempted
+  cleanup. Never stop or restart a gate as part of the upgrade.
 
 ## Use it as a helper environment
 

@@ -18,6 +18,7 @@
 - A decision asked in a chat with no script send path is handed to the reply tool and counts as one of its two deliveries
 - Safe repairs now require typing `/hermitd:hermit-doctor --fix` in a terminal or the Claude app; the settings gate requires both the typed command and the `--fix` argument
 - Typed `/hermitd:hermit-doctor health` runs inline on the session model by default instead of pinning Haiku; set `health.model` to dispatch it to another model
+- The operator-only `/hermitd:rc-gate` uses project-specific gates without seeded command grants. `stop` no longer cleans worktrees, and the routine monitor no longer sweeps them automatically. Use `cleanup` separately. Resident Remote Control and delegation are unchanged.
 
 ### Removed
 
@@ -39,6 +40,13 @@
 **Leftover check:** References to the `chat_commands` array and its `chat` field use the keyed map and `allow`; no routines, `OPERATOR.md` notes, or project skills still name `doctor-fix`, `hermit-health`, or `hermit-evolution`.
 
 To keep every proposal with the admin, ask the agent to set `tasks.chat_decided_proposals` to `[]`.
+
+4. Follow [the Core spawn gate upgrade review](docs/remote-endpoint.md#upgrade-review). Inspect legacy grants in both `.claude/settings.json` and `.claude/settings.local.json`, any tester routines and any existing gates without changing them. Report findings separately. Show exact per-file diffs and wait for explicit operator approval before removing any obsolete grant or routine. Preserve custom entries. Leave running gates to the operator.
+   touches: .claude/settings.json .claude/settings.local.json .hermit/config.json
+
+**Leftover check:** `hermitd-run rc-server stop` no longer sweeps or returns a `gc` result. Use a separate, explicitly requested `hermitd-run rc-server cleanup` for worktree removal.
+
+**Leftover check:** The typed `/hermitd:rc-gate gc` action is now `/hermitd:rc-gate cleanup`. The runner retains `gc` as an internal compatibility alias.
 
 ## [1.4.60] - 2026-12-15
 

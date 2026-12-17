@@ -213,7 +213,7 @@ Notes:
 
 - **Never run `/logout` inside the container.** It wipes the stored credentials *and* resets first-launch state, after which the interactive wizard demands a login and refuses the token — turning a two-minute renewal into a rebuild. Renewal never needs it.
 - If the relay never messages you, the hermit has no reachable channel. It stops rather than minting a link it can't deliver; renew from the terminal with `hermitd-docker setup-token`.
-- `hermitd-docker login` on a running token-mode hermit switches it to a claude.ai sign-in through the staged relay (see [Remote Endpoint](remote-endpoint.md)); a container with no session yet still opens the interactive REPL. To stay on the token, use `hermitd-docker setup-token` instead.
+- `hermitd-docker login` on a running token-mode hermit switches it to a claude.ai sign-in through the staged relay; a container with no session yet still opens the interactive REPL. To stay on the token, use `hermitd-docker setup-token` instead.
 ## Permission Denied Inside Container
 
 Usually a UID mismatch between the host and the container user. The generated Dockerfile creates a `claude` user matching your host UID. If you changed your system user or are running on a different machine:
