@@ -178,6 +178,10 @@ describe('settings gate on script-save command', () => {
       expect(decide(dir, prefix + call, 'u2', '555')).toMatchObject({ decision: 'ask' });
       expect(decide(dir, prefix + call, 'u1')).toBeNull();
     }
+    fs.writeFileSync(path.join(dir, 'unrelated.txt'), 'untouched');
+    fs.symlinkSync('../../unrelated.txt', hermit(dir, 'commands/mine'));
+    expect(decide(dir, create, 'u2', '555')).toMatchObject({ decision: 'ask' });
+    expect(decide(dir, create, 'u1')).toBeNull();
     const snapshot = () => [path.join(dir, script), hermit(dir, 'state/script-pins.json'), hermit(dir, 'config.json')]
       .map(file => fs.readFileSync(file, 'utf8'));
     for (const entries of [{ weather, shared }, { shared, weather }, { shared }]) {

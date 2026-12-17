@@ -1101,8 +1101,10 @@ export function protectedMutation(
       if (!config || (config.chat_commands !== undefined && !isPlainObject(config.chat_commands))) return true;
       const entry = chatCommandEntry(config, name);
       if (entry === undefined ? !chat : typeof entry?.script !== 'string') return true;
-      const key = pins.pinKey(dir, entry?.script ?? `.hermit/commands/${name}`);
-      if (!key) return true;
+      const defaultPath = `.hermit/commands/${name}`;
+      const key = pins.pinKey(dir, entry?.script ?? defaultPath);
+      // A new name does not establish ownership of a redirected target.
+      if (!key || (!entry && key !== defaultPath)) return true;
       const kind = pins.configuredScripts(config, dir).get(key);
       return (kind !== undefined && kind !== 'command') || commandOwnersAsk(config, dir, key, o.key);
     };
