@@ -3,7 +3,6 @@
 set -euo pipefail
 
 seed_hermit_doctor_fixture() {
-  local health_json="${1:-}"
   local plugin_root
   plugin_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
   local ver
@@ -15,11 +14,6 @@ seed_hermit_doctor_fixture() {
 exec bash "$plugin_root/scripts/hermitd-exec.sh" "\$@"
 WRAPPER
   chmod +x .hermit/bin/hermitd-run
-
-  local health_fragment=""
-  if [ -n "$health_json" ]; then
-    health_fragment=",\"health\":$health_json"
-  fi
 
   cat > .hermit/config.json <<HERMIT_CONFIG
 {
@@ -35,7 +29,7 @@ WRAPPER
     { "id": "hermitd:reflect", "schedule": "0 9 * * *", "skill": "hermitd:reflect", "enabled": true },
     { "id": "hermitd:dream", "schedule": "0 1 * * *", "skill": "hermitd:dream", "enabled": false }
   ],
-  "_hermit_versions": { "hermitd": "$ver" }$health_fragment
+  "_hermit_versions": { "hermitd": "$ver" }
 }
 HERMIT_CONFIG
 

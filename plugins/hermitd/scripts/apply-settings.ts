@@ -300,6 +300,11 @@ const HERMIT_OBSOLETE = [
   // Superseded by the no-space form above — CC 2.1.246 warns at startup on this shape
   // (fully-literal `observe` argument following the `*/scripts/…` wildcard).
   'Bash(bun */scripts/observations.ts observe *)',
+  // Retired Remote Control verbs.
+  'Bash(.hermit/bin/hermitd-run rc-server start)',
+  'Bash(.hermit/bin/hermitd-run rc-server stop)',
+  'Bash(.hermit/bin/hermitd-run rc-server status)',
+  'Bash(.hermit/bin/hermitd-run rc-server gc)',
 ];
 
 // The deny half of the same registry. Same rule: only entries this plugin itself

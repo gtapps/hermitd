@@ -204,7 +204,7 @@ test('chat commands validate their map keys and fields', () => {
     [], null, 'wrong', { UPPER: {} }, { ['x'.repeat(65)]: {} }, { x: null }, { x: [] },
     { x: { extra: true } }, { x: { enabled: 'false' } }, { x: { allow: 'members' } },
     ...[42, 'member', 'chat:bad', 'user:example:', 'user::id'].map(item => ({ x: { allow: [item] } })),
-    { 'reload-plugins': {} }, { pause: { script: 'bin/pause' } }, { pause: { session: 'resident' } },
+    { checkup: {} }, { 'reload-plugins': {} }, { pause: { script: 'bin/pause' } }, { pause: { session: 'resident' } },
     { x: { session: 'worker' } }, { x: { script: '' } }, { x: { script: 42 } }, { x: { script: 'a', session: 'helper' } },
   ]) {
     expect(errors(value).length).toBeGreaterThan(0);

@@ -524,7 +524,7 @@ Each site's model and effort in production, how the effort is set, and the eval 
 - `hermitd:proposal-triage`: `haiku`, pinned `high`. Evals: `proposal-triage`, then the chains cases that dispatch it.
 - `hermitd:dream-analyzer`, `hermitd:dream-organizer`: `haiku`, unpinned, so they run at the dream routine's `effort` (`high` in the template), else Haiku's default. Evals: the `dream` agent cases (body run directly, effort by env var) and `dream-cookbook-lead` (real dispatch).
 - `hermitd:hermit-auditor`: the session model or `--model`, pinned `medium`, `--effort` per dispatch. `hermitd audit` runs the audit inline at its `--effort`, else the model's default. Evals: `hermit-audit` (inline).
-- `hermit-doctor health` (`hermitd:skill-eval-runner`): inline on the session model when `health.model` is `null` (default); when `health.model` is set, dispatches `hermitd:skill-eval-runner` at `health.model` and `health.effort` (if set). Evals: `hermit-doctor` (`health-report-inline`, `health-report-haiku-runner`).
+- `hermit-doctor health` runs inline on the session model at its current effort. A scheduled run uses the routine settings. The `health-report-inline` case grades the report.
 - `hermitd:task-worker`: the session model or `delegation.model`, pinned `medium`; an effort the requester names, else `delegation.effort`, per dispatch. Eval: `task-worker-needs-input-shop`.
 - `hermitd:evolve-runner`: `sonnet`, pinned `medium`. Eval: `evolve-runner-resident-prompt-scope-home`.
 - A routine with `model`: a general-purpose agent at the routine's `model` and `effort`, per dispatch; unpinned agents its skill dispatches inherit that effort. The shipped dream routine sets `high` and the doctor routine `medium`. With no `effort`, it runs at the model's default, or at the resident's level on the resident's model. Eval: `run-model-override-pt`.
@@ -549,7 +549,7 @@ Claude Code 2.1.341, `--ablation none`, no effort env var unless stated. Total $
 Covers the unified `/hermitd:hermit-doctor` skill (`tags: [hermit-doctor]`):
 
 - **Routing (`route-*`, 20 cases):** one case per trigger phrase from the merged doctor, health, and trends descriptions, graded on invoking `hermitd:hermit-doctor` and choosing the right mode (checks, `health`, `health --lint`, or `trends`).
-- **Health report (`health-report-inline`, `health-report-haiku-runner`):** runs the real `.hermit/bin/hermitd-run health-snapshot .hermit` against a seeded install, once inline (`health.model: null`) and once with `health.model: "haiku"` and `health.effort: "medium"` dispatching `hermitd:skill-eval-runner`.
+- **Health report (`health-report-inline`):** runs `.hermit/bin/hermitd-run health-snapshot .hermit` once against a seeded install and grades the inline report.
 
 From the repo root:
 

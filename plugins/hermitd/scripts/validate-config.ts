@@ -835,6 +835,7 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
       const key = `chat_commands.${name}`;
       if (!/^[a-z0-9_-]{1,64}$/.test(name)) errors.push(`${key}: invalid name`);
       if (name === 'reload-plugins') errors.push(`${key}: reserved name`);
+      if (name === 'checkup') errors.push(`${key}: use chat_commands.doctor instead`);
       if (!isPlainObject(entry)) {
         errors.push(`${key}: must be an object`);
         continue;

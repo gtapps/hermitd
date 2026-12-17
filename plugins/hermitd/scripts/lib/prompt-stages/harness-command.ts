@@ -21,7 +21,7 @@ export function resolveCommand(ctx: StageContext) {
 }
 
 export function mayRun(parsed: NonNullable<ReturnType<typeof resolveCommand>>, env: NonNullable<StageContext['envelope']>, config: ReturnType<StageContext['config']>) {
-  return config ? envelopeCommandAccess(config, parsed.name, env) : 'not_admitted';
+  return config ? envelopeCommandAccess(config, parsed.command.slice(1), env) : 'not_admitted';
 }
 
 export function run(ctx: StageContext): StageResult | void {

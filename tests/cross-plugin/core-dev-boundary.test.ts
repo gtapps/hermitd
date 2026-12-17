@@ -22,7 +22,6 @@ const GENERIC_SIBLING_FIXTURES = new Set([
 // Catalog links, an example extension, and generic update syntax are not
 // routing/install checks. Exempt only the example text, not the whole docs.
 const DOC_EXAMPLES: Readonly<Record<string, RegExp>> = {
-  'docs/remote-endpoint.md': /`hermitd-dev:rc-sweep`/g,
   'README.md': /\[dev-hermit\]\(\.\.\/hermitd-dev\/README\.md\)/g,
   'docs/faq.md': /e\.g\., `hermitd-dev` adds repo mapping, implementation, and code review agents/g,
   'docs/upgrading.md': /\(e\.g\., `hermitd-dev`\)|^claude plugin update hermitd-dev@your-org --scope local$|^    "hermitd-dev": "1\.0\.0"$/gm,
@@ -107,7 +106,10 @@ function violations(root: string, file: string, source: string): string[] {
     // background jobs or lifecycle hooks should invoke it.
     if (/^(scripts|hooks|state-templates)\//.test(localPath) && localPath !== 'scripts/rc-server.ts') {
       // The settings gate validates typed intent, but must never launch a gate.
-      if (localPath !== 'scripts/settings-gate.ts') check(source, CORE_GATE, 'core gate reference');
+      const active = localPath === 'scripts/apply-settings.ts'
+        ? source.replace(/'Bash\(\.hermit\/bin\/hermitd-run rc-server (?:start|stop|status|gc)\)'/g, '')
+        : source;
+      if (localPath !== 'scripts/settings-gate.ts') check(active, CORE_GATE, 'core gate reference');
       check(source, /--spawn(?:=|\s+)worktree\b/g, 'core gate reference');
     }
     if (!GENERIC_SIBLING_FIXTURES.has(localPath)) {
@@ -145,11 +147,15 @@ test('Core owns the operator gate without automatic invocation or Dev dependenci
   expect(findings).toEqual([]);
 });
 
+test('allows a retired Remote Control grant in the settings migration', () => {
+  expect(violations(ROOT, 'plugins/hermitd/scripts/apply-settings.ts', "'Bash(.hermit/bin/hermitd-run rc-server start)'")).toEqual([]);
+});
+
 test('rejects Dev gate entrypoints, grants, sweeps and old operator instructions', () => {
   const cases = [
     ['plugins/hermitd-dev/skills/rc-gate/SKILL.md', ''],
     ['plugins/hermitd/hooks/hooks.json', '{"command": "bun scripts/rc-server.ts sweep"}'],
-    ['plugins/hermitd/scripts/apply-settings.ts', "const grant = 'Bash(.hermit/bin/hermitd-run rc-server start)';"],
+    ['plugins/hermitd/scripts/apply-settings.ts', "const grant = 'Bash(.hermit/bin/hermitd-run rc-server sweep)';"],
     ['plugins/hermitd/scripts/monitor.ts', 'function bridgeWorktrees() {}'],
     ['plugins/hermitd/scripts/remote.sh', 'claude remote-control --spawn worktree'],
     ['README.md', 'Run `/hermitd-dev:rc-gate` to start the server.'],

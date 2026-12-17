@@ -41,12 +41,31 @@ describe('script-save command', () => {
   test('writes the script, pins it and lists the command, bound to a chat', withDir(async dir => {
     expect(await save(dir, ['weather', '--chat', 'telegram:12345'], '#!/bin/sh\necho hi\n'))
       .toEqual({ status: 'saved', path: '.hermit/commands/weather', name: 'weather', chat: 'telegram:12345' });
-    expect(readJson(hermit(dir, 'config.json')).chat_commands).toEqual({ weather: { script: '.hermit/commands/weather', allow: ['chat:telegram:12345'] } });
+    expect(readJson(hermit(dir, 'config.json')).chat_commands).toEqual({ weather: { script: '.hermit/commands/weather', allow: ['operators', 'chat:telegram:12345'] } });
     expect(pinState(hermit(dir), '.hermit/commands/weather').state).toBe('pinned');
     expect(await save(dir, ['weather'], '#!/bin/sh\necho v2\n')).toMatchObject({ status: 'saved' });
     expect(Object.keys(readJson(hermit(dir, 'config.json')).chat_commands)).toEqual(['weather']);
     expect(await save(dir, ['pause'], 'x')).toEqual({ error: 'invalid_name' });
     expect(await save(dir, ['w2', '--chat', 'nope'], 'x')).toEqual({ error: 'invalid_chat' });
+  }));
+
+  test('binding an unbound command retains default operator access', withDir(async dir => {
+    const file = hermit(dir, 'config.json');
+    await save(dir, ['weather'], 'echo hi');
+    expect(readJson(file).chat_commands.weather.allow).toBeUndefined();
+    await save(dir, ['weather', '--chat', 'example:room'], 'echo hi');
+    expect(readJson(file).chat_commands.weather.allow).toEqual(['operators', 'chat:example:room']);
+  }));
+
+  test('rebinding preserves explicit access and adds each chat once', withDir(async dir => {
+    const file = hermit(dir, 'config.json');
+    const allow = ['members', 'chat:example:first'];
+    const weather = { script: '.hermit/commands/weather', allow };
+    fs.writeFileSync(file, JSON.stringify({ ...readJson(file), chat_commands: { weather } }));
+    for (const args of [['--chat', 'example:next'], ['--chat', 'example:next'], []]) {
+      expect(await save(dir, ['weather', ...args], 'echo hi')).toMatchObject({ status: 'saved' });
+      expect(readJson(file).chat_commands.weather.allow).toEqual([...allow, 'chat:example:next']);
+    }
   }));
 
   test('a name a mod command uses is not taken over', withDir(async dir => {

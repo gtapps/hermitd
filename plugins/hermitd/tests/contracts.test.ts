@@ -1176,12 +1176,13 @@ describe('analytics skills contract', () => {
   test('health.md only references top-level JSON keys emitted by health-snapshot.ts', () => {
     const healthDoc = read(path.join(SKILLS, 'hermit-doctor', 'health.md'));
     const snapshotSrc = read(path.join(SCRIPTS, 'health-snapshot.ts'));
-    const expectedKeys = ['alerts', 'tasks', 'routines', 'knowledge', 'channels', 'recent', 'dispatch'];
+    const expectedKeys = ['alerts', 'tasks', 'routines', 'knowledge', 'channels', 'recent'];
     for (const key of expectedKeys) {
       expect(snapshotSrc).toContain(`${key}:`);
       expect(healthDoc).toContain(`\`${key}\``);
     }
     expect(healthDoc).not.toContain('config.json');
+    expect(healthDoc).not.toContain('skill-eval-runner');
   });
 });
 
