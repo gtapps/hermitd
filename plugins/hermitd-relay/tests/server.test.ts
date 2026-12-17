@@ -158,6 +158,21 @@ describe('relay channel', () => {
     expect(await c.call('reply', { chat_id: 'irc:#x', text: 'nowhere' })).toBe('no feeder for chat_id irc:#x');
   });
 
+  test('reply distinguishes a rejected send from a refused connection', async () => {
+    const feeder = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => Response.json({ ok: false, error: 'declined' }) });
+    cleanup.push(() => feeder.stop(true));
+    const { state, project } = setup([{ url: `http://127.0.0.1:${feeder.port}`, prefixes: ['chat:'] }]);
+    const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+    const reply = async (id: number) => {
+      c.write({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'reply', arguments: { chat_id: 'chat:x', text: 'late' } } });
+      return (await c.next((m) => m.id === id)).result;
+    };
+    expect((await reply(11)).content[0].text).toBe('send failed: declined');
+    await feeder.stop(true);
+    expect((await reply(12)).isError).toBe(true);
+    expect(JSON.parse(await c.call('relay_status', {}))[0].reachable).toBe(false);
+  });
+
   test('a failed feeder self-check alerts the operator once, through the core verb', async () => {
     const f = fakeFeeder();
     f.status.body = { ok: false, kind: 'openclaw', checks: { gateway_client: false } };
