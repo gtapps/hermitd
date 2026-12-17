@@ -422,6 +422,22 @@ test('verified results survive disconnect and never answer the next prompt', asy
     .toMatchObject({ via: 'gateway_send' });
   await post(a, '/idle', {});
   expect(await submit({ chat_id, message_id: bridged, text: 'result' })).toBe('unknown_or_cancelled_origin');
+  const locked = await prompt(a, a.sid, 11);
+  const db = new Database(path.join(state, 'results.sqlite'));
+  const ack = { chat_id, reply_to: locked, text: 'ack' };
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    expect(await post(a, '/send', ack)).toEqual({ ok: false, error: 'results_unavailable' });
+    db.exec('ROLLBACK');
+    expect(await post(a, '/idle', {})).toMatchObject({ ended: 0 });
+    expect(await post(a, '/send', ack)).toMatchObject({ ok: true });
+    db.exec('BEGIN IMMEDIATE');
+    expect(await post(a, '/idle', {})).toMatchObject({ ended: 1 });
+    db.exec('ROLLBACK');
+  } finally {
+    db.close();
+  }
+  expect(await submit({ chat_id, message_id: locked, text: 'result' })).toBe('origin_unconfirmed');
   const cancelled = await prompt(a, a.sid, 2);
   await post(a, '/send', { chat_id, reply_to: cancelled, text: 'ack' });
   a.write({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: a.sid } });

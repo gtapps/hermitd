@@ -13,7 +13,7 @@
 //
 // Options: --secret-file=<path> (required, shared with the OpenClaw relay plugin)
 //          --port=8082 --host=127.0.0.1 --out-route=<chat_id> --bridge-url=http://127.0.0.1:8081
-//          --media-dir=<dir> --turn-timeout-s=1800
+//          --media-dir=<dir> --turn-timeout-s=1800 --result-db=<path>
 
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -33,6 +33,8 @@ const preamble = arg("command-preamble", "");
 if (preamble && (!envelope || !preamble.trim() || /[\r\n\u2028\u2029]/.test(preamble))) {
   throw new Error("Invalid --command-preamble: supply one line with --command-envelope");
 }
+const resultPath = arg("result-db", "");
+const results = resultPath ? await openResults(resultPath) : null;
 // Inbound images stay private to this process: a fresh 0700 folder, removed on exit.
 const MEDIA_DIR = arg("media-dir", "") || fs.mkdtempSync(path.join(os.tmpdir(), "hermitd-relay-acp-"));
 fs.mkdirSync(MEDIA_DIR, { recursive: true, mode: 0o700 });
@@ -45,8 +47,6 @@ const rid = () => crypto.randomBytes(6).toString("hex");
 
 const queue = [];
 const waiters = [];
-const resultPath = arg("result-db", "");
-const results = resultPath ? await openResults(resultPath) : null;
 
 async function openResults(file) {
   const { DatabaseSync } = await import("node:sqlite");
@@ -58,7 +58,7 @@ async function openResults(file) {
       body TEXT, digest TEXT, created INTEGER DEFAULT (unixepoch())
     );
     CREATE INDEX IF NOT EXISTS by_chat ON results(chat, state);
-    DELETE FROM results WHERE state IN ('ready', 'emitted') AND created < unixepoch('now', '-30 days')`);
+    DELETE FROM results WHERE state IN ('unconfirmed', 'ready', 'emitted') AND created < unixepoch('now', '-30 days')`);
   return db;
 }
 
@@ -104,9 +104,12 @@ function endTurn(sid, stopReason) {
   clearTimeout(t.timer);
   turns.delete(sid);
   for (const pending of permissions.values()) if (pending.turn === t) pending.finish();
-  if (results && t.acknowledged && stopReason === "end_turn") {
-    try { results.prepare("INSERT INTO results(origin, chat, state) VALUES (?, ?, 'ready')").run(t.messageId, `acp:${sid}`); }
-    catch { console.error("Could not register result origin"); }
+  if (results && t.acknowledged) {
+    const sql = stopReason === "end_turn"
+      ? "UPDATE results SET state = 'ready' WHERE origin = ? AND state = 'unconfirmed'"
+      : "DELETE FROM results WHERE origin = ? AND state = 'unconfirmed'";
+    try { results.prepare(sql).run(t.messageId); }
+    catch { console.error("Could not confirm result origin"); }
   }
   // A cancelled prompt the relay has not picked up yet never reaches the agent.
   if (stopReason === "cancelled") for (let i = queue.length - 1; i >= 0; i--) if (queue[i].message_id === t.messageId) queue.splice(i, 1);
@@ -274,7 +277,12 @@ const routes = {
       if (r.ok && turn && turns.get(sid) === turn) turn.replied = true;
       return r;
     }
-    if (b.reply_to === turn.messageId) turn.acknowledged = true;
+    // Reserve before streaming so a failed close leaves a distinguishable, ineligible origin.
+    if (results && b.reply_to === turn.messageId && !turn.acknowledged) {
+      try { results.prepare("INSERT INTO results(origin, chat, state) VALUES (?, ?, 'unconfirmed')").run(turn.messageId, `acp:${sid}`); }
+      catch { return { ok: false, error: "results_unavailable" }; }
+      turn.acknowledged = true;
+    }
     turn.replied = true;
     const message_id = `m${rid()}`;
     out({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${b.text ?? ""}\n\n` } } } });

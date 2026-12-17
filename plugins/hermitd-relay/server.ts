@@ -108,6 +108,7 @@ function submitResult(f: Feeder, args: Record<string, unknown>): string {
     const receipt = db.query<{ state: string; digest: string }, [string, string]>(
       'SELECT state, digest FROM results WHERE chat = ? AND origin = ?').get(chat_id, message_id);
     if (!receipt) return 'unknown_or_cancelled_origin';
+    if (receipt.state === 'unconfirmed') return 'origin_unconfirmed';
     return receipt.digest === digest ? receipt.state : 'result_conflict';
   } catch {
     return 'results_unavailable';
