@@ -18,7 +18,7 @@
 - A decision asked in a chat with no script send path is handed to the reply tool and counts as one of its two deliveries
 - Safe repairs now require typing `/hermitd:hermit-doctor --fix` in a terminal or the Claude app; the settings gate requires both the typed command and the `--fix` argument
 - Typed `/hermitd:hermit-doctor health` runs inline on the session model by default instead of pinning Haiku; set `health.model` to dispatch it to another model
-- Remote Control spawning of new worktree sessions is no longer built into core. Resident remote access, delegation, and model and effort switching are unchanged.
+- The operator-only `/hermitd:rc-gate` uses project-specific gates without seeded command grants. `stop` no longer cleans worktrees, and the routine monitor no longer sweeps them automatically. Use `cleanup` separately. Resident Remote Control and delegation are unchanged.
 
 ### Removed
 
@@ -41,20 +41,16 @@
 
 To keep every proposal with the admin, ask the agent to set `tasks.chat_decided_proposals` to `[]`.
 
-If the project used the standalone spawn gate, follow [the coordinated Dev migration](https://github.com/gtapps/hermitd/blob/main/plugins/hermitd-dev/docs/rc-gate.md#upgrade-from-core). A stale allow rule alone does not establish use. Inspect without editing first; report actual calls separately from stale entries. Show the exact four-rule removal diff where applicable and wait for approval before changing either settings file. Do not remove any custom rule. Do not switch an active legacy gate without the operator identifying its project and choosing the time.
+4. Follow [the Core spawn gate upgrade review](docs/remote-endpoint.md#upgrade-review). Inspect legacy grants in both `.claude/settings.json` and `.claude/settings.local.json`, any tester routines and any existing gates without changing them. Report findings separately. Show exact per-file diffs and wait for explicit operator approval before removing any obsolete grant or routine. Preserve custom entries. Leave running gates to the operator.
+   touches: .claude/settings.json .claude/settings.local.json .hermit/config.json
 
-  touches: .claude/settings.json .claude/settings.local.json .hermit/config.json
+**Leftover check:** Find operator-owned instructions or skills calling `/hermitd-dev:rc-gate`. Propose the matching typed `/hermitd:rc-gate` action, using `cleanup` for `gc`. Show the diff and ask before editing.
 
-**Leftover check:** `/hermitd:rc-gate` was removed; the opt-in replacement is `/hermitd-dev:rc-gate`.
+**Leftover check:** Find calls to `hermitd-dev/scripts/rc-server.ts`, including versioned plugin paths. Propose the Core equivalent for manual calls and flag automation for review. Never repoint it automatically. Ask before changing any files.
 
-**Leftover check:** `hermitd-run rc-server start` was removed; opening the gate now uses the Dev skill with `start`.
+**Leftover check:** `hermitd-run rc-server stop` no longer sweeps or returns a `gc` result. Use a separate, explicitly requested `hermitd-run rc-server cleanup` for worktree removal.
 
-**Leftover check:** `hermitd-run rc-server status` was removed; checking the gate now uses the Dev skill with `status`.
-
-**Leftover check:** `hermitd-run rc-server stop` was removed; closing the gate now uses the Dev skill with `stop`.
-
-**Leftover check:** `hermitd-run rc-server gc` was removed; manual cleanup now uses the Dev skill with `gc`.
-
+**Leftover check:** The typed `/hermitd:rc-gate gc` action is now `/hermitd:rc-gate cleanup`. The runner retains `gc` as an internal compatibility alias.
 
 ## [1.4.60] - 2026-12-15
 

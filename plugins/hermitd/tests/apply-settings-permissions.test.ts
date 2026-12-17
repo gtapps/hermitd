@@ -644,3 +644,7 @@ test('trust checks are sealed without allowing apply', () => {
   }
   expect(HERMIT_ALLOW.some((entry: string) => entry.includes('trust-workspace') && entry.includes('apply'))).toBe(false);
 });
+
+test('independent Remote Control has no default command grants', () => {
+  expect(HERMIT_ALLOW.filter(rule => rule.includes('rc-server'))).toEqual([]);
+});

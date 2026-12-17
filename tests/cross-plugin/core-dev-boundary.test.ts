@@ -7,12 +7,11 @@ import ts from 'typescript';
 const ROOT = path.resolve(import.meta.dir, '../..');
 const CORE = 'plugins/hermitd/';
 const CORE_GATE = /\b(?:rc[-_ ]?(?:gate|server)|bridge[-_ ]?worktrees?|spawn[-_ ]gate)\b/gi;
-const ROOT_CORE_GATE = /(?:\/hermitd:rc-gate\b|(?:^|[^:\w])\/rc-gate\b|plugins\/hermitd\/[^\s)]*\brc-(?:gate|server)\b|\bhermitd(?:-run|\s+run)\s+rc-server\b)/gi;
 const DEV_SLUG = /\b(?:hermitd-dev|dev-boot)\b/gi;
 const JS_TS = /\.(?:[cm]?[jt]s|[jt]sx)(?:\.template)?$/;
 
 // These files model generic sibling discovery/upgrades with synthetic installs.
-// Only the slug check is exempted: none may reach a live sibling or core gate.
+// Only the slug check is exempted: none may reach into a live sibling.
 const GENERIC_SIBLING_FIXTURES = new Set([
   'tests/evolve-finalize.test.ts',
   'tests/evolve-plan.test.ts',
@@ -23,6 +22,7 @@ const GENERIC_SIBLING_FIXTURES = new Set([
 // Catalog links, an example extension, and generic update syntax are not
 // routing/install checks. Exempt only the example text, not the whole docs.
 const DOC_EXAMPLES: Readonly<Record<string, RegExp>> = {
+  'docs/remote-endpoint.md': /`hermitd-dev:rc-sweep`/g,
   'README.md': /\[dev-hermit\]\(\.\.\/hermitd-dev\/README\.md\)/g,
   'docs/faq.md': /e\.g\., `hermitd-dev` adds repo mapping, implementation, and code review agents/g,
   'docs/upgrading.md': /\(e\.g\., `hermitd-dev`\)|^claude plugin update hermitd-dev@your-org --scope local$|^    "hermitd-dev": "1\.0\.0"$/gm,
@@ -102,16 +102,20 @@ function violations(root: string, file: string, source: string): string[] {
     for (const match of text.matchAll(pattern)) findings.add(`${label}: ${match[0]}`);
   };
   if (file.startsWith(CORE)) {
-    check(`${file}\n${source}`, CORE_GATE, 'core gate reference');
-    // Operator-run standalone recipes may use Claude's own spawn mode.
-    if (!file.endsWith('.md')) check(source, /--spawn(?:=|\s+)worktree\b/g, 'core gate reference');
     const localPath = file.slice(CORE.length);
+    // Only the explicit gate can launch independent sessions. No grants,
+    // background jobs or lifecycle hooks should invoke it.
+    if (/^(scripts|hooks|state-templates)\//.test(localPath) && localPath !== 'scripts/rc-server.ts') {
+      // The settings gate validates typed intent, but must never launch a gate.
+      if (localPath !== 'scripts/settings-gate.ts') check(source, CORE_GATE, 'core gate reference');
+      check(source, /--spawn(?:=|\s+)worktree\b/g, 'core gate reference');
+    }
     if (!GENERIC_SIBLING_FIXTURES.has(localPath)) {
       const example = DOC_EXAMPLES[localPath];
       check(`${file}\n${example ? source.replace(example, '') : source}`, DEV_SLUG, 'Dev-specific core logic');
     }
-  } else if (file === 'README.md') {
-    check(source, ROOT_CORE_GATE, 'legacy core gate documentation');
+  } else if (file.startsWith('plugins/hermitd-dev/') || file === 'README.md') {
+    check(`${file}\n${source}`, /hermitd-dev:rc-(?:gate|sweep)|hermitd-dev\/(?:skills|scripts)\/rc-/g, 'Dev gate');
   }
 
   const imports = JS_TS.test(file) ? sourceImports(file, source) : [];
@@ -127,10 +131,12 @@ function violations(root: string, file: string, source: string): string[] {
   return [...findings];
 }
 
-test('Core neither owns the RC spawn gate nor depends on Dev internals', () => {
+test('Core owns the operator gate without automatic invocation or Dev dependencies', () => {
   const files = pluginFiles(ROOT);
   expect(files).toContain('plugins/hermitd/.claude-plugin/plugin.json');
   expect(files).toContain('plugins/hermitd-dev/.claude-plugin/plugin.json');
+  expect(files).toContain('plugins/hermitd/skills/rc-gate/SKILL.md');
+  expect(files).not.toContain('plugins/hermitd/skills/rc-sweep/SKILL.md');
   const findings = files.flatMap(file => {
     const source = fs.readFileSync(path.join(ROOT, file));
     if (source.includes(0)) return []; // e.g. plugin artwork, audio fixtures
@@ -139,15 +145,14 @@ test('Core neither owns the RC spawn gate nor depends on Dev internals', () => {
   expect(findings).toEqual([]);
 });
 
-test('rejects new core gate entrypoints, grants, sweeps and old operator instructions', () => {
+test('rejects Dev gate entrypoints, grants, sweeps and old operator instructions', () => {
   const cases = [
-    ['plugins/hermitd/skills/rc-gate/SKILL.md', ''],
+    ['plugins/hermitd-dev/skills/rc-gate/SKILL.md', ''],
     ['plugins/hermitd/hooks/hooks.json', '{"command": "bun scripts/rc-server.ts sweep"}'],
     ['plugins/hermitd/scripts/apply-settings.ts', "const grant = 'Bash(.hermit/bin/hermitd-run rc-server start)';"],
     ['plugins/hermitd/scripts/monitor.ts', 'function bridgeWorktrees() {}'],
     ['plugins/hermitd/scripts/remote.sh', 'claude remote-control --spawn worktree'],
-    ['plugins/hermitd/tests/new.test.ts', "runScript('rc-server.ts')"],
-    ['README.md', 'Run `/hermitd:rc-gate` to start the server.'],
+    ['README.md', 'Run `/hermitd-dev:rc-gate` to start the server.'],
   ];
   for (const [file, source] of cases) expect(violations(ROOT, file, source)).not.toEqual([]);
 });
@@ -197,7 +202,7 @@ test('allows generic core discovery, public CLI calls, and unrelated history and
     ['plugins/hermitd/docs/remote-endpoint.md', 'Run `claude remote-control --spawn worktree` standalone.'],
     ['plugins/hermitd-dev/scripts/new.ts', '// import "../../hermitd/scripts/lib/helper";'],
     ['plugins/hermitd-dev/scripts/new.sh', '.hermit/bin/hermitd-run domain-hatch preflight'],
-    ['README.md', 'With Dev, use `/hermitd-dev:rc-gate`.'],
+    ['README.md', 'Use `/hermitd:rc-gate`.'],
   ];
   for (const [file, source] of cases) expect(violations(ROOT, file, source)).toEqual([]);
 });

@@ -61,6 +61,8 @@ claude --permission-mode auto
 
 [Remote control](https://code.claude.com/docs/en/remote-control) connects from any browser or phone. Enable via config (`/hermit-settings remote`) or `--remote-control`. Connect at [claude.ai/code](https://claude.ai/code).
 
+To start independent worktree sessions instead, use the [operator-only spawn gate](remote-endpoint.md#operator-only-spawn-gate).
+
 ---
 
 ## 2. Always-On Lifecycle

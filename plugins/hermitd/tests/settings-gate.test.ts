@@ -1775,6 +1775,23 @@ describe('management commands run only on their own typed command', () => {
     expect(output.permissionDecisionReason).toContain(`type /${typed} in a terminal or the Claude app`);
   }
 
+  test('operator gate actions require the matching typed command, not just a Bash grant', async () => {
+    const rc = '.hermit/bin/hermitd-run rc-server';
+    const typed = (action: string) => slash('hermitd:rc-gate', action);
+    for (const action of ['start', 'status', 'stop', 'cleanup']) {
+      expectSilent(await gate(rc + ' ' + action, typed(action)));
+      expectRefused(await gate(rc + ' ' + action, 'please do it'), 'hermitd:rc-gate ' + action);
+    }
+    for (const args of ['', 'status', 'start stop']) {
+      expectRefused(await gate(rc + ' start', typed(args)), 'hermitd:rc-gate start');
+    }
+    expectRefused(await gate('bun /p/scripts/rc-server.ts start', typed('start'), { kind: 'channel' }), 'hermitd:rc-gate start');
+    expectRefused(await gate(rc + ' status; ' + rc + ' start', typed('status')), 'hermitd:rc-gate start');
+    expectRefused(await gate(rc + ' gc', typed('start')), 'hermitd:rc-gate cleanup');
+    expectSilent(await gate(rc + ' precheck', 'routine'));
+    expectSilent(await gate(rc + ' sweep', 'routine'));
+  });
+
   test('each command passes silently on its own typed command', async () => {
     expectSilent(await gate(RESTART, slash('hermitd:hermit-restart')));
     expectSilent(await gate(UPDATE, slash('hermitd:hermit-update')));

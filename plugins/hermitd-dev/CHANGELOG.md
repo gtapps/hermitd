@@ -1,27 +1,5 @@
 # Changelog
 
-## [Unreleased]
-
-### Added
-
-- An opt-in Remote Control spawn gate opens independent Claude Code worktree sessions, with per-agent gate control and optional routine cleanup.
-
-### Upgrade Instructions
-
-Dev installation does not open a gate, add permissions, or schedule cleanup. Follow [Upgrade from core](docs/rc-gate.md#upgrade-from-core) for a project that used the old gate. Tell its operator whether you found active use or only stale rules. Show the exact proposed changes and ask once before changing settings, routines, or instructions. Leave custom rules alone and resolve any active legacy gate with the operator before switching.
-
-  touches: .claude/settings.json .claude/settings.local.json .hermit/config.json .claude.local/rc-sweep-precheck.sh
-
-**Leftover check:** The operator's own files may still invoke `/hermitd:rc-gate`; find those invocations, ask once before changing them, and replace approved invocations with `/hermitd-dev:rc-gate`.
-
-**Leftover check:** Find `hermitd-run rc-server start`, ask once before changing the operator's files, and replace approved invocations with the Dev gate's `start` command.
-
-**Leftover check:** Find `hermitd-run rc-server status`, ask once before changing the operator's files, and replace approved invocations with the Dev gate's `status` command.
-
-**Leftover check:** Find `hermitd-run rc-server stop`, ask once before changing the operator's files, and replace approved invocations with the Dev gate's `stop` command.
-
-**Leftover check:** Find `hermitd-run rc-server gc`, ask once before changing the operator's files, and replace approved invocations with the Dev gate's `gc` command.
-
 ## [0.4.29] - 2026-12-04
 
 ### Fixed
