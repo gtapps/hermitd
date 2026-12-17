@@ -617,8 +617,8 @@ function channelPluginId(channel: string, chCfg: Json): string | undefined {
   return pyTruthy(marketplace) ? `${chCfg?.plugin ?? channel}@${marketplace}` : undefined;
 }
 
-// Independent sessions, including spawn-session helpers, use this file as
-// --settings. A channel plugin's MCP server starts wherever the plugin is
+// spawn-session passes this file as a helper's --settings, and rc-server as the
+// Remote Control gate's. A channel plugin's MCP server starts wherever the plugin is
 // enabled, --channels or not, and a second connection can take the resident's inbound
 // messages (Slack Socket Mode hands each event to one connection), so those sessions
 // get every enabled channel's plugin off.

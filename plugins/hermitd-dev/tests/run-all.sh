@@ -10,10 +10,7 @@ bun "$SCRIPT_DIR/skill-structure.test.ts" || rc=$?
 bun "$SCRIPT_DIR/hatch.test.ts" || rc=$?
 
 while IFS= read -r f; do
-  case "$f" in
-    "$PLUGIN_ROOT"/scripts/rc-*.test.ts) bun test "$f" || rc=$? ;;
-    *) bun "$f" || rc=$? ;;
-  esac
+  bun "$f" || rc=$?
 done < <(find "$PLUGIN_ROOT/scripts" -name '*.test.ts' | sort)
 
 exit $rc

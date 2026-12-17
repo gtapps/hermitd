@@ -395,8 +395,11 @@ describe('sealed registries', () => {
 
 // Literal-path resolver grants. Their `bun */scripts/<name>.ts` twins are
 // wildcarded-interpreter rules, which auto mode suspends — so on the fleet's
-// default permission mode these entries give the model a pre-resolved path
-// without asking it to derive a versioned plugin-cache path.
+// default permission mode these entries are the only pre-resolved path to the
+// scripts behind them. The first three are reached ad hoc mid-session; the
+// `rc-server` four are reached through the rc-gate skill, which the operator
+// invokes (it carries `disable-model-invocation`) — the grant is still needed,
+// because the classifier judges the Bash call regardless of what reached it.
 describe('literal-path hermitd-run grants', () => {
   const LITERAL_PATH = [
     'Bash(.hermit/bin/hermitd-run role-review .hermit get *)',
@@ -408,6 +411,10 @@ describe('literal-path hermitd-run grants', () => {
   'Bash(.hermit/bin/hermitd-run task report *)',
     'Bash(.hermit/bin/hermitd-run task block *)',
     'Bash(.hermit/bin/hermitd-run task close *)',
+    'Bash(.hermit/bin/hermitd-run rc-server start)',
+    'Bash(.hermit/bin/hermitd-run rc-server stop)',
+    'Bash(.hermit/bin/hermitd-run rc-server status)',
+    'Bash(.hermit/bin/hermitd-run rc-server gc)',
     'Bash(.hermit/bin/hermitd-run cloud-session lookup *)',
     'Bash(.hermit/bin/hermitd-run later list *)',
     'Bash(.hermit/bin/hermitd-run later cancel *)',
@@ -453,6 +460,13 @@ describe('literal-path hermitd-run grants', () => {
   test('neither proposal nor observations is granted blanket', () => {
     expect(HERMIT_ALLOW).not.toContain('Bash(.hermit/bin/hermitd-run proposal *)');
     expect(HERMIT_ALLOW).not.toContain('Bash(.hermit/bin/hermitd-run observations *)');
+  });
+
+  // rc-server's four verbs are argless, so each grant ends at the verb. A
+  // blanket `rc-server *` would confer nothing extra today, but it would stop
+  // being exact the moment a verb grows an argument.
+  test('rc-server is granted per verb, never blanket', () => {
+    expect(HERMIT_ALLOW).not.toContain('Bash(.hermit/bin/hermitd-run rc-server *)');
   });
 
   // channel-send is the one mode-less grant, which is safe only because

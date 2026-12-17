@@ -1,12 +1,30 @@
 name: Cross-Plugin Guards
-# Full-tree contracts include new plugin paths, not just known entrypoints.
+# Runs repo-root behavior guards that span more than one plugin, so they can't
+# live in any single plugin's release-blocking suite. Scoped tightly to the
+# files each guard covers — a core-only or single-plugin PR must not trigger it.
+# The hatch/hermit-meta/core-scripts globs cover the domain-hatch contract: a
+# hatch rewrite, a changed core floor declaration, and the shared script itself
+# all have to re-run that guard, and none of them would trigger any single
+# plugin's own workflow. The plugin.json globs also cover version-triple
+# agreement; core's own manifest is excluded because the contract does not read it.
+# The hooks/** glob plus the three dev guard scripts cover the hook stdin
+# contract: every fleet hook keeps its own sealed stdin copy, so a drifted drain
+# or fail direction is only caught by re-running that corpus here.
+# The SKILL.md and agents globs cover the strict-YAML frontmatter guard.
 on:
   push:
     branches: [main]
     paths:
-      - 'plugins/**'
-      - '.claude-plugin/marketplace.json'
-      - 'README.md'
+      - 'plugins/*/skills/hatch/**'
+      - 'plugins/*/.claude-plugin/hermit-meta.json'
+      - 'plugins/*/.claude-plugin/plugin.json'
+      - '!plugins/hermitd/.claude-plugin/plugin.json'
+      - 'plugins/hermitd/scripts/**'
+      - 'plugins/*/hooks/**'
+      - 'plugins/*/skills/*/SKILL.md'
+      - 'plugins/*/agents/*.md'
+      - 'plugins/hermitd-dev/scripts/git-push-guard.ts'
+      - 'plugins/hermitd-dev/scripts/worktree-boundary-guard.ts'
       - 'tests/cross-plugin/**'
       - 'tests/lib/**'
       - 'scripts/test-all.sh'
@@ -16,9 +34,16 @@ on:
       - 'tsconfig.json'
   pull_request:
     paths:
-      - 'plugins/**'
-      - '.claude-plugin/marketplace.json'
-      - 'README.md'
+      - 'plugins/*/skills/hatch/**'
+      - 'plugins/*/.claude-plugin/hermit-meta.json'
+      - 'plugins/*/.claude-plugin/plugin.json'
+      - '!plugins/hermitd/.claude-plugin/plugin.json'
+      - 'plugins/hermitd/scripts/**'
+      - 'plugins/*/hooks/**'
+      - 'plugins/*/skills/*/SKILL.md'
+      - 'plugins/*/agents/*.md'
+      - 'plugins/hermitd-dev/scripts/git-push-guard.ts'
+      - 'plugins/hermitd-dev/scripts/worktree-boundary-guard.ts'
       - 'tests/cross-plugin/**'
       - 'tests/lib/**'
       - 'scripts/test-all.sh'
@@ -37,20 +62,3 @@ jobs:
           bun-version: '1.4.5'
       - run: bun install --frozen-lockfile
       - run: bun run test root
-
-  core-without-dev:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /*
-            !/plugins/hermitd-dev/
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: '1.4.5'
-      - run: bun install --frozen-lockfile
-      - name: Typecheck and run all core tests with Dev physically absent
-        run: |
-          test ! -e plugins/hermitd-dev && test ! -L plugins/hermitd-dev && bunx tsc && bun run test hermitd

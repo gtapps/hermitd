@@ -43,10 +43,6 @@ contract('Skills', name => exists(`skills/${name}/SKILL.md`));
 
 contract('hermitd-run verbs', name => exists(`scripts/${name}.ts`) || exists(`scripts/${name}.sh`));
 
-contract('Helper launch settings (read only)', name =>
-  name === '.hermit/state/helper-settings.json' &&
-  read('scripts/hermitd-start.ts').includes("writeFileAtomic(path.resolve(STATE_DIR, 'helper-settings.json')"));
-
 contract('Hook profiles', name => name in PROFILE_LEVELS);
 
 // Builtin names come from their registry; the verdict words have none, so the gate's parser source stands in.

@@ -1887,6 +1887,39 @@ describe('doctor-check', () => {
 });
 
 // -------------------------------------------------------
+// Sibling manifest invariant (live monorepo walk)
+// -------------------------------------------------------
+// The required_core_version / requires / plugin.json-dependency triple is
+// asserted by tests/cross-plugin/domain-hatch.contract.test.ts ('core-floor
+// version triple'), whose workflow path filters fire on domain-manifest edits
+// that this suite's never would.
+
+test('marketplace.json and plugin dirs are in sync (name + version, bidirectional)', () => {
+  const root = MONOREPO_ROOT;
+  const pluginsDir = path.join(root, 'plugins');
+  const marketplace = readJson(path.join(root, '.claude-plugin', 'marketplace.json'));
+  const listed = new Set<string>();
+
+  for (const entry of marketplace.plugins) {
+    // The source path is the canonical dir pointer; entry.name need not equal it.
+    const dir = path.basename(entry.source);
+    listed.add(dir);
+    const pjPath = path.join(pluginsDir, dir, '.claude-plugin', 'plugin.json');
+    expect({ name: entry.name, hasManifest: fs.existsSync(pjPath) })
+      .toEqual({ name: entry.name, hasManifest: true });
+    const pj = readJson(pjPath);
+    expect({ name: entry.name, version: entry.version })
+      .toEqual({ name: pj.name, version: pj.version });
+  }
+
+  for (const slug of fs.readdirSync(pluginsDir)) {
+    if (!fs.existsSync(path.join(pluginsDir, slug, '.claude-plugin', 'plugin.json'))) continue;
+    expect({ slug, listedInMarketplace: listed.has(slug) })
+      .toEqual({ slug, listedInMarketplace: true });
+  }
+});
+
+// -------------------------------------------------------
 // checkDependencies (doctor-check, fake plugins/ tree)
 // -------------------------------------------------------
 
