@@ -147,13 +147,3 @@ This seeds only `docker/docker-entrypoint.hermit.sh`, hashing the newly copied o
 ### 7c. Confirm persisted settings
 
 Read back the settings persisted before Step 7b.6. They are the renderer's source of truth; do not write a second set of defaults after rendering. Confirm the protected writes succeeded before deployment.
-
-For **every** direct Compose command below, build the array immediately before use in the same Bash call, including after an overlay is created:
-
-```bash
-COMPOSE_FILES=(-f docker-compose.hermit.yml)
-[ ! -f docker-compose.security.yml ] || COMPOSE_FILES+=(-f docker-compose.security.yml)
-[ ! -f docker-compose.override.yml ] || COMPOSE_FILES+=(-f docker-compose.override.yml)
-```
-
-The order is base, security overlay, operator override. Use `docker compose "${COMPOSE_FILES[@]}"` for all operations.

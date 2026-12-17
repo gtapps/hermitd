@@ -1,5 +1,15 @@
 ### 8. Guided deployment
 
+For **every** direct Compose command below, build the array immediately before use in the same Bash call, including after an overlay is created:
+
+```bash
+COMPOSE_FILES=(-f docker-compose.hermit.yml)
+[ ! -f docker-compose.security.yml ] || COMPOSE_FILES+=(-f docker-compose.security.yml)
+[ ! -f docker-compose.override.yml ] || COMPOSE_FILES+=(-f docker-compose.override.yml)
+```
+
+The order is base, security overlay, operator override. Use `docker compose "${COMPOSE_FILES[@]}"` for all operations.
+
 Print generated files summary:
 ```
 Dockerfile.hermit              — container image definition
