@@ -12,6 +12,8 @@
 
 ### Changed
 
+- `docker-setup` and `docker-security` now read each stage from its own file so compaction during a wizard no longer drops later steps.
+
 - `chat_commands` is a map keyed by command name
 - The agent's proactive offers are asked in the home chat, or the maintainer chat when asked for there, and that chat's allowed senders answer them, instead of every offer going to the maintainer chat, where the operator never saw it. A yes the setup step cannot use asks the admin again in the maintainer chat
 - Answering a pending decision in the maintainer chat as someone outside its `operators` list is refused with the list named, instead of reporting nothing pending

@@ -1357,6 +1357,17 @@ describe('hermit-settings channel reachability', () => {
 // catches the flag spreading to a skill a routine or another skill reaches for.
 // ============================================================
 
+for (const wizard of ['docker-setup', 'docker-security']) {
+  test(`${wizard} files stay below the compaction re-attach cap`, () => {
+    const dir = path.join(SKILLS, wizard);
+    for (const file of fs.readdirSync(dir, { recursive: true, encoding: 'utf8' })) {
+      if (!file.endsWith('.md')) continue;
+      const text = fs.readFileSync(path.join(dir, file), 'utf8');
+      expect([...text].length, `${wizard}/${file}: keep below the compaction re-attach cap by splitting into phase files`).toBeLessThan(19000);
+    }
+  });
+}
+
 describe('model-invocable inventory', () => {
   test('typed task decisions contain no shell injection or argument placeholders', () => {
     const skill = fs.readFileSync(path.join(SKILLS, 'task-decide/SKILL.md'), 'utf8');
@@ -1411,7 +1422,9 @@ describe('channel-setup empty-channels branch', () => {
 
 describe('channel setup ownership', () => {
   const channelSetup = read(path.join(SKILLS, 'channel-setup', 'SKILL.md'));
-  const dockerSetup = read(path.join(SKILLS, 'docker-setup', 'SKILL.md'));
+  const dockerSetup = ['SKILL.md', 'prepare.md', 'plugins.md', 'deploy.md']
+    .map(file => read(path.join(SKILLS, 'docker-setup', file)))
+    .join('\n');
   const credential = read(path.join(SKILLS, 'channel-setup', 'references', 'credential.md'));
   const access = read(path.join(SKILLS, 'channel-setup', 'references', 'access.md'));
 

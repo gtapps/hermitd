@@ -68,7 +68,7 @@ describe('GITIGNORE-APPEND.txt', () => {
 // Plain readers: these skills still open the file themselves, so they must keep
 // naming the canonical path and the field.
 const DIRECT_READERS = [
-  'skills/docker-setup/SKILL.md',
+  'skills/docker-setup/deploy.md',
 ];
 
 for (const rel of DIRECT_READERS) {
