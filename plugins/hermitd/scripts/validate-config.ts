@@ -482,7 +482,7 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
           errors.push(`channels.${name}.${key}: must be a boolean`);
         }
       }
-      for (const key of ['shared_chats', 'operators']) {
+      for (const key of ['shared_chats', 'operators', 'offer_deciders']) {
         if (ch[key] !== undefined) {
           if (!Array.isArray(ch[key])) errors.push(`channels.${name}.${key}: must be an array`);
           else if (!ch[key].every((id: unknown) => typeof id === 'string')) {
@@ -516,9 +516,10 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
       if (Array.isArray(ch.shared_chats) && ch.shared_chats.includes(ch.maintainer_channel_id)) {
         warnings.push(`channels.${name}.shared_chats: includes the maintainer_channel_id`);
       }
-      if (Array.isArray(ch.operators) && Array.isArray(ch.allowed_users)
-        && ch.operators.some((id: string) => !ch.allowed_users.includes(id))) {
-        warnings.push(`channels.${name}.operators: includes an id absent from allowed_users`);
+      for (const key of ['operators', 'offer_deciders']) {
+        if (Array.isArray(ch[key]) && Array.isArray(ch.allowed_users) && ch[key].some((id: string) => !ch.allowed_users.includes(id))) {
+          warnings.push(`channels.${name}.${key}: includes an id absent from allowed_users`);
+        }
       }
       if (ch.maintainer_channel_id !== undefined && ch.maintainer_channel_id !== null && typeof ch.maintainer_channel_id !== 'string') {
         errors.push(`channels.${name}.maintainer_channel_id: must be string or null`);
