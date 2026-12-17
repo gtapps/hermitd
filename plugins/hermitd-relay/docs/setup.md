@@ -136,7 +136,23 @@ By default the adapter forwards the full prompt text. If a trusted client always
 
 This sends `!clear` through the usual command and authorization checks. Enable this only when the client controls the wrapper and keeps other content out of the marked field.
 
-The envelope must fill one text block with unique, flat tags and no attributes. Tag names start with an ASCII letter or underscore and can also contain digits and hyphens. Whitespace between tags is optional. The adapter keeps the original text for mixed or multiple blocks, nested or malformed tags, ordinary prose and multiline requests. Only a single line starting with a bang command qualifies. To avoid triggering configurable permission replies, commands ending in a separate five-letter permission ID such as `abcde` also keep their wrapper. This includes ordinary arguments that resemble IDs, such as `!model haiku`. Send those commands as bare text.
+Use commas between fields in one text block and `+` between blocks. For example, T3 Code 0.1.16 sends the instructions and request together, then two context fields in a second block:
+
+```text
+--command-envelope=t3_code_instructions,@user_request+runtime_info,pull_request_linking
+```
+
+Some clients label requests from automation with a fixed first line inside the request field. By default these remain ordinary messages. Only if you trust that automation to issue commands, pass `--command-preamble=Exact first line` as one additional argument. This permits that exact line followed by a newline and a command. Direct commands still work. Never use a label that identifies an untrusted source.
+
+For the T3 Code 0.1.16 CLI, the additional argument for trusted tool messages is:
+
+```text
+--command-preamble=[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]
+```
+
+All blocks must be text and match the configured order. Use unique tag names without attributes. Names start with an ASCII letter or underscore and can also contain digits and hyphens. Whitespace between tags is optional. Context can contain placeholders such as `<cmd>`. A repeated wrapper tag, a `<` in the request, an extra block or an attachment leaves the original prompt intact.
+
+Only a single line starting with a bang command qualifies. To avoid triggering configurable permission replies, commands ending in a separate five-letter permission ID such as `abcde` also keep their wrapper. This includes ordinary arguments that resemble IDs, such as `!model haiku`. Send those commands as bare text.
 
 ### ACP delivery and recovery
 

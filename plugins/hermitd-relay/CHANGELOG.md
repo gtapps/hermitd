@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- ACP chat commands can reach the agent through a configured prompt wrapper with `--command-envelope`.
+- ACP chat commands can reach the agent through wrappers spanning one or more text blocks with `--command-envelope`.
 
 ## [0.0.2] - 2026-12-17
 
