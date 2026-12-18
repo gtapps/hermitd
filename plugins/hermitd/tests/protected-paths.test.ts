@@ -50,6 +50,7 @@ const EXPECTED_PATHS = [
   'docker.fleet_mesh', 'browser',
   'transcription',
   'script_review',
+  'doctor.checks',
 ];
 
 describe('protected settings paths', () => {

@@ -55,6 +55,9 @@ const gate = read('scripts/lib/routines/gate.ts');
 contract('Routine precheck', name =>
   /^[A-Z]+$/.test(name) ? gate.includes(`'${name}'`) || gate.includes(`^${name}`) : builtins.includes(name));
 
+const checks = read('scripts/lib/doctor-custom-checks.ts');
+contract('Doctor check script', name => checks.includes(name));
+
 const watch = read('scripts/watch-monitor.ts') + read('scripts/validate-config.ts');
 contract('Watch entries', name => watch.includes(name));
 

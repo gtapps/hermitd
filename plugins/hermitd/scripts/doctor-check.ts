@@ -37,6 +37,7 @@ import { isContainer, managedFloorApplies, MANAGED_SECURITY_SETTINGS } from './l
 import { readChannelToken, channelStateDir } from './lib/channel-token';
 import { CHANNEL_PROBES, extractBotIdentity } from './lib/channel-probe';
 import { siblingPluginDirs, versionedCacheCoreDir, readHermitMeta, readCoreName } from './lib/plugin-siblings';
+import { CUSTOM_CHECK_PREFIX, runCustomChecks } from './lib/doctor-custom-checks';
 import { doctorAlertsPath, readAlertState, mutateOwnedAlerts, DOCTOR_PREFIX } from './lib/alert-state';
 import { readDenials } from './lib/denial-log';
 import { readRoutineHistory } from './lib/routines/history';
@@ -1575,7 +1576,7 @@ function checkScriptPins(p: DoctorPaths = PATHS) {
     const root = path.dirname(path.resolve(p.hermitDir));
     const market = readMarketplace(root);
     const early = market ? keysBeforeCore(root, market.name) : [];
-    if (scripts.size === 0 && !early.length) return { id: 'script-pins', status: 'ok', detail: 'script-pins: no gate, send or command scripts and no agent mods' };
+    if (scripts.size === 0 && !early.length) return { id: 'script-pins', status: 'ok', detail: 'script-pins: no gate, send, command or check scripts and no agent mods' };
     const pins = readPins(p.hermitDir);
     const off: string[] = [];
     for (const [key, kind] of scripts) {
@@ -1583,10 +1584,10 @@ function checkScriptPins(p: DoctorPaths = PATHS) {
       if (state === 'pinned' || state === 'missing' || (state === 'unpinned' && kind === 'send')) continue;
       off.push(`${key} (${state})`);
     }
-    const counts = ['gate', 'send', 'command', 'mod'].map(kind => `${[...scripts.values()].filter(k => k === kind).length} ${kind}`).join(', ');
+    const counts = ['gate', 'send', 'command', 'check', 'mod'].map(kind => `${[...scripts.values()].filter(k => k === kind).length} ${kind}`).join(', ');
     if (!off.length && !early.length) return { id: 'script-pins', status: 'ok', detail: `script-pins: ${counts}; all match their reviewed text` };
     const parts: string[] = [];
-    if (off.length) parts.push(`${off.join(', ')} not the reviewed text. A changed gate holds its routine, a changed send script sends with the approved text, a changed command script is checked before it runs and a changed mod stays off, until a review approves it. Restore with \`hermitd-run script-save restore <path>\` or approve with \`hermitd-run script-save approve <path>\`.`);
+    if (off.length) parts.push(`${off.join(', ')} not the reviewed text. A changed gate holds its routine, a changed send script sends with the approved text, a changed command script is checked before it runs, a changed mod stays off, until a review approves it; a changed doctor check is skipped until it is restored or approved. Restore with \`hermitd-run script-save restore <path>\` or approve with \`hermitd-run script-save approve <path>\`.`);
     if (early.length) parts.push(`${early.join(', ')} load before hermitd, so the core mod cannot check them. Run \`hermitd-run mod-install pin-existing\` to install them after hermitd.`);
     return { id: 'script-pins', status: 'warn', detail: `script-pins: ${parts.join(' ')}` };
   } catch (e: any) {
@@ -2691,6 +2692,10 @@ function checkMessageCatalog(p: DoctorPaths = PATHS) {
 // `outbound = false` leaves out the checks that reach a channel, the peer socket, the
 // connector or a credential probe, for a caller that must not touch anything outside.
 async function runAllChecks(p: DoctorPaths = PATHS, repair = true, outbound = true) {
+  // Builder checks (`doctor.checks`) run in every mode that escalates: escalate() drops
+  // any id a run leaves out, so skipping them in --gate or --verdict would re-notify.
+  // Started first so they overlap the outbound probes; their rows still go last.
+  const custom = outbound ? runCustomChecks(p.hermitDir, readConfigOrNull(p.hermitDir) ?? {}) : Promise.resolve([]);
   return [
     checkRuntime(p),
     checkConfig(p),
@@ -2736,6 +2741,7 @@ async function runAllChecks(p: DoctorPaths = PATHS, repair = true, outbound = tr
     // order, so the pinned check-id sequence is unchanged.
     ...(outbound ? await Promise.all([checkChannelLiveness(p), checkPeerInbox(p), checkConnector(p)]) : []),
     checkBackup(p),
+    ...await custom,
   ];
 }
 
@@ -2918,10 +2924,12 @@ function writeReport(checks: Json[], escalation?: DoctorEscalation, p: DoctorPat
 
 // Install health only. classifier-denials reports how the model has been used, which an
 // upgrade neither causes nor fixes, so counting it would break a post-upgrade claim at random.
+// A builder's own `custom:` check reports their domain, not the install, so it is left out too.
 // `predates` leaves out failures that already existed before an upgrade.
 function verdictLine(checks: Json[], predates: (id: string) => boolean = () => false): string {
   const failures = checks
-    .filter((check) => check.status === 'fail' && check.id !== CLASSIFIER_DENIALS_ID && !predates(check.id))
+    .filter((check) => check.status === 'fail' && check.id !== CLASSIFIER_DENIALS_ID
+      && !String(check.id).startsWith(CUSTOM_CHECK_PREFIX) && !predates(check.id))
     .map((check) => check.id);
   return failures.length === 0 ? 'OK' : `FAIL ${failures.join(', ')}`;
 }

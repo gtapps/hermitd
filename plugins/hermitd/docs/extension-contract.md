@@ -15,6 +15,7 @@ hermitd is built on Claude Code, so Claude Code's own [skills](https://code.clau
 | Hooks and hook profiles | Something must happen, or be refused, on every tool call or session event | [Hook profiles](how-to-use.md#hook-profiles), [Hook patterns](build-your-agent.md#hook-patterns), [Claude Code hooks](https://code.claude.com/docs/en/hooks) |
 | MCP servers | The agent needs a tool from an outside system | [MCP servers](always-on.md#mcp-servers), [Claude Code MCP](https://code.claude.com/docs/en/mcp) |
 | Routines, with prechecks | Work runs on a schedule, and a script can often tell that nothing changed | [Routine authoring](routine-authoring.md) |
+| Doctor checks | Your own health check should appear in the doctor report and its notices | [Recipe: doctor checks](#recipe-doctor-checks) below, [`doctor` in the config reference](config-reference.md#top-level-keys) |
 | Watches | Work reacts to an outside event or a changed value | [`monitors` in the config reference](config-reference.md#routines), [Relationship to heartbeat and monitors](always-on-ops.md#relationship-to-heartbeat-and-monitors) |
 | Mods and chat commands | A chat command should answer without a model turn, or Claude Code's interface should change | [Mods](mods.md), [Your own chat commands](how-to-use.md#your-own-chat-commands) |
 | Lab packaging | Several client agents should get the same plugins at a version you pin | [Package your agent for a lab](package-for-a-lab.md) |
@@ -37,6 +38,23 @@ hermitd is built on Claude Code, so Claude Code's own [skills](https://code.clau
 ### Recipe: routine prechecks
 
 A routine can name its own script as `precheck`. The script prints `SKIP`, `WAKE` or `HOLD <code>`, and a `SKIP` consumes the fire without waking the agent. The contract, the environment the script gets and a worked example are in [Routine authoring, step 4](routine-authoring.md#the-conversion-checklist).
+
+### Recipe: doctor checks
+
+List your own check scripts under `doctor.checks` in `.hermit/config.json`, then save each script with `.hermit/bin/hermitd-run script-save check <id> --script-stdin` and the script in one quoted heredoc. Adding an entry raises the native prompt and saving its script is the operator's, because a doctor check runs unattended.
+
+```json
+"doctor": { "checks": [
+  { "id": "order-export", "script": "tools/checks/order-export.sh", "timeout_s": 10, "tier": "maintainer" }
+] }
+```
+
+Every doctor run, the scheduled one included, runs the checks side by side with no model and adds one row per check, `custom:<id>`. The script prints one line: `OK [detail]`, `WARN <detail>` or `FAIL <detail>`. A finding reaches the operator once per episode, like a built-in check, and stays silent until it clears. `tier: "maintainer"` keeps it on the technical leg of the notice. A check that times out, exits non-zero or prints anything else reports `warn` with `check failed`. A failing check never counts against an upgrade.
+
+- Print your own fixed wording in the detail, not raw text from an outside system: the agent reads the detail when it writes the notice.
+- Keep a check self-contained. Only the listed file is pinned, so a script it calls can change without review.
+- A check gets `PATH`, `HOME`, `LANG`, `HERMIT_DIR` and `DOCTOR_CHECK_ID`, plus `CLAUDE_CONFIG_DIR` and `HERMIT_PLUGIN_ROOT` when they are set, never the session's credentials. Read a secret from your own file.
+- `timeout_s` is 1 to 20 seconds (default 5), and at most 10 checks run.
 
 ### Recipe: react to task events at zero tokens
 
@@ -137,6 +155,7 @@ Call them as `.hermit/bin/hermitd-run <verb> ...`.
 - `eval-workspace`
 - `mod-install`
 - `mod-remove`
+- `script-save`
 
 ### Helper launch settings (read only)
 
@@ -163,6 +182,13 @@ unavailable. The file is core-owned; do not write or cache it across launches.
 - builtin `doctor`
 - builtin `later`
 - builtin `dream`
+
+### Doctor check script
+
+- `OK`
+- `WARN`
+- `FAIL`
+- `custom:`
 
 ### Watch entries
 

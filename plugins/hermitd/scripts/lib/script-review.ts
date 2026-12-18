@@ -56,7 +56,9 @@ export function reviewPrompt(key: string, kind: PinKind, tag: string, approved: 
     ? 'a check script the agent runs unattended before a scheduled routine'
     : kind === 'command'
       ? 'a chat command script the agent runs when a chat member asks, with the member\'s text as its one argument'
-      : 'the script the agent runs to send every outgoing chat message, with the message on stdin';
+      : kind === 'check'
+        ? 'a health check script the agent runs unattended during its doctor run'
+        : 'the script the agent runs to send every outgoing chat message, with the message on stdin';
   const lines = [
     `${key} is ${what}. It changed since it was last reviewed.`,
     `Read ${key}. Then save its current content byte for byte with exactly one Bash call: .hermit/bin/hermitd-run script-save review-commit '${key}' --script-stdin <<'${tag}' followed by the content and then a line ${tag}.`,

@@ -223,6 +223,22 @@ describe('settings gate on script-save command', () => {
     expect(decide(dir, restore, 'u2', '555')).toBeNull();
   }));
 
+  test('a path a doctor check uses stays the operator\'s for command, gate and rollback saves', withDir(async dir => {
+    await save(dir, ['weather'], 'echo one');
+    await save(dir, ['weather'], 'echo two');
+    const weather = { script, allow: [local] };
+    const gate = cmd('check').replace('script-save command', 'script-save gate');
+    const routines = [{ id: 'check', chat: 'telegram:555', precheck: 'tools/check.sh' }];
+    configure(dir, { weather }, { routines });
+    for (const command of [cmd('weather'), gate, restore]) expect(decide(dir, command, 'u2', '555')).toBeNull();
+    const checks = [{ id: 'weather', script }, { id: 'gate', script: 'tools/check.sh' }];
+    configure(dir, { weather }, { routines, doctor: { checks } });
+    for (const command of [cmd('weather'), gate, restore]) {
+      expect(decide(dir, command, 'u2', '555')).toMatchObject({ decision: 'ask' });
+      expect(decide(dir, command, 'u1', '555')).toBeNull();
+    }
+  }));
+
   test('thread scope, terminal, unknown and joined turns', withDir(async dir => {
     await save(dir, ['weather'], 'echo one');
     await save(dir, ['weather'], 'echo two');

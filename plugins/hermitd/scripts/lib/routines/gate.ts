@@ -157,14 +157,21 @@ export function resolveProjectScript(
  * material an unattended third-party script has no business seeing.
  */
 function gateEnv(routineId: string, hermitDir: string, lastFired: string | null): Record<string, string> {
-  const env: Record<string, string> = {
-    PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin',
-    HERMIT_DIR: path.resolve(hermitDir),
+  return {
+    ...operatorScriptEnv(hermitDir),
     ROUTINE_ID: routineId,
     // Empty on a routine's first ever fire: the gate should read that as
     // "everything is new". Deliberately the last `fired`, not the last `started`
     // — a fire that died mid-run must re-report its items, not lose them.
     ROUTINE_LAST_FIRED: lastFired || '',
+  };
+}
+
+/** The base environment for any operator script run unattended (gates, doctor checks). */
+export function operatorScriptEnv(hermitDir: string): Record<string, string> {
+  const env: Record<string, string> = {
+    PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin',
+    HERMIT_DIR: path.resolve(hermitDir),
   };
   if (process.env.HOME) env.HOME = process.env.HOME;
   if (process.env.LANG) env.LANG = process.env.LANG;
@@ -225,22 +232,68 @@ function spawnGate(
     catch { /* best effort: the group is already gone */ }
     fs.closeSync(fd);
     fd = null;
-
-    let firstLine = '';
-    try {
-      firstLine = readBoundedPrefix(outPath).split('\n')[0].trim();
-    } catch { /* no output is not an error by itself — the verdict check below decides */ }
-
-    if (result.exitedDueToTimeout) return { firstLine, ok: false, detail: 'timeout' };
-    if (result.signalCode) return { firstLine, ok: false, detail: `signal:${result.signalCode}` };
-    if (result.exitCode !== 0) return { firstLine, ok: false, detail: `exit:${result.exitCode}` };
-    return { firstLine, ok: true };
+    return scriptRun(outPath, { timedOut: result.exitedDueToTimeout, signalCode: result.signalCode, exitCode: result.exitCode });
   } catch {
     return { firstLine: '', ok: false, detail: 'spawn' };
   } finally {
     if (fd !== null) { try { fs.closeSync(fd); } catch { /* already closed */ } }
     try { fs.unlinkSync(outPath); } catch { /* best effort */ }
   }
+}
+
+/**
+ * spawnGate's async twin, for callers that run several scripts side by side (doctor
+ * checks). Same contract: stdout to a file read only up to a bounded prefix, its own
+ * process group killed after exit or timeout. `tag` keeps concurrent runs' files apart.
+ */
+export async function spawnScript(
+  cmd: string[],
+  cwd: string,
+  env: Record<string, string>,
+  timeoutMs: number,
+  scratchDir: string,
+  tag: string,
+): Promise<ScriptRun> {
+  const outPath = path.join(scratchDir, `.script-${process.pid}-${tag}-${Date.now()}.out`);
+  let fd: number | null = null;
+  let pid: number | undefined;
+  try {
+    fs.mkdirSync(scratchDir, { recursive: true });
+    fd = fs.openSync(outPath, 'w');
+    const child = Bun.spawn({ cmd, cwd, env, stdio: ['ignore', fd, 'ignore'], detached: true });
+    pid = child.pid;
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ }
+    }, timeoutMs);
+    await child.exited;
+    clearTimeout(timer);
+    fs.closeSync(fd);
+    fd = null;
+    return scriptRun(outPath, { timedOut, signalCode: child.signalCode, exitCode: child.exitCode });
+  } catch {
+    return { firstLine: '', ok: false, detail: 'spawn' };
+  } finally {
+    // The group outlives the script when it left a background child behind.
+    if (pid !== undefined) { try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ } }
+    if (fd !== null) { try { fs.closeSync(fd); } catch { /* already closed */ } }
+    try { fs.unlinkSync(outPath); } catch { /* best effort */ }
+  }
+}
+
+export type ScriptRun = { firstLine: string; ok: boolean; detail?: string };
+
+/** A finished run's first stdout line and how it ended, shared by spawnGate and spawnScript. */
+function scriptRun(outPath: string, ended: { timedOut: boolean; signalCode?: string | null; exitCode: number | null }): ScriptRun {
+  let firstLine = '';
+  try {
+    firstLine = readBoundedPrefix(outPath).split('\n')[0].trim();
+  } catch { /* no output is not an error by itself: the verdict check decides */ }
+  if (ended.timedOut) return { firstLine, ok: false, detail: 'timeout' };
+  if (ended.signalCode) return { firstLine, ok: false, detail: `signal:${ended.signalCode}` };
+  if (ended.exitCode !== 0) return { firstLine, ok: false, detail: `exit:${ended.exitCode}` };
+  return { firstLine, ok: true };
 }
 
 /**

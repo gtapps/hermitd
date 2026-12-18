@@ -166,7 +166,7 @@ export const TABLE: Record<string, Spec> = {
   skills: shape({ learning: bool(true), notify: str('on', { enum: ['off', 'on', 'verbose'] }) }),
   reflection: shape({ graduation_min_sessions: num(1) }),
   routine_wake_lint: shape({ max_windows: num(6, { range: [1, 48] }) }),
-  doctor: shape({ routine_cost_floor_usd: num(2, { range: [0, Infinity] }) }),
+  doctor: shape({ routine_cost_floor_usd: num(2, { range: [0, Infinity] }), checks: arr }),
   storage_drift: shape({ ignore: arr }),
 };
 

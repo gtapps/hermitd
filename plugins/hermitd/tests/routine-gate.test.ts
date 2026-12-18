@@ -446,6 +446,7 @@ describe('routine gate — doctor builtin', () => {
     expect(verdictLine(checks)).toBe('OK');
     expect(verdictLine([...checks, { id: 'config', status: 'fail' }])).toBe('FAIL config');
     expect(verdictLine([...checks, { id: 'classifier-denials', status: 'fail' }])).toBe('OK');
+    expect(verdictLine([...checks, { id: 'custom:payments', status: 'fail' }])).toBe('OK');
   });
 
   test('verdictLine leaves out failures that predate the upgrade', () => {

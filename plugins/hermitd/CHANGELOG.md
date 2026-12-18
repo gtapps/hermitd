@@ -5,6 +5,7 @@
 ### Added
 
 - `/hermitd:chat-commands` guides chat command creation, changes and undo
+- `doctor.checks` config list for your own doctor check scripts, saved with `script-save check`; each adds a `custom:<id>` row to the doctor report and its notices
 
 ### Fixed
 
