@@ -2131,9 +2131,9 @@ describe('hermit-doctor trends delegation contract', () => {
 // ============================================================
 // capability-brainstorm delegation contract (TestCapabilityBrainstormDelegationContract)
 //
-// capability-brainstorm dispatches the memory / compiled-artifact / codebase reads
+// capability-brainstorm dispatches the memory / compiled-artifact reads
 // (and idea generation) to skill-eval-runner. Harness-context signals (skills list,
-// MCPs, channels) are gathered in main and passed via the dispatch prompt.
+// MCPs, channels) and recent work are gathered in main and passed via the dispatch prompt.
 // Guards against: losing the fully-qualified agent reference and
 // producer/consumer schema drift between reference.md and SKILL.md.
 // ============================================================

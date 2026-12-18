@@ -10,6 +10,7 @@ The calling skill passes the following in the dispatch prompt (do not re-read or
 - `skills_list`: the authoritative harness available-skills list (string — one line per skill)
 - `mcp_tools`: enumerated MCP tools currently online (string from ListMcpResourcesTool)
 - `channels_keys`: `config.json` `channels` key list (string)
+- `recent_work`: projected JSON array of recent closed, cancelled and unconfirmed task records (`title`, `outcome`, `closed_reason`, `waiting_on`, `lessons`); use as passed and never read task files directly
 
 ## Inputs (read fresh — do not reuse cached values)
 
@@ -33,8 +34,8 @@ and `project_domain` fields passed in the dispatch prompt if present; otherwise 
 Glob `.hermit/compiled/*.md`. For files modified within the last 30 days, read the
 first 15 lines only (covers frontmatter + opening paragraph). Skip files older than 30 days.
 
-**Codebase shape**
-Read repo `README.md`, `CLAUDE.md`, and `ls` of the repo root (one level deep, no recursion).
+**Recent work**
+Use `recent_work` from the dispatch prompt as the record of what people have asked the agent to do. Never read `.hermit/tasks/` files directly. Look for friction signals in repeated requests, cancelled or retried work, recurring `waiting_on` blockers and recorded `lessons`. An empty array means no recent task history is available; rely on the other inputs.
 
 ## Idea generation (max 2)
 
@@ -42,11 +43,13 @@ Think across all four inputs simultaneously. For each candidate idea, apply both
 before including it:
 
 1. **Concrete friction** — state the operator pain in one sentence: what happens today that this
-   would fix or prevent. If you cannot name a specific pain (not "combines A and B usefully"),
-   discard the idea.
+   would fix or prevent (such as repeated manual requests, cancelled or retried work, or
+   recurring `waiting_on` blockers). If you cannot name a specific pain (not "combines A and B
+   usefully"), discard the idea.
 2. **≥2 named grounding items** — cite at least two specific items by name (e.g.,
    `memory:user_dev_workflow.md`, `mcp:Hassio.executar_bom_dia`, `skill:weekly-review`,
-   `plugin:hermitd-fitness`). These are supporting evidence, not a checklist — the
+   `plugin:hermitd-fitness`, or a recent-work row by its title such as
+   `recent_work:Export weekly invoices`). These are supporting evidence, not a checklist; the
    friction is the bar.
 
 Cap at 2 ideas that pass both constraints. Return zero ideas if none do. Record discarded ideas

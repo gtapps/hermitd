@@ -8,6 +8,12 @@
 - `channels.<name>.proposal_deciders` names who may accept the agent's offers in the home chat besides the channel's admin; off by default because only the operator knows who should decide
 - `doctor.checks` config list for your own doctor check scripts, saved with `script-save check`; each adds a `custom:<id>` row to the doctor report and its notices
 
+### Changed
+
+- Capability brainstorm draws on a bounded digest of recent closed, cancelled and unconfirmed task records instead of scanning the repository
+- Weekly review sends the weekly-review page link in the maintainer part beside spend while the client part carries only the dashboard link
+- Task brief framing is role-neutral, describing the agent's recent work rather than morning check-ins
+
 ### Fixed
 
 - New member commands require a local chat binding even in the home or maintainer chat

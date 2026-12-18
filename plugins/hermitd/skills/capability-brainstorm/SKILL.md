@@ -1,6 +1,6 @@
 ---
 name: capability-brainstorm
-description: Brainstorms at most 2 capability ideas from memory, capabilities, recent artifacts and the codebase, each gated by proposal-triage before becoming a proposal task. Runs on the capability-brainstorm routine and when the operator asks to brainstorm capabilities or ideate ("any capability ideas?").
+description: Brainstorms at most 2 capability ideas from memory, capabilities, recent artifacts and recent work, each gated by proposal-triage before becoming a proposal task. Runs on the capability-brainstorm routine and when the operator asks to brainstorm capabilities or ideate ("any capability ideas?").
 ---
 
 Record notes only inside an open record's turn, using `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts note .hermit <id>` with the note on stdin. Otherwise skip record notes. Never edit a task file directly.
@@ -27,13 +27,20 @@ These three sources require the main session's harness context and cannot be del
 
 ## 2. Dispatch the eval runner
 
-Pass the capability signals from Step 1 in the dispatch prompt. Dispatch `hermitd:skill-eval-runner` pointed at `${CLAUDE_PLUGIN_ROOT}/skills/capability-brainstorm/reference.md`. Include in the dispatch prompt:
+Before dispatch, gather a bounded digest of recent closed, cancelled and unconfirmed work:
+
+```bash
+bun ${CLAUDE_PLUGIN_ROOT}/scripts/task-report.ts .hermit --recent --limit 20 | jq -c '[.rows[] | {title, outcome, closed_reason, waiting_on, lessons}]'
+```
+
+Pass the capability signals from Step 1 and that digest in the dispatch prompt. Dispatch `hermitd:skill-eval-runner` pointed at `${CLAUDE_PLUGIN_ROOT}/skills/capability-brainstorm/reference.md`. Include in the dispatch prompt:
 - `plugin_root`: `${CLAUDE_PLUGIN_ROOT}` (resolved absolute path — the runner needs it for the sibling-scan, since `${CLAUDE_PLUGIN_ROOT}` is not substituted in `reference.md` content)
 - `skills_list`: the harness available-skills list (one skill per line)
 - `mcp_tools`: the `ListMcpResourcesTool` output
 - `channels_keys`: the `channels` key list from config.json
+- `recent_work`: the projected JSON array from the command above (pass `[]` and still dispatch when empty)
 
-The runner reads memory topic files, compiled artifacts, and codebase shape in an isolated context, generates ≤2 ideas (applying the friction + grounding constraints), and returns the structured result.
+The runner reads memory topic files and compiled artifacts alongside the passed capability signals and recent work in an isolated context, generates ≤2 ideas (applying the friction + grounding constraints), and returns the structured result.
 
 **Eval runner return schema** — the runner's return value is a JSON object conforming to this block. The schema is byte-identical in `reference.md` (producer) and here (consumer); a contract test asserts this.
 
