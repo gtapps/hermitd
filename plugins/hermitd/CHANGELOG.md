@@ -7,7 +7,7 @@
 - `/hermitd:chat-commands` guides chat command creation, changes and undo
 - `channels.<name>.proposal_deciders` names who may accept the agent's offers in the home chat besides the channel's admin; off by default because only the operator knows who should decide
 - `doctor.checks` config list for your own doctor check scripts, saved with `script-save check`; each adds a `custom:<id>` row to the doctor report and its notices
-- `hermitd update --expected-core-version <version>` asserts that the refreshed marketplace catalog and `plugin.json` resolve to that exact core version before moving any plugin pin (including the host core pin on Docker), reports the local catalog's candidate version, ref, and revision in `--dry-run`, and records requested and resolved versions plus blocked reasons in `update-history.jsonl` and the upgrade receipt
+- `hermitd update --expected-core-version <version>` stops before moving any plugin pin unless the refreshed marketplace resolves core to that exact version; `--dry-run` shows the local catalog's candidate core version
 
 ### Fixed
 

@@ -275,6 +275,8 @@ export function printCoreCandidateLines(coreInfo?: PlanCoreInfo): void {
       out(`  Expected core version: v${expectedCoreVersion} (matches local catalog; apply will refresh and re-assert)`);
     } else if (candidate?.ok) {
       out(`  Expected core version: v${expectedCoreVersion} (local catalog currently has v${candidate.candidate.version}; apply will refresh and assert)`);
+    } else if (!candidate) {
+      out(`  Expected core version: v${expectedCoreVersion} (core plugin is not in this update's plugin set; apply will stop before moving pins)`);
     } else {
       out(`  Expected core version: v${expectedCoreVersion} (apply will refresh and assert before moving pins)`);
     }
@@ -467,6 +469,13 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
         targets: rows.map(row => ({ plugin: row.id.split('@')[0], from: row.version, to: row.version })),
       });
     }
+    // Known from the plan: stop before asking to continue or updating Claude Code.
+    if (expectedCoreVersion && rows.length > 0 && !coreMp) {
+      blockCoreGuard(
+        'core_catalog_unreadable',
+        `Expected core version v${expectedCoreVersion}, but core plugin 'hermitd' is not in this update's plugin set; stopping before any plugin pin moves.`,
+      );
+    }
     if (!opts.assumeYes) {
       const ans = await askLine('Continue? [y/N] ', opts.confirmationTimeoutMs ?? UPDATE_PROMPT_TIMEOUT_MS);
       if (ans === undefined || (ans !== null && !/^(y|yes)$/i.test(ans.trim()))) {
@@ -505,12 +514,6 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
     };
 
     if (rows.length > 0) {
-      if (expectedCoreVersion && !coreMp) {
-        blockCoreGuard(
-          'core_catalog_unreadable',
-          `Expected core version v${expectedCoreVersion}, but core plugin 'hermitd' is not in this update's plugin set; stopping before any plugin pin moves.`,
-        );
-      }
       const runPluginPhase = async () => {
         // `claude plugin update` moves the pin against the local catalog cache and does not
         // fetch, so each backing marketplace is refreshed first.
@@ -586,10 +589,13 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
       }
       await readPinsAfter();
       const coreWasHeld = held.some(row => row.id.startsWith('hermitd@'));
-      if (expectedCoreVersion && !coreWasHeld && pinsVerified && coreVersion(rowsAfter) !== expectedCoreVersion) {
+      // An unreadable pin list verifies nothing, so it blocks too.
+      if (expectedCoreVersion && !coreWasHeld && coreVersion(rowsAfter) !== expectedCoreVersion) {
         blockCoreGuard(
           'expected_core_version_mismatch',
-          `Expected core version v${expectedCoreVersion}, but core pin moved to v${coreVersion(rowsAfter) || 'unknown'}; stopping before restart.`,
+          coreVersion(rowsAfter)
+            ? `Expected core version v${expectedCoreVersion}, but the core pin is v${coreVersion(rowsAfter)} after the update; stopping before restart.`
+            : `Expected core version v${expectedCoreVersion}, but the core pin could not be read back after the update; stopping before restart.`,
           {
             marketplace: coreMp,
             resolvedVersion: coreVersion(rowsAfter) || null,
@@ -725,11 +731,13 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
         if (held.length > 0 && target.updateHeld) {
           const coreBefore = coreVersion(rowsAfter);
           await updateHeld(target.updateHeld.bind(target));
-          if (coreHeld && expectedCoreVersion && pinsVerified && coreVersion(rowsAfter) !== expectedCoreVersion) {
+          if (coreHeld && expectedCoreVersion && coreVersion(rowsAfter) !== expectedCoreVersion) {
             const currentResolved: CoreCandidate | null = resolvedCore;
             blockCoreGuard(
               'expected_core_version_mismatch',
-              `Expected core version v${expectedCoreVersion}, but held core pin moved to v${coreVersion(rowsAfter) || 'unknown'}; stopping before restart.`,
+              coreVersion(rowsAfter)
+                ? `Expected core version v${expectedCoreVersion}, but the held core pin is v${coreVersion(rowsAfter)} on the rebuilt image; stopping before restart.`
+                : `Expected core version v${expectedCoreVersion}, but the held core pin could not be read back on the rebuilt image; stopping before restart.`,
               {
                 marketplace: coreMp,
                 resolvedVersion: coreVersion(rowsAfter) || null,

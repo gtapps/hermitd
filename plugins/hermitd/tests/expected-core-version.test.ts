@@ -131,6 +131,7 @@ interface GuardScenario {
   afterCoreVersion?: string;
   refreshFails?: boolean;
   lockFails?: boolean;
+  listAfterFails?: boolean;
   malformedCatalog?: boolean;
   ref?: string;
   revision?: string;
@@ -155,6 +156,7 @@ async function runGuardScenario(s: GuardScenario, opts: { dryRun?: boolean; expe
       const cmd = argv.join(' ');
       calls.push(cmd);
       if (cmd === 'claude plugin list --json') {
+        if (lists > 0 && s.listAfterFails) { lists++; return { code: 1, out: '' }; }
         const coreVer = lists++ === 0 ? '1.2.0' : (s.afterCoreVersion ?? currentCatalogVer() ?? '1.2.0');
         return {
           code: 0,
@@ -347,6 +349,19 @@ describe('expected-core-version guard regression cases', () => {
       expected_core_version: '1.3.0',
       resolved_core_version: '1.4.0',
     }));
+  });
+
+  test('case 4b: an unreadable pin list after the update blocks instead of restarting unverified', async () => {
+    const r = await runGuardScenario({ catalogVersion: '1.3.0', listAfterFails: true }, { expectedCoreVersion: '1.3.0' });
+    expect(r.code).toBe(1);
+    expect(r.calls).not.toContain('bounce');
+    expect(r.events).toContainEqual(expect.objectContaining({
+      event: 'blocked',
+      reason: 'expected_core_version_mismatch',
+      expected_core_version: '1.3.0',
+      resolved_core_version: null,
+    }));
+    expect(r.history).toMatchObject({ pins_verified: false, restarted: false, await: { status: 'blocked' } });
   });
 
   test('case 5: without --expected-core-version, existing behavior is preserved even if catalog is unreadable or refresh fails', async () => {

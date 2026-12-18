@@ -229,8 +229,12 @@ async function updateProject(project: string, args: string[], docker: boolean, t
     };
     try { appendEvent(dir, id, 'blocked', { reason, detail, ...fields }); } catch {}
     try {
-      const stateDir = path.join(dir, 'state');
+      // The physical state folder, as the Docker update target writes it: the agent can plant a symlink here.
+      const hermitDir = path.join(fs.realpathSync(project), '.hermit');
+      if (fs.realpathSync(hermitDir) !== hermitDir) throw new Error('unsafe_state_dir');
+      const stateDir = path.join(hermitDir, 'state');
       fs.mkdirSync(stateDir, { recursive: true });
+      if (fs.realpathSync(stateDir) !== stateDir) throw new Error('unsafe_state_dir');
       appendHistory(path.join(stateDir, 'update-history.jsonl'), {
         doctor: { status: 'skipped', reason: 'blocked' },
         ts: utcISOStamp(),
@@ -254,6 +258,7 @@ async function updateProject(project: string, args: string[], docker: boolean, t
     }
     const hostRun = (argv: string[]) => spawnCommand(argv, project, { env: { ...env, BUN_OPTIONS: '' } });
     let blockedCode: number | null = null;
+    let hostPinMoved = false;
     try {
       await withHostMarketplaceLock(hostMp, async () => {
         const refresh = await hostRun(['claude', 'plugin', 'marketplace', 'update', hostMp]);
@@ -279,14 +284,19 @@ async function updateProject(project: string, args: string[], docker: boolean, t
           blockedCode = code;
           return;
         }
+        hostPinMoved = true;
         const postHost = hostInstall(project);
-        if (postHost.version && postHost.version !== expectedCoreVersion) {
-          recordHostBlock('expected_core_version_mismatch', `Expected core version v${expectedCoreVersion}, but host core pin moved to v${postHost.version}; stopping before container update.`, { resolvedVersion: postHost.version, ref: res.candidate.ref, revision: res.candidate.revision });
+        if (postHost.version !== expectedCoreVersion) {
+          const detail = postHost.version
+            ? `host core pin is v${postHost.version} after the update`
+            : 'the host core pin could not be read back after the update';
+          recordHostBlock('expected_core_version_mismatch', `Expected core version v${expectedCoreVersion}, but ${detail}; stopping before container update.`, { resolvedVersion: postHost.version || null, ref: res.candidate.ref, revision: res.candidate.revision });
           blockedCode = 1;
         }
       }, { required: true });
     } catch (error) {
-      recordHostBlock('core_catalog_unreadable', `Expected core version v${expectedCoreVersion}, but ${(error as Error).message}; stopping before moving pins.`);
+      const stop = hostPinMoved ? 'stopping before container update' : 'stopping before moving pins';
+      recordHostBlock('core_catalog_unreadable', `Expected core version v${expectedCoreVersion}, but ${(error as Error).message}; ${stop}.`);
       return 1;
     }
     if (blockedCode !== null) return blockedCode;
