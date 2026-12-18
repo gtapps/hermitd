@@ -12,7 +12,6 @@
 ### Changed
 
 - Capability brainstorm draws on a bounded digest of recent closed, cancelled and unconfirmed task records instead of scanning the repository
-- Weekly review keeps spend and technical detail in the maintainer part while the client part carries only the dashboard link
 - The dashboard page is off by default, so which pages an agent publishes is the operator's choice; turn it on with `/hermitd:hermit-settings artifact-dashboard yes` and shape it with `/hermitd:hermit-dashboard-design`
 - `hatch` no longer pre-approves Artifact publishing: the first publish asks, and `/hermitd:hermit-settings artifact-authorization` pre-approves unattended publishing
 - `artifacts.publish_authorized: true` grants the publish permission at boot whether or not a built-in page is on
@@ -39,7 +38,10 @@
 
 2. Delete `.hermit/state/weekly-review-artifact.md` if it exists. Leave `.hermit/state/artifacts.json` as it is.
 
-3. Tell the operator once, in plain language, that the agent no longer publishes a weekly-review page and that the weekly report and message are unchanged. When `config.json` sets no `artifacts.dashboard`, also say that the dashboard is now off and `/hermitd:hermit-settings artifact-dashboard yes` turns it back on; when `.hermit/state/artifacts.json` has a `dashboard` entry, add that its page keeps its last version and stops updating. When `artifacts.publish_authorized` is `true`, also say that the agent keeps standing permission to publish pages without asking, and that `/hermitd:hermit-settings artifact-authorization` withdraws it.
+3. Tell the operator once, in plain language, only what applies. This is for the person who manages the agent's settings, not for the chats the agent serves. Say nothing when none applies.
+   - `.hermit/state/artifacts.json` has a `weekly_review` entry: the agent no longer publishes a weekly-review page; the weekly report and its message are unchanged.
+   - `config.json` sets no `artifacts.dashboard` and `.hermit/state/artifacts.json` has a `dashboard` entry: the dashboard is now off, its page keeps its last version and stops updating, and `/hermitd:hermit-settings artifact-dashboard yes` turns it back on.
+   - `artifacts.publish_authorized` is `true`: the agent keeps standing permission to publish pages without asking, and `/hermitd:hermit-settings artifact-authorization` withdraws it.
 
 **Leftover check:** no routines, `OPERATOR.md` notes or project skills call `artifact.ts render weekly`, the `artifact-weekly-review` setting or `artifacts.weekly_review`.
 

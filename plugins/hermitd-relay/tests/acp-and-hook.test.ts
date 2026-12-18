@@ -254,6 +254,22 @@ describe('ACP adapter', () => {
     expect(await (await a.api('POST', '/send', { chat_id: `acp:${a.sid}`, text: 'later' })).json() as any).toEqual({ ok: false, error: 'no_open_turn_and_no_out_route' });
   });
 
+  test('late results use only an explicitly declared route and wait if it is down', async () => {
+    const route = '--out-route=matrix:room:!bound';
+    const url = `--bridge-url=http://127.0.0.1:${bridge.port}`;
+    const before = bridgeCalls.length;
+    const send = async (args: string[]) => {
+      const a = await adapter(args);
+      return (await a.api('POST', '/send', { chat_id: `acp:${a.sid}`, reply_to: 'old', late: true, text: 'result' })).json();
+    };
+    const wait = { ok: false, error: 'wait' };
+    expect(await send([route, url])).toEqual(wait);
+    const enabled = [route, '--late-results=out-route'];
+    expect(await send([...enabled, `--bridge-url=http://127.0.0.1:${await freePort()}`])).toEqual(wait);
+    expect(await send([...enabled, url])).toMatchObject({ ok: true, via: 'gateway_send' });
+    expect(bridgeCalls.slice(before)).toEqual([{ route: '/send', body: { chat_id: 'matrix:room:!bound', text: 'result' } }]);
+  });
+
   test('with an out-route, messages outside a turn and files go through the bridge', async () => {
     const a = await adapter([`--out-route=matrix:room:!bound`, `--bridge-url=http://127.0.0.1:${bridge.port}`]);
     const chat_id = `acp:${a.sid}`;

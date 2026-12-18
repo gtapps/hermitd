@@ -522,6 +522,16 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
           warnings.push(`channels.${name}.${key}: includes an id absent from allowed_users`);
         }
       }
+      if (Array.isArray(ch.proposal_deciders)) {
+        const key = `channels.${name}.proposal_deciders`;
+        const admins = ch.operators ?? ch.allowed_users;
+        if (!ch.proposal_deciders.length && (ch.members_only === true || !admins?.length)) {
+          warnings.push(`${key}: nobody can accept offers in the home chat`);
+        }
+        if (ch.default_chat_id && ch.default_chat_id === ch.maintainer_channel_id) {
+          warnings.push(`${key}: ignored in the maintainer chat because operators decides who can accept offers`);
+        }
+      }
       if (ch.maintainer_channel_id !== undefined && ch.maintainer_channel_id !== null && typeof ch.maintainer_channel_id !== 'string') {
         errors.push(`channels.${name}.maintainer_channel_id: must be string or null`);
       }

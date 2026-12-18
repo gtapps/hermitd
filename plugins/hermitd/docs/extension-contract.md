@@ -49,7 +49,7 @@ List your own check scripts under `doctor.checks` in `.hermit/config.json`, then
 ] }
 ```
 
-Every doctor run, the scheduled one included, runs the checks side by side with no model and adds one row per check, `custom:<id>`. The script prints one line: `OK [detail]`, `WARN <detail>` or `FAIL <detail>`. A finding reaches the operator once per episode, like a built-in check, and stays silent until it clears. `tier: "maintainer"` keeps it on the technical leg of the notice. A check that times out, exits non-zero or prints anything else reports `warn` with `check failed`. A failing check never counts against an upgrade.
+Every doctor run, the scheduled one included, runs the checks side by side with no model and adds one row per check, `custom:<id>`. The script prints one line: `OK [detail]`, `WARN <detail>` or `FAIL <detail>`. A finding reaches the operator once per episode, like a built-in check, and stays silent until it clears. `tier: "maintainer"` keeps it on the technical leg of the notice. The doctor reports `WARN` or `FAIL` even when the script then exits non-zero. A timeout, any other non-zero exit or invalid output reports `warn` with `check failed`. A failing check never counts against an upgrade.
 
 - Print your own fixed wording in the detail, not raw text from an outside system: the agent reads the detail when it writes the notice.
 - Keep a check self-contained. Only the listed file is pinned, so a script it calls can change without review.

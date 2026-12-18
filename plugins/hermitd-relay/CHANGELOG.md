@@ -9,12 +9,17 @@
 
 ### Changed
 
-- ACP replies with an explicit `reply_to` no longer use `--out-route` after the targeted prompt closes.
+- Late results wait for the next message by default. `--late-results=out-route` sends them through the declared `--out-route` when no prompt is open.
+- `native_permission_user` turns off text permission prompts and typed answers for that feeder.
 
 ### Fixed
 
 - ACP replies targeting an older prompt can no longer end a newer turn.
-- ACP chat commands can reach the agent through wrappers spanning one or more text blocks with `--command-envelope`.
+- ACP chat commands can reach the agent through wrappers with the opt-in adapter arguments `--command-envelope` and `--command-preamble`.
+
+### Upgrade Instructions
+
+**Operator action required:** update and restart the relay and ACP adapter together. For immediate late results in a bound chat, add `--late-results=out-route`.
 
 ## [0.0.2] - 2026-12-17
 

@@ -13,7 +13,7 @@
 //
 // Options: --secret-file=<path> (required, shared with the OpenClaw relay plugin)
 //          --port=8082 --host=127.0.0.1 --out-route=<chat_id> --bridge-url=http://127.0.0.1:8081
-//          --media-dir=<dir> --turn-timeout-s=1800
+//          --media-dir=<dir> --turn-timeout-s=1800 --late-results=hold|out-route
 
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -27,6 +27,10 @@ const SECRET = fs.readFileSync(arg("secret-file", process.env.HERMITD_RELAY_SECR
 const PORT = Number(arg("port", "8082"));
 const HOST = arg("host", "127.0.0.1");
 const OUT_ROUTE = arg("out-route", "");
+const LATE_RESULTS = arg("late-results", "hold");
+if (!["hold", "out-route"].includes(LATE_RESULTS) || (LATE_RESULTS === "out-route" && !OUT_ROUTE.trim()) || process.argv.includes("--late-results")) {
+  throw new Error("Invalid --late-results: use hold or supply out-route with --out-route");
+}
 const BRIDGE_URL = arg("bridge-url", "http://127.0.0.1:8081").replace(/\/+$/, "");
 const envelope = commandEnvelope(arg("command-envelope", ""));
 const preamble = arg("command-preamble", "");
@@ -265,8 +269,18 @@ const routes = {
     const hasFiles = Array.isArray(b.files) && b.files.length > 0;
     const turn = turns.get(sid);
     if (b.late === true) {
-      if (!turn?.deferred || b.contact_id !== turn.messageId || !b.reply_to || b.reply_to === turn.messageId ||
-          hasFiles || b.thread_id || b.chat_id !== `acp:${sid}`) return { ok: false, error: "wait" };
+      const wait = { ok: false, error: "wait" };
+      if (!b.reply_to || hasFiles || b.thread_id || b.chat_id !== `acp:${sid}`) return wait;
+      if (!turn && b.contact_id === undefined && LATE_RESULTS === "out-route") {
+        try {
+          const result = await viaBridge({ text: b.text });
+          return result.ok === true ? result : wait;
+        } catch (error) {
+          if (error.cause?.code === "ECONNREFUSED") return wait;
+          throw error;
+        }
+      }
+      if (!turn?.deferred || b.contact_id !== turn.messageId || b.reply_to === turn.messageId) return wait;
       return stream(sid, `result-${b.reply_to}`, b.text);
     }
     if (b.reply_to != null && b.reply_to !== turn?.messageId) return { ok: false, error: "stale_reply" };

@@ -20,7 +20,7 @@ interface FakeFeeder {
   status: { body: object };
 }
 
-function fakeFeeder(permissionAnswer?: object, late?: () => Response): FakeFeeder {
+function fakeFeeder(permissionAnswer?: object, late?: () => Response, sendAnswer?: object): FakeFeeder {
   const pending: object[] = [];
   const calls: FakeFeeder['calls'] = [];
   const status = { body: { ok: true, kind: 'fake' } as object };
@@ -40,7 +40,7 @@ function fakeFeeder(permissionAnswer?: object, late?: () => Response): FakeFeede
       if (route === 'GET /status') return Response.json(status.body);
       if (route === 'POST /permission') return Response.json(permissionAnswer ?? {});
       if (route === 'POST /send' && body.late && late) return late();
-      if (route === 'POST /send') return Response.json({ ok: true, message_id: 'm-1' });
+      if (route === 'POST /send') return Response.json(sendAnswer ?? { ok: true, message_id: 'm-1' });
       if (route === 'POST /edit' || route === 'POST /react') return Response.json({ ok: true });
       if (route === 'GET /attachment') return new Response('PNGDATA');
       return new Response(null, { status: 404 });
@@ -269,7 +269,11 @@ test('one reply tool holds a closed result across restart and flushes only on au
   const c = channel(env);
   await c.init();
   c.write({ jsonrpc: '2.0', id: 100, method: 'tools/list' });
-  expect((await c.next(m => m.id === 100)).result.tools.map((t: any) => t.name)).not.toContain('submit_result');
+  const tools = (await c.next(m => m.id === 100)).result.tools;
+  expect(tools.map((t: any) => t.name)).not.toContain('submit_result');
+  const description = tools.find((t: any) => t.name === 'reply').description;
+  expect(description.length).toBeLessThan(240);
+  expect(description).not.toMatch(/stale_reply|pending|uncertain/);
   const ev = { chat_id: 'chat:A', user_id: '@alice:x', deferred: true, text: 'request' };
   f.push({ ...ev, message_id: 'a1' });
   f.push({ type: 'closed', chat_id: ev.chat_id, message_id: 'a1', outcome: 'ended' });
@@ -280,10 +284,10 @@ test('one reply tool holds a closed result across restart and flushes only on au
   const reply = { chat_id: ev.chat_id, reply_to: 'a1', text: 'verified' };
   expect(await c.call('reply', { ...reply, chat_id: 'chat:B' })).toContain('wrong_destination');
   expect(await c.call('reply', { ...reply, reply_to: 'a2' })).toContain('cancelled');
-  expect(await c.call('reply', reply)).toBe('pending');
-  expect(await c.call('reply', reply)).toBe('pending');
+  expect(await c.call('reply', reply)).toMatch(/^pending.*saved.*next message.*Do not resend/);
+  expect(await c.call('reply', reply)).toMatch(/^pending.*saved.*next message.*Do not resend/);
   expect(await c.call('reply', { ...reply, text: 'changed' })).toContain('result_conflict');
-  expect(f.calls).toEqual([]);
+  expect(f.calls.splice(0).map(call => call.body)).toEqual([{ ...reply, late: true }]);
   await c.close();
   const file = path.join(state, fs.readdirSync(state).find(name => name.endsWith('.sqlite'))!);
   expect(fs.statSync(file).mode & 0o777).toBe(0o600);
@@ -323,10 +327,10 @@ test('a late send with a lost receipt stays uncertain across contacts', async ()
   f.push({ ...event, message_id: 'bb' });
   await c.next(m => m.params?.meta?.message_id === 'bb');
   const result = { chat_id, reply_to: 'aa', text: 'done' };
-  expect(await c.call('reply', result)).toBe('uncertain');
+  expect(await c.call('reply', result)).toMatch(/^uncertain.*could not be confirmed.*Do not resend/);
   f.push({ ...event, message_id: 'cc' });
   await c.next(m => m.params?.meta?.message_id === 'cc');
-  expect(await c.call('reply', result)).toBe('uncertain');
+  expect(await c.call('reply', result)).toMatch(/^uncertain.*could not be confirmed.*Do not resend/);
   expect(f.calls).toHaveLength(1);
   await c.close();
 });
@@ -367,5 +371,35 @@ test('malformed closure IDs do not poison subsequent polls', async () => {
   await c.next(m => m.params?.meta?.message_id === 'first');
   f.push({ ...event, message_id: 'next' });
   await c.next(m => m.params?.meta?.message_id === 'next');
+  await c.close();
+});
+
+test('a late send without contact echoes only safe route tokens and never flushes again', async () => {
+  for (const via of ['gateway_send', 'unsafe text', 'a'.repeat(33)]) {
+    const f = fakeFeeder(undefined, () => Response.json({ ok: true, via }));
+    const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+    const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+    await c.init();
+    const ev = { chat_id: 'chat:A', user_id: '@alice:x', deferred: true, text: 'request' };
+    f.push({ ...ev, message_id: 'a1' });
+    f.push({ type: 'closed', chat_id: ev.chat_id, message_id: 'a1', outcome: 'ended' });
+    f.push({ ...ev, chat_id: 'chat:B', message_id: 'b1' });
+    await c.next(m => m.params?.meta?.message_id === 'b1');
+    const reply = { chat_id: ev.chat_id, reply_to: 'a1', text: 'verified' };
+    expect(await c.call('reply', reply)).toBe(via === 'gateway_send' ? 'sent (via: gateway_send)' : 'sent');
+    f.push({ ...ev, message_id: 'a2' });
+    await c.next(m => m.params?.meta?.message_id === 'a2');
+    expect(f.calls.map(call => call.body)).toEqual([{ ...reply, late: true }]);
+    await c.close();
+  }
+});
+
+test('stale replies advise one targeted retry', async () => {
+  const f = fakeFeeder(undefined, undefined, { ok: false, error: 'stale_reply' });
+  const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+  const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+  await c.init();
+  expect(await c.call('reply', { chat_id: 'chat:A', reply_to: 'old', text: 'result' }))
+    .toMatch(/^send failed: stale_reply.*no longer open.*once more.*same text and reply_to.*stop/);
   await c.close();
 });
