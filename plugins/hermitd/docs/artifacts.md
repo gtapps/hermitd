@@ -255,6 +255,6 @@ otherwise skip the publish call when the file's content hash is unchanged from t
 recorded one, and redeploy to the recorded `url` per step 3, runner hand-off included
 (the local file is authoritative). No automatic per-document publishing; the
 dashboard's compiled-docs index is the discovery surface for what's available to ask
-for. A custom weekly skill that wants a page publishes the week's
-`compiled/review-weekly-<week>.md` this way; its frontmatter, including cost fields,
+for. A custom weekly skill that wants a page publishes a copy of the week's
+`compiled/review-weekly-<week>.md` under a fixed name to keep one link. Its frontmatter, including cost fields,
 is published with it unless the skill publishes a stripped copy.

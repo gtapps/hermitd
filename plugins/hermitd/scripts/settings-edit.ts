@@ -30,7 +30,7 @@ import { auditConfigChange, readHistory } from './lib/config-audit';
 import { sha256 } from './lib/hash';
 import { persistConfig } from './lib/config-write';
 import { validate, ROUTINE_ID_RE } from './validate-config';
-import { specAt, settleConfig, isWrittenPath, dropDefaults, isPlainObject } from './lib/config-read';
+import { foreignArtifactBackend, specAt, settleConfig, isWrittenPath, dropDefaults, isPlainObject } from './lib/config-read';
 import { flagValue, flagEq, emit, emitJson, exitError, failJson, readJson, isHelp, printUsage } from './lib/cli';
 import { safeForLLM } from './lib/sanitize';
 import { resolveGate, projectRootOf } from './lib/routines/gate';
@@ -472,6 +472,7 @@ export function showData(raw: Json, configPath: string): Json {
 // name* the operator typed, so neither the path nor the value can be invented.
 
 export interface ApplyResult {
+  ask?: 'artifact-authorization';
   ok: boolean;
   /** Refusal token, and the human-readable detail behind it. */
   reason?: 'unknown_setting' | 'invalid_value';
@@ -549,13 +550,18 @@ export function applyKnown(config: Json, arg: string, raw: string): ApplyResult 
   const coerced = coerce(setting, raw);
   if (!coerced.ok) return { ok: false, reason: 'invalid_value', detail: coerced.message };
   const previous = getPath(config, setting.path);
-  const enablesChrome = setting.path === 'chrome' && coerced.value === true && previous !== true;
+  const enabling = coerced.value === true && previous !== true;
   setPath(config, setting.path, coerced.value);
-  const applies = setting.applies ?? 'immediately';
-  return { ok: true, path: setting.path, value: coerced.value, previous, applies: enablesChrome
-    ? `${applies}. Warning: Claude in Chrome uses the operator's signed-in browser.`
-    : applies };
-
+  const result: ApplyResult = { ok: true, path: setting.path, value: coerced.value, previous, applies: setting.applies ?? 'immediately' };
+  if (enabling && setting.path === 'chrome') {
+    result.applies += ". Warning: Claude in Chrome uses the operator's signed-in browser.";
+  }
+  if (enabling && setting.path === 'artifacts.dashboard' && !foreignArtifactBackend(config)) {
+    const authorized = config.artifacts.publish_authorized;
+    if (authorized !== true) result.applies += '. The first publish asks for approval unless pre-approved through /hermitd:hermit-settings artifact-authorization.';
+    if (authorized == null) result.ask = 'artifact-authorization';
+  }
+  return result;
 }
 
 // --- Write verbs: one step shared by the CLI and the settings gate ---
@@ -605,7 +611,7 @@ export function applyEdit(config: Json, op: string, args: string[], hermitDir: s
       if (!arg || value === undefined) throw new Error('usage');
       const result = applyKnown(config, arg, value);
       if (!result.ok) return { stop: { status: 'refused', reason: result.reason, detail: result.detail } };
-      return { write: true, reply: { path: result.path, value: result.value, previous: result.previous, applies: result.applies } };
+      return { write: true, reply: { path: result.path, value: result.value, previous: result.previous, applies: result.applies, ask: result.ask } };
     }
 
     case 'channel-register': {

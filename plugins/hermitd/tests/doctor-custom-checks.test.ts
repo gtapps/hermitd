@@ -50,12 +50,18 @@ describe('doctor custom checks: protocol', () => {
       { id: 'bad', script: script(dir, 'bad.sh', 'echo "all fine"') },
       { id: 'lower', script: script(dir, 'lower.sh', 'echo "ok fine"') },
       { id: 'exit', script: script(dir, 'exit.sh', 'echo "OK fine"; exit 3') },
+      { id: 'fail', script: script(dir, 'fail.sh', 'echo FAIL broken; exit 1') },
+      { id: 'warn', script: script(dir, 'warn.sh', 'echo WARN low; exit 2') },
+      { id: 'hung', timeout_s: 1, script: script(dir, 'hung.sh', 'echo FAIL broken; sleep 5') },
       { id: 'slow', timeout_s: 1, script: script(dir, 'slow.sh', 'sleep 5; echo OK') },
     ]);
     expect(rows.map(r => [r.id, r.status, r.detail])).toEqual([
       ['custom:bad', 'warn', 'check failed: bad-output'],
       ['custom:lower', 'warn', 'check failed: bad-output'],
       ['custom:exit', 'warn', 'check failed: exit:3'],
+      ['custom:fail', 'fail', 'broken'],
+      ['custom:warn', 'warn', 'low'],
+      ['custom:hung', 'warn', 'check failed: timeout'],
       ['custom:slow', 'warn', 'check failed: timeout'],
     ]);
   }), 15_000);

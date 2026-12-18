@@ -75,8 +75,10 @@ async function runOne(hermitDir: string, entry: Json, pins: ReturnType<typeof re
     const timeoutS = validCheckTimeout(entry.timeout_s) ? entry.timeout_s : DEFAULT_TIMEOUT_S;
     const run = await spawnScript([resolved.abs], projectRoot, { ...operatorScriptEnv(hermitDir), DOCTOR_CHECK_ID: entry.id },
       timeoutS * 1000, path.join(path.resolve(hermitDir), 'state'), `doctor-${entry.id}`);
-    if (!run.ok) return row('warn', `check failed: ${run.detail}`);
     const m = VERDICT.exec(run.firstLine);
+    if (!run.ok && !(run.detail?.startsWith('exit:') && (m?.[1] === 'WARN' || m?.[1] === 'FAIL'))) {
+      return row('warn', `check failed: ${run.detail}`);
+    }
     if (!m) return row('warn', 'check failed: bad-output');
     // Only the script's own text is clipped; the rows above are core's wording.
     const status = m[1].toLowerCase() as CustomCheckRow['status'];

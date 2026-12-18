@@ -74,7 +74,7 @@ const instructions = [
 ].join('\n');
 
 const tools = [
-  { name: 'reply', description: 'Send a message to a chat. Pass chat_id, and thread_id when the inbound message had one. When answering a request, set reply_to to its inbound message_id. Keep that ID for a delayed verified text result. After stale_reply on a just-closed prompt, retry once with identical text and the same reply_to. Never drop the target. Pending means saved for the next contact. Do not resend pending or uncertain replies. Optional files use absolute paths.',
+  { name: 'reply', description: 'Send a message to a chat. Pass chat_id, and thread_id when the inbound message had one. When answering a request, set reply_to to its inbound message_id, also for a result sent later. Optional files use absolute paths.',
     inputSchema: { type: 'object', properties: { chat_id: { type: 'string' }, text: { type: 'string' }, thread_id: { type: 'string' }, reply_to: { type: 'string' }, files: { type: 'array', items: { type: 'string' } } }, required: ['chat_id', 'text'] } },
   { name: 'edit_message', description: 'Edit a message you sent earlier, for interim progress.',
     inputSchema: { type: 'object', properties: { chat_id: { type: 'string' }, message_id: { type: 'string' }, text: { type: 'string' } }, required: ['chat_id', 'message_id', 'text'] } },
@@ -103,10 +103,13 @@ async function callTool(name: string, a: any): Promise<string> {
   if (!f) return `no feeder for chat_id ${a.chat_id}`;
   if (name === 'reply') {
     const receipt = await deferredReply(f, a);
+    if (receipt === 'pending') return 'pending. Result saved and shown at the next message in that conversation. Do not resend.';
+    if (receipt === 'uncertain') return 'uncertain. Delivery could not be confirmed. Do not resend.';
     if (receipt) return receipt;
     for (const p of a.files ?? []) assertSendable(p);
     const files = (a.files ?? []).map((p: string) => ({ name: path.basename(p), data_b64: fs.readFileSync(p).toString('base64') }));
     const r: any = await (await feederFetch(f, 'POST', '/send', { chat_id: a.chat_id, text: a.text, thread_id: a.thread_id, reply_to: a.reply_to, files }, 120000)).json();
+    if (!r.ok && r.error === 'stale_reply') return 'send failed: stale_reply. The prompt is no longer open. Send once more with the same text and reply_to, then stop.';
     return r.ok ? `sent (message_id: ${r.message_id ?? 'unknown'})` : `send failed: ${r.error}`;
   }
   if (name === 'edit_message' || name === 'react') {

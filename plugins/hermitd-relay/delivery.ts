@@ -45,28 +45,31 @@ export function closeOrigin(f: Feeder, chat: string, origin: string, ended: bool
 
 interface Held { origin: string; body: string }
 
-async function offer(f: Feeder, chat: string, key: string, contact: string, item: Held, timeout = 3000) {
+async function offer(f: Feeder, chat: string, key: string, contact: string | undefined, item: Held, timeout = contact ? 3000 : 120000) {
   const d = store(f);
   // Only a definitive refusal before emission permits automatic retry.
   const claim = d.run("UPDATE replies SET state = 'uncertain' WHERE scope = ? AND origin = ? AND state = 'pending'",
     [key, item.origin]);
   if (!claim.changes) return 'uncertain';
   let state = 'uncertain';
+  let via: string | undefined;
   try {
     const response = await feederFetch(f, 'POST', '/send', {
       chat_id: chat, reply_to: item.origin, contact_id: contact, late: true, text: item.body,
     }, timeout);
     const r: any = await response.json();
+    if (!contact && typeof r.via === 'string' && /^[a-z_]{1,32}$/.test(r.via)) via = r.via;
     if (r.ok === true) state = 'sent';
     else if (r.ok === false) state = r.error === 'wait' ? 'pending' : 'failed';
   } catch (e: any) {
-    if (e?.code === 'ECONNREFUSED') state = 'pending';
+    // Failures before a connection opens are definitive refusals.
+    if (['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN'].includes(e?.code)) state = 'pending';
   }
   try {
     d.run("UPDATE replies SET state = ?, body = CASE WHEN ? = 'sent' THEN NULL ELSE body END WHERE scope = ? AND origin = ?",
       [state, state, key, item.origin]);
   } catch { return 'uncertain'; }
-  return state;
+  return state === 'sent' && via ? `sent (via: ${via})` : state;
 }
 
 export async function contact(f: Feeder, chat: string, origin: string) {
@@ -107,7 +110,10 @@ export async function deferredReply(f: Feeder, a: { chat_id: string; reply_to?: 
   const saved = d.run("UPDATE replies SET body = ?, digest = ?, state = 'pending' WHERE scope = ? AND origin = ? AND state = 'ended'",
     [a.text, digest, key, a.reply_to]);
   if (!saved.changes) return 'send failed: result_conflict';
+  const item = { origin: a.reply_to, body: a.text };
+  const first = contacts.get(key);
+  const state = await offer(f, a.chat_id, key, first, item);
+  // A prompt that arrived during a contactless offer skipped this result while it was claimed.
   const current = contacts.get(key);
-  if (!current) return 'pending';
-  return offer(f, a.chat_id, key, current, { origin: a.reply_to, body: a.text });
+  return state === 'pending' && !first && current ? offer(f, a.chat_id, key, current, item) : state;
 }

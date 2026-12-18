@@ -1376,6 +1376,25 @@ describe('plugin routine migrations', () => {
   });
 });
 
+test('dashboard asks only on first enable with undecided publish approval', async () => {
+  for (const [artifacts, raw, warning, ask] of [
+    [{}, 'yes', true, true],
+    [{ publish_authorized: null }, 'yes', true, true],
+    [{ publish_authorized: false }, 'yes', true, false],
+    [{ publish_authorized: true }, 'yes', false, false],
+    [{ backend: 'custom' }, 'yes', false, false],
+    [{ dashboard: true }, 'yes', false, false],
+    [{ dashboard: true }, 'no', false, false],
+  ] as const) {
+    const file = seedConfig(freshDir(), { artifacts });
+    const result = await runScript('settings-edit.ts', { args: [file, 'apply-known', 'artifact-dashboard', raw] });
+    expect(result.exitCode).toBe(0);
+    const reply = JSON.parse(result.stdout);
+    expect(reply.applies.includes('/hermitd:hermit-settings artifact-authorization')).toBe(warning);
+    expect(reply.ask).toBe(ask ? 'artifact-authorization' : undefined);
+  }
+});
+
 test('chrome warns only when enabling it from off', async () => {
   for (const [before, raw, warned] of [[false, 'yes', true], [true, 'yes', false], [true, 'no', false], [false, 'no', false]] as const) {
     const file = seedConfig(freshDir(), { chrome: before });

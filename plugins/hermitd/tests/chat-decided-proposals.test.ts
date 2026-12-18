@@ -310,6 +310,14 @@ describe('proposal_deciders in the home chat', () => {
     expect(validate({ channels: { telegram: { proposal_deciders: 'staff' } } }).errors.join('\n')).toContain('channels.telegram.proposal_deciders: must be an array');
     expect(validate({ channels: { telegram: { proposal_deciders: [1] } } }).errors.join('\n')).toContain('channels.telegram.proposal_deciders: every entry must be a string');
     expect(validate({ channels: { telegram: { allowed_users: ['owner'], proposal_deciders: ['outsider'] } } }).warnings.join('\n')).toContain('channels.telegram.proposal_deciders: includes an id absent from allowed_users');
+    const warnings = (channel: Record<string, unknown>) => validate({ channels: { telegram: channel } }).warnings.filter(w => w.includes('channels.telegram.proposal_deciders'));
+    for (const channel of [{}, { allowed_users: [] }, { operators: [], allowed_users: ['owner'] }, { members_only: true, operators: ['owner'] }]) {
+      expect(warnings({ ...channel, proposal_deciders: [] }).join(' ')).toContain('nobody can accept offers in the home chat');
+    }
+    const shared = { default_chat_id: 'home', maintainer_channel_id: 'home' };
+    expect(warnings(shared)).toEqual([]);
+    expect(warnings({ ...shared, proposal_deciders: ['staff'] }).join(' ')).toMatch(/ignored.*operators/);
+    expect(warnings({ ...shared, maintainer_channel_id: 'admin', allowed_users: ['owner'], proposal_deciders: [] })).toEqual([]);
   });
 
   test('a home chat that is also the maintainer chat keeps the operators rule', () => {
