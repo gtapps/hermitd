@@ -211,11 +211,21 @@ describe('session-check config validation', () => {
   });
 });
 
+test('routines and watches accept namespaced chat destinations', () => {
+  const chat = 'custom:room:42';
+  const result = validate({
+    channels: { custom: { enabled: true, send_script: 'scripts/send.sh' } },
+    routines: [{ id: 'check', schedule: '0 9 * * *', skill: 'hermitd:recall', enabled: true, chat }],
+    monitors: [{ id: 'cpu', description: 'CPU watch', command: 'true', chat }],
+  });
+  expect(result.errors.filter(e => e.includes('chat'))).toEqual([]);
+});
+
 test('chat commands validate their map keys and fields', () => {
   const errors = (chat_commands: unknown) => validate({ chat_commands }).errors.filter(e => e.startsWith('chat_commands'));
   expect(errors({
     issues: {}, other: { session: 'helper' }, pause: { enabled: false },
-    mine: { session: 'resident', script: 'bin/mine.sh', allow: ['operators', 'members', 'chat:example:room', 'user:example:id'] },
+    mine: { session: 'resident', script: 'bin/mine.sh', allow: ['operators', 'members', 'chat:example:room', 'chat:example:room:42', 'user:example:id'] },
   })).toEqual([]);
   for (const value of [
     [], null, 'wrong', { UPPER: {} }, { ['x'.repeat(65)]: {} }, { x: null }, { x: [] },

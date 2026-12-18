@@ -5,6 +5,22 @@ import os from 'node:os';
 import { taskFixture, taskLib } from './helpers/tasks';
 import { runScript } from './helpers/run';
 
+it('answers a namespaced chat task only for its requester in the original conversation', async () => {
+  const f = taskFixture();
+  try {
+    const chat = 'relay:acp:s1';
+    const requester = 'relay:user:1';
+    f.put('config.json', { channels: { relay: { allowed_users: ['admin', 'user:1', 'user:2'] } } });
+    const { id } = await f.open(['--conversation', chat, '--requester', requester]);
+    await f.ok('block', [id, '--waiting-on', requester, '--status-line', 'Proceed?', '--next', 'Continue', '--option', 'yes', '--option', 'no']);
+    expect((await taskLib()).decodeTask(f.text(id))).toMatchObject({ conversation: chat, requester, waiting_on: 'requester' });
+    const answer = (key: string, user: string) => f.ok('answer', [id, '--chat', key, '--user', user, '--reply', 'yes']);
+    expect(await answer('relay:acp:s10', 'user:1')).toMatchObject({ status: 'none' });
+    expect(await answer(chat, 'user:2')).toMatchObject({ status: 'refused', reason: 'not_decider' });
+    expect(await answer(chat, 'user:1')).toMatchObject({ status: 'match', answer: 'yes' });
+  } finally { f.cleanup(); }
+});
+
 it('clears only the matching wait and leaves stale notes byte-identical', async () => {
   const f = taskFixture(); try {
     const { id } = await f.open();
