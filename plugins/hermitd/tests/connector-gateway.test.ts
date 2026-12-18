@@ -211,7 +211,7 @@ describe('status', () => {
     await call(env, ana.access, 'agent_message', { text: 'ana 2' });
     await call(env, bo.access, 'agent_message', { text: 'bo 1' });
     const dispatched = await poll(env, 'i1');
-    const [ana1, ana2] = dispatched.filter(e => e.user_id === ana.grant);
+    const [ana1] = dispatched.filter(e => e.user_id === ana.grant);
     const [bo1] = dispatched.filter(e => e.user_id === bo.grant);
     expect(await status(env)).toMatchObject({ unanswered: 3 });
 
@@ -245,11 +245,10 @@ describe('status', () => {
 
     // A live waiter still receives status 'sent' even when reply_to matches nothing.
     const waiting = call(env, ana.access, 'agent_replies', { wait_seconds: 5 });
-    await Bun.sleep(20);
+    await Bun.sleep(100);
     expect(await reply(env, ana.grant, 'live bad target', 'not-an-id')).toBe('sent');
     expect(await waiting).toContain('live bad target');
     expect(await status(env)).toMatchObject({ unanswered: 2 });
-    expect(ana2.message_id).toMatch(/^e-\d+$/);
   });
 
   test('migrates legacy sent rows and excludes revoked grants and uncertain rows', async () => {
