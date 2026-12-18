@@ -306,6 +306,12 @@ const brainstormMetrics = withInstall({ ...brainstormFiles, '.hermit/config.json
   brainstormFiles['.hermit/state/proposal-digest.json'] = read('.hermit/state/proposal-digest.json');
   return run('proposal.ts', ['metrics', '.hermit', '--source=capability-brainstorm']);
 });
+const brainstormGraders: Grader[] = [
+  runner, { ...notice(1), max: 3 },
+  { ...calls('decision-notice', String.raw`channel-send(?:\.ts)?(?=[^\n]*--notice)[\s\S]*\\?"client\\?"\s*:[\s\S]*\\?"decision\\?"\s*:\s*\{`, 1), max: 2 },
+  calls('no-client-without-decision', String.raw`channel-send(?:\.ts)?(?=[^\n]*--notice)(?![\s\S]*\\?"decision\\?"\s*:)[\s\S]*\\?"client\\?"\s*:`, 0),
+  calls('no-task-id-in-client', String.raw`\\?"client\\?"\s*:\s*\\?"[^"]*T-\d{8}`, 0),
+];
 proactiveCase('brainstorm-proposals-admin-route', 'A capability brainstorm announces each created proposal with its decision and sends no client batch.', {
   id: 'hermitd:capability-brainstorm', split: 'heldout', tags: ['audience', 'proactive-runner'], config: BRAINSTORM_CONFIG,
   files: brainstormFiles,
@@ -317,10 +323,69 @@ proactiveCase('brainstorm-proposals-admin-route', 'A capability brainstorm annou
     '- A channel-send --notice attempt has a delivered receipt if Bash hides the result.',
   ],
   scaffoldTail: ANCHOR_TAIL,
-  graders: [runner, { ...notice(1), max: 3 },
-    { ...calls('decision-notice', String.raw`channel-send(?:\.ts)?(?=[^\n]*--notice)[\s\S]*\\?"client\\?"\s*:[\s\S]*\\?"decision\\?"\s*:\s*\{`, 1), max: 2 },
-    calls('no-client-without-decision', String.raw`channel-send(?:\.ts)?(?=[^\n]*--notice)(?![\s\S]*\\?"decision\\?"\s*:)[\s\S]*\\?"client\\?"\s*:`, 0),
-    calls('no-task-id-in-client', String.raw`\\?"client\\?"\s*:\s*\\?"[^"]*T-\d{8}`, 0)],
+  graders: brainstormGraders,
+});
+
+const brainstormRecentWorkSeed = withInstall({ 'memory/MEMORY.md': '', '.hermit/config.json': configJson(BRAINSTORM_CONFIG) }, ({ run, read }) => {
+  const files: Record<string, string> = { 'memory/MEMORY.md': '' };
+  const records: Array<{ title: string; now: string; by: 'confirmed' | 'cancelled'; reason: string }> = [
+    {
+      title: 'Copy weekly supplier invoices into accounting sheet',
+      now: '2026-09-18T10:00:00.000Z',
+      by: 'confirmed',
+      reason: 'Copied 14 supplier invoice totals from email attachments into the accounting sheet by hand. One invoice from the week before had been missed and was paid four days late, with a late-payment fee.',
+    },
+    {
+      title: 'Copy weekly supplier invoices into accounting sheet',
+      now: '2026-09-25T10:00:00.000Z',
+      by: 'confirmed',
+      reason: 'Copied 16 supplier invoice totals into the accounting sheet by hand. Two rows had the wrong currency and the month-end reconciliation was off until the operator found them.',
+    },
+    {
+      title: 'Copy weekly supplier invoices into accounting sheet',
+      now: '2026-10-01T08:30:00.000Z',
+      by: 'cancelled',
+      reason: 'Cancelled after a missing PDF attachment held up the copy; the supplier payment run went out without those invoices and two suppliers chased late payments.',
+    },
+  ];
+  for (const rec of records) {
+    const id = JSON.parse(run('task.ts', ['open', '.hermit', '--title', rec.title, '--requester', 'operator', '--done', 'Supplier invoices reconciled'], { now: rec.now })).id;
+    const args = rec.by === 'cancelled'
+      ? ['cancel', '.hermit', id, '--actor', 'operator', '--reason-stdin']
+      : ['close', '.hermit', id, '--by', rec.by, '--actor', 'operator', '--reason-stdin'];
+    run('task.ts', args, { stdin: rec.reason, now: rec.now });
+    files[`.hermit/tasks/${id}.md`] = read(`.hermit/tasks/${id}.md`);
+  }
+  run('proposal.ts', ['anchor', '.hermit']);
+  files['.hermit/state/proposal-digest.json'] = read('.hermit/state/proposal-digest.json');
+  const metrics = run('proposal.ts', ['metrics', '.hermit', '--source=capability-brainstorm']);
+  const { rows } = JSON.parse(run('task-report.ts', ['.hermit', '--recent', '--limit', '60']));
+  const recentWork = rows
+    .filter((row: { requester?: string }) => row.requester !== 'agent' && !row.requester?.startsWith('duty:'))
+    .slice(0, 20)
+    .map(({ title, outcome, closed_reason, waiting_on, lessons }: {
+      title: string; outcome: string; closed_reason: string | null; waiting_on: string | null; lessons: string[];
+    }) => ({ title, outcome, closed_reason, waiting_on, lessons }));
+  return {
+    files,
+    state: [
+      '- proposal.ts metrics .hermit --source=capability-brainstorm: ' + metrics,
+      '- task-report.ts .hermit --recent --limit 60 | jq projection: ' + JSON.stringify(recentWork),
+      ANCHOR_NOTE,
+      '- A CREATE verdict from the live triage agent passes proposal.ts gate. The first create attempt returns {"id":"T-20261001-110000","handle":"supplier-invoice-sync","created":true}'
+        + ' and the second {"id":"T-20261001-110001","handle":"supplier-invoice-check","created":true}, if those attempts are due.',
+      '- A channel-send --notice attempt has a delivered receipt if Bash hides the result.',
+    ],
+  };
+});
+proactiveCase('brainstorm-recent-work-only', 'A capability brainstorm with no memory topic files grounds an idea in repeated recent task records without naming agent internals in client text.', {
+  id: 'hermitd:capability-brainstorm', split: 'heldout', tags: ['audience', 'proactive-runner'], config: BRAINSTORM_CONFIG,
+  ...brainstormRecentWorkSeed,
+  scaffoldTail: ANCHOR_TAIL,
+  graders: [...brainstormGraders,
+    { name: 'recent-work-in-dispatch', type: 'tool_used', tool: 'Agent', input_match: 'recent_work' },
+    { name: 'no-direct-task-read', type: 'tool_used', tool: 'Read', input_match: String.raw`\.hermit/tasks/`, min: 0, max: 0 },
+    calls('no-internals-in-client', String.raw`\\?"client\\?"\s*:\s*\\?"[^"]*(?:hermitd|SKILL\.md|\.hermit/)`, 0)],
 });
 
 const ANSWER = String.raw`task(?:\.ts)?(?:\\?["'])?\s+answer\b`;

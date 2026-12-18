@@ -4,7 +4,7 @@ description: Returns a 5-line executive summary of recent work. Checks open reco
 ---
 # Task Brief
 
-Provide a concise executive summary of recent task activity. Designed for morning check-ins, phone/channel consumption, and quick status updates.
+Provide a short summary of the agent's own recent work, sized for reading on a phone or in a chat.
 
 ## Commands
 - `brief-digest`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/brief-digest.ts .hermit`

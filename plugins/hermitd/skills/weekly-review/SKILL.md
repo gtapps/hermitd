@@ -65,12 +65,12 @@ Generates the weekly review for the current ISO week.
      Dream: <step 1 dream.runs> runs, <dream.flagged> flagged, <dream.changes> file changes
      Spend: $<total_cost_usd> this week (vs $<prior week's total_cost_usd>, if a prior file exists) — an estimate, not a bill
      ```
-     Followed by the `Topic pages:` findings from step 3 when present, plus a final line listing whichever of the dashboard/weekly-review URLs were returned (e.g. `📎 <dashboard url> · 📎 <weekly-review url>` — omit either half that wasn't returned).
+     Followed by the `Topic pages:` findings from step 3 when present.
    - Deliver via `channel-send.ts --notice` (see prompts/resident.md § Operator Notification), with two
      audience parts:
-     - `client` = the composed message **with the Spend line omitted**
-     - `maintainer` = the **Spend line plus technical detail only**. When both audiences share
-       a chat the script sends the two parts together, so neither repeats the other.
+     - `client` = the composed message **with the Spend line omitted**, ending with `📎 <dashboard url>` when a dashboard URL was returned (never the weekly-review page link)
+     - `maintainer` = the **Spend line plus technical detail only**, plus `📎 <weekly-review url>` when a weekly-review page URL was returned. When both audiences share
+       a chat the script sends the two parts together, so neither repeats the other and both links still arrive once.
    - On `relay`, send the client text through the reply tool per § Operator Notification.
    - If a leg didn't land (`status` not `delivered` or a relayed reply; on an `error`, fix the payload and
      re-run instead), follow § Operator Notification's fallback (push if

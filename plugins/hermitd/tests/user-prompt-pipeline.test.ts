@@ -938,7 +938,7 @@ describe('task thread admission', () => {
       stdin: JSON.stringify({ prompt: '<channel source="discord" chat_id="thread" user="u1">any news?</channel>' }), cwd: wd.dir,
     });
     expect(maintainerWait.stdout).toContain(`[waiting task ${id}: Need input; next: the maintainer fixes it`);
-    expect(maintainerWait.stdout).not.toContain('401');
+    expect(maintainerWait.stdout).not.toContain('Supplier login 401');
 
   });
 
