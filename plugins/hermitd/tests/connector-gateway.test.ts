@@ -155,6 +155,102 @@ describe('status', () => {
     expect(await status(env)).toMatchObject({ unanswered: 0, oldest_unanswered_at: null });
   });
 
+  test('scopes answered marks to reply_to and older messages of the same person', async () => {
+    const env = setup();
+    const { access, grant } = await pair(env, 'Ana');
+    await call(env, access, 'agent_message', { text: 'first' });
+    env.clock.t += 10;
+    const [e1] = await poll(env, 'i1');
+    const t1 = env.clock.t;
+    await call(env, access, 'agent_message', { text: 'second' });
+    env.clock.t += 60;
+    const [e2] = await poll(env, 'i1');
+    const t2 = env.clock.t;
+    expect(await status(env)).toMatchObject({
+      unanswered: 2, oldest_unanswered_at: new Date(t1 * 1000).toISOString(),
+    });
+
+    expect(await reply(env, grant, 'answering first', e1.message_id)).toBe('queued');
+    expect(await status(env)).toMatchObject({
+      unanswered: 1, oldest_unanswered_at: new Date(t2 * 1000).toISOString(),
+    });
+    expect(await call(env, access, 'agent_replies', { wait_seconds: 0 })).toContain('answering first');
+    {
+      using db = new Database(path.join(env.store, 'data/connector.db'), { readonly: true });
+      expect(db.query('SELECT id, status, text FROM events ORDER BY id').all()).toEqual([
+        { id: e1.id, status: 'answered', text: null },
+        { id: e2.id, status: 'sent', text: 'second' },
+      ]);
+    }
+
+    await call(env, access, 'agent_message', { text: 'third' });
+    env.clock.t += 60;
+    const [e3] = await poll(env, 'i1');
+    expect(await status(env)).toMatchObject({
+      unanswered: 2, oldest_unanswered_at: new Date(t2 * 1000).toISOString(),
+    });
+
+    expect(await reply(env, grant, 'answering through third', e3.message_id)).toBe('queued');
+    expect(await status(env)).toMatchObject({ unanswered: 0, oldest_unanswered_at: null });
+    expect(await call(env, access, 'agent_replies', { wait_seconds: 0 })).toContain('answering through third');
+
+    await call(env, access, 'agent_message', { text: 'fourth' });
+    await call(env, access, 'agent_message', { text: 'fifth' });
+    expect(await poll(env, 'i1')).toHaveLength(2);
+    expect(await status(env)).toMatchObject({ unanswered: 2 });
+    expect(await reply(env, grant, 'clearing all')).toBe('queued');
+    expect(await status(env)).toMatchObject({ unanswered: 0, oldest_unanswered_at: null });
+    expect(await call(env, access, 'agent_replies', { wait_seconds: 0 })).toContain('clearing all');
+  });
+
+  test('ignores invalid, stale, unknown, or other-person reply_to without dropping the reply', async () => {
+    const env = setup();
+    const ana = await pair(env, 'Ana');
+    const bo = await pair(env, 'Bo');
+    await call(env, ana.access, 'agent_message', { text: 'ana 1' });
+    await call(env, ana.access, 'agent_message', { text: 'ana 2' });
+    await call(env, bo.access, 'agent_message', { text: 'bo 1' });
+    const dispatched = await poll(env, 'i1');
+    const [ana1] = dispatched.filter(e => e.user_id === ana.grant);
+    const [bo1] = dispatched.filter(e => e.user_id === bo.grant);
+    expect(await status(env)).toMatchObject({ unanswered: 3 });
+
+    const sentByGrant = () => {
+      using db = new Database(path.join(env.store, 'data/connector.db'), { readonly: true });
+      const rows = db.query<{ grant_id: string; n: number }, []>(
+        "SELECT grant_id, COUNT(*) AS n FROM events WHERE status = 'sent' GROUP BY grant_id",
+      ).all();
+      return Object.fromEntries(rows.map(r => [r.grant_id, r.n]));
+    };
+
+    for (const bad of ['', 'bad', 'E-1', `${ana1.message_id} `, 'e-999999', bo1.message_id]) {
+      expect(await reply(env, ana.grant, `reply:${bad}`, bad)).toBe('queued');
+      expect(await status(env)).toMatchObject({ unanswered: 3 });
+      expect(sentByGrant()).toEqual({ [ana.grant]: 2, [bo.grant]: 1 });
+    }
+
+    expect(await reply(env, ana.grant, 'answer ana 1', ana1.message_id)).toBe('queued');
+    expect(await status(env)).toMatchObject({ unanswered: 2 });
+    expect(sentByGrant()).toEqual({ [ana.grant]: 1, [bo.grant]: 1 });
+
+    // Reusing an already-answered target leaves remaining sent messages untouched.
+    expect(await reply(env, ana.grant, 'duplicate ana 1', ana1.message_id)).toBe('queued');
+    expect(await status(env)).toMatchObject({ unanswered: 2 });
+    expect(sentByGrant()).toEqual({ [ana.grant]: 1, [bo.grant]: 1 });
+
+    const queued = await call(env, ana.access, 'agent_replies', { wait_seconds: 0 });
+    expect(queued).toContain('reply:bad');
+    expect(queued).toContain(`reply:${bo1.message_id}`);
+    expect(queued).toContain('duplicate ana 1');
+
+    // A live waiter still receives status 'sent' even when reply_to matches nothing.
+    const waiting = call(env, ana.access, 'agent_replies', { wait_seconds: 5 });
+    await Bun.sleep(100);
+    expect(await reply(env, ana.grant, 'live bad target', 'not-an-id')).toBe('sent');
+    expect(await waiting).toContain('live bad target');
+    expect(await status(env)).toMatchObject({ unanswered: 2 });
+  });
+
   test('migrates legacy sent rows and excludes revoked grants and uncertain rows', async () => {
     const env = setup({}, (db) => {
       db.exec(`

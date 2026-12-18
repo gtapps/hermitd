@@ -6,6 +6,8 @@ The agent works in its usual session, with its memory and tools. Everyone who co
 
 For your own typed work, [Remote Control](https://code.claude.com/docs/en/remote-control) gives you the full session; use the connector for voice and for other people.
 
+**Connector or relay?** `hermitd-connector` is for people reaching the agent from their own AI app, often by voice, as plain members by default with no permission prompts. [`hermitd-relay`](../hermitd-relay/README.md) is a channel for chat platforms and ACP front ends, and it carries the admin path and permission prompts.
+
 ## Requirements
 
 - Core `hermitd` 1.4.49 or newer, set up and running.
