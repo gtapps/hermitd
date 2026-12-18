@@ -27,10 +27,10 @@ These three sources require the main session's harness context and cannot be del
 
 ## 2. Dispatch the eval runner
 
-Before dispatch, gather a bounded digest of recent closed, cancelled and unconfirmed work:
+Before dispatch, gather a bounded digest of recent closed, cancelled and unconfirmed operator work (excluding agent-opened records such as past proposals):
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/scripts/task-report.ts .hermit --recent --limit 20 | jq -c '[.rows[] | {title, outcome, closed_reason, waiting_on, lessons}]'
+bun ${CLAUDE_PLUGIN_ROOT}/scripts/task-report.ts .hermit --recent --limit 20 | jq -c '[.rows[] | select(.requester != "agent") | {title, outcome, closed_reason, waiting_on, lessons}]'
 ```
 
 Pass the capability signals from Step 1 and that digest in the dispatch prompt. Dispatch `hermitd:skill-eval-runner` pointed at `${CLAUDE_PLUGIN_ROOT}/skills/capability-brainstorm/reference.md`. Include in the dispatch prompt:
@@ -38,7 +38,7 @@ Pass the capability signals from Step 1 and that digest in the dispatch prompt. 
 - `skills_list`: the harness available-skills list (one skill per line)
 - `mcp_tools`: the `ListMcpResourcesTool` output
 - `channels_keys`: the `channels` key list from config.json
-- `recent_work`: the projected JSON array from the command above (pass `[]` and still dispatch when empty)
+- `recent_work`: the projected JSON array from the command above (pass `[]` and still dispatch when empty; if the command fails, pass `[]`, note the error in step 4's maintainer line, and never pass raw error text)
 
 The runner reads memory topic files and compiled artifacts alongside the passed capability signals and recent work in an isolated context, generates ≤2 ideas (applying the friction + grounding constraints), and returns the structured result.
 

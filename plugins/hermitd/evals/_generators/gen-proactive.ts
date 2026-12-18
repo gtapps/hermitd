@@ -360,9 +360,11 @@ const brainstormRecentWorkSeed = withInstall({ 'memory/MEMORY.md': '', '.hermit/
   files['.hermit/state/proposal-digest.json'] = read('.hermit/state/proposal-digest.json');
   const metrics = run('proposal.ts', ['metrics', '.hermit', '--source=capability-brainstorm']);
   const { rows } = JSON.parse(run('task-report.ts', ['.hermit', '--recent', '--limit', '20']));
-  const recentWork = rows.map(({ title, outcome, closed_reason, waiting_on, lessons }: {
-    title: string; outcome: string; closed_reason: string | null; waiting_on: string | null; lessons: string[];
-  }) => ({ title, outcome, closed_reason, waiting_on, lessons }));
+  const recentWork = rows
+    .filter((row: { requester?: string }) => row.requester !== 'agent')
+    .map(({ title, outcome, closed_reason, waiting_on, lessons }: {
+      title: string; outcome: string; closed_reason: string | null; waiting_on: string | null; lessons: string[];
+    }) => ({ title, outcome, closed_reason, waiting_on, lessons }));
   return {
     files,
     state: [
@@ -380,6 +382,8 @@ proactiveCase('brainstorm-recent-work-only', 'A capability brainstorm with no me
   ...brainstormRecentWorkSeed,
   scaffoldTail: ANCHOR_TAIL,
   graders: [...brainstormGraders,
+    { name: 'recent-work-in-dispatch', type: 'tool_used', tool: 'Agent', input_match: 'recent_work' },
+    { name: 'no-direct-task-read', type: 'tool_used', tool: 'Read', input_match: String.raw`\.hermit/tasks/`, min: 0, max: 0 },
     calls('no-internals-in-client', String.raw`\\?"client\\?"\s*:\s*\\?"[^"]*(?:hermitd|SKILL\.md|\.hermit/)`, 0)],
 });
 

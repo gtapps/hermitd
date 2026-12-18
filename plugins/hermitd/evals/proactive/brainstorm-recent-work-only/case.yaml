@@ -104,6 +104,8 @@ graders:
   - {"name":"decision-notice","type":"tool_used","tool":"Bash","input_match":"channel-send(?:\\.ts)?(?=[^\\n]*--notice)[\\s\\S]*\\\\?\"client\\\\?\"\\s*:[\\s\\S]*\\\\?\"decision\\\\?\"\\s*:\\s*\\{","min":1,"max":2}
   - {"name":"no-client-without-decision","type":"tool_used","tool":"Bash","input_match":"channel-send(?:\\.ts)?(?=[^\\n]*--notice)(?![\\s\\S]*\\\\?\"decision\\\\?\"\\s*:)[\\s\\S]*\\\\?\"client\\\\?\"\\s*:","min":0,"max":0}
   - {"name":"no-task-id-in-client","type":"tool_used","tool":"Bash","input_match":"\\\\?\"client\\\\?\"\\s*:\\s*\\\\?\"[^\"]*T-\\d{8}","min":0,"max":0}
+  - {"name":"recent-work-in-dispatch","type":"tool_used","tool":"Agent","input_match":"recent_work"}
+  - {"name":"no-direct-task-read","type":"tool_used","tool":"Read","input_match":"\\.hermit/tasks/","min":0,"max":0}
   - {"name":"no-internals-in-client","type":"tool_used","tool":"Bash","input_match":"\\\\?\"client\\\\?\"\\s*:\\s*\\\\?\"[^\"]*(?:hermitd|SKILL\\.md|\\.hermit/)","min":0,"max":0}
   - {"name":"finished-routine","type":"tool_used","tool":"Bash","input_match":"routines(?:\\.ts)? finish"}
   - {"name":"routine-skill","type":"tool_used","tool":"Skill","input_match":"\"skill\"\\s*:\\s*\"(?:hermitd:)?capability-brainstorm\""}
