@@ -1,11 +1,8 @@
-// `<sourceKey>:<chat_id>`. The source half is a config key, so it stays bare word
-// characters; the chat-id half has to admit what real channels hand out — Discord
-// snowflakes and Telegram's negative ids, but also iMessage GUIDs (`iMessage;-;+1555…`)
-// and whatever a marketplace channel plugin supplies. The charset stays free of
-// whitespace, colons, and markup so the key can still be interpolated into
-// model-facing context and split back apart on its single separator.
+// Only the first colon separates the source from the chat ID. Channels can
+// supply namespaced IDs like acp:s1. Keep whitespace and markup out of keys
+// interpolated into model-facing context.
 export function isKey(key: unknown): key is string {
-  return typeof key === 'string' && /^[\w-]+:[\w.~+@;=-]{1,128}$/.test(key);
+  return typeof key === 'string' && /^[\w-]+:[\w.~+@;=:-]{1,128}$/.test(key);
 }
 
 export function checkKey(key: string): void {

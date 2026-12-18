@@ -142,16 +142,18 @@ test('invalid chat keys are rejected without writing a ledger', withDir(async di
   expect(fs.existsSync(path.join(dir, '.hermit/state/hypotheses.jsonl'))).toBe(false);
 }));
 
-test('chat rows are stored, listed by asking chat and returned by check', withDir(async dir => {
-  const added = await call(dir, 'add', ['--claim', 'review landed', '--due', NOW, '--origin', 'operator', '--chat', 'discord:123']);
-  expect(added.exitCode).toBe(0);
-  const id = JSON.parse(added.stdout).id;
-  expect(ledger(dir)[0]).toMatchObject({ id, chat: 'discord:123' });
-  expect(JSON.parse((await call(dir, 'list', ['--chat', 'discord:123'])).stdout).rows).toMatchObject([{ id, chat: 'discord:123' }]);
-  expect(JSON.parse((await call(dir, 'list', ['--chat', 'discord:999'])).stdout)).toEqual({ rows: [] });
-  expect(JSON.parse((await call(dir, 'list')).stdout).rows).toMatchObject([{ id, chat: 'discord:123' }]);
-  expect(JSON.parse((await call(dir, 'check', [id])).stdout)).toMatchObject({ id, chat: 'discord:123' });
-}));
+for (const [chat, other] of [['discord:123', 'discord:999'], ['relay:acp:s1', 'relay:acp:s10']]) {
+  test(`chat rows are stored, listed and checked for ${chat}`, withDir(async dir => {
+    const added = await call(dir, 'add', ['--claim', 'review landed', '--due', NOW, '--origin', 'operator', '--chat', chat]);
+    expect(added.exitCode).toBe(0);
+    const id = JSON.parse(added.stdout).id;
+    expect(ledger(dir)[0]).toMatchObject({ id, chat });
+    expect(JSON.parse((await call(dir, 'list', ['--chat', chat])).stdout).rows).toMatchObject([{ id, chat }]);
+    expect(JSON.parse((await call(dir, 'list', ['--chat', other])).stdout)).toEqual({ rows: [] });
+    expect(JSON.parse((await call(dir, 'list')).stdout).rows).toMatchObject([{ id, chat }]);
+    expect(JSON.parse((await call(dir, 'check', [id])).stdout)).toMatchObject({ id, chat });
+  }));
+}
 
 test('scoped cancellation rejects other chats and malformed keys without mutation', withDir(async dir => {
   await call(dir, 'add', ['--claim', 'A', '--due', NOW, '--origin', 'operator', '--chat', 'discord:a']);
