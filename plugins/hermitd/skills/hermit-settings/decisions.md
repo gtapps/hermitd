@@ -21,7 +21,7 @@ Note: if you commit autonomous-implementation diffs through a skill that already
 ## artifact-authorization
 
 This records a decision only — it never runs `apply-settings.ts` and never touches a settings file from this session. A channel reply may only flip hermit config, never permissions (auto-mode classifier invariant); the actual grant is applied by `hermitd-start`'s boot-time `applyArtifactGrant`, outside any session.
-Ask: "This hermit publishes status/proposal/weekly-review pages via Claude Code's Artifact tool. Unattended sessions can't answer a permission prompt, so authorize publishes now, or bank the first publish of each enabled page yourself instead?
+Ask: "This hermit publishes pages via Claude Code's Artifact tool. Unattended sessions can't answer a permission prompt, so authorize publishes now, or bank the first publish of each enabled page yourself instead?
   1. Authorize — grant applied automatically at next boot
   2. Bank first publishes — you publish the first version of each page now; refreshes then reuse the same URL
 [current: <`get artifacts.publish_authorized` value>]"

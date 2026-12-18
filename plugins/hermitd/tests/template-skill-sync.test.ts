@@ -60,7 +60,7 @@ describe('hatch SKILL.md references every template key', () => {
 
 // -------------------------------------------------------
 // Nested artifacts.* keys are code defaults, not template keys, so this
-// catches a key like `weekly_review` going unreferenced anywhere an operator
+// catches a key like `publish_authorized` going unreferenced anywhere an operator
 // would find it.
 // -------------------------------------------------------
 describe('nested artifacts.* keys are referenced in operator-facing docs', () => {

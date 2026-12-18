@@ -897,8 +897,8 @@ describe('budget validation', () => {
 });
 
 describe('artifacts validation', () => {
-  test('a fully valid artifacts block (all three flags) produces no errors', () => {
-    const out = runValidate({ artifacts: { dashboard: true, proposals: true, weekly_review: false } });
+  test('a fully valid artifacts block produces no errors', () => {
+    const out = runValidate({ artifacts: { dashboard: true, publish_authorized: null, backend: 'claude' } });
     expect(out.errors).toEqual([]);
   });
 
@@ -920,11 +920,6 @@ describe('artifacts validation', () => {
   test('non-boolean artifacts.proposals is an error', () => {
     const out = runValidate({ artifacts: { proposals: 1 } });
     expect(out.errors.some((e: string) => e.includes('artifacts.proposals'))).toBe(false);
-  });
-
-  test('non-boolean artifacts.weekly_review is an error', () => {
-    const out = runValidate({ artifacts: { weekly_review: null } });
-    expect(out.errors.some((e: string) => e.includes('artifacts.weekly_review: must be a boolean'))).toBe(true);
   });
 
   test('artifacts.publish_authorized accepts true, false, and null', () => {
@@ -1889,14 +1884,6 @@ describe('weekly-review delegation contract', () => {
   test('schema block is byte-identical in reference.md and SKILL.md', () => {
     const block = (text: string) => extractBlock(text, '<!-- weekly-review-eval-schema:start -->', '<!-- weekly-review-eval-schema:end -->');
     expect(block(refFile)).toBe(block(skill));
-  });
-
-  // The renderer's page id is `weekly` (artifact.ts PAGES); `weekly_review` is
-  // only the config/state key. A skill that names the gate but not the verb
-  // leaves the model to guess, and the guess fails closed with no page published.
-  test('SKILL.md names the weekly render verb literally', () => {
-    expect(skill).toContain('scripts/artifact.ts render weekly .hermit');
-    expect(skill).not.toMatch(/render (weekly_review|weekly-review)/);
   });
 
   // A second dispatch costs another CLAUDE.md

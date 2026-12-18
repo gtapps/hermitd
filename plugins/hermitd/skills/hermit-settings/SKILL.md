@@ -64,7 +64,6 @@ On a channel-tagged turn, every free-form `Ask:` prompt in this skill is deliver
 /hermitd:hermit-settings prompt-waiting-notice: toggle the notice when a permission prompt waits unanswered
 /hermitd:hermit-settings push-notifications — toggle PushNotification doorbell (fires when no channel is enabled or a configured channel is unreachable)
 /hermitd:hermit-settings artifact-dashboard — toggle the Hermit Dashboard artifact (single-URL status/waiting/weekly-evolution page)
-/hermitd:hermit-settings artifact-weekly-review — toggle the Weekly-review artifact (stable-URL passthrough of the compiled weekly report)
 /hermitd:hermit-settings artifact-authorization — record the unattended Artifact publish decision (applied by hermitd-start at boot, not from this session)
 /hermitd:hermit-settings artifact-backend — where pages publish: `claude` (default), or the name of a connected MCP artifact server you registered yourself
 /hermitd:hermit-settings history [path] — recent recorded settings changes (who changed what, when)
@@ -105,7 +104,7 @@ Compose the summary from its JSON: per area (`identity`, `operational`, `artifac
 
 **Scalar and enum arguments, one shape.**
 
-These arguments each write one value: `name`, `timezone`, `escalation`, `remote`, `chrome`, `browser`, `browser-default`, `browser-use-when-fetch-fails`, `browser-inactivity-timeout`, `browser-viewport`, `browser-saved-logins`, `browser-software-webgl`, `browser-executable-path`, `browser-chrome`, `browser-engine`, `browser-engine-path`, `browser-default-args`, `transcription`, `transcription-echo`, `auth-mode`, `model`, `delegation-model`, `delegation-effort`, `boot-skill`, `permissions`, `push-notifications`, `unattended-prompts`, `prompt-waiting-notice`, `skills-learning`, `skills-notify`, `reflection`, `artifact-dashboard`, `artifact-weekly-review`, `artifact-backend`.
+These arguments each write one value: `name`, `timezone`, `escalation`, `remote`, `chrome`, `browser`, `browser-default`, `browser-use-when-fetch-fails`, `browser-inactivity-timeout`, `browser-viewport`, `browser-saved-logins`, `browser-software-webgl`, `browser-executable-path`, `browser-chrome`, `browser-engine`, `browser-engine-path`, `browser-default-args`, `transcription`, `transcription-echo`, `auth-mode`, `model`, `delegation-model`, `delegation-effort`, `boot-skill`, `permissions`, `push-notifications`, `unattended-prompts`, `prompt-waiting-notice`, `skills-learning`, `skills-notify`, `reflection`, `artifact-dashboard`, `artifact-backend`.
 
 With a value, write it with
 

@@ -6,9 +6,9 @@ session. That is the default and everything below describes it; `config.artifact
 can instead point publishing at a connected MCP artifact server the operator runs, in which
 case this file's claude.ai-specific mechanics (tool-call shape, `force`, entitlement,
 TUI-only reachability) are replaced by that server's own protocol — see § Non-claude
-backend deviations. Gated per artifact type under `config.artifacts.*` (default **on** — the
-plugin's research-preview feature-defaults rule, except the weekly-review page, which is off; toggle a single page via
-`/hermit-settings artifact-dashboard|artifact-weekly-review`, or
+backend deviations. The dashboard is gated by `config.artifacts.dashboard` (default **off**:
+core pre-creates no page, so an agent's pages are the operator's or lab's choice; turn it on via
+`/hermit-settings artifact-dashboard`, or design your own with `/hermit-dashboard-design`), or
 disable Artifacts entirely via Claude Code's own `disableArtifact`,
 `CLAUDE_CODE_DISABLE_ARTIFACT`, or `permissions.deny`). Only reachable from the
 interactive TUI session (`hermitd-start`'s surface); absent under `claude -p`.
@@ -21,14 +21,14 @@ auto` hermit, a session can't even self-grant that permission, since the auto-mo
 classifier blocks a self-widened `permissions.allow` unless the operator's own live
 message asked for it (`docs/security.md` § Auto-mode Classifier). The
 `config.artifacts.publish_authorized` flag (`/hermit-settings artifact-authorization`,
-tri-state: `null`/`true`/`false`) records the decision — attended, `hatch`/
-`hermit-evolve` set it directly; unattended, `hermit-evolve` defers to the channel
+tri-state: `null`/`true`/`false`) records the decision — attended, the operator or
+`hermit-evolve` sets it directly; unattended, `hermit-evolve` defers to the channel
 and the reply sets only the flag, nothing else. Two paths follow from it: **authorize**
 (`true`) — `permissions.allow: ["Artifact"]` plus a matching `autoMode.allow` exception
 are applied by `hermitd-start`'s boot-time grant (a plain OS process, outside any
 session and outside the classifier), re-ensured every boot so a hand-wiped entry
-heals itself; or **decline** (`false` / `setup-time banking`) — the attended hatch/
-evolve session publishes the first version of each enabled stable page inline,
+heals itself; or **decline** (`false` / `setup-time banking`) — the attended
+session publishes the first version of each enabled stable page inline,
 recording its URL in `state/artifacts.json` so every later refresh is a prompt-free
 same-URL republish, and the same boot-time executor removes `Artifact` from the
 `permissions.allow` of every settings file this install wrote it to at the next boot
@@ -43,7 +43,7 @@ native `Artifact` tool, and the five steps below apply unchanged. Any other valu
 take the § Non-claude backend deviations after step 2, which defers entirely to that
 server's own MCP `instructions`.
 
-Every script-rendered artifact type (dashboard and weekly review) follows
+Every script-rendered artifact type (today the dashboard) follows
 the same five steps; only the render script, `<title>`, and `state/artifacts.json` key
 differ per type (called out in each subsection below):
 
@@ -139,9 +139,9 @@ sections and the `by_person` card no per-task cost. The compiled-docs index list
 filters over those rows and remembers the last choice in the viewer's `localStorage`;
 with scripts off the list renders in full.
 
-Refresh triggers: `brief` (`--morning`/`--evening`), `weekly-review`, `proposal-create`,
-the task apply procedure. `brief` and `weekly-review` append a `📎 <url>` line to their channel
-message when a URL is returned; proposal creation and task application refresh silently — no
+Refresh triggers: `brief` (`--morning`/`--evening`), `weekly-review`, `proposal-create`.
+`brief` and `weekly-review` append a `📎 <url>` line to their channel
+message when a URL is returned; proposal creation refreshes silently, with no
 URL re-post.
 
 See `docs/config-reference.md#artifacts` for the config flag and privacy/entitlement
@@ -191,16 +191,15 @@ so a hermit with no translation renders byte-identically to an untranslated one.
 is an ordinary render input: it's model-composed once at language-set time (`hatch` /
 `hermit-settings language`) and then rendered deterministically forever, exactly like
 `state/last-brief.json`. Translating it therefore trips the hash gate once (one republish)
-and steady state stays no-op-gated. Weekly-review has no chrome (pure frontmatter-stripped
-model markdown), so it needs no string table. Number/date formatting (`$`, ISO timestamps)
+and steady state stays no-op-gated. Number/date formatting (`$`, ISO timestamps)
 is not localized — format, not language.
 
 ## Design contract
 
 The two core-rendered HTML pages share one stylesheet and one set of markup helpers, both
 in `scripts/lib/artifact-theme.ts`. That file is the **only** place a re-sync against
-Claude Code's `artifact-design` skill needs to touch — `dashboard.ts` and
-the weekly renderer contribute content, not styling. A hermit-local custom renderer
+Claude Code's `artifact-design` skill needs to touch — `dashboard.ts`
+contributes content, not styling. A hermit-local custom renderer
 (§ Custom renderer) is outside that guarantee by design: it owns its own layout and may
 style the page however its operator wants. It is not cut off from core's design work,
 though — the `state dashboard` verb hands it the current stylesheet on every render, so a
@@ -239,27 +238,6 @@ Deliberately declined:
   day) — so the design work is done once, by hand, into the renderer. Never call
   `artifact-design` on the publish path.
 
-## Weekly review
-
-`config.artifacts.weekly_review`, state key `weekly_review`. The latest compiled
-`review-weekly-YYYY-Www.md`, published as markdown directly (the Artifact tool renders
-`.md` natively — confirmed empirically) with its YAML frontmatter stripped (raw
-frontmatter renders as an ugly literal block; every field is already legible in the
-report body's evolution block and the dashboard's weekly section). Rendered by
-`artifact.ts render weekly` — no HTML step, so no CSS/fragment/`<title>`
-wrapping to build; the same five-step hash-gate/publish/state-write procedure still
-applies (hash is `sha256` of the frontmatter-stripped body). `<title>` for the
-`Artifact` call is the report's own top heading (e.g. `Weekly Review — 2026-W27`).
-
-Refresh trigger: `weekly-review` (step 6), which appends the page's URL to its channel
-message alongside the dashboard's. Same page across the week — each mid-week revision
-of the compiled report republishes to the same URL, so the artifact's own version
-history *is* the week's revision history.
-
-Off by default: the dashboard already embeds the full weekly body in its own section.
-This standalone page's distinct value is a stable per-surface URL and its own version
-history, not new content. Opt in via `/hermit-settings artifact-weekly-review yes`.
-
 ## On-demand document publish
 
 Any compiled doc or proposal can be published as a one-off page on operator request
@@ -268,7 +246,7 @@ definition.** The missing gate is on *whether* to publish, not on *where*:
 `config.artifacts.backend` still applies here exactly as in § Shared refresh procedure —
 resolve it first, and take § Non-claude backend deviations when it is anything other than
 `"claude"`. Publishes that `.md` file directly, no HTML render step (on the default
-backend, the same `Artifact` call shape as the weekly-review page). The URL is recorded
+backend, `file_path` is the `.md` file and `<title>` is its own top heading). The URL is recorded
 under `documents.<basename>` in `state/artifacts.json`, same entry shape as the other
 types including its `backend` field, so a repeated request for the same document
 redeploys to the same URL instead of minting a new one — under the same gate discipline
@@ -277,4 +255,5 @@ otherwise skip the publish call when the file's content hash is unchanged from t
 recorded one, and redeploy to the recorded `url` per step 3, runner hand-off included
 (the local file is authoritative). No automatic per-document publishing; the
 dashboard's compiled-docs index is the discovery surface for what's available to ask
-for.
+for. A custom weekly skill that wants a page publishes the week's
+`compiled/review-weekly-<week>.md` this way.

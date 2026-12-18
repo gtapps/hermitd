@@ -960,9 +960,6 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
         errors.push('artifacts.dashboard: must be a boolean');
       }
 
-      if (config.artifacts.weekly_review !== undefined && typeof config.artifacts.weekly_review !== 'boolean') {
-        errors.push('artifacts.weekly_review: must be a boolean');
-      }
       if (
         config.artifacts.publish_authorized !== undefined &&
         config.artifacts.publish_authorized !== null &&

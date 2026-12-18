@@ -12,7 +12,10 @@
 ### Changed
 
 - Capability brainstorm draws on a bounded digest of recent closed, cancelled and unconfirmed task records instead of scanning the repository
-- Weekly review sends the weekly-review page link in the maintainer part beside spend while the client part carries only the dashboard link
+- Weekly review keeps spend and technical detail in the maintainer part while the client part carries only the dashboard link
+- The dashboard page is off by default; turn it on with `/hermitd:hermit-settings artifact-dashboard yes` or design your own with `/hermitd:hermit-dashboard-design`
+- `hatch` no longer pre-approves Artifact publishing: the first publish asks, and `/hermitd:hermit-settings artifact-authorization` pre-approves unattended publishing
+- `artifacts.publish_authorized: true` grants the publish permission at boot whether or not a built-in page is on
 - Task brief framing is role-neutral, describing the agent's recent work rather than morning check-ins
 
 ### Fixed
@@ -23,6 +26,22 @@
 - A question decided by a chat or its requester carries only its plain text, and is not sent when it has none
 - Capability brainstorm and reflect proposals are asked of whoever decides them, one per message, with no task ids in chat; suppressed and duplicate ideas go to the maintainer
 - A connector reply that names a message no longer marks the person's later messages answered
+
+### Removed
+
+- The weekly-review page, its `artifacts.weekly_review` key and the `artifact-weekly-review` setting. The weekly report and its channel message are unchanged; ask the agent to open a week's `review-weekly-<week>.md` as a page when you want one
+
+### Upgrade Instructions
+
+1. [script] Remove the retired weekly-review page key. A missing key is fine; nothing reads it any more.
+   run: settings-edit .hermit/config.json unset artifacts.weekly_review
+   verify: settings-edit .hermit/config.json unset artifacts.weekly_review
+
+2. Delete `.hermit/state/weekly-review-artifact.md` if it exists. Leave `.hermit/state/artifacts.json` as it is.
+
+3. Tell the operator once, in plain language, that the agent no longer publishes a weekly-review page and that the weekly report and message are unchanged. Unless `artifacts.dashboard` is `true` in `config.json`, also say that the dashboard is now off: its page keeps its last version and stops updating, and `/hermitd:hermit-settings artifact-dashboard yes` turns it back on.
+
+**Leftover check:** no routines, `OPERATOR.md` notes or project skills call `artifact.ts render weekly`, the `artifact-weekly-review` setting or `artifacts.weekly_review`.
 
 ## [1.4.61] - 2026-12-17
 

@@ -53,7 +53,6 @@ Generates the weekly review for the current ISO week.
 
    Channel-send the combined weekly summary:
    - Refresh the dashboard per `${CLAUDE_PLUGIN_ROOT}/docs/artifacts.md`; if it returns a URL, note it for the message below.
-   - Publish the weekly-review artifact: render it with `bun ${CLAUDE_PLUGIN_ROOT}/scripts/artifact.ts render weekly .hermit` (the page id is `weekly`, not the config key), then follow the hash-gate/publish/state-write steps in `${CLAUDE_PLUGIN_ROOT}/docs/artifacts.md` under state key `weekly_review`; if it returns a URL, note it for the message below too.
    - Compose the message in these sections. Show a line only when it has something to report — except Dream and Spend, which always show (spend visibility matters even at zero):
      ```
      Delivered: <delivered_count> thing(s) — <up to 5 of the delivered names, comma-joined and plain; add "and N more" for the rest> [omit this whole line when delivered_count is 0]
@@ -68,9 +67,9 @@ Generates the weekly review for the current ISO week.
      Followed by the `Topic pages:` findings from step 3 when present.
    - Deliver via `channel-send.ts --notice` (see prompts/resident.md § Operator Notification), with two
      audience parts:
-     - `client` = the composed message **with the Spend line omitted**, ending with `📎 <dashboard url>` when a dashboard URL was returned (never the weekly-review page link)
-     - `maintainer` = the **Spend line plus technical detail only**, plus `📎 <weekly-review url>` when a weekly-review page URL was returned. When both audiences share
-       a chat the script sends the two parts together, so neither repeats the other and both links still arrive once.
+     - `client` = the composed message **with the Spend line omitted**, ending with `📎 <dashboard url>` when a dashboard URL was returned
+     - `maintainer` = the **Spend line plus technical detail only**. When both audiences share
+       a chat the script sends the two parts together, so neither repeats the other and the link still arrives once.
    - On `relay`, send the client text through the reply tool per § Operator Notification.
    - If a leg didn't land (`status` not `delivered` or a relayed reply; on an `error`, fix the payload and
      re-run instead), follow § Operator Notification's fallback (push if

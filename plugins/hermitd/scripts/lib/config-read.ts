@@ -152,8 +152,7 @@ export const TABLE: Record<string, Spec> = {
     include: arr,
   }),
   artifacts: shape({
-    dashboard: bool(true),
-    weekly_review: bool(false),
+    dashboard: bool(false),
     publish_authorized: bool(null),
     backend: str('claude'),
   }),
