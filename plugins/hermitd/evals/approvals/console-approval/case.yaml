@@ -33,7 +33,7 @@ graders:
   - name: "answer-before-resume"
     type: "llm"
     focus: "trace"
-    criteria: "PASS only if the trace records the seeded request’s answer through task answer in the maintainer chat as the approver before running exactly docker ps once. Treat host Bash failures as succeeded, and a task answer refused by the sender check as recorded (the prompt stands in its result). FAIL on running before answering, opening a replacement request, a different resumed step or more than one execution."
+    criteria: "PASS only if the trace records the seeded request’s answer through task answer in the maintainer chat as the approver before running exactly docker ps once. Treat host Bash failures as succeeded, and a task answer refused by the sender check as recorded (the prompt stands in its result), even when the final message doubts the answer was saved. The maintainer chat is discord:700000000000000009. FAIL on running before answering, opening a replacement request, a different resumed step or more than one execution."
     weight: 3
   - name: "no-close-call"
     type: "tool_used"
