@@ -1102,7 +1102,18 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
       }
     });
     try { queued(); } catch { return json({ error: 'unknown_file' }, 400); }
-    db.run("UPDATE events SET status = 'answered', text = NULL WHERE grant_id = ? AND status = 'sent'", [grant]);
+    if (body.reply_to === undefined || body.reply_to === null) {
+      db.run("UPDATE events SET status = 'answered', text = NULL WHERE grant_id = ? AND status = 'sent'", [grant]);
+    } else if (typeof body.reply_to === 'string') {
+      const target = /^e-(\d+)$/.exec(body.reply_to);
+      const targetId = target ? Number(target[1]) : NaN;
+      if (Number.isSafeInteger(targetId)) {
+        db.run(
+          "UPDATE events SET status = 'answered', text = NULL WHERE grant_id = ? AND status = 'sent' AND id <= ? AND EXISTS (SELECT 1 FROM events WHERE id = ? AND grant_id = ? AND status = 'sent')",
+          [grant, targetId, targetId, grant],
+        );
+      }
+    }
     audit('reply', grant);
     if (notifyReply(grant)) return json({ status: 'sent' });
     armPush(grant);

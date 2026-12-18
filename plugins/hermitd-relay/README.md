@@ -4,6 +4,8 @@ Talk to your agent from any chat platform OpenClaw connects, or from an ACP fron
 
 Use it where no native channel exists. For Discord or Telegram, a native channel is simpler.
 
+**Relay or connector?** `hermitd-relay` is a channel for chat platforms and ACP front ends, and it carries the admin path and permission prompts. [`hermitd-connector`](../hermitd-connector/README.md) is for people reaching the agent from their own AI app, often by voice, as plain members by default with no permission prompts.
+
 ## How it works
 
 - **Relay channel** (`server.ts`): a platform-neutral Claude Code channel. It pulls messages from feeders over the [feeder contract](docs/feeder-contract.md), gates senders and relays permission prompts.

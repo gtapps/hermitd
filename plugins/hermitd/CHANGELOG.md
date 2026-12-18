@@ -15,6 +15,7 @@
 - Member edits and rollbacks of scripts shared beyond their chat require operator approval
 - A question decided by a chat or its requester carries only its plain text, and is not sent when it has none
 - Capability brainstorm and reflect proposals are asked of whoever decides them, one per message, with no task ids in chat; suppressed and duplicate ideas go to the maintainer
+- A connector reply that names a message no longer marks the person's later messages answered
 
 ## [1.4.61] - 2026-12-17
 
