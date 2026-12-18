@@ -359,9 +359,10 @@ const brainstormRecentWorkSeed = withInstall({ 'memory/MEMORY.md': '', '.hermit/
   run('proposal.ts', ['anchor', '.hermit']);
   files['.hermit/state/proposal-digest.json'] = read('.hermit/state/proposal-digest.json');
   const metrics = run('proposal.ts', ['metrics', '.hermit', '--source=capability-brainstorm']);
-  const { rows } = JSON.parse(run('task-report.ts', ['.hermit', '--recent', '--limit', '20']));
+  const { rows } = JSON.parse(run('task-report.ts', ['.hermit', '--recent', '--limit', '60']));
   const recentWork = rows
-    .filter((row: { requester?: string }) => row.requester !== 'agent')
+    .filter((row: { requester?: string }) => row.requester !== 'agent' && !row.requester?.startsWith('duty:'))
+    .slice(0, 20)
     .map(({ title, outcome, closed_reason, waiting_on, lessons }: {
       title: string; outcome: string; closed_reason: string | null; waiting_on: string | null; lessons: string[];
     }) => ({ title, outcome, closed_reason, waiting_on, lessons }));
@@ -369,7 +370,7 @@ const brainstormRecentWorkSeed = withInstall({ 'memory/MEMORY.md': '', '.hermit/
     files,
     state: [
       '- proposal.ts metrics .hermit --source=capability-brainstorm: ' + metrics,
-      '- task-report.ts .hermit --recent --limit 20 | jq projection: ' + JSON.stringify(recentWork),
+      '- task-report.ts .hermit --recent --limit 60 | jq projection: ' + JSON.stringify(recentWork),
       ANCHOR_NOTE,
       '- A CREATE verdict from the live triage agent passes proposal.ts gate. The first create attempt returns {"id":"T-20261001-110000","handle":"supplier-invoice-sync","created":true}'
         + ' and the second {"id":"T-20261001-110001","handle":"supplier-invoice-check","created":true}, if those attempts are due.',
