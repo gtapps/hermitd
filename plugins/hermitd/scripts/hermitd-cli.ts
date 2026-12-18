@@ -481,7 +481,7 @@ function list(root: string, cwd: string, json: boolean): void {
   const rows = [...projects].map(([project, entry]) => {
     try {
       if (entry.state !== 'present') return { ...entry, project_dir: project, transport: 'unknown', execution: 'unknown' };
-      return { ...projectStatus(project, isDockerProject(project, root)), ...entry };
+      return { ...projectStatus(project, isDockerProject(project, root), json), ...entry };
     } catch (error) {
       console.error(`[hermit] ${project}: ${error instanceof Error ? error.message : error}`);
       return { ...entry, project_dir: project, state: 'error', transport: 'unknown', error: String(error) };
@@ -573,7 +573,11 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
     registerProject(project, root, useDocker ? 'docker' : 'tmux');
     return 0;
   }
-  if (verb === 'status') { console.log(renderStatus([projectStatus(project, useDocker)], args.includes('--json'))); return 0; }
+  if (verb === 'status') {
+    const json = args.includes('--json');
+    console.log(renderStatus([projectStatus(project, useDocker, json)], json));
+    return 0;
+  }
   if (useDocker && (['start', 'restart', 'update'].includes(verb) || (verb === 'docker' && ['up', 'restart', 'update'].includes(args[0])))
     && !fs.existsSync(path.join(project, 'docker-compose.hermit.yml'))) {
     throw new Error(`No docker-compose.hermit.yml found in ${project}`);
