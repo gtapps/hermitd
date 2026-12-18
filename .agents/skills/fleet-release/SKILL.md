@@ -92,14 +92,7 @@ Immediately after core's release commit and tag, before any domain plugin runs:
 NEW_CORE=$(jq -r .version plugins/hermitd/.claude-plugin/plugin.json)
 ```
 
-For each domain plugin **in the fleet** that has `plugins/<slug>/.claude-plugin/hermit-meta.json`:
-
-```bash
-jq --arg v ">=$NEW_CORE" '
-  .required_core_version = $v |
-  .requires["hermitd"] = $v
-' plugins/<slug>/.claude-plugin/hermit-meta.json > tmp && mv tmp plugins/<slug>/.claude-plugin/hermit-meta.json
-```
+For each domain plugin **in the fleet** that has `plugins/<slug>/.claude-plugin/hermit-meta.json`, run the `bump-core-req` skill's Steps 2 to 5 (`.agents/skills/bump-core-req/SKILL.md`) with target version `$NEW_CORE`. It updates all three canonical fields: `required_core_version` and `requires["hermitd"]` in `hermit-meta.json` to `>=$NEW_CORE`, and `dependencies[name=hermitd].version` in `plugin.json` to `$NEW_CORE` with its existing range prefix (such as `^`) kept, then verifies them. Skip its Step 6 report and next steps; this skill reports in step 8.
 
 These changes will be staged and committed as part of each domain plugin's `/release` run in step 7 — no separate commit needed.
 
@@ -113,7 +106,7 @@ For each domain plugin in order, invoke the full `/release <slug>` skill logic t
 git push origin main
 ```
 
-Then tag and push (`claude plugin tag --push`) and `gh release create`. Always push the branch before tagging — same rule as step 5. The updated `hermit-meta.json` from step 6 will be included in the files that release commit touches.
+Then tag and push (`claude plugin tag --push`) and `gh release create`. Always push the branch before tagging — same rule as step 5. The updated `hermit-meta.json` and `plugin.json` from step 6 will be included in the files that release commit touches.
 
 ### 8. Report
 
