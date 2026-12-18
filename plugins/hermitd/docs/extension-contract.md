@@ -178,7 +178,7 @@ The script picks every destination, so a skill never names a chat:
 - The key `decision` (`{"task":"<id>","generation":<n>}`) asks a pending question of whoever decides it. An admin decision goes to `maintainer_channel_id`, else the home chat. An approver decision goes to its task's chat (the admin console for approval requests) with the `maintainer` text, else the `client` text. Any other decision goes to its task's chat with only the `client` text, and is not sent without one.
 - The maintainer route is `maintainer_channel_id`. With none set, the `maintainer` part goes to the home chat, except that it goes to Findings (`state/watchdog-events.jsonl`) when `fallback` is `findings`, or when [`operator_profile`](config-reference.md#top-level-keys) is `non-technical` and `fallback` is left at its default.
 
-To have your own skill's proposals asked and decided by the people in the home chat (or the maintainer chat) rather than by the admin, list the skill's apply procedure in `tasks.chat_decided_proposals` and open each proposal with that procedure as `Resume:` and with `Decided-In:`.
+To have your own skill's proposals asked and decided by the people in the home chat (or the maintainer chat) rather than by the admin (in the home chat, narrowed to the listed people and the admin when `channels.<name>.proposal_deciders` is set), list the skill's apply procedure in `tasks.chat_decided_proposals` and open each proposal with that procedure as `Resume:` and with `Decided-In:`.
 
 ### Helper launch settings (read only)
 

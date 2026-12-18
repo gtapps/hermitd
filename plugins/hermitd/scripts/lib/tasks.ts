@@ -439,6 +439,18 @@ export function chatDecidable(config: ReturnType<typeof readSettledConfig>, resu
   return thread === undefined && isAdminRoute(config, source, chat);
 }
 
+// With `channels.<name>.proposal_deciders` set, a chat-decided proposal in the home chat is answered there only by
+// the listed people and the channel's named admin. Returns that list, or null when the rule does not apply: another
+// chat, a thread, or a home chat that is also the maintainer chat, where the `operators` rule decides.
+function proposalDeciders(config: ReturnType<typeof readSettledConfig>, record: Task, decision: Decision | null, chat: string | null): string[] | null {
+  if (decision?.authority !== 'chat' || record.kind !== 'proposal' || chat === null || record.conversation !== chat) return null;
+  const { source, chat: chatId, thread } = parseKey(chat);
+  const entry = channelEntry(config, source);
+  if (entry?.proposal_deciders === undefined || thread !== undefined) return null;
+  if (String(entry.default_chat_id ?? '') !== chatId || String(entry.maintainer_channel_id ?? '') === chatId) return null;
+  return Array.isArray(entry.proposal_deciders) ? entry.proposal_deciders : [];
+}
+
 export function pendingDecision(record: Task): Decision | null {
   return record.status === 'open' && record.waiting_on && record.decision ? decodeDecision(record.decision) : null;
 }
@@ -457,6 +469,10 @@ function canDecide(dir: string, record: Task, flags: TaskFlags, decision: Decisi
   // Only someone the permission relay reaches can answer an approval question, so the
   // record never names a decider the native prompt would not have asked.
   if (decision.authority === 'approver') return isApprover(approvalConsole(dir, config), source, user);
+  // Ahead of the operator check: on a home chat with neither list every member counts as an operator.
+  // The named admin is senderRole()'s list operator (no chat): the listed `operators`, else the first `allowed_users` entry.
+  const deciders = proposalDeciders(config, record, decision, chat);
+  if (deciders) return isAllowedSender(config, source, user) && (senderRole(config, source, user, null) === 'operator' || deciders.includes(user));
   if (senderRole(config, source, user, chatId) === 'operator') return true;
   if (senderParent !== null && senderRole(config, source, user, senderParent) === 'operator') return true;
   if (decision.authority === 'requester') return record.requester === user || record.requester === `${source}:${user}`;
@@ -517,9 +533,17 @@ function answerTask(dir: string, records: Task[], id: string | undefined, flags:
   const entry = sender ? channelEntry(config, sender.source) : undefined;
   const listed = !!sender && String(entry?.maintainer_channel_id ?? '') === sender.chat && (entry?.operators !== undefined || entry?.allowed_users !== undefined)
     && senderRole(config, sender.source, required(flags, 'user'), sender.chat) !== 'operator';
-  // An approver question is the DM-paired approvers', so it never names the operators list.
-  const refused = (record?: Task) => ({ verdict: { status: 'refused', reason: 'not_decider',
-    ...(listed && (!record || pendingDecision(record)?.authority === 'admin') ? { setting: `channels.${sender!.source}.operators` } : {}) } });
+  // An approver question is the DM-paired approvers', so it never names the operators list. An offer in a home
+  // chat with `proposal_deciders` names that list to an admitted sender; with the key absent the home chat stays plain.
+  const settingFor = (record?: Task) => {
+    if (listed && (!record || pendingDecision(record)?.authority === 'admin')) return 'operators';
+    if (record && proposalDeciders(config, record, pendingDecision(record), chat) && isAllowedSender(config, sender!.source, required(flags, 'user'))) return 'proposal_deciders';
+    return null;
+  };
+  const refused = (record?: Task) => {
+    const setting = settingFor(record);
+    return { verdict: { status: 'refused', reason: 'not_decider', ...(setting ? { setting: `channels.${sender!.source}.${setting}` } : {}) } };
+  };
   const candidates = records.filter(record => {
     const decision = pendingDecision(record);
     return decision && (local || record.conversation === chat || (adminRouted(record, decision) && (!threadConversation || id !== undefined) && canDecide(dir, record, flags, decision, senderParent)));
@@ -533,7 +557,7 @@ function answerTask(dir: string, records: Task[], id: string | undefined, flags:
   const target = id ? candidates.find(record => record.id === id) : undefined;
   if (id && !target) return { verdict: { status: 'none', reason: 'no_match' } };
   const permitted = local ? candidates : candidates.filter(record => canDecide(dir, record, flags, pendingDecision(record)!, senderParent));
-  if (!permitted.length || (target && !permitted.includes(target))) return refused(target ?? permitted[0] ?? candidates[0]);
+  if (!permitted.length || (target && !permitted.includes(target))) return refused(target ?? candidates.find(record => settingFor(record)) ?? candidates[0]);
   const ambiguous = (reason: string, choices: Task[]) => ({ verdict: { status: 'ambiguous', reason, choices: choices.map(record => ({ id: record.id, title: record.title, options: pendingDecision(record)!.options ?? ['yes', 'no'] })) } });
   if (!id && permitted.length > 1) return ambiguous('multiple_pending', permitted);
   const record = target ?? permitted[0];
