@@ -821,19 +821,36 @@ case "$CMD" in
     ;;
 
   update)
-    DRY_RUN=false; CC_ONLY=false; PLUGINS_ONLY=false; ASSUME_YES=false
+    DRY_RUN=false; CC_ONLY=false; PLUGINS_ONLY=false; ASSUME_YES=false; EXPECTED_CORE_VERSION=""
     while [ $# -gt 0 ]; do
       case "$1" in
         --dry-run) DRY_RUN=true ;;
         --cc-only) CC_ONLY=true ;;
         --plugins-only) PLUGINS_ONLY=true ;;
         --yes|-y) ASSUME_YES=true ;;
+        --expected-core-version)
+          if [ $# -lt 2 ] || [ -z "${2:-}" ] || [[ "${2:-}" == -* ]]; then
+            echo "[hermit] --expected-core-version requires a version value" >&2
+            exit 2
+          fi
+          EXPECTED_CORE_VERSION="$2"
+          shift
+          ;;
+        --expected-core-version=*)
+          EXPECTED_CORE_VERSION="${1#--expected-core-version=}"
+          if [ -z "$EXPECTED_CORE_VERSION" ]; then
+            echo "[hermit] --expected-core-version requires a version value" >&2
+            exit 2
+          fi
+          ;;
         *) echo "[hermit] Unknown flag: $1" >&2; exit 2 ;;
       esac
       shift
     done
     [ "$CC_ONLY" = true ] && [ "$PLUGINS_ONLY" = true ] && \
       { echo "[hermit] --cc-only and --plugins-only are mutually exclusive" >&2; exit 2; }
+    [ "$CC_ONLY" = true ] && [ -n "$EXPECTED_CORE_VERSION" ] && \
+      { echo "[hermit] --expected-core-version cannot be combined with --cc-only" >&2; exit 2; }
 
     _require_running
     _refuse_if_host_tmux_owner
@@ -844,6 +861,7 @@ case "$CMD" in
     [ "$ASSUME_YES" = false ] || UPDATE_ARGS+=(--yes)
     [ "$CC_ONLY" = false ] || UPDATE_ARGS+=(--cc-only)
     [ "$PLUGINS_ONLY" = false ] || UPDATE_ARGS+=(--plugins-only)
+    [ -z "$EXPECTED_CORE_VERSION" ] || UPDATE_ARGS+=(--expected-core-version "$EXPECTED_CORE_VERSION")
     exec bun "$HOST_SCRIPTS/lib/update-sequence.ts" docker "$PROJECT_DIR" ${UPDATE_ARGS[@]+"${UPDATE_ARGS[@]}"}
     ;;
 

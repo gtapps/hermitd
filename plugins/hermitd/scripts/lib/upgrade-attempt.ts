@@ -25,6 +25,7 @@ export const BLOCKED_REASONS = [
   'claude_code_below_floor', 'bun_below_floor', 'loaded_core_unpinned',
   'loaded_core_older_than_applied', 'plan_error', 'finalize_failed',
   'steps_open', 'steps_failed', 'approval_required',
+  'expected_core_version_mismatch', 'core_catalog_unreadable',
 ] as const;
 export const LOCK_STALE_MS = 120_000;
 export const CLAIM_STALE_MS = 30 * 60_000;

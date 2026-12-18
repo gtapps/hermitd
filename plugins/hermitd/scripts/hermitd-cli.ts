@@ -13,7 +13,9 @@ import { browserEnabled } from './lib/browser-runtime';
 import { printJson } from './lib/cli';
 import { inside } from './lib/credproxy';
 import { resolveProjection } from './lib/cc-compat';
-import { classifyPlugins, type PluginRow } from './lib/update-sequence';
+import { classifyPlugins, appendHistory, spawnCommand, type PluginRow } from './lib/update-sequence';
+import { formatCoreCandidate, normalizeExpectedCoreVersion, resolveCoreCandidate, withHostMarketplaceLock } from './lib/marketplace-catalog';
+import { utcISOStamp } from './lib/time';
 import { actorName, appendEvent, join, mint, parseActor } from './lib/upgrade-attempt';
 import { askTerminal, askWithTimeout, UPDATE_PROMPT_TIMEOUT_MS } from './lib/terminal-prompt';
 
@@ -76,7 +78,7 @@ const USAGE = 'Usage: hermitd list|status|start|stop|restart|attach|agents|updat
 const VERB_USAGE: Record<string, string> = {
   list: 'hermitd list [--json]', status: 'hermitd status [name] [--json]', prune: 'hermitd prune [name]',
   start: 'hermitd start [name] [--resume] [--build]', attach: 'hermitd attach [name] [--ignore-size]', restart: 'hermitd restart [name] [--fresh] [--build]',
-  update: 'hermitd update [name] [--actor kind:id] [--dry-run] [--yes] [--no-cc-update] [--plugins-only | --cc-only]', doctor: 'hermitd doctor [name] [--fix]', setup: 'hermitd setup [skill]',
+  update: 'hermitd update [name] [--actor kind:id] [--expected-core-version <ver>] [--dry-run] [--yes] [--no-cc-update] [--plugins-only | --cc-only]', doctor: 'hermitd doctor [name] [--fix]', setup: 'hermitd setup [skill]',
   mcp: 'hermitd mcp serve [--roots <dir,dir>]', approve: 'hermitd approve [name]', audit: 'hermitd audit [name] [--days N] [--json] [--model <m>] [--effort <e>]', run: 'hermitd run [name] <script> [args]',
 };
 const HELP = ['--help', '-h'];
@@ -113,7 +115,7 @@ export function hostInstall(project: string, list = hostPlugins(project)) {
   const entry = list.filter(p => p.enabled === true && p.id?.startsWith('hermitd@') && p.installPath === resolved.installPath
     && (p.scope === 'user' || canonical(p.projectPath) === project)).sort((a, b) => ranks.indexOf(a.scope) - ranks.indexOf(b.scope))[0];
   if (!entry) throw new Error('Core installation binding is unavailable');
-  return { id: entry.id as string, scope: entry.scope as string, projectPath: entry.projectPath as string | undefined, installPath: resolved.installPath };
+  return { id: entry.id as string, scope: entry.scope as string, version: String(entry.version ?? ''), projectPath: entry.projectPath as string | undefined, installPath: resolved.installPath };
 }
 function dockerScript(project: string, args: string[], root: string, env: Record<string, string> = {}): number {
   return execute('bash', [path.join(root, 'scripts/hermitd-docker.sh'), ...args], project, env);
@@ -143,15 +145,33 @@ async function updateProject(project: string, args: string[], docker: boolean, t
   if (actorIdx >= 0 && !actorArg) throw new Error(usage('update'));
   const actor = parseActor(actorArg ?? process.env.HERMIT_UPGRADE_ACTOR ?? (process.stdin.isTTY ? 'operator:terminal' : 'cli'));
   if (!actor) throw new Error('Invalid update actor.');
+  let rawExpected: string | undefined;
+  const eqIdx = args.findIndex(arg => arg.startsWith('--expected-core-version='));
+  if (eqIdx >= 0) {
+    rawExpected = args.splice(eqIdx, 1)[0].slice('--expected-core-version='.length);
+    if (!rawExpected) throw new Error(usage('update'));
+  } else {
+    const expIdx = args.indexOf('--expected-core-version');
+    if (expIdx >= 0) {
+      rawExpected = args.splice(expIdx, 2)[1];
+      if (!rawExpected || rawExpected.startsWith('-')) throw new Error(usage('update'));
+    }
+  }
+  const expectedCoreVersion = rawExpected === undefined ? undefined : normalizeExpectedCoreVersion(rawExpected);
+  if (rawExpected !== undefined && !expectedCoreVersion) {
+    throw new Error(`Invalid --expected-core-version '${rawExpected}' (expected semver like 1.4.61).`);
+  }
+  const expectedArgs = expectedCoreVersion ? ['--expected-core-version', expectedCoreVersion] : [];
   const list = hostPlugins(project);
   const host = hostInstall(project, list);
-  if (args.includes('--dry-run')) {
-    if (!docker) return execute('bash', [path.join(host.installPath, 'scripts/hermitd-update.sh'), ...args], project);
-    console.log('[hermit] Dry run: skipping the host core update.');
-    return dockerScript(project, ['update', ...args], host.installPath);
-  }
   const pluginsOnly = args.includes('--plugins-only');
   const ccOnly = args.includes('--cc-only');
+  if (docker && ccOnly && expectedCoreVersion) throw new Error('--expected-core-version cannot be combined with --cc-only.');
+  if (args.includes('--dry-run')) {
+    if (!docker) return execute('bash', [path.join(host.installPath, 'scripts/hermitd-update.sh'), ...args, ...expectedArgs], project);
+    console.log('[hermit] Dry run: skipping the host core update.');
+    return dockerScript(project, ['update', ...args, ...expectedArgs], host.installPath);
+  }
   const allowed = docker ? ['--yes', '-y', '--plugins-only', '--cc-only'] : ['--yes', '-y', '--no-cc-update'];
   if (args.some(arg => !allowed.includes(arg))) throw new Error(usage('update'));
   if (docker && pluginsOnly && ccOnly) throw new Error('--cc-only and --plugins-only are mutually exclusive.');
@@ -159,6 +179,7 @@ async function updateProject(project: string, args: string[], docker: boolean, t
   if (docker) {
     console.log('[hermit] Update plan (installed versions):');
     for (const row of rows) console.log(`  - ${row.id} (${row.scope}, v${row.version})`);
+    if (expectedCoreVersion) console.log(`  Expected core version: v${expectedCoreVersion}`);
     if (!pluginsOnly) console.log('  Claude Code: rebuild the Docker image.');
   }
   if (!rows.length && (!docker || pluginsOnly)) {
@@ -171,7 +192,7 @@ async function updateProject(project: string, args: string[], docker: boolean, t
     targets: rows.map(row => ({ plugin: row.id.split('@')[0], from: row.version, to: row.version })),
   });
   const env = { HERMIT_UPGRADE_ATTEMPT: id, HERMIT_UPGRADE_ACTOR: actorName(actor) };
-  if (!docker) return execute('bash', [path.join(host.installPath, 'scripts/hermitd-update.sh'), ...args], project, env);
+  if (!docker) return execute('bash', [path.join(host.installPath, 'scripts/hermitd-update.sh'), ...args, ...expectedArgs], project, env);
   if (!args.includes('--yes') && !args.includes('-y')) {
     const answer = await askWithTimeout(signal => askTerminal('Continue? [y/N] ', signal), timeoutMs);
     if (!answer || !/^(y|yes)$/i.test(answer.trim())) {
@@ -194,8 +215,82 @@ async function updateProject(project: string, args: string[], docker: boolean, t
       return approval;
     }
   }
+  const recordHostBlock = (
+    reason: 'expected_core_version_mismatch' | 'core_catalog_unreadable',
+    detail: string,
+    meta: { resolvedVersion?: string | null; ref?: string | null; revision?: string | null } = {},
+  ) => {
+    console.error(`[hermit] ${detail}`);
+    const fields = {
+      expected_core_version: expectedCoreVersion,
+      resolved_core_version: meta.resolvedVersion ?? null,
+      marketplace_ref: meta.ref ?? null,
+      marketplace_revision: meta.revision ?? null,
+    };
+    try { appendEvent(dir, id, 'blocked', { reason, detail, ...fields }); } catch {}
+    try {
+      const stateDir = path.join(dir, 'state');
+      fs.mkdirSync(stateDir, { recursive: true });
+      appendHistory(path.join(stateDir, 'update-history.jsonl'), {
+        doctor: { status: 'skipped', reason: 'blocked' },
+        ts: utcISOStamp(),
+        trigger: 'hermitd-docker update',
+        mode: ccOnly ? 'cc-only' : pluginsOnly ? 'plugins-only' : 'full',
+        plugins: rows.map(row => ({ id: row.id, scope: row.scope, before: row.version, after: row.version, status: 'unchanged' })),
+        ...fields,
+        pins_verified: false,
+        restarted: false,
+        await: { status: 'blocked', reason },
+        attempt_id: id,
+      });
+    } catch {}
+  };
   if (host.scope === 'user') console.error(`[hermit] Skipping shared user-scope host update: run \`claude plugin update ${host.id} --scope user\`, then \`hermitd update\`.`);
-  else {
+  else if (expectedCoreVersion) {
+    const hostMp = host.id.split('@')[1] ?? '';
+    if (!hostMp) {
+      recordHostBlock('core_catalog_unreadable', `Expected core version v${expectedCoreVersion}, but host core plugin '${host.id}' has no marketplace; stopping before moving pins.`);
+      return 1;
+    }
+    const hostRun = (argv: string[]) => spawnCommand(argv, project, { env: { ...env, BUN_OPTIONS: '' } });
+    let blockedCode: number | null = null;
+    try {
+      await withHostMarketplaceLock(hostMp, async () => {
+        const refresh = await hostRun(['claude', 'plugin', 'marketplace', 'update', hostMp]);
+        if (refresh.code !== 0) {
+          recordHostBlock('core_catalog_unreadable', `Expected core version v${expectedCoreVersion}, but refreshing host marketplace '${hostMp}' failed (exit ${refresh.code}); stopping before moving pins.`);
+          blockedCode = 1;
+          return;
+        }
+        const res = await resolveCoreCandidate(hostRun, hostMp);
+        if (!res.ok) {
+          recordHostBlock('core_catalog_unreadable', `Expected core version v${expectedCoreVersion}, but host marketplace '${hostMp}' catalog could not be read (${res.reason}: ${res.detail}); stopping before moving pins.`, { ref: res.ref ?? null, revision: res.revision ?? null });
+          blockedCode = 1;
+          return;
+        }
+        if (res.candidate.version !== expectedCoreVersion) {
+          recordHostBlock('expected_core_version_mismatch', `Expected core version v${expectedCoreVersion}, but host ${formatCoreCandidate(res.candidate)} resolved; stopping before moving pins.`, { resolvedVersion: res.candidate.version, ref: res.candidate.ref, revision: res.candidate.revision });
+          blockedCode = 1;
+          return;
+        }
+        const code = execute('claude', ['plugin', 'update', host.id, '--scope', host.scope], project, { ...env, BUN_OPTIONS: '' });
+        if (code !== 0) {
+          appendEvent(dir, id, 'failed', { stage: 'host_pin', reason: 'host_update_failed', detail: { exit_code: code } });
+          blockedCode = code;
+          return;
+        }
+        const postHost = hostInstall(project);
+        if (postHost.version && postHost.version !== expectedCoreVersion) {
+          recordHostBlock('expected_core_version_mismatch', `Expected core version v${expectedCoreVersion}, but host core pin moved to v${postHost.version}; stopping before container update.`, { resolvedVersion: postHost.version, ref: res.candidate.ref, revision: res.candidate.revision });
+          blockedCode = 1;
+        }
+      }, { required: true });
+    } catch (error) {
+      recordHostBlock('core_catalog_unreadable', `Expected core version v${expectedCoreVersion}, but ${(error as Error).message}; stopping before moving pins.`);
+      return 1;
+    }
+    if (blockedCode !== null) return blockedCode;
+  } else {
     const code = execute('claude', ['plugin', 'update', host.id, '--scope', host.scope], project, { ...env, BUN_OPTIONS: '' });
     if (code !== 0) {
       appendEvent(dir, id, 'failed', { stage: 'host_pin', reason: 'host_update_failed', detail: { exit_code: code } });
@@ -203,7 +298,7 @@ async function updateProject(project: string, args: string[], docker: boolean, t
     }
   }
   const fresh = hostInstall(project);
-  return dockerScript(project, ['update', ...args.filter(arg => arg !== '-y' && arg !== '--yes'), '--yes'], fresh.installPath, env);
+  return dockerScript(project, ['update', ...args.filter(arg => arg !== '-y' && arg !== '--yes'), '--yes', ...expectedArgs], fresh.installPath, env);
 }
 type DoctorCheck = { id: string; status: 'ok' | 'warn' | 'fail'; detail: string; fix?: string; installed_version?: string };
 /**

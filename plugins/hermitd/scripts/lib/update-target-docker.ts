@@ -18,8 +18,8 @@ import { composeInvocation, findSet } from './compose-files';
 import { cmpSemver } from './semver';
 import { reportHostCliInstall } from './update-target-host';
 import {
-  UpdateExit, out, err, printPluginLines, spawnCommand,
-  type PluginRow, type RunOptions, type RunResult, type UpdateTarget,
+  UpdateExit, out, err, printCoreCandidateLines, printPluginLines, spawnCommand,
+  type PlanCoreInfo, type PluginRow, type RunOptions, type RunResult, type UpdateTarget,
 } from './update-sequence';
 
 const SERVICE = 'hermit';
@@ -103,7 +103,7 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
       countBefore = list.length;
     },
 
-    printPlan(update: PluginRow[]) {
+    printPlan(update: PluginRow[], _skipped: PluginRow[], coreInfo?: PlanCoreInfo) {
       out('[hermit] Update plan:');
       if (!pluginsOnly) out(`  Claude Code:  ${ccBefore} → ${ccLatest} (image rebuild, container bounces)`);
       else out('  Container:    bounces once after the plugin update (no image rebuild)');
@@ -111,6 +111,7 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
       out('  Plugins to update (durable pin move):');
       if (update.length === 0) out('    (none)');
       for (const r of update) out(`    - ${r.id} (${r.scope}, v${r.version})`);
+      printCoreCandidateLines(coreInfo);
       out('  Apply method: refresh marketplaces, then claude plugin update per plugin (core first), then one restart; hermit-evolve runs at boot');
     },
 

@@ -4,7 +4,7 @@
 # pins (claude plugin update <id>@<mp> --scope <scope>), then restarts the running tmux
 # session once it is quiet; hermit-evolve runs at its start.
 # Docker operators are delegated to hermitd-docker update.
-# Run from project root: .hermit/bin/hermitd-update [--dry-run] [--yes] [--no-cc-update]
+# Run from project root: .hermit/bin/hermitd-update [--dry-run] [--yes] [--no-cc-update] [--expected-core-version <ver>]
 set -euo pipefail
 
 SCRIPT_DIR="$PWD/.hermit/bin"
@@ -20,14 +20,31 @@ PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 COMPOSE="$PROJECT_DIR/docker-compose.hermit.yml"
 
 ORIG_ARGS=("$@")  # preserved for docker delegation — the parse loop below shifts $@ empty
-DRY_RUN=false; ASSUME_YES=false; CC_UPDATE=true
+DRY_RUN=false; ASSUME_YES=false; CC_UPDATE=true; EXPECTED_CORE_VERSION=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=true ;;
     --yes|-y) ASSUME_YES=true ;;
     --no-cc-update) CC_UPDATE=false ;;
+    --expected-core-version)
+      if [ $# -lt 2 ] || [ -z "${2:-}" ] || [[ "${2:-}" == -* ]]; then
+        echo "[hermit] --expected-core-version requires a version value" >&2
+        echo "Usage: hermitd update [--dry-run] [--yes] [--no-cc-update] [--expected-core-version <ver>]" >&2
+        exit 2
+      fi
+      EXPECTED_CORE_VERSION="$2"
+      shift
+      ;;
+    --expected-core-version=*)
+      EXPECTED_CORE_VERSION="${1#--expected-core-version=}"
+      if [ -z "$EXPECTED_CORE_VERSION" ]; then
+        echo "[hermit] --expected-core-version requires a version value" >&2
+        echo "Usage: hermitd update [--dry-run] [--yes] [--no-cc-update] [--expected-core-version <ver>]" >&2
+        exit 2
+      fi
+      ;;
     *) echo "[hermit] Unknown flag: $1" >&2
-       echo "Usage: hermitd update [--dry-run] [--yes] [--no-cc-update]" >&2
+       echo "Usage: hermitd update [--dry-run] [--yes] [--no-cc-update] [--expected-core-version <ver>]" >&2
        exit 2 ;;
   esac
   shift
@@ -80,5 +97,6 @@ UPDATE_ARGS=()
 [ "$DRY_RUN" = false ] || UPDATE_ARGS+=(--dry-run)
 [ "$ASSUME_YES" = false ] || UPDATE_ARGS+=(--yes)
 [ "$CC_UPDATE" = true ] || UPDATE_ARGS+=(--no-cc-update)
+[ -z "$EXPECTED_CORE_VERSION" ] || UPDATE_ARGS+=(--expected-core-version "$EXPECTED_CORE_VERSION")
 exec bun "$HOST_SCRIPTS/lib/update-sequence.ts" host "$PROJECT_DIR" ${UPDATE_ARGS[@]+"${UPDATE_ARGS[@]}"}
 

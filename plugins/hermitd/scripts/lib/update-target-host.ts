@@ -7,12 +7,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readSettledConfig } from './config-read';
+import { withHostMarketplaceLock } from './marketplace-catalog';
 import { readRuntimeJson } from './runtime';
 import { cmpSemver } from './semver';
 import { expandSessionName } from './tmux';
 import {
-  UpdateExit, out, err, printPluginLines, spawnCommand,
-  type PluginRow, type RunOptions, type UpdateTarget,
+  UpdateExit, out, err, printCoreCandidateLines, printPluginLines, spawnCommand,
+  type PlanCoreInfo, type PluginRow, type RunOptions, type UpdateTarget,
 } from './update-sequence';
 
 export interface ClaudeCodeUpdate {
@@ -44,7 +45,7 @@ export function hostTarget(projectDir: string, options: { ccUpdate: boolean } = 
     markerAtStart: false,
     run,
 
-    printPlan(update: PluginRow[], skipped: PluginRow[]) {
+    printPlan(update: PluginRow[], skipped: PluginRow[], coreInfo?: PlanCoreInfo) {
       out(`[hermit] Update plan (host, project: ${path.basename(projectDir)}):`);
       if (update.length === 0) {
         out('  Plugins to update: (none)');
@@ -52,6 +53,7 @@ export function hostTarget(projectDir: string, options: { ccUpdate: boolean } = 
         out('  Plugins to update (durable pin move):');
         for (const r of update) out(`    - ${r.id} (${r.scope}, v${r.version})`);
       }
+      printCoreCandidateLines(coreInfo);
       if (skipped.length > 0) {
         out('  Skipped (user scope — shared across projects, update manually if intended):');
         for (const r of skipped) out(`    - ${r.id}  ->  claude plugin update ${r.id} --scope user`);
@@ -60,6 +62,10 @@ export function hostTarget(projectDir: string, options: { ccUpdate: boolean } = 
         ? '  Claude Code: updated first with `claude update` (skip with --no-cc-update)'
         : '  Claude Code: left as is (--no-cc-update)');
       out('  A live tmux resident restarts once when quiet; hermit-evolve runs at its start.');
+    },
+
+    withMarketplaceLock<T>(marketplace: string, fn: () => Promise<T>, required = false) {
+      return withHostMarketplaceLock(marketplace, fn, { required });
     },
 
     // Warn-only: a managed install (Homebrew, a package manager, npm without write access) can

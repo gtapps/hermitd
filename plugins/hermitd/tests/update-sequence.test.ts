@@ -310,7 +310,7 @@ describe('update sequence order (host shape)', () => {
 
   test('--dry-run prints the plan and changes nothing', async () => {
     const r = await update({}, { dryRun: true });
-    expect(r.calls).toEqual(['claude plugin list --json', 'plan']);
+    expect(r.calls).toEqual(['claude plugin list --json', 'claude plugin marketplace list --json', 'plan']);
     expect(r.history).toBeNull();
   });
 });

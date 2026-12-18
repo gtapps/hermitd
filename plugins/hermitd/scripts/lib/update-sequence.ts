@@ -18,6 +18,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { SCOPE_RANK } from './core-pin';
+import {
+  coreMarketplace, formatCoreCandidate, normalizeExpectedCoreVersion, resolveCoreCandidate,
+  type CoreCandidate, type CoreCandidateResolution,
+} from './marketplace-catalog';
 import { utcISOStamp } from './time';
 import { appendEvent, join, mint, parseActor, type Attempt, type ReceiptEvent } from './upgrade-attempt';
 import { UPDATE_PROMPT_TIMEOUT_MS } from './terminal-prompt';
@@ -73,6 +77,11 @@ export type OfflineUpgrade = {
   inputsChanged(detail: string): void;
 };
 
+export interface PlanCoreInfo {
+  candidate: CoreCandidateResolution | null;
+  expectedCoreVersion: string | null;
+}
+
 export interface UpdateTarget {
   /** History `trigger` and `mode`. */
   readonly trigger: string;
@@ -92,7 +101,9 @@ export interface UpdateTarget {
   /** Gather what the plan shows; `list` is the plugin list, or [] when plugins are left alone. */
   prepare?(list: unknown[]): Promise<void>;
   /** Print the plan header and rows; `skipped` are rows the update leaves alone. */
-  printPlan(update: PluginRow[], skipped: PluginRow[]): void;
+  printPlan(update: PluginRow[], skipped: PluginRow[], coreInfo?: PlanCoreInfo): void;
+  /** Optional lock around marketplace refresh + version check + plugin update. */
+  withMarketplaceLock?<T>(marketplace: string, fn: () => Promise<T>, required?: boolean): Promise<T>;
   /** Move one pin; 'held' means the running Claude Code is outside the plugin's range. */
   updatePlugin(row: PluginRow): Promise<'ok' | 'held' | 'failed'>;
   /** The state folder for the doctor report and the history row. */
@@ -131,6 +142,8 @@ export interface UpdateOptions {
   projectDir: string;
   dryRun: boolean;
   assumeYes: boolean;
+  /** Concrete core semver to assert against the refreshed marketplace before moving pins. */
+  expectedCoreVersion?: string;
   /** Install SIGINT/SIGTERM/SIGHUP handlers and exit on interrupt (the CLI does; tests do not). */
   handleSignals?: boolean;
   confirmationTimeoutMs?: number;
@@ -248,6 +261,26 @@ export function pluginOutcomes(before: PluginRow[], after: PluginRow[], failed: 
   return rows;
 }
 
+/** Format the core candidate lines for both host and Docker update plans. */
+export function printCoreCandidateLines(coreInfo?: PlanCoreInfo): void {
+  if (!coreInfo) return;
+  const { candidate, expectedCoreVersion } = coreInfo;
+  if (candidate?.ok) {
+    out(`  Core candidate (local catalog): ${formatCoreCandidate(candidate.candidate)}`);
+  } else if (candidate && !candidate.ok) {
+    out(`  Core candidate (local catalog): unavailable (${candidate.reason}: ${candidate.detail})`);
+  }
+  if (expectedCoreVersion) {
+    if (candidate?.ok && candidate.candidate.version === expectedCoreVersion) {
+      out(`  Expected core version: v${expectedCoreVersion} (matches local catalog; apply will refresh and re-assert)`);
+    } else if (candidate?.ok) {
+      out(`  Expected core version: v${expectedCoreVersion} (local catalog currently has v${candidate.candidate.version}; apply will refresh and assert)`);
+    } else {
+      out(`  Expected core version: v${expectedCoreVersion} (apply will refresh and assert before moving pins)`);
+    }
+  }
+}
+
 /** The plugin lines of the update summary. */
 export function printPluginLines(plugins: PluginOutcome[]): void {
   out('  Plugins:');
@@ -350,6 +383,49 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
   let pinsVerified = false;
   let restarted = false;
   let historyWritten = false;
+  const expectedCoreVersion = opts.expectedCoreVersion ? normalizeExpectedCoreVersion(opts.expectedCoreVersion) : null;
+  if (opts.expectedCoreVersion && !expectedCoreVersion) {
+    err(`[hermit] Invalid --expected-core-version '${opts.expectedCoreVersion}' (expected semver like 1.4.61).`);
+    return 2;
+  }
+  let resolvedCore = null as CoreCandidate | null;
+  type GuardBlock = {
+    reason: 'expected_core_version_mismatch' | 'core_catalog_unreadable';
+    detail: string;
+    marketplace: string | null;
+    resolvedVersion: string | null;
+    ref: string | null;
+    revision: string | null;
+  };
+  let guardBlock = null as GuardBlock | null;
+  const coreVersionHistoryFields = () => ({
+    ...(expectedCoreVersion ? { expected_core_version: expectedCoreVersion } : {}),
+    ...(guardBlock ? {
+      resolved_core_version: guardBlock.resolvedVersion,
+      marketplace_ref: guardBlock.ref,
+      marketplace_revision: guardBlock.revision,
+    } : resolvedCore ? {
+      resolved_core_version: resolvedCore.version,
+      marketplace_ref: resolvedCore.ref,
+      marketplace_revision: resolvedCore.revision,
+    } : {}),
+  });
+  const blockCoreGuard = (
+    reason: 'expected_core_version_mismatch' | 'core_catalog_unreadable',
+    detail: string,
+    meta: { marketplace?: string | null; resolvedVersion?: string | null; ref?: string | null; revision?: string | null } = {},
+  ): never => {
+    guardBlock = {
+      reason,
+      detail,
+      marketplace: meta.marketplace ?? null,
+      resolvedVersion: meta.resolvedVersion ?? null,
+      ref: meta.ref ?? null,
+      revision: meta.revision ?? null,
+    };
+    err(`[hermit] ${detail}`);
+    throw new UpdateExit(1, false, reason);
+  };
   // One row per run, success or stop; a failed write only warns.
   const writeHistory = (row: (stateDir: string) => object) => {
     if (historyWritten) return;
@@ -367,9 +443,15 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
     await target.prepare?.(listBefore);
     let skipped: PluginRow[];
     ({ update: rows, skipped } = classifyPlugins(listBefore, projectDir, target.includeUserScope));
-    target.printPlan(rows, skipped);
+    const coreMp = target.updatesPlugins ? coreMarketplace(rows) : null;
+    const planCandidate = coreMp ? await resolveCoreCandidate(run, coreMp) : null;
+    target.printPlan(rows, skipped, { candidate: planCandidate, expectedCoreVersion });
 
     if (opts.dryRun) { out('[hermit] --dry-run: no changes made.'); return 0; }
+    if (expectedCoreVersion && !target.updatesPlugins) {
+      err('[hermit] --expected-core-version cannot be combined with a mode that does not update plugins.');
+      return 2;
+    }
     if ((target.needsPlugins || target.mode === 'plugins-only') && rows.length === 0) {
       out('[hermit] Nothing to update.');
       return 0;
@@ -423,24 +505,99 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
     };
 
     if (rows.length > 0) {
-      // `claude plugin update` moves the pin against the local catalog cache and does not
-      // fetch, so each backing marketplace is refreshed first.
-      out('[hermit] Refreshing plugin marketplaces...');
-      for (const mp of new Set(rows.map(r => r.id.split('@')[1]).filter(Boolean))) {
-        const r = await run(['claude', 'plugin', 'marketplace', 'update', mp], { stdout: 'inherit' });
-        if (r.code !== 0) err(`[hermit] Warning: could not refresh marketplace ${mp} — updates may resolve against a stale catalog`);
+      if (expectedCoreVersion && !coreMp) {
+        blockCoreGuard(
+          'core_catalog_unreadable',
+          `Expected core version v${expectedCoreVersion}, but core plugin 'hermitd' is not in this update's plugin set; stopping before any plugin pin moves.`,
+        );
       }
-      // Core first, so siblings re-resolve against the new core in the same pass.
-      for (const row of rows) {
-        out(`[hermit] Updating ${row.id} (scope ${row.scope})...`);
-        const result = await target.updatePlugin(row);
-        if (result === 'failed') failed.add(row.id + '\t' + row.scope);
-        else {
-          anyOk = true;
-          if (result === 'held') held.push(row);
+      const runPluginPhase = async () => {
+        // `claude plugin update` moves the pin against the local catalog cache and does not
+        // fetch, so each backing marketplace is refreshed first.
+        out('[hermit] Refreshing plugin marketplaces...');
+        for (const mp of new Set(rows.map(r => r.id.split('@')[1]).filter(Boolean))) {
+          const r = await run(['claude', 'plugin', 'marketplace', 'update', mp], { stdout: 'inherit' });
+          if (r.code !== 0) {
+            if (expectedCoreVersion && mp === coreMp) {
+              blockCoreGuard(
+                'core_catalog_unreadable',
+                `Expected core version v${expectedCoreVersion}, but refreshing marketplace '${mp}' failed (exit ${r.code}); stopping before any plugin pin moves.`,
+                { marketplace: mp },
+              );
+            }
+            err(`[hermit] Warning: could not refresh marketplace ${mp} — updates may resolve against a stale catalog`);
+          }
         }
+        if (coreMp) {
+          const resolution = await resolveCoreCandidate(run, coreMp);
+          if (resolution.ok) {
+            resolvedCore = resolution.candidate;
+            if (expectedCoreVersion && resolution.candidate.version !== expectedCoreVersion) {
+              blockCoreGuard(
+                'expected_core_version_mismatch',
+                `Expected core version v${expectedCoreVersion}, but ${formatCoreCandidate(resolution.candidate)} resolved; stopping before any plugin pin moves.`,
+                {
+                  marketplace: coreMp,
+                  resolvedVersion: resolution.candidate.version,
+                  ref: resolution.candidate.ref,
+                  revision: resolution.candidate.revision,
+                },
+              );
+            }
+          } else if (expectedCoreVersion) {
+            blockCoreGuard(
+              'core_catalog_unreadable',
+              `Expected core version v${expectedCoreVersion}, but core catalog for '${coreMp}' could not be read (${resolution.reason}: ${resolution.detail}); stopping before any plugin pin moves.`,
+              {
+                marketplace: coreMp,
+                ref: resolution.ref ?? null,
+                revision: resolution.revision ?? null,
+              },
+            );
+          }
+        }
+        // Core first, so siblings re-resolve against the new core in the same pass.
+        for (const row of rows) {
+          out(`[hermit] Updating ${row.id} (scope ${row.scope})...`);
+          const result = await target.updatePlugin(row);
+          if (result === 'failed') failed.add(row.id + '\t' + row.scope);
+          else {
+            anyOk = true;
+            if (result === 'held') held.push(row);
+          }
+        }
+      };
+      if (coreMp && target.withMarketplaceLock) {
+        try {
+          await target.withMarketplaceLock(coreMp, runPluginPhase, Boolean(expectedCoreVersion));
+        } catch (error) {
+          if (error instanceof UpdateExit) throw error;
+          if (expectedCoreVersion) {
+            blockCoreGuard(
+              'core_catalog_unreadable',
+              `Expected core version v${expectedCoreVersion}, but ${(error as Error).message}; stopping before any plugin pin moves.`,
+              { marketplace: coreMp },
+            );
+          }
+          throw error;
+        }
+      } else {
+        await runPluginPhase();
       }
       await readPinsAfter();
+      const coreWasHeld = held.some(row => row.id.startsWith('hermitd@'));
+      if (expectedCoreVersion && !coreWasHeld && pinsVerified && coreVersion(rowsAfter) !== expectedCoreVersion) {
+        blockCoreGuard(
+          'expected_core_version_mismatch',
+          `Expected core version v${expectedCoreVersion}, but core pin moved to v${coreVersion(rowsAfter) || 'unknown'}; stopping before restart.`,
+          {
+            marketplace: coreMp,
+            resolvedVersion: coreVersion(rowsAfter) || null,
+            ref: resolvedCore?.ref ?? null,
+            revision: resolvedCore?.revision ?? null,
+          },
+        );
+      }
       if (coreVersion(rowsAfter) && coreVersion(rowsAfter) !== coreVersion(rows)) await syncPermissions();
     }
 
@@ -492,6 +649,7 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
         trigger: target.trigger,
         mode: target.mode,
         plugins: outcome.plugins,
+        ...coreVersionHistoryFields(),
         ...(selfRun ? { restart_requested: restartRequested } : {}),
         ...fields,
       };
@@ -567,6 +725,19 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
         if (held.length > 0 && target.updateHeld) {
           const coreBefore = coreVersion(rowsAfter);
           await updateHeld(target.updateHeld.bind(target));
+          if (coreHeld && expectedCoreVersion && pinsVerified && coreVersion(rowsAfter) !== expectedCoreVersion) {
+            const currentResolved: CoreCandidate | null = resolvedCore;
+            blockCoreGuard(
+              'expected_core_version_mismatch',
+              `Expected core version v${expectedCoreVersion}, but held core pin moved to v${coreVersion(rowsAfter) || 'unknown'}; stopping before restart.`,
+              {
+                marketplace: coreMp,
+                resolvedVersion: coreVersion(rowsAfter) || null,
+                ref: currentResolved?.ref ?? null,
+                revision: currentResolved?.revision ?? null,
+              },
+            );
+          }
           if (coreHeld) {
             const install = coreInstallPath(listAfter, projectDir);
             if (!install || !coreVersion(rowsAfter) || coreVersion(rowsAfter) === coreBefore) {
@@ -659,22 +830,31 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
     }
     if (e.interrupted) noteInterrupt();
     const reason = e.reason ?? (e.interrupted ? 'interrupted' : 'update_stopped');
+    const activeBlock: GuardBlock | null = guardBlock;
     if (reason === 'approval_failed') record('blocked', { reason: 'approval_required', detail: reason });
-    else fail('update', reason, { exit_code: e.code });
-    // A stop after a plugin update ran still leaves a row. It records only what this run saw and
-    // starts no subprocess, which could stop again or reach a container that is down. A stop inside
-    // the plugin loop lists every plugin as unchanged, with pins_verified false. Not covered:
-    // a --cc-only build failure (no plugin update ran) and a signal exit outside a command.
-    if (anyOk) {
+    else if (reason === 'expected_core_version_mismatch' || reason === 'core_catalog_unreadable') {
+      record('blocked', {
+        reason,
+        detail: activeBlock?.detail ?? reason,
+        ...coreVersionHistoryFields(),
+      });
+    } else fail('update', reason, { exit_code: e.code });
+    // A stop after a plugin update ran (or a core version guard block) still leaves a row. It
+    // records only what this run saw and starts no subprocess, which could stop again or reach a
+    // container that is down. A stop inside the plugin loop lists every plugin as unchanged, with
+    // pins_verified false. Not covered: a --cc-only build failure (no plugin update ran) and a
+    // signal exit outside a command.
+    if (anyOk || guardBlock) {
       writeHistory(() => ({
-        doctor: { status: 'skipped', reason: 'stopped' },
+        doctor: { status: 'skipped', reason: guardBlock ? 'blocked' : 'stopped' },
         ts: utcISOStamp(),
         trigger: target.trigger,
         mode: target.mode,
         plugins: pluginOutcomes(rows, rowsAfter, failed, errorsAfter),
+        ...coreVersionHistoryFields(),
         pins_verified: pinsVerified,
         restarted,
-        await: { status: 'stopped', reason: e.reason ?? (e.interrupted ? 'interrupted' : null) },
+        await: { status: guardBlock ? 'blocked' : 'stopped', reason: e.reason ?? (e.interrupted ? 'interrupted' : null) },
       }));
     }
     removeMarker();
@@ -721,20 +901,58 @@ async function askLine(prompt: string, timeoutMs: number): Promise<string | null
 
 if (import.meta.main) {
   const [kind, projectDir, ...flags] = process.argv.slice(2);
+  const usage = '[hermit] Usage: update-sequence.ts <host|docker> <project-dir> [--dry-run] [--yes] [--expected-core-version <ver>] [--no-cc-update | --cc-only | --plugins-only]';
   if ((kind !== 'host' && kind !== 'docker') || !projectDir) {
-    err('[hermit] Usage: update-sequence.ts <host|docker> <project-dir> [--dry-run] [--yes] [--no-cc-update | --cc-only | --plugins-only]');
+    err(usage);
     process.exit(2);
   }
+  let dryRun = false;
+  let assumeYes = false;
+  let noCcUpdate = false;
+  let ccOnly = false;
+  let pluginsOnly = false;
+  let expectedCoreVersion: string | undefined;
+  for (let i = 0; i < flags.length; i++) {
+    const f = flags[i];
+    if (f === '--dry-run') dryRun = true;
+    else if (f === '--yes' || f === '-y') assumeYes = true;
+    else if (f === '--no-cc-update') noCcUpdate = true;
+    else if (f === '--cc-only') ccOnly = true;
+    else if (f === '--plugins-only') pluginsOnly = true;
+    else if (f === '--expected-core-version') {
+      const val = flags[++i];
+      if (!val || val.startsWith('-')) { err(usage); process.exit(2); }
+      expectedCoreVersion = val;
+    } else if (f.startsWith('--expected-core-version=')) {
+      const val = f.slice('--expected-core-version='.length);
+      if (!val) { err(usage); process.exit(2); }
+      expectedCoreVersion = val;
+    } else {
+      err(`[hermit] Unknown flag: ${f}`);
+      err(usage);
+      process.exit(2);
+    }
+  }
+  if (expectedCoreVersion) {
+    const normalized = normalizeExpectedCoreVersion(expectedCoreVersion);
+    if (!normalized) {
+      err(`[hermit] Invalid --expected-core-version '${expectedCoreVersion}' (expected semver like 1.4.61).`);
+      process.exit(2);
+    }
+    expectedCoreVersion = normalized;
+    if (kind === 'docker' && ccOnly) {
+      err('[hermit] --expected-core-version cannot be combined with --cc-only.');
+      process.exit(2);
+    }
+  }
   const target = kind === 'host'
-    ? (await import('./update-target-host')).hostTarget(projectDir, { ccUpdate: !flags.includes('--no-cc-update') })
-    : (await import('./update-target-docker')).dockerTarget(projectDir, {
-      ccOnly: flags.includes('--cc-only'),
-      pluginsOnly: flags.includes('--plugins-only'),
-    });
+    ? (await import('./update-target-host')).hostTarget(projectDir, { ccUpdate: !noCcUpdate })
+    : (await import('./update-target-docker')).dockerTarget(projectDir, { ccOnly, pluginsOnly });
   const code = await runUpdate(target, {
     projectDir,
-    dryRun: flags.includes('--dry-run'),
-    assumeYes: flags.includes('--yes'),
+    dryRun,
+    assumeYes,
+    expectedCoreVersion,
     handleSignals: true,
   });
   process.exit(code);
