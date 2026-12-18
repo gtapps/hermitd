@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Group chat setup says when follow-ups on the agent's tasks, including task-thread replies, will need an @mention, and offers to switch the chat to passive so they don't
+
 ## [1.4.62] - 2026-12-18
 
 ### Added
