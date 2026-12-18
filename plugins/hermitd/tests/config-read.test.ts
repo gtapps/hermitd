@@ -259,8 +259,9 @@ describe('drop-defaults strip', () => {
   test('the dense template strips to the written skeleton plus retired keys', () => {
     const stripped = structuredClone(dense);
     dropDefaults(stripped);
-    // The retired health block is now unknown, so cleanup preserves it.
-    expect(stripped).toEqual({ ...template, health: dense.health });
+    // The retired health block and weekly_review key are now unknown, so cleanup
+    // preserves them; a written `dashboard: true` is no longer the default and stays.
+    expect(stripped).toEqual({ ...template, health: dense.health, artifacts: { dashboard: true, weekly_review: false } });
   });
 
   test('custom, malformed, unknown and null-disable values stay', () => {

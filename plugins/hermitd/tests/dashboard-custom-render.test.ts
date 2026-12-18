@@ -16,6 +16,7 @@ function makeHermitDir(): { hermitDir: string; cleanup(): void } {
   for (const d of ['state', 'sessions', 'proposals', 'compiled']) {
     fs.mkdirSync(path.join(hermitDir, d), { recursive: true });
   }
+  fs.writeFileSync(path.join(hermitDir, 'config.json'), JSON.stringify({ artifacts: { dashboard: true } }));
   return { hermitDir, cleanup: () => { try { fs.rmSync(root, { recursive: true, force: true }); } catch {} } };
 }
 

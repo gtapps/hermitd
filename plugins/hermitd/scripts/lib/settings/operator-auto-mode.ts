@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { isDict, pyTruthy } from '../channel-config';
+import { isDict } from '../channel-config';
 import { foreignArtifactBackend } from '../config-read';
 import { sha256 } from '../hash';
 import { defaultConfigDir } from '../setup-token';
@@ -10,8 +10,7 @@ export const LISTS = ['environment', 'allow', 'soft_deny', 'hard_deny'] as const
 
 export function artifactGrantApplies(config: any): boolean {
   const artifacts = isDict(config.artifacts) ? config.artifacts : {};
-  const anyPage = ['dashboard', 'weekly_review'].some((key) => pyTruthy(artifacts[key]));
-  return anyPage && artifacts.publish_authorized === true && foreignArtifactBackend(config) === null;
+  return artifacts.publish_authorized === true && foreignArtifactBackend(config) === null;
 }
 
 export function generatedAutoMode(config: any): Record<string, string[]> {

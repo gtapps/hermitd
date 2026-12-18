@@ -253,7 +253,7 @@ with the answers payload as JSON on stdin. The script reads the template (or, on
 
 Periodic plugin checks are registered as ordinary routines by domain hatches, for example `skill: "hermitd:reflect --check-id my-check --check my-plugin:my-audit-skill"` with a cron schedule. `scheduled_checks` holds only task-completion checks.
 
-**Code defaults** (the wizard never asks about these and hatch never writes them; each takes its default from code until the operator changes it via `/hermit-settings`): `model`, `effort`, `delegation`, `auto_session`, `always_on`, `compact`, `heartbeat`, `knowledge`, `quality_gate`, `watchdog`, `budget`, `telemetry_export`, `artifacts`, `context_hygiene`, `channel_recovery`, `reflection`, `routine_wake_lint`, `routine_max_lateness_minutes`, `doctor`, `storage_drift`, `backup`, `ask_gate`, `operator_profile`, `skills`. Defaults and semantics for each: [`docs/config-reference.md`](../../docs/config-reference.md). Publish authorization for unattended sessions is Step 9c below. `voice` is the one exception in the other direction: the template ships it unset and **§5a Phase 4b** writes it through `settings-edit`, not through this payload; the questionnaire that asks for it runs after this step.
+**Code defaults** (the wizard never asks about these and hatch never writes them; each takes its default from code until the operator changes it via `/hermit-settings`): `model`, `effort`, `delegation`, `auto_session`, `always_on`, `compact`, `heartbeat`, `knowledge`, `quality_gate`, `watchdog`, `budget`, `telemetry_export`, `artifacts`, `context_hygiene`, `channel_recovery`, `reflection`, `routine_wake_lint`, `routine_max_lateness_minutes`, `doctor`, `storage_drift`, `backup`, `ask_gate`, `operator_profile`, `skills`. Defaults and semantics for each: [`docs/config-reference.md`](../../docs/config-reference.md). Publish authorization for unattended sessions is set with `/hermit-settings artifact-authorization`; until then each first publish asks for permission. `voice` is the one exception in the other direction: the template ships it unset and **§5a Phase 4b** writes it through `settings-edit`, not through this payload; the questionnaire that asks for it runs after this step.
 
 `tmux_session_name` is derived from `project_name` on fresh hatch only (`hermit-<project_name>`) — re-init never re-substitutes it.
 
@@ -536,16 +536,6 @@ Claude Code ships its own native bash sandbox (`sandbox.*` settings, `bwrap`/`sa
 
 No `AskUserQuestion` — enabling or disabling `sandbox.*` is entirely the operator's call via `/sandbox` or by editing their settings file directly.
 
-### 9c. Artifact publish permission
-
-Skip this step entirely if `artifacts.dashboard` and `artifacts.weekly_review` are both `false` in the config just written (Step 5) — nothing to authorize.
-
-Otherwise, run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/apply-settings.ts <resolved-settings-file> artifact-allow` (same target-file resolution as Step 8; additive merge, never removes existing entries). This adds `Artifact` to `permissions.allow` so unattended sessions never stall on the first-publish permission ask — a headless "ask" is an effective deny, which would otherwise silently no-op every artifact refresh. No prompt: it follows the same opt-out model as the feature itself (default-on, disable any page via `/hermit-settings`), and rides Claude Code's own governed Artifacts path (org toggle, RBAC, retention, audit log).
-
-Then run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json set artifacts.publish_authorized true` — this arms `hermitd-start`'s boot-time grant (`applyArtifactGrant`) so the permission stays in place even if the settings file is later wiped or migrated, without ever needing another unattended settings write.
-
-Note to the operator: "Artifact publishing is on — added `Artifact` to `permissions.allow` so refreshes from `/brief`, `/weekly-review`, `/proposal-create` never prompt. Re-ensured at every boot; revoke with `/hermit-settings artifact-authorization` (bank first publishes instead). Disable any page via `/hermit-settings artifact-dashboard|artifact-weekly-review`."
-
 ---
 
 ## Quick Branch
@@ -605,7 +595,7 @@ Run shared Step 5 once with the collected payload, including `approvals` when se
 
 ### Quick defaults for shared steps
 
-Quick replaces Step 4 entirely and applies these defaults silently at the shared Steps 5-9c (no prompts):
+Quick replaces Step 4 entirely and applies these defaults silently at the shared Steps 5-9a (no prompts):
 
 | Source | Field | Quick value |
 |---|---|---|
@@ -622,7 +612,6 @@ Quick replaces Step 4 entirely and applies these defaults silently at the shared
 | Step 7.5 | git init (fresh dirs only) | run `git init` if `git_init_eligible`; omit otherwise |
 | Step 8 | plugin permissions (target settings file) | merge silently into `hatch_target` settings file (auto-mode policy needs no seeding — it ships in the per-session overlay `hermitd-start` renders at boot) |
 | Step 9 | deny patterns (target settings file) | Standard (`deny standard`) silently; write to `hatch_target` settings file |
-| Step 9c | Artifact publish permission | same as Advanced — `artifact-allow` applied silently (skip entirely if all three `artifacts.*` are `false`) and `artifacts.publish_authorized` set to `true` in config |
 
 ### 10. Report results
 

@@ -28,8 +28,7 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   ],
   "language": "pt-PT",
   "artifacts": {
-    "dashboard": false,
-    "weekly_review": false
+    "dashboard": false
   },
   "_hermit_versions": {
     "hermitd": "$ver"

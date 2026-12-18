@@ -149,7 +149,7 @@ for (const persisted of [true, false]) {
 }
 
 const weeklyId = 'hermitd:weekly-review';
-const weeklyConfig = { language: 'pt-PT', artifacts: { dashboard: false, weekly_review: false } };
+const weeklyConfig = { language: 'pt-PT', artifacts: { dashboard: false } };
 const weekly = withInstall({ '.hermit/config.json': configJson(weeklyConfig) }, ({ run, read }) => {
   const output = run('weekly-review.ts', ['.hermit']);
   const file = '.hermit/compiled/review-weekly-2026-W40.md';

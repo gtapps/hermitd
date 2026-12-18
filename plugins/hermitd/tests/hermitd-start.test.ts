@@ -1514,7 +1514,7 @@ describe('writeSettingsEnv language mirror', () => {
 describe('applyArtifactGrant', () => {
   test('flag true + a page enabled writes the Artifact permission only', () => {
     writeSettings({});
-    captureLog(() => applyArtifactGrant({ artifacts: { dashboard: true, proposals: false, weekly_review: false, publish_authorized: true } }));
+    captureLog(() => applyArtifactGrant({ artifacts: { dashboard: true, publish_authorized: true } }));
     const settings = readSettings();
     expect(settings.permissions.allow).toContain('Artifact');
     // autoMode moved to the per-session launch overlay: the classifier stopped
@@ -1607,9 +1607,19 @@ describe('applyArtifactGrant', () => {
     expect(out).toBe('');
   });
 
-  test('flag true but all pages disabled does nothing', () => {
+  // On-demand and lab-built pages publish with no built-in page turned on, so the
+  // operator's recorded yes alone arms the grant.
+  test('flag true with the dashboard off still grants', () => {
+    for (const artifacts of [{ dashboard: false, publish_authorized: true }, { publish_authorized: true }]) {
+      writeSettings({});
+      captureLog(() => applyArtifactGrant({ artifacts }));
+      expect(readSettings().permissions.allow).toContain('Artifact');
+    }
+  });
+
+  test('no artifacts block does nothing', () => {
     writeSettings({});
-    applyArtifactGrant({ artifacts: { dashboard: false, proposals: false, weekly_review: false, publish_authorized: true } });
+    applyArtifactGrant({});
     expect(fs.readFileSync('.claude/settings.local.json', 'utf-8')).toBe('{}');
   });
 

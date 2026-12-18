@@ -4,7 +4,7 @@
 // {path,bytes,hash} receipt, exit 1 on anything thrown.
 //
 // Usage:
-//   bun artifact.ts render <dashboard|weekly> <hermit-state-dir> [outPath]
+//   bun artifact.ts render dashboard <hermit-state-dir> [outPath]
 //     Renders the page to disk. Prints {"path":…,"bytes":…,"hash":…} on success,
 //     or {"error":"render_failed:<page>"} (unknown_page, custom_renderer_owns_out_path)
 //     at exit 1. The refresh protocols in docs/artifacts.md treat any failure as
@@ -27,7 +27,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { loadDashboardState, renderDashboard, renderCoreSections, UPDATED_TOKEN } from './lib/dashboard';
-import { renderWeeklyArtifact } from './lib/weekly-artifact';
 import { DEFAULT_STRINGS } from './lib/artifact-strings';
 import { CSS } from './lib/artifact-theme';
 import { exitError, printJson } from './lib/cli';
@@ -55,11 +54,6 @@ const PAGES: Record<string, { configKey: string; defaultOut: (dir: string) => st
       const { html, hash } = renderDashboard(loadDashboardState(dir));
       return { content: html, hash };
     },
-  },
-  weekly: {
-    configKey: 'weekly_review',
-    defaultOut: dir => path.join(dir, 'state', 'weekly-review-artifact.md'),
-    render: renderWeeklyArtifact,
   },
 };
 

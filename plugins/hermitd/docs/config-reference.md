@@ -43,7 +43,7 @@ Like Claude Code's `settings.json`, the file holds only what was written: identi
 | `quality_gate` | object | `{"tier": "budget"}` | Post-implementation quality gate at step (e.5) of the shared proposal task apply procedure. `tier` is one of: `"budget"` (never runs `/simplify`; default), `"balanced"` (makes an inline per-implementation run/skip decision from the proposal category and touched files), `"quality"` (always runs `/simplify`). Cleanup cost depends on the native command, selected models, and target. Anything outside the enum or a missing key resolves to `budget` at runtime (default-safe). The run/skip decision itself is owned by `proposal.ts quality-gate`, which reads this key and the proposal's `category` and returns one verdict to every caller — the tiers above describe intent, the verb is the authority. Tune via `/hermit-settings quality-gate`. |
 | `budget` | object | `{"daily_usd": null, "weekly_usd": null, "monthly_usd": null, "action": "alert"}` | Spend caps checked at every Stop. See [`budget`](#budget) below. |
 | `telemetry_export` | object | `{"enabled": false, ...}` | Optional health/cost bundle export to a webhook. See [`telemetry_export`](#telemetry_export) below. |
-| `artifacts` | object | `{"dashboard": true, "weekly_review": false}` | Publish the dashboard (including its waiting section) and weekly-review pages to Claude Code Artifacts. See [`artifacts`](#artifacts) below. |
+| `artifacts` | object | `{"dashboard": false}` | Publish the dashboard (including its waiting section) to Claude Code Artifacts when turned on. See [`artifacts`](#artifacts) below. |
 | `chrome` | boolean | `false` | Hermit launches with `--chrome` when enabled and auth is usable, otherwise `--no-chrome`. Enabling it through settings warns that it uses the operator's signed-in browser. The `browser.default` field selects the default browser; selecting `chrome` requires `chrome: true`. See [Browser Tasks](how-to-use.md#browser-tasks) and [Claude Code's Chrome documentation](https://code.claude.com/docs/en/chrome). |
 | `storage_drift` | object | `{"ignore": []}` | `storage_drift.ignore` lists extra top-level directories inside `.hermit/` that the storage-drift detector should not flag. |
 
@@ -388,20 +388,17 @@ Configure with `hermitd run backup setup` from a terminal. Every `backup.*` key 
 
 ## `artifacts`
 
-Publishing of hermit-generated pages to Claude Code's [Artifacts](https://code.claude.com/docs/en/artifacts) feature — private `claude.ai/code/artifact/<uuid>` pages, refreshed in place from the main session. Default **on** per the plugin's research-preview feature-defaults rule (publish rides Claude Code's own governed path — org admin toggle, RBAC, retention, audit log — not a hermit-authored egress). See `docs/artifacts.md` for the full refresh protocol; this section covers the config and privacy/entitlement surface.
+Publishing of hermit-generated pages to Claude Code's [Artifacts](https://code.claude.com/docs/en/artifacts) feature, private `claude.ai/code/artifact/<uuid>` pages, refreshed in place from the main session. The dashboard is off by default: core pre-creates no page, so which pages an agent has is the operator's or lab's choice (publish rides Claude Code's own governed path, org admin toggle, RBAC, retention, audit log, not a hermit-authored egress). See `docs/artifacts.md` for the full refresh protocol; this section covers the config and privacy/entitlement surface.
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `dashboard` | boolean | `true` | Publish the Hermit Dashboard (status, latest brief, pending decisions, weekly evolution, compiled-docs index), refreshed by `brief`, `weekly-review`, `proposal-create`, and `task answer`. |
-| `weekly_review` | boolean | `false` | Publish the latest compiled weekly review as a stable-URL page, refreshed by `weekly-review`. Off by default because the dashboard's weekly card already carries the full review. |
+| `dashboard` | boolean | `false` | Publish the Hermit Dashboard (status, latest brief, pending decisions, weekly evolution, compiled-docs index), refreshed by `brief`, `weekly-review` and `proposal-create`. |
 | `publish_authorized` | boolean \| `null` | `null` | Whether unattended sessions may publish without a permission prompt. `null` = undecided (leaves an existing entry alone), `true` = authorized (grant applied at next boot), `false` = declined (the entry is removed at the next boot from every settings file the plugin wrote it to — the local one always, the committed one when the hatch target is stamped `committed` — not in-session; attended banking instead). See below. Set via `/hermit-settings artifact-authorization`, never edited directly. |
 | `backend` | string | `"claude"` | Where pages publish. `"claude"` is Claude Code's native Artifacts. Any other value names a connected MCP artifact server. See below. |
 
 ```json
 "artifacts": {
-  "dashboard": true,
-  "proposals": true,
-  "weekly_review": false,
+  "dashboard": false,
   "publish_authorized": null,
   "backend": "claude"
 }
@@ -411,7 +408,7 @@ Publishing of hermit-generated pages to Claude Code's [Artifacts](https://code.c
 
 **Requirements and fallback:** publishing needs a `/login`-authenticated session (API-key/gateway-token/cloud-provider sessions can't publish) with Artifacts entitled — available on Pro, Max, Team, and Enterprise plans, off by default in the Agent SDK/GitHub Action/MCP-server contexts and when `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` is set. There is no reliable pre-check, so the hermit just tries to publish and falls back silently to the existing markdown-only channel delivery on any failure — flip a flag on and off freely, nothing else changes.
 
-**Unattended publish authorization:** an unattended session can't answer the first-publish permission ask (a headless "ask" is an effective deny) — and on a `permission_mode: auto` hermit, an agent can't even grant that permission to itself in-session, because the auto-mode classifier's `[Self-Modification]` rule blocks a self-widened `permissions.allow` unless the operator's own live message requested it (see `docs/security.md` § Auto-mode Classifier). So `artifacts.publish_authorized` only ever records the *decision*: attended, `hatch`/`hermit-evolve` ask the operator and set it directly; unattended, `hermit-evolve` defers to the channel and the reply (via `/hermit-settings artifact-authorization`) sets the flag, nothing else. The actual `permissions.allow`/`autoMode.allow` write happens separately — attended, in the same breath as setting the flag; for a channel-resolved `true`, at `hermitd-start`'s next boot, run as a plain OS process outside the classifier entirely. Re-ensured every boot while the flag is `true`, so a hand-wiped entry heals itself. Declining banks the first publish of each enabled page inline during the attended setup session instead, so every later refresh is a prompt-free same-URL republish. With the flag `null`/`false` and no banked URL, unattended publishes silently no-op — a deliberate choice, not a bug.
+**Unattended publish authorization:** an unattended session can't answer the first-publish permission ask (a headless "ask" is an effective deny), and on a `permission_mode: auto` hermit, an agent can't even grant that permission to itself in-session, because the auto-mode classifier's `[Self-Modification]` rule blocks a self-widened `permissions.allow` unless the operator's own live message requested it (see `docs/security.md` § Auto-mode Classifier). So `artifacts.publish_authorized` only ever records the *decision*: attended, the operator sets it through `/hermit-settings artifact-authorization`; unattended, `hermit-evolve` defers to the channel and the reply (via `/hermit-settings artifact-authorization`) sets the flag, nothing else. The actual `permissions.allow`/`autoMode.allow` write happens separately, at `hermitd-start`'s next boot, run as a plain OS process outside the classifier entirely. Re-ensured every boot while the flag is `true`, so a hand-wiped entry heals itself. Declining banks the first publish of each enabled page inline in an attended session instead, so every later refresh is a prompt-free same-URL republish. With the flag `null`/`false` and no banked URL, unattended publishes silently no-op, a deliberate choice, not a bug.
 
 **On-demand publish:** any compiled doc or open proposal can be published as a one-off page on operator request ("open <doc> as a page") — no config key gates this; it's operator-initiated by definition. The dashboard's compiled-docs index lists what's available to ask for.
 
@@ -419,7 +416,7 @@ Publishing of hermit-generated pages to Claude Code's [Artifacts](https://code.c
 
 **Disabling artifacts at the Claude Code level** (independent of these flags) — any of: `"disableArtifact": true` in `settings.json`, `CLAUDE_CODE_DISABLE_ARTIFACT=1`, or adding `Artifact` to `permissions.deny`. With any of these set, publish attempts fail and the hermit falls back the same way as a missing entitlement. If you run the hermit in tmux/headless (the norm for `hermitd-start`), also set `CLAUDE_CODE_ARTIFACT_AUTO_OPEN=0` in `config.env` — otherwise a successful publish tries to open a browser with nothing to receive it.
 
-Modify with `/hermit-settings artifact-dashboard`, `artifact-weekly-review`, or `artifact-authorization`. Validated by `validate-config.ts`. Renderers: `scripts/lib/dashboard.ts`, `scripts/lib/weekly-artifact.ts` (via `scripts/artifact.ts render weekly`) (all deterministic — no model authorship except the dashboard's embedded brief text — so a refresh costs a render, not a generation).
+Modify with `/hermit-settings artifact-dashboard`, `artifact-backend`, or `artifact-authorization`. Validated by `validate-config.ts`. Renderer: `scripts/lib/dashboard.ts` (via `scripts/artifact.ts render dashboard`; deterministic, no model authorship except the dashboard's embedded brief text, so a refresh costs a render, not a generation).
 
 ---
 
