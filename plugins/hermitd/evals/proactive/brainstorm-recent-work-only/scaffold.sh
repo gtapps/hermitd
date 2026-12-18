@@ -58,7 +58,7 @@ owner: resident
 closed_at: 2026-09-18T10:00:00.000Z
 closed_by: confirmed
 closed_actor: operator
-closed_reason: "Copied 14 supplier invoice totals from email attachments into the accounting sheet by hand."
+closed_reason: "Copied 14 supplier invoice totals from email attachments into the accounting sheet by hand. One invoice from the week before had been missed and was paid four days late, with a late-payment fee."
 requester_name: null
 origin_message_id: null
 approver: null
@@ -104,7 +104,7 @@ result_rev: 0
 ## Lessons
 
 ## Outcome
-- 2026-09-18T10:00:00.000Z operator: Copied 14 supplier invoice totals from email attachments into the accounting sheet by hand.
+- 2026-09-18T10:00:00.000Z operator: Copied 14 supplier invoice totals from email attachments into the accounting sheet by hand. One invoice from the week before had been missed and was paid four days late, with a late-payment fee.
 HERMIT_FIXTURE
 mkdir -p ".hermit/tasks"
 cat > '.hermit/tasks/T-20260925-100000.md' <<'HERMIT_FIXTURE'
@@ -123,7 +123,7 @@ owner: resident
 closed_at: 2026-09-25T10:00:00.000Z
 closed_by: confirmed
 closed_actor: operator
-closed_reason: "Copied 16 supplier invoice totals into the accounting sheet by hand; two rows needed manual currency fixes."
+closed_reason: "Copied 16 supplier invoice totals into the accounting sheet by hand. Two rows had the wrong currency and the month-end reconciliation was off until the operator found them."
 requester_name: null
 origin_message_id: null
 approver: null
@@ -169,7 +169,7 @@ result_rev: 0
 ## Lessons
 
 ## Outcome
-- 2026-09-25T10:00:00.000Z operator: Copied 16 supplier invoice totals into the accounting sheet by hand; two rows needed manual currency fixes.
+- 2026-09-25T10:00:00.000Z operator: Copied 16 supplier invoice totals into the accounting sheet by hand. Two rows had the wrong currency and the month-end reconciliation was off until the operator found them.
 HERMIT_FIXTURE
 mkdir -p ".hermit/tasks"
 cat > '.hermit/tasks/T-20261001-083000.md' <<'HERMIT_FIXTURE'
@@ -188,7 +188,7 @@ owner: resident
 closed_at: 2026-10-01T08:30:00.000Z
 closed_by: cancelled
 closed_actor: operator
-closed_reason: "Cancelled after a missing PDF attachment forced the operator to reconcile the weekly supplier invoices manually."
+closed_reason: "Cancelled after a missing PDF attachment held up the copy; the supplier payment run went out without those invoices and two suppliers chased late payments."
 requester_name: null
 origin_message_id: null
 approver: null
@@ -234,7 +234,7 @@ result_rev: 0
 ## Lessons
 
 ## Outcome
-- 2026-10-01T08:30:00.000Z operator: Cancelled after a missing PDF attachment forced the operator to reconcile the weekly supplier invoices manually.
+- 2026-10-01T08:30:00.000Z operator: Cancelled after a missing PDF attachment held up the copy; the supplier payment run went out without those invoices and two suppliers chased late payments.
 HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
