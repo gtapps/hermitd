@@ -21,6 +21,7 @@
 
 ### Fixed
 
+- Chat enrollment and sender changes are written as one literal command, so the settings gate can let a channel admin through without an approval prompt
 - Conversation keys accept colons in channel-provided chat IDs, including relay ACP sessions
 - New member commands require a local chat binding even in the home or maintainer chat
 - Operator approval for redirected new command paths and member command saves, gate saves or restores in compound shell calls
