@@ -19,11 +19,11 @@ Run `channel-show` (Commands) for the channel first. If its `access.json` is mis
    | Who can trigger | Who may trigger replies in this chat? | **Anyone in the chat** (recommended for team agents); Other with specific user IDs |
 
    Shared history means any chat on any channel can recall what is said here. Nickname triggers are channel-wide and never wake a passive chat.
-3. Passive records the chat and wakes on an @mention; allowed senders reply in the agent's task threads without one.
+3. Passive records the chat and wakes on an @mention; allowed senders follow up on the agent's tasks without one.
    - Mention **No**, **Anyone**: ask **Record the chat but wake only on @mention (passive)? Yes / No.**
-   - Mention **Yes**: say that replies in the agent's task threads will need an @mention or a quote-reply. With **Anyone** and a bot identity, also ask **Switch to passive? This records every message in the chat. Switch / Keep mentions.** Switch sets mention **No** and passive **Yes**.
+   - Mention **Yes**: say that follow-ups on the agent's tasks, including replies in its task threads, will need an @mention or a quote-reply. With **Anyone**, a bot identity, and passive not already declined, also ask **Switch to passive? This records every message in the chat. Switch / Keep mentions.** Switch sets mention **No** and passive **Yes**.
 
-   Use `--passive no` unless passive is **Yes**. If this ID was in `passive_chats`, say: **passive recording is off for this chat because it now requires a mention (or restricts senders)**.
+   Use `--passive no` unless passive is **Yes**. If this ID was in `passive_chats` and passive is now **No**, say: **passive recording is off for this chat**.
 4. When passive is **Yes** and `ackReaction` is a non-empty string, ask once: **Turn off the plugin-global seen-emoji?** Options: **Turn off** (default, also stops the emoji on your DMs for this channel); **Keep**. Missing or empty `ackReaction` asks nothing. Pass `--ack-off` only for Turn off.
 5. Validate the chat and sender IDs against `^[\w.~+@;=-]{1,128}$` and quote each shell argument containing an ID. Reject the channel's `maintainer_channel_id`. Encode nickname patterns as a JSON array of strings and validate each as a case-insensitive regex. Make one call that runs only this command, with every path and value written out literally and no shell variables, so the settings gate can recognize it:
 
