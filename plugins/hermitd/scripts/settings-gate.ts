@@ -899,8 +899,31 @@ function channelFileLabels(targets: string[], cwd: string, origin: () => Routine
 const CHANNEL_ACCESS_WRITES = new Set(['pair', 'policy', 'unpair', 'group-remove', 'group-allow', 'group-add']);
 
 /** Label recognized channel writes; shell expansions remain opaque. */
-function channelAccessAsks(command: string, settingsText: string): string[] {
+function channelAccessAsks(command: string, settingsText: string, mode: string, origin: () => RoutineOrigin): string[] {
   if (!/channel-access(?:\.ts)?\b/.test(command)) return [];
+  // Match a whole literal invocation before the more permissive label parser strips quoting.
+  if (mode === 'auto' && !/[\n\r$`\\]/.test(command)) {
+    const words = command.trim().match(/'[^']*'|"[^"]*"|[^ \t]+/g) ?? [];
+    const literal = words.join(' ') === command.trim().replace(/[ \t]+/g, ' ')
+      && words.every(word => /^(?:[\w./,@+:=-]+|'[^']+'|"[^"]+")$/.test(word));
+    const [runner, script, state, verb, channel, chat, ...flags] = words.map(word => word.replace(/^(['"])(.*)\1$/, '$2'));
+    const direct = (runner === 'bun' && /(?:^|\/)channel-access\.ts$/.test(script))
+      || (/(?:^|\/)hermitd-run$/.test(runner) && script === 'channel-access');
+    const options = flags.filter((_, i) => i % 2 === 0);
+    const enroll = verb === 'group-add' && flags.length % 2 === 0 && options.includes('--shared')
+      && options.every((option, i) => option === '--shared'
+        ? flags[2 * i + 1] === 'no'
+        : ['--mention', '--allow', '--passive'].includes(option));
+    const senders = verb === 'group-allow' && (flags.length === 1 && flags[0] === '--open'
+      || flags.length === 2 && ['--add', '--remove'].includes(flags[0]));
+    if (direct && literal && state && channel && chat && (enroll || senders)) {
+      const turn = origin();
+      if (turn.kind === 'channel' && turn.primary && turn.proven && !turn.wake) {
+        const config = readConfigOrNull(hermitDir());
+        if (config && config.enroll_chats !== 'prompt') return [];
+      }
+    }
+  }
   const labels: string[] = [];
   // Split the blanked text so an apostrophe in a heredoc body cannot join a real call to the body.
   for (const { 0: text, index } of settingsText.matchAll(SHELL_COMMAND_PARTS)) {
@@ -1025,7 +1048,7 @@ export function protectedMutation(
   listen?: string[], inspectedWrites?: { targets: string[]; channelFiles: string[] },
   settingsText = settingsScriptText(command),
 ): string[] | null {
-  listen ??= channelAccessAsks(command, settingsText);
+  listen ??= channelAccessAsks(command, settingsText, mode, origin);
   const turn = () => { const value = origin(); return value.kind === 'channel' ? value.key : null; };
   // A member alone in the turn manages the routines of the chat they are in; anything wider asks.
   // `lone` says no earlier write in the command can shift the index judged against the file.
@@ -1373,7 +1396,7 @@ function main(payload: any): void {
         if (parsed) decideHint = `${parsed.id} ${parsed.token}`;
       }
     }
-    const channelAccess = channelAccessAsks(command, settingsText);
+    const channelAccess = channelAccessAsks(command, settingsText, payload.permission_mode, origin);
     if (payload.permission_mode === 'bypassPermissions' && channelAccess.length) {
       deny('Channel access changes are refused in bypass mode; use a normal session.');
       return;

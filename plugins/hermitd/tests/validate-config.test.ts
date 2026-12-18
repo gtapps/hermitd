@@ -253,6 +253,11 @@ test('approval_chats accepts any or console and nothing else', () => {
   for (const value of ['all', true, 1]) expect(validate({ approval_chats: value }).errors).toContain('approval_chats: must be any or console');
 });
 
+test('enroll_chats accepts admin or prompt and nothing else', () => {
+  for (const value of ['admin', 'prompt']) expect(validate({ enroll_chats: value }).errors.filter(e => e.startsWith('enroll_chats'))).toEqual([]);
+  for (const value of ['all', true, 1]) expect(validate({ enroll_chats: value }).errors).toContain('enroll_chats: must be admin or prompt');
+});
+
 test('unattended_prompts accepts ask or deny and nothing else', () => {
   for (const value of ['ask', 'deny']) expect(validate({ unattended_prompts: value }).errors.filter(e => e.startsWith('unattended_prompts'))).toEqual([]);
   for (const value of ['never', true, 1]) expect(validate({ unattended_prompts: value }).errors).toContain('unattended_prompts: must be ask or deny');

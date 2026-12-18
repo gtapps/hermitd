@@ -26,6 +26,8 @@ describe('settleConfig degenerate inputs', () => {
     ['custom approvals', { approvals: 'custom' }, 'approvals', 'custom'],
     ['approval chats default to any', {}, 'approval_chats', 'any'],
     ['approval chats console survives', { approval_chats: 'console' }, 'approval_chats', 'console'],
+    ['chat enrollment default to admin', {}, 'enroll_chats', 'admin'],
+    ['chat enrollment prompt survives', { enroll_chats: 'prompt' }, 'enroll_chats', 'prompt'],
     ['approval chats keeps other strings, which narrow nothing', { approval_chats: 'all' }, 'approval_chats', 'all'],
     ['unattended prompts default to ask', {}, 'unattended_prompts', 'ask'],
     ['unattended prompts deny survives', { unattended_prompts: 'deny' }, 'unattended_prompts', 'deny'],

@@ -944,6 +944,9 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
   if (config.approval_chats !== undefined && !['any', 'console'].includes(config.approval_chats)) {
     errors.push('approval_chats: must be any or console');
   }
+  if (config.enroll_chats !== undefined && !['admin', 'prompt'].includes(config.enroll_chats)) {
+    errors.push('enroll_chats: must be admin or prompt');
+  }
 
   if (config.unattended_prompts !== undefined && !['ask', 'deny'].includes(config.unattended_prompts)) {
     errors.push('unattended_prompts: must be ask or deny');

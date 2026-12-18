@@ -2004,3 +2004,40 @@ describe('a wake carries the authority of the chat that owns its work', () => {
     await expectAsks('heartbeat', entries, { 'set routines.1.enabled false': false });
   });
 });
+
+test('only a lone admin in auto mode can enroll a chat without a prompt', () => {
+  const add = "group-add discord '123' --mention yes --allow none --shared no --passive no";
+  function decide(rest: string, sender = 'primary', mode = 'auto', enroll_chats?: string,
+    runner = '.hermit/bin/hermitd-run channel-access', joined = false) {
+    const dir = fixture({ enroll_chats, channels: {
+      discord: { default_chat_id: '100', allowed_users: ['primary', 'member'], operators: ['primary'] },
+    } });
+    const input = JSON.parse(payload({ dir, tool: 'Bash', permission_mode: mode,
+      input: { command: runner + ' .hermit ' + rest } }));
+    if (sender) {
+      const content = '<channel source="discord" chat_id="100" user_id="' + sender + '">listen</channel>';
+      fs.writeFileSync(input.transcript_path, JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { content } }) + '\n');
+    }
+    if (joined) fs.appendFileSync(input.transcript_path, JSON.stringify({
+      type: 'attachment', attachment: { type: 'queued_command', origin: { kind: 'channel' },
+        prompt: '<channel source="discord" chat_id="100" user_id="member">hi</channel>' },
+    }) + '\n');
+    return decideSettingsGate(input, { dir: path.join(dir, '.hermit') })?.decision;
+  }
+  expect(decide(add)).toBeUndefined();
+  expect(decide(add, 'primary', 'auto', 'admin', 'bun "/p with spaces/scripts/channel-access.ts"')).toBeUndefined();
+  expect(decide(add, 'primary', 'auto', 'admin', undefined, true)).toBe('ask');
+  expect(decide(add, 'primary', 'auto', 'admin', 'bun /p/scripts/channel-access.ts')).toBeUndefined();
+  for (const flag of ['--open', "--add 'a,b'", '--remove a']) {
+    expect(decide('group-allow discord 123 ' + flag)).toBeUndefined();
+  }
+  for (const rest of [add + ' --ack-off', add + " --nicknames '[]'", add.replace('shared no', 'shared yes'),
+    add.replace('--shared no', ''), add + ' && true', add.replace("'123'", '$chat'), 'group-allow discord 123',
+    'group-remove discord 123', 'pair discord abc', 'policy discord allowlist', 'unpair discord abc']) {
+    expect(decide(rest), rest).toBe('ask');
+  }
+  for (const sender of ['', 'member', 'unknown']) expect(decide(add, sender)).toBe('ask');
+  expect(decide(add, 'primary', 'auto', 'prompt')).toBe('ask');
+  expect(decide(add, 'primary', 'default')).toBe('ask');
+  expect(decide(add, 'primary', 'bypassPermissions')).toBe('deny');
+});

@@ -84,6 +84,7 @@ export const TABLE: Record<string, Spec> = {
   worktree_gate: bool(true),
   approvals: str('personal'),
   approval_chats: str('any', { enum: ['any', 'console'] }),
+  enroll_chats: str('admin', { enum: ['admin', 'prompt'] }),
   unattended_prompts: str('ask', { enum: ['ask', 'deny'] }),
   notices: shape({ prompt_waiting: bool(true) }),
   routine_max_lateness_minutes: num(60),
