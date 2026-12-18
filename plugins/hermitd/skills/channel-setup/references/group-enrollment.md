@@ -2,7 +2,7 @@
 
 Inputs: a configured channel key, the absolute Hermit state directory (`<hermit_state_dir>`, containing `config.json`), and how to ask (`AskUserQuestion` or channel reply). Deliver every question by that method and wait for the answer. Collect all answers before writing.
 
-Run `channel-show` (Commands) for the channel first. If its `access.json` is missing or unsupported, use the plugin's own documented enrolment procedure. Read the channel config and its resolved `access.json` for `passive_chats` and `ackReaction`. The state directory uses the channel's state-dir environment override, then `channels.<channel>.state_dir`, then `.claude.local/channels/<channel>` relative to the project root.
+Run `channel-show` (Commands) for the channel first. If its `access.json` is missing or unsupported, use the plugin's own documented enrolment procedure. Read the channel config and its resolved `access.json` for `passive_chats`, the bot identity (`bot_user_id`, `bot_username` or an `attributes.mentioned` marker) and `ackReaction`. The state directory uses the channel's state-dir environment override, then `channels.<channel>.state_dir`, then `.claude.local/channels/<channel>` relative to the project root.
 
 1. Ask for the chat ID, or Skip for DMs only:
    - Discord, header **Server channel**: Want the hermit to also listen in a Discord server channel? Enable Developer Mode in Discord settings, right-click the channel, then Copy Channel ID. Threads inherit their parent policy, so use the parent channel ID.
@@ -19,7 +19,11 @@ Run `channel-show` (Commands) for the channel first. If its `access.json` is mis
    | Who can trigger | Who may trigger replies in this chat? | **Anyone in the chat** (recommended for team agents); Other with specific user IDs |
 
    Shared history means any chat on any channel can recall what is said here. Nickname triggers are channel-wide and never wake a passive chat.
-3. Only when mention is **No** and who can trigger is **Anyone**, ask: **Record the chat but wake only on @mention (passive)? Yes / No.** Otherwise use `--passive no`. If this ID was in `passive_chats`, say: **passive recording is off for this chat because it now requires a mention (or restricts senders)**.
+3. Passive records the chat and wakes on an @mention; allowed senders reply in the agent's task threads without one.
+   - Mention **No**, **Anyone**: ask **Record the chat but wake only on @mention (passive)? Yes / No.**
+   - Mention **Yes**: say that replies in the agent's task threads will need an @mention or a quote-reply. With **Anyone** and a bot identity, also ask **Switch to passive? This records every message in the chat. Switch / Keep mentions.** Switch sets mention **No** and passive **Yes**.
+
+   Use `--passive no` unless passive is **Yes**. If this ID was in `passive_chats`, say: **passive recording is off for this chat because it now requires a mention (or restricts senders)**.
 4. When passive is **Yes** and `ackReaction` is a non-empty string, ask once: **Turn off the plugin-global seen-emoji?** Options: **Turn off** (default, also stops the emoji on your DMs for this channel); **Keep**. Missing or empty `ackReaction` asks nothing. Pass `--ack-off` only for Turn off.
 5. Validate the chat and sender IDs against `^[\w.~+@;=-]{1,128}$` and quote each shell argument containing an ID. Reject the channel's `maintainer_channel_id`. Encode nickname patterns as a JSON array of strings and validate each as a case-insensitive regex. Make one call that runs only this command, with every path and value written out literally and no shell variables, so the settings gate can recognize it:
 
