@@ -19,9 +19,9 @@ Run `channel-show` (Commands) for the channel first. If its `access.json` is mis
    | Who can trigger | Who may trigger replies in this chat? | **Anyone in the chat** (recommended for team agents); Other with specific user IDs |
 
    Shared history means any chat on any channel can recall what is said here. Nickname triggers are channel-wide and never wake a passive chat.
-3. Passive records the chat and wakes on an @mention; allowed senders follow up on the agent's tasks without one.
+3. Passive records the chat and wakes on an @mention. Allowed senders need no mention in the agent's task threads, or while a task is open in a chat without threads. Quote-replies elsewhere and bare `!` commands do not wake it, nor do nickname triggers (step 2).
    - Mention **No**, **Anyone**: ask **Record the chat but wake only on @mention (passive)? Yes / No.**
-   - Mention **Yes**: say that follow-ups on the agent's tasks, including replies in its task threads, will need an @mention or a quote-reply. With **Anyone**, a bot identity, and passive not already declined, also ask **Switch to passive? This records every message in the chat. Switch / Keep mentions.** Switch sets mention **No** and passive **Yes**.
+   - Mention **Yes**: say that follow-ups on the agent's tasks, including replies in its task threads, will need an @mention or a quote-reply. With **Anyone** and a bot identity, also ask **Switch to passive?**, naming what it records and what stops waking it, with options **Switch / Keep mentions**. Skip it when the operator already said no to passive for this chat. Switch sets mention **No** and passive **Yes**.
 
    Use `--passive no` unless passive is **Yes**. If this ID was in `passive_chats` and passive is now **No**, say: **passive recording is off for this chat**.
 4. When passive is **Yes** and `ackReaction` is a non-empty string, ask once: **Turn off the plugin-global seen-emoji?** Options: **Turn off** (default, also stops the emoji on your DMs for this channel); **Keep**. Missing or empty `ackReaction` asks nothing. Pass `--ack-off` only for Turn off.
