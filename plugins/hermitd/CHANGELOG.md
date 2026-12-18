@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.4.62] - 2026-12-18
 
 ### Added
 
@@ -12,7 +12,6 @@
 ### Changed
 
 - A channel admin in auto mode can enroll a chat and change who may talk in it from chat without an approval prompt. Set `enroll_chats: "prompt"` to keep the prompt.
-
 - Capability brainstorm draws on a bounded digest of recent closed, cancelled and unconfirmed task records instead of scanning the repository
 - The dashboard page is off by default, so which pages an agent publishes is the operator's choice; turn it on with `/hermitd:hermit-settings artifact-dashboard yes` and shape it with `/hermitd:hermit-dashboard-design`
 - `hatch` no longer pre-approves Artifact publishing: the first publish asks, and `/hermitd:hermit-settings artifact-authorization` pre-approves unattended publishing
