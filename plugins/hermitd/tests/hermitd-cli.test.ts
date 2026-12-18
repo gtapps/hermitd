@@ -959,14 +959,18 @@ function costFixture() {
 }
 
 test('list and status JSON share estimated spend without repairing stale state or changing text', async () => {
-  const { f, log, index } = costFixture();
+  const { f, dir, log, index } = costFixture();
+  // Keep the row and both subprocesses well away from local midnight, even at month end.
+  const now = new Date();
+  const timezone = now.getUTCHours() < 18 ? 'UTC' : 'Pacific/Honolulu';
+  write(path.join(dir, 'config.json'), JSON.stringify({ agent_name: 'demo', timezone }));
   const status = async () => JSON.parse((await f.run(['status', 'demo', '--json'])).stdout);
   const text = (await f.run(['status', 'demo'])).stdout;
-  write(log, JSON.stringify({ timestamp: new Date().toISOString(), estimated_cost_usd: 2.5 }) + '\n');
+  write(log, JSON.stringify({ timestamp: now.toISOString(), estimated_cost_usd: 2.5 }) + '\n');
   expect((await status()).cost).toBeNull();
   expect(fs.existsSync(index)).toBe(false);
-  rebuildCostIndex(log, index);
-  const expected = { timezone: 'UTC', last_7_days_usd: 2.5, month_to_date_usd: 2.5 };
+  rebuildCostIndex(log, index, timezone, now);
+  const expected = { timezone, last_7_days_usd: 2.5, month_to_date_usd: 2.5 };
   expect((await status()).cost).toEqual(expected);
   expect(JSON.parse((await f.run(['list', '--json'])).stdout)[0].cost).toEqual(expected);
   expect((await f.run(['status', 'demo'])).stdout).toBe(text);
