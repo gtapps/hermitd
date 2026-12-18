@@ -15,7 +15,7 @@ Use it where no native channel exists. For Discord or Telegram, a native channel
 
 ## Requirements
 
-- Core `hermitd` 1.4.58 or newer.
+- Core `hermitd` 1.4.62 or newer.
 - OpenClaw 2026.12.1 or newer, in a container or on the agent's host.
 
 ## Set up
