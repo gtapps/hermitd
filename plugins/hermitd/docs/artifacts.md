@@ -8,7 +8,7 @@ case this file's claude.ai-specific mechanics (tool-call shape, `force`, entitle
 TUI-only reachability) are replaced by that server's own protocol — see § Non-claude
 backend deviations. The dashboard is gated by `config.artifacts.dashboard` (default **off**:
 core pre-creates no page, so an agent's pages are the operator's or lab's choice; turn it on via
-`/hermit-settings artifact-dashboard`, or design your own with `/hermit-dashboard-design`), or
+`/hermit-settings artifact-dashboard`, and shape it with `/hermit-dashboard-design`), or
 disable Artifacts entirely via Claude Code's own `disableArtifact`,
 `CLAUDE_CODE_DISABLE_ARTIFACT`, or `permissions.deny`). Only reachable from the
 interactive TUI session (`hermitd-start`'s surface); absent under `claude -p`.
@@ -21,13 +21,13 @@ auto` hermit, a session can't even self-grant that permission, since the auto-mo
 classifier blocks a self-widened `permissions.allow` unless the operator's own live
 message asked for it (`docs/security.md` § Auto-mode Classifier). The
 `config.artifacts.publish_authorized` flag (`/hermit-settings artifact-authorization`,
-tri-state: `null`/`true`/`false`) records the decision — attended, the operator or
-`hermit-evolve` sets it directly; unattended, `hermit-evolve` defers to the channel
+tri-state: `null`/`true`/`false`) records the decision: attended, the operator sets it
+through that setting; unattended, `hermit-evolve` defers to the channel
 and the reply sets only the flag, nothing else. Two paths follow from it: **authorize**
 (`true`) — `permissions.allow: ["Artifact"]` plus a matching `autoMode.allow` exception
 are applied by `hermitd-start`'s boot-time grant (a plain OS process, outside any
 session and outside the classifier), re-ensured every boot so a hand-wiped entry
-heals itself; or **decline** (`false` / `setup-time banking`) — the attended
+heals itself; or **decline** (`false` / `setup-time banking`): the attended
 session publishes the first version of each enabled stable page inline,
 recording its URL in `state/artifacts.json` so every later refresh is a prompt-free
 same-URL republish, and the same boot-time executor removes `Artifact` from the
@@ -198,7 +198,7 @@ is not localized — format, not language.
 
 The two core-rendered HTML pages share one stylesheet and one set of markup helpers, both
 in `scripts/lib/artifact-theme.ts`. That file is the **only** place a re-sync against
-Claude Code's `artifact-design` skill needs to touch — `dashboard.ts`
+Claude Code's `artifact-design` skill needs to touch: `dashboard.ts`
 contributes content, not styling. A hermit-local custom renderer
 (§ Custom renderer) is outside that guarantee by design: it owns its own layout and may
 style the page however its operator wants. It is not cut off from core's design work,
