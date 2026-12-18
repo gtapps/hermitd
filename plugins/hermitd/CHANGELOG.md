@@ -6,12 +6,15 @@
 
 - `/hermitd:chat-commands` guides chat command creation, changes and undo
 - `channels.<name>.proposal_deciders` names who may accept the agent's offers in the home chat besides the channel's admin; off by default because only the operator knows who should decide
+- `doctor.checks` config list for your own doctor check scripts, saved with `script-save check`; each adds a `custom:<id>` row to the doctor report and its notices
 
 ### Fixed
 
 - New member commands require a local chat binding even in the home or maintainer chat
 - Operator approval for redirected new command paths and member command saves, gate saves or restores in compound shell calls
 - Member edits and rollbacks of scripts shared beyond their chat require operator approval
+- A question decided by a chat or its requester carries only its plain text, and is not sent when it has none
+- Capability brainstorm and reflect proposals are asked of whoever decides them, one per message, with no task ids in chat; suppressed and duplicate ideas go to the maintainer
 
 ## [1.4.61] - 2026-12-17
 

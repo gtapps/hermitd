@@ -506,7 +506,8 @@ describe('static settings policy', () => {
       'telemetry_export.destination.url', 'telemetry_export.destination.bearer_env',
       'telemetry_export.redact_operator_text', 'artifacts.publish_authorized', 'artifacts.backend',
       'docker.git_identity_mount', 'docker.security.managed_ceiling', 'docker.security.network.dns_mode', 'docker.packages',
-      'docker.recommended_plugins.0.enabled', 'docker.fleet_mesh', 'browser', 'transcription.enabled', 'transcription.echo', 'remote', 'chrome', 'auth_mode']) {
+      'docker.recommended_plugins.0.enabled', 'docker.fleet_mesh', 'browser', 'transcription.enabled', 'transcription.echo', 'remote', 'chrome', 'auth_mode',
+      'doctor.checks', 'doctor.checks.0.script']) {
       for (const rest of [`set ${field} true`, `set ${field} false`, `unset ${field}`, `toggle ${field}`]) {
         expect(protectedMutation(cmd(rest), dir, terminal, 'default'))
           .toEqual([`${field}${rest.startsWith('set ') ? '=' + rest.split(' ').at(-1) : ''}`]);
@@ -530,7 +531,7 @@ describe('static settings policy', () => {
       'always_on', 'auto_session', 'ask_gate', 'budget.daily_usd', 'budget.action',
       'heartbeat.enabled', 'watchdog.scheduler_enabled', 'knowledge.channel_log_enabled',
       'channels.discord.log_chats', 'routines.0.skill', 'routines.0.enabled',
-      'routines.0.schedule', 'scheduled_checks.0.skill', 'scheduled_checks']) {
+      'routines.0.schedule', 'scheduled_checks.0.skill', 'scheduled_checks', 'doctor.routine_cost_floor_usd']) {
       expectSilent(await runGate(payload({ dir, tool: 'Bash', input: { command: cmd(`unset ${field}`) } }), dir));
     }
   });
@@ -542,6 +543,7 @@ describe('static settings policy', () => {
       artifacts: { backend: 'claude', dashboard: true },
       telemetry_export: { destination: { url: 'https://private.example', type: 'webhook' }, interval_hours: 24 },
       docker: { packages: ['git'], fleet_mesh: false },
+      doctor: { routine_cost_floor_usd: 2, checks: [{ id: 'mine', script: 'tools/mine.sh' }] },
     });
     const cases: Array<[string, any, string | null]> = [
       ['voice', { style: 'Detailed', prose: 'private instructions' }, null],
@@ -565,6 +567,9 @@ describe('static settings policy', () => {
       ['telemetry_export', 'malformed', 'telemetry_export'],
       ['docker', { packages: ['git'], fleet_mesh: false }, null],
       ['docker', { packages: ['curl'], fleet_mesh: false }, 'docker.packages'],
+      ['doctor', { routine_cost_floor_usd: 5, checks: [{ id: 'mine', script: 'tools/mine.sh' }] }, null],
+      ['doctor', { routine_cost_floor_usd: 2 }, 'doctor.checks'],
+      ['doctor', { routine_cost_floor_usd: 2, checks: [{ id: 'mine', script: 'tools/other.sh' }] }, 'doctor.checks'],
     ];
     for (const [field, value, asked] of cases) {
       const command = cmd(`set ${field} '${JSON.stringify(value)}'`);

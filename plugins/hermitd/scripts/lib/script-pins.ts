@@ -1,7 +1,7 @@
 // Script pins: the reviewed text of every script the agent runs unattended from config.
 //
 // A routine gate (`routines[].precheck`), a channel `send_script`, a script chat command
-// (`chat_commands.<name>.script`) and an agent mod (`.claude/mods/<name>`, pinned as its whole
+// (`chat_commands.<name>.script`), a doctor check (`doctor.checks[].script`) and an agent mod (`.claude/mods/<name>`, pinned as its whole
 // folder, lib/mod-bundle.ts) run with no model and no permission check in the loop, so the
 // only review their text gets is when it is saved. A pin records the hash of the text that was reviewed: through the classifier
 // when `script-save` carried it in a Bash call, through a headless review when the file
@@ -29,8 +29,8 @@ import { resolveGate } from './routines/gate';
 
 type Json = any;
 
-export type PinKind = 'gate' | 'send' | 'mod' | 'command';
-const PIN_KINDS = new Set<PinKind>(['gate', 'send', 'mod', 'command']);
+export type PinKind = 'gate' | 'send' | 'mod' | 'command' | 'check';
+const PIN_KINDS = new Set<PinKind>(['gate', 'send', 'mod', 'command', 'check']);
 
 export type PinEntry = {
   /** The approved text's hash; empty while no text was ever approved. */
@@ -289,7 +289,13 @@ export function clearTicket(hermitDir: string): void {
   try { fs.rmSync(ticketFile(hermitDir)); } catch { /* already gone */ }
 }
 
-/** Every configured gate, send and command script and every listed agent mod, by pin key. */
+/** The `doctor.checks` entries that name a script; config validation reports the rest. */
+export function doctorChecks(config: Json): Json[] {
+  const checks = config?.doctor?.checks;
+  return Array.isArray(checks) ? checks.filter(c => typeof c?.script === 'string' && c.script.trim()) : [];
+}
+
+/** Every configured gate, send, command and doctor check script and every listed agent mod, by pin key. */
 export function configuredScripts(config: Json, hermitDir: string): Map<string, PinKind> {
   const out = new Map<string, PinKind>();
   const projectRoot = path.dirname(path.resolve(hermitDir));
@@ -307,6 +313,10 @@ export function configuredScripts(config: Json, hermitDir: string): Map<string, 
     if (typeof entry?.script !== 'string' || !entry.script.trim()) continue;
     const key = pinKey(hermitDir, entry.script);
     if (key && !out.has(key)) out.set(key, 'command');
+  }
+  for (const check of doctorChecks(config)) {
+    const key = pinKey(hermitDir, check.script);
+    if (key && !out.has(key)) out.set(key, 'check');
   }
   for (const name of listedMods(projectRoot)) if (!out.has(modKey(name))) out.set(modKey(name), 'mod');
   return out;

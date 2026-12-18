@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { runScript, walkFiles } from './helpers/run';
+import { pinFixtureScript } from './helpers/script-pins';
 
 const OUTBOUND = ['channel-liveness', 'peer-inbox', 'connector', 'credential-expiry'];
 
@@ -45,6 +46,18 @@ test.serial('prints {ts, checks} without outbound checks and leaves existing fil
   expect(fs.readFileSync(alerts, 'utf-8')).toBe(alertsBody);
   expect(fs.readFileSync(report, 'utf-8')).toBe(reportBody);
   expect(listing(hermit).filter((f) => f.endsWith('.bak'))).toEqual([]);
+}, 60_000);
+
+test.serial('skips builder checks: they would run a project script', async () => {
+  fs.mkdirSync(path.join(dir, 'tools'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'tools', 'check.sh'), '#!/bin/sh\ntouch ran\necho OK\n', { mode: 0o755 });
+  pinFixtureScript(dir, path.join('tools', 'check.sh'), 'check');
+  fs.writeFileSync(path.join(hermit, 'config.json'),
+    JSON.stringify({ timezone: 'UTC', doctor: { checks: [{ id: 'mine', script: 'tools/check.sh' }] } }), 'utf-8');
+  const res = await runScript('doctor-check.ts', { args: [hermit, '--report-only'], cwd: dir });
+  const ids = JSON.parse(res.stdout).checks.map((c: any) => c.id);
+  expect(ids.some((id: string) => id.startsWith('custom:'))).toBe(false);
+  expect(fs.existsSync(path.join(dir, 'ran'))).toBe(false);
 }, 60_000);
 
 test.serial('creates neither the ledger nor the saved report when they are missing', async () => {

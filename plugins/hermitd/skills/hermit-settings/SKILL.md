@@ -54,6 +54,7 @@ On a channel-tagged turn, every free-form `Ask:` prompt in this skill is deliver
 /hermitd:hermit-settings browser-chrome-args — view/add/remove extra Chrome flags for the agent's browser
 /hermitd:hermit-settings browser-options     - view/edit agent-browser options and the browser's unsafe opt-ins
 /hermitd:hermit-settings scheduled-checks    — manage scheduled plugin skill checks
+/hermitd:hermit-settings doctor-checks: manage your own doctor check scripts
 /hermitd:hermit-settings boot-skill       — view/clear/change the operator’s replacement startup skill
 /hermitd:hermit-settings quality-gate     — set post-implementation /simplify gate tier (budget|balanced|quality)
 /hermitd:hermit-settings skills-learning: enable or disable close-time skill learning
@@ -132,7 +133,7 @@ The remaining arguments each do more than write one leaf, so each has its own pr
 
 - `language`, `messages`, `voice`: Read [language-voice.md](language-voice.md) and follow the section for the argument.
 - `channels`: Read [channels.md](channels.md) and follow it.
-- `routines`, `brief`, `scheduled-checks`: Read [routines.md](routines.md) and follow the section for the argument.
+- `routines`, `brief`, `scheduled-checks`, `doctor-checks`: Read [routines.md](routines.md) and follow the section for the argument.
 - `heartbeat`, `watchdog`: Read [heartbeat-watchdog.md](heartbeat-watchdog.md) and follow the section for the argument.
 - `env`, `docker`, `browser-chrome-args`, `browser-options`: Read [runtime.md](runtime.md) and follow the section for the argument.
 - `remote-environments`, `accounts`: Read [helpers.md](helpers.md) and follow the section for the argument.

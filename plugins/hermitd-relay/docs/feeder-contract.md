@@ -65,3 +65,15 @@ Set `native_permission_user` on a feeder to a trusted sender ID in its effective
 The relay sends one request per eligible feeder without waiting to notify other destinations. Only show it to the named user in an unambiguous active conversation. Hold the HTTP response for a structured selection, then return `{ "request_id": "abcde", "behavior": "allow" }` or the same with `"deny"`. Return `{}` for no decision. Never infer a decision from chat text or forward the request to an alternate route.
 
 The first matching decision consumes the request. Discard outstanding work when the connection closes, the turn ends or the two-minute deadline expires. No decision leaves other approval paths available.
+
+### Deferred replies (optional)
+
+A relay that supports deferred replies sends `X-Relay-Lifecycle: 1` on event polls. Other feeders can ignore it. A participating feeder marks each supported unthreaded prompt with `deferred: true` and gives it a unique, never reused `message_id`. On completion return a control event through the same stream:
+
+```json
+{"type":"closed","chat_id":"chat:A","message_id":"origin","outcome":"ended"}
+```
+
+Only a normally ended prompt with a text reply qualifies as `ended`. Use `cancelled` for cancellation, replacement or an unanswered timeout. A control event cannot create a prompt. The relay records closure only for a matching authorized prompt and echoes processed IDs in the next poll's `X-Relay-Closed` header (comma-separated, percent-encoded IDs, at most 64 per batch and 4096 bytes including separators). Repeat unconfirmed closures while connected. Allow a short bounded wait for confirmation before ending the client turn. A lost closure never grants permission to deliver.
+
+The relay stores one immutable text result per ended origin privately. It reuses `POST /send` with `late: true`, `reply_to` naming the closed origin and `contact_id` naming a different, currently authorized prompt. Verify the exact open contact. Emit a distinct assistant message without answering that prompt, or return `{ "ok": false, "error": "wait" }` before emitting anything. Never use an alternate destination. Return `ok: true` only after writing. A lost response leaves delivery uncertain. Permissions, threads, files and script sends do not participate.

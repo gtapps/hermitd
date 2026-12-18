@@ -7,7 +7,7 @@
 // A turn ends when the agent finishes a turn after replying to it (POST /idle, sent by the
 // relay's Stop hook), or after --turn-timeout-s as a safety net.
 //
-// ACP v1 has no channel for messages outside a turn, and OpenClaw does not post image
+// This adapter sends chat output only during a turn, and OpenClaw does not post image
 // blocks. With --out-route=<chat_id> those go through the OpenClaw relay plugin's
 // Gateway send instead (POST <bridge-url>/send).
 //
@@ -40,15 +40,32 @@ const OWN_MEDIA_DIR = !arg("media-dir", "");
 const MAX_FILES = 100;
 const TURN_TIMEOUT_MS = Number(arg("turn-timeout-s", "1800")) * 1000;
 
-const out = (m) => process.stdout.write(JSON.stringify(m) + "\n");
+const out = (m, callback) => process.stdout.write(JSON.stringify(m) + "\n", callback);
 const rid = () => crypto.randomBytes(6).toString("hex");
 
 const queue = [];
 const waiters = [];
+
+// Retain terminal events until the relay confirms recording them. Never hold a
+// client turn indefinitely when the poller disappears.
+const closures = new Map();
+function closeEvent(sid, turn, stopReason, finish) {
+  const id = turn.messageId;
+  const event = { type: "closed", chat_id: `acp:${sid}`, message_id: id,
+    outcome: stopReason === "end_turn" && turn.textReply ? "ended" : "cancelled" };
+  let sent = false;
+  const complete = () => { if (!sent) { sent = true; finish(); } };
+  const timer = setTimeout(complete, 1000);
+  const expiry = setTimeout(() => closures.delete(id), 60000);
+  closures.set(id, { event, confirm() { clearTimeout(timer); clearTimeout(expiry); complete(); closures.delete(id); } });
+  wakePollers();
+}
+
 const turns = new Map();
 const permissions = new Map();
 const files = new Map();
-const push = (ev) => { queue.push(ev); while (waiters.length) waiters.shift()(); };
+function wakePollers() { while (waiters.length) waiters.shift()(); }
+const push = (ev) => { queue.push(ev); wakePollers(); };
 const waitForEvent = (ms) => new Promise((resolve) => {
   const done = () => { clearTimeout(timer); const i = waiters.indexOf(done); if (i >= 0) waiters.splice(i, 1); resolve(); };
   const timer = setTimeout(done, ms);
@@ -67,7 +84,9 @@ function endTurn(sid, stopReason) {
   for (const pending of permissions.values()) if (pending.turn === t) pending.finish();
   // A cancelled prompt the relay has not picked up yet never reaches the agent.
   if (stopReason === "cancelled") for (let i = queue.length - 1; i >= 0; i--) if (queue[i].message_id === t.messageId) queue.splice(i, 1);
-  out({ jsonrpc: "2.0", id: t.id, result: { stopReason } });
+  const finish = () => out({ jsonrpc: "2.0", id: t.id, result: { stopReason } });
+  if (t.deferred) closeEvent(sid, t, stopReason, finish);
+  else finish();
 }
 
 // Match each text block separately. Only the marked field can supply a command.
@@ -207,21 +226,50 @@ async function viaBridge(body) {
   return { ...(await res.json()), via: "gateway_send" };
 }
 
+function stream(sessionId, message_id, text) {
+  const update = { sessionUpdate: "agent_message_chunk", messageId: message_id, content: { type: "text", text: `${text ?? ""}\n\n` } };
+  return new Promise((resolve, reject) => {
+    out({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update } },
+      error => error ? reject(error) : resolve({ ok: true, message_id }));
+  });
+}
+
 const routes = {
   "GET /status": async () => ({ ok: true, kind: "acp", out_route: Boolean(OUT_ROUTE), open_turns: turns.size }),
   "GET /events": async (url, b, res) => {
     let gone = false;
     res.on("close", () => { gone = true; });
-    if (!queue.length) await waitForEvent(Math.min(Number(url.searchParams.get("wait") ?? 25), 55) * 1000);
+    const lifecycle = res.req.headers["x-relay-lifecycle"] === "1";
+    if (lifecycle) {
+      for (const id of (res.req.headers["x-relay-closed"] ?? "").split(",")) closures.get(decodeURIComponent(id))?.confirm();
+    }
+    if (!queue.length && !(lifecycle && closures.size)) await waitForEvent(Math.min(Number(url.searchParams.get("wait") ?? 25), 55) * 1000);
     // A poller that left keeps nothing: its events stay queued for the next one.
     if (gone) return null;
-    return { events: queue.splice(0) };
+    const events = queue.splice(0);
+    if (!lifecycle) return { events };
+    for (const ev of events) {
+      const turn = turns.get(ev.chat_id.slice(4));
+      if (turn?.messageId === ev.message_id) turn.deferred = ev.deferred = true;
+    }
+    const closed = [];
+    for (const { event } of closures.values()) {
+      closed.push(event);
+      if (closed.length === 64) break;
+    }
+    return { events: [...closed, ...events] };
   },
   "POST /permission": (url, body, res) => requestPermission(body, res),
   "POST /send": async (url, b) => {
     const sid = String(b.chat_id ?? "").replace(/^acp:/, "");
     const hasFiles = Array.isArray(b.files) && b.files.length > 0;
     const turn = turns.get(sid);
+    if (b.late === true) {
+      if (!turn?.deferred || b.contact_id !== turn.messageId || !b.reply_to || b.reply_to === turn.messageId ||
+          hasFiles || b.thread_id || b.chat_id !== `acp:${sid}`) return { ok: false, error: "wait" };
+      return stream(sid, `result-${b.reply_to}`, b.text);
+    }
+    if (b.reply_to != null && b.reply_to !== turn?.messageId) return { ok: false, error: "stale_reply" };
     if (!turn || hasFiles) {
       if (!OUT_ROUTE) return { ok: false, error: turn ? "files_need_out_route" : "no_open_turn_and_no_out_route" };
       const r = await viaBridge(b);
@@ -229,10 +277,9 @@ const routes = {
       if (r.ok && turn && turns.get(sid) === turn) turn.replied = true;
       return r;
     }
-    turn.replied = true;
-    const message_id = `m${rid()}`;
-    out({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${b.text ?? ""}\n\n` } } } });
-    return { ok: true, message_id };
+    const receipt = await stream(sid, `m${rid()}`, b.text);
+    if (turns.get(sid) === turn) turn.textReply = turn.replied = true;
+    return receipt;
   },
   // The Stop hook fires after every agent turn, including turns that served another chat, so
   // only turns that got a reply end here; an unanswered one waits for --turn-timeout-s.

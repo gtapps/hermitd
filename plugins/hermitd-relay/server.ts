@@ -13,6 +13,7 @@
  * (permission_words in the config, English by default).
  */
 
+import { closeOrigin, contact, deferredReply } from './delivery';
 import fs from 'node:fs';
 import path from 'node:path';
 import { type Feeder, type RelayConfig, feederFetch, feederStatus, loadConfig, stateDir, feederByPrefix, launchedAsChannel } from './lib';
@@ -73,7 +74,7 @@ const instructions = [
 ].join('\n');
 
 const tools = [
-  { name: 'reply', description: 'Send a message to a chat. Pass chat_id, and thread_id when the inbound message had one. Optional reply_to (a message_id) and files (absolute paths).',
+  { name: 'reply', description: 'Send a message to a chat. Pass chat_id, and thread_id when the inbound message had one. When answering a request, set reply_to to its inbound message_id. Keep that ID for a delayed verified text result. After stale_reply on a just-closed prompt, retry once with identical text and the same reply_to. Never drop the target. Pending means saved for the next contact. Do not resend pending or uncertain replies. Optional files use absolute paths.',
     inputSchema: { type: 'object', properties: { chat_id: { type: 'string' }, text: { type: 'string' }, thread_id: { type: 'string' }, reply_to: { type: 'string' }, files: { type: 'array', items: { type: 'string' } } }, required: ['chat_id', 'text'] } },
   { name: 'edit_message', description: 'Edit a message you sent earlier, for interim progress.',
     inputSchema: { type: 'object', properties: { chat_id: { type: 'string' }, message_id: { type: 'string' }, text: { type: 'string' } }, required: ['chat_id', 'message_id', 'text'] } },
@@ -101,6 +102,8 @@ async function callTool(name: string, a: any): Promise<string> {
   const f = feederFor(String(a.chat_id ?? ''));
   if (!f) return `no feeder for chat_id ${a.chat_id}`;
   if (name === 'reply') {
+    const receipt = await deferredReply(f, a);
+    if (receipt) return receipt;
     for (const p of a.files ?? []) assertSendable(p);
     const files = (a.files ?? []).map((p: string) => ({ name: path.basename(p), data_b64: fs.readFileSync(p).toString('base64') }));
     const r: any = await (await feederFetch(f, 'POST', '/send', { chat_id: a.chat_id, text: a.text, thread_id: a.thread_id, reply_to: a.reply_to, files }, 120000)).json();
@@ -127,6 +130,10 @@ async function onEvent(f: Feeder, ev: any) {
     return;
   }
   const meta: Record<string, string> = { chat_id: ev.chat_id, message_id: String(ev.message_id ?? ''), user: String(ev.user ?? ev.user_id), user_id: String(ev.user_id), ts: String(ev.ts ?? new Date().toISOString()) };
+  if (ev.deferred === true && !ev.thread_id && meta.message_id) {
+    try { await contact(f, ev.chat_id, meta.message_id); }
+    catch { log('deferred reply storage unavailable'); }
+  }
   if (ev.thread_id) meta.thread_id = String(ev.thread_id);
   const att = Array.isArray(ev.attachments) ? ev.attachments.filter((x: any) => x?.id) : [];
   if (att.length) {
@@ -143,10 +150,33 @@ async function onEvent(f: Feeder, ev: any) {
 }
 
 async function pullLoop(f: Feeder) {
+  let confirmed: string[] = [];
   for (;;) {
     try {
-      const { events } = (await (await feederFetch(f, 'GET', '/events?wait=25', undefined, 60000)).json()) as any;
-      for (const ev of events ?? []) await onEvent(f, ev);
+      const batch = confirmed;
+      confirmed = [];
+      const { events } = (await (await feederFetch(f, 'GET', '/events?wait=25', undefined, 60000, batch)).json()) as any;
+      let headerBytes = 0;
+      let retry = false;
+      for (const ev of events ?? []) {
+        if (ev?.type !== 'closed') {
+          await onEvent(f, ev);
+          continue;
+        }
+        if (typeof ev.chat_id !== 'string' || typeof ev.message_id !== 'string' || !ev.message_id) continue;
+        try {
+          closeOrigin(f, ev.chat_id, ev.message_id, ev.outcome === 'ended');
+          const size = encodeURIComponent(ev.message_id).length + 1;
+          if (confirmed.length < 64 && headerBytes + size <= 4096) {
+            confirmed.push(ev.message_id);
+            headerBytes += size;
+          } else retry = true;
+        } catch { retry = true; }
+      }
+      if (retry) {
+        log('could not record closed prompt');
+        await Bun.sleep(1000);
+      }
     } catch {
       await Bun.sleep(2000);
     }

@@ -11,6 +11,7 @@ import { validatePrecheckValue, validatePrecheckTimeout, BUILTIN_REFLECT, BUILTI
 import { ENV_VAR_RE, SHELL_NAME_RE, DIRECT_SEND_CHANNELS, isDict } from './lib/channel-config';
 import { isKey } from './lib/conversation-key';
 import { toPushUrl } from './lib/backup';
+import { CUSTOM_CHECK_ID, MAX_CUSTOM_CHECKS, MAX_CUSTOM_CHECK_TIMEOUT_S, validCheckTimeout } from './lib/doctor-custom-checks';
 import { ENV_ID, ENV_NAME } from './lib/cloud-bindings';
 import { accountErrors } from './lib/accounts';
 import { RESERVED_BANG_NAMES } from './lib/harness-command';
@@ -589,6 +590,39 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
     const floor = config.doctor.routine_cost_floor_usd;
     if (floor !== undefined && (typeof floor !== 'number' || floor < 0)) {
       errors.push(`doctor.routine_cost_floor_usd: expected non-negative number, got ${JSON.stringify(floor)}`);
+    }
+    const checks = config.doctor.checks;
+    // A non-list is reported by the TABLE type check.
+    if (Array.isArray(checks)) {
+      const ids = new Set<string>();
+      checks.forEach((c: any, i: number) => {
+        const at = `doctor.checks[${i}]`;
+        if (!c || typeof c !== 'object' || Array.isArray(c)) {
+          errors.push(`${at}: must be an object {id, script, timeout_s?, tier?}`);
+          return;
+        }
+        if (typeof c.id !== 'string' || !CUSTOM_CHECK_ID.test(c.id)) {
+          errors.push(`${at}: id must be 1 to 64 lowercase letters, digits or hyphens, starting with a letter or digit`);
+        } else if (ids.has(c.id)) {
+          errors.push(`${at}: id "${c.id}" is used by another check`);
+        } else {
+          ids.add(c.id);
+        }
+        const builtins = [BUILTIN_REFLECT, BUILTIN_DOCTOR, BUILTIN_LATER, BUILTIN_DREAM];
+        const scriptErr = typeof c.script !== 'string' || builtins.includes(c.script.trim())
+          ? 'must be a project-relative script path'
+          : validatePrecheckValue(c.script);
+        if (scriptErr) errors.push(`${at}: script ${scriptErr}`);
+        if (c.timeout_s !== undefined && !validCheckTimeout(c.timeout_s)) {
+          errors.push(`${at}: timeout_s must be an integer between 1 and ${MAX_CUSTOM_CHECK_TIMEOUT_S}`);
+        }
+        if (c.tier !== undefined && c.tier !== 'maintainer') {
+          errors.push(`${at}: tier must be "maintainer" (omit for the operator's notice)`);
+        }
+      });
+      if (checks.length > MAX_CUSTOM_CHECKS) {
+        warnings.push(`doctor.checks: only the first ${MAX_CUSTOM_CHECKS} checks run; ${checks.length - MAX_CUSTOM_CHECKS} more are skipped`);
+      }
     }
   }
 

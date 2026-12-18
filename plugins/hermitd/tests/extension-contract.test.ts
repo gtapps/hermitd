@@ -43,6 +43,9 @@ contract('Skills', name => exists(`skills/${name}/SKILL.md`));
 
 contract('hermitd-run verbs', name => exists(`scripts/${name}.ts`) || exists(`scripts/${name}.sh`));
 
+const noticeSource = read('scripts/channel-send.ts');
+contract('Notice audiences', name => noticeSource.includes(`'${name}'`));
+
 contract('Helper launch settings (read only)', name =>
   name === '.hermit/state/helper-settings.json' &&
   read('scripts/hermitd-start.ts').includes("writeFileAtomic(path.resolve(STATE_DIR, 'helper-settings.json')"));
@@ -54,6 +57,9 @@ const builtins: string[] = [BUILTIN_REFLECT, BUILTIN_DOCTOR, BUILTIN_LATER, BUIL
 const gate = read('scripts/lib/routines/gate.ts');
 contract('Routine precheck', name =>
   /^[A-Z]+$/.test(name) ? gate.includes(`'${name}'`) || gate.includes(`^${name}`) : builtins.includes(name));
+
+const checks = read('scripts/lib/doctor-custom-checks.ts');
+contract('Doctor check script', name => checks.includes(name));
 
 const watch = read('scripts/watch-monitor.ts') + read('scripts/validate-config.ts');
 contract('Watch entries', name => watch.includes(name));

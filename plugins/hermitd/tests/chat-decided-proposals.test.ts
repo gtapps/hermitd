@@ -49,10 +49,11 @@ const proposal = (resume: string | null, decidedIn?: string, title = 'Remind abo
 const read = (dir: string, id: string) => decodeTask(fs.readFileSync(path.join(dir, 'tasks', id + '.md'), 'utf8'));
 const decision = (dir: string, id: string) => JSON.parse(read(dir, id).decision!);
 const answer = (dir: string, chat: string, user: string, id?: string) => mutateTask(dir, 'answer', id, { chat, user, reply: 'yes' }, '') as any;
-const notice = (wd: { hermit: string }, url: string, id: string, generation = 1) => runPinnedScript('channel-send.ts', wd.hermit, [wd.hermit, '--notice'], {
-  stdin: JSON.stringify({ client: 'Shall I remind you?', decision: { task: id, generation } }),
-  env: { HERMIT_TELEGRAM_API_URL: url },
+const send = (wd: { hermit: string }, url: string, payload: object) => runPinnedScript('channel-send.ts', wd.hermit, [wd.hermit, '--notice'], {
+  stdin: JSON.stringify(payload), env: { HERMIT_TELEGRAM_API_URL: url },
 });
+const notice = (wd: { hermit: string }, url: string, id: string, generation = 1) =>
+  send(wd, url, { client: 'Shall I remind you?', decision: { task: id, generation } });
 const delivered = (dir: string) => {
   const pending = pendingDecisions(dir);
   return pending.ok ? pending.records.map(row => row.delivered) : null;
@@ -158,6 +159,43 @@ describe('answering and delivering', () => {
       expect(JSON.parse((await notice(wd, stub.url, admin)).stdout).status).toBe('delivered');
       expect(stub.requests.map(q => q.body.chat_id)).toEqual(['12345', MAINTAINER]);
       expect(delivered(wd.hermit)).toEqual([1, 1]);
+    } finally { stub.stop(); wd.cleanup(); }
+  });
+
+  test('a chat-decided ask carries only the client text to its chat', async () => {
+    const stub = startHttpStub();
+    const wd = setup();
+    try {
+      const { id } = verbCreate(wd.hermit, proposal(OFFER, 'home'));
+      const out = await send(wd, stub.url, { client: 'Shall I remind you?', maintainer: 'routine hermitd:later-check, cron 0 9 * * *', decision: { task: id, generation: 1 } });
+      expect(JSON.parse(out.stdout).status).toBe('delivered');
+      expect(stub.requests.map(q => [q.body.chat_id, q.body.text])).toEqual([['12345', 'Shall I remind you?']]);
+      expect(delivered(wd.hermit)).toEqual([1]);
+    } finally { stub.stop(); wd.cleanup(); }
+  });
+
+  test('a chat-decided ask with only a maintainer text sends nothing and counts no delivery', async () => {
+    const stub = startHttpStub();
+    const wd = setup();
+    try {
+      const { id } = verbCreate(wd.hermit, proposal(OFFER, 'home'));
+      const out = JSON.parse((await send(wd, stub.url, { maintainer: 'routine hermitd:later-check', decision: { task: id, generation: 1 } })).stdout);
+      expect(out).toMatchObject({ status: 'undelivered', result: { client: { error: 'decision_destination_missing' } } });
+      expect(stub.requests).toHaveLength(0);
+      expect(delivered(wd.hermit)).toEqual([0]);
+    } finally { stub.stop(); wd.cleanup(); }
+  });
+
+  test('an approval request with only a maintainer text still reaches the admin console', async () => {
+    const stub = startHttpStub();
+    const wd = setup();
+    try {
+      const { id } = mutateTask(wd.hermit, 'open', undefined, { requester: 'agent', title: 'Approval needed', done: 'Answer recorded',
+        conversation: `telegram:${MAINTAINER}`, 'waiting-on': 'admin',
+        decision: JSON.stringify({ purpose: 'input', authority: 'approver', generation: 1, closes_on: ['yes', 'no'] }) }, '') as { id: string };
+      const out = await send(wd, stub.url, { maintainer: 'Run the gated step?', decision: { task: id, generation: 1 } });
+      expect(JSON.parse(out.stdout).status).toBe('delivered');
+      expect(stub.requests.map(q => [q.body.chat_id, q.body.text])).toEqual([[MAINTAINER, 'Run the gated step?']]);
     } finally { stub.stop(); wd.cleanup(); }
   });
 

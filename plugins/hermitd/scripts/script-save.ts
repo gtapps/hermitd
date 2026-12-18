@@ -5,6 +5,7 @@
 //   script-save send <channel> --script-stdin         write and pin a channel's send_script
 //   script-save command <name> [--chat <key>] --script-stdin
 //                                                      write and pin a script chat command, adding its entry
+//   script-save check <id> --script-stdin              write and pin a doctor check's script
 //   script-save review-commit <path> --script-stdin   pin a reviewed file (the headless review only)
 //   script-save restore <path>                        undo the last change, one step
 //   script-save approve <path>                        pin the file as it is, after the native ask
@@ -26,7 +27,7 @@ import { isKey } from './lib/conversation-key';
 import { RESERVED_BANG_NAMES } from './lib/harness-command';
 import { modNameOf } from './lib/mod-bundle';
 import {
-  adoptConfiguredScripts, clearTicket, commitPin, configuredScripts, pinConfiguredScripts, pinKey, pinState, readScript, readTicket, restorePin, sameScript, writeScript, writeTicket, type PinKind,
+  adoptConfiguredScripts, clearTicket, commitPin, configuredScripts, doctorChecks, pinConfiguredScripts, pinKey, pinState, readScript, readTicket, restorePin, sameScript, writeScript, writeTicket, type PinKind,
 } from './lib/script-pins';
 
 type Json = any;
@@ -109,6 +110,11 @@ async function main(argv: string[]) {
       return save(argv, channel.send_script, 'send');
     }
     case 'command': return saveCommand(argv, arg, config);
+    case 'check': {
+      const entry = doctorChecks(config).find((c: Json) => c?.id === arg);
+      if (!entry) return exitError('unknown_check');
+      return save(argv, entry.script, 'check');
+    }
     case 'review-commit': {
       const key = keyOf(arg);
       const ticket = readTicket(dir);
@@ -153,7 +159,7 @@ async function main(argv: string[]) {
       return printJson({ status: 'ok', pinned, ...(missing.length ? { missing } : {}) });
     }
     default:
-      return exitError('usage: script-save gate|send|command|review-commit|restore|approve|pin-existing');
+      return exitError('usage: script-save gate|send|command|check|review-commit|restore|approve|pin-existing');
   }
 }
 
