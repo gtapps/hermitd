@@ -39,7 +39,7 @@
 
 2. Delete `.hermit/state/weekly-review-artifact.md` if it exists. Leave `.hermit/state/artifacts.json` as it is.
 
-3. Tell the operator once, in plain language, that the agent no longer publishes a weekly-review page and that the weekly report and message are unchanged. Unless `artifacts.dashboard` is `true` in `config.json`, also say that the dashboard is now off and `/hermitd:hermit-settings artifact-dashboard yes` turns it back on; when `.hermit/state/artifacts.json` has a `dashboard` entry, add that its page keeps its last version and stops updating. When `artifacts.publish_authorized` is `true`, also say that the agent keeps standing permission to publish pages without asking, and that `/hermitd:hermit-settings artifact-authorization` withdraws it.
+3. Tell the operator once, in plain language, that the agent no longer publishes a weekly-review page and that the weekly report and message are unchanged. When `config.json` sets no `artifacts.dashboard`, also say that the dashboard is now off and `/hermitd:hermit-settings artifact-dashboard yes` turns it back on; when `.hermit/state/artifacts.json` has a `dashboard` entry, add that its page keeps its last version and stops updating. When `artifacts.publish_authorized` is `true`, also say that the agent keeps standing permission to publish pages without asking, and that `/hermitd:hermit-settings artifact-authorization` withdraws it.
 
 **Leftover check:** no routines, `OPERATOR.md` notes or project skills call `artifact.ts render weekly`, the `artifact-weekly-review` setting or `artifacts.weekly_review`.
 

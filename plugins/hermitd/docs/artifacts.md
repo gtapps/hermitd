@@ -196,8 +196,8 @@ is not localized — format, not language.
 
 ## Design contract
 
-The two core-rendered HTML pages share one stylesheet and one set of markup helpers, both
-in `scripts/lib/artifact-theme.ts`. That file is the **only** place a re-sync against
+The core-rendered dashboard takes its stylesheet and markup helpers from
+`scripts/lib/artifact-theme.ts`. That file is the **only** place a re-sync against
 Claude Code's `artifact-design` skill needs to touch: `dashboard.ts`
 contributes content, not styling. A hermit-local custom renderer
 (§ Custom renderer) is outside that guarantee by design: it owns its own layout and may
@@ -256,4 +256,5 @@ recorded one, and redeploy to the recorded `url` per step 3, runner hand-off inc
 (the local file is authoritative). No automatic per-document publishing; the
 dashboard's compiled-docs index is the discovery surface for what's available to ask
 for. A custom weekly skill that wants a page publishes the week's
-`compiled/review-weekly-<week>.md` this way.
+`compiled/review-weekly-<week>.md` this way; its frontmatter, including cost fields,
+is published with it unless the skill publishes a stripped copy.
