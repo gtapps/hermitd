@@ -62,7 +62,8 @@ async function offer(f: Feeder, chat: string, key: string, contact: string | und
     if (r.ok === true) state = 'sent';
     else if (r.ok === false) state = r.error === 'wait' ? 'pending' : 'failed';
   } catch (e: any) {
-    if (e?.code === 'ECONNREFUSED') state = 'pending';
+    // Failures before a connection opens are definitive refusals.
+    if (['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN'].includes(e?.code)) state = 'pending';
   }
   try {
     d.run("UPDATE replies SET state = ?, body = CASE WHEN ? = 'sent' THEN NULL ELSE body END WHERE scope = ? AND origin = ?",
@@ -109,5 +110,10 @@ export async function deferredReply(f: Feeder, a: { chat_id: string; reply_to?: 
   const saved = d.run("UPDATE replies SET body = ?, digest = ?, state = 'pending' WHERE scope = ? AND origin = ? AND state = 'ended'",
     [a.text, digest, key, a.reply_to]);
   if (!saved.changes) return 'send failed: result_conflict';
-  return offer(f, a.chat_id, key, contacts.get(key), { origin: a.reply_to, body: a.text });
+  const item = { origin: a.reply_to, body: a.text };
+  const first = contacts.get(key);
+  const state = await offer(f, a.chat_id, key, first, item);
+  // A prompt that arrived during a contactless offer skipped this result while it was claimed.
+  const current = contacts.get(key);
+  return state === 'pending' && !first && current ? offer(f, a.chat_id, key, current, item) : state;
 }

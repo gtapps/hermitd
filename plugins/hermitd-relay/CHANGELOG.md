@@ -9,6 +9,7 @@
 
 ### Changed
 
+- ACP replies with an explicit `reply_to` return `stale_reply` instead of using `--out-route` after the targeted prompt closes.
 - Late results wait for the next message by default. `--late-results=out-route` sends them through the declared `--out-route` when no prompt is open.
 - `native_permission_user` turns off text permission prompts and typed answers for that feeder.
 
