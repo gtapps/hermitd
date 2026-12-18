@@ -2,6 +2,9 @@ import { afterAll, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { statusCost } from '../scripts/lib/hermit-status';
+import { costIndexPath, rebuildCostIndex } from '../scripts/lib/cost-log';
+import { costLogPath } from '../scripts/lib/cc-compat';
 import { approveProject } from '../scripts/lib/approval';
 import { appendEvent, current, listAttempts, mint, readReceipt } from '../scripts/lib/upgrade-attempt';
 
@@ -946,4 +949,59 @@ test('audit hands a Docker agent path-free options and unwraps the envelope', as
   const dockerArgs = f.calls().split('\n').filter(l => l.startsWith('docker-arg:')).map(l => l.slice('docker-arg:'.length));
   expect(dockerArgs).toEqual(['audit', '--days', '14', '--model', 'haiku', '--settings', auditSettings]);
   expect(f.args()).toEqual([]);
+});
+
+function costFixture() {
+  const f = fixture();
+  const dir = path.join(f.p, '.hermit');
+  fs.mkdirSync(path.join(dir, 'state'), { recursive: true });
+  return { f, dir, log: costLogPath(dir), index: costIndexPath(dir) };
+}
+
+test('list and status JSON share estimated spend without repairing stale state or changing text', async () => {
+  const { f, dir, log, index } = costFixture();
+  // Keep the row and both subprocesses well away from local midnight, even at month end.
+  const now = new Date();
+  const timezone = now.getUTCHours() < 18 ? 'UTC' : 'Pacific/Honolulu';
+  write(path.join(dir, 'config.json'), JSON.stringify({ agent_name: 'demo', timezone }));
+  const status = async () => JSON.parse((await f.run(['status', 'demo', '--json'])).stdout);
+  const text = (await f.run(['status', 'demo'])).stdout;
+  write(log, JSON.stringify({ timestamp: now.toISOString(), estimated_cost_usd: 2.5 }) + '\n');
+  expect((await status()).cost).toBeNull();
+  expect(fs.existsSync(index)).toBe(false);
+  rebuildCostIndex(log, index, timezone, now);
+  const expected = { timezone, last_7_days_usd: 2.5, month_to_date_usd: 2.5 };
+  expect((await status()).cost).toEqual(expected);
+  expect(JSON.parse((await f.run(['list', '--json'])).stdout)[0].cost).toEqual(expected);
+  expect((await f.run(['status', 'demo'])).stdout).toBe(text);
+  const before = fs.readFileSync(index, 'utf8');
+  fs.appendFileSync(log, '\n');
+  expect((await status()).cost).toBeNull();
+  expect(fs.readFileSync(index, 'utf8')).toBe(before);
+});
+
+test('seven local dates span spring DST and month rollover without including an eighth date', () => {
+  const { dir, log, index } = costFixture();
+  const zone = 'Europe/Lisbon';
+  const now = new Date('2026-03-31T23:15:00Z'); // April 1 locally
+  write(log, ['2026-03-25T23:45Z', '2026-03-26T00:01Z', '2026-03-31T23:01Z']
+    .map((timestamp, i) => JSON.stringify({ timestamp, estimated_cost_usd: i + 1 })).join('\n'));
+  rebuildCostIndex(log, index, zone, now);
+  expect(statusCost(dir, zone, now)).toEqual({ timezone: zone, last_7_days_usd: 5, month_to_date_usd: 3 });
+  expect(statusCost(dir, 'UTC', now)).toBeNull();
+});
+
+test('zero spend is distinct from a malformed, incompatible or unreadable index', () => {
+  const { dir, log, index } = costFixture();
+  write(log, '');
+  const empty = rebuildCostIndex(log, index);
+  expect(statusCost(dir, 'UTC')).toEqual({ timezone: 'UTC', last_7_days_usd: 0, month_to_date_usd: 0 });
+  for (const bad of ['{', JSON.stringify({ ...empty, version: 0 }), JSON.stringify({ ...empty, by_date: [] }),
+    JSON.stringify({ ...empty, by_month: { '2026-01': { cost: '0' } } })]) {
+    write(index, bad);
+    expect(statusCost(dir, 'UTC', new Date('2026-01-03'))).toBeNull();
+  }
+  fs.unlinkSync(index);
+  fs.mkdirSync(index);
+  expect(statusCost(dir, 'UTC')).toBeNull();
 });

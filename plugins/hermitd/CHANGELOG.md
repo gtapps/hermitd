@@ -7,6 +7,7 @@
 - `/hermitd:chat-commands` guides chat command creation, changes and undo
 - `channels.<name>.proposal_deciders` names who may accept the agent's offers in the home chat besides the channel's admin; off by default because only the operator knows who should decide
 - `doctor.checks` config list for your own doctor check scripts, saved with `script-save check`; each adds a `custom:<id>` row to the doctor report and its notices
+- Per-agent estimated USD spend for the last seven days and current month in `hermitd list --json` and `hermitd status --json`
 
 ### Fixed
 

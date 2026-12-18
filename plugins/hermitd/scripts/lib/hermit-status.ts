@@ -1,3 +1,7 @@
+import { costLogPath } from './cc-compat';
+import { costIndexPath, readCostIndex } from './cost-log';
+import { resolveTimezone } from './spend-status';
+import { todayYMD } from './time';
 import { composeFiles } from './compose-files';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -5,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { currentWork, readTasks } from './tasks';
 import { readExecution } from './turn-state';
 import { findResident, residentInOtherPidNamespace } from './session-registry';
-import { readConfigOrNull } from './config-read';
+import { isPlainObject, readConfigOrNull } from './config-read';
 import { isDockerProject } from './host-registry';
 import { deploymentState } from './approval';
 import { isContainer } from './container';
@@ -40,7 +44,38 @@ export function readRuntime(project: string): { runtime_mode?: string; tmux_sess
   try { return JSON.parse(fs.readFileSync(path.join(project, '.hermit/state/runtime.json'), 'utf8')); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}; throw error; }
 }
-export function projectStatus(project: string, docker = isDockerProject(project)) {
+export function statusCost(dir: string, timezone: string, now = new Date()) {
+  const index = readCostIndex(costIndexPath(dir));
+  if (!index || index.timezone !== timezone) return null;
+  const { by_date, by_month } = index;
+  if (!isPlainObject(by_date) || !isPlainObject(by_month)) return null;
+
+  // Discovery must never rebuild the index or scan the log, even for an idle agent.
+  try {
+    const log = fs.statSync(costLogPath(dir));
+    if (!log.isFile() || index.byte_offset !== log.size) return null;
+  } catch {
+    return null;
+  }
+
+  const today = todayYMD(timezone, now);
+  const month = today.slice(0, 7);
+  const monthly = month in by_month ? by_month[month]?.cost : 0;
+  // Step through calendar dates at UTC midnight so DST cannot skip or repeat a day.
+  const day = new Date(today);
+  let weekly = 0;
+  for (let i = 0; i < 7; i++) {
+    const key = day.toISOString().slice(0, 10);
+    const cost = key in by_date ? by_date[key]?.cost : 0;
+    if (!Number.isFinite(cost) || cost < 0) return null;
+    weekly += cost;
+    day.setUTCDate(day.getUTCDate() - 1);
+  }
+  if (!Number.isFinite(weekly) || !Number.isFinite(monthly) || monthly < 0) return null;
+  return { timezone, last_7_days_usd: weekly, month_to_date_usd: monthly };
+}
+
+export function projectStatus(project: string, docker = isDockerProject(project), json = false) {
   const dir = path.join(project, '.hermit');
   const config = readConfigOrNull(dir);
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error(`Unreadable or invalid config in ${dir}`);
@@ -54,6 +89,7 @@ export function projectStatus(project: string, docker = isDockerProject(project)
   const events = attempt ? readReceipt(dir, attempt.attempt_id) : [];
   const openTasks = new Set(records.filter(record => record.status === 'open').map(record => record.id));
   return {
+    ...(json && { cost: statusCost(dir, resolveTimezone(config)) }),
     project_dir: project, name: path.basename(project), agent_name: config.agent_name ?? path.basename(project),
     runtime: runtime.runtime_mode ?? (docker ? 'docker' : 'tmux'), transport,
     execution: execution.state,
