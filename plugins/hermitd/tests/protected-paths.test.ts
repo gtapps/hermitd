@@ -6,6 +6,7 @@ const EXPECTED_PATHS = [
   'permission_mode',
   'approvals',
   'approval_chats',
+  'enroll_chats',
   'unattended_prompts',
   'operator_profile',
   'agent_name',
