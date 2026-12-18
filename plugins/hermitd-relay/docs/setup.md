@@ -190,6 +190,8 @@ Use one active adapter per listening address and port. The adapter retries brief
 | Running adapter, no open turn | For untargeted sends an explicit `--out-route` forwards the message through the OpenClaw plugin's Gateway send. Without it the feeder rejects the send with `no_open_turn_and_no_out_route`. |
 | Connection refused | The send did not reach the feeder. The out-route runs inside the adapter and cannot forward messages after it exits. |
 
+Do not make an ACP chat the primary channel (`channels.primary`) unless an out-route is set, because an ACP chat can usually only receive while a prompt is open; point `channels.primary` at Discord or Telegram when one exists.
+
 Check `relay_status` or `bun <plugin folder>/status.ts`. A reachable ACP feeder reports its open turn count and whether an out-route is configured. An unreachable endpoint alone does not identify the cause. Reconnect the ACP client, load the saved session and request a fresh update. Loading does not replay a refused message.
 
 ### Pending results in the original conversation
