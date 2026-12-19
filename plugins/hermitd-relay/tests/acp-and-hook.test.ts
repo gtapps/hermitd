@@ -301,6 +301,28 @@ describe('ACP adapter', () => {
     await a.close();
   });
 
+  test('v2 retries return the original message ID only within the same active session', async () => {
+    const a = await adapter([], 2);
+    const submit = async (id: number, sessionId: string) => {
+      const params = { sessionId, idempotencyKey: 'private-key', prompt: [{ type: 'text', text: 'once' }] };
+      a.write({ jsonrpc: '2.0', id, method: 'session/prompt', params });
+      return (await a.next(m => m.id === id)).result.messageId;
+    };
+    const first = await submit(2, a.sid);
+    expect(await submit(3, a.sid)).toBe(first);
+    a.write({ jsonrpc: '2.0', id: 4, method: 'session/new', params: { cwd: dir } });
+    const other = (await a.next(m => m.id === 4)).result.sessionId;
+    expect(await submit(5, other)).not.toBe(first);
+    a.write({ jsonrpc: '2.0', id: 6, method: 'session/list', params: {} });
+    await a.next(m => m.id === 6);
+    expect(JSON.stringify(a.lines)).not.toContain('private-key');
+    expect(a.lines.filter(m => m.params?.update?.sessionUpdate === 'user_message')).toHaveLength(2);
+    expect(await (await a.api('GET', '/events?wait=0')).json()).toMatchObject({
+      events: [{ message_id: first }, { chat_id: `acp:${other}` }],
+    });
+    await a.close();
+  });
+
   test('v2 resume synchronizes before responding and resource links stay data', async () => {
     const a = await adapter([], 2);
     const sessionId = a.sid;

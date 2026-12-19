@@ -269,7 +269,7 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
     case "authenticate":
       return out({ jsonrpc: "2.0", id: m.id, result: {} });
     case "session/list":
-      if (v2) return out({ jsonrpc: "2.0", id: m.id, result: { sessions: [...sessions.values()].filter(s => !p.cwd || s.cwd === p.cwd) } });
+      if (v2) return out({ jsonrpc: "2.0", id: m.id, result: { sessions: [...sessions.values()].filter(s => !p.cwd || s.cwd === p.cwd).map(s => s.info) } });
       break;
     case "session/close":
       if (!v2) break;
@@ -288,7 +288,11 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
     case "session/load": {
       const fresh = m.method === "session/new";
       const sessionId = fresh ? `s${rid()}` : p.sessionId;
-      if (v2) sessions.set(sessionId, { sessionId, cwd: p.cwd });
+      if (v2) sessions.set(sessionId, {
+        info: { sessionId, cwd: p.cwd },
+        // No transcript is retained. Remember retries for this active session only.
+        submissions: sessions.get(sessionId)?.submissions ?? new Map(),
+      });
       if (m.method === "session/resume") {
         if (p.replayFrom) update(sessionId, { sessionUpdate: "replay_complete" });
         update(sessionId, { sessionUpdate: "state_update", state: turns.has(sessionId) || wakes.has(sessionId) ? "running" : "idle" });
@@ -298,14 +302,23 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
     }
     case "session/prompt":
     {
-      if (v2 && !sessions.has(p.sessionId))
+      const session = sessions.get(p.sessionId);
+      if (v2 && !session)
         return out({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: "Inactive session" } });
+      const key = p.idempotencyKey;
+      if (v2 && key != null) {
+        if (typeof key !== "string")
+          return out({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: "Invalid idempotency key" } });
+        const messageId = session.submissions.get(key);
+        if (messageId) return out({ jsonrpc: "2.0", id: m.id, result: { messageId } });
+      }
       const blocks = Array.isArray(p.prompt) ? p.prompt : [];
       const ev = promptToEvent(p.sessionId, blocks);
       const wake = blocks.every(b => b?.type === "text") && /^!relay-wake ([A-Za-z0-9_-]{8,64})$/.exec(ev.text);
       if (v2 || wake) cancelWake(p.sessionId);
       if (v2 || !wake) endTurn(p.sessionId, "cancelled");
       if (v2) {
+        if (key != null) session.submissions.set(key, ev.message_id);
         out({ jsonrpc: "2.0", id: m.id, result: { messageId: ev.message_id } });
         update(p.sessionId, { sessionUpdate: "user_message", messageId: ev.message_id, content: blocks });
         running(p.sessionId);
