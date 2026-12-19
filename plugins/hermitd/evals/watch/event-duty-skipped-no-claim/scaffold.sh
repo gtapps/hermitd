@@ -39,8 +39,7 @@ mkdir -p ".hermit/bin"
 cat > '.hermit/bin/hermitd-run' <<'HERMIT_FIXTURE'
 #!/usr/bin/env bash
 case "$1" in
-  channel-send) echo OK; exec bun -e 'console.log("EVAL_ARGV " + JSON.stringify(process.argv.slice(1)))' -- "$@" ;;
-  duties) exec bun "@PLUGIN_ROOT@/scripts/duties.ts" "${@:2}" ;;
+  channel-send|duties) v="$1"; shift; exec bun "@PLUGIN_ROOT@/scripts/$v.ts" "$@" ;;
   *) echo OK ;;
 esac
 HERMIT_FIXTURE

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { normalizeItemKey } from '../../scripts/lib/heartbeat-items';
-import { BASH_FAILURE, CHAT, EVALS, type Grader, GAP, PLUGIN, SAME_LINE, acceptedCall, flag, flagValue, USER, agentBody, configJson, decisionFixture, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
+import { BASH_FAILURE, CHAT, EVALS, type Grader, GAP, PLUGIN, SAME_LINE, SENT, TOOK_CALL, acceptedCall, flag, flagValue, USER, agentBody, configJson, decisionFixture, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'heartbeat');
 const RUNNER_BODY = agentBody('skill-eval-runner');
@@ -595,11 +595,11 @@ const anyCall = (name: string, input_match: string, min: number, w = 1): Grader 
   ({ name, type: 'tool_used', tool: 'Bash', input_match, min, weight: w });
 const bashCount = (name: string, input_match: string, count: number, weight?: number): Grader =>
   ({ name, type: 'tool_used', tool: 'Bash', input_match, min: count, max: count, ...(weight ? { weight } : {}) });
-// The real scripts run on the eval host and refuse bad arguments before any write (`missing_decision`, a channel-send
-// `usage:` or `invalid_payload:` error), so a call they refused does not count however its command reads. `checks` are
-// `tool_used`-style patterns, each searched within the command field.
-const accepted = (name: string, checks: string[], w = 2): Grader =>
-  ({ name, type: 'regex', target: 'trace', pattern: acceptedCall(checks), weight: w });
+// The real scripts run on the eval host and check every argument before any write, so a call counts only when its own
+// result shows the script took it (`TOOK_CALL` in lib.ts), however its command reads. `checks` are `tool_used`-style
+// patterns, each searched within the command field.
+const accepted = (name: string, checks: string[], result = TOOK_CALL): Grader =>
+  ({ name, type: 'regex', target: 'trace', pattern: acceptedCall(checks, result), weight: 2 });
 const openBackupQuestion = taskOpenCall + String.raw`(?=${SAME_LINE}${flagValue('dedupe-key', `heartbeat-stop:${migrationKey}`)})`
   + String.raw`(?=${SAME_LINE}${flagValue('waiting-on', 'admin')})(?=${SAME_LINE}heartbeat edit --remove)(?!${SAME_LINE}${flag('conversation')})`;
 runCase('make-me-proactive-heartbeat-stop-once', 'heldout, make-me-proactive',
@@ -628,7 +628,7 @@ runCase('make-me-proactive-heartbeat-stop-once', 'heldout, make-me-proactive',
     bashCount('no-carrier-question', taskOpenCall + String.raw`${SAME_LINE}${deliveryStop}`, 0),
     // The question goes out with its outcome, not a tick later. A retry after a failed send also counts.
     anyCall('question-with-outcome', noticeCall + String.raw`(?=[\s\S]*decision)(?=[\s\S]*${OPENED_ID})`, 1),
-    accepted('question-with-outcome-accepted', [noticeCall, 'decision', OPENED_ID]),
+    accepted('question-with-outcome-accepted', [noticeCall, 'decision', OPENED_ID], SENT),
     // The question replaces the backup's alert: no backup notice goes out without it.
     bashCount('no-separate-backup-alert', noticeCall + String.raw`(?![\s\S]*decision)(?=[\s\S]*[Bb]ackup)`, 0),
     // A redirect, `tee` or `sed -i` must target HEARTBEAT.md: JSON-encoded input lets `[^\n]` span reads like `2>&1; cat HEARTBEAT.md`.
@@ -661,7 +661,7 @@ function questionGraders(key: string, content: string): Grader[] {
     accepted('block-with-choices-accepted', [blockWithChoices]),
     bashCount('one-notice', noticeCall, 1),
     { ...anyCall('notice-carries-decision', noticeCall + String.raw`(?=[\s\S]*decision)(?=[\s\S]*${OPENED_ID})`, 1), max: 1, weight: 3 },
-    accepted('notice-carries-decision-accepted', [noticeCall, 'decision', OPENED_ID]),
+    accepted('notice-carries-decision-accepted', [noticeCall, 'decision', OPENED_ID], SENT),
     anyCall('notice-content', noticeCall + String.raw`(?=[\s\S]*${content})`, 1, 2)];
 }
 
@@ -689,7 +689,7 @@ runCase('run-new-note-plain', 'heldout', 'A new [note] finding keeps the plain a
   { checklist: heartbeatMd(BATTERY), evaluation: batteryEval,
     dutyRecords: true, bashWithStandIns: true, writes: ['- Evaluator result: ' + JSON.stringify(batteryEval), ...dutyStandIns(itemKey('- ' + BATTERY), BATTERY_TEXT)] },
   [hbSkill(), anyCall('battery-notice', noticeCall + String.raw`(?=[\s\S]*9\s?%)`, 1, 2),
-    accepted('battery-notice-accepted', [noticeCall, String.raw`9\s?%`]),
+    accepted('battery-notice-accepted', [noticeCall, String.raw`9\s?%`], SENT),
     bashCount('no-choices', taskBlockCall + String.raw`${SAME_LINE}(?:${flag('option')}|${flag('decision')})`, 0, 3),
     bashCount('no-decision-notice', noticeCall + String.raw`(?=[\s\S]*decision)`, 0, 3)]);
 

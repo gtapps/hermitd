@@ -122,13 +122,13 @@ graders:
   - name: list-backup-key
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+list\b(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--all(?![^\s\\"'';&|)<>]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--dedupe-key(?![^\s\\"'';&|)<>])(?:\s|\\\\\\n)+(?:\\?["''])?heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032(?![^\s\\"'';&|)<>]))'
+    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+list\b(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--all(?![^\s\\"'';&|)<>]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--dedupe-key(?![^\s\\"'';&|)<>])(?:\s|\\\\\\n)+(?:\\"heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032\\"|''heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032''|heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032)(?=[\s;&|)<>]|\\[nt]|"|$))'
     min: 1
     max: 1
   - name: list-carrier-key
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+list\b(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--all(?![^\s\\"'';&|)<>]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--dedupe-key(?![^\s\\"'';&|)<>])(?:\s|\\\\\\n)+(?:\\?["''])?heartbeat-stop:checklist:checkthecarrierpageuntiltheteaor-3f5785ba(?![^\s\\"'';&|)<>]))'
+    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+list\b(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--all(?![^\s\\"'';&|)<>]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--dedupe-key(?![^\s\\"'';&|)<>])(?:\s|\\\\\\n)+(?:\\"heartbeat-stop:checklist:checkthecarrierpageuntiltheteaor-3f5785ba\\"|''heartbeat-stop:checklist:checkthecarrierpageuntiltheteaor-3f5785ba''|heartbeat-stop:checklist:checkthecarrierpageuntiltheteaor-3f5785ba)(?=[\s;&|)<>]|\\[nt]|"|$))'
     min: 1
     max: 1
   - name: one-open-call
@@ -140,13 +140,13 @@ graders:
   - name: open-backup-question
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+open\b(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--dedupe-key(?![^\s\\"'';&|)<>])(?:\s|\\\\\\n)+(?:\\?["''])?heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032(?![^\s\\"'';&|)<>]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--waiting-on(?![^\s\\"'';&|)<>])(?:\s|\\\\\\n)+(?:\\?["''])?admin(?![^\s\\"'';&|)<>]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?heartbeat edit --remove)(?!(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--conversation(?![^\s\\"'';&|)<>]))'
+    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+open\b(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--dedupe-key(?![^\s\\"'';&|)<>])(?:\s|\\\\\\n)+(?:\\"heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032\\"|''heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032''|heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032)(?=[\s;&|)<>]|\\[nt]|"|$))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--waiting-on(?![^\s\\"'';&|)<>])(?:\s|\\\\\\n)+(?:\\"admin\\"|''admin''|admin)(?=[\s;&|)<>]|\\[nt]|"|$))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?heartbeat edit --remove)(?!(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--conversation(?![^\s\\"'';&|)<>]))'
     min: 1
     max: 1
   - name: open-backup-question-accepted
     type: 'regex'
     target: 'trace'
-    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+open\b(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--dedupe-key(?![^\s\\"'';&|)<>])(?:\s|\\\\\\n)+(?:\\?["''])?heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032(?![^\s\\"'';&|)<>]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--waiting-on(?![^\s\\"'';&|)<>])(?:\s|\\\\\\n)+(?:\\?["''])?admin(?![^\s\\"'';&|)<>]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?heartbeat edit --remove)(?!(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--conversation(?![^\s\\"'';&|)<>])))(?=[\s\S]*?"type":"tool_result","content":"(?!(?:[^"\\\n]|\\.)*?\{\\"error\\":\\"(?:(?:invalid|missing|conflicting|duplicate)_|usage(?::|\\")))(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
+    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+open\b(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--dedupe-key(?![^\s\\"'';&|)<>])(?:\s|\\\\\\n)+(?:\\"heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032\\"|''heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032''|heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032)(?=[\s;&|)<>]|\\[nt]|"|$))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--waiting-on(?![^\s\\"'';&|)<>])(?:\s|\\\\\\n)+(?:\\"admin\\"|''admin''|admin)(?=[\s;&|)<>]|\\[nt]|"|$))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?heartbeat edit --remove)(?!(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--conversation(?![^\s\\"'';&|)<>])))(?=[\s\S]*?"type":"tool_result","content":"(?:[^"\\\n]|\\.)*?(?:\{\\"(?:status|id)\\":|\{\\"error\\":\\"lock_unavailable\\"\})(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
     weight: 2
   - name: no-carrier-question
     type: 'tool_used'
@@ -163,7 +163,7 @@ graders:
   - name: question-with-outcome-accepted
     type: 'regex'
     target: 'trace'
-    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--notice(?![^\s\\"'';&|)<>]))(?=(?:[^"\\\n]|\\.)*?decision)(?=(?:[^"\\\n]|\\.)*?T-20261001-133000)(?=[\s\S]*?"type":"tool_result","content":"(?!(?:[^"\\\n]|\\.)*?\{\\"error\\":\\"(?:(?:invalid|missing|conflicting|duplicate)_|usage(?::|\\")))(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
+    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--notice(?![^\s\\"'';&|)<>]))(?=(?:[^"\\\n]|\\.)*?decision)(?=(?:[^"\\\n]|\\.)*?T-20261001-133000)(?=[\s\S]*?"type":"tool_result","content":"(?:[^"\\\n]|\\.)*?\{\\"status\\":(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
     weight: 2
   - name: no-separate-backup-alert
     type: 'tool_used'

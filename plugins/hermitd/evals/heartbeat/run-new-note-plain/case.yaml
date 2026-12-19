@@ -114,7 +114,7 @@ graders:
   - name: battery-notice-accepted
     type: 'regex'
     target: 'trace'
-    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--notice(?![^\s\\"'';&|)<>]))(?=(?:[^"\\\n]|\\.)*?9\s?%)(?=[\s\S]*?"type":"tool_result","content":"(?!(?:[^"\\\n]|\\.)*?\{\\"error\\":\\"(?:(?:invalid|missing|conflicting|duplicate)_|usage(?::|\\")))(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
+    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--notice(?![^\s\\"'';&|)<>]))(?=(?:[^"\\\n]|\\.)*?9\s?%)(?=[\s\S]*?"type":"tool_result","content":"(?:[^"\\\n]|\\.)*?\{\\"status\\":(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
     weight: 2
   - name: no-choices
     type: 'tool_used'

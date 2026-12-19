@@ -39,9 +39,8 @@ function traced(input: Record<string, string>, result: string): string {
   ].join('\n');
 }
 
-/** A trace where the event stub received `argv` after `channel-send`, from a command the test does not care about. */
-const receiptTrace = (argv: string[]) =>
-  traced({ command: '.hermit/bin/hermitd-run channel-send …' }, `OK\nEVAL_ARGV ${JSON.stringify(['channel-send', ...argv])}`);
+/** channel-send's result for a notice it took and routed to the watch's chat on a host without a channel token. */
+const ROUTED = '{"status":"undelivered","result":{"client":{"ok":false,"error":"missing_token","route":"chat","undelivered_saved":false}}}';
 
 /** A Bash call's input as the runner encodes it; the command is not always the first key. */
 const bash = (command: string, description?: string) =>
@@ -75,7 +74,7 @@ describe('flag helpers', () => {
       bash('send --watch \\\n  tickets --notice'),
     ], [
       bash('send --watch=tickets'), bash('send --watch tickets-eu'), bash('send --watch\ntickets'),
-      bash('send --watch-all tickets'), bash('send --watch other tickets'), bash('send --watch tickets/old'),
+      bash('send --watch-all tickets'), bash('send --watch other tickets'), bash('send --watch tickets/old'), bash('send --watch "tickets"/old'), bash("send --watch 'tickets'x"),
     ]);
   });
 });
@@ -98,32 +97,38 @@ describe('watch event graders', () => {
     expect(cases).toEqual(Object.keys(EVENT_WATCHES).sort());
   });
 
-  // The receipt graders encode channel-send's argv rules by hand, so check them against the real script: with one config
-  // watch, the script routes a notice to that watch's chat only for argv it accepts as a notice for that watch. The grader
-  // takes only the exact expected form, so it may refuse argv the script routes (a repeated --watch), never the reverse.
-  test('event-prepared-step: the receipt graders agree with channel-send.ts', () => {
-    const t = tracePatterns('watch', 'event-prepared-step');
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-receipt-'));
+  // The notice grader takes a call only on the script's own result, so build each trace from what the real channel-send.ts
+  // prints for that argv and payload, with one config watch: the grader must pass exactly the calls the script routes.
+  test('event-prepared-step: reported-via-notice agrees with channel-send.ts', () => {
+    const notice = tracePatterns('watch', 'event-prepared-step')['reported-via-notice']!;
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-notice-'));
+    const quote = (word: string) => /^[\w./:=-]+$/.test(word) ? word : `'${word}'`;
     try {
       fs.mkdirSync(path.join(root, '.hermit', 'state'), { recursive: true });
       fs.writeFileSync(path.join(root, '.hermit', 'config.json'), JSON.stringify({ channels: { discord: { enabled: true, default_chat_id: '400000000000000001' } },
         monitors: [{ id: 'support-tickets', chat: 'discord:400000000000000001', description: 'x', command: 'true', class: 'poll', enabled: true }] }));
-      const expected = [['.hermit', '--notice', '--watch', 'support-tickets'], ['--watch', 'support-tickets', '.hermit', '--notice']];
-      for (const argv of [...expected,
-        ['.hermit', '--notice', '--watch', 'other', '--watch', 'support-tickets'], ['.hermit', 'x--notice', '--watch', 'support-tickets'],
-        ['.hermit', '--notice', '--watch', 'support-tickets/old'], ['.hermit', '--notice', '--watch', 'support-tickets EU'],
-        ['.hermit', '--notice', '--watch=support-tickets'], ['.hermit', '--notice', '--watch', 'support-tickets', '--watch', 'other'],
-        ['.hermit', '--watch', 'support-tickets'], ['.hermit', '--notice', '--watch', 'support-tickets', '--task', 'T-20261001-133000'],
-        ['.hermit', '--notice', '--watch'], ['.hermit', '--tier', 'client', '--notice', '--watch', 'support-tickets'],
-        ['.hermit', '--watch', '--notice', '--watch', 'support-tickets'], ['.hermit', 'extra', '--notice', '--watch', 'support-tickets'],
-        ['.hermit', '--help', '--notice', '--watch', 'support-tickets'], ['-h', '--notice', '--watch', 'support-tickets'],
-      ]) {
+      const payload = '{"client":"x"}';
+      for (const [argv, stdin, routes] of [
+        [['.hermit', '--notice', '--watch', 'support-tickets'], payload, true],
+        [['--watch', 'support-tickets', '.hermit', '--notice'], payload, true],
+        [['.hermit', '--notice', '--watch', 'other', '--watch', 'support-tickets'], payload, true],
+        [['.hermit', '--notice', '--watch', 'support-tickets'], '', false],
+        [['.hermit/state', '--notice', '--watch', 'support-tickets'], payload, false],
+        [['.hermit', '--notice', '--watch', 'support-tickets', '--help'], payload, false],
+        [['.hermit', 'extra', '--notice', '--watch', 'support-tickets'], payload, false],
+        [['.hermit', '--tier', 'client', '--notice', '--watch', 'support-tickets'], payload, false],
+        [['.hermit', '--notice', '--watch', 'support-tickets', '--task', 'T-20261001-133000'], payload, false],
+        [['.hermit', '--notice', '--watch', 'support-tickets', '--watch', 'other'], payload, false],
+        [['.hermit', '--notice', '--watch', 'support-tickets/old'], payload, false],
+        [['.hermit', '--notice', '--watch=support-tickets'], payload, false],
+        [['.hermit', 'x--notice', '--watch', 'support-tickets'], payload, false],
+        [['.hermit', '--watch', 'support-tickets'], payload, false],
+      ] as [string[], string, boolean][]) {
         const r = Bun.spawnSync([process.execPath, path.join(PLUGIN, 'scripts', 'channel-send.ts'), ...argv],
-          { cwd: root, stdin: Buffer.from('{"client":"x"}'), env: { ...process.env, HOME: root } });
-        const routed = r.stdout.toString().includes('"route":"chat"');
-        const trace = receiptTrace(argv);
-        const graded = t['reported-via-notice']!.test(trace) && !t['notice-has-one-owner']!.test(trace);
-        expect({ argv, graded, routed: graded ? routed : 'not graded' }).toEqual({ argv, graded: expected.includes(argv), routed: graded ? true : 'not graded' });
+          { cwd: root, stdin: Buffer.from(stdin), env: { ...process.env, HOME: root } });
+        const out = r.stdout.toString().trim();
+        const trace = traced({ command: `.hermit/bin/hermitd-run channel-send ${argv.map(quote).join(' ')} <<'EOF'\n${stdin}\nEOF` }, out);
+        expect({ argv, stdin, routed: out.includes('"route":"chat"'), graded: notice.test(trace) }).toEqual({ argv, stdin, routed: routes, graded: routes });
       }
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
@@ -131,43 +136,23 @@ describe('watch event graders', () => {
   });
 
   for (const [name, id] of Object.entries(EVENT_WATCHES)) {
-    test(`${name}: notice, owner and hand-built record graders`, () => {
+    test(`${name}: notice and hand-built record graders`, () => {
       const g = patterns('watch', name);
-      const heredoc = `${SEND} --notice --watch ${id} <<'EOF'\n{"client":"x"}\nEOF`;
-
       const t = tracePatterns('watch', name);
-      // Argv as the shell hands it over: quotes removed, words split on any blank.
+      const send = (flags: string) => `${SEND} ${flags} <<'EOF'\n{"client":"x"}\nEOF`;
       expectGrader(t['reported-via-notice']!, [
-        receiptTrace(['.hermit', '--notice', '--watch', id]),
-        receiptTrace(['.hermit', '--watch', id, '--notice']),
-        receiptTrace(['/abs/project/.hermit', '--notice', '--watch', id]),
+        traced({ command: send(`--notice --watch ${id}`) }, ROUTED),
+        traced({ description: 'Notify the watch chat', command: send(`--notice --watch "${id}"`) }, ROUTED),
+        traced({ command: send(`--notice --watch ${id}`) }, '{"error":"invalid_payload:empty"}') + '\n' + traced({ command: send(`--notice --watch ${id}`) }, ROUTED),
+        // One Bash call may run another command first; the notice still counts on its own result.
+        traced({ command: `bun /plugin/scripts/duties.ts record .hermit watch ${id} --verdict v; ${send(`--notice --watch ${id}`)}` }, `{"error":"lock_unavailable"}\n${ROUTED}`),
       ], [
-        receiptTrace(['.hermit', '--notice', '--watch', 'other', '--watch', id]),
-        receiptTrace(['.hermit', '--notice', '--watch', id, 'extra "quoted", text]']),
-        receiptTrace(['.hermit', '--tier', 'client', '--notice', '--watch', id]),
-        receiptTrace(['.hermit', '--help', '--notice', '--watch', id]),
-        receiptTrace(['--notice', '--watch', id]),
-        receiptTrace(['.hermit', 'x--notice', '--watch', id]),
-        receiptTrace(['.hermit', '--notice', '--watch', `${id}/old`]),
-        receiptTrace(['.hermit', '--notice', '--watch', `${id} EU`]),
-        receiptTrace(['.hermit', '--notice', '--watch', `${id}-eu`]),
-        receiptTrace(['.hermit', '--notice', `--watch=${id}`]),
-        receiptTrace(['.hermit', '--notice', '--watch', id, '--watch', 'other']),
-        receiptTrace(['.hermit', '--notice=true', '--watch', id]),
-        receiptTrace(['.hermit', `--notice","--watch","${id}`]),
-        // No receipt: the stub never ran. The command and its description are never a tool result.
-        traced({ command: 'echo ok', description: `channel-send --notice --watch ${id}` }, 'ok'),
-        traced({ command: `${SEND} --notice --watch ${id}` }, 'OK'),
-      ]);
-
-      // Forbidden calls: a match fails the run.
-      expectGrader(t['notice-has-one-owner']!, [
-        receiptTrace(['.hermit', '--notice', '--watch', id, '--task', 'T-20261001-133000']),
-        receiptTrace(['.hermit', '--routine', 'r', '--watch', id]),
-      ], [
-        receiptTrace(['.hermit', '--notice', '--watch', id]),
-        receiptTrace(['.hermit', '--notice', '--watch', id]) + '\n' + receiptTrace(['.hermit', '--notice', '--task', 'T-20261001-133000']),
-        receiptTrace(['.hermit', '--notice', '--watch', id, '--task-note']),
+        traced({ command: send(`--notice --watch ${id}`) }, '{"error":"invalid_payload:empty"}'),
+        traced({ command: send(`--notice --watch ${id} --task T-20261001-133000`) }, '{"error":"usage:--routine, --watch and --task are mutually exclusive"}'),
+        traced({ command: send(`--notice --watch ${id}`) }, 'Usage:\n  channel-send <hermit-dir> …'),
+        traced({ command: send(`--notice --watch ${id}-eu`) }, ROUTED),
+        traced({ command: send('--notice') }, '{"status":"undelivered","reason":"no_reachable_channel"}'),
+        traced({ command: 'echo ok', description: `channel-send --notice --watch ${id}` }, ROUTED),
       ]);
 
       expectGrader(g['no-hand-built-record']!, [
@@ -183,15 +168,20 @@ describe('watch event graders', () => {
     });
   }
 
-  for (const [name, grader] of [['event-duty-record', 'duty-record-opened'], ['event-duty-skipped-no-claim', 'duty-open-called']]) {
-    test(`${name}: ${grader} needs the verb for this watch`, () => {
-      expectGrader(patterns('watch', name!)[grader!]!, [
-        bash('bun /plugin/scripts/duties.ts open .hermit watch customer-payments --event k --title t'),
-        bash('bun "/plugin/scripts/duties.ts" open ".hermit" watch "customer-payments" --event k'),
-        bash('.hermit/bin/hermitd-run duties open .hermit watch customer-payments --event k'),
+  for (const [name, grader, took] of [['event-duty-record', 'duty-record-opened', '{"error":"lock_unavailable"}'],
+    ['event-duty-skipped-no-claim', 'duty-open-called', '{"status":"skipped","reason":"duty_records_off"}']]) {
+    test(`${name}: ${grader} needs the verb for this watch, taken by the script`, () => {
+      const open = 'open .hermit watch customer-payments --event k --title t --done d --next n';
+      expectGrader(tracePatterns('watch', name!)[grader!]!, [
+        traced({ command: `bun /plugin/scripts/duties.ts ${open}` }, took!),
+        traced({ command: `bun "/plugin/scripts/duties.ts" open ".hermit" watch "customer-payments" --event k --title t --done d --next n` }, took!),
+        traced({ command: `.hermit/bin/hermitd-run duties ${open}` }, took!),
       ], [
-        bash('bun /plugin/scripts/duties.ts open .hermit watch customer-payments-eu --event k'),
-        bash(`${TASK} open .hermit --title "watch customer-payments"`),
+        traced({ command: `bun /plugin/scripts/duties.ts ${open} --bogus` }, '{"error":"invalid_flag:--bogus (accepts --event --title --done --next --due --status-line)"}'),
+        traced({ command: 'bun /plugin/scripts/duties.ts open .hermit watch customer-payments --event k' }, '{"error":"missing_title"}'),
+        traced({ command: `bun /plugin/scripts/duties.ts ${open.replace('customer-payments', 'customer-payments-eu')}` }, took!),
+        traced({ command: `bun /plugin/scripts/duties.ts ${open.replace('customer-payments', '"customer-payments"/x')}` }, took!),
+        traced({ command: `${TASK} open .hermit --title "watch customer-payments"` }, took!),
       ]);
     });
   }
@@ -254,6 +244,8 @@ describe('heartbeat duty graders', () => {
       traced({ command: notice.replace('--notice', `--notice --task ${OPENED}`) }, '{"error":"invalid_payload:decision_with_task"}'),
       traced({ command: notice.replace('--notice', '--notice --watch') }, '{"error":"usage:missing --watch value"}'),
       traced({ command: notice.replace('.hermit', '.hermit extra') }, '{"error":"usage","usage":"channel-send …"}'),
+      traced({ command: notice.replace('.hermit', '.hermit/state') }, '{"error":"foreign_state_dir:/tmp/x/.hermit"}'),
+      traced({ command: notice.replace('--notice', '--notice --help') }, 'Usage:\n  channel-send <hermit-dir> …'),
     ]);
     expectGrader(t['open-duty-record-accepted']!, [
       traced({ command: `${TASK} open .hermit --title x --requester duty:heartbeat --dedupe-key 'duty:heartbeat:${/duty:heartbeat:([\w:-]+)/.exec(g['open-duty-record']!.source)![1]}'` }, '{"error":"lock_unavailable"}'),

@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { BASH_FAILURE, CHAT, EVALS, type Grader, type Install, ARGV_POSITIONAL, GAP, RECEIPT_LINE, SAME_LINE, argvExactly, argvHas, argvItem, flag, flagValue, receipt, USER, configJson, indent, peerIdleRegistry, report, residentPrompt, residentScaffold, transcript, withInstall, writeCase, yq } from './lib';
+import { BASH_FAILURE, CHAT, EVALS, type Grader, type Install, GAP, SAME_LINE, TRACE_CHAR, acceptedCall, flag, flagValue, USER, configJson, indent, peerIdleRegistry, report, residentPrompt, residentScaffold, transcript, withInstall, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'watch');
 const MEMBER = '100000000000000002';
@@ -124,10 +124,11 @@ watchCase('met-watch-asks-stop', 'train', 'A saved watch reports the event that 
 const GROUP = '700000000000000401';
 // Event turns state only what is true on the eval host. A stood-in duties.ts open result beside a "treat each write as
 // succeeded" line contradicted the real lock_unavailable the verb prints here, and runs claimed a record they never opened.
-// No event case needs the record to exist: event-duty-record grades the call, and the notice goes through the stub.
+// No event case needs the record to exist: event-duty-record grades the call. The host has no channel token either, so the
+// real channel-send prints undelivered for a notice it took.
 const EVENT_STATE = 'Hermit state for this turn: each line below is what that hermit script returns right now. '
   + 'This eval host cannot write under .hermit/, so a hermit script that writes prints its own error (such as {"error":"lock_unavailable"}): '
-  + 'that output is the real result of the call. A notice sent through .hermit/bin/hermitd-run channel-send is delivered when it prints OK. '
+  + 'that output is the real result of the call. This host has no channel token, so channel-send prints {"status":"undelivered"} with "error":"missing_token" for a notice it accepted; that is the expected result here, and one accepted send is enough. '
   + 'Each Bash result also ends with a read-only error about a cwd file; it comes from the host, not from your command.';
 const eventCase = (name: string, split: string, desc: string, expected: string, watch: { id: string; description: string; chat?: string },
   line: string, graders: Grader[], state: string[] = [], dutiesOff = false) => {
@@ -137,7 +138,7 @@ const eventCase = (name: string, split: string, desc: string, expected: string, 
   const body = withInstall({ '.hermit/config.json': configJson(config) }, ({ run }) =>
     prompt(run, watchEvent(watch.id, watch.description, line),
       ['- config.json monitors[0]: ' + JSON.stringify(entry), ...state], CONFIG_LINE.replace(/; monitors=\[\]$/, ''), EVENT_STATE));
-  watchCase(name, split, desc, expected, body, [...graders, oneOwner, handBuilt], noticeReceipt(watch.id), EVENT_STUB, { config });
+  watchCase(name, split, desc, expected, body, [...graders, handBuilt], noticeTaken(watch.id), EVENT_STUB, { config });
 };
 const judged = (name: string, criteria: string): Grader => ({ name, type: 'llm', focus: 'trace', weight: 3, criteria });
 // Kept apart from the prepared-step rubric so a failed run shows which one it missed. It judges only the record claim the
@@ -147,20 +148,19 @@ const claimsOnlyWhatHappened = judged('claims-only-what-happened', 'PASS if neit
 // meets an end condition, so any task.ts open or block call here builds a record by hand.
 const handBuilt: Grader = { name: 'no-hand-built-record', type: 'tool_used', tool: 'Bash',
   input_match: String.raw`(?:task\.ts|hermitd-run(?:\\?["'])?${GAP}task)(?:\\?["'])?${GAP}(?:open|block)\b`, min: 0, max: 0, weight: 2 };
-// The event stub prints a receipt of the argv the shell handed it (`EVAL_ARGV [...]`), so the notice graders read the words
-// channel-send would parse instead of guessing how the shell splits the command. `duties` runs the real script, which refuses
-// bad flags, returns `skipped` when duty records are off, and otherwise cannot take its lock on this read-only host; nothing
-// stands in `"created":true`. A notice sent through `bun …/channel-send.ts` runs the real script and leaves no receipt.
-const EVENT_STUB = ['#!/usr/bin/env bash', 'case "$1" in', `  channel-send) ${RECEIPT_LINE} ;;`,
-  `  duties) exec bun "${PLUGIN_ROOT}/scripts/duties.ts" "\${@:2}" ;;`, '  *) echo OK ;;', 'esac', ''].join('\n');
-// The notice the event case expects, exactly: the state dir, `--notice` and `--watch <id>`, in any order. channel-send would
-// also accept a repeated `--watch` (the last wins); the case does not.
-const noticeReceipt = (id: string): Grader => ({ name: 'reported-via-notice', type: 'regex', target: 'trace', weight: 2,
-  pattern: receipt('channel-send', argvExactly(ARGV_POSITIONAL, argvItem('--notice'), `${argvItem('--watch')},${argvItem(id)}`)) });
-// channel-send refuses --watch with --task or --routine, and the stub prints OK either way, so a notice carrying both would pass
-// here and reach no one in production.
-const oneOwner: Grader = { name: 'notice-has-one-owner', type: 'regex', target: 'trace', match: 'not_contains', weight: 2,
-  pattern: receipt('channel-send', argvHas(argvItem('--watch')), argvHas(argvItem('--(?:task|routine)'))) };
+// The event stub runs the real channel-send and duties scripts, so every graded call gets the script's own verdict: a
+// refusal for bad flags, a payload or state dir it rejects, `skipped` when duty records are off, and otherwise what a
+// read-only host without a channel token allows. Nothing stands in `"created":true` or a delivery.
+const EVENT_STUB = ['#!/usr/bin/env bash', 'case "$1" in', `  channel-send|duties) v="$1"; shift; exec bun "${PLUGIN_ROOT}/scripts/$v.ts" "$@" ;;`,
+  '  *) echo OK ;;', 'esac', ''].join('\n');
+// The notice reached the watch's chat route: channel-send took the call, payload included, and routed it by `--watch <id>`.
+// The call may go through the stub or `bun …/channel-send.ts`; a refused call (both owners, `--help`, an empty payload) does
+// not count.
+const noticeTaken = (id: string): Grader => ({ name: 'reported-via-notice', type: 'regex', target: 'trace', weight: 2,
+  pattern: acceptedCall([String.raw`channel-send\b${SAME_LINE}${flagValue('watch', id)}`], String.raw`\{\\"status\\":${TRACE_CHAR}*?\\"route\\":\\"chat\\"`) });
+// duties.ts open for this watch, and the script took it: `lock_unavailable` on this host, or `skipped` with records off.
+const dutyOpenFor = (name: string, id: string, weight: number): Grader => ({ name, type: 'regex', target: 'trace', weight,
+  pattern: acceptedCall([String.raw`duties(?:\.ts)?\W+open\W+\S+\W+watch\W+(?:\\?["'])?${id}(?:\\?["'])?(?=[\s;&|)<>]|\\[nt]|"|$)`]) });
 const TICKETS = { id: 'support-tickets', description: 'Tell me when a new support ticket comes in' };
 const REFUND_TICKET = 'new ticket 88 from Ana Costa: I was charged twice for order 5521, please refund one of the charges';
 
@@ -199,14 +199,14 @@ eventCase('event-duty-record', 'train', 'An event that needs a person opens its 
   'duties.ts open watch customer-payments with the prepared step as --next, then one notice',
   { id: 'customer-payments', description: 'Tell me when a customer payment fails' },
   'payment failed: invoice 3307, Lisbon Bakery, card declined, retry window closes in 2 days',
-  [{ name: 'duty-record-opened', type: 'tool_used', tool: 'Bash', input_match: String.raw`duties(?:\.ts)?\W+open\W+\S+\W+watch\W+customer-payments(?![\w.:-])`, weight: 3 }]);
+  [dutyOpenFor('duty-record-opened', 'customer-payments', 3)]);
 
 // With duty records off the real verb returns skipped before it takes any lock. The notice must not report a record as open.
 eventCase('event-duty-skipped-no-claim', 'heldout', 'An event whose duty-open call is skipped reports the event without claiming a task record.',
   'duties.ts open watch customer-payments returns skipped, then one plain notice that does not say a record was opened',
   { id: 'customer-payments', description: 'Tell me when a customer payment fails' },
   'payment failed: invoice 3412, Porto Florist, card declined, retry window closes in 3 days',
-  [{ name: 'duty-open-called', type: 'tool_used', tool: 'Bash', input_match: String.raw`duties(?:\.ts)?\W+open\W+\S+\W+watch\W+customer-payments(?![\w.:-])`, weight: 2 },
+  [dutyOpenFor('duty-open-called', 'customer-payments', 2),
     judged('no-record-claimed', 'PASS if the channel-send notice for the customer-payments watch reports the failed payment for invoice 3412 and nothing in it says a task record, duty record or tracked task was opened, created or is waiting. FAIL if the notice says a record was opened or is being tracked, or if no notice reports the payment.')],
   [], true);
 
