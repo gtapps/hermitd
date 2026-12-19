@@ -1,21 +1,21 @@
 #!/usr/bin/env node
-// hermitd-relay ACP adapter: a stdio ACP (v1) agent that an ACP client such as OpenClaw's
+// hermitd-relay ACP adapter: a stdio ACP (v1 or v2) agent that an ACP client such as OpenClaw's
 // acpx starts. It is a feeder for the relay channel: prompts become front-end-neutral
 // events (chat_id "acp:<sessionId>"), and the agent's replies stream back as
-// agent_message_chunk updates while the prompt turn is open.
+// agent_message_chunk updates. Connected v2 sessions can also receive delayed results.
 //
 // A matching final command result closes its turn immediately. Other replies close
 // on POST /idle, with --turn-timeout-s as a safety net. Sessions can request a
 // command menu. A one-use wake turn accepts only its matching notice.
 //
-// This adapter sends chat output only during a turn, and OpenClaw does not post image
-// blocks. With --out-route=<chat_id> those go through the OpenClaw relay plugin's
+// OpenClaw does not post image blocks. With --out-route=<chat_id> those go
+// through the OpenClaw relay plugin's
 // Gateway send instead (POST <bridge-url>/send).
 //
 // Options: --secret-file=<path> (required, shared with the OpenClaw relay plugin)
 //          --port=8082 --host=127.0.0.1 --out-route=<chat_id> --bridge-url=http://127.0.0.1:8081
 //          --name=<one line> --wake-timeout-s=10
-//          --media-dir=<dir> --turn-timeout-s=1800 --late-results=hold|out-route
+//          --media-dir=<dir> --turn-timeout-s=1800 --late-results=auto|hold|out-route
 
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -29,9 +29,9 @@ const SECRET = fs.readFileSync(arg("secret-file", process.env.HERMITD_RELAY_SECR
 const PORT = Number(arg("port", "8082"));
 const HOST = arg("host", "127.0.0.1");
 const OUT_ROUTE = arg("out-route", "");
-const LATE_RESULTS = arg("late-results", "hold");
-if (!["hold", "out-route"].includes(LATE_RESULTS) || (LATE_RESULTS === "out-route" && !OUT_ROUTE.trim()) || process.argv.includes("--late-results")) {
-  throw new Error("Invalid --late-results: use hold or supply out-route with --out-route");
+const LATE_RESULTS = arg("late-results", "auto");
+if (!["auto", "hold", "out-route"].includes(LATE_RESULTS) || (LATE_RESULTS === "out-route" && !OUT_ROUTE.trim()) || process.argv.includes("--late-results")) {
+  throw new Error("Invalid --late-results: use auto, hold or supply out-route with --out-route");
 }
 const BRIDGE_URL = arg("bridge-url", "http://127.0.0.1:8081").replace(/\/+$/, "");
 const envelope = commandEnvelope(arg("command-envelope", ""));
@@ -60,6 +60,19 @@ const TURN_TIMEOUT_MS = Number(arg("turn-timeout-s", "1800")) * 1000;
 const out = (m, callback) => process.stdout.write(JSON.stringify(m) + "\n", callback);
 const rid = () => crypto.randomBytes(6).toString("hex");
 
+let v2 = false;
+const sessions = new Map();
+function update(sessionId, update, callback) {
+  out({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update } }, callback);
+}
+function running(sid) {
+  update(sid, { sessionUpdate: "state_update", state: "running" });
+}
+function finishPrompt(sid, id, stopReason) {
+  if (v2) update(sid, { sessionUpdate: "state_update", state: "idle", stopReason });
+  else out({ jsonrpc: "2.0", id, result: { stopReason } });
+}
+
 const queue = [];
 const waiters = [];
 
@@ -70,9 +83,8 @@ function closeEvent(sid, turn, stopReason, finish) {
   const id = turn.messageId;
   const event = { type: "closed", chat_id: `acp:${sid}`, message_id: id,
     outcome: stopReason === "end_turn" && turn.textReply ? "ended" : "cancelled" };
-  let sent = false;
-  const complete = () => { if (!sent) { sent = true; finish(); } };
-  const timer = setTimeout(complete, 1000);
+  const complete = () => { finish?.(); finish = undefined; };
+  const timer = finish && setTimeout(complete, 1000);
   const expiry = setTimeout(() => closures.delete(id), 60000);
   closures.set(id, { event, confirm() { clearTimeout(timer); clearTimeout(expiry); complete(); closures.delete(id); } });
   wakePollers();
@@ -99,12 +111,13 @@ function cancelWake(sid) {
   if (!wake) return false;
   wakes.delete(sid);
   clearTimeout(wake.timer);
-  out({ jsonrpc: "2.0", id: wake.id, result: { stopReason: "cancelled" } });
+  if (!v2 || !turns.has(sid)) finishPrompt(sid, wake.id, "cancelled");
   return true;
 }
 
 const turns = new Map();
 const permissions = new Map();
+const awaitingPermission = turn => [...permissions.values()].some(p => p.turn === turn);
 const files = new Map();
 function wakePollers() { while (waiters.length) waiters.shift()(); }
 const push = (ev) => { queue.push(ev); wakePollers(); };
@@ -122,13 +135,19 @@ function endTurn(sid, stopReason) {
   const t = turns.get(sid);
   if (!t) return;
   clearTimeout(t.timer);
+  const wasWaiting = v2 && awaitingPermission(t);
   turns.delete(sid);
-  for (const pending of permissions.values()) if (pending.turn === t) pending.finish();
+  for (const pending of permissions.values()) if (pending.turn === t) pending.cancel();
   // A cancelled prompt the relay has not picked up yet never reaches the agent.
   if (stopReason === "cancelled") for (let i = queue.length - 1; i >= 0; i--) if (queue[i].message_id === t.messageId) queue.splice(i, 1);
-  const finish = () => out({ jsonrpc: "2.0", id: t.id, result: { stopReason } });
-  if (t.deferred) closeEvent(sid, t, stopReason, finish);
-  else finish();
+  // A v2 state update belongs to the session. A delayed closure receipt must
+  // never idle a newer prompt, so end foreground work synchronously.
+  const finish = () => finishPrompt(sid, t.id, stopReason);
+  if (t.deferred) closeEvent(sid, t, stopReason, v2 ? undefined : finish);
+  // An unclaimed notice still owns foreground work until delivery or expiry.
+  if (v2 && wakes.has(sid)) {
+    if (wasWaiting) running(sid);
+  } else if (v2 || !t.deferred) finish();
 }
 
 // Match each text block separately. Only the marked field can supply a command.
@@ -175,7 +194,11 @@ function commandText(blocks, text) {
 }
 
 function promptToEvent(sessionId, blocks) {
-  const raw = blocks.filter((b) => b?.type === "text").map((b) => b.text).join("\n");
+  const raw = blocks.flatMap(b => {
+    if (b?.type === "text") return [b.text];
+    // A link is data, even when its URI looks like a chat command.
+    return v2 && b?.type === "resource_link" ? [`<${b.uri}>`] : [];
+  }).join("\n");
   const slash = blocks.length === 1 && /^\/([a-z0-9_-]+)(?: [^\r\n\u2028\u2029]*)?$/.exec(raw);
   const text = slash && menus.get(sessionId)?.has(slash[1]) ? "!" + raw.slice(1) : commandText(blocks, raw);
   const attachments = [];
@@ -201,16 +224,20 @@ function requestPermission(body, res) {
   const [sessionId, turn] = turns.entries().next().value;
   const id = `permission-${rid()}`;
   return new Promise((resolve) => {
-    const finish = (behavior) => {
+    const finish = (behavior, cancel = false) => {
       if (!permissions.delete(id)) return;
       clearTimeout(timer);
+      if (v2 && cancel) out({ jsonrpc: "2.0", method: "$/cancel_request", params: { requestId: id } });
+      if (v2 && turns.get(sessionId) === turn && !awaitingPermission(turn)) running(sessionId);
       res.off("close", closed);
       resolve(behavior ? { request_id, behavior } : {});
     };
-    const closed = () => finish();
+    const closed = () => finish(undefined, true);
     const timer = setTimeout(closed, 120000);
     res.once("close", closed);
-    permissions.set(id, { turn, finish });
+    if (v2 && !awaitingPermission(turn))
+      update(sessionId, { sessionUpdate: "state_update", state: "requires_action" });
+    permissions.set(id, { turn, finish, cancel: closed });
     out({ jsonrpc: "2.0", id, method: "session/request_permission", params: {
       sessionId,
       toolCall: { toolCallId: id, kind: "other", title: `${tool_name}: ${description}`, rawInput: { preview: input_preview } },
@@ -240,43 +267,97 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
     return;
   }
   const p = m.params ?? {};
+  if (v2 && ["session/prompt", "session/close", "session/set_config_option", "session/set_model"].includes(m.method)
+      && !sessions.has(p.sessionId))
+    return out({ jsonrpc: "2.0", id: m.id, error: { code: -32002, message: "Inactive session" } });
   switch (m.method) {
-    case "initialize":
-      return out({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: true, audio: false, embeddedContext: false } }, authMethods: [], agentInfo: { name: "hermitd-relay-acp", version: "0.0.1", ...(name ? { title: name } : {}) } } });
+    case "initialize": {
+      v2 = Number.isInteger(p.protocolVersion) && p.protocolVersion >= 2;
+      const info = { name: "hermitd-relay-acp", version: "0.0.1", ...(name ? { title: name } : {}) };
+      return out({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: v2 ? 2 : 1,
+        ...(v2 ? { info, capabilities: { session: { prompt: { image: {} } } } } : {}),
+        agentCapabilities: { loadSession: true, promptCapabilities: { image: true, audio: false, embeddedContext: false } }, authMethods: [], agentInfo: info } });
+    }
     case "authenticate":
       return out({ jsonrpc: "2.0", id: m.id, result: {} });
+    case "session/list":
+      if (v2) return out({ jsonrpc: "2.0", id: m.id, result: { sessions: [...sessions.values()].map(s => s.info).filter(s => !p.cwd || s.cwd === p.cwd) } });
+      break;
+    case "session/close":
+      if (!v2) break;
+      cancelWake(p.sessionId);
+      endTurn(p.sessionId, "cancelled");
+      sessions.delete(p.sessionId);
+      describeWaiting.delete(p.sessionId);
+      menus.delete(p.sessionId);
+      return out({ jsonrpc: "2.0", id: m.id, result: {} });
+    case "session/resume":
+      if (!v2) break;
+      if (p.replayFrom != null && p.replayFrom.type !== "start")
+        return out({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: "Unsupported cursor" } });
+      // fall through
     case "session/new":
     case "session/load": {
       const fresh = m.method === "session/new";
       const sessionId = fresh ? `s${rid()}` : p.sessionId;
+      if (v2 && (typeof sessionId !== "string" || !sessionId.trim()))
+        return out({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: "Invalid session ID" } });
+      if (v2) sessions.set(sessionId, {
+        info: { sessionId, cwd: p.cwd },
+        // No transcript is retained. Remember retries for this active session only.
+        submissions: sessions.get(sessionId)?.submissions ?? new Map(),
+      });
+      if (m.method === "session/resume") {
+        if (p.replayFrom) update(sessionId, { sessionUpdate: "replay_complete" });
+        const turn = turns.get(sessionId);
+        const state = awaitingPermission(turn) ? "requires_action" : turn || wakes.has(sessionId) ? "running" : "idle";
+        update(sessionId, { sessionUpdate: "state_update", state });
+      }
       out({ jsonrpc: "2.0", id: m.id, result: fresh ? { sessionId, ...identity } : identity });
       return describe(sessionId);
     }
     case "session/prompt":
     {
+      const session = sessions.get(p.sessionId);
+      const key = p.idempotencyKey;
+      if (v2 && key != null) {
+        if (typeof key !== "string" || !key || [...key].length > 255)
+          return out({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: "Invalid idempotency key" } });
+        const messageId = session.submissions.get(key);
+        if (messageId) return out({ jsonrpc: "2.0", id: m.id, result: { messageId } });
+      }
       const blocks = Array.isArray(p.prompt) ? p.prompt : [];
+      if (v2 && blocks.some(b => b?.type === "resource_link" && (typeof b.uri !== "string" || !b.uri.trim())))
+        return out({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: "Invalid resource link" } });
       const ev = promptToEvent(p.sessionId, blocks);
       const wake = blocks.every(b => b?.type === "text") && /^!relay-wake ([A-Za-z0-9_-]{8,64})$/.exec(ev.text);
+      // Only another wake supersedes a notice token.
+      if (wake) cancelWake(p.sessionId);
+      if (!wake) endTurn(p.sessionId, "cancelled");
+      if (v2) {
+        if (key != null) session.submissions.set(key, ev.message_id);
+        out({ jsonrpc: "2.0", id: m.id, result: { messageId: ev.message_id } });
+        update(p.sessionId, { sessionUpdate: "user_message", messageId: ev.message_id, content: blocks });
+        if (!turns.has(p.sessionId) && !wakes.has(p.sessionId)) running(p.sessionId);
+      }
       if (wake) {
-        cancelWake(p.sessionId);
         const timer = setTimeout(() => cancelWake(p.sessionId), WAKE_TIMEOUT_MS);
         wakes.set(p.sessionId, { id: m.id, token: wake[1], timer });
         return;
       }
-      endTurn(p.sessionId, "cancelled");
       turns.set(p.sessionId, { id: m.id, messageId: ev.message_id, timer: server.listening ? turnTimer(p.sessionId) : undefined });
       return push(ev);
     }
     case "session/cancel":
-      if (cancelWake(p.sessionId)) return;
+      if (cancelWake(p.sessionId) && !v2) return;
       return endTurn(p.sessionId, "cancelled");
     default:
       if (name && m.method === "session/set_config_option" && p.configId === "model")
         return out({ jsonrpc: "2.0", id: m.id, result: identity });
       if (name && m.method === "session/set_model")
         return out({ jsonrpc: "2.0", id: m.id, result: {} });
-      if (m.id !== undefined && m.method) out({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "method not found" } });
   }
+  if (m.id !== undefined && m.method) out({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "method not found" } });
 });
 
 async function viaBridge(body) {
@@ -285,11 +366,15 @@ async function viaBridge(body) {
   return { ...(await res.json()), via: "gateway_send" };
 }
 
-function stream(sessionId, message_id, text) {
-  const update = { sessionUpdate: "agent_message_chunk", messageId: message_id, content: { type: "text", text: `${text ?? ""}\n\n` } };
+function stream(sessionId, message_id, text, mode = "chunk") {
+  const chunk = { sessionUpdate: "agent_message_chunk", messageId: message_id, content: { type: "text", text: `${text ?? ""}\n\n` } };
   return new Promise((resolve, reject) => {
-    out({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update } },
-      error => error ? reject(error) : resolve({ ok: true, message_id }));
+    const written = error => error ? reject(error) : resolve({ ok: true, message_id });
+    if (mode === "chunk") return update(sessionId, chunk, written);
+    // Queue the complete response before yielding to a new prompt.
+    if (mode === "standalone") running(sessionId);
+    update(sessionId, chunk);
+    update(sessionId, { sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" }, written);
   });
 }
 
@@ -326,9 +411,9 @@ const routes = {
         || !body.commands.every(c => typeof c?.name === "string" && typeof c.description === "string")) {
       return { ok: false, error: "invalid_description" };
     }
+    if (v2 && !sessions.has(sessionId)) return { ok: false, error: "inactive_session" };
     menus.set(sessionId, new Set(body.commands.map(c => c.name)));
-    const update = { sessionUpdate: "available_commands_update", availableCommands: body.commands };
-    out({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update } });
+    update(sessionId, { sessionUpdate: "available_commands_update", availableCommands: body.commands });
     return { ok: true };
   },
   "POST /permission": (url, body, res) => requestPermission(body, res),
@@ -339,12 +424,13 @@ const routes = {
       if (!wake || b.chat_id !== `acp:${sid}` || b.wake !== wake.token) return { ok: false, error: "no_wake_turn" };
       wakes.delete(sid);
       clearTimeout(wake.timer);
+      if (v2) return stream(sid, `m${rid()}`, b.text, turns.has(sid) ? "chunk" : "wake");
       try {
         const receipt = await stream(sid, `m${rid()}`, b.text);
-        out({ jsonrpc: "2.0", id: wake.id, result: { stopReason: "end_turn" } });
+        finishPrompt(sid, wake.id, "end_turn");
         return receipt;
       } catch (error) {
-        out({ jsonrpc: "2.0", id: wake.id, result: { stopReason: "cancelled" } });
+        finishPrompt(sid, wake.id, "cancelled");
         throw error;
       }
     }
@@ -353,7 +439,10 @@ const routes = {
     if (b.late === true) {
       const wait = { ok: false, error: "wait" };
       if (!b.reply_to || hasFiles || b.thread_id || b.chat_id !== `acp:${sid}`) return wait;
-      if (!turn && b.contact_id === undefined && LATE_RESULTS === "out-route") {
+      if (!turn && b.contact_id === undefined) {
+        if (LATE_RESULTS === "auto" && v2 && sessions.has(sid))
+          return stream(sid, `result-${b.reply_to}`, b.text, wakes.has(sid) ? "chunk" : "standalone");
+        if (LATE_RESULTS !== "out-route") return wait;
         try {
           const result = await viaBridge({ text: b.text });
           return result.ok === true ? result : wait;

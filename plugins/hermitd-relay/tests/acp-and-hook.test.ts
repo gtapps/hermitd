@@ -29,7 +29,7 @@ async function freePort() {
   return p;
 }
 
-async function startAdapter(extra: string[] = [], bindPort?: number, shortRetry = false) {
+async function startAdapter(extra: string[] = [], bindPort?: number, shortRetry = false, protocolVersion = 1) {
   const port = bindPort ?? await freePort();
   const proc = Bun.spawn(['node', path.join(ROOT, 'acp/hermit-acp.mjs'), `--secret-file=${secretFile}`, `--port=${port}`, `--media-dir=${path.join(dir, 'media')}`, ...extra],
     { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', env: { ...process.env, HERMITD_RELAY_TEST_BIND_ATTEMPTS: shortRetry ? '2' : undefined } });
@@ -56,7 +56,7 @@ async function startAdapter(extra: string[] = [], bindPort?: number, shortRetry 
     }
     throw new Error('adapter API never came up');
   };
-  write({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: 1 } });
+  write({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion } });
   await next((m) => m.id === 0);
   const close = async () => {
     await proc.stdin.end();
@@ -65,8 +65,8 @@ async function startAdapter(extra: string[] = [], bindPort?: number, shortRetry 
   return { write, next, api, lines, port, close, proc, drained };
 }
 
-async function adapter(extra: string[] = []) {
-  const a = await startAdapter(extra);
+async function adapter(extra: string[] = [], version = 1) {
+  const a = await startAdapter(extra, undefined, false, version);
   a.write({ jsonrpc: '2.0', id: 1, method: 'session/new', params: { cwd: dir, mcpServers: [] } });
   const sid = (await a.next((m) => m.id === 1)).result.sessionId as string;
   return { ...a, sid };
@@ -254,6 +254,203 @@ describe('ACP adapter', () => {
     expect(await (await a.api('POST', '/send', { chat_id: `acp:${a.sid}`, text: 'later' })).json() as any).toEqual({ ok: false, error: 'no_open_turn_and_no_out_route' });
   });
 
+  test('v2 delivers idle results only in a connected session and keeps newer prompts open', async () => {
+    const a = await adapter([], 2);
+    const sessionId = a.sid;
+    const chat_id = `acp:${sessionId}`;
+    const send = async (args: object) => (await a.api('POST', '/send', { chat_id, ...args })).json() as Promise<any>;
+    const poll = async (ack = '') => {
+      const res = await fetch(`http://127.0.0.1:${a.port}/events?wait=0`, {
+        headers: { authorization: `Bearer ${SECRET}`, 'X-Relay-Lifecycle': '1', 'X-Relay-Closed': ack },
+      });
+      return (await res.json() as any).events;
+    };
+    const prompt = [{ type: 'text', text: 'hello' }];
+    const call = (id: number, method: string) => {
+      a.write({ jsonrpc: '2.0', id, method, params: { sessionId, prompt, cwd: dir } });
+      return a.next(m => m.id === id);
+    };
+    const updates = () => a.lines.filter(m => m.method === 'session/update').map(m => m.params.update);
+    expect(a.lines[0].result.protocolVersion).toBe(2);
+    const first = (await call(2, 'session/prompt')).result.messageId;
+    expect(await poll()).toMatchObject([{ message_id: first, deferred: true }]);
+    expect(updates()).toMatchObject([{ sessionUpdate: 'user_message', messageId: first, content: prompt }, { state: 'running' }]);
+    await send({ text: 'checking', reply_to: first, final: true });
+    expect(await poll()).toMatchObject([{ outcome: 'ended' }]);
+    await poll(first);
+    const late = { reply_to: first, late: true, text: 'done' };
+    for (const other of [{ chat_id: 'acp:other' }, { contact_id: first }, { thread_id: 't' }, { files: [{}] }])
+      expect(await send({ ...late, ...other })).toMatchObject({ error: 'wait' });
+    expect(await send(late)).toMatchObject({ ok: true });
+    await a.next(m => m.params?.update?.messageId === `result-${first}`);
+    await call(3, 'session/list');
+    expect(updates().slice(3)).toMatchObject([
+      { state: 'idle' }, { state: 'running' }, { sessionUpdate: 'agent_message_chunk', content: { text: 'done\n\n' } },
+      { state: 'idle', stopReason: 'end_turn' },
+    ]);
+    const second = (await call(4, 'session/prompt')).result.messageId;
+    await poll();
+    expect(await send({ ...late, reply_to: 'older', contact_id: second })).toMatchObject({ ok: true });
+    expect(await (await a.api('POST', '/idle')).json()).toMatchObject({ ended: 0 });
+    a.write({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId } });
+    await call(5, 'session/close');
+    expect(updates().slice(-3)).toMatchObject([{ state: 'running' }, { messageId: 'result-older' }, { stopReason: 'cancelled' }]);
+    expect(await send(late)).toMatchObject({ error: 'wait' });
+    await call(6, 'session/resume');
+    expect(await send({ ...late, reply_to: 'another' })).toMatchObject({ ok: true });
+    await a.close();
+  });
+
+  test('v2 retries return the original message ID only within the same active session', async () => {
+    const a = await adapter([], 2);
+    const submit = async (id: number, sessionId: string) => {
+      const params = { sessionId, idempotencyKey: 'private-key', prompt: [{ type: 'text', text: 'once' }] };
+      a.write({ jsonrpc: '2.0', id, method: 'session/prompt', params });
+      return (await a.next(m => m.id === id)).result.messageId;
+    };
+    const first = await submit(2, a.sid);
+    expect(await submit(3, a.sid)).toBe(first);
+    a.write({ jsonrpc: '2.0', id: 4, method: 'session/new', params: { cwd: path.join(dir, 'other') } });
+    const other = (await a.next(m => m.id === 4)).result.sessionId;
+    expect(await submit(5, other)).not.toBe(first);
+    a.write({ jsonrpc: '2.0', id: 6, method: 'session/list', params: { cwd: dir } });
+    expect((await a.next(m => m.id === 6)).result.sessions).toEqual([{ sessionId: a.sid, cwd: dir }]);
+    expect(JSON.stringify(a.lines)).not.toContain('private-key');
+    expect(a.lines.filter(m => m.params?.update?.sessionUpdate === 'user_message')).toHaveLength(2);
+    expect(await (await a.api('GET', '/events?wait=0')).json()).toMatchObject({
+      events: [{ message_id: first }, { chat_id: `acp:${other}` }],
+    });
+    await a.close();
+  });
+
+  test('v2 resume synchronizes before responding and resource links stay data', async () => {
+    const a = await adapter([], 2);
+    const sessionId = a.sid;
+    a.write({ jsonrpc: '2.0', id: 2, method: 'session/resume', params: { sessionId, cwd: dir, replayFrom: { type: 'start' } } });
+    await a.next(m => m.id === 2);
+    expect(a.lines.slice(-3)).toMatchObject([
+      { params: { update: { sessionUpdate: 'replay_complete' } } },
+      { params: { update: { state: 'idle' } } }, { id: 2 },
+    ]);
+    await a.api('POST', '/describe', { chat_id: `acp:${sessionId}`, commands: [{ name: 'status', description: 'Status' }] });
+    const invalid = [{ type: 'resource_link', name: 'missing URI' }];
+    a.write({ jsonrpc: '2.0', id: 4, method: 'session/prompt', params: { sessionId, prompt: invalid } });
+    expect((await a.next(m => m.id === 4)).error.code).toBe(-32602);
+    const prompt = [{ type: 'resource_link', name: 'link', uri: '/status' }];
+    a.write({ jsonrpc: '2.0', id: 3, method: 'session/prompt', params: { sessionId, prompt } });
+    expect(await (await a.api('GET', '/events?wait=2')).json()).toMatchObject({ events: [{ text: '</status>' }] });
+    await a.close();
+  });
+
+  test('v2 rejects missing session IDs before registering a session', async () => {
+    const a = await adapter([], 2);
+    for (const [id, method] of ['session/load', 'session/resume'].entries()) {
+      a.write({ jsonrpc: '2.0', id: id + 2, method, params: { cwd: dir } });
+      expect((await a.next(m => m.id === id + 2)).error.code).toBe(-32602);
+    }
+    a.write({ jsonrpc: '2.0', id: 4, method: 'session/list', params: {} });
+    expect((await a.next(m => m.id === 4)).result.sessions).toEqual([{ sessionId: a.sid, cwd: dir }]);
+    await a.close();
+  });
+
+  test('v2 rejects invalid keys and accepts a racing wake without cancelling real work', async () => {
+    const a = await adapter([], 3);
+    const sessionId = a.sid;
+    const chat_id = `acp:${sessionId}`;
+    expect(a.lines[0].result.protocolVersion).toBe(2);
+    const submit = async (id: number, text: string, idempotencyKey?: string) => {
+      const params = { sessionId, idempotencyKey, prompt: [{ type: 'text', text }] };
+      a.write({ jsonrpc: '2.0', id, method: 'session/prompt', params });
+      return a.next(m => m.id === id);
+    };
+    expect((await submit(2, 'invalid', '')).error.code).toBe(-32602);
+    expect((await submit(3, 'invalid', 'a'.repeat(256))).error.code).toBe(-32602);
+    const reply_to = (await submit(4, 'real', 'a'.repeat(255))).result.messageId;
+    const text = '!relay-wake abcdefgh';
+    expect((await submit(5, text, 'wake')).result.messageId).toBeDefined();
+    expect(await (await a.api('GET', '/events?wait=0')).json()).toMatchObject({ events: [{ message_id: reply_to }] });
+    const send = async (args: object) => (await a.api('POST', '/send', { chat_id, text: 'answer', ...args })).json();
+    expect(await send({ wake: 'abcdefgh' })).toMatchObject({ ok: true });
+    expect(await send({ wake: 'abcdefgh' })).toMatchObject({ error: 'no_wake_turn' });
+    expect(await (await a.api('POST', '/idle')).json()).toMatchObject({ ended: 0 });
+    expect(await send({ reply_to, final: true })).toMatchObject({ ok: true });
+    expect((await submit(6, text, 'new-wake')).result.messageId).toBeDefined();
+    expect(await send({ wake: 'abcdefgh' })).toMatchObject({ ok: true });
+    await a.close();
+    expect(a.lines.filter(m => m.params?.update?.stopReason === 'end_turn')).toHaveLength(2);
+  });
+
+  for (const wakeFirst of [true, false]) {
+    test(`v2 preserves an unclaimed notice when the operator prompt arrives ${wakeFirst ? 'second' : 'first'}`, async () => {
+      const a = await adapter([], 2);
+      const sessionId = a.sid;
+      const chat_id = `acp:${sessionId}`;
+      const wake = 'abcdefgh';
+      const notice = `!relay-wake ${wake}`;
+      const texts = wakeFirst ? [notice, 'real'] : ['real', notice];
+      for (const [i, text] of texts.entries()) {
+        a.write({ jsonrpc: '2.0', id: i + 2, method: 'session/prompt', params: { sessionId, prompt: [{ type: 'text', text }] } });
+      }
+      await a.next(m => m.id === 3);
+      const { events } = await (await a.api('GET', '/events?wait=0')).json() as any;
+      expect(events).toMatchObject([{ text: 'real' }]);
+      const send = async (args: object) => (await a.api('POST', '/send', { chat_id, ...args })).json();
+      const answer = { reply_to: events[0].message_id, text: 'answer', final: true };
+      if (!wakeFirst) {
+        expect(await send(answer)).toMatchObject({ ok: true });
+        expect(await send({ late: true, reply_to: 'older', text: 'result' })).toMatchObject({ ok: true });
+      }
+      expect(await send({ wake, text: 'notice' })).toMatchObject({ ok: true });
+      expect(await send({ wake, text: 'duplicate' })).toMatchObject({ error: 'no_wake_turn' });
+      if (wakeFirst) expect(await send(answer)).toMatchObject({ ok: true });
+      await a.close();
+      const updates = a.lines.flatMap(m => m.params?.update ?? []);
+      expect(updates.flatMap(u => u.state ?? [])).toEqual(['running', 'idle']);
+      expect(updates.filter(u => u.sessionUpdate === 'agent_message_chunk').map(u => u.content.text.trim()))
+        .toEqual(wakeFirst ? ['notice', 'answer'] : ['answer', 'result', 'notice']);
+    });
+  }
+
+  test('v2 cancellation withdraws a racing notice with the active prompt', async () => {
+    const a = await adapter([], 2);
+    const sessionId = a.sid;
+    for (const [i, text] of ['real', '!relay-wake abcdefgh'].entries()) {
+      a.write({ jsonrpc: '2.0', id: i + 2, method: 'session/prompt', params: { sessionId, prompt: [{ type: 'text', text }] } });
+    }
+    a.write({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId } });
+    await a.next(m => m.params?.update?.stopReason === 'cancelled');
+    expect(await (await a.api('POST', '/send', { chat_id: `acp:${sessionId}`, wake: 'abcdefgh', text: 'late' })).json())
+      .toMatchObject({ error: 'no_wake_turn' });
+    await a.close();
+    expect(a.lines.flatMap(m => m.params?.update?.state ?? [])).toEqual(['running', 'idle']);
+  });
+
+  test('v2 routes consecutive results by session while another prompt times out', async () => {
+    const a = await adapter(['--turn-timeout-s=0.5'], 2);
+    a.write({ jsonrpc: '2.0', id: 2, method: 'session/new', params: { cwd: dir } });
+    const sessionId = (await a.next(m => m.id === 2)).result.sessionId;
+    a.write({ jsonrpc: '2.0', id: 3, method: 'session/prompt', params: { sessionId, prompt: [{ type: 'text', text: 'hi' }] } });
+    await a.next(m => m.id === 3);
+    for (const reply_to of ['one', 'two']) {
+      const result = await a.api('POST', '/send', { chat_id: `acp:${a.sid}`, reply_to, late: true, text: reply_to });
+      expect(await result.json()).toMatchObject({ ok: true });
+    }
+    await a.next(m => m.params?.sessionId === sessionId && m.params.update.state === 'idle');
+    expect(a.lines.filter(m => m.params?.update?.sessionUpdate === 'agent_message_chunk').map(m => m.params))
+      .toMatchObject(['one', 'two'].map(id => ({ sessionId: a.sid, update: { messageId: `result-${id}` } })));
+    await a.close();
+  });
+
+  test('v2 respects explicit hold and out-route choices', async () => {
+    for (const mode of ['hold', 'out-route']) {
+      const a = await adapter([`--late-results=${mode}`, '--out-route=matrix:bound', `--bridge-url=http://127.0.0.1:${bridge.port}`], 2);
+      const result = await (await a.api('POST', '/send', { chat_id: `acp:${a.sid}`, reply_to: 'old', late: true, text: 'done' })).json();
+      expect(result).toMatchObject(mode === 'hold' ? { error: 'wait' } : { via: 'gateway_send' });
+      await a.close();
+      expect(a.lines.some(m => m.method === 'session/update')).toBe(false);
+    }
+  });
+
   test('late results use only an explicitly declared route and wait if it is down', async () => {
     const route = '--out-route=matrix:room:!bound';
     const url = `--bridge-url=http://127.0.0.1:${bridge.port}`;
@@ -350,6 +547,37 @@ describe('native ACP permissions', () => {
   const body = { user_id: 'acp', request_id: 'abcde', tool_name: 'Read', description: 'inspect', input_preview: 'file' };
   const prompt = (sessionId: string, id = 2) => ({ jsonrpc: '2.0', method: 'session/prompt', id, params: { sessionId, prompt: [] } });
   const selected = (id: string, optionId: string) => ({ jsonrpc: '2.0', id, result: { outcome: { outcome: 'selected', optionId } } });
+
+  test('v2 reports the permission wait and resumes only the active turn', async () => {
+    const a = await adapter([], 2);
+    a.write(prompt(a.sid));
+    await a.api('GET', '/events');
+    const decision = a.api('POST', '/permission', body);
+    const request = await a.next(m => m.method === 'session/request_permission');
+    a.write(selected(request.id, 'allow'));
+    expect(await (await decision).json()).toMatchObject({ behavior: 'allow' });
+    await a.close();
+    expect(a.lines.some(m => m.method === '$/cancel_request')).toBe(false);
+    expect(a.lines.flatMap(m => m.params?.update?.state ?? [])).toEqual(['running', 'requires_action', 'running']);
+  });
+
+  test('v2 withdraws unanswered permission requests before idle and ignores late decisions', async () => {
+    const a = await adapter([], 2);
+    a.write(prompt(a.sid));
+    await a.api('GET', '/events');
+    const decision = a.api('POST', '/permission', body);
+    const request = await a.next(m => m.method === 'session/request_permission');
+    a.write({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: a.sid } });
+    expect(await (await decision).json()).toEqual({});
+    await a.next(m => m.params?.update?.state === 'idle');
+    expect(a.lines.slice(-2)).toMatchObject([
+      { method: '$/cancel_request', params: { requestId: request.id } },
+      { params: { update: { stopReason: 'cancelled' } } },
+    ]);
+    a.write(selected(request.id, 'allow'));
+    await a.close();
+    expect(a.lines.filter(m => m.method === '$/cancel_request')).toHaveLength(1);
+  });
 
   test('asks with a non-read kind and waits for a matching one-time decision', async () => {
     const a = await adapter(['--out-route=elsewhere']);
