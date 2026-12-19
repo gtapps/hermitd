@@ -761,6 +761,11 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       card(record, flag(flags, 'card'));
       append(record, 'Progress', requester, 'Opened: ' + record.summary, now);
       if (flags['note-stdin'] && input.trim()) append(record, 'Progress', requester, input.trim(), now);
+      // A duty record opens already stalled, in this one locked write, so no failure leaves it open without its wait.
+      if ('next' in flags) {
+        record.stall_at = now; record.stall_status = required(flags, 'status-line'); record.stall_next = required(flags, 'next');
+        append(record, 'Progress', requester, `${record.stall_status}; next: ${record.stall_next}`, now);
+      }
       records.push(record);
       digest = openDigest(dir, record, records, true);
     } else {
@@ -1380,12 +1385,10 @@ export function deriveDuties(dir: string): { name: string; last_run: string | nu
 export function openWatchDuty(dir: string, id: string, flags: TaskFlags): unknown {
   if (readSettledConfig(dir).tasks.duties_open_records === false) return { status: 'skipped', reason: 'duty_records_off' };
   const [event, title, done, next] = ['event', 'title', 'done', 'next'].map(name => required(flags, name));
-  const open: TaskFlags = { requester: 'duty:watch', title, done, 'dedupe-key': `duty:watch:${id}:${event}` };
+  const open: TaskFlags = { requester: 'duty:watch', title, done, 'dedupe-key': `duty:watch:${id}:${event}`, 'waiting-on': 'admin', 'status-line': flag(flags, 'status-line') ?? title, next };
   const due = flag(flags, 'due');
   if (due !== undefined) open.due = due;
-  const opened = mutateTask(dir, 'open', undefined, open, '') as { id: string; created: boolean };
-  if (opened.created) mutateTask(dir, 'block', opened.id, { 'waiting-on': 'admin', 'status-line': flag(flags, 'status-line') ?? title, next }, '');
-  return opened;
+  return mutateTask(dir, 'open', undefined, open, '');
 }
 export function recordWatchDuty(dir: string, id: string, verdict: string): void {
   const configured = readSettledConfig(dir).monitors.some((watch: any) => watch?.id === id);

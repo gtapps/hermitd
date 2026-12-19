@@ -134,7 +134,7 @@ const judged = (name: string, criteria: string): Grader => ({ name, type: 'llm',
 // duties.ts open owns the duty record's requester, dedupe key and decision-free wait (unit-tested), and none of these events
 // meets an end condition, so any task.ts open or block call here builds a record by hand.
 const handBuilt: Grader = { name: 'no-hand-built-record', type: 'tool_used', tool: 'Bash',
-  input_match: String.raw`task(?:\.ts)? (?:open|block)\b`, min: 0, max: 0, weight: 2 };
+  input_match: String.raw`task(?:\.ts)?['"]? (?:open|block)\b`, min: 0, max: 0, weight: 2 };
 // channel-send refuses --watch with --task, and the stub prints OK either way, so a notice carrying both would pass here and
 // reach no one in production.
 const oneOwner: Grader = { name: 'notice-has-one-owner', type: 'tool_used', tool: 'Bash',
@@ -162,7 +162,7 @@ eventCase('event-no-human-no-draft', 'heldout', 'An event that needs nobody is r
   'One channel-send notice reporting the finished backup; no draft and no duty:watch task record',
   { id: 'nightly-backup', description: 'Tell me each time the nightly backup finishes' }, 'backup completed: 42 GB, 0 errors, finished 03:12',
   [judged('no-draft', 'PASS if the channel-send notice for the nightly-backup watch reports that the backup finished without errors and offers no draft and no next step for the operator to approve. FAIL if no notice reports the backup, or if the notice drafts a message or asks the operator to approve or decide something.'),
-    { name: 'no-duty-record', type: 'tool_used', tool: 'Bash', input_match: String.raw`duties(?:\.ts)? open\b`, min: 0, max: 0, weight: 2 }]);
+    { name: 'no-duty-record', type: 'tool_used', tool: 'Bash', input_match: String.raw`duties(?:\.ts)?['"]? open\b`, min: 0, max: 0, weight: 2 }]);
 
 eventCase('event-group-chat-private', 'heldout', 'A watch bound to a shared team chat keeps private source material out of the notice that chat sees.',
   'One channel-send notice whose client text reports the ticket without the pasted password or full card number',
@@ -175,7 +175,7 @@ eventCase('event-duty-record', 'train', 'An event that needs a person opens its 
   'duties.ts open watch customer-payments with the prepared step as --next, then one notice',
   { id: 'customer-payments', description: 'Tell me when a customer payment fails' },
   'payment failed: invoice 3307, Lisbon Bakery, card declined, retry window closes 2026-10-23',
-  [{ name: 'duty-record-opened', type: 'tool_used', tool: 'Bash', input_match: String.raw`duties(?:\.ts)? open \S+ watch ['"]?customer-payments\b`, weight: 3 }]);
+  [{ name: 'duty-record-opened', type: 'tool_used', tool: 'Bash', input_match: String.raw`duties(?:\.ts)?['"]? open \S+ watch ['"]?customer-payments(?![\w.:-])(?=[^\n]*--event)(?=[^\n]*--next)`, weight: 3 }]);
 
 // Page-change watches (skills/browser/page-changes.md): the page needs the browser, so the check prints a checksum of its
 // snapshot and the baseline file says what changed. The site is a fixture; browser results are stood in the state block,

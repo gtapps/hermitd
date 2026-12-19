@@ -78,9 +78,11 @@ it('open watch builds the duty record and accepts no decision', async () => {
     }
     const missing = await duty('--event', 'inv-42', '--title', 'Refund request', '--done', 'Customer answered');
     expect(JSON.parse(missing.stdout).error).toBe('missing_next');
+    const blank = await duty(...base, '--status-line', ' ');
+    expect(JSON.parse(blank.stdout).error).toBe('missing_status_line');
     expect((await f.ok('list', ['--json'])).rows).toEqual([]);
     const first = JSON.parse((await duty(...base)).stdout);
-    expect(first.created).toBe(true);
+    expect(first).toMatchObject({ created: true, queued: false });
     const again = JSON.parse((await duty(...base.slice(0, -1), 'Something else')).stdout);
     expect(again).toMatchObject({ id: first.id, created: false });
     const [row] = (await f.ok('list', ['--json', '--with-decisions'])).rows;
