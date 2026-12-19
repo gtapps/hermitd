@@ -12,6 +12,7 @@
 - Requires Bun 1.5.0 or newer; the Docker image and the connector sidecar run Bun 1.5.0
 - `hermitd update` on a host stops before restarting the agent when the host's Bun is below the updated core's minimum, and says to run `bun upgrade`
 - `hermitd update` on Docker checks the Bun in the image the restart would start, after any rebuild, and leaves the agent running when it is below the updated core's minimum or cannot be checked
+- Heartbeat picks up a runnable task nobody is working on after 30 minutes instead of 60 (`tasks.queue_nudge_minutes`); an agent that set its own value keeps it, and "Set tasks.queue_nudge_minutes to 60" restores the old delay
 - Docker approval shows file changes as a unified diff without needing `diff` installed
 - The managed browser installs without `tar` or `unzip`, and `hermitd run browser-host` no longer installs `unzip`
 - The Docker connector sidecar runs with `eval` and the `Function` constructor refused

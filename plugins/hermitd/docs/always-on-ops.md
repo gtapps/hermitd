@@ -100,7 +100,7 @@ Both fire from `/hermitd:hermit-routines`: a native plugin monitor started by th
 
 ### Idle agency
 
-A runnable record is open, owned by `resident`, and has neither a result nor a waiting reason. When one has waited longer than `tasks.queue_nudge_minutes` (default 60), heartbeat emits a notice with an acknowledgement token. Under `conservative`, it notifies the requester in the task's place; under `balanced` or `autonomous`, it continues the record in that turn. A matching acknowledgement suppresses repeat notices for that record state.
+A runnable record is open, owned by `resident`, and has neither a result nor a waiting reason. When one has waited longer than `tasks.queue_nudge_minutes` (default 30), heartbeat emits a notice with an acknowledgement token. Under `conservative`, it notifies the requester in the task's place; under `balanced` or `autonomous`, it continues the record in that turn. A matching acknowledgement suppresses repeat notices for that record state.
 
 Reflection is not driven by idleness; it runs on the `reflect` schedule under `/hermitd:hermit-routines`.
 

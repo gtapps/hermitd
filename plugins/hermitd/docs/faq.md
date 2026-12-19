@@ -159,7 +159,7 @@ Reflection combines memory with the three most recent done, cancelled or unconfi
 
 ## What happens when my hermit is idle?
 
-It handles channel messages and scheduled duties. Runnable resident records left beyond `tasks.queue_nudge_minutes` (default 60) produce a heartbeat queue notice: conservative escalation notifies the requester; balanced and autonomous escalation continue the record. Reflection has its own schedule. Idle time never closes commitments.
+It handles channel messages and scheduled duties. Runnable resident records left beyond `tasks.queue_nudge_minutes` (default 30) produce a heartbeat queue notice: conservative escalation notifies the requester; balanced and autonomous escalation continue the record. Reflection has its own schedule. Idle time never closes commitments.
 
 ---
 
