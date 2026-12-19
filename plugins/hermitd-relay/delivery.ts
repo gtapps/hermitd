@@ -89,7 +89,10 @@ export async function contact(f: Feeder, chat: string, origin: string) {
 }
 
 // Undefined leaves ordinary delivery to the feeder.
-export async function deferredReply(f: Feeder, a: { chat_id: string; reply_to?: string; text: string; files?: string[]; thread_id?: string }) {
+export async function deferredReply(f: Feeder, a: { chat_id: string; reply_to?: string; final?: boolean; text: string; files?: string[]; thread_id?: string }) {
+  if (a.final === true) {
+    return contacts.get(scope(f, a.chat_id)) === a.reply_to ? undefined : 'send failed: inactive_final';
+  }
   if (!a.reply_to || (!stores.has(f) && !fs.existsSync(file(f)))) return;
   const key = scope(f, a.chat_id);
   if (contacts.get(key) === a.reply_to) return;

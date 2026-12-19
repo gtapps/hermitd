@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Optional `final: true` on a targeted text `reply` to finish an ACP acknowledgment and send one result later, even during a follow-up
+
+### Fixed
+
+- Named ACP v2 agents can start a chat in T3 Code and keep their distinct labels on reconnect
+- Clearer delivery receipts for cancelled prompts
+
 ## [0.0.5] - 2026-12-19
 
 ### Added
