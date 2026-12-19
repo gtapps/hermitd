@@ -595,6 +595,16 @@ test('flows are kept in the agent browser data folder and Firefox runs without f
   expect(JSON.parse(fs.readFileSync(path.join(socket, 'config.json'), 'utf8'))).toEqual({ smoothScrolling: true, capture: ['flow'], colorScheme: 'dark' });
 });
 
+test('a session named flow does not hide a failed flow run', async () => {
+  const { dir, run } = fixture();
+  for (const flags of [['--session', 'flow'], ['--session=flow']]) {
+    const argv = [...flags, 'flow', 'run', 'prices'];
+    expect(await run(argv, { TEST_EXIT: '1' })).toMatchObject({ code: 1, data: { argv } });
+  }
+  const lines = fs.readFileSync(path.join(dir, 'state', 'browser-flow-failures.jsonl'), 'utf8').trim().split('\n');
+  expect(lines.map(line => JSON.parse(line).name)).toEqual(['prices', 'prices']);
+});
+
 test('a failed flow run is recorded with its code and leaves output and exit code alone', async () => {
   const { dir, root, run, runCaptured } = fixture();
   const ledger = path.join(dir, 'state', 'browser-flow-failures.jsonl');
@@ -735,7 +745,7 @@ test('poppy join needs its unsafe token, and an optional bool or a value after a
 test('skills and session list or id take no claim and no session slot', async () => {
   const { socket, run } = fixture();
   for (const name of ['one', 'two', 'three']) fs.writeFileSync(path.join(socket, `${name}.pid`), String(process.pid));
-  for (const argv of [['skills', 'get', 'core'], ['--session', 'four', 'skills', 'get', 'core', '--ref', 'commands'], ['session', 'list', '--json'], ['session', 'id', '--scope', 'worktree', '--prefix', 'task']]) {
+  for (const argv of [['skills', 'get', 'core'], ['--session', 'four', 'skills', 'get', 'core', '--ref', 'commands'], ['--session', 'session', 'session', 'list'], ['--session', 'session', 'session', 'id'], ['session', 'list', '--json'], ['session', 'id', '--scope', 'worktree', '--prefix', 'task']]) {
     const result = await run(argv);
     expect(result.code).toBe(0);
     expect(result.data.argv).toEqual(argv);

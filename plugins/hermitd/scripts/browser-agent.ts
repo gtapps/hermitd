@@ -10,11 +10,12 @@ import { hermitDir } from './lib/cc-compat';
 import { browserLease, persistentChromeAlive, IDLE_CLOSE_HOLDER, type PendingStore } from './lib/browser-lease';
 import { acquireLockWithWait, releaseLock, pidAlive as alive } from './lib/lockfile';
 import { writeFileAtomic } from './lib/md-write';
-import { failJson, flagValue, isHelp, printJson, printUsage, readHidden, readJson, readStdin, writeAll } from './lib/cli';
+import { failJson, flagValue, printJson, printUsage, readHidden, readJson, readStdin, writeAll } from './lib/cli';
 import { readProxyInfo } from './lib/credproxy-env';
 import { privateEnvPath, upsertEnvVar } from './lib/env-file';
 import { readSettledConfig } from './lib/config-read';
 import { isUsableTimeZone } from './lib/time';
+import { browserCommand } from './lib/browser-command';
 import { BROWSER_FLAGS, type BrowserSetting } from './lib/browser-pins';
 import { recordFlowFailure } from './lib/flow-failures';
 
@@ -33,11 +34,6 @@ const REFUSED_CHROME_ARGS = new Set([
 const UNSAFE_CHROME_ARGS = new Set(['--load-extension', '--disable-extensions-except', '--disable-web-security']);
 // browser.options keys and command-line flags, one verdict each (see BROWSER_FLAGS).
 const SETTING_BY_KEY = new Map(BROWSER_FLAGS.settings.flatMap(setting => setting.key ? [[setting.key, setting] as const] : []));
-const SETTING_BY_FLAG = new Map(BROWSER_FLAGS.settings.flatMap(setting => setting.flags.map(flag => [flag, setting] as const)));
-const OPTIONAL_BOOL_FLAGS = new Set(BROWSER_FLAGS.settings.flatMap(setting => setting.value ? [] : setting.flags));
-// Commands whose detection a gate depends on.
-const GATED_VERBS = new Set(['connect', 'doctor', 'poppy', 'skills', 'session', 'close', 'wait', 'set', 'save-login', 'delete-login', 'store-copied']);
-
 /** An absolute path or a bare command name on PATH; Bun.which refuses directories and non-executables. */
 function findExecutable(value: string, PATH: string): string | null {
   return !path.isAbsolute(value) && value.includes('/') ? null : Bun.which(value, { PATH });
@@ -320,12 +316,10 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   const loginVerb = argv[0] === 'save-login' || argv[0] === 'delete-login' ? argv[0] : undefined;
   // Help is answered before the install, login, claim and lease gates and writes nothing. Only a help
   // flag before the command or right after it counts, so typed text such as `fill @e1 -h` is not help.
-  // A flag's value is not the command: the same value rules as the strip loop below.
-  const isFlagValue = (arg: string, prev = '') => prev === '--session' || prev === '--task' || !!SETTING_BY_FLAG.get(prev)?.value
-    || (OPTIONAL_BOOL_FLAGS.has(prev) && (arg === 'true' || arg === 'false')) || (prev === '--restore' && !GATED_VERBS.has(arg));
-  const commandAt = argv.findIndex((arg, i) => !arg.startsWith('-') && !isFlagValue(arg, argv[i - 1]));
-  const helpAt = argv.findIndex(isHelp);
-  const help = helpAt >= 0 && (commandAt < 0 || helpAt <= commandAt + 1);
+  const unsafe = new Set(config.browser.unsafe.filter((token: unknown) => typeof token === 'string'));
+  const settingRefused = (setting: BrowserSetting | undefined) => !!setting && setting.verdict !== 'pass' && (setting.verdict !== 'unsafe' || !unsafe.has(setting.key));
+  const commandLine = browserCommand(argv, settingRefused);
+  const { args, verb, verbIndex, operand, help, sessionOption, taskOption, engineArg } = commandLine;
   if (help && loginVerb) { printUsage([LOGIN_USAGE[loginVerb]]); return 0; }
   if (loginVerb === 'save-login' && !config.browser.saved_logins) return refuseBrowserCommand('saved_logins_off');
   if (loginVerb && config.approvals === 'team' && !terminal) return refuseBrowserCommand('terminal_only');
@@ -333,9 +327,9 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   if (help) {
     // Upstream's own help for the command named, if any. Wrapper flags never reach it.
     const binary = realBinary ?? (host ? install?.binary : fs.existsSync(REAL_BINARY) ? REAL_BINARY : undefined);
-    if (commandAt < 0 || !binary) printUsage(Object.values(LOGIN_USAGE));
+    if (verb === undefined || !binary) printUsage(Object.values(LOGIN_USAGE));
     if (!binary) { console.log('agent-browser is not installed yet; its own help works after the first browser call.'); return 0; }
-    return Bun.spawn([binary, ...commandAt >= 0 ? [argv[commandAt]] : [], '--help'], { env: { PATH: process.env.PATH ?? '' }, stdin: 'ignore', stdout: 'inherit', stderr: 'inherit' }).exited;
+    return Bun.spawn([binary, ...verb !== undefined ? [verb] : [], '--help'], { env: { PATH: process.env.PATH ?? '' }, stdin: 'ignore', stdout: 'inherit', stderr: 'inherit' }).exited;
   }
   // Shutdown must never download a browser or wait for an installer.
   if (host && !install && !realBinary && argv.at(-1) === 'close') {
@@ -384,10 +378,8 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   // Chrome picks Wayland from either variable, so only the managed X display is offered.
   delete env.WAYLAND_DISPLAY;
   delete env.XDG_SESSION_TYPE;
-  const index = argv.indexOf('--session');
-  const equals = argv.find(arg => arg.startsWith('--session='));
-  const session = index >= 0 ? argv[index + 1] : equals?.slice('--session='.length);
-  if ((index >= 0 || equals) && (!session || !/^[A-Za-z0-9_-]+$/.test(session) || session === 'default')) {
+  const session = sessionOption?.value;
+  if (sessionOption && (!session || !/^[A-Za-z0-9_-]+$/.test(session) || session === 'default')) {
     printJson({ error: 'invalid_session' });
     return 1;
   }
@@ -395,18 +387,14 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   fs.mkdirSync(socketDir, { recursive: true, mode: 0o700 });
   fs.chmodSync(socketDir, 0o700);
   env.AGENT_BROWSER_SOCKET_DIR = socketDir;
-  const taskIndex = argv.indexOf('--task');
-  const task = taskIndex >= 0 ? argv[taskIndex + 1] : argv.find(arg => arg.startsWith('--task='))?.slice('--task='.length);
+  const task = taskOption?.value;
   // Launch-policy flags cannot override the wrapper's profile, socket dir, idle policy, headed
   // mode or user agent. --task is the wrapper's own, so it never reaches the real binary.
   if (task && host && (options.platform ?? browserHostPlatform()) === 'darwin') {
     printJson({ error: 'takeover_unsupported' }); return 1;
   }
   const closingCall = argv.at(-1) === 'close';
-  const unsafe = new Set(config.browser.unsafe.filter((token: unknown) => typeof token === 'string'));
   // A per-command --engine may only pick chrome or the configured engine; the signed-in browser is Chrome.
-  const engineIndex = argv.indexOf('--engine');
-  const engineArg: string | undefined = engineIndex >= 0 ? argv[engineIndex + 1] : argv.find(arg => arg.startsWith('--engine='))?.slice('--engine='.length);
   const requestedEngine: string = session ? engineArg ?? config.browser.engine : 'chrome';
   const allowedEngines = session ? ['chrome', config.browser.engine] : ['chrome'];
   const engineAllowed = engineArg === undefined || allowedEngines.includes(engineArg);
@@ -418,7 +406,6 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   const engine = engineAllowed ? requestedEngine : 'chrome';
   // An explicit config replaces upstream discovery, so only browser.options reaches agent-browser.
   const browserOptions: Record<string, unknown> = config.browser.options ?? {};
-  const settingRefused = (setting: BrowserSetting | undefined) => !!setting && setting.verdict !== 'pass' && (setting.verdict !== 'unsafe' || !unsafe.has(setting.key));
   const refusedOption = Object.keys(browserOptions).find(key => settingRefused(SETTING_BY_KEY.get(key)));
   if (refusedOption && !closingCall) { printJson({ error: `browser_option_refused:${refusedOption}` }); return 1; }
   // agent-browser refuses to launch Firefox with flow capture, so that engine runs without it,
@@ -468,36 +455,9 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   // default_args off keeps the metadata block and the container sandbox switch, drops the rest.
   const defaultArgs = config.browser.default_args ? ['--disable-blink-features=AutomationControlled', ...webglArgs] : [];
   const baseArgs = [...host ? [] : ['--no-sandbox'], '--host-resolver-rules=MAP 169.254.* ^NOTFOUND', ...defaultArgs, ...chromeArgsRefused ? [] : chromeArgs];
-  // Strip wrapper-owned flags, hold back refused ones, and find the verb: the first token that is not
-  // a known flag or its value. An unlisted flag is read as taking no value.
-  const args: string[] = [];
-  let verb: string | undefined;
-  let flagRefusal: { flag: string; unsafe?: string } | undefined;
-  for (let i = 0; i < argv.length; i++) {
-    const token = argv[i];
-    const flag = token.startsWith('-') && token.includes('=') ? token.slice(0, token.indexOf('=')) : token;
-    const inline = flag !== token;
-    if (flag === '--task') { if (!inline) i++; continue; }
-    // `wait <selector> --state hidden` is a wait option; the global --state <file> comes before the verb.
-    const setting = flag === '--state' && verb === 'wait' ? undefined : SETTING_BY_FLAG.get(flag);
-    // Optional values, as upstream reads them: a bool after these flags, and a --restore name unless
-    // the next token is a command.
-    const next = argv[i + 1];
-    const ownValue = !inline && (OPTIONAL_BOOL_FLAGS.has(flag) ? next === 'true' || next === 'false'
-      : flag === '--restore' ? next !== undefined && !next.startsWith('-') && !GATED_VERBS.has(next)
-      : !!setting?.value);
-    const refused = setting?.verdict !== 'strip' && settingRefused(setting);
-    if (refused) flagRefusal ??= { flag, ...setting?.verdict === 'unsafe' ? { unsafe: setting.key } : {} };
-    if (refused || setting?.verdict === 'strip') {
-      if (ownValue) i++;
-      continue;
-    }
-    args.push(token);
-    if (ownValue || (flag === '--session' && !inline)) { if (i + 1 < argv.length) args.push(argv[++i]); }
-    else if (verb === undefined && !token.startsWith('-')) verb = token;
-  }
+  let flagRefusal = commandLine.flagRefusal;
   if (verb === 'save-login' || verb === 'delete-login') {
-    if (!loginVerb || session || taskIndex >= 0 || argv.some(arg => arg.startsWith('--task='))) {
+    if (!loginVerb || session || taskOption) {
       printJson({ error: 'login_failed:arguments' });
       return 1;
     }
@@ -520,14 +480,13 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   env.AGENT_BROWSER_ACTION_POLICY = path.join(socketDir, 'policy.json');
   writeFileAtomic(env.AGENT_BROWSER_ACTION_POLICY, JSON.stringify({ default: 'allow', deny }) + '\n', 0o600);
   // These start no browser daemon, so they take no claim and no session slot.
-  const operand = verb === undefined ? undefined : args[args.indexOf(verb) + 1];
   if (verb === 'skills' || (verb === 'session' && ['list', 'id'].includes(operand ?? ''))) {
     return Bun.spawn([realBinary, ...args], { env, stdin: 'ignore', stdout: 'inherit', stderr: 'inherit' }).exited;
   }
   let storeRequest: StoreRequest | undefined;
   if (verb === 'store-copied') {
     if (session) return refuseBrowserCommand('persistent_only');
-    const command = args.slice(args.indexOf(verb));
+    const command = args.slice(verbIndex);
     const [, name, file] = command;
     if (name === '--cancel' && command.length === 2) storeRequest = 'cancel';
     else if (!name || !/^[A-Z_][A-Z0-9_]*$/.test(name)) storeRequest = 'bad_name';
@@ -640,7 +599,7 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
     const daemon = readJson(path.join(socketDir, 'default.pid'));
     if (!fs.existsSync(viewportOverrideMarker(dir)) || !(Number.isInteger(daemon) && alive(daemon))) {
       // The resize may start the daemon, so it carries the command's launch flags.
-      const resize = Bun.spawn([realBinary, ...args.slice(0, args.indexOf(verb)), 'set', 'viewport', viewport[1], viewport[2]], { env, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' });
+      const resize = Bun.spawn([realBinary, ...args.slice(0, verbIndex), 'set', 'viewport', viewport[1], viewport[2]], { env, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' });
       if (await resize.exited === 0) fs.writeFileSync(viewportOverrideMarker(dir), '');
     }
   }
@@ -664,7 +623,7 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
     // After the sandbox and takeover checks: those failures are not the flow's.
     if (verb === 'flow' && operand === 'run' && code !== 0) {
       const decode = (buffer: ArrayBuffer) => new TextDecoder().decode(buffer);
-      recordFlowFailure(dir, args[args.indexOf(verb) + 2], path.join(browserData, 'flows'), decode(stdout), decode(stderr));
+      recordFlowFailure(dir, args[verbIndex + 2], path.join(browserData, 'flows'), decode(stdout), decode(stderr));
     }
     // Not Bun.write: on a file it writes from offset 0, so an empty write erases output already
     // there and a large one pads with NUL bytes. Claude Code's Bash tool collects output in a file.
