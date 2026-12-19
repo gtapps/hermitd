@@ -29,6 +29,11 @@ export function upgradeRun(dir: string, id: string, context: UpgradeContext, plu
       return result(0, false, plan.blocked ? 'blocked' : 'finalized');
     }
     if (context === 'pre-build') {
+      // This pass can run in the old container. Leave the attempt open until the
+      // updater checks the candidate image. Offline and full passes still enforce the floor.
+      if (plan.blocked === 'bun_below_floor' && !plan.errors.length && !plan.loaded_core_unpinned && !plan.loaded_core_older_than_applied) {
+        return result(plan.steps.length, plan.needs_model);
+      }
       if (plan.errors.length || plan.blocked || plan.loaded_core_unpinned || plan.loaded_core_older_than_applied) {
         recordPlan(dir, id, plan);
         return result(0, false, 'blocked');

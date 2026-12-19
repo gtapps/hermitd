@@ -47,3 +47,14 @@ test('pre-build leaves script execution and finalize for the next context', with
   expect(readLedger(dir)).toEqual([]);
   expect(JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'))._hermit_versions.hermitd).toBe('1.0.0');
 }));
+
+test('the old container Bun does not end an upgrade before the image is built', withDir(async cwd => {
+  const { dir, id, root, list } = fixture(cwd);
+  const meta = path.join(root, '.claude-plugin/hermit-meta.json');
+  fs.writeFileSync(meta, '{"required_bun_version":">=99.0.0"}');
+  await upgradeRun(dir, id, 'pre-build', root, list);
+  expect(readReceipt(dir, id).some(row => row.event === 'blocked')).toBe(false);
+  expect(readLedger(dir)).toEqual([]);
+  expect(await upgradeRun(dir, id, 'offline', root, list)).toMatchObject({ state: 'blocked' });
+  expect(readReceipt(dir, id).at(-1)).toMatchObject({ event: 'blocked', reason: 'bun_below_floor' });
+}));
