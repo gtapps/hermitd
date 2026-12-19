@@ -11,6 +11,7 @@
 ### Changed
 
 - Routines asked for from chat prepare the operator's goal when a skill can (such as drafted replies, never sent), say so once, and keep a summary-only request as asked. Routine skills the agent writes state their goal; see [routine authoring](docs/routine-authoring.md)
+- Saved watch events arrive judged against the watch's request, with at most one prepared step (a draft or a suggested action, never sent) when the request implies one. A new watch states that step once when it is saved, "just tell me" keeps plain alerts, and an event that needs a person opens its task record unless `tasks.duties_open_records` is `false`. See [always-on ops](docs/always-on-ops.md)
 
 ## [1.4.63] - 2026-12-19
 

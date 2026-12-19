@@ -173,6 +173,8 @@ Run `/hermitd:hermit-routines status` to inspect monitor liveness or the fallbac
 
 Requested watches are saved until stopped under the background watch monitor: it starts at boot, applies config edits live, and restarts commands on exit. `/hermitd:watch stop <id>` sets `enabled: false`. `watch-poll` saves the last successful observation across restarts and emits only the initial state, changes, failures and recovery. A watch that is a step toward another outcome stays session-scoped. Monitor runtime is `.hermit/state/watch-monitor.runtime.json`; temporary watches stay in `.hermit/state/monitors.runtime.json`.
 
+A saved watch's `description` is the request each event serves, and every event shows it. When the request implies a next step, the agent writes that step into the description at creation and says it once, so an event arrives judged, with at most one prepared step (a draft reply, a suggested action) and nothing sent: "Tell me when a new support ticket comes in; draft a reply for the ones that need one". Say "just tell me" to keep plain alerts. To change what events prepare, edit the description, or point it at your own skill the way [page-change watches](../skills/browser/page-changes.md) do. The ceiling is the same as for [routines that prepare the next step](routine-authoring.md#routines-that-prepare-the-next-step).
+
 ### Cloud scheduled tasks
 
 Claude Code's native [scheduled tasks](https://code.claude.com/docs/en/routines) run in Anthropic's cloud on a fresh clone of a GitHub repository, so they keep running while the agent's machine is off. Use a routine when the job needs the agent's own files, skills or chat. Use a cloud task when a GitHub repository is all it needs.
