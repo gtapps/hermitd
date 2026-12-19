@@ -44,7 +44,7 @@ For Docker channel activation, run the start or restart in your own terminal as 
 
 - Commands you run separately on the host still use the project files. This includes `docker compose` typed by hand, git hooks, package scripts, a plain Claude Code session and an external MCP client that starts the project's wrapper. First-time Docker setup starts directly from the project before recording its baseline. An older launcher still follows its previous startup behavior until a lifecycle command refreshes it.
 - Approval covers the frozen inputs. Compose can still read files referred to by `include`, `extends` or `additional_contexts`, and a `provider` service can run a host program. A changed Compose file that adds one of those keys displays a warning in the terminal review. Bind mounts and the agent's own `env_file` still refer to the project.
-- On an unconverted install, the agent image still builds from the project directory. Open `hermitd setup docker-customize` and ask for Convert to use the managed build context.
+- On an unconverted install, the agent image still builds from the project directory. Open `hermitd setup docker-customize` and ask for Convert to use the managed build context. Its Dockerfile keeps its own `BUN_VERSION`, so raise it when hermitd's minimum Bun (`required_bun_version`) rises. `hermitd update` stops before restarting onto an image whose Bun is older and leaves the agent running.
 - If the project contains the host's Claude configuration or plugin, the agent can rewrite code the host runs. The host warns and continues. If the approval store would be inside the project, the host warns and uses project files without recording approval.
 - The agent can still make its own start fail, for example by deleting a required file.
 

@@ -175,6 +175,29 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
       return true;
     },
 
+    // The restart starts the approved set's image, rebuilt or not; the updated core refuses an older Bun.
+    // The install path is the container's, so the core's metadata is read there.
+    async checkImage(core: string) {
+      if (!core) return null;
+      const meta = await run(['cat', `${core}/.claude-plugin/hermit-meta.json`]);
+      let declared: unknown;
+      let read = meta.code === 0;
+      if (read) { try { declared = JSON.parse(meta.out).required_bun_version; } catch { read = false; } }
+      const minimum = typeof declared === 'string' ? declared.replace(/^[>=\s]+/, '').trim() : '';
+      if (read && !minimum) return null;
+      const probe = read ? await oneOff(['bun', '--version']) : null;
+      const image = probe?.code === 0 ? probe.out.match(/[0-9]+(\.[0-9]+)+/)?.[0] ?? '' : '';
+      if (!image) {
+        err(`[hermit] Could not check ${read ? "the image's Bun version" : "the updated core's Bun minimum"}, so the agent keeps running on its current image. Check \`hermitd docker logs\`, then rerun \`hermitd update\`.`);
+        return 'bun_probe_failed';
+      }
+      if (cmpSemver(image, minimum) >= 0) return null;
+      err(pluginsOnly
+        ? `[hermit] With --plugins-only the restart keeps the current image, and the image's Bun ${image} is below hermitd's minimum ${minimum}: run \`hermitd update\` to rebuild it. The agent keeps running.`
+        : `[hermit] The rebuilt image's Bun ${image} is below hermitd's minimum ${minimum}, so the agent keeps running on its current image. Set \`BUN_VERSION\` to ${minimum} or newer in a Dockerfile.hermit you maintain, or convert it with \`hermitd setup docker-customize\`, and make sure docker-build.hermit-local.sh does not install an older Bun; then rerun \`hermitd update\`.`);
+      return 'bun_below_floor';
+    },
+
     // A one-off container shares the config volume, so the pin moves on the rebuilt image.
     async updateHeld({ id, scope }: PluginRow) {
       const r = await compose(['run', '--rm', '--no-deps', '-T', '--entrypoint', 'claude', SERVICE,
@@ -230,7 +253,11 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
     printSummary(o) {
       out();
       if (o.awaitStatus === 'timeout') out('[hermit] Update paused; no restart performed.');
-      else if (o.awaitStatus === 'blocked') out('[hermit] Update blocked: the image needs a rebuild; run `hermitd update`.');
+      else if (o.awaitStatus === 'blocked') {
+        out(o.awaitReason === 'bun_probe_failed' ? "[hermit] Update blocked: the image's Bun version could not be checked; rerun `hermitd update`."
+          : o.awaitReason === 'bun_below_floor' && !pluginsOnly ? "[hermit] Update blocked: the rebuilt image's Bun is below hermitd's minimum; raise it, then rerun `hermitd update`."
+          : '[hermit] Update blocked: the image needs a rebuild; run `hermitd update`.');
+      }
       else out('[hermit] Update complete.');
       if (!pluginsOnly) out(`  Claude Code: ${ccBefore} → ${ccAfter}`);
       if (!ccOnly && o.plugins.length > 0) printPluginLines(o.plugins);
