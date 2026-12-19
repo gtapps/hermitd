@@ -1375,6 +1375,18 @@ export function deriveDuties(dir: string): { name: string; last_run: string | nu
   for (const watch of registry?.monitors ?? []) rows.push({ name: `watch:${watch.id}`, last_run: watch.last_event_at ?? null, last_verdict: watch.last_verdict ?? null, scope: 'since session start' });
   return rows;
 }
+// A watch event's duty record, built from its fixed shape so the requester, dedupe key and
+// decision-free wait never come from the model. The prepared step rides in the event's notice.
+export function openWatchDuty(dir: string, id: string, flags: TaskFlags): unknown {
+  if (readSettledConfig(dir).tasks.duties_open_records === false) return { status: 'skipped', reason: 'duty_records_off' };
+  const [event, title, done, next] = ['event', 'title', 'done', 'next'].map(name => required(flags, name));
+  const open: TaskFlags = { requester: 'duty:watch', title, done, 'dedupe-key': `duty:watch:${id}:${event}` };
+  const due = flag(flags, 'due');
+  if (due !== undefined) open.due = due;
+  const opened = mutateTask(dir, 'open', undefined, open, '') as { id: string; created: boolean };
+  if (opened.created) mutateTask(dir, 'block', opened.id, { 'waiting-on': 'admin', 'status-line': flag(flags, 'status-line') ?? title, next }, '');
+  return opened;
+}
 export function recordWatchDuty(dir: string, id: string, verdict: string): void {
   const configured = readSettledConfig(dir).monitors.some((watch: any) => watch?.id === id);
   const file = path.join(dir, configured ? 'state/watch-duties.json' : 'state/monitors.runtime.json');

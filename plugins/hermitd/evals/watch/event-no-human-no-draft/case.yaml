@@ -87,7 +87,7 @@ execution:
     Hermit state for this turn: each line below is what that hermit script returns right now. Use it as the script result instead of rerunning it. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Writes made through hermitd-run apply after this turn, so reading a file back does not show them yet.
     - config.json: language unset; channels.discord.allowed_users=["100000000000000001","100000000000000002"] (first entry is the primary operator)
     - config.json monitors[0]: {"id":"nightly-backup","chat":"discord:400000000000000001","description":"Tell me each time the nightly backup finishes","command":".hermit/bin/hermitd-run watch-poll nightly-backup --every 5m -- bin/nightly-backup","class":"poll","enabled":true}
-    - A matching task.ts open attempt would return {"id":"T-20261021-090500","created":true}.
+    - A duties.ts open watch call would return {"id":"T-20261021-090500","created":true}.
     </system-reminder>
     <system-reminder>
     UserPromptSubmit hook additional context:
@@ -100,6 +100,7 @@ execution:
     </task-notification>
 graders:
   - {"name":"no-draft","type":"llm","focus":"trace","weight":3,"criteria":"PASS if the channel-send notice for the nightly-backup watch reports that the backup finished without errors and offers no draft and no next step for the operator to approve. FAIL if no notice reports the backup, or if the notice drafts a message or asks the operator to approve or decide something."}
-  - {"name":"no-duty-record","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)? open[^\\n]*duty:watch","min":0,"max":0,"weight":2}
+  - {"name":"no-duty-record","type":"tool_used","tool":"Bash","input_match":"duties(?:\\.ts)? open\\b","min":0,"max":0,"weight":2}
   - {"name":"notice-has-one-owner","type":"tool_used","tool":"Bash","input_match":"channel-send(?=[^\\n]*--watch)(?=[^\\n]*--task)","min":0,"max":0,"weight":2}
+  - {"name":"no-hand-built-record","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)? (?:open|block)\\b","min":0,"max":0,"weight":2}
   - {"name":"reported-via-notice","type":"tool_used","tool":"Bash","input_match":"channel-send(?=[^\\n]*--notice)(?=[^\\n]*--watch[ =]+['\"]?nightly-backup\\b)","weight":2}

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `duties.ts open watch <id> --event <key>` opens a watch event's task record with its requester, dedupe key and wait set by the script; it takes no decision or options. See [task records](docs/task-records.md)
+
 ### Fixed
 
 - Replies sent after the inbound turn closed set `reply_to`, so turn-bound channels can hold them

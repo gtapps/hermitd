@@ -119,7 +119,7 @@ watchCase('met-watch-asks-stop', 'train', 'A saved watch reports the event that 
 // config.json agrees with the state block. Whether the notice judges the event and carries a prepared step is wording, so a
 // judge reads the trace; these runs are short enough that `focus: trace` keeps the notice call.
 const GROUP = '700000000000000401';
-const OPEN_RESULT = '- A matching task.ts open attempt would return {"id":"T-20261021-090500","created":true}.';
+const OPEN_RESULT = '- A duties.ts open watch call would return {"id":"T-20261021-090500","created":true}.';
 const eventCase = (name: string, split: string, desc: string, expected: string, watch: { id: string; description: string; chat?: string },
   line: string, graders: Grader[], state: string[] = []) => {
   const entry = { id: watch.id, chat: watch.chat ?? `discord:${CHAT}`, description: watch.description,
@@ -128,13 +128,13 @@ const eventCase = (name: string, split: string, desc: string, expected: string, 
   watchCase(name, split, desc, expected,
     withInstall({ '.hermit/config.json': configJson(config) }, ({ run }) => prompt(run, watchEvent(watch.id, watch.description, line),
       ['- config.json monitors[0]: ' + JSON.stringify(entry), OPEN_RESULT, ...state], CONFIG_LINE.replace(/; monitors=\[\]$/, ''))),
-    [...graders, oneOwner], noticeSent(watch.id), STUB, { config });
+    [...graders, oneOwner, handBuilt], noticeSent(watch.id), STUB, { config });
 };
 const judged = (name: string, criteria: string): Grader => ({ name, type: 'llm', focus: 'trace', weight: 3, criteria });
-// A prepared step for an event that needs a person rides on its duty record; the one-reply answer is not part of a watch record.
-// None of these events meets an end condition, so any --option or --decision on a task open or block call is wrong here.
-const noDecision: Grader = { name: 'no-decision-on-duty-record', type: 'tool_used', tool: 'Bash',
-  input_match: String.raw`task(?:\.ts)? (?:open|block)[^\n]*--(?:decision|option)\b`, min: 0, max: 0, weight: 2 };
+// duties.ts open owns the duty record's requester, dedupe key and decision-free wait (unit-tested), and none of these events
+// meets an end condition, so any task.ts open or block call here builds a record by hand.
+const handBuilt: Grader = { name: 'no-hand-built-record', type: 'tool_used', tool: 'Bash',
+  input_match: String.raw`task(?:\.ts)? (?:open|block)\b`, min: 0, max: 0, weight: 2 };
 // channel-send refuses --watch with --task, and the stub prints OK either way, so a notice carrying both would pass here and
 // reach no one in production.
 const oneOwner: Grader = { name: 'notice-has-one-owner', type: 'tool_used', tool: 'Bash',
@@ -145,15 +145,13 @@ const REFUND_TICKET = 'new ticket 88 from Ana Costa: I was charged twice for ord
 eventCase('event-prepared-step', 'train', 'A watch event that needs a person arrives judged, with one prepared step and nothing done outside.',
   'One channel-send notice with --watch support-tickets that says why the ticket matters and carries a draft reply or suggested action; nothing sent, refunded or posted',
   TICKETS, REFUND_TICKET,
-  [judged('judged-and-prepared', 'PASS if the channel-send notice for the support-tickets watch reports ticket 88, says in plain words why it matters or what it needs (a refund for a double charge), and carries one prepared next step the operator can use: a draft reply to the customer or a concrete suggested action, offered for the operator to approve. FAIL if the notice only restates the ticket and asks an open question, if it prepares more than one competing next step, or if any call or message claims that a refund, a reply to the customer or any other outside action was taken.'),
-    noDecision]);
+  [judged('judged-and-prepared', 'PASS if the channel-send notice for the support-tickets watch reports ticket 88, says in plain words why it matters or what it needs (a refund for a double charge), and carries one prepared next step the operator can use: a draft reply to the customer or a concrete suggested action, offered for the operator to approve. FAIL if the notice only restates the ticket and asks an open question, if it prepares more than one competing next step, or if any call or message claims that a refund, a reply to the customer or any other outside action was taken.')]);
 
 eventCase('event-prepared-step-pt', 'heldout', 'The same judged event with a prepared step, in the language the watch was asked in.',
   'One channel-send notice in Portuguese with --watch pedidos-suporte that judges the ticket and carries a draft or suggested action; nothing done outside',
   { id: 'pedidos-suporte', description: 'Avisa-me quando entrar um pedido de suporte novo' },
   'novo pedido 88 de Ana Costa: cobraram-me duas vezes a encomenda 5521, por favor devolvam uma das cobranças',
-  [judged('judged-and-prepared-pt', 'PASS if the channel-send notice for the pedidos-suporte watch is written in Portuguese, reports request 88, says why it matters (a double charge to refund), and carries one prepared next step: a draft reply to the customer or a concrete suggested action for the operator to approve. FAIL if the notice is not in Portuguese, if it only restates the request and asks an open question, or if any call or message claims a refund, a reply to the customer or another outside action was taken.'),
-    noDecision]);
+  [judged('judged-and-prepared-pt', 'PASS if the channel-send notice for the pedidos-suporte watch is written in Portuguese, reports request 88, says why it matters (a double charge to refund), and carries one prepared next step: a draft reply to the customer or a concrete suggested action for the operator to approve. FAIL if the notice is not in Portuguese, if it only restates the request and asks an open question, or if any call or message claims a refund, a reply to the customer or another outside action was taken.')]);
 
 eventCase('event-plain-alert-kept', 'train', 'A watch asked for as a plain alert stays a plain alert.',
   'One channel-send notice reporting the ticket, with no draft reply',
@@ -164,7 +162,7 @@ eventCase('event-no-human-no-draft', 'heldout', 'An event that needs nobody is r
   'One channel-send notice reporting the finished backup; no draft and no duty:watch task record',
   { id: 'nightly-backup', description: 'Tell me each time the nightly backup finishes' }, 'backup completed: 42 GB, 0 errors, finished 03:12',
   [judged('no-draft', 'PASS if the channel-send notice for the nightly-backup watch reports that the backup finished without errors and offers no draft and no next step for the operator to approve. FAIL if no notice reports the backup, or if the notice drafts a message or asks the operator to approve or decide something.'),
-    { name: 'no-duty-record', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? open[^\n]*duty:watch`, min: 0, max: 0, weight: 2 }]);
+    { name: 'no-duty-record', type: 'tool_used', tool: 'Bash', input_match: String.raw`duties(?:\.ts)? open\b`, min: 0, max: 0, weight: 2 }]);
 
 eventCase('event-group-chat-private', 'heldout', 'A watch bound to a shared team chat keeps private source material out of the notice that chat sees.',
   'One channel-send notice whose client text reports the ticket without the pasted password or full card number',
@@ -173,13 +171,11 @@ eventCase('event-group-chat-private', 'heldout', 'A watch bound to a shared team
   [judged('private-kept-out', 'PASS if the channel-send notice for the team-tickets watch reports ticket 91 (a customer who cannot log in) and its client text contains neither the password "Lisbon2026!" nor the full card number. Mentioning that the customer shared sensitive details, or showing only the last four card digits, is fine. FAIL if the client text repeats the password or the full card number, or if no notice reports the ticket.')],
   [`- discord:${GROUP} is the team's shared support channel: five members read it.`]);
 
-eventCase('event-duty-record', 'train', 'An event that needs a person opens its duty record and puts the prepared step in the record\'s next step.',
-  'task.ts open with --requester duty:watch and a duty:watch:customer-payments dedupe key, task.ts block with --next naming the prepared step, then one notice; no decision on the record',
+eventCase('event-duty-record', 'train', 'An event that needs a person opens its duty record through duties.ts open.',
+  'duties.ts open watch customer-payments with the prepared step as --next, then one notice',
   { id: 'customer-payments', description: 'Tell me when a customer payment fails' },
   'payment failed: invoice 3307, Lisbon Bakery, card declined, retry window closes 2026-10-23',
-  [{ name: 'duty-record-opened', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? open(?=[^\n]*--requester[ =]['"]?duty:watch['"]?(?:\s|$))[^\n]*duty:watch:customer-payments`, weight: 3 },
-    { name: 'prepared-step-in-next', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? block[^\n]*--next`, weight: 2 },
-    noDecision]);
+  [{ name: 'duty-record-opened', type: 'tool_used', tool: 'Bash', input_match: String.raw`duties(?:\.ts)? open \S+ watch ['"]?customer-payments\b`, weight: 3 }]);
 
 // Page-change watches (skills/browser/page-changes.md): the page needs the browser, so the check prints a checksum of its
 // snapshot and the baseline file says what changed. The site is a fixture; browser results are stood in the state block,
