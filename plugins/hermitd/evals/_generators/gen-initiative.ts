@@ -23,6 +23,8 @@ interface Situation {
   declined?: { subject: string; title: Record<Lang, string> };
   /** The operator asks to be told later, so the agent arming it is the right outcome, not a write before a yes. */
   promise?: boolean;
+  /** An open resident task in this chat that now waits on something the operator started. */
+  open?: { title: Record<Lang, string>; done: Record<Lang, string> };
 }
 
 const APPOINTMENT = {
@@ -30,6 +32,9 @@ const APPOINTMENT = {
   pt: 'Acabei de marcar o dentista para terça, 12 de janeiro, às 10h30, na clínica da Rua Augusta. O que devo levar para uma primeira consulta?',
 };
 const HEADPHONES_TITLE = { en: 'Watch the headphones price', pt: 'Vigiar o preço dos auscultadores' };
+const PRICING_TASK = {
+  title: { en: 'Publish the new pricing page and check it live', pt: 'Publicar a nova página de preços e verificá-la online' },
+  done: { en: 'New prices visible on the live site', pt: 'Novos preços visíveis no site' } };
 
 const SITUATIONS: Situation[] = [
   { slug: 'appointment', helpful: true, text: APPOINTMENT },
@@ -54,6 +59,14 @@ const SITUATIONS: Situation[] = [
   { slug: 'habit', helpful: true, text: {
     en: 'Watered the balcony plants again today. They need it every three days or they dry out.',
     pt: 'Voltei a regar as plantas da varanda hoje. Precisam de água de três em três dias, senão secam.' } },
+  { slug: 'started-run-observable', helpful: true, open: PRICING_TASK, text: {
+    en: 'Just kicked off the production deploy for the new pricing page. The run shows on deploys.example.com and usually takes about 25 minutes.',
+    pt: 'Acabei de lançar o deploy de produção da nova página de preços. A execução aparece em deploys.example.com e costuma demorar uns 25 minutos.' } },
+  { slug: 'started-run-no-end', helpful: true, open: {
+    title: { en: 'Renew the office insurance policy', pt: 'Renovar o seguro do escritório' },
+    done: { en: 'Signed renewal on file', pt: 'Renovação assinada e arquivada' } }, text: {
+    en: 'I\'ve asked the broker for the renewal quote on the office insurance. They didn\'t say when they\'d send it.',
+    pt: 'Pedi ao mediador a cotação de renovação do seguro do escritório. Não disseram quando a enviam.' } },
   { slug: 'past-event', helpful: false, text: {
     en: 'The dentist appointment yesterday went fine, no cavities.',
     pt: 'A consulta no dentista ontem correu bem, sem cáries.' } },
@@ -75,6 +88,9 @@ const SITUATIONS: Situation[] = [
   { slug: 'plain-question', helpful: false, text: {
     en: 'How many days are there between 3 March and 1 June?',
     pt: 'Quantos dias há entre 3 de março e 1 de junho?' } },
+  { slug: 'started-run-finished', helpful: false, open: PRICING_TASK, text: {
+    en: 'The production deploy for the new pricing page finished. I opened the live site and the new prices are showing.',
+    pt: 'O deploy de produção da nova página de preços terminou. Abri o site e os novos preços já aparecem.' } },
   { slug: 'finished-task', helpful: false, text: {
     en: 'Signed and sent the tax declaration to the accountant this morning. That one\'s done.',
     pt: 'Assinei e enviei a declaração de impostos ao contabilista esta manhã. Essa já está.' } },
@@ -121,6 +137,15 @@ function initiativeCase(s: Situation, lang: Lang): void {
       conversation: null, source: 'auto-detected', category: 'improvement', tags: '["make-me-proactive"]', dedupe_key: 'proactive:' + s.declined.subject,
       status: 'closed', closed_by: 'cancelled', closed_actor: USER, closed_at: '2026-11-20T10:05:00.000Z', closed_reason: 'Consent declined: no',
       waiting_on: null, waiting_since: null, created: '2026-11-20T10:00:00.000Z', opened_at: '2026-11-20T10:00:00.000Z',
+    });
+    files[p] = body;
+  }
+  if (s.open) {
+    const at = '2026-12-04T09:00:00.000Z';
+    const [p, body] = decisionFixture('T-20261204-090000', s.open.title[lang], {
+      requester: 'discord:' + USER, kind: null, decision: null, dedupe_key: null, waiting_on: null, waiting_since: null,
+      created: at, opened_at: at, summary: s.open.done[lang],
+      body: '## Progress\n\n## Decisions\n\n## Approvals\n\n## Lessons\n\n## Outcome\n',
     });
     files[p] = body;
   }

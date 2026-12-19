@@ -236,6 +236,13 @@ const migrations: Record<string, Migration> = {
     config.knowledge.dream_max_budget_usd = 10;
     return { changed: 'knowledge.dream_max_budget_usd', note: 'Nightly memory upkeep may now use about twice as much each night. To change that, ask the agent to set its nightly dream budget (`knowledge.dream_max_budget_usd`).' };
   }),
+  // Drop the earlier shipped 60 so the 30-minute default applies; any other value stays.
+  'queue-nudge-default': noArgs(config => {
+    if (config.tasks?.queue_nudge_minutes !== 60) return;
+    delete config.tasks.queue_nudge_minutes;
+    if (Object.keys(config.tasks).length === 0) delete config.tasks;
+    return { removed: ['tasks.queue_nudge_minutes'], note: 'Heartbeat now picks up a runnable task nobody is working on after 30 minutes instead of 60. To keep 60, ask the agent to set `tasks.queue_nudge_minutes` to 60.' };
+  }),
   // Agents that skipped the release adding flow capture never got the template's
   // browser.options; add it missing-only, so a `capture` the operator set stays.
   'flow-capture': noArgs(config => {

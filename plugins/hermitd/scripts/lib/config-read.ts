@@ -101,7 +101,7 @@ export const TABLE: Record<string, Spec> = {
   browser: shape({ enabled: bool(true), default: str('agent-browser', { enum: ['agent-browser', 'chrome'] }), use_when_fetch_fails: bool(true), admins: arr, port: num(null, { range: [1, 65535] }), host: str(null), inactivity_timeout: num(900, { range: [0, Infinity] }), viewport: str(null, { pattern: 'viewport' }), saved_logins: bool(true), software_webgl: bool(true), chrome_args: arr, executable_path: str(null), chrome: str('chrome', { enum: CHROME_BUILDS }), engine: str('chrome', { enum: ['chrome', 'firefox', 'lightpanda', 'obscura'] }), engine_path: str(null), default_args: bool(true), unsafe: arr, options: map }),
   transcription: shape({ enabled: bool(true), echo: bool(true) }),
   // Apply procedures whose proposals the home or maintainer chat may consent to (lib/tasks.ts chatDecidable).
-  tasks: shape({ duties_open_records: bool(true), queue_nudge_minutes: num(60, { range: [1, Infinity] }), chat_decided_proposals: { kind: 'array', def: ['/hermitd:make-me-proactive apply'] } }),
+  tasks: shape({ duties_open_records: bool(true), queue_nudge_minutes: num(30, { range: [1, Infinity] }), chat_decided_proposals: { kind: 'array', def: ['/hermitd:make-me-proactive apply'] } }),
   heartbeat: shape({
     enabled: bool(true),
     every: str('30m', { pattern: 'duration' }),
