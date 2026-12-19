@@ -380,6 +380,37 @@ describe('ACP adapter', () => {
     expect(a.lines.filter(m => m.params?.update?.stopReason === 'end_turn')).toHaveLength(2);
   });
 
+  for (const wakeFirst of [true, false]) {
+    test(`v2 preserves an unclaimed notice when the operator prompt arrives ${wakeFirst ? 'second' : 'first'}`, async () => {
+      const a = await adapter([], 2);
+      const sessionId = a.sid;
+      const chat_id = `acp:${sessionId}`;
+      const wake = 'abcdefgh';
+      const notice = `!relay-wake ${wake}`;
+      const texts = wakeFirst ? [notice, 'real'] : ['real', notice];
+      for (const [i, text] of texts.entries()) {
+        a.write({ jsonrpc: '2.0', id: i + 2, method: 'session/prompt', params: { sessionId, prompt: [{ type: 'text', text }] } });
+      }
+      await a.next(m => m.id === 3);
+      const { events } = await (await a.api('GET', '/events?wait=0')).json() as any;
+      expect(events).toMatchObject([{ text: 'real' }]);
+      const send = async (args: object) => (await a.api('POST', '/send', { chat_id, ...args })).json();
+      const answer = { reply_to: events[0].message_id, text: 'answer', final: true };
+      if (!wakeFirst) {
+        expect(await send(answer)).toMatchObject({ ok: true });
+        expect(await send({ late: true, reply_to: 'older', text: 'result' })).toMatchObject({ ok: true });
+      }
+      expect(await send({ wake, text: 'notice' })).toMatchObject({ ok: true });
+      expect(await send({ wake, text: 'duplicate' })).toMatchObject({ error: 'no_wake_turn' });
+      if (wakeFirst) expect(await send(answer)).toMatchObject({ ok: true });
+      await a.close();
+      const updates = a.lines.flatMap(m => m.params?.update ?? []);
+      expect(updates.flatMap(u => u.state ?? [])).toEqual(['running', 'idle']);
+      expect(updates.filter(u => u.sessionUpdate === 'agent_message_chunk').map(u => u.content.text.trim()))
+        .toEqual(wakeFirst ? ['notice', 'answer'] : ['answer', 'result', 'notice']);
+    });
+  }
+
   test('v2 cancellation withdraws a racing notice with the active prompt', async () => {
     const a = await adapter([], 2);
     const sessionId = a.sid;

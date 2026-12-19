@@ -135,7 +135,7 @@ function endTurn(sid, stopReason) {
   const t = turns.get(sid);
   if (!t) return;
   clearTimeout(t.timer);
-  if (v2) cancelWake(sid);
+  const wasWaiting = v2 && awaitingPermission(t);
   turns.delete(sid);
   for (const pending of permissions.values()) if (pending.turn === t) pending.cancel();
   // A cancelled prompt the relay has not picked up yet never reaches the agent.
@@ -144,7 +144,10 @@ function endTurn(sid, stopReason) {
   // never idle a newer prompt, so end foreground work synchronously.
   const finish = () => finishPrompt(sid, t.id, stopReason);
   if (t.deferred) closeEvent(sid, t, stopReason, v2 ? undefined : finish);
-  if (v2 || !t.deferred) finish();
+  // An unclaimed notice still owns foreground work until delivery or expiry.
+  if (v2 && wakes.has(sid)) {
+    if (wasWaiting) running(sid);
+  } else if (v2 || !t.deferred) finish();
 }
 
 // Match each text block separately. Only the marked field can supply a command.
@@ -328,14 +331,14 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
         return out({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: "Invalid resource link" } });
       const ev = promptToEvent(p.sessionId, blocks);
       const wake = blocks.every(b => b?.type === "text") && /^!relay-wake ([A-Za-z0-9_-]{8,64})$/.exec(ev.text);
-      // A racing notice can share an active turn. Only the real prompt owns its state.
-      if (v2 || wake) cancelWake(p.sessionId);
+      // Only another wake supersedes a notice token.
+      if (wake) cancelWake(p.sessionId);
       if (!wake) endTurn(p.sessionId, "cancelled");
       if (v2) {
         if (key != null) session.submissions.set(key, ev.message_id);
         out({ jsonrpc: "2.0", id: m.id, result: { messageId: ev.message_id } });
         update(p.sessionId, { sessionUpdate: "user_message", messageId: ev.message_id, content: blocks });
-        if (!turns.has(p.sessionId)) running(p.sessionId);
+        if (!turns.has(p.sessionId) && !wakes.has(p.sessionId)) running(p.sessionId);
       }
       if (wake) {
         const timer = setTimeout(() => cancelWake(p.sessionId), WAKE_TIMEOUT_MS);
@@ -437,8 +440,8 @@ const routes = {
       const wait = { ok: false, error: "wait" };
       if (!b.reply_to || hasFiles || b.thread_id || b.chat_id !== `acp:${sid}`) return wait;
       if (!turn && b.contact_id === undefined) {
-        if (LATE_RESULTS === "auto" && v2 && sessions.has(sid) && !wakes.has(sid))
-          return stream(sid, `result-${b.reply_to}`, b.text, "standalone");
+        if (LATE_RESULTS === "auto" && v2 && sessions.has(sid))
+          return stream(sid, `result-${b.reply_to}`, b.text, wakes.has(sid) ? "chunk" : "standalone");
         if (LATE_RESULTS !== "out-route") return wait;
         try {
           const result = await viaBridge({ text: b.text });
