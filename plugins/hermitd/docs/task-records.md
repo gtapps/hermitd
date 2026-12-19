@@ -94,7 +94,7 @@ A proposal is a task the agent opened, waiting on a decider. It has `kind: propo
 
 A skill that opens its own input decision gets these behaviors from the task writer:
 
-- A reply is matched against the decision's labels first; a bare yes or no that matches no label returns `ambiguous` with `options_require_choice`. For a yes or no question, make the operator's own words for yes and no the two options, so a reply in their language matches a label.
+- For a decision with labels, a reply is matched against them first; a bare yes or no that matches no label returns `ambiguous` with `options_require_choice`. For a yes or no question, make the operator's own words for yes and no the two options, so a reply in their language matches a label.
 - The answer verdict carries the decision's `resume`, or `resume: null` when it has none. With no `resume`, the verdict names no procedure: the answer is recorded, or closes the record when it is one of the `closes_on` answers, and any further step is the asking skill's to take.
 
 A proposal is accepted at the admin's first instruction to implement or ship it, or approval of a plan for it, in any language; the agent records that consent in the same turn. Investigating, evaluating or planning it never accepts it. Checks, closes, cancels, clear-waits and blocks that would bypass missing consent refuse with `consent_required`.
