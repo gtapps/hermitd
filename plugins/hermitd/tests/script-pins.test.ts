@@ -153,6 +153,23 @@ describe('gate scripts', () => {
     expect(read(path.join(dir, 'ops.out'))).toContain('A review found it safe');
   }));
 
+  test('gate approval and undo stay in Findings when the primary chat can only reply', withDir(async dir => {
+    setupTeam(dir, 'primary');
+    const config = readJson(hermit(dir, 'config.json'));
+    delete config.channels.custom.send_script;
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(config));
+    write(dir, 'tools/gate.sh', '#!/bin/sh\necho WAKE\n# changed\n');
+    const bin = fakeClaude(dir, 'approve');
+    const result = await runScript('routines.ts', {
+      cwd: dir, args: ['precheck', 'gated', 'cron-create'], env: { PATH: `${bin}:${process.env.PATH}` },
+    });
+    expect(JSON.parse(result.stdout).status).toBe('proceed');
+    expect(events(dir).filter(row => row.event === 'gate-reviewed')).toHaveLength(1);
+    const findings = read(hermit(dir, 'state', 'watchdog-events.jsonl'));
+    expect(findings.match(/A review found it safe/g)).toHaveLength(1);
+    expect(findings).toContain('To undo');
+  }));
+
   for (const route of ['primary', 'findings'] as const) {
     test(`gate approval without a maintainer goes to ${route}, away from the routine chat`, withDir(async dir => {
       setupTeam(dir, route);
