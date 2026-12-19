@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Group chat setup says when follow-ups on the agent's tasks, including task-thread replies, will need an @mention, and offers to switch the chat to passive so they don't
 - Requires Bun 1.5.0 or newer; the Docker image and the connector sidecar run Bun 1.5.0
 - `hermitd update` on a host stops before restarting the agent when the host's Bun is below the updated core's minimum, and says to run `bun upgrade`
 - Docker approval shows file changes as a unified diff without needing `diff` installed
@@ -17,7 +18,6 @@
 **Operator action required:** update a Docker agent with `hermitd update`, not `--plugins-only`, so the image is rebuilt with Bun 1.5.0.
 
 No `config.json` changes required.
-- Group chat setup says when follow-ups on the agent's tasks, including task-thread replies, will need an @mention, and offers to switch the chat to passive so they don't
 
 ## [1.4.62] - 2026-12-18
 
