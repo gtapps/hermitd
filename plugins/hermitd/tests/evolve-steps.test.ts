@@ -287,7 +287,9 @@ for (const proof of ['complete', 'missing', 'wrong hash', 'rollback', 'late answ
 }
 
 test('reverting a second audit leaves the first protected restoration open', withDir(cwd => {
-  const { dir, id, step } = fixture(cwd);
+  // Mint in reverse order to exercise the protected branch independently of creation time.
+  const { dir, id: other, step } = fixture(cwd);
+  const id = mint(dir, { source: 'evolve' }).attempt_id;
   const prose = { ...step, kind: 'prose' as const };
   const operator = hermit(cwd, 'OPERATOR.md');
   fs.writeFileSync(operator, 'original');
@@ -301,7 +303,6 @@ test('reverting a second audit leaves the first protected restoration open', wit
   }
   const first = violate(id, operator);
   expect(resumeStep(dir, id, step.id)).toMatchObject({ status: 'operator_edit_required' });
-  const other = mint(dir, { source: 'evolve' }).attempt_id;
   const second = violate(other, hermit(cwd, 'resident-prompt.md'));
   expect(resumeStep(dir, other, step.id)).toMatchObject({ status: 'reverted' });
   resumeStep(dir, other, step.id);
@@ -323,4 +324,42 @@ test('each ordinary deferral binds to the application immediately following it',
   resumeStep(dir, other, last.id);
   expect(listTasks(dir).total).toBe(0);
   expect(last.resume_task_id).toBe(second);
+}));
+
+test('resume follows ledger order when the older attempt asks the newer question', withDir(cwd => {
+  const { dir, id, step } = fixture(cwd);
+  const newer = mint(dir, { source: 'evolve' }).attempt_id;
+  const first = ordinary(dir, newer, step);
+  const second = ordinary(dir, id, { ...step, resume_task_id: first });
+  expect(resumeStep(dir, id, step.id)).toMatchObject({ task_id: second });
+}));
+
+test('a Retry answer cannot resume a later unanswered deferral in the same attempt', withDir(cwd => {
+  const { dir, id, pluginRoot } = fixture(cwd);
+  const plan = () => planLedger(dir, [{ plugin: 'hermitd', root: pluginRoot, from: '1.4.51', to: '1.4.52',
+    changelog: '## [1.4.52]\n\n### Upgrade Instructions\n\n1. Escolha.\n' }]).steps;
+  const step = plan()[0];
+  snapshotOperatorFiles(dir, id);
+  recordStep(dir, id, step, 'failed');
+  const options = ['Retry', 'Skip'];
+  const task_id = openStepDecision(dir, id, step.id, 'failure', 'Choose', options);
+  appendEvent(dir, id, 'deferred', { step_id: step.id, task_id, options, generation: 1, decision_kind: 'failure' });
+  mutateTask(dir, 'answer', task_id, { local: true, reply: 'Retry' }, '');
+  expect(resumeStep(dir, id, step.id)).toMatchObject({ answer: 'Retry' });
+  const choices = ['A', 'B'];
+  recordStep(dir, id, step, 'deferred', { deferred: { options: choices } });
+  const pending = mutateTask(dir, 'open', undefined, {
+    requester: 'agent', title: 'Choose', done: 'Applied', 'waiting-on': 'admin',
+    'dedupe-key': `upgrade:${id}:${step.id}`,
+    decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, options: choices,
+      resume: 'hermit-evolve/deferred-step.md#resume' }),
+  }, '') as { id: string };
+  appendEvent(dir, id, 'deferred', { step_id: step.id, task_id: pending.id, generation: 1 });
+  expect(plan()).toEqual([]);
+  expect(() => resumeStep(dir, id, step.id)).toThrow('decision_not_recorded');
+  mutateTask(dir, 'answer', pending.id, { local: true, reply: 'B' }, '');
+  expect(plan()[0].resume_task_id).toBe(pending.id);
+  expect(resumeStep(dir, id, step.id)).toMatchObject({ answer: 'B' });
+  recordStep(dir, id, plan()[0], 'done');
+  expect(listTasks(dir).total).toBe(0);
 }));

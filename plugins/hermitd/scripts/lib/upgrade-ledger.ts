@@ -66,6 +66,42 @@ export function recordedAnswer(task: Task, generation: number, since?: string, r
   return null;
 }
 
+// A receipt follows its ledger write. Pair repeated outcomes in append order,
+// declining incomplete histories (including rollback rows without a receipt).
+export function stepReceipt(rows: LedgerRow[], row: LedgerRow, events: ReceiptEvent[]) {
+  const peers = rows.filter(r => r.attempt_id === row.attempt_id && r.hash === row.hash && r.status === row.status);
+  const receipts = events.filter(e => e.event === 'step' && e.hash === row.hash && e.status === row.status);
+  const receipt = receipts[peers.indexOf(row)];
+  return peers.length === receipts.length && receipt?.ts >= row.at ? receipt : undefined;
+}
+
+// Events and ledger rows are scoped to one instruction. Only a follow-up
+// to this specific deferral can supply a missing task id.
+export function rowDecision(rows: LedgerRow[], row: LedgerRow, events: ReceiptEvent[]) {
+  const step = stepReceipt(rows, row, events);
+  if (!step) return;
+  const index = events.indexOf(step);
+  const initial = events[index - 1];
+  if (initial?.event !== 'deferred' || !(initial.ts <= row.at)) return;
+  if (row.status === 'failed') return initial.decision_kind === 'scope' ? initial : undefined;
+  if (row.status !== 'deferred' || initial.decision_kind !== undefined) return;
+
+  const candidates = [initial];
+  const next = rows[rows.indexOf(row) + 1];
+  for (let i = index + 1; i < events.length; i++) {
+    const event = events[i];
+    if (event.event === 'step' || event.event === 'step_started' || (next && event.ts > next.at)) break;
+    if (event.event !== 'deferred' || event.decision_kind !== undefined) continue;
+    if (events[i + 1]?.event === 'step' && events[i + 1].status === 'deferred') break;
+    candidates.push(event);
+  }
+  const linked = candidates.filter(e => typeof e.task_id === 'string');
+  if (new Set(linked.map(e => JSON.stringify([e.task_id, e.generation]))).size !== 1 ||
+      linked.some(e => e.options && JSON.stringify(e.options) !== JSON.stringify(initial.options))) return;
+  const link: ReceiptEvent = { ...initial, ...linked[0], options: initial.options };
+  return link;
+}
+
 function interruptedSteps(receipts: ReceiptEvent[][], latest: Map<string, LedgerRow>): Set<string> {
   const interrupted = new Set<string>();
   for (const events of receipts) {
@@ -84,24 +120,22 @@ function interruptedSteps(receipts: ReceiptEvent[][], latest: Map<string, Ledger
 }
 
 export function planLedger(dir: string, sources: StepSource[]) {
-  const latest = latestLedgerRows(dir);
+  const ledger = readLedger(dir);
+  const latest = new Map(ledger.map(row => [row.step_id, row]));
   const receipts = listAttempts(dir).map(attempt => readReceipt(dir, attempt.attempt_id));
   const interrupted = interruptedSteps(receipts, latest);
   const resumed = new Map<string, string>();
-  const deferred = receipts.flat().filter(event => event.event === 'deferred' &&
-    typeof event.step_id === 'string' && typeof event.task_id === 'string');
+  const deferred = [...latest.values()].filter(row => row.status === 'deferred');
   if (deferred.length) {
     const tasks = new Map(readTasks(dir).map(task => [task.id, task]));
-    for (const event of deferred) {
-      const id = event.step_id as string;
-      const task = tasks.get(event.task_id as string);
+    for (const row of deferred) {
+      const events = receipts.find(group => group[0]?.attempt_id === row.attempt_id) ?? [];
+      const event = rowDecision(ledger.filter(r => r.step_id === row.step_id), row,
+        events.filter(e => e.step_id === row.step_id));
+      if (!event || typeof event.task_id !== 'string') continue;
+      const task = tasks.get(event.task_id);
       const generation = typeof event.generation === 'number' ? event.generation : 1;
-      // A previous attempt's answer cannot stand in for the current question.
-      const row = latest.get(id);
-      if (row?.status === 'deferred' && row.attempt_id === event.attempt_id &&
-          task && recordedAnswer(task, generation, event.ts) !== null) {
-        resumed.set(id, task.id);
-      }
+      if (task && recordedAnswer(task, generation, event.ts) !== null) resumed.set(row.step_id, task.id);
     }
   }
 

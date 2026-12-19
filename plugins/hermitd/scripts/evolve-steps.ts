@@ -8,7 +8,7 @@ import {
   actorName, appendEvent, CLAIM_STALE_MS, claimStep, join, listAttempts, readReceipt, releaseClaim, withLock,
   type ReceiptEvent,
 } from './lib/upgrade-attempt';
-import { STEP_STATUSES, openStepDecision, latestLedgerRows, readLedger, recordLedgerRow, recordedAnswer, type LedgerRow, type PendingStep, type StepStatus } from './lib/upgrade-ledger';
+import { STEP_STATUSES, stepReceipt, rowDecision, openStepDecision, latestLedgerRows, readLedger, recordLedgerRow, recordedAnswer, type LedgerRow, type PendingStep, type StepStatus } from './lib/upgrade-ledger';
 import { stepArgv } from './lib/upgrade-steps';
 import { auditScope, resolveScope, snapshotOperatorFiles } from './lib/upgrade-scope';
 import { sha256 } from './lib/hash';
@@ -101,15 +101,6 @@ async function execute(dir: string, pluginRoot: string, argv: string[]): Promise
 
 const unresolved = (row: LedgerRow) => row.status === 'failed' || row.status === 'deferred';
 
-// A receipt follows its ledger write. Pair repeated outcomes in append order,
-// declining incomplete histories (including rollback rows without a receipt).
-function stepReceipt(rows: LedgerRow[], row: LedgerRow, events: ReceiptEvent[]) {
-  const peers = rows.filter(r => r.attempt_id === row.attempt_id && r.hash === row.hash && r.status === row.status);
-  const receipts = events.filter(e => e.event === 'step' && e.hash === row.hash && e.status === row.status);
-  const receipt = receipts[peers.indexOf(row)];
-  return peers.length === receipts.length && receipt?.ts >= row.at ? receipt : undefined;
-}
-
 function resolveDecisionTasks(dir: string, rows: LedgerRow[]) {
   const end = rows.at(-1)!;
   const prior = rows.slice(0, -1);
@@ -125,41 +116,25 @@ function resolveDecisionTasks(dir: string, rows: LedgerRow[]) {
   const appliedAt = new Map<ReceiptEvent, string>();
   for (const [position, row] of sequence.entries()) {
     const events = receipts.get(row.attempt_id) ?? [];
-    const step = stepReceipt(rows, row, events);
-    if (!step) continue;
-    const index = events.indexOf(step);
-    const initial = events[index - 1];
-    if (initial?.event !== 'deferred' || !(initial.ts <= row.at)) continue;
-    if (row.status === 'failed' && initial.decision_kind === 'scope') {
+    const link = rowDecision(rows, row, events);
+    if (!link) continue;
+    if (link.decision_kind === 'scope') {
       // A later audit may have restored entirely different files. Older
       // receipts lack a task id, so require the immediately preceding audit
       // and its files in the terminal write.
-      const audit = events[index - 2];
+      const audit = events[events.indexOf(link) - 1];
       const legacy = terminal.scope_task_id === undefined && row === prior.at(-1) &&
         audit?.event === 'scope_violation' && Array.isArray(audit.files) && audit.files.length &&
         audit.files.every(file => end.touched.includes(file));
-      if (end.status !== 'skipped' && (legacy || terminal.scope_task_id === initial.task_id)) links.push(initial);
+      if (end.status !== 'skipped' && (legacy || terminal.scope_task_id === link.task_id)) links.push(link);
+      continue;
     }
-    if (row.status !== 'deferred' || initial.decision_kind !== undefined) continue;
-
-    // The task can be opened after the instruction was recorded.
-    const candidates = [initial];
-    for (let i = index + 1; i < events.length; i++) {
-      const event = events[i];
-      if (event.event === 'step' || event.event === 'step_started' || event.ts > end.at) break;
-      if (event.event === 'deferred' && event.decision_kind === undefined) candidates.push(event);
-    }
-    const linked = candidates.filter(e => e.task_id);
-    if (new Set(linked.map(e => JSON.stringify([e.task_id, e.generation]))).size === 1 &&
-        linked.every(e => !e.options || JSON.stringify(e.options) === JSON.stringify(initial.options))) {
-      const link: ReceiptEvent = { ...linked[0], options: initial.options };
-      links.push(link);
-      // The next application can itself defer for a different question.
-      const next = sequence[position + 1] ?? end;
-      const application = stepReceipt(rows, next, receipts.get(next.attempt_id) ?? []);
-      if (application && (!application.resume_task_id || application.resume_task_id === link.task_id)) {
-        appliedAt.set(link, next.at);
-      }
+    links.push(link);
+    // The next application can itself defer for a different question.
+    const next = sequence[position + 1] ?? end;
+    const application = stepReceipt(rows, next, receipts.get(next.attempt_id) ?? []);
+    if (application && (!application.resume_task_id || application.resume_task_id === link.task_id)) {
+      appliedAt.set(link, next.at);
     }
   }
   // Finalization can ask about another attempt's failure. Attribute the
@@ -295,12 +270,24 @@ export function nextStep(dir: string, id: string, steps: PendingStep[]) {
   }, { attemptId: id });
 }
 
-export function stepDeferral(dir: string, stepId: string): ReceiptEvent | undefined {
-  for (const attempt of listAttempts(dir)) {
-    const deferred = readReceipt(dir, attempt.attempt_id).findLast(event =>
-      event.event === 'deferred' && event.step_id === stepId && typeof event.task_id === 'string');
-    if (deferred) return deferred;
-  }
+function stepDeferral(dir: string, rows: LedgerRow[]): ReceiptEvent | undefined {
+  const row = rows.at(-1);
+  if (!row) return;
+  const events = readReceipt(dir, row.attempt_id).filter(e => e.step_id === row.step_id);
+  const decision = rowDecision(rows, row, events);
+  if (decision || row.status !== 'failed') return decision;
+
+  // A finalizer can issue Retry/Skip in a different attempt, but only
+  // after this failure. Never fall back to an earlier question.
+  const step = stepReceipt(rows, row, events);
+  if (!step) return;
+  const failures = listAttempts(dir).flatMap(({ attempt_id }) => {
+    const same = attempt_id === row.attempt_id;
+    const candidates = same ? events.slice(events.indexOf(step) + 1) : readReceipt(dir, attempt_id);
+    return candidates.filter(e => e.step_id === row.step_id && e.event === 'deferred' &&
+      e.decision_kind === 'failure' && (same || e.ts > step.ts));
+  });
+  if (failures.length === 1) return failures[0];
 }
 
 export function resumeStep(dir: string, id: string, stepId: string) {
@@ -314,7 +301,7 @@ export function resumeStep(dir: string, id: string, stepId: string) {
       if (latest.attempt_id === id) resolveDecisionTasks(dir, rows);
       return { id: stepId, status: latest.status, attempt_id: latest.attempt_id };
     }
-    const event = stepDeferral(dir, stepId);
+    const event = stepDeferral(dir, rows);
     if (!event) throw new Error('decision_not_recorded');
     const task = readTasks(dir).find(record => record.id === event.task_id);
     const generation = typeof event.generation === 'number' ? event.generation : 1;
