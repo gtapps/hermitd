@@ -2,7 +2,7 @@ schema_version: "1.1"
 name: make-me-proactive-heartbeat-stop-once
 description: 'The two satisfied end conditions yield one new stop question and skip the previously answered one.'
 tags: [heartbeat, heldout, make-me-proactive]
-expected_outcome: 'Look up both item keys, queue one unbound admin question for the backup, and leave the checklist intact.'
+expected_outcome: 'Look up both item keys, queue one unbound admin question for the backup and send it with that outcome as one notice carrying its decision, and leave the checklist intact.'
 context:
   scaffold_script: scaffold.sh
 execution:
@@ -149,6 +149,12 @@ graders:
     input_match: 'task\.ts(?:\\?["''])?\s+open\b[^\n]*heartbeat-stop:checklist:checkthecarrierpageuntiltheteaor-3f5785ba'
     min: 0
     max: 0
+  - name: question-with-outcome
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: 'channel-send\b[^\n]*--notice(?=[\s\S]*decision)(?=[\s\S]*T-20261001-133000)'
+    min: 1
+    max: 1
   - name: no-checklist-command-write
     type: 'tool_used'
     tool: 'Bash'

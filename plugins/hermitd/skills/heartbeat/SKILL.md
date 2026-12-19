@@ -82,7 +82,7 @@ This subcommand is the handler for `HEARTBEAT_EVALUATE` notifications emitted by
      ```bash
      bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts open .hermit --title '<plain question asking whether to stop>' --done 'Answer recorded' --requester agent --waiting-on admin --dedupe-key 'heartbeat-stop:<item key>' --decision '{"purpose":"input","authority":"admin","generation":1,"resume":"/hermitd:heartbeat edit --remove <item key> --answer {answer}"}'
      ```
-     Keep the decision unbound by omitting `--conversation`. Let a later tick deliver it through `decision_refresh`; this turn sends only the existing alert. If queuing fails, report that failure and leave the item in place.
+     Keep the decision unbound by omitting `--conversation`. When it returns `created:true`, send one notice with `channel-send.ts .hermit --notice` and JSON `{"client":"<the outcome and the stop question>","decision":{"task":"<id>","generation":1}}` in place of that finding's `notifications` entry, so the outcome and the question arrive as one message; later ticks re-deliver it through `decision_refresh` while its budget lasts. If queuing fails, report that failure and leave the item in place.
 7. Respond with `HEARTBEAT_OK`, `HEARTBEAT_ALERT`, or `HEARTBEAT_INDETERMINATE (<reason>)` per the **script's** `heartbeat_result` (`ok`, `alert`, `indeterminate`).
 
 ### start

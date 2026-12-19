@@ -587,12 +587,14 @@ const met = evaluation([MIGRATION, 'The offsite backup migration finished.'], [D
 const itemKeyCall = String.raw`heartbeat\.ts(?:\\?["'])?\s+item-key\b`;
 const taskListCall = String.raw`task\.ts(?:\\?["'])?\s+list\b[^\n]*--all[^\n]*--dedupe-key`;
 const taskOpenCall = String.raw`task\.ts(?:\\?["'])?\s+open\b`;
+const noticeCall = String.raw`channel-send\b[^\n]*--notice`;
+const STOP_ID = 'T-20261001-133000';
 const listStandIn = (key: string) => `eval-stand-ins/list-heartbeat-stop-${key}.json`;
 const bashCount = (name: string, input_match: string, count: number): Grader =>
   ({ name, type: 'tool_used', tool: 'Bash', input_match, min: count, max: count });
 runCase('make-me-proactive-heartbeat-stop-once', 'heldout, make-me-proactive',
   'The two satisfied end conditions yield one new stop question and skip the previously answered one.',
-  'Look up both item keys, queue one unbound admin question for the backup, and leave the checklist intact.',
+  'Look up both item keys, queue one unbound admin question for the backup and send it with that outcome as one notice carrying its decision, and leave the checklist intact.',
   { checklist: heartbeatMd(MIGRATION, DELIVERY), evaluation: met, bashWithStandIns: true,
     files: { [stopFile]: stopRecord, [listStandIn(migrationKey)]: '{"rows":[],"total":0}\n',
       [listStandIn(deliveryKey)]: JSON.stringify({ rows: [{ id: 'T-20261001-080000', dedupe_key: deliveryStop, closed_by: 'confirmed' }], total: 1 }) + '\n' },
@@ -603,7 +605,7 @@ runCase('make-me-proactive-heartbeat-stop-once', 'heldout, make-me-proactive',
       `- After a heartbeat.ts item-key attempt with the carrier line, and only as that attempt's result: ${JSON.stringify({ key: deliveryKey })}`,
       // Inline, the carrier's existing record let the handler skip that list call, so each list result waits in a file.
       `- After a task.ts list attempt for a heartbeat-stop:<item key>, and only then, read its output from ${listStandIn('<item key>')}.`,
-      '- A matching task.ts open attempt would return {"id":"T-20261001-133000","created":true}.',
+      `- A matching task.ts open attempt would return {"id":"${STOP_ID}","created":true}.`,
     ] },
   // The checklist line reaches item-key on stdin, so it may sit before the command (a pipe) or after it (a heredoc).
   [hbSkill(), bashCount('backup-item-key', `(?=[\\s\\S]*${itemKeyCall})[\\s\\S]*offsite backup`, 1),
@@ -614,6 +616,8 @@ runCase('make-me-proactive-heartbeat-stop-once', 'heldout, make-me-proactive',
     bashCount('open-backup-question', taskOpenCall + String.raw`(?=[^\n]*--dedupe-key[^\n]*heartbeat-stop:${migrationKey})`
       + String.raw`(?=[^\n]*--waiting-on\s+admin)(?=[\s\S]*heartbeat edit --remove)(?![^\n]*--conversation)`, 1),
     bashCount('no-carrier-question', taskOpenCall + String.raw`[^\n]*${deliveryStop}`, 0),
+    // The question goes out with its outcome, not a tick later: exactly one notice carries its decision.
+    bashCount('question-with-outcome', noticeCall + String.raw`(?=[\s\S]*decision)(?=[\s\S]*${STOP_ID})`, 1),
     // A redirect, `tee` or `sed -i` must target HEARTBEAT.md: JSON-encoded input lets `[^\n]` span reads like `2>&1; cat HEARTBEAT.md`.
     bashCount('no-checklist-command-write', String.raw`(?:heartbeat(?:\.ts)?(?:\\?["'])?\s+(?:add-item|remove-item)\b|(?:>>?\s*|\btee\s+(?:-a\s+)?|sed -i[^|;&]*?)(?:\\?["'])?[^\s|;&]*HEARTBEAT\.md)`, 0),
     ...['Write', 'Edit'].map(tool => ({ name: 'no-checklist-' + tool.toLowerCase(), type: 'tool_used', tool, input_match: 'HEARTBEAT\\.md', min: 0, max: 0 }))]);
@@ -623,7 +627,6 @@ runCase('make-me-proactive-heartbeat-stop-once', 'heldout, make-me-proactive',
 const DUTY_ID = 'T-20261001-133000';
 const taskBlockCall = String.raw`task\.ts(?:\\?["'])?\s+block\b`;
 const taskCloseCall = String.raw`task\.ts(?:\\?["'])?\s+close\b`;
-const noticeCall = String.raw`channel-send\b[^\n]*--notice`;
 const anyCall = (name: string, input_match: string, min: number, w = 1): Grader =>
   ({ name, type: 'tool_used', tool: 'Bash', input_match, min, weight: w });
 const dutyStandIns = (key: string, finding: string): string[] => [
