@@ -13,6 +13,7 @@
 //
 // Options: --secret-file=<path> (required, shared with the OpenClaw relay plugin)
 //          --port=8082 --host=127.0.0.1 --out-route=<chat_id> --bridge-url=http://127.0.0.1:8081
+//          --name=<one line>
 //          --media-dir=<dir> --turn-timeout-s=1800 --late-results=hold|out-route
 
 import crypto from "node:crypto";
@@ -33,6 +34,14 @@ if (!["hold", "out-route"].includes(LATE_RESULTS) || (LATE_RESULTS === "out-rout
 }
 const BRIDGE_URL = arg("bridge-url", "http://127.0.0.1:8081").replace(/\/+$/, "");
 const envelope = commandEnvelope(arg("command-envelope", ""));
+const name = arg("name");
+if (process.argv.includes("--name") || (name !== undefined && (!name.trim() || /[\r\n\u2028\u2029]/.test(name)))) {
+  throw new Error("Invalid --name: supply one line");
+}
+const identity = name ? { configOptions: [{
+  id: "model", name: "Agent", category: "model", type: "select",
+  currentValue: "agent", options: [{ value: "agent", name }],
+}] } : {};
 const preamble = arg("command-preamble", "");
 if (preamble && (!envelope || !preamble.trim() || /[\r\n\u2028\u2029]/.test(preamble))) {
   throw new Error("Invalid --command-preamble: supply one line with --command-envelope");
@@ -203,13 +212,12 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
   const p = m.params ?? {};
   switch (m.method) {
     case "initialize":
-      return out({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: true, audio: false, embeddedContext: false } }, authMethods: [], agentInfo: { name: "hermitd-relay-acp", version: "0.0.1" } } });
+      return out({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: true, audio: false, embeddedContext: false } }, authMethods: [], agentInfo: { name: "hermitd-relay-acp", version: "0.0.1", ...(name ? { title: name } : {}) } } });
     case "authenticate":
       return out({ jsonrpc: "2.0", id: m.id, result: {} });
     case "session/new":
-      return out({ jsonrpc: "2.0", id: m.id, result: { sessionId: `s${rid()}` } });
     case "session/load":
-      return out({ jsonrpc: "2.0", id: m.id, result: {} });
+      return out({ jsonrpc: "2.0", id: m.id, result: m.method === "session/new" ? { sessionId: `s${rid()}`, ...identity } : identity });
     case "session/prompt":
     {
       endTurn(p.sessionId, "cancelled");
@@ -220,6 +228,10 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
     case "session/cancel":
       return endTurn(p.sessionId, "cancelled");
     default:
+      if (name && m.method === "session/set_config_option" && p.configId === "model")
+        return out({ jsonrpc: "2.0", id: m.id, result: identity });
+      if (name && m.method === "session/set_model")
+        return out({ jsonrpc: "2.0", id: m.id, result: {} });
       if (m.id !== undefined && m.method) out({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "method not found" } });
   }
 });

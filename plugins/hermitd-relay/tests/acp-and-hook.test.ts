@@ -476,3 +476,24 @@ test('a timed out unanswered prompt cannot authorize a result when the poller di
   expect(await poll()).toMatchObject({ type: 'closed', message_id: event.message_id, outcome: 'cancelled' });
   await a.close();
 });
+
+for (const named of [true, false]) {
+  test(`agent identity and fixed model option with name set: ${named}`, async () => {
+    const a = await adapter(named ? ['--name=Test Agent'] : []);
+    const info = (await a.next(m => m.id === 0)).result.agentInfo;
+    expect(info.name).toBe('hermitd-relay-acp');
+    expect(info.title).toBe(named ? 'Test Agent' : undefined);
+    const identity = named ? { configOptions: [{
+      id: 'model', name: 'Agent', category: 'model', type: 'select',
+      currentValue: 'agent', options: [{ value: 'agent', name: 'Test Agent' }],
+    }] } : {};
+    expect((await a.next(m => m.id === 1)).result).toEqual({ sessionId: a.sid, ...identity });
+    for (const method of ['session/load', 'session/set_config_option', 'session/set_model']) {
+      a.write({ jsonrpc: '2.0', id: method, method, params: { sessionId: a.sid, configId: 'model', value: 'agent' } });
+      const response = await a.next(m => m.id === method);
+      if (!named && method !== 'session/load') expect(response.error.code).toBe(-32601);
+      else expect(response.result).toEqual(method === 'session/set_model' ? {} : identity);
+    }
+    await a.close();
+  });
+}
