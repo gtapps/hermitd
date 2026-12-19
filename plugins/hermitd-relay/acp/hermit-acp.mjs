@@ -111,7 +111,7 @@ function cancelWake(sid) {
   if (!wake) return false;
   wakes.delete(sid);
   clearTimeout(wake.timer);
-  finishPrompt(sid, wake.id, "cancelled");
+  if (!v2 || !turns.has(sid)) finishPrompt(sid, wake.id, "cancelled");
   return true;
 }
 
@@ -135,6 +135,7 @@ function endTurn(sid, stopReason) {
   const t = turns.get(sid);
   if (!t) return;
   clearTimeout(t.timer);
+  if (v2) cancelWake(sid);
   turns.delete(sid);
   for (const pending of permissions.values()) if (pending.turn === t) pending.cancel();
   // A cancelled prompt the relay has not picked up yet never reaches the agent.
@@ -296,6 +297,8 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
     case "session/load": {
       const fresh = m.method === "session/new";
       const sessionId = fresh ? `s${rid()}` : p.sessionId;
+      if (v2 && (typeof sessionId !== "string" || !sessionId.trim()))
+        return out({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: "Invalid session ID" } });
       if (v2) sessions.set(sessionId, {
         info: { sessionId, cwd: p.cwd },
         // No transcript is retained. Remember retries for this active session only.
@@ -325,16 +328,14 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
         return out({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: "Invalid resource link" } });
       const ev = promptToEvent(p.sessionId, blocks);
       const wake = blocks.every(b => b?.type === "text") && /^!relay-wake ([A-Za-z0-9_-]{8,64})$/.exec(ev.text);
-      // A notice can lose a race with a real prompt after the sender checked for idle.
-      if (v2 && wake && turns.has(p.sessionId))
-        return out({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "Session busy" } });
+      // A racing notice can share an active turn. Only the real prompt owns its state.
       if (v2 || wake) cancelWake(p.sessionId);
-      if (v2 || !wake) endTurn(p.sessionId, "cancelled");
+      if (!wake) endTurn(p.sessionId, "cancelled");
       if (v2) {
         if (key != null) session.submissions.set(key, ev.message_id);
         out({ jsonrpc: "2.0", id: m.id, result: { messageId: ev.message_id } });
         update(p.sessionId, { sessionUpdate: "user_message", messageId: ev.message_id, content: blocks });
-        running(p.sessionId);
+        if (!turns.has(p.sessionId)) running(p.sessionId);
       }
       if (wake) {
         const timer = setTimeout(() => cancelWake(p.sessionId), WAKE_TIMEOUT_MS);
@@ -345,7 +346,7 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
       return push(ev);
     }
     case "session/cancel":
-      if (cancelWake(p.sessionId)) return;
+      if (cancelWake(p.sessionId) && !v2) return;
       return endTurn(p.sessionId, "cancelled");
     default:
       if (name && m.method === "session/set_config_option" && p.configId === "model")
@@ -420,7 +421,7 @@ const routes = {
       if (!wake || b.chat_id !== `acp:${sid}` || b.wake !== wake.token) return { ok: false, error: "no_wake_turn" };
       wakes.delete(sid);
       clearTimeout(wake.timer);
-      if (v2) return stream(sid, `m${rid()}`, b.text, "wake");
+      if (v2) return stream(sid, `m${rid()}`, b.text, turns.has(sid) ? "chunk" : "wake");
       try {
         const receipt = await stream(sid, `m${rid()}`, b.text);
         finishPrompt(sid, wake.id, "end_turn");

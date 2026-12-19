@@ -342,7 +342,18 @@ describe('ACP adapter', () => {
     await a.close();
   });
 
-  test('v2 rejects invalid keys and a racing wake without cancelling real work', async () => {
+  test('v2 rejects missing session IDs before registering a session', async () => {
+    const a = await adapter([], 2);
+    for (const [id, method] of ['session/load', 'session/resume'].entries()) {
+      a.write({ jsonrpc: '2.0', id: id + 2, method, params: { cwd: dir } });
+      expect((await a.next(m => m.id === id + 2)).error.code).toBe(-32602);
+    }
+    a.write({ jsonrpc: '2.0', id: 4, method: 'session/list', params: {} });
+    expect((await a.next(m => m.id === 4)).result.sessions).toEqual([{ sessionId: a.sid, cwd: dir }]);
+    await a.close();
+  });
+
+  test('v2 rejects invalid keys and accepts a racing wake without cancelling real work', async () => {
     const a = await adapter([], 3);
     const sessionId = a.sid;
     const chat_id = `acp:${sessionId}`;
@@ -356,15 +367,31 @@ describe('ACP adapter', () => {
     expect((await submit(3, 'invalid', 'a'.repeat(256))).error.code).toBe(-32602);
     const reply_to = (await submit(4, 'real', 'a'.repeat(255))).result.messageId;
     const text = '!relay-wake abcdefgh';
-    expect((await submit(5, text, 'wake')).error).toBeDefined();
+    expect((await submit(5, text, 'wake')).result.messageId).toBeDefined();
     expect(await (await a.api('GET', '/events?wait=0')).json()).toMatchObject({ events: [{ message_id: reply_to }] });
     const send = async (args: object) => (await a.api('POST', '/send', { chat_id, text: 'answer', ...args })).json();
+    expect(await send({ wake: 'abcdefgh' })).toMatchObject({ ok: true });
     expect(await send({ wake: 'abcdefgh' })).toMatchObject({ error: 'no_wake_turn' });
+    expect(await (await a.api('POST', '/idle')).json()).toMatchObject({ ended: 0 });
     expect(await send({ reply_to, final: true })).toMatchObject({ ok: true });
-    expect((await submit(6, text, 'wake')).result.messageId).toBeDefined();
+    expect((await submit(6, text, 'new-wake')).result.messageId).toBeDefined();
     expect(await send({ wake: 'abcdefgh' })).toMatchObject({ ok: true });
     await a.close();
     expect(a.lines.filter(m => m.params?.update?.stopReason === 'end_turn')).toHaveLength(2);
+  });
+
+  test('v2 cancellation withdraws a racing notice with the active prompt', async () => {
+    const a = await adapter([], 2);
+    const sessionId = a.sid;
+    for (const [i, text] of ['real', '!relay-wake abcdefgh'].entries()) {
+      a.write({ jsonrpc: '2.0', id: i + 2, method: 'session/prompt', params: { sessionId, prompt: [{ type: 'text', text }] } });
+    }
+    a.write({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId } });
+    await a.next(m => m.params?.update?.stopReason === 'cancelled');
+    expect(await (await a.api('POST', '/send', { chat_id: `acp:${sessionId}`, wake: 'abcdefgh', text: 'late' })).json())
+      .toMatchObject({ error: 'no_wake_turn' });
+    await a.close();
+    expect(a.lines.flatMap(m => m.params?.update?.state ?? [])).toEqual(['running', 'idle']);
   });
 
   test('v2 routes consecutive results by session while another prompt times out', async () => {

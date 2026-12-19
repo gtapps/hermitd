@@ -89,7 +89,7 @@ When the OpenClaw side fails its self-check, for example after an OpenClaw upgra
 
 ## ACP front ends
 
-`acp/hermit-acp.mjs` is a stdio ACP (v1) agent. Use it when you want to talk to the agent from a front end that drives ACP agents, such as OpenClaw's acpx for a bound chat.
+`acp/hermit-acp.mjs` negotiates ACP v1 or v2 over stdio. Use it when you want to talk to the agent from a front end that drives ACP agents, such as OpenClaw's acpx for a bound chat.
 
 In OpenClaw (with `npm:@openclaw/acpx` installed):
 
@@ -183,7 +183,7 @@ For optional notice delivery to an idle chat, use a project `send_script` wrappe
 
 1. Save stdin and run the installed relay sender with the original environment. Exit 0 means success. Exit 75 means the connection was refused or there was no open turn and no out-route. Other failures exit 1.
 2. Only for a notice that returned 75, generate a fresh random token of 8 to 64 letters, digits, underscores or hyphens. Ask the client to open the same chat with the single line `!relay-wake <token>`. Start this without waiting for the prompt to finish. Never wake for a targeted reply or a late result.
-3. Resend the saved text with `RELAY_WAKE_TOKEN` set to that token. The sender retries a refused connection or missing wake turn every 250 ms for `RELAY_WAKE_WAIT_S` seconds (default 4, range 1 to 8), then exits 75. A matching send closes the wake turn. The adapter cancels an unclaimed turn after `--wake-timeout-s` seconds (default 10).
+3. Resend the saved text with `RELAY_WAKE_TOKEN` set to that token. The sender retries a refused connection or missing wake turn every 250 ms for `RELAY_WAKE_WAIT_S` seconds (default 4, range 1 to 8), then exits 75. A matching send closes the wake turn. If an operator prompt arrives first on v2, the matching notice appears without ending that prompt. The adapter cancels an unclaimed turn after `--wake-timeout-s` seconds (default 10).
 
 ### ACP delivery and recovery
 
