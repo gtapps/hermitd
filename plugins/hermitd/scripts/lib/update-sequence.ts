@@ -114,6 +114,11 @@ export interface UpdateTarget {
   preflight(floor: string, held: boolean, core: string): Promise<string | null>;
   /** Work before the restart, such as an image rebuild; the evolve-turn wait follows it. */
   beforeBounce?(coreHeld: boolean): Promise<void>;
+  /**
+   * After any rebuild and held-core move, say why the image the restart would start cannot run
+   * the updated core at `core` (its install path, or '' when unknown), or return null.
+   */
+  checkImage?(core: string): Promise<string | null>;
   finishHeldCore?(argv: string[]): Promise<boolean>;
   /** Move a held plugin's pin once the newer Claude Code is in place. */
   updateHeld?(row: PluginRow): Promise<boolean>;
@@ -525,15 +530,7 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
       }
       if (anyOk) {
         const blocked = await target.preflight(await coreCcFloor(), held.length > 0, coreInstallPath(listAfter, projectDir));
-        if (blocked) {
-          awaitStatus = 'blocked';
-          awaitReason = blocked;
-          record('blocked', {
-            reason: ({ cc_below_floor: 'claude_code_below_floor', bun_below_floor: 'bun_below_floor' } as Record<string, string>)[blocked] ?? 'plan_error',
-            detail: blocked,
-          });
-          return;
-        }
+        if (blocked) return block(blocked);
       }
 
       // The updated plugins load at the restart and hermit-evolve runs at boot. A reload into the
@@ -583,6 +580,10 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
           }
         }
       }
+      if (target.checkImage && target.mode !== 'cc-only') {
+        const blocked = await target.checkImage(coreInstallPath(listAfter, projectDir));
+        if (blocked) return block(blocked);
+      }
       // A hermit-evolve turn still running, typed or left from an earlier upgrade, ends first.
       if (!preBuild && !await awaitUpgrade()) return;
       await awaitQuiet();
@@ -601,6 +602,16 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
       else fail('restart', 'restart_failed');
       // No plugin moved, so no evolve runs at boot to close the attempt.
       if (restarted && target.mode === 'cc-only') record('no_work', { reason: 'cc_only' });
+    }
+
+    // Nothing restarts; the running agent keeps its current core.
+    function block(reason: string): void {
+      awaitStatus = 'blocked';
+      awaitReason = reason;
+      record('blocked', {
+        reason: ({ cc_below_floor: 'claude_code_below_floor', bun_below_floor: 'bun_below_floor' } as Record<string, string>)[reason] ?? 'plan_error',
+        detail: reason,
+      });
     }
 
     // The rebuilt image's Claude Code meets the held plugins' ranges, so their pins move now.

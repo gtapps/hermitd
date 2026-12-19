@@ -69,6 +69,7 @@ Object.assign(target, {
   updatePlugin: async () => 'ok',
   live: async () => true,
   preflight: async () => null,
+  checkImage: async () => null,
   beforeBounce: undefined,
   doctor: async () => fs.writeFileSync('.hermit/state/doctor-report.json', JSON.stringify({ ts: new Date().toISOString(), checks: [] })),
   historyFields: async () => ({}),
