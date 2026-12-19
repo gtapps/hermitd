@@ -43,22 +43,22 @@ function execute(name: string, abs: string, cwd: string, args: string | null): s
  * Runs `!name` and sends each reply through `send`, in order: a changed script first gets
  * a line saying it is being checked, then its output once a review approves it.
  */
-export async function runChatScript(hermitDir: string, name: string, args: string | null, send: (text: string) => Promise<void>): Promise<string> {
+export async function runChatScript(hermitDir: string, name: string, args: string | null, send: (text: string, final: boolean) => Promise<void>): Promise<string> {
   const config = readSettledConfig(hermitDir);
   const m = loadMessages(hermitDir, config.language);
   const entry = scriptEntry(config, name);
   const key = entry ? pinKey(hermitDir, entry.script) : null;
-  if (!entry || !key) { await send(`!${name} is not available.`); return 'unavailable'; }
+  if (!entry || !key) { await send(`!${name} is not available.`, true); return 'unavailable'; }
   const root = path.dirname(path.resolve(hermitDir));
-  const reply = async (text: string) => send(text.length > OUTPUT_CAP ? `${text.slice(0, OUTPUT_CAP)}\n[cut at ${OUTPUT_CAP} characters]` : text);
+  const reply = async (text: string) => send(text.length > OUTPUT_CAP ? `${text.slice(0, OUTPUT_CAP)}\n[cut at ${OUTPUT_CAP} characters]` : text, true);
   const pin = pinState(hermitDir, key);
-  if (pin.state === 'missing') { await send(`!${name} is not available.`); return 'missing'; }
-  if (pin.state === 'blocked') { await send(m.t('chat_command_blocked', { name })); return 'blocked'; }
+  if (pin.state === 'missing') { await send(`!${name} is not available.`, true); return 'missing'; }
+  if (pin.state === 'blocked') { await send(m.t('chat_command_blocked', { name }), true); return 'blocked'; }
   if (pin.state !== 'pinned') {
-    await send(m.t('chat_command_checking', { name }));
+    await send(m.t('chat_command_checking', { name }), false);
     const review = reviewScript(hermitDir, key, 'command', { approved: storedText(hermitDir, pin.entry?.hash) });
-    if (review.outcome === 'refused') { await send(m.t('chat_command_blocked', { name })); return 'blocked'; }
-    if (review.outcome === 'failed') { await send(m.t('chat_command_unreviewed', { name })); return 'unreviewed'; }
+    if (review.outcome === 'refused') { await send(m.t('chat_command_blocked', { name }), true); return 'blocked'; }
+    if (review.outcome === 'failed') { await send(m.t('chat_command_unreviewed', { name }), true); return 'unreviewed'; }
   }
   await reply(execute(name, path.join(root, key), root, args));
   return 'ran';

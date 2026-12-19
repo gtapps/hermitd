@@ -423,8 +423,11 @@ test('confirmed closure, cancellation and distinct late output on an authorized 
   prompt(10);
   const [first] = await poll();
   expect(first.deferred).toBe(true);
-  await send({ text: 'ack' });
-  await a.api('POST', '/idle', {});
+  const final = { reply_to: first.message_id, text: 'done', final: true };
+  expect(await send({ reply_to: first.message_id, text: 'checking' })).toMatchObject({ ok: true });
+  expect(await poll('', 0)).toEqual([]);
+  expect(await send(final)).toMatchObject({ ok: true });
+  expect(await send(final)).toEqual({ ok: false, error: 'stale_reply' });
   const ended = [{ type: 'closed', chat_id, message_id: first.message_id, outcome: 'ended' }];
   expect(await poll()).toEqual(ended);
   expect(await poll()).toEqual(ended);
@@ -436,6 +439,10 @@ test('confirmed closure, cancellation and distinct late output on an authorized 
   expect(bridgeCalls.length).toBe(before);
   prompt(11);
   const [second] = await poll();
+  expect(await send(final)).toEqual({ ok: false, error: 'stale_reply' });
+  expect(bridgeCalls.length).toBe(before);
+  expect(await poll('', 0)).toEqual([]);
+  expect(a.lines.filter(m => m.method === 'session/update')).toHaveLength(2);
   prompt(12);
   const [closed, current] = await poll();
   expect(closed).toMatchObject({ outcome: 'cancelled', message_id: second.message_id });
@@ -449,9 +456,9 @@ test('confirmed closure, cancellation and distinct late output on an authorized 
   await poll(current.message_id, 0);
   await a.next(m => m.id === 12);
   const updates = a.lines.filter(m => m.method === 'session/update').map(m => m.params.update);
-  expect(updates.map(u => u.content.text.trim())).toEqual(['ack', 'verified', 'new answer']);
+  expect(updates.map(u => u.content.text.trim())).toEqual(['checking', 'done', 'verified', 'new answer']);
   expect(updates.every(u => !!u.messageId)).toBe(true);
-  expect(new Set(updates.map(u => u.messageId)).size).toBe(3);
+  expect(new Set(updates.map(u => u.messageId)).size).toBe(4);
   await a.close();
 });
 

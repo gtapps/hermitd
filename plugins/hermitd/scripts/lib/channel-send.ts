@@ -71,6 +71,8 @@ export interface SendResult {
  * for maintainer-chat sends, whose failures must not mark the client route
  * down). */
 export interface SendOptions {
+  replyTo?: string;
+  final?: boolean;
   target?: { id: string; chat_id: string; thread?: string | null };
   timeoutMs?: number;
   sensitive?: boolean;
@@ -229,7 +231,7 @@ function pluginSendScript(hermitDir: string, channelId: string, channel: Json, f
 
 async function sendScript(
   hermitDir: string, channelId: string, channel: Json,
-  target: { chat_id: string; thread?: string | null }, text: string, deadline: number,
+  target: { chat_id: string; thread?: string | null }, text: string, deadline: number, opts: SendOptions,
 ): Promise<SendResult> {
   try {
     const root = projectRootOf(hermitDir);
@@ -255,6 +257,10 @@ async function sendScript(
       CHANNEL_STATE_DIR: path.resolve(channelStateDir(hermitDir, channelId, channel)),
     };
     if (target.thread != null) env.HERMIT_THREAD_ID = target.thread;
+    if (opts.replyTo !== undefined) {
+      env.HERMIT_REPLY_TO = opts.replyTo;
+      if (opts.final) env.HERMIT_FINAL = '1';
+    }
     const child = Bun.spawn(argv, {
       cwd: root, env, stdin: new Blob([text]), stdout: 'ignore', stderr: 'ignore',
       timeout: Math.max(1, Math.ceil(deadline - performance.now())), killSignal: 'SIGKILL',
@@ -300,7 +306,7 @@ export async function sendToChannel(hermitDir: string, text: string, opts: SendO
       } else if (!channel.send_script) {
         result = { ok: false, error: 'no_send_path' };
       } else {
-        result = await sendScript(hermitDir, channelId, channel, target, text, deadline);
+        result = await sendScript(hermitDir, channelId, channel, target, text, deadline, opts);
       }
     } else {
       const token = readChannelToken(hermitDir, channelId, channel || {});
@@ -323,7 +329,9 @@ export async function sendToChannel(hermitDir: string, text: string, opts: SendO
     // throws). Skipped for maintainer-chat sends: a failure there must not flip
     // the platform-keyed health that ask-gate/permission-denied read for the
     // client route.
-    if (opts.recordHealth !== false) recordChannelHealth(hermitDir, channelId, result.ok);
+    if (opts.recordHealth !== false && result.error !== 'no_send_path' && result.error !== 'unsupported_platform') {
+      recordChannelHealth(hermitDir, channelId, result.ok);
+    }
     if (!result.ok) return result;
 
     // Sensitive sends (auth prompts, technical maintainer detail) never enter the

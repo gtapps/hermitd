@@ -1521,7 +1521,15 @@ test('project send script receives text and only its declared environment', asyn
     const result = await sendToChannel(hermit(wd.dir), 'hello script', { config, target: { id: 'custom', chat_id: 'C1', thread: 'T1' } });
     expect(result.ok).toBe(true);
     expect(fs.readFileSync(path.join(wd.dir, 'text.out'), 'utf8')).toBe('hello script');
-    const env = Object.fromEntries(fs.readFileSync(path.join(wd.dir, 'env.out'), 'utf8').trim().split('\n').map(line => { const at = line.indexOf('='); return [line.slice(0, at), line.slice(at + 1)]; }));
+    const readEnv = () => Object.fromEntries(fs.readFileSync(path.join(wd.dir, 'env.out'), 'utf8').trim().split('\n').map(line => { const at = line.indexOf('='); return [line.slice(0, at), line.slice(at + 1)]; }));
+    const env = readEnv();
+    const target = { id: 'custom', chat_id: 'C1', thread: 'T1' };
+    for (const final of [false, true]) {
+      await sendToChannel(hermit(wd.dir), 'reply', { config, target, replyTo: 'M1', final });
+      expect(readEnv()).toEqual({ ...env, HERMIT_REPLY_TO: 'M1', ...(final ? { HERMIT_FINAL: '1' } : {}) });
+    }
+    await sendToChannel(hermit(wd.dir), 'notice', { config, target, final: true });
+    expect(readEnv()).toEqual(env);
     expect(env.HERMIT_CHAT_ID).toBe('C1');
     expect(env.HERMIT_THREAD_ID).toBe('T1');
     expect(env.CHANNEL_STATE_DIR).toBe(path.join(wd.dir, 'custom-state'));
@@ -1592,6 +1600,11 @@ describe('plugin send script', () => {
       expect(fs.readFileSync(path.join(p.wd.dir, 'text.out'), 'utf8')).toBe('hello plugin');
       const env = JSON.parse(fs.readFileSync(path.join(p.wd.dir, 'env.out'), 'utf8'));
       expect(Object.keys(env).sort()).toEqual(['CHANNEL_STATE_DIR', 'HERMIT_CHAT_ID', 'HERMIT_DIR', 'HERMIT_THREAD_ID', 'PATH']);
+      await sendToChannel(hermit(p.wd.dir), 'reply', {
+        config: p.channel('plugin:send.ts'), target: { id: 'custom', chat_id: 'C1', thread: 'T1' }, replyTo: 'M1', final: true,
+      });
+      expect(JSON.parse(fs.readFileSync(path.join(p.wd.dir, 'env.out'), 'utf8')))
+        .toEqual({ ...env, HERMIT_REPLY_TO: 'M1', HERMIT_FINAL: '1' });
       expect(env.CHANNEL_STATE_DIR).toBe(path.join(p.wd.dir, 'custom-state'));
       expect(fs.existsSync(path.join(p.wd.dir, 'preload.out'))).toBe(false);
       expect(fs.existsSync(hermit(p.wd.dir, 'state', 'script-pins.json'))).toBe(false);
@@ -1695,6 +1708,7 @@ test('unsendable configured primary stays on its route', async () => {
     expect(await sendToChannel(hermit(wd.dir), 'private', { config })).toEqual({ ok: false, error: 'no_send_path' });
     expect(stub.requests).toHaveLength(0);
     expect(await sendToChannel(hermit(wd.dir), 'private', { config, target: { id: 'unknown', chat_id: 'X' } })).toEqual({ ok: false, error: 'unsupported_platform' });
+    expect(fs.existsSync(channelHealthPath(hermit(wd.dir)))).toBe(false);
   } finally { stub.stop(); wd.cleanup(); }
 });
 

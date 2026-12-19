@@ -125,8 +125,9 @@ const REFUSALS: Record<string, string> = {
   shutdown: 'This hermit is shutting down. Resend the command once it is back.',
 };
 
-async function reply(dir: string, text: string, target: ReplyTarget) {
+async function reply(dir: string, text: string, target: ReplyTarget, final?: boolean) {
   const sent = await sendToChannel(dir, text, {
+    ...(final !== undefined ? { replyTo: target.message_id, final } : {}),
     target: { id: target.source, chat_id: target.chat_id, thread: target.thread }, timeoutMs: 6000,
   });
   return sent.ok ? { decision: 'ok' } : { decision: 'send_failed', text, reply_to: target };
@@ -283,7 +284,7 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
     }
     case 'finalize': {
       const input = JSON.parse(payload) as { id?: string; legs?: Leg[]; reason?: string; reply_to?: ReplyTarget };
-      if (!input.id) return input.reply_to && input.reason ? reply(dir, clip(input.reason, 4000), input.reply_to) : { decision: 'ok' };
+      if (!input.id) return input.reply_to && input.reason ? reply(dir, clip(input.reason, 4000), input.reply_to, true) : { decision: 'ok' };
       const entry = readInflight(dir, input.id);
       const outcome = finalize(dir, input.id, { legs: input.legs ?? [] }, undefined,
         (queued, legs, now) => {
@@ -309,19 +310,19 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
         } catch { /* the reply still says what happened */ }
       }
       if (!entry.reply_to || (legs[0]?.command === '/doctor' && legs[0].status === 'ok')) return { decision: 'ok' };
-      return reply(dir, replyText(dir, entry, legs), entry.reply_to);
+      return reply(dir, replyText(dir, entry, legs), entry.reply_to, true);
     }
     case 'command-run': {
       const input = JSON.parse(payload) as { name?: string; args?: string | null; reply_to?: ReplyTarget };
       if (typeof input.name !== 'string' || !input.reply_to) return { decision: 'ok' };
       const { runChatScript } = await import('./lib/command-run');
-      const failed: string[] = [];
+      let undelivered = 0;
       // Sent straight to the chat; a reply that cannot be delivered is dropped, not relayed through the session.
-      const outcome = await runChatScript(dir, input.name, input.args ?? null, async text => {
-        const sent = await reply(dir, text, input.reply_to!);
-        if (sent.decision === 'send_failed') failed.push(text);
+      const outcome = await runChatScript(dir, input.name, input.args ?? null, async (text, final) => {
+        const sent = await reply(dir, text, input.reply_to!, final);
+        if (sent.decision === 'send_failed') undelivered++;
       });
-      return { decision: 'ok', outcome, ...(failed.length ? { undelivered: failed.length } : {}) };
+      return { decision: 'ok', outcome, ...(undelivered ? { undelivered } : {}) };
     }
     case 'mod-review': {
       // Only the resident reviews, so a refusal in a helper does not start a second run.

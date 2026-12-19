@@ -4,8 +4,8 @@
 // events (chat_id "acp:<sessionId>"), and the agent's replies stream back as
 // agent_message_chunk updates while the prompt turn is open.
 //
-// A turn ends when the agent finishes a turn after replying to it (POST /idle, sent by the
-// relay's Stop hook), or after --turn-timeout-s as a safety net.
+// A matching final command result closes its turn immediately. Other replies close
+// on POST /idle, with --turn-timeout-s as a safety net.
 //
 // This adapter sends chat output only during a turn, and OpenClaw does not post image
 // blocks. With --out-route=<chat_id> those go through the OpenClaw relay plugin's
@@ -292,7 +292,10 @@ const routes = {
       return r;
     }
     const receipt = await stream(sid, `m${rid()}`, b.text);
-    if (turns.get(sid) === turn) turn.textReply = turn.replied = true;
+    if (turns.get(sid) === turn) {
+      turn.textReply = turn.replied = true;
+      if (b.final === true && b.reply_to === turn.messageId) endTurn(sid, "end_turn");
+    }
     return receipt;
   },
   // The Stop hook fires after every agent turn, including turns that served another chat, so

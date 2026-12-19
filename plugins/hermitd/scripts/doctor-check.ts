@@ -26,7 +26,7 @@ import { HERMIT_OUTPUT_STYLE, VOICE_FILE_REL, voiceFileExists, resolvePersistedS
 import { claudeStateFile } from './lib/setup-token';
 import { readRuntimeJson } from './lib/runtime';
 import { overlayHooks } from './lib/settings/overlay-hooks';
-import { getEnabledChannels, isDict } from './lib/channel-config';
+import { DIRECT_SEND_CHANNELS, getEnabledChannels, isDict } from './lib/channel-config';
 import { APPLY_APPROVED, deploymentState, readApprovalNote } from './lib/approval';
 import { expectedAllowlist } from './render-security-overlay';
 import { current as currentUpgrade, stalled as upgradeAttemptStalled } from './lib/upgrade-attempt';
@@ -1917,6 +1917,18 @@ function checkModelPricingKnown(p: DoctorPaths = PATHS) {
   }
 }
 
+function checkChannelSendPath(p: DoctorPaths = PATHS) {
+  const id = 'channel-send-path';
+  const tier = 2;
+  const read = readConfigOrCovered(id, p);
+  if ('covered' in read) return { ...read.covered, tier };
+  const config = read.config;
+  const missing = getEnabledChannels(config).filter(name => !DIRECT_SEND_CHANNELS.includes(name) && !config.channels[name].send_script);
+  return missing.length
+    ? { id, tier, status: 'warn', detail: `${missing.join(', ')} lack a send_script. Command results go through the model, script command output is dropped, and script-owned notices cannot be sent there.` }
+    : { id, tier, status: 'ok', detail: 'Every enabled channel has a send path.' };
+}
+
 function checkPassiveChats(p: DoctorPaths = PATHS) {
   const id = 'passive-chats';
   const tier = 2;
@@ -2728,6 +2740,7 @@ async function runAllChecks(p: DoctorPaths = PATHS, repair = true, outbound = tr
     checkModelPricingKnown(p),
     checkMemorySize(p),
     checkPassiveChats(p),
+    checkChannelSendPath(p),
     checkMaintainerDeciders(p),
     checkContextScan(p),
     checkVoiceCarrier(p),
@@ -2937,6 +2950,7 @@ function verdictLine(checks: Json[], predates: (id: string) => boolean = () => f
 export {
   verdictLine,
   checkPassiveChats,
+  checkChannelSendPath,
   checkMaintainerDeciders,
   checkPermissionRules,
   checkRuntime, checkConfig, checkAccounts, checkHooks, checkStateFiles,

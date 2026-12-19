@@ -13,7 +13,12 @@ try {
   const feeder = config && feederByPrefix(config, chatId);
   if (!chatId || !feeder) throw new Error(config ? `no_feeder:${chatId}` : 'not_configured');
   const thread = process.env.HERMIT_THREAD_ID;
-  const r: any = await (await feederFetch(feeder, 'POST', '/send', { chat_id: chatId, text, ...(thread ? { thread_id: thread } : {}) })).json();
+  const reply_to = process.env.HERMIT_REPLY_TO;
+  const body = {
+    chat_id: chatId, text, ...(thread ? { thread_id: thread } : {}),
+    reply_to, ...(process.env.HERMIT_FINAL === '1' ? { final: true } : {}),
+  };
+  const r: any = await (await feederFetch(feeder, 'POST', '/send', body)).json();
   if (!r.ok) throw new Error(`send_failed:${r.error}`);
 } catch (e) {
   console.error(JSON.stringify({ error: String((e as Error)?.message ?? e) }));

@@ -35,6 +35,7 @@ export function run(ctx: StageContext): StageResult | void {
 
   if (ctx.harnessMode) {
     const reply_to: ReplyTarget = { source: env.sourceKey, chat_id: env.chatId };
+    if (env.messageId !== null) reply_to.message_id = env.messageId;
     if (env.thread !== null) reply_to.thread = env.thread;
     // A recovery restart or reset is mid-flight; a command now would race it.
     if (ctx.runtime()?.transition) {

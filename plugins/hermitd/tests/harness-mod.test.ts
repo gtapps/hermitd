@@ -1109,3 +1109,29 @@ test('a member runs a script command only in the chat it is bound to', async () 
   expect((await call(wd, 'intake', envelope('!elsewhere'))).decision).toBe('script');
   expect(listing(dir, QUEUE_DIR)).toEqual([]);
 });
+
+test('queued chat commands retain the inbound message id through claim', async () => {
+  const { wd, dir } = fixture();
+  await call(wd, 'intake', envelope('!model sonnet').replace('<channel ', '<channel message_id="M1" '));
+  expect(claim(dir, 'resident', VERSION)?.reply_to).toEqual({ source: 'telegram', chat_id: '12345', message_id: 'M1' });
+});
+
+test('finalize and script replies target the prompt, recovery stays untargeted', async () => {
+  const { wd, dir } = fixture();
+  customChannel(wd, dir, '#!/bin/sh\ncat >/dev/null\necho "$HERMIT_REPLY_TO:$HERMIT_FINAL" >> env.out\n');
+  const reply_to = { ...customChat().reply_to, message_id: 'M1' };
+  await call(wd, 'finalize', JSON.stringify({ reply_to, reason: 'done' }));
+  enqueue(dir, { ...customChat(), reply_to }, Date.now() - 2 * 3600_000);
+  await call(wd, 'claim');
+  const file = path.join(dir, 'config.json');
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  config.chat_commands = { weather: { script: 'weather.sh' } };
+  fs.writeFileSync(file, JSON.stringify(config));
+  fs.writeFileSync(path.join(wd.dir, 'weather.sh'), '#!/bin/sh\necho clear\n', { mode: 0o755 });
+  const request = JSON.stringify({ name: 'weather', reply_to });
+  await call(wd, 'command-run', request);
+  pinFixtureScript(wd.dir, 'weather.sh', 'command');
+  expect(await call(wd, 'command-run', request)).toEqual({ decision: 'ok', outcome: 'ran' });
+  expect(fs.readFileSync(path.join(wd.dir, 'env.out'), 'utf8').trim().split('\n'))
+    .toEqual(['M1:1', ':', 'M1:', 'M1:1', 'M1:1']);
+});
