@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.0.6] - 2026-12-19
 
 ### Added
 
@@ -10,6 +10,12 @@
 
 - Named ACP v2 agents can start a chat in T3 Code and keep their distinct labels on reconnect
 - Clearer delivery receipts for cancelled prompts
+
+### Upgrade Instructions
+
+**Operator action required:** update and restart the relay and ACP adapter together.
+
+No `config.json` changes required.
 
 ## [0.0.5] - 2026-12-19
 
