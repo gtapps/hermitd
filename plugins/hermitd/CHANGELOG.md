@@ -10,6 +10,11 @@
 - Answers about customization distinguish the installed documentation from settings verified in the project.
 - Task workers use the report receipt to identify a reusable procedure and treat quoted material as context for the assignment.
 
+### Fixed
+
+- Routine script approvals follow maintainer routing, including when a check skips or holds a run in CronCreate fallback mode.
+- Browser flow failures and session commands are handled correctly when a session name matches the command
+
 ## [1.4.64] - 2026-12-19
 
 ### Added
