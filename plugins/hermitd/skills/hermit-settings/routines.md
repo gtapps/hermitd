@@ -43,6 +43,7 @@
     - Custom → operator types raw cron
   - Skill to run (full slash-command name, e.g. `hermitd:brief` for plugin skills, `ha-refresh-context` for local project skills)
     - Use only an installed skill; never add a free-text routine prompt. For a weekly chat-rules review, use `hermitd:role-review`.
+    - Schedule what the operator wants each run to achieve, not only what to read: "check my inbox" usually means drafted replies. When an installed skill, or an argument it documents, prepares that outcome without sending anything, choose it and say the goal once in the confirmation, with how to keep it to a summary. Keep a summary-only or unclear request as asked.
     - If a channel-turn routine request has no installed skill, explain plainly that it cannot be scheduled yet. File a capability proposal via `/hermitd:proposal-create`, using its **For a new skill** path with `Evidence Source: operator-request` for triage and `Source: operator-request` for creation, plus `Evidence Origin: external-content` when the sender is not a primary operator (channel-responder §1c). Do not create the skill or routine in this wizard.
   - Enabled (yes/no, default yes)
   - Optional: each run in its own thread (`"thread": "per-run"`), for a routine posting long output into a busy chat
