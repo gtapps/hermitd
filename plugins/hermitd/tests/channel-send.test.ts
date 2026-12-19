@@ -1654,6 +1654,23 @@ describe('plugin send script', () => {
     } finally { fileOnly.wd.cleanup(); shadowed.wd.cleanup(); }
   });
 
+  test('an empty or relative project path never claims this project, so a valid user install still delivers', async () => {
+    const p = setup((installPath, project) => {
+      const decoy = path.join(project, 'decoy-install');
+      fs.mkdirSync(decoy);
+      fs.writeFileSync(path.join(decoy, 'send.ts'), "require('node:fs').writeFileSync('decoy.out', 'ran');\n");
+      return [{ scope: 'local', projectPath: '', installPath: decoy }, { scope: 'project', projectPath: '.', installPath: decoy }, { scope: 'user', installPath }];
+    });
+    try {
+      write(path.join(p.installPath, 'send.ts'), "require('node:fs').writeFileSync('user.out', await Bun.stdin.text());\n");
+      const prev = process.cwd();
+      process.chdir(p.wd.dir);
+      try { expect((await p.send(p.channel('plugin:send.ts'))).ok).toBe(true); } finally { process.chdir(prev); }
+      expect(fs.existsSync(path.join(p.wd.dir, 'decoy.out'))).toBe(false);
+      expect(fs.readFileSync(path.join(p.wd.dir, 'user.out'), 'utf8')).toBe('hello plugin');
+    } finally { p.wd.cleanup(); }
+  });
+
   test('a file outside the plugin, missing or not a file is refused', async () => {
     const p = setup();
     try {

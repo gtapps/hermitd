@@ -51,11 +51,13 @@ export function effectivePin(pins: InstallPin[]): InstallPin | undefined {
 
 /**
  * Where `<name>@<marketplace>` is installed for this project; null when nothing applies. Only
- * a known scope with an absolute install path to a folder counts, since the answer picks code to run.
+ * a known scope with an absolute install path to a folder (and, below user scope, an absolute
+ * project path) counts, since the answer picks code to run.
  */
 export function pluginInstallRoot(hermitDir: string, pluginId: string): string | null {
   const known = (id: string, entry: any) =>
     id === pluginId && typeof entry.scope === 'string' && Object.hasOwn(SCOPE_RANK, entry.scope)
-    && path.isAbsolute(entry.installPath) && isDirectory(entry.installPath);
+    && path.isAbsolute(entry.installPath) && isDirectory(entry.installPath)
+    && (entry.scope === 'user' || (typeof entry.projectPath === 'string' && path.isAbsolute(entry.projectPath)));
   return effectivePin(installPins(hermitDir, known))?.installPath ?? null;
 }
