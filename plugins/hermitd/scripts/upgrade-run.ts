@@ -61,7 +61,13 @@ export function upgradeRun(dir: string, id: string, context: UpgradeContext, plu
         appendEvent(dir, id, 'apply', { ...applied });
       }
       if (!receipt.some(event => event.event === 'render' && event.status !== 'failed')) {
-        const rendered = refreshDockerSnapshots(path.dirname(dir));
+        let rendered;
+        try {
+          rendered = refreshDockerSnapshots(path.dirname(dir));
+        } catch (error) {
+          appendEvent(dir, id, 'render', { status: 'failed', reason: error instanceof Error ? error.message : String(error) });
+          throw error;
+        }
         if (rendered) appendEvent(dir, id, 'render', rendered);
         if (rendered?.reason) appendEvent(dir, id, 'note', {
           source: 'docker', host_command: true, operator_action: false,

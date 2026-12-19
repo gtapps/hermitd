@@ -98,3 +98,16 @@ test.each([
   expect(readReceipt(dir, id)).toContainEqual(expect.objectContaining({ event: 'note', host_command: true }));
   expect(readReceipt(dir, id)).toContainEqual(expect.objectContaining({ event: 'render', status: 'skipped', reason }));
 })());
+
+test('failed Docker refresh is recorded and retried on resume', withDir(async cwd => {
+  const { dir, id, root, list } = fixture(cwd);
+  for (const file of ['Dockerfile.hermit', 'docker-compose.hermit.yml']) fs.writeFileSync(path.join(cwd, file), stale);
+  const config = path.join(dir, 'config.json');
+  const current = JSON.parse(fs.readFileSync(config, 'utf8'));
+  fs.writeFileSync(config, JSON.stringify({ ...current, channels: {}, browser: { chrome: 'invalid' } }));
+  await expect(upgradeRun(dir, id, 'offline', root, list)).rejects.toThrow('invalid_config');
+  expect(readReceipt(dir, id).at(-1)).toMatchObject({ event: 'render', status: 'failed', reason: 'invalid_config' });
+  fs.writeFileSync(config, JSON.stringify({ ...current, channels: {} }));
+  await upgradeRun(dir, id, 'full', root, list);
+  expect(readReceipt(dir, id).filter(event => event.event === 'render').map(event => event.status)).toEqual(['failed', 'written']);
+}));
