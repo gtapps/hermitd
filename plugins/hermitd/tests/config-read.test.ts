@@ -262,8 +262,8 @@ describe('drop-defaults strip', () => {
     const stripped = structuredClone(dense);
     dropDefaults(stripped);
     // The retired health block and weekly_review key are now unknown, so cleanup
-    // preserves them; a written `dashboard: true` is no longer the default and stays.
-    expect(stripped).toEqual({ ...template, health: dense.health, artifacts: { dashboard: true, weekly_review: false } });
+    // preserves them; a written `dashboard: true` or `queue_nudge_minutes: 60` is no longer the default and stays.
+    expect(stripped).toEqual({ ...template, health: dense.health, artifacts: { dashboard: true, weekly_review: false }, tasks: { queue_nudge_minutes: 60 } });
   });
 
   test('custom, malformed, unknown and null-disable values stay', () => {

@@ -190,7 +190,7 @@ jq -e . .claude-plugin/marketplace.json > /dev/null
 git status --short
 ```
 
-Both `jq` checks must succeed and `git status` must show only the files this release touched (CHANGELOG, plugin.json, marketplace.json, optional CLAUDE.md / README badge / state-templates updates). Any unexpected entry → investigate before committing.
+Both `jq` checks must succeed and `git status` must show only the files this release touched (CHANGELOG, plugin.json, marketplace.json, optional AGENTS.md / README badge / state-templates updates). Any unexpected entry → investigate before committing.
 
 ### 7. Commit and push
 

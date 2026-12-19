@@ -1,9 +1,17 @@
 # Dev Hermit
 
-A language-agnostic development safety and workflow layer. The operator can use any implementation agent; this plugin's safety contract lives in its hooks.
+A language-agnostic safety and workflow layer for any agent doing dev work in a hermit project: a `git-push-guard` hook, a worktree boundary guard, a one-time `/hatch` wizard, and diagnosis and merge-conflict skills. The operator can use any implementation agent; the plugin ships none, and its safety contract lives in its hooks.
 
-- `git-push-guard.ts` enforces only the strict `AGENT_HOOK_PROFILE`. Hatch defaults to strict and must never silently downgrade an existing strict installation. Keep the protected-branch and explicit-refspec distinctions in [Git safety](docs/GIT-SAFETY.md).
-- `worktree-boundary-guard.ts` is independent of the profile and inert outside linked worktrees. Its live-state carve-out must not become a general escape into the main checkout.
-- Execution checks use core's `state/execution.json`; commitments live in task records. Preserve the operator's own commit/test/PR sequence.
+## Contracts
 
-- The complete test runner covers structural checks and `scripts/*.test.ts`.
+- `scripts/git-push-guard.ts` is a `PreToolUse` hook for Bash that enforces only the strict `AGENT_HOOK_PROFILE` (`minimal`/`standard`/`strict`; it exits 0 immediately otherwise). It blocks `--no-verify`, `--force`/`-f` (always), `--force-with-lease` on protected branches or without an explicit refspec, `--mirror`/`--all`, and direct push to any branch in `hermitd-dev.protected_branches`. Keep the protected-branch and explicit-refspec distinctions in [Git safety](docs/GIT-SAFETY.md). Git safety otherwise uses core's approval prompts.
+- `/hatch` defaults to strict and offers an explicit opt-out. A re-run never silently downgrades an existing strict install.
+- `scripts/worktree-boundary-guard.ts` is a `PreToolUse` hook for `Edit`/`Write`, independent of the profile and inert outside linked worktrees; `WORKTREE_GUARD=off` disables it. In a linked worktree it blocks edits that escape into the main checkout. Its `.hermit/` live-state carve-out must not become a general escape.
+- Execution checks use core's `.hermit/state/execution.json`, and commitments live in task records. Preserve the operator's own commit/test/PR sequence.
+- Native surfaces first: `/code-review` and `/simplify` already cover review and cleanup, so use them rather than reimplementing. (`/debug` toggles Claude Code session debug logging, not code debugging.)
+- Hatch uses core `domain-hatch preflight` for version checks, and core `hermit-evolve` runs migrations on upgrade.
+
+## Notes
+
+- `diagnosing-bugs` and `resolving-merge-conflicts` are adapted from mattpocock/skills (MIT); keep the attribution. `domain-brainstorm` is operator-invoked only and carries its own retirement criteria.
+- `bun run test hermitd-dev` runs the structural lint plus every `scripts/*.test.ts`.

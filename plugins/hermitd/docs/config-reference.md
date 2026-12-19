@@ -483,7 +483,7 @@ Ask the hermit to change a full field path, for example: "Set context_hygiene.cl
 
 | Full field path | Type | Default | Description |
 |-----|------|---------|-------------|
-| `tasks.queue_nudge_minutes` | number | `60` | Minutes a runnable resident record waits before heartbeat offers a queue notice. |
+| `tasks.queue_nudge_minutes` | number | `30` | Minutes a runnable resident record waits before heartbeat offers a queue notice. |
 
 Runnable means open, `owner: resident`, no result, no waiting reason and no open helper record doing its work. Close/cancel returns the next runnable record for same-turn continuation. Heartbeat's delayed notice carries a token derived from the record ID, opening time and result revision; acknowledgement suppresses repeat notices for that state. Under conservative escalation, notify the requester; under balanced or autonomous escalation, continue the record.
 
