@@ -1130,6 +1130,24 @@ describe('migrate dream-budget-default', () => {
   });
 });
 
+describe('migrate queue-nudge-default', () => {
+  const migrate = (file: string) => runScript('settings-edit.ts', { args: [file, 'migrate', 'queue-nudge-default'] });
+
+  test('drops the earlier shipped 60 once and keeps an operator value', async () => {
+    const file = seedConfig(freshDir(), validConfig({ tasks: { queue_nudge_minutes: 60 } }));
+    const first = await migrate(file);
+    expect(first.exitCode).toBe(0);
+    expect(first.stdout).toContain('queue_nudge_minutes');
+    expect(readConfig(file).tasks).toBeUndefined();
+    const bytes = fs.readFileSync(file, 'utf8');
+    expect((await migrate(file)).exitCode).toBe(0);
+    expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
+    const custom = seedConfig(freshDir(), validConfig({ tasks: { queue_nudge_minutes: 90, duties_open_records: false } }));
+    expect((await migrate(custom)).exitCode).toBe(0);
+    expect(readConfig(custom).tasks).toEqual({ queue_nudge_minutes: 90, duties_open_records: false });
+  });
+});
+
 describe('migrate flow-capture', () => {
   const migrate = (file: string) => runScript('settings-edit.ts', { args: [file, 'migrate', 'flow-capture'] });
 
