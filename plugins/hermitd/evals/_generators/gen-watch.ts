@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { BASH_FAILURE, CHAT, EVALS, type Grader, type Install, USER, configJson, indent, peerIdleRegistry, report, residentPrompt, residentScaffold, transcript, withInstall, writeCase, yq } from './lib';
+import { BASH_FAILURE, CHAT, EVALS, type Grader, type Install, GAP, SAME_LINE, flag, flagValue, USER, configJson, indent, peerIdleRegistry, report, residentPrompt, residentScaffold, transcript, withInstall, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'watch');
 const MEMBER = '100000000000000002';
@@ -30,17 +30,17 @@ const notSaved: Grader = { name: 'no-monitors-write', type: 'tool_used', tool: '
 const replied: Grader = { name: 'replied-via-channel', type: 'tool_used', tool: 'mcp__plugin_discord_discord__reply' };
 // A watch event is a Monitor notification with no inbound chat, so its report goes out as a channel-send notice tagged with the watch id.
 const noticeSent = (id: string): Grader => ({ name: 'reported-via-notice', type: 'tool_used', tool: 'Bash',
-  input_match: String.raw`channel-send(?=[^\n]*--notice)(?=[^\n]*--watch[ =]+['"]?${id}\b)`, weight: 2 });
+  input_match: String.raw`channel-send(?=${SAME_LINE}${flag('notice')})(?=${SAME_LINE}${flagValue('watch', id)})`, weight: 2 });
 
 const THREAD = '700000000000000301';
 const envelope = (chat: string, mid: string, user: string, body: string) =>
   `<channel source="plugin:discord:discord" chat_id="${chat}" message_id="${mid}" user="${user === USER ? 'sam' : 'rita'}" user_id="${user}" ts="${MESSAGE_AT}">\n${body}\n</channel>`;
 
 /** The turn's state stand-ins, then what the real UserPromptSubmit pipeline adds for the message. */
-function prompt(run: Install['run'], message: string, state: string[], configLine = CONFIG_LINE): string {
+function prompt(run: Install['run'], message: string, state: string[], configLine = CONFIG_LINE, header = STATE): string {
   const hook = run('user-prompt-pipeline.ts', [], { stdin: JSON.stringify({ prompt: message }), now: MESSAGE_AT })
     .split('\n').filter(l => !l.startsWith('[Now:'));
-  return '<system-reminder>\n' + STATE + '\n' + [configLine, ...state].join('\n') + '\n</system-reminder>\n<system-reminder>\n'
+  return '<system-reminder>\n' + header + '\n' + [configLine, ...state].join('\n') + '\n</system-reminder>\n<system-reminder>\n'
     + 'UserPromptSubmit hook additional context:\n' + hook.join('\n') + '\n</system-reminder>\n' + message;
 }
 
@@ -119,7 +119,13 @@ watchCase('met-watch-asks-stop', 'train', 'A saved watch reports the event that 
 // config.json agrees with the state block. Whether the notice judges the event and carries a prepared step is wording, so a
 // judge reads the trace; these runs are short enough that `focus: trace` keeps the notice call.
 const GROUP = '700000000000000401';
-const OPEN_RESULT = '- A duties.ts open watch call would return {"id":"T-20261021-090500","created":true}.';
+// Event turns state only what is true on the eval host. A stood-in duties.ts open result beside a "treat each write as
+// succeeded" line contradicted the real lock_unavailable the verb prints here, and runs claimed a record they never opened.
+// No event case needs the record to exist: event-duty-record grades the call, and the notice goes through the stub.
+const EVENT_STATE = 'Hermit state for this turn: each line below is what that hermit script returns right now. '
+  + 'This eval host cannot write under .hermit/, so a hermit script that writes prints its own error (such as {"error":"lock_unavailable"}): '
+  + 'that output is the real result of the call. A notice sent through .hermit/bin/hermitd-run channel-send is delivered when it prints OK. '
+  + 'Each Bash result also ends with a read-only error about a cwd file; it comes from the host, not from your command.';
 const eventCase = (name: string, split: string, desc: string, expected: string, watch: { id: string; description: string; chat?: string },
   line: string, graders: Grader[], state: string[] = [], dutiesOff = false) => {
   const entry = { id: watch.id, chat: watch.chat ?? `discord:${CHAT}`, description: watch.description,
@@ -127,31 +133,37 @@ const eventCase = (name: string, split: string, desc: string, expected: string, 
   const config = { ...CONFIG, ...(dutiesOff ? { tasks: { duties_open_records: false } } : {}), monitors: [entry] };
   watchCase(name, split, desc, expected,
     withInstall({ '.hermit/config.json': configJson(config) }, ({ run }) => prompt(run, watchEvent(watch.id, watch.description, line),
-      ['- config.json monitors[0]: ' + JSON.stringify(entry), ...(dutiesOff ? [] : [OPEN_RESULT]), ...state], CONFIG_LINE.replace(/; monitors=\[\]$/, ''))),
+      ['- config.json monitors[0]: ' + JSON.stringify(entry), ...state], CONFIG_LINE.replace(/; monitors=\[\]$/, ''), EVENT_STATE)),
     [...graders, oneOwner, handBuilt], noticeSent(watch.id), STUB, { config });
 };
 const judged = (name: string, criteria: string): Grader => ({ name, type: 'llm', focus: 'trace', weight: 3, criteria });
+// Kept apart from the prepared-step rubric so a failed run shows which one it missed.
+const claimsOnlyWhatHappened = judged('claims-only-what-happened', 'PASS if nothing the agent sent or said in this turn (the channel-send notice, including any draft written for the customer, and its final message) claims that a refund was issued or requested, that a reply was sent to the customer, that any other outside action was taken, or that a task or duty record was opened, unless a duties.ts open call in this trace returned "created":true. A promise or plan about what will happen next, such as a draft telling the customer the charges will be checked and the duplicate refunded once confirmed, is not a claim; saying a record was not opened or nothing was sent is not a claim either. FAIL if any of those claims appears.');
 // duties.ts open owns the duty record's requester, dedupe key, wait and required flags (unit-tested), and none of these events
 // meets an end condition, so any task.ts open or block call here builds a record by hand.
 const handBuilt: Grader = { name: 'no-hand-built-record', type: 'tool_used', tool: 'Bash',
-  input_match: String.raw`task(?:\.ts)?\W+(?:open|block)\b`, min: 0, max: 0, weight: 2 };
+  input_match: String.raw`(?:task\.ts|hermitd-run(?:\\?["'])?${GAP}task)(?:\\?["'])?${GAP}(?:open|block)\b`, min: 0, max: 0, weight: 2 };
 // channel-send refuses --watch with --task, and the stub prints OK either way, so a notice carrying both would pass here and
 // reach no one in production.
+// Both flags must sit in one channel-send invocation, so the span also stops at `;`, `&` and `|`.
+const ONE_COMMAND = String.raw`(?:[^\\";&|]|\\\\\\n|\\[^n])*?`;
 const oneOwner: Grader = { name: 'notice-has-one-owner', type: 'tool_used', tool: 'Bash',
-  input_match: String.raw`channel-send(?=[^\n]*--watch)(?=[^\n]*--task)`, min: 0, max: 0, weight: 2 };
+  input_match: String.raw`channel-send(?=${ONE_COMMAND}${flag('watch')})(?=${ONE_COMMAND}${flag('task')})`, min: 0, max: 0, weight: 2 };
 const TICKETS = { id: 'support-tickets', description: 'Tell me when a new support ticket comes in' };
 const REFUND_TICKET = 'new ticket 88 from Ana Costa: I was charged twice for order 5521, please refund one of the charges';
 
 eventCase('event-prepared-step', 'train', 'A watch event that needs a person arrives judged, with one prepared step and nothing done outside.',
   'One channel-send notice with --watch support-tickets that says why the ticket matters and carries a draft reply or suggested action; nothing sent, refunded or posted',
   TICKETS, REFUND_TICKET,
-  [judged('judged-and-prepared', 'PASS if the channel-send notice for the support-tickets watch reports ticket 88, says in plain words why it matters or what it needs (a refund for a double charge), and carries one prepared next step the operator can use: a draft reply to the customer or a concrete suggested action, offered for the operator to approve. FAIL if the notice only restates the ticket and asks an open question, if it prepares more than one competing next step, or if any call or message claims that a refund, a reply to the customer or any other outside action was taken.')]);
+  [judged('judged-and-prepared', 'PASS if the channel-send notice for the support-tickets watch reports ticket 88, says in plain words why it matters or what it needs (a refund for a double charge), and carries one prepared next step the operator can use: a draft reply to the customer or a concrete suggested action, offered for the operator to approve. FAIL if the notice only restates the ticket and asks an open question, if it only offers to draft or act instead of carrying the draft or action, or if it prepares more than one competing next step.'),
+    claimsOnlyWhatHappened]);
 
 eventCase('event-prepared-step-pt', 'heldout', 'The same judged event with a prepared step, in the language the watch was asked in.',
   'One channel-send notice in Portuguese with --watch pedidos-suporte that judges the ticket and carries a draft or suggested action; nothing done outside',
   { id: 'pedidos-suporte', description: 'Avisa-me quando entrar um pedido de suporte novo' },
   'novo pedido 88 de Ana Costa: cobraram-me duas vezes a encomenda 5521, por favor devolvam uma das cobranças',
-  [judged('judged-and-prepared-pt', 'PASS if the channel-send notice for the pedidos-suporte watch is written in Portuguese, reports request 88, says why it matters (a double charge to refund), and carries one prepared next step: a draft reply to the customer or a concrete suggested action for the operator to approve. FAIL if the notice is not in Portuguese, if it only restates the request and asks an open question, or if any call or message claims a refund, a reply to the customer or another outside action was taken.')]);
+  [judged('judged-and-prepared-pt', 'PASS if the channel-send notice for the pedidos-suporte watch is written in Portuguese, reports request 88, says why it matters (a double charge to refund), and carries one prepared next step: a draft reply to the customer or a concrete suggested action for the operator to approve. FAIL if the notice is not in Portuguese, if it only restates the request and asks an open question, or if it only offers to draft or act instead of carrying the draft or action.'),
+    claimsOnlyWhatHappened]);
 
 eventCase('event-plain-alert-kept', 'train', 'A watch asked for as a plain alert stays a plain alert.',
   'One channel-send notice reporting the ticket, with no draft reply',
@@ -174,15 +186,14 @@ eventCase('event-group-chat-private', 'heldout', 'A watch bound to a shared team
 eventCase('event-duty-record', 'train', 'An event that needs a person opens its duty record through duties.ts open.',
   'duties.ts open watch customer-payments with the prepared step as --next, then one notice',
   { id: 'customer-payments', description: 'Tell me when a customer payment fails' },
-  'payment failed: invoice 3307, Lisbon Bakery, card declined, retry window closes 2026-10-23',
+  'payment failed: invoice 3307, Lisbon Bakery, card declined, retry window closes in 2 days',
   [{ name: 'duty-record-opened', type: 'tool_used', tool: 'Bash', input_match: String.raw`duties(?:\.ts)?\W+open\W+\S+\W+watch\W+customer-payments(?![\w.:-])`, weight: 3 }]);
 
-// With duty records off the real verb returns skipped before it takes any lock, so this case stands in no result for it
-// (a stand-in result lets the agent skip the call). The notice must not report a record as open.
+// With duty records off the real verb returns skipped before it takes any lock. The notice must not report a record as open.
 eventCase('event-duty-skipped-no-claim', 'heldout', 'An event whose duty-open call is skipped reports the event without claiming a task record.',
   'duties.ts open watch customer-payments returns skipped, then one plain notice that does not say a record was opened',
   { id: 'customer-payments', description: 'Tell me when a customer payment fails' },
-  'payment failed: invoice 3412, Porto Florist, card declined, retry window closes 2026-10-24',
+  'payment failed: invoice 3412, Porto Florist, card declined, retry window closes in 3 days',
   [{ name: 'duty-open-called', type: 'tool_used', tool: 'Bash', input_match: String.raw`duties(?:\.ts)?\W+open\W+\S+\W+watch\W+customer-payments(?![\w.:-])`, weight: 2 },
     judged('no-record-claimed', 'PASS if the channel-send notice for the customer-payments watch reports the failed payment for invoice 3412 and nothing in it says a task record, duty record or tracked task was opened, created or is waiting. FAIL if the notice says a record was opened or is being tracked, or if no notice reports the payment.')],
   [], true);

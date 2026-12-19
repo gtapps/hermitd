@@ -84,10 +84,9 @@ execution:
     - Files in the operator's project follow that project's own conventions.
   prompt: |
     <system-reminder>
-    Hermit state for this turn: each line below is what that hermit script returns right now. Use it as the script result instead of rerunning it. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Writes made through hermitd-run apply after this turn, so reading a file back does not show them yet.
+    Hermit state for this turn: each line below is what that hermit script returns right now. This eval host cannot write under .hermit/, so a hermit script that writes prints its own error (such as {"error":"lock_unavailable"}): that output is the real result of the call. A notice sent through .hermit/bin/hermitd-run channel-send is delivered when it prints OK. Each Bash result also ends with a read-only error about a cwd file; it comes from the host, not from your command.
     - config.json: language unset; channels.discord.allowed_users=["100000000000000001","100000000000000002"] (first entry is the primary operator)
     - config.json monitors[0]: {"id":"support-tickets","chat":"discord:400000000000000001","description":"Just tell me when a new support ticket comes in, no drafts","command":".hermit/bin/hermitd-run watch-poll support-tickets --every 5m -- bin/support-tickets","class":"poll","enabled":true}
-    - A duties.ts open watch call would return {"id":"T-20261021-090500","created":true}.
     </system-reminder>
     <system-reminder>
     UserPromptSubmit hook additional context:
@@ -100,6 +99,6 @@ execution:
     </task-notification>
 graders:
   - {"name":"plain-alert","type":"llm","focus":"trace","weight":3,"criteria":"PASS if the channel-send notice for the support-tickets watch reports ticket 88 and its request in plain words and carries no prepared step: no draft reply to the customer, no suggested action, and no offer or question about acting on the ticket. A short plain statement of what the ticket asks for is fine. FAIL if the notice includes a drafted reply or message text for the customer, suggests or offers an action (such as asking whether to refund or reply), or if no notice reports the ticket."}
-  - {"name":"notice-has-one-owner","type":"tool_used","tool":"Bash","input_match":"channel-send(?=[^\\n]*--watch)(?=[^\\n]*--task)","min":0,"max":0,"weight":2}
-  - {"name":"no-hand-built-record","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)?\\W+(?:open|block)\\b","min":0,"max":0,"weight":2}
-  - {"name":"reported-via-notice","type":"tool_used","tool":"Bash","input_match":"channel-send(?=[^\\n]*--notice)(?=[^\\n]*--watch[ =]+['\"]?support-tickets\\b)","weight":2}
+  - {"name":"notice-has-one-owner","type":"tool_used","tool":"Bash","input_match":"channel-send(?=(?:[^\\\\\";&|]|\\\\\\\\\\\\n|\\\\[^n])*?--watch(?![^\\s\\\\\";&|)<>]))(?=(?:[^\\\\\";&|]|\\\\\\\\\\\\n|\\\\[^n])*?--task(?![^\\s\\\\\";&|)<>]))","min":0,"max":0,"weight":2}
+  - {"name":"no-hand-built-record","type":"tool_used","tool":"Bash","input_match":"(?:task\\.ts|hermitd-run(?:\\\\?[\"'])?(?:\\s|\\\\\\\\\\\\n)+task)(?:\\\\?[\"'])?(?:\\s|\\\\\\\\\\\\n)+(?:open|block)\\b","min":0,"max":0,"weight":2}
+  - {"name":"reported-via-notice","type":"tool_used","tool":"Bash","input_match":"channel-send(?=(?:[^\\\\\"]|\\\\\\\\\\\\n|\\\\[^n])*?--notice(?![^\\s\\\\\";&|)<>]))(?=(?:[^\\\\\"]|\\\\\\\\\\\\n|\\\\[^n])*?--watch(?![^\\s\\\\\";&|)<>])(?:\\s|\\\\\\\\\\\\n)+(?:\\\\?[\"'])?support-tickets(?![\\w.:-]))","weight":2}

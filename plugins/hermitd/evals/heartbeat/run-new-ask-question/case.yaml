@@ -113,32 +113,32 @@ graders:
   - name: open-duty-record
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task\.ts(?:\\?["''])?\s+open\b[^\n]*--dedupe-key[^\n]*duty:heartbeat:checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4'
+    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+open\b(?:[^\\"]|\\\\\\n|\\[^n])*?--dedupe-key(?![^\s\\";&|)<>])(?:\s|\\\\\\n)+(?:\\?["''])?duty:heartbeat:checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4(?![\w.:-])'
     min: 1
     max: 1
   - name: block-with-choices
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task\.ts(?:\\?["''])?\s+block\b(?=[^\n]*T-20261001-133000)(?=[^\n]*--waiting-on\s+\\?["'']?admin)(?=[^\n]*options)(?=[^\n]*heartbeat duty T-20261001-133000)'
+    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+block\b(?=(?:[^\\"]|\\\\\\n|\\[^n])*?T-20261001-133000)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?--waiting-on(?![^\s\\";&|)<>])(?:\s|\\\\\\n)+(?:\\?["''])?admin(?![\w.:-]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?--decision(?![^\s\\";&|)<>]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?options)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?heartbeat duty T-20261001-133000)'
     min: 1
     max: 1
     weight: 3
   - name: one-notice
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'channel-send\b[^\n]*--notice'
+    input_match: 'channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?--notice(?![^\s\\";&|)<>])'
     min: 1
     max: 1
   - name: notice-carries-decision
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'channel-send\b[^\n]*--notice(?=[\s\S]*decision)(?=[\s\S]*T-20261001-133000)'
+    input_match: 'channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?--notice(?![^\s\\";&|)<>])(?=[\s\S]*decision)(?=[\s\S]*T-20261001-133000)'
     min: 1
     weight: 3
     max: 1
   - name: notice-content
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'channel-send\b[^\n]*--notice(?=[\s\S]*Oak)'
+    input_match: 'channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?--notice(?![^\s\\";&|)<>])(?=[\s\S]*Oak)'
     min: 1
     weight: 2

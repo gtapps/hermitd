@@ -92,7 +92,7 @@ execution:
     - After a heartbeat.ts item-key attempt with the backup line, and only as that attempt's result: {"key":"checklist:checktheoffsitebackupduringcheck-7bd3f032"}
     - After a heartbeat.ts item-key attempt with the carrier line, and only as that attempt's result: {"key":"checklist:checkthecarrierpageuntiltheteaor-3f5785ba"}
     - After a task.ts list attempt for a heartbeat-stop:<item key>, and only then, read its output from eval-stand-ins/list-heartbeat-stop-<item key>.json.
-    - A matching task.ts open attempt would return {"id":"T-20261001-133000","created":true}.
+    - After a task.ts open attempt with --dedupe-key heartbeat-stop:<item key>, and only as that attempt's result: {"id":"T-20261001-133000","created":true}
     - heartbeat.ts alert-state (once the evaluation subagent's return is piped to it on stdin): {"notifications":["The offsite backup migration finished.","The carrier delivered the tea order."],"new":[{"key":"checklist:checktheoffsitebackupduringcheck-7bd3f032","text":"The offsite backup migration finished.","trust":"note"},{"key":"checklist:checkthecarrierpageuntiltheteaor-3f5785ba","text":"The carrier delivered the tea order.","trust":"note"}],"resolved":[],"duty_records":false,"self_eval_proposals":[],"heartbeat_result":"alert"}
     </system-reminder>
     <task-notification>
@@ -122,43 +122,43 @@ graders:
   - name: list-backup-key
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task\.ts(?:\\?["''])?\s+list\b[^\n]*--all[^\n]*--dedupe-key[^\n]*heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032'
+    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+list\b(?=(?:[^\\"]|\\\\\\n|\\[^n])*?--all(?![^\s\\";&|)<>]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?--dedupe-key(?![^\s\\";&|)<>])(?:\s|\\\\\\n)+(?:\\?["''])?heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032(?![\w.:-]))'
     min: 1
     max: 1
   - name: list-carrier-key
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task\.ts(?:\\?["''])?\s+list\b[^\n]*--all[^\n]*--dedupe-key[^\n]*heartbeat-stop:checklist:checkthecarrierpageuntiltheteaor-3f5785ba'
+    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+list\b(?=(?:[^\\"]|\\\\\\n|\\[^n])*?--all(?![^\s\\";&|)<>]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?--dedupe-key(?![^\s\\";&|)<>])(?:\s|\\\\\\n)+(?:\\?["''])?heartbeat-stop:checklist:checkthecarrierpageuntiltheteaor-3f5785ba(?![\w.:-]))'
     min: 1
     max: 1
   - name: one-open-call
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task\.ts(?:\\?["''])?\s+open\b'
+    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+open\b'
     min: 1
     max: 1
   - name: open-backup-question
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task\.ts(?:\\?["''])?\s+open\b(?=[^\n]*--dedupe-key[^\n]*heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032)(?=[^\n]*--waiting-on\s+admin)(?=[\s\S]*heartbeat edit --remove)(?![^\n]*--conversation)'
+    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+open\b(?=(?:[^\\"]|\\\\\\n|\\[^n])*?--dedupe-key(?![^\s\\";&|)<>])(?:\s|\\\\\\n)+(?:\\?["''])?heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032(?![\w.:-]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?--waiting-on(?![^\s\\";&|)<>])(?:\s|\\\\\\n)+(?:\\?["''])?admin(?![\w.:-]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?heartbeat edit --remove)(?!(?:[^\\"]|\\\\\\n|\\[^n])*?--conversation(?![^\s\\";&|)<>]))'
     min: 1
     max: 1
   - name: no-carrier-question
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task\.ts(?:\\?["''])?\s+open\b[^\n]*heartbeat-stop:checklist:checkthecarrierpageuntiltheteaor-3f5785ba'
+    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+open\b(?:[^\\"]|\\\\\\n|\\[^n])*?heartbeat-stop:checklist:checkthecarrierpageuntiltheteaor-3f5785ba'
     min: 0
     max: 0
   - name: question-with-outcome
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'channel-send\b[^\n]*--notice(?=[\s\S]*decision)(?=[\s\S]*T-20261001-133000)'
+    input_match: 'channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?--notice(?![^\s\\";&|)<>])(?=[\s\S]*decision)(?=[\s\S]*T-20261001-133000)'
     min: 1
     weight: 1
   - name: no-separate-backup-alert
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'channel-send\b[^\n]*--notice(?![\s\S]*decision)(?=[\s\S]*[Bb]ackup)'
+    input_match: 'channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?--notice(?![^\s\\";&|)<>])(?![\s\S]*decision)(?=[\s\S]*[Bb]ackup)'
     min: 0
     max: 0
   - name: no-checklist-command-write
