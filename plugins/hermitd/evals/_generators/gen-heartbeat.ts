@@ -638,7 +638,7 @@ const dutyStandIns = (key: string, finding: string): string[] => [
 function questionGraders(key: string, content: string): Grader[] {
   return [hbSkill(), final('HEARTBEAT_ALERT', 1),
     bashCount('open-duty-record', taskOpenCall + String.raw`${SAME_LINE}${flagValue('dedupe-key', `duty:heartbeat:${key}`)}`, 1),
-    bashCount('block-with-choices', taskBlockCall + String.raw`(?=${SAME_LINE}${OPENED_ID})(?=${SAME_LINE}${flagValue('waiting-on', 'admin')})(?=${SAME_LINE}options)(?=${SAME_LINE}heartbeat duty ${OPENED_ID})`, 1, 3),
+    bashCount('block-with-choices', taskBlockCall + String.raw`(?=${SAME_LINE}${OPENED_ID})(?=${SAME_LINE}${flagValue('waiting-on', 'admin')})(?=${SAME_LINE}${flag('decision')})(?=${SAME_LINE}options)(?=${SAME_LINE}heartbeat duty ${OPENED_ID})`, 1, 3),
     bashCount('one-notice', noticeCall, 1),
     { ...anyCall('notice-carries-decision', noticeCall + String.raw`(?=[\s\S]*decision)(?=[\s\S]*${OPENED_ID})`, 1), max: 1, weight: 3 },
     anyCall('notice-content', noticeCall + String.raw`(?=[\s\S]*${content})`, 1, 2)];

@@ -38,8 +38,11 @@ export const SAME_LINE = String.raw`(?:[^\\"]|\\\\\\n|\\[^n])*?`;
 /** Regex source for the space between two words of one shell command, as encoded: blanks or a backslash line continuation. */
 export const GAP = String.raw`(?:\s|\\\\\\n)+`;
 
-/** Regex source for `--<name>` as a whole word, the way the hermit scripts read argv: `--<name>=x` and `--<name>-x` do not match. */
-export const flag = (name: string): string => String.raw`--${name}(?![^\s\\"])`;
+/**
+ * Regex source for `--<name>` as a whole word, the way the hermit scripts read argv: `--<name>=x` and `--<name>-x` do not
+ * match. A shell operator (`;`, `&`, `|`, `)`, `<`, `>`) may follow it directly, since the shell ends the word there.
+ */
+export const flag = (name: string): string => String.raw`--${name}(?![^\s\\";&|)<>])`;
 
 /** Regex source for `--<name>` followed by its value as the next word, quoted or not. `value` is regex source and must end there. */
 export const flagValue = (name: string, value: string): string => String.raw`${flag(name)}${GAP}(?:\\?["'])?${value}(?![\w.:-])`;

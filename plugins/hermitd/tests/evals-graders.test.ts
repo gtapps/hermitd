@@ -37,6 +37,7 @@ describe('flag helpers', () => {
     const notice = new RegExp(String.raw`send${SAME_LINE}${flag('notice')}`);
     expectGrader(notice, [
       bash('send --notice'), bash('send --notice --watch x'), bash('send --notice \\\n --watch x'), bash('send "--notice"'),
+      bash('send --notice; echo done'), bash("send --notice<<'EOF'\nhi\nEOF"), bash('send --notice|cat'),
     ], [
       bash('send --notice=true'), bash('send --notice-all'), bash('send --notices'), bash('send x\n--notice'),
     ]);
@@ -163,6 +164,7 @@ describe('heartbeat duty graders', () => {
       bash(`${TASK} block .hermit ${OPENED} --waiting-on "admin" --decision '{"options":["yes","no"],"resume":"/hermitd:heartbeat duty ${OPENED}"}'`),
     ], [
       bash(`${TASK} block .hermit ${OPENED} --status-line x\necho '{"options":["yes"]}' | ${SEND} --waiting-on admin heartbeat duty ${OPENED}`),
+      bash(`${TASK} block .hermit ${OPENED} --waiting-on admin --next "Review options for heartbeat duty ${OPENED}" --status-line pending`),
     ]);
 
     expectGrader(g['one-notice']!, [
