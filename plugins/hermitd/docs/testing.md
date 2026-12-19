@@ -2,7 +2,7 @@
 
 ## Running Tests
 
-Run every test from the repository root with one command, Bun 1.4 or newer:
+Run every test from the repository root with one command, Bun 1.5 or newer:
 
 ```bash
 bun run test                                  # every suite, one at a time, then root

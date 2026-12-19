@@ -96,11 +96,11 @@ describe('hermitd-update host path', () => {
     return { wd, proj, recFile, mpRecFile, env: { HERMIT_PLUGIN_ROOT: PLUGIN_ROOT, HOME: proj, CLAUDE_CONFIG_DIR: path.join(proj, 'config'), CLAUDE_CODE_PLUGIN_CACHE_DIR: path.join(proj, 'plugins'), PATH: `${stub}:${process.env.PATH}` } };
   }
 
-  for (const scenario of ['doctor-fails', 'doctor-no-report', 'verdict-fail', 'interrupted', 'ready', 'busy', 'timeout-evolve', 'stop-fails', 'old-watchdog', 'self-run', 'below-floor', 'no-cc-update']) {
+  for (const scenario of ['doctor-fails', 'doctor-no-report', 'verdict-fail', 'interrupted', 'ready', 'busy', 'timeout-evolve', 'stop-fails', 'old-watchdog', 'self-run', 'below-floor', 'bun-below-floor', 'no-cc-update']) {
     test(`live host update: ${scenario}`, async () => {
       const f = fixture({ listJson: proj => {
         const list = JSON.parse(listDuplicateScopes(proj));
-        if (scenario === 'below-floor') for (const p of list) p.installPath = path.join(proj, 'cache', p.id.split('@')[0]);
+        if (scenario.endsWith('below-floor')) for (const p of list) p.installPath = path.join(proj, 'cache', p.id.split('@')[0]);
         return JSON.stringify(list);
       } });
       try {
@@ -152,10 +152,12 @@ exec "$(dirname "$0")/hermitd-run.real" "$@"
         write(claudeStub, fs.readFileSync(claudeStub, 'utf8').replace('exit 0\n', '')
           + 'if [ "$1" = "update" ]; then printf "claude update\\n" >> "$LIVE_CALLS"; fi\n'
           + `if [ "$1" = "--version" ]; then echo "${scenario === 'below-floor' ? '2.1.301' : '2.1.400'} (Claude Code)"; fi\nexit 0\n`);
-        if (scenario === 'below-floor') {
+        if (scenario.endsWith('below-floor')) {
           fs.mkdirSync(path.join(f.proj, 'cache/hermitd/.claude-plugin'), { recursive: true });
           write(path.join(f.proj, 'cache/hermitd/.claude-plugin/plugin.json'), JSON.stringify({ engines: { 'claude-code': '>=2.1.308' } }));
         }
+        // Claude Code meets the floor; the updated core needs a Bun newer than the one running this test.
+        if (scenario === 'bun-below-floor') write(path.join(f.proj, 'cache/hermitd/.claude-plugin/hermit-meta.json'), JSON.stringify({ required_bun_version: '>=99.0.0' }));
         const runUpdate = scenario === 'interrupted'
           ? (script: string, opts: NonNullable<Parameters<typeof runBash>[1]>) => runInterruptedBash(script, opts, `${log}.ready`)
           : runBash;
@@ -175,7 +177,7 @@ exec "$(dirname "$0")/hermitd-run.real" "$@"
         expect(history.doctor).toEqual(scenario === 'self-run' ? { status: 'skipped', reason: 'self_run' }
           : scenario.startsWith('doctor-') ? { status: 'error' } : { status: 'ran', issues: [{ id: 'watchdog', status: 'warn' }] });
         expect(r.stdout.includes('fixture doctor pass')).toBe(scenario !== 'self-run');
-        expect(r.stdout.includes('fixture doctor pass --fix')).toBe(scenario !== 'self-run' && scenario !== 'below-floor');
+        expect(r.stdout.includes('fixture doctor pass --fix')).toBe(scenario !== 'self-run' && !scenario.endsWith('below-floor'));
         expect(r.stderr.includes('doctor check could not run; run `hermitd doctor`')).toBe(scenario.startsWith('doctor-'));
         const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [];
         // Claude Code updates first, unless opted out; nothing reloads into the running session.
@@ -187,6 +189,14 @@ exec "$(dirname "$0")/hermitd-run.real" "$@"
           expect(r.stderr).toContain("below hermitd's minimum 2.1.308");
           expect(r.stdout).toContain('Update blocked');
           expect(calls.some(l => /^(stop|start)/.test(l) || l.includes('await-'))).toBe(false);
+          return;
+        }
+        if (scenario === 'bun-below-floor') {
+          // The live resident keeps running: hermitd-start would refuse the updated core on this Bun.
+          expect(r.stderr).toContain(`Bun ${Bun.version} is below hermitd's minimum 99.0.0: run \`bun upgrade\``);
+          expect(r.stdout).toContain("Update blocked: Bun is below hermitd's minimum");
+          expect(history.restarted).toBe(false);
+          expect(calls.some(l => /^(stop|start)/.test(l) || l.includes('await-') || l.startsWith('request-restart'))).toBe(false);
           return;
         }
         if (scenario === 'self-run') {

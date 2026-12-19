@@ -4,7 +4,7 @@
     "module": "Preserve",
     "moduleResolution": "bundler",
     "lib": ["ESNext"],
-    "types": ["bun"],
+    "types": ["bun-types"],
     "noEmit": true,
     "strict": true,
     // deliberately off during the JS/Python→TS port (JSON/regex indexing churn); flip post-migration

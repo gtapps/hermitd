@@ -88,7 +88,7 @@ function resolvePython(): string {
   );
 }
 
-function runPy(script: string, stdin: string): { exitCode: number; stdout: string } {
+function runPy(script: string, stdin: string): { exitCode: number | null; stdout: string } {
   const r = Bun.spawnSync([python, "-c", script], { stdin: Buffer.from(stdin) });
   return { exitCode: r.exitCode, stdout: r.stdout.toString() };
 }

@@ -569,7 +569,8 @@ exit 0
 });
 
 describe('hermitd-docker update plugin loop', () => {
-  for (const scenario of ['doctor-fails', 'doctor-no-report', 'verdict-fail', 'interrupted', 'plugins-only', 'full', 'cc-only', 'evolve-timeout', 'busy', 'old-watchdog', 'plugins-only-below-floor', 'engine-held', 'symlink-log', 'symlink-state']) {
+  for (const scenario of ['doctor-fails', 'doctor-no-report', 'verdict-fail', 'interrupted', 'plugins-only', 'full', 'cc-only', 'evolve-timeout', 'busy', 'old-watchdog', 'plugins-only-below-floor', 'engine-held', 'symlink-log', 'symlink-state',
+    'full-old-bun', 'plugins-only-old-bun', 'plugins-only-newer-bun', 'plugins-only-probe-fails', 'plugins-only-meta-probe-fails']) {
   test(`quiet update: ${scenario}`, async () => {
     const wd = setupWorkdir();
     const dockerHome = freshDockerHome();
@@ -616,7 +617,8 @@ esac
 `);
       fs.chmodSync(path.join(stub, 'bun'), 0o755);
       const list = JSON.parse(listDuplicateScopes(proj));
-      if (scenario === 'plugins-only-below-floor' || scenario === 'full') for (const p of list) p.installPath = `/cache/${p.id.split('@')[0]}/${p.version}`;
+      // An install path the host cannot read: the updated core's metadata is read inside the container.
+      if (scenario === 'plugins-only-below-floor' || scenario.includes('full') || scenario.includes('bun') || scenario.includes('probe') || scenario === 'engine-held') for (const p of list) p.installPath = `/cache/${p.id.split('@')[0]}/${p.version}`;
       write(path.join(stub, 'list.json'), JSON.stringify(list));
       write(path.join(stub, 'docker'), `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$DOCKER_STUB_CALLS"
@@ -635,6 +637,16 @@ if [[ " $* " == *" exec "* ]]; then
   cat >/dev/null
 fi
 case "$*" in
+  *"exec -T hermit cat /cache/hermitd/"*"/.claude-plugin/hermit-meta.json"*)
+    [ "$UPDATE_SCENARIO" != plugins-only-meta-probe-fails ] || exit 1
+    echo '{"required_bun_version":">=1.5.0"}' ;;
+  *"run --rm --no-deps -T --entrypoint bun hermit --version"*)
+    case "$UPDATE_SCENARIO" in
+      *old-bun) echo 1.4.5 ;;
+      *newer-bun) echo 1.6.0 ;;
+      *probe-fails) exit 1 ;;
+      *) echo 1.5.0 ;;
+    esac ;;
   *".claude-plugin/plugin.json"*) [ "$UPDATE_SCENARIO" != plugins-only-below-floor ] || echo '{"engines":{"claude-code":">=2.1.308"}}' ;;
   *"run --rm --no-deps -T --entrypoint claude hermit --version"*) echo '2.1.301 (Claude Code)' ;;
   *"await-quiet"*)
@@ -699,7 +711,7 @@ exit 0
       expect(calls).toContain('HERMIT_BROWSER=1');
       const idx = (text: string) => calls.findIndex(l => l.includes(text));
       const timeout = scenario === 'evolve-timeout';
-      const blocked = scenario === 'plugins-only-below-floor';
+      const blocked = scenario === 'plugins-only-below-floor' || scenario.endsWith('old-bun') || scenario.endsWith('probe-fails');
       expect(r.stdout).toContain('fixture doctor pass');
       expect(r.stdout.includes('fixture doctor pass --fix')).toBe(!blocked);
       expect(entry.doctor).toEqual(scenario.startsWith('doctor-') ? { status: 'error' }
@@ -707,7 +719,7 @@ exit 0
       expect(r.stderr.includes('doctor check could not run; run `hermitd doctor`')).toBe(scenario.startsWith('doctor-'));
       expect(entry.restarted).toBe(!timeout && !blocked);
       expect(entry.await.status).toBe(timeout ? 'timeout' : blocked ? 'blocked' : 'ready');
-      expect(entry.image_built).toBe(!scenario.startsWith('plugins-only') && !blocked && !timeout);
+      expect(entry.image_built).toBe(!scenario.startsWith('plugins-only') && !timeout);
       expect(idx(' down') >= 0).toBe(!timeout && !blocked);
       expect(idx(' up -d') >= 0).toBe(!timeout && !blocked);
       // Nothing reloads into the running session: the restart loads the update and evolve runs at boot.
@@ -720,11 +732,39 @@ exit 0
         expect(entry.cc_after).toBe('2.1.301');
         expect(idx('await-quiet')).toBe(-1);
       } else if (blocked) {
-        // Without a rebuild the restart keeps the image's Claude Code, which the new core refuses.
-        expect(entry.await.reason).toBe('rebuild_required');
-        expect(r.stderr).toContain("the image's Claude Code 2.1.301 is below hermitd's minimum 2.1.308");
         expect(r.stdout).toContain('Update blocked');
-        expect(idx('await-')).toBe(-1);
+        expect(idx('await-quiet')).toBe(-1);
+        if (scenario === 'plugins-only-below-floor') {
+          // Without a rebuild the restart keeps the image's Claude Code, which the new core refuses.
+          expect(entry.await.reason).toBe('rebuild_required');
+          expect(r.stderr).toContain("the image's Claude Code 2.1.301 is below hermitd's minimum 2.1.308");
+          expect(idx('await-')).toBe(-1);
+          expect(idx('--entrypoint bun hermit --version')).toBe(-1);
+        } else {
+          // The probe runs on the approved image the restart would start, after the final build.
+          const probe = idx('run --rm --no-deps -T --entrypoint bun hermit --version');
+          if (scenario === 'plugins-only-meta-probe-fails') {
+            // Without the updated core's minimum there is nothing to probe the image against.
+            expect(probe).toBe(-1);
+            expect(r.stderr).toContain("Could not check the updated core's Bun minimum, so the agent keeps running on its current image.");
+            expect(entry.await.reason).toBe('bun_probe_failed');
+            return;
+          }
+          const meta = calls.findIndex(l => /exec -T hermit cat \/cache\/hermitd\/[0-9.]+\/\.claude-plugin\/hermit-meta\.json/.test(l));
+          expect(meta).toBeGreaterThan(-1);
+          expect(probe).toBeGreaterThan(meta);
+          expect(calls[probe]).toContain('--project-directory');
+          if (scenario === 'full-old-bun') {
+            expect(probe).toBeGreaterThan(idx(' build '));
+            expect(r.stderr).toContain("The rebuilt image's Bun 1.4.5 is below hermitd's minimum 1.5.0, so the agent keeps running on its current image. Set `BUN_VERSION` to 1.5.0 or newer");
+            expect(r.stdout).toContain("the rebuilt image's Bun is below hermitd's minimum; raise it");
+          }
+          if (scenario === 'plugins-only-old-bun') {
+            expect(r.stderr).toContain("With --plugins-only the restart keeps the current image, and the image's Bun 1.4.5 is below hermitd's minimum 1.5.0: run `hermitd update` to rebuild it.");
+          }
+          expect(entry.await.reason).toBe(scenario.endsWith('probe-fails') ? 'bun_probe_failed' : 'bun_below_floor');
+          if (scenario === 'plugins-only-probe-fails') expect(r.stderr).toContain("Could not check the image's Bun version, so the agent keeps running on its current image.");
+        }
       } else {
         expect(calls).toContain('HERMIT_RESUME=1');
         // The evolve-turn wait, then the short quiet wait, both before the restart.
@@ -755,6 +795,11 @@ exit 0
         { id: 'hermitd-scribe@hermitd', scope: 'project', before: '0.0.5', after: '0.0.5', status: 'unchanged' },
       ]);
       }
+      if (scenario === 'full' || scenario === 'plugins-only-newer-bun') {
+        const probe = idx('run --rm --no-deps -T --entrypoint bun hermit --version');
+        expect(probe).toBeGreaterThan(idx(scenario === 'full' ? ' build ' : 'claude plugin update hermitd-scribe'));
+        expect(probe).toBeLessThan(idx(' down'));
+      }
       if (scenario === 'full') {
         expect(r.stderr).not.toContain('Update interrupted');
         const offline = idx('--context offline');
@@ -771,7 +816,11 @@ exit 0
         const held = idx('run --rm --no-deps -T --entrypoint claude hermit plugin update hermitd@hermitd --scope project');
         expect(held).toBeGreaterThan(idx(' build '));
         expect(held).toBeLessThan(idx(' down'));
-        expect(calls.filter(l => l.includes(' run --rm'))).toHaveLength(1);
+        // The Bun probe runs on the image after the held core moved, before the restart.
+        const probe = idx('run --rm --no-deps -T --entrypoint bun hermit --version');
+        expect(probe).toBeGreaterThan(held);
+        expect(probe).toBeLessThan(idx(' down'));
+        expect(calls.filter(l => l.includes(' run --rm'))).toHaveLength(2);
       }
       if (scenario === 'old-watchdog') {
         expect(r.stderr.split('await-upgrade unavailable')).toHaveLength(2);

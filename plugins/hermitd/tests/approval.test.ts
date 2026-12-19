@@ -372,6 +372,34 @@ test('entrypoint-only changes prompt and show the reviewed bytes', async () => {
   expect(fs.readFileSync(path.join(result.applied!, 'docker-entrypoint.hermit.sh'), 'utf8')).toBe('updated entrypoint\n');
 });
 
+test('the review diff names both files and shows removals and additions without a diff program', async () => {
+  const f = fixture();
+  const first = (await f.approve()).applied!;
+  f.write('docker-entrypoint.hermit.sh', 'replaced\n');
+  f.write('docker-compose.override.yml', 'services: {}\n');
+  fs.writeFileSync(path.join(f.project, 'docker-build.hermit-local.sh'), Buffer.from([0, 1, 2]));
+  f.messages.length = 0;
+  let shown = '';
+  await f.approve(() => { shown = f.messages.join('\n'); return 'n'; });
+  // `diff -u` would put a timestamp after each name.
+  expect(shown).toContain(`--- ${path.join(first, 'docker-entrypoint.hermit.sh')}\n+++ `);
+  expect(shown).toContain('-entrypoint\n+replaced');
+  expect(shown).toContain('--- /dev/null\n+++ ');
+  expect(shown).toContain('docker-compose.override.yml\n@@ -0,0 +1 @@\n+services: {}');
+  expect(shown).toMatch(/Compare \/dev\/null and \S+docker-build\.hermit-local\.sh/);
+});
+
+test('a change only in bytes that are not UTF-8 still names the file to compare', async () => {
+  const f = fixture();
+  fs.writeFileSync(path.join(f.project, 'docker-entrypoint.hermit.sh'), Buffer.from([0x61, 0x0a, 0xff, 0x0a]));
+  const first = (await f.approve()).applied!;
+  fs.writeFileSync(path.join(f.project, 'docker-entrypoint.hermit.sh'), Buffer.from([0x61, 0x0a, 0xfe, 0x0a]));
+  f.messages.length = 0;
+  let shown = '';
+  await f.approve(() => { shown = f.messages.join('\n'); return 'n'; });
+  expect(shown).toContain(`Compare ${path.join(first, 'docker-entrypoint.hermit.sh')} and `);
+});
+
 test('a legacy approval without an entrypoint hash uses the frozen entrypoint bytes', async () => {
   const f = fixture();
   await f.approve();

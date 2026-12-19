@@ -10,7 +10,7 @@ The rest of this guide is for code changes.
 
 These are non-negotiable. Read them before making any changes.
 
-- **No runtime dependencies.** Nothing under `plugins/` may import from `node_modules` outside `*.test.ts` — shipped code uses Bun built-ins and `node:*` stdlib only. The repo-root `package.json` exists for the dev toolchain (`bunx tsc`, test-only fuzzing); it is not an opening to add runtime deps.
+- **No runtime dependencies.** Nothing under `plugins/` may import from `node_modules` outside `*.test.ts` — shipped code uses Bun built-ins and `node:*` stdlib only. The repo-root `package.json` exists for the dev toolchain (`bun check` types, the TypeScript compiler API for a boundary test, test-only fuzzing); it is not an opening to add runtime deps.
 - **No build step.** Skills are plain markdown. Hooks are standalone `.ts` / `.sh` scripts.
 - **Hooks fail open.** A hook must never block Claude Code. Catch errors, `process.exit(0)`. Never exit non-zero on transient failures.
 - **Consume stdin.** Every hook must read stdin to completion even if unused, to avoid broken pipe errors from Claude Code.
@@ -45,7 +45,7 @@ The `@hermitd` suffix disambiguates when both a user-scoped and a project-scoped
 
 ## Testing
 
-Run all eight plugin suites and the shared root tests with Bun 1.4 or newer:
+Run all eight plugin suites and the shared root tests with Bun 1.5 or newer:
 
 ```bash
 bun run test
@@ -84,7 +84,7 @@ See [Testing](plugins/hermitd/docs/testing.md) for hook test details, fixtures, 
 1. Create a feature branch off **fresh** `origin/main`: `git fetch origin && git switch -c fix/<N>-<slug> origin/main`. A stale local `main` is the usual cause of a conflicting PR. If `main` moves while your PR is open, rebase onto it.
 2. Run `/release-status` for a read-only pipeline snapshot (flags stale `required_core_version`, shows what's awaiting tag)
 3. Make changes — one concern per PR. An unrelated fix riding along turns a clean merge into a conflict resolution.
-4. Run the affected plugin's suite to completion and `bunx tsc --noEmit` from the repo root. Both green before you push. If you couldn't finish a run, say so in the PR rather than leaving it out.
+4. Run the affected plugin's suite to completion and `bun check` from the repo root. Both green before you push. If you couldn't finish a run, say so in the PR rather than leaving it out.
 5. Add a bullet to the affected plugin's `CHANGELOG.md` under `## [Unreleased]` — the maintainer promotes it to a real version at release time. See [Changelog Entries](#changelog-entries). (If you're using Claude Code with the repo's local skills, `/commit` does this automatically.)
 6. Push — CI runs the same tests
 

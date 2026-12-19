@@ -29,6 +29,8 @@ interface Scenario {
   badListAfter?: boolean;
   stopIn?: 'doctor' | 'install';
   stateDirFails?: boolean;
+  imageBlocked?: string;
+  mode?: string;
 }
 
 function recorder(proj: string, s: Scenario = {}) {
@@ -62,7 +64,7 @@ function recorder(proj: string, s: Scenario = {}) {
   };
   const target: UpdateTarget = {
     trigger: 'test',
-    mode: 'test-mode',
+    mode: s.mode ?? 'test-mode',
     updatesPlugins: true,
     includeUserScope: !!s.docker,
     needsPlugins: !s.docker,
@@ -86,8 +88,8 @@ function recorder(proj: string, s: Scenario = {}) {
     async live(anyOk) { return s.live ?? (s.docker ? true : anyOk); },
     printNotLive() { calls.push('not-live'); },
     async selfRun() { return s.selfRun ?? false; },
-    async preflight(floor, held) {
-      calls.push(`preflight floor=${floor} held=${held}`);
+    async preflight(floor, held, core) {
+      calls.push(`preflight floor=${floor} held=${held} core=${path.relative(proj, core)}`);
       return s.blocked ?? null;
     },
     async bounce() {
@@ -112,6 +114,10 @@ function recorder(proj: string, s: Scenario = {}) {
       if (coreHeld) calls.push('find-set');
       calls.push('before-bounce');
       if (s.approveFails) throw new UpdateExit(1, false, 'approval_failed');
+    };
+    target.checkImage = async core => {
+      calls.push(`check-image core=${path.relative(proj, core)} held-moved=${heldMoved}`);
+      return s.imageBlocked ?? null;
     };
     target.updateHeld = async ({ id }) => {
       calls.push(`update-held ${id}`);
@@ -166,7 +172,7 @@ describe('update sequence order (host shape)', () => {
     expect(idx(c, 'bun ')).toBeGreaterThan(idx(c, 'claude plugin update hermitd-scribe'));
     // No live reload: the restart loads the plugins and evolve runs at the agent's start.
     expect(c.some(x => x.includes('harness-request'))).toBe(false);
-    expect(c).toContain('preflight floor=2.1.300 held=false');
+    expect(c).toContain('preflight floor=2.1.300 held=false core=cache/hermitd');
     expect(awaits(c)).toEqual(WAITS);
     // The marker comes off before the restart, so the next boot's evolve does not see it.
     expect(c.filter(x => x.startsWith('bounce'))).toEqual(['bounce marker=false']);
@@ -244,6 +250,17 @@ describe('update sequence order (host shape)', () => {
     expect(r.calls.some(x => x.includes('hermitd-watchdog') || x.startsWith('bounce'))).toBe(false);
     expect(r.calls.filter(x => x.startsWith('doctor'))).toEqual(['doctor doctor marker=false']);
     expect(r.history).toMatchObject({ restarted: false, await: 'blocked', reason: 'cc_below_floor' });
+    expect(r.events).toContainEqual(expect.objectContaining({ event: 'blocked', reason: 'claude_code_below_floor' }));
+  });
+
+  test('a Bun below the updated core\'s minimum blocks with its own reason', async () => {
+    const r = await update({ blocked: 'bun_below_floor' });
+    expect(r.calls.some(x => x.includes('hermitd-watchdog') || x.startsWith('bounce'))).toBe(false);
+    expect(r.history).toMatchObject({ restarted: false, await: 'blocked', reason: 'bun_below_floor' });
+    expect(r.events).toContainEqual(expect.objectContaining({ event: 'blocked', reason: 'bun_below_floor' }));
+    // From the resident's own session, no deferred restart is requested either.
+    const self = await update({ blocked: 'bun_below_floor', selfRun: true });
+    expect(self.calls.some(x => x.includes('request-restart'))).toBe(false);
   });
 
   test('an evolve turn that does not end skips the restart but still runs doctor and writes history', async () => {
@@ -333,7 +350,7 @@ describe('update sequence order (Docker shape)', () => {
   test('a held plugin moves its pin on the rebuilt image before the restart', async () => {
     const r = await update({ docker: true, held: 'hermitd@hermitd' });
     const c = r.calls;
-    expect(c).toContain('preflight floor=2.1.300 held=true');
+    expect(c).toContain('preflight floor=2.1.300 held=true core=cache/hermitd');
     expect(idx(c, 'before-bounce')).toBeLessThan(idx(c, 'update-held hermitd@hermitd'));
     expect(idx(c, 'find-set')).toBeLessThan(idx(c, 'before-bounce'));
     const pass = c.findIndex(x => x.endsWith('--context pre-build'));
@@ -349,6 +366,37 @@ describe('update sequence order (Docker shape)', () => {
     expect(r.calls.some(x => x === 'before-bounce' || x.startsWith('bounce') || x.includes('hermitd-watchdog'))).toBe(false);
     expect(r.calls.filter(x => x.startsWith('doctor'))).toEqual(['doctor doctor marker=false']);
     expect(r.history).toMatchObject({ await: 'blocked', reason: 'rebuild_required' });
+  });
+
+  test('the image check runs on the final image, after the build and the held core, before the waits and restart', async () => {
+    const plain = await update({ docker: true });
+    expect(idx(plain.calls, 'before-bounce')).toBeLessThan(idx(plain.calls, 'check-image core=cache/hermitd'));
+    expect(idx(plain.calls, 'check-image')).toBeLessThan(idx(plain.calls, '.hermit/bin/hermitd-watchdog await-quiet'));
+    const held = await update({ docker: true, held: 'hermitd@hermitd' });
+    const c = held.calls;
+    expect(c).toContain('check-image core=cache/hermitd held-moved=true');
+    expect(idx(c, 'build-cached')).toBeLessThan(idx(c, 'check-image'));
+    expect(idx(c, 'check-image')).toBeLessThan(idx(c, '.hermit/bin/hermitd-watchdog await-upgrade'));
+  });
+
+  test('an image below the updated core\'s Bun minimum blocks after the build, with no restart', async () => {
+    const r = await update({ docker: true, imageBlocked: 'bun_below_floor' });
+    expect(r.calls).toContain('before-bounce');
+    expect(r.calls.some(x => x.startsWith('bounce') || x.includes('await-quiet'))).toBe(false);
+    expect(r.calls.filter(x => x.startsWith('doctor'))).toEqual(['doctor doctor marker=false']);
+    expect(r.marker).toBe(false);
+    expect(r.history).toMatchObject({ restarted: false, await: 'blocked', reason: 'bun_below_floor' });
+    expect(r.events).toContainEqual(expect.objectContaining({ event: 'blocked', reason: 'bun_below_floor' }));
+    const probe = await update({ docker: true, imageBlocked: 'bun_probe_failed' });
+    expect(probe.calls.some(x => x.startsWith('bounce'))).toBe(false);
+    expect(probe.history).toMatchObject({ await: 'blocked', reason: 'bun_probe_failed' });
+    expect(probe.events).toContainEqual(expect.objectContaining({ event: 'blocked', reason: 'plan_error', detail: 'bun_probe_failed' }));
+  });
+
+  test('a Claude Code-only rebuild moves no core, so it skips the image check', async () => {
+    const r = await update({ docker: true, mode: 'cc-only', imageBlocked: 'bun_below_floor' });
+    expect(r.calls.some(x => x.startsWith('check-image'))).toBe(false);
+    expect(r.calls.filter(x => x.startsWith('bounce'))).toHaveLength(1);
   });
 
   test('a refused approval ends with exit 1, removes the marker and records why it stopped', async () => {

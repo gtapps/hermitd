@@ -6,7 +6,7 @@
 # A plugin that declares a hooks module gets its .ts files type-checked against
 # the hooks-module globals only, so its Bun scripts report missing Bun and Node
 # types. TypeScript diagnostics count only inside a declared module's folder;
-# `bunx tsc` checks the scripts with Bun's types. The validator lists at most 400
+# `bun check` checks the scripts with Bun's types. The validator lists at most 400
 # .ts files per plugin and only files with diagnostics, so a clean parent report
 # cannot show its module was checked. Plugins nested one level down (a module's
 # own test wrapper) are validated too, and the gate fails a module folder that is

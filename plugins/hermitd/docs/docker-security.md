@@ -44,7 +44,7 @@ For Docker channel activation, run the start or restart in your own terminal as 
 
 - Commands you run separately on the host still use the project files. This includes `docker compose` typed by hand, git hooks, package scripts, a plain Claude Code session and an external MCP client that starts the project's wrapper. First-time Docker setup starts directly from the project before recording its baseline. An older launcher still follows its previous startup behavior until a lifecycle command refreshes it.
 - Approval covers the frozen inputs. Compose can still read files referred to by `include`, `extends` or `additional_contexts`, and a `provider` service can run a host program. A changed Compose file that adds one of those keys displays a warning in the terminal review. Bind mounts and the agent's own `env_file` still refer to the project.
-- On an unconverted install, the agent image still builds from the project directory. Open `hermitd setup docker-customize` and ask for Convert to use the managed build context.
+- On an unconverted install, the agent image still builds from the project directory. Open `hermitd setup docker-customize` and ask for Convert to use the managed build context. Its Dockerfile keeps its own `BUN_VERSION`, so raise it when hermitd's minimum Bun (`required_bun_version`) rises. `hermitd update` stops before restarting onto an image whose Bun is older and leaves the agent running.
 - If the project contains the host's Claude configuration or plugin, the agent can rewrite code the host runs. The host warns and continues. If the approval store would be inside the project, the host warns and uses project files without recording approval.
 - The agent can still make its own start fail, for example by deleting a required file.
 
@@ -256,7 +256,7 @@ hermitd restart
 
 ## Connector
 
-When `hermitd connector` is enabled, the overlay adds a `hermit-connector` service: the [connector](connector.md)'s trusted server on `oven/bun:1.4.5-distroless`, running as your host user with every capability dropped. It has its own network namespace and publishes its port on host loopback only, for your tunnel. The agent gets the store's socket folder read-only at `/run/hermit-connector`; the server's code, settings, sign-in state and record are not mounted into the agent. Enabling or disabling it changes no approval-tracked value, so it applies at the next restart without a prompt; enrolling its channel plugin is a tracked change and asks. A compose override that already defines a service named `hermit-connector` collides with it.
+When `hermitd connector` is enabled, the overlay adds a `hermit-connector` service: the [connector](connector.md)'s trusted server on `oven/bun:1.5.0-distroless`, running as your host user with every capability dropped and with `eval` and the `Function` constructor refused (`--disallow-code-generation-from-strings`). It has its own network namespace and publishes its port on host loopback only, for your tunnel. The agent gets the store's socket folder read-only at `/run/hermit-connector`; the server's code, settings, sign-in state and record are not mounted into the agent. Enabling or disabling it changes no approval-tracked value, so it applies at the next restart without a prompt; enrolling its channel plugin is a tracked change and asks. A compose override that already defines a service named `hermit-connector` collides with it.
 
 ## Reversal
 

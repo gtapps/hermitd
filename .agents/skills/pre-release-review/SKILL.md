@@ -165,7 +165,7 @@ After the review:
 2. Apply minimal fixes only for confirmed findings. The Step 4 approval covers these disclosed fixes; do not expand scope.
 3. Add or update regression coverage when behavior changes.
 4. Add a terse `[Unreleased]` changelog bullet only for shipped code or behavior changes. Do not add one for docs-only or comment-only fixes.
-5. Run the affected plugin's complete suite plus `bunx tsc --noEmit`.
+5. Run the affected plugin's complete suite plus `bun check`.
 6. Re-audit any changed changelog text against the fixed diff.
 7. Never commit, tag, or push.
 

@@ -323,8 +323,9 @@ function connectorService(host: ConnectorHost): string {
   const mount = (sub: string, ro = false) => `      - ${JSON.stringify(`${path.join(host.store, sub)}:/connector/${sub}${ro ? ':ro' : ''}`)}`;
   return [
     '  hermit-connector:',
-    '    image: oven/bun:1.4.5-distroless',
-    '    command: ["/connector/sidecar/gateway.ts", "/connector"]',
+    '    image: oven/bun:1.5.0-distroless',
+    // Its image's entrypoint is bun; the flag makes eval and the Function constructor throw in the sidecar.
+    '    command: ["--disallow-code-generation-from-strings", "/connector/sidecar/gateway.ts", "/connector"]',
     `    user: "${host.uid}:${host.gid}"`,
     '    environment:',
     '      - CONNECTOR_HOSTNAME=0.0.0.0',

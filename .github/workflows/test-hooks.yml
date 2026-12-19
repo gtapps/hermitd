@@ -40,12 +40,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: '1.4.5'
+          bun-version: '1.5.0'
       - run: bun install --frozen-lockfile
-      # No-op until the first .ts lands; tsc exits 18003 on zero inputs, so gate on file presence.
+      # No-op until the first .ts lands, so gate on file presence.
       - run: |
           if [ -n "$(find plugins -name '*.ts' -print -quit)" ]; then
-            bunx tsc
+            bun check
           else
             echo "no .ts files yet — skipping typecheck"
           fi
@@ -55,5 +55,5 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: '1.4.5'
+          bun-version: '1.5.0'
       - run: bun run test hermitd

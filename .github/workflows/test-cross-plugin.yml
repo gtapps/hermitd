@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: '1.4.5'
+          bun-version: '1.5.0'
       - run: bun install --frozen-lockfile
       - run: bun run test root
 
@@ -49,8 +49,8 @@ jobs:
             !/plugins/hermitd-dev/
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: '1.4.5'
+          bun-version: '1.5.0'
       - run: bun install --frozen-lockfile
       - name: Typecheck and run all core tests with Dev physically absent
         run: |
-          test ! -e plugins/hermitd-dev && test ! -L plugins/hermitd-dev && bunx tsc && bun run test hermitd
+          test ! -e plugins/hermitd-dev && test ! -L plugins/hermitd-dev && bun check && bun run test hermitd

@@ -65,7 +65,7 @@ export function missingCpuFlags(
 export function unsupportedCpuReason(missing: readonly string[]): string {
   return `Automatic transcription install requires x86-64-v3 CPU features (missing: ${missing.join(', ')}); install a locally built nemo-speech on PATH or configure GROQ_API_KEY/OPENAI_API_KEY`;
 }
-export function processFailureDetail(result: { exitCode: number | null; signalCode?: string | null; stderr: string }): string {
+export function processFailureDetail(result: { exitCode: number | null; signalCode?: string | number | null; stderr: string }): string {
   const stderr = result.stderr.trim();
   if (stderr) return result.signalCode ? `${stderr} (${result.signalCode})` : stderr;
   if (result.signalCode) return `signal ${result.signalCode}`;
@@ -247,7 +247,7 @@ export const TRANSCRIPTION_MODEL = 'nemotron-3.5';
 
 export function ensureModels(
   binary: string,
-  run: (argv: string[], limit?: number) => { exitCode: number | null; signalCode?: string | null; stderr: string },
+  run: (argv: string[], limit?: number) => { exitCode: number | null; signalCode?: string | number | null; stderr: string },
 ): void {
   const pull = run([binary, 'pull', TRANSCRIPTION_MODEL], Infinity);
   if (pull.exitCode !== 0 || pull.signalCode) throw new Error(`model_pull_failed:${processFailureDetail(pull)}`);

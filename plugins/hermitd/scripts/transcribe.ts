@@ -58,7 +58,7 @@ interface Options {
   which?: (name: string) => string | null;
   fetch?: typeof fetch;
   env?: Record<string, string | undefined>;
-  run?: (argv: string[], options: { env: Record<string, string>; timeout: number }) => { exitCode: number | null; signalCode?: string | null; stdout: string; stderr: string };
+  run?: (argv: string[], options: { env: Record<string, string>; timeout: number }) => { exitCode: number | null; signalCode?: string | number | null; stdout: string; stderr: string };
   install?: typeof installEngine;
   models?: typeof ensureModels;
   send?: typeof sendToChannel;
