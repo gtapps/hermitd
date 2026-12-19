@@ -150,8 +150,8 @@ export function resultPayload(input: CommandResult) {
   const texts = [input.reason ?? '', ...(input.legs ?? []).map(leg => leg.text)].map(text => [...text.slice(0, 100002)]);
   const encode = (n: number) => JSON.stringify({
     ...input, truncated: true,
-    reason: input.reason === undefined ? undefined : texts[0].slice(0, n).join(''),
-    legs: input.legs?.map((leg, i) => ({ ...leg, text: texts[i + 1].slice(0, n).join('') })),
+    reason: input.reason === undefined ? undefined : texts[0]!.slice(0, n).join(''),
+    legs: input.legs?.map((leg, i) => ({ ...leg, text: texts[i + 1]!.slice(0, n).join('') })),
   });
   let low = 0, high = 100000;
   while (low < high) {

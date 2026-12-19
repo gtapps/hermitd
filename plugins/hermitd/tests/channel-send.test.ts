@@ -2031,7 +2031,7 @@ test('custom send scripts receive converted unsplit text only when declared', as
   } finally { wd.cleanup(); }
 });
 
-test('Discord egress converts tables and splits long fences without a notice cap', async () => {
+test.serial('Discord egress converts tables and splits long fences without a notice cap', async () => {
   const wd = setupWorkdir();
   const state = path.join(wd.dir, 'discord');
   fs.mkdirSync(state);
@@ -2059,7 +2059,7 @@ test('Discord egress converts tables and splits long fences without a notice cap
 });
 
 for (const id of ['discord', 'telegram']) {
-  test(`${id} numbers only delivered command parts and keeps report numbering`, async () => {
+  test.serial(`${id} numbers only delivered command parts and keeps report numbering`, async () => {
     const wd = setupWorkdir();
     const key = `HERMIT_${id.toUpperCase()}_API_URL`;
     const previous = process.env[key];

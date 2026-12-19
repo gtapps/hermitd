@@ -906,7 +906,7 @@ test('chat results fit a single bridge argument after JSON escaping', async ($, 
   await clock.settle();
   const payload = finalized(r).at(-1);
   expect(payload.truncated).toBe(true);
-  expect(Buffer.byteLength(JSON.stringify(payload))).toBeLessThanOrEqual(100000);
+  expect(new TextEncoder().encode(JSON.stringify(payload)).length).toBeLessThanOrEqual(100000);
   expect([...payload.reason].length).toBeGreaterThan(16000);
   expect(payload.reason).not.toMatch(/[\uD800-\uDBFF]$/);
 });
