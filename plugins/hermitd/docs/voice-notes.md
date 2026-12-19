@@ -1,5 +1,7 @@
 # Voice Notes
 
+Before sending sensitive audio, check who can read the chat and whether [hosted fallback](#hosted-fallback) is configured. Turning off the chat echo leaves transcription, possible uploads and channel logging in place.
+
 Voice-note transcription is enabled by default. The agent downloads audio attachments with the channel's tool and transcribes them when an engine is available. On success, it echoes `🎙️ "…"` in the same chat by default and replies to the content as the sender's message. The transcript is added to the original inbound log row, preserving the sender and making the spoken words searchable when channel logging is enabled. Echoes do not ping everyone, here or roles; user mentions remain enabled.
 
 Use `/hermitd:hermit-settings transcription` to turn transcription off. Disabled transcription downloads no engine or models and uploads no audio; the agent acknowledges the note without exposing a file path. Use `/hermitd:hermit-settings transcription-echo` to turn the echo off independently. Both changes apply to the next voice note; Docker package changes take effect after the next `hermitd update`.
@@ -22,7 +24,7 @@ A run has one 540-second deadline. A silent clip produces a request to resend or
 
 ## Hosted fallback
 
-When local transcription is unavailable, a present `GROQ_API_KEY` enables an audio upload to Groq with `whisper-large-v3-turbo`; `OPENAI_API_KEY` enables the OpenAI `gpt-transcribe` fallback. Groq takes priority. Keep keys in ignored environment files, never in config or chat. Without either key, audio remains local. Cloud requests have a maximum 60-second timeout within the shared deadline, and files over 25 MB are not uploaded. An available FFmpeg converts `.caf` attachments to WAV before upload. Other attachments are uploaded in their original format. Providers receive a language hint only when a language is configured. Silence detected locally does not trigger an upload.
+When local transcription is unavailable, a present `GROQ_API_KEY` enables an audio upload to Groq with `whisper-large-v3-turbo`; `OPENAI_API_KEY` enables the OpenAI `gpt-transcribe` fallback. Groq takes priority. Keep keys in ignored environment files, never in config or chat. Without either key, the built-in transcriber sends no audio to a hosted transcription provider. The original recording still passed through the chat platform. Cloud requests have a maximum 60-second timeout within the shared deadline, and files over 25 MB are not uploaded. An available FFmpeg converts `.caf` attachments to WAV before upload. Other attachments are uploaded in their original format. Providers receive a language hint only when a language is configured. Silence detected locally does not trigger an upload.
 
 While transcription is enabled, the netguard allowlist includes `huggingface.co`, `hf.co`, `api.groq.com` and `api.openai.com`. Existing Docker agents receive the allowlist at their next `hermitd restart` and the ffmpeg layer at their next `hermitd update`. See [security](security.md#script-argument-trust) for download and attachment trust boundaries.
 

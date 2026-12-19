@@ -10,13 +10,21 @@ tmux-based setup for running your hermit without Docker, plus the lifecycle refe
 | ------------------------ | ------------ | ------------------------------------------ |
 | **tmux**                 | Boot scripts | `brew install tmux` / `apt install tmux` — see [Installing tmux](https://github.com/tmux/tmux/wiki/Installing) for other platforms |
 | **Bun 1.5.0+**           | Hooks, scripts | Every hook and helper script runs on Bun |
-| **Claude Code v2.1.337+** | Channels, sandbox | Minimum supported version |
+| **Claude Code v2.1.347+** | Channels, sandbox | Minimum supported version |
 
 tmux is required. Channels are optional. To choose an account and sign-in method, see [Account and sign-in](always-on.md#account-and-sign-in).
 
 ---
 
 ## 1. Starting a Persistent Session
+
+For guided setup, send a coding assistant on the host this prompt.
+
+```text
+Help me start an always-on tmux agent using https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/always-on-ops.md. Ask which folder and channels to use and whether the agent must survive logout or reboot. Check prerequisites, hatch state and existing sessions first. If Docker already runs this agent, explain the switch before stopping it. Guide me through sign-in and trust prompts privately. Check hermitd status and the watchdog schedule, then help me verify a reply.
+```
+
+After hatch, start the agent from a host terminal.
 
 ```bash
 cd /path/to/your/project
@@ -203,7 +211,7 @@ It prints the newest `claude/` pull request, or nothing until one exists. Withou
 Requirements and limits:
 
 - A claude.ai subscription login, a GitHub connection on claude.ai, and a schedule of one hour or longer. The native docs cover plans, run limits, connectors and [what a cloud session can see](https://code.claude.com/docs/en/cloud-environments).
-- The watch needs `gh` to read the repository: see [GitHub CLI authentication](docker-security.md#gh-cli-authentication).
+- The watch needs `gh` to read the repository: see [GitHub CLI authentication](docker-security.md#github-cli-authentication).
 - Every run is a full session against your plan limits. There is no zero-token skip.
 - Runs act as you on GitHub, not as the agent's own GitHub identity.
 - A run that stops on an approval prompt in claude.ai opens no pull request, so the watch stays quiet. Ask the agent about the task to find it.
@@ -215,7 +223,7 @@ To push events instead of polling, run your own gated [webhook channel](https://
 
 ## 3. Channels
 
-Channels let you talk to your hermit from your phone via Telegram, Discord, or iMessage. Setup, pairing, and Docker-specific config are covered in [Always-On Setup](always-on.md#channels-in-docker) and the [Claude Code Channels docs](https://code.claude.com/docs/en/channels).
+Follow the pairing steps for [local or tmux](always-on.md#local--tmux) or [Docker](always-on.md#docker). Check [Claude Code channel requirements](https://code.claude.com/docs/en/channels) for organization approvals and supported authentication.
 
 For bare-tmux setups, Hermit scopes channel config to `.claude.local/channels/<name>/` by default, including when `channels.<name>.state_dir` is omitted. `hermitd-start` exports the derived `<NAME>_STATE_DIR` so the channel MCP server uses that project-local directory. Keep `.claude.local/` gitignored.
 
@@ -310,7 +318,7 @@ See [Security](security.md).
 
 ### Rate limits
 
-Claude Max 20x ($200/month) recommended for overnight agents. Pro plan stalls during multi-hour sessions. Rate limit pauses are **silent** — add to OPERATOR.md:
+If work stalls overnight, check [status](always-on.md#quick-status) and the session for a rate-limit notice before restarting. Check usage for the [account the agent actually uses](always-on.md#account-and-sign-in). To have the agent record a limit when it can respond, you can add this to OPERATOR.md:
 
 ```markdown
 ## Constraints

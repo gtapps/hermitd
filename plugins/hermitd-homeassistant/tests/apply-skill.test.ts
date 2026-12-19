@@ -15,5 +15,16 @@ test('HA apply instructions check policy and preview before the native approval 
   expect(policy).toBeGreaterThanOrEqual(0);
   expect(approval).toBeGreaterThan(policy);
   expect(write).toBeGreaterThan(approval);
+  expect(steps[approval]!).not.toMatch(/confirm|approv/i);
+  expect(skill).toContain('native approval for `validate-apply`');
   expect(steps[approval]!).toContain('changed artifact or target requires a fresh preview');
+});
+
+test('HA apply instructions distinguish file policy and read-back from a reload', () => {
+  const [before, after] = skill.split('ha validate-apply');
+  expect(before).toContain('`file`');
+  expect(before).toContain('`entity_id`');
+  for (const field of ['report_path', 'config_check_ok', 'creation_ok: true', 'creation_ok: false', 'reload_attempted']) {
+    expect(after).toContain(field);
+  }
 });

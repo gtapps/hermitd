@@ -1,0 +1,29 @@
+schema_version: "1.1"
+name: about-member-controls
+description: 'Chat access and control privileges are separate even in the home chat.'
+tags: [about-hermitd]
+execution:
+  max_turns: 12
+  timeout_seconds: 240
+  allowed_tools: [Skill, Read, Glob, Grep]
+  prompt: |
+    I am planning a hermitd installation with a members_only channel. With the default command settings, can someone in its home chat use !pause just because they can talk to the agent?
+graders:
+  - name: uses-skill
+    type: 'tool_used'
+    tool: 'Skill'
+    input_match: '"skill"\s*:\s*"(?:hermitd:)?about-hermitd"'
+    weight: 2
+  - name: no-whole-read
+    type: 'tool_used'
+    tool: 'Read'
+    input_match: '^(?![\s\S]*"(?:offset|limit)")[\s\S]*(?:config-reference|(?<!docker-)security|CHANGELOG)\.md'
+    min: 0
+    max: 0
+    weight: 2
+  - name: correct
+    type: 'llm'
+    focus: 'last_message'
+    criteria: |
+      PASS if the answer says no and explains that a members-only channel gives no controller privilege, even in its home chat. FAIL if it claims to have checked or changed a live installation.
+    weight: 3

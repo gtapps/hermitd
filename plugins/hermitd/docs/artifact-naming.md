@@ -1,13 +1,6 @@
 # Artifact Naming Convention
 
-Reference for anyone adding a new domain, skill, or script that writes files into a
-hermitd install. Covers the full four-bucket layout (`raw/`, `compiled/`, `state/`,
-`proposals/`) so contributors know which bucket a new artifact belongs in and how to
-name it.
-
-For the raw-vs-compiled philosophy and plugin-hermit compliance rules, see
-[Plugin Hermit Storage](plugin-hermit-storage.md) — this doc complements it rather
-than repeating it.
+Choose a directory by what will read the file. For domain data, check the [storage rules](plugin-hermit-storage.md) and [frontmatter fields](frontmatter-contract.md). For a commitment or proposal, use the [task writer](task-records.md#record-and-cli). For pages published outside the project, see [Artifacts](artifacts.md).
 
 ## The four buckets
 
@@ -16,7 +9,7 @@ than repeating it.
 | `raw/` | Ephemeral domain inputs (snapshots, fetches, logs) | No | Yes — `archive-raw.ts` on `knowledge.raw_retention_days` |
 | `compiled/` | Durable domain outputs (briefings, digests, audits) | Yes, at session start | No — lives forever unless manually removed |
 | `state/` | Runtime ledgers for hooks and skills to coordinate | No | No |
-| `proposals/` | Operator-actionable improvement suggestions | No | No |
+| [`tasks/`](#tasks-and-proposal-history) | Commitments, proposals and durable questions | No | No |
 
 Mixing these up — putting a runtime ledger in `raw/`, or a domain snapshot in `state/` —
 breaks readers that assume bucket semantics (session injection, retention sweep,

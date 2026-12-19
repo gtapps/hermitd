@@ -3703,6 +3703,13 @@ describe('task-worker agent contract', () => {
     expect(head).not.toContain('tools:');
   });
 
+  test('a blocked submission has no receipt and still ends with a WORKER line', () => {
+    expect(agent).toContain('Delivery: blocked <reason>');
+    expect(agent).toContain('omit `Report:`');
+    expect(agent).toContain('`none` for a blocked submission');
+    expect(read(path.join(SKILLS, 'task', 'branches.md'))).toContain('report id `none`');
+  });
+
   test('returns exactly one of the two WORKER lines', () => {
     expect(agent).toContain('WORKER <task-id> done <id>');
     expect(agent).toContain('WORKER <task-id> needs-input <id>');

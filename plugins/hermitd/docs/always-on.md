@@ -42,7 +42,13 @@ Either way, the first launch needs one attended step to clear the trust gate, th
 
 ## Setup
 
-Run after `/hermitd:hatch`:
+For guided setup, send a coding assistant on the host this prompt.
+
+```text
+Help me run my agent in Docker using https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/always-on.md. Ask which project folder to use and which sign-in, channels and host services I need. Check Docker Compose, hatch state and any running agent first. Explain any downtime before switching from tmux. Preserve my container customizations. Walk me through the wizard and leave credentials and approval of Docker inputs to me. Check the running service and help me test a reply through my chosen interface.
+```
+
+After `/hermitd:hatch`, type the following command in Claude Code.
 
 ```
 /hermitd:docker-setup
@@ -225,6 +231,8 @@ Hermits using `setup-token` fetch no claude.ai connectors. See the [Claude Code 
 `/hermitd:channel-setup` lists existing channels and **Add another channel**, with Discord, Telegram and Other choices. Other guides a conforming plugin through confirmation, installation, gated `channel-register`, and plugin-owned credentials and admission. On tmux or interactive installs, follow the linked [Claude Code approval step](https://code.claude.com/docs/en/channels#enterprise-controls); on Docker, confirm the boot entry and run the wizard’s `--build` start or restart command in your own terminal. The selected-channel reply check and access report also cover custom plugins.
 
 Official channel tokens live in `.claude.local/channels/<name>/.env` (project-local scope). `hermitd-start` derives `DISCORD_STATE_DIR` / `TELEGRAM_STATE_DIR` from `channels.<name>.state_dir` in config.json (relative paths resolved against project root); on a bare-host boot, an omitted value defaults to `.claude.local/channels/<name>`. It writes the derived paths into the resident launch overlay and shell env so MCP servers can find them.
+
+<a id="channels-in-docker"></a>
 
 ### Docker
 

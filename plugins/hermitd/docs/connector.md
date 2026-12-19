@@ -20,7 +20,7 @@ person in their AI app ──> your public HTTPS address (your tunnel)
 
 ## Enable it
 
-Follow the [connector setup guide](../../hermitd-connector/docs/setup.md) from the host.
+Follow the [connector setup guide](../../hermitd-connector/docs/setup.md) from the host. Before pairing, confirm the person's identity through a channel you already trust. After pairing, have them send a harmless question from their app and confirm they see the reply in their own chat. A successful sign-in alone only checks access to the connector.
 
 ## How people connect
 

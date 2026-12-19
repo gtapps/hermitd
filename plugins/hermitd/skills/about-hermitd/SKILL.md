@@ -1,21 +1,19 @@
 ---
 name: about-hermitd
-description: 'Answers how the agent itself works or why it behaves a certain way, and how to build your own skills on it and eval them, from its installed hermitd docs: settings, routines, updates, changes. Not live state.'
+description: 'Explains how the agent works and why it behaves as it does from installed hermitd docs. Covers settings, routines, updates, release changes, customization, building skills and plugins, and skill evals. Not live state.'
 ---
 
 # About hermitd
 
 The docs for the running version are in `${CLAUDE_PLUGIN_ROOT}/docs/` and its release notes in `${CLAUDE_PLUGIN_ROOT}/CHANGELOG.md`. They are the source for how the agent works; what you recall may describe another version.
 
-## Look up, then answer
+## Choose the source before answering
 
-1. Pick the page from the index. When none is obvious, `Grep` the question's key term across `${CLAUDE_PLUGIN_ROOT}/docs/`.
-2. `Grep` the page for the term or its heading to find the line, then `Read` only that section with `offset` and `limit`. Several pages are too long to read whole, and `Grep` cuts a long table row short.
-3. For what changed in a version, `Grep` `^## \[` in `CHANGELOG.md` for the version headings and read only the section asked about.
-4. Answer the question that was asked, in the operator's language and in plain words, and name the page the answer came from by its title. Keep setting names and commands as written, and say "the agent" where the docs say "hermit".
-5. When the docs do not cover the question, say so.
+- **How it works, defaults or customization.** Pick the installed page below. If none is obvious, `Grep` the question's key term across `${CLAUDE_PLUGIN_ROOT}/docs/`. Find the term or heading with `Grep`, then `Read` that section with `offset` and `limit`. A search result can truncate a table row.
+- **What changed in a release.** In `${CLAUDE_PLUGIN_ROOT}/CHANGELOG.md`, `Grep` for the requested version heading or the first two numbered headings for the latest release. Read the matching section in bounded chunks, stopping at the next version.
+- **What's true here.** Use `/hermitd:hermit-settings` for current values, `/hermitd:hermit-routines` for schedules, `/hermitd:hermit-doctor health` for a health snapshot and `/hermitd:watch` for watches. For a mixed question, distinguish the documented behavior from what you verified in this project. A release note alone cannot tell you whether the project applied an upgrade.
 
-Current values and live state come from the skill that owns them (`/hermitd:hermit-settings`, `/hermitd:hermit-routines`, `/hermitd:hermit-doctor health`, `/hermitd:watch`). This skill explains what they mean.
+Answer just the question in plain words in the operator's language. Name the source page by title, preserve setting names and commands, and say "the agent" where the docs say "hermit". Say when the docs don't cover the question or you couldn't verify live state.
 
 ## Index
 
@@ -37,4 +35,8 @@ Current values and live state come from the skill that owns them (`/hermitd:herm
 | `backup.md` | Backups and restore |
 | `voice-notes.md`, `connector.md`, `remote-endpoint.md`, `external-control-surface.md`, `opentelemetry.md` | Voice, the connector, remote and external control, telemetry |
 | `agent-evals.md` | Testing your own skills with `claude plugin eval` before shipping them |
-| `build-your-agent.md`, `extension-contract.md`, `mods.md`, `package-for-a-lab.md`, `plugin-hermit-storage.md`, `frontmatter-contract.md`, `recommended-plugins.md`, `architecture.md`, `testing.md` | Building on hermitd: custom skills and plugins, mods, packaging for a lab, extension points and the stable public surface, storage, internals |
+| `build-your-agent.md` | Customize `OPERATOR.md`, add agents or skills, build a reusable plugin |
+| `extension-contract.md`, `frontmatter-contract.md` | Stable extension points and metadata conventions |
+| `mods.md`, `recommended-plugins.md` | Mods and companion plugins |
+| `package-for-a-lab.md`, `plugin-hermit-storage.md` | Package an agent for a lab or choose where a plugin stores data |
+| `architecture.md`, `testing.md` | Internals and repository tests |

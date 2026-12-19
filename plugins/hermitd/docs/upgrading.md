@@ -1,6 +1,21 @@
 # Upgrading
 
-Hermit is backwards compatible — nothing breaks if you don't upgrade. But upgrading unlocks new features and refreshes templates.
+An upgrade changes two things. The host installs the plugin code, then each agent applies migrations to its own project. Use [one command](#one-command-recommended) for a routine update. If a plugin's setup stopped at a version check, start below.
+
+## Domain hatch preflight
+
+From the agent's project folder, run `.hermit/bin/hermitd-run domain-hatch preflight <plugin-id>` with the plugin's bare name (without the marketplace suffix). This read-only check returns JSON. If the launcher is missing on a new install, run `/hermitd:hatch` first.
+
+Compare the plugin's requirement (`core_floor`) with the core package the launcher resolved (`core_installed`) and the version applied to this project (`core_applied`, from `_hermit_versions.hermitd` in `.hermit/config.json`). Preflight checks the package first. Follow the returned `next_steps` in order.
+
+| `action` | What to do |
+| --- | --- |
+| `bootstrap_core` | Core couldn't read the project config. Check the folder and recover an unreadable config on an existing install. For a new project, type `/hermitd:hatch` before the plugin's hatch. |
+| `upgrade_core_package` | Run `hermitd update` on the host. Evolve alone can report everything current because it only has the old package's migrations. Let startup apply the update, then use `/hermitd:hermit-evolve` if migrations are still pending. |
+| `upgrade_core_applied` | The package meets the requirement. Let any active migration finish or type `/hermitd:hermit-evolve` in this project's session to apply pending migrations. Leave the version stamps to the migration runner. |
+| `full` or `verify` | The version check passed. Run `/<plugin-id>:hatch`. It runs setup or verifies an already matching plugin version. |
+
+After recovery, repeat preflight and resume the plugin's hatch on `full` or `verify`. If you get `error` instead of an action, check the plugin name and installation in this folder with `claude plugin list`. The operator types [management commands](#typed-management-commands) in the session. A chat request cannot run them.
 
 ---
 

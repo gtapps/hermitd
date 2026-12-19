@@ -239,3 +239,34 @@ describe('routine model defaults', () => {
     expect(withModel).toEqual([]);
   });
 });
+
+describe('hatch branch handoff', () => {
+  const beforeWrite = skillContent.slice(0, skillContent.indexOf('### 5. Write config.json'));
+  for (const mode of ['quick', 'advanced']) {
+    test(`${mode} uses the shared deployment question and returns to the config writer`, () => {
+      expect(beforeWrite).toContain('${CLAUDE_SKILL_DIR}/' + mode + '.md');
+      const branch = fs.readFileSync(path.join(path.dirname(SKILL_PATH), mode + '.md'), 'utf8');
+      expect(beforeWrite).toContain('header: "Deployment"');
+      expect(branch).toContain('shared Deployment question');
+      expect(branch).toContain('Return to Step 5');
+      expect(branch).not.toContain('/scripts/hatch-config.ts');
+    });
+  }
+
+  test('re-init stays Advanced and Quick collects team approvals before the fresh write', () => {
+    expect(beforeWrite).toMatch(/is_reinit == true[^\n]*run Advanced/);
+    const quick = fs.readFileSync(path.join(path.dirname(SKILL_PATH), 'quick.md'), 'utf8');
+    expect(quick).toMatch(/is_reinit` is `false`/);
+    expect(quick).toContain('"approvals":"team"');
+    expect(quick).toContain('OPERATOR-QUESTIONS.md');
+  });
+
+  test('keeping an existing profile still takes Quick through voice adoption', () => {
+    const guard = skillContent.split('**Existing OPERATOR.md guard')[1]!.split('#### Phase 1')[0]!;
+    expect(guard).toMatch(/operator_existed[\s\S]*OPERATOR\.md\.bak/);
+    expect(guard).toContain('If no, keep `OPERATOR.md` untouched');
+    expect(guard).toContain('Advanced skips Step 5a');
+    expect(guard).toContain('Quick goes directly to Phase 4b, then Step 7');
+    expect(skillContent).toMatch(/#### Phase 4b[\s\S]*hermit-voice\.md[\s\S]*Otherwise use \*\*Default\*\* for Quick/);
+  });
+});

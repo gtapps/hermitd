@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Deep dives stay within registered domains and flag claims that could not be verified against a primary source.
+
 ## [0.2.10] - 2026-12-10
 
 ### Fixed

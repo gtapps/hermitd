@@ -12,7 +12,7 @@ Terms: the **operator** installed an agent and talks to it. The **agent** is tha
 - [`plugins/AGENTS.md`](plugins/AGENTS.md) holds the rules for all plugin code: architecture boundaries, skills and prompts, scripts and hooks.
 - `plugins/<slug>/AGENTS.md` adds one plugin's constraints.
 
-Before planning, reviewing, or changing anything under `plugins/`, read `plugins/AGENTS.md` and that plugin's guide, even when the work is only a diff or a design discussion; load only the guides in scope. Detailed inventories and procedures belong in READMEs, docs, or skills.
+Before planning, reviewing, or changing anything under `plugins/`, read `plugins/AGENTS.md`. For each plugin in scope, also read its guide, even for a diff or design discussion. If the work crosses into another plugin, load its guide before continuing there. Detailed inventories and procedures belong in READMEs, docs, or skills.
 
 ## Product principles
 
@@ -40,7 +40,8 @@ A change is done when:
 
 - A behavior change has regression coverage, the plugin's full suite passing, and a clean `bun check`. A shared contract change also passes `bun run test root`. Plugin guides list special prerequisites.
 - A docs-only change has its references, scope, and documentation contracts checked.
-- Your report says which checks ran and which could not.
+
+Report what changed and which checks passed, failed, or could not run. For each gap, give the reason and what remains unverified. A focused test helps diagnose a failure but does not replace a required suite.
 
 CI is path-filtered under `.github/workflows/`, and root toolchain files trigger every suite.
 

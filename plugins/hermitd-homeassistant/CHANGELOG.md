@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- YAML apply reports distinguish the policy check, configuration read-back and reload so a reload alone cannot count as a verified installation.
+
 ## [0.4.30] - 2026-12-04
 
 ### Added

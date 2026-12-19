@@ -24,6 +24,8 @@ bun ${CLAUDE_PLUGIN_ROOT}/scripts/fitness-lab.ts weekly-load --weeks N
 
 It fetches the summary activities, buckets by ISO week, and emits `{weeks:[{week_start, activities, km, moving_time_min, elevation_m, zone_pct, tss_proxy}], method:{…}}`. The `method` field documents the zone-% avg-HR approximation and the `duration × avgHR / maxHR` TSS-proxy formula. On `{"error":"strava_auth:…"}` return `Error: Strava disconnected — reconnect before retrying.`; on any other `{"error":"<token>:<detail>"}` return it. Pass the JSON through (reshape to a markdown table if asked); never re-derive the numbers.
 
+Keep the window and method visible when reshaping. The newest row covers the most recent activity week, which can predate this week. The script samples at most 200 recent activities. Preserve `null` zone percentages as missing and mark unavailable metadata such as an unreported API call count as unknown.
+
 ## MCP fallback — only for shapes the script doesn't produce
 
 Reach for the MCP read tools only when the request needs data the script does not emit: per-activity detail/stream shapes, athlete stats/totals, per-run pace/HR ratios, segment or gear data. For those:

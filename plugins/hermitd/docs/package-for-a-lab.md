@@ -1,6 +1,6 @@
 # Package your agent for a lab
 
-This page is for a lab or team that runs several hermitd agents for clients and wants each one to get the same skills, subagents, hooks and MCP servers at a version you choose. hermitd adds no mechanism for this: everything below is native Claude Code. Follow the linked Claude Code pages for the exact fields, since they own them.
+Package behavior that several agents share and keep client decisions in each project. For the [weekly report](build-your-agent.md#weekly-client-report), ship the drafting skill and fictional test cases together. Keep real notes, drafts, credentials, the review chat and the schedule with each client. When moving a local skill into a plugin, update the existing routine to use the installed `<plugin>:client-report` name and repeat the trial on one test agent before rollout.
 
 ## 1. Package your customizations as a plugin
 

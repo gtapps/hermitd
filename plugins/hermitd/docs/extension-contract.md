@@ -1,6 +1,6 @@
 # Extension contract
 
-This page is for builders: engineers and agent labs who build an always-on agent on hermitd, for themselves, a team or a company. It lists where you plug in your own behavior, which names stay stable across releases, and how to turn off what you don't use. It links to the pages that own each detail instead of repeating them.
+Use the [extension points](#extension-points) to pick where a change belongs, the [public surface](#public-surface) to check which names stay stable and [Turning features off](#turning-features-off) to undo a choice. For a complete example, follow the [weekly client report](build-your-agent.md#weekly-client-report) from project skill through scheduling, verification and handover.
 
 hermitd is built on Claude Code, so Claude Code's own [skills](https://code.claude.com/docs/en/skills), [hooks](https://code.claude.com/docs/en/hooks), [plugins](https://code.claude.com/docs/en/plugins/overview) and [MCP servers](https://code.claude.com/docs/en/mcp) are the first extension points. hermitd adds the ones an unattended agent needs.
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Training summaries distinguish missing zone data and the most recent activity week from the current week.
+
 ## [0.2.12] - 2026-12-10
 
 ### Changed

@@ -10,6 +10,8 @@ live view of each agent use `hermitd list --json` and `hermitd attach <name>
 v1 is stable and additive-only: new tools or fields may appear; existing field
 names, types, and semantics will not change meaning.
 
+To connect, [declare project roots](#spawn) and [negotiate the protocol](#handshake). To diagnose a quiet agent, check [pause status](#get_status) and [liveness](#get_health) before requesting a [wake](#wake).
+
 ## Spawn
 
 The server is consumer-spawned over stdio. It never listens on a port. Stdout

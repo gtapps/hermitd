@@ -1,14 +1,8 @@
 # Recommended Plugins
 
-How Hermit handles third-party plugins. Hermit ships no standing recommendations — this page covers the mechanism for the plugins *you* choose to install alongside it.
+Use `docker.recommended_plugins` to install selected plugins when the container starts. A [project skill](build-your-agent.md#adding-skills) already in the mounted project needs no marketplace entry. To distribute the same skill to several agents, see [Package your agent for a lab](package-for-a-lab.md).
 
-> **Disclaimer:** Hermit does not vet, audit, or take responsibility for any plugin — including official ones. Plugins run with the same permissions as Hermit. Operators who use `bypassPermissions` for fully unattended Docker operation grant plugins full unrestricted execution. You are responsible for evaluating any plugin you install. Review the plugin's source, understand what it does, and only install plugins you trust.
-
-Nothing is pre-shipped or pre-configured. During `/docker-setup`, you're asked whether to mirror each plugin already installed on the host into the container. Only plugins you explicitly opt into are added to your config and installed on container boot. You can manage them anytime with `/hermit-settings docker`.
-
-**Hermit recommends no plugins by default.** Earlier versions offered a set of official Anthropic plugins at hatch (a codebase-automation recommender, a CLAUDE.md auditor, a skill builder, a feature-development scaffold). Claude Code now covers the same ground natively: the built-in `Plan`/`Explore` agents handle codebase research, auto-memory captures session learnings without touching CLAUDE.md, `/doctor` proposes CLAUDE.md trims once a file grows unwieldy, and the model authors a new skill directly from a procedure brief. Every installed plugin's skill descriptions are also paid on every API call an always-on hermit makes, so the bar for a standing recommendation is high. If you want one of the retired plugins anyway, install it yourself and register a routine, or a session check for task-completion work, as described below.
-
----
+hermitd makes no standing recommendations and does not audit plugins. Review the source and permissions before confirming a plugin, including an official one. Treat installed plugins as trusted code.
 
 ## Third-Party Plugins
 
@@ -16,7 +10,7 @@ The entrypoint installs every enabled entry in `docker.recommended_plugins`, reg
 
 The safety gate is at **configuration time**: entries only land in `docker.recommended_plugins` when the operator explicitly confirms the mirrored plugin list during `/docker-setup` or `/hermit-settings docker`, or confirms the exact channel plugin and repository through **Other** in `/hermitd:channel-setup`. Docker setup mirrors the host-installed list; channel setup confirms that the selected plugin runs code locally and is installed at every container start. Channel setup uses the gated `channel-register` verb and requires `hermitd restart --build` for activation.
 
-> **Reminder:** Plugins run with the same permissions as Hermit. If you use `bypassPermissions` for fully unattended Docker operation, this means full unrestricted execution. Only add plugins you trust.
+> Under `bypassPermissions`, ordinary tool calls can run without prompting. [Tool restrictions](security.md#trust-model) still apply to the agent and do not sandbox plugin code.
 
 ### Trust model
 

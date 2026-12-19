@@ -155,7 +155,10 @@ address=/internal-host.example/10.0.0.5
 ```
 Then run `hermitd restart`. In enforce mode a public pinned IP also needs a carve-out, because pinned answers do not reach the firewall's allowed set. Resolution works in both enforce and log-only mode: log-only extracts and honors static `address=` records while still forwarding everything else (block-nothing preserved); enforce loads the file as-is. `extra_hosts` on the `hermit` service is **not** a usable alternative here: hermit runs with `network_mode: "service:hermit-netguard"`, and Docker rejects `extra_hosts`/`--add-host` outright on any container sharing another container's network namespace.
 
-## GitHub CLI authentication {#gh-cli-authentication}
+<a id="gh-cli-authentication"></a>
+<a id="github-cli-authentication-gh-cli-authentication"></a>
+
+## GitHub CLI authentication
 
 `gh` is pre-installed in the hermit Docker baseline image. By default it runs anonymously — fine for read-only public-repo operations, but subject to GitHub's unauthenticated rate limit (60 req/hr per IP).
 

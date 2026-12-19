@@ -19,3 +19,20 @@ const pages = fs.readdirSync(path.join(PLUGIN_ROOT, 'docs')).filter(f => f.endsW
 test('the index lists every docs page and nothing else', () => {
   expect(indexed).toEqual(pages);
 });
+
+test('customization has its own route apart from repository internals', () => {
+  const builder = skill.split('\n').find(row => row.startsWith('| `build-your-agent.md`'));
+  expect(builder).toContain('OPERATOR.md');
+  expect(builder).toMatch(/skills/i);
+  expect(builder).not.toContain('architecture.md');
+});
+
+test('release history and current project questions route to installed sources', () => {
+  const lookup = skill.slice(0, skill.indexOf('## Index'));
+  expect(lookup).toContain('${CLAUDE_PLUGIN_ROOT}/docs/');
+  expect(lookup).toContain('${CLAUDE_PLUGIN_ROOT}/CHANGELOG.md');
+  for (const owner of ['hermit-settings', 'hermit-routines', 'hermit-doctor', 'watch']) {
+    expect(lookup).toContain(`/hermitd:${owner}`);
+    expect(fs.existsSync(path.join(PLUGIN_ROOT, 'skills', owner, 'SKILL.md'))).toBe(true);
+  }
+});

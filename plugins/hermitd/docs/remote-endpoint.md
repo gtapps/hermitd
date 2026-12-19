@@ -4,6 +4,12 @@
 running resident reachable through `config.remote`. That is independent of
 the remote environments configured for delegated work.
 
+If you only want to continue the current conversation, check the agent's
+[sign-in method](always-on.md#account-and-sign-in) and `remote` setting,
+then open the existing session in the app and confirm a reply. Leave the
+spawn gate closed. For someone else to message the agent with member
+access, use the [connector](connector.md).
+
 ## Operator-only spawn gate
 
 To start **new** sessions from the Claude app or claude.ai/code, type

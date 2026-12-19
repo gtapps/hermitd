@@ -1,7 +1,8 @@
 # Frontmatter Conventions
 
 Knowledge artifacts in `.hermit/raw/` and `.hermit/compiled/` require YAML frontmatter. Other hermit records use frontmatter only when their owning writer specifies it; files in the operator's project follow that project's conventions. Task-worker reports are plain message bodies with no frontmatter.
-Conventions for grep-ability and future tooling — not enforced by a validator.
+
+For a knowledge file, combine the common fields below with the [per-type requirements](#per-type-required-fields). These conventions support search and tooling. No validator enforces them. For [task decisions](#task-decisions), use the [task writer](task-records.md#record-and-cli).
 
 ## Core field rules (knowledge artifacts and writer-defined records)
 

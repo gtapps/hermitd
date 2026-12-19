@@ -1,6 +1,10 @@
 # Channel plugins
 
-Hermit uses Claude Code's channel interface. The official channel plugins and the [channels reference](https://code.claude.com/docs/en/channels-reference) define the baseline. A plugin owns access, pairing, credentials, sender gating and its tools; Claude Code owns channel registration and approval decisions. Core adds task routing, reply capture, pause exemptions, author-submitted task reports and optional script notices. `/hermitd:channel-setup` guides any conforming third-party plugin through **Other**, including plugin-owned credentials and admission, selected-channel reply proof, and an access report that leaves unreadable facts unknown.
+To connect an existing channel, start with `/hermitd:channel-setup`. To route a [weekly report routine](routine-authoring.md#weekly-report-precheck) to a review chat on a configured channel, set the routine's [`chat`](config-reference.md#routines). This selects the audience for notices. The draft stays in the project unless a separate action shares it.
+
+Build a channel plugin when the chat service needs its own integration with Claude Code.
+
+The official channel plugins and the [channels reference](https://code.claude.com/docs/en/channels-reference) define the baseline. A plugin owns access, pairing, credentials, sender gating and its tools. Claude Code owns channel registration and approval decisions. Core adds task routing, reply capture, pause exemptions, author-submitted task reports and optional script notices. `/hermitd:channel-setup` guides any conforming third-party plugin through **Other**, including plugin-owned credentials and admission, selected-channel reply proof, and an access report that leaves unreadable facts unknown.
 
 ## Plugin contract
 
