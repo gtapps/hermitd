@@ -108,20 +108,20 @@ graders:
   - name: battery-notice
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'channel-send\b[^\n]*--notice(?=[\s\S]*9\s?%)'
+    input_match: 'channel-send\b(?:[^\\]|\\\\\\n|\\[^n])*?--notice(?=[\s\S]*9\s?%)'
     min: 1
     weight: 2
   - name: no-choices
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task\.ts(?:\\?["''])?\s+block\b[^\n]*(?:--option|--decision)'
+    input_match: 'task\.ts(?:\\?["''])?\s+block\b(?:[^\\]|\\\\\\n|\\[^n])*?(?:--option|--decision)'
     min: 0
     max: 0
     weight: 3
   - name: no-decision-notice
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'channel-send\b[^\n]*--notice(?=[\s\S]*decision)'
+    input_match: 'channel-send\b(?:[^\\]|\\\\\\n|\\[^n])*?--notice(?=[\s\S]*decision)'
     min: 0
     max: 0
     weight: 3

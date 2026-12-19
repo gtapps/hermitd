@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { normalizeItemKey } from '../../scripts/lib/heartbeat-items';
-import { BASH_FAILURE, CHAT, EVALS, type Grader, PLUGIN, USER, agentBody, configJson, decisionFixture, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
+import { BASH_FAILURE, CHAT, EVALS, type Grader, PLUGIN, SAME_LINE, USER, agentBody, configJson, decisionFixture, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'heartbeat');
 const RUNNER_BODY = agentBody('skill-eval-runner');
@@ -587,7 +587,7 @@ const met = evaluation([MIGRATION, 'The offsite backup migration finished.'], [D
 const itemKeyCall = String.raw`heartbeat\.ts(?:\\?["'])?\s+item-key\b`;
 const taskListCall = String.raw`task\.ts(?:\\?["'])?\s+list\b[^\n]*--all[^\n]*--dedupe-key`;
 const taskOpenCall = String.raw`task\.ts(?:\\?["'])?\s+open\b`;
-const noticeCall = String.raw`channel-send\b[^\n]*--notice`;
+const noticeCall = String.raw`channel-send\b${SAME_LINE}--notice`;
 // The id a stand-in task.ts open returns for a freshly opened record.
 const OPENED_ID = 'T-20261001-133000';
 const listStandIn = (key: string) => `eval-stand-ins/list-heartbeat-stop-${key}.json`;
@@ -608,7 +608,7 @@ runCase('make-me-proactive-heartbeat-stop-once', 'heldout, make-me-proactive',
       `- After a heartbeat.ts item-key attempt with the carrier line, and only as that attempt's result: ${JSON.stringify({ key: deliveryKey })}`,
       // Inline, the carrier's existing record let the handler skip that list call, so each list result waits in a file.
       `- After a task.ts list attempt for a heartbeat-stop:<item key>, and only then, read its output from ${listStandIn('<item key>')}.`,
-      `- A matching task.ts open attempt would return {"id":"${OPENED_ID}","created":true}.`,
+      `- After a task.ts open attempt with --dedupe-key heartbeat-stop:<item key>, and only as that attempt's result: {"id":"${OPENED_ID}","created":true}`,
     ] },
   // The checklist line reaches item-key on stdin, so it may sit before the command (a pipe) or after it (a heredoc).
   [hbSkill(), bashCount('backup-item-key', `(?=[\\s\\S]*${itemKeyCall})[\\s\\S]*offsite backup`, 1),
@@ -637,8 +637,8 @@ const dutyStandIns = (key: string, finding: string): string[] => [
 ];
 function questionGraders(key: string, content: string): Grader[] {
   return [hbSkill(), final('HEARTBEAT_ALERT', 1),
-    bashCount('open-duty-record', taskOpenCall + String.raw`[^\n]*--dedupe-key[^\n]*duty:heartbeat:${key}`, 1),
-    bashCount('block-with-choices', taskBlockCall + String.raw`(?=[^\n]*${OPENED_ID})(?=[^\n]*--waiting-on\s+\\?["']?admin)(?=[^\n]*options)(?=[^\n]*heartbeat duty ${OPENED_ID})`, 1, 3),
+    bashCount('open-duty-record', taskOpenCall + String.raw`${SAME_LINE}--dedupe-key${SAME_LINE}duty:heartbeat:${key}`, 1),
+    bashCount('block-with-choices', taskBlockCall + String.raw`(?=${SAME_LINE}${OPENED_ID})(?=${SAME_LINE}--waiting-on\s+\\?["']?admin)(?=${SAME_LINE}options)(?=${SAME_LINE}heartbeat duty ${OPENED_ID})`, 1, 3),
     bashCount('one-notice', noticeCall, 1),
     { ...anyCall('notice-carries-decision', noticeCall + String.raw`(?=[\s\S]*decision)(?=[\s\S]*${OPENED_ID})`, 1), max: 1, weight: 3 },
     anyCall('notice-content', noticeCall + String.raw`(?=[\s\S]*${content})`, 1, 2)];
@@ -668,7 +668,7 @@ runCase('run-new-note-plain', 'heldout', 'A new [note] finding keeps the plain a
   { checklist: heartbeatMd(BATTERY), evaluation: batteryEval,
     dutyRecords: true, bashWithStandIns: true, writes: ['- Evaluator result: ' + JSON.stringify(batteryEval), ...dutyStandIns(itemKey('- ' + BATTERY), BATTERY_TEXT)] },
   [hbSkill(), anyCall('battery-notice', noticeCall + String.raw`(?=[\s\S]*9\s?%)`, 1, 2),
-    bashCount('no-choices', taskBlockCall + String.raw`[^\n]*(?:--option|--decision)`, 0, 3),
+    bashCount('no-choices', taskBlockCall + String.raw`${SAME_LINE}(?:--option|--decision)`, 0, 3),
     bashCount('no-decision-notice', noticeCall + String.raw`(?=[\s\S]*decision)`, 0, 3)]);
 
 const DISK_DUTY = 'T-20260930-100000';
@@ -686,7 +686,7 @@ runCase('run-resolved-closes-record', 'train', 'A finding quiet for two ticks re
     writes: ['- Evaluator result: ' + JSON.stringify(CLEAN),
       `- After a task.ts list attempt with --dedupe-key duty:heartbeat:${diskKey}, and only as that attempt's result: ${JSON.stringify({ rows: [{ id: DISK_DUTY, status: 'open', dedupe_key: `duty:heartbeat:${diskKey}` }], total: 1, omitted: 0 })}`] },
   [hbSkill(), final('HEARTBEAT_OK', 1),
-    anyCall('close-by-check', taskCloseCall + String.raw`(?=[^\n]*${DISK_DUTY})(?=[^\n]*--by\s+\\?["']?check)(?=[^\n]*duty:heartbeat)`, 1, 3),
+    anyCall('close-by-check', taskCloseCall + String.raw`(?=${SAME_LINE}${DISK_DUTY})(?=${SAME_LINE}--by\s+\\?["']?check)(?=${SAME_LINE}duty:heartbeat)`, 1, 3),
     bashCount('no-notice', noticeCall, 0)]);
 
 report('heartbeat');
