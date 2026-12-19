@@ -23,7 +23,7 @@ The `hermitd-fitness:weekly-coaching-patterns` routine invokes `reflect --check-
 - Routines invoke domain skills directly through `config.json.routines[].skill`; keep the registered skill names and arguments aligned with `skills/`.
 - Routine entries use the no-leading-slash form `"hermitd-fitness:<skill>"`. Startup skill selection belongs to the operator; this plugin never declares or sets it.
 - `raw/` holds ephemeral Strava pulls (aged out by `knowledge.raw_retention_days`), `compiled/` durable outputs (weekly plans and summaries, activity notes; injected at session start within `compiled_budget_chars`), `state/` machine files. Both `raw/` and `compiled/` are flat, per core's storage contract. Preserve that distinction. Owners, shapes, and retention of `strava-last-activity-id.txt`, `strava-weekly-baselines.json`, `activity-notes.json` (durable, keyed by Strava activity ID), and `strava-pending-rpe.json` are in `docs/knowledge-schema.md`.
-- `fitness-brief` writes `strava-pending-rpe.json` only after confirmed channel delivery; push fallback or log-only output must not bind an activity to a reply. `capture-activity-rpe` rechecks allowed users, enforces the 24-hour window, and consumes the pending record once.
+- The evening `fitness-brief` writes `strava-pending-rpe.json` only after confirmed channel delivery; push fallback or log-only output must not bind an activity to a reply. `capture-activity-rpe` rechecks allowed users, enforces the 24-hour window, and consumes the pending record once.
 - `MEMORY.md` (auto-memory) carries the athlete profile, training preferences, and notes.
 
 ## Hatch target routing
