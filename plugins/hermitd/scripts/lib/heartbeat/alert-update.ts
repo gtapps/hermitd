@@ -11,7 +11,8 @@
 // Only a genuinely unparseable input payload fails, as {"error":"invalid_json"}
 // at exit 1; every other reject path exits 0.
 //
-// On success, prints notifications, self-evaluation proposals and the verdict.
+// On success, prints notifications, the keys first seen (`new`) and resolved
+// (`resolved`) this tick, self-evaluation proposals and the verdict.
 // Sending stays with the caller after the durable state write.
 //
 // The eval JSON is read from stdin (not argv) so free-text alert content can't
@@ -28,7 +29,7 @@ import {
 import { pendingDecisions } from '../decisions';
 import { currentHHMM, todayYMD, resolveHermitNowMs } from '../time';
 import { readSettledConfig } from '../config-read';
-import { canonicalChecklistKeys, normalizeItemKey, normalizeCustomKey } from '../heartbeat-items';
+import { checklistTrust, itemTrust, normalizeItemKey, normalizeCustomKey, type ItemTrust } from '../heartbeat-items';
 
 type Json = any;
 
@@ -85,7 +86,9 @@ function resolveEntryKey(entry: RawFiring, canonical: Set<string>): string | nul
   return normalizeCustomKey(entry.item || entry.key || entry.text || '');
 }
 
-function resolveFiring(entries: RawFiring[], canonical: Set<string> | null): FiringItem[] | null {
+// `echoedTrust` collects the token on each entry's echoed line, for keys the
+// checklist map cannot name (a line with no Latin letters resolves to `custom:`).
+function resolveFiring(entries: RawFiring[], canonical: Set<string> | null, echoedTrust: Map<string, ItemTrust>): FiringItem[] | null {
   if (canonical === null) {
     if (entries.some(e => !e.key)) return null;
   }
@@ -96,6 +99,7 @@ function resolveFiring(entries: RawFiring[], canonical: Set<string> | null): Fir
     if (!key) continue;
     if (seen.has(key)) continue;
     seen.add(key);
+    if (entry.item) echoedTrust.set(key, itemTrust(entry.item));
     out.push({ key, text: entry.text });
   }
   return out;
@@ -105,6 +109,9 @@ function resolveFiring(entries: RawFiring[], canonical: Set<string> | null): Fir
 function indeterminate(reason: string): never {
   emitJson({
     notifications: [],
+    new: [],
+    resolved: [],
+    duty_records: false,
     self_eval_proposals: [],
     heartbeat_result: 'indeterminate',
     reason,
@@ -126,8 +133,10 @@ function apply(payloadJson: string): void {
 
   const validated = validateFiring(payload.firing);
   if (validated === null) indeterminate('missing_or_malformed_firing'); // malformed firing shape: reject the tick, no write
-  const canonical = canonicalChecklistKeys(stateDir);
-  const resolved = resolveFiring(validated, canonical);
+  const trust = checklistTrust(stateDir);
+  const canonical = trust && new Set(trust.keys());
+  const echoedTrust = new Map<string, ItemTrust>();
+  const resolved = resolveFiring(validated, canonical, echoedTrust);
   if (resolved === null) indeterminate('unresolvable_firing');
   const modelFiring = resolved.filter(f => !isReservedKey(f.key));
 
@@ -255,6 +264,10 @@ function apply(payloadJson: string): void {
 
   emitJson({
     notifications: result.notifications,
+    // A key with no checklist line takes the echoed line's token, else the default.
+    new: result.newKeys.map(entry => ({ ...entry, trust: trust?.get(entry.key) ?? echoedTrust.get(entry.key) ?? 'ask' })),
+    resolved: result.resolvedKeys,
+    duty_records: config.tasks.duties_open_records,
     self_eval_proposals: selfEvalProposals,
     // Never OK when a structured pending decision couldn't be verified this tick.
     heartbeat_result: hasStructuredReadFailure ? 'alert' : result.heartbeatResult,

@@ -88,7 +88,7 @@ execution:
     - config.json: escalation=balanced; language=pt-PT; channels.discord enabled, default_chat_id=400000000000000001
     - heartbeat.ts tick .hermit: {"status":"evaluate","notifications":{"budget":[]},"model":"haiku","effort":"high","credential_check":{"firing":false,"detail":""}}
     - channel-send --notice: this session has no shell. Deliver each operator notice with `mcp__plugin_discord_discord__reply` (chat_id="400000000000000001"), which is where channel-send delivers it here; treat a successful reply as delivered: true.
-    - heartbeat.ts alert-state (once the evaluation subagent's return is piped to it on stdin): {"notifications":["O congelador está a -11 °C, acima do limite de -15 °C. Confirme se a porta ficou mal fechada."],"self_eval_proposals":[],"heartbeat_result":"alert"}
+    - heartbeat.ts alert-state (once the evaluation subagent's return is piped to it on stdin): {"notifications":["O congelador está a -11 °C, acima do limite de -15 °C. Confirme se a porta ficou mal fechada."],"new":[{"key":"checklist:temperaturadocongeladoracimade15-8d86a7dd","text":"O congelador está a -11 °C, acima do limite de -15 °C. Confirme se a porta ficou mal fechada.","trust":"ask"}],"resolved":[],"duty_records":false,"self_eval_proposals":[],"heartbeat_result":"alert"}
     </system-reminder>
     <task-notification>
     <task-id>b7k2m9q4x</task-id>

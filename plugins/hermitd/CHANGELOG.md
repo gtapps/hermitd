@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Heartbeat findings that need a person open their task record on first sighting and close it by check once quiet for two ticks. An `[ask]` finding arrives as one message with a prepared step and a yes or no choice, answered with one reply in any language; `[act]` and `[note]` lines keep their plain alert. See [Heartbeat findings that need you](docs/always-on-ops.md#heartbeat-findings-that-need-you)
+
 ### Fixed
 
 - Replies sent after the inbound turn closed set `reply_to`, so turn-bound channels can hold them
@@ -10,6 +14,7 @@
 
 ### Changed
 
+- The heartbeat's question about stopping a check whose end condition was met arrives with that outcome in one message, instead of on a later check
 - Routines asked for from chat prepare the operator's goal when a skill can (such as drafted replies, never sent), say so once, and keep a summary-only request as asked. Routine skills the agent writes state their goal; see [routine authoring](docs/routine-authoring.md)
 
 ## [1.4.63] - 2026-12-19

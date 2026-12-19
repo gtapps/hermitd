@@ -142,6 +142,10 @@ export interface ClassifyTickResult {
   alerts: Json;
   monitoringLines: string[];
   notifications: string[];
+  // Keys first observed this tick, with their channel-safe label, and keys dropped
+  // after their second clean tick (suppressed or not). Callers key duty records on these.
+  newKeys: { key: string; text: string }[];
+  resolvedKeys: string[];
   lastCleanEvalAt: string | null;
   lastDigestDate: string | null;
   heartbeatResult: 'ok' | 'alert';
@@ -183,6 +187,8 @@ export function classifyTick(opts: {
   const alerts: Json = {};
   const monitoringLines: string[] = [];
   const notifications: string[] = [];
+  const newKeys: { key: string; text: string }[] = [];
+  const resolvedKeys: string[] = [];
 
   const allKeys = new Set([...Object.keys(prevAlerts), ...firingByKey.keys()]);
   for (const key of allKeys) {
@@ -195,6 +201,7 @@ export function classifyTick(opts: {
         alerts[key] = withChannel({ count: 1, consecutive_clean: 0, suppressed: false, first_seen: today, last_seen: today, text: item.text }, item);
         monitoringLines.push(`[${hhmm}] Heartbeat: ${item.text}`);
         notifications.push(item.text);
+        newKeys.push({ key, text: channelLabel(item) });
       } else {
         // Stored `count` reflects observations BEFORE this fire, so the sixth
         // observation (prev.count===5) is what produces count:6 and trips
@@ -220,6 +227,7 @@ export function classifyTick(opts: {
       const consecutive_clean = (typeof prev.consecutive_clean === 'number' ? prev.consecutive_clean : 0) + 1;
       if (consecutive_clean >= 2) {
         if (prev.suppressed !== true) monitoringLines.push(`[${hhmm}] Heartbeat: resolved — ${prev.text}`);
+        resolvedKeys.push(key);
         // Suppressed → resolve silently, omit from the next digest. Entry dropped either way.
       } else {
         alerts[key] = { ...prev, consecutive_clean };
@@ -262,6 +270,8 @@ export function classifyTick(opts: {
     alerts,
     monitoringLines,
     notifications,
+    newKeys,
+    resolvedKeys,
     lastCleanEvalAt: isClean ? nowIso : null,
     lastDigestDate,
     heartbeatResult: isClean ? 'ok' : 'alert',
