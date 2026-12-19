@@ -117,6 +117,7 @@ function cancelWake(sid) {
 
 const turns = new Map();
 const permissions = new Map();
+const awaitingPermission = turn => [...permissions.values()].some(p => p.turn === turn);
 const files = new Map();
 function wakePollers() { while (waiters.length) waiters.shift()(); }
 const push = (ev) => { queue.push(ev); wakePollers(); };
@@ -222,12 +223,15 @@ function requestPermission(body, res) {
     const finish = (behavior) => {
       if (!permissions.delete(id)) return;
       clearTimeout(timer);
+      if (v2 && turns.get(sessionId) === turn && !awaitingPermission(turn)) running(sessionId);
       res.off("close", closed);
       resolve(behavior ? { request_id, behavior } : {});
     };
     const closed = () => finish();
     const timer = setTimeout(closed, 120000);
     res.once("close", closed);
+    if (v2 && !awaitingPermission(turn))
+      update(sessionId, { sessionUpdate: "state_update", state: "requires_action" });
     permissions.set(id, { turn, finish });
     out({ jsonrpc: "2.0", id, method: "session/request_permission", params: {
       sessionId,
@@ -258,9 +262,12 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
     return;
   }
   const p = m.params ?? {};
+  if (v2 && ["session/prompt", "session/close", "session/set_config_option", "session/set_model"].includes(m.method)
+      && !sessions.has(p.sessionId))
+    return out({ jsonrpc: "2.0", id: m.id, error: { code: -32002, message: "Inactive session" } });
   switch (m.method) {
     case "initialize": {
-      v2 = p.protocolVersion === 2;
+      v2 = Number.isInteger(p.protocolVersion) && p.protocolVersion >= 2;
       const info = { name: "hermitd-relay-acp", version: "0.0.1", ...(name ? { title: name } : {}) };
       return out({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: v2 ? 2 : 1,
         ...(v2 ? { info, capabilities: { session: { prompt: { image: {} } } } } : {}),
@@ -295,7 +302,9 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
       });
       if (m.method === "session/resume") {
         if (p.replayFrom) update(sessionId, { sessionUpdate: "replay_complete" });
-        update(sessionId, { sessionUpdate: "state_update", state: turns.has(sessionId) || wakes.has(sessionId) ? "running" : "idle" });
+        const turn = turns.get(sessionId);
+        const state = awaitingPermission(turn) ? "requires_action" : turn || wakes.has(sessionId) ? "running" : "idle";
+        update(sessionId, { sessionUpdate: "state_update", state });
       }
       out({ jsonrpc: "2.0", id: m.id, result: fresh ? { sessionId, ...identity } : identity });
       return describe(sessionId);
@@ -303,11 +312,9 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
     case "session/prompt":
     {
       const session = sessions.get(p.sessionId);
-      if (v2 && !session)
-        return out({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: "Inactive session" } });
       const key = p.idempotencyKey;
       if (v2 && key != null) {
-        if (typeof key !== "string")
+        if (typeof key !== "string" || !key || [...key].length > 255)
           return out({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: "Invalid idempotency key" } });
         const messageId = session.submissions.get(key);
         if (messageId) return out({ jsonrpc: "2.0", id: m.id, result: { messageId } });
@@ -315,6 +322,9 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
       const blocks = Array.isArray(p.prompt) ? p.prompt : [];
       const ev = promptToEvent(p.sessionId, blocks);
       const wake = blocks.every(b => b?.type === "text") && /^!relay-wake ([A-Za-z0-9_-]{8,64})$/.exec(ev.text);
+      // A notice can lose a race with a real prompt after the sender checked for idle.
+      if (v2 && wake && turns.has(p.sessionId))
+        return out({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "Session busy" } });
       if (v2 || wake) cancelWake(p.sessionId);
       if (v2 || !wake) endTurn(p.sessionId, "cancelled");
       if (v2) {
@@ -349,13 +359,13 @@ async function viaBridge(body) {
   return { ...(await res.json()), via: "gateway_send" };
 }
 
-function stream(sessionId, message_id, text, standalone = false) {
+function stream(sessionId, message_id, text, mode = "chunk") {
   const chunk = { sessionUpdate: "agent_message_chunk", messageId: message_id, content: { type: "text", text: `${text ?? ""}\n\n` } };
   return new Promise((resolve, reject) => {
     const written = error => error ? reject(error) : resolve({ ok: true, message_id });
-    if (!standalone) return update(sessionId, chunk, written);
+    if (mode === "chunk") return update(sessionId, chunk, written);
     // Queue the complete response before yielding to a new prompt.
-    running(sessionId);
+    if (mode === "standalone") running(sessionId);
     update(sessionId, chunk);
     update(sessionId, { sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" }, written);
   });
@@ -407,11 +417,7 @@ const routes = {
       if (!wake || b.chat_id !== `acp:${sid}` || b.wake !== wake.token) return { ok: false, error: "no_wake_turn" };
       wakes.delete(sid);
       clearTimeout(wake.timer);
-      if (v2) {
-        const receipt = stream(sid, `m${rid()}`, b.text);
-        finishPrompt(sid, wake.id, "end_turn");
-        return receipt;
-      }
+      if (v2) return stream(sid, `m${rid()}`, b.text, "wake");
       try {
         const receipt = await stream(sid, `m${rid()}`, b.text);
         finishPrompt(sid, wake.id, "end_turn");
@@ -428,7 +434,7 @@ const routes = {
       if (!b.reply_to || hasFiles || b.thread_id || b.chat_id !== `acp:${sid}`) return wait;
       if (!turn && b.contact_id === undefined) {
         if (LATE_RESULTS === "auto" && v2 && sessions.has(sid) && !wakes.has(sid))
-          return stream(sid, `result-${b.reply_to}`, b.text, true);
+          return stream(sid, `result-${b.reply_to}`, b.text, "standalone");
         if (LATE_RESULTS !== "out-route") return wait;
         try {
           const result = await viaBridge({ text: b.text });

@@ -339,6 +339,47 @@ describe('ACP adapter', () => {
     await a.close();
   });
 
+  test('v2 rejects invalid keys and a racing wake without cancelling real work', async () => {
+    const a = await adapter([], 3);
+    const sessionId = a.sid;
+    const chat_id = `acp:${sessionId}`;
+    expect(a.lines[0].result.protocolVersion).toBe(2);
+    const submit = async (id: number, text: string, idempotencyKey?: string) => {
+      const params = { sessionId, idempotencyKey, prompt: [{ type: 'text', text }] };
+      a.write({ jsonrpc: '2.0', id, method: 'session/prompt', params });
+      return a.next(m => m.id === id);
+    };
+    expect((await submit(2, 'invalid', '')).error.code).toBe(-32602);
+    expect((await submit(3, 'invalid', 'a'.repeat(256))).error.code).toBe(-32602);
+    const reply_to = (await submit(4, 'real', 'a'.repeat(255))).result.messageId;
+    const text = '!relay-wake abcdefgh';
+    expect((await submit(5, text, 'wake')).error).toBeDefined();
+    expect(await (await a.api('GET', '/events?wait=0')).json()).toMatchObject({ events: [{ message_id: reply_to }] });
+    const send = async (args: object) => (await a.api('POST', '/send', { chat_id, text: 'answer', ...args })).json();
+    expect(await send({ wake: 'abcdefgh' })).toMatchObject({ error: 'no_wake_turn' });
+    expect(await send({ reply_to, final: true })).toMatchObject({ ok: true });
+    expect((await submit(6, text, 'wake')).result.messageId).toBeDefined();
+    expect(await send({ wake: 'abcdefgh' })).toMatchObject({ ok: true });
+    await a.close();
+    expect(a.lines.filter(m => m.params?.update?.stopReason === 'end_turn')).toHaveLength(2);
+  });
+
+  test('v2 routes consecutive results by session while another prompt times out', async () => {
+    const a = await adapter(['--turn-timeout-s=0.5'], 2);
+    a.write({ jsonrpc: '2.0', id: 2, method: 'session/new', params: { cwd: dir } });
+    const sessionId = (await a.next(m => m.id === 2)).result.sessionId;
+    a.write({ jsonrpc: '2.0', id: 3, method: 'session/prompt', params: { sessionId, prompt: [{ type: 'text', text: 'hi' }] } });
+    await a.next(m => m.id === 3);
+    for (const reply_to of ['one', 'two']) {
+      const result = await a.api('POST', '/send', { chat_id: `acp:${a.sid}`, reply_to, late: true, text: reply_to });
+      expect(await result.json()).toMatchObject({ ok: true });
+    }
+    await a.next(m => m.params?.sessionId === sessionId && m.params.update.state === 'idle');
+    expect(a.lines.filter(m => m.params?.update?.sessionUpdate === 'agent_message_chunk').map(m => m.params))
+      .toMatchObject(['one', 'two'].map(id => ({ sessionId: a.sid, update: { messageId: `result-${id}` } })));
+    await a.close();
+  });
+
   test('v2 respects explicit hold and out-route choices', async () => {
     for (const mode of ['hold', 'out-route']) {
       const a = await adapter([`--late-results=${mode}`, '--out-route=matrix:bound', `--bridge-url=http://127.0.0.1:${bridge.port}`], 2);
@@ -445,6 +486,18 @@ describe('native ACP permissions', () => {
   const body = { user_id: 'acp', request_id: 'abcde', tool_name: 'Read', description: 'inspect', input_preview: 'file' };
   const prompt = (sessionId: string, id = 2) => ({ jsonrpc: '2.0', method: 'session/prompt', id, params: { sessionId, prompt: [] } });
   const selected = (id: string, optionId: string) => ({ jsonrpc: '2.0', id, result: { outcome: { outcome: 'selected', optionId } } });
+
+  test('v2 reports the permission wait and resumes only the active turn', async () => {
+    const a = await adapter([], 2);
+    a.write(prompt(a.sid));
+    await a.api('GET', '/events');
+    const decision = a.api('POST', '/permission', body);
+    const request = await a.next(m => m.method === 'session/request_permission');
+    a.write(selected(request.id, 'allow'));
+    expect(await (await decision).json()).toMatchObject({ behavior: 'allow' });
+    await a.close();
+    expect(a.lines.flatMap(m => m.params?.update?.state ?? [])).toEqual(['running', 'requires_action', 'running']);
+  });
 
   test('asks with a non-read kind and waits for a matching one-time decision', async () => {
     const a = await adapter(['--out-route=elsewhere']);
