@@ -327,6 +327,18 @@ describe('update-alert-state', () => {
     });
   }));
 
+  test('update-alert-state (a line with no Latin letters keeps its trust token)', withDir(async (dir) => {
+    write(hermit(dir, 'state', 'alert-state.json'), '{"alerts":{},"self_eval":{},"total_ticks":1}');
+    writeHeartbeat(dir, '# Heartbeat Checklist\n- 在庫を確認する [note]\n- 請求書を確認する [act]\n');
+    const { stdout } = await updateAlertState(dir, firingPayload([
+      { item: '- 在庫を確認する [note]', text: '在庫が少ない' },
+      { item: '- 請求書を確認する [act]', text: '請求書が未払い' },
+    ]));
+    expect(Object.fromEntries(stdout.new.map((e: { text: string; trust: string }) => [e.text, e.trust]))).toEqual({
+      '在庫が少ない': 'note', '請求書が未払い': 'act',
+    });
+  }));
+
   test('update-alert-state (duty_records follows tasks.duties_open_records)', withDir(async (dir) => {
     write(hermit(dir, 'state', 'alert-state.json'), '{"alerts":{},"self_eval":{},"total_ticks":1}');
     write(hermit(dir, 'config.json'), JSON.stringify({ tasks: { duties_open_records: false } }));

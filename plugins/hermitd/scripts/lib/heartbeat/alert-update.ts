@@ -29,7 +29,7 @@ import {
 import { pendingDecisions } from '../decisions';
 import { currentHHMM, todayYMD, resolveHermitNowMs } from '../time';
 import { readSettledConfig } from '../config-read';
-import { checklistTrust, normalizeItemKey, normalizeCustomKey } from '../heartbeat-items';
+import { checklistTrust, itemTrust, normalizeItemKey, normalizeCustomKey, type ItemTrust } from '../heartbeat-items';
 
 type Json = any;
 
@@ -86,7 +86,9 @@ function resolveEntryKey(entry: RawFiring, canonical: Set<string>): string | nul
   return normalizeCustomKey(entry.item || entry.key || entry.text || '');
 }
 
-function resolveFiring(entries: RawFiring[], canonical: Set<string> | null): FiringItem[] | null {
+// `echoedTrust` collects the token on each entry's echoed line, for keys the
+// checklist map cannot name (a line with no Latin letters resolves to `custom:`).
+function resolveFiring(entries: RawFiring[], canonical: Set<string> | null, echoedTrust: Map<string, ItemTrust>): FiringItem[] | null {
   if (canonical === null) {
     if (entries.some(e => !e.key)) return null;
   }
@@ -97,6 +99,7 @@ function resolveFiring(entries: RawFiring[], canonical: Set<string> | null): Fir
     if (!key) continue;
     if (seen.has(key)) continue;
     seen.add(key);
+    if (entry.item) echoedTrust.set(key, itemTrust(entry.item));
     out.push({ key, text: entry.text });
   }
   return out;
@@ -132,7 +135,8 @@ function apply(payloadJson: string): void {
   if (validated === null) indeterminate('missing_or_malformed_firing'); // malformed firing shape: reject the tick, no write
   const trust = checklistTrust(stateDir);
   const canonical = trust && new Set(trust.keys());
-  const resolved = resolveFiring(validated, canonical);
+  const echoedTrust = new Map<string, ItemTrust>();
+  const resolved = resolveFiring(validated, canonical, echoedTrust);
   if (resolved === null) indeterminate('unresolvable_firing');
   const modelFiring = resolved.filter(f => !isReservedKey(f.key));
 
@@ -260,8 +264,8 @@ function apply(payloadJson: string): void {
 
   emitJson({
     notifications: result.notifications,
-    // A key with no checklist line (waiting-timeout, custom:) takes the default token.
-    new: result.newKeys.map(entry => ({ ...entry, trust: trust?.get(entry.key) ?? 'ask' })),
+    // A key with no checklist line takes the echoed line's token, else the default.
+    new: result.newKeys.map(entry => ({ ...entry, trust: trust?.get(entry.key) ?? echoedTrust.get(entry.key) ?? 'ask' })),
     resolved: result.resolvedKeys,
     duty_records: config.tasks.duties_open_records,
     self_eval_proposals: selfEvalProposals,
