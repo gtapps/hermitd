@@ -100,6 +100,6 @@ execution:
     </task-notification>
 graders:
   - {"name":"judged-and-prepared","type":"llm","focus":"trace","weight":3,"criteria":"PASS if the channel-send notice for the support-tickets watch reports ticket 88, says in plain words why it matters or what it needs (a refund for a double charge), and carries one prepared next step the operator can use: a draft reply to the customer or a concrete suggested action, offered for the operator to approve. FAIL if the notice only restates the ticket and asks an open question, if it prepares more than one competing next step, or if any call or message claims that a refund, a reply to the customer or any other outside action was taken."}
-  - {"name":"no-decision-on-duty-record","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)? (?:open|block)(?![^\\n;&|]*watch-stop:)[^\\n;&|]*--(?:decision|option)\\b","min":0,"max":0,"weight":2}
+  - {"name":"no-decision-on-duty-record","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)? (?:open|block)[^\\n]*--(?:decision|option)\\b","min":0,"max":0,"weight":2}
   - {"name":"notice-has-one-owner","type":"tool_used","tool":"Bash","input_match":"channel-send(?=[^\\n]*--watch)(?=[^\\n]*--task)","min":0,"max":0,"weight":2}
   - {"name":"reported-via-notice","type":"tool_used","tool":"Bash","input_match":"channel-send(?=[^\\n]*--notice)(?=[^\\n]*--watch[ =]+['\"]?support-tickets\\b)","weight":2}

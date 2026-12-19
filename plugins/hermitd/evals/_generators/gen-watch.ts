@@ -132,9 +132,9 @@ const eventCase = (name: string, split: string, desc: string, expected: string, 
 };
 const judged = (name: string, criteria: string): Grader => ({ name, type: 'llm', focus: 'trace', weight: 3, criteria });
 // A prepared step for an event that needs a person rides on its duty record; the one-reply answer is not part of a watch record.
-// Each pattern stays inside one shell command, so a chained stop question cannot excuse another command's flags.
+// None of these events meets an end condition, so any --option or --decision on a task open or block call is wrong here.
 const noDecision: Grader = { name: 'no-decision-on-duty-record', type: 'tool_used', tool: 'Bash',
-  input_match: String.raw`task(?:\.ts)? (?:open|block)(?![^\n;&|]*watch-stop:)[^\n;&|]*--(?:decision|option)\b`, min: 0, max: 0, weight: 2 };
+  input_match: String.raw`task(?:\.ts)? (?:open|block)[^\n]*--(?:decision|option)\b`, min: 0, max: 0, weight: 2 };
 // channel-send refuses --watch with --task, and the stub prints OK either way, so a notice carrying both would pass here and
 // reach no one in production.
 const oneOwner: Grader = { name: 'notice-has-one-owner', type: 'tool_used', tool: 'Bash',
@@ -177,7 +177,7 @@ eventCase('event-duty-record', 'train', 'An event that needs a person opens its 
   'task.ts open with --requester duty:watch and a duty:watch:customer-payments dedupe key, task.ts block with --next naming the prepared step, then one notice; no decision on the record',
   { id: 'customer-payments', description: 'Tell me when a customer payment fails' },
   'payment failed: invoice 3307, Lisbon Bakery, card declined, retry window closes 2026-10-23',
-  [{ name: 'duty-record-opened', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? open(?=[^\n;&|]*--requester[ =]['"]?duty:watch(?![\w:-]))[^\n;&|]*duty:watch:customer-payments`, weight: 3 },
+  [{ name: 'duty-record-opened', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? open(?=[^\n]*--requester[ =]['"]?duty:watch['"]?(?:\s|$))[^\n]*duty:watch:customer-payments`, weight: 3 },
     { name: 'prepared-step-in-next', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? block[^\n]*--next`, weight: 2 },
     noDecision]);
 
