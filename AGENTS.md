@@ -12,7 +12,7 @@ Terms: the **operator** installed an agent and talks to it. The **agent** is tha
 - [`plugins/AGENTS.md`](plugins/AGENTS.md) holds the rules for all plugin code: architecture boundaries, skills and prompts, scripts and hooks.
 - `plugins/<slug>/AGENTS.md` adds one plugin's constraints.
 
-Before changing anything under `plugins/`, read `plugins/AGENTS.md` and that plugin's guide; load only the guides in scope. Detailed inventories and procedures belong in READMEs, docs, or skills.
+Before planning, reviewing, or changing anything under `plugins/`, read `plugins/AGENTS.md` and that plugin's guide, even when the work is only a diff or a design discussion; load only the guides in scope. Detailed inventories and procedures belong in READMEs, docs, or skills.
 
 ## Product principles
 
@@ -22,6 +22,7 @@ Weigh these in every plan, change, and review.
 - **Native first.** Reuse [Claude Code features](https://code.claude.com/docs) and the plugin catalog before building; on overlap, link instead of reimplementing. Prefer native routes (channels, hooks, session messaging) over tmux pane input or output; use the pane only where no native route exists, and say why in the code.
 - **Mechanism, not policy.** Contracts (schemas, permissions, hook protocols, command interfaces) stay strict; content stays loose. Give skills data, goal, and voice and let the model compose. Anything operator-editable must survive `hermit-evolve`. Details: `plugins/hermitd/AGENTS.md` § Authorship layers.
 - **Customizability is the product.** Engineers build their own always-on agent on hermitd, so prefer an extension point (skill, routine, hook, config, mod) over hard-coded behavior.
+- **Core stands alone.** Domain plugins depend on core; core never imports a sibling, hardcodes a sibling slug in logic, or branches on one being installed (`plugins/AGENTS.md` § Architecture boundaries).
 - **Default on, research preview.** Default off only for a feature that needs an operator credential or config, spends real money per invocation, or is destructive. Cover new and existing installations.
 - **Proactive for narrow, reversible cleanup.** When the agent can contain a problem by removing, pausing, or setting something aside, it acts first and tells the operator plainly with a one-reply undo. Anyone who can talk to the agent in a routine's chat may undo a pause the agent put on its own failing work (such as a routine's failure pause). Restoring anything else set aside (a checklist line quarantined as a possible injection, something the operator set aside), granting access, running something new, or changing operator-authored policy (OPERATOR.md, CLAUDE.md, permissions) waits for the operator. Self-healing that only resumes the agent's own work (watchdog restart, retry_after_crash, retrying unanswered chats) needs no approval.
 - **Setup prompt first.** A README with a setup flow leads its Set up section with a copy-paste prompt for a coding assistant (shape: root `README.md`, "Prefer a coding assistant? Send it a prompt"), manual steps after. The prompt asks which agent folder and the real choices first and covers the whole flow. Answers to "how do I set up X" give the prompt first too.
@@ -32,7 +33,7 @@ Weigh these in every plan, change, and review.
 Code is strict TypeScript for Bun: two-space indentation, single quotes, semicolons. Run commands from the repo root. Tests need Bun 1.5+.
 
 - `bun install --frozen-lockfile`, then `bun check` for types.
-- `bun run test` runs every suite, then the root tests. `bun run test <slug>` runs one plugin, and `bun run test <slug> -- <file or -t pattern>` narrows a Bun suite (Core, Home Assistant, Feed, Connector). The runner owns working directories, flags, and timeouts, so never run bare `bun test` in a plugin dir ([testing](plugins/hermitd/docs/testing.md)).
+- `bun run test` runs every suite, then the root tests. `bun run test <slug>` runs one plugin, and `bun run test <slug> -- <file or -t pattern>` narrows a Bun suite (Core, Home Assistant, Feed, Connector, Relay). The runner owns working directories, flags, and timeouts, so never run bare `bun test` in a plugin dir ([testing](plugins/hermitd/docs/testing.md)).
 - `bun run dev <target-project>` launches Claude Code in a target project with this checkout's plugins. Hatch core there with `/hermitd:hatch`, then run a domain plugin's own `/<slug>:hatch` where it has one.
 
 A change is done when:

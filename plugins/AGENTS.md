@@ -4,7 +4,7 @@ Rules for everything under `plugins/`, in every plugin. Each plugin's own `plugi
 
 ## Architecture boundaries
 
-- Dependency runs one way. Domain plugins depend on core; core never imports a sibling, hardcodes a sibling slug in logic, or branches on one being installed. It discovers siblings generically (name contains `hermit`, via `${CLAUDE_PLUGIN_ROOT}/../*/.claude-plugin/plugin.json`) and consumes only what they declare in `hermit-meta.json`. Siblings cannot import core either: shared logic ships as a `hermitd-run` verb behind a `required_core_version` floor.
+- Dependency runs one way. Domain plugins depend on core; core never imports a sibling, hardcodes a sibling slug in logic, or branches on one being installed. It discovers siblings generically, by a plugin name that contains `hermit`: `scripts/resolve-siblings.ts` filters `claude plugin list --json`, and in a checkout the scan `${CLAUDE_PLUGIN_ROOT}/../*/.claude-plugin/plugin.json` finds every plugin. It consumes only what they declare in `hermit-meta.json`. Siblings cannot import core either: shared logic ships as a `hermitd-run` verb behind a `required_core_version` floor.
 - A domain plugin declares `required_core_version: ">=X.Y.Z"` in `.claude-plugin/hermit-meta.json` (read by `doctor-check.ts`), mirrored by `requires` there and `dependencies` in `plugin.json`; update all three together. `hermit.*` extensions live in hermit-meta.json.
 - Work gated on a Claude Code version raises that plugin's `engines["claude-code"]` (`>=X.Y.Z`) in `plugin.json`; no feature detection or old-host shims.
 - Domain plugin `skills/`, `agents/`, `state-templates/`, and `docs/` carry core-facing terminology; sweep them when core wording changes.
@@ -19,7 +19,7 @@ Rules for everything under `plugins/`, in every plugin. Each plugin's own `plugi
 
 ## Scripts and hooks
 
-- **Runtime.** Shipped code uses standard-library and Bun APIs only, with no runtime `node_modules` imports and no build step; root dependencies are dev tooling.
+- **Runtime.** Shipped TypeScript uses standard-library and Bun APIs only, with no `node_modules` imports outside `*.test.ts` and no build step; root dependencies are dev tooling. Two host-provided imports are exempt: type-only `claude-code` imports under `plugins/hermitd/mod/`, and `openclaw/plugin-sdk/*` under `plugins/hermitd-relay/openclaw/`.
 - **Hooks** drain stdin fully and keep their own failure contract, including intentional fail-closed gates.
 - **Token discipline.** Hook stdout, skill-driven reads, helper output, and tool results enter operator context, and every tool call re-reads that context from cache, so cache traffic dominates an always-on agent's spend. Use scripts for deterministic work, never the model reproducing calculations. Print verdict-sized digests, and front unbounded surfaces (JSONL logs, DBs) with a script that returns a bounded summary. Pattern: `plugins/hermitd/AGENTS.md` § Development.
 - **Helper script output.** Exit 0 for every expected outcome and 1 only for a real failure. Data is one whole-stdout JSON object; keys, `status` values, and `reason`/`error` tokens are snake_case. An alternative outcome is `{"status":"<value>","reason":"<token>"}`, nothing to report is bare `OK`, and a failure is `{"error":"<token>[:detail]"}`. No positional pipe lines. Hooks, Monitor and shell-parsed lines, and operator-script protocols (routine gate `SKIP`/`WAKE`, expiry probes) keep their own grammar.

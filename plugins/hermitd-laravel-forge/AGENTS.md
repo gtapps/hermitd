@@ -9,6 +9,7 @@ A Laravel Forge domain layer for `hermitd`: deployment skills, server and site m
 - `php/forge-lib.php` holds derived predicates (`isEndpointMethod`, `takesOrgFirst`), deny tiers, policy loading, and the output scrubber.
 - Preserve the SDK boundary: the SDK handles all HTTP, with no second HTTP client, Bun bridge, or manually maintained endpoint registry. Hatch installs `laravel/forge-sdk` `--no-dev` through Composer into the consumer project's `.hermit/forge-runtime/vendor/` (persistent, bind-mounted in Docker, isolated from the app's own Composer files). `php/composer.json` and `php/composer.lock` ship; `php/vendor/` is gitignored and never committed.
 - Hatch registers the `hermitd-laravel-forge:forge-failed-deploys` routine with `reflect --check-id forge-failed-deploys --check hermitd-laravel-forge:forge-failed-deploys`; its cadence lives in `config.routines`. That skill is analysis-only.
+- `forge-deploy` runs preview, approve, deploy, and writes a deploy-incident artifact on failure. `forge-logs` covers deployment and server logs and has a triage mode.
 - `tests/skill-structure.test.ts` pins the `SKILLS` list; a new skill goes there too. `DOCKER.md` has the apt deps and DNS allowlist for `/docker-setup`.
 
 ## Rules

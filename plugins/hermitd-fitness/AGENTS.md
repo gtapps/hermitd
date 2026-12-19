@@ -9,7 +9,7 @@ A fitness and training domain layer for `hermitd`: skills, a Strava data subagen
 - Every Strava workflow calls `mcp__strava__check-strava-connection` first. `fitness-brief` (`--morning|--evening|--slot <name>`) owns Strava connectivity, activity sync, RPE binding, and the Run deep-dive.
 - No persona, agent name, or delivery identity ships here; those come from the consumer's `config.json`.
 - `agents/strava-data-cruncher.md` (Haiku) owns the bulk-collection contract, including the per-invocation API-call cap.
-- `domain-brainstorm` is operator-invoked only. `capture-activity-rpe` is auto-triggered from channel replies.
+- `domain-brainstorm` is operator-invoked only. `capture-activity-rpe` is auto-triggered from channel replies. `weekly-load-review` compares weekly training load with the rolling baseline, and `monday-planning` suggests the weekly training plan.
 
 ## Routines and state
 

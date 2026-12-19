@@ -4,7 +4,7 @@ A Home Assistant domain layer for `hermitd`: skills, subagents, a safety hook, a
 
 ## Where things are
 
-- `skills/ha-*/` are the workflow skills (`/hermitd-homeassistant:ha-*`). `skills/domain-brainstorm/` is operator-invoked only.
+- `skills/ha-*/` are the workflow skills (`/hermitd-homeassistant:ha-*`). `ha-house-status` checks live house state, while `ha-refresh-context` refreshes snapshots. `skills/domain-brainstorm/` is operator-invoked only.
 - `hooks/mcp-safety-gate.ts` with `hooks.json` is PreToolUse on `mcp__homeassistant__.*`, the whole server namespace; read-only tools are allow-listed inside the gate.
 - `scripts/ha-agent-lab` with `src/*.ts` is the CLI (REST client, WebSocket client, policy engine, simulation, apply). `src/policy.ts` is shared by the CLI and the hook.
 - Hatch installs native asks through `scripts/native-permissions.ts`.
@@ -50,6 +50,6 @@ Core's `scripts/domain-hatch.ts` owns target resolution and `hatch-options.json`
 ## Tests
 
 - The CLI and both hooks are TypeScript run directly by bun with zero runtime dependencies. Python is test-only: `tests/gate-corpus.test.ts` replays the retired Python hooks from git history and `tests/yaml-parity.test.ts` compares against PyYAML. The suite needs full git history and Python with `python-dotenv` and `PyYAML`; set `GATE_PARITY_PYTHON` when that interpreter is outside PATH. Install both packages for `python3` itself: the suite's `uv` fallback cannot run inside an executor sandbox when `uv` is a snap (`snap-confine` needs privileges the sandbox drops), which shows up as "No Python with python-dotenv + PyYAML found". The setup is recorded in the repository's `.github/workflows/test-ha.yml`.
-- The safety hook fails closed: an MCP call whose target cannot be resolved to concrete entity IDs is blocked. Changes to `hooks/mcp-safety-gate.ts` or `src/policy.ts` must keep `tests/gate-corpus.test.ts` (golden byte-equivalence with the retired gate) and `tests/gate-fuzz.test.ts` (fail-closed property) green.
+- The safety hook fails closed: an MCP call whose target cannot be resolved to concrete entity IDs is blocked. The exceptions are the opt-in Assist carve-out above and script-derived tools under `ask`, which prompt. Changes to `hooks/mcp-safety-gate.ts` or `src/policy.ts` must keep `tests/gate-corpus.test.ts` (golden byte-equivalence with the retired gate) and `tests/gate-fuzz.test.ts` (fail-closed property) green.
 - Keep YAML parity and apply-result verification intact; a successful tool call alone is not proof that the intended automation was installed.
 - When using `tmpPath()` from `tests/helpers.ts`, register `afterAll(cleanupTmp)`. Cleanup after each test can delete fixtures still used by concurrent tests. Keep independent corpus and fuzz subprocess work asynchronous.
