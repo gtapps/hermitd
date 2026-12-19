@@ -303,8 +303,8 @@ test("buildLabels([]) returns [hermit-filed]", () => {
 
 test("buildLabels with extra labels puts hermit-filed first", () => {
   assertDeepEqual(
-    buildLabels(["bug", "homeassistant-hermit"]),
-    ["hermit-filed", "bug", "homeassistant-hermit"],
+    buildLabels(["bug", "feed"]),
+    ["hermit-filed", "bug", "feed"],
     "labels"
   );
 });
@@ -318,7 +318,7 @@ test("buildLabels deduplicates hermit-filed if passed explicitly", () => {
 test("trailing label args do not break arg parsing (reaches token acquisition)", () => {
   assertFails(
     { ...fullEnv, HERMIT_GH_APP_KEY_FILE: "/nonexistent/key.pem" },
-    ["--publish", "--stdin", "bug", "homeassistant-hermit"],
+    ["--publish", "--stdin", "bug", "feed"],
     /^missing_key_file:/,
     validStdin
   );
@@ -342,7 +342,7 @@ test("deriveType: unknown -> feat", () => assertEqual(deriveType("whatever"), "f
 const slugSet = [
   "hermitd",
   "hermitd-dev",
-  "hermitd-homeassistant",
+  "hermitd-feed",
   "hermitd-scribe",
 ];
 
@@ -352,8 +352,8 @@ test("resolveScope priority 2: single whole-word match", () => {
 
 test("resolveScope priority 2: plugins/<slug>/ path match", () => {
   assertEqual(
-    resolveScope("edit plugins/hermitd-homeassistant/foo.ts", slugSet),
-    "homeassistant",
+    resolveScope("edit plugins/hermitd-feed/foo.ts", slugSet),
+    "feed",
     "scope"
   );
 });

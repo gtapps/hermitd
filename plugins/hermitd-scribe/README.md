@@ -63,11 +63,11 @@ Trigger phrases:
 - `report this to the tracker`
 - `file a GH issue for [description]`
 
-For proposal-backed issues: the skill resolves a T-id, task handle or older proposal id through `.hermit/bin/hermitd-run task list .hermit --all --json` with `--id`, `--handle` or `--dedupe-key proposal:PROP-NNN` (retrying older ids zero-padded to three digits). No match stops; several matches are listed for selection. It reads `.hermit/tasks/<id>.md` metadata (`id`, `title`, `category`, `dedupe_key`) and its `## Proposal` section through the end or a trailing `## Lessons` heading, excluding migrated frontmatter from the draft, then builds a Conventional Commits title (`<type>(<scope>): <title>`, e.g. `feat(homeassistant): integrate HA History API`). Type is derived from `category` (`bug` → `fix`, `infrastructure`/`investigation` → `chore`, otherwise → `feat`); the recognized scope vocabulary is derived from the keys of `_hermit_versions` in `.hermit/config.json`, scanned against explicit mentions in the proposal text first (`plugins/<slug>/` paths or whole-word slug occurrences), falling back to the lone activated fleet hermit when no explicit target appears, with the `hermitd-` prefix stripped. Scope is omitted when signals are absent or ambiguous. The body is translated to English at the GitHub boundary (technical identifiers, code, and frontmatter are preserved verbatim); a `Filed via hermit-scribe · proposal={id}` footer is appended after sanitization.
+For proposal-backed issues: the skill resolves a T-id, task handle or older proposal id through `.hermit/bin/hermitd-run task list .hermit --all --json` with `--id`, `--handle` or `--dedupe-key proposal:PROP-NNN` (retrying older ids zero-padded to three digits). No match stops; several matches are listed for selection. It reads `.hermit/tasks/<id>.md` metadata (`id`, `title`, `category`, `dedupe_key`) and its `## Proposal` section through the end or a trailing `## Lessons` heading, excluding migrated frontmatter from the draft, then builds a Conventional Commits title (`<type>(<scope>): <title>`, e.g. `feat(feed): filter articles by topic`). Type is derived from `category` (`bug` → `fix`, `infrastructure`/`investigation` → `chore`, otherwise → `feat`); the recognized scope vocabulary is derived from the keys of `_hermit_versions` in `.hermit/config.json`, scanned against explicit mentions in the proposal text first (`plugins/<slug>/` paths or whole-word slug occurrences), falling back to the lone activated fleet hermit when no explicit target appears, with the `hermitd-` prefix stripped. Scope is omitted when signals are absent or ambiguous. The body is translated to English at the GitHub boundary (technical identifiers, code, and frontmatter are preserved verbatim); a `Filed via hermit-scribe · proposal={id}` footer is appended after sanitization.
 
 For ad-hoc issues: supply title and body directly. The operator's title is passed through verbatim (no CC enforcement); translation and sanitization still apply.
 
-All issues get the `hermit-filed` label. Proposal-backed issues also receive a type label derived from `category` (`bug` → `bug`; `infrastructure`/`investigation` → `chore`; otherwise `enhancement`) and, when a single plugin scope was resolved, a scope label matching the stripped slug (e.g. `homeassistant`). These labels must already exist on the target repo — unknown ones are silently dropped or auto-created by GitHub, so filing never errors on a missing label.
+All issues get the `hermit-filed` label. Proposal-backed issues also receive a type label derived from `category` (`bug` → `bug`; `infrastructure`/`investigation` → `chore`; otherwise `enhancement`) and, when a single plugin scope was resolved, a scope label matching the stripped slug (e.g. `feed`). These labels must already exist on the target repo. Unknown ones are silently dropped or auto-created by GitHub, so filing never errors on a missing label.
 
 ### Dedup
 
@@ -75,7 +75,7 @@ Before filing, the skill checks both `--check {T-id}` and, for migrated records,
 
 ### Privacy sanitization
 
-Before showing the preview, the skill passes the draft through the `issue-sanitizer` subagent. It strips anything personal or specific to the operator's machine and project unless it's clearly part of an upstream hermit plugin (`hermitd`, `hermitd-dev`, `hermitd-homeassistant`, `hermitd-fitness`, `hermitd-scribe`) or the hermit state tree (`.hermit/...`). Secrets, `.env` content, connection strings, internal hostnames/IPs, and non-public URLs are always stripped even when they look technical. Stripped content is replaced with `<redacted>`.
+Before showing the preview, the skill passes the draft through the `issue-sanitizer` subagent. It strips anything personal or specific to the operator's machine and project unless it's clearly part of an upstream hermit plugin in this marketplace or the hermit state tree (`.hermit/...`). Secrets, `.env` content, connection strings, internal hostnames/IPs, and non-public URLs are always stripped even when they look technical. Stripped content is replaced with `<redacted>`.
 
 The operator can un-redact specific items during the preview step if a particular value is load-bearing for the issue.
 
@@ -136,7 +136,7 @@ EOF
 # Extra label args parse cleanly and reach token acquisition
 HERMIT_GH_APP_ID=1 HERMIT_GH_APP_INSTALL_ID=2 HERMIT_GH_APP_KEY_FILE=/nonexistent \
   bun "$CLAUDE_PLUGIN_ROOT/skills/hermit-scribe/file-issue.ts" --publish --stdin \
-  enhancement homeassistant-hermit <<'EOF'
+  enhancement feed <<'EOF'
 t
 
 b
