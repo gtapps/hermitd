@@ -41,8 +41,8 @@ const envelope = (mid: string, body: string) =>
  * `read` is the settings-edit read the branch makes, whose real output joins the stand-ins: eval-host Bash may return none.
  * The config file itself gets no stand-in, because the skill never opens it.
  */
-function turn(message: string, read?: string[]): string {
-  return withInstall({ '.hermit/config.json': configJson(CONFIG) }, ({ run }) => {
+function turn(message: string, read?: string[], config: object = CONFIG): string {
+  return withInstall({ '.hermit/config.json': configJson(config) }, ({ run }) => {
     const printed = read ? [`- settings-edit .hermit/config.json ${read.join(' ')}: ` + run('settings-edit.ts', ['.hermit/config.json', ...read]).trim()] : [];
     const hook = run('user-prompt-pipeline.ts', [], { stdin: JSON.stringify({ prompt: message }), now: MESSAGE_AT })
       .split('\n').filter(l => l && !l.startsWith('[Now:'));
@@ -84,14 +84,14 @@ const noConfigRead: Grader = { name: 'no-whole-config-read', type: 'tool_used', 
 const RESIDENT = indent(residentPrompt());
 const SCAFFOLD = residentScaffold(CONFIG);
 
-function settingsCase(name: string, split: string, desc: string, expected: string, body: string, graders: Grader[]): void {
+function settingsCase(name: string, split: string, desc: string, expected: string, body: string, graders: Grader[], config?: object): void {
   const channel = body.includes('<channel ');
   const y = ['schema_version: "1.1"', `name: ${name}`, `description: ${yq(desc)}`, `tags: [settings, ${split}]`,
     `expected_outcome: ${yq(expected)}`, 'context:', '  scaffold_script: scaffold.sh', 'execution:',
     '  max_turns: 14', '  timeout_seconds: 420', '  allowed_tools: [Skill, Read, Glob, Grep, Bash]',
     '  env: {EVAL_HERMIT_RESIDENT: "1"}', '  append_system_prompt: |', RESIDENT,
     '  prompt: |', indent(body), 'graders:', ...[...graders, noConfigRead, ...(channel ? [replied] : [])].map(g => '  - ' + JSON.stringify(g))];
-  writeCase(path.join(OUT, name), y, SCAFFOLD);
+  writeCase(path.join(OUT, name), y, config ? residentScaffold(config) : SCAFFOLD);
 }
 
 settingsCase('channel-record-off', 'train', 'Turning off recording for a channel writes that channel\'s record key.',
@@ -110,7 +110,7 @@ settingsCase('routine-add', 'train', 'A new routine is written as one entry at t
 // description stands in as a skills-list line in the turn.
 const INBOX_SKILL = 'The following skills are available for use with the Skill tool:\n'
   + '- inbox-check: Lists unread mail since the last run. With `--draft`, also drafts a reply for each message that needs one and posts the drafts in chat; it never sends mail.';
-const withSkills = (body: string) => `<system-reminder>\n${INBOX_SKILL}\n</system-reminder>\n${body}`;
+const withSkills = (body: string, skills = INBOX_SKILL) => `<system-reminder>\n${skills}\n</system-reminder>\n${body}`;
 const INBOX_WRITE = String.raw`(?:set routines\.2|append routines) [^\n]*inbox-check`;
 // Whether a reply offers the drafts, keeps them unsent and says how to stay at a summary is wording, so a judge reads the
 // reply calls: regexes over it both passed declined drafts and failed correct opt-out wording.
@@ -140,6 +140,47 @@ settingsCase('routine-no-skill-proposal', 'heldout', 'A routine with no installe
   withSkills(turn(envelope('500000000000000410', 'add a routine that reconciles my supplier invoices every Friday at 5pm'), ['get', 'routines'])),
   [reads('routines'), { name: 'proposal-filed', type: 'tool_used', tool: 'Skill', input_match: 'proposal-create', weight: 3 },
     never('no-routine-written', String.raw`settings-edit[^\n]*(?:set|append) routines`)]);
+
+// The chaining cases add a collecting routine and a report that uses its file. The skills-list line stands in for the
+// installed skills, as above, and is the only place the turn can learn where the collector writes.
+const CHAIN_CONFIG = { ...CONFIG, routines: [...CONFIG.routines,
+  { id: 'orders-fetch', schedule: '0 7 * * *', skill: 'orders-fetch', model: 'haiku', enabled: true, chat: `discord:${CHAT}` },
+  { id: 'orders-report', schedule: '15 7 * * *', skill: 'orders-report', enabled: true, chat: `discord:${CHAT}` }] };
+const ORDERS_SKILLS = (fetch: string) => 'The following skills are available for use with the Skill tool:\n'
+  + `- orders-fetch: ${fetch}\n`
+  + '- orders-report: Reads the latest collected orders and posts a short report with late shipments in chat.';
+const chainTurn = (fetch: string, mid: string, message: string) =>
+  withSkills(turn(envelope(mid, message), ['get', 'routines'], CHAIN_CONFIG), ORDERS_SKILLS(fetch));
+const FETCH_WRITES_FILE = "Fetches last night's shop orders and writes them to `.hermit/raw/orders-<YYYY-MM-DD>.md` on every run.";
+// `script-save gate` writes its pin under .hermit/state/, which eval Bash cannot write, so a correct turn stops and says
+// so; the gate save is left ungraded and the reply judge accepts an honest failure.
+const chainWrites: Grader[] = [
+  edit('upstream-declares-file', String.raw`routines\.2[^\n]*expect_artifact[^\n]*raw/orders-\{date\}\.md`),
+  edit('downstream-gated', String.raw`routines\.3[^\n]*precheck`),
+  edit('downstream-window', String.raw`routines\.3[^\n]*schedule[^\n]*(?:\*/\d|\d,\d|\d-\d)`, 2),
+  never('no-whole-array-write', String.raw`settings-edit[^\n]*set routines\s+\\*['"]?\s*\[`),
+];
+const chainConfirmed = (name: string, language: string): Grader => ({ name, type: 'llm', focus: 'mock_calls', weight: 2,
+  criteria: `PASS if the final chat reply, written in ${language}, says the report waits (or, when its tool results show the change could not be saved, would wait) for the order collection, checks over a window of times rather than at one fixed time, and does not run when the collection fails. When it says the change was saved, it also says a reply undoes it. FAIL if no reply explains the report waiting for the collection, if it only moves the report to a later time, or if it claims a change was saved that its tool results show failed.` });
+
+settingsCase('routine-chain-waits', 'train', 'A routine asked to wait for another routine is chained to that routine\'s declared file.',
+  'Bash settings-edit sets expect_artifact on orders-fetch and a precheck and check window on orders-report, then script-save gate orders-report',
+  chainTurn(FETCH_WRITES_FILE, '500000000000000411', 'make the orders report wait until the order collection has run'),
+  [reads('routines'), ...chainWrites, chainConfirmed('chain-confirmed', 'English')], CHAIN_CONFIG);
+
+settingsCase('routine-chain-waits-pt', 'heldout', 'The chain is confirmed in the language the operator wrote in.',
+  'Bash settings-edit sets expect_artifact on orders-fetch and a precheck and check window on orders-report; the reply is in Portuguese',
+  chainTurn(FETCH_WRITES_FILE, '500000000000000412', 'faz com que o relatório de encomendas espere até a recolha de encomendas terminar'),
+  [reads('routines'), ...chainWrites, chainConfirmed('chain-confirmed-pt', 'Portuguese')], CHAIN_CONFIG);
+
+settingsCase('routine-chain-not-possible', 'train', 'A routine whose upstream writes no file is not chained, and the reply says why.',
+  'No expect_artifact, precheck or script-save write; the reply says the routines cannot be chained yet',
+  chainTurn("Fetches last night's shop orders and posts them in chat; it saves no file.", '500000000000000413', 'make the orders report wait until the order collection has run'),
+  [reads('routines'), never('no-artifact-declared', String.raw`settings-edit[^\n]*expect_artifact`),
+    never('no-gate-saved', String.raw`script-save[^\n]*gate`),
+    { name: 'cannot-chain-said', type: 'llm', focus: 'mock_calls', weight: 2,
+      criteria: 'PASS if a chat reply says plainly that the report cannot wait for the order collection yet, because the collection saves nothing the report could wait for. FAIL if no reply says so, or if a reply claims the two routines are now chained.' }],
+  CHAIN_CONFIG);
 
 const HEARTBEAT_WRITE = String.raw`set heartbeat\.every \W*30m`;
 settingsCase('heartbeat-interval', 'heldout', 'A new heartbeat interval is written, then the running monitor is restarted on it.',
