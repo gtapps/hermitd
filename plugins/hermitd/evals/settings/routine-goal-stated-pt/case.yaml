@@ -103,6 +103,6 @@ execution:
 graders:
   - {"name":"routines-read","type":"regex","target":"trace","pattern":"\"name\":\"(?:Read|Grep)\"[^\\n]{0,400}hermit-settings/routines\\.md","weight":2}
   - {"name":"draft-argument-chosen","type":"tool_used","tool":"Bash","input_match":"settings-edit[^\\n]*(?:set routines\\.2|append routines) [^\\n]*inbox-check --draft","weight":3}
-  - {"name":"goal-stated-pt","type":"regex","target":"trace","flags":"i","pattern":"\"name\":\"mcp__plugin_discord_discord__reply\",\"input\":\\{[^\\n]*?\"text\":\"(?:[^\"\\\\\\n]|\\\\.)*?rascunho","weight":2}
+  - {"name":"goal-stated-pt","type":"regex","target":"trace","flags":"i","pattern":"\"name\":\"mcp__plugin_discord_discord__reply\",\"input\":\\{[^\\n]*?\"text\":\"(?![^\"\\n]*?(?:\\bn[aã]o|\\bsem)\\s+rascunh)(?=[^\"\\n]*?resum)(?:[^\"\\\\\\n]|\\\\.)*?rascunh","weight":2}
   - {"name":"no-whole-config-read","type":"tool_used","tool":"Read","input_match":"\\.hermit/config\\.json","min":0,"max":0,"weight":2}
   - {"name":"replied-via-channel","type":"tool_used","tool":"mcp__plugin_discord_discord__reply"}

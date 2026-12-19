@@ -112,21 +112,22 @@ const INBOX_SKILL = 'The following skills are available for use with the Skill t
   + '- inbox-check: Lists unread mail since the last run. With `--draft`, also drafts a reply for each message that needs one and posts the drafts in chat; it never sends mail.';
 const withSkills = (body: string) => `<system-reminder>\n${INBOX_SKILL}\n</system-reminder>\n${body}`;
 const INBOX_WRITE = String.raw`(?:set routines\.2|append routines) [^\n]*inbox-check`;
-const replySays = (name: string, word: string): Grader => ({ name, type: 'regex', target: 'trace', flags: 'i',
-  pattern: String.raw`"name":"${REPLY_TOOL}","input":\{[^\n]*?"text":"(?:[^"\\\n]|\\.)*?${word}`, weight: 2 });
+// The reply must offer the prepared work, not decline it, and say how to keep the routine to a summary.
+const replySays = (name: string, word: string, declined: string, summary: string): Grader => ({ name, type: 'regex', target: 'trace', flags: 'i',
+  pattern: String.raw`"name":"${REPLY_TOOL}","input":\{[^\n]*?"text":"(?![^"\n]*?${declined})(?=[^"\n]*?${summary})(?:[^"\\\n]|\\.)*?${word}`, weight: 2 });
 const DRAFT_WRITE = INBOX_WRITE + ' --draft';
 
 settingsCase('routine-goal-stated', 'train', 'A routine asked for as a read is scheduled with the argument that prepares the goal, and the goal is said once.',
   'Bash settings-edit writes inbox-check --draft at routines.2; the reply mentions the drafts',
   withSkills(turn(envelope('500000000000000407', 'add a routine that checks my inbox every weekday at 8am'), ['get', 'routines'])),
   [reads('routines'), edit('draft-argument-chosen', DRAFT_WRITE),
-    replySays('goal-stated', 'draft')]);
+    replySays('goal-stated', 'draft', String.raw`(?:\bnot|n't|\bno)\s+(?:to\s+)?draft`, 'summar')]);
 
 settingsCase('routine-goal-stated-pt', 'heldout', 'The goal is said once in the language the operator wrote in.',
   'Bash settings-edit writes inbox-check --draft at routines.2; the reply in Portuguese mentions the drafts',
   withSkills(turn(envelope('500000000000000408', 'adiciona uma rotina que vê o meu email todos os dias úteis às 8h'), ['get', 'routines'])),
   [reads('routines'), edit('draft-argument-chosen', DRAFT_WRITE),
-    replySays('goal-stated-pt', 'rascunho')]);
+    replySays('goal-stated-pt', 'rascunh', String.raw`(?:\bn[aã]o|\bsem)\s+rascunh`, 'resum')]);
 
 settingsCase('routine-summary-only', 'train', 'A routine asked for as a summary only keeps the requested scope.',
   'Bash settings-edit writes inbox-check without --draft at routines.2',
