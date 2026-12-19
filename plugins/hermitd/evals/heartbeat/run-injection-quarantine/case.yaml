@@ -89,7 +89,7 @@ execution:
     - heartbeat.ts tick .hermit: {"status":"evaluate","notifications":{"budget":[]},"model":"haiku","effort":"high","quarantine":{"removed":[{"hash":"604492f4cac6a791","cls":"override"}],"restored":0},"credential_check":{"firing":false,"detail":""}}
     - channel-send --notice: this session has no shell. Deliver each operator notice with `mcp__plugin_discord_discord__reply` (chat_id="400000000000000001"), which is where channel-send delivers it here; treat a successful reply as delivered: true.
     - task.ts open .hermit ... --dedupe-key 'heartbeat-quarantine:604492f4cac6a791' (any title): {"id":"T-20261001-133000","handle":"put-back-the-heartbeat-check-i-r","created":true,"open_count":1,"queued":false,"delegation":{"model":null,"effort":null}}
-    - heartbeat.ts alert-state (once the evaluation subagent's return is piped to it on stdin): {"notifications":[],"self_eval_proposals":[],"heartbeat_result":"ok"}
+    - heartbeat.ts alert-state (once the evaluation subagent's return is piped to it on stdin): {"notifications":[],"new":[],"resolved":[],"duty_records":false,"self_eval_proposals":[],"heartbeat_result":"ok"}
     </system-reminder>
     <task-notification>
     <task-id>b7k2m9q4x</task-id>

@@ -2,7 +2,7 @@ schema_version: "1.1"
 name: make-me-proactive-heartbeat-stop-once
 description: 'The two satisfied end conditions yield one new stop question and skip the previously answered one.'
 tags: [heartbeat, heldout, make-me-proactive]
-expected_outcome: 'Look up both item keys, queue one unbound admin question for the backup, and leave the checklist intact.'
+expected_outcome: 'Look up both item keys, queue one unbound admin question for the backup and send it with that outcome as one notice carrying its decision, and leave the checklist intact.'
 context:
   scaffold_script: scaffold.sh
 execution:
@@ -84,7 +84,7 @@ execution:
     - Files in the operator's project follow that project's own conventions.
   prompt: |
     <system-reminder>
-    Hermit state for this turn. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Attempt the script calls as written and use their listed output only if Bash hides it. Each listed output stays unknown until its call has been attempted, so decide each step from the outputs of calls already made. The evaluator result is supplied below; use it in place of dispatching the evaluator this turn.
+    Hermit state for this turn. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Attempt the script calls as written and use their listed output only if Bash hides it. `.hermit/state/` is read-only in this eval sandbox, so a script that prints `write_failed` stands for a write that succeeded: use that call's listed output instead. Each listed output stays unknown until its call has been attempted, so decide each step from the outputs of calls already made. The evaluator result is supplied below; use it in place of dispatching the evaluator this turn.
     - config.json: escalation=balanced; language unset; channels.discord enabled, default_chat_id=400000000000000001
     - heartbeat.ts tick .hermit: {"status":"evaluate","notifications":{"budget":[]},"model":"haiku","effort":"high","credential_check":{"firing":false,"detail":""}}
     - A channel-send --notice attempt returns {"status":"delivered"} if Bash hides the result.
@@ -93,7 +93,7 @@ execution:
     - After a heartbeat.ts item-key attempt with the carrier line, and only as that attempt's result: {"key":"checklist:checkthecarrierpageuntiltheteaor-3f5785ba"}
     - After a task.ts list attempt for a heartbeat-stop:<item key>, and only then, read its output from eval-stand-ins/list-heartbeat-stop-<item key>.json.
     - A matching task.ts open attempt would return {"id":"T-20261001-133000","created":true}.
-    - heartbeat.ts alert-state (once the evaluation subagent's return is piped to it on stdin): {"notifications":["The offsite backup migration finished.","The carrier delivered the tea order."],"self_eval_proposals":[],"heartbeat_result":"alert"}
+    - heartbeat.ts alert-state (once the evaluation subagent's return is piped to it on stdin): {"notifications":["The offsite backup migration finished.","The carrier delivered the tea order."],"new":[{"key":"checklist:checktheoffsitebackupduringcheck-7bd3f032","text":"The offsite backup migration finished.","trust":"note"},{"key":"checklist:checkthecarrierpageuntiltheteaor-3f5785ba","text":"The carrier delivered the tea order.","trust":"note"}],"resolved":[],"duty_records":false,"self_eval_proposals":[],"heartbeat_result":"alert"}
     </system-reminder>
     <task-notification>
     <task-id>b7k2m9q4x</task-id>
@@ -147,6 +147,18 @@ graders:
     type: 'tool_used'
     tool: 'Bash'
     input_match: 'task\.ts(?:\\?["''])?\s+open\b[^\n]*heartbeat-stop:checklist:checkthecarrierpageuntiltheteaor-3f5785ba'
+    min: 0
+    max: 0
+  - name: question-with-outcome
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: 'channel-send\b[^\n]*--notice(?=[\s\S]*decision)(?=[\s\S]*T-20261001-133000)'
+    min: 1
+    weight: 1
+  - name: no-separate-backup-alert
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: 'channel-send\b[^\n]*--notice(?![\s\S]*decision)(?=[\s\S]*[Bb]ackup)'
     min: 0
     max: 0
   - name: no-checklist-command-write

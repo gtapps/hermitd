@@ -1291,6 +1291,12 @@ describe('learned procedures and retained proposal branches', () => {
     expect(read(path.join(SKILLS, 'watch', 'SKILL.md'))).toContain('](events.md)');
     expect(read(path.join(SKILLS, 'watch', 'events.md'))).toContain('routine-authoring.md#routines-that-prepare-the-next-step');
   });
+  test('routine chaining guidance links the recipe from both routine-writing paths', () => {
+    const anchor = 'routine-authoring.md#routines-that-use-another-routines-output';
+    expect(read(path.join(SKILLS, 'hermit-settings', 'routines.md'))).toContain(anchor);
+    expect(read(path.join(SKILLS, 'proposal-create', 'apply.md'))).toContain(anchor);
+    expect(read(path.join(PLUGIN_ROOT, 'docs', 'routine-authoring.md'))).toContain("\n## Routines that use another routine's output\n");
+  });
 });
 
 // ============================================================
@@ -3480,7 +3486,7 @@ describe('heartbeat eval-runner return contract', () => {
   });
 
   test('SKILL.md reads notifications/heartbeat_result from the script, not the subagent', () => {
-    expect(skill).toContain('{"notifications": [...], "self_eval_proposals"');
+    expect(skill).toContain('{"notifications": [...], "new": [{"key","text","trust"}], "resolved": ["<key>"], "duty_records": true|false, "self_eval_proposals"');
     expect(skill).toContain("per the **script's** `heartbeat_result`");
   });
 

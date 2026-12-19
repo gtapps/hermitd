@@ -39,6 +39,8 @@ Write the output of `conversation` (Commands) with arguments `history --source '
 
 Duties open deduplicated records only when a human must act and `config.tasks.duties_open_records` permits it. Otherwise post plain messages. An ambiguous duty read never closes a record.
 
+A duty question travels with its finding. The record's `--next` names one prepared step, its decision offers the operator's yes and no so one reply in any language answers it, and its `resume` names the duty's procedure for that answer. The notice that reports the finding carries the decision, so the operator answers where it lands. The step stays within the agent's existing authority: it sends, posts, pays and deletes nothing outside the agent, and it never restores a line or item the agent set aside. A checklist line that names its own next step is followed as written. When nothing useful can be prepared, use a plain wait instead. A duty's own check closes its record whether or not the question was answered.
+
 ## Busy thread
 
 On `thread_busy` from `thread-open` or `task.ts open`, keep the original thread as the reply destination for the handoff notice.

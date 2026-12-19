@@ -5,6 +5,7 @@
 ### Added
 
 - `duties.ts open watch <id> --event <key>` opens a watch event's task record with its requester, dedupe key and wait set by the script; it takes no decision or options. See [task records](docs/task-records.md)
+- Heartbeat findings that need a person open their task record on first sighting and close it by check once quiet for two ticks. An `[ask]` finding arrives as one message with a prepared step and a yes or no choice, answered with one reply in any language; `[act]` and `[note]` lines keep their plain alert. See [Heartbeat findings that need you](docs/always-on-ops.md#heartbeat-findings-that-need-you)
 
 ### Fixed
 
@@ -14,8 +15,10 @@
 
 ### Changed
 
+- The heartbeat's question about stopping a check whose end condition was met arrives with that outcome in one message, instead of on a later check
 - Routines asked for from chat prepare the operator's goal when a skill can (such as drafted replies, never sent), say so once, and keep a summary-only request as asked. Routine skills the agent writes state their goal; see [routine authoring](docs/routine-authoring.md)
 - Saved watch events arrive judged against the watch's request, with at most one prepared step (a draft or a suggested action, never sent) when the request implies one. A new watch states that step once when it is saved, "just tell me" keeps plain alerts, and an event that needs a person opens its task record unless `tasks.duties_open_records` is `false`. See [always-on ops](docs/always-on-ops.md)
+- Asking the agent to make one routine wait for another's result chains them: the waiting routine checks over a window and runs once the other has written its file, and not at all when that run wrote nothing. The agent says so once and a reply undoes it; see [routine authoring](docs/routine-authoring.md#routines-that-use-another-routines-output)
 
 ## [1.4.63] - 2026-12-19
 

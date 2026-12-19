@@ -40,6 +40,7 @@ const CROSS_READERS: Record<string, Record<string, ReadKind>> = {
     'docker-setup -> hatch/SKILL.md': 'prose-only',
     'task -> spawn-session/SKILL.md': 'prose-only',
     'watch -> spawn-session/SKILL.md': 'prose-only',
+    'heartbeat -> task/branches.md': 'prose-only',
   },
 };
 

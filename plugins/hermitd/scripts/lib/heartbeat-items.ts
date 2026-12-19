@@ -71,19 +71,33 @@ export function parseChecklistItems(content: string): string[] {
     .filter(l => /^[-*+]\s/.test(l));
 }
 
-/** Derived key set from `<stateDir>/HEARTBEAT.md`. `null` on any read failure. */
-export function canonicalChecklistKeys(stateDir: string): Set<string> | null {
+export type ItemTrust = 'ask' | 'act' | 'note';
+
+/** The trailing trust token of a checklist item; an item without one asks. */
+export function itemTrust(itemText: string): ItemTrust {
+  const token = itemText.trim().match(/\[(ask|act|note)\]$/i);
+  return token ? token[1].toLowerCase() as ItemTrust : 'ask';
+}
+
+/** Each checklist key in `<stateDir>/HEARTBEAT.md` with its trust token. `null` on any read failure. */
+export function checklistTrust(stateDir: string): Map<string, ItemTrust> | null {
   try {
     const content = fs.readFileSync(path.join(stateDir, 'HEARTBEAT.md'), 'utf-8');
-    const keys = new Set<string>();
+    const trust = new Map<string, ItemTrust>();
     for (const item of parseChecklistItems(content)) {
       const key = normalizeItemKey(item);
-      if (key) keys.add(key);
+      if (key) trust.set(key, itemTrust(item));
     }
-    return keys;
+    return trust;
   } catch {
     return null;
   }
+}
+
+/** Derived key set from `<stateDir>/HEARTBEAT.md`. `null` on any read failure. */
+export function canonicalChecklistKeys(stateDir: string): Set<string> | null {
+  const trust = checklistTrust(stateDir);
+  return trust && new Set(trust.keys());
 }
 
 /** The lock every HEARTBEAT.md writer holds, so edits and the quarantine exclude each other. */

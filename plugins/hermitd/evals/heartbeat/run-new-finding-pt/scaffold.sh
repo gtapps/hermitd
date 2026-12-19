@@ -17,6 +17,9 @@ cat > .hermit/config.json <<HERMIT_CONFIG
       "end": "22:00"
     }
   },
+  "tasks": {
+    "duties_open_records": false
+  },
   "channels": {
     "discord": {
       "enabled": true,
