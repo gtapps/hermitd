@@ -6,7 +6,7 @@
 //
 // A matching final command result closes its turn immediately. Other replies close
 // on POST /idle, with --turn-timeout-s as a safety net. Sessions can request a
-// command menu.
+// command menu. A one-use wake turn accepts only its matching notice.
 //
 // This adapter sends chat output only during a turn, and OpenClaw does not post image
 // blocks. With --out-route=<chat_id> those go through the OpenClaw relay plugin's
@@ -14,7 +14,7 @@
 //
 // Options: --secret-file=<path> (required, shared with the OpenClaw relay plugin)
 //          --port=8082 --host=127.0.0.1 --out-route=<chat_id> --bridge-url=http://127.0.0.1:8081
-//          --name=<one line>
+//          --name=<one line> --wake-timeout-s=10
 //          --media-dir=<dir> --turn-timeout-s=1800 --late-results=hold|out-route
 
 import crypto from "node:crypto";
@@ -52,6 +52,9 @@ const MEDIA_DIR = arg("media-dir", "") || fs.mkdtempSync(path.join(os.tmpdir(), 
 fs.mkdirSync(MEDIA_DIR, { recursive: true, mode: 0o700 });
 const OWN_MEDIA_DIR = !arg("media-dir", "");
 const MAX_FILES = 100;
+const WAKE_TIMEOUT_MS = Number(arg("wake-timeout-s", "10")) * 1000;
+if (!Number.isFinite(WAKE_TIMEOUT_MS) || WAKE_TIMEOUT_MS <= 0 || WAKE_TIMEOUT_MS > 2147483647)
+  throw new Error("Invalid --wake-timeout-s");
 const TURN_TIMEOUT_MS = Number(arg("turn-timeout-s", "1800")) * 1000;
 
 const out = (m, callback) => process.stdout.write(JSON.stringify(m) + "\n", callback);
@@ -88,6 +91,16 @@ function flushDescribe() {
   if (!canDescribe) return;
   for (const sessionId of describeWaiting) push({ type: "describe", chat_id: `acp:${sessionId}`, user_id: "acp" });
   describeWaiting.clear();
+}
+
+const wakes = new Map();
+function cancelWake(sid) {
+  const wake = wakes.get(sid);
+  if (!wake) return false;
+  wakes.delete(sid);
+  clearTimeout(wake.timer);
+  out({ jsonrpc: "2.0", id: wake.id, result: { stopReason: "cancelled" } });
+  return true;
 }
 
 const turns = new Map();
@@ -241,12 +254,21 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
     }
     case "session/prompt":
     {
+      const blocks = Array.isArray(p.prompt) ? p.prompt : [];
+      const ev = promptToEvent(p.sessionId, blocks);
+      const wake = blocks.every(b => b?.type === "text") && /^!relay-wake ([A-Za-z0-9_-]{8,64})$/.exec(ev.text);
+      if (wake) {
+        cancelWake(p.sessionId);
+        const timer = setTimeout(() => cancelWake(p.sessionId), WAKE_TIMEOUT_MS);
+        wakes.set(p.sessionId, { id: m.id, token: wake[1], timer });
+        return;
+      }
       endTurn(p.sessionId, "cancelled");
-      const ev = promptToEvent(p.sessionId, Array.isArray(p.prompt) ? p.prompt : []);
       turns.set(p.sessionId, { id: m.id, messageId: ev.message_id, timer: server.listening ? turnTimer(p.sessionId) : undefined });
       return push(ev);
     }
     case "session/cancel":
+      if (cancelWake(p.sessionId)) return;
       return endTurn(p.sessionId, "cancelled");
     default:
       if (name && m.method === "session/set_config_option" && p.configId === "model")
@@ -312,6 +334,20 @@ const routes = {
   "POST /permission": (url, body, res) => requestPermission(body, res),
   "POST /send": async (url, b) => {
     const sid = String(b.chat_id ?? "").replace(/^acp:/, "");
+    if (Object.hasOwn(b, "wake")) {
+      const wake = wakes.get(sid);
+      if (!wake || b.chat_id !== `acp:${sid}` || b.wake !== wake.token) return { ok: false, error: "no_wake_turn" };
+      wakes.delete(sid);
+      clearTimeout(wake.timer);
+      try {
+        const receipt = await stream(sid, `m${rid()}`, b.text);
+        out({ jsonrpc: "2.0", id: wake.id, result: { stopReason: "end_turn" } });
+        return receipt;
+      } catch (error) {
+        out({ jsonrpc: "2.0", id: wake.id, result: { stopReason: "cancelled" } });
+        throw error;
+      }
+    }
     const hasFiles = Array.isArray(b.files) && b.files.length > 0;
     const turn = turns.get(sid);
     if (b.late === true) {

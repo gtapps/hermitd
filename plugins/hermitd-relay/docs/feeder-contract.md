@@ -37,6 +37,8 @@ Deliver each message once. The relay drops events from senders outside its `allo
 ```
 
 Answer `{ "ok": true, "message_id": "..." }` or `{ "ok": false, "error": "<token>" }`. A feeder may ignore `reply_to`.
+An optional `final: true` with a matching `reply_to` ends the turn after the text streams. A stale target returns `stale_reply` without delivery.
+A notice may carry `wake` with a one-use token. Only the matching wake turn in that chat can accept it. Otherwise return `{"ok":false,"error":"no_wake_turn"}` without using another route.
 
 ### `POST /edit` and `POST /react` (optional)
 

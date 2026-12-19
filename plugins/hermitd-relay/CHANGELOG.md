@@ -2,9 +2,18 @@
 
 ## [Unreleased]
 
+### Added
+
+- ACP sessions support an agent name with `--name`, a command menu and optional wake turns for notices.
+
 ### Changed
 
+- A direct command result closes the matching ACP turn immediately.
 - Script alerts use `"send_script": "plugin:send.ts"` instead of a project wrapper; requires core 1.4.63
+
+### Upgrade Instructions
+
+**Operator action required:** set `"send_script": "plugin:send.ts"` on each agent's relay channel for direct command results. Preserve any project wrapper that already calls the relay sender.
 
 ## [0.0.3] - 2026-12-18
 

@@ -4,6 +4,7 @@
 
 ### Added
 
+- `hermitd-run chat-command-list` lists commands available to a sender. Each `chat_commands` entry accepts a one-line `description`.
 - Direct replies to `send_script` can carry `HERMIT_REPLY_TO` and `HERMIT_FINAL`. Doctor warns about enabled channels without a send path.
 - `channels.<name>.send_script` accepts `plugin:<file>`, a sender inside the channel's installed plugin, so script alerts on a third-party channel need no project wrapper
 
