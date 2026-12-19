@@ -151,6 +151,7 @@ Also check relevant root documentation:
 - root `README.md`
 - root `CLAUDE.md`
 - root `AGENTS.md`
+- `plugins/AGENTS.md` and `plugins/CLAUDE.md`
 - root documentation extras relevant to a claim
 
 Work claim-first, not file-first:

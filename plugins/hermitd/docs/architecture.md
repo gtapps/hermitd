@@ -86,7 +86,7 @@ assignment -> open record -> work -> result awaiting confirmation
 
 Tools: Read, Write, Edit, Bash, Glob, Grep. No web access. Uses `memory: project` for accumulated knowledge across sessions.
 
-Hermits extend this layer with specialized agents when they ship them; the active set varies per hermit and is documented in each plugin's `CLAUDE.md`.
+Hermits extend this layer with specialized agents when they ship them; the active set varies per hermit and lives in each plugin's `agents/` folder.
 
 ---
 
@@ -94,7 +94,7 @@ Hermits extend this layer with specialized agents when they ship them; the activ
 
 ### Skills
 
-Skills are namespaced `/hermitd:*`; the full set is listed in the plugin's `CLAUDE.md` (Plugin Structure).
+Skills are namespaced `/hermitd:*`; the full set is the plugin's `skills/` folder.
 
 ### Task report delivery
 

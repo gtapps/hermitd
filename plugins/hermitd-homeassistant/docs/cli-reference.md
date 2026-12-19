@@ -1,6 +1,6 @@
 # ha-agent-lab CLI reference
 
-Core commands for `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab`; run `ha-agent-lab --help` for the complete, current surface (`src/cli.ts` is the source of truth; the plugin `CLAUDE.md` carries the full catalog). Structural writes (helpers/areas/registries) are gated by `ha_safety_mode` (strict → proposal, ask → native approval).
+Core commands for `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab`; run `ha-agent-lab --help` for the complete, current surface (`src/cli.ts` is the source of truth). Structural writes (helpers/areas/registries) are gated by `ha_safety_mode` (strict → proposal, ask → native approval).
 
 ```
 ${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha refresh-context [--incremental]

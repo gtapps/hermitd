@@ -12,7 +12,7 @@ These are non-negotiable. Read them before making any changes.
 
 - **No runtime dependencies.** Nothing under `plugins/` may import from `node_modules` outside `*.test.ts` — shipped code uses Bun built-ins and `node:*` stdlib only. The repo-root `package.json` exists for the dev toolchain (`bun check` types, the TypeScript compiler API for a boundary test, test-only fuzzing); it is not an opening to add runtime deps.
 - **No build step.** Skills are plain markdown. Hooks are standalone `.ts` / `.sh` scripts.
-- **Hooks fail open.** A hook must never block Claude Code. Catch errors, `process.exit(0)`. Never exit non-zero on transient failures.
+- **Hooks fail open on transient errors.** Catch errors, `process.exit(0)`. Never exit non-zero on transient failures. An intentional policy gate may block through its documented denial contract.
 - **Consume stdin.** Every hook must read stdin to completion even if unused, to avoid broken pipe errors from Claude Code.
 - **No third-party test framework.** Tests run on Bun's built-in runner (`bun test`) or a plain bash script. Don't add Jest, Vitest, or anything else.
 
@@ -29,7 +29,7 @@ cd /path/to/your-project
 claude --plugin-dir /path/to/hermitd
 ```
 
-Then run `/hermitd:hatch` to create the state directory. Edits to skills, hooks, and scripts take effect immediately — no restart needed.
+Then run `/hermitd:hatch` to create the state directory. Edits to hook and helper scripts take effect on their next run. Skill text loads at session start, so relaunch or run `/reload-plugins` after editing a skill.
 
 ### Testing a branch via marketplace install
 
@@ -45,7 +45,7 @@ The `@hermitd` suffix disambiguates when both a user-scoped and a project-scoped
 
 ## Testing
 
-Run all eight plugin suites and the shared root tests with Bun 1.5 or newer:
+Run all nine plugin suites and the shared root tests with Bun 1.5 or newer:
 
 ```bash
 bun run test
@@ -95,7 +95,7 @@ Terse, like [Claude Code's own CHANGELOG](https://github.com/anthropics/claude-c
 - Keep the `### Added` / `### Changed` / `### Fixed` headers. The header supplies the category, so the bullet doesn't repeat it — no leading "Fixed", no `- **component:**` prefix.
 - One or two lines, sentence case, describing what changed for an operator. Backticks for commands, paths, and flags.
 - Rationale, debugging notes, and design tradeoffs go in the commit message and PR description, not the bullet. No "Files affected" tables.
-- **Docs-only changes get no bullet.** README, `docs/`, `CLAUDE.md`, and comment edits aren't something an operator experiences as a shipped change. When a PR bundles a code fix with a docs correction, only the code fix earns a bullet.
+- **Docs-only changes get no bullet.** README, `docs/`, `AGENTS.md`, `CLAUDE.md`, and comment edits aren't something an operator experiences as a shipped change. When a PR bundles a code fix with a docs correction, only the code fix earns a bullet.
 - Root-scope edits (CI, root README, `.claude/`, the marketplace manifest) skip the changelog entirely — they don't ship to operators.
 
 ### Stale and Conflicting PRs

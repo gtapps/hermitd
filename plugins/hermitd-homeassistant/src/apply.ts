@@ -1,7 +1,7 @@
 // WP7 tier 3 port of src/ha_agent_lab/apply.py — the YAML apply path:
 // simulate, check_config, REST config push, verify, reload.
 //
-// HA API gotchas honored (see plugin CLAUDE.md):
+// HA API gotchas honored (see plugin AGENTS.md):
 //   - DELETE of a missing id returns 400 (not 404) with {"message":"Resource
 //     not found"} — extractHaErrorMessage surfaces {"message"} verbatim, no
 //     404 special-casing.

@@ -99,7 +99,7 @@ When a new skill, routine, or plugin hermit introduces a new artifact type:
 ## Naming anti-patterns
 
 - **Subdirectories inside `raw/` or `compiled/`.** Breaks the flat-layout invariant
-  in CLAUDE.md. `archive-raw.ts` and session injection both assume flat.
+  in the plugin's AGENTS.md. `archive-raw.ts` and session injection both assume flat.
 - **Day-only timestamps for high-frequency artifacts.** Use ISO date
   (`YYYY-MM-DD`) for human-written content. If you have multiple artifacts per day of
   the same type, add ISO-second precision to the slug (e.g.
