@@ -1,7 +1,7 @@
 import { test, expect } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { decodeTask, mutateTask, isRunnable, type TaskFlags } from '../scripts/lib/tasks';
+import { closeAnsweredTask, decodeTask, mutateTask, isRunnable, type TaskFlags } from '../scripts/lib/tasks';
 import { pendingDecisions } from '../scripts/lib/decisions';
 import { verbCreate } from '../scripts/proposal';
 import { runPinnedScript } from './helpers/run';
@@ -699,5 +699,30 @@ test('an unknown decision authority is refused', () => {
   const f = approverFixture(); try {
     expect(() => mutateTask(f.dir, 'open', undefined, { requester: 'agent', title: 'Q', done: 'A', conversation: 'custom:console', 'waiting-on': 'admin',
       decision: JSON.stringify({ purpose: 'input', authority: 'owner', generation: 1 }) }, '')).toThrow('invalid_decision');
+  } finally { f.cleanup(); }
+});
+
+test('an offline close cannot consume a replacement answer at the same result revision', () => {
+  const f = fixture(); try {
+    const decision = { purpose: 'input', authority: 'admin', generation: 1, options: ['A', 'B'] };
+    const { id } = f.openRecord(decision, { kind: false });
+    f.answer(id, 'A');
+    const before = f.read(id);
+    mutateTask(f.dir, 'block', id, { 'waiting-on': 'admin', 'status-line': 'Again', next: 'Choose',
+      decision: JSON.stringify({ ...decision, generation: 2 }) }, '');
+    expect(f.answer(id, 'B')).toMatchObject({ generation: 2 });
+    expect(closeAnsweredTask(f.dir, before, 'Resolved')).toMatchObject({ status: 'refused' });
+    expect(f.read(id)).toMatchObject({ status: 'open', result_rev: 0 });
+    f.put('state/execution.json', { cc_session_id: 'active', state: 'in_flight', at: new Date().toISOString() });
+    f.put('state/task-turn.json', { task_ids: [] });
+    const binding = path.join(f.dir, 'state/task-turn.json');
+    const saved = fs.readFileSync(binding, 'utf8');
+    expect(closeAnsweredTask(f.dir, f.read(id), 'Resolved')).toEqual(expect.objectContaining({ closed_by: 'confirmed' }));
+    expect(fs.readFileSync(binding, 'utf8')).toBe(saved);
+    const other = f.openRecord(decision, { kind: false }).id;
+    f.answer(other, 'A');
+    f.put('state/task-turn.json', { task_ids: [] });
+    mutateTask(f.dir, 'close', other, { by: 'confirmed', actor: 'hermit' }, 'Done');
+    expect(JSON.parse(fs.readFileSync(binding, 'utf8')).task_ids).toEqual([other]);
   } finally { f.cleanup(); }
 });

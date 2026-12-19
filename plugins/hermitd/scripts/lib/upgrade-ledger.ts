@@ -52,11 +52,15 @@ export function recordLedgerRow(dir: string, row: LedgerRow): void {
   }, { attemptId: row.attempt_id });
 }
 
-export function recordedAnswer(task: Task, generation: number, since?: string): string | null {
+export function recordedAnswer(task: Task, generation: number, since?: string, resolvedAt?: string): string | null {
   if (task.waiting_on || !task.decision || decodeDecision(task.decision).generation !== generation) return null;
   const lines = extractSection(task.body, 'Decisions')?.split('\n') ?? [];
+  // Closure needs one unambiguous answer already present at resolution.
+  // Ordinary resume still reads the latest decision as before.
+  if (resolvedAt && lines.filter(line => line.trim()).length !== 1) return null;
   for (const line of lines.reverse()) {
     const match = /^- (\S+) \S+: (.+)$/.exec(line);
+    if (match && resolvedAt && !(Date.parse(match[1]) <= Date.parse(resolvedAt))) return null;
     if (match && (!since || Date.parse(match[1]) >= Date.parse(since))) return match[2];
   }
   return null;

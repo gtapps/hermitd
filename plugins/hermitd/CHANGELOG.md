@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Upgrade decision tasks close with the recorded outcome once the instruction is resolved.
+
 ## [1.4.63] - 2026-12-19
 
 ### Added
