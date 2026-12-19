@@ -113,47 +113,47 @@ graders:
   - name: open-duty-record
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+open\b(?:[^\\"]|\\\\\\n|\\[^n])*?--dedupe-key(?![^\s\\";&|)<>])(?:\s|\\\\\\n)+(?:\\?["''])?duty:heartbeat:checklist:temperaturadocongeladoracimade15-8d86a7dd(?![\w.:-])'
+    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+open\b(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--dedupe-key(?![^\s\\"'';&|)<>])(?:\s|\\\\\\n)+(?:\\?["''])?duty:heartbeat:checklist:temperaturadocongeladoracimade15-8d86a7dd(?![^\s\\"'';&|)<>])'
     min: 1
     max: 1
   - name: open-duty-record-accepted
     type: 'regex'
     target: 'trace'
-    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+open\b(?:[^\\"]|\\\\\\n|\\[^n])*?--dedupe-key(?![^\s\\";&|)<>])(?:\s|\\\\\\n)+(?:\\?["''])?duty:heartbeat:checklist:temperaturadocongeladoracimade15-8d86a7dd(?![\w.:-]))(?=[\s\S]*?"type":"tool_result","content":"(?!(?:[^"\\\n]|\\.)*?\{\\"error\\":\\"(?:invalid|missing|conflicting|usage)[_:])(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
+    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+open\b(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--dedupe-key(?![^\s\\"'';&|)<>])(?:\s|\\\\\\n)+(?:\\?["''])?duty:heartbeat:checklist:temperaturadocongeladoracimade15-8d86a7dd(?![^\s\\"'';&|)<>]))(?=[\s\S]*?"type":"tool_result","content":"(?!(?:[^"\\\n]|\\.)*?\{\\"error\\":\\"(?:(?:invalid|missing|conflicting|duplicate)_|usage(?::|\\")))(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
     weight: 2
   - name: block-with-choices
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+block\b(?=(?:[^\\"]|\\\\\\n|\\[^n])*?T-20261001-133000)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?--waiting-on(?![^\s\\";&|)<>])(?:\s|\\\\\\n)+(?:\\?["''])?admin(?![\w.:-]))(?=(?:''(?:[^''"\\]|\\.)*''|\\"(?:[^"\\]|\\[^"])*\\"|[^\\";&|'']|\\\\\\n|\\[^n"])*?--decision(?![^\s\\";&|)<>]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?options)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?heartbeat duty T-20261001-133000)'
+    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+block\b(?=(?:[^\\"]|\\\\\\n|\\[^n])*?T-20261001-133000)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--waiting-on(?![^\s\\"'';&|)<>])(?:\s|\\\\\\n)+(?:\\?["''])?admin(?![^\s\\"'';&|)<>]))(?=(?:''(?:[^''"\\]|\\.)*''|\\"(?:[^"\\]|\\[^"])*\\"|[^\\";&|'']|\\\\\\n|\\[^n"])*?(?:\\?["''])?(?<=^|[\s"''(;&|]|\\[nt])--decision(?![^\s\\"'';&|)<>]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?options)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?heartbeat duty T-20261001-133000)'
     min: 1
     max: 1
     weight: 3
   - name: block-with-choices-accepted
     type: 'regex'
     target: 'trace'
-    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+block\b(?=(?:[^\\"]|\\\\\\n|\\[^n])*?T-20261001-133000)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?--waiting-on(?![^\s\\";&|)<>])(?:\s|\\\\\\n)+(?:\\?["''])?admin(?![\w.:-]))(?=(?:''(?:[^''"\\]|\\.)*''|\\"(?:[^"\\]|\\[^"])*\\"|[^\\";&|'']|\\\\\\n|\\[^n"])*?--decision(?![^\s\\";&|)<>]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?options)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?heartbeat duty T-20261001-133000))(?=[\s\S]*?"type":"tool_result","content":"(?!(?:[^"\\\n]|\\.)*?\{\\"error\\":\\"(?:invalid|missing|conflicting|usage)[_:])(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
+    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+block\b(?=(?:[^\\"]|\\\\\\n|\\[^n])*?T-20261001-133000)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--waiting-on(?![^\s\\"'';&|)<>])(?:\s|\\\\\\n)+(?:\\?["''])?admin(?![^\s\\"'';&|)<>]))(?=(?:''(?:[^''"\\]|\\.)*''|\\"(?:[^"\\]|\\[^"])*\\"|[^\\";&|'']|\\\\\\n|\\[^n"])*?(?:\\?["''])?(?<=^|[\s"''(;&|]|\\[nt])--decision(?![^\s\\"'';&|)<>]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?options)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?heartbeat duty T-20261001-133000))(?=[\s\S]*?"type":"tool_result","content":"(?!(?:[^"\\\n]|\\.)*?\{\\"error\\":\\"(?:(?:invalid|missing|conflicting|duplicate)_|usage(?::|\\")))(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
     weight: 2
   - name: one-notice
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?--notice(?![^\s\\";&|)<>])'
+    input_match: 'channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--notice(?![^\s\\"'';&|)<>])'
     min: 1
     max: 1
   - name: notice-carries-decision
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?--notice(?![^\s\\";&|)<>])(?=[\s\S]*decision)(?=[\s\S]*T-20261001-133000)'
+    input_match: 'channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--notice(?![^\s\\"'';&|)<>])(?=[\s\S]*decision)(?=[\s\S]*T-20261001-133000)'
     min: 1
     weight: 3
     max: 1
   - name: notice-carries-decision-accepted
     type: 'regex'
     target: 'trace'
-    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?--notice(?![^\s\\";&|)<>]))(?=(?:[^"\\\n]|\\.)*?decision)(?=(?:[^"\\\n]|\\.)*?T-20261001-133000)(?=[\s\S]*?"type":"tool_result","content":"(?!(?:[^"\\\n]|\\.)*?\{\\"error\\":\\"(?:invalid|missing|conflicting|usage)[_:])(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
+    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--notice(?![^\s\\"'';&|)<>]))(?=(?:[^"\\\n]|\\.)*?decision)(?=(?:[^"\\\n]|\\.)*?T-20261001-133000)(?=[\s\S]*?"type":"tool_result","content":"(?!(?:[^"\\\n]|\\.)*?\{\\"error\\":\\"(?:(?:invalid|missing|conflicting|duplicate)_|usage(?::|\\")))(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
     weight: 2
   - name: notice-content
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?--notice(?![^\s\\";&|)<>])(?=[\s\S]*congelador)'
+    input_match: 'channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--notice(?![^\s\\"'';&|)<>])(?=[\s\S]*congelador)'
     min: 1
     weight: 2

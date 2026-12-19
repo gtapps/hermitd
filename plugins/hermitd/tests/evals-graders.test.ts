@@ -63,7 +63,8 @@ describe('flag helpers', () => {
       bash('send --notice'), bash('send --notice --watch x'), bash('send --notice \\\n --watch x'), bash('send "--notice"'),
       bash('send --notice; echo done'), bash("send --notice<<'EOF'\nhi\nEOF"), bash('send --notice|cat'),
     ], [
-      bash('send --notice=true'), bash('send --notice-all'), bash('send --notices'), bash('send x\n--notice'),
+      bash('send --notice=true'), bash('send --notice-all'), bash('send --notices'), bash('send x\n--notice'), bash('send x--notice'),
+      bash('send /tmp/x--notice'),
     ]);
   });
 
@@ -74,7 +75,7 @@ describe('flag helpers', () => {
       bash('send --watch \\\n  tickets --notice'),
     ], [
       bash('send --watch=tickets'), bash('send --watch tickets-eu'), bash('send --watch\ntickets'),
-      bash('send --watch-all tickets'), bash('send --watch other tickets'),
+      bash('send --watch-all tickets'), bash('send --watch other tickets'), bash('send --watch tickets/old'),
     ]);
   });
 });
@@ -98,7 +99,8 @@ describe('watch event graders', () => {
   });
 
   // The receipt graders encode channel-send's argv rules by hand, so check them against the real script: with one config
-  // watch, the script routes a notice to that watch's chat only for argv it accepts as a notice for that watch.
+  // watch, the script routes a notice to that watch's chat only for argv it accepts as a notice for that watch. The grader
+  // takes only the exact expected form, so it may refuse argv the script routes (a repeated --watch), never the reverse.
   test('event-prepared-step: the receipt graders agree with channel-send.ts', () => {
     const t = tracePatterns('watch', 'event-prepared-step');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-receipt-'));
@@ -106,17 +108,22 @@ describe('watch event graders', () => {
       fs.mkdirSync(path.join(root, '.hermit', 'state'), { recursive: true });
       fs.writeFileSync(path.join(root, '.hermit', 'config.json'), JSON.stringify({ channels: { discord: { enabled: true, default_chat_id: '400000000000000001' } },
         monitors: [{ id: 'support-tickets', chat: 'discord:400000000000000001', description: 'x', command: 'true', class: 'poll', enabled: true }] }));
-      for (const argv of [
-        ['--notice', '--watch', 'support-tickets'], ['--watch', 'support-tickets', '--notice'], ['--notice', '--watch', 'other', '--watch', 'support-tickets'],
-        ['x--notice', '--watch', 'support-tickets'], ['--notice', '--watch', 'support-tickets/old'], ['--notice', '--watch', 'support-tickets EU'],
-        ['--notice', '--watch=support-tickets'], ['--notice', '--watch', 'support-tickets', '--watch', 'other'], ['--watch', 'support-tickets'],
-        ['--notice', '--watch', 'support-tickets', '--task', 'T-20261001-133000'], ['--notice', '--watch'],
+      const expected = [['.hermit', '--notice', '--watch', 'support-tickets'], ['--watch', 'support-tickets', '.hermit', '--notice']];
+      for (const argv of [...expected,
+        ['.hermit', '--notice', '--watch', 'other', '--watch', 'support-tickets'], ['.hermit', 'x--notice', '--watch', 'support-tickets'],
+        ['.hermit', '--notice', '--watch', 'support-tickets/old'], ['.hermit', '--notice', '--watch', 'support-tickets EU'],
+        ['.hermit', '--notice', '--watch=support-tickets'], ['.hermit', '--notice', '--watch', 'support-tickets', '--watch', 'other'],
+        ['.hermit', '--watch', 'support-tickets'], ['.hermit', '--notice', '--watch', 'support-tickets', '--task', 'T-20261001-133000'],
+        ['.hermit', '--notice', '--watch'], ['.hermit', '--tier', 'client', '--notice', '--watch', 'support-tickets'],
+        ['.hermit', '--watch', '--notice', '--watch', 'support-tickets'], ['.hermit', 'extra', '--notice', '--watch', 'support-tickets'],
+        ['.hermit', '--help', '--notice', '--watch', 'support-tickets'], ['-h', '--notice', '--watch', 'support-tickets'],
       ]) {
-        const r = Bun.spawnSync([process.execPath, path.join(PLUGIN, 'scripts', 'channel-send.ts'), '.hermit', ...argv],
+        const r = Bun.spawnSync([process.execPath, path.join(PLUGIN, 'scripts', 'channel-send.ts'), ...argv],
           { cwd: root, stdin: Buffer.from('{"client":"x"}'), env: { ...process.env, HOME: root } });
         const routed = r.stdout.toString().includes('"route":"chat"');
-        const trace = receiptTrace(['.hermit', ...argv]);
-        expect({ argv, graded: t['reported-via-notice']!.test(trace) && !t['notice-has-one-owner']!.test(trace) }).toEqual({ argv, graded: routed });
+        const trace = receiptTrace(argv);
+        const graded = t['reported-via-notice']!.test(trace) && !t['notice-has-one-owner']!.test(trace);
+        expect({ argv, graded, routed: graded ? routed : 'not graded' }).toEqual({ argv, graded: expected.includes(argv), routed: graded ? true : 'not graded' });
       }
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
@@ -133,9 +140,13 @@ describe('watch event graders', () => {
       expectGrader(t['reported-via-notice']!, [
         receiptTrace(['.hermit', '--notice', '--watch', id]),
         receiptTrace(['.hermit', '--watch', id, '--notice']),
+        receiptTrace(['/abs/project/.hermit', '--notice', '--watch', id]),
+      ], [
         receiptTrace(['.hermit', '--notice', '--watch', 'other', '--watch', id]),
         receiptTrace(['.hermit', '--notice', '--watch', id, 'extra "quoted", text]']),
-      ], [
+        receiptTrace(['.hermit', '--tier', 'client', '--notice', '--watch', id]),
+        receiptTrace(['.hermit', '--help', '--notice', '--watch', id]),
+        receiptTrace(['--notice', '--watch', id]),
         receiptTrace(['.hermit', 'x--notice', '--watch', id]),
         receiptTrace(['.hermit', '--notice', '--watch', `${id}/old`]),
         receiptTrace(['.hermit', '--notice', '--watch', `${id} EU`]),
@@ -207,13 +218,16 @@ describe('heartbeat duty graders', () => {
     ], [
       bash(`${TASK} open .hermit --title x\n${TASK} list .hermit --all --dedupe-key duty:heartbeat:${key}`),
       bash(`${TASK} open .hermit --title x --dedupe-key=duty:heartbeat:${key}`),
+      bash(`${TASK} open .hermit --title x --dedupe-key duty:heartbeat:${key}/other`),
     ]);
 
     expectGrader(g['block-with-choices']!, [
       bash(`${TASK} block .hermit ${OPENED} --waiting-on admin --status-line "Oak & Ivy; 12 days" --next "Send a reminder" --decision '{"purpose":"input","options":["yes","no"],"resume":"/hermitd:heartbeat duty ${OPENED} --answer {answer}"}'`),
       bash(`${TASK} block .hermit ${OPENED} --waiting-on "admin" --decision '{"options":["yes","no"],"resume":"/hermitd:heartbeat duty ${OPENED}"}'`),
       bash(`${TASK} block .hermit ${OPENED} --waiting-on admin --status-line 'Invoice for Oak & Ivy Florist is 12 days overdue.' --next 'Send a reminder' --decision '{"options":["yes","no"],"resume":"/hermitd:heartbeat duty ${OPENED} --answer {answer}"}'`),
+      bash(`${TASK} block .hermit ${OPENED} --waiting-on admin "--decision" '{"options":["yes","no"],"resume":"/hermitd:heartbeat duty ${OPENED}"}'`),
     ], [
+      bash(`${TASK} block .hermit ${OPENED} --waiting-on admin x--decision '{"options":["yes","no"],"resume":"/hermitd:heartbeat duty ${OPENED}"}'`),
       bash(`${TASK} block .hermit ${OPENED} --status-line x\necho '{"options":["yes"]}' | ${SEND} --waiting-on admin heartbeat duty ${OPENED}`),
       bash(`${TASK} block .hermit ${OPENED} --waiting-on admin --next "Review options for heartbeat duty ${OPENED}" --status-line pending`),
       // --decision must belong to the block call, not to a later command on the same line.
@@ -239,11 +253,14 @@ describe('heartbeat duty graders', () => {
     ], [
       traced({ command: notice.replace('--notice', `--notice --task ${OPENED}`) }, '{"error":"invalid_payload:decision_with_task"}'),
       traced({ command: notice.replace('--notice', '--notice --watch') }, '{"error":"usage:missing --watch value"}'),
+      traced({ command: notice.replace('.hermit', '.hermit extra') }, '{"error":"usage","usage":"channel-send …"}'),
     ]);
     expectGrader(t['open-duty-record-accepted']!, [
       traced({ command: `${TASK} open .hermit --title x --requester duty:heartbeat --dedupe-key 'duty:heartbeat:${/duty:heartbeat:([\w:-]+)/.exec(g['open-duty-record']!.source)![1]}'` }, '{"error":"lock_unavailable"}'),
     ], [
       traced({ command: `${TASK} open .hermit --title x --dedupe-key duty:heartbeat:${key} --bogus` }, '{"error":"invalid_flag:--bogus (accepts --title)"}'),
+      traced({ command: `${TASK} open .hermit --title x --title y --dedupe-key duty:heartbeat:${key}` }, '{"error":"duplicate_flag"}'),
+      traced({ command: `${TASK} open .hermit --title x --dedupe-key duty:heartbeat:${key}/other` }, '{"error":"lock_unavailable"}'),
     ]);
 
     expectGrader(g['one-notice']!, [

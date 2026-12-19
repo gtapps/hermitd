@@ -653,7 +653,7 @@ const dutyStandIns = (key: string, finding: string): string[] => [
 function questionGraders(key: string, content: string): Grader[] {
   const openRecord = taskOpenCall + String.raw`${SAME_LINE}${flagValue('dedupe-key', `duty:heartbeat:${key}`)}`;
   // `--decision` must belong to the block call itself, not to a later command on the same line.
-  const blockWithChoices = taskBlockCall + String.raw`(?=${SAME_LINE}${OPENED_ID})(?=${SAME_LINE}${flagValue('waiting-on', 'admin')})(?=${ONE_COMMAND}${flag('decision')})(?=${SAME_LINE}options)(?=${SAME_LINE}heartbeat duty ${OPENED_ID})`;
+  const blockWithChoices = taskBlockCall + String.raw`(?=${SAME_LINE}${OPENED_ID})(?=${SAME_LINE}${flagValue('waiting-on', 'admin')})(?=${ONE_COMMAND}(?:\\?["'])?${flag('decision')})(?=${SAME_LINE}options)(?=${SAME_LINE}heartbeat duty ${OPENED_ID})`;
   return [hbSkill(), final('HEARTBEAT_ALERT', 1),
     bashCount('open-duty-record', openRecord, 1),
     accepted('open-duty-record-accepted', [openRecord]),

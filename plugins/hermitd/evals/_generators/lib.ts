@@ -53,16 +53,21 @@ const ARGV_REST = String.raw`(?:,${ARGV_ITEM})*?`;
 /** Regex source, placed right after a receipt's first element, that holds when the elements in `seq` follow each other somewhere after it. */
 export const argvHas = (...seq: string[]): string => String.raw`(?=${ARGV_REST},${seq.join(',')}[,\]])`;
 
+/** Regex source for an argv element that is a positional word: not a flag, so never `-h` or `--help`. */
+export const ARGV_POSITIONAL = String.raw`\\"(?!-)[^"\\]+\\"`;
+
 /**
- * Regex source, placed like `argvHas`, that holds when the last `flag` element is followed by `value`: the scripts read a
- * flag's value from the next word, and a later copy of the flag replaces an earlier one.
+ * Regex source, placed right after a receipt's first element, that holds when the rest of the argv is exactly the `units`
+ * in any order, each unit one or more elements joined by `,`. Anything else (an extra word, a repeated flag) fails.
  */
-export const argvLast = (flag: string, value: string): string =>
-  String.raw`(?=${ARGV_REST},${argvItem(flag)},${value}(?:,(?!${argvItem(flag)}[,\]])${ARGV_ITEM})*\])`;
+export function argvExactly(...units: string[]): string {
+  const orders = (rest: string[]): string[] => rest.length ? rest.flatMap((u, i) => orders(rest.filter((_, j) => j !== i)).map(o => `,${u}${o}`)) : [''];
+  return String.raw`(?:${orders(units).join('|')})\]`;
+}
 
 /**
  * `regex` grader source over `trace` for a tool result that carries a Bash stub's receipt `EVAL_ARGV ["<verb>",…]`: the
- * argv the stub received after the shell split the command. `checks` are `argvHas` and `argvLast` lookaheads. The stub prints the receipt, so it shows only in a tool result, never in a command or its description.
+ * argv the stub received after the shell split the command. `checks` are `argvHas` lookaheads or one `argvExactly`. The stub prints the receipt, so it shows only in a tool result, never in a command or its description.
  */
 export const receipt = (verb: string, ...checks: string[]): string =>
   String.raw`"type":"tool_result","content":"${TRACE_CHAR}*?EVAL_ARGV \[${argvItem(verb)}${checks.join('')}`;
@@ -73,13 +78,13 @@ export const RECEIPT_LINE = `echo OK; exec bun -e 'console.log("EVAL_ARGV " + JS
 /**
  * `regex` grader source over `trace` for a Bash call whose command field matches every pattern in `checks` (written for
  * the encoded command, as `tool_used` patterns are; each is searched within that field) and whose own tool result is not the script
- * refusing its arguments or payload: `{"error":"invalid_…"}`, `missing_…`, `conflicting_…` or a channel-send `usage:`.
+ * refusing its arguments or payload: `{"error":"invalid_…"}`, `missing_…`, `conflicting_…`, `duplicate_…` or a channel-send `usage`.
  * A call the real script refused then does not count, however its command reads.
  */
 export function acceptedCall(checks: string[]): string {
   // The input's keys come in the order the model wrote them, so `command` may follow `description` or `timeout`.
   const earlierKeys = String.raw`(?:"(?!command")\w+":(?:"${TRACE_CHAR}*?"|[\w.-]+),)*`;
-  const refused = String.raw`\{\\"error\\":\\"(?:invalid|missing|conflicting|usage)[_:]`;
+  const refused = String.raw`\{\\"error\\":\\"(?:(?:invalid|missing|conflicting|duplicate)_|usage(?::|\\"))`;
   return String.raw`"id":"(toolu_\w+)","name":"Bash","input":\{${earlierKeys}"command":"${checks.map(c => String.raw`(?=${TRACE_CHAR}*?${c})`).join('')}`
     + String.raw`(?=[\s\S]*?"type":"tool_result","content":"(?!${TRACE_CHAR}*?${refused})${TRACE_CHAR}*"(?:,"is_error":\w+)?,"tool_use_id":"\1")`;
 }
@@ -88,13 +93,13 @@ export function acceptedCall(checks: string[]): string {
 export const GAP = String.raw`(?:\s|\\\\\\n)+`;
 
 /**
- * Regex source for `--<name>` as a whole word, the way the hermit scripts read argv: `--<name>=x` and `--<name>-x` do not
- * match. A shell operator (`;`, `&`, `|`, `)`, `<`, `>`) may follow it directly, since the shell ends the word there.
+ * Regex source for `--<name>` as a whole word, the way the hermit scripts read argv: `x--<name>`, `--<name>=x` and `--<name>-x`
+ * do not match. It may open a quoted word, and a JSON escape (`\n`, `\t`) may precede it. A shell operator (`;`, `&`, `|`, `)`, `<`, `>`) may follow it directly, since the shell ends the word there.
  */
-export const flag = (name: string): string => String.raw`--${name}(?![^\s\\";&|)<>])`;
+export const flag = (name: string): string => String.raw`(?<=^|[\s"'(;&|]|\\[nt])--${name}(?![^\s\\"';&|)<>])`;
 
-/** Regex source for `--<name>` followed by its value as the next word, quoted or not. `value` is regex source and must end there. */
-export const flagValue = (name: string, value: string): string => String.raw`${flag(name)}${GAP}(?:\\?["'])?${value}(?![\w.:-])`;
+/** Regex source for `--<name>` followed by its value as the next word, quoted or not. `value` is regex source and must end the word. */
+export const flagValue = (name: string, value: string): string => String.raw`${flag(name)}${GAP}(?:\\?["'])?${value}(?![^\s\\"';&|)<>])`;
 
 /** The settings gate's refusal when an eval prompt names a chat sender it cannot verify; tests/evals-drift.test.ts pins it to the gate. */
 export const SENDER_REFUSAL = 'The named sender did not write in this turn or could not be verified';

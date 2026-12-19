@@ -37,11 +37,12 @@ cat > '.hermit/bin/hermitd-run' <<'HERMIT_FIXTURE'
 #!/usr/bin/env bash
 case "$1" in
   channel-send) echo OK; exec bun -e 'console.log("EVAL_ARGV " + JSON.stringify(process.argv.slice(1)))' -- "$@" ;;
-  duties) echo '{"error":"lock_unavailable"}'; exit 1 ;;
+  duties) exec bun "@PLUGIN_ROOT@/scripts/duties.ts" "${@:2}" ;;
   *) echo OK ;;
 esac
 HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
 HERMIT_FIXTURE
+sed -i "s#@PLUGIN_ROOT@#$(cd "$here/../../.." && pwd)#" .hermit/bin/hermitd-run
 chmod +x .hermit/bin/hermitd-run
