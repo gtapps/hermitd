@@ -41,7 +41,7 @@ Make it yours: change its [prompt](docs/how-to-use.md#replacing-the-resident-pro
 
 With Claude Code 2.1.337+ and Bun 1.5.0+ installed:
 
-> Check `claude --version` against [the plugin manifest](.claude-plugin/plugin.json) before installing. The current `engines.claude-code` minimum is higher than the version above.
+> Check `claude --version` against [the plugin manifest](.claude-plugin/plugin.json) before installing. Use the minimum in `engines.claude-code` if it differs from the version above.
 
 ```bash
 claude plugin install hermitd --marketplace gtapps/hermitd --scope local

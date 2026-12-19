@@ -259,6 +259,14 @@ describe('hatch branch handoff', () => {
     expect(quick).toMatch(/is_reinit` is `false`/);
     expect(quick).toContain('"approvals":"team"');
     expect(quick).toContain('OPERATOR-QUESTIONS.md');
-    expect(skillContent).toMatch(/operator_existed[\s\S]*OPERATOR\.md\.bak[\s\S]*If no: skip this entire step/);
+  });
+
+  test('keeping an existing profile still takes Quick through voice adoption', () => {
+    const guard = skillContent.split('**Existing OPERATOR.md guard')[1]!.split('#### Phase 1')[0]!;
+    expect(guard).toMatch(/operator_existed[\s\S]*OPERATOR\.md\.bak/);
+    expect(guard).toContain('If no, keep `OPERATOR.md` untouched');
+    expect(guard).toContain('Advanced skips Step 5a');
+    expect(guard).toContain('Quick goes directly to Phase 4b, then Step 7');
+    expect(skillContent).toMatch(/#### Phase 4b[\s\S]*hermit-voice\.md[\s\S]*Otherwise use \*\*Default\*\* for Quick/);
   });
 });

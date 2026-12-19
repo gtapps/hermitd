@@ -2,7 +2,7 @@
 
 Use `docker.recommended_plugins` to install selected plugins when the container starts. A [project skill](build-your-agent.md#adding-skills) already in the mounted project needs no marketplace entry. To distribute the same skill to several agents, see [Package your agent for a lab](package-for-a-lab.md).
 
-hermitd makes no standing recommendations and does not audit plugins. Review the source and permissions before confirming a plugin, including an official one. Plugins inherit the agent's permissions, including unrestricted execution under `bypassPermissions`.
+hermitd makes no standing recommendations and does not audit plugins. Review the source and permissions before confirming a plugin, including an official one. Treat installed plugins as trusted code.
 
 ## Third-Party Plugins
 
@@ -10,7 +10,7 @@ The entrypoint installs every enabled entry in `docker.recommended_plugins`, reg
 
 The safety gate is at **configuration time**: entries only land in `docker.recommended_plugins` when the operator explicitly confirms the mirrored plugin list during `/docker-setup` or `/hermit-settings docker`, or confirms the exact channel plugin and repository through **Other** in `/hermitd:channel-setup`. Docker setup mirrors the host-installed list; channel setup confirms that the selected plugin runs code locally and is installed at every container start. Channel setup uses the gated `channel-register` verb and requires `hermitd restart --build` for activation.
 
-> **Reminder:** Plugins run with the same permissions as Hermit. If you use `bypassPermissions` for fully unattended Docker operation, this means full unrestricted execution. Only add plugins you trust.
+> Under `bypassPermissions`, ordinary tool calls can run without prompting. [Tool restrictions](security.md#trust-model) still apply to the agent and do not sandbox plugin code.
 
 ### Trust model
 

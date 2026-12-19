@@ -199,9 +199,9 @@ Generate OPERATOR.md through a project scan and targeted conversation instead of
 
 - Ask: "OPERATOR.md already exists — regenerate it from a fresh project scan? Your current one will be saved as OPERATOR.md.bak."
 - If yes: rename existing to `.hermit/OPERATOR.md.bak`, then proceed with phases below.
-- If no: skip this entire step.
+- If no, keep `OPERATOR.md` untouched. Advanced skips Step 5a. Quick goes directly to Phase 4b, then Step 7.
 
-**Quick** already collected the scan and Mission answer. If proceeding, use Phases 2 and 4 to draft and write from those answers, then apply the default or adopt the existing voice in Phase 4b. Continue at Step 7. Advanced follows all phases below.
+When drafting, **Quick** uses Phases 2 and 4 with the scan and Mission answer it already collected, then runs Phase 4b and continues at Step 7. Advanced follows all phases below.
 
 #### Phase 1 — Project scan (silent, no output to operator)
 
@@ -292,7 +292,7 @@ Write the final version to `.hermit/OPERATOR.md`.
 In Advanced, no dialog here — this applies the Q4 answer from Phase 3. The hermit's tone lives in a native Claude Code output style, so it reaches the **system prompt** instead of SessionStart context: it holds for the whole session and survives compaction. `config.json`'s `voice` block is what the operator owns; the style key and the style file are rendered from it, at hatch and again at every boot.
 
 1. If `.claude/output-styles/hermit-voice.md` already exists, its prose is the operator's — adopt it instead of asking again. Take the text between the closing `-->` of its comment block and the `## Precedence` heading and write it into `voice.prose`, then set `style = custom` (the two commands in step 2's Other branch, in that order). The next render reproduces that prose verbatim. Skip the Q4 answer entirely and go to step 3.
-2. Otherwise write the Q4 answer:
+2. Otherwise use **Default** for Quick or the Q4 answer for Advanced:
    - **Default** → `apply-known voice default`. **Concise** → `apply-known voice Concise`. Neither writes a file.
    - **Other (free text)** → the operator's own words become the voice, verbatim. Write the prose **first**, then the style (the reverse order is refused — `custom` without prose is invalid):
 

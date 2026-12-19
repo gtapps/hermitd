@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { posix } from 'node:path';
+import { posix, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const core = 'plugins/hermitd';
@@ -15,11 +15,19 @@ export function pluginReadme(root: string): string {
 }
 
 if (import.meta.main) {
-  const expected = pluginReadme(readFileSync('README.md', 'utf8'));
-  const result = spawnSync('diff', ['-u', core + '/README.md', '-'], {
-    input: expected,
-    stdio: ['pipe', 'inherit', 'inherit'],
-  });
-  if (result.error) console.error(result.error.message);
-  process.exit(result.status ?? 2);
+  const root = resolve(import.meta.dir, '..');
+  try {
+    const expected = pluginReadme(readFileSync(resolve(root, 'README.md'), 'utf8'));
+    const result = spawnSync('diff', ['-u', core + '/README.md', '-'], {
+      cwd: root,
+      input: expected,
+      stdio: ['pipe', 'inherit', 'inherit'],
+    });
+    if (result.error) throw result.error;
+    process.exitCode = result.status ?? 2;
+  } catch (error) {
+    // Both release skills reserve exit 1 for a real mirror diff.
+    console.error(error);
+    process.exitCode = 2;
+  }
 }

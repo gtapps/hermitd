@@ -41,7 +41,7 @@ The full current surface (dashboards, backups, blueprints, energy prefs, floors/
 
 ## Applying YAML
 
-Use `ha simulate` for a dry run. In `ha validate-apply`, `--reload` selects both the REST push target and the reload service. Omitting it skips both. For automations and scripts, follow [the apply workflow](../skills/ha-apply-change/SKILL.md) for policy, preview, confirmation and read-back. Even an unverified push or a YAML-mode rejection can be followed by a reload.
+Use `ha simulate` for a dry run. In `ha validate-apply`, `--reload` selects both the REST push target and the reload service. Omitting it skips both. For automations and scripts, follow [the apply workflow](../skills/ha-apply-change/SKILL.md) for policy, preview, native approval and read-back. Even an unverified push or a YAML-mode rejection can be followed by a reload.
 
 ## Output
 

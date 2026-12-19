@@ -15,6 +15,8 @@ test('HA apply instructions check policy and preview before the native approval 
   expect(policy).toBeGreaterThanOrEqual(0);
   expect(approval).toBeGreaterThan(policy);
   expect(write).toBeGreaterThan(approval);
+  expect(steps[approval]!).not.toMatch(/confirm|approv/i);
+  expect(skill).toContain('native approval for `validate-apply`');
   expect(steps[approval]!).toContain('changed artifact or target requires a fresh preview');
 });
 

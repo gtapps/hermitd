@@ -1,11 +1,32 @@
 import { expect, test } from 'bun:test';
-import { readFileSync, existsSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve, dirname } from 'node:path';
 import { pluginReadme } from '../../scripts/check-readme';
 
 const root = resolve(import.meta.dir, '../..');
 const read = (file: string) => readFileSync(resolve(root, file), 'utf8');
 const mirror = 'plugins/hermitd/README.md';
+
+test('the check runs from any directory and reserves exit 1 for mirror differences', () => {
+  const project = mkdtempSync(resolve(tmpdir(), 'readme-check-'));
+  try {
+    const cwd = resolve(project, dirname(mirror));
+    const script = 'scripts/check-readme.ts';
+    mkdirSync(cwd, { recursive: true });
+    mkdirSync(resolve(project, 'scripts'));
+    copyFileSync(resolve(root, script), resolve(project, script));
+    const check = () => Bun.spawnSync([process.execPath, resolve(project, script)], { cwd }).exitCode;
+    writeFileSync(resolve(project, mirror), 'original');
+    expect(check()).toBe(2);
+    writeFileSync(resolve(project, 'README.md'), 'different');
+    expect(check()).toBe(1);
+    writeFileSync(resolve(project, 'README.md'), 'original');
+    expect(check()).toBe(0);
+  } finally {
+    rmSync(project, { recursive: true });
+  }
+});
 
 test('only relative destinations change in the plugin copy', () => {
   expect(pluginReadme(`[guide](plugins/hermitd/docs/?q=x#more) [other](plugins/new/README.md)

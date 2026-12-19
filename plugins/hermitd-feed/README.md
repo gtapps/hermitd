@@ -26,7 +26,7 @@ Hatch seeds **empty** registries and asks about slots, tone, and enrichments. It
 
 ## Requirements
 
-> **Core compatibility.** [Hatch](../hermitd/docs/upgrading.md#domain-hatch-preflight) checks [`required_core_version`](.claude-plugin/hermit-meta.json). That minimum supersedes the version listed below.
+> **Core compatibility.** [Hatch](../hermitd/docs/upgrading.md#domain-hatch-preflight) checks both the installed core package and the version applied to the project. Use [`required_core_version`](.claude-plugin/hermit-meta.json) for the current minimum.
 
 - Core `hermitd` ≥ 1.4.29, installed and hatched.
 - [Bun](https://bun.sh) 1.5.0+ (the fetch/validation scripts and tests are Bun/TypeScript).

@@ -68,7 +68,7 @@ questions: [
       { label: "auto", description: "**Default.** Classifier-reviewed autonomy. Each action is reviewed before it runs. Generally available to all users across subscription plans and API usage; supported models and provider configuration can vary. If Claude reports it unavailable for the current selection, choose a supported model or another permission mode." },
       { label: "acceptEdits", description: "Auto-approve file edits, prompt for shell commands. Good balance if auto is unavailable on your plan." },
       { label: "default", description: "Prompt for permission on first use of each tool" },
-      { label: "bypassPermissions", description: "No permission prompts. Opt-in for fully unattended Docker-isolated hermits that cannot tolerate any pause." }
+      { label: "bypassPermissions", description: "Skip routine permission prompts for Docker-isolated agents. Some actions can still prompt or be blocked." }
     ]
   },
   {

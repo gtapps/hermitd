@@ -16,7 +16,7 @@ allowed-tools:
    - `"ask"` (ask mode): include the sensitive entities in the preview in step 2.
    - `"allow"`: proceed to step 2.
 
-2. **Preview**: Present the artifact, policy result, affected entities, and reload domain. Get operator confirmation before running step 3, which also reloads the domain. A changed artifact or target requires a fresh preview.
+2. **Preview**: Present the artifact, policy result, affected entities, and reload domain. A changed artifact or target requires a fresh preview.
 
 3. **Validate and apply**: Run `${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab ha validate-apply <artifact_path> --reload automation` (or `script`).
    - This runs HA config check, **pushes the config to HA via REST**, then reloads the domain.
@@ -34,4 +34,4 @@ allowed-tools:
 
 - This skill only reloads `automation` and `script` domains.
 - A `deny` policy verdict stops the apply; an `ask` verdict requires approval covering the sensitive entities.
-- The operator must confirm before any reload happens.
+- Use Claude Code's native approval for `validate-apply` to cover the push and reload. Do not ask for a separate chat confirmation.
