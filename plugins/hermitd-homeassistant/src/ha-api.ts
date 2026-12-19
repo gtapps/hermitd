@@ -13,7 +13,7 @@
 //
 // Error semantics preserved from Python:
 //   - HA error responses carry {"message": "..."} in the body —
-//     `extractHaErrorMessage` surfaces it verbatim (see plugin CLAUDE.md:
+//     `extractHaErrorMessage` surfaces it verbatim (see plugin AGENTS.md:
 //     DELETE of a missing id returns 400, not 404 — never special-case 404).
 //   - HTTP errors throw immediately (no retry); only network failures and
 //     timeouts retry with 0.25s * attempt backoff, `retryCount` times.

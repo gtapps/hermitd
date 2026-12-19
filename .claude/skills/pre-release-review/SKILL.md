@@ -133,7 +133,7 @@ grep -l -e '#<issue>' -e '<branch-slug>' .hermit/proposals/PROP-*.md
 
 The proposal match is loose (frontmatter has no issue field); "no proposal" is a valid answer, never guess one. Commits that landed without a PR are reviewed from their commit messages. PROP ids may appear in this report (terminal-only) but never travel into a follow-up PR, commit, or CHANGELOG.
 
-**Delegate the pass.** Dispatch one `general-purpose` subagent per in-scope plugin with: the slug, base/HEAD, the PR/issue/proposal text, and the `[Unreleased]` section. The subagent inherits the root `CLAUDE.md` and reviews against its conventions (mechanism not policy, token discipline, one-way dependency, `hermit-evolve` survival, `/plugin update` semantics, downstream operators as the audience), naming the convention each finding rests on. It loads `/delta-diagrams` before drawing and returns only the report section below; main never reads the PR bodies itself.
+**Delegate the pass.** Dispatch one `general-purpose` subagent per in-scope plugin with: the slug, base/HEAD, the PR/issue/proposal text, and the `[Unreleased]` section. The subagent inherits the root `CLAUDE.md`, reads `plugins/AGENTS.md`, and reviews against their conventions (mechanism not policy, token discipline, one-way dependency, `hermit-evolve` survival, `/plugin update` semantics, downstream operators as the audience), naming the convention each finding rests on. It loads `/delta-diagrams` before drawing and returns only the report section below; main never reads the PR bodies itself.
 
 Per change, with `file:line` evidence:
 

@@ -80,7 +80,7 @@ Report the full output. Any FAIL from the native validator is a FAIL in your rep
 
 ### 6. Cross-references
 
-- Skills referenced in `plugins/<slug>/AGENTS.md` quick reference should have matching directories in `plugins/<slug>/skills/`
+- Skills referenced in `plugins/<slug>/AGENTS.md` should have matching directories in `plugins/<slug>/skills/`
 - Agents referenced in `plugins/<slug>/AGENTS.md` should have matching files in `plugins/<slug>/agents/`
 - Skills referenced in `plugins/<slug>/state-templates/config.json.template` `routines[].skill` should exist
 - If `plugins/<slug>/AGENTS.md` does not exist: SKIP this check with a note.
@@ -111,7 +111,7 @@ Skip this whole section otherwise. These checks decide release readiness; any FA
 
 ### R2. Dependency version triad
 
-For domain plugins, the three core-version fields (`required_core_version`, `requires["hermitd"]`, `dependencies[].version` for `hermitd`) must reference the same base SemVer. Operators may differ (`>=` for the runtime check in `doctor-check.ts`, `^` for the resolver) — but the underlying version number must match. Root AGENTS.md requires all three be updated together; this check enforces it.
+For domain plugins, the three core-version fields (`required_core_version`, `requires["hermitd"]`, `dependencies[].version` for `hermitd`) must reference the same base SemVer. Operators may differ (`>=` for the runtime check in `doctor-check.ts`, `^` for the resolver), but the underlying version number must match. `plugins/AGENTS.md` requires all three be updated together; this check enforces it.
 
 - **Skip silently** if `<slug> == "hermitd"` (core has no self-dependency).
 - The three values live in two files: `required_core_version` and `requires` are in `hermit-meta.json`; `dependencies` is in `plugin.json`. Read them with two `jq` calls:

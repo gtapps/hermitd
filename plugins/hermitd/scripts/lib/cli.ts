@@ -1,5 +1,5 @@
 // Shared primitives for the scripts/*.ts verdict-line CLI contract (see
-// CLAUDE.md § Token discipline): writeStdout() writes stdout synchronously, so an
+// plugins/AGENTS.md, token discipline): writeStdout() writes stdout synchronously, so an
 // exit right after it cannot drop the tail of a large write; emit() writes a bare
 // stdout token (e.g. `OK`) and exits 0; printJson() writes one JSON object line; emitJson() writes it
 // and exits 1 when it carries an `error` key, else 0; exitError() prints a usage

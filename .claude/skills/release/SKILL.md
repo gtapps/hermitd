@@ -155,9 +155,9 @@ No `config.json` changes required.
 
 For each new skill, agent, or hook added since the last release of this plugin, detect missing entries and add them in one pass:
 
-- `plugins/<slug>/AGENTS.md` quick reference list (skills) and subagent table (agents)
+- Plugin README component descriptions and any affected `plugins/<slug>/AGENTS.md` constraints (keep inventories out of instruction files)
 - `plugins/<slug>/docs/skills.md` (if the doc exists)
-- Hook descriptions in `plugins/<slug>/AGENTS.md` if the hook surface area changed
+- Hook descriptions in the plugin README or relevant docs if the hook surface area changed
 
 Skip the step entirely if nothing was added. The plugin-validator (Step 1.3) covers structural integrity; this step is about narrative references.
 
