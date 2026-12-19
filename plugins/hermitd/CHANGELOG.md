@@ -32,7 +32,7 @@
 
 ### Fixed
 
-- A missing send path no longer counts as a channel failure.
+- A missing send path no longer counts as a channel failure. Permission-denial and waiting-prompt notices that cannot reach the primary chat go to Findings.
 - Notices that quote a settings command no longer raise a permission prompt when a flag, id or path on the `channel-send`, `doctor-check` or `routines` call contains a word like `watch`, `script` or `node`
 
 ## [1.4.62] - 2026-12-18

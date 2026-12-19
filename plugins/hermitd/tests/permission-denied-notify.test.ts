@@ -118,6 +118,24 @@ describe('permission-denied-notify', () => {
     }
   });
 
+  test('a primary chat with no send path records the diagnostic to Findings', async () => {
+    const stub = startHttpStub();
+    const wd = setupWorkdir();
+    try {
+    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({
+      always_on: true, channels: { primary: 'custom', custom: { enabled: true, default_chat_id: 'C1' } },
+    }));
+      const r = await run(DENIAL_PAYLOAD, wd.dir, stub.url);
+      expect(r.exitCode).toBe(0);
+      expect(stub.requests.length).toBe(0);
+      expect(readFindings(wd.dir)).toContain('Auto-mode denied: Bash');
+      expect(findingsLines(wd.dir)).toHaveLength(1);
+    } finally {
+      stub.stop();
+      wd.cleanup();
+    }
+  });
+
   test('configured maintainer receives one diagnostic and the client receives none', async () => {
     const stub = startHttpStub();
     const wd = setupChannelWorkdir({ maintainer_channel_id: '99999' });

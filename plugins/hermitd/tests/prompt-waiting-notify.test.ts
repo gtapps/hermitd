@@ -147,6 +147,23 @@ describe('prompt-waiting-notify', () => {
     }
   });
 
+  test('a primary chat with no send path puts the notice in Findings', async () => {
+    const stub = startHttpStub();
+    const wd = setupWorkdir();
+    try {
+    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({
+      always_on: true, channels: { primary: 'custom', custom: { enabled: true, default_chat_id: 'C1' } },
+    }));
+      const r = await run(PAYLOAD, wd.dir, stub.url);
+      expect(r.exitCode).toBe(0);
+      expect(stub.requests).toHaveLength(0);
+      expect(readFindings(wd.dir)).toContain('prompt-waiting');
+    } finally {
+      stub.stop();
+      wd.cleanup();
+    }
+  });
+
   test('malformed stdin exits 0 quietly', async () => {
     const wd = setupChannelWorkdir();
     try {
