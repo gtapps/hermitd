@@ -1626,13 +1626,14 @@ describe('plugin send script', () => {
     const unknownScope = setup((installPath, project) => [{ scope: 'managed', projectPath: project, installPath }]);
     const emptyPath = setup((_installPath, project) => [{ scope: 'project', projectPath: project, installPath: '' }]);
     const relativePath = setup((_installPath, project) => [{ scope: 'project', projectPath: project, installPath: '.' }]);
+    const arrayScope = setup((installPath, project) => [{ scope: ['local'], projectPath: project, installPath }]);
     try {
-      write(path.join(unknownScope.installPath, 'send.ts'), 'await Bun.stdin.text();\n');
+      for (const p of [unknownScope, arrayScope]) write(path.join(p.installPath, 'send.ts'), 'await Bun.stdin.text();\n');
       for (const p of [emptyPath, relativePath]) write(path.join(p.wd.dir, 'send.ts'), 'await Bun.stdin.text();\n');
-      for (const p of [unknownScope, emptyPath, relativePath]) {
+      for (const p of [unknownScope, arrayScope, emptyPath, relativePath]) {
         expect(await p.send(p.channel('plugin:send.ts'))).toEqual({ ok: false, error: 'plugin-not-installed' });
       }
-    } finally { for (const p of [unknownScope, emptyPath, relativePath]) p.wd.cleanup(); }
+    } finally { for (const p of [unknownScope, arrayScope, emptyPath, relativePath]) p.wd.cleanup(); }
   });
 
   test('a file outside the plugin, missing or not a file is refused', async () => {
@@ -1646,6 +1647,7 @@ describe('plugin send script', () => {
       expect(await p.send(p.channel(`plugin:${path.relative(p.installPath, outside)}`))).toEqual({ ok: false, error: 'outside-plugin' });
       expect(await p.send(p.channel('plugin:missing.ts'))).toEqual({ ok: false, error: 'not-a-file' });
       expect(await p.send(p.channel('plugin:dir'))).toEqual({ ok: false, error: 'not-a-file' });
+      expect(await p.send(p.channel('plugin:.'))).toEqual({ ok: false, error: 'not-a-file' });
     } finally { p.wd.cleanup(); }
   });
 });

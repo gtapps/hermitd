@@ -216,7 +216,7 @@ function pluginSendScript(hermitDir: string, channelId: string, channel: Json, f
   try {
     const root = fs.realpathSync(installed);
     real = fs.realpathSync(path.resolve(root, file));
-    if (!real.startsWith(root + path.sep)) return { error: 'outside-plugin' };
+    if (real !== root && !real.startsWith(root + path.sep)) return { error: 'outside-plugin' };
     if (!fs.statSync(real).isFile()) return { error: 'not-a-file' };
   } catch {
     return { error: 'not-a-file' };

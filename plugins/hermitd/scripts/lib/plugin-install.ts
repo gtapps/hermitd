@@ -51,6 +51,6 @@ export function effectivePin(pins: InstallPin[]): InstallPin | undefined {
  */
 export function pluginInstallRoot(hermitDir: string, pluginId: string): string | null {
   const known = (id: string, entry: any) =>
-    id === pluginId && Object.hasOwn(SCOPE_RANK, entry.scope) && path.isAbsolute(entry.installPath);
+    id === pluginId && typeof entry.scope === 'string' && Object.hasOwn(SCOPE_RANK, entry.scope) && path.isAbsolute(entry.installPath);
   return effectivePin(installPins(hermitDir, known))?.installPath ?? null;
 }
