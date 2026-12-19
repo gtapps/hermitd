@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Replies sent after the inbound turn closed set `reply_to`, so turn-bound channels can hold them
 - Generated `Dockerfile.hermit` and `docker-compose.hermit.yml` snapshots in the project could show outdated build settings after a core upgrade.
 ### Changed
 

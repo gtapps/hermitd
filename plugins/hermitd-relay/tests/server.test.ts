@@ -294,7 +294,7 @@ test('one reply tool holds a closed result across restart and flushes only on au
   expect(await c.call('reply', { ...reply, reply_to: 'a2' })).toContain('cancelled');
   expect(await c.call('reply', reply)).toMatch(/^pending.*saved.*next message.*Do not resend/);
   expect(await c.call('reply', reply)).toMatch(/^pending.*saved.*next message.*Do not resend/);
-  expect(await c.call('reply', { ...reply, text: 'changed' })).toContain('result_conflict');
+  expect(await c.call('reply', { ...reply, text: 'changed' })).toBe('send failed: result_conflict. That message already has its one result, so this text was not saved.');
   expect(f.calls.splice(0).map(call => call.body)).toEqual([{ ...reply, late: true }]);
   await c.close();
   const file = path.join(state, fs.readdirSync(state).find(name => name.endsWith('.sqlite'))!);
@@ -382,6 +382,22 @@ test('malformed closure IDs do not poison subsequent polls', async () => {
   await c.close();
 });
 
+test('a definitively failed late result still refuses different text as a conflict', async () => {
+  const f = fakeFeeder(undefined, () => Response.json({ ok: false, error: 'declined' }));
+  const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+  const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+  await c.init();
+  const ev = { chat_id: 'chat:A', user_id: '@alice:x', deferred: true, text: 'request' };
+  f.push({ ...ev, message_id: 'a1' });
+  f.push({ type: 'closed', chat_id: ev.chat_id, message_id: 'a1', outcome: 'ended' });
+  f.push({ ...ev, chat_id: 'chat:B', message_id: 'b1' });
+  await c.next(m => m.params?.meta?.message_id === 'b1');
+  const reply = { chat_id: ev.chat_id, reply_to: 'a1', text: 'verified' };
+  expect(await c.call('reply', reply)).toBe('failed');
+  expect(await c.call('reply', { ...reply, text: 'changed' })).toMatch(/^send failed: result_conflict.*not saved/);
+  await c.close();
+});
+
 test('a late send without contact echoes only safe route tokens and never flushes again', async () => {
   for (const via of ['gateway_send', 'unsafe text', 'a'.repeat(33)]) {
     const f = fakeFeeder(undefined, () => Response.json({ ok: true, via }));
@@ -395,6 +411,7 @@ test('a late send without contact echoes only safe route tokens and never flushe
     await c.next(m => m.params?.meta?.message_id === 'b1');
     const reply = { chat_id: ev.chat_id, reply_to: 'a1', text: 'verified' };
     expect(await c.call('reply', reply)).toBe(via === 'gateway_send' ? 'sent (via: gateway_send)' : 'sent');
+    expect(await c.call('reply', { ...reply, text: 'changed' })).toMatch(/^send failed: result_conflict.*not saved/);
     f.push({ ...ev, message_id: 'a2' });
     await c.next(m => m.params?.meta?.message_id === 'a2');
     expect(f.calls.map(call => call.body)).toEqual([{ ...reply, late: true }]);
