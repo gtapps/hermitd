@@ -302,7 +302,7 @@ new=$(find "$f" -newer "$ref"); rm -f "$ref"
 
 The gate gets no timezone, so set `tz` to the agent's `config.timezone`, the zone `{date}` resolves in. It compares times with `touch` and `find` rather than GNU-only `date -d` and `stat -c`, so it runs on Linux and macOS; a gate that cannot read the time wakes, like any broken gate.
 
-Install the chain in this order: A's `expect_artifact`, B's `precheck`, the gate script with `script-save gate`, then B's window. A `precheck` whose script is missing counts as a broken gate and wakes B at every due time, so when the gate cannot be saved, remove B's `precheck` again and leave B's schedule as it was.
+Install the chain in this order: A's `expect_artifact`, B's `precheck`, the gate script with `script-save gate`, then B's window. A `precheck` whose script is missing counts as a broken gate and wakes B at every due time, so when the gate cannot be saved, unset the `precheck` and `expect_artifact` just written and leave B's schedule as it was. A B that already has its own `precheck` has one gate only: combine both checks in one script by hand rather than replacing it.
 
 - **Never only A's minute.** All routines due in the same poll run their prechecks before any of them starts, so a B due with A always sees the old file. A `SKIP` consumes that occurrence; B does not retry until its next scheduled time.
 - **Upstream trouble needs no extra wiring.** When A fails before writing, is paused, is held or is skipped as late, its file does not change and B keeps skipping. If the operator should hear that B is waiting, B's gate can print `HOLD <code>` with a [`hold_notes`](#the-conversion-checklist) entry instead, for example once the window's last check still finds no file.
