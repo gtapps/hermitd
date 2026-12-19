@@ -1070,13 +1070,19 @@ test('helper chat forwarding uses its own task handoff, cloud binding, or name',
   expect(listing(dir, QUEUE_DIR)).toEqual([]);
 });
 
-test('peer-name works for a guest and no-id finalize clips its reply', async () => {
+test('peer-name works for a guest and only the model fallback is bounded', async () => {
   const { wd, dir } = fixture({ peer_name: 'resident-name' });
   expect(await call(wd, 'peer-name', '', 'guest')).toEqual({ name: 'resident-name', commands: [] });
   const result = await call(wd, 'finalize', JSON.stringify({ reason: 'x'.repeat(5000), reply_to: { source: 'telegram', chat_id: '12345' } }));
   expect(result.decision).toBe('send_failed');
-  expect(result.text.length).toBeLessThanOrEqual(4000);
-  expect(result.text).toStartWith('xxx');
+  expect(result.text).toBe('x'.repeat(4000) + '\nThe rest of this result was cut.');
+  customChannel(wd, dir, '#!/bin/sh\ncat > reply.out\n');
+  const reply_to = customChat().reply_to;
+  for (const n of [10000, 17000]) {
+    await call(wd, 'finalize', JSON.stringify({ reason: 'x'.repeat(n), reply_to }));
+    expect(fs.readFileSync(path.join(wd.dir, 'reply.out'), 'utf8')).toBe(
+      n === 10000 ? 'x'.repeat(n) : 'x'.repeat(16000) + '\nThe rest of this result was cut.');
+  }
 });
 
 test('a sibling-only update queues its evolve run although the core stamp is current', async () => {
@@ -1108,4 +1114,61 @@ test('a member runs a script command only in the chat it is bound to', async () 
   for (const body of ['!elsewhere', '!unbound', '!issues']) expect((await call(wd, 'intake', envelope(body, 'u2'))).decision).not.toMatch(/^(script|chat)$/);
   expect((await call(wd, 'intake', envelope('!elsewhere'))).decision).toBe('script');
   expect(listing(dir, QUEUE_DIR)).toEqual([]);
+});
+
+test('queued chat commands retain the inbound message id through claim', async () => {
+  const { wd, dir } = fixture();
+  await call(wd, 'intake', envelope('!model sonnet').replace('<channel ', '<channel message_id="M1" '));
+  expect(claim(dir, 'resident', VERSION)?.reply_to).toEqual({ source: 'telegram', chat_id: '12345', message_id: 'M1' });
+});
+
+test('finalize and script replies target the prompt, recovery stays untargeted', async () => {
+  const { wd, dir } = fixture();
+  customChannel(wd, dir, '#!/bin/sh\ncat >/dev/null\necho "$HERMIT_REPLY_TO:$HERMIT_FINAL" >> env.out\n');
+  const reply_to = { ...customChat().reply_to, message_id: 'M1' };
+  await call(wd, 'finalize', JSON.stringify({ reply_to, reason: 'done' }));
+  enqueue(dir, { ...customChat(), reply_to }, Date.now() - 2 * 3600_000);
+  await call(wd, 'claim');
+  const file = path.join(dir, 'config.json');
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  config.chat_commands = { weather: { script: 'weather.sh' } };
+  fs.writeFileSync(file, JSON.stringify(config));
+  fs.writeFileSync(path.join(wd.dir, 'weather.sh'), '#!/bin/sh\necho clear\n', { mode: 0o755 });
+  const request = JSON.stringify({ name: 'weather', reply_to });
+  await call(wd, 'command-run', request);
+  pinFixtureScript(wd.dir, 'weather.sh', 'command');
+  expect(await call(wd, 'command-run', request)).toEqual({ decision: 'ok', outcome: 'ran' });
+  expect(fs.readFileSync(path.join(wd.dir, 'env.out'), 'utf8').trim().split('\n'))
+    .toEqual(['M1:1', ':', 'M1:', 'M1:1', 'M1:1']);
+});
+
+test('partial delivery does not repeat the result through the model', async () => {
+  const { wd } = fixture();
+  const channelDir = path.join(wd.dir, '.claude.local/channels/telegram');
+  fs.mkdirSync(channelDir, { recursive: true });
+  fs.writeFileSync(path.join(channelDir, '.env'), 'TELEGRAM_BOT_TOKEN=test-token\n');
+  let calls = 0;
+  const server = Bun.serve({ port: 0, fetch: () => Response.json({ ok: ++calls === 1 }, { status: calls === 1 ? 200 : 400 }) });
+  try {
+    expect(await call(wd, 'finalize', JSON.stringify({ reason: 'x'.repeat(10000), reply_to: chat().reply_to }),
+      'resident', { HERMIT_TELEGRAM_API_URL: server.url.origin })).toEqual({ decision: 'ok' });
+    expect(calls).toBe(2);
+  } finally { server.stop(true); }
+});
+
+test('bridge payloads bound escaped Unicode results before spawning the sender', async () => {
+  // The host runs the mod suite separately. Exercise its pure encoder here too.
+  const { resultPayload } = await import(path.resolve(import.meta.dir, '../mod/register.ts'));
+  const reply_to = customChat().reply_to;
+  const reason = '😀"\n'.repeat(30000);
+  const payload = resultPayload({ reply_to, reason });
+  expect(Buffer.byteLength(payload)).toBeLessThanOrEqual(100000);
+  const bounded = JSON.parse(payload);
+  expect(bounded.truncated).toBe(true);
+  expect(reason.startsWith(bounded.reason)).toBe(true);
+  expect(bounded.reason).not.toMatch(/[\uD800-\uDBFF]$/);
+  const { wd, dir } = fixture();
+  customChannel(wd, dir, '#!/bin/sh\ncat > reply.out\n');
+  expect(await call(wd, 'finalize', payload)).toEqual({ decision: 'ok' });
+  expect(fs.readFileSync(path.join(wd.dir, 'reply.out'), 'utf8')).toEndWith('The rest of this result was cut.');
 });

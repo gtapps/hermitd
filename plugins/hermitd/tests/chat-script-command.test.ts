@@ -9,7 +9,7 @@ import path from 'node:path';
 
 import { runScript } from './helpers/run';
 import { setupWorkdir } from './helpers/workdir';
-import { OUTPUT_CAP, runChatScript } from '../scripts/lib/command-run';
+import { runChatScript } from '../scripts/lib/command-run';
 import { pinState, recordBlocked } from '../scripts/lib/script-pins';
 import { decideSettingsGate } from '../scripts/settings-gate';
 
@@ -92,9 +92,9 @@ describe('running a script command', () => {
     expect(pinState(hermit(dir), '.hermit/commands/echo').state).toBe('pinned');
   }));
 
-  test('caps the output and reports a failure or no output', withDir(async dir => {
-    await save(dir, ['big'], `#!/bin/sh\nhead -c ${OUTPUT_CAP + 50} /dev/zero | tr '\\0' 'x'\n`);
-    expect((await ask(dir, 'big', null)).sent[0]).toEndWith(`[cut at ${OUTPUT_CAP} characters]`);
+  test('preserves long output and reports a failure or no output', withDir(async dir => {
+    await save(dir, ['big'], `#!/bin/sh\nhead -c 10000 /dev/zero | tr '\\0' 'x'\n`);
+    expect((await ask(dir, 'big', null)).sent[0]).toBe('x'.repeat(10000));
     await save(dir, ['bad'], '#!/bin/sh\necho oops\nexit 3\n');
     expect((await ask(dir, 'bad', null)).sent).toEqual(['!bad failed (exit 3):\noops']);
     await save(dir, ['quiet'], '#!/bin/sh\n');

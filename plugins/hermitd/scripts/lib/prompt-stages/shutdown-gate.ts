@@ -42,9 +42,10 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   const thread = envelope.thread === null ? {} : { thread: envelope.thread };
   if (ctx.harnessMode) return { harness: {
     decision: 'refuse', reason: reply,
-    reply_to: { source: envelope.sourceKey, chat_id: envelope.chatId, ...thread },
+    reply_to: { source: envelope.sourceKey, chat_id: envelope.chatId, ...thread, ...(envelope.messageId !== null ? { message_id: envelope.messageId } : {}) },
   } };
   const result = await sendToChannel(dir, reply, {
+    replyTo: envelope.messageId ?? undefined, final: true,
     target: { id: envelope.sourceKey, chat_id: envelope.chatId, ...thread },
     timeoutMs: 6000,
     config, // already loaded by the pipeline — don't make the sender re-read it

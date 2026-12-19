@@ -71,6 +71,8 @@ export interface SendResult {
  * for maintainer-chat sends, whose failures must not mark the client route
  * down). */
 export interface SendOptions {
+  replyTo?: string;
+  final?: boolean;
   target?: { id: string; chat_id: string; thread?: string | null };
   timeoutMs?: number;
   sensitive?: boolean;
@@ -78,7 +80,9 @@ export interface SendOptions {
   // An already-loaded config snapshot (sendOperatorNotice passes its own down to
   // each leg) so a multi-leg notice reads config.json once, not per send.
   config?: Json;
-  /** Only author-submitted reports cap Discord deliveries. */
+  /** Apply the command result limit before numbering parts. */
+  capNotice?: string;
+  /** Separate Discord limit for author-submitted reports. */
   discordCapNotice?: string;
 }
 
@@ -229,7 +233,7 @@ function pluginSendScript(hermitDir: string, channelId: string, channel: Json, f
 
 async function sendScript(
   hermitDir: string, channelId: string, channel: Json,
-  target: { chat_id: string; thread?: string | null }, text: string, deadline: number,
+  target: { chat_id: string; thread?: string | null }, text: string, deadline: number, opts: SendOptions,
 ): Promise<SendResult> {
   try {
     const root = projectRootOf(hermitDir);
@@ -255,6 +259,10 @@ async function sendScript(
       CHANNEL_STATE_DIR: path.resolve(channelStateDir(hermitDir, channelId, channel)),
     };
     if (target.thread != null) env.HERMIT_THREAD_ID = target.thread;
+    if (opts.replyTo !== undefined) {
+      env.HERMIT_REPLY_TO = opts.replyTo;
+      if (opts.final) env.HERMIT_FINAL = '1';
+    }
     const child = Bun.spawn(argv, {
       cwd: root, env, stdin: new Blob([text]), stdout: 'ignore', stderr: 'ignore',
       timeout: Math.max(1, Math.ceil(deadline - performance.now())), killSignal: 'SIGKILL',
@@ -300,7 +308,11 @@ export async function sendToChannel(hermitDir: string, text: string, opts: SendO
       } else if (!channel.send_script) {
         result = { ok: false, error: 'no_send_path' };
       } else {
-        result = await sendScript(hermitDir, channelId, channel, target, text, deadline);
+        if (opts.capNotice !== undefined && text.length > 16000) {
+          const points = [...text];
+          if (points.length > 16000) text = `${points.slice(0, 16000).join('')}\n${opts.capNotice}`;
+        }
+        result = await sendScript(hermitDir, channelId, channel, target, text, deadline, opts);
       }
     } else {
       const token = readChannelToken(hermitDir, channelId, channel || {});
@@ -308,8 +320,9 @@ export async function sendToChannel(hermitDir: string, text: string, opts: SendO
       // Ordered parts share one timeout budget; stop at the first failed part.
       result = { ok: false };
       let accepted = false;
-      const parts = splitForPlatform(text, sender.maxLen);
+      const parts = splitForPlatform(text, sender.maxLen, opts.capNotice);
       const deliveryParts = channelId === 'discord' && opts.discordCapNotice !== undefined ? capDiscordParts(parts, opts.discordCapNotice) : parts;
+      if (opts.capNotice !== undefined) text = deliveryParts.join('\n');
       for (const part of deliveryParts) {
         result = await sender.send(token, chatId, part, Math.max(1, Math.ceil(deadline - performance.now())), target.thread);
         if (!result.ok) {
@@ -323,7 +336,9 @@ export async function sendToChannel(hermitDir: string, text: string, opts: SendO
     // throws). Skipped for maintainer-chat sends: a failure there must not flip
     // the platform-keyed health that ask-gate/permission-denied read for the
     // client route.
-    if (opts.recordHealth !== false) recordChannelHealth(hermitDir, channelId, result.ok);
+    if (opts.recordHealth !== false && result.error !== 'no_send_path' && result.error !== 'unsupported_platform') {
+      recordChannelHealth(hermitDir, channelId, result.ok);
+    }
     if (!result.ok) return result;
 
     // Sensitive sends (auth prompts, technical maintainer detail) never enter the

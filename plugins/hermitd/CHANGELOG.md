@@ -4,10 +4,13 @@
 
 ### Added
 
+- `hermitd-run chat-command-list` lists commands available to a sender. Each `chat_commands` entry accepts a one-line `description`.
+- Direct replies to `send_script` can carry `HERMIT_REPLY_TO` and `HERMIT_FINAL`. Doctor warns about enabled channels without a send path.
 - `channels.<name>.send_script` accepts `plugin:<file>`, a sender inside the channel's installed plugin, so script alerts on a third-party channel need no project wrapper
 
 ### Changed
 
+- Command results no longer stop at 4000 characters. Built-in senders deliver up to 8 messages and send scripts receive up to 16000 characters, with a notice when cut.
 - Group chat setup says when follow-ups on the agent's tasks, including task-thread replies, will need an @mention, and offers to switch the chat to passive so they don't
 - Requires Bun 1.5.0 or newer; the Docker image and the connector sidecar run Bun 1.5.0
 - `hermitd update` on a host stops before restarting the agent when the host's Bun is below the updated core's minimum, and says to run `bun upgrade`
@@ -29,6 +32,7 @@
 
 ### Fixed
 
+- A missing send path no longer counts as a channel failure. Permission-denial and waiting-prompt notices that cannot reach the primary chat go to Findings.
 - Notices that quote a settings command no longer raise a permission prompt when a flag, id or path on the `channel-send`, `doctor-check` or `routines` call contains a word like `watch`, `script` or `node`
 
 ## [1.4.62] - 2026-12-18

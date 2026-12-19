@@ -198,7 +198,7 @@ describe('ACP adapter', () => {
       stdin: new TextEncoder().encode('late'), stderr: 'pipe',
       env: { PATH: process.env.PATH ?? '', CHANNEL_STATE_DIR: state, HERMIT_CHAT_ID: chat_id },
     });
-    expect(await late.exited).toBe(1);
+    expect(await late.exited).toBe(75);
     const failure = JSON.parse(await new Response(late.stderr).text());
     expect(failure.error).toContain('ECONNREFUSED');
 
@@ -423,8 +423,11 @@ test('confirmed closure, cancellation and distinct late output on an authorized 
   prompt(10);
   const [first] = await poll();
   expect(first.deferred).toBe(true);
-  await send({ text: 'ack' });
-  await a.api('POST', '/idle', {});
+  const final = { reply_to: first.message_id, text: 'done', final: true };
+  expect(await send({ reply_to: first.message_id, text: 'checking' })).toMatchObject({ ok: true });
+  expect(await poll('', 0)).toEqual([]);
+  expect(await send(final)).toMatchObject({ ok: true });
+  expect(await send(final)).toEqual({ ok: false, error: 'stale_reply' });
   const ended = [{ type: 'closed', chat_id, message_id: first.message_id, outcome: 'ended' }];
   expect(await poll()).toEqual(ended);
   expect(await poll()).toEqual(ended);
@@ -436,6 +439,10 @@ test('confirmed closure, cancellation and distinct late output on an authorized 
   expect(bridgeCalls.length).toBe(before);
   prompt(11);
   const [second] = await poll();
+  expect(await send(final)).toEqual({ ok: false, error: 'stale_reply' });
+  expect(bridgeCalls.length).toBe(before);
+  expect(await poll('', 0)).toEqual([]);
+  expect(a.lines.filter(m => m.method === 'session/update')).toHaveLength(2);
   prompt(12);
   const [closed, current] = await poll();
   expect(closed).toMatchObject({ outcome: 'cancelled', message_id: second.message_id });
@@ -449,9 +456,9 @@ test('confirmed closure, cancellation and distinct late output on an authorized 
   await poll(current.message_id, 0);
   await a.next(m => m.id === 12);
   const updates = a.lines.filter(m => m.method === 'session/update').map(m => m.params.update);
-  expect(updates.map(u => u.content.text.trim())).toEqual(['ack', 'verified', 'new answer']);
+  expect(updates.map(u => u.content.text.trim())).toEqual(['checking', 'done', 'verified', 'new answer']);
   expect(updates.every(u => !!u.messageId)).toBe(true);
-  expect(new Set(updates.map(u => u.messageId)).size).toBe(3);
+  expect(new Set(updates.map(u => u.messageId)).size).toBe(4);
   await a.close();
 });
 
@@ -467,5 +474,147 @@ test('a timed out unanswered prompt cannot authorize a result when the poller di
   const event = await poll();
   expect((await a.next(m => m.id === 20)).result.stopReason).toBe('end_turn');
   expect(await poll()).toMatchObject({ type: 'closed', message_id: event.message_id, outcome: 'cancelled' });
+  await a.close();
+});
+
+for (const named of [true, false]) {
+  test(`agent identity and fixed model option with name set: ${named}`, async () => {
+    const a = await adapter(named ? ['--name=Test Agent'] : []);
+    const info = (await a.next(m => m.id === 0)).result.agentInfo;
+    expect(info.name).toBe('hermitd-relay-acp');
+    expect(info.title).toBe(named ? 'Test Agent' : undefined);
+    const identity = named ? { configOptions: [{
+      id: 'model', name: 'Agent', category: 'model', type: 'select',
+      currentValue: 'agent', options: [{ value: 'agent', name: 'Test Agent' }],
+    }] } : {};
+    expect((await a.next(m => m.id === 1)).result).toEqual({ sessionId: a.sid, ...identity });
+    for (const method of ['session/load', 'session/set_config_option', 'session/set_model']) {
+      a.write({ jsonrpc: '2.0', id: method, method, params: { sessionId: a.sid, configId: 'model', value: 'agent' } });
+      const response = await a.next(m => m.id === method);
+      if (!named && method !== 'session/load') expect(response.error.code).toBe(-32601);
+      else expect(response.result).toEqual(method === 'session/set_model' ? {} : identity);
+    }
+    await a.close();
+  });
+}
+
+test('menu discovery needs a supporting poll and translates only listed one-line commands', async () => {
+  const a = await adapter();
+  const poll = async () => (await (await fetch(`http://127.0.0.1:${a.port}/events?wait=0`, {
+    headers: { authorization: `Bearer ${SECRET}`, 'X-Relay-Describe': '1' },
+  })).json() as any).events;
+  const chat_id = `acp:${a.sid}`;
+  // The session opened before this first supporting poll is asked for now.
+  expect(await poll()).toEqual([{ type: 'describe', chat_id, user_id: 'acp' }]);
+  a.write({ jsonrpc: '2.0', id: 2, method: 'session/load', params: { sessionId: a.sid } });
+  await a.next(m => m.id === 2);
+  expect(await poll()).toEqual([{ type: 'describe', chat_id, user_id: 'acp' }]);
+  const commands = [{ name: 'issues', description: 'Issues' }];
+  await a.api('POST', '/describe', { chat_id, commands });
+  expect((await a.next(m => m.method === 'session/update')).params).toEqual({
+    sessionId: a.sid, update: { sessionUpdate: 'available_commands_update', availableCommands: commands },
+  });
+  let id = 3;
+  for (const text of ['/issues open', '/unknown x', '/issues open\nnext']) {
+    a.write({ jsonrpc: '2.0', id: id++, method: 'session/prompt', params: { sessionId: a.sid, prompt: [{ type: 'text', text }] } });
+    const { events } = await (await a.api('GET', '/events?wait=2')).json() as any;
+    expect(events[0].text).toBe(text === '/issues open' ? '!issues open' : text);
+  }
+  await a.close();
+});
+
+test('a session opened before the first lifecycle poll still gets its menu, and prompts in that batch survive', async () => {
+  const a = await adapter();
+  const poll = async () => {
+    const res = await fetch(`http://127.0.0.1:${a.port}/events?wait=0`, {
+      headers: { authorization: `Bearer ${SECRET}`, 'X-Relay-Describe': '1', 'X-Relay-Lifecycle': '1', 'X-Relay-Closed': '' },
+    });
+    expect(res.status).toBe(200);
+    return (await res.json() as any).events;
+  };
+  a.write({ jsonrpc: '2.0', id: 2, method: 'session/load', params: { sessionId: a.sid } });
+  await a.next(m => m.id === 2);
+  a.write({ jsonrpc: '2.0', id: 3, method: 'session/prompt', params: { sessionId: 'other', prompt: [{ type: 'text', text: 'hello' }] } });
+  await Bun.sleep(50);
+  const events = await poll();
+  expect(events.find((e: any) => e.type === 'describe')).toEqual({ type: 'describe', chat_id: `acp:${a.sid}`, user_id: 'acp' });
+  expect(events.find((e: any) => e.chat_id === 'acp:other')?.text).toBe('hello');
+  await a.close();
+});
+
+test('sender distinguishes idle from stale and retries only a pending wake', async () => {
+  const state = fs.mkdtempSync(path.join(dir, 'wake-send-'));
+  const got: any[] = [];
+  const server = Bun.serve({ port: 0, async fetch(req) {
+    got.push(await req.json());
+    const error = ['no_open_turn_and_no_out_route', 'stale_reply', 'no_wake_turn'][got.length - 1];
+    return Response.json({ ok: !error, error });
+  } });
+  try {
+    fs.writeFileSync(path.join(state, 'secret'), SECRET);
+    fs.writeFileSync(path.join(state, 'config.json'), JSON.stringify({
+      feeders: [{ prefixes: ['chat:'], url: server.url.origin, secret_file: 'secret' }],
+    }));
+    const send = (env: Record<string, string>) => Bun.spawn([process.execPath, '--no-install', path.join(ROOT, 'send.ts')], {
+      stdin: new Blob(['notice']), stderr: 'pipe',
+      env: { PATH: process.env.PATH, CHANNEL_STATE_DIR: state, HERMIT_CHAT_ID: 'chat:one', ...env },
+    }).exited;
+    expect(await send({})).toBe(75);
+    expect(await send({ HERMIT_REPLY_TO: 'old', HERMIT_FINAL: '1' })).toBe(1);
+    expect(got[1]).toMatchObject({ reply_to: 'old', final: true });
+    expect(await send({ RELAY_WAKE_TOKEN: 'abcdefgh' })).toBe(0);
+    expect(got.slice(2).map(b => b.wake)).toEqual(['abcdefgh', 'abcdefgh']);
+  } finally { server.stop(true); }
+});
+
+test('a wake attempt cut off by the wait deadline exits 75', async () => {
+  const state = fs.mkdtempSync(path.join(dir, 'wake-slow-'));
+  const server = Bun.serve({ port: 0, idleTimeout: 0, fetch: () => new Promise<Response>(() => {}) });
+  try {
+    fs.writeFileSync(path.join(state, 'secret'), SECRET);
+    fs.writeFileSync(path.join(state, 'config.json'), JSON.stringify({
+      feeders: [{ prefixes: ['chat:'], url: server.url.origin, secret_file: 'secret' }],
+    }));
+    const started = performance.now();
+    const code = await Bun.spawn([process.execPath, '--no-install', path.join(ROOT, 'send.ts')], {
+      stdin: new Blob(['notice']), stderr: 'pipe',
+      env: { PATH: process.env.PATH, CHANNEL_STATE_DIR: state, HERMIT_CHAT_ID: 'chat:one', RELAY_WAKE_TOKEN: 'abcdefgh', RELAY_WAKE_WAIT_S: '1' },
+    }).exited;
+    expect(code).toBe(75);
+    expect(performance.now() - started).toBeLessThan(5000);
+  } finally { server.stop(true); }
+});
+
+test('wake turns accept one matching notice and stay invisible to normal routing', async () => {
+  const a = await adapter(['--command-envelope=@request', '--command-preamble=Automation']);
+  const chat_id = `acp:${a.sid}`;
+  const wake = 'token_123';
+  a.write({ jsonrpc: '2.0', id: 2, method: 'session/prompt', params: {
+    sessionId: a.sid, prompt: [{ type: 'text', text: `<request>Automation\n!relay-wake ${wake}</request>` }],
+  } });
+  a.write({ jsonrpc: '2.0', id: 3, method: 'authenticate' });
+  await a.next(m => m.id === 3);
+  const post = async (route: string, body: object) => (await a.api('POST', route, body)).json();
+  const send = (token?: string) => post('/send', { chat_id, text: 'notice', wake: token });
+  expect(await (await a.api('GET', '/events?wait=0')).json()).toEqual({ events: [] });
+  expect(await (await a.api('GET', '/status')).json()).toMatchObject({ open_turns: 0 });
+  expect(await post('/permission', { user_id: 'acp', request_id: 'abcde' })).toEqual({});
+  expect(await post('/idle', {})).toEqual({ ok: true, ended: 0 });
+  expect(await send()).toMatchObject({ error: 'no_open_turn_and_no_out_route' });
+  expect(await send('bad_token')).toEqual({ ok: false, error: 'no_wake_turn' });
+  expect(await send(wake)).toMatchObject({ ok: true });
+  expect((await a.next(m => m.id === 2)).result.stopReason).toBe('end_turn');
+  expect(await send(wake)).toEqual({ ok: false, error: 'no_wake_turn' });
+  expect(a.lines.filter(m => m.method === 'session/update')).toHaveLength(1);
+  await a.close();
+});
+
+test('an unclaimed bare wake times out without an event', async () => {
+  const a = await adapter(['--wake-timeout-s=0.1']);
+  a.write({ jsonrpc: '2.0', id: 2, method: 'session/prompt', params: {
+    sessionId: a.sid, prompt: [{ type: 'text', text: '!relay-wake abcdefgh' }],
+  } });
+  expect((await a.next(m => m.id === 2)).result.stopReason).toBe('cancelled');
+  expect(await (await a.api('GET', '/events?wait=0')).json()).toEqual({ events: [] });
   await a.close();
 });

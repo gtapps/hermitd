@@ -15,7 +15,7 @@ import { readRuntimeJson } from './runtime';
 import { readBootId } from './routines/registry';
 import { passesExecutionBoundary } from './tasks';
 
-export type ReplyTarget = { source: string; chat_id: string; thread?: string | null };
+export type ReplyTarget = { source: string; chat_id: string; message_id?: string; thread?: string | null };
 export type HarnessRequest = {
   commands: ParsedCommand[];
   by: string;

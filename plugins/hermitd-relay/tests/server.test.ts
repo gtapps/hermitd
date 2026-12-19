@@ -38,6 +38,7 @@ function fakeFeeder(permissionAnswer?: object, late?: () => Response, sendAnswer
         return Response.json({ events: req.signal.aborted ? [] : pending.splice(0) });
       }
       if (route === 'GET /status') return Response.json(status.body);
+      if (route === 'POST /describe') return Response.json({ ok: true });
       if (route === 'POST /permission') return Response.json(permissionAnswer ?? {});
       if (route === 'POST /send' && body.late && late) return late();
       if (route === 'POST /send') return Response.json(sendAnswer ?? { ok: true, message_id: 'm-1' });
@@ -65,7 +66,14 @@ function setup(feeders: { url: string; prefixes: string[]; native_permission_use
   const bin = path.join(project, '.hermit', 'bin');
   fs.mkdirSync(bin, { recursive: true });
   const alerts = path.join(dir, 'alerts.log');
-  fs.writeFileSync(path.join(bin, 'hermitd-run'), `#!/bin/sh\necho "$@" >> "${alerts}"\ncat >> "${alerts}"\necho >> "${alerts}"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'hermitd-run'), `#!/bin/sh
+if [ "$1" = chat-command-list ]; then
+  echo "$@" >> "${alerts}"
+  [ "$8" = chat:fail ] && exit 1
+  echo '{"commands":[{"name":"issues","description":"Issues"}]}'
+  exit 0
+fi
+echo "$@" >> "${alerts}"\ncat >> "${alerts}"\necho >> "${alerts}"\n`, { mode: 0o755 });
   return { state, project, alerts };
 }
 
@@ -402,4 +410,22 @@ test('stale replies advise one targeted retry', async () => {
   expect(await c.call('reply', { chat_id: 'chat:A', reply_to: 'old', text: 'result' }))
     .toMatch(/^send failed: stale_reply.*no longer open.*once more.*same text and reply_to.*stop/);
   await c.close();
+});
+
+test('describe checks admission, caches the menu and answers failures with no commands', async () => {
+  const f = fakeFeeder();
+  const { state, project, alerts } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+  const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+  await c.init();
+  f.push({ type: 'describe', chat_id: 'chat:private', user_id: '@mallory:x' });
+  for (const chat_id of ['chat:a', 'chat:a', 'chat:fail']) f.push({ type: 'describe', chat_id, user_id: '@alice:x' });
+  f.push({ chat_id: 'chat:a', message_id: 'end', user_id: '@alice:x', text: 'ready' });
+  await c.next(m => m.params?.content === 'ready');
+  const posted = () => f.calls.filter(c => c.route === 'POST /describe').map(c => c.body);
+  for (let i = 0; i < 250 && posted().length < 3; i++) await Bun.sleep(20);
+  const menu = { chat_id: 'chat:a', commands: [{ name: 'issues', description: 'Issues' }] };
+  expect(posted().sort((a, b) => a.chat_id.localeCompare(b.chat_id)))
+    .toEqual([menu, menu, { chat_id: 'chat:fail', commands: [] }]);
+  expect(fs.readFileSync(alerts, 'utf8').trim().split('\n')).toHaveLength(2);
+  expect(c.lines.filter(m => m.method === 'notifications/claude/channel')).toHaveLength(1);
 });

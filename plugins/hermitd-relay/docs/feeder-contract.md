@@ -37,6 +37,8 @@ Deliver each message once. The relay drops events from senders outside its `allo
 ```
 
 Answer `{ "ok": true, "message_id": "..." }` or `{ "ok": false, "error": "<token>" }`. A feeder may ignore `reply_to`.
+An optional `final: true` with a matching `reply_to` ends the turn after the text streams. A stale target returns `stale_reply` without delivery.
+A notice may carry `wake` with a one-use token. Only the matching wake turn in that chat can accept it. Otherwise return `{"ok":false,"error":"no_wake_turn"}` without using another route.
 
 ### `POST /edit` and `POST /react` (optional)
 
@@ -65,6 +67,10 @@ Set `native_permission_user` on a feeder to a trusted sender ID in its effective
 The relay sends one request per eligible feeder without waiting to notify other destinations. Only show it to the named user in an unambiguous active conversation. Hold the HTTP response for a structured selection, then return `{ "request_id": "abcde", "behavior": "allow" }` or the same with `"deny"`. Return `{}` for no decision. Never infer a decision from chat text or forward the request to an alternate route.
 
 The first matching decision consumes the request. Discard outstanding work when the connection closes, the turn ends or the two-minute deadline expires. No decision leaves other approval paths available.
+
+### Command menus (optional)
+
+A relay supporting command discovery sends `X-Relay-Describe: 1` on event polls. Only after seeing this header may a feeder queue `{"type":"describe","chat_id":"chat:A","user_id":"user"}`. For an allowed sender the relay answers with `POST /describe` and `{"chat_id":"chat:A","commands":[{"name":"help","description":"List available commands"}]}`. A failed lookup gives an empty list. The relay caches a sender's list for five minutes per feeder and chat. The menu grants no access. Each command still goes through the agent's checks.
 
 ### Deferred replies (optional)
 

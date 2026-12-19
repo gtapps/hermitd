@@ -231,6 +231,10 @@ test('routines and watches accept namespaced chat destinations', () => {
 
 test('chat commands validate their map keys and fields', () => {
   const errors = (chat_commands: unknown) => validate({ chat_commands }).errors.filter(e => e.startsWith('chat_commands'));
+  expect(errors({ x: { description: '😀'.repeat(100) } })).toEqual([]);
+  for (const description of [false, null, 'a\nb', 'a\rb', 'x'.repeat(101)]) {
+    expect(errors({ x: { description } })).toHaveLength(1);
+  }
   expect(errors({
     issues: {}, other: { session: 'helper' }, pause: { enabled: false },
     mine: { session: 'resident', script: 'bin/mine.sh', allow: ['operators', 'members', 'chat:example:room', 'chat:example:room:42', 'user:example:id'] },

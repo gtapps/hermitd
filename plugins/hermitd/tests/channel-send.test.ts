@@ -1521,7 +1521,15 @@ test('project send script receives text and only its declared environment', asyn
     const result = await sendToChannel(hermit(wd.dir), 'hello script', { config, target: { id: 'custom', chat_id: 'C1', thread: 'T1' } });
     expect(result.ok).toBe(true);
     expect(fs.readFileSync(path.join(wd.dir, 'text.out'), 'utf8')).toBe('hello script');
-    const env = Object.fromEntries(fs.readFileSync(path.join(wd.dir, 'env.out'), 'utf8').trim().split('\n').map(line => { const at = line.indexOf('='); return [line.slice(0, at), line.slice(at + 1)]; }));
+    const readEnv = () => Object.fromEntries(fs.readFileSync(path.join(wd.dir, 'env.out'), 'utf8').trim().split('\n').map(line => { const at = line.indexOf('='); return [line.slice(0, at), line.slice(at + 1)]; }));
+    const env = readEnv();
+    const target = { id: 'custom', chat_id: 'C1', thread: 'T1' };
+    for (const final of [false, true]) {
+      await sendToChannel(hermit(wd.dir), 'reply', { config, target, replyTo: 'M1', final });
+      expect(readEnv()).toEqual({ ...env, HERMIT_REPLY_TO: 'M1', ...(final ? { HERMIT_FINAL: '1' } : {}) });
+    }
+    await sendToChannel(hermit(wd.dir), 'notice', { config, target, final: true });
+    expect(readEnv()).toEqual(env);
     expect(env.HERMIT_CHAT_ID).toBe('C1');
     expect(env.HERMIT_THREAD_ID).toBe('T1');
     expect(env.CHANNEL_STATE_DIR).toBe(path.join(wd.dir, 'custom-state'));
@@ -1592,6 +1600,11 @@ describe('plugin send script', () => {
       expect(fs.readFileSync(path.join(p.wd.dir, 'text.out'), 'utf8')).toBe('hello plugin');
       const env = JSON.parse(fs.readFileSync(path.join(p.wd.dir, 'env.out'), 'utf8'));
       expect(Object.keys(env).sort()).toEqual(['CHANNEL_STATE_DIR', 'HERMIT_CHAT_ID', 'HERMIT_DIR', 'HERMIT_THREAD_ID', 'PATH']);
+      await sendToChannel(hermit(p.wd.dir), 'reply', {
+        config: p.channel('plugin:send.ts'), target: { id: 'custom', chat_id: 'C1', thread: 'T1' }, replyTo: 'M1', final: true,
+      });
+      expect(JSON.parse(fs.readFileSync(path.join(p.wd.dir, 'env.out'), 'utf8')))
+        .toEqual({ ...env, HERMIT_REPLY_TO: 'M1', HERMIT_FINAL: '1' });
       expect(env.CHANNEL_STATE_DIR).toBe(path.join(p.wd.dir, 'custom-state'));
       expect(fs.existsSync(path.join(p.wd.dir, 'preload.out'))).toBe(false);
       expect(fs.existsSync(hermit(p.wd.dir, 'state', 'script-pins.json'))).toBe(false);
@@ -1695,6 +1708,7 @@ test('unsendable configured primary stays on its route', async () => {
     expect(await sendToChannel(hermit(wd.dir), 'private', { config })).toEqual({ ok: false, error: 'no_send_path' });
     expect(stub.requests).toHaveLength(0);
     expect(await sendToChannel(hermit(wd.dir), 'private', { config, target: { id: 'unknown', chat_id: 'X' } })).toEqual({ ok: false, error: 'unsupported_platform' });
+    expect(fs.existsSync(channelHealthPath(hermit(wd.dir)))).toBe(false);
   } finally { stub.stop(); wd.cleanup(); }
 });
 
@@ -2017,7 +2031,7 @@ test('custom send scripts receive converted unsplit text only when declared', as
   } finally { wd.cleanup(); }
 });
 
-test('Discord egress converts tables and splits long fences without a notice cap', async () => {
+test.serial('Discord egress converts tables and splits long fences without a notice cap', async () => {
   const wd = setupWorkdir();
   const state = path.join(wd.dir, 'discord');
   fs.mkdirSync(state);
@@ -2042,4 +2056,57 @@ test('Discord egress converts tables and splits long fences without a notice cap
     else process.env.HERMIT_DISCORD_API_URL = previous;
     server.stop(true); wd.cleanup();
   }
+});
+
+for (const id of ['discord', 'telegram']) {
+  test.serial(`${id} numbers only delivered command parts and keeps report numbering`, async () => {
+    const wd = setupWorkdir();
+    const key = `HERMIT_${id.toUpperCase()}_API_URL`;
+    const previous = process.env[key];
+    const stub = startHttpStub();
+    try {
+      process.env[key] = stub.url;
+      const state_dir = path.join(wd.dir, 'bot');
+      fs.mkdirSync(state_dir);
+      write(path.join(state_dir, '.env'), `${id.toUpperCase()}_BOT_TOKEN=test-token\n`);
+      const opts = { config: { channels: { [id]: { state_dir } } }, target: { id, chat_id: '12345' } };
+      const send = async (text: string, cap: { capNotice?: string; discordCapNotice?: string } = { capNotice: 'cut' }) => {
+        const start = stub.requests.length;
+        expect((await sendToChannel(hermit(wd.dir), text, { ...opts, ...cap })).ok).toBe(true);
+        return stub.requests.slice(start).map(q => q.body.content ?? q.body.text);
+      };
+      expect(await send('short')).toEqual(['short']);
+      const long = 'x'.repeat(40000);
+      const parts = await send(long);
+      expect(parts).toHaveLength(8);
+      parts.forEach((part, i) => expect(part).toEndWith(` (${i + 1}/8)`));
+      expect(parts[7]).toBe('cut (8/8)');
+      if (id === 'discord') {
+        const report = await send(long, { discordCapNotice: 'report' });
+        expect(report[7]).toBe('\n\nreport');
+        expect(report[0]).toEndWith('(1/21)');
+      }
+    } finally {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+      stub.stop();
+      wd.cleanup();
+    }
+  });
+}
+
+test('script command cap counts code points and logs what was sent', async () => {
+  const wd = setupWorkdir();
+  try {
+    write(path.join(wd.dir, 'send.sh'), '#!/bin/sh\ncat > text.out\n');
+    fs.chmodSync(path.join(wd.dir, 'send.sh'), 0o755);
+    const config = { channels: { custom: { send_script: 'send.sh' } } };
+    for (const n of [100, 10000, 16001]) {
+      const text = '😀'.repeat(n);
+      const expected = n > 16000 ? '😀'.repeat(16000) + '\ncut' : text;
+      await sendToChannel(hermit(wd.dir), text, { config, target: { id: 'custom', chat_id: 'C1' }, capNotice: 'cut' });
+      expect(fs.readFileSync(path.join(wd.dir, 'text.out'), 'utf8')).toBe(expected);
+      expect(channelRows(hermit(wd.dir)).rows.at(-1)?.text === expected.slice(0, 8192)).toBe(true);
+    }
+  } finally { wd.cleanup(); }
 });

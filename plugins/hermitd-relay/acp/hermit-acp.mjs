@@ -4,8 +4,9 @@
 // events (chat_id "acp:<sessionId>"), and the agent's replies stream back as
 // agent_message_chunk updates while the prompt turn is open.
 //
-// A turn ends when the agent finishes a turn after replying to it (POST /idle, sent by the
-// relay's Stop hook), or after --turn-timeout-s as a safety net.
+// A matching final command result closes its turn immediately. Other replies close
+// on POST /idle, with --turn-timeout-s as a safety net. Sessions can request a
+// command menu. A one-use wake turn accepts only its matching notice.
 //
 // This adapter sends chat output only during a turn, and OpenClaw does not post image
 // blocks. With --out-route=<chat_id> those go through the OpenClaw relay plugin's
@@ -13,6 +14,7 @@
 //
 // Options: --secret-file=<path> (required, shared with the OpenClaw relay plugin)
 //          --port=8082 --host=127.0.0.1 --out-route=<chat_id> --bridge-url=http://127.0.0.1:8081
+//          --name=<one line> --wake-timeout-s=10
 //          --media-dir=<dir> --turn-timeout-s=1800 --late-results=hold|out-route
 
 import crypto from "node:crypto";
@@ -33,6 +35,14 @@ if (!["hold", "out-route"].includes(LATE_RESULTS) || (LATE_RESULTS === "out-rout
 }
 const BRIDGE_URL = arg("bridge-url", "http://127.0.0.1:8081").replace(/\/+$/, "");
 const envelope = commandEnvelope(arg("command-envelope", ""));
+const name = arg("name");
+if (process.argv.includes("--name") || (name !== undefined && (!name.trim() || /[\r\n\u2028\u2029]/.test(name)))) {
+  throw new Error("Invalid --name: supply one line");
+}
+const identity = name ? { configOptions: [{
+  id: "model", name: "Agent", category: "model", type: "select",
+  currentValue: "agent", options: [{ value: "agent", name }],
+}] } : {};
 const preamble = arg("command-preamble", "");
 if (preamble && (!envelope || !preamble.trim() || /[\r\n\u2028\u2029]/.test(preamble))) {
   throw new Error("Invalid --command-preamble: supply one line with --command-envelope");
@@ -42,6 +52,9 @@ const MEDIA_DIR = arg("media-dir", "") || fs.mkdtempSync(path.join(os.tmpdir(), 
 fs.mkdirSync(MEDIA_DIR, { recursive: true, mode: 0o700 });
 const OWN_MEDIA_DIR = !arg("media-dir", "");
 const MAX_FILES = 100;
+const WAKE_TIMEOUT_MS = Number(arg("wake-timeout-s", "10")) * 1000;
+if (!Number.isFinite(WAKE_TIMEOUT_MS) || WAKE_TIMEOUT_MS <= 0 || WAKE_TIMEOUT_MS > 2147483647)
+  throw new Error("Invalid --wake-timeout-s");
 const TURN_TIMEOUT_MS = Number(arg("turn-timeout-s", "1800")) * 1000;
 
 const out = (m, callback) => process.stdout.write(JSON.stringify(m) + "\n", callback);
@@ -63,6 +76,31 @@ function closeEvent(sid, turn, stopReason, finish) {
   const expiry = setTimeout(() => closures.delete(id), 60000);
   closures.set(id, { event, confirm() { clearTimeout(timer); clearTimeout(expiry); complete(); closures.delete(id); } });
   wakePollers();
+}
+
+let canDescribe = false;
+const menus = new Map();
+// Sessions opened before the first supporting poll are asked for once it arrives.
+const describeWaiting = new Set();
+function describe(sessionId) {
+  menus.delete(sessionId);
+  describeWaiting.add(sessionId);
+  flushDescribe();
+}
+function flushDescribe() {
+  if (!canDescribe) return;
+  for (const sessionId of describeWaiting) push({ type: "describe", chat_id: `acp:${sessionId}`, user_id: "acp" });
+  describeWaiting.clear();
+}
+
+const wakes = new Map();
+function cancelWake(sid) {
+  const wake = wakes.get(sid);
+  if (!wake) return false;
+  wakes.delete(sid);
+  clearTimeout(wake.timer);
+  out({ jsonrpc: "2.0", id: wake.id, result: { stopReason: "cancelled" } });
+  return true;
 }
 
 const turns = new Map();
@@ -138,7 +176,8 @@ function commandText(blocks, text) {
 
 function promptToEvent(sessionId, blocks) {
   const raw = blocks.filter((b) => b?.type === "text").map((b) => b.text).join("\n");
-  const text = commandText(blocks, raw);
+  const slash = blocks.length === 1 && /^\/([a-z0-9_-]+)(?: [^\r\n\u2028\u2029]*)?$/.exec(raw);
+  const text = slash && menus.get(sessionId)?.has(slash[1]) ? "!" + raw.slice(1) : commandText(blocks, raw);
   const attachments = [];
   for (const b of blocks) {
     if (b?.type !== "image" || !b.data) continue;
@@ -203,23 +242,39 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
   const p = m.params ?? {};
   switch (m.method) {
     case "initialize":
-      return out({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: true, audio: false, embeddedContext: false } }, authMethods: [], agentInfo: { name: "hermitd-relay-acp", version: "0.0.1" } } });
+      return out({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: true, audio: false, embeddedContext: false } }, authMethods: [], agentInfo: { name: "hermitd-relay-acp", version: "0.0.1", ...(name ? { title: name } : {}) } } });
     case "authenticate":
       return out({ jsonrpc: "2.0", id: m.id, result: {} });
     case "session/new":
-      return out({ jsonrpc: "2.0", id: m.id, result: { sessionId: `s${rid()}` } });
-    case "session/load":
-      return out({ jsonrpc: "2.0", id: m.id, result: {} });
+    case "session/load": {
+      const fresh = m.method === "session/new";
+      const sessionId = fresh ? `s${rid()}` : p.sessionId;
+      out({ jsonrpc: "2.0", id: m.id, result: fresh ? { sessionId, ...identity } : identity });
+      return describe(sessionId);
+    }
     case "session/prompt":
     {
+      const blocks = Array.isArray(p.prompt) ? p.prompt : [];
+      const ev = promptToEvent(p.sessionId, blocks);
+      const wake = blocks.every(b => b?.type === "text") && /^!relay-wake ([A-Za-z0-9_-]{8,64})$/.exec(ev.text);
+      if (wake) {
+        cancelWake(p.sessionId);
+        const timer = setTimeout(() => cancelWake(p.sessionId), WAKE_TIMEOUT_MS);
+        wakes.set(p.sessionId, { id: m.id, token: wake[1], timer });
+        return;
+      }
       endTurn(p.sessionId, "cancelled");
-      const ev = promptToEvent(p.sessionId, Array.isArray(p.prompt) ? p.prompt : []);
       turns.set(p.sessionId, { id: m.id, messageId: ev.message_id, timer: server.listening ? turnTimer(p.sessionId) : undefined });
       return push(ev);
     }
     case "session/cancel":
+      if (cancelWake(p.sessionId)) return;
       return endTurn(p.sessionId, "cancelled");
     default:
+      if (name && m.method === "session/set_config_option" && p.configId === "model")
+        return out({ jsonrpc: "2.0", id: m.id, result: identity });
+      if (name && m.method === "session/set_model")
+        return out({ jsonrpc: "2.0", id: m.id, result: {} });
       if (m.id !== undefined && m.method) out({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "method not found" } });
   }
 });
@@ -243,6 +298,8 @@ const routes = {
   "GET /events": async (url, b, res) => {
     let gone = false;
     res.on("close", () => { gone = true; });
+    canDescribe = res.req.headers["x-relay-describe"] === "1";
+    flushDescribe();
     const lifecycle = res.req.headers["x-relay-lifecycle"] === "1";
     if (lifecycle) {
       for (const id of (res.req.headers["x-relay-closed"] ?? "").split(",")) closures.get(decodeURIComponent(id))?.confirm();
@@ -254,7 +311,7 @@ const routes = {
     if (!lifecycle) return { events };
     for (const ev of events) {
       const turn = turns.get(ev.chat_id.slice(4));
-      if (turn?.messageId === ev.message_id) turn.deferred = ev.deferred = true;
+      if (ev.message_id !== undefined && turn?.messageId === ev.message_id) turn.deferred = ev.deferred = true;
     }
     const closed = [];
     for (const { event } of closures.values()) {
@@ -263,9 +320,34 @@ const routes = {
     }
     return { events: [...closed, ...events] };
   },
+  "POST /describe": async (url, body) => {
+    const sessionId = String(body.chat_id ?? "").slice(4);
+    if (!sessionId || body.chat_id !== `acp:${sessionId}` || !Array.isArray(body.commands)
+        || !body.commands.every(c => typeof c?.name === "string" && typeof c.description === "string")) {
+      return { ok: false, error: "invalid_description" };
+    }
+    menus.set(sessionId, new Set(body.commands.map(c => c.name)));
+    const update = { sessionUpdate: "available_commands_update", availableCommands: body.commands };
+    out({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update } });
+    return { ok: true };
+  },
   "POST /permission": (url, body, res) => requestPermission(body, res),
   "POST /send": async (url, b) => {
     const sid = String(b.chat_id ?? "").replace(/^acp:/, "");
+    if (Object.hasOwn(b, "wake")) {
+      const wake = wakes.get(sid);
+      if (!wake || b.chat_id !== `acp:${sid}` || b.wake !== wake.token) return { ok: false, error: "no_wake_turn" };
+      wakes.delete(sid);
+      clearTimeout(wake.timer);
+      try {
+        const receipt = await stream(sid, `m${rid()}`, b.text);
+        out({ jsonrpc: "2.0", id: wake.id, result: { stopReason: "end_turn" } });
+        return receipt;
+      } catch (error) {
+        out({ jsonrpc: "2.0", id: wake.id, result: { stopReason: "cancelled" } });
+        throw error;
+      }
+    }
     const hasFiles = Array.isArray(b.files) && b.files.length > 0;
     const turn = turns.get(sid);
     if (b.late === true) {
@@ -292,7 +374,10 @@ const routes = {
       return r;
     }
     const receipt = await stream(sid, `m${rid()}`, b.text);
-    if (turns.get(sid) === turn) turn.textReply = turn.replied = true;
+    if (turns.get(sid) === turn) {
+      turn.textReply = turn.replied = true;
+      if (b.final === true && b.reply_to === turn.messageId) endTurn(sid, "end_turn");
+    }
     return receipt;
   },
   // The Stop hook fires after every agent turn, including turns that served another chat, so

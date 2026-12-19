@@ -79,7 +79,7 @@ Install `hermitd-relay` from the hermitd marketplace in the agent's project. Wri
 - `allowed_users` holds the platform user ids that may reach the agent and answer permission prompts. User ids are only unique per platform, so with more than one feeder give each feeder its own `allowed_users` list, which replaces the top-level one for that feeder.
 - `permission_chats` receive Claude Code permission prompts as `yes <code>` / `no <code>`. Use a chat only allowed users can read. `permission_words` sets the words in any language, for example `{ "allow": ["sim", "s"], "deny": ["não", "n"] }`; the first of each is shown in the prompt.
 
-Register the channel with `/hermitd:channel-setup`, choosing **Other**: key `relay`, plugin `hermitd-relay`, marketplace `hermitd`, and `attributes: { "thread_id": "thread_id" }` so threads keep their own tasks. The relay uses the official field names otherwise. Script alerts (watchdog, spend, reminders, and the relay's own self-check alert) need a send path. When the relay is the agent's primary channel, also set the channel's `"send_script": "plugin:send.ts"`. The agent then runs the relay's own sender from the installed plugin, and a plugin update needs no change. The agent passes the relay state folder from step 3 to the channel as `RELAY_STATE_DIR` and to the script as `CHANNEL_STATE_DIR`; set the channel's `state_dir` only to move it. Claude Code's channel approval applies as for any third-party channel; see [channel plugins](../../hermitd/docs/channel-plugins.md#approval-and-installation).
+Register the channel with `/hermitd:channel-setup`, choosing **Other**: key `relay`, plugin `hermitd-relay`, marketplace `hermitd`, and `attributes: { "thread_id": "thread_id" }` so threads keep their own tasks. The relay uses the official field names otherwise. Script alerts (watchdog, spend, reminders, and the relay's own self-check alert) need a send path. Set `"send_script": "plugin:send.ts"` on every relay channel so command results reach the chat directly. Without a sender, mod results go through the model and script command output is dropped. The agent then runs the relay's own sender from the installed plugin, and a plugin update needs no change. The agent passes the relay state folder from step 3 to the channel as `RELAY_STATE_DIR` and to the script as `CHANNEL_STATE_DIR`; set the channel's `state_dir` only to move it. Claude Code's channel approval applies as for any third-party channel; see [channel plugins](../../hermitd/docs/channel-plugins.md#approval-and-installation).
 
 ## 4. Check it
 
@@ -171,6 +171,20 @@ All blocks must be text and match the configured order. Use unique tag names wit
 
 Only a single line starting with a bang command qualifies. To avoid triggering configurable permission replies, commands ending in a separate five-letter permission ID such as `abcde` also keep their wrapper. This includes ordinary arguments that resemble IDs, such as `!model haiku`. Send those commands as bare text.
 
+### Agent name and command menu
+
+Pass `--name=Support Agent` as one argument to display the agent's name. The single model option identifies the agent. Selecting it leaves the underlying model unchanged.
+
+When the relay has advertised command discovery, opening or loading a session requests the commands available to that sender in that chat. The client can show these in its command menu. A listed one-line `/model`, `/effort high` or `/cancel` is sent as the corresponding `!` command. The agent checks access again. The explicit cancel command affects the active main turn across chats. The client's stop button still cancels only its own prompt.
+
+### Notices while idle
+
+For optional notice delivery to an idle chat, use a project `send_script` wrapper that core reviews and pins. The wrapper must set its own paths, credentials and other settings because core supplies a minimal environment. Keep the whole exchange within the channel send timeout.
+
+1. Save stdin and run the installed relay sender with the original environment. Exit 0 means success. Exit 75 means the connection was refused or there was no open turn and no out-route. Other failures exit 1.
+2. Only for a notice that returned 75, generate a fresh random token of 8 to 64 letters, digits, underscores or hyphens. Ask the client to open the same chat with the single line `!relay-wake <token>`. Start this without waiting for the prompt to finish. Never wake for a targeted reply or a late result.
+3. Resend the saved text with `RELAY_WAKE_TOKEN` set to that token. The sender retries a refused connection or missing wake turn every 250 ms for `RELAY_WAKE_WAIT_S` seconds (default 4, range 1 to 8), then exits 75. A matching send closes the wake turn. The adapter cancels an unclaimed turn after `--wake-timeout-s` seconds (default 10).
+
 ### ACP delivery and recovery
 
 On every ACP feeder, an explicit `reply_to` must match the open prompt's inbound message ID. A mismatch returns `stale_reply` and leaves the current prompt unanswered. The relay handles eligible replies after closure as described below. An unknown target cannot use the out-route.
@@ -179,7 +193,7 @@ Use one active adapter per listening address and port. The adapter retries brief
 
 | State | Delivery |
 |---|---|
-| Open turn | Text streams to the original chat. The Stop hook ends a replied turn when `turn_end` is enabled. An unanswered turn times out after `--turn-timeout-s` (default 1800), starting once the adapter can listen. |
+| Open turn | Text streams to the original chat. A matching final direct command result closes the turn immediately. The Stop hook ends a replied turn when `turn_end` is enabled. An unanswered turn times out after `--turn-timeout-s` (default 1800), starting once the adapter can listen. |
 | Running adapter, no open turn | For untargeted sends an explicit `--out-route` forwards the message through the OpenClaw plugin's Gateway send. Without it the feeder rejects the send with `no_open_turn_and_no_out_route`. Late results wait for the next message unless `--late-results=out-route` is set. |
 | Connection refused | The send did not reach the feeder. The out-route runs inside the adapter and cannot forward messages after it exits. |
 

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { EN, type MessageKey } from '../scripts/lib/messages';
 import { chatCommandAccess, enabledAddedCommands } from '../scripts/lib/chat-commands';
 import { RESERVED_BANG_NAMES } from '../scripts/lib/harness-command';
 
@@ -46,4 +47,8 @@ test('disabled and reserved entries do not appear among enabled added commands',
   expect(chatCommandAccess(settings, 'status', operator)).toBe('not_allowed');
   expect(chatCommandAccess(settings, 'reload-plugins', operator)).toBe('not_allowed');
   expect(enabledAddedCommands(settings)).toEqual([['report', {}]]);
+});
+
+test('every built-in has a localized command description', () => {
+  for (const name of RESERVED_BANG_NAMES) expect(EN[`command_desc_${name}` as MessageKey]).toBeTruthy();
 });

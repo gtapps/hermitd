@@ -8,14 +8,44 @@ import { feederByPrefix, feederFetch, loadConfig } from './lib';
 
 const chatId = process.env.HERMIT_CHAT_ID ?? '';
 const text = await Bun.stdin.text();
+let exit = 1;
 try {
   const config = loadConfig(process.env.CHANNEL_STATE_DIR || undefined);
   const feeder = config && feederByPrefix(config, chatId);
   if (!chatId || !feeder) throw new Error(config ? `no_feeder:${chatId}` : 'not_configured');
   const thread = process.env.HERMIT_THREAD_ID;
-  const r: any = await (await feederFetch(feeder, 'POST', '/send', { chat_id: chatId, text, ...(thread ? { thread_id: thread } : {}) })).json();
-  if (!r.ok) throw new Error(`send_failed:${r.error}`);
+  const reply_to = process.env.HERMIT_REPLY_TO;
+  const wake = process.env.RELAY_WAKE_TOKEN || undefined;
+  const seconds = Number(process.env.RELAY_WAKE_WAIT_S ?? 4);
+  const wait = Number.isFinite(seconds) ? Math.min(8, Math.max(1, seconds)) : 4;
+  const deadline = performance.now() + wait * 1000;
+  const body = {
+    chat_id: chatId, text, ...(thread ? { thread_id: thread } : {}),
+    reply_to, ...(process.env.HERMIT_FINAL === '1' ? { final: true } : {}), wake,
+  };
+  for (;;) {
+    let failure: string;
+    try {
+      const timeout = wake ? Math.max(1, Math.floor(deadline - performance.now())) : 30000;
+      const r: any = await (await feederFetch(feeder, 'POST', '/send', body, timeout)).json();
+      if (r.ok) break;
+      failure = `send_failed:${r.error}`;
+      if (r.error === 'no_open_turn_and_no_out_route') exit = 75;
+      if (!wake || r.error !== 'no_wake_turn') throw new Error(failure);
+    } catch (error) {
+      // A wake attempt cut short by the wait's deadline counts as no turn yet.
+      const waitEnded = wake && (error as Error).name === 'TimeoutError';
+      if ((error as NodeJS.ErrnoException).code !== 'ECONNREFUSED' && !waitEnded) throw error;
+      failure = String(error);
+    }
+    const remaining = deadline - performance.now();
+    if (wake && remaining > 0) await Bun.sleep(Math.min(250, Math.ceil(remaining)));
+    if (!wake || performance.now() >= deadline) {
+      exit = 75;
+      throw new Error(failure);
+    }
+  }
 } catch (e) {
   console.error(JSON.stringify({ error: String((e as Error)?.message ?? e) }));
-  process.exit(1);
+  process.exit(exit);
 }

@@ -890,8 +890,12 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
         errors.push(`${key}: must be an object`);
         continue;
       }
-      if (Object.keys(entry).some(field => !['enabled', 'allow', 'session', 'script'].includes(field))) {
-        errors.push(`${key}: only enabled, allow, session and script are supported`);
+      if (Object.keys(entry).some(field => !['enabled', 'allow', 'session', 'script', 'description'].includes(field))) {
+        errors.push(`${key}: only enabled, allow, session, script and description are supported`);
+      }
+      if (entry.description !== undefined && (typeof entry.description !== 'string'
+          || /[\r\n\u2028\u2029]/.test(entry.description) || [...entry.description].length > 100)) {
+        errors.push(`${key}.description: expected one line of at most 100 characters`);
       }
       if (entry.enabled !== undefined && typeof entry.enabled !== 'boolean') errors.push(`${key}.enabled: must be a boolean`);
       if (entry.allow !== undefined && (!Array.isArray(entry.allow) || !entry.allow.every(isChatCommandAllow))) {
