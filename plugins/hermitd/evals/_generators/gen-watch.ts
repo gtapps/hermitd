@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { BASH_FAILURE, CHAT, EVALS, type Grader, type Install, GAP, SAME_LINE, TRACE_CHAR, acceptedCall, flag, flagValue, USER, configJson, indent, peerIdleRegistry, report, residentPrompt, residentScaffold, transcript, withInstall, writeCase, yq } from './lib';
+import { BASH_FAILURE, CHAT, EVALS, type Grader, type Install, GAP, SAME_LINE, TRACE_CHAR, acceptedCall, flag, flagValue, word, USER, configJson, indent, peerIdleRegistry, report, residentPrompt, residentScaffold, transcript, withInstall, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'watch');
 const MEMBER = '100000000000000002';
@@ -160,7 +160,7 @@ const noticeTaken = (id: string): Grader => ({ name: 'reported-via-notice', type
   pattern: acceptedCall([String.raw`channel-send\b${SAME_LINE}${flagValue('watch', id)}`], String.raw`\{\\"status\\":${TRACE_CHAR}*?\\"route\\":\\"chat\\"`) });
 // duties.ts open for this watch, and the script took it: `lock_unavailable` on this host, or `skipped` with records off.
 const dutyOpenFor = (name: string, id: string, weight: number): Grader => ({ name, type: 'regex', target: 'trace', weight,
-  pattern: acceptedCall([String.raw`duties(?:\.ts)?\W+open\W+\S+\W+watch\W+(?:\\?["'])?${id}(?:\\?["'])?(?=[\s;&|)<>]|\\[nt]|"|$)`]) });
+  pattern: acceptedCall([String.raw`duties(?:\.ts)?(?:\\?["'])?${GAP}open${GAP}\S+${GAP}watch${GAP}${word(id)}`]) });
 const TICKETS = { id: 'support-tickets', description: 'Tell me when a new support ticket comes in' };
 const REFUND_TICKET = 'new ticket 88 from Ana Costa: I was charged twice for order 5521, please refund one of the charges';
 

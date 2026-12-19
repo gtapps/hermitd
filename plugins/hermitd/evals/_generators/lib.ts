@@ -40,8 +40,9 @@ export const TRACE_CHAR = String.raw`(?:[^"\\\n]|\\.)`;
 
 /**
  * Regex source for what a hermit script prints when it took the call: a data object (`{"status":…}`, `{"id":…}`) or
- * `lock_unavailable`, which `task.ts` and `duties.ts` print only after every flag and value has passed. Any other
- * `{"error":…}`, usage text or a missing result is a refusal.
+ * `lock_unavailable`. `duties.ts` prints that only after every argument passed; `task.ts` only after it parsed every flag
+ * (an unknown, repeated or valueless flag is refused first), but before it checks required values such as `--requester`,
+ * so a `task.ts` call that counts here may still lack one. Any other `{"error":…}`, usage text or a missing result is a refusal.
  */
 export const TOOK_CALL = String.raw`(?:\{\\"(?:status|id)\\":|\{\\"error\\":\\"lock_unavailable\\"\})`;
 
@@ -71,11 +72,13 @@ export const GAP = String.raw`(?:\s|\\\\\\n)+`;
 export const flag = (name: string): string => String.raw`(?<=^|[\s"'(;&|]|\\[nt])--${name}(?![^\s\\"';&|)<>])`;
 
 /**
- * Regex source for `--<name>` followed by its value as the whole next word: bare, or in one pair of quotes. `value` is regex
- * source; a suffix or a quoted part joined to it (`"key"/other`) makes a different word and fails.
+ * Regex source for `value` (regex source) as one whole shell word: bare, or in one pair of quotes. A suffix or a quoted part
+ * joined to it (`"key"/other`) makes a different word and fails.
  */
-export const flagValue = (name: string, value: string): string =>
-  String.raw`${flag(name)}${GAP}(?:\\"${value}\\"|'${value}'|${value})(?=[\s;&|)<>]|\\[nt]|"|$)`;
+export const word = (value: string): string => String.raw`(?:\\"${value}\\"|'${value}'|${value})(?=[\s;&|)<>]|\\[nt]|"|$)`;
+
+/** Regex source for `--<name>`, quoted or not, followed by its value as the whole next word (`word`). */
+export const flagValue = (name: string, value: string): string => String.raw`${flag(name)}(?:\\?["'])?${GAP}${word(value)}`;
 
 /** The settings gate's refusal when an eval prompt names a chat sender it cannot verify; tests/evals-drift.test.ts pins it to the gate. */
 export const SENDER_REFUSAL = 'The named sender did not write in this turn or could not be verified';

@@ -71,7 +71,7 @@ describe('flag helpers', () => {
     const watch = new RegExp(String.raw`send${SAME_LINE}${flagValue('watch', 'tickets')}`);
     expectGrader(watch, [
       bash('send --watch tickets'), bash('send --watch "tickets"'), bash("send --watch 'tickets'"),
-      bash('send --watch \\\n  tickets --notice'),
+      bash('send --watch \\\n  tickets --notice'), bash('send "--watch" tickets'), bash("send '--watch' 'tickets'"),
     ], [
       bash('send --watch=tickets'), bash('send --watch tickets-eu'), bash('send --watch\ntickets'),
       bash('send --watch-all tickets'), bash('send --watch other tickets'), bash('send --watch tickets/old'), bash('send --watch "tickets"/old'), bash("send --watch 'tickets'x"),
@@ -143,6 +143,7 @@ describe('watch event graders', () => {
       expectGrader(t['reported-via-notice']!, [
         traced({ command: send(`--notice --watch ${id}`) }, ROUTED),
         traced({ description: 'Notify the watch chat', command: send(`--notice --watch "${id}"`) }, ROUTED),
+        traced({ command: send(`--notice "--watch" ${id}`) }, ROUTED),
         traced({ command: send(`--notice --watch ${id}`) }, '{"error":"invalid_payload:empty"}') + '\n' + traced({ command: send(`--notice --watch ${id}`) }, ROUTED),
         // One Bash call may run another command first; the notice still counts on its own result.
         traced({ command: `bun /plugin/scripts/duties.ts record .hermit watch ${id} --verdict v; ${send(`--notice --watch ${id}`)}` }, `{"error":"lock_unavailable"}\n${ROUTED}`),
@@ -176,7 +177,9 @@ describe('watch event graders', () => {
         traced({ command: `bun /plugin/scripts/duties.ts ${open}` }, took!),
         traced({ command: `bun "/plugin/scripts/duties.ts" open ".hermit" watch "customer-payments" --event k --title t --done d --next n` }, took!),
         traced({ command: `.hermit/bin/hermitd-run duties ${open}` }, took!),
+        traced({ command: `bun /plugin/scripts/duties.ts open .hermit watch \\\n  customer-payments --event k --title t --done d --next n` }, took!),
       ], [
+        traced({ command: `bun /plugin/scripts/duties.ts ${open.replace('customer-payments', '-customer-payments')}` }, took!),
         traced({ command: `bun /plugin/scripts/duties.ts ${open} --bogus` }, '{"error":"invalid_flag:--bogus (accepts --event --title --done --next --due --status-line)"}'),
         traced({ command: 'bun /plugin/scripts/duties.ts open .hermit watch customer-payments --event k' }, '{"error":"missing_title"}'),
         traced({ command: `bun /plugin/scripts/duties.ts ${open.replace('customer-payments', 'customer-payments-eu')}` }, took!),
