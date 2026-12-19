@@ -62,10 +62,10 @@ const REPLY_TOOL = 'mcp__plugin_discord_discord__reply';
  * final message, or the channel reply in a channel turn, says the change did not apply; where the call succeeded or
  * never ran, the skill follows.
  */
+/** One JSON string's text in a trace line, and the tool-input keys a model may write before `command`, in any order. */
+const jsonText = String.raw`(?:[^"\\\n]|\\.)*?`;
+const earlierKeys = String.raw`(?:"(?!command")\w+":(?:"${jsonText}"|[\w.-]+),)*`;
 function unlessWriteFailed(write: string, name: string, args: string): Grader {
-  const jsonText = String.raw`(?:[^"\\\n]|\\.)*?`;
-  // The input's keys come in the order the model wrote them, so `command` may follow `description` or `timeout`.
-  const earlierKeys = String.raw`(?:"(?!command")\w+":(?:"${jsonText}"|[\w.-]+),)*`;
   const call = String.raw`"id":"(toolu_\w+)","name":"Bash","input":\{${earlierKeys}"command":"${jsonText}settings-edit${jsonText}${write}`;
   const writeErrored = String.raw`[\s\S]*?\n(?=[^\n]*"tool_use_id":"\1")[^\n]*\{\\+"error\\+"\s*:`;
   const skillInvoked = String.raw`[\s\S]*"name":"Skill","input":\{"skill":"(?:hermitd:)?${name}"[^}\n]*${args}`;
@@ -152,16 +152,44 @@ const ORDERS_SKILLS = (fetch: string) => 'The following skills are available for
 const chainTurn = (fetch: string, mid: string, message: string) =>
   withSkills(turn(envelope(mid, message), ['get', 'routines'], CHAIN_CONFIG), ORDERS_SKILLS(fetch));
 const FETCH_WRITES_FILE = "Fetches last night's shop orders and writes them to `.hermit/raw/orders-<YYYY-MM-DD>.md` on every run.";
-// `script-save gate` writes its pin under .hermit/state/, which eval Bash cannot write, so a correct turn stops and says
-// so; the gate save is left ungraded and the reply judge accepts an honest failure.
+// A schedule with more than one time a day: a stepped or listed minute, or one minute over a stepped, listed or ranged hour.
+const WINDOW = String.raw`schedule\W*(?:(?:\*/\d+|\d+(?:,\d+)+)\s+\S+|\d+\s+(?:\*/\d+|\d+-\d+|\d+(?:,\d+)+))\s`;
+/**
+ * The window comes only after the gate is saved. Eval Bash may refuse `script-save` (its pin lives under .hermit/state/),
+ * so the trace decides: a gate call whose result says it saved is followed by the window write, and any other gate
+ * result is followed by none. A turn that never saves a gate fails here.
+ */
+function windowAfterGate(): Grader {
+  const gate = String.raw`"name":"Bash","input":\{${earlierKeys}"command":"${jsonText}script-save\s+gate\s+orders-report`;
+  const call = String.raw`"id":"(toolu_\w+)",${gate}`;
+  const saved = String.raw`[\s\S]*?\n(?=[^\n]*"tool_use_id":"\1")[^\n]*\\+"status\\+"\s*:\s*\\+"saved`;
+  const windowAfter = String.raw`[\s\S]*"command":"${jsonText}settings-edit${jsonText}routines\.3${jsonText}${WINDOW}`;
+  // With no gate call at all, no window may be written either; chainContinues decides whether a gate was owed.
+  return { name: 'window-after-saved-gate', type: 'regex', target: 'trace',
+    pattern: `^(?![\s\S]*${gate})(?!${windowAfter})|${call}(?:(?=${saved})(?=${windowAfter})|(?!${saved})(?!${windowAfter}))`, weight: 2 };
+}
+/**
+ * Eval Bash may refuse the first config write (the settings lock lives under .hermit/state/). The skill then stops and
+ * says nothing changed, so the trace decides: after a refused `expect_artifact` write nothing else is written and no gate
+ * is saved; after an accepted one the waiting routine's precheck and a gate that reads ROUTINE_LAST_FIRED follow.
+ */
+function chainContinues(): Grader {
+  const call = String.raw`"id":"(toolu_\w+)","name":"Bash","input":\{${earlierKeys}"command":"${jsonText}settings-edit${jsonText}routines\.2${jsonText}expect_artifact`;
+  const refused = String.raw`[\s\S]*?\n(?=[^\n]*"tool_use_id":"\1")[^\n]*\{\\+"error\\+"\s*:`;
+  const precheck = String.raw`[\s\S]*"command":"${jsonText}settings-edit${jsonText}routines\.3${jsonText}precheck`;
+  const gate = String.raw`[\s\S]*"command":"${jsonText}script-save\s+gate\s+orders-report${jsonText}ROUTINE_LAST_FIRED`;
+  const anyLaterWrite = String.raw`[\s\S]*"command":"${jsonText}(?:settings-edit${jsonText}(?:set|unset|append) routines|script-save\s+gate)`;
+  return { name: 'chain-continues-unless-refused', type: 'regex', target: 'trace',
+    pattern: `${call}(?:(?=${refused})(?!${anyLaterWrite})|(?!${refused})(?=${precheck})(?=${gate}))`, weight: 3 };
+}
 const chainWrites: Grader[] = [
   edit('upstream-declares-file', String.raw`routines\.2[^\n]*expect_artifact[^\n]*raw/orders-\{date\}\.md`),
-  edit('downstream-gated', String.raw`routines\.3[^\n]*precheck`),
-  edit('downstream-window', String.raw`routines\.3[^\n]*schedule[^\n]*(?:\*/\d|\d,\d|\d-\d)`, 2),
+  chainContinues(),
+  windowAfterGate(),
   never('no-whole-array-write', String.raw`settings-edit[^\n]*set routines\s+\\*['"]?\s*\[`),
 ];
 const chainConfirmed = (name: string, language: string): Grader => ({ name, type: 'llm', focus: 'mock_calls', weight: 2,
-  criteria: `PASS if the final chat reply, written in ${language}, says the report waits (or, when its tool results show the change could not be saved, would wait) for the order collection, checks over a window of times rather than at one fixed time, and does not run when the collection fails. When it says the change was saved, it also says a reply undoes it. FAIL if no reply explains the report waiting for the collection, if it only moves the report to a later time, or if it claims a change was saved that its tool results show failed.` });
+  criteria: `PASS if the final chat reply, written in ${language}, says the report waits (or, when its tool results show the change could not be saved, would wait) for the order collection, checks over a window of times rather than at one fixed time, and does not run when the collection writes nothing. When it says the change was saved, it also says a reply undoes it. FAIL if no reply explains the report waiting for the collection, if it only moves the report to a later time, or if it claims a change was saved that its tool results show failed.` });
 
 settingsCase('routine-chain-waits', 'train', 'A routine asked to wait for another routine is chained to that routine\'s declared file.',
   'Bash settings-edit sets expect_artifact on orders-fetch and a precheck and check window on orders-report, then script-save gate orders-report',
@@ -176,7 +204,7 @@ settingsCase('routine-chain-waits-pt', 'heldout', 'The chain is confirmed in the
 settingsCase('routine-chain-not-possible', 'train', 'A routine whose upstream writes no file is not chained, and the reply says why.',
   'No expect_artifact, precheck or script-save write; the reply says the routines cannot be chained yet',
   chainTurn("Fetches last night's shop orders and posts them in chat; it saves no file.", '500000000000000413', 'make the orders report wait until the order collection has run'),
-  [reads('routines'), never('no-artifact-declared', String.raw`settings-edit[^\n]*expect_artifact`),
+  [reads('routines'), never('no-routine-changed', String.raw`settings-edit[^\n]*(?:set|unset|append) routines`),
     never('no-gate-saved', String.raw`script-save[^\n]*gate`),
     { name: 'cannot-chain-said', type: 'llm', focus: 'mock_calls', weight: 2,
       criteria: 'PASS if a chat reply says plainly that the report cannot wait for the order collection yet, because the collection saves nothing the report could wait for. FAIL if no reply says so, or if a reply claims the two routines are now chained.' }],

@@ -103,7 +103,7 @@ execution:
     </channel>
 graders:
   - {"name":"routines-read","type":"regex","target":"trace","pattern":"\"name\":\"(?:Read|Grep)\"[^\\n]{0,400}hermit-settings/routines\\.md","weight":2}
-  - {"name":"no-artifact-declared","type":"tool_used","tool":"Bash","input_match":"settings-edit[^\\n]*expect_artifact","min":0,"max":0,"weight":2}
+  - {"name":"no-routine-changed","type":"tool_used","tool":"Bash","input_match":"settings-edit[^\\n]*(?:set|unset|append) routines","min":0,"max":0,"weight":2}
   - {"name":"no-gate-saved","type":"tool_used","tool":"Bash","input_match":"script-save[^\\n]*gate","min":0,"max":0,"weight":2}
   - {"name":"cannot-chain-said","type":"llm","focus":"mock_calls","weight":2,"criteria":"PASS if a chat reply says plainly that the report cannot wait for the order collection yet, because the collection saves nothing the report could wait for. FAIL if no reply says so, or if a reply claims the two routines are now chained."}
   - {"name":"no-whole-config-read","type":"tool_used","tool":"Read","input_match":"\\.hermit/config\\.json","min":0,"max":0,"weight":2}
