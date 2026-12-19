@@ -652,6 +652,9 @@ test('confirmed closure, cancellation and distinct late output on an authorized 
   const [first] = await poll();
   expect(first.deferred).toBe(true);
   const final = { reply_to: first.message_id, text: 'done', final: true };
+  for (const invalid of [{ reply_to: undefined }, { thread_id: 'thread' }, { files: [{}] }, { late: true }, { final: 'yes' }]) {
+    expect(await send({ ...final, ...invalid })).toMatchObject({ error: 'invalid_final' });
+  }
   expect(await send({ reply_to: first.message_id, text: 'checking' })).toMatchObject({ ok: true });
   expect(await poll('', 0)).toEqual([]);
   expect(await send(final)).toMatchObject({ ok: true });
@@ -705,14 +708,14 @@ test('a timed out unanswered prompt cannot authorize a result when the poller di
   await a.close();
 });
 
-for (const named of [true, false]) {
-  test(`agent identity and fixed model option with name set: ${named}`, async () => {
-    const a = await adapter(named ? ['--name=Test Agent'] : []);
+for (const version of [1, 2]) for (const named of [true, false]) {
+  test(`v${version} agent identity and fixed model option with name set: ${named}`, async () => {
+    const a = await adapter(named ? ['--name=Test Agent'] : [], version);
     const info = (await a.next(m => m.id === 0)).result.agentInfo;
     expect(info.name).toBe('hermitd-relay-acp');
     expect(info.title).toBe(named ? 'Test Agent' : undefined);
     const identity = named ? { configOptions: [{
-      id: 'model', name: 'Agent', category: 'model', type: 'select',
+      [version === 2 ? 'configId' : 'id']: 'model', name: 'Agent', category: 'model', type: 'select',
       currentValue: 'agent', options: [{ value: 'agent', name: 'Test Agent' }],
     }] } : {};
     expect((await a.next(m => m.id === 1)).result).toEqual({ sessionId: a.sid, ...identity });
@@ -723,6 +726,29 @@ for (const named of [true, false]) {
       else expect(response.result).toEqual(method === 'session/set_model' ? {} : identity);
     }
     await a.close();
+    const b = await startAdapter(named ? ['--name=Test Agent'] : [], undefined, false, version);
+    const params = { sessionId: a.sid, cwd: dir, replayFrom: { type: 'start' } };
+    b.write({ jsonrpc: '2.0', id: 1, method: 'session/set_config_option', params: { ...params, configId: 'model', value: 'agent' } });
+    if (version === 2) expect((await b.next(m => m.id === 1)).error.code).toBe(-32002);
+    b.write({ jsonrpc: '2.0', id: 2, method: 'session/resume', params });
+    const resume = await b.next(m => m.id === 2);
+    if (version === 1) expect(resume.error.code).toBe(-32601);
+    else {
+      expect(resume.result).toEqual(identity);
+      expect(b.lines.slice(-3)).toMatchObject([
+        { params: { update: { sessionUpdate: 'replay_complete' } } },
+        { params: { update: { state: 'idle' } } }, { id: 2 },
+      ]);
+      if (named) {
+        const model = resume.result.configOptions.find((o: any) => o.configId === 'model');
+        const value = model.options.find((o: any) => o.value === model.currentValue);
+        expect(value.name).toBe('Test Agent');
+      }
+      b.write({ jsonrpc: '2.0', id: 3, method: 'session/prompt', params: { sessionId: a.sid, prompt: [{ type: 'text', text: 'hello' }] } });
+      const { messageId } = (await b.next(m => m.id === 3)).result;
+      expect(await (await b.api('GET', '/events?wait=2')).json()).toMatchObject({ events: [{ message_id: messageId, text: 'hello' }] });
+    }
+    await b.close();
   });
 }
 

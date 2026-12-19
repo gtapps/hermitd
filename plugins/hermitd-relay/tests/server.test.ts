@@ -197,6 +197,29 @@ describe('relay channel', () => {
     expect(await c.call('reply', { chat_id: 'irc:#x', text: 'nowhere' })).toBe('no feeder for chat_id irc:#x');
   });
 
+  test('a direct feeder receives a targeted acknowledgment without lifecycle flags', async () => {
+    const f = fakeFeeder();
+    const { state, project } = setup([{ url: f.url, prefixes: ['matrix:'] }]);
+    const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+    await c.init();
+    const chat_id = 'matrix:room:x';
+    f.push({ chat_id, message_id: 'direct', user_id: '@alice:x', text: 'request' });
+    await c.next(m => m.params?.meta?.message_id === 'direct');
+    const ack = { chat_id, reply_to: 'direct', text: 'checking' };
+    expect(await c.call('reply', { ...ack, final: true })).toContain('sent');
+    const threaded = { ...ack, thread_id: 't-root' };
+    expect(await c.call('reply', { ...threaded, final: true })).toContain('sent');
+    const file = path.join(project, 'result.txt');
+    fs.writeFileSync(file, 'ok');
+    expect(await c.call('reply', { ...threaded, text: '', files: [file], final: true })).toContain('sent');
+    expect(f.calls.map(call => call.body)).toEqual([
+      { ...ack, files: [] },
+      { ...threaded, files: [] },
+      { ...threaded, text: '', files: [{ name: 'result.txt', data_b64: 'b2s=' }] },
+    ]);
+    await c.close();
+  });
+
   test('reply distinguishes a rejected send from a refused connection', async () => {
     const feeder = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => Response.json({ ok: false, error: 'declined' }) });
     cleanup.push(() => feeder.stop(true));
@@ -279,8 +302,11 @@ test('one reply tool holds a closed result across restart and flushes only on au
   c.write({ jsonrpc: '2.0', id: 100, method: 'tools/list' });
   const tools = (await c.next(m => m.id === 100)).result.tools;
   expect(tools.map((t: any) => t.name)).not.toContain('submit_result');
-  const description = tools.find((t: any) => t.name === 'reply').description;
+  const replyTool = tools.find((t: any) => t.name === 'reply');
+  const { description } = replyTool;
+  expect(replyTool.inputSchema.properties.final).toEqual({ type: 'boolean' });
   expect(description.length).toBeLessThan(240);
+  expect(description).toContain('inbound message_id');
   expect(description).not.toMatch(/stale_reply|pending|uncertain/);
   const ev = { chat_id: 'chat:A', user_id: '@alice:x', deferred: true, text: 'request' };
   f.push({ ...ev, message_id: 'a1' });
@@ -291,7 +317,11 @@ test('one reply tool holds a closed result across restart and flushes only on au
   await c.next(m => m.params?.meta?.message_id === 'b1');
   const reply = { chat_id: ev.chat_id, reply_to: 'a1', text: 'verified' };
   expect(await c.call('reply', { ...reply, chat_id: 'chat:B' })).toContain('wrong_destination');
-  expect(await c.call('reply', { ...reply, reply_to: 'a2' })).toContain('cancelled');
+  expect(await c.call('reply', { ...reply, reply_to: 'a2' })).toMatch(/cancelled.*not saved.*cannot deliver/);
+  expect(await c.call('reply', { ...reply, text: 'checking', final: true })).toMatch(/inactive_final.*Do not retry.*actual result/);
+  for (const invalid of [{ final: 1 }, { reply_to: '' }, { files: ['/missing'] }, { text: ' ' }, { thread_id: 'thread' }]) {
+    expect(await c.call('reply', { ...reply, final: true, ...invalid })).toContain('invalid_final');
+  }
   expect(await c.call('reply', reply)).toMatch(/^pending.*saved.*next message.*Do not resend/);
   expect(await c.call('reply', reply)).toMatch(/^pending.*saved.*next message.*Do not resend/);
   expect(await c.call('reply', { ...reply, text: 'changed' })).toBe('send failed: result_conflict. That message already has its one result, so this text was not saved.');
@@ -445,4 +475,53 @@ test('describe checks admission, caches the menu and answers failures with no co
     .toEqual([menu, menu, { chat_id: 'chat:fail', commands: [] }]);
   expect(fs.readFileSync(alerts, 'utf8').trim().split('\n')).toHaveLength(2);
   expect(c.lines.filter(m => m.method === 'notifications/claude/channel')).toHaveLength(1);
+});
+
+test('a final MCP acknowledgement permits one distinct result during a new unanswered prompt', async () => {
+  const reservation = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
+  const url = `http://127.0.0.1:${reservation.port}`;
+  const port = reservation.port;
+  await reservation.stop(true);
+  const { state, project } = setup([{ url, prefixes: ['acp:'], allowed_users: ['acp'] }]);
+  const proc = Bun.spawn(['node', path.resolve(import.meta.dir, '../acp/hermit-acp.mjs'),
+    `--port=${port}`, `--secret-file=${state}/secret`], { stdin: 'pipe', stdout: 'pipe' });
+  cleanup.push(() => proc.kill());
+  const write = (id: number, method: string, params: object) => {
+    proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+    proc.stdin.flush();
+  };
+  const output = new Response(proc.stdout).text();
+  let c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+  await c.init();
+  const sessionId = 'example';
+  write(1, 'initialize', { protocolVersion: 2 });
+  write(2, 'session/load', { sessionId, cwd: project });
+  const prompt = async (id: number, text: string) => {
+    write(id, 'session/prompt', { sessionId, prompt: [{ type: 'text', text }] });
+    const { meta } = (await c.next(m => m.params?.content === text)).params;
+    return { chat_id: meta.chat_id, reply_to: meta.message_id };
+  };
+  const first = await prompt(3, 'begin');
+  for (const invalid of [{ thread_id: 't-root' }, { files: ['/missing'] }, { text: '' }]) {
+    expect(await c.call('reply', { ...first, text: 'checking', final: true, ...invalid })).toContain('invalid_final');
+  }
+  expect(await c.call('reply', { ...first, text: 'progress', final: false })).toContain('sent');
+  // The adapter and its prompt survive a relay restart.
+  await c.close();
+  c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+  await c.init();
+  expect(await c.call('reply', { ...first, text: 'checking', final: true })).toContain('sent');
+  const second = await prompt(4, 'follow up');
+  const result = { ...first, text: 'verified' };
+  expect(await c.call('reply', result)).toBe('sent');
+  expect(await c.call('reply', result)).toBe('sent');
+  const idle = () => fetch(url + '/idle', { method: 'POST', headers: { authorization: `Bearer ${SECRET}` }, body: '{}' }).then(r => r.json());
+  expect(await Promise.all([idle(), idle()])).toEqual([{ ok: true, ended: 0 }, { ok: true, ended: 0 }]);
+  expect(await c.call('reply', { ...second, text: 'answer', final: true })).toContain('sent');
+  await c.close();
+  await proc.stdin.end();
+  const updates = (await output).trim().split('\n').map(line => JSON.parse(line).params?.update)
+    .filter(u => u?.sessionUpdate === 'agent_message_chunk');
+  expect(updates.map(u => u.content.text.trim())).toEqual(['progress', 'checking', 'verified', 'answer']);
+  expect(updates[2].messageId).toBe(`result-${first.reply_to}`);
 });

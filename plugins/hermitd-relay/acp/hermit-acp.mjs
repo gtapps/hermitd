@@ -39,8 +39,8 @@ const name = arg("name");
 if (process.argv.includes("--name") || (name !== undefined && (!name.trim() || /[\r\n\u2028\u2029]/.test(name)))) {
   throw new Error("Invalid --name: supply one line");
 }
-const identity = name ? { configOptions: [{
-  id: "model", name: "Agent", category: "model", type: "select",
+const identity = () => name ? { configOptions: [{
+  [v2 ? "configId" : "id"]: "model", name: "Agent", category: "model", type: "select",
   currentValue: "agent", options: [{ value: "agent", name }],
 }] } : {};
 const preamble = arg("command-preamble", "");
@@ -313,7 +313,7 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
         const state = awaitingPermission(turn) ? "requires_action" : turn || wakes.has(sessionId) ? "running" : "idle";
         update(sessionId, { sessionUpdate: "state_update", state });
       }
-      out({ jsonrpc: "2.0", id: m.id, result: fresh ? { sessionId, ...identity } : identity });
+      out({ jsonrpc: "2.0", id: m.id, result: fresh ? { sessionId, ...identity() } : identity() });
       return describe(sessionId);
     }
     case "session/prompt":
@@ -353,7 +353,7 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
       return endTurn(p.sessionId, "cancelled");
     default:
       if (name && m.method === "session/set_config_option" && p.configId === "model")
-        return out({ jsonrpc: "2.0", id: m.id, result: identity });
+        return out({ jsonrpc: "2.0", id: m.id, result: identity() });
       if (name && m.method === "session/set_model")
         return out({ jsonrpc: "2.0", id: m.id, result: {} });
   }
@@ -419,6 +419,10 @@ const routes = {
   "POST /permission": (url, body, res) => requestPermission(body, res),
   "POST /send": async (url, b) => {
     const sid = String(b.chat_id ?? "").replace(/^acp:/, "");
+    if ((b.final !== undefined && typeof b.final !== "boolean") ||
+        (b.final && (!b.reply_to || b.chat_id !== `acp:${sid}` || b.thread_id != null || b.late || Object.hasOwn(b, "wake")
+          || typeof b.text !== "string" || !b.text.trim() || (b.files !== undefined && (!Array.isArray(b.files) || b.files.length)))))
+      return { ok: false, error: "invalid_final" };
     if (Object.hasOwn(b, "wake")) {
       const wake = wakes.get(sid);
       if (!wake || b.chat_id !== `acp:${sid}` || b.wake !== wake.token) return { ok: false, error: "no_wake_turn" };

@@ -37,7 +37,10 @@ Deliver each message once. The relay drops events from senders outside its `allo
 ```
 
 Answer `{ "ok": true, "message_id": "..." }` or `{ "ok": false, "error": "<token>" }`. A feeder may ignore `reply_to`.
-An optional `final: true` with a matching `reply_to` ends the turn after the text streams. A stale target returns `stale_reply` without delivery.
+The reply tool accepts an optional boolean `final`. Omitted or false leaves streaming open. For targeted replies without a lifecycle origin, the relay omits the flag and keeps ordinary delivery, including threads and files.
+
+For a lifecycle prompt, only a targeted, nonempty text acknowledgment can use `final: true`. Reject threads, files and late acknowledgments before emission. The feeder checks the exact open target and ends the turn after the text streams. A stale target returns `stale_reply` without delivery. Direct command senders can still finish a matching foreground prompt without lifecycle negotiation.
+
 An ordinary send (without `late`) that the feeder cannot deliver because no prompt is open and no route is declared returns `no_open_turn_and_no_out_route`.
 A notice may carry `wake` with a one-use token. Only the matching wake turn in that chat can accept it. Otherwise return `{"ok":false,"error":"no_wake_turn"}` without using another route.
 

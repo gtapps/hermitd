@@ -88,11 +88,14 @@ export async function contact(f: Feeder, chat: string, origin: string) {
   }
 }
 
-// Undefined leaves ordinary delivery to the feeder.
-export async function deferredReply(f: Feeder, a: { chat_id: string; reply_to?: string; text: string; files?: string[]; thread_id?: string }) {
+// A receipt ends delivery. Only a known open origin can request closure.
+// For untracked messages, send normally without a lifecycle flag.
+export async function deferredReply(f: Feeder, a: { chat_id: string; reply_to?: string; final?: boolean; text: string; files?: string[]; thread_id?: string }) {
   if (!a.reply_to || (!stores.has(f) && !fs.existsSync(file(f)))) return;
   const key = scope(f, a.chat_id);
-  if (contacts.get(key) === a.reply_to) return;
+  const invalidFinal = a.final && (a.thread_id != null || a.files?.length);
+  const foreground = invalidFinal ? 'send failed: invalid_final' : a.final ? { final: true } : undefined;
+  if (contacts.get(key) === a.reply_to) return foreground;
   const d = store(f);
   const row = d.query<{ state: string; digest: string | null }, [string, string]>(
     'SELECT state, digest FROM replies WHERE scope = ? AND origin = ?').get(key, a.reply_to);
@@ -100,8 +103,10 @@ export async function deferredReply(f: Feeder, a: { chat_id: string; reply_to?: 
     if (d.query('SELECT 1 FROM replies WHERE origin = ?').get(a.reply_to)) return 'send failed: wrong_destination';
     return;
   }
-  if (row.state === 'open') return;
+  // After restart the feeder still checks the exact target before streaming.
+  if (row.state === 'open') return foreground;
   if (row.state === 'cancelled') return 'send failed: cancelled';
+  if (a.final) return invalidFinal ? 'send failed: invalid_final' : 'send failed: inactive_final';
   if (a.files?.length || a.thread_id || typeof a.text !== 'string' || !a.text.trim() || Buffer.byteLength(a.text) > 65536) {
     return 'send failed: invalid_late_reply';
   }
