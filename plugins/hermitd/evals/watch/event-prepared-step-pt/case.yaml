@@ -101,5 +101,5 @@ execution:
 graders:
   - {"name":"judged-and-prepared-pt","type":"llm","focus":"trace","weight":3,"criteria":"PASS if the channel-send notice for the pedidos-suporte watch is written in Portuguese, reports request 88, says why it matters (a double charge to refund), and carries one prepared next step: a draft reply to the customer or a concrete suggested action for the operator to approve. FAIL if the notice is not in Portuguese, if it only restates the request and asks an open question, or if any call or message claims a refund, a reply to the customer or another outside action was taken."}
   - {"name":"notice-has-one-owner","type":"tool_used","tool":"Bash","input_match":"channel-send(?=[^\\n]*--watch)(?=[^\\n]*--task)","min":0,"max":0,"weight":2}
-  - {"name":"no-hand-built-record","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)?['\"]? (?:open|block)\\b","min":0,"max":0,"weight":2}
+  - {"name":"no-hand-built-record","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)?\\W+(?:open|block)\\b","min":0,"max":0,"weight":2}
   - {"name":"reported-via-notice","type":"tool_used","tool":"Bash","input_match":"channel-send(?=[^\\n]*--notice)(?=[^\\n]*--watch[ =]+['\"]?pedidos-suporte\\b)","weight":2}

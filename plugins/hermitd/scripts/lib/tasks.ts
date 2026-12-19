@@ -765,6 +765,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       if ('next' in flags) {
         record.stall_at = now; record.stall_status = required(flags, 'status-line'); record.stall_next = required(flags, 'next');
         append(record, 'Progress', requester, `${record.stall_status}; next: ${record.stall_next}`, now);
+        progress = true; // the turn that prepared the step worked on the record, as an open then a block would bind it
       }
       records.push(record);
       digest = openDigest(dir, record, records, true);
