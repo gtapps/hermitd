@@ -1,11 +1,14 @@
+import { finalize } from '../scripts/evolve-finalize';
+import { acquireLock, releaseLock } from '../scripts/lib/lockfile';
+import { snapshotOperatorFiles } from '../scripts/lib/upgrade-scope';
 import { expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { nextStep, recordStep, resumeStep, runScriptStep, scriptDisposition } from '../scripts/evolve-steps';
 import { appendEvent, CLAIM_STALE_MS, claimStep, mint, readReceipt } from '../scripts/lib/upgrade-attempt';
-import { mutateTask, readTasks } from '../scripts/lib/tasks';
+import { listTasks, mutateTask, readTasks } from '../scripts/lib/tasks';
 import { attemptDir } from '../scripts/lib/upgrade-attempt';
-import { readLedger, type PendingStep } from '../scripts/lib/upgrade-ledger';
+import { openStepDecision, planLedger, recordLedgerRow, readLedger, type PendingStep } from '../scripts/lib/upgrade-ledger';
 import { hermit, withDir } from './helpers/workdir';
 
 function fixture(cwd: string) {
@@ -105,6 +108,7 @@ for (const choice of ['Keep changes', 'Revert changes'] as const) {
     expect(resumeStep(dir, id, step.id)).toMatchObject({ status: keep ? 'done' : 'reverted' });
     expect(fs.readFileSync(file, 'utf8')).toBe(keep ? 'outside scope' : 'original');
     expect(readLedger(dir).at(-1)?.status).toBe(keep ? 'done' : 'reverted');
+    expect(readTasks(dir)[0].status).toBe('closed');
   }));
 }
 
@@ -123,8 +127,10 @@ test('reverting OPERATOR.md requires a separate Edit before resolving the step',
     source: path.join(attemptDir(dir, id), 'before/.hermit/OPERATOR.md'),
   });
   expect(fs.readFileSync(file, 'utf8')).toBe('outside scope');
+  expect(listTasks(dir).total).toBe(1);
   fs.writeFileSync(file, 'standing instructions');
   expect(resumeStep(dir, id, step.id)).toMatchObject({ status: 'reverted' });
+  expect(listTasks(dir).total).toBe(0);
 }));
 
 test('a step reads its own plugin root, not the runner core', withDir(cwd => {
@@ -141,4 +147,248 @@ test('a prose step written before the step grammar records operator edits withou
   expect(recordStep(dir, id, legacy, 'done')).toBe('done');
   expect(readLedger(dir).at(-1)).toMatchObject({ status: 'done', touched: ['.hermit/OPERATOR.md'] });
   expect(readReceipt(dir, id).some(event => event.event === 'scope_violation')).toBe(false);
+}));
+
+function ordinary(dir: string, id: string, step: PendingStep, resume = 'hermit-evolve/deferred-step.md#resume') {
+  snapshotOperatorFiles(dir, id);
+  const options = ['Manter', 'Remover'];
+  recordStep(dir, id, step, 'deferred', { deferred: { options } });
+  const { id: task_id } = mutateTask(dir, 'open', undefined, {
+    requester: 'agent', title: 'Escolha', done: 'Aplicado', 'waiting-on': 'admin',
+    'dedupe-key': `upgrade:${id}:${step.id}`,
+    decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, options,
+      resume }),
+  }, '') as { id: string };
+  appendEvent(dir, id, 'deferred', { step_id: step.id, task_id, generation: 1 });
+  mutateTask(dir, 'answer', task_id, { local: true, reply: 'Manter' }, '');
+  expect(resumeStep(dir, id, step.id)).toMatchObject({ answer: 'Manter' });
+  expect(listTasks(dir, { id: task_id }).total).toBe(1);
+  return task_id;
+}
+
+for (const choice of ['Retry', 'Skip']) test(`failure decision: ${choice}`, withDir(cwd => {
+  const { dir, id, step } = fixture(cwd);
+  snapshotOperatorFiles(dir, id);
+  recordStep(dir, id, step, 'failed');
+  const origin = mint(dir, { source: 'evolve' }).attempt_id;
+  snapshotOperatorFiles(dir, origin);
+  const options = ['Retry', 'Skip'];
+  const task_id = openStepDecision(dir, origin, step.id, 'failure', 'Choose', options);
+  appendEvent(dir, origin, 'deferred', { step_id: step.id, task_id, options, generation: 1, decision_kind: 'failure' });
+  mutateTask(dir, 'answer', task_id, { local: true, reply: choice }, '');
+  const result = resumeStep(dir, origin, step.id);
+  if (choice === 'Retry') {
+    expect(result).toMatchObject({ answer: choice });
+    expect(listTasks(dir).total).toBe(1);
+    recordStep(dir, origin, step, 'failed');
+    expect(listTasks(dir).total).toBe(1);
+    recordStep(dir, origin, step, 'done');
+  } else expect(result).toMatchObject({ status: 'skipped' });
+  expect(listTasks(dir).total).toBe(0);
+  expect(listTasks(dir, { all: true }).rows[0].closed_by).toBe('confirmed');
+}));
+
+test('a sparse ordinary link survives another attempt and a second scope question', withDir(cwd => {
+  const { dir, id, step } = fixture(cwd);
+  const prose = { ...step, kind: 'prose' as const };
+  const task = ordinary(dir, id, prose);
+  const other = mint(dir, { source: 'evolve' }).attempt_id;
+  nextStep(dir, other, [prose]);
+  fs.writeFileSync(hermit(cwd, 'resident-prompt.md'), 'extra');
+  expect(recordStep(dir, other, { ...prose, resume_task_id: task }, 'done')).toBe('failed');
+  expect(listTasks(dir).total).toBe(2);
+  const scope = readTasks(dir).find(t => t.id !== task)!;
+  mutateTask(dir, 'answer', scope.id, { local: true, reply: 'Keep changes' }, '');
+  resumeStep(dir, other, step.id);
+  expect(listTasks(dir).total).toBe(0);
+  for (const t of readTasks(dir)) {
+    expect(t.closed_actor).toBe('hermit');
+    expect(t.body.split(`Upgrade ${step.id}: done`)).toHaveLength(2);
+  }
+}));
+
+for (const change of ['done', 'note', 'generation', 'origin', 'unrelated', 'history', 'none']) {
+  test(`ordinary cross-attempt resolution with ${change}`, withDir(cwd => {
+    const { dir, id, step } = fixture(cwd);
+    const task = ordinary(dir, id, step);
+    const other = mint(dir, { source: 'evolve' }).attempt_id;
+    snapshotOperatorFiles(dir, other);
+    if (change === 'done') mutateTask(dir, 'note', task, { actor: 'hermit', done: 'More work' }, '');
+    if (change === 'note') mutateTask(dir, 'note', task, { decision: true }, 'Remover');
+    if (change === 'generation') {
+      mutateTask(dir, 'block', task, { 'waiting-on': 'admin', 'status-line': 'Again', next: 'Pick',
+        decision: readTasks(dir)[0].decision! }, '');
+      mutateTask(dir, 'answer', task, { local: true, reply: 'Manter' }, '');
+    }
+    if (change === 'origin') recordStep(dir, other, step, 'deferred', {
+      deferred: { options: ['Manter', 'Remover'], task_id: task, generation: 1 },
+    });
+    if (change === 'history') {
+      const old = { ...readLedger(dir)[0], status: 'done' as const, at: new Date().toISOString() };
+      recordLedgerRow(dir, old);
+      appendEvent(dir, id, 'step', { step_id: step.id, hash: step.hash, status: 'done' });
+      recordStep(dir, other, step, 'failed');
+    }
+    recordStep(dir, other, { ...step, resume_task_id: change === 'unrelated' ? 'T-999' : task }, 'done');
+    expect(readTasks(dir)[0].status).toBe(change === 'none' ? 'closed' : 'open');
+  }));
+}
+
+test('CLI retries a failed task write without restoring or recording twice', withDir(cwd => {
+  const { dir, id, step } = fixture(cwd);
+  const prose = { ...step, kind: 'prose' as const };
+  const file = hermit(cwd, 'resident-prompt.md');
+  fs.writeFileSync(file, 'original');
+  nextStep(dir, id, [prose]);
+  fs.writeFileSync(file, 'extra');
+  recordStep(dir, id, prose, 'done');
+  mutateTask(dir, 'answer', readTasks(dir)[0].id, { local: true, reply: 'Revert changes' }, '');
+  const resume = (key: string, attempt: string) => {
+    const run = Bun.spawnSync([process.execPath, path.resolve(import.meta.dir, '../scripts/evolve-steps.ts'),
+      'resume', key, '--attempt', attempt], { cwd, env: { ...process.env, AGENT_DIR: dir } });
+    return { exit: run.exitCode, data: JSON.parse(run.stdout.toString()) };
+  };
+  const lock = path.join(dir, 'state/tasks.lock');
+  expect(acquireLock(lock)).toBe(true);
+  let result;
+  try { result = resume(step.id, id); } finally { releaseLock(lock); }
+  expect(result).toEqual({ exit: 1, data: { error: `decision_close_failed:${step.id} ${id}` } });
+  expect(fs.readFileSync(file, 'utf8')).toBe('original');
+  expect(listTasks(dir).total).toBe(1);
+  const ledger = readLedger(dir);
+  const receipt = readReceipt(dir, id);
+  fs.writeFileSync(file, 'later');
+  const [key, attempt] = result.data.error.split(':')[1].split(' ');
+  for (let i = 0; i < 2; i++) expect(resume(key, attempt)).toMatchObject({ exit: 0, data: { status: 'reverted' } });
+  expect(listTasks(dir).total).toBe(0);
+  expect(readTasks(dir)[0].body.split('Upgrade ')).toHaveLength(2);
+  expect(readLedger(dir)).toEqual(ledger);
+  expect(readReceipt(dir, id)).toEqual(receipt);
+  expect(fs.readFileSync(file, 'utf8')).toBe('later');
+}));
+
+for (const proof of ['complete', 'missing', 'wrong hash', 'rollback', 'late answer']) {
+  test(`cross-attempt terminal resume never replays with ${proof} evidence`, withDir(cwd => {
+    const { dir, id, step } = fixture(cwd);
+    ordinary(dir, id, step);
+    const other = mint(dir, { source: 'evolve' }).attempt_id;
+    const status = proof === 'rollback' ? 'reverted' : 'done';
+    const row = { ...readLedger(dir)[0], attempt_id: other, status,
+      at: proof === 'late answer' ? new Date(0).toISOString() : new Date().toISOString() } as const;
+    recordLedgerRow(dir, row);
+    if (proof !== 'missing' && proof !== 'rollback') appendEvent(dir, other, 'step', {
+      step_id: step.id, status, hash: proof === 'wrong hash' ? 'other' : step.hash,
+    });
+    expect(resumeStep(dir, id, step.id)).toEqual({ status, id: step.id, attempt_id: other });
+    expect(listTasks(dir).total).toBe(1);
+    expect(resumeStep(dir, other, step.id)).toEqual({ status, id: step.id, attempt_id: other });
+    expect(listTasks(dir).total).toBe(proof === 'complete' ? 0 : 1);
+    expect(readLedger(dir)).toHaveLength(2);
+  }));
+}
+
+test('reverting a second audit leaves the first protected restoration open', withDir(cwd => {
+  // Mint in reverse order to exercise the protected branch independently of creation time.
+  const { dir, id: other, step } = fixture(cwd);
+  const id = mint(dir, { source: 'evolve' }).attempt_id;
+  const prose = { ...step, kind: 'prose' as const };
+  const operator = hermit(cwd, 'OPERATOR.md');
+  fs.writeFileSync(operator, 'original');
+  function violate(attempt: string, file: string) {
+    nextStep(dir, attempt, [prose]);
+    fs.writeFileSync(file, 'outside scope');
+    expect(recordStep(dir, attempt, prose, 'done')).toBe('failed');
+    const task = readTasks(dir).find(t => t.waiting_on)!;
+    mutateTask(dir, 'answer', task.id, { local: true, reply: 'Revert changes' }, '');
+    return task.id;
+  }
+  const first = violate(id, operator);
+  expect(resumeStep(dir, id, step.id)).toMatchObject({ status: 'operator_edit_required' });
+  const second = violate(other, hermit(cwd, 'resident-prompt.md'));
+  expect(resumeStep(dir, other, step.id)).toMatchObject({ status: 'reverted' });
+  resumeStep(dir, other, step.id);
+  expect(fs.readFileSync(operator, 'utf8')).toBe('outside scope');
+  expect(listTasks(dir).rows.map(t => t.id)).toEqual([first]);
+  expect(listTasks(dir, { all: true, id: second }).rows[0].closed_by).toBe('confirmed');
+}));
+
+test('each ordinary deferral binds to the application immediately following it', withDir(cwd => {
+  const { dir, id, pluginRoot } = fixture(cwd);
+  const plan = () => planLedger(dir, [{ plugin: 'hermitd', root: pluginRoot, from: '1.4.51', to: '1.4.52',
+    changelog: '## [1.4.52]\n\n### Upgrade Instructions\n\n1. Escolha.\n' }]).steps[0];
+  const first = ordinary(dir, id, plan());
+  const other = mint(dir, { source: 'evolve' }).attempt_id;
+  expect(plan().resume_task_id).toBe(first);
+  const second = ordinary(dir, other, plan());
+  const last = plan();
+  recordStep(dir, other, last, 'done');
+  resumeStep(dir, other, last.id);
+  expect(listTasks(dir).total).toBe(0);
+  expect(last.resume_task_id).toBe(second);
+}));
+
+test('resume follows ledger order when the older attempt asks the newer question', withDir(cwd => {
+  const { dir, id, step } = fixture(cwd);
+  const newer = mint(dir, { source: 'evolve' }).attempt_id;
+  const first = ordinary(dir, newer, step);
+  const second = ordinary(dir, id, { ...step, resume_task_id: first });
+  expect(resumeStep(dir, id, step.id)).toMatchObject({ task_id: second });
+}));
+
+test('a Retry answer cannot resume a later unanswered deferral in the same attempt', withDir(cwd => {
+  const { dir, id, pluginRoot } = fixture(cwd);
+  const plan = () => planLedger(dir, [{ plugin: 'hermitd', root: pluginRoot, from: '1.4.51', to: '1.4.52',
+    changelog: '## [1.4.52]\n\n### Upgrade Instructions\n\n1. Escolha.\n' }]).steps;
+  const step = plan()[0];
+  snapshotOperatorFiles(dir, id);
+  recordStep(dir, id, step, 'failed');
+  const options = ['Retry', 'Skip'];
+  const task_id = openStepDecision(dir, id, step.id, 'failure', 'Choose', options);
+  appendEvent(dir, id, 'deferred', { step_id: step.id, task_id, options, generation: 1, decision_kind: 'failure' });
+  mutateTask(dir, 'answer', task_id, { local: true, reply: 'Retry' }, '');
+  expect(resumeStep(dir, id, step.id)).toMatchObject({ answer: 'Retry' });
+  const choices = ['A', 'B'];
+  recordStep(dir, id, step, 'deferred', { deferred: { options: choices } });
+  const pending = mutateTask(dir, 'open', undefined, {
+    requester: 'agent', title: 'Choose', done: 'Applied', 'waiting-on': 'admin',
+    'dedupe-key': `upgrade:${id}:${step.id}`,
+    decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, options: choices,
+      resume: 'hermit-evolve/deferred-step.md#resume' }),
+  }, '') as { id: string };
+  appendEvent(dir, id, 'deferred', { step_id: step.id, task_id: pending.id, generation: 1 });
+  expect(plan()).toEqual([]);
+  expect(() => resumeStep(dir, id, step.id)).toThrow('decision_not_recorded');
+  mutateTask(dir, 'answer', pending.id, { local: true, reply: 'B' }, '');
+  expect(plan()[0].resume_task_id).toBe(pending.id);
+  expect(resumeStep(dir, id, step.id)).toMatchObject({ answer: 'B' });
+  recordStep(dir, id, plan()[0], 'done');
+  expect(listTasks(dir).total).toBe(0);
+}));
+
+test('the relative Resume link from the skill closes the ordinary choice', withDir(cwd => {
+  const { dir, id, step } = fixture(cwd);
+  const task = ordinary(dir, id, step, 'deferred-step.md#resume');
+  recordStep(dir, id, { ...step, resume_task_id: task }, 'done');
+  expect(listTasks(dir).total).toBe(0);
+}));
+
+test('finalization asks again after a failed Retry and Skip resolves the task', withDir(cwd => {
+  const { dir, id, step } = fixture(cwd);
+  fs.writeFileSync(hermit(cwd, 'config.json'), '{"_hermit_versions":{"hermitd":"1.4.51"}}');
+  snapshotOperatorFiles(dir, id);
+  const finish = () => finalize({ hermitDir: dir, pluginRoot: null, core: step.version, siblings: [], attemptId: id, pendingSteps: [step] });
+  recordStep(dir, id, step, 'failed');
+  expect(finish().errors[0].code).toBe('steps_failed');
+  const task = readTasks(dir)[0];
+  mutateTask(dir, 'answer', task.id, { local: true, reply: 'Retry' }, '');
+  expect(resumeStep(dir, id, step.id)).toMatchObject({ answer: 'Retry' });
+  recordStep(dir, id, step, 'failed');
+  for (let i = 0; i < 2; i++) expect(finish().errors[0].code).toBe('steps_failed');
+  expect(readTasks(dir)).toMatchObject([{ id: task.id, waiting_on: 'admin' }]);
+  expect(readReceipt(dir, id).filter(e => e.event === 'deferred').map(e => e.generation)).toEqual([1, 2]);
+  mutateTask(dir, 'answer', task.id, { local: true, reply: 'Skip' }, '');
+  expect(resumeStep(dir, id, step.id)).toMatchObject({ status: 'skipped' });
+  expect(listTasks(dir).total).toBe(0);
+  expect(readTasks(dir)[0].body).toContain(': Retry');
+  expect(readTasks(dir)[0].body).toContain(': Skip');
 }));

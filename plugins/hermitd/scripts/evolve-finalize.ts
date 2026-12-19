@@ -44,7 +44,8 @@ import { isPlainObject } from './lib/config-read';
 import { appendEvent, join, pendingFinalize, readReceipt, withLock } from './lib/upgrade-attempt';
 import { snapshotOperatorFiles } from './lib/upgrade-scope';
 import { buildPlan } from './evolve-plan';
-import { openStepDecision, latestLedgerRows, type PendingStep } from './lib/upgrade-ledger';
+import { decodeDecision, mutateTask, readTasks } from './lib/tasks';
+import { openStepDecision, readLedger, recordedAnswer, stepDeferral, type PendingStep } from './lib/upgrade-ledger';
 
 type Json = any;
 
@@ -192,20 +193,36 @@ function stepBlock(opts: FinalizeOptions, id: string): FinalizeResult['errors'][
     return { code: 'steps_open', message: 'Upgrade Instructions could not be read' };
   }
   const steps = opts.pendingSteps ?? (plan?.steps as PendingStep[]);
-  const latest = latestLedgerRows(dir);
+  const ledger = readLedger(dir);
+  const latest = new Map(ledger.map(row => [row.step_id, row]));
   const failed = steps.filter(step => latest.get(step.id)?.status === 'failed');
   if (failed.length) {
     for (const step of failed) {
-      const prior = latest.get(step.id)!;
-      const events = [...readReceipt(dir, prior.attempt_id), ...(prior.attempt_id === id ? [] : readReceipt(dir, id))];
-      if (events.some(event => event.step_id === step.id && (event.event === 'scope_violation' ||
-          (event.event === 'deferred' && event.decision_kind === 'failure')))) continue;
+      const rows = ledger.filter(row => row.step_id === step.id);
+      if (stepDeferral(dir, rows)) continue;
+      const previous = readReceipt(dir, id).findLast(e => e.step_id === step.id &&
+        e.event === 'deferred' && e.decision_kind === 'failure');
       const options = ['Retry', 'Skip'];
       const instruction = `Retry or skip upgrade instruction ${step.id}?`;
       const task_id = openStepDecision(dir, id, step.id, 'failure', instruction, options);
+      const task = readTasks(dir).find(t => t.id === task_id);
+      if (!task?.decision) continue;
+      let { generation } = decodeDecision(task.decision);
+      if (task.waiting_on && previous?.task_id === task_id) continue;
+      if (!task.waiting_on) {
+        // A failed Retry reuses the open dedupe key. Re-ask on the same
+        // record only when the previous generation really authorized Retry.
+        if (previous?.task_id !== task_id || previous.generation !== generation ||
+            recordedAnswer(task, generation, previous.ts, rows.at(-1)!.at) !== options[0]) continue;
+        const result = mutateTask(dir, 'block', task_id, {
+          'waiting-on': 'admin', 'status-line': instruction, next: 'Choose Retry or Skip', decision: task.decision,
+        }, '', false, null, undefined, task) as { id?: string };
+        if (!result.id) continue;
+        generation++;
+      }
       appendEvent(dir, id, 'deferred', {
         source: `${step.plugin}@${step.version}`, step_id: step.id, instruction, options,
-        task_id, generation: 1, skipped: 'waiting for a decision', decision_kind: 'failure',
+        task_id, generation, skipped: 'waiting for a decision', decision_kind: 'failure',
       });
     }
     return { code: 'steps_failed', message: failed.map(step => step.id).join(', ') };

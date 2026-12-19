@@ -649,7 +649,12 @@ function closeLearning(dir: string, record: Task): { next?: string } {
   return {};
 }
 
-export function mutateTask(dir: string, verb: string, id: string | undefined, flags: TaskFlags, input: string, threadConversation = false, senderParent: string | null = null, report?: { author: string; autoClose: boolean; store: (record: Task) => void }): unknown {
+export function closeAnsweredTask(dir: string, expected: Task, reason: string): unknown {
+  return mutateTask(dir, 'close', expected.id, { by: 'confirmed', actor: 'hermit', 'result-rev': '0' },
+    reason, false, null, undefined, expected);
+}
+
+export function mutateTask(dir: string, verb: string, id: string | undefined, flags: TaskFlags, input: string, threadConversation = false, senderParent: string | null = null, report?: { author: string; autoClose: boolean; store: (record: Task) => void }, expected?: Task): unknown {
   if (id !== undefined && !TASK_ID.test(id)) throw new Error('invalid_id');
   const lock = path.join(dir, 'state', 'tasks.lock');
   fs.mkdirSync(path.dirname(lock), { recursive: true });
@@ -762,6 +767,12 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       const found = records.find(r => r.id === id);
       if (!found) throw new Error('not_found');
       record = found;
+      // A replacement question can be answered without advancing the result revision.
+      if (expected && ((verb !== 'close' && verb !== 'block') ||
+          (verb === 'block' && record.result_rev !== 0) || record.status !== 'open' || record.owner !== 'resident' ||
+          record.requester !== 'agent' || record.waiting_on || record.result || ownsItsClosure(record) ||
+          record.dedupe_key !== expected.dedupe_key || record.decision !== expected.decision ||
+          record.body !== expected.body)) return { status: 'refused', reason: 'stale_wait' };
       if (report) {
         if (record.status !== 'open') throw new Error('closed');
         if (report.author === 'worker' ? !record.owner.startsWith('worker:') : report.author !== record.owner) throw new Error('not_owner');
@@ -955,7 +966,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
         digest = { id, closed_by: 'cancelled', next_queued: nextQueued(records) };
       } else throw new Error('invalid_verb');
     }
-    if (verb === 'close' || verb === 'check-result') {
+    if (!expected && (verb === 'close' || verb === 'check-result')) {
       digest = { ...(digest as object), ...closeLearning(dir, record) };
     }
     // A named approver, a check or a proposal's admin decision still owns closure.
@@ -979,7 +990,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
     }
     writeFileAtomic(path.join(dir, 'tasks', record.id + '.md'), encoded);
     if (before) noticeTaskChange(before.get(record.id) ?? null, record);
-    if (progress && !report?.author.startsWith('helper:')) bindTaskTurn(dir, record.id);
+    if (progress && !expected && !report?.author.startsWith('helper:')) bindTaskTurn(dir, record.id);
     if (event && appendEvent(dir, event)) digest = { ...(digest as object), warnings: ['metrics_append_failed'] };
     return digest;
   } finally { releaseLock(lock); }
