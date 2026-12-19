@@ -51,6 +51,8 @@ describe('update-alert-state', () => {
     expect(stdout.heartbeat_result).toBe('alert');
     expect(monitoring).toEqual([]);
     expect(stdout.notifications).toEqual(['Session idle 3h']); // first observation notifies
+    expect(stdout.new).toEqual([{ key: 'checklist:idle0001', text: 'Session idle 3h' }]);
+    expect(stdout.resolved).toEqual([]);
   }));
 
   // Issue #690: v1.2.17–v1.2.24 persisted doctor:* keys here, when this writer
@@ -92,6 +94,7 @@ describe('update-alert-state', () => {
     expect(state.alerts['checklist:idle0001'].text).toBe('Session idle 5h'); // label refreshed
     expect(monitoring).toEqual([]);
     expect(stdout.notifications).toEqual([]); // repeat fire — no re-notification
+    expect(stdout.new).toEqual([]); // only a first observation is new
   }));
 
   test('update-alert-state (sixth fire suppresses — count:6, monitoring + notification once)', withDir(async (dir) => {
@@ -126,6 +129,19 @@ describe('update-alert-state', () => {
     expect(state.alerts).not.toHaveProperty('checklist:aaa11111');
     expect(state.alerts).not.toHaveProperty('checklist:bbb22222');
     expect(monitoring).toEqual([]); // suppressed one resolves silently
+    // Both resolve for record closure, suppressed or not, without a notification.
+    expect(stdout.resolved.sort()).toEqual(['checklist:aaa11111', 'checklist:bbb22222']);
+    expect(stdout.new).toEqual([]);
+  }));
+
+  test('update-alert-state (one clean tick is not resolution)', withDir(async (dir) => {
+    write(hermit(dir, 'state', 'alert-state.json'), JSON.stringify({
+      alerts: { 'checklist:aaa11111': { count: 2, consecutive_clean: 0, suppressed: false, first_seen: '2026-07-08', last_seen: '2026-07-09', text: 'flaky check' } },
+      self_eval: {}, total_ticks: 15,
+    }));
+    const { state, stdout } = await updateAlertState(dir, firingPayload([]));
+    expect(state.alerts['checklist:aaa11111'].consecutive_clean).toBe(1);
+    expect(stdout.resolved).toEqual([]);
   }));
 
   // self_eval is derived from files this script reads, so nothing the subagent
@@ -241,7 +257,7 @@ describe('update-alert-state', () => {
     write(stateFile, before);
     let r = await runScript('heartbeat.ts', { args: ['alert-state', stateFile], stdin: JSON.stringify({ firing: 'not-an-array', self_eval_updates: {} }), env: { HERMIT_NOW: NOW } });
     expect(r.exitCode).toBe(0);
-    expect(JSON.parse(r.stdout.trim())).toMatchObject({ heartbeat_result: 'indeterminate', reason: 'missing_or_malformed_firing' });
+    expect(JSON.parse(r.stdout.trim())).toMatchObject({ heartbeat_result: 'indeterminate', reason: 'missing_or_malformed_firing', new: [], resolved: [] });
     expect(readJson(stateFile)).toEqual(JSON.parse(before)); // untouched — never coerced to empty and aged
 
     write(stateFile, before);

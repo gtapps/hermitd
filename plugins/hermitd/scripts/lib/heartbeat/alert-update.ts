@@ -11,7 +11,8 @@
 // Only a genuinely unparseable input payload fails, as {"error":"invalid_json"}
 // at exit 1; every other reject path exits 0.
 //
-// On success, prints notifications, self-evaluation proposals and the verdict.
+// On success, prints notifications, the keys first seen (`new`) and resolved
+// (`resolved`) this tick, self-evaluation proposals and the verdict.
 // Sending stays with the caller after the durable state write.
 //
 // The eval JSON is read from stdin (not argv) so free-text alert content can't
@@ -105,6 +106,8 @@ function resolveFiring(entries: RawFiring[], canonical: Set<string> | null): Fir
 function indeterminate(reason: string): never {
   emitJson({
     notifications: [],
+    new: [],
+    resolved: [],
     self_eval_proposals: [],
     heartbeat_result: 'indeterminate',
     reason,
@@ -255,6 +258,8 @@ function apply(payloadJson: string): void {
 
   emitJson({
     notifications: result.notifications,
+    new: result.newKeys,
+    resolved: result.resolvedKeys,
     self_eval_proposals: selfEvalProposals,
     // Never OK when a structured pending decision couldn't be verified this tick.
     heartbeat_result: hasStructuredReadFailure ? 'alert' : result.heartbeatResult,
