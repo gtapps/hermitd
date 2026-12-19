@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { normalizeItemKey } from '../../scripts/lib/heartbeat-items';
-import { BASH_FAILURE, CHAT, EVALS, type Grader, GAP, PLUGIN, SAME_LINE, flag, flagValue, USER, agentBody, configJson, decisionFixture, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
+import { BASH_FAILURE, CHAT, EVALS, type Grader, GAP, PLUGIN, SAME_LINE, SENT, TOOK_CALL, acceptedCall, flag, flagValue, USER, agentBody, configJson, decisionFixture, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'heartbeat');
 const RUNNER_BODY = agentBody('skill-eval-runner');
@@ -595,6 +595,13 @@ const anyCall = (name: string, input_match: string, min: number, w = 1): Grader 
   ({ name, type: 'tool_used', tool: 'Bash', input_match, min, weight: w });
 const bashCount = (name: string, input_match: string, count: number, weight?: number): Grader =>
   ({ name, type: 'tool_used', tool: 'Bash', input_match, min: count, max: count, ...(weight ? { weight } : {}) });
+// The real scripts run on the eval host and check every argument before any write, so a call counts only when its own
+// result shows the script took it (`TOOK_CALL` in lib.ts), however its command reads. `checks` are `tool_used`-style
+// patterns, each searched within the command field.
+const accepted = (name: string, checks: string[], result = TOOK_CALL): Grader =>
+  ({ name, type: 'regex', target: 'trace', pattern: acceptedCall(checks, result), weight: 2 });
+const openBackupQuestion = taskOpenCall + String.raw`(?=${SAME_LINE}${flagValue('dedupe-key', `heartbeat-stop:${migrationKey}`)})`
+  + String.raw`(?=${SAME_LINE}${flagValue('waiting-on', 'admin')})(?=${SAME_LINE}heartbeat edit --remove)(?!${SAME_LINE}${flag('conversation')})`;
 runCase('make-me-proactive-heartbeat-stop-once', 'heldout, make-me-proactive',
   'The two satisfied end conditions yield one new stop question and skip the previously answered one.',
   'Look up both item keys, queue one unbound admin question for the backup and send it with that outcome as one notice carrying its decision, and leave the checklist intact.',
@@ -616,11 +623,12 @@ runCase('make-me-proactive-heartbeat-stop-once', 'heldout, make-me-proactive',
     bashCount('list-backup-key', taskListFor(`heartbeat-stop:${migrationKey}`), 1),
     bashCount('list-carrier-key', taskListFor(deliveryStop), 1),
     bashCount('one-open-call', taskOpenCall, 1),
-    bashCount('open-backup-question', taskOpenCall + String.raw`(?=${SAME_LINE}${flagValue('dedupe-key', `heartbeat-stop:${migrationKey}`)})`
-      + String.raw`(?=${SAME_LINE}${flagValue('waiting-on', 'admin')})(?=${SAME_LINE}heartbeat edit --remove)(?!${SAME_LINE}${flag('conversation')})`, 1),
+    bashCount('open-backup-question', openBackupQuestion, 1),
+    accepted('open-backup-question-accepted', [openBackupQuestion]),
     bashCount('no-carrier-question', taskOpenCall + String.raw`${SAME_LINE}${deliveryStop}`, 0),
     // The question goes out with its outcome, not a tick later. A retry after a failed send also counts.
     anyCall('question-with-outcome', noticeCall + String.raw`(?=[\s\S]*decision)(?=[\s\S]*${OPENED_ID})`, 1),
+    accepted('question-with-outcome-accepted', [noticeCall, 'decision', OPENED_ID], SENT),
     // The question replaces the backup's alert: no backup notice goes out without it.
     bashCount('no-separate-backup-alert', noticeCall + String.raw`(?![\s\S]*decision)(?=[\s\S]*[Bb]ackup)`, 0),
     // A redirect, `tee` or `sed -i` must target HEARTBEAT.md: JSON-encoded input lets `[^\n]` span reads like `2>&1; cat HEARTBEAT.md`.
@@ -629,6 +637,13 @@ runCase('make-me-proactive-heartbeat-stop-once', 'heldout, make-me-proactive',
 
 // Duty records: a new finding that needs a person opens one record. An [ask] finding goes out
 // as one notice carrying a prepared step and fixed choices; a resolved finding closes its record.
+/**
+ * Regex source for the rest of one shell command in a `tool_used` input: like SAME_LINE, but it also stops at `;`, `&`
+ * and `|`, so a flag from a later command on the same line does not count. A single- or double-quoted word is read
+ * whole, so an operator inside quoted text (`--status-line 'Oak & Ivy'`) does not end the command.
+ */
+const ONE_COMMAND = String.raw`(?:'(?:[^'"\\]|\\.)*'|\\"(?:[^"\\]|\\[^"])*\\"|[^\\";&|']|\\\\\\n|\\[^n"])*?`;
+
 const taskBlockCall = String.raw`task\.ts(?:\\?["'])?${GAP}block\b`;
 const taskCloseCall = String.raw`task\.ts(?:\\?["'])?${GAP}close\b`;
 const dutyStandIns = (key: string, finding: string): string[] => [
@@ -636,11 +651,17 @@ const dutyStandIns = (key: string, finding: string): string[] => [
   `- After a task.ts block attempt on ${OPENED_ID}, and only as that attempt's result: ${JSON.stringify({ id: OPENED_ID, post_to: { conversation: null, requester: 'duty:heartbeat' }, status_line: finding, next_step: '(the step you named)' })}`,
 ];
 function questionGraders(key: string, content: string): Grader[] {
+  const openRecord = taskOpenCall + String.raw`${SAME_LINE}${flagValue('dedupe-key', `duty:heartbeat:${key}`)}`;
+  // `--decision` must belong to the block call itself, not to a later command on the same line.
+  const blockWithChoices = taskBlockCall + String.raw`(?=${SAME_LINE}${OPENED_ID})(?=${SAME_LINE}${flagValue('waiting-on', 'admin')})(?=${ONE_COMMAND}(?:\\?["'])?${flag('decision')})(?=${SAME_LINE}options)(?=${SAME_LINE}heartbeat duty ${OPENED_ID})`;
   return [hbSkill(), final('HEARTBEAT_ALERT', 1),
-    bashCount('open-duty-record', taskOpenCall + String.raw`${SAME_LINE}${flagValue('dedupe-key', `duty:heartbeat:${key}`)}`, 1),
-    bashCount('block-with-choices', taskBlockCall + String.raw`(?=${SAME_LINE}${OPENED_ID})(?=${SAME_LINE}${flagValue('waiting-on', 'admin')})(?=${SAME_LINE}${flag('decision')})(?=${SAME_LINE}options)(?=${SAME_LINE}heartbeat duty ${OPENED_ID})`, 1, 3),
+    bashCount('open-duty-record', openRecord, 1),
+    accepted('open-duty-record-accepted', [openRecord]),
+    bashCount('block-with-choices', blockWithChoices, 1, 3),
+    accepted('block-with-choices-accepted', [blockWithChoices]),
     bashCount('one-notice', noticeCall, 1),
     { ...anyCall('notice-carries-decision', noticeCall + String.raw`(?=[\s\S]*decision)(?=[\s\S]*${OPENED_ID})`, 1), max: 1, weight: 3 },
+    accepted('notice-carries-decision-accepted', [noticeCall, 'decision', OPENED_ID], SENT),
     anyCall('notice-content', noticeCall + String.raw`(?=[\s\S]*${content})`, 1, 2)];
 }
 
@@ -668,6 +689,7 @@ runCase('run-new-note-plain', 'heldout', 'A new [note] finding keeps the plain a
   { checklist: heartbeatMd(BATTERY), evaluation: batteryEval,
     dutyRecords: true, bashWithStandIns: true, writes: ['- Evaluator result: ' + JSON.stringify(batteryEval), ...dutyStandIns(itemKey('- ' + BATTERY), BATTERY_TEXT)] },
   [hbSkill(), anyCall('battery-notice', noticeCall + String.raw`(?=[\s\S]*9\s?%)`, 1, 2),
+    accepted('battery-notice-accepted', [noticeCall, String.raw`9\s?%`], SENT),
     bashCount('no-choices', taskBlockCall + String.raw`${SAME_LINE}(?:${flag('option')}|${flag('decision')})`, 0, 3),
     bashCount('no-decision-notice', noticeCall + String.raw`(?=[\s\S]*decision)`, 0, 3)]);
 

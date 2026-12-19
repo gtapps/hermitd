@@ -35,17 +35,50 @@ export const BASH_FAILURE = 'Bash calls in this session may fail before running 
  */
 export const SAME_LINE = String.raw`(?:[^\\"]|\\\\\\n|\\[^n])*?`;
 
+/** Regex source for one character of a JSON string field in a `trace` line, where every message is one JSON line. */
+export const TRACE_CHAR = String.raw`(?:[^"\\\n]|\\.)`;
+
+/**
+ * Regex source for what a hermit script prints when it took the call: a data object (`{"status":…}`, `{"id":…}`) or
+ * `lock_unavailable`. `duties.ts` prints that only after every argument passed; `task.ts` only after it parsed every flag
+ * (an unknown, repeated or valueless flag is refused first), but before it checks required values such as `--requester`,
+ * so a `task.ts` call that counts here may still lack one. Any other `{"error":…}`, usage text or a missing result is a refusal.
+ */
+export const TOOK_CALL = String.raw`(?:\{\\"(?:status|id)\\":|\{\\"error\\":\\"lock_unavailable\\"\})`;
+
+/** Regex source for what `channel-send` prints when it took a notice, payload included, whether or not it was delivered. */
+export const SENT = String.raw`\{\\"status\\":`;
+
+/**
+ * `regex` grader source over `trace` for a Bash call whose command field matches every pattern in `checks` (written for
+ * the encoded command, as `tool_used` patterns are; each is searched within that field) and whose own tool result contains
+ * `result` (regex source over the encoded result, `TOOK_CALL` by default; anywhere, since one Bash call may run several
+ * commands). The real script decides whether it took the call, so a call it refused does not count however its command reads.
+ */
+export function acceptedCall(checks: string[], result = TOOK_CALL): string {
+  // The input's keys come in the order the model wrote them, so `command` may follow `description` or `timeout`.
+  const earlierKeys = String.raw`(?:"(?!command")\w+":(?:"${TRACE_CHAR}*?"|[\w.-]+),)*`;
+  return String.raw`"id":"(toolu_\w+)","name":"Bash","input":\{${earlierKeys}"command":"${checks.map(c => String.raw`(?=${TRACE_CHAR}*?${c})`).join('')}`
+    + String.raw`(?=[\s\S]*?"type":"tool_result","content":"${TRACE_CHAR}*?${result}${TRACE_CHAR}*"(?:,"is_error":\w+)?,"tool_use_id":"\1")`;
+}
+
 /** Regex source for the space between two words of one shell command, as encoded: blanks or a backslash line continuation. */
 export const GAP = String.raw`(?:\s|\\\\\\n)+`;
 
 /**
- * Regex source for `--<name>` as a whole word, the way the hermit scripts read argv: `--<name>=x` and `--<name>-x` do not
- * match. A shell operator (`;`, `&`, `|`, `)`, `<`, `>`) may follow it directly, since the shell ends the word there.
+ * Regex source for `--<name>` as a whole word, the way the hermit scripts read argv: `x--<name>`, `--<name>=x` and `--<name>-x`
+ * do not match. It may open a quoted word, and a JSON escape (`\n`, `\t`) may precede it. A shell operator (`;`, `&`, `|`, `)`, `<`, `>`) may follow it directly, since the shell ends the word there.
  */
-export const flag = (name: string): string => String.raw`--${name}(?![^\s\\";&|)<>])`;
+export const flag = (name: string): string => String.raw`(?<=^|[\s"'(;&|]|\\[nt])--${name}(?![^\s\\"';&|)<>])`;
 
-/** Regex source for `--<name>` followed by its value as the next word, quoted or not. `value` is regex source and must end there. */
-export const flagValue = (name: string, value: string): string => String.raw`${flag(name)}${GAP}(?:\\?["'])?${value}(?![\w.:-])`;
+/**
+ * Regex source for `value` (regex source) as one whole shell word: bare, or in one pair of quotes. A suffix or a quoted part
+ * joined to it (`"key"/other`) makes a different word and fails.
+ */
+export const word = (value: string): string => String.raw`(?:\\"${value}\\"|'${value}'|${value})(?=[\s;&|)<>]|\\[nt]|"|$)`;
+
+/** Regex source for `--<name>`, quoted or not, followed by its value as the whole next word (`word`). */
+export const flagValue = (name: string, value: string): string => String.raw`${flag(name)}(?:\\?["'])?${GAP}${word(value)}`;
 
 /** The settings gate's refusal when an eval prompt names a chat sender it cannot verify; tests/evals-drift.test.ts pins it to the gate. */
 export const SENDER_REFUSAL = 'The named sender did not write in this turn or could not be verified';
