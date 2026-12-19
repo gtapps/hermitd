@@ -5,6 +5,7 @@
 // that approves stages the new pin, and the notice about it goes out through the approved
 // script before the new one takes over, so a hostile change cannot word its own notice.
 
+import { projectSendScript } from './channel-config';
 import { pinKey, pinState, promoteStaged, readPins, storedText } from './script-pins';
 import { reviewScript } from './script-review';
 
@@ -14,8 +15,9 @@ type Json = any;
 export async function reviewSendScripts(hermitDir: string, config: Json, tick: () => void = () => {}): Promise<void> {
   const keys = new Set<string>();
   for (const ch of Object.values(config?.channels ?? {}) as Json[]) {
-    if (ch?.enabled === false || typeof ch?.send_script !== 'string' || !ch.send_script.trim()) continue;
-    const key = pinKey(hermitDir, ch.send_script);
+    const script = ch?.enabled === false ? null : projectSendScript(ch);
+    if (!script) continue;
+    const key = pinKey(hermitDir, script);
     if (key) keys.add(key);
   }
   if (!keys.size) return;

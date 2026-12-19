@@ -8,7 +8,7 @@ import { safeForLLM } from './lib/sanitize';
 import * as ENUM from './lib/settings/enums';
 import { validateExpectArtifact } from './lib/routines/run-record';
 import { validatePrecheckValue, validatePrecheckTimeout, BUILTIN_REFLECT, BUILTIN_DOCTOR, BUILTIN_LATER, BUILTIN_DREAM, HOLD_NOTE_MAX } from './lib/routines/gate';
-import { ENV_VAR_RE, SHELL_NAME_RE, DIRECT_SEND_CHANNELS, isDict } from './lib/channel-config';
+import { ENV_VAR_RE, SHELL_NAME_RE, DIRECT_SEND_CHANNELS, isDict, pluginScriptPath } from './lib/channel-config';
 import { isKey } from './lib/conversation-key';
 import { toPushUrl } from './lib/backup';
 import { CUSTOM_CHECK_ID, MAX_CUSTOM_CHECKS, MAX_CUSTOM_CHECK_TIMEOUT_S, validCheckTimeout } from './lib/doctor-custom-checks';
@@ -440,7 +440,12 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
       if (ch.format !== undefined && !CHANNEL_FORMATS.includes(ch.format)) {
         errors.push(`channels.${name}.format: must be one of ${CHANNEL_FORMATS.join(', ')}`);
       }
-      if (ch.send_script !== undefined) {
+      const pluginFile = pluginScriptPath(ch.send_script);
+      if (pluginFile !== null) {
+        if (!pluginFile || path.isAbsolute(pluginFile) || pluginFile.split(path.sep).includes('..')) {
+          errors.push(`channels.${name}.send_script: plugin: must name a file inside the plugin, relative and with no ".." segments`);
+        } else if (typeof ch.marketplace !== 'string' || !ch.marketplace) errors.push(`channels.${name}.send_script: a plugin: script needs the channel's marketplace`);
+      } else if (ch.send_script !== undefined) {
         const error = validatePrecheckValue(ch.send_script);
         if (error || [BUILTIN_REFLECT, BUILTIN_DOCTOR, BUILTIN_LATER, BUILTIN_DREAM].includes(String(ch.send_script).trim())) {
           errors.push(`channels.${name}.send_script: ${error || 'must be a project-relative script, not a builtin'}`);

@@ -16,6 +16,7 @@
 // settings gate asks for them natively.
 
 import { chatCommandEntry, chatCommands } from './lib/chat-commands';
+import { pluginScriptPath } from './lib/channel-config';
 import path from 'node:path';
 
 import { hermitDir as resolveHermitDir } from './lib/cc-compat';
@@ -94,6 +95,8 @@ async function saveCommand(argv: string[], name: string, config: Json): Promise<
 async function main(argv: string[]) {
   const [sub, arg] = argv;
   const config = readSettledConfig(dir);
+  // A plugin sender is never pinned, so refuse it before adoption can create the store.
+  if (sub === 'send' && pluginScriptPath(config.channels?.[arg]?.send_script) !== null) return exitError('plugin_send_script');
   // Adopt first: a first pin here would create the store and skip adopting the other scripts.
   if (sub !== 'pin-existing') adoptConfiguredScripts(dir, () => config);
   switch (sub) {

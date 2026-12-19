@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `channels.<name>.send_script` accepts `plugin:<file>`, a sender inside the channel's installed plugin, so script alerts on a third-party channel need no project wrapper
+
 ### Changed
 
 - Group chat setup says when follow-ups on the agent's tasks, including task-thread replies, will need an @mention, and offers to switch the chat to passive so they don't

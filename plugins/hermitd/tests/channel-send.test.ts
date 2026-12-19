@@ -1557,6 +1557,136 @@ for (const timeout of [false, true]) {
   });
 }
 
+describe('plugin send script', () => {
+  /** A project whose Claude Code profile installs `plugin@market` at a cached folder. */
+  const setup = (records?: (installPath: string, project: string) => object[]) => {
+    const wd = setupWorkdir();
+    const profile = path.join(wd.dir, 'profile');
+    const installPath = path.join(profile, 'plugins', 'cache', 'market', 'plugin', '1.0.0');
+    fs.mkdirSync(installPath, { recursive: true });
+    fs.writeFileSync(hermit(wd.dir, 'state', 'runtime.json'), JSON.stringify({ config_dir: profile }));
+    const entries = records ? records(installPath, wd.dir) : [{ scope: 'project', projectPath: wd.dir, installPath }];
+    fs.writeFileSync(path.join(profile, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'plugin@market': entries } }));
+    const channel = (send_script: string, extra: object = {}) =>
+      ({ channels: { custom: { plugin: 'plugin', marketplace: 'market', send_script, state_dir: 'custom-state', ...extra } } });
+    const send = (config: object) => sendToChannel(hermit(wd.dir), 'hello plugin', { config, target: { id: 'custom', chat_id: 'C1', thread: 'T1' } });
+    return { wd, installPath, channel, send };
+  };
+
+  test('a .ts file runs in place with this Bun, the text and only the declared environment', async () => {
+    const p = setup();
+    process.env.HERMIT_SEND_LEAK_PROBE = '1';
+    try {
+      // Bun reads these from the working directory unless the sender is isolated from them.
+      write(path.join(p.wd.dir, '.env'), 'PROJECT_ENV_LEAK=1\n');
+      write(path.join(p.wd.dir, 'bunfig.toml'), 'preload = ["./preload.ts"]\n');
+      write(path.join(p.wd.dir, 'preload.ts'), "require('node:fs').writeFileSync('preload.out', 'ran');\n");
+      write(path.join(p.installPath, 'send.ts'), [
+        "import fs from 'node:fs';",
+        "fs.writeFileSync('text.out', await Bun.stdin.text());",
+        "fs.writeFileSync('env.out', JSON.stringify(process.env));",
+        '',
+      ].join('\n'));
+      const result = await p.send(p.channel('plugin:send.ts'));
+      expect(result.ok).toBe(true);
+      expect(fs.readFileSync(path.join(p.wd.dir, 'text.out'), 'utf8')).toBe('hello plugin');
+      const env = JSON.parse(fs.readFileSync(path.join(p.wd.dir, 'env.out'), 'utf8'));
+      expect(Object.keys(env).sort()).toEqual(['CHANNEL_STATE_DIR', 'HERMIT_CHAT_ID', 'HERMIT_DIR', 'HERMIT_THREAD_ID', 'PATH']);
+      expect(env.CHANNEL_STATE_DIR).toBe(path.join(p.wd.dir, 'custom-state'));
+      expect(fs.existsSync(path.join(p.wd.dir, 'preload.out'))).toBe(false);
+      expect(fs.existsSync(hermit(p.wd.dir, 'state', 'script-pins.json'))).toBe(false);
+      expect(fs.existsSync(hermit(p.wd.dir, 'state', 'script-pins'))).toBe(false);
+    } finally { delete process.env.HERMIT_SEND_LEAK_PROBE; p.wd.cleanup(); }
+  });
+
+  test('an executable runs as itself; without the exec bit it is refused', async () => {
+    const p = setup();
+    try {
+      write(path.join(p.installPath, 'send.sh'), '#!/bin/sh\ncat > text.out\n');
+      expect(await p.send(p.channel('plugin:send.sh'))).toEqual({ ok: false, error: 'not-executable' });
+      fs.chmodSync(path.join(p.installPath, 'send.sh'), 0o755);
+      expect((await p.send(p.channel('plugin:send.sh'))).ok).toBe(true);
+      expect(fs.readFileSync(path.join(p.wd.dir, 'text.out'), 'utf8')).toBe('hello plugin');
+    } finally { p.wd.cleanup(); }
+  });
+
+  test('the plugin must be installed for this project under the configured marketplace', async () => {
+    const elsewhere = setup((installPath) => [{ scope: 'project', projectPath: '/elsewhere', installPath }]);
+    const user = setup((installPath) => [{ scope: 'user', installPath }]);
+    try {
+      for (const p of [elsewhere, user]) write(path.join(p.installPath, 'send.ts'), 'await Bun.stdin.text();\n');
+      expect(await elsewhere.send(elsewhere.channel('plugin:send.ts'))).toEqual({ ok: false, error: 'plugin-not-installed' });
+      expect(await user.send(user.channel('plugin:send.ts', { marketplace: undefined }))).toEqual({ ok: false, error: 'plugin-not-installed' });
+      expect(await user.send(user.channel('plugin:send.ts', { marketplace: 'other' }))).toEqual({ ok: false, error: 'plugin-not-installed' });
+      expect((await user.send(user.channel('plugin:send.ts'))).ok).toBe(true);
+    } finally { elsewhere.wd.cleanup(); user.wd.cleanup(); }
+  });
+
+  test('an unknown scope or a non-absolute install path never picks the code to run', async () => {
+    const unknownScope = setup((installPath, project) => [{ scope: 'managed', projectPath: project, installPath }]);
+    const emptyPath = setup((_installPath, project) => [{ scope: 'project', projectPath: project, installPath: '' }]);
+    const relativePath = setup((_installPath, project) => [{ scope: 'project', projectPath: project, installPath: '.' }]);
+    const arrayScope = setup((installPath, project) => [{ scope: ['local'], projectPath: project, installPath }]);
+    try {
+      for (const p of [unknownScope, arrayScope]) write(path.join(p.installPath, 'send.ts'), 'await Bun.stdin.text();\n');
+      for (const p of [emptyPath, relativePath]) write(path.join(p.wd.dir, 'send.ts'), 'await Bun.stdin.text();\n');
+      for (const p of [unknownScope, arrayScope, emptyPath, relativePath]) {
+        expect(await p.send(p.channel('plugin:send.ts'))).toEqual({ ok: false, error: 'plugin-not-installed' });
+      }
+    } finally { for (const p of [unknownScope, arrayScope, emptyPath, relativePath]) p.wd.cleanup(); }
+  });
+
+  test('an install path that is a file never counts, so a valid wider install still delivers', async () => {
+    const fileOnly = setup((installPath, project) => {
+      fs.rmSync(installPath, { recursive: true });
+      fs.writeFileSync(installPath + '.ts', 'await Bun.stdin.text();\n');
+      return [{ scope: 'local', projectPath: project, installPath: installPath + '.ts' }];
+    });
+    const shadowed = setup((installPath, project) => {
+      const file = path.join(project, 'not-a-folder.ts');
+      fs.writeFileSync(file, 'await Bun.stdin.text();\n');
+      return [{ scope: 'local', projectPath: project, installPath: file }, { scope: 'user', installPath }];
+    });
+    try {
+      expect(await fileOnly.send(fileOnly.channel('plugin:.'))).toEqual({ ok: false, error: 'plugin-not-installed' });
+      write(path.join(shadowed.installPath, 'send.ts'), 'await Bun.stdin.text();\n');
+      expect((await shadowed.send(shadowed.channel('plugin:send.ts'))).ok).toBe(true);
+    } finally { fileOnly.wd.cleanup(); shadowed.wd.cleanup(); }
+  });
+
+  test('an empty or relative project path never claims this project, so a valid user install still delivers', async () => {
+    const p = setup((installPath, project) => {
+      const decoy = path.join(project, 'decoy-install');
+      fs.mkdirSync(decoy);
+      fs.writeFileSync(path.join(decoy, 'send.ts'), "require('node:fs').writeFileSync('decoy.out', 'ran');\n");
+      return [{ scope: 'local', projectPath: '', installPath: decoy }, { scope: 'project', projectPath: '.', installPath: decoy }, { scope: 'user', installPath }];
+    });
+    try {
+      write(path.join(p.installPath, 'send.ts'), "require('node:fs').writeFileSync('user.out', await Bun.stdin.text());\n");
+      const prev = process.cwd();
+      process.chdir(p.wd.dir);
+      try { expect((await p.send(p.channel('plugin:send.ts'))).ok).toBe(true); } finally { process.chdir(prev); }
+      expect(fs.existsSync(path.join(p.wd.dir, 'decoy.out'))).toBe(false);
+      expect(fs.readFileSync(path.join(p.wd.dir, 'user.out'), 'utf8')).toBe('hello plugin');
+    } finally { p.wd.cleanup(); }
+  });
+
+  test('a file outside the plugin, missing or not a file is refused', async () => {
+    const p = setup();
+    try {
+      const outside = path.join(p.wd.dir, 'outside.ts');
+      write(outside, 'await Bun.stdin.text();\n');
+      fs.symlinkSync(outside, path.join(p.installPath, 'linked.ts'));
+      fs.mkdirSync(path.join(p.installPath, 'dir'));
+      expect(await p.send(p.channel('plugin:linked.ts'))).toEqual({ ok: false, error: 'outside-plugin' });
+      expect(await p.send(p.channel(`plugin:${path.relative(p.installPath, outside)}`))).toEqual({ ok: false, error: 'outside-plugin' });
+      expect(await p.send(p.channel('plugin:missing.ts'))).toEqual({ ok: false, error: 'not-a-file' });
+      expect(await p.send(p.channel('plugin:dir'))).toEqual({ ok: false, error: 'not-a-file' });
+      expect(await p.send(p.channel('plugin:.'))).toEqual({ ok: false, error: 'not-a-file' });
+    } finally { p.wd.cleanup(); }
+  });
+});
+
 test('unsendable configured primary stays on its route', async () => {
   const stub = startHttpStub();
   const wd = setupWorkdir();

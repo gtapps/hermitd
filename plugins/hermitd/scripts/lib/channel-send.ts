@@ -30,7 +30,8 @@ import { recordChannelHealth } from './channel-health';
 import { appendJsonlLine } from './append-jsonl';
 import { readJson } from './cli';
 import { isKey, parseKey } from './conversation-key';
-import { getEnabledChannels, isDict } from './channel-config';
+import { getEnabledChannels, isDict, pluginScriptPath } from './channel-config';
+import { pluginInstallRoot } from './plugin-install';
 import { logRoutineEvent } from './routines/event';
 import { cachedChat, lookupChat, isGuildChannelType } from './channel-chats';
 import { loadMessages } from './messages';
@@ -201,16 +202,52 @@ function approvedSendScript(hermitDir: string, configured: string, abs: string):
   return { abs: copy, temporary: true };
 }
 
+/**
+ * A `plugin:<file>` send_script, found in the channel plugin's install for this project at
+ * send time. Plugin code is trusted at install, so it is not pinned; it must stay inside the
+ * plugin. A `.ts` file runs with this Bun, without the project's Bun config or `.env`.
+ */
+function pluginSendScript(hermitDir: string, channelId: string, channel: Json, file: string): { argv: string[] } | { error: string } {
+  const marketplace = channel.marketplace;
+  if (typeof marketplace !== 'string' || !marketplace) return { error: 'plugin-not-installed' };
+  const installed = pluginInstallRoot(hermitDir, `${channel.plugin ?? channelId}@${marketplace}`);
+  if (!installed) return { error: 'plugin-not-installed' };
+  let real: string;
+  try {
+    const root = fs.realpathSync(installed);
+    real = fs.realpathSync(path.resolve(root, file));
+    if (real !== root && !real.startsWith(root + path.sep)) return { error: 'outside-plugin' };
+    if (!fs.statSync(real).isFile()) return { error: 'not-a-file' };
+  } catch {
+    return { error: 'not-a-file' };
+  }
+  // Isolated from the project's .env and bunfig.toml, which Bun reads from the working directory.
+  if (real.endsWith('.ts')) return { argv: [process.execPath, '--no-install', '--no-env-file', '--config=/dev/null', real] };
+  try { fs.accessSync(real, fs.constants.X_OK); } catch { return { error: 'not-executable' }; }
+  return { argv: [real] };
+}
+
 async function sendScript(
   hermitDir: string, channelId: string, channel: Json,
   target: { chat_id: string; thread?: string | null }, text: string, deadline: number,
 ): Promise<SendResult> {
   try {
     const root = projectRootOf(hermitDir);
-    const script = resolveProjectScript(channel.send_script, root);
-    if (script.kind === 'invalid') return { ok: false, error: script.detail };
-    const run = approvedSendScript(hermitDir, String(channel.send_script), script.abs);
-    if ('error' in run) return { ok: false, error: run.error };
+    let argv: string[];
+    let temporary: string | undefined;
+    const pluginFile = pluginScriptPath(channel.send_script);
+    if (pluginFile !== null) {
+      const run = pluginSendScript(hermitDir, channelId, channel, pluginFile);
+      if ('error' in run) return { ok: false, error: run.error };
+      argv = run.argv;
+    } else {
+      const script = resolveProjectScript(channel.send_script, root);
+      if (script.kind === 'invalid') return { ok: false, error: script.detail };
+      const run = approvedSendScript(hermitDir, String(channel.send_script), script.abs);
+      if ('error' in run) return { ok: false, error: run.error };
+      argv = [run.abs];
+      if (run.temporary) temporary = run.abs;
+    }
     const env: Record<string, string> = {
       PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin',
       HERMIT_DIR: path.resolve(hermitDir),
@@ -218,7 +255,7 @@ async function sendScript(
       CHANNEL_STATE_DIR: path.resolve(channelStateDir(hermitDir, channelId, channel)),
     };
     if (target.thread != null) env.HERMIT_THREAD_ID = target.thread;
-    const child = Bun.spawn([run.abs], {
+    const child = Bun.spawn(argv, {
       cwd: root, env, stdin: new Blob([text]), stdout: 'ignore', stderr: 'ignore',
       timeout: Math.max(1, Math.ceil(deadline - performance.now())), killSignal: 'SIGKILL',
       detached: true,
@@ -228,7 +265,7 @@ async function sendScript(
     finally {
       try { process.kill(-child.pid, 'SIGKILL'); }
       catch { /* best effort: the group is already gone */ }
-      if (run.temporary) { try { fs.rmSync(run.abs); } catch { /* next send reuses the name */ } }
+      if (temporary) { try { fs.rmSync(temporary); } catch { /* next send reuses the name */ } }
     }
     return code === 0 ? { ok: true } : { ok: false, error: `exit:${code}` };
   } catch (e: any) {

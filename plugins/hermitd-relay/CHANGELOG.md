@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Script alerts use `"send_script": "plugin:send.ts"` instead of a project wrapper; requires core 1.4.63
+
 ## [0.0.3] - 2026-12-18
 
 ### Added

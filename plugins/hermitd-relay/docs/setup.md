@@ -79,14 +79,7 @@ Install `hermitd-relay` from the hermitd marketplace in the agent's project. Wri
 - `allowed_users` holds the platform user ids that may reach the agent and answer permission prompts. User ids are only unique per platform, so with more than one feeder give each feeder its own `allowed_users` list, which replaces the top-level one for that feeder.
 - `permission_chats` receive Claude Code permission prompts as `yes <code>` / `no <code>`. Use a chat only allowed users can read. `permission_words` sets the words in any language, for example `{ "allow": ["sim", "s"], "deny": ["não", "n"] }`; the first of each is shown in the prompt.
 
-Register the channel with `/hermitd:channel-setup`, choosing **Other**: key `relay`, plugin `hermitd-relay`, marketplace `hermitd`, and `attributes: { "thread_id": "thread_id" }` so threads keep their own tasks. The relay uses the official field names otherwise. Script alerts (watchdog, spend, reminders, and the relay's own self-check alert) need a send path. When the relay is the agent's primary channel, add a wrapper in the project, make it executable, and set it as the channel's `send_script` (for example `"send_script": "tools/relay-send.sh"`):
-
-```sh
-#!/bin/sh
-exec bun --no-install /path/to/hermitd-relay/send.ts
-```
-
-Point the path at the installed plugin folder. The agent passes the relay state folder from step 3 to the channel as `RELAY_STATE_DIR` and to the script as `CHANNEL_STATE_DIR`; set the channel's `state_dir` only to move it. Claude Code's channel approval applies as for any third-party channel; see [channel plugins](../../hermitd/docs/channel-plugins.md#approval-and-installation).
+Register the channel with `/hermitd:channel-setup`, choosing **Other**: key `relay`, plugin `hermitd-relay`, marketplace `hermitd`, and `attributes: { "thread_id": "thread_id" }` so threads keep their own tasks. The relay uses the official field names otherwise. Script alerts (watchdog, spend, reminders, and the relay's own self-check alert) need a send path. When the relay is the agent's primary channel, also set the channel's `"send_script": "plugin:send.ts"`. The agent then runs the relay's own sender from the installed plugin, and a plugin update needs no change. The agent passes the relay state folder from step 3 to the channel as `RELAY_STATE_DIR` and to the script as `CHANNEL_STATE_DIR`; set the channel's `state_dir` only to move it. Claude Code's channel approval applies as for any third-party channel; see [channel plugins](../../hermitd/docs/channel-plugins.md#approval-and-installation).
 
 ## 4. Check it
 

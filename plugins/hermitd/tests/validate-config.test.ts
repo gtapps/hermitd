@@ -106,6 +106,14 @@ test('optional channel plugin, send script and attribute mappings validate', () 
   for (const send_script of [null, 1, '', '/tmp/send', '../send', 'reflect', 'doctor', 'later', 'dream']) {
     expect(errors({ send_script }).some(e => e.includes('.send_script'))).toBe(true);
   }
+  expect(errors({ marketplace: 'market', send_script: 'plugin:send.ts' })).toEqual([]);
+  expect(errors({ marketplace: 'market', send_script: ' plugin: bin/send ' })).toEqual([]);
+  for (const send_script of ['plugin:', 'plugin:  ', 'plugin:/abs/send.ts', 'plugin:../send.ts', 'plugin:bin/../../send.ts']) {
+    expect(errors({ marketplace: 'market', send_script }).some(e => e.includes('.send_script'))).toBe(true);
+  }
+  for (const marketplace of [undefined, '', 1]) {
+    expect(errors({ marketplace, send_script: 'plugin:send.ts' }).some(e => e.includes('.send_script'))).toBe(true);
+  }
   for (const attributes of [null, [], 'chat_id']) expect(errors({ attributes }).some(e => e.includes('.attributes'))).toBe(true);
   for (const key of ['chat_id', 'message_id', 'user_id', 'user', 'thread_id', 'unknown']) {
     expect(errors({ attributes: { [key]: 'bad-name' } }).some(e => e.includes(`.attributes.${key}`))).toBe(true);
