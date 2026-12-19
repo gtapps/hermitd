@@ -12,11 +12,13 @@ Set up the autonomous agent for this project. This creates the per-project state
 
 ## Plan
 
+Check for an existing installation and run pre-flight before writing files. Both modes scaffold in Step 2 and collect answers in their own branch. Return to Step 5 with one payload. After onboarding and project setup, run the Step 10 report, check the project's CLAUDE file and finish with the pending domain hatch handoff.
+
 ### 1. Check if already initialized
 
 Check whether `.hermit/config.json` exists in the current project. That file (written at Step 5) is the authoritative "already initialized" signal — not the bare presence of the `.hermit/` directory. An empty `state/` tree or a half-written tree left by an aborted prior run both count as **not** initialized.
 
-- If `.hermit/config.json` exists: inform the operator that the agent is already initialized. Ask if they want to reinitialize (which refreshes the `bin/` wrappers but preserves sessions, proposals, config, and OPERATOR.md). Record the choice as `is_reinit` (true if operator opted to reinitialize).
+- If `.hermit/config.json` exists: inform the operator that the agent is already initialized. Ask if they want to reinitialize (which refreshes the `bin/` wrappers but preserves sessions, proposals, config, and OPERATOR.md). If they decline, stop without writes. If they agree, set `is_reinit = true` and retain the original `_hermit_versions` keys for the final handoff.
 - Otherwise: `is_reinit = false`, proceed with initialization.
 
 ### 1.5. Pre-flight (silent — no operator interaction)
@@ -36,7 +38,7 @@ Before the setup-mode gate or any file writes, gather context silently. Run all 
 
 4. **Print one summary line** so the operator sees what was detected:
 
-   > Initializing hermit in `<project-name>`. Detected: scope=<project|local|user>, target=<committed|local>, hermit candidates=<N> (<comma-separated names or "none">), git=<fresh|existing|n/a>.
+   > Initializing the agent in `<project-name>`. Detected: scope=<project|local|user>, target=<committed|local>, plugin candidates=<N> (<comma-separated names or "none">), git=<fresh|existing|n/a>.
 
 ### 1.6. Setup mode gate
 
@@ -57,11 +59,7 @@ questions: [
 ]
 ```
 
-Branch on choice:
-- **Advanced** → continue to Step 2 file writes, then Step 3 hermit activation prompt, then Step 4 setup wizard.
-- **Quick** → continue to Step 2 file writes, then jump to Section "Quick Branch" (after Step 9).
-
-Both branches share Step 2 and Steps 5-9. Quick replaces Steps 3-4 with the Quick Branch turns below.
+Keep the selected mode for Step 2 and the final report.
 
 ### 2. Create state directory structure
 
@@ -82,141 +80,38 @@ On `{"error":"corrupt_manifest:..."}` the script has written nothing. Stop and t
 
 The reasoned artifacts are NOT scaffolded here: `config.json` (Step 5), the OPERATOR.md *content* draft (Step 5a) keep their own steps.
 
-### 3. Hermit activation prompt (Advanced branch only)
+### Collect answers for the selected mode
 
-**Quick mode handles activation in Quick Turn 1 — skip this entire step in the Quick branch.**
+- **Quick** (fresh only). Read `${CLAUDE_SKILL_DIR}/quick.md` for Turns 1-3 and the defaults for shared steps. Skip Steps 3-4.
+- **Advanced** (including re-initialization). Run Step 3, then read `${CLAUDE_SKILL_DIR}/advanced.md` for Step 4.
+
+Both branches use this Deployment question in their indicated batch. Record `deployment` as `tmux`, `docker` or `interactive` respectively.
+
+```
+  {
+    header: "Deployment",
+    question: "How will you run the agent?",
+    options: [
+      { label: "tmux always-on", description: "Runs on the host as you, no image build. Boots via hermitd start; the watchdog scheduler installs on first boot (opt out with watchdog.scheduler_enabled: false)" },
+      { label: "Docker always-on", description: "Isolated container that restarts itself; guided end to end by /docker-setup" },
+      { label: "Interactive", description: "Just trying it, right here in your terminal" }
+    ]
+  }
+```
+
+### 3. Hermit activation prompt (Advanced branch only)
 
 Use the `detected_hermits` list cached in Step 1.5 (no re-globbing).
 
 If the list is non-empty:
-- Present the candidates and ask: "Activate a hermit for this project?"
+- Present the candidates and ask: "Activate a plugin for this project?"
 - If the operator selects one: record the full entry from `detected_hermits` as `activated_hermit` (carries `plugin`, `id`, `marketplace_name`, `installPath`).
-  - Step 5 sends `activated_hermit.plugin` as `slug` in the `hatch-config.ts` answers payload. Do not read the sibling's `plugin.json` version — core does not stamp `_hermit_versions` for an activated hermit.
+  - Step 5 sends `activated_hermit.plugin` as `slug` in the `hatch-config.ts` answers payload. Skip reading the sibling's `plugin.json` version because core does not stamp `_hermit_versions` for an activated hermit.
 - If the list is empty or the operator declines: skip.
 
-### 4. Setup wizard
-
-Collect project preferences in the phases below. Use `AskUserQuestion` for all questions, following the label+description convention at the top of this skill.
-
-#### Phase 1 — Auto-detect (already done in Step 1.5)
-
-Step 1.5 gathers scope and sibling metadata. Language and timezone choices follow below.
-
-#### Phase 2 — Identity
-
-**4a. Agent name** — ask with `AskUserQuestion` (header: "Agent name"). Options: **Atlas** / **Hermit** / **Skip** — plus Other for a custom name.
-
-- If "Skip" or Other left blank: record as `agent_name: null`
-- Otherwise: record the selected or typed value as `agent_name`
-
-**4b+4c. Language + Timezone** — batch both in one `AskUserQuestion` call (header: "Language" / "Timezone"). Language offers **Match what I write** / **en** / Other. Timezone offers **This machine's zone** / **UTC** / Other.
-
-- "Match what I write" omits `language`; "This machine's zone" omits `timezone`. Record any other selected label or Other free-text as the value.
-
-#### Phase 3 — Behavior (AskUserQuestion batch, 2 questions)
-
-Ask both in a single `AskUserQuestion` call (the option marked `(default)` is the Recommended pre-selection):
-
-| Header | Question | Options (`label`: description) |
-|---|---|---|
-| Autonomy | How autonomous should your assistant be? | `Balanced`: act on routine tasks, escalate significant changes (default) / `Conservative`: ask before most non-trivial actions / `Autonomous`: proceed unless blocked, minimize interruptions |
-| Remote ctrl | Enable remote control via claude.ai/code? | `Yes`: connect from claude.ai/code or phone (default) / `No`: local terminal only |
-
-Record: `escalation` (conservative/balanced/autonomous), `remote` (true/false).
-
-#### Phase 4 — Channels (AskUserQuestion, single question)
-
-```
-questions: [
-  {
-    header: "Channels",
-    question: "How do you want to communicate with your agent?",
-    options: [{ label: "Telegram", description: "Communicate with your agent via Telegram" }, { label: "Discord", description: "Communicate with your agent via Discord" }, { label: "Claude app (for now)", description: "One-way one-line pushes; a reply in the app loses its context on /clear. Pair Telegram or Discord anytime later." }]
-  }
-]
-```
-
-- **If Claude app (for now):** record `channels: {}`. Proceed to Phase 5.
-- **If Discord or Telegram:** create a channel entry under the `channels` object (e.g., `channels.discord`). Boot script maps the key to the full plugin identifier.
-- Channel plugins require Bun; `/hermitd:channel-setup` guides bot creation, credentials and pairing, with Other for conforming third-party plugins. After saving the preference to `config.json`, note:
-
-  > **Channel preference saved.** Activation depends on how you run hermit:
-  >
-  > - **Docker (always-on):** `/hermitd:docker-setup` pairs during first run. For channels or tokens added later, run `hermitd setup channel-setup` from the host. The wizard tells you when to start or restart in your terminal and continues with pairing.
-  > - **tmux (always-on, host):** type `/hermitd:channel-setup start` to set the token, start the agent, and pair.
-  > - **Interactive (just trying it):** run `/hermitd:channel-setup` for token + pairing, then restart with `claude --channels plugin:<channel>@claude-plugins-official` so the channel is active in your session.
-  > - Full guide: https://code.claude.com/docs/en/channels
-
-#### Phase 5 — Deployment (AskUserQuestion batch, 4 questions)
-
-The Visibility question uses the scope-derived `hatch_target` to recommend an option. Place the recommended option at index 0 with `(recommended)` in the label so the recommendation is clear:
-
-- If `hatch_target == "local"` (scope=local or scope=user): `.local files` is position 0 with `(recommended)`.
-- If `hatch_target == "committed"` (scope=project): `Committed files` is position 0 with `(recommended)`.
-
-```
-questions: [
-  // The Deployment question from Quick Turn 2, verbatim
-  {
-    header: "Permissions",
-    question: "Permission mode for Claude Code?",
-    options: [
-      { label: "auto", description: "**Default.** Classifier-reviewed autonomy — each action reviewed before it runs. Generally available to all users across subscription plans and API usage; supported models and provider configuration can vary. If Claude reports it unavailable for the current selection, choose a supported model or another permission mode." },
-      { label: "acceptEdits", description: "Auto-approve file edits, prompt for shell commands. Good balance if auto is unavailable on your plan." },
-      { label: "default", description: "Prompt for permission on first use of each tool" },
-      { label: "bypassPermissions", description: "No permission prompts. Opt-in for fully unattended Docker-isolated hermits that cannot tolerate any pause." }
-    ]
-  },
-  {
-    header: "Routines",
-    question: "Set up morning and evening routines? (morning brief reviews priorities, evening summarizes the day)",
-    options: [
-      { label: "Yes", description: "Morning at 08:30, evening at 22:30 (default)" },
-      { label: "No", description: "No scheduled routines" }
-    ]
-  },
-  {
-    header: "Visibility",
-    question: "Where should hermit-personal hatch outputs live? (hook permissions, deny patterns, hermit-created skills/agents)",
-    // Build options with recommended at index 0 based on hatch_target:
-    // When hatch_target == "local":
-    //   options: [
-    //     { label: ".local files (recommended)", description: "Gitignored — operator-personal. Plugin installed at <scope> scope." },
-    //     { label: "Committed files", description: "Shared with teammates. Override scope-derived default." }
-    //   ]
-    // When hatch_target == "committed":
-    //   options: [
-    //     { label: "Committed files (recommended)", description: "Shared with teammates. Plugin installed at project scope." },
-    //     { label: ".local files", description: "Gitignored — operator-personal. Override scope-derived default." }
-    //   ]
-  }
-]
-```
-
-Substitute `<scope>` with the actual `core_install_scope` value.
-
-Record the operator's Visibility choice as `hatch_target` (overrides scope-derived default if different).
-
-After Phase 5's four questions, make a second `AskUserQuestion` call with these three questions:
-
-- **Browser:** "Enable the hermit's own managed browser?" Options: "On (recommended)" (public pages without your laptop) / "Off" (decline the managed browser). Record `browser.enabled`.
-- **Transcription:** "Transcribe voice notes on this machine?" Options: "On (recommended)" / "Off". Record the boolean as `answers.transcription`, which overlays `transcription.enabled`. Quick mode asks nothing and keeps the template default.
-- **Default browser:** "Which browser should tasks use by default?" Options: "Managed browser (recommended)" (`browser.default: agent-browser`) / "Claude in Chrome" (`browser.default: chrome`, also set `chrome: true`, requires Claude login). Do not switch after a failure.
-
-
-Record `deployment`, mapping the labels to `docker` / `tmux` / `interactive` as Quick Turn 2 does.
-
-Record: `permission_mode` (auto/acceptEdits/default/dontAsk/bypassPermissions/plan). `plan` and `dontAsk` (denies every tool not in `permissions.allow`, so it needs a curated allowlist) can be typed via Other.
-
-For routines — if Yes: use the config defaults (`active_hours.start = 08:00`, `end = 23:00`) to derive morning = `08:30` and evening = `22:30`. Add to `routines` array:
-
-- `{"id":"hermitd:morning","schedule":"30 8 * * *","skill":"hermitd:brief --morning","enabled":true}`
-- `{"id":"hermitd:evening","schedule":"30 22 * * *","skill":"hermitd:brief --evening","enabled":true}`
-- **Routines auto-register only on always-on launches via `hermitd-start.ts`** (one persistent routine monitor with CronCreate fallback if the first tick never lands). Interactive users who want routines active in interactive mode must run `/hermitd:hermit-routines load` themselves. Mention this once at the end of hatch if the operator is running interactively.
-- Keep the template's `"precheck": "reflect"` on the reflect routine: it is the wake gate, and it is what keeps a day with nothing to reflect on from waking the session at all.
-- If the operator wants a custom routine beyond the morning/evening defaults, point them at [Routine Authoring](../../docs/routine-authoring.md) for the cost-conscious authoring pattern (scoped skill, haiku pin, a `precheck` wake gate with its optional `precheck_timeout_s`) rather than hand-deriving it.
-
 ### 5. Write config.json
+
+Quick uses its Mission answer and defaults. Advanced uses the wizard answers and passes `--reinit` when `is_reinit` is true.
 
 **Source of truth: `${CLAUDE_SKILL_DIR}/../../state-templates/config.json.template`.** `hatch-config.ts` reads it as the base: identity placeholders, every answer key at its default, and the seeded lists and maps (`routines`, `monitors`, the `chat_commands` map, `scheduled_checks`, `channels`, `remote_environments`, `accounts`, `env`). Tunable defaults live in code, so the written file holds only what the operator chose. Do NOT maintain a parallel inline default object here; anything written inline in this skill drifts.
 
@@ -300,11 +195,13 @@ When `language` is `en` or unset, skip: no file means English.
 
 Generate OPERATOR.md through a project scan and targeted conversation instead of asking the operator to edit it manually.
 
-**Re-init guard:** If `operator_existed` is true (from step 2):
+**Existing OPERATOR.md guard (both modes, even after an interrupted setup):** If `operator_existed` is true (from step 2):
 
 - Ask: "OPERATOR.md already exists — regenerate it from a fresh project scan? Your current one will be saved as OPERATOR.md.bak."
 - If yes: rename existing to `.hermit/OPERATOR.md.bak`, then proceed with phases below.
 - If no: skip this entire step.
+
+**Quick** already collected the scan and Mission answer. If proceeding, use Phases 2 and 4 to draft and write from those answers, then apply the default or adopt the existing voice in Phase 4b. Continue at Step 7. Advanced follows all phases below.
 
 #### Phase 1 — Project scan (silent, no output to operator)
 
@@ -424,6 +321,10 @@ Then report the style from what Phase 4b step 3 printed:
 
 Either way the file is a render of `config.json` — say so if the operator asks about editing it directly, so they don't lose an edit at the next restart.
 
+### Project setup for both modes
+
+In Steps 7 through 9, Advanced asks the questions below. Quick applies the defaults from `quick.md` silently, including Standard in Step 9. Both modes honor the backup marker, existing entries, git eligibility and the permissions plan. Continue through Step 9a and the report.
+
 ### 7. Update .gitignore
 
 Use `${CLAUDE_SKILL_DIR}/../../state-templates/GITIGNORE-APPEND.txt`.
@@ -537,81 +438,6 @@ Claude Code ships its own native bash sandbox (`sandbox.*` settings, `bwrap`/`sa
 No `AskUserQuestion` — enabling or disabling `sandbox.*` is entirely the operator's call via `/sandbox` or by editing their settings file directly.
 
 ---
-
-## Quick Branch
-
-Quick asks four core questions covering setup mode, deployment, chat and who the agent serves. Conditional activation and extension questions can add to that count. Collect answers, write config once, draft OPERATOR.md from the scan and Mission answer, then apply voice.
-
-**Entry condition:** Step 1.6 returned `Quick` AND `is_reinit` is `false` (re-init forces Advanced).
-
-### Quick Turn 1 — Hermit activation (conditional)
-
-Only fires if `detected_hermits` from Step 1.5 is non-empty. Same prompt shape as Step 3 of the Advanced branch — uses the cached candidate list, does not re-glob. If multiple hermits detected, list all + Skip. If none, this turn is skipped entirely.
-
-If a hermit is selected: record the full entry from `detected_hermits` as `activated_hermit` (carries `plugin`, `id`, `marketplace_name`, `installPath`). Pass only its plugin slug in Step 5’s `hatch-config.ts` answers payload. On Skip, record no `activated_hermit`.
-
-### Quick Turn 2 — Deployment + Chat batch
-
-Quick sends no `agent_name`, `language` or `timezone`. The name and language stay unset; the script stores the machine's zone.
-
-Ask both questions in one `AskUserQuestion` call.
-
-```
-questions: [
-  {
-    header: "Deployment",
-    question: "How will you run the agent?",
-    options: [
-      { label: "tmux always-on", description: "Runs on the host as you, no image build. Boots via hermitd start; the watchdog scheduler installs on first boot (opt out with watchdog.scheduler_enabled: false)" },
-      { label: "Docker always-on", description: "Isolated container that restarts itself; guided end to end by /docker-setup" },
-      { label: "Interactive", description: "Just trying it, right here in your terminal" }
-    ]
-  },
-  {
-    header: "Chat",
-    question: "How do you want to communicate with your agent?",
-    options: [
-      { label: "Telegram", description: "Communicate with your agent via Telegram + Remote Control if available" },
-      { label: "Discord", description: "Communicate with your agent via Discord + Remote Control if available" },
-      { label: "Claude app (for now)", description: "One-way one-line pushes; a reply in the app loses its context on /clear. Pair Telegram or Discord anytime later." }
-    ]
-  }
-]
-```
-
-Record `deployment` (one of `docker` / `tmux` / `interactive`), `channel` (one of `none` / `discord` / `telegram`). Map **"Claude app (for now)" to `none`** for Step 5's `channels` overlay.
-
-`push_notifications` is left at its default (`true`), with no follow-up question. Push is dormant whenever a channel is reachable (the runtime guard in prompts/resident.md sends channel-first) and fires only as fallback when a channel is unreachable or absent.
-
-**Derived values from this turn (used in shared Steps 5 and 9):**
-- `permission_mode`: `auto` (same default for both Docker and non-Docker deployments). Generally available to all users across subscription plans and API usage; supported models and provider configuration can vary. If Claude reports it unavailable for the current selection, choose a supported model or run `/hermit-settings permissions` to select another mode.
-- Deny pattern profile: Standard (`deny standard`). Applied at Step 9 silently.
-
-### Quick Turn 3 — Mission
-
-Run the scan from 5a Phase 1 silently without writing OPERATOR.md. Ask only the Mission question from 5a Phase 3, plus any activated hermit's `OPERATOR-QUESTIONS.md` questions. Collect answers without calling `hatch-config --reinit` or writing config. For "My team" or "My clients", include `"approvals":"team"` in the fresh Step 5 payload and, after config is written, tell the operator what 5a Phase 3 says about team approvals.
-
-Run shared Step 5 once with the collected payload, including `approvals` when selected. Draft and write OPERATOR.md using 5a Phases 2 and 4 from the scan and Mission answer. Skip Advanced's Focus, Red lines, Ask first and Comms style questions and its approvals re-init call. Apply the default voice in 5a Phase 4b (`apply-known voice default`, then `voice-render`), or adopt an existing `hermit-voice.md` as described there. Continue shared Steps 5b-9 without repeating Step 5 or 5a.
-
-### Quick defaults for shared steps
-
-Quick replaces Step 4 entirely and applies these defaults silently at the shared Steps 5-9a (no prompts):
-
-| Source | Field | Quick value |
-|---|---|---|
-| Advanced Phase 3 equivalent | escalation, remote | template defaults (balanced, true) — don't override |
-| Advanced 5a Phase 4b equivalent | `voice` | After config and OPERATOR.md, apply Default and render, or adopt an existing `hermit-voice.md`; ask no style question |
-| Step 5 (end) | persist hatch options | run `ensure-target` with this run's final `hatch_target` before settings or CLAUDE writes |
-| Step 5b | fixed-text localization | run verbatim: generate both translated tables only when `language` is set and not `en`; skip silently otherwise |
-| Advanced Phase 4 equivalent | channels.<name>.* | state_dir + enabled + default_chat_id=null |
-| Quick Turn 2 channel choice | push_notifications | default (true); don't override |
-| Advanced Phase 5 browser equivalent | `browser` | template defaults: enabled, default `agent-browser`; ask no browser question, preserve an existing re-init choice |
-| Advanced Phase 5 equivalent | permission_mode, routines | permission_mode = `auto`; routines = morning 08:30 + evening 22:30 |
-| Step 7 | .gitignore append | apply silently (per-line idempotent) |
-| Step 7a | .worktreeinclude managed block | apply silently (marker-block idempotent — skip if marker already present) |
-| Step 7.5 | git init (fresh dirs only) | run `git init` if `git_init_eligible`; omit otherwise |
-| Step 8 | plugin permissions (target settings file) | merge silently into `hatch_target` settings file (auto-mode policy needs no seeding — it ships in the per-session overlay `hermitd-start` renders at boot) |
-| Step 9 | deny patterns (target settings file) | Standard (`deny standard`) silently; write to `hatch_target` settings file |
 
 ### 10. Report results
 

@@ -17,6 +17,10 @@ Those records stay on the machine. `telemetry_export` is the exception: it sends
 
 ## Turn it on
 
+```text
+Help me configure OpenTelemetry using https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/opentelemetry.md. Ask which agent folder, collector, protocol and signals to use. Check connectivity from the agent's runtime and preserve existing environment settings. Keep content logging off and let me supply credentials privately. Agree on a restart time with me and verify each selected signal at the collector, or tell me which checks require my access.
+```
+
 Add the variables to `env` in `.hermit/config.json`, then restart with `hermitd stop` and `hermitd start`. Claude Code reads them at startup, so a running resident keeps the old values until then.
 
 ```json
@@ -54,7 +58,7 @@ When the same name is already set in the environment that runs `hermitd-start`, 
 OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer your-token
 ```
 
-The value that wins is copied into `.hermit/state/claude-settings.overlay.json`, the `--settings` file the resident launches with. Keep that file with the rest of `.hermit/state` when you [back up](backup.md).
+The value that wins is copied into `.hermit/state/claude-settings.overlay.json`, the `--settings` file the resident launches with. Treat the overlay as sensitive. Even when the original secret lives in `.env`, the resolved header can enter [backup history](backup.md#what-gets-refused). Check who can read the destination before enabling export.
 
 Claude Code ignores these exporter variables in a repository's `.claude/settings.json` and `.claude/settings.local.json`, so those files cannot turn the export on. The paths that work are the process environment and a `--settings` file, which is what the launch overlay is. See [Administrator configuration](https://code.claude.com/docs/en/monitoring-usage#administrator-configuration).
 

@@ -2,6 +2,8 @@
 
 A commitment lives in `.hermit/tasks/T-YYYYMMDD-HHMMSS[-x].md`. `scripts/task.ts` is the only writer. The record has a title, requester, definition of done (`summary`), owner, due date, conversation and optional approver. Status is `open` or `closed`; a closed record names its actor and `closed_by`: `check`, `confirmed` or `cancelled`. Passing time never closes a record.
 
+For a refused close, check the `close` row in [Record and CLI](#record-and-cli) for the actor and result revision, then [Evidence commands](#evidence-commands) for check-based closure. For a reply awaiting a decision, see [Channel workflow](#channel-workflow) and [Proposals and durable questions](#proposals-and-durable-questions).
+
 ## Record and CLI
 
 Frontmatter contains scalars and flow arrays, with nullable fields set to `null`. Older records gain missing nullable fields on decode. The body contains Progress, Decisions, Approvals, Outcome and Lessons. Appending through the writer creates a missing section. Free text is normalized by the record codec.

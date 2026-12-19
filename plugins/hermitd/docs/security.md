@@ -1,10 +1,19 @@
 # Security
 
-Safety model for autonomous hermit agents: seeded permission rules, defense in depth, and operational recommendations.
+**Diagnosing a blocked action?** Check the installed permission rules and the session’s active mode. The hatch tier determines which rules setup writes. The mode determines how Claude Code handles a prompt. A project can keep its original rules through a mode change.
 
 ---
 
 > **Important:** Seeded permission rules are blocklist-based string matches. They block (or prompt on) known dangerous commands but cannot prevent all harmful invocations. The default `auto` mode reduces (but does not eliminate) the need for container isolation by requiring classifier review of each action. Auto mode is generally available to all users across subscription plans and API usage; current Claude Code version, model, provider, and administrator settings can still affect availability. If it is unavailable for the current selection, choose a supported model or another permission mode. Always use container isolation when running with `bypassPermissions`. See [Known Limitations](#known-limitations) below.
+
+| Symptom or change | Start here |
+|---|---|
+| A command is denied even after a project rule was removed | [Seeded rules](#seeded-permission-rules) and the [managed deny floor in Docker](#managed-deny-floor-in-docker) |
+| A tool prompts despite an allow rule | [Auto-mode classifier](#auto-mode-classifier) for execution rules and path matching |
+| A settings change from chat needs confirmation | [Protected paths](#settings-from-chat), [script pins](#script-pins) and [mod pins](#mod-pins) |
+| Nobody is at the terminal to answer | [Unattended asks](#unattended-asks) and [approval settings](config-reference.md#approvals) |
+| A new script will run under a permission grant | [Script argument trust](#script-argument-trust) |
+| A command needs filesystem or network isolation | [Bash sandbox](#bash-sandbox) and [container hardening](#container-hardening) |
 
 ## Seeded permission rules
 
@@ -267,7 +276,7 @@ Claude Code's `--permission-mode auto` (the hermit's default) routes tool calls 
 
   **Accepted residual, by design:** a plugin install or upgrade writing a new version directory deliberately does **not** void the grant. Voiding on it would deny exactly the unattended `hermit-evolve` path this entry exists to clear: that flow upgrades the plugin and then runs settings ops in the same session (its read-only `permissions-plan`, and any `apply-settings.ts` step an upgrade's instructions name). The consequence is that anything able to force a plugin upgrade mid-session can replace the script the grant covers; the compensating controls are the install prefix anchor (an arbitrary path is still outside the grant) and the deterministic gates below, which the classifier cannot override. The settings ask does not depend on any of this: enforcement is the `PreToolUse` gate below.
 - **The sealed permission list is applied by `hermitd update`.** When the host or Docker update command moves the core plugin pin, it runs the new core's `update-permissions.ts` (resolving the hatch target the way `hermit-evolve` does, then `apply-settings.ts permissions-sync`) as part of that operator-run command (from a host terminal, or behind the native permission prompt when the agent runs it), and prints what it added and removed. A failure only warns. Restarts never touch the list. `hermit-evolve` runs the read-only `permissions-plan` and reports anything still pending (a plugin updated some other way, or a failed sync) with the one command that applies it, so no unattended model turn writes this list through the classifier.
-- **Settings from chat.** See the [access model](access-model.md) for ownership, unset values, and revocation. Everyday settings apply through `settings-edit`. The static list in `scripts/settings-gate.ts` requests Claude Code's native permission dialog for these paths and their descendants:
+- <a id="settings-from-chat"></a>**Settings from chat.** See the [access model](access-model.md) for ownership, unset values, and revocation. Everyday settings apply through `settings-edit`. The static list in `scripts/settings-gate.ts` requests Claude Code's native permission dialog for these paths and their descendants:
 
   Standing approval-rule changes route through `/hermitd:hermit-settings rules` and may be requested only by the agent's primary operator. The agent edits `.hermit/claude-settings.json` behind the native prompt; plugin scripts never write it. A classifier `allow` cannot lift native ask or deny rules. Chat Edit/Write calls targeting `.claude/settings.json` or `.claude/settings.local.json` ask in every permission tier; in `bypassPermissions`, channel Edit/Write calls targeting either native file or `.hermit/claude-settings.json` are refused and must be made from a normal session or terminal.
 

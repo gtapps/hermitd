@@ -239,3 +239,26 @@ describe('routine model defaults', () => {
     expect(withModel).toEqual([]);
   });
 });
+
+describe('hatch branch handoff', () => {
+  const beforeWrite = skillContent.slice(0, skillContent.indexOf('### 5. Write config.json'));
+  for (const mode of ['quick', 'advanced']) {
+    test(`${mode} uses the shared deployment question and returns to the config writer`, () => {
+      expect(beforeWrite).toContain('${CLAUDE_SKILL_DIR}/' + mode + '.md');
+      const branch = fs.readFileSync(path.join(path.dirname(SKILL_PATH), mode + '.md'), 'utf8');
+      expect(beforeWrite).toContain('header: "Deployment"');
+      expect(branch).toContain('shared Deployment question');
+      expect(branch).toContain('Return to Step 5');
+      expect(branch).not.toContain('/scripts/hatch-config.ts');
+    });
+  }
+
+  test('re-init stays Advanced and Quick collects team approvals before the fresh write', () => {
+    expect(beforeWrite).toMatch(/is_reinit == true[^\n]*run Advanced/);
+    const quick = fs.readFileSync(path.join(path.dirname(SKILL_PATH), 'quick.md'), 'utf8');
+    expect(quick).toMatch(/is_reinit` is `false`/);
+    expect(quick).toContain('"approvals":"team"');
+    expect(quick).toContain('OPERATOR-QUESTIONS.md');
+    expect(skillContent).toMatch(/operator_existed[\s\S]*OPERATOR\.md\.bak[\s\S]*If no: skip this entire step/);
+  });
+});

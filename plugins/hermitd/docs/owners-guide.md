@@ -1,53 +1,41 @@
 # Owner's Guide
 
-This page is for the person who owns and uses the assistant day to day — not the developer who set it up. If you were just handed this, here's everything you need.
-
----
+Use the chat where you met your assistant. To interrupt work, go to [Pause](#pause). If the agent is waiting for an answer, see [Approve](#approve).
 
 ## Talk
 
-Talk to your assistant the way you'd talk to a person. No special commands, no syntax to learn — just say what you need, in your own words, in the same chat you're already using.
+Say what you want in your own language. In a group, mention the agent so it gets your message. If you only want a draft, say so. For example, “Draft a reply to the supplier and show me before sending.”
 
-It's always listening for your messages. If something you said is unclear, it will ask a quick follow-up question instead of guessing.
-
----
+When you take over an existing agent, ask “What are you watching for me, what’s still running, and what needs my answer?” Ask whoever set it up which chat to use for private requests, who can approve actions and where alerts go.
 
 ## Approve
 
-Your assistant does work on its own, but anything significant — an idea, a decision, a change worth your input — comes to you first as a short message describing what it wants to do.
+The agent can do work its settings already allow without asking each time. Check what kind of question you received.
 
-You reply with one of three things:
+- **A proposal** asks whether to go ahead. If you have authority to decide, reply in the same chat with your answer. Yes lets work start. No declines it. To think it over, leave it unanswered. Name the proposal or include its ID if several are open.
+- **A permission prompt** asks whether a particular tool may run. Check the action and its target before choosing Allow or Deny. A yes to a proposal leaves this check in place. The person who receives the prompt may be someone else.
 
-- **Yes** — go ahead.
-- **Later** — good idea, but not now. It'll wait.
-- **No** — skip it.
-
-That's it. When one suggestion is open, plain "yes", "later", or "no" is enough. When several are open, reply with the suggestion number.
-
----
+Ask for the result if you need to know whether the work succeeded. See [who can decide](access-model.md#proposal-consent) for shared chats.
 
 ## Pause
 
-You can stop your assistant at any time by sending **`!pause`** (or **`!stop`**) in the chat. This is a real stop — it will not run anything else until you tell it to continue.
+Send the command as a message on its own. Include the agent's mention if the chat requires one. Use a chat where you have [control access](access-model.md#control-commands).
 
-Send **`!resume`** when you want it to pick back up. Nothing is lost while paused; it just waits.
+| What you want | What to send |
+|---|---|
+| Pause the agent across chats | `!pause` or `!stop` |
+| Lift the pause | `!resume` |
+| Interrupt the current turn without changing the pause | `!cancel` |
+| Check the agent's state | `!status` |
 
-To drop only what it is doing right now without pausing it, send **`!cancel`**. It stops that work and waits for your next message.
-
----
+Once the pause takes effect, it blocks new tool calls except chat replies and push notifications. Work can finish before the command arrives. An open permission prompt can delay delivery, so deny the action there if you want to prevent it. Neither pause nor cancel undoes completed work. Check the response before assuming the agent stopped.
 
 ## Spend
 
-Your assistant uses AI services that have a cost, and it keeps track of what it's spending. If a spending limit has been set for it, it will tell you when it's getting close (and, depending on how it's configured, may pause itself automatically once it's reached).
-
-One honest note: if your plan is a flat subscription rather than pay-as-you-go, the dollar figures it reports are *estimates*, not real charges — a useful signal, not a bill.
-
-If whoever set up your assistant configured a separate technical contact for it, spend-limit warnings and technical alerts go to that person instead of this chat, so you only see plain-language updates here.
-
----
+The agent estimates AI usage. On a subscription the dollar figures are estimates, not your bill. If a budget is set, the agent checks it at the end of a turn. It can warn at 80% and alert or pause at 100%, so spending can exceed the limit. A separate technical contact may receive those alerts.
 
 ## Who to call
 
-If your assistant goes quiet for longer than usual, or you see a message you don't understand, don't try to fix it yourself. Contact whoever set it up for you and let them know what you saw.
+If the agent goes quiet or you cannot confirm a pause, contact whoever set it up. Tell them which chat you used, when you sent the message and what reply you saw. Leave out passwords, tokens and private documents.
 
-For a plain-language explanation of what your assistant can and can't do on its own, see [What Your Assistant Can and Cannot Do](what-your-assistant-can-do.md).
+See [What Your Assistant Can and Cannot Do](what-your-assistant-can-do.md) for the limits of these protections.

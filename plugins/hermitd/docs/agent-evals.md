@@ -24,6 +24,8 @@ Commit `evals/`. `plugins/` and `evals/results/` are ignored. Rerun the command 
 
 ## 2. Write a case for your skill
 
+For the [weekly client report](build-your-agent.md#weekly-client-report), load the project plugin and exercise `project:client-report` with fictional notes. Check the draft for the completed import and pending sign-off, reject an invented launch date and check that no send tool delivered the draft. In a second case, seed an edited draft and check that its contents survive unchanged. Test the [precheck](routine-authoring.md#weekly-report-precheck) separately in a shell.
+
 Copy `evals/example-reply/` to a new folder, then edit its `case.yaml`:
 
 - Change `name`.

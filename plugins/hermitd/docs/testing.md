@@ -1,5 +1,7 @@
 # Testing
 
+For a local hook failure, [replay the hook](#running-hooks-manually) with [fixture files](#fixture-files) and check the [hook contract](#hook-contract). For a documentation change, check the [contract tests](#contract-tests-testscontractstestts--testshermitd-starttestts) and search the tests for the document name. Import-based test selection can miss Markdown reads.
+
 ## Running Tests
 
 Run every test from the repository root with one command, Bun 1.5 or newer:

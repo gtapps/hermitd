@@ -1,12 +1,13 @@
 # Artifacts
 
-Home for the hermit's use of Claude Code's [Artifacts](https://code.claude.com/docs/en/artifacts)
+For a [dashboard](#dashboard) or [one-off document](#on-demand-document-publish), check [publication settings](config-reference.md#artifacts) before the [shared refresh procedure](#shared-refresh-procedure). For files kept in the project, see [artifact naming](artifact-naming.md).
+
+The agent uses Claude Code's [Artifacts](https://code.claude.com/docs/en/artifacts)
 feature — private `claude.ai/code/artifact/<uuid>` pages published from the main
 session. That is the default and everything below describes it; `config.artifacts.backend`
 can instead point publishing at a connected MCP artifact server the operator runs, in which
 case this file's claude.ai-specific mechanics (tool-call shape, `force`, entitlement,
-TUI-only reachability) are replaced by that server's own protocol — see § Non-claude
-backend deviations. The dashboard is gated by `config.artifacts.dashboard` (default **off**:
+TUI-only reachability) are replaced by that server's own protocol. See [Non-claude backend deviations](#non-claude-backend-deviations). The dashboard is gated by `config.artifacts.dashboard` (default **off**:
 core pre-creates no page, so an agent's pages are the operator's or lab's choice; turn it on via
 `/hermit-settings artifact-dashboard`, and shape it with `/hermit-dashboard-design`), or
 disable Artifacts entirely via Claude Code's own `disableArtifact`,

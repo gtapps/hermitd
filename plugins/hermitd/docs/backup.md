@@ -4,7 +4,13 @@ A hermit accumulates state that exists nowhere else: session reports, proposals,
 
 It runs from the watchdog tick, not from a session. No model turn, no tokens, and it keeps working when the hermit is rate-limited, wedged, or logged out — which is when you most want a snapshot. The only time a model is involved is the `/hermit-doctor` `backup` check, which tells you when something stopped working.
 
-Ships off. Enable it from a terminal:
+Backups start disabled. **Setup runs the first backup immediately.** If you specify a remote it can push the whole branch, including earlier unpushed commits. Review [what gets committed](#what-gets-committed) before setup.
+
+```text
+Help me configure backups using https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/backup.md. Ask which agent folder, schedule and private destination I want, including the option to keep backups local. Check whether this is a dedicated or shared repository and explain what each mode would commit and push. Show me risks without printing secrets. Wait for my choice before setup, let me enter credentials privately, then verify the snapshot and any requested push separately.
+```
+
+Run setup in the project folder from a terminal.
 
 ```
 hermitd run backup setup
@@ -60,7 +66,7 @@ Local paths and `file://` remotes push with no credentials. For an https remote 
 2. `GH_TOKEN`
 3. a `HERMIT_BACKUP_TOKEN=` line in the project-root `.env`
 
-For GitHub, a fine-grained personal access token with **Contents: write** on that one repository is enough. Use the agent's own identity for that token, a dedicated bot account or a current GitHub App installation token, as in [GitHub CLI authentication](docker-security.md#gh-cli-authentication). Backup commits are authored as the agent name. The account that accepts the push is whoever owns this token.
+For GitHub, a fine-grained personal access token with **Contents: write** on that one repository is enough. Use the agent's own identity for that token, a dedicated bot account or a current GitHub App installation token, as in [GitHub CLI authentication](docker-security.md#github-cli-authentication). Backup commits are authored as the agent name. The account that accepts the push is whoever owns this token.
 
 The token is passed to git through a credential helper that reads it from the environment. It never appears in a command line, in `.git/config`, or in any file the backup writes.
 
@@ -70,7 +76,7 @@ If a mounted `~/.gitconfig` carries a `url.<base>.insteadOf` rule rewriting http
 
 ## When something goes wrong
 
-`/hermit-doctor` reports a `backup` row, and `hermitd-run backup status` prints the last run's digest at any time. The results worth knowing:
+Run `hermitd doctor` for the `backup` check or `hermitd run backup status` for the last run's digest. Read the JSON even on exit 0. Check `last_attempt_at` and `last_success_at` against the expected run. A local `result` of `committed` or `nothing_to_commit` can still have a failed push. Look for `push: "ok"` if you configured a remote, and review any `refused` count. The setup summary uses hyphens where JSON uses underscores.
 
 - **`diverged`** — the remote has commits this hermit does not. The backup never pulls, rebases, merges, or force-pushes; a live hermit tree is not a thing a scheduled job should rewrite. Reconcile it yourself at a terminal (usually because you also work on that repo from another machine), and the next run pushes cleanly. Until then each run still commits locally and reports the same push error.
 - **`dirty-index`** — something left staged changes in the repo. The backup will not commit them, because `git commit` takes the whole index and that would fold your half-finished work into a snapshot. Commit or unstage, and the next run proceeds.
@@ -83,14 +89,14 @@ Repository size is not bounded. Text state compresses well; large binaries in `r
 
 ## Restoring
 
-There is no restore command yet — do it by hand, and read what you are copying as you go.
+Restore by hand. Work in a separate directory, confirm the snapshot and destination, and keep the destination agent stopped while copying. Preserve any newer operator edits before replacing files.
 
 1. Clone the backup repository.
 2. **Workspace mode:** copy the clone's contents over a freshly hatched project directory. **Mirror mode:** copy `.hermit/`, `.claude/`, `CLAUDE.md` and `CLAUDE.local.md` back into the project.
 3. Copy `.hermit/memory-mirror/memory/` to the directory `hermitd run memory-dir` prints for the restored project. The path is keyed off the project's absolute path, so **restoring to a different path means a different directory** — run the verb from the new location rather than reusing the old path.
-4. Delete the runtime leftovers, which describe a machine that no longer exists: `state/*.lock`, `state/runtime.json`, `state/.heartbeat`, and any `*-liveness.json`.
+4. In the stopped, restored copy only, set aside stale files under `.hermit/state/` matching `*.lock`, `runtime.json`, `.heartbeat` or `*-liveness.json`.
 5. Restore the secrets the backup refused: `.env`, `.claude.local/`, and anything else you keep outside the repo.
-6. Run `/hermitd:hermit-evolve` to reconcile the plugin version, then `/hermitd:hermit-doctor`.
+6. Run `/hermitd:hermit-evolve` to reconcile the plugin version, then `/hermitd:hermit-doctor`. Check the restored backup destination and schedule before starting the agent. Verify a known task or memory and test the intended communication path.
 
 ## Configuration
 

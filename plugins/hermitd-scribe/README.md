@@ -11,6 +11,8 @@ Files GitHub issues via a configured GitHub App so they're attributed to a bot i
 
 ## Install
 
+> **Core compatibility.** [Hatch](../hermitd/docs/upgrading.md#domain-hatch-preflight) checks [`required_core_version`](.claude-plugin/hermit-meta.json). That minimum supersedes the version listed below. If the installed package is too old, [update it](../hermitd/docs/upgrading.md) first. `/hermitd:hermit-evolve` only migrates project state.
+
 Requires `hermitd` ≥1.4.57. Upgrade core with `/hermitd:hermit-evolve` before installing or running this plugin.
 
 ```bash

@@ -1,11 +1,11 @@
 # Plugin Hermit Storage Convention
 
-Plugin hermits store session-facing domain artifacts in exactly two directories:
+Choose a directory for session-facing domain data by its lifetime, then check [file naming](#file-naming) and [required frontmatter](#required-frontmatter).
 
 - `.hermit/raw/` — ephemeral inputs (fetched content, snapshots, logs, API dumps).
 - `.hermit/compiled/` — durable outputs (briefings, digests, assessments, audit results).
 
-Everything else is infra managed by the base hermit (`state/`, `sessions/`, `proposals/`, `templates/`, operator-curated docs). Domain plugins must not add top-level directories for knowledge artifacts unless the directory is an intentional plugin-owned archive with its own documented lifecycle. Plugin-owned archives and runtime directories must be declared in `config.storage_drift.ignore` (see below).
+Everything else is infra managed by the base hermit (`state/`, `sessions/`, `proposals/`, `templates/`, operator-curated docs). Domain plugins must not add top-level directories for knowledge artifacts unless the directory is an intentional plugin-owned archive with its own documented lifecycle. Plugin-owned archives and runtime directories must be declared in `config.storage_drift.ignore` (see [intentional plugin-owned directories](#intentional-plugin-owned-dirs-storage_driftignore)).
 
 ## Why these two and nothing else
 

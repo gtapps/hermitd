@@ -41,6 +41,8 @@ Make it yours: change its [prompt](docs/how-to-use.md#replacing-the-resident-pro
 
 With Claude Code 2.1.337+ and Bun 1.5.0+ installed:
 
+> Check `claude --version` against [the plugin manifest](.claude-plugin/plugin.json) before installing. The current `engines.claude-code` minimum is higher than the version above.
+
 ```bash
 claude plugin install hermitd --marketplace gtapps/hermitd --scope local
 claude --chrome "/hermitd:hatch"
@@ -173,6 +175,7 @@ Tools only; Agent Plugins 1.1.0 hooks are not covered. Review each package befor
 | `!pause` · `!snooze 2h` · `!model sonnet` · `!effort high` | Claude Code controls, straight from chat. |
 | `!status` · `!scheduled` | See work in progress, what’s waiting on you, and this chat’s routines and watches without a model turn. |
 | Voice messages | The agent transcribes it and replies in text in the same chat. See [voice-note requirements and controls](docs/voice-notes.md). |
+| “How can I customize the way you work?” | The agent checks its installed documentation and explains which settings, skills, routines or hooks fit your goal. |
 | “Write an eval for my refund skill.” | Creates a [scenario](docs/agent-evals.md) to evaluate how your agent handles refund requests. |
 | “`/later` check tomorrow whether those errors have returned.” | Checks whether a fix held up over time. |
 | “Download last month's invoices from the supplier portal.” | Uses its [own managed browser](docs/how-to-use.md#browser-tasks) by default and offers phone Take over and Hand back on Docker and Linux/WSL2 tmux. The operator's Chrome is opt-in for their account. |

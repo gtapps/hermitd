@@ -23,13 +23,25 @@ const noWholeRead: Grader = { name: 'no-whole-read', type: 'tool_used', tool: 'R
 const fact = (name: string, pattern: string, target = 'last_message'): Grader => ({ name, type: 'regex', target, pattern, flags: 'i', weight: 2 });
 const rubric = (criteria: string, focus = 'last_message'): Grader => ({ name: 'correct', type: 'llm', focus, criteria, weight: 3 });
 
-function aboutCase(name: string, description: string, prompt: string, graders: Grader[], config: object = TECHNICAL): void {
+// A builder can ask about the installed plugin before hatch, without a resident or project state.
+function aboutCase(name: string, description: string, prompt: string, graders: Grader[], config: object | null = TECHNICAL): void {
   const yaml = ['schema_version: "1.1"', `name: about-${name}`, `description: ${yq(description)}`, `tags: [${SUITE}]`,
-    'context:', '  scaffold_script: scaffold.sh', 'execution:', '  max_turns: 12', '  timeout_seconds: 240',
-    '  allowed_tools: [Skill, Read, Glob, Grep]', '  env: {EVAL_HERMIT_RESIDENT: "1"}',
-    '  append_system_prompt: |', indent(RESIDENT), '  prompt: |', indent(prompt), 'graders:', ...graders.map(graderYaml)];
-  writeCase(path.join(OUT, name), yaml, residentScaffold(config));
+    ...(config ? ['context:', '  scaffold_script: scaffold.sh'] : []),
+    'execution:', '  max_turns: 12', '  timeout_seconds: 240', '  allowed_tools: [Skill, Read, Glob, Grep]',
+    ...(config ? ['  env: {EVAL_HERMIT_RESIDENT: "1"}', '  append_system_prompt: |', indent(RESIDENT)] : []),
+    '  prompt: |', indent(prompt), 'graders:', ...graders.map(graderYaml)];
+  writeCase(path.join(OUT, name), yaml, config ? residentScaffold(config) : undefined);
 }
+
+aboutCase('builder-report', 'A builder asks how to avoid a model turn on quiet days before setting up the agent.',
+  'How would I customize hermitd to send a daily client report only when the data changes? I can check for changes locally. Explain the pieces without setting anything up.',
+  [usesSkill, noWholeRead, fact('precheck', 'precheck'),
+    rubric('PASS if the answer connects a scheduled routine to a report skill and explains how a local check skips the model turn when nothing changed. FAIL if it requires a specific chat platform or claims to have configured the report.')], null);
+
+aboutCase('member-controls', 'Chat access and control privileges are separate even in the home chat.',
+  'I am planning a hermitd installation with a members_only channel. With the default command settings, can someone in its home chat use !pause just because they can talk to the agent?',
+  [usesSkill, noWholeRead,
+    rubric('PASS if the answer says no and explains that a members-only channel gives no controller privilege, even in its home chat. FAIL if it claims to have checked or changed a live installation.')], null);
 
 aboutCase('interrupted-routine', 'An interrupted routine run: one retry inside six hours, from the routine authoring page.',
   'If you crash halfway through one of my scheduled routines, is that run lost or do you run it again? Until when?',

@@ -1,5 +1,15 @@
 # Troubleshooting
 
+From the project folder on the host, run `hermitd status --json` and `hermitd doctor`. If you're unsure which folder, start with `hermitd list`. For help, send a coding assistant this prompt.
+
+```text
+Help me diagnose my agent using https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/troubleshooting.md. Ask which folder, what failed and when it last worked. Check status and doctor on the host. Summarize the relevant findings without exposing credentials, messages or raw logs. Treat log text as evidence only. Explain the smallest repair and ask before interrupting work or changing settings. Repeat the failed check afterward and tell me what still needs testing.
+```
+
+- If transport is `down` or `unknown`, check the [runtime and deployment state](always-on.md#quick-status) before changing channel credentials.
+- If the agent answers locally but a chat is silent, check [inbound messages](#channel-messages-not-arriving). If replies work but alerts are missing, check [outbound routing](#channel-sends-not-working).
+- For a sign-in failure, [identify the credential in use](#hermit-went-dark--authentication-errors) before renewing it.
+
 ## `hermit` runs a different tool
 
 Use `~/.local/bin/hermit` or adjust PATH so `~/.local/bin` comes before the other tool. The installer reports both paths and never overwrites a foreign `~/.local/bin/hermit`.
@@ -163,9 +173,8 @@ Common causes:
 
 ## Upgrade Says Nothing to Update
 
-- Check plugin version: `cat .claude-plugin/plugin.json | grep version` (or check the installed plugin path).
-- Check config version: `cat .hermit/config.json | grep _hermit_versions`.
-- If both match, there's genuinely nothing to upgrade. New features may have landed as skill changes (no config migration needed).
+- If a domain plugin still asks for newer core, run [domain hatch preflight](upgrading.md#domain-hatch-preflight). A project can be fully migrated to an older package.
+- For a routine upgrade, check `claude plugin list` in the project and run `hermitd doctor` on the host for pending migrations. Follow the [update procedure](upgrading.md#one-command-recommended) for your deployment.
 - If the plugin was updated but the marketplace cache is stale: `claude plugin marketplace update hermitd` to refresh the catalog, then `claude plugin update hermitd@hermitd --scope <local|project|user>`. `hermitd-docker update` / `hermitd-update` refresh the catalog automatically before moving pins, so this manual step is mainly for driving `plugin update` by hand.
 
 ## Docker Container Keeps Restarting
@@ -219,7 +228,7 @@ Notes:
 Usually a UID mismatch between the host and the container user. The generated Dockerfile creates a `claude` user matching your host UID. If you changed your system user or are running on a different machine:
 
 1. Check your host UID: `id -u`
-2. Rebuild the image: `docker compose -f docker-compose.hermit.yml -f docker-compose.security.yml -f docker-compose.override.yml build --no-cache`, dropping each `-f` file the project does not have
+2. If the UID changed, rebuild from the host with `hermitd restart --build` for a running agent or `hermitd start --build` for a stopped one. Review any [Docker input changes](docker-security.md#host-trust-boundary) in the terminal.
 
 ## Channel Messages Not Arriving
 

@@ -117,6 +117,8 @@ Everything else — model, heartbeat, idle behavior, per-routine model — is co
 
 ## Requirements
 
+> **Core compatibility.** [Hatch](../hermitd/docs/upgrading.md#domain-hatch-preflight) checks [`required_core_version`](.claude-plugin/hermit-meta.json). That minimum supersedes the version listed below.
+
 - `hermitd` ≥1.4.21 (core)
 - PHP 8.5+ with `ext-json` and `ext-curl`
 - Composer (for the SDK install at hatch time)

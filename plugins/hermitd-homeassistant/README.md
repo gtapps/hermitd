@@ -129,6 +129,8 @@ Full policy in [SAFETY.md](SAFETY.md). Everything else — model, heartbeat, idl
 
 ## Architecture
 
+> **Core compatibility.** [Hatch](../hermitd/docs/upgrading.md#domain-hatch-preflight) checks [`required_core_version`](.claude-plugin/hermit-meta.json). That minimum supersedes the version in the diagram below.
+
 ```
 hermitd-homeassistant (this plugin)
   ├── skills/             HA workflow skills

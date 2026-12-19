@@ -1,36 +1,22 @@
 # What Your Assistant Can and Cannot Do
 
-A plain-language answer to "what is this thing actually allowed to do?" — written for the owner, not the developer. It's derived from the technical [Security](security.md) doc, and it's deliberately honest: it says where the guarantees are real and where they're a strong habit rather than an unbreakable rule.
-
----
+What the agent can do depends on the files, accounts and tools it can reach and the permission rules in effect. Before handing over sensitive work, ask whoever set it up which accounts it uses and who else can ask it to use them.
 
 ## Always true
 
-These are hard limits — enforced mechanically, not just as good behavior:
-
-- It will never run a command that wipes your whole disk, destroys a drive, or takes down the system it's running on. Those specific dangerous actions are blocked no matter what, regardless of anything it decides in the moment.
-- If it was set up the recommended way (the always-on container setup), it's also blocked from pushing code changes to your team's shared repository without approval first. On other setups this protection may not be switched on — ask whoever installed it if you're unsure which applies to you.
-
----
+Permission rules cover the actions they match. For example, the Standard [permission rules](../state-templates/deny-patterns.json) block some forms of bulk file deletion and ask before certain pushes to a shared code repository. The Hardened profile blocks those matching pushes. Other commands or tools can have the same effect. Running in Docker alone gives you no guarantee that every deletion is blocked or every push needs approval.
 
 ## How it normally works
 
-These are the assistant's everyday habits — real, and followed consistently, but not absolute walls:
-
-- Before making a significant or risky change, it shows you a draft and waits for your OK rather than just doing it (see [Approve](owners-guide.md#approve)).
-- It tracks what it spends on AI usage and can warn you or pause itself against a spending limit you set.
-- It generally stays scoped to the project it's working in, rather than roaming freely across your whole computer.
-- To make a change stick, say "from now on". A complaint on its own is remembered, but it doesn't change how a task is done.
-- Ask what it is keeping an eye on and it answers in one place: its scheduled routines, anything it is watching right now, and the standing rules you gave it. Ask it to pause or disable one by name and it uses that item's own control, telling you whether the change lasts past a restart.
-
----
+- Ask for a draft or a plan if you want to review it first. The agent can act on requests and scheduled work within its permissions. [Approving a proposal](owners-guide.md#approve) lets the agent start work. A separate permission prompt may still appear.
+- Ask “What are you watching for me?” to check routines, active watches and standing instructions. To change one, name it and ask whether the change survives a restart. To interrupt the whole agent, see [Pause](owners-guide.md#pause).
+- Say “from now on” or the equivalent in your language to request a lasting change. A complaint alone may be remembered without changing how the agent works.
+- [Budget alerts](owners-guide.md#spend) can warn you or trigger a pause after a turn.
 
 ## Honest limits
 
-Nobody should be told this is a sealed box, so here's what it isn't:
+- A request to show a draft depends on the agent following instructions. For an enforceable limit, restrict the account or tool itself, for example by giving it read-only access.
+- The agent can generally read accessible files and reach the internet. Ask about [network restrictions](docker-security.md) if you need to limit outbound connections.
+- Separate chats can share the agent's working context and connected accounts. A private conversation alone does not isolate sensitive work. Ask about [separate agents and accounts](access-model.md#connections) before sharing confidential material.
 
-- By default, it can still read files and reach the internet — those aren't blocked automatically. If your work needs that locked down, ask whoever set this up about the stronger, opt-in network protection.
-- The "shows me a draft first" habit above is just that — a habit the assistant follows, not a guarantee enforced the way the destructive-action blocks are. In an unusual or confusing situation, it could occasionally act without asking first.
-- This isn't a substitute for basic caution. Don't give it access to anything you wouldn't want touched, and keep an eye on what it's doing — especially in the first few weeks.
-
-If your situation needs stronger guarantees than described here — handling sensitive client data, for example — talk to whoever set this up about running it inside a more locked-down environment.
+Whoever manages the installation can check the [security guide](security.md) against the actual settings and permissions.

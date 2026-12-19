@@ -1,10 +1,8 @@
 # Community Discord
 
-Use this checklist to launch the public `hermitd` dev-community
-space. This is for humans discussing the plugin, not the per-project Discord
-channel that a hermit uses for operator DMs.
+For public installation help and plugin development, [join the community](https://discord.gg/54sJqAxhUh) and follow the [support template](#pinned-starter-message). Keep private logs and security reports out of public threads.
 
-Live invite: <https://discord.gg/54sJqAxhUh>
+To connect your own agent to Discord, use [channel setup](../skills/channel-setup/SKILL.md) and check [who can approve actions](access-model.md#approvers). The checklist below is for maintainers running the public community.
 
 ## Recommended Shape
 
@@ -41,7 +39,7 @@ Recommended maintainer permissions:
 Welcome to the hermitd dev channel.
 
 Use this space for install help, always-on setup, plugin development, proposal
-feedback, and showing what your hermit is doing.
+feedback, and showing what your agent is doing.
 
 For help, include:
 - OS and runtime mode: Docker, tmux, or interactive
@@ -68,7 +66,7 @@ Create these initial threads or forum posts:
   packaging.
 - `Proposals and roadmap` — design discussion before opening a GitHub issue or
   PR.
-- `Show your hermit` — examples, screenshots, and working patterns.
+- `Show your agent` for examples, screenshots, and working patterns.
 
 ## Invite Publishing Checklist
 

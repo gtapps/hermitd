@@ -2,7 +2,9 @@
 
 A mod is one of the agent's own Claude Code plugins with a hooks module, kept in the agent's mod marketplace at `.claude/mods/<name>`. Use one when a chat command should answer without a model turn, or when Claude Code's behavior in the agent's session should change. For lighter commands that members can also run, use a [script command](how-to-use.md#your-own-chat-commands) instead.
 
-The plugin format, the hooks module API and the events a mod can handle belong to Claude Code: see [Plugins](https://code.claude.com/docs/en/plugins), the [plugins reference](https://code.claude.com/docs/en/plugins-reference) and [Hooks](https://code.claude.com/docs/en/hooks). This page covers only what hermitd adds.
+For example, a command that checks whether a [weekly report](build-your-agent.md#weekly-client-report) is ready can be a script that checks the two files. Drafting the report needs a skill. Choose a mod if the command needs access to session events through the [hooks API](https://code.claude.com/docs/en/hooks).
+
+See [Plugins](https://code.claude.com/docs/en/plugins) and the [plugins reference](https://code.claude.com/docs/en/plugins-reference) for the plugin format.
 
 ## Install and remove
 

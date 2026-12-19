@@ -39,6 +39,10 @@ ${CLAUDE_PLUGIN_ROOT}/scripts/ha-agent-lab boot mcp-config   # hatch: write the 
 
 The full current surface (dashboards, backups, blueprints, energy prefs, floors/labels, call-service, etc.) is larger — see `src/cli.ts` or `ha-agent-lab --help`.
 
+## Applying YAML
+
+Use `ha simulate` for a dry run. In `ha validate-apply`, `--reload` selects both the REST push target and the reload service. Omitting it skips both. For automations and scripts, follow [the apply workflow](../skills/ha-apply-change/SKILL.md) for policy, preview, confirmation and read-back. Even an unverified push or a YAML-mode rejection can be followed by a reload.
+
 ## Output
 
 Every command prints one JSON object on stdout, or bare `OK` when a write or check has nothing to report (`simulate` on a valid artifact, `delete-*`, `trigger-automation`). Expected outcomes exit 0 with a `status` and `reason`:

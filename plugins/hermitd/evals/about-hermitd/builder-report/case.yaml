@@ -1,0 +1,35 @@
+schema_version: "1.1"
+name: about-builder-report
+description: 'A builder asks how to avoid a model turn on quiet days before setting up the agent.'
+tags: [about-hermitd]
+execution:
+  max_turns: 12
+  timeout_seconds: 240
+  allowed_tools: [Skill, Read, Glob, Grep]
+  prompt: |
+    How would I customize hermitd to send a daily client report only when the data changes? I can check for changes locally. Explain the pieces without setting anything up.
+graders:
+  - name: uses-skill
+    type: 'tool_used'
+    tool: 'Skill'
+    input_match: '"skill"\s*:\s*"(?:hermitd:)?about-hermitd"'
+    weight: 2
+  - name: no-whole-read
+    type: 'tool_used'
+    tool: 'Read'
+    input_match: '^(?![\s\S]*"(?:offset|limit)")[\s\S]*(?:config-reference|(?<!docker-)security|CHANGELOG)\.md'
+    min: 0
+    max: 0
+    weight: 2
+  - name: precheck
+    type: 'regex'
+    target: 'last_message'
+    pattern: 'precheck'
+    flags: 'i'
+    weight: 2
+  - name: correct
+    type: 'llm'
+    focus: 'last_message'
+    criteria: |
+      PASS if the answer connects a scheduled routine to a report skill and explains how a local check skips the model turn when nothing changed. FAIL if it requires a specific chat platform or claims to have configured the report.
+    weight: 3

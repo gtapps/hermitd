@@ -166,22 +166,12 @@ Skip the step entirely if nothing was added. The plugin-validator (Step 1.3) cov
 Update the version string in:
 - `plugins/<slug>/.claude-plugin/plugin.json` → `"version"` field
 - `.claude-plugin/marketplace.json` → find the entry in `plugins[]` where `"name" == "<slug>"` and update its `"version"` field. Other plugin entries are untouched.
-- `plugins/<slug>/README.md` → version badge if present: both the `img.shields.io` URL slug (`version-X.Y.Z-green.svg`) and the `alt` text (`Version X.Y.Z`). Confirm with `grep "version-" plugins/<slug>/README.md` that the new version appears and the old one does not. Skip silently if the README has no version badge. (For `hermitd`, skip this direct edit — the sync block below re-derives the whole file from root, picking up the updated badge automatically.)
-- If `<slug>` is `hermitd`: also update the root `README.md` badge — `version-OLD-green.svg` → `version-NEW-green.svg` and `Version OLD` → `Version NEW`. This is the only plugin whose version the root README tracks.
+- `plugins/<slug>/README.md` → version badge if present: both the `img.shields.io` URL slug (`version-X.Y.Z-green.svg`) and the `alt` text (`Version X.Y.Z`). Confirm with `grep "version-" plugins/<slug>/README.md` that the new version appears and the old one does not. Skip silently if the README has no version badge.
+- For `hermitd`, update the same version badge in the root `README.md` too. Only core tracks its version there.
 
-**Sync plugin README from root (hermitd only):** `plugins/hermitd/README.md` is a path-adjusted derivative of the root `README.md`. After updating version badges, re-derive it by applying these substitutions to the root README content:
+**Check the core README mirror (hermitd only)**
 
-| In root `README.md`                              | In plugin `README.md`                          |
-|--------------------------------------------------|------------------------------------------------|
-| `href="LICENSE"`                                 | `href="../../LICENSE"`                         |
-| `[MIT](LICENSE)`                                 | `[MIT](../../LICENSE)`                         |
-| `href="plugins/hermitd/CHANGELOG.md"` | `href="CHANGELOG.md"`                          |
-| `src="plugins/hermitd/assets/`        | `src="assets/`                                 |
-| `](CONTRIBUTING.md)`                             | `](../../CONTRIBUTING.md)`                     |
-| `](plugins/hermitd/`                             | `](`                                           |
-| `](plugins/hermitd-<name>/` (every sibling)      | `](../hermitd-<name>/`                         |
-
-Write the result to `plugins/hermitd/README.md`.
+Run `bun scripts/check-readme.ts` from the repository root. It shows a read-only diff from `plugins/hermitd/README.md` to the root README with relative links adjusted for the plugin folder. Exit 0 means they match. On exit 1, apply only the release-related hunks, rerun the check and report any pre-existing differences separately. Preserve unrelated text and links in both files. Resolve any command error before continuing.
 
 After editing, verify the manifest and marketplace are in sync — the plugin manifest wins silently if they differ:
 ```bash

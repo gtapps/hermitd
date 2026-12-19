@@ -26,6 +26,8 @@ Hatch seeds **empty** registries and asks about slots, tone, and enrichments. It
 
 ## Requirements
 
+> **Core compatibility.** [Hatch](../hermitd/docs/upgrading.md#domain-hatch-preflight) checks [`required_core_version`](.claude-plugin/hermit-meta.json). That minimum supersedes the version listed below.
+
 - Core `hermitd` ≥ 1.4.29, installed and hatched.
 - [Bun](https://bun.sh) 1.5.0+ (the fetch/validation scripts and tests are Bun/TypeScript).
 - Optional: a running Chrome for `chrome`/`reddit-home`/`x`-typed sources (they skip gracefully when it's unavailable); reddit works unauthenticated out of the box (see [`docs/reddit.md`](docs/reddit.md)).

@@ -1,6 +1,8 @@
 # Architecture
 
-A Claude Code plugin that turns any Claude Code instance into an always-on, self-improving agent. No custom runtime, no server. Just markdown and JavaScript files on top of everything [Claude Code already provides](https://code.claude.com/docs/en/plugins).
+hermitd runs inside [Claude Code](https://code.claude.com/docs/en/plugins). Follow a request from the [channel surface](#layer-1-channel-surface) to its [task record](task-records.md#record-and-cli) and [report delivery](#task-report-delivery).
+
+For a missed wake, check [scheduling ownership](#scheduling-ownership-boundaries). For missing context, check [hooks](#hooks) and [knowledge directories](#knowledge-directories). To distinguish what ships from what setup writes, compare the [plugin file map](#plugin-file-map) with [per-project state](#per-project-state-after-init).
 
 ---
 
@@ -370,6 +372,8 @@ The standalone clear and the routine `context_hygiene.compact` tier are separate
 ---
 
 ## Configuration Reference
+
+For saved and effective values see the [configuration reference](config-reference.md). The launch paths below show where those values go.
 
 ### Environment Variable Flow
 

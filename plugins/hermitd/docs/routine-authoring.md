@@ -2,16 +2,32 @@
 
 Plugin-added routines use `<plugin>:<name>` ids; bare ids belong to the operator. Hatches match existing routines by the full skill string, including arguments, and assign namespaced ids only to new rows.
 
-How to convert a costly, broad-context routine into a purpose-built scoped skill — sometimes
-called a "**-light skill**" (e.g. `inbox-check-light`) — the pattern that separates a cheap
-always-on routine from an expensive one.
+For a new routine, start with an installed skill and a [schedule](config-reference.md#routines). To cut the cost of an existing routine, [check where it spends tokens](#when-a-routine-needs-this-pattern) and [scope the skill](#the-conversion-checklist). The [routine skill](../skills/hermit-routines/SKILL.md) owns registration and recovery.
 
----
+## Weekly report precheck
 
-For the config schema and registration mechanics (linked again under **Where this fits**
-below), see [Config Reference § Routines](config-reference.md#routines) and
-`skills/hermit-routines/SKILL.md`. This doc covers the authoring decision those references
-don't: *when* a routine needs a scoped skill instead of a broad one, and how to build it.
+For the [weekly client report](build-your-agent.md#weekly-client-report), use `/hermitd:hermit-settings routines` to add this single entry after installing the skill. Friday at 09:00 uses the agent's configured time zone. From chat, use the intended review chat because it will own the routine and receive its notices.
+
+```json
+{"id":"client-report","schedule":"0 9 * * 5","skill":"client-report","enabled":false,"precheck":"tools/client-report.sh"}
+```
+
+Check that the script path is unused. Once the entry names it, save the gate from the project root.
+
+```sh
+.hermit/bin/hermitd-run script-save gate client-report --script-stdin <<'SH'
+#!/bin/sh
+if [ -s reports/ready.md ] && [ ! -e reports/draft.md ]; then
+  echo WAKE
+else
+  echo SKIP
+fi
+SH
+```
+
+Run `tools/client-report.sh` from the test project root with no notes (`SKIP`), finished notes alone (`WAKE`) and a draft alongside them (`SKIP`). The gate only decides whether to wake. The skill checks again because files can change and a [gate error can still wake the agent](#the-conversion-checklist).
+
+After the trial, enable the approved routine through settings. Check `/hermitd:hermit-routines list` for the entry and `/hermitd:hermit-routines status` for the monitor or fallback registrations. Verify the draft after the first eligible Friday and [hand over the weekly process](build-your-agent.md#verify-and-hand-over).
 
 ## Plugin checks
 

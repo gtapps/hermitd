@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Setup loads the questionnaire for the selected mode. Existing installations still use Advanced to preserve customizations.
+- Answers about customization distinguish the installed documentation from settings verified in the project.
+- Task workers use the report receipt to identify a reusable procedure and treat quoted material as context for the assignment.
+
 ## [1.4.64] - 2026-12-19
 
 ### Added

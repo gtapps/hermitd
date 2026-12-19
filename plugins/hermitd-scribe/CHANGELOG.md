@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Issue and comment previews stop when the privacy check refuses a draft or returns a malformed result.
+
 ## [0.1.16] - 2026-12-15
 
 ### Changed

@@ -2,28 +2,30 @@
 
 ## Prerequisites
 
-A paid Claude plan (Pro, Max, Teams, or Enterprise). Linux, macOS, or Windows via WSL2.
+Use Linux, macOS, or Windows via WSL2. You need Claude Code access through a subscription or another supported [sign-in method](always-on.md#account-and-sign-in), such as a [Claude API key](faq.md#can-i-use-an-api-key-instead-of-a-subscription) with per-token billing. Choose a claude.ai subscription login if you want [Remote Control](remote-endpoint.md).
 
 Claude Code auto memory must stay enabled (the default): learning, preferences, and standing roles live there. Setting `autoMemoryEnabled: false` or `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` disables them.
 
-The installer below provisions the rest: [Claude Code](https://code.claude.com) v2.1.337+, **Bun** ≥1.5.0 (the hooks and scripts are TypeScript run directly by `bun`), and **tmux** for always-on mode.
+The installer below provisions the rest: [Claude Code](https://code.claude.com) v2.1.347+, **Bun** ≥1.5.0 (the hooks and scripts are TypeScript run directly by `bun`), and **tmux** for always-on mode.
 
 ---
 
 ## Install
+
+To have a coding assistant guide setup, send it this prompt on the target machine.
+
+```text
+Help me set up hermitd using https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/how-to-use.md. Ask which folder to use, how I want to sign in, whether to run interactively, in tmux or in Docker, and how I want to reach the agent. Check the folder for an existing installation before making changes. Preserve my settings. Guide me through the installer, hatch and the chosen startup path. Leave credentials, trust prompts and approvals to me in the terminal. Check that the agent answers where I expect and report anything still unverified.
+```
+
+For manual setup, run the installer in the target folder.
 
 ```bash
 cd /path/to/your/project   # or any folder, even an empty one
 curl -fsSL https://gtapps.github.io/hermitd/install.sh | bash
 ```
 
-To uninstall this folder's hermit later:
-
-```bash
-curl -fsSL https://gtapps.github.io/hermitd/uninstall.sh | bash
-```
-
-It installs anything missing, registers the marketplace, installs the plugin for this folder, then launches Claude Code with the `/hatch` setup wizard after a short countdown (Ctrl+C skips the launch and prints the command to run instead; so does running without a terminal, e.g. over plain ssh or in CI). It takes no arguments.
+The installer adds missing dependencies, registers the marketplace, installs the plugin for this folder, then launches Claude Code with the `/hatch` setup wizard after a short countdown (Ctrl+C skips the launch and prints the command to run instead; so does running without a terminal, e.g. over plain ssh or in CI). It takes no arguments.
 
 To read it before running it:
 
@@ -31,6 +33,12 @@ To read it before running it:
 curl -fsSL https://gtapps.github.io/hermitd/install.sh -o install.sh
 less install.sh
 bash install.sh
+```
+
+To uninstall this folder's agent later:
+
+```bash
+curl -fsSL https://gtapps.github.io/hermitd/uninstall.sh | bash
 ```
 
 ### Manual install

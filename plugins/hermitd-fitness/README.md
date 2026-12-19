@@ -122,6 +122,8 @@ Everything else — model, heartbeat, idle behavior, per-routine model — is co
 
 ## Architecture
 
+> **Core compatibility.** [Hatch](../hermitd/docs/upgrading.md#domain-hatch-preflight) checks [`required_core_version`](.claude-plugin/hermit-meta.json). That minimum supersedes the version in the diagram below.
+
 ```
 hermitd-fitness (this plugin)
   ├── skills/             hatch, fitness-brief, activity-deep-dive, capture-activity-rpe, set-rpe
