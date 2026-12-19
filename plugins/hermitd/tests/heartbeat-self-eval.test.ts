@@ -116,6 +116,14 @@ describe('heartbeat self-evaluation', () => {
     expect(self_eval[NOISY_KEY]).toMatchObject({ clean_ticks: 0, sessions_seen: 3 });
   });
 
+  test('a line with no a-z or 0-9 gets a self-evaluation entry', () => {
+    const stateDir = fixture();
+    const line = 'Проверить резервные копии';
+    fs.writeFileSync(path.join(stateDir, 'HEARTBEAT.md'), `# Heartbeat\n\n- ${line}\n`);
+    const { self_eval } = evaluate({}, stateDir);
+    expect(self_eval[normalizeItemKey(`- ${line}`)!]).toMatchObject({ clean_ticks: 1, sessions_seen: 1, proposed: false });
+  });
+
   test('a first observation seeds the counters rather than proposing', () => {
     const { self_eval, proposals } = evaluate({});
     expect(proposals).toEqual([]);

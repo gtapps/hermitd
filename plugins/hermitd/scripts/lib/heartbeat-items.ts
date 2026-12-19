@@ -47,19 +47,29 @@ function alnumSlug(text: string, maxLen: number): string {
     .slice(0, maxLen);
 }
 
-// Normalises a HEARTBEAT.md checklist item to its dedup key.
-// Key format: 'checklist:<first-32-chars-normalized>-<first-8-hex-of-body-hash>'.
-export function normalizeItemKey(itemText: string): string | null {
-  const body = itemText.trim().replace(/^[-*+]\s*(\[.\]\s*)?/, '')
+// A checklist line without its bullet, checkbox and trailing trust token, lowercased.
+function itemBody(itemText: string): string {
+  return itemText.trim().replace(/^[-*+]\s*(\[.\]\s*)?/, '')
     .replace(/\s*\[(ask|act|note)\]\s*$/i, '')
     .trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+// Normalises a HEARTBEAT.md checklist item to its dedup key.
+// Key format: 'checklist:<first-32-chars-normalized>-<first-8-hex-of-body-hash>'.
+// A line in a script with no a-z or 0-9 has an empty slug and is keyed by its hash alone.
+export function normalizeItemKey(itemText: string): string | null {
+  const body = itemBody(itemText);
   const slug = body.replace(/[^a-z0-9]/g, '').slice(0, 32);
-  return slug ? `checklist:${slug}-${sha256(body).slice(0, 8)}` : null;
+  return body ? `checklist:${slug}-${sha256(body).slice(0, 8)}` : null;
 }
 
 // Fallback key for unresolvable / freeform firing entries.
-// Key format: 'custom:<first-100-chars-normalized>'.
+// Key format: 'custom:<first-100-chars-normalized>', or 'custom:-<first-8-hex-of-body-hash>'
+// when the text has no a-z or 0-9 outside its trust token. The slug path stays on the raw
+// text, token included, so keys already in installed alert state keep matching.
 export function normalizeCustomKey(text: string): string | null {
+  const body = itemBody(text);
+  if (body && !/[a-z0-9]/.test(body)) return `custom:-${sha256(body).slice(0, 8)}`;
   const n = alnumSlug(text, 100);
   return n ? `custom:${n}` : null;
 }

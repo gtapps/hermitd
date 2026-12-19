@@ -339,6 +339,33 @@ describe('update-alert-state', () => {
     });
   }));
 
+  test('update-alert-state (a Cyrillic line with no trust token alerts)', withDir(async (dir) => {
+    write(hermit(dir, 'state', 'alert-state.json'), '{"alerts":{},"self_eval":{},"total_ticks":1}');
+    writeHeartbeat(dir, '# Heartbeat Checklist\n- Проверить резервные копии\n');
+    const { state, stdout } = await updateAlertState(dir, firingPayload([
+      { item: '- Проверить резервные копии', text: 'Резервная копия устарела' },
+    ]));
+    const key = normalizeItemKey('- Проверить резервные копии')!;
+    expect(stdout.notifications).toEqual(['Резервная копия устарела']);
+    expect(stdout.new).toEqual([{ key, text: 'Резервная копия устарела', trust: 'ask' }]);
+    expect(stdout.heartbeat_result).toBe('alert');
+    expect(Object.keys(state.alerts)).toEqual([key]);
+  }));
+
+  test('update-alert-state (two Japanese lines with the same token keep separate keys)', withDir(async (dir) => {
+    write(hermit(dir, 'state', 'alert-state.json'), '{"alerts":{},"self_eval":{},"total_ticks":1}');
+    writeHeartbeat(dir, '# Heartbeat Checklist\n- 在庫を確認する [act]\n- 請求書を確認する [act]\n');
+    const { stdout } = await updateAlertState(dir, firingPayload([
+      { item: '- 在庫を確認する [act]', text: '在庫が少ない' },
+      { item: '- 請求書を確認する [act]', text: '請求書が未払い' },
+    ]));
+    expect(stdout.notifications).toEqual(['在庫が少ない', '請求書が未払い']);
+    expect(stdout.new).toEqual([
+      { key: normalizeItemKey('- 在庫を確認する [act]'), text: '在庫が少ない', trust: 'act' },
+      { key: normalizeItemKey('- 請求書を確認する [act]'), text: '請求書が未払い', trust: 'act' },
+    ]);
+  }));
+
   test('update-alert-state (duty_records follows tasks.duties_open_records)', withDir(async (dir) => {
     write(hermit(dir, 'state', 'alert-state.json'), '{"alerts":{},"self_eval":{},"total_ticks":1}');
     write(hermit(dir, 'config.json'), JSON.stringify({ tasks: { duties_open_records: false } }));

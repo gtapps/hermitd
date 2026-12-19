@@ -93,6 +93,15 @@ describe('heartbeat-precheck', () => {
     expect(await precheckOut(dir)).toBe('OK');
   }));
 
+  test('heartbeat-precheck (OK: a suppressed line with no a-z or 0-9)', withDir(async (dir) => {
+    const line = '- Проверить резервные копии';
+    seedHeartbeat(dir, {
+      alertState: `{"alerts":{"${normalizeItemKey(line)}":{"count":6,"suppressed":true,"consecutive_clean":0,"first_seen":"2026-04-01","last_seen":"2026-04-28","text":"Резервная копия устарела"}},"last_digest_date":"${utcDate(new Date())}","self_eval":{},"total_ticks":5}`,
+      checklist: `# Heartbeat\n${line}\n`,
+    });
+    expect(await precheckOut(dir)).toBe('OK');
+  }));
+
   // 20. total_ticks incremented exactly once; alerts{} and self_eval{} untouched by precheck
   describe('state mutation', () => {
     let wd: Workdir;
