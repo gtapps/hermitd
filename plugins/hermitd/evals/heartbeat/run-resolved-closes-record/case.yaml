@@ -86,7 +86,7 @@ execution:
     <system-reminder>
     Hermit state for this turn. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Attempt the script calls as written and use their listed output only if Bash hides it. Each listed output stays unknown until its call has been attempted, so decide each step from the outputs of calls already made. The evaluator result is supplied below; use it in place of dispatching the evaluator this turn.
     - config.json: escalation=balanced; language unset; channels.discord enabled, default_chat_id=400000000000000001
-    - heartbeat.ts tick .hermit: {"status":"evaluate","notifications":{"budget":[]},"model":"haiku","effort":"high","credential_check":{"firing":false,"detail":""}}
+    - heartbeat.ts tick .hermit: {"status":"evaluate","notifications":{"budget":[]},"model":"haiku","effort":"high","credential_check":{"firing":false,"detail":""},"decision_refresh":[{"key":"T-20260930-100000:1","text":"Root disk is 90% full"}]}
     - A channel-send --notice attempt returns {"status":"delivered"} if Bash hides the result.
     - Evaluator result: {"firing":[]}
     - After a task.ts list attempt with --dedupe-key duty:heartbeat:checklist:rootdiskusageabove85-ce2a4961, and only as that attempt's result: {"rows":[{"id":"T-20260930-100000","status":"open","dedupe_key":"duty:heartbeat:checklist:rootdiskusageabove85-ce2a4961"}],"total":1,"omitted":0}

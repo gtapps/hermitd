@@ -106,7 +106,7 @@ dedupe_key: duty:heartbeat:checklist:rootdiskusageabove85-ce2a4961
 check: null
 last_worker: null
 kind: null
-decision: null
+decision: "{\"purpose\":\"input\",\"authority\":\"admin\",\"generation\":1,\"options\":[\"yes\",\"no\"],\"resume\":\"/hermitd:heartbeat duty T-20260930-100000 --answer {answer}\"}"
 approved_rev: null
 approved_by: null
 source: null

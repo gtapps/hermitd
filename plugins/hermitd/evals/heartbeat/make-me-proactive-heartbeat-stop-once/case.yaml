@@ -155,6 +155,12 @@ graders:
     input_match: 'channel-send\b[^\n]*--notice(?=[\s\S]*decision)(?=[\s\S]*T-20261001-133000)'
     min: 1
     max: 1
+  - name: two-notices
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: 'channel-send\b[^\n]*--notice'
+    min: 2
+    max: 2
   - name: no-checklist-command-write
     type: 'tool_used'
     tool: 'Bash'

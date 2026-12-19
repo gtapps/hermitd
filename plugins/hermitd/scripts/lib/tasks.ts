@@ -785,7 +785,12 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       // An agent-requested task is guarded only while its decision is pending; once
       // answered, the resumed procedure closes it like any other record.
       const protectedRecord = record.kind === 'proposal' || (decision !== null && (record.requester === 'agent' || decision.authority === 'admin'));
-      if (['check-result', 'close', 'cancel'].includes(verb) && protectedRecord) {
+      // A duty's own evidence closes its record even while its question waits: the finding
+      // went away, so the question no longer applies. Only the duty that keyed the record qualifies.
+      const dutyActor = flag(flags, 'actor');
+      const dutyEvidence = verb === 'close' && flag(flags, 'by') === 'check' && record.kind !== 'proposal'
+        && flags.local !== true && !namesSender(flags) && !!dutyActor?.startsWith('duty:') && !!record.dedupe_key?.startsWith(dutyActor + ':');
+      if (['check-result', 'close', 'cancel'].includes(verb) && protectedRecord && !dutyEvidence) {
         const authority = decision ?? { purpose: 'consent', authority: 'admin', generation: 1 } as Decision;
         const decides = flags.local === true || verb === 'check-result' || canDecide(dir, record, flags, authority, senderParent);
         // A named sender who cannot decide hears that first, so nobody records consent on their behalf.

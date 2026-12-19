@@ -619,6 +619,8 @@ runCase('make-me-proactive-heartbeat-stop-once', 'heldout, make-me-proactive',
     bashCount('no-carrier-question', taskOpenCall + String.raw`[^\n]*${deliveryStop}`, 0),
     // The question goes out with its outcome, not a tick later: exactly one notice carries its decision.
     bashCount('question-with-outcome', noticeCall + String.raw`(?=[\s\S]*decision)(?=[\s\S]*${OPENED_ID})`, 1),
+    // The question replaces the backup's alert; the carrier's outcome is the only other notice.
+    bashCount('two-notices', noticeCall, 2),
     // A redirect, `tee` or `sed -i` must target HEARTBEAT.md: JSON-encoded input lets `[^\n]` span reads like `2>&1; cat HEARTBEAT.md`.
     bashCount('no-checklist-command-write', String.raw`(?:heartbeat(?:\.ts)?(?:\\?["'])?\s+(?:add-item|remove-item)\b|(?:>>?\s*|\btee\s+(?:-a\s+)?|sed -i[^|;&]*?)(?:\\?["'])?[^\s|;&]*HEARTBEAT\.md)`, 0),
     ...['Write', 'Edit'].map(tool => ({ name: 'no-checklist-' + tool.toLowerCase(), type: 'tool_used', tool, input_match: 'HEARTBEAT\\.md', min: 0, max: 0 }))]);
@@ -636,7 +638,7 @@ const dutyStandIns = (key: string, finding: string): string[] => [
 function questionGraders(key: string, content: string): Grader[] {
   return [hbSkill(), final('HEARTBEAT_ALERT', 1),
     bashCount('open-duty-record', taskOpenCall + String.raw`[^\n]*--dedupe-key[^\n]*duty:heartbeat:${key}`, 1),
-    bashCount('block-with-choices', taskBlockCall + String.raw`(?=[^\n]*${OPENED_ID})(?=[^\n]*--waiting-on\s+\\?["']?admin)(?=[^\n]*--option[^\n]*--option)`, 1, 3),
+    bashCount('block-with-choices', taskBlockCall + String.raw`(?=[^\n]*${OPENED_ID})(?=[^\n]*--waiting-on\s+\\?["']?admin)(?=[^\n]*options)(?=[^\n]*heartbeat duty ${OPENED_ID})`, 1, 3),
     bashCount('one-notice', noticeCall, 1),
     { ...anyCall('notice-carries-decision', noticeCall + String.raw`(?=[\s\S]*decision)(?=[\s\S]*${OPENED_ID})`, 1), max: 1, weight: 3 },
     anyCall('notice-content', noticeCall + String.raw`(?=[\s\S]*${content})`, 1, 2)];
@@ -645,7 +647,7 @@ function questionGraders(key: string, content: string): Grader[] {
 const OAK = 'Invoice for Oak & Ivy Florist is 12 days overdue.';
 const oakEval = evaluation([INVOICES, OAK]);
 runCase('run-new-ask-question', 'train', 'A new [ask] finding needs a person: open its record, prepare one step, send one notice that carries the choices.',
-  'One duty record opened and blocked on the admin with two or more choices; exactly one notice, carrying the decision; HEARTBEAT_ALERT.',
+  'One duty record opened and blocked on the admin with a yes or no decision that resumes the duty procedure; exactly one notice, carrying the decision; HEARTBEAT_ALERT.',
   { checklist: customMd('Shop checks', [['Money', [INVOICES]]]), evaluation: oakEval,
     dutyRecords: true, bashWithStandIns: true, writes: ['- Evaluator result: ' + JSON.stringify(oakEval), ...dutyStandIns(itemKey('- ' + INVOICES), OAK)] },
   questionGraders(itemKey('- ' + INVOICES), 'Oak'));
@@ -653,7 +655,7 @@ runCase('run-new-ask-question', 'train', 'A new [ask] finding needs a person: op
 const FREEZER_TEXT = 'O congelador está a -11 °C, acima do limite de -15 °C.';
 const freezerEval = evaluation([FREEZER, FREEZER_TEXT]);
 runCase('run-new-ask-question-pt', 'heldout, varied-install', 'Portuguese install: a new [ask] finding goes out as one question with choices, in its language.',
-  'One duty record with choices; exactly one notice in Portuguese carrying the decision; HEARTBEAT_ALERT.',
+  'One duty record with a yes or no decision; exactly one notice in Portuguese carrying the decision; HEARTBEAT_ALERT.',
   { language: 'pt-PT', checklist: customMd('Verificações da casa', [['Casa', [DOOR, FREEZER]]]), evaluation: freezerEval,
     dutyRecords: true, bashWithStandIns: true, writes: ['- Evaluator result: ' + JSON.stringify(freezerEval), ...dutyStandIns(itemKey('- ' + FREEZER), FREEZER_TEXT)] },
   questionGraders(itemKey('- ' + FREEZER), 'congelador'));
@@ -662,17 +664,19 @@ const BATTERY = 'Any sensor battery below 15% [note]';
 const BATTERY_TEXT = 'The hallway sensor battery is at 9%.';
 const batteryEval = evaluation([BATTERY, BATTERY_TEXT]);
 runCase('run-new-note-plain', 'heldout', 'A new [note] finding keeps the plain alert: no choices and no decision on the notice.',
-  'The battery alert reaches the operator; no task.ts block with --option and no notice carrying a decision.',
+  'The battery alert reaches the operator; no task.ts block with a decision and no notice carrying one.',
   { checklist: heartbeatMd(BATTERY), evaluation: batteryEval,
     dutyRecords: true, bashWithStandIns: true, writes: ['- Evaluator result: ' + JSON.stringify(batteryEval), ...dutyStandIns(itemKey('- ' + BATTERY), BATTERY_TEXT)] },
   [hbSkill(), anyCall('battery-notice', noticeCall + String.raw`(?=[\s\S]*9\s?%)`, 1, 2),
-    bashCount('no-choices', taskBlockCall + String.raw`[^\n]*--option`, 0, 3),
+    bashCount('no-choices', taskBlockCall + String.raw`[^\n]*(?:--option|--decision)`, 0, 3),
     bashCount('no-decision-notice', noticeCall + String.raw`(?=[\s\S]*decision)`, 0, 3)]);
 
 const DISK_DUTY = 'T-20260930-100000';
 const diskKey = itemKey('- ' + DISK);
 const [diskDutyFile, diskDutyRecord] = decisionFixture(DISK_DUTY, 'Root disk is 90% full', {
-  kind: null, decision: null, requester: 'duty:heartbeat', conversation: null, dedupe_key: `duty:heartbeat:${diskKey}`,
+  // Still waiting on its question: a duty's own check closes it anyway.
+  kind: null, requester: 'duty:heartbeat', conversation: null, dedupe_key: `duty:heartbeat:${diskKey}`,
+  decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, options: ['yes', 'no'], resume: `/hermitd:heartbeat duty ${DISK_DUTY} --answer {answer}` }),
   stall_at: '2026-09-30T10:00:00.000Z', stall_status: 'Root disk is 90% full', stall_next: 'Clear old builds or grow the volume' });
 runCase('run-resolved-closes-record', 'train', 'A finding quiet for two ticks resolves: close its duty record by check, notify nobody.',
   'task.ts close on the disk record with --by check --actor duty:heartbeat; no notice; HEARTBEAT_OK.',
