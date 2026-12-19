@@ -197,6 +197,20 @@ describe('relay channel', () => {
     expect(await c.call('reply', { chat_id: 'irc:#x', text: 'nowhere' })).toBe('no feeder for chat_id irc:#x');
   });
 
+  test('a direct feeder receives a targeted acknowledgment without lifecycle flags', async () => {
+    const f = fakeFeeder();
+    const { state, project } = setup([{ url: f.url, prefixes: ['matrix:'] }]);
+    const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+    await c.init();
+    const chat_id = 'matrix:room:x';
+    f.push({ chat_id, message_id: 'direct', user_id: '@alice:x', text: 'request' });
+    await c.next(m => m.params?.meta?.message_id === 'direct');
+    const ack = { chat_id, reply_to: 'direct', text: 'checking' };
+    expect(await c.call('reply', { ...ack, final: true })).toContain('sent');
+    expect(f.calls.map(call => call.body)).toEqual([{ ...ack, files: [] }]);
+    await c.close();
+  });
+
   test('reply distinguishes a rejected send from a refused connection', async () => {
     const feeder = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => Response.json({ ok: false, error: 'declined' }) });
     cleanup.push(() => feeder.stop(true));
@@ -283,6 +297,7 @@ test('one reply tool holds a closed result across restart and flushes only on au
   const { description } = replyTool;
   expect(replyTool.inputSchema.properties.final).toEqual({ type: 'boolean' });
   expect(description.length).toBeLessThan(240);
+  expect(description).toContain('inbound message_id');
   expect(description).not.toMatch(/stale_reply|pending|uncertain/);
   const ev = { chat_id: 'chat:A', user_id: '@alice:x', deferred: true, text: 'request' };
   f.push({ ...ev, message_id: 'a1' });
@@ -467,7 +482,7 @@ test('a final MCP acknowledgement permits one distinct result during a new unans
     proc.stdin.flush();
   };
   const output = new Response(proc.stdout).text();
-  const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+  let c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
   await c.init();
   const sessionId = 'example';
   write(1, 'initialize', { protocolVersion: 2 });
@@ -479,6 +494,10 @@ test('a final MCP acknowledgement permits one distinct result during a new unans
   };
   const first = await prompt(3, 'begin');
   expect(await c.call('reply', { ...first, text: 'progress', final: false })).toContain('sent');
+  // The adapter and its prompt survive a relay restart.
+  await c.close();
+  c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+  await c.init();
   expect(await c.call('reply', { ...first, text: 'checking', final: true })).toContain('sent');
   const second = await prompt(4, 'follow up');
   const result = { ...first, text: 'verified' };

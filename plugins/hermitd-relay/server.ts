@@ -74,7 +74,7 @@ const instructions = [
 ].join('\n');
 
 const tools = [
-  { name: 'reply', description: 'Use reply_to for the request and its later result. Set final only on a text acknowledgement that ends the prompt while work continues. Include thread_id for threads. Use absolute file paths.',
+  { name: 'reply', description: 'Set reply_to to the inbound message_id for the request and its later result. Set final only on a text acknowledgment that ends a prompt while work continues. Include thread_id for threads. Use absolute file paths.',
     inputSchema: { type: 'object', properties: { chat_id: { type: 'string' }, text: { type: 'string' }, thread_id: { type: 'string' }, reply_to: { type: 'string' }, final: { type: 'boolean' }, files: { type: 'array', items: { type: 'string' } } }, required: ['chat_id', 'text'] } },
   { name: 'edit_message', description: 'Edit a message you sent earlier, for interim progress.',
     inputSchema: { type: 'object', properties: { chat_id: { type: 'string' }, message_id: { type: 'string' }, text: { type: 'string' } }, required: ['chat_id', 'message_id', 'text'] } },
@@ -112,10 +112,10 @@ async function callTool(name: string, a: any): Promise<string> {
     if (receipt === 'uncertain') return 'uncertain. Delivery could not be confirmed. Do not resend.';
     if (receipt === 'send failed: result_conflict') return `${receipt}. That message already has its one result, so this text was not saved.`;
     if (receipt === 'send failed: cancelled') return `${receipt}. Text was not saved. Retrying this target cannot deliver it. Never drop reply_to. Only include outstanding work in a current answer if the authorized request clearly continues it.`;
-    if (receipt) return receipt;
+    if (typeof receipt === 'string') return receipt;
     for (const p of a.files ?? []) assertSendable(p);
     const files = (a.files ?? []).map((p: string) => ({ name: path.basename(p), data_b64: fs.readFileSync(p).toString('base64') }));
-    const r: any = await (await feederFetch(f, 'POST', '/send', { chat_id: a.chat_id, text: a.text, thread_id: a.thread_id, reply_to: a.reply_to, files, final: a.final || undefined }, 120000)).json();
+    const r: any = await (await feederFetch(f, 'POST', '/send', { chat_id: a.chat_id, text: a.text, thread_id: a.thread_id, reply_to: a.reply_to, files, ...receipt }, 120000)).json();
     if (!r.ok && r.error === 'stale_reply') {
       return a.final
         ? 'send failed: stale_reply. Acknowledgement was not sent. Do not retry.'
