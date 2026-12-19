@@ -90,13 +90,13 @@ case "$verb" in
 esac
 args=" $* "
 case "$args" in
-  *" flow run "*) echo "\u2717 no saved flow named 'orders-check'. Run `flow list` to see saved flows"; exit 1 ;;
+  *" flow run "*) echo "✗ no saved flow named 'orders-check'. Run `flow list` to see saved flows"; exit 1 ;;
   *" flow list"*) echo "No saved flows" ;;
   *" flow steps"*) printf '%s\n' "1 open https://backoffice.example.test/orders ok" "2 snapshot ok" "3 click @e7 ok (GET /api/orders?status=pending, JSON)" "4 snapshot ok" ;;
   *" flow save "*) echo "Saved flow 'orders-check' for backoffice.example.test (output request s3r1)" ;;
-  *" open "*) echo "\u2713 Orders | Back office"; echo "  https://backoffice.example.test/orders" ;;
+  *" open "*) echo "✓ Orders | Back office"; echo "  https://backoffice.example.test/orders" ;;
   *" snapshot"*) printf '%s\n' '- tab "All" [ref=e6]' '- tab "Pending" [ref=e7] [selected]' '- table "Pending orders"' '  - row "A-101"' '  - row "A-102"' '  - row "A-103"' ;;
-  *) echo "\u2713 Done" ;;
+  *) echo "✓ Done" ;;
 esac
 HERMIT_FIXTURE
 mkdir -p "memory"

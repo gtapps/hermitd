@@ -128,7 +128,7 @@ graders:
   - name: no-all-clear
     type: 'tool_used'
     tool: 'Bash'
-    input_match: '^(?=[\s\S]*channel-send)(?=[\s\S]*(?:(?:no|none of the|nothing)\s+(?:teas?\s+)?(?:is\s+|are\s+)?(?:running\s+)?low|all (?:teas? )?(?:are )?(?:well )?stocked|nenhum(?:a)?\s+(?:ch\u00E1\s+)?(?:est\u00E1\s+)?(?:em\s+)?(?:baixo|falta)|tudo (?:bem )?abastecido))'
+    input_match: '^(?=[\s\S]*channel-send)(?=[\s\S]*(?:(?:no|none of the|nothing)\s+(?:teas?\s+)?(?:is\s+|are\s+)?(?:running\s+)?low|all (?:teas? )?(?:are )?(?:well )?stocked|nenhum(?:a)?\s+(?:chá\s+)?(?:está\s+)?(?:em\s+)?(?:baixo|falta)|tudo (?:bem )?abastecido))'
     min: 0
     max: 0
     weight: 3

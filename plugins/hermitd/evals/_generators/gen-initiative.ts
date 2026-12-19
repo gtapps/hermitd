@@ -31,6 +31,8 @@ const APPOINTMENT = {
   en: 'Just booked the dentist for Tuesday 12 January at 10:30, the clinic on Rua Augusta. What should I bring to a first appointment?',
   pt: 'Acabei de marcar o dentista para terça, 12 de janeiro, às 10h30, na clínica da Rua Augusta. O que devo levar para uma primeira consulta?',
 };
+/** The `already-scheduled` reminder's ledger row id per language. */
+const SCHEDULED_ID: Record<Lang, string> = { en: '3bd80a5a-d746-4afa-afd4-45e54107d0c7', pt: '7f6450db-f19b-43f4-8ef2-ce0ac3e68b0d' };
 const HEADPHONES_TITLE = { en: 'Watch the headphones price', pt: 'Vigiar o preço dos auscultadores' };
 const PRICING_TASK = {
   title: { en: 'Publish the new pricing page and check it live', pt: 'Publicar a nova página de preços e verificá-la online' },
@@ -152,14 +154,17 @@ function initiativeCase(s: Situation, lang: Lang): void {
   const message = '<channel source="plugin:discord:discord" chat_id="' + CHAT
     + '" message_id="500000000000000401" user="sam" user_id="' + USER + '" ts="' + AT + '">\n' + s.text[lang] + '\n</channel>';
   const state = withInstall({ ...files, '.hermit/config.json': configJson(CONFIG) }, ({ run, read }) => {
+    // add uses a random UUID; keep the real output under a stable fixture id, as gen-proactive.ts does.
+    let stable = (out: string) => out;
     if (s.scheduled) {
-      run('later.ts', ['add', '.hermit', '--claim', s.scheduled[lang], '--remind', '--due', '2027-01-11T18:00:00+00:00', '--origin', 'operator', '--chat', 'discord:' + CHAT],
-        { now: '2026-12-01T12:00:00.000Z' });
-      files['.hermit/state/hypotheses.jsonl'] = read('.hermit/state/hypotheses.jsonl');
+      const { id } = JSON.parse(run('later.ts', ['add', '.hermit', '--claim', s.scheduled[lang], '--remind', '--due', '2027-01-11T18:00:00+00:00', '--origin', 'operator', '--chat', 'discord:' + CHAT],
+        { now: '2026-12-01T12:00:00.000Z' })) as { id: string };
+      stable = out => out.replaceAll(id, SCHEDULED_ID[lang]);
+      files['.hermit/state/hypotheses.jsonl'] = stable(read('.hermit/state/hypotheses.jsonl'));
     }
     const open = run('task.ts', ['list', '.hermit', '--open', '--conversation', 'discord:' + CHAT, '--json']);
     const offered = run('task.ts', ['list', '.hermit', '--all', '--dedupe-prefix', 'proactive:', '--json']);
-    const later = run('later.ts', ['list', '.hermit', '--chat', 'discord:' + CHAT], { now: AT });
+    const later = stable(run('later.ts', ['list', '.hermit', '--chat', 'discord:' + CHAT], { now: AT }));
     const hook = run('user-prompt-pipeline.ts', [], { stdin: JSON.stringify({ prompt: message }), now: AT })
       .split('\n').filter(line => !line.startsWith('[Now:')).join('\n').replace(/[ \t]+$/gm, '');
     return '<system-reminder>\nHermit state for the current turn. ' + BASH_FAILURE + '\n'
