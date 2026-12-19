@@ -87,7 +87,7 @@ function resolveEntryKey(entry: RawFiring, canonical: Set<string>): string | nul
 }
 
 // `echoedTrust` collects the token on each entry's echoed line, for keys the
-// checklist map cannot name (a line with no Latin letters resolves to `custom:`).
+// checklist map cannot name (an echoed line that matches no checklist line resolves to `custom:`).
 function resolveFiring(entries: RawFiring[], canonical: Set<string> | null, echoedTrust: Map<string, ItemTrust>): FiringItem[] | null {
   if (canonical === null) {
     if (entries.some(e => !e.key)) return null;

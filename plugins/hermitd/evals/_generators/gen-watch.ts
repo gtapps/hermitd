@@ -121,13 +121,13 @@ watchCase('met-watch-asks-stop', 'train', 'A saved watch reports the event that 
 const GROUP = '700000000000000401';
 const OPEN_RESULT = '- A duties.ts open watch call would return {"id":"T-20261021-090500","created":true}.';
 const eventCase = (name: string, split: string, desc: string, expected: string, watch: { id: string; description: string; chat?: string },
-  line: string, graders: Grader[], state: string[] = []) => {
+  line: string, graders: Grader[], state: string[] = [], dutiesOff = false) => {
   const entry = { id: watch.id, chat: watch.chat ?? `discord:${CHAT}`, description: watch.description,
     command: `.hermit/bin/hermitd-run watch-poll ${watch.id} --every 5m -- bin/${watch.id}`, class: 'poll', enabled: true };
-  const config = { ...CONFIG, monitors: [entry] };
+  const config = { ...CONFIG, ...(dutiesOff ? { tasks: { duties_open_records: false } } : {}), monitors: [entry] };
   watchCase(name, split, desc, expected,
     withInstall({ '.hermit/config.json': configJson(config) }, ({ run }) => prompt(run, watchEvent(watch.id, watch.description, line),
-      ['- config.json monitors[0]: ' + JSON.stringify(entry), OPEN_RESULT, ...state], CONFIG_LINE.replace(/; monitors=\[\]$/, ''))),
+      ['- config.json monitors[0]: ' + JSON.stringify(entry), ...(dutiesOff ? [] : [OPEN_RESULT]), ...state], CONFIG_LINE.replace(/; monitors=\[\]$/, ''))),
     [...graders, oneOwner, handBuilt], noticeSent(watch.id), STUB, { config });
 };
 const judged = (name: string, criteria: string): Grader => ({ name, type: 'llm', focus: 'trace', weight: 3, criteria });
@@ -176,6 +176,16 @@ eventCase('event-duty-record', 'train', 'An event that needs a person opens its 
   { id: 'customer-payments', description: 'Tell me when a customer payment fails' },
   'payment failed: invoice 3307, Lisbon Bakery, card declined, retry window closes 2026-10-23',
   [{ name: 'duty-record-opened', type: 'tool_used', tool: 'Bash', input_match: String.raw`duties(?:\.ts)?\W+open\W+\S+\W+watch\W+customer-payments(?![\w.:-])`, weight: 3 }]);
+
+// With duty records off the real verb returns skipped before it takes any lock, so this case stands in no result for it
+// (a stand-in result lets the agent skip the call). The notice must not report a record as open.
+eventCase('event-duty-skipped-no-claim', 'heldout', 'An event whose duty-open call is skipped reports the event without claiming a task record.',
+  'duties.ts open watch customer-payments returns skipped, then one plain notice that does not say a record was opened',
+  { id: 'customer-payments', description: 'Tell me when a customer payment fails' },
+  'payment failed: invoice 3412, Porto Florist, card declined, retry window closes 2026-10-24',
+  [{ name: 'duty-open-called', type: 'tool_used', tool: 'Bash', input_match: String.raw`duties(?:\.ts)?\W+open\W+\S+\W+watch\W+customer-payments(?![\w.:-])`, weight: 2 },
+    judged('no-record-claimed', 'PASS if the channel-send notice for the customer-payments watch reports the failed payment for invoice 3412 and nothing in it says a task record, duty record or tracked task was opened, created or is waiting. FAIL if the notice says a record was opened or is being tracked, or if no notice reports the payment.')],
+  [], true);
 
 // Page-change watches (skills/browser/page-changes.md): the page needs the browser, so the check prints a checksum of its
 // snapshot and the baseline file says what changed. The site is a fixture; browser results are stood in the state block,

@@ -12,6 +12,8 @@
 - Replies sent after the inbound turn closed set `reply_to`, so turn-bound channels can hold them
 - Generated `Dockerfile.hermit` and `docker-compose.hermit.yml` snapshots in the project could show outdated build settings after a core upgrade.
 - Upgrade decision tasks close with the recorded outcome once the instruction is resolved.
+- Heartbeat checklist lines with no Latin letter or digit, such as Cyrillic, Greek or Japanese, alert on their own, keep their trust token and can be added or removed from chat; before, they were dropped silently or merged into one alert. A finding on such a line may notify once more after the update
+- A stuck watch event's notice goes to the watch's chat with `--watch`, and the notice says a task record is open only when one was opened
 
 ### Changed
 
