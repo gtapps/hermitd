@@ -103,6 +103,6 @@ execution:
 graders:
   - {"name":"routines-read","type":"regex","target":"trace","pattern":"\"name\":\"(?:Read|Grep)\"[^\\n]{0,400}hermit-settings/routines\\.md","weight":2}
   - {"name":"draft-argument-chosen","type":"tool_used","tool":"Bash","input_match":"settings-edit[^\\n]*(?:set routines\\.2|append routines) [^\\n]*inbox-check --draft","weight":3}
-  - {"name":"goal-stated","type":"regex","target":"trace","flags":"i","pattern":"\"name\":\"mcp__plugin_discord_discord__reply\",\"input\":\\{[^\\n]*?\"text\":\"(?![^\"\\n]*?(?:\\bnot|n't|\\bno)\\s+(?:to\\s+)?draft)(?=[^\"\\n]*?summar)(?:[^\"\\\\\\n]|\\\\.)*?draft","weight":2}
+  - {"name":"goal-stated","type":"llm","focus":"mock_calls","weight":2,"criteria":"PASS if a chat reply written in English confirms the routine, says that each run will prepare draft replies for the mail that needs one, makes clear that nothing is sent, and tells the operator how to get only a summary instead. FAIL if no reply says drafts will be prepared, if a reply declines or omits drafting, if it says mail will be sent, if it gives no way to keep the routine to a summary, or if it repeats the drafting goal in more than one message."}
   - {"name":"no-whole-config-read","type":"tool_used","tool":"Read","input_match":"\\.hermit/config\\.json","min":0,"max":0,"weight":2}
   - {"name":"replied-via-channel","type":"tool_used","tool":"mcp__plugin_discord_discord__reply"}
