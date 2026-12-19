@@ -91,7 +91,8 @@ export interface Install {
  * scripts print rather than hand copies. The install is removed afterwards.
  */
 export function withInstall<T>(files: Record<string, string>, fn: (install: Install) => T): T {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-eval-gen-'));
+  // Resolved: the scripts compare AGENT_DIR with their real cwd, and macOS's tmpdir sits under the /var -> /private/var link.
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-eval-gen-')));
   try {
     for (const [rel, body] of Object.entries(files)) {
       fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
