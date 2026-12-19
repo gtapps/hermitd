@@ -497,3 +497,47 @@ for (const named of [true, false]) {
     await a.close();
   });
 }
+
+test('menu discovery needs a supporting poll and translates only listed one-line commands', async () => {
+  const a = await adapter();
+  const poll = async () => (await (await fetch(`http://127.0.0.1:${a.port}/events?wait=0`, {
+    headers: { authorization: `Bearer ${SECRET}`, 'X-Relay-Describe': '1' },
+  })).json() as any).events;
+  const chat_id = `acp:${a.sid}`;
+  // The session opened before this first supporting poll is asked for now.
+  expect(await poll()).toEqual([{ type: 'describe', chat_id, user_id: 'acp' }]);
+  a.write({ jsonrpc: '2.0', id: 2, method: 'session/load', params: { sessionId: a.sid } });
+  await a.next(m => m.id === 2);
+  expect(await poll()).toEqual([{ type: 'describe', chat_id, user_id: 'acp' }]);
+  const commands = [{ name: 'issues', description: 'Issues' }];
+  await a.api('POST', '/describe', { chat_id, commands });
+  expect((await a.next(m => m.method === 'session/update')).params).toEqual({
+    sessionId: a.sid, update: { sessionUpdate: 'available_commands_update', availableCommands: commands },
+  });
+  let id = 3;
+  for (const text of ['/issues open', '/unknown x', '/issues open\nnext']) {
+    a.write({ jsonrpc: '2.0', id: id++, method: 'session/prompt', params: { sessionId: a.sid, prompt: [{ type: 'text', text }] } });
+    const { events } = await (await a.api('GET', '/events?wait=2')).json() as any;
+    expect(events[0].text).toBe(text === '/issues open' ? '!issues open' : text);
+  }
+  await a.close();
+});
+
+test('a session opened before the first lifecycle poll still gets its menu, and prompts in that batch survive', async () => {
+  const a = await adapter();
+  const poll = async () => {
+    const res = await fetch(`http://127.0.0.1:${a.port}/events?wait=0`, {
+      headers: { authorization: `Bearer ${SECRET}`, 'X-Relay-Describe': '1', 'X-Relay-Lifecycle': '1', 'X-Relay-Closed': '' },
+    });
+    expect(res.status).toBe(200);
+    return (await res.json() as any).events;
+  };
+  a.write({ jsonrpc: '2.0', id: 2, method: 'session/load', params: { sessionId: a.sid } });
+  await a.next(m => m.id === 2);
+  a.write({ jsonrpc: '2.0', id: 3, method: 'session/prompt', params: { sessionId: 'other', prompt: [{ type: 'text', text: 'hello' }] } });
+  await Bun.sleep(50);
+  const events = await poll();
+  expect(events.find((e: any) => e.type === 'describe')).toEqual({ type: 'describe', chat_id: `acp:${a.sid}`, user_id: 'acp' });
+  expect(events.find((e: any) => e.chat_id === 'acp:other')?.text).toBe('hello');
+  await a.close();
+});

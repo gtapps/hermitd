@@ -5,7 +5,8 @@
 // agent_message_chunk updates while the prompt turn is open.
 //
 // A matching final command result closes its turn immediately. Other replies close
-// on POST /idle, with --turn-timeout-s as a safety net.
+// on POST /idle, with --turn-timeout-s as a safety net. Sessions can request a
+// command menu.
 //
 // This adapter sends chat output only during a turn, and OpenClaw does not post image
 // blocks. With --out-route=<chat_id> those go through the OpenClaw relay plugin's
@@ -72,6 +73,21 @@ function closeEvent(sid, turn, stopReason, finish) {
   const expiry = setTimeout(() => closures.delete(id), 60000);
   closures.set(id, { event, confirm() { clearTimeout(timer); clearTimeout(expiry); complete(); closures.delete(id); } });
   wakePollers();
+}
+
+let canDescribe = false;
+const menus = new Map();
+// Sessions opened before the first supporting poll are asked for once it arrives.
+const describeWaiting = new Set();
+function describe(sessionId) {
+  menus.delete(sessionId);
+  describeWaiting.add(sessionId);
+  flushDescribe();
+}
+function flushDescribe() {
+  if (!canDescribe) return;
+  for (const sessionId of describeWaiting) push({ type: "describe", chat_id: `acp:${sessionId}`, user_id: "acp" });
+  describeWaiting.clear();
 }
 
 const turns = new Map();
@@ -147,7 +163,8 @@ function commandText(blocks, text) {
 
 function promptToEvent(sessionId, blocks) {
   const raw = blocks.filter((b) => b?.type === "text").map((b) => b.text).join("\n");
-  const text = commandText(blocks, raw);
+  const slash = blocks.length === 1 && /^\/([a-z0-9_-]+)(?: [^\r\n\u2028\u2029]*)?$/.exec(raw);
+  const text = slash && menus.get(sessionId)?.has(slash[1]) ? "!" + raw.slice(1) : commandText(blocks, raw);
   const attachments = [];
   for (const b of blocks) {
     if (b?.type !== "image" || !b.data) continue;
@@ -216,8 +233,12 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
     case "authenticate":
       return out({ jsonrpc: "2.0", id: m.id, result: {} });
     case "session/new":
-    case "session/load":
-      return out({ jsonrpc: "2.0", id: m.id, result: m.method === "session/new" ? { sessionId: `s${rid()}`, ...identity } : identity });
+    case "session/load": {
+      const fresh = m.method === "session/new";
+      const sessionId = fresh ? `s${rid()}` : p.sessionId;
+      out({ jsonrpc: "2.0", id: m.id, result: fresh ? { sessionId, ...identity } : identity });
+      return describe(sessionId);
+    }
     case "session/prompt":
     {
       endTurn(p.sessionId, "cancelled");
@@ -255,6 +276,8 @@ const routes = {
   "GET /events": async (url, b, res) => {
     let gone = false;
     res.on("close", () => { gone = true; });
+    canDescribe = res.req.headers["x-relay-describe"] === "1";
+    flushDescribe();
     const lifecycle = res.req.headers["x-relay-lifecycle"] === "1";
     if (lifecycle) {
       for (const id of (res.req.headers["x-relay-closed"] ?? "").split(",")) closures.get(decodeURIComponent(id))?.confirm();
@@ -266,7 +289,7 @@ const routes = {
     if (!lifecycle) return { events };
     for (const ev of events) {
       const turn = turns.get(ev.chat_id.slice(4));
-      if (turn?.messageId === ev.message_id) turn.deferred = ev.deferred = true;
+      if (ev.message_id !== undefined && turn?.messageId === ev.message_id) turn.deferred = ev.deferred = true;
     }
     const closed = [];
     for (const { event } of closures.values()) {
@@ -274,6 +297,17 @@ const routes = {
       if (closed.length === 64) break;
     }
     return { events: [...closed, ...events] };
+  },
+  "POST /describe": async (url, body) => {
+    const sessionId = String(body.chat_id ?? "").slice(4);
+    if (!sessionId || body.chat_id !== `acp:${sessionId}` || !Array.isArray(body.commands)
+        || !body.commands.every(c => typeof c?.name === "string" && typeof c.description === "string")) {
+      return { ok: false, error: "invalid_description" };
+    }
+    menus.set(sessionId, new Set(body.commands.map(c => c.name)));
+    const update = { sessionUpdate: "available_commands_update", availableCommands: body.commands };
+    out({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update } });
+    return { ok: true };
   },
   "POST /permission": (url, body, res) => requestPermission(body, res),
   "POST /send": async (url, b) => {

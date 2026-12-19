@@ -53,6 +53,7 @@ Like Claude Code's `settings.json`, the file holds only what was written: identi
 ## `chat_commands`
 
 Each key is a built-in or added command name. Names use 1 to 64 lowercase letters, digits, underscores or hyphens. `reload-plugins` is reserved. `checkup` is an alias for `doctor` and follows its entry. It cannot be a separate key.
+An optional `description` supplies the command menu label in one line of at most 100 characters. Added commands default to their name.
 
 ```json
 {

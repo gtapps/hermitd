@@ -6,6 +6,7 @@ import { RESERVED_BANG_NAMES } from './harness-command';
 import { CONVERSATION_COMMANDS, STATUS_COMMANDS } from './prompt-stages/command-names';
 
 export interface ChatCommandEntry {
+  description?: string;
   enabled?: boolean;
   allow?: string[];
   session?: 'resident' | 'helper';

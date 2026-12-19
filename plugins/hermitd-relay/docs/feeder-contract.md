@@ -66,6 +66,10 @@ The relay sends one request per eligible feeder without waiting to notify other 
 
 The first matching decision consumes the request. Discard outstanding work when the connection closes, the turn ends or the two-minute deadline expires. No decision leaves other approval paths available.
 
+### Command menus (optional)
+
+A relay supporting command discovery sends `X-Relay-Describe: 1` on event polls. Only after seeing this header may a feeder queue `{"type":"describe","chat_id":"chat:A","user_id":"user"}`. For an allowed sender the relay answers with `POST /describe` and `{"chat_id":"chat:A","commands":[{"name":"help","description":"List available commands"}]}`. A failed lookup gives an empty list. The relay caches a sender's list for five minutes per feeder and chat. The menu grants no access. Each command still goes through the agent's checks.
+
 ### Deferred replies (optional)
 
 A relay that supports deferred replies sends `X-Relay-Lifecycle: 1` on event polls. Other feeders can ignore it. A participating feeder marks each supported unthreaded prompt with `deferred: true` and gives it a unique, never reused `message_id`. On completion return a control event through the same stream:

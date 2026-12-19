@@ -122,6 +122,13 @@ async function callTool(name: string, a: any): Promise<string> {
 
 async function onEvent(f: Feeder, ev: any) {
   if (!config || typeof ev?.chat_id !== 'string' || !(f.allowedUsers ?? config.allowedUsers).has(String(ev.user_id))) return;
+  if (ev.type === 'describe') {
+    // Not awaited, so prompts in the same batch never wait behind the lookup.
+    void commandList(f, ev.chat_id, String(ev.user_id))
+      .then(commands => feederFetch(f, 'POST', '/describe', { chat_id: ev.chat_id, commands }))
+      .catch(() => log('command menu delivery failed'));
+    return;
+  }
   chatFeeder.set(ev.chat_id, f);
   const m = !f.nativePermissionUser && permissionReplyRe(config).exec(ev.text ?? '');
   if (m) {
@@ -227,12 +234,49 @@ async function onPermissionRequest(p: any) {
   }
 }
 
+function coreRunner() {
+  const project = process.env.CLAUDE_PROJECT_DIR || process.cwd();
+  return { project, runner: path.join(project, '.hermit', 'bin', 'hermitd-run') };
+}
+
+type Command = { name: string; description: string };
+type Menu = { expires: number; commands: Promise<Command[]> };
+const menus = new Map<Feeder, Map<string, Menu>>();
+// Concurrent asks for one chat share a lookup; a failed lookup is not cached.
+function commandList(f: Feeder, chat: string, user: string): Promise<Command[]> {
+  const cache = menus.get(f) ?? new Map<string, Menu>();
+  menus.set(f, cache);
+  const key = JSON.stringify([chat, user]);
+  const now = Date.now();
+  for (const [id, entry] of cache) if (entry.expires <= now) cache.delete(id);
+  const hit = cache.get(key);
+  if (hit) return hit.commands;
+  const commands = lookupCommands(chat, user).then(list => {
+    if (!list) cache.delete(key);
+    return list ?? [];
+  });
+  cache.set(key, { commands, expires: now + 300000 });
+  return commands;
+}
+async function lookupCommands(chat: string, user: string): Promise<Command[] | null> {
+  try {
+    const { project, runner } = coreRunner();
+    const proc = Bun.spawn([runner, 'chat-command-list', path.join(project, '.hermit'),
+      '--plugin', 'hermitd-relay', '--user', user, '--chat', chat],
+    { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', timeout: 10000, killSignal: 'SIGKILL' });
+    const output = await new Response(proc.stdout).text();
+    if (await proc.exited !== 0) return null;
+    const { commands } = JSON.parse(output);
+    if (!Array.isArray(commands) || !commands.every(c => typeof c?.name === 'string' && typeof c.description === 'string')) return null;
+    return commands;
+  } catch { return null; }
+}
+
 // Operator alert through the agent's own channel, via the core verb. Resolves true once
 // delivered (or when there is no agent to deliver to, after logging it).
 async function alertOperator(text: string): Promise<boolean> {
   log(text);
-  const project = process.env.CLAUDE_PROJECT_DIR || process.cwd();
-  const runner = path.join(project, '.hermit', 'bin', 'hermitd-run');
+  const { project, runner } = coreRunner();
   if (!fs.existsSync(runner)) return true;
   const proc = Bun.spawn([runner, 'channel-send', path.join(project, '.hermit'), '--tier', 'maintainer', '-'], { stdin: new TextEncoder().encode(text), stdout: 'pipe', stderr: 'ignore', timeout: 30000 });
   const out = (await new Response(proc.stdout).text()).trim();
