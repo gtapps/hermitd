@@ -39,7 +39,7 @@ import path from 'node:path';
 import { markDispatched } from './unfinished';
 import { maxLatenessMinutes } from './lateness';
 import { isPaused } from '../pause';
-import { applyHoldGate, isHold, markHoldNotice, pauseFor, readPauses } from './failure-pause';
+import { applyGateOutcome, isHold, markHoldNotice, pauseFor, readPauses } from './failure-pause';
 import { validateCronSchedule, ROUTINE_ID_RE } from '../../validate-config';
 import { latestFires } from '../cron';
 import { readJson as readJSON } from '../cli';
@@ -244,34 +244,16 @@ for (const routine of eligible) {
     // written by finish(), so without this a slow gate reads as a dead monitor and
     // earns a watchdog re-arm — a paid turn to recover from working as designed.
     writeLiveness();
-    if (gate.reviewed) pendingStamps.push([id, 'gate-reviewed', gate.reviewed]);
-    // A runtime error while held keeps the hold without a wake: the gate's
-    // fail-open rule would otherwise wake a known-blocked routine on every flaky check.
-    const holdStep = applyHoldGate(hermitDir, routine, pause, gate);
-    if (holdStep.step === 'kept' || holdStep.step === 'held' || gate.verdict === 'skip') {
+    const outcome = applyGateOutcome(hermitDir, routine, pause, gate, 'monitor');
+    for (const { event, detail, noticeCode } of outcome.events) {
+      if (noticeCode) pendingNotices.push({ routine, code: noticeCode, stamp: [id, event, detail] });
+      else pendingStamps.push([id, event, detail]);
+    }
+    if (outcome.action !== 'proceed') {
       schedule[id] = { last_consumed_mark: latestMatch.toISOString() };
       scheduleChanged = true;
-    }
-    if (holdStep.step === 'kept') {
-      if (holdStep.error !== undefined) pendingStamps.push([id, 'precheck-error', holdStep.error]);
-      else if (pause!.notice === 'pending') pendingNotices.push({ routine, code: pause!.code || 'other', stamp: [id, 'skipped-held'] });
-      else pendingStamps.push([id, 'skipped-held']);
       continue;
     }
-    if (holdStep.step === 'held') {
-      pendingNotices.push({ routine, code: holdStep.code, stamp: [id, 'held', holdStep.code] });
-      continue;
-    }
-    if (holdStep.step === 'released') pendingStamps.push([id, 'released']);
-    if (holdStep.step === 'hold-failed') pendingStamps.push([id, 'precheck-error', 'hold-write']);
-    if (gate.verdict === 'skip') {
-      pendingStamps.push([id, 'skipped-precheck']);
-      continue;
-    }
-    // error → fall through and wake: a broken gate must cost no more than no gate.
-    // The detail rides the ledger row so health/doctor can surface a gate that has
-    // been erroring on every fire (the operator is paying wakes they meant to skip).
-    if (gate.verdict === 'error') pendingStamps.push([id, 'precheck-error', gate.detail]);
   }
 
   schedule[id] = { last_consumed_mark: latestMatch.toISOString() };

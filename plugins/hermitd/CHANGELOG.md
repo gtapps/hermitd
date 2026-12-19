@@ -10,6 +10,10 @@
 - Answers about customization distinguish the installed documentation from settings verified in the project.
 - Task workers use the report receipt to identify a reusable procedure and treat quoted material as context for the assignment.
 
+### Fixed
+
+- A reviewed routine precheck now announces approval even when it returns `SKIP` or `HOLD` in CronCreate fallback mode
+
 ## [1.4.64] - 2026-12-19
 
 ### Added

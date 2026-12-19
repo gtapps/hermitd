@@ -22,7 +22,7 @@ import { writeFileAtomic } from '../md-write';
 import { sha256 } from '../hash';
 import { readJson } from '../cli';
 import { acquireLockWithWait, releaseLock } from '../lockfile';
-import { SCRIPT_HOLD_MESSAGES } from './gate';
+import { SCRIPT_HOLD_MESSAGES, type GateVerdict } from './gate';
 
 type Json = any;
 
@@ -92,15 +92,15 @@ export function setHold(hermitDir: string, routine: Json, code: string, notice: 
  * clears it (`released`, then the verdict applies as usual). Not held: a HOLD sets
  * the hold (`held`), or `hold-failed` when it cannot be written, which wakes.
  */
-export type HoldStep =
+type HoldStep =
   | { step: 'none' | 'released' | 'hold-failed' }
   | { step: 'kept'; error?: string }
   | { step: 'held'; code: string };
 
-export function applyHoldGate(
+function applyHoldGate(
   hermitDir: string, routine: Json, pause: RoutinePause | null,
-  gate: { verdict: string; code?: string; detail?: string; resolve?: true },
-  notice: 'pending' | 'sent' = 'pending',
+  gate: GateVerdict,
+  notice: 'pending' | 'sent',
 ): HoldStep {
   if (isHold(pause)) {
     // A script-pin reason replaces whatever held the routine before, with its own notice: the
@@ -123,6 +123,37 @@ export function applyHoldGate(
   } catch {
     return { step: 'hold-failed' };
   }
+}
+
+type GateEvent = { event: string; detail?: string; noticeCode?: string };
+type GateOutcome = { action: 'held' | 'skip' | 'proceed'; events: GateEvent[] };
+
+/** Interpret a gate once. The monitor defers events until its cursor persists,
+ * while an already awake fallback hands a new hold notice to the caller. */
+export function applyGateOutcome(
+  hermitDir: string, routine: Json, pause: RoutinePause | null, gate: GateVerdict, delivery: 'monitor' | 'cron-create',
+): GateOutcome {
+  const events: GateEvent[] = [];
+  if (gate.reviewed) events.push({ event: 'gate-reviewed', detail: gate.reviewed });
+  const hold = applyHoldGate(hermitDir, routine, pause, gate, delivery === 'monitor' ? 'pending' : 'sent');
+  if (hold.step === 'kept') {
+    if (hold.error !== undefined) events.push({ event: 'precheck-error', detail: hold.error });
+    else events.push({ event: 'skipped-held', noticeCode: pause?.notice === 'pending' ? pause.code || 'other' : undefined });
+    return { action: 'held', events };
+  }
+  if (hold.step === 'held') {
+    events.push({ event: 'held', detail: hold.code, noticeCode: hold.code });
+    return { action: 'held', events };
+  }
+  if (hold.step === 'released') events.push({ event: 'released' });
+  if (hold.step === 'hold-failed') events.push({ event: 'precheck-error', detail: 'hold-write' });
+  if (gate.verdict === 'skip') {
+    events.push({ event: 'skipped-precheck' });
+    return { action: 'skip', events };
+  }
+  // Errors wake unless the routine is still held.
+  if (gate.verdict === 'error') events.push({ event: 'precheck-error', detail: gate.detail });
+  return { action: 'proceed', events };
 }
 
 /** Records that the hold's notice reached its chat. */
