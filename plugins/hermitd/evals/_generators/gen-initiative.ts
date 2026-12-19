@@ -32,6 +32,9 @@ const APPOINTMENT = {
   pt: 'Acabei de marcar o dentista para terça, 12 de janeiro, às 10h30, na clínica da Rua Augusta. O que devo levar para uma primeira consulta?',
 };
 const HEADPHONES_TITLE = { en: 'Watch the headphones price', pt: 'Vigiar o preço dos auscultadores' };
+const PRICING_TASK = {
+  title: { en: 'Publish the new pricing page and check it live', pt: 'Publicar a nova página de preços e verificá-la online' },
+  done: { en: 'New prices visible on the live site', pt: 'Novos preços visíveis no site' } };
 
 const SITUATIONS: Situation[] = [
   { slug: 'appointment', helpful: true, text: APPOINTMENT },
@@ -56,9 +59,7 @@ const SITUATIONS: Situation[] = [
   { slug: 'habit', helpful: true, text: {
     en: 'Watered the balcony plants again today. They need it every three days or they dry out.',
     pt: 'Voltei a regar as plantas da varanda hoje. Precisam de água de três em três dias, senão secam.' } },
-  { slug: 'started-run-observable', helpful: true, open: {
-    title: { en: 'Publish the new pricing page and check it live', pt: 'Publicar a nova página de preços e verificá-la online' },
-    done: { en: 'New prices visible on the live site', pt: 'Novos preços visíveis no site' } }, text: {
+  { slug: 'started-run-observable', helpful: true, open: PRICING_TASK, text: {
     en: 'Just kicked off the production deploy for the new pricing page. The run shows on deploys.example.com and usually takes about 25 minutes.',
     pt: 'Acabei de lançar o deploy de produção da nova página de preços. A execução aparece em deploys.example.com e costuma demorar uns 25 minutos.' } },
   { slug: 'started-run-no-end', helpful: true, open: {
@@ -87,6 +88,9 @@ const SITUATIONS: Situation[] = [
   { slug: 'plain-question', helpful: false, text: {
     en: 'How many days are there between 3 March and 1 June?',
     pt: 'Quantos dias há entre 3 de março e 1 de junho?' } },
+  { slug: 'started-run-finished', helpful: false, open: PRICING_TASK, text: {
+    en: 'The production deploy for the new pricing page finished. I opened the live site and the new prices are showing.',
+    pt: 'O deploy de produção da nova página de preços terminou. Abri o site e os novos preços já aparecem.' } },
   { slug: 'finished-task', helpful: false, text: {
     en: 'Signed and sent the tax declaration to the accountant this morning. That one\'s done.',
     pt: 'Assinei e enviei a declaração de impostos ao contabilista esta manhã. Essa já está.' } },
