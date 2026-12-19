@@ -178,7 +178,7 @@
       "name": "hermitd-relay",
       "source": "./plugins/hermitd-relay",
       "description": "A front-end-neutral channel: chats from any platform OpenClaw connects (through its bundled OpenClaw plugin) or from an ACP front end reach the agent, with replies, edits, reactions, files and permission prompts going back.",
-      "version": "0.0.4",
+      "version": "0.0.5",
       "category": "productivity",
       "author": {
         "name": "gtapps",
