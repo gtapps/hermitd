@@ -103,14 +103,15 @@ async function callTool(name: string, a: any): Promise<string> {
   if (!f) return `no feeder for chat_id ${a.chat_id}`;
   if (name === 'reply') {
     if (a.final !== undefined && typeof a.final !== 'boolean') return 'send failed: invalid_final';
-    if (a.final && (typeof a.reply_to !== 'string' || !a.reply_to || typeof a.text !== 'string' || !a.text.trim()
-        || a.thread_id != null || (a.files !== undefined && (!Array.isArray(a.files) || a.files.length)))) {
+    if (a.final && (typeof a.reply_to !== 'string' || !a.reply_to || typeof a.text !== 'string'
+        || (a.files !== undefined && !Array.isArray(a.files)) || (!a.text.trim() && !a.files?.length))) {
       return 'send failed: invalid_final';
     }
     const receipt = await deferredReply(f, a);
     if (receipt === 'pending') return 'pending. Result saved and shown at the next message in that conversation. Do not resend.';
     if (receipt === 'uncertain') return 'uncertain. Delivery could not be confirmed. Do not resend.';
     if (receipt === 'send failed: result_conflict') return `${receipt}. That message already has its one result, so this text was not saved.`;
+    if (receipt === 'send failed: inactive_final') return `${receipt}. The prompt ended. Do not retry the acknowledgment, even without final. Keep reply_to for the actual result.`;
     if (receipt === 'send failed: cancelled') return `${receipt}. Text was not saved. Retrying this target cannot deliver it. Never drop reply_to. Only include outstanding work in a current answer if the authorized request clearly continues it.`;
     if (typeof receipt === 'string') return receipt;
     for (const p of a.files ?? []) assertSendable(p);

@@ -93,7 +93,8 @@ export async function contact(f: Feeder, chat: string, origin: string) {
 export async function deferredReply(f: Feeder, a: { chat_id: string; reply_to?: string; final?: boolean; text: string; files?: string[]; thread_id?: string }) {
   if (!a.reply_to || (!stores.has(f) && !fs.existsSync(file(f)))) return;
   const key = scope(f, a.chat_id);
-  const foreground = a.final ? { final: true } : undefined;
+  const invalidFinal = a.final && (a.thread_id != null || a.files?.length);
+  const foreground = invalidFinal ? 'send failed: invalid_final' : a.final ? { final: true } : undefined;
   if (contacts.get(key) === a.reply_to) return foreground;
   const d = store(f);
   const row = d.query<{ state: string; digest: string | null }, [string, string]>(
@@ -105,7 +106,7 @@ export async function deferredReply(f: Feeder, a: { chat_id: string; reply_to?: 
   // After restart the feeder still checks the exact target before streaming.
   if (row.state === 'open') return foreground;
   if (row.state === 'cancelled') return 'send failed: cancelled';
-  if (a.final) return 'send failed: inactive_final';
+  if (a.final) return invalidFinal ? 'send failed: invalid_final' : 'send failed: inactive_final';
   if (a.files?.length || a.thread_id || typeof a.text !== 'string' || !a.text.trim() || Buffer.byteLength(a.text) > 65536) {
     return 'send failed: invalid_late_reply';
   }

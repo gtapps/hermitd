@@ -207,7 +207,16 @@ describe('relay channel', () => {
     await c.next(m => m.params?.meta?.message_id === 'direct');
     const ack = { chat_id, reply_to: 'direct', text: 'checking' };
     expect(await c.call('reply', { ...ack, final: true })).toContain('sent');
-    expect(f.calls.map(call => call.body)).toEqual([{ ...ack, files: [] }]);
+    const threaded = { ...ack, thread_id: 't-root' };
+    expect(await c.call('reply', { ...threaded, final: true })).toContain('sent');
+    const file = path.join(project, 'result.txt');
+    fs.writeFileSync(file, 'ok');
+    expect(await c.call('reply', { ...threaded, text: '', files: [file], final: true })).toContain('sent');
+    expect(f.calls.map(call => call.body)).toEqual([
+      { ...ack, files: [] },
+      { ...threaded, files: [] },
+      { ...threaded, text: '', files: [{ name: 'result.txt', data_b64: 'b2s=' }] },
+    ]);
     await c.close();
   });
 
@@ -309,7 +318,7 @@ test('one reply tool holds a closed result across restart and flushes only on au
   const reply = { chat_id: ev.chat_id, reply_to: 'a1', text: 'verified' };
   expect(await c.call('reply', { ...reply, chat_id: 'chat:B' })).toContain('wrong_destination');
   expect(await c.call('reply', { ...reply, reply_to: 'a2' })).toMatch(/cancelled.*not saved.*cannot deliver/);
-  expect(await c.call('reply', { ...reply, final: true })).toContain('inactive_final');
+  expect(await c.call('reply', { ...reply, text: 'checking', final: true })).toMatch(/inactive_final.*Do not retry.*actual result/);
   for (const invalid of [{ final: 1 }, { reply_to: '' }, { files: ['/missing'] }, { text: ' ' }, { thread_id: 'thread' }]) {
     expect(await c.call('reply', { ...reply, final: true, ...invalid })).toContain('invalid_final');
   }
@@ -493,6 +502,9 @@ test('a final MCP acknowledgement permits one distinct result during a new unans
     return { chat_id: meta.chat_id, reply_to: meta.message_id };
   };
   const first = await prompt(3, 'begin');
+  for (const invalid of [{ thread_id: 't-root' }, { files: ['/missing'] }, { text: '' }]) {
+    expect(await c.call('reply', { ...first, text: 'checking', final: true, ...invalid })).toContain('invalid_final');
+  }
   expect(await c.call('reply', { ...first, text: 'progress', final: false })).toContain('sent');
   // The adapter and its prompt survive a relay restart.
   await c.close();

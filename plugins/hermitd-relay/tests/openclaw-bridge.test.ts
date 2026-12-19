@@ -91,9 +91,9 @@ describe('OpenClaw bridge', () => {
     expect(requests[1]).toMatchObject({ method: 'message.action', params: { channel: 'matrix', action: 'edit', params: { to: 'room:!ok', messageId: '$sent-1', message: 'edited' }, conversationReadOrigin: 'direct-operator' } });
     expect(requests[2].params).toMatchObject({ action: 'react', params: { emoji: '👍' } });
     expect(requests[3].params.mediaUrl).toContain('a.png');
-    const ack = { chat_id: 'matrix:room:!ok', text: 'checking', reply_to: 'direct', files: [] };
+    const ack = { chat_id: 'matrix:room:!ok', text: 'checking', reply_to: 'direct', thread_id: 't-root', files: [] };
     expect(await (await call('POST', '/send', ack)).json()).toMatchObject({ ok: true });
-    expect(requests[4]).toMatchObject({ method: 'send', params: { channel: 'matrix', to: 'room:!ok', message: 'checking' } });
+    expect(requests[4]).toMatchObject({ method: 'send', params: { channel: 'matrix', to: 'room:!ok', message: 'checking', threadId: 't-root' } });
     expect((await (await call('GET', '/status')).json() as any).ok).toBe(true);
   });
 
