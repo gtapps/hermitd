@@ -761,6 +761,12 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       card(record, flag(flags, 'card'));
       append(record, 'Progress', requester, 'Opened: ' + record.summary, now);
       if (flags['note-stdin'] && input.trim()) append(record, 'Progress', requester, input.trim(), now);
+      // A duty record opens already stalled, in this one locked write, so no failure leaves it open without its wait.
+      if ('next' in flags) {
+        record.stall_at = now; record.stall_status = required(flags, 'status-line'); record.stall_next = required(flags, 'next');
+        append(record, 'Progress', requester, `${record.stall_status}; next: ${record.stall_next}`, now);
+        progress = true; // the turn that prepared the step worked on the record, as an open then a block would bind it
+      }
       records.push(record);
       digest = openDigest(dir, record, records, true);
     } else {
@@ -1379,6 +1385,16 @@ export function deriveDuties(dir: string): { name: string; last_run: string | nu
   const registry = readJson(path.join(dir, 'state/monitors.runtime.json'));
   for (const watch of registry?.monitors ?? []) rows.push({ name: `watch:${watch.id}`, last_run: watch.last_event_at ?? null, last_verdict: watch.last_verdict ?? null, scope: 'since session start' });
   return rows;
+}
+// A watch event's duty record, built from its fixed shape so the requester, dedupe key and
+// decision-free wait never come from the model. The prepared step rides in the event's notice.
+export function openWatchDuty(dir: string, id: string, flags: TaskFlags): unknown {
+  if (readSettledConfig(dir).tasks.duties_open_records === false) return { status: 'skipped', reason: 'duty_records_off' };
+  const [event, title, done, next] = ['event', 'title', 'done', 'next'].map(name => required(flags, name));
+  const open: TaskFlags = { requester: 'duty:watch', title, done, 'dedupe-key': `duty:watch:${id}:${event}`, 'waiting-on': 'admin', 'status-line': flag(flags, 'status-line') ?? title, next };
+  const due = flag(flags, 'due');
+  if (due !== undefined) open.due = due;
+  return mutateTask(dir, 'open', undefined, open, '');
 }
 export function recordWatchDuty(dir: string, id: string, verdict: string): void {
   const configured = readSettledConfig(dir).monitors.some((watch: any) => watch?.id === id);

@@ -65,3 +65,37 @@ it('config-watch duties have a separate writer file and list only enabled config
     expect(rows.some((row: any) => row.name === 'watch:disabled')).toBe(false);
   } finally { f.cleanup(); }
 });
+
+it('open watch builds the duty record and accepts no decision', async () => {
+  const f = taskFixture();
+  try {
+    const duty = (...args: string[]) => runScript('duties.ts', { args: ['open', f.dir, 'watch', 'payments', ...args], env: { AGENT_DIR: f.dir } });
+    const base = ['--event', 'inv-42', '--title', 'Refund request', '--done', 'Customer answered', '--next', 'Approve the drafted reply'];
+    for (const extra of [['--option', 'Yes'], ['--decision', '{}'], ['--requester', 'operator']]) {
+      const refused = await duty(...base, ...extra);
+      expect(refused.exitCode).toBe(1);
+      expect(JSON.parse(refused.stdout).error).toStartWith(`invalid_flag:${extra[0]}`);
+    }
+    const missing = await duty('--event', 'inv-42', '--title', 'Refund request', '--done', 'Customer answered');
+    expect(JSON.parse(missing.stdout).error).toBe('missing_next');
+    const blank = await duty(...base, '--status-line', ' ');
+    expect(JSON.parse(blank.stdout).error).toBe('missing_status_line');
+    expect((await f.ok('list', ['--json'])).rows).toEqual([]);
+    const first = JSON.parse((await duty(...base)).stdout);
+    expect(first).toMatchObject({ created: true, queued: false });
+    const again = JSON.parse((await duty(...base.slice(0, -1), 'Something else')).stdout);
+    expect(again).toMatchObject({ id: first.id, created: false });
+    const [row] = (await f.ok('list', ['--json', '--with-decisions'])).rows;
+    expect(row).toMatchObject({ id: first.id, requester: 'duty:watch', dedupe_key: 'duty:watch:payments:inv-42', waiting_on: 'admin', decision: null, next_step: 'Approve the drafted reply' });
+  } finally { f.cleanup(); }
+});
+
+it('open watch writes nothing when duty records are off', async () => {
+  const f = taskFixture();
+  try {
+    f.put('config.json', { tasks: { duties_open_records: false } });
+    const r = await runScript('duties.ts', { args: ['open', f.dir, 'watch', 'payments', '--event', 'e1', '--title', 'T', '--done', 'D', '--next', 'N'], env: { AGENT_DIR: f.dir } });
+    expect(JSON.parse(r.stdout)).toEqual({ status: 'skipped', reason: 'duty_records_off' });
+    expect((await f.ok('list', ['--json'])).rows).toEqual([]);
+  } finally { f.cleanup(); }
+});
