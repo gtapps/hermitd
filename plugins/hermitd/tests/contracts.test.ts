@@ -1284,6 +1284,7 @@ describe('learned procedures and retained proposal branches', () => {
     expect(act).toContain('Require both `## Config` and `## Skill Draft`');
     expect(act).toContain('### Agent Draft');
     expect(act).not.toContain('Second confirmation gate');
+    expect(act).toContain('routine-authoring.md#routines-that-prepare-the-next-step');
     expect(read(path.join(SKILLS, 'proposal-create', 'SKILL.md'))).toContain('## Config');
   });
 });

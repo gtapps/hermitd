@@ -254,6 +254,20 @@ A run that could not do its job (the skill is missing, a credential was rejected
 
 Failed runs in a row, reported or contract misses, count toward `max_consecutive_failures` (default 3). The run that reaches it pauses the routine: later fires are consumed as `skipped-auto-paused` (without waking the session under the routine monitor; the CronCreate fallback wakes it to skip), and that run's one notice says the routine is paused and that a reply resumes it. A `fired` run resets the count. `routines.ts resume <id>` (or a reply asking for it in chat) lifts the pause and resets the count. Editing the routine's config entry lifts it too, though the next failure then pauses again. Interrupted runs neither count nor reset. `routines.ts health` shows `paused` per routine. Set `max_consecutive_failures: 0` for a routine that should keep firing however often it fails. Disabling and re-enabling a routine leaves the pause in place; resume it instead. A blocker the precheck can detect on its own is better handled by `HOLD` (above), which needs no resume.
 
+## Routines that prepare the next step
+
+A routine that only reports leaves the real work to the operator. When you know why a routine exists, write that goal into its skill so each run delivers the prepared work instead of a list.
+
+Example: a skill `inbox-check` that a routine runs every weekday morning. Its goal line reads: "Goal: help the operator answer the mail that needs it. For each message that needs a reply, draft one; do not send." A run then posts the messages that need attention, a draft under each, and one offer such as "2 drafts ready, reply with the ones to send".
+
+- **Prepare, never act.** The routine drafts, sorts and suggests. Sending, posting, paying and deleting wait for the operator and go through a task decision, as in [Deterministic sequences with a human checkpoint](#deterministic-sequences-with-a-human-checkpoint). Drafts go in chat by default; save them in an outside system only as unpublished drafts (a mail drafts folder) and only when your skill says so. Anything another person can see, such as a ticket comment, is posting.
+- **The skill delivers its own drafts when `model` is set.** A dispatched routine returns one status line to the session (see the model-override substitution in `skills/hermit-routines/SKILL.md`), so the skill sends the drafts itself, through the channel or the outside system.
+- **One offer per run, or none.** End with at most one next step the operator can take with a plain reply. A run with nothing to prepare stays quiet.
+- **Plain replies are best-effort.** A reply such as "send 1 and 3" is a new chat turn that the agent answers from the chat or thread history; no run record ties it to the run. When the reply is ambiguous or the history no longer shows the drafts, the agent shows them again before acting.
+- **Pay only when something changed.** A [precheck](#the-conversion-checklist) that prints `SKIP` when nothing is new keeps a drafting routine as cheap as a reporting one. Draft only the items that need it.
+
+The agent applies this when it schedules a routine from chat (`skills/hermit-settings/routines.md`) and when it writes a routine's skill (`skills/proposal-create/apply.md`).
+
 ## Deterministic sequences with a human checkpoint
 
 Some work is a fixed sequence of steps where at least one step changes something outside the agent and a person approves before it runs: prepare, approve, apply. This is different from a single gated routine, which decides once whether to wake and then does one job. A sequence has to survive a crash or a stall partway through without repeating an effect or closing on weak evidence.

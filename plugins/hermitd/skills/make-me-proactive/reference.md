@@ -14,7 +14,7 @@ Choose the cheapest kind that fits:
 
 - `later-remind` for a one-time reminder and `later-check` for a one-time check. Use `hermitd:later` for both. Offer no recurring reminders.
 - `watch` via `hermitd:watch` for a saved monitor with a concrete check. Say that alerts can come at any hour and that you'll ask whether to stop when the condition is met.
-- `routine` via `settings-edit` for re-enabling an existing routine by id, adding `hermitd:morning` or `hermitd:evening` with `skill: hermitd:brief --morning` or `hermitd:brief --evening` respectively, or scheduling a skill present in `skills_list`. Use a later-check, watch, or heartbeat for unsupported routine ideas.
+- `routine` via `settings-edit` for re-enabling an existing routine by id, adding `hermitd:morning` or `hermitd:evening` with `skill: hermitd:brief --morning` or `hermitd:brief --evening` respectively, or scheduling a skill present in `skills_list`. In the recipe's `what`, name the outcome each run prepares for the operator (drafts, a suggested next action), not only what it reads, when the chosen skill supports that. Use a later-check, watch, or heartbeat for unsupported routine ideas.
 - `heartbeat` via `heartbeat.ts add-item` for a check that requires judgment during regular check-ins. Include a checklist line with the explicit end condition in the recipe. Say "I'll check during my regular check-ins and tell you once it happens, then ask whether to stop".
 
 Make each recipe concrete enough for its owner to write the job, including what happens, when, when it ends, what earns a message, and which chat receives it. State those details in the plain offer and ask for a yes or no. Return at most `slots` ideas, even when more qualify.
