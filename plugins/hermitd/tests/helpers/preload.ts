@@ -15,6 +15,9 @@ delete process.env.HERMIT_UPGRADE_ACTOR;
 // server: the 2s production lookup bound aborts under parallel test load.
 process.env.HERMIT_DISCORD_LOOKUP_TIMEOUT_MS ??= '30000';
 
+// Evidence deadlines are set per call or on the specific child under test.
+delete process.env.LATER_CHECK_TIMEOUT_MS;
+
 // Production waits that negative-path tests sit out in full. No test registers a
 // Claude Code Monitor or worker, so short bounds change only how long they wait.
 process.env.HEARTBEAT_MONITOR_SLICE_SECONDS ??= '1';
@@ -37,8 +40,6 @@ if (stray) {
 // headless review (lib/script-review.ts), which would be a paid run. This stand-in
 // fails, so an unpinned script in a fixture reads as "could not be reviewed". Tests
 // that exercise the review put their own `claude` earlier on PATH.
-{
-  const bin = fs.mkdtempSync(`${os.tmpdir()}/hermit-no-claude-`);
-  fs.writeFileSync(`${bin}/claude`, '#!/bin/sh\necho "tests stub out claude" >&2\nexit 1\n', { mode: 0o755 });
-  process.env.PATH = `${bin}:${process.env.PATH ?? ''}`;
-}
+const bin = `${import.meta.dir}/no-claude`;
+if (Bun.which('claude', { PATH: bin }) !== `${bin}/claude`) throw new Error('Test Claude stub is not reachable on PATH');
+process.env.PATH = `${bin}:${process.env.PATH ?? ''}`;

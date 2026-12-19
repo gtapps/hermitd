@@ -19,6 +19,7 @@ import {
   readTokenValue,
   tokenFilePath,
   tokenModeActive,
+  ENV_AUTH_VARS,
   TOKEN_ENV_VAR,
 } from '../scripts/lib/setup-token';
 
@@ -191,10 +192,11 @@ describe('doctor expiry probe', () => {
   // CLAUDE_CONFIG_DIR is load-bearing here — without it the probe resolves the auth
   // mode from the test runner's own ~/.claude and the verdict stops being about the
   // fixture at all.
-  const rawProbe = (hermitDir: string, configDir: string) =>
+  const noAuth = Object.fromEntries([...ENV_AUTH_VARS, TOKEN_ENV_VAR].map(key => [key, '']));
+  const rawProbe = (hermitDir: string, configDir: string, apiKey = '') =>
     runScript('setup-token-mint.ts', {
       args: ['probe'],
-      env: { HERMIT_DIR: hermitDir, CLAUDE_CONFIG_DIR: configDir },
+      env: { ...noAuth, HERMIT_DIR: hermitDir, CLAUDE_CONFIG_DIR: configDir, ANTHROPIC_API_KEY: apiKey },
     });
   const probe = async (hermitDir: string, configDir: string) =>
     (await rawProbe(hermitDir, configDir)).stdout.trim();
@@ -266,10 +268,7 @@ describe('doctor expiry probe', () => {
 
   test('an env credential is external → OK, whatever is on the volume', withFixture(async (hermitDir, configDir) => {
     writeLogin(configDir, { accessToken: '', refreshToken: '', expiresAt: 0 });
-    const out = await runScript('setup-token-mint.ts', {
-      args: ['probe'],
-      env: { HERMIT_DIR: hermitDir, CLAUDE_CONFIG_DIR: configDir, ANTHROPIC_API_KEY: 'sk-fixture' },
-    });
+    const out = await rawProbe(hermitDir, configDir, 'sk-fixture');
     expect(out.stdout.trim()).toBe('OK');
   }));
 
