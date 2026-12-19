@@ -19,7 +19,7 @@
 
 ### Upgrade Instructions
 
-1. [script] A `tasks.queue_nudge_minutes` of `60`, the earlier shipped default, is removed so the new 30-minute default applies; any other value stays. Pass the receipt's note, if any, to the operator.
+1. [script] A `tasks.queue_nudge_minutes` of `60`, whether left from the earlier default or set by hand, is removed so the new 30-minute default applies; any other value stays. Pass the receipt's note, if any, to the operator.
    run: settings-edit .hermit/config.json migrate queue-nudge-default
    verify: settings-edit .hermit/config.json migrate queue-nudge-default
 

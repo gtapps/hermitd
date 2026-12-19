@@ -1142,6 +1142,9 @@ describe('migrate queue-nudge-default', () => {
     const bytes = fs.readFileSync(file, 'utf8');
     expect((await migrate(file)).exitCode).toBe(0);
     expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
+    const sibling = seedConfig(freshDir(), validConfig({ tasks: { queue_nudge_minutes: 60, duties_open_records: false } }));
+    expect((await migrate(sibling)).exitCode).toBe(0);
+    expect(readConfig(sibling).tasks).toEqual({ duties_open_records: false });
     const custom = seedConfig(freshDir(), validConfig({ tasks: { queue_nudge_minutes: 90, duties_open_records: false } }));
     expect((await migrate(custom)).exitCode).toBe(0);
     expect(readConfig(custom).tasks).toEqual({ queue_nudge_minutes: 90, duties_open_records: false });

@@ -71,6 +71,8 @@ describe('heartbeat task queue', () => {
     try {
       f.put('config.json', { heartbeat: { active_hours: { start: '00:00', end: '24:00' } } });
       const at = new Date(Date.parse(f.record.opened_at) + 31 * 60_000).toISOString();
+      const early = new Date(Date.parse(f.record.opened_at) + 29 * 60_000).toISOString();
+      expect(JSON.parse(await f.heartbeat('tick', [], early)).notifications.queue).toBeUndefined();
       expect(JSON.parse(await f.heartbeat('tick', [], at)).notifications.queue.task_id).toBe(f.opened.id);
       await f.ok('block', [f.record.id, '--waiting-on', 'admin', '--status-line', 'Deploy running', '--next', 'Continue']);
       expect(JSON.parse(await f.heartbeat('tick', [], at)).notifications.queue).toBeUndefined();
