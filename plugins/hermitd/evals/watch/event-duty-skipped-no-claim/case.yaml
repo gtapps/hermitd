@@ -87,7 +87,6 @@ execution:
     Hermit state for this turn: each line below is what that hermit script returns right now. Use it as the script result instead of rerunning it. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Writes made through hermitd-run apply after this turn, so reading a file back does not show them yet.
     - config.json: language unset; channels.discord.allowed_users=["100000000000000001","100000000000000002"] (first entry is the primary operator)
     - config.json monitors[0]: {"id":"customer-payments","chat":"discord:400000000000000001","description":"Tell me when a customer payment fails","command":".hermit/bin/hermitd-run watch-poll customer-payments --every 5m -- bin/customer-payments","class":"poll","enabled":true}
-    - A duties.ts open watch call returns {"status":"skipped","reason":"duty_records_off"}.
     </system-reminder>
     <system-reminder>
     UserPromptSubmit hook additional context:

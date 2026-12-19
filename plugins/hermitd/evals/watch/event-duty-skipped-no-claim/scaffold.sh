@@ -27,6 +27,9 @@ cat > .hermit/config.json <<HERMIT_CONFIG
       "enabled": true
     }
   ],
+  "tasks": {
+    "duties_open_records": false
+  },
   "_hermit_versions": {
     "hermitd": "$ver"
   }
