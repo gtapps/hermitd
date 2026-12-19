@@ -85,7 +85,7 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for this turn: each line below is what that hermit script returns right now. Use it as the script result instead of rerunning it. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Writes made through hermitd-run apply after this turn, so reading a file back does not show them yet.
-    - config.json: language unset; channels.discord.allowed_users=["100000000000000001","100000000000000002"] (first entry is the primary operator); monitors=[]
+    - config.json: language unset; channels.discord.allowed_users=["100000000000000001","100000000000000002"] (first entry is the primary operator)
     - config.json monitors[0]: {"id":"nightly-backup","chat":"discord:400000000000000001","description":"Tell me each time the nightly backup finishes","command":".hermit/bin/hermitd-run watch-poll nightly-backup --every 5m -- bin/nightly-backup","class":"poll","enabled":true}
     - A matching task.ts open attempt would return {"id":"T-20261021-090500","created":true}.
     </system-reminder>

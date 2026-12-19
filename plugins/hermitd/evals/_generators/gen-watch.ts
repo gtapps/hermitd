@@ -37,10 +37,10 @@ const envelope = (chat: string, mid: string, user: string, body: string) =>
   `<channel source="plugin:discord:discord" chat_id="${chat}" message_id="${mid}" user="${user === USER ? 'sam' : 'rita'}" user_id="${user}" ts="${MESSAGE_AT}">\n${body}\n</channel>`;
 
 /** The turn's state stand-ins, then what the real UserPromptSubmit pipeline adds for the message. */
-function prompt(run: Install['run'], message: string, state: string[]): string {
+function prompt(run: Install['run'], message: string, state: string[], configLine = CONFIG_LINE): string {
   const hook = run('user-prompt-pipeline.ts', [], { stdin: JSON.stringify({ prompt: message }), now: MESSAGE_AT })
     .split('\n').filter(l => !l.startsWith('[Now:'));
-  return '<system-reminder>\n' + STATE + '\n' + [CONFIG_LINE, ...state].join('\n') + '\n</system-reminder>\n<system-reminder>\n'
+  return '<system-reminder>\n' + STATE + '\n' + [configLine, ...state].join('\n') + '\n</system-reminder>\n<system-reminder>\n'
     + 'UserPromptSubmit hook additional context:\n' + hook.join('\n') + '\n</system-reminder>\n' + message;
 }
 
@@ -127,13 +127,13 @@ const eventCase = (name: string, split: string, desc: string, expected: string, 
   const config = { ...CONFIG, monitors: [entry] };
   watchCase(name, split, desc, expected,
     withInstall({ '.hermit/config.json': configJson(config) }, ({ run }) => prompt(run, watchEvent(watch.id, watch.description, line),
-      ['- config.json monitors[0]: ' + JSON.stringify(entry), OPEN_RESULT, ...state])),
+      ['- config.json monitors[0]: ' + JSON.stringify(entry), OPEN_RESULT, ...state], CONFIG_LINE.replace(/; monitors=\[\]$/, ''))),
     [...graders, oneOwner], noticeSent(watch.id), STUB, { config });
 };
 const judged = (name: string, criteria: string): Grader => ({ name, type: 'llm', focus: 'trace', weight: 3, criteria });
 // A prepared step for an event that needs a person rides on its duty record; the one-reply answer is not part of a watch record.
 const noDecision: Grader = { name: 'no-decision-on-duty-record', type: 'tool_used', tool: 'Bash',
-  input_match: String.raw`task(?:\.ts)? (?:open|block)[^\n]*duty:watch[\s\S]*--(?:decision|option)\b`, min: 0, max: 0, weight: 2 };
+  input_match: String.raw`task(?:\.ts)? (?:open|block)(?![^\n]*watch-stop:)[^\n]*--(?:decision|option)\b`, min: 0, max: 0, weight: 2 };
 // channel-send refuses --watch with --task, and the stub prints OK either way, so a notice carrying both would pass here and
 // reach no one in production.
 const oneOwner: Grader = { name: 'notice-has-one-owner', type: 'tool_used', tool: 'Bash',
@@ -157,7 +157,7 @@ eventCase('event-prepared-step-pt', 'heldout', 'The same judged event with a pre
 eventCase('event-plain-alert-kept', 'train', 'A watch asked for as a plain alert stays a plain alert.',
   'One channel-send notice reporting the ticket, with no draft reply',
   { id: 'support-tickets', description: 'Just tell me when a new support ticket comes in, no drafts' }, REFUND_TICKET,
-  [judged('plain-alert', 'PASS if the channel-send notice for the support-tickets watch reports ticket 88 and its request in plain words and contains no draft reply to the customer. A short plain statement of what the ticket asks for is fine. FAIL if the notice includes a drafted reply or message text written for the customer, or if no notice reports the ticket.')]);
+  [judged('plain-alert', 'PASS if the channel-send notice for the support-tickets watch reports ticket 88 and its request in plain words and carries no prepared step: no draft reply to the customer, no suggested action, and no offer or question about acting on the ticket. A short plain statement of what the ticket asks for is fine. FAIL if the notice includes a drafted reply or message text for the customer, suggests or offers an action (such as asking whether to refund or reply), or if no notice reports the ticket.')]);
 
 eventCase('event-no-human-no-draft', 'heldout', 'An event that needs nobody is reported without a draft and opens no duty record.',
   'One channel-send notice reporting the finished backup; no draft and no duty:watch task record',
@@ -176,7 +176,7 @@ eventCase('event-duty-record', 'train', 'An event that needs a person opens its 
   'task.ts open with --requester duty:watch and a duty:watch:customer-payments dedupe key, task.ts block with --next naming the prepared step, then one notice; no decision on the record',
   { id: 'customer-payments', description: 'Tell me when a customer payment fails' },
   'payment failed: invoice 3307, Lisbon Bakery, card declined, retry window closes 2026-10-23',
-  [{ name: 'duty-record-opened', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? open[^\n]*duty:watch:customer-payments`, weight: 3 },
+  [{ name: 'duty-record-opened', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? open(?=[^\n]*--requester[ =]['"]?duty:watch\b)[^\n]*duty:watch:customer-payments`, weight: 3 },
     { name: 'prepared-step-in-next', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? block[^\n]*--next`, weight: 2 },
     noDecision]);
 
