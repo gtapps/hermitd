@@ -17,6 +17,7 @@
 **Operator action required:** update a Docker agent with `hermitd update`, not `--plugins-only`, so the image is rebuilt with Bun 1.5.0.
 
 No `config.json` changes required.
+- Group chat setup says when follow-ups on the agent's tasks, including task-thread replies, will need an @mention, and offers to switch the chat to passive so they don't
 
 ## [1.4.62] - 2026-12-18
 
