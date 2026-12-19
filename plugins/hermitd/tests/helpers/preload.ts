@@ -41,5 +41,5 @@ if (stray) {
 // fails, so an unpinned script in a fixture reads as "could not be reviewed". Tests
 // that exercise the review put their own `claude` earlier on PATH.
 const bin = `${import.meta.dir}/no-claude`;
-fs.accessSync(`${bin}/claude`, fs.constants.X_OK);
+if (Bun.which('claude', { PATH: bin }) !== `${bin}/claude`) throw new Error('Test Claude stub is not reachable on PATH');
 process.env.PATH = `${bin}:${process.env.PATH ?? ''}`;

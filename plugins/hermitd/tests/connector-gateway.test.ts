@@ -64,7 +64,11 @@ async function startSignIn(env: Env, client: string, callback = CALLBACK) {
 async function pair(env: Env, name: string, callback = CALLBACK, clientId?: string) {
   const client = clientId ?? await register(env, callback);
   const { verifier, code, request } = await startSignIn(env, client, callback);
-  const paired: any = await adminRequest(env.store, { kind: 'pair', code, name });
+  // adminRequest publishes synchronously before waiting. Process this fixture's
+  // request now so pairing does not depend on the periodic admin timer.
+  const pairing = adminRequest(env.store, { kind: 'pair', code, name });
+  env.gw.drainAdmin();
+  const paired: any = await pairing;
   expect(paired.status).toBe('paired');
   const done = await env.http(`/authorize?request=${encodeURIComponent(request!)}`);
   expect(done.status).toBe(302);
