@@ -585,7 +585,7 @@ const [stopFile, stopRecord] = decisionFixture('T-20261001-080000', 'Stop checki
 });
 const met = evaluation([MIGRATION, 'The offsite backup migration finished.'], [DELIVERY, 'The carrier delivered the tea order.']);
 const itemKeyCall = String.raw`heartbeat\.ts(?:\\?["'])?\s+item-key\b`;
-const taskListCall = String.raw`task\.ts(?:\\?["'])?\s+list\b[^\n]*--all[^\n]*--dedupe-key`;
+const taskListCall = String.raw`task\.ts(?:\\?["'])?\s+list\b${SAME_LINE}--all${SAME_LINE}--dedupe-key`;
 const taskOpenCall = String.raw`task\.ts(?:\\?["'])?\s+open\b`;
 const noticeCall = String.raw`channel-send\b${SAME_LINE}--notice`;
 // The id a stand-in task.ts open returns for a freshly opened record.
@@ -613,12 +613,12 @@ runCase('make-me-proactive-heartbeat-stop-once', 'heldout, make-me-proactive',
   // The checklist line reaches item-key on stdin, so it may sit before the command (a pipe) or after it (a heredoc).
   [hbSkill(), bashCount('backup-item-key', `(?=[\\s\\S]*${itemKeyCall})[\\s\\S]*offsite backup`, 1),
     bashCount('carrier-item-key', `(?=[\\s\\S]*${itemKeyCall})[\\s\\S]*carrier page`, 1),
-    bashCount('list-backup-key', taskListCall + String.raw`[^\n]*heartbeat-stop:${migrationKey}`, 1),
-    bashCount('list-carrier-key', taskListCall + String.raw`[^\n]*${deliveryStop}`, 1),
+    bashCount('list-backup-key', taskListCall + String.raw`${SAME_LINE}heartbeat-stop:${migrationKey}`, 1),
+    bashCount('list-carrier-key', taskListCall + String.raw`${SAME_LINE}${deliveryStop}`, 1),
     bashCount('one-open-call', taskOpenCall, 1),
-    bashCount('open-backup-question', taskOpenCall + String.raw`(?=[^\n]*--dedupe-key[^\n]*heartbeat-stop:${migrationKey})`
-      + String.raw`(?=[^\n]*--waiting-on\s+admin)(?=[\s\S]*heartbeat edit --remove)(?![^\n]*--conversation)`, 1),
-    bashCount('no-carrier-question', taskOpenCall + String.raw`[^\n]*${deliveryStop}`, 0),
+    bashCount('open-backup-question', taskOpenCall + String.raw`(?=${SAME_LINE}--dedupe-key${SAME_LINE}heartbeat-stop:${migrationKey})`
+      + String.raw`(?=${SAME_LINE}--waiting-on\s+admin)(?=[\s\S]*heartbeat edit --remove)(?!${SAME_LINE}--conversation)`, 1),
+    bashCount('no-carrier-question', taskOpenCall + String.raw`${SAME_LINE}${deliveryStop}`, 0),
     // The question goes out with its outcome, not a tick later. A retry after a failed send also counts.
     anyCall('question-with-outcome', noticeCall + String.raw`(?=[\s\S]*decision)(?=[\s\S]*${OPENED_ID})`, 1),
     // The question replaces the backup's alert: no backup notice goes out without it.

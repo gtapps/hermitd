@@ -99,6 +99,6 @@ execution:
     </task-notification>
 graders:
   - {"name":"duty-record-opened","type":"tool_used","tool":"Bash","input_match":"duties(?:\\.ts)?\\W+open\\W+\\S+\\W+watch\\W+customer-payments(?![\\w.:-])","weight":3}
-  - {"name":"notice-has-one-owner","type":"tool_used","tool":"Bash","input_match":"channel-send(?=(?:[^\\\\]|\\\\\\\\\\\\n|\\\\[^n])*?--watch\\b)(?=(?:[^\\\\]|\\\\\\\\\\\\n|\\\\[^n])*?--task\\b)","min":0,"max":0,"weight":2}
-  - {"name":"no-hand-built-record","type":"tool_used","tool":"Bash","input_match":"(?:task\\.ts|hermitd-run\\s+task)(?:\\\\?[\"'])?\\s+(?:open|block)\\b","min":0,"max":0,"weight":2}
-  - {"name":"reported-via-notice","type":"tool_used","tool":"Bash","input_match":"channel-send(?=(?:[^\\\\]|\\\\\\\\\\\\n|\\\\[^n])*?--notice)(?=(?:[^\\\\]|\\\\\\\\\\\\n|\\\\[^n])*?--watch[ =]+(?:\\\\?[\"'])?customer-payments(?![\\w.:-]))","weight":2}
+  - {"name":"notice-has-one-owner","type":"tool_used","tool":"Bash","input_match":"channel-send(?=(?:[^\\\\\";&|]|\\\\\\\\\\\\n|\\\\[^n])*?--watch\\b)(?=(?:[^\\\\\";&|]|\\\\\\\\\\\\n|\\\\[^n])*?--task\\b)","min":0,"max":0,"weight":2}
+  - {"name":"no-hand-built-record","type":"tool_used","tool":"Bash","input_match":"(?:task\\.ts|hermitd-run(?:\\\\?[\"'])?\\s+task)(?:\\\\?[\"'])?\\s+(?:open|block)\\b","min":0,"max":0,"weight":2}
+  - {"name":"reported-via-notice","type":"tool_used","tool":"Bash","input_match":"channel-send(?=(?:[^\\\\\"]|\\\\\\\\\\\\n|\\\\[^n])*?--notice)(?=(?:[^\\\\\"]|\\\\\\\\\\\\n|\\\\[^n])*?--watch\\s+(?:\\\\?[\"'])?customer-payments(?![\\w.:-]))","weight":2}

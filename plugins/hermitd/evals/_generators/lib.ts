@@ -30,9 +30,10 @@ export const BASH_FAILURE = 'Bash calls in this session may fail before running 
 /**
  * Regex source for the rest of one shell line in a `tool_used` input. The grader matches the JSON-encoded input,
  * which has no real newlines, so `[^\n]*` spans every later command and heredoc body. This stops at an encoded
- * newline, follows a backslash line continuation, and reads `\"` as one character.
+ * newline or the unescaped quote that ends the JSON field, follows a backslash line continuation, and reads `\"` as one
+ * character.
  */
-export const SAME_LINE = String.raw`(?:[^\\]|\\\\\\n|\\[^n])*?`;
+export const SAME_LINE = String.raw`(?:[^\\"]|\\\\\\n|\\[^n])*?`;
 
 /** The settings gate's refusal when an eval prompt names a chat sender it cannot verify; tests/evals-drift.test.ts pins it to the gate. */
 export const SENDER_REFUSAL = 'The named sender did not write in this turn or could not be verified';

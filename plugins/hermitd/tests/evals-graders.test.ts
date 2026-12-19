@@ -57,7 +57,6 @@ describe('watch event graders', () => {
         bash(heredoc),
         bash(`${SEND} --notice --watch "${id}" <<'EOF'\n{"client":"x"}\nEOF`),
         bash(`${SEND} --notice --watch '${id}'`),
-        bash(`${SEND} --notice --watch=${id}`),
         bash(`echo '{"client":"x"}' | ${SEND} --watch ${id} --notice`),
         bash(`${SEND} \\\n  --notice --watch ${id}`, 'Send the "watch" notice'),
       ], [
@@ -65,6 +64,10 @@ describe('watch event graders', () => {
         bash(`${SEND} --notice --watch ${id}.old`),
         bash(`${SEND} --task T-1 <<'EOF'\nhi\nEOF\necho --notice --watch ${id}`),
         bash(`echo hi | ${SEND} --task T-1`, `send --notice --watch ${id}`),
+        // channel-send reads only a separate --watch value; the = form is a stray positional and fails with usage.
+        bash(`${SEND} --notice --watch=${id}`),
+        // The command field must not borrow the watch id from a description that follows it.
+        JSON.stringify({ command: `${SEND} --notice --watch other`, description: `Send notice for --watch ${id}` }),
       ]);
 
       // Forbidden calls: a match fails the run.
@@ -75,12 +78,15 @@ describe('watch event graders', () => {
         bash(heredoc),
         bash(`${heredoc}\n${TASK} progress .hermit --task T-1 --note x`),
         bash(`${SEND} --notice --watch ${id} <<'EOF'\n{"maintainer":"sent without --task"}\nEOF`),
+        bash(`${SEND} --notice --watch ${id}; ${SEND} --notice --task T-1`),
+        bash(`${SEND} --notice --watch ${id} && ${SEND} --notice --task T-1`),
       ]);
 
       expectGrader(g['no-hand-built-record']!, [
         bash(`${TASK} open .hermit --title x`),
         bash(`bun "/plugin/scripts/task.ts" block .hermit T-1 --waiting-on admin`),
         bash('.hermit/bin/hermitd-run task open .hermit --title x'),
+        bash('".hermit/bin/hermitd-run" task open .hermit --title x'),
       ], [
         bash(`echo '{"client":"the task: open question"}' | ${SEND} --notice --watch ${id}`),
         bash(`bun /plugin/scripts/duties.ts open .hermit watch ${id} --next "finish the task (block until paid)"`),
@@ -137,6 +143,25 @@ describe('heartbeat duty graders', () => {
       bash(`echo '{"client":"x"}' | bun /plugin/scripts/channel-send.ts .hermit --notice`),
     ], [
       bash(`bun /plugin/scripts/channel-send.ts .hermit <<'EOF'\nuse --notice next time\nEOF`),
+    ]);
+  });
+
+  test('make-me-proactive-heartbeat-stop-once: each list and open call is judged on its own line', () => {
+    const g = patterns('heartbeat', 'make-me-proactive-heartbeat-stop-once');
+    const carrier = /(heartbeat-stop:[\w:-]+)$/.exec(g['no-carrier-question']!.source)![1]!;
+    const backup = /(heartbeat-stop:[\w:-]+)$/.exec(g['list-backup-key']!.source)![1]!;
+
+    expectGrader(g['no-carrier-question']!, [
+      bash(`${TASK} open .hermit --title x --dedupe-key ${carrier}`),
+      bash(`${TASK} open .hermit --title x --dedupe-key "${carrier}"`),
+    ], [
+      bash(`${TASK} open .hermit --title x --dedupe-key ${backup}\n${TASK} list .hermit --all --dedupe-key ${carrier}`),
+    ]);
+
+    expectGrader(g['list-carrier-key']!, [
+      bash(`${TASK} list .hermit --all --dedupe-key ${carrier}`),
+    ], [
+      bash(`${TASK} list .hermit --all --dedupe-key ${backup}\necho ${carrier}`),
     ]);
   });
 
