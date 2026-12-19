@@ -17,8 +17,8 @@ function real(p: string): string {
   try { return fs.realpathSync(p); } catch { return path.resolve(p); }
 }
 
-/** Install records of the plugins `matches` picks that apply to this project: its own scopes and user scope. */
-export function installPins(hermitDir: string, matches: (id: string) => boolean): InstallPin[] {
+/** Install records `matches` picks (by plugin id and raw record) that apply to this project: its own scopes and user scope. */
+export function installPins(hermitDir: string, matches: (id: string, entry: any) => boolean): InstallPin[] {
   const runtime = readRuntimeJson(path.join(hermitDir, 'state'));
   const configDir = typeof runtime?.config_dir === 'string' && runtime.config_dir ? runtime.config_dir : defaultConfigDir();
   const project = real(path.dirname(path.resolve(hermitDir)));
@@ -28,9 +28,9 @@ export function installPins(hermitDir: string, matches: (id: string) => boolean)
   } catch { return []; }
   const pins: InstallPin[] = [];
   for (const [id, entries] of Object.entries(plugins)) {
-    if (!matches(id) || !Array.isArray(entries)) continue;
+    if (!Array.isArray(entries)) continue;
     for (const entry of entries) {
-      if (typeof entry?.installPath !== 'string') continue;
+      if (typeof entry?.installPath !== 'string' || !matches(id, entry)) continue;
       if (entry.scope === 'user' || (typeof entry.projectPath === 'string' && real(entry.projectPath) === project)) {
         pins.push({ version: entry.version, scope: entry.scope, installPath: path.resolve(entry.installPath) });
       }
@@ -45,7 +45,12 @@ export function effectivePin(pins: InstallPin[]): InstallPin | undefined {
     .sort((a, b) => (SCOPE_RANK[a.scope] ?? 3) - (SCOPE_RANK[b.scope] ?? 3))[0];
 }
 
-/** Where `<name>@<marketplace>` is installed for this project; null when nothing applies. */
+/**
+ * Where `<name>@<marketplace>` is installed for this project; null when nothing applies. Only
+ * a known scope with an absolute install path counts, since the answer picks code to run.
+ */
 export function pluginInstallRoot(hermitDir: string, pluginId: string): string | null {
-  return effectivePin(installPins(hermitDir, id => id === pluginId))?.installPath ?? null;
+  const known = (id: string, entry: any) =>
+    id === pluginId && Object.hasOwn(SCOPE_RANK, entry.scope) && path.isAbsolute(entry.installPath);
+  return effectivePin(installPins(hermitDir, known))?.installPath ?? null;
 }

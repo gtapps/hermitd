@@ -1577,6 +1577,10 @@ describe('plugin send script', () => {
     const p = setup();
     process.env.HERMIT_SEND_LEAK_PROBE = '1';
     try {
+      // Bun reads these from the working directory unless the sender is isolated from them.
+      write(path.join(p.wd.dir, '.env'), 'PROJECT_ENV_LEAK=1\n');
+      write(path.join(p.wd.dir, 'bunfig.toml'), 'preload = ["./preload.ts"]\n');
+      write(path.join(p.wd.dir, 'preload.ts'), "require('node:fs').writeFileSync('preload.out', 'ran');\n");
       write(path.join(p.installPath, 'send.ts'), [
         "import fs from 'node:fs';",
         "fs.writeFileSync('text.out', await Bun.stdin.text());",
@@ -1589,6 +1593,7 @@ describe('plugin send script', () => {
       const env = JSON.parse(fs.readFileSync(path.join(p.wd.dir, 'env.out'), 'utf8'));
       expect(Object.keys(env).sort()).toEqual(['CHANNEL_STATE_DIR', 'HERMIT_CHAT_ID', 'HERMIT_DIR', 'HERMIT_THREAD_ID', 'PATH']);
       expect(env.CHANNEL_STATE_DIR).toBe(path.join(p.wd.dir, 'custom-state'));
+      expect(fs.existsSync(path.join(p.wd.dir, 'preload.out'))).toBe(false);
       expect(fs.existsSync(hermit(p.wd.dir, 'state', 'script-pins.json'))).toBe(false);
       expect(fs.existsSync(hermit(p.wd.dir, 'state', 'script-pins'))).toBe(false);
     } finally { delete process.env.HERMIT_SEND_LEAK_PROBE; p.wd.cleanup(); }
@@ -1615,6 +1620,19 @@ describe('plugin send script', () => {
       expect(await user.send(user.channel('plugin:send.ts', { marketplace: 'other' }))).toEqual({ ok: false, error: 'plugin-not-installed' });
       expect((await user.send(user.channel('plugin:send.ts'))).ok).toBe(true);
     } finally { elsewhere.wd.cleanup(); user.wd.cleanup(); }
+  });
+
+  test('an unknown scope or a non-absolute install path never picks the code to run', async () => {
+    const unknownScope = setup((installPath, project) => [{ scope: 'managed', projectPath: project, installPath }]);
+    const emptyPath = setup((_installPath, project) => [{ scope: 'project', projectPath: project, installPath: '' }]);
+    const relativePath = setup((_installPath, project) => [{ scope: 'project', projectPath: project, installPath: '.' }]);
+    try {
+      write(path.join(unknownScope.installPath, 'send.ts'), 'await Bun.stdin.text();\n');
+      for (const p of [emptyPath, relativePath]) write(path.join(p.wd.dir, 'send.ts'), 'await Bun.stdin.text();\n');
+      for (const p of [unknownScope, emptyPath, relativePath]) {
+        expect(await p.send(p.channel('plugin:send.ts'))).toEqual({ ok: false, error: 'plugin-not-installed' });
+      }
+    } finally { for (const p of [unknownScope, emptyPath, relativePath]) p.wd.cleanup(); }
   });
 
   test('a file outside the plugin, missing or not a file is refused', async () => {

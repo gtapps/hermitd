@@ -205,7 +205,7 @@ function approvedSendScript(hermitDir: string, configured: string, abs: string):
 /**
  * A `plugin:<file>` send_script, found in the channel plugin's install for this project at
  * send time. Plugin code is trusted at install, so it is not pinned; it must stay inside the
- * plugin. A `.ts` file runs with this Bun.
+ * plugin. A `.ts` file runs with this Bun, without the project's Bun config or `.env`.
  */
 function pluginSendScript(hermitDir: string, channelId: string, channel: Json, file: string): { argv: string[] } | { error: string } {
   const marketplace = channel.marketplace;
@@ -221,7 +221,8 @@ function pluginSendScript(hermitDir: string, channelId: string, channel: Json, f
   } catch {
     return { error: 'not-a-file' };
   }
-  if (real.endsWith('.ts')) return { argv: [process.execPath, '--no-install', real] };
+  // Isolated from the project's .env and bunfig.toml, which Bun reads from the working directory.
+  if (real.endsWith('.ts')) return { argv: [process.execPath, '--no-install', '--no-env-file', '--config=/dev/null', real] };
   try { fs.accessSync(real, fs.constants.X_OK); } catch { return { error: 'not-executable' }; }
   return { argv: [real] };
 }
