@@ -18,7 +18,6 @@ import { readCloudBindings } from './lib/cloud-bindings';
 import { readTaskCostRows, readTasks, HELPER_OWNER } from './lib/tasks';
 import { appendCostRows, buildKeepaliveCostRow, costIndexPath, parseKeepaliveUsage, updateCostIndex } from './lib/cost-log';
 import { isOwnTurn } from './lib/context-signal';
-import { clip } from './lib/sanitize';
 import { clearSkillRelay, freeText, renderCommand, writeSkillRelay, writeSwitchVerify } from './lib/harness-command';
 import { sendToChannel } from './lib/channel-send';
 import { CANCEL_COMMAND } from './lib/prompt-stages/command-names';
@@ -125,12 +124,18 @@ const REFUSALS: Record<string, string> = {
   shutdown: 'This hermit is shutting down. Resend the command once it is back.',
 };
 
-async function reply(dir: string, text: string, target: ReplyTarget, final?: boolean) {
+async function reply(dir: string, text: string, target: ReplyTarget, final?: boolean, truncated = false) {
+  const capNotice = loadMessages(dir, readSettledConfig(dir).language).t('command_result_truncated');
+  if (truncated) text += `\n${capNotice}`;
   const sent = await sendToChannel(dir, text, {
+    capNotice,
     ...(final !== undefined ? { replyTo: target.message_id, final } : {}),
     target: { id: target.source, chat_id: target.chat_id, thread: target.thread }, timeoutMs: 6000,
   });
-  return sent.ok ? { decision: 'ok' } : { decision: 'send_failed', text, reply_to: target };
+  if (sent.ok || sent.partial) return { decision: 'ok' };
+  const points = [...text];
+  if (points.length > 4000) text = `${points.slice(0, 4000).join('')}\n${capNotice}`;
+  return { decision: 'send_failed', text, reply_to: target };
 }
 
 function cancelText(dir: string, legs: Leg[]): string {
@@ -283,8 +288,8 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
       return { decision: 'ok' };
     }
     case 'finalize': {
-      const input = JSON.parse(payload) as { id?: string; legs?: Leg[]; reason?: string; reply_to?: ReplyTarget };
-      if (!input.id) return input.reply_to && input.reason ? reply(dir, clip(input.reason, 4000), input.reply_to, true) : { decision: 'ok' };
+      const input = JSON.parse(payload) as { id?: string; legs?: Leg[]; truncated?: boolean; reason?: string; reply_to?: ReplyTarget };
+      if (!input.id) return input.reply_to && input.reason ? reply(dir, input.reason, input.reply_to, true, input.truncated) : { decision: 'ok' };
       const entry = readInflight(dir, input.id);
       const outcome = finalize(dir, input.id, { legs: input.legs ?? [] }, undefined,
         (queued, legs, now) => {
@@ -310,7 +315,7 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
         } catch { /* the reply still says what happened */ }
       }
       if (!entry.reply_to || (legs[0]?.command === '/doctor' && legs[0].status === 'ok')) return { decision: 'ok' };
-      return reply(dir, replyText(dir, entry, legs), entry.reply_to, true);
+      return reply(dir, replyText(dir, entry, legs), entry.reply_to, true, input.truncated);
     }
     case 'command-run': {
       const input = JSON.parse(payload) as { name?: string; args?: string | null; reply_to?: ReplyTarget };

@@ -154,12 +154,16 @@ function fenceStateAfter(text: string, inCode = false, lang = ''): [boolean, str
   return [inCode, lang];
 }
 // gateway/platforms/base.py, truncate_message (2c7104fc04). Python len/slicing count codepoints.
-export function splitForPlatform(content: string, maxLen = 4096): string[] {
+export function splitForPlatform(content: string, maxLen = 4096, capNotice?: string): string[] {
   const len = (s: string) => [...s].length;
   const slice = (s: string, start: number, end?: number) => [...s].slice(start, end).join('');
   if (len(content) <= maxLen) return [content];
   const chunks: string[] = []; let remaining = content; let carryLang: string | null = null;
   while (remaining) {
+    if (capNotice !== undefined && chunks.length === 8) {
+      chunks[7] = capNotice;
+      break;
+    }
     const prefix = carryLang !== null ? `\x60\x60\x60${carryLang}\n` : '';
     let headroom = maxLen - 12 - len(prefix) - 4;
     if (headroom < 1) headroom = Math.max(1, Math.floor(maxLen / 2));

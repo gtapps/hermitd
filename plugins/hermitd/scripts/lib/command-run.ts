@@ -18,9 +18,6 @@ import { reviewEnv, reviewScript } from './script-review';
 
 type Json = any;
 
-/** The reply cap, as for a mod command's output. */
-export const OUTPUT_CAP = 4000;
-
 export function scriptEntry(config: Json, name: string): Json | null {
   const entry = chatCommandEntry(config, name);
   return entry?.enabled !== false && typeof entry?.script === 'string' && entry.script.trim() ? entry : null;
@@ -50,7 +47,6 @@ export async function runChatScript(hermitDir: string, name: string, args: strin
   const key = entry ? pinKey(hermitDir, entry.script) : null;
   if (!entry || !key) { await send(`!${name} is not available.`, true); return 'unavailable'; }
   const root = path.dirname(path.resolve(hermitDir));
-  const reply = async (text: string) => send(text.length > OUTPUT_CAP ? `${text.slice(0, OUTPUT_CAP)}\n[cut at ${OUTPUT_CAP} characters]` : text, true);
   const pin = pinState(hermitDir, key);
   if (pin.state === 'missing') { await send(`!${name} is not available.`, true); return 'missing'; }
   if (pin.state === 'blocked') { await send(m.t('chat_command_blocked', { name }), true); return 'blocked'; }
@@ -60,6 +56,6 @@ export async function runChatScript(hermitDir: string, name: string, args: strin
     if (review.outcome === 'refused') { await send(m.t('chat_command_blocked', { name }), true); return 'blocked'; }
     if (review.outcome === 'failed') { await send(m.t('chat_command_unreviewed', { name }), true); return 'unreviewed'; }
   }
-  await reply(execute(name, path.join(root, key), root, args));
+  await send(execute(name, path.join(root, key), root, args), true);
   return 'ran';
 }

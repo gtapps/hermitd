@@ -80,7 +80,9 @@ export interface SendOptions {
   // An already-loaded config snapshot (sendOperatorNotice passes its own down to
   // each leg) so a multi-leg notice reads config.json once, not per send.
   config?: Json;
-  /** Only author-submitted reports cap Discord deliveries. */
+  /** Apply the command result limit before numbering parts. */
+  capNotice?: string;
+  /** Separate Discord limit for author-submitted reports. */
   discordCapNotice?: string;
 }
 
@@ -306,6 +308,10 @@ export async function sendToChannel(hermitDir: string, text: string, opts: SendO
       } else if (!channel.send_script) {
         result = { ok: false, error: 'no_send_path' };
       } else {
+        if (opts.capNotice !== undefined && text.length > 16000) {
+          const points = [...text];
+          if (points.length > 16000) text = `${points.slice(0, 16000).join('')}\n${opts.capNotice}`;
+        }
         result = await sendScript(hermitDir, channelId, channel, target, text, deadline, opts);
       }
     } else {
@@ -314,8 +320,9 @@ export async function sendToChannel(hermitDir: string, text: string, opts: SendO
       // Ordered parts share one timeout budget; stop at the first failed part.
       result = { ok: false };
       let accepted = false;
-      const parts = splitForPlatform(text, sender.maxLen);
+      const parts = splitForPlatform(text, sender.maxLen, opts.capNotice);
       const deliveryParts = channelId === 'discord' && opts.discordCapNotice !== undefined ? capDiscordParts(parts, opts.discordCapNotice) : parts;
+      if (opts.capNotice !== undefined) text = deliveryParts.join('\n');
       for (const part of deliveryParts) {
         result = await sender.send(token, chatId, part, Math.max(1, Math.ceil(deadline - performance.now())), target.thread);
         if (!result.ok) {

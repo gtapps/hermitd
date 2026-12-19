@@ -133,8 +133,39 @@ async function relayUnanswered($: EngineInterface, result: Decision) {
   for (const failed of result.relays ?? []) await relay($, failed);
 }
 
-async function finalize($: EngineInterface, input: unknown) {
-  const result = await bridge($, 'finalize', JSON.stringify(input));
+// Limit the encoded argument, including JSON escaping and routing metadata.
+type CommandResult = Pick<Decision, 'id' | 'reason' | 'legs' | 'reply_to'>;
+export function resultPayload(input: CommandResult) {
+  const fits = (json: string) => {
+    let bytes = 0;
+    for (const char of json) {
+      const cp = char.codePointAt(0)!;
+      bytes += cp < 128 ? 1 : cp < 2048 ? 2 : cp < 65536 ? 3 : 4;
+      if (bytes > 100000) return false;
+    }
+    return true;
+  };
+  const full = JSON.stringify(input);
+  if (fits(full)) return full;
+  const texts = [input.reason ?? '', ...(input.legs ?? []).map(leg => leg.text)].map(text => [...text.slice(0, 100002)]);
+  const encode = (n: number) => JSON.stringify({
+    ...input, truncated: true,
+    reason: input.reason === undefined ? undefined : texts[0].slice(0, n).join(''),
+    legs: input.legs?.map((leg, i) => ({ ...leg, text: texts[i + 1].slice(0, n).join('') })),
+  });
+  let low = 0, high = 100000;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (fits(encode(mid))) low = mid;
+    else high = mid - 1;
+  }
+  const bounded = encode(low);
+  if (!fits(bounded)) throw new Error('Command metadata exceeds the bridge limit');
+  return bounded;
+}
+
+async function finalize($: EngineInterface, input: CommandResult) {
+  const result = await bridge($, 'finalize', resultPayload(input));
   if (result.decision === 'send_failed') await relay($, result);
 }
 
@@ -151,7 +182,7 @@ async function settle($: EngineInterface, leg: Leg) {
       await finalize($, { id: current.id, legs: done });
     } else {
       // Progress survives a reload that replaces this copy, so the next copy knows where it stopped.
-      await bridge($, 'leg', JSON.stringify({ id: current.id, legs }));
+      await bridge($, 'leg', resultPayload({ id: current.id, legs }));
     }
   } finally {
     // A failed reply must not strand the work queued behind this one.
@@ -556,7 +587,7 @@ export const register: Register = on => {
     if (!peer.name || fromName !== peer.name || !Array.isArray(peer.commands) || !peer.commands.includes(payload.command)
       || !(await $.command.list()).some(command => command.name === payload.command)) return next(e);
     $.clock.after(0, async () => {
-      const text = (await commandText($, payload.command, payload.args)).slice(0, 4000);
+      const text = await commandText($, payload.command, payload.args);
       await $.session.send({ to: from, text: `Result of \`!${payload.command}\`:\n${text}\n[hermitd chat-command-result ${JSON.stringify({ v: 1, id: payload.id })}]` });
     });
     return { consumed: 'chat command request' };

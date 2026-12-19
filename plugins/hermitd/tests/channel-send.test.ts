@@ -2057,3 +2057,56 @@ test('Discord egress converts tables and splits long fences without a notice cap
     server.stop(true); wd.cleanup();
   }
 });
+
+for (const id of ['discord', 'telegram']) {
+  test(`${id} numbers only delivered command parts and keeps report numbering`, async () => {
+    const wd = setupWorkdir();
+    const key = `HERMIT_${id.toUpperCase()}_API_URL`;
+    const previous = process.env[key];
+    const stub = startHttpStub();
+    try {
+      process.env[key] = stub.url;
+      const state_dir = path.join(wd.dir, 'bot');
+      fs.mkdirSync(state_dir);
+      write(path.join(state_dir, '.env'), `${id.toUpperCase()}_BOT_TOKEN=test-token\n`);
+      const opts = { config: { channels: { [id]: { state_dir } } }, target: { id, chat_id: '12345' } };
+      const send = async (text: string, cap: { capNotice?: string; discordCapNotice?: string } = { capNotice: 'cut' }) => {
+        const start = stub.requests.length;
+        expect((await sendToChannel(hermit(wd.dir), text, { ...opts, ...cap })).ok).toBe(true);
+        return stub.requests.slice(start).map(q => q.body.content ?? q.body.text);
+      };
+      expect(await send('short')).toEqual(['short']);
+      const long = 'x'.repeat(40000);
+      const parts = await send(long);
+      expect(parts).toHaveLength(8);
+      parts.forEach((part, i) => expect(part).toEndWith(` (${i + 1}/8)`));
+      expect(parts[7]).toBe('cut (8/8)');
+      if (id === 'discord') {
+        const report = await send(long, { discordCapNotice: 'report' });
+        expect(report[7]).toBe('\n\nreport');
+        expect(report[0]).toEndWith('(1/21)');
+      }
+    } finally {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+      stub.stop();
+      wd.cleanup();
+    }
+  });
+}
+
+test('script command cap counts code points and logs what was sent', async () => {
+  const wd = setupWorkdir();
+  try {
+    write(path.join(wd.dir, 'send.sh'), '#!/bin/sh\ncat > text.out\n');
+    fs.chmodSync(path.join(wd.dir, 'send.sh'), 0o755);
+    const config = { channels: { custom: { send_script: 'send.sh' } } };
+    for (const n of [100, 10000, 16001]) {
+      const text = '😀'.repeat(n);
+      const expected = n > 16000 ? '😀'.repeat(16000) + '\ncut' : text;
+      await sendToChannel(hermit(wd.dir), text, { config, target: { id: 'custom', chat_id: 'C1' }, capNotice: 'cut' });
+      expect(fs.readFileSync(path.join(wd.dir, 'text.out'), 'utf8')).toBe(expected);
+      expect(channelRows(hermit(wd.dir)).rows.at(-1)?.text === expected.slice(0, 8192)).toBe(true);
+    }
+  } finally { wd.cleanup(); }
+});
