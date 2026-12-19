@@ -219,10 +219,10 @@ If your plugin holds a credential that expires (OAuth token, API key with a rota
 {
   "credentials": [
     {
-      "name": "strava-oauth",
-      "state_path": "state/strava-tokens.json",
+      "name": "example-oauth",
+      "state_path": "state/example-tokens.json",
       "expiry_probe": "bun ${CLAUDE_PLUGIN_ROOT}/scripts/check-token.ts",
-      "reauth_skill": "/hermitd-fitness:strava-auth"
+      "reauth_skill": "/hermitd-example:example-auth"
     }
   ]
 }
@@ -311,7 +311,7 @@ In your `hatch` SKILL.md or in a `DOCKER.md` file at the plugin root, add a `## 
 - www.example.com
 
 ### LAN allowlist suggestions
-- ASK_OPERATOR_FOR_HA_IP    # special token: wizard prompts operator for the IP
+- ASK_OPERATOR_FOR_API_IP    # special token: wizard prompts operator for the IP
 - 10.42.0.0/24              # or a literal CIDR if you know it
 ```
 
@@ -329,7 +329,7 @@ In your `hatch` SKILL.md or in a `DOCKER.md` file at the plugin root, add a `## 
 ```
 Fleet plugins request these network exceptions:
   api.example.com           — your-plugin (DNS)
-  ASK_OPERATOR_FOR_HA_IP    — your-plugin (LAN, will prompt for IP)
+  ASK_OPERATOR_FOR_API_IP   , your-plugin (LAN, will prompt for IP)
 ```
 
 The operator picks "Include all" (default), "Pick each", or "Skip all". Each `ASK_OPERATOR_FOR_*_IP` token gets a follow-up prompt for the actual IP. Confirmed entries land in the rendered `nftables.conf` and `dnsmasq.allowlist` files, with provenance comments noting the source plugin.
@@ -357,9 +357,9 @@ Register cadence-driven skills as ordinary routines. Each routine invokes one sk
 
 ```json
 {
-  "id": "hermitd-homeassistant:ha-patterns",
+  "id": "hermitd-example:patterns",
   "schedule": "5 9 * * 1",
-  "skill": "hermitd:reflect --check-id ha-patterns --check hermitd-homeassistant:ha-analyze-patterns",
+  "skill": "hermitd:reflect --check-id patterns --check hermitd-example:analyze-patterns",
   "enabled": true
 }
 ```

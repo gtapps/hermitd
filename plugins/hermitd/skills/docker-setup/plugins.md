@@ -1,6 +1,6 @@
 ### 7b. Recommended plugins
 
-Mirror host-installed plugins into the container so the container starts with the same plugin set the operator already curated — including any domain hermit (e.g. `hermitd-homeassistant`) that may have triggered this setup flow.
+Mirror host-installed plugins into the container so the container starts with the same plugin set the operator already curated, including any domain hermit that may have triggered this setup flow.
 
 > **SECURITY-CRITICAL STEP.** Every plugin written here is auto-installed on container boot with whatever `permission_mode` the operator chose — for `bypassPermissions` hermits, this means full unrestricted execution.
 
@@ -33,7 +33,7 @@ Mirror host-installed plugins into the container so the container starts with th
    The `marketplace` value passed to `is_safelisted` is always the `org/repo` resolved in step 7b.3 — never the marketplace name and never the slug from the `<plugin>@<name>` id.
 
    Split into two groups:
-   - **SAFE** — `is_safelisted(marketplace)` is `True`. Examples: `anthropics/claude-plugins-official`, `gtapps/hermitd-homeassistant`.
+   - **SAFE** if `is_safelisted(marketplace)` is `True`. Examples: `anthropics/claude-plugins-official`, `gtapps/hermitd`.
    - **THIRD-PARTY** — everything else. Examples: `obra/superpowers-marketplace`, any non-`gtapps` `org/repo`, any locally-added marketplace without a GitHub source.
 
    The SAFE group can be accepted as a batch. The THIRD-PARTY group **must be confirmed one-by-one** — the host list is the **candidate** set, not the trusted set.
@@ -45,7 +45,7 @@ Mirror host-installed plugins into the container so the container starts with th
 
    Safelisted (trusted sources):
      - context7 @ anthropics/claude-plugins-official (project)
-     - hermitd-homeassistant @ gtapps/hermitd-homeassistant (project)
+     - hermitd-feed @ gtapps/hermitd (project)
 
    Third-party (require individual opt-in):
      - superpowers @ obra/superpowers-marketplace (local)

@@ -154,8 +154,6 @@ describe('preflight', () => {
     expect(run(s)).toEqual({ plugin: PLUGIN, action: 'bootstrap_core', next_steps: ['/hermitd:hatch', `/${PLUGIN}:hatch`] });
   });
 
-  // The bug the five hatches shipped: HA checked 1.0.16, fitness 1.0.26, feed
-  // 1.2.22, forge 1.1.1, while every manifest declared >=1.2.30.
   test('a stale installed package is reported as a package problem', () => {
     const r = run(scaffold({ coreInstalled: '1.2.28', coreApplied: '1.2.28' }));
     expect(r.action).toBe('upgrade_core_package');

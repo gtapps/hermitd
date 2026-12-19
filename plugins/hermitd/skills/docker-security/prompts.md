@@ -52,16 +52,15 @@ For each entry:
 2. Read `<plugin>/skills/hatch/SKILL.md` and look for a `## Docker network requirements` heading. Also check `<plugin>/DOCKER.md`. Stop at the next `##` heading.
 3. Within that section, parse:
    - `### Domains (DNS allowlist)` — bullet entries are domain names. Validate against `^[a-z0-9][a-z0-9.-]+$`. Reject failing entries with a warning.
-   - `### LAN allowlist suggestions` — bullet entries are either IPv4 CIDRs (validate with regex) OR the special token `ASK_OPERATOR_FOR_HA_IP` (or other `ASK_OPERATOR_FOR_*_IP` patterns). Reject failing CIDRs.
+   - `### LAN allowlist suggestions` accepts bullet entries that are either IPv4 CIDRs (validate with regex) OR the special token `ASK_OPERATOR_FOR_API_IP` (or other `ASK_OPERATOR_FOR_*_IP` patterns). Reject failing CIDRs.
 4. Track provenance: each entry remembers which plugin contributed it.
 
 If the deduped fleet list is non-empty, present plain text first:
 
 ```
 Fleet plugins request these network exceptions:
-  api.strava.com           — hermitd-fitness (DNS)
-  www.strava.com           — hermitd-fitness (DNS)
-  ASK_OPERATOR_FOR_HA_IP   — hermitd-homeassistant (LAN, will prompt for IP)
+  api.example.com          hermitd-example (DNS)
+  ASK_OPERATOR_FOR_API_IP  hermitd-example (LAN, will prompt for IP)
 ```
 
 Then ask once with `AskUserQuestion` (header: `"Fleet network entries"`):
@@ -72,7 +71,7 @@ Then ask once with `AskUserQuestion` (header: `"Fleet network entries"`):
 
 On `"Pick each"`: loop through each entry with a 2-option `AskUserQuestion` (`"Include"` / `"Skip"`).
 
-For every confirmed `ASK_OPERATOR_FOR_HA_IP` (or similar): immediately follow up with `AskUserQuestion` (header: `"<plugin> IP"`) — Other field accepting an IPv4 address or CIDR. Validate. Re-prompt on invalid. Replace the token with the typed value.
+For each confirmed `ASK_OPERATOR_FOR_*_IP` token, use `AskUserQuestion` with the header `"<plugin> IP"`. Accept an IPv4 address or CIDR through Other. Validate the answer, ask again if invalid, then replace the token with the validated value.
 
 Confirmed entries are added to in-memory `fleet_lan_allowlist` and `fleet_domains` for step 6.
 
@@ -115,7 +114,7 @@ docker.security.network = {
   "enabled": true,
   "dns_mode": "log-only" | "enforce",
   "lan_allowlist": ["192.168.1.50", ...],
-  "additional_domains": ["api.strava.com", ...]
+  "additional_domains": ["api.example.com", ...]
 }
 ```
 

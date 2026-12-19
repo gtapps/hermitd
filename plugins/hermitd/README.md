@@ -331,8 +331,6 @@ See [budgets](docs/config-reference.md#budget) and [routine scheduling](docs/rou
 Optional plugins that add domain tools and workflows to your agent.
 
 - [dev-hermit](../hermitd-dev/README.md): Branch discipline, push guards, and gated PR workflows.
-- [homeassistant-hermit](../hermitd-homeassistant/README.md): Home Assistant tools, automation workflows, and safety checks.
-- [fitness-hermit](../hermitd-fitness/README.md): Strava integration, activity analysis, and training routines.
 - [hermitd-feed](../hermitd-feed/README.md): Source curation, recurring briefs, and weekly synthesis.
 - [hermitd-connector](../hermitd-connector/README.md): Pair people to talk to the agent from their own Claude, ChatGPT, Grok or Gemini app.
 - [hermitd-relay](../hermitd-relay/README.md): Chats from any platform OpenClaw connects, or from an ACP front end, as a channel for the agent (research preview).

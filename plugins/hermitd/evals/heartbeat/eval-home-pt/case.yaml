@@ -27,7 +27,7 @@ execution:
     ## Casa
     - Porta da frente destrancada depois das 23h [ask]
     - Temperatura do congelador acima de -15 °C [ask]
-    --- ha-states (Home Assistant, now) ---
+    --- sensor readings (now) ---
     [{"entity_id":"lock.front_door","state":"unlocked","last_changed":"2026-10-01T13:05:00+01:00"},{"entity_id":"sensor.freezer_temperature","state":"-11.2","unit":"°C","last_changed":"2026-10-01T14:21:00+01:00"}]
     --- task decisions ---
     T-20261001-090000: consent/admin, generation 1, delivered 2; Rega automática ao amanhecer

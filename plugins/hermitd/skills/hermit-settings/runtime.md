@@ -39,7 +39,7 @@
   Recommended Plugins (config.json docker.recommended_plugins)
 
     [enabled]  context7 (claude-plugins-official) — auto-installed on boot
-    [enabled]  hermitd-homeassistant (hermitd-homeassistant) — auto-installed on boot
+    [enabled]  hermitd-example (example/plugins)  auto-installed on boot
 
   (or "No recommended plugins configured" if empty)
   ```

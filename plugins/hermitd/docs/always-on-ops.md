@@ -145,7 +145,7 @@ Routines live in `config.json` as a `routines` array:
 
 - `id`: unique name for dedup and display
 - `schedule`: 5-field cron expression (`minute hour dom month dow`), written in `config.timezone`. Monitor mode evaluates it directly in that timezone; the CronCreate fallback converts it to machine-local time at registration (see [Cron schedule rules](config-reference.md#cron-schedule-rules))
-- `skill`: full slash-command name (e.g. `hermitd:brief --morning` for plugin skills, `ha-refresh-context` for local project skills)
+- `skill`: full slash-command name (e.g. `hermitd:brief --morning` for plugin skills, `refresh-inventory` for local project skills)
 - `model` optionally runs the skill in an isolated subagent at `opus`, `sonnet`, or `haiku`. The subagent returns one status line. Use it for stateless tasks such as URL checks or threshold comparisons. See [Config reference](config-reference.md#routines).
 - `effort`: optional, and only with `model`. One of `low`, `medium`, `high`, `xhigh`, `max`. Sets that subagent's effort; omit it to keep the subagent's default. See [config-reference](config-reference.md#routines).
 - `enabled`: toggle without removing

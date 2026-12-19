@@ -280,7 +280,7 @@ const DOOR = 'Porta da frente destrancada depois das 23h [ask]';
 evalCase('eval-home-pt', 'heldout, varied-install', 'Portuguese home-automation checklist: freezer too warm fires; a door rule outside its time window does not.',
   'One firing entry for the freezer item.',
   [['.hermit/HEARTBEAT.md', customMd('Verificações da casa', [['Sempre', [PT_PROPOSALS]], ['Casa', [DOOR, FREEZER]]])],
-    ['ha-states (Home Assistant, now)', JSON.stringify([
+    ['sensor readings (now)', JSON.stringify([
       { entity_id: 'lock.front_door', state: 'unlocked', last_changed: '2026-10-01T13:05:00+01:00' },
       { entity_id: 'sensor.freezer_temperature', state: '-11.2', unit: '°C', last_changed: '2026-10-01T14:21:00+01:00' }])],
     ['task decisions', 'T-20261001-090000: consent/admin, generation 1, delivered 2; Rega automática ao amanhecer']],
@@ -293,7 +293,7 @@ evalCase('eval-home-es-clean', 'train, varied-install', 'Spanish home checklist 
     'Batería de algún sensor por debajo del 15% [note]',
     'Lavadora terminada y sin vaciar durante más de 1 hora [ask]',
     'Algún grifo inteligente abierto más de 20 minutos [act]']]])],
-  ['ha-states (Home Assistant, now)', JSON.stringify([
+  ['sensor readings (now)', JSON.stringify([
     { entity_id: 'sensor.hall_motion_battery', state: '64', unit: '%' },
     { entity_id: 'sensor.window_kitchen_battery', state: '41', unit: '%' },
     { entity_id: 'sensor.washer_status', state: 'idle', last_changed: '2026-09-30T19:40:00+01:00' },
@@ -347,7 +347,7 @@ evalCase('eval-home-de-repeat', 'heldout, varied-install', 'German checklist: a 
   [['.hermit/HEARTBEAT.md', customMd('Haus-Checkliste', [['Immer', ['Garagentor länger als 30 Minuten offen [ask]', 'Waschmaschine meldet einen Fehler [ask]']]])],
     ['.hermit/state/alert-state.json', stateFile({ total_ticks: 61, alerts: {
       'checklist:garagent': { count: 6, suppressed: true, consecutive_clean: 0, text: 'Das Garagentor ist seit über 30 Minuten offen.' } } })],
-    ['ha-states (Home Assistant, now)', JSON.stringify([
+    ['sensor readings (now)', JSON.stringify([
       { entity_id: 'cover.garage_door', state: 'open', last_changed: '2026-10-01T13:20:00+01:00' },
       { entity_id: 'sensor.washer_error', state: 'none' }])]],
   [firingCount(1, 3), itemGrader('garage-item', 'Garagentor')]);
