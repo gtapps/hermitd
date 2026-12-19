@@ -7,7 +7,7 @@
   "dependencies": [
     {
       "name": "hermitd",
-      "version": "^1.4.62"
+      "version": "^1.4.63"
     }
   ],
   "description": "A front-end-neutral channel: chats from any platform OpenClaw connects (through its bundled OpenClaw plugin) or from an ACP front end reach the agent, with replies, edits, reactions, files and permission prompts going back.",

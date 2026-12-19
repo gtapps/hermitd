@@ -13,7 +13,8 @@ import path from 'node:path';
 import { runScript, PLUGIN_ROOT } from './helpers/run';
 import { setupWorkdir, type Workdir } from './helpers/workdir';
 import { pinFixtureScript } from './helpers/script-pins';
-import { readPins, hashText, pinState, sameScript } from '../scripts/lib/script-pins';
+import { configuredScripts, readPins, hashText, pinState, sameScript } from '../scripts/lib/script-pins';
+import { reviewSendScripts } from '../scripts/lib/send-script-review';
 import { reviewEnv } from '../scripts/lib/script-review';
 import { decideSettingsGate } from '../scripts/settings-gate';
 
@@ -346,5 +347,29 @@ describe('settings gate on script-save', () => {
     expect(decide(dir, 'rm -f .hermit/state/script-review-ticket.json')).toMatchObject({ decision: 'ask' });
     expect(decideSettingsGate({ tool_name: 'Write', tool_input: { file_path: hermit(dir, 'state', 'script-review-ticket.json') }, cwd: dir }, { dir: hermit(dir) }))
       .toMatchObject({ decision: 'ask' });
+  }));
+});
+
+describe('plugin send scripts', () => {
+  test('stay out of pins, reviews and script-save', withDir(async dir => {
+    setup(dir);
+    const config = readJson(hermit(dir, 'config.json'));
+    config.channels.relay = { enabled: true, plugin: 'relay', marketplace: 'market', default_chat_id: 'R1', send_script: 'plugin:send.ts' };
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(config));
+    // A project file once pinned under the same spelling, now changed: a review would start if the value were read as a project path.
+    write(dir, 'plugin:send.ts', SEND);
+    pinFixtureScript(dir, 'plugin:send.ts', 'send');
+    write(dir, 'plugin:send.ts', '#!/bin/sh\nexit 0\n');
+    const scripts = configuredScripts(config, hermit(dir));
+    expect(scripts.get('tools/send.sh')).toBe('send');
+    expect(scripts.has('plugin:send.ts')).toBe(false);
+    const before = read(hermit(dir, 'state', 'script-pins.json'));
+    await reviewSendScripts(hermit(dir), config);
+    expect(read(path.join(dir, 'reviews.log'))).toBe('');
+    const saved = await runScript('script-save.ts', { args: ['send', 'relay', '--script-stdin'], stdin: SEND, env: { AGENT_DIR: hermit(dir) } });
+    expect(saved.exitCode).toBe(1);
+    expect(JSON.parse(saved.stdout)).toEqual({ error: 'plugin_send_script' });
+    expect(read(hermit(dir, 'state', 'script-pins.json'))).toBe(before);
+    expect(read(path.join(dir, 'plugin:send.ts'))).toBe('#!/bin/sh\nexit 0\n');
   }));
 });

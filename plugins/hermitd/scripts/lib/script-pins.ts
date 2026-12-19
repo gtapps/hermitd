@@ -18,6 +18,7 @@
 // auto-mode policy covers other routes (docs/security.md § Script pins).
 
 import { chatCommands } from './chat-commands';
+import { projectSendScript } from './channel-config';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -305,8 +306,9 @@ export function configuredScripts(config: Json, hermitDir: string): Map<string, 
     if (key) out.set(key, 'gate');
   }
   for (const ch of Object.values(config.channels ?? {}) as Json[]) {
-    if (typeof ch?.send_script !== 'string' || !ch.send_script.trim()) continue;
-    const key = pinKey(hermitDir, ch.send_script);
+    const script = projectSendScript(ch);
+    if (!script) continue;
+    const key = pinKey(hermitDir, script);
     if (key && !out.has(key)) out.set(key, 'send');
   }
   for (const entry of Object.values(chatCommands(config))) {

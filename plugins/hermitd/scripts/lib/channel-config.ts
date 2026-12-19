@@ -14,6 +14,22 @@ export const SHELL_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** Channels `lib/channel-send.ts` can POST to directly; keep in step with its SENDERS. */
 export const DIRECT_SEND_CHANNELS: readonly string[] = ['telegram', 'discord'];
 
+/**
+ * The file a `plugin:<file>` send_script names inside the channel's own plugin, or null
+ * for any other value (a project-relative script). Shape only; channel-send resolves it.
+ */
+export function pluginScriptPath(sendScript: unknown): string | null {
+  if (typeof sendScript !== 'string') return null;
+  const raw = sendScript.trim();
+  return raw.startsWith('plugin:') ? raw.slice('plugin:'.length).trim() : null;
+}
+
+/** A channel's send_script when it is a project script that pins and reviews cover; else null. */
+export function projectSendScript(channel: Json): string | null {
+  const value = channel?.send_script;
+  return typeof value === 'string' && value.trim() && pluginScriptPath(value) === null ? value : null;
+}
+
 /** Python-style truthiness: empty arrays/objects/strings are falsy. */
 export function pyTruthy(v: Json): boolean {
   if (Array.isArray(v)) return v.length > 0;

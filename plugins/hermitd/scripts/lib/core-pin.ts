@@ -14,35 +14,12 @@ import { configExists } from './config-read';
 import { MOD_LOADED_FILE } from './harness-mod';
 import { readBootId } from './routines/registry';
 import { readRuntimeJson } from './runtime';
-import { defaultConfigDir } from './setup-token';
+import { effectivePin, installPins, type InstallPin } from './plugin-install';
 
-export const SCOPE_RANK: Readonly<Record<string, number>> = { local: 0, project: 1, user: 2 };
+export { SCOPE_RANK } from './plugin-install';
 
-function real(p: string): string {
-  try { return fs.realpathSync(p); } catch { return path.resolve(p); }
-}
-
-type CorePin = { scope: string; installPath: string; version?: string };
-
-function corePins(hermitDir: string): CorePin[] {
-  const runtime = readRuntimeJson(path.join(hermitDir, 'state'));
-  const configDir = typeof runtime?.config_dir === 'string' && runtime.config_dir ? runtime.config_dir : defaultConfigDir();
-  const project = real(path.dirname(path.resolve(hermitDir)));
-  let plugins: Record<string, unknown> = {};
-  try {
-    plugins = JSON.parse(fs.readFileSync(path.join(configDir, 'plugins', 'installed_plugins.json'), 'utf8'))?.plugins ?? {};
-  } catch { return []; }
-  const pins: CorePin[] = [];
-  for (const [id, entries] of Object.entries(plugins)) {
-    if (!id.startsWith('hermitd@') || !Array.isArray(entries)) continue;
-    for (const entry of entries) {
-      if (typeof entry?.installPath !== 'string') continue;
-      if (entry.scope === 'user' || (typeof entry.projectPath === 'string' && real(entry.projectPath) === project)) {
-        pins.push({ version: entry.version, scope: entry.scope, installPath: path.resolve(entry.installPath) });
-      }
-    }
-  }
-  return pins;
+function corePins(hermitDir: string): InstallPin[] {
+  return installPins(hermitDir, id => id.startsWith('hermitd@'));
 }
 
 /** Install paths of the core entries that apply to this project: its own scopes and user scope. */
@@ -52,11 +29,6 @@ export function pinnedCoreRoots(hermitDir: string): string[] {
 
 export function pinnedCoreRoot(hermitDir: string): string | null {
   return effectivePin(corePins(hermitDir))?.installPath ?? null;
-}
-
-function effectivePin(pins: CorePin[]) {
-  return pins.filter(pin => fs.existsSync(pin.installPath))
-    .sort((a, b) => (SCOPE_RANK[a.scope] ?? 3) - (SCOPE_RANK[b.scope] ?? 3))[0];
 }
 
 export function targetCoreRoot(hermitDir: string): string | null {
@@ -131,7 +103,7 @@ function payload(root: string, budget: { entries: number; bytes: number }): stri
 export function coreIdentity(dir: string, root: string, installed?: string) {
   const pins = corePins(dir);
   if (!pins.length) return { status: 'absent' } as const;
-  const applies = (pin: CorePin) => installed === undefined || pin.version === installed;
+  const applies = (pin: InstallPin) => installed === undefined || pin.version === installed;
   let reason = 'unreadable_pin';
   try {
     const executing = fs.realpathSync(root);

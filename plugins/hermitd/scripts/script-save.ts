@@ -16,6 +16,7 @@
 // settings gate asks for them natively.
 
 import { chatCommandEntry, chatCommands } from './lib/chat-commands';
+import { pluginScriptPath } from './lib/channel-config';
 import path from 'node:path';
 
 import { hermitDir as resolveHermitDir } from './lib/cc-compat';
@@ -107,6 +108,7 @@ async function main(argv: string[]) {
     case 'send': {
       const channel = config.channels?.[arg];
       if (!channel?.send_script) return exitError('no_send_script');
+      if (pluginScriptPath(channel.send_script) !== null) return exitError('plugin_send_script');
       return save(argv, channel.send_script, 'send');
     }
     case 'command': return saveCommand(argv, arg, config);
