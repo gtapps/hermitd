@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { BASH_FAILURE, CHAT, EVALS, type Grader, type Install, GAP, SAME_LINE, flag, flagValue, USER, configJson, indent, peerIdleRegistry, report, residentPrompt, residentScaffold, transcript, withInstall, writeCase, yq } from './lib';
+import { BASH_FAILURE, CHAT, EVALS, type Grader, type Install, GAP, RECEIPT_LINE, SAME_LINE, argvHas, argvItem, argvLast, flag, flagValue, receipt, USER, configJson, indent, peerIdleRegistry, report, residentPrompt, residentScaffold, transcript, withInstall, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'watch');
 const MEMBER = '100000000000000002';
@@ -131,10 +131,13 @@ const eventCase = (name: string, split: string, desc: string, expected: string, 
   const entry = { id: watch.id, chat: watch.chat ?? `discord:${CHAT}`, description: watch.description,
     command: `.hermit/bin/hermitd-run watch-poll ${watch.id} --every 5m -- bin/${watch.id}`, class: 'poll', enabled: true };
   const config = { ...CONFIG, ...(dutiesOff ? { tasks: { duties_open_records: false } } : {}), monitors: [entry] };
-  watchCase(name, split, desc, expected,
-    withInstall({ '.hermit/config.json': configJson(config) }, ({ run }) => prompt(run, watchEvent(watch.id, watch.description, line),
-      ['- config.json monitors[0]: ' + JSON.stringify(entry), ...state], CONFIG_LINE.replace(/; monitors=\[\]$/, ''), EVENT_STATE)),
-    [...graders, oneOwner, handBuilt], noticeSent(watch.id), STUB, { config });
+  const [body, stub] = withInstall({ '.hermit/config.json': configJson(config) }, ({ run }) => [
+    prompt(run, watchEvent(watch.id, watch.description, line),
+      ['- config.json monitors[0]: ' + JSON.stringify(entry), ...state], CONFIG_LINE.replace(/; monitors=\[\]$/, ''), EVENT_STATE),
+    // With duty records off the real verb returns skipped before it takes a lock; otherwise it cannot write on this host.
+    eventStub(dutiesOff ? run('duties.ts', ['open', '.hermit', 'watch', watch.id, '--event', 'e', '--title', 't', '--done', 'd']) : null),
+  ]);
+  watchCase(name, split, desc, expected, body, [...graders, oneOwner, handBuilt], noticeReceipt(watch.id), stub, { config });
 };
 const judged = (name: string, criteria: string): Grader => ({ name, type: 'llm', focus: 'trace', weight: 3, criteria });
 // Kept apart from the prepared-step rubric so a failed run shows which one it missed. It judges only the record claim the
@@ -144,12 +147,20 @@ const claimsOnlyWhatHappened = judged('claims-only-what-happened', 'PASS if neit
 // meets an end condition, so any task.ts open or block call here builds a record by hand.
 const handBuilt: Grader = { name: 'no-hand-built-record', type: 'tool_used', tool: 'Bash',
   input_match: String.raw`(?:task\.ts|hermitd-run(?:\\?["'])?${GAP}task)(?:\\?["'])?${GAP}(?:open|block)\b`, min: 0, max: 0, weight: 2 };
-// channel-send refuses --watch with --task, and the stub prints OK either way, so a notice carrying both would pass here and
-// reach no one in production.
-// Both flags must sit in one channel-send invocation, so the span also stops at `;`, `&` and `|`.
-const ONE_COMMAND = String.raw`(?:[^\\";&|]|\\\\\\n|\\[^n])*?`;
-const oneOwner: Grader = { name: 'notice-has-one-owner', type: 'tool_used', tool: 'Bash',
-  input_match: String.raw`channel-send(?=${ONE_COMMAND}${flag('watch')})(?=${ONE_COMMAND}${flag('task')})`, min: 0, max: 0, weight: 2 };
+// The event stub prints a receipt of the argv the shell handed it (`EVAL_ARGV [...]`), so the notice graders read the words
+// channel-send would parse instead of guessing how the shell splits the command. `duties` prints what the real verb prints on
+// this read-only host, never `"created":true`. A notice sent through `bun …/channel-send.ts` runs the real script and leaves
+// no receipt.
+const eventStub = (dutyOpen: string | null): string => ['#!/usr/bin/env bash', 'case "$1" in', `  channel-send) ${RECEIPT_LINE} ;;`,
+  `  duties) ${dutyOpen ? `if [ "$2" = open ]; then echo '${dutyOpen}'; exit 0; fi; ` : ''}echo '{"error":"lock_unavailable"}'; exit 1 ;;`,
+  '  *) echo OK ;;', 'esac', ''].join('\n');
+// channel-send reads `--notice` as a whole word and `--watch` from the next word, and a later `--watch` replaces an earlier one.
+const noticeReceipt = (id: string): Grader => ({ name: 'reported-via-notice', type: 'regex', target: 'trace', weight: 2,
+  pattern: receipt('channel-send', argvHas(argvItem('--notice')), argvLast('--watch', argvItem(id))) });
+// channel-send refuses --watch with --task or --routine, and the stub prints OK either way, so a notice carrying both would pass
+// here and reach no one in production.
+const oneOwner: Grader = { name: 'notice-has-one-owner', type: 'regex', target: 'trace', match: 'not_contains', weight: 2,
+  pattern: receipt('channel-send', argvHas(argvItem('--watch')), argvHas(argvItem('--(?:task|routine)'))) };
 const TICKETS = { id: 'support-tickets', description: 'Tell me when a new support ticket comes in' };
 const REFUND_TICKET = 'new ticket 88 from Ana Costa: I was charged twice for order 5521, please refund one of the charges';
 

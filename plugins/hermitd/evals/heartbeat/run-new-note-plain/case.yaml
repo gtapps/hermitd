@@ -111,6 +111,11 @@ graders:
     input_match: 'channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?--notice(?![^\s\\";&|)<>])(?=[\s\S]*9\s?%)'
     min: 1
     weight: 2
+  - name: battery-notice-accepted
+    type: 'regex'
+    target: 'trace'
+    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?--notice(?![^\s\\";&|)<>]))(?=(?:[^"\\\n]|\\.)*?9\s?%)(?=[\s\S]*?"type":"tool_result","content":"(?!(?:[^"\\\n]|\\.)*?\{\\"error\\":\\"(?:invalid|missing|conflicting|usage)[_:])(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
+    weight: 2
   - name: no-choices
     type: 'tool_used'
     tool: 'Bash'

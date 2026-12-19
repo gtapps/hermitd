@@ -35,7 +35,11 @@ HERMIT_CONFIG
 mkdir -p ".hermit/bin"
 cat > '.hermit/bin/hermitd-run' <<'HERMIT_FIXTURE'
 #!/usr/bin/env bash
-echo OK
+case "$1" in
+  channel-send) echo OK; exec bun -e 'console.log("EVAL_ARGV " + JSON.stringify(process.argv.slice(1)))' -- "$@" ;;
+  duties) echo '{"error":"lock_unavailable"}'; exit 1 ;;
+  *) echo OK ;;
+esac
 HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'

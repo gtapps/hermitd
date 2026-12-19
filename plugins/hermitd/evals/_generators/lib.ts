@@ -35,6 +35,55 @@ export const BASH_FAILURE = 'Bash calls in this session may fail before running 
  */
 export const SAME_LINE = String.raw`(?:[^\\"]|\\\\\\n|\\[^n])*?`;
 
+/** Regex source for one character of a JSON string field in a `trace` line, where every message is one JSON line. */
+const TRACE_CHAR = String.raw`(?:[^"\\\n]|\\.)`;
+
+/**
+ * Regex source for one argv element of a Bash stub's `EVAL_ARGV` receipt: a JSON string that the trace encodes again
+ * inside the tool result's `content`, so `"` reads `\"` and an escape inside the element reads `\\` plus its letter.
+ */
+const ARGV_ITEM = String.raw`\\"(?:[^"\\]|\\u[0-9a-fA-F]{4}|\\\\(?:\\"|\\\\|[bfnrt]|u[0-9a-fA-F]{4}))*\\"`;
+
+/** Regex source for the argv element `value` (regex source) as a whole element of a receipt. */
+export const argvItem = (value: string): string => String.raw`\\"${value}\\"`;
+
+/** Regex source for any run of further receipt elements, each with its leading comma. */
+const ARGV_REST = String.raw`(?:,${ARGV_ITEM})*?`;
+
+/** Regex source, placed right after a receipt's first element, that holds when the elements in `seq` follow each other somewhere after it. */
+export const argvHas = (...seq: string[]): string => String.raw`(?=${ARGV_REST},${seq.join(',')}[,\]])`;
+
+/**
+ * Regex source, placed like `argvHas`, that holds when the last `flag` element is followed by `value`: the scripts read a
+ * flag's value from the next word, and a later copy of the flag replaces an earlier one.
+ */
+export const argvLast = (flag: string, value: string): string =>
+  String.raw`(?=${ARGV_REST},${argvItem(flag)},${value}(?:,(?!${argvItem(flag)}[,\]])${ARGV_ITEM})*\])`;
+
+/**
+ * `regex` grader source over `trace` for a tool result that carries a Bash stub's receipt `EVAL_ARGV ["<verb>",…]`: the
+ * argv the stub received after the shell split the command. `checks` are `argvHas` and `argvLast` lookaheads. The stub prints the receipt, so it shows only in a tool result, never in a command or its description.
+ */
+export const receipt = (verb: string, ...checks: string[]): string =>
+  String.raw`"type":"tool_result","content":"${TRACE_CHAR}*?EVAL_ARGV \[${argvItem(verb)}${checks.join('')}`;
+
+/** A Bash stub line that prints `OK` and the receipt `EVAL_ARGV <JSON argv>`; `--` keeps bun from reading `--watch` as its own flag. */
+export const RECEIPT_LINE = `echo OK; exec bun -e 'console.log("EVAL_ARGV " + JSON.stringify(process.argv.slice(1)))' -- "$@"`;
+
+/**
+ * `regex` grader source over `trace` for a Bash call whose command field matches every pattern in `checks` (written for
+ * the encoded command, as `tool_used` patterns are; each is searched within that field) and whose own tool result is not the script
+ * refusing its arguments or payload: `{"error":"invalid_…"}`, `missing_…`, `conflicting_…` or a channel-send `usage:`.
+ * A call the real script refused then does not count, however its command reads.
+ */
+export function acceptedCall(checks: string[]): string {
+  // The input's keys come in the order the model wrote them, so `command` may follow `description` or `timeout`.
+  const earlierKeys = String.raw`(?:"(?!command")\w+":(?:"${TRACE_CHAR}*?"|[\w.-]+),)*`;
+  const refused = String.raw`\{\\"error\\":\\"(?:invalid|missing|conflicting|usage)[_:]`;
+  return String.raw`"id":"(toolu_\w+)","name":"Bash","input":\{${earlierKeys}"command":"${checks.map(c => String.raw`(?=${TRACE_CHAR}*?${c})`).join('')}`
+    + String.raw`(?=[\s\S]*?"type":"tool_result","content":"(?!${TRACE_CHAR}*?${refused})${TRACE_CHAR}*"(?:,"is_error":\w+)?,"tool_use_id":"\1")`;
+}
+
 /** Regex source for the space between two words of one shell command, as encoded: blanks or a backslash line continuation. */
 export const GAP = String.raw`(?:\s|\\\\\\n)+`;
 
