@@ -1636,6 +1636,24 @@ describe('plugin send script', () => {
     } finally { for (const p of [unknownScope, arrayScope, emptyPath, relativePath]) p.wd.cleanup(); }
   });
 
+  test('an install path that is a file never counts, so a valid wider install still delivers', async () => {
+    const fileOnly = setup((installPath, project) => {
+      fs.rmSync(installPath, { recursive: true });
+      fs.writeFileSync(installPath + '.ts', 'await Bun.stdin.text();\n');
+      return [{ scope: 'local', projectPath: project, installPath: installPath + '.ts' }];
+    });
+    const shadowed = setup((installPath, project) => {
+      const file = path.join(project, 'not-a-folder.ts');
+      fs.writeFileSync(file, 'await Bun.stdin.text();\n');
+      return [{ scope: 'local', projectPath: project, installPath: file }, { scope: 'user', installPath }];
+    });
+    try {
+      expect(await fileOnly.send(fileOnly.channel('plugin:.'))).toEqual({ ok: false, error: 'plugin-not-installed' });
+      write(path.join(shadowed.installPath, 'send.ts'), 'await Bun.stdin.text();\n');
+      expect((await shadowed.send(shadowed.channel('plugin:send.ts'))).ok).toBe(true);
+    } finally { fileOnly.wd.cleanup(); shadowed.wd.cleanup(); }
+  });
+
   test('a file outside the plugin, missing or not a file is refused', async () => {
     const p = setup();
     try {

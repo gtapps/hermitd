@@ -95,6 +95,8 @@ async function saveCommand(argv: string[], name: string, config: Json): Promise<
 async function main(argv: string[]) {
   const [sub, arg] = argv;
   const config = readSettledConfig(dir);
+  // A plugin sender is never pinned, so refuse it before adoption can create the store.
+  if (sub === 'send' && pluginScriptPath(config.channels?.[arg]?.send_script) !== null) return exitError('plugin_send_script');
   // Adopt first: a first pin here would create the store and skip adopting the other scripts.
   if (sub !== 'pin-existing') adoptConfiguredScripts(dir, () => config);
   switch (sub) {
@@ -108,7 +110,6 @@ async function main(argv: string[]) {
     case 'send': {
       const channel = config.channels?.[arg];
       if (!channel?.send_script) return exitError('no_send_script');
-      if (pluginScriptPath(channel.send_script) !== null) return exitError('plugin_send_script');
       return save(argv, channel.send_script, 'send');
     }
     case 'command': return saveCommand(argv, arg, config);

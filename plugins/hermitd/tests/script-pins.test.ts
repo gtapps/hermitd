@@ -372,4 +372,19 @@ describe('plugin send scripts', () => {
     expect(read(hermit(dir, 'state', 'script-pins.json'))).toBe(before);
     expect(read(path.join(dir, 'plugin:send.ts'))).toBe('#!/bin/sh\nexit 0\n');
   }));
+
+  test('a refused save on an agent with no pin store writes nothing', withDir(async dir => {
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({
+      timezone: 'UTC',
+      channels: {
+        relay: { enabled: true, plugin: 'relay', marketplace: 'market', default_chat_id: 'R1', send_script: 'plugin:send.ts' },
+        custom: { enabled: true, default_chat_id: 'C1', send_script: 'tools/send.sh' },
+      },
+    }));
+    write(dir, 'tools/send.sh', SEND);
+    const saved = await runScript('script-save.ts', { args: ['send', 'relay', '--script-stdin'], stdin: SEND, env: { AGENT_DIR: hermit(dir) } });
+    expect(JSON.parse(saved.stdout)).toEqual({ error: 'plugin_send_script' });
+    expect(fs.existsSync(hermit(dir, 'state', 'script-pins.json'))).toBe(false);
+    expect(fs.existsSync(hermit(dir, 'state', 'script-pins'))).toBe(false);
+  }));
 });

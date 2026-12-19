@@ -13,6 +13,10 @@ export const SCOPE_RANK: Readonly<Record<string, number>> = { local: 0, project:
 
 export type InstallPin = { scope: string; installPath: string; version?: string };
 
+function isDirectory(p: string): boolean {
+  try { return fs.statSync(p).isDirectory(); } catch { return false; }
+}
+
 function real(p: string): string {
   try { return fs.realpathSync(p); } catch { return path.resolve(p); }
 }
@@ -47,10 +51,11 @@ export function effectivePin(pins: InstallPin[]): InstallPin | undefined {
 
 /**
  * Where `<name>@<marketplace>` is installed for this project; null when nothing applies. Only
- * a known scope with an absolute install path counts, since the answer picks code to run.
+ * a known scope with an absolute install path to a folder counts, since the answer picks code to run.
  */
 export function pluginInstallRoot(hermitDir: string, pluginId: string): string | null {
   const known = (id: string, entry: any) =>
-    id === pluginId && typeof entry.scope === 'string' && Object.hasOwn(SCOPE_RANK, entry.scope) && path.isAbsolute(entry.installPath);
+    id === pluginId && typeof entry.scope === 'string' && Object.hasOwn(SCOPE_RANK, entry.scope)
+    && path.isAbsolute(entry.installPath) && isDirectory(entry.installPath);
   return effectivePin(installPins(hermitDir, known))?.installPath ?? null;
 }
