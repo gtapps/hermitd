@@ -51,26 +51,15 @@ concurrency:
 jobs:
   macos:
     runs-on: macos-latest
-    # Sequential across seven suites, and 20+ core test files spawn real tmux: a wedged pane
+    # Suites run sequentially, and 20+ core test files spawn real tmux: a wedged pane
     # would otherwise sit on the 6h job default and the weekly run reports
     # nothing at all. Green runs take about 2-5m; 10m still fails a hung run fast.
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # HA's gate-corpus.test.ts materializes the retired Python gates from
-          # git history, so it needs the full history (matches test-ha.yml).
-          fetch-depth: 0
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.5.0'
-      # Python is a TEST FIXTURE for the HA suite only; nothing shipped runs it.
-      # gate-corpus replays the retired Python hooks and yaml-parity compares
-      # against PyYAML. Same versions test-ha.yml pins.
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-      - run: pip install pyyaml python-dotenv
       - run: bun install --frozen-lockfile
       # 20+ core test files spawn real tmux sessions; it is not preinstalled on
       # macOS runners. Printing the version also proves the suite below is
@@ -80,7 +69,7 @@ jobs:
       # The runner keeps the suites sequential and applies the same flags as
       # Linux CI, including the core worker bound and the 45s hang timeout.
       - name: Plugin suites
-        run: bun run test hermitd hermitd-homeassistant hermitd-feed hermitd-connector hermitd-dev hermitd-fitness hermitd-scribe
+        run: bun run test hermitd hermitd-feed hermitd-connector hermitd-dev hermitd-scribe
       # hermitd-laravel-forge is excluded: tests/run-all.sh shells out to composer
       # and php, neither reliably present on a macOS runner. Adding a PHP
       # toolchain here is a separate decision.

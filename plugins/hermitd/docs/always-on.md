@@ -120,7 +120,7 @@ The wizard saves opt-in toggles under `docker.security` in `config.json`. Host l
 | Resource bounds + sysctls | `mem_limit`, `cpus`, ICMP-redirect / source-route hardening | Network sysctls auto-skip when `network_mode: host` |
 | Plugin install audit log | One JSONL line per boot-time `claude plugin install` to `state/plugin-installs.jsonl` | Post-boot installs run via tmux are not captured |
 
-The wizard is fleet-aware: it scans installed sibling plugins whose names contain `hermit` (for example `hermitd-homeassistant` and `hermitd-fitness`) for a `## Docker network requirements` section and offers their domains and LAN suggestions for per-entry confirmation. The LAN containment toggle is **hard-skipped** when `docker.network_mode: "host"` — host mode and bridge-based netns sharing are mutually exclusive.
+The wizard is fleet-aware: it scans installed sibling plugins whose names contain `hermit` for a `## Docker network requirements` section and offers their domains and LAN suggestions for per-entry confirmation. The LAN containment toggle is **hard-skipped** when `docker.network_mode: "host"` because host mode and bridge-based netns sharing are mutually exclusive.
 
 To disable a toggle, rerun `hermitd setup docker-security` and answer No for that toggle. You can also turn it off under `docker.security` in `config.json`, then run `hermitd restart` from the host terminal and review any approval prompt. See [Docker Security](docker-security.md#reversal).
 

@@ -8,8 +8,8 @@ function fixture() {
   for (const dir of ['scripts', 'bin', 'logs']) fs.mkdirSync(path.join(root, dir));
   fs.copyFileSync(path.resolve(import.meta.dir, '../../scripts/test-all.sh'), path.join(root, 'scripts/test-all.sh'));
   for (const slug of [
-    'hermitd', 'hermitd-homeassistant', 'hermitd-feed', 'hermitd-connector', 'hermitd-relay',
-    'hermitd-dev', 'hermitd-fitness', 'hermitd-scribe', 'hermitd-laravel-forge',
+    'hermitd', 'hermitd-feed', 'hermitd-connector', 'hermitd-relay',
+    'hermitd-dev', 'hermitd-scribe', 'hermitd-laravel-forge',
   ]) {
     const dir = path.join(root, 'plugins', slug, 'tests');
     fs.mkdirSync(dir, { recursive: true });
@@ -88,7 +88,7 @@ test('runs one suite at a time while core is held, then includes shared root tes
   try {
     await until(() => exists(root, 'core-started'));
     await Bun.sleep(300);
-    expect(exists(root, 'hermitd-homeassistant-args.json')).toBe(false);
+    expect(exists(root, 'hermitd-feed-args.json')).toBe(false);
     expect(r.stdout()).not.toMatch(/PASS/);
     fs.writeFileSync(path.join(root, 'release-core'), '');
     expect(await r.proc.exited).toBe(0);
@@ -96,7 +96,7 @@ test('runs one suite at a time while core is held, then includes shared root tes
     expect(r.stdout()).toMatch(/hermitd-feed\s+PASS/);
     expect(r.stdout()).toMatch(/root\s+PASS/);
     expect(json(root, 'hermitd-args.json')).toEqual(['test', '--parallel=2', '--max-concurrency=3', '--timeout=45000']);
-    expect(json(root, 'hermitd-homeassistant-args.json')).toEqual(['test', '--max-concurrency=4', '--timeout=45000']);
+    expect(json(root, 'hermitd-feed-args.json')).toEqual(['test', '--timeout=45000']);
     expect(json(root, 'root-args.json')).toEqual(['test', '--timeout=45000', 'tests/cross-plugin/', 'tests/lib/']);
     expect(fs.readdirSync(path.join(root, 'logs'))).toEqual([]);
   } finally {
@@ -114,7 +114,7 @@ test('selected slugs run only those suites; a run-all suite runs in its plugin d
     expect(exists(root, 'hermitd-args.json')).toBe(false);
     expect(exists(root, 'root-args.json')).toBe(false);
     expect(fs.readFileSync(path.join(root, 'hermitd-dev-cwd'), 'utf8').trim()).toBe(path.join(root, 'plugins/hermitd-dev'));
-    expect(exists(root, 'hermitd-fitness-cwd')).toBe(false);
+    expect(exists(root, 'hermitd-scribe-cwd')).toBe(false);
   } finally {
     await finish(r, root);
   }

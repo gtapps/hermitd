@@ -138,10 +138,10 @@ bun "${CLAUDE_SKILL_DIR}/file-issue.ts" --publish --stdin <type-label> [<scope-l
 HERMIT_SCRIBE_EOF_<random>
 ```
 
-For example, a `capability` proposal scoped to `homeassistant-hermit`:
+For example, a `capability` proposal scoped to `feed`:
 ```bash
-bun "${CLAUDE_SKILL_DIR}/file-issue.ts" --publish --stdin enhancement homeassistant-hermit <<'HERMIT_SCRIBE_EOF_<random>'
-feat(homeassistant): integrate HA History API
+bun "${CLAUDE_SKILL_DIR}/file-issue.ts" --publish --stdin enhancement feed <<'HERMIT_SCRIBE_EOF_<random>'
+feat(feed): filter articles by topic
 
 ### Context
 ...

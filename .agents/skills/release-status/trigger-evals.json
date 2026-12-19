@@ -3,7 +3,7 @@
   {"query": "before we start releasing, can you check where everything stands", "should_trigger": true},
   {"query": "show me release status for all plugins", "should_trigger": true},
   {"query": "which plugins have unreleased changes right now", "should_trigger": true},
-  {"query": "is ha-hermit's required_core_version still in sync with core?", "should_trigger": true},
+  {"query": "is hermitd-feed's required_core_version still in sync with core?", "should_trigger": true},
   {"query": "we're about to do a release session — give me the pipeline overview", "should_trigger": true},
   {"query": "are there any plugins that are awaiting tag", "should_trigger": true},
   {"query": "quick check — any [Unreleased] sections I should know about", "should_trigger": true},

@@ -78,7 +78,7 @@ The wizard makes the container *meaningfully harder to abuse*. It does not make 
 1. Run `hermitd setup docker-security` from a terminal at the project root.
 2. Answer the wizard's questions. The wizard will:
    - Detect host-network mode and gate Prompt 1 / Prompt 2 sysctls accordingly.
-   - Scan installed fleet plugins (`hermitd-homeassistant`, `hermitd-fitness`, etc.) for declared `## Docker network requirements`. Surface their domain/LAN suggestions for per-entry confirmation.
+   - Scan installed fleet plugins for declared `## Docker network requirements`. Surface their domain/LAN suggestions for per-entry confirmation.
    - Save your choices to `docker.security` in `config.json` and render `docker-compose.security.yml` and (if Prompt 1) the `.hermit/docker/{Dockerfile.hermit-netguard,netguard-entrypoint.sh,nftables.conf,dnsmasq.allowlist}` files.
    - Ask you to run `hermitd approve` in your terminal. After you confirm approval, it rebuilds and recreates the container so the new settings take effect.
    - Run a verification pass and print a per-toggle pass/fail table.

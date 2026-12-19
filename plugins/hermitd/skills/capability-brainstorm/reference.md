@@ -47,8 +47,8 @@ before including it:
    recurring `waiting_on` blockers). If you cannot name a specific pain (not "combines A and B
    usefully"), discard the idea.
 2. **≥2 named grounding items** — cite at least two specific items by name (e.g.,
-   `memory:user_dev_workflow.md`, `mcp:Hassio.executar_bom_dia`, `skill:weekly-review`,
-   `plugin:hermitd-fitness`, or a recent-work row by its title such as
+   `memory:user_dev_workflow.md`, `mcp:inventory.list_items`, `skill:weekly-review`,
+   `plugin:hermitd-example`, or a recent-work row by its title such as
    `recent_work:Export weekly invoices`). These are supporting evidence, not a checklist; the
    friction is the bar.
 

@@ -3,15 +3,13 @@
 // stdin to completion even past its size cap, and each hook has ONE declared
 // fail direction for input it cannot parse.
 //
-// Five stdin idioms ship across the fleet (shared helper, hand-rolled loops,
+// Several stdin idioms ship across the fleet (shared helper, hand-rolled loops,
 // readFileSync(0), Bun.stdin.text()) — deliberately, since fleet plugins cannot
 // import core at runtime. This test is what keeps the sealed copies honest: it
 // feeds every gate the same adversarial corpus on REAL stdin and pins both the
 // exit code and the drain.
 //
-// Not covered here (owned elsewhere, on purpose): the JSON permissionDecision
-// envelope bytes, pinned byte-for-byte by HA's tests/gate-corpus.test.ts; and
-// each hook's positive gating behavior, owned by its own plugin suite.
+// Each plugin suite covers its own positive gating behavior.
 //
 // Lives at the repo root (outside every plugin's `bun test` / run-all.sh
 // discovery) so it never blocks a plugin release; the path-scoped
@@ -39,12 +37,9 @@ const BASH_LS = { tool_name: 'Bash', tool_input: { command: 'ls -la' } };
 const BENIGN_EDIT = { tool_name: 'Edit', tool_input: { file_path: 'scratch.txt' } };
 
 // failExit is the hook's DECLARED fail direction — 0 = fail open (the default
-// hook contract), 2 = fail closed. The HA gates fail closed: a payload they
-// cannot parse is exactly the shape an evasion takes, so they block
-// (hooks/mcp-safety-gate.ts fail() at :79-88, non-object check at :114).
+// hook contract), 2 = fail closed.
 // Changing a value here is a deliberate contract change.
 const SPECS: Spec[] = [
-  { name: 'ha/cli-approval', script: 'plugins/hermitd-homeassistant/hooks/cli-approval.ts', benign: BASH_LS, failExit: 2 },
   {
     name: 'core/pause-gate',
     script: 'plugins/hermitd/scripts/pause-gate.ts',
@@ -145,20 +140,6 @@ const SPECS: Spec[] = [
     failExit: 0,
   },
   {
-    name: 'ha/mcp-safety-gate',
-    script: 'plugins/hermitd-homeassistant/hooks/mcp-safety-gate.ts',
-    // A read-only tool is allowed before any entity/config resolution, so the
-    // benign case stays independent of the machine's HA configuration.
-    benign: { tool_name: 'mcp__homeassistant__GetDateTime', tool_input: {} },
-    failExit: 2,
-  },
-  {
-    name: 'ha/curl-host-gate',
-    script: 'plugins/hermitd-homeassistant/hooks/curl-host-gate.ts',
-    benign: BASH_LS,
-    failExit: 0,
-  },
-  {
     name: 'relay/turn-end',
     script: 'plugins/hermitd-relay/hooks/turn-end.ts',
     benign: { hook_event_name: 'Stop', session_id: 's' },
@@ -176,9 +157,7 @@ const SPECS: Spec[] = [
 let sandbox: string;
 const payloadFiles = new Map<string, string>();
 
-// The oversize case is generated, never committed — a 2MB fixture in git to
-// assert "the hook kept reading" is not worth the repo weight (HA's gate-corpus
-// generates its oversize cases the same way).
+// Generate the oversize payload to avoid committing a 2 MB fixture.
 function corpus(): Array<{ label: string; body: string }> {
   return [
     { label: 'empty stdin', body: '' },
@@ -216,8 +195,7 @@ afterAll(() => {
  * the payload from the test process only surfaces the hook's own exit code, and
  * a mid-stream exit and a clean drain both report 0 there.
  *
- * Clean env (PATH/HOME only) so an ambient AGENT_HOOK_PROFILE or HOMEASSISTANT_*
- * on the dev box cannot change a verdict.
+ * Use only PATH and HOME so ambient configuration cannot change a verdict.
  */
 async function feed(
   scriptRel: string,

@@ -1,10 +1,6 @@
 // No plugin in this monorepo ships a `.env.example` file. Operator-facing
 // prose that tells the operator to `cp .env.example .env` or "see
-// .env.example" points at a file that doesn't exist — a regression class
-// that has already shipped and been fixed once (see
-// hermitd-homeassistant/CHANGELOG.md:484). This guard scans every
-// plugin's shipped prose so the class can't creep back in a second time,
-// on any plugin.
+// .env.example" points at a file that does not exist. Check all shipped prose.
 //
 // CHANGELOG.md is excluded by rule, not allow-list: changelogs are
 // historical records, not operator instructions, and legitimately document

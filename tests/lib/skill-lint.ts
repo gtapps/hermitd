@@ -11,7 +11,7 @@
 // LLM's job at runtime. This is structural lint only.
 //
 // lintSkills is pure: it returns failure messages and never prints or exits, so
-// both the console-reporter suites (dev/fitness/forge, which run each lint as
+// both the console-reporter suites (dev/forge, which run each lint as
 // its own `bun` process) and feed's `bun test` suite can consume it.
 
 import fs from 'node:fs';

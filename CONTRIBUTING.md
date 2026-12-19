@@ -38,14 +38,14 @@ Then run `/hermitd:hatch` to create the state directory. Edits to hook and helpe
 ```bash
 # In the target project — your monorepo checkout must be on the branch under test
 claude plugin marketplace add /path/to/hermitd --scope project
-claude plugin install hermitd-fitness@hermitd --scope project
+claude plugin install hermitd-feed@hermitd --scope project
 ```
 
 The `@hermitd` suffix disambiguates when both a user-scoped and a project-scoped marketplace share the same name. Remove the project marketplace when done (`claude plugin marketplace remove hermitd --scope project`).
 
 ## Testing
 
-Run all nine plugin suites and the shared root tests with Bun 1.5 or newer:
+Run all plugin suites and the shared root tests with Bun 1.5 or newer:
 
 ```bash
 bun run test
@@ -53,20 +53,12 @@ bun run test
 
 The runner runs the suites one at a time under `nice`, with bounded core
 workers and a 45s per-test timeout, and prints each result as it finishes. Failures retain the full
-logs at the printed path; successful runs remove their temporary logs. Home
-Assistant's historical safety corpus requires Python with `python-dotenv` and
-`PyYAML`; set `GATE_PARITY_PYTHON` if that interpreter is outside PATH.
+logs at the printed path. Successful runs remove their temporary logs.
 
 For a core-only change:
 
 ```bash
 bun run test hermitd
-```
-
-For HA-hermit changes:
-
-```bash
-bun run test hermitd-homeassistant
 ```
 
 See [Testing](plugins/hermitd/docs/testing.md) for hook test details, fixtures, manual testing, and how to write new tests.
@@ -108,7 +100,7 @@ Terse, like [Claude Code's own CHANGELOG](https://github.com/anthropics/claude-c
 
 This repo is a multi-plugin marketplace. The catalog lives at the repo root in `.claude-plugin/marketplace.json`; each entry's `source` field tells Claude Code where to find the plugin. Three patterns are supported:
 
-1. **In-repo, first-party** — `"source": "./plugins/<name>"`. Plugin code lives under `plugins/<name>/`. Use when you have direct push access and want coordinated releases with the rest of the fleet (the existing core, dev-, and HA-hermits all use this).
+1. **In-repo, first-party** uses `"source": "./plugins/<name>"`. Plugin code lives under `plugins/<name>/`. Use when you have direct push access and want coordinated releases with the rest of the fleet.
 2. **In-repo, vendored** — `"source": "./external_plugins/<name>"`. Contributor's code, kept in-repo as a synced copy for distribution stability. Use when someone else owns the upstream but you want a known-good version pinned in this marketplace.
 3. **Remote git ref** — `{"source": {"source": "github", "repo": "<owner>/<repo>"}, ...}`. Contributor owns their own repo and ships on their own cadence; this monorepo merely catalogs the entry. Use when the plugin author wants to keep ownership and release independently.
 
@@ -142,7 +134,7 @@ When releasing core and a domain plugin together, use `/fleet-release` — it up
 
 Each plugin owns its own test entry point. Two conventions ship:
 
-- **`bun test`** (core, HA, Feed, Connector): auto-discovers `tests/*.test.ts`, no runner script. `plugins/hermitd/` and `plugins/hermitd-homeassistant/`. See [`docs/testing.md`](plugins/hermitd/docs/testing.md) for fixtures and how to write new tests.
-- **`bash tests/run-all.sh`** (dev, fitness, scribe, forge): a bash entry point that returns non-zero on any failure. Forge's runner also installs the PHP/composer deps its suite needs.
+- **`bun test`** (core, Feed, Connector, Relay): auto-discovers `tests/*.test.ts`, no runner script. `plugins/hermitd/` and `plugins/hermitd-feed/`. See [`docs/testing.md`](plugins/hermitd/docs/testing.md) for fixtures and how to write new tests.
+- **`bash tests/run-all.sh`** (dev, scribe, forge): a bash entry point that returns non-zero on any failure. Forge's runner also installs the PHP/composer deps its suite needs.
 
 Run either kind with `bun run test <slug>` from the root. CI does the same (paths-filtered so unrelated plugin edits don't trigger every workflow). New plugins should follow one of the two conventions above, plus a paths-filtered GitHub Actions workflow under `.github/workflows/`.

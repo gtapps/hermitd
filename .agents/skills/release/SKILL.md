@@ -13,7 +13,7 @@ Bump version, write changelog, commit, and push for a single plugin in the monor
 Examples:
 - `/release hermitd` — release the core plugin
 - `/release hermitd-dev` — release the dev hermit
-- `/release hermitd-homeassistant` — release the HA hermit
+- `/release hermitd-feed`
 - `/release hermitd-laravel-forge` — release the Laravel Forge hermit
 
 If invoked without a slug, list all `plugins/<name>/` directories that contain `.claude-plugin/plugin.json` and ask the operator which one via AskUserQuestion before proceeding.

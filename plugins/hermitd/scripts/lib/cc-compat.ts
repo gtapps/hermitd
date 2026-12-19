@@ -32,13 +32,8 @@ type TriState = { state: string; count: number; entries: Json[] };
 // ---------------------------------------------------------------------------
 
 /**
- * Fleet resolver — one of three; same walk-up logic, different return and fallback:
- *   core hermitDir    (scripts/lib/cc-compat.ts)                    → the .cch dir (this file)
- *   HA   projectRoot  (homeassistant-hermit/src/config.ts)          → the project root (parent)
- *   dev  findHermitDir(dev-hermit/scripts/lib/find-hermit-dir.ts)   → the .cch dir or null
- * INVARIANT: hermitDir() === path.join(projectRoot(), '.hermit').
- * Fix one (env-var precedence, iteration cap, worktree-projection skip) → check
- * the other two.
+ * Keep the walk-up rules in sync with dev's findHermitDir, including
+ * environment precedence, the iteration cap and the worktree projection skip.
  *
  * Robust to a drifted hook cwd (#384). A *relative* AGENT_DIR (the legacy
  * drift-prone default, e.g. `AGENT_DIR=".hermit"`) is intentionally

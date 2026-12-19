@@ -572,7 +572,7 @@ Each site's model and effort in production, how the effort is set, and the eval 
 - A routine with `model`: a general-purpose agent at the routine's `model` and `effort`, per dispatch; unpinned agents its skill dispatches inherit that effort. The shipped dream routine sets `high` and the doctor routine `medium`. With no `effort`, it runs at the model's default, or at the resident's level on the resident's model. Eval: `run-model-override-pt`.
 - Role review: a general-purpose worker on the session model, unpinned, so it follows the role-review routine's `effort` or the session level. No eval.
 - Helpers and cloud helpers: `--effort`, else `delegation.effort`, else the box default; a resumed helper keeps its launch options. No eval.
-- Domain plugins: `source-fetcher` and `strava-data-cruncher` are `haiku` with no pin, so they run at Haiku's default and follow a routine's `effort`; `ha-pattern-analyst` and `issue-sanitizer` are `haiku` pinned `low`; `ha-automation-builder` and `ha-safety-reviewer` are `sonnet` pinned `high`. No evals.
+- Domain plugins: `source-fetcher` follows a routine's effort on Haiku. `issue-sanitizer` uses Haiku with low effort. Neither has evals.
 
 ### Effort sweeps, 2026-12-10
 

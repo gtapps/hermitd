@@ -15,7 +15,7 @@ Run plugin test suites and report a concise summary. Operates on a single plugin
 
 Examples:
 - `/test-run hermitd`
-- `/test-run hermitd-homeassistant`
+- `/test-run hermitd-feed`
 
 ## Steps
 

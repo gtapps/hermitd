@@ -4,6 +4,8 @@
 
 ### Changed
 
+- The privacy check treats personal plugins outside this marketplace as private project context.
+
 - Issue and comment previews stop when the privacy check refuses a draft or returns a malformed result.
 
 ## [0.1.16] - 2026-12-15

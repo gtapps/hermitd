@@ -41,7 +41,7 @@ Do not emit the `<<<HERMIT_SCRIBE_BODY>>>` sentinel anywhere else.
 
 ## What to redact
 
-Strip anything personal or specific to the operator's machine and project, unless it's clearly part of the upstream `hermitd` plugin or one of its sibling hermit plugins (`hermitd-dev`, `hermitd-homeassistant`, `hermitd-fitness`, `hermit-scribe`). The hermit state tree (`.hermit/...`) is fine to keep.
+Strip anything personal or specific to the operator's machine and project, unless it's clearly part of the upstream `hermitd` plugin or one of its sibling hermit plugins in the upstream marketplace (`hermitd-dev`, `hermitd-feed`, `hermitd-connector`, `hermitd-relay`, `hermitd-laravel-forge`, `hermitd-scribe`). The hermit state tree (`.hermit/...`) is fine to keep.
 
 **Always strip, even if they look technical rather than personal:**
 

@@ -49,47 +49,6 @@
       ]
     },
     {
-      "name": "hermitd-homeassistant",
-      "source": "./plugins/hermitd-homeassistant",
-      "description": "Build, manage, monitor, and troubleshoot your Home Assistant setup with Hermit.",
-      "version": "0.4.30",
-      "category": "home-automation",
-      "author": {
-        "name": "gtapps",
-        "url": "https://github.com/gtapps"
-      },
-      "license": "MIT",
-      "homepage": "https://github.com/gtapps/hermitd/tree/main/plugins/hermitd-homeassistant",
-      "repository": "https://github.com/gtapps/hermitd",
-      "keywords": [
-        "home-assistant",
-        "automation",
-        "mcp",
-        "gtapps"
-      ]
-    },
-    {
-      "name": "hermitd-fitness",
-      "source": "./plugins/hermitd-fitness",
-      "description": "Fitness coaching for Hermit, with read-only Strava access, activity analysis, training plans, and recovery flags.",
-      "version": "0.2.12",
-      "category": "fitness",
-      "author": {
-        "name": "gtapps",
-        "url": "https://github.com/gtapps"
-      },
-      "license": "MIT",
-      "homepage": "https://github.com/gtapps/hermitd/tree/main/plugins/hermitd-fitness",
-      "repository": "https://github.com/gtapps/hermitd",
-      "keywords": [
-        "fitness",
-        "strava",
-        "training",
-        "mcp",
-        "gtapps"
-      ]
-    },
-    {
       "name": "hermitd-feed",
       "source": "./plugins/hermitd-feed",
       "description": "Scheduled briefs for Hermit from sources you choose, with story tracking, weekly summaries, and source-quality checks.",

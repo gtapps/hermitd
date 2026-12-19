@@ -23,7 +23,7 @@ Check 0 (the native validator) is the authority for schema compliance. Checks 1â
 
 ## Input contract
 
-You receive a plugin slug as the first argument (e.g. `hermitd`, `hermitd-dev`, `hermitd-homeassistant`). Throughout this prompt, `<slug>` refers to that argument. An optional second argument `release` enables the checks under "Release mode" below.
+You receive a plugin slug as the first argument (e.g. `hermitd`, `hermitd-dev`, `hermitd-feed`). Throughout this prompt, `<slug>` refers to that argument. An optional second argument `release` enables the checks under "Release mode" below.
 
 **If invoked without a slug**:
 1. List candidates: `ls -d plugins/*/.claude-plugin/plugin.json 2>/dev/null | sed 's|plugins/||;s|/.claude-plugin.*||'`

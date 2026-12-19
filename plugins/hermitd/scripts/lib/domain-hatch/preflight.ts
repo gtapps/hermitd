@@ -1,11 +1,7 @@
 // The read-only verdict a domain hatch acts on.
 //
-// Replaces five prose copies of the same three steps (core-prereq check,
-// idempotency gate, target routing). Four of those copies hardcoded a core
-// version floor in skill text — HA 1.0.16, fitness 1.0.26, feed 1.2.22, forge
-// 1.1.1 — while every one of those plugins declared `>=1.2.30` in its
-// hermit-meta.json, so four hatches would proceed against a core too old for
-// them. The floor is read from the manifest here and nowhere else.
+// Use the manifest as the single source of the core version floor. A copy
+// in a hatch skill can let setup proceed against an incompatible core.
 //
 // Writes nothing. `ensure-target` owns target mutations, so a
 // hatch can always ask this what it is looking at before changing anything.
