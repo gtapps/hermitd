@@ -1,6 +1,6 @@
 {
   "name": "hermitd",
-  "version": "1.4.63",
+  "version": "1.4.64",
   "engines": {
     "claude-code": ">=2.1.347"
   },
