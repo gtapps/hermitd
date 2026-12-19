@@ -1287,6 +1287,12 @@ describe('learned procedures and retained proposal branches', () => {
     expect(act).toContain('routine-authoring.md#routines-that-prepare-the-next-step');
     expect(read(path.join(SKILLS, 'proposal-create', 'SKILL.md'))).toContain('## Config');
   });
+  test('routine chaining guidance links the recipe from both routine-writing paths', () => {
+    const anchor = 'routine-authoring.md#routines-that-use-another-routines-output';
+    expect(read(path.join(SKILLS, 'hermit-settings', 'routines.md'))).toContain(anchor);
+    expect(read(path.join(SKILLS, 'proposal-create', 'apply.md'))).toContain(anchor);
+    expect(read(path.join(PLUGIN_ROOT, 'docs', 'routine-authoring.md'))).toContain("\n## Routines that use another routine's output\n");
+  });
 });
 
 // ============================================================

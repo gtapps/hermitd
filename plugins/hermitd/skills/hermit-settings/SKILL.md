@@ -1,6 +1,6 @@
 ---
 name: hermit-settings
-description: View or change hermit configuration and approval rules for this project. Manages model, channels, morning brief, heartbeat, routines, compaction thresholds, Docker packages, and unattended mode.
+description: View or change hermit configuration and approval rules for this project. Manages model, channels, morning brief, heartbeat, routines (including one routine waiting for another's result), compaction thresholds, Docker packages, and unattended mode.
 ---
 
 # Hermit Settings
@@ -132,7 +132,7 @@ The remaining arguments each do more than write one leaf, so each has its own pr
 
 - `language`, `messages`, `voice`: Read [language-voice.md](language-voice.md) and follow the section for the argument.
 - `channels`: Read [channels.md](channels.md) and follow it.
-- `routines`, `brief`, `scheduled-checks`, `doctor-checks`: Read [routines.md](routines.md) and follow the section for the argument.
+- `routines`, `brief`, `scheduled-checks`, `doctor-checks`: Read [routines.md](routines.md) and follow the section for the argument. A request to make one routine wait for, follow or use another's result is `routines`.
 - `heartbeat`, `watchdog`: Read [heartbeat-watchdog.md](heartbeat-watchdog.md) and follow the section for the argument.
 - `env`, `docker`, `browser-chrome-args`, `browser-options`: Read [runtime.md](runtime.md) and follow the section for the argument.
 - `remote-environments`, `accounts`: Read [helpers.md](helpers.md) and follow the section for the argument.
