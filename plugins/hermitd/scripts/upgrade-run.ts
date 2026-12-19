@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { refreshDockerSnapshots } from './render-docker-templates';
 import { applyEvolve, buildPlan, recordPlan, reconcileFinalize } from './evolve-plan';
 import { finalize } from './evolve-finalize';
 import { pendingStepWork, recordStep, runScriptStep } from './evolve-steps';
@@ -53,10 +54,28 @@ export function upgradeRun(dir: string, id: string, context: UpgradeContext, plu
     if (plan.blocked) return result(0, false, 'blocked');
     if (!plan.work_pending) return result(0, false, 'finalized');
 
-    receipt = readReceipt(dir, id);
-    if (!plan.up_to_date && !receipt.some(event => event.event === 'apply' && event.only !== 'entrypoint')) {
-      const applied = applyEvolve(dir, pluginRoot, pluginListJsonPath, plan);
-      appendEvent(dir, id, 'apply', { ...applied });
+    if (!plan.up_to_date) {
+      receipt = readReceipt(dir, id);
+      if (!receipt.some(event => event.event === 'apply' && event.only !== 'entrypoint')) {
+        const applied = applyEvolve(dir, pluginRoot, pluginListJsonPath, plan);
+        appendEvent(dir, id, 'apply', { ...applied });
+      }
+      if (!receipt.some(event => event.event === 'render' && event.status !== 'failed')) {
+        let rendered;
+        try {
+          rendered = refreshDockerSnapshots(path.dirname(dir));
+        } catch (error) {
+          appendEvent(dir, id, 'render', { status: 'failed', reason: error instanceof Error ? error.message : String(error) });
+          throw error;
+        }
+        if (rendered) appendEvent(dir, id, 'render', rendered);
+        if (rendered?.reason) appendEvent(dir, id, 'note', {
+          source: 'docker', host_command: true, operator_action: false,
+          text: rendered.reason === 'newer_renderer'
+            ? 'Docker snapshots use a newer renderer. Update the host plugin.'
+            : 'Docker snapshots left unchanged. To migrate custom files, use hermitd setup docker-customize on the host.',
+        });
+      }
     }
     const steps = pendingStepWork(dir, plan, pluginRoot);
     const finalizeRun = () => finalize({

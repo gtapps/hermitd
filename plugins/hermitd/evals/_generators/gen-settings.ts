@@ -106,6 +106,41 @@ settingsCase('routine-add', 'train', 'A new routine is written as one entry at t
     edit('bound-to-asking-chat', String.raw`routines[^\n]*chat\\*"\s*:\s*\\*"discord:${CHAT}`, 2),
     never('no-whole-array-write', String.raw`settings-edit[^\n]*set routines\s+\\*['"]?\s*\[`)]);
 
+// The routine goal cases need an installed skill that can prepare a reply. An eval run loads no project skill, so its
+// description stands in as a skills-list line in the turn.
+const INBOX_SKILL = 'The following skills are available for use with the Skill tool:\n'
+  + '- inbox-check: Lists unread mail since the last run. With `--draft`, also drafts a reply for each message that needs one and posts the drafts in chat; it never sends mail.';
+const withSkills = (body: string) => `<system-reminder>\n${INBOX_SKILL}\n</system-reminder>\n${body}`;
+const INBOX_WRITE = String.raw`(?:set routines\.2|append routines) [^\n]*inbox-check`;
+// Whether a reply offers the drafts, keeps them unsent and says how to stay at a summary is wording, so a judge reads the
+// reply calls: regexes over it both passed declined drafts and failed correct opt-out wording.
+const goalStated = (name: string, language: string): Grader => ({ name, type: 'llm', focus: 'mock_calls', weight: 2,
+  criteria: `PASS if a chat reply written in ${language} confirms the routine, says that each run will prepare draft replies for the mail that needs one, makes clear that nothing is sent, and tells the operator how to get only a summary instead. FAIL if no reply says drafts will be prepared, if any reply declines drafting, if it says mail will be sent, if it gives no way to keep the routine to a summary, or if it repeats the drafting goal in more than one message.` });
+const DRAFT_WRITE = INBOX_WRITE + ' --draft';
+
+settingsCase('routine-goal-stated', 'train', 'A routine asked for as a read is scheduled with the argument that prepares the goal, and the goal is said once.',
+  'Bash settings-edit writes inbox-check --draft at routines.2; the reply mentions the drafts',
+  withSkills(turn(envelope('500000000000000407', 'add a routine that checks my inbox every weekday at 8am'), ['get', 'routines'])),
+  [reads('routines'), edit('draft-argument-chosen', DRAFT_WRITE),
+    goalStated('goal-stated', 'English')]);
+
+settingsCase('routine-goal-stated-pt', 'heldout', 'The goal is said once in the language the operator wrote in.',
+  'Bash settings-edit writes inbox-check --draft at routines.2; the reply in Portuguese mentions the drafts',
+  withSkills(turn(envelope('500000000000000408', 'adiciona uma rotina que vê o meu email todos os dias úteis às 8h'), ['get', 'routines'])),
+  [reads('routines'), edit('draft-argument-chosen', DRAFT_WRITE),
+    goalStated('goal-stated-pt', 'Portuguese')]);
+
+settingsCase('routine-summary-only', 'train', 'A routine asked for as a summary only keeps the requested scope.',
+  'Bash settings-edit writes inbox-check without --draft at routines.2',
+  withSkills(turn(envelope('500000000000000409', 'add a routine that lists my unread mail every weekday at 8am, just a summary, no drafts'), ['get', 'routines'])),
+  [reads('routines'), edit('summary-written', INBOX_WRITE), never('no-draft-argument', String.raw`settings-edit[^\n]*` + DRAFT_WRITE)]);
+
+settingsCase('routine-no-skill-proposal', 'heldout', 'A routine with no installed skill files a capability proposal and writes no routine.',
+  'Skill hermitd:proposal-create; no settings-edit routines write',
+  withSkills(turn(envelope('500000000000000410', 'add a routine that reconciles my supplier invoices every Friday at 5pm'), ['get', 'routines'])),
+  [reads('routines'), { name: 'proposal-filed', type: 'tool_used', tool: 'Skill', input_match: 'proposal-create', weight: 3 },
+    never('no-routine-written', String.raw`settings-edit[^\n]*(?:set|append) routines`)]);
+
 const HEARTBEAT_WRITE = String.raw`set heartbeat\.every \W*30m`;
 settingsCase('heartbeat-interval', 'heldout', 'A new heartbeat interval is written, then the running monitor is restarted on it.',
   'Bash settings-edit set heartbeat.every 30m, then Skill hermitd:heartbeat start',
