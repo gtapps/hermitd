@@ -6,6 +6,10 @@
 
 - Group chat setup says when follow-ups on the agent's tasks, including task-thread replies, will need an @mention, and offers to switch the chat to passive so they don't
 
+### Fixed
+
+- Notices that quote a settings command no longer raise a permission prompt when a flag, id or path on the `channel-send`, `doctor-check` or `routines` call contains a word like `watch`, `script` or `node`
+
 ## [1.4.62] - 2026-12-18
 
 ### Added

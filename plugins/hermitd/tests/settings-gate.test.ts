@@ -1546,6 +1546,62 @@ describe('settings commands in heredocs', () => {
     });
   }
 
+  // A runner word among a data script's ids, flags or path re-runs nothing; a real runner anywhere else still does.
+  const hint = '{"maintainer":"Restore or approve: `.hermit/bin/hermitd-run script-save approve tools/x.sh`."}';
+  const send = 'bun /p/scripts/channel-send.ts .hermit --notice';
+  const decision = async (command: string, permission_mode: string) => {
+    const dir = fixture();
+    const r = await runGate(payload({ dir, tool: 'Bash', permission_mode, input: { command } }), dir);
+    return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.permissionDecision : 'silent';
+  };
+
+  for (const [title, head] of [
+    ['notice chained to a doctor mark', `${send} <<'EOF' && bun /p/scripts/doctor-check.ts .hermit --mark-notified script-pins >/dev/null`],
+    ['notice chained to a doctor mark with 2>&1', `${send} <<'EOF' 2>&1 && bun /p/scripts/doctor-check.ts .hermit --mark-notified script-pins`],
+    ['watch notice', `${send} --watch w1 <<'EOF'`],
+    ['routine notice with a hyphenated id', `${send} --routine node-health <<'EOF'`],
+    ['dispatcher notice', `.hermit/bin/hermitd-run channel-send .hermit --notice --routine node-health <<'EOF'`],
+    ['notice from a node home', `bun /home/node/.claude/plugins/cache/hermitd/scripts/channel-send.ts .hermit --notice <<'EOF'`],
+    ['routine finish', `.hermit/bin/hermitd-run routines finish node-health --outcome-stdin <<'EOF'`],
+  ]) {
+    test(`quoted settings text in a ${title} is silent`, async () => {
+      for (const mode of ['auto', 'bypassPermissions']) expect(await decision(`${head}\n${hint}\nEOF`, mode)).toBe('silent');
+    });
+  }
+
+  for (const [title, head] of [
+    ['a hyphen-named shell', `bash-static <<'EOF'`],
+    ['a versioned shell', `zsh-5.9 <<'EOF'`],
+    ['a hyphen-named interpreter', `ts-node <<'EOF'`],
+    ['sudo with a hyphen-named shell', `sudo -E bash-static <<'EOF'`],
+    ['a data script piped to a shell', `${send} <<'EOF' | bash`],
+    ['a data script then a shell', `${send} <<'EOF'; bash`],
+    ['a data script with a shell after a redirect', `${send} 2>&1 bash <<'EOF'`],
+    ['a data script piped with stderr to a shell', `${send} <<'EOF' |& bash`],
+    ['a data script with a substituted argument', `${send} --routine "$(bash -c x)" <<'EOF'`],
+    ['the docker shell verb', `.hermit/bin/hermitd-run hermitd-docker bash <<'EOF'`],
+    ['the CLI docker shell', `bun /p/scripts/hermitd-cli.ts docker bash <<'EOF'`],
+    ['a watch poll command', `.hermit/bin/hermitd-run watch-poll w1 --every 5m -- bash <<'EOF'`],
+    ['bun run of a data script', `bun run /p/scripts/channel-send.ts .hermit --routine node <<'EOF'`],
+    ['another hermit script with a runner-word argument', `bun /p/scripts/sibling-run.ts x node <<'EOF'`],
+  ]) {
+    test(`a channel access body fed through ${title} still asks`, async () => {
+      expect(await decision(`${head}\n${channelWrite}\nEOF`, 'auto')).toBe('ask');
+      expect(await decision(`${head}\n${channelWrite}\nEOF`, 'bypassPermissions')).toBe('deny');
+    });
+  }
+
+  for (const [title, command] of [
+    ['an unquoted heredoc hint', `${send} <<EOF\n${hint}\nEOF`],
+    ['a direct approve', '.hermit/bin/hermitd-run script-save approve tools/x.sh'],
+    ['a config redirect on a data script', `${send} --routine node > .hermit/config.json <<'EOF'\n${hint}\nEOF`],
+    ['a real save after a data script', `${send} --routine node <<'EOF' && .hermit/bin/hermitd-run script-save approve tools/x.sh\n${hint}\nEOF`],
+  ]) {
+    test(`${title} still asks`, async () => {
+      expect(await decision(command, 'auto')).toBe('ask');
+    });
+  }
+
   test('a direct channel access write is still denied in bypass mode', async () => {
     const dir = fixture();
     const r = await runGate(payload({ dir, tool: 'Bash', permission_mode: 'bypassPermissions', input: { command: channelWrite } }), dir);

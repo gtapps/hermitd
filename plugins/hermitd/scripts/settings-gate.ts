@@ -772,6 +772,9 @@ const SETTINGS_SCRIPT_MENTION = /\b(?:channel-access|settings-edit|proposal|scri
 /** Text that re-runs quoted or heredoc text as code: a shell, an interpreter, or a command runner. */
 const RUNS_SHELL_TEXT = /\b(?:(?:ba|z|da|k|c|tc|a|mk|ya|pw)?sh|fish|eval|source|[gnm]?awk|perl|python[\d.]*|ruby|php|node|deno|tmux|screen|watch|ssh|su|script|parallel|xargs)\b|\bbun\s+(?:-\S+\s+)*(?:(?:-e|--eval|-p|--print)\b|run\s+-(?!\S))|(?:^|[;&|]\s*)\.\s/m;
 
+/** A run of a script whose arguments are ids and flags and whose stdin is message data: it re-runs neither. */
+const DATA_SCRIPT_RUN = /^\s*(?:bun\s+(?!-)[^\s'"`<>]*\/|(?:\.hermit\/bin\/)?hermitd-run\s+)(?:channel-send|doctor-check|routines)(?:\.ts)?\s(?![\s\S]*(?:\$\(|`|[<>]\())/;
+
 /**
  * The command with literal text blanked so CONFIG_FILE_WRITE sees only real
  * redirects: `>` inside single quotes, `>` inside double quotes with no command
@@ -786,6 +789,7 @@ function literalShellText(command: string, conservative = true): string {
   let i = 0;
   let escaped = -1;
   const pending: { tag: string; tabs: boolean; quoted: boolean }[] = [];
+  const cuts = [0];
   while (i < command.length) {
     const ch = command[i];
     if (ch === '\\') { out += command.slice(i, i + 2); escaped = i + 1; i += 2; continue; }
@@ -824,6 +828,7 @@ function literalShellText(command: string, conservative = true): string {
     }
     out += ch;
     i++;
+    if (/[;&|\n()]/.test(ch)) cuts.push(out.length);
     if (ch !== '\n') continue;
     for (const { tag, tabs, quoted } of pending.splice(0)) {
       const close = new RegExp(`^${tabs ? String.raw`\t*` : ''}${tag}$`, 'm').exec(command.slice(i));
@@ -833,7 +838,12 @@ function literalShellText(command: string, conservative = true): string {
       i += close.index + close[0].length;
     }
   }
-  return conservative && RUNS_SHELL_TEXT.test(out) ? command : out;
+  if (!conservative || !RUNS_SHELL_TEXT.test(out)) return out;
+  // A runner name among a data script's arguments (`--watch`, `script-pins`, `node-health`) re-runs nothing.
+  // Cuts fall only on unquoted separators, so quoted text cannot open a segment.
+  const scanned = cuts.map((start, n) => out.slice(start, cuts[n + 1]))
+    .map(part => DATA_SCRIPT_RUN.test(part) ? part.replace(/[^\n;&|]/g, ' ') : part).join('');
+  return RUNS_SHELL_TEXT.test(scanned) ? command : out;
 }
 
 function settingsScriptText(command: string, taskBlanked = ''): string {
