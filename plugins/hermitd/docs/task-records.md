@@ -94,10 +94,10 @@ A proposal is a task the agent opened, waiting on a decider. It has `kind: propo
 
 A skill that opens its own decision gets these behaviors from the task writer:
 
-- A decision with labelled options answers a bare yes or no with `ambiguous` and `options_require_choice`. For a yes or no question, make the operator's own words for yes and no the two options, so a reply in their language matches a label.
-- The answer verdict carries the decision's `resume`, or `resume: null` when it has none. With no `resume`, nothing follows the answer unless the skill that asked handles it.
-- An answer to an input decision is appended under `Decisions` and clears `waiting_on`, while the decision stays on the record. An open record with a decision and no wait was answered and not yet handled; one with a wait is still pending.
-- While an admin decision, or any decision on an agent-requested record, is pending, a close, cancel or check result is refused. The one exception is a close by check from the duty that keyed the record: `--actor duty:<name>` on a record whose dedupe key starts with `duty:<name>:`.
+- A decision with labelled options matches a reply against its labels first; a bare yes or no that matches no label returns `ambiguous` with `options_require_choice`. For a yes or no question, make the operator's own words for yes and no the two options, so a reply in their language matches a label.
+- The answer verdict carries the decision's `resume`, or `resume: null` when it has none. With no `resume`, the verdict names no procedure: the answer is recorded, or closes the record when it is one of the `closes_on` answers, and any further step is the asking skill's to take.
+- An answer to an input decision is appended under `Decisions` and clears `waiting_on`, while the decision stays on the record. The decision is pending only while the record is open and waiting. An open record with no wait whose decision has an answer under `Decisions` was answered and not yet handled; a decision opened without `--waiting-on` has no wait before any answer, so check `Decisions` rather than the wait alone.
+- While an admin decision, or any decision on an agent-requested record, is pending, only someone who can answer it (or a typed terminal turn) can close or cancel the record, and a pending consent refuses with `consent_required`. The duty that keyed the record is the exception: `close --by check --actor duty:<name>` on a record whose dedupe key starts with `duty:<name>:` closes it without a decider.
 
 A proposal is accepted at the admin's first instruction to implement or ship it, or approval of a plan for it, in any language; the agent records that consent in the same turn. Investigating, evaluating or planning it never accepts it. Checks, closes, cancels, clear-waits and blocks that would bypass missing consent refuse with `consent_required`.
 

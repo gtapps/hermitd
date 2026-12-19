@@ -65,11 +65,11 @@ export function normalizeItemKey(itemText: string): string | null {
 
 // Fallback key for unresolvable / freeform firing entries.
 // Key format: 'custom:<first-100-chars-normalized>', or 'custom:-<first-8-hex-of-body-hash>'
-// when the text has no a-z or 0-9 outside its trust token. The slug path stays on the raw
-// text, token included, so keys already in installed alert state keep matching.
+// when the slug would hold nothing but the trust token. The slug path stays on the raw text,
+// token included, so keys already in installed alert state keep matching.
 export function normalizeCustomKey(text: string): string | null {
   const body = itemBody(text);
-  if (body && !/[a-z0-9]/.test(body)) return `custom:-${sha256(body).slice(0, 8)}`;
+  if (body && !alnumSlug(text.replace(/\s*\[(ask|act|note)\]\s*$/i, ''), 100)) return `custom:-${sha256(body).slice(0, 8)}`;
   const n = alnumSlug(text, 100);
   return n ? `custom:${n}` : null;
 }

@@ -42,6 +42,7 @@ test('a checklist line with no a-z or 0-9 gets its own key; Latin keys stay as i
   expect(normalizeItemKey('- Verificar cópias')).toBe('checklist:verificarcpias-6d50ee1d');
   expect(normalizeCustomKey('- Backup older than a day [act]')).toBe('custom:backupolderthanadayact');
   expect(normalizeCustomKey('- [act]')).toBe('custom:act');
+  expect(normalizeCustomKey('  - [1] 東京')).toBe('custom:1');
   expect(normalizeItemKey('- [act]')).toBeNull();
 
   const ja = ['- 在庫を確認する [act]', '- 請求書を確認する [act]'];
