@@ -29,7 +29,7 @@ async function freePort() {
   return p;
 }
 
-async function startAdapter(extra: string[] = [], bindPort?: number, shortRetry = false) {
+async function startAdapter(extra: string[] = [], bindPort?: number, shortRetry = false, protocolVersion = 1) {
   const port = bindPort ?? await freePort();
   const proc = Bun.spawn(['node', path.join(ROOT, 'acp/hermit-acp.mjs'), `--secret-file=${secretFile}`, `--port=${port}`, `--media-dir=${path.join(dir, 'media')}`, ...extra],
     { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', env: { ...process.env, HERMITD_RELAY_TEST_BIND_ATTEMPTS: shortRetry ? '2' : undefined } });
@@ -56,7 +56,7 @@ async function startAdapter(extra: string[] = [], bindPort?: number, shortRetry 
     }
     throw new Error('adapter API never came up');
   };
-  write({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: 1 } });
+  write({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion } });
   await next((m) => m.id === 0);
   const close = async () => {
     await proc.stdin.end();
@@ -65,8 +65,8 @@ async function startAdapter(extra: string[] = [], bindPort?: number, shortRetry 
   return { write, next, api, lines, port, close, proc, drained };
 }
 
-async function adapter(extra: string[] = []) {
-  const a = await startAdapter(extra);
+async function adapter(extra: string[] = [], version = 1) {
+  const a = await startAdapter(extra, undefined, false, version);
   a.write({ jsonrpc: '2.0', id: 1, method: 'session/new', params: { cwd: dir, mcpServers: [] } });
   const sid = (await a.next((m) => m.id === 1)).result.sessionId as string;
   return { ...a, sid };
@@ -252,6 +252,79 @@ describe('ACP adapter', () => {
   test('without an out-route, a message outside a turn is refused', async () => {
     const a = await adapter();
     expect(await (await a.api('POST', '/send', { chat_id: `acp:${a.sid}`, text: 'later' })).json() as any).toEqual({ ok: false, error: 'no_open_turn_and_no_out_route' });
+  });
+
+  test('v2 delivers idle results only in a connected session and keeps newer prompts open', async () => {
+    const a = await adapter([], 2);
+    const sessionId = a.sid;
+    const chat_id = `acp:${sessionId}`;
+    const send = async (args: object) => (await a.api('POST', '/send', { chat_id, ...args })).json() as Promise<any>;
+    const poll = async (ack = '') => {
+      const res = await fetch(`http://127.0.0.1:${a.port}/events?wait=0`, {
+        headers: { authorization: `Bearer ${SECRET}`, 'X-Relay-Lifecycle': '1', 'X-Relay-Closed': ack },
+      });
+      return (await res.json() as any).events;
+    };
+    const prompt = [{ type: 'text', text: 'hello' }];
+    const call = (id: number, method: string) => {
+      a.write({ jsonrpc: '2.0', id, method, params: { sessionId, prompt, cwd: dir } });
+      return a.next(m => m.id === id);
+    };
+    const updates = () => a.lines.filter(m => m.method === 'session/update').map(m => m.params.update);
+    expect(a.lines[0].result.protocolVersion).toBe(2);
+    const first = (await call(2, 'session/prompt')).result.messageId;
+    expect(await poll()).toMatchObject([{ message_id: first, deferred: true }]);
+    expect(updates()).toMatchObject([{ sessionUpdate: 'user_message', messageId: first, content: prompt }, { state: 'running' }]);
+    await send({ text: 'checking', reply_to: first, final: true });
+    expect(await poll()).toMatchObject([{ outcome: 'ended' }]);
+    await poll(first);
+    const late = { reply_to: first, late: true, text: 'done' };
+    for (const other of [{ chat_id: 'acp:other' }, { contact_id: first }, { thread_id: 't' }, { files: [{}] }])
+      expect(await send({ ...late, ...other })).toMatchObject({ error: 'wait' });
+    expect(await send(late)).toMatchObject({ ok: true });
+    await a.next(m => m.params?.update?.messageId === `result-${first}`);
+    await call(3, 'session/list');
+    expect(updates().slice(3)).toMatchObject([
+      { state: 'idle' }, { state: 'running' }, { sessionUpdate: 'agent_message_chunk', content: { text: 'done\n\n' } },
+      { state: 'idle', stopReason: 'end_turn' },
+    ]);
+    const second = (await call(4, 'session/prompt')).result.messageId;
+    await poll();
+    expect(await send({ ...late, reply_to: 'older', contact_id: second })).toMatchObject({ ok: true });
+    expect(await (await a.api('POST', '/idle')).json()).toMatchObject({ ended: 0 });
+    a.write({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId } });
+    await call(5, 'session/close');
+    expect(updates().slice(-3)).toMatchObject([{ state: 'running' }, { messageId: 'result-older' }, { stopReason: 'cancelled' }]);
+    expect(await send(late)).toMatchObject({ error: 'wait' });
+    await call(6, 'session/resume');
+    expect(await send({ ...late, reply_to: 'another' })).toMatchObject({ ok: true });
+    await a.close();
+  });
+
+  test('v2 resume synchronizes before responding and resource links stay data', async () => {
+    const a = await adapter([], 2);
+    const sessionId = a.sid;
+    a.write({ jsonrpc: '2.0', id: 2, method: 'session/resume', params: { sessionId, cwd: dir, replayFrom: { type: 'start' } } });
+    await a.next(m => m.id === 2);
+    expect(a.lines.slice(-3)).toMatchObject([
+      { params: { update: { sessionUpdate: 'replay_complete' } } },
+      { params: { update: { state: 'idle' } } }, { id: 2 },
+    ]);
+    await a.api('POST', '/describe', { chat_id: `acp:${sessionId}`, commands: [{ name: 'status', description: 'Status' }] });
+    const prompt = [{ type: 'resource_link', name: 'link', uri: '/status' }];
+    a.write({ jsonrpc: '2.0', id: 3, method: 'session/prompt', params: { sessionId, prompt } });
+    expect(await (await a.api('GET', '/events?wait=2')).json()).toMatchObject({ events: [{ text: '</status>' }] });
+    await a.close();
+  });
+
+  test('v2 respects explicit hold and out-route choices', async () => {
+    for (const mode of ['hold', 'out-route']) {
+      const a = await adapter([`--late-results=${mode}`, '--out-route=matrix:bound', `--bridge-url=http://127.0.0.1:${bridge.port}`], 2);
+      const result = await (await a.api('POST', '/send', { chat_id: `acp:${a.sid}`, reply_to: 'old', late: true, text: 'done' })).json();
+      expect(result).toMatchObject(mode === 'hold' ? { error: 'wait' } : { via: 'gateway_send' });
+      await a.close();
+      expect(a.lines.some(m => m.method === 'session/update')).toBe(false);
+    }
   });
 
   test('late results use only an explicitly declared route and wait if it is down', async () => {

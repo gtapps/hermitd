@@ -194,7 +194,7 @@ Use one active adapter per listening address and port. The adapter retries brief
 | State | Delivery |
 |---|---|
 | Open turn | Text streams to the original chat. A matching final direct command result closes the turn immediately. The Stop hook ends a replied turn when `turn_end` is enabled. An unanswered turn times out after `--turn-timeout-s` (default 1800), starting once the adapter can listen. |
-| Running adapter, no open turn | For untargeted sends an explicit `--out-route` forwards the message through the OpenClaw plugin's Gateway send. Without it the feeder rejects the send with `no_open_turn_and_no_out_route`. Late results wait for the next message unless `--late-results=out-route` is set. |
+| Running adapter, no open turn | For untargeted sends an explicit `--out-route` forwards the message through the OpenClaw plugin's Gateway send. Without it the feeder rejects the send with `no_open_turn_and_no_out_route`. For late results see the delivery modes below. |
 | Connection refused | The send did not reach the feeder. The out-route runs inside the adapter and cannot forward messages after it exits. |
 
 Do not make an ACP chat the primary channel (`channels.primary`) unless an out-route is set, because an ACP chat can usually only receive while a prompt is open; point `channels.primary` at Discord or Telegram when one exists.
@@ -205,11 +205,15 @@ Check `relay_status` or `bun <plugin folder>/status.ts`. A reachable ACP feeder 
 
 The ACP adapter and relay negotiate this automatically over authenticated HTTP. Update both together. Direct OpenClaw chats and other feeders without lifecycle events keep their existing delivery paths.
 
-By default a late result waits for the next message when no prompt is open. `--late-results=out-route` sends it through the out-route at once. This declares that the out-route is the conversation people ask in. Leave it off when one adapter serves several conversations.
+With no prompt open, the default `--late-results=auto` sends a delayed result immediately in its connected ACP v2 session. ACP v1 sessions and disconnected adapters keep the result for the next message. Use `--late-results=hold` to wait even on v2.
+
+In T3 Code 0.1.16 the client releases an idle adapter after about two minutes, even with declared background work. Verify delivery once while connected and again after idle release. The second result should appear when you next message the same conversation. Reconnection alone does not deliver queued results.
+
+`--late-results=out-route` sends an idle result through the out-route instead. This declares that the out-route is the conversation people ask in. Leave it off when one adapter serves several conversations.
 
 1. For a deferred task, keep the original `chat_id` and inbound `message_id`. Use `reply` with that chat and `reply_to` set to the inbound ID for both the acknowledgment and the verified result. An ordinary reply without a target answers the current prompt.
 2. After an acknowledged prompt ends normally, the relay accepts one delayed text result up to 64 KiB. It can accept it even while the adapter is offline. Repeating identical text returns the stored receipt. Different text returns `result_conflict`. Cancelled, superseded or unconfirmed prompts cannot authorize a delayed result.
-3. The relay offers the result during an authorized open prompt in that conversation or by default holds it for the next one. It releases up to 16 waiting results per contact. Each gets its own assistant message. The new prompt still needs an answer. Loading alone does not release results.
+3. During an authorized open prompt the relay delivers the result in that conversation without ending the prompt. It releases up to 16 waiting results per contact. Each gets its own assistant message. The new prompt still needs an answer. Loading alone does not release results.
 
 `pending` means saved. `sent` confirms a stream or route write, not display. For `uncertain`, check the conversation manually. The relay does not retry uncertain writes. If a disconnect interrupts closure confirmation, keep the result for manual reconciliation. Never remove a stale target to force delivery.
 
