@@ -4,7 +4,7 @@
 
 ### Changed
 
-- Home Assistant and fitness moved to separate marketplaces. **Operator action required:** For each installed plugin, replace `<slug>` with `hermitd-homeassistant` or `hermitd-fitness` and `<scope>` with its original scope (`local`, `project` or `user`). Run `claude plugin marketplace add gtapps/<slug>`, `claude plugin uninstall <slug>@hermitd --scope <scope> --keep-data`, then `claude plugin install <slug>@<slug> --scope <scope>`. Update the matching Docker recommendation to `gtapps/<slug>`, restart and follow the plugin’s hatch instructions to refresh its launcher or weekly precheck.
+- Home Assistant and fitness moved to separate marketplaces. **Operator action required:** For each installed plugin, replace `<slug>` with `hermitd-homeassistant` or `hermitd-fitness` and `<scope>` with its original scope (`local`, `project` or `user`). Run `claude plugin marketplace add gtapps/<slug>`, `claude plugin uninstall <slug>@hermitd --scope <scope> --keep-data`, then `claude plugin install <slug>@<slug> --scope <scope>`. Update the matching Docker recommendation to `gtapps/<slug>`, then restart. For Home Assistant, choose re-verification in `/hermitd-homeassistant:hatch` to refresh the launcher. For fitness, run Step 4 of `/hermitd-fitness:hatch` to replace the weekly precheck. The `verify` path skips this step.
 
 - Setup loads the questionnaire for the selected mode. Existing installations still use Advanced to preserve customizations.
 - Answers about customization distinguish the installed documentation from settings verified in the project.

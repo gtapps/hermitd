@@ -329,7 +329,7 @@ In your `hatch` SKILL.md or in a `DOCKER.md` file at the plugin root, add a `## 
 ```
 Fleet plugins request these network exceptions:
   api.example.com           — your-plugin (DNS)
-  ASK_OPERATOR_FOR_API_IP   , your-plugin (LAN, will prompt for IP)
+  ASK_OPERATOR_FOR_API_IP     your-plugin (LAN, will prompt for IP)
 ```
 
 The operator picks "Include all" (default), "Pick each", or "Skip all". Each `ASK_OPERATOR_FOR_*_IP` token gets a follow-up prompt for the actual IP. Confirmed entries land in the rendered `nftables.conf` and `dnsmasq.allowlist` files, with provenance comments noting the source plugin.
