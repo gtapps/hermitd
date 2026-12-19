@@ -46,9 +46,9 @@ done
 
 # The core worker count, tests per worker, and the host's test slot count. Core
 # keeps 16 tests in flight: 8 workers x 2 on hosts with 8 or more cores, else up
-# to 4 workers x 4 (Bun 1.4.5 measurements: node-1, 12 cores, 8x2 ran in 68s
-# for 683 CPU-s and 989 MB peak RSS, the lowest load of the configs tried; a
-# 4-vCPU CI runner, 4x4 was fastest). One unfiltered core run uses about
+# to 4 workers x 4 (Bun 1.5.0 on 12 cores: 8x2 ran in 83s for 784 CPU-s, 4x4 in
+# 87s for 775 CPU-s; Bun 1.4.5: 989 MB peak RSS at 8x2, and on a 4-vCPU CI runner
+# 4x4 was fastest). One unfiltered core run uses about
 # CORE_CORES_PER_RUN cores and CORE_PEAK_RSS bytes at peak, so a host admits as
 # many concurrent unfiltered runs as its cores and free memory allow.
 # Clear FORCE_COLOR for the capture: bun colorizes console.log values when it is

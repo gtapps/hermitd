@@ -108,9 +108,10 @@ export interface UpdateTarget {
   selfRun?(): Promise<boolean>;
   /**
    * Say why a restart would not load the update, as a snake_case reason, or return null.
-   * `floor` is core's Claude Code minimum; `held` means a plugin's pin stayed for its range.
+   * `floor` is core's Claude Code minimum; `held` means a plugin's pin stayed for its range;
+   * `core` is the updated core's install path, or '' when unknown.
    */
-  preflight(floor: string, held: boolean): Promise<string | null>;
+  preflight(floor: string, held: boolean, core: string): Promise<string | null>;
   /** Work before the restart, such as an image rebuild; the evolve-turn wait follows it. */
   beforeBounce?(coreHeld: boolean): Promise<void>;
   finishHeldCore?(argv: string[]): Promise<boolean>;
@@ -523,12 +524,12 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
         record('deploy_pending', { reason: target.mode === 'plugins-only' ? 'plugins_only' : 'cc_only', detail: null });
       }
       if (anyOk) {
-        const blocked = await target.preflight(await coreCcFloor(), held.length > 0);
+        const blocked = await target.preflight(await coreCcFloor(), held.length > 0, coreInstallPath(listAfter, projectDir));
         if (blocked) {
           awaitStatus = 'blocked';
           awaitReason = blocked;
           record('blocked', {
-            reason: blocked === 'cc_below_floor' ? 'claude_code_below_floor' : 'plan_error',
+            reason: ({ cc_below_floor: 'claude_code_below_floor', bun_below_floor: 'bun_below_floor' } as Record<string, string>)[blocked] ?? 'plan_error',
             detail: blocked,
           });
           return;

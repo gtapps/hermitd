@@ -1,5 +1,5 @@
 {
-  "required_bun_version": ">=1.4.2",
+  "required_bun_version": ">=1.5.0",
   "credentials": [
     {
       "name": "claude-subscription",

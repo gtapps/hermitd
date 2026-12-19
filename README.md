@@ -39,7 +39,7 @@ Make it yours: change its [prompt](plugins/hermitd/docs/how-to-use.md#replacing-
 <details open>
 <summary>Already run Claude Code? Install the plugin</summary>
 
-With Claude Code 2.1.337+ and Bun 1.4.2+ installed:
+With Claude Code 2.1.337+ and Bun 1.5.0+ installed:
 
 ```bash
 claude plugin install hermitd --marketplace gtapps/hermitd --scope local

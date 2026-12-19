@@ -86,8 +86,8 @@ function recorder(proj: string, s: Scenario = {}) {
     async live(anyOk) { return s.live ?? (s.docker ? true : anyOk); },
     printNotLive() { calls.push('not-live'); },
     async selfRun() { return s.selfRun ?? false; },
-    async preflight(floor, held) {
-      calls.push(`preflight floor=${floor} held=${held}`);
+    async preflight(floor, held, core) {
+      calls.push(`preflight floor=${floor} held=${held} core=${path.relative(proj, core)}`);
       return s.blocked ?? null;
     },
     async bounce() {
@@ -166,7 +166,7 @@ describe('update sequence order (host shape)', () => {
     expect(idx(c, 'bun ')).toBeGreaterThan(idx(c, 'claude plugin update hermitd-scribe'));
     // No live reload: the restart loads the plugins and evolve runs at the agent's start.
     expect(c.some(x => x.includes('harness-request'))).toBe(false);
-    expect(c).toContain('preflight floor=2.1.300 held=false');
+    expect(c).toContain('preflight floor=2.1.300 held=false core=cache/hermitd');
     expect(awaits(c)).toEqual(WAITS);
     // The marker comes off before the restart, so the next boot's evolve does not see it.
     expect(c.filter(x => x.startsWith('bounce'))).toEqual(['bounce marker=false']);
@@ -244,6 +244,17 @@ describe('update sequence order (host shape)', () => {
     expect(r.calls.some(x => x.includes('hermitd-watchdog') || x.startsWith('bounce'))).toBe(false);
     expect(r.calls.filter(x => x.startsWith('doctor'))).toEqual(['doctor doctor marker=false']);
     expect(r.history).toMatchObject({ restarted: false, await: 'blocked', reason: 'cc_below_floor' });
+    expect(r.events).toContainEqual(expect.objectContaining({ event: 'blocked', reason: 'claude_code_below_floor' }));
+  });
+
+  test('a Bun below the updated core\'s minimum blocks with its own reason', async () => {
+    const r = await update({ blocked: 'bun_below_floor' });
+    expect(r.calls.some(x => x.includes('hermitd-watchdog') || x.startsWith('bounce'))).toBe(false);
+    expect(r.history).toMatchObject({ restarted: false, await: 'blocked', reason: 'bun_below_floor' });
+    expect(r.events).toContainEqual(expect.objectContaining({ event: 'blocked', reason: 'bun_below_floor' }));
+    // From the resident's own session, no deferred restart is requested either.
+    const self = await update({ blocked: 'bun_below_floor', selfRun: true });
+    expect(self.calls.some(x => x.includes('request-restart'))).toBe(false);
   });
 
   test('an evolve turn that does not end skips the restart but still runs doctor and writes history', async () => {
@@ -333,7 +344,7 @@ describe('update sequence order (Docker shape)', () => {
   test('a held plugin moves its pin on the rebuilt image before the restart', async () => {
     const r = await update({ docker: true, held: 'hermitd@hermitd' });
     const c = r.calls;
-    expect(c).toContain('preflight floor=2.1.300 held=true');
+    expect(c).toContain('preflight floor=2.1.300 held=true core=cache/hermitd');
     expect(idx(c, 'before-bounce')).toBeLessThan(idx(c, 'update-held hermitd@hermitd'));
     expect(idx(c, 'find-set')).toBeLessThan(idx(c, 'before-bounce'));
     const pass = c.findIndex(x => x.endsWith('--context pre-build'));

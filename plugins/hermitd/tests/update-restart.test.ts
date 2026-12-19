@@ -97,7 +97,7 @@ process.exitCode = await runUpdate(target, { projectDir, assumeYes: true, dryRun
 describe('host update: Claude Code', () => {
   // A child process, so the stub `claude` on PATH is what the adapter's spawn finds. The stub
   // records the profile it ran under and answers --version from a file `update` rewrites.
-  async function ccUpdate(opts: { fails?: boolean; optOut?: boolean; configDir?: string; holdPlugin?: boolean } = {}) {
+  async function ccUpdate(opts: { fails?: boolean; optOut?: boolean; configDir?: string; holdPlugin?: boolean; bun?: string } = {}) {
     const wd = setupWorkdir();
     try {
       writeConfig(wd.dir, { tmux_session_name: 'hermit-test' });
@@ -115,12 +115,19 @@ case "$1" in
   plugin) printf '%s\\n' '{"skipReason":"engine_range"}' ;;
 esac
 `, { mode: 0o755 });
+      // The updated core declares its Bun minimum; the stub `bun` answers --version for the host.
+      const core = path.join(wd.dir, 'core');
+      if (opts.bun) {
+        fs.mkdirSync(path.join(core, '.claude-plugin'), { recursive: true });
+        fs.writeFileSync(path.join(core, '.claude-plugin/hermit-meta.json'), JSON.stringify({ required_bun_version: '>=1.5.0' }));
+        fs.writeFileSync(path.join(bin, 'bun'), `#!/bin/sh\n[ "$1" = --version ] && echo ${opts.bun}\n`, { mode: 0o755 });
+      }
       const script = path.join(wd.dir, 'cc.ts');
       fs.writeFileSync(script, `import { hostTarget } from ${JSON.stringify(path.resolve(import.meta.dir, '../scripts/lib/update-target-host.ts'))};
 const target = hostTarget(${JSON.stringify(wd.dir)}, { ccUpdate: ${!opts.optOut} });
 await target.updateClaudeCode!();
 const fields = await target.historyFields({ plugins: [], anyOk: true, restarted: false, restartRequested: false, awaitStatus: 'ready', awaitReason: '' });
-const blocked = await target.preflight('2.1.337', false);
+const blocked = await target.preflight('2.1.337', false, ${JSON.stringify(opts.bun ? core : '')});
 const update = ${opts.holdPlugin ? "await target.updatePlugin({ id: 'hermitd@mp', scope: 'local', version: '1.4.51' })" : 'undefined'};
 process.stdout.write('\\n' + JSON.stringify({ ...fields, blocked, update }));`);
       // Other files in the same test process set CLAUDE_CONFIG_DIR; the child starts without it.
@@ -160,5 +167,13 @@ process.stdout.write('\\n' + JSON.stringify({ ...fields, blocked, update }));`);
     const r = await ccUpdate({ optOut: true, holdPlugin: true });
     expect(r.result.update).toBe('held');
     expect(r.calls).toContain('default plugin update hermitd@mp --scope local --json');
+  });
+
+  test("a host Bun below the updated core's minimum blocks the restart; a supported one passes", async () => {
+    const old = await ccUpdate({ bun: '1.4.5' });
+    expect(old.result.blocked).toBe('bun_below_floor');
+    expect(old.stderr).toContain("Bun 1.4.5 is below hermitd's minimum 1.5.0: run `bun upgrade`, then rerun `hermitd update`.");
+    const supported = await ccUpdate({ bun: '1.5.0' });
+    expect(supported.result.blocked).toBeNull();
   });
 });

@@ -38,13 +38,12 @@ export async function installBrowser(options: InstallOptions = {}) {
     const target = path.join(data, `${pins.agent.version}-${pins.chrome.version}`);
     const current = installedBrowser(data);
     if (current?.dir === target) return { status: 'ready', dir: target };
-    if (!Bun.which('unzip')) throw new Error('unzip_missing:run hermitd run browser-host');
     // The lock is ours, so any temp folder here belongs to a killed installer.
     for (const name of fs.readdirSync(data)) if (name.startsWith('.install-')) fs.rmSync(path.join(data, name), { recursive: true });
     temp = fs.mkdtempSync(path.join(data, '.install-'));
-    const command = (argv: string[]) => {
-      const result = Bun.spawnSync(argv, { stdout: 'pipe', stderr: 'pipe' });
-      if (result.exitCode !== 0) throw new Error(`${argv[0]}:${result.stderr.toString().trim()}`);
+    const extract = async (file: string, dir: string, glob?: string) => {
+      try { await new Bun.Archive(Bun.file(file)).extract(dir, glob ? { glob } : undefined); }
+      catch (error) { throw new Error(`extract_failed:${path.basename(file)}:${error instanceof Error ? error.message : String(error)}`); }
     };
     const download = async (url: string, name: string, algorithm: string, digest: string, encoding: 'hex' | 'base64' = 'hex') => {
       const response = await (options.fetch ?? fetch)(url, { signal: AbortSignal.timeout(120_000) });
@@ -57,22 +56,27 @@ export async function installBrowser(options: InstallOptions = {}) {
       return file;
     };
     const agent = await download(pins.agent.url, 'agent.tgz', 'sha512', pins.agent.integrity.slice('sha512-'.length), 'base64');
-    command(['tar', 'xzf', agent, '-C', temp]);
+    await extract(agent, temp);
     // Lay the native binary out the way npm's postinstall does: `skills get` finds skill-data from the package root.
     const native = await download(`https://registry.npmjs.org/@agent-browser/cli-${platform.native}/-/cli-${platform.native}-${pins.agent.version}.tgz`,
       'native.tgz', 'sha512', pins.agent.native[platform.native].slice('sha512-'.length), 'base64');
     const binary = 'package/bin/agent-browser';
-    command(['tar', 'xzf', native, '-C', temp, binary]);
+    await extract(native, temp, binary);
     fs.chmodSync(path.join(temp, binary), 0o755);
     const chromeZip = await download(`https://storage.googleapis.com/chrome-for-testing-public/${pins.chrome.version}/${platform.chrome}/chrome-${platform.chrome}.zip`, 'chrome.zip', 'sha256', pins.chrome.checksums[platform.chrome]);
-    command(['unzip', '-q', chromeZip, '-d', temp]);
+    await extract(chromeZip, temp);
     fs.renameSync(path.join(temp, `chrome-${platform.chrome}`), path.join(temp, 'chrome'));
     const chrome = platform.linux ? 'chrome/chrome' : 'chrome/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';
     fs.accessSync(path.join(temp, chrome), fs.constants.X_OK);
     if (platform.linux) {
       const novnc = await download(pins.novnc.url, 'novnc.tgz', 'sha256', pins.novnc.checksum);
-      fs.mkdirSync(path.join(temp, 'novnc'));
-      command(['tar', 'xzf', novnc, '-C', path.join(temp, 'novnc'), '--strip-components=1']);
+      // The package's single top folder becomes novnc/.
+      const unpacked = path.join(temp, 'novnc-unpacked');
+      await extract(novnc, unpacked);
+      const [root, ...others] = fs.readdirSync(unpacked);
+      if (!root || others.length) throw new Error('novnc_incomplete');
+      fs.renameSync(path.join(unpacked, root), path.join(temp, 'novnc'));
+      fs.rmSync(unpacked, { recursive: true });
       if (!fs.existsSync(path.join(temp, 'novnc/core/rfb.js'))) throw new Error('novnc_incomplete');
     }
     for (const name of ['agent.tgz', 'native.tgz', 'chrome.zip', 'novnc.tgz']) fs.rmSync(path.join(temp, name), { recursive: true, force: true });

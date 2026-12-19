@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readSettledConfig } from './config-read';
+import { readHermitMeta } from './plugin-siblings';
 import { readRuntimeJson } from './runtime';
 import { cmpSemver } from './semver';
 import { expandSessionName } from './tmux';
@@ -111,15 +112,24 @@ export function hostTarget(projectDir: string, options: { ccUpdate: boolean } = 
     },
 
     // The restart loads the Claude Code on disk; below core's minimum the core would not load.
-    async preflight(floor: string, held: boolean) {
+    async preflight(floor: string, held: boolean, core: string) {
       const installed = await claudeVersion();
       if (held) {
         err('[hermit] A plugin update requires a different Claude Code version. Update Claude Code, then rerun `hermitd update`.');
         return 'cc_below_floor';
       }
-      if (!floor || !installed || cmpSemver(installed, floor) >= 0) return null;
-      err(`[hermit] Claude Code ${installed} is below hermitd's minimum ${floor}: update Claude Code (\`claude update\` or your package manager), then rerun \`hermitd update\`.`);
-      return 'cc_below_floor';
+      if (floor && installed && cmpSemver(installed, floor) < 0) {
+        err(`[hermit] Claude Code ${installed} is below hermitd's minimum ${floor}: update Claude Code (\`claude update\` or your package manager), then rerun \`hermitd update\`.`);
+        return 'cc_below_floor';
+      }
+      // The restart runs the updated core on the host's Bun; hermitd-start refuses one below this minimum.
+      const declared = core ? readHermitMeta(core).required_bun_version : undefined;
+      const minimum = typeof declared === 'string' ? declared.replace(/^[>=\s]+/, '').trim() : '';
+      if (!minimum) return null;
+      const bun = (await run(['bun', '--version'])).out.trim();
+      if (!bun || cmpSemver(bun, minimum) >= 0) return null;
+      err(`[hermit] Bun ${bun} is below hermitd's minimum ${minimum}: run \`bun upgrade\`, then rerun \`hermitd update\`.`);
+      return 'bun_below_floor';
     },
 
     async bounce(offline) {
@@ -150,7 +160,7 @@ export function hostTarget(projectDir: string, options: { ccUpdate: boolean } = 
     printSummary(o) {
       out();
       out(o.awaitStatus === 'blocked'
-        ? "[hermit] Update blocked: Claude Code is below hermitd's minimum; update it, then rerun `hermitd update`."
+        ? `[hermit] Update blocked: ${o.awaitReason === 'bun_below_floor' ? 'Bun' : 'Claude Code'} is below hermitd's minimum; update it, then rerun \`hermitd update\`.`
         : o.awaitStatus === 'timeout' ? '[hermit] Update paused; no restart performed.' : '[hermit] Update complete.');
       if (ccUpdate.status !== 'skipped') out(`  Claude Code: ${ccUpdate.before ?? '?'} → ${ccUpdate.after ?? '?'}${ccUpdate.status === 'failed' ? ' (claude update failed)' : ''}`);
       printPluginLines(o.plugins);

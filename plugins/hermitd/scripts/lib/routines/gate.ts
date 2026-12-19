@@ -285,7 +285,7 @@ export async function spawnScript(
 export type ScriptRun = { firstLine: string; ok: boolean; detail?: string };
 
 /** A finished run's first stdout line and how it ended, shared by spawnGate and spawnScript. */
-function scriptRun(outPath: string, ended: { timedOut: boolean; signalCode?: string | null; exitCode: number | null }): ScriptRun {
+function scriptRun(outPath: string, ended: { timedOut: boolean; signalCode?: string | number | null; exitCode: number | null }): ScriptRun {
   let firstLine = '';
   try {
     firstLine = readBoundedPrefix(outPath).split('\n')[0].trim();

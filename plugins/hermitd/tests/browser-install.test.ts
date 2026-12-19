@@ -20,9 +20,11 @@ function fixture() {
   fs.writeFileSync(path.join(src, 'package/core/rfb.js'), '// fixture');
   fs.mkdirSync(path.join(src, 'chrome-linux64'));
   fs.writeFileSync(path.join(src, 'chrome-linux64/chrome'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(src, 'chrome-linux64/chrome_crashpad_handler'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  fs.symlinkSync('chrome', path.join(src, 'chrome-linux64/chrome-link'));
   const tar = path.join(root, 'fixture.tgz'), zip = path.join(root, 'fixture.zip');
   expect(Bun.spawnSync(['tar', 'czf', tar, '-C', src, 'package']).exitCode).toBe(0);
-  expect(Bun.spawnSync(['zip', '-qr', zip, 'chrome-linux64'], { cwd: src }).exitCode).toBe(0);
+  expect(Bun.spawnSync(['zip', '-qry', zip, 'chrome-linux64'], { cwd: src }).exitCode).toBe(0);
   const tgz = fs.readFileSync(tar), zipped = fs.readFileSync(zip);
   const pins = structuredClone(BROWSER_PINS) as any;
   pins.agent.integrity = pins.agent.native['linux-x64-gnu'] = 'sha512-' + createHash('sha512').update(tgz).digest('base64');
@@ -30,7 +32,7 @@ function fixture() {
   pins.novnc.checksum = createHash('sha256').update(tgz).digest('hex');
   let downloads = 0;
   const fake = (async (url: string | URL | Request) => { downloads++; return new Response(String(url).endsWith('.zip') ? zipped : tgz); }) as typeof fetch;
-  return { data, pins, fetch: fake, platform: 'linux' as const, arch: 'x64', musl: false, downloads: () => downloads };
+  return { root, data, pins, fetch: fake, platform: 'linux' as const, arch: 'x64', musl: false, downloads: () => downloads };
 }
 test('publishes a complete executable install, no-ops, and keeps the prior folder on failure', async () => {
   const f = fixture();
@@ -40,6 +42,11 @@ test('publishes a complete executable install, no-ops, and keeps the prior folde
   // Upstream finds skill-data from the package root above the binary.
   expect(fs.existsSync(path.join(path.dirname(current.binary), '../skill-data/core/SKILL.md'))).toBe(true);
   expect(fs.readFileSync(current.config, 'utf8').trim()).toBe('{}');
+  // Chrome's helpers keep their mode and links; noVNC's package folder becomes novnc/.
+  expect(fs.statSync(path.join(current.dir, 'chrome/chrome_crashpad_handler')).mode & 0o111).toBe(0o111);
+  expect(fs.readlinkSync(path.join(current.dir, 'chrome/chrome-link'))).toBe('chrome');
+  expect(fs.existsSync(path.join(current.dir, 'novnc/core/rfb.js'))).toBe(true);
+  expect(fs.readdirSync(current.dir).sort()).toEqual(['chrome', 'complete.json', 'config.json', 'novnc', 'package']);
   expect(await installBrowser(f)).toMatchObject({ status: 'ready' });
   expect(f.downloads()).toBe(4);
   f.pins.chrome.version = 'next';
@@ -70,4 +77,21 @@ test('unsupported platforms return precise blockers and never fetch', async () =
   expect(browserPlatform('linux', 'arm64', true).native).toBe('linux-arm64-musl');
   expect(browserPlatform('darwin', 'x64', false).native).toBe('darwin-x64');
   expect(browserPlatform('darwin', 'arm64', false).chrome).toBe('mac-arm64');
+});
+
+test('installs with no tar or unzip on PATH', async () => {
+  const f = fixture();
+  const script = path.join(f.root, 'install.ts');
+  fs.writeFileSync(script, `
+import fs from 'node:fs';
+import { installBrowser } from ${JSON.stringify(path.resolve(import.meta.dir, '../scripts/browser-install.ts'))};
+const pins = ${JSON.stringify(f.pins)};
+const tgz = fs.readFileSync(${JSON.stringify(path.join(f.root, 'fixture.tgz'))}), zipped = fs.readFileSync(${JSON.stringify(path.join(f.root, 'fixture.zip'))});
+const fetch = async url => new Response(String(url).endsWith('.zip') ? zipped : tgz);
+process.stdout.write(JSON.stringify(await installBrowser({ data: ${JSON.stringify(f.data)}, pins, fetch, platform: 'linux', arch: 'x64', musl: false })));
+`);
+  const child = Bun.spawnSync([process.execPath, script], { env: { PATH: '' }, stdout: 'pipe', stderr: 'pipe' });
+  expect(child.stderr.toString()).toBe('');
+  expect(JSON.parse(child.stdout.toString())).toMatchObject({ status: 'ready' });
+  expect(fs.statSync(installedBrowser(f.data)!.binary).mode & 0o111).toBe(0o111);
 });

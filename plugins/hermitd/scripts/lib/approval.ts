@@ -272,8 +272,12 @@ function warnCompose(before: string, after: string, report: (message: string) =>
   }
 }
 
+function diffInput(file: string): Buffer | undefined {
+  if (file === '/dev/null') return Buffer.alloc(0);
+  try { return fileBytes(file); } catch { return; }
+}
+
 function showFiles(changed: string[], oldSet: string, set: string, report: (message: string) => void): void {
-  let missingDiff = false;
   const warnings = new Set<string>();
   for (const name of changed) {
     const before = path.join(oldSet, name);
@@ -286,16 +290,17 @@ function showFiles(changed: string[], oldSet: string, set: string, report: (mess
       report(name + ': ' + (oldLink?.toString().trim() ?? 'file') + ' -> ' + (newLink?.toString().trim() ?? 'file'));
       continue;
     }
-    if (!missingDiff) {
-      const diff = spawnSync('diff', ['-u', oldFile, newFile], { encoding: 'utf8' });
-      if ((diff.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') {
-        report('Compare the approved and candidate folders: ' + oldSet + ' and ' + set);
-        missingDiff = true;
-      } else if (diff.status === 1) report(diff.stdout.trimEnd());
-      else if (diff.status !== 0) report('Compare ' + oldFile + ' and ' + newFile);
+    const oldText = diffInput(oldFile);
+    const newText = diffInput(newFile);
+    // An unreadable or binary file gets no line diff, as with `diff -u`, so the operator compares it directly.
+    if (oldText === undefined || newText === undefined || oldText.includes(0) || newText.includes(0)) {
+      report('Compare ' + oldFile + ' and ' + newFile);
+    } else {
+      const patch = Bun.diff.createPatch(oldText.toString('utf8'), newText.toString('utf8'), { oldFileName: oldFile, newFileName: newFile });
+      if (patch) report(patch.trimEnd());
     }
     if (composeNames.includes(name)) {
-      warnCompose(fs.readFileSync(oldFile, 'utf8'), fs.readFileSync(newFile, 'utf8'), line => warnings.add(line));
+      warnCompose((oldText ?? fs.readFileSync(oldFile)).toString('utf8'), (newText ?? fs.readFileSync(newFile)).toString('utf8'), line => warnings.add(line));
     }
   }
   for (const warning of warnings) report(warning);

@@ -238,7 +238,10 @@ test('host prerequisites need no Tailscale or admins and matching AppArmor is id
 for (const manager of ['apt-get', 'dnf', 'pacman']) test(`host package setup selects ${manager} with inherited execution`, async () => {
   const f = hostFixture();
   await installHostPrerequisites(f.project, { ...f.options, restriction: () => '0', which: name => [manager, 'sudo'].includes(name) ? '/fake/' + name : null });
-  expect(f.calls.some(args => args[0] === 'sudo' && args[1] === manager && args.includes('unzip'))).toBe(true);
+  const install = f.calls.find(args => args[0] === 'sudo' && args[1] === manager && args.includes('openbox'));
+  expect(install).toBeDefined();
+  // The browser installer unpacks its archives natively, so unzip is not a managed package.
+  expect(install).not.toContain('unzip');
 });
 test('missing sudo prints the exact command and stops before installation', async () => {
   const f = hostFixture(), messages: string[] = [];

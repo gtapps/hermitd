@@ -109,10 +109,10 @@ export async function installHostPrerequisites(project: string, options: HostOpt
   if (platform === 'linux' && BROWSER_PACKAGE_COMMANDS.some(name => !which(name))) {
     if (which('apt-get')) {
       await privileged(['apt-get', 'update']);
-      await privileged(['apt-get', 'install', '-y', 'tigervnc-standalone-server', 'openbox', 'unzip']);
-    } else if (which('dnf')) await privileged(['dnf', 'install', '-y', 'tigervnc-server', 'openbox', 'unzip']);
-    else if (which('pacman')) await privileged(['pacman', '-S', '--needed', '--noconfirm', 'tigervnc', 'openbox', 'unzip']);
-    else throw new Error('package_manager_unsupported: install Xvnc, openbox and unzip, then rerun hermitd run browser-host');
+      await privileged(['apt-get', 'install', '-y', 'tigervnc-standalone-server', 'openbox']);
+    } else if (which('dnf')) await privileged(['dnf', 'install', '-y', 'tigervnc-server', 'openbox']);
+    else if (which('pacman')) await privileged(['pacman', '-S', '--needed', '--noconfirm', 'tigervnc', 'openbox']);
+    else throw new Error('package_manager_unsupported: install Xvnc and openbox, then rerun hermitd run browser-host');
   }
   const dir = path.join(project, '.hermit');
   const config = readSettledConfig(dir);

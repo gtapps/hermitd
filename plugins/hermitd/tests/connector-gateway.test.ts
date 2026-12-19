@@ -1293,3 +1293,29 @@ test('the server imports only Bun built-ins, because the store runs a lone copy 
   const imports = new Bun.Transpiler({ loader: 'ts' }).scanImports(source).map(i => i.path);
   expect(imports.filter(p => !p.startsWith('node:') && !p.startsWith('bun:'))).toEqual([]);
 });
+
+test('the server serves both listeners with code generation from strings disallowed, as its sidecar runs it', async () => {
+  const store = fs.mkdtempSync(path.join(os.tmpdir(), 'connector-gw-'));
+  writeConfig(store, { port: 0, public_url: PUBLIC, wait_seconds: 2, rate_per_hour: 60 });
+  const flag = '--disallow-code-generation-from-strings';
+  const child = Bun.spawn([process.execPath, flag, path.join(import.meta.dir, '../scripts/connector-gateway.ts'), store], { stdout: 'ignore', stderr: 'pipe' });
+  try {
+    const reader = child.stderr.getReader();
+    let log = '';
+    while (!/listening on port \d+/.test(log)) {
+      const { value, done } = await reader.read();
+      if (done) throw new Error('gateway exited: ' + log);
+      log += new TextDecoder().decode(value);
+    }
+    const port = /listening on port (\d+)/.exec(log)![1];
+    const as = await (await fetch(`http://127.0.0.1:${port}/.well-known/oauth-authorization-server`)).json() as any;
+    expect(as.issuer).toBe(PUBLIC);
+    expect((await fetch('http://connector/status', { unix: socketPath(store) })).status).toBe(200);
+  } finally {
+    child.kill();
+    await child.exited;
+    fs.rmSync(store, { recursive: true, force: true });
+  }
+  const refused = Bun.spawnSync([process.execPath, flag, '-e', 'try { new Function("return 1"); } catch (e) { console.log(e.name); }']);
+  expect(refused.stdout.toString().trim()).toBe('EvalError');
+});

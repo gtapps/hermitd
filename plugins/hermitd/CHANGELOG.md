@@ -1,5 +1,23 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Requires Bun 1.5.0 or newer; the Docker image and the connector sidecar run Bun 1.5.0
+- `hermitd update` on a host stops before restarting the agent when the host's Bun is below the updated core's minimum, and says to run `bun upgrade`
+- Docker approval shows file changes as a unified diff without needing `diff` installed
+- The managed browser installs without `tar` or `unzip`, and `hermitd run browser-host` no longer installs `unzip`
+- The Docker connector sidecar runs with `eval` and the `Function` constructor refused
+
+### Upgrade Instructions
+
+**Operator action required:** on a host agent, run `bun upgrade` (or install Bun 1.5.0 or newer with your package manager) before `hermitd update`. An earlier `hermitd update` does not check the Bun version, so on an older Bun it restarts the agent into a core that refuses to start. If that already happened, run `bun upgrade`, then `hermitd start`.
+
+**Operator action required:** update a Docker agent with `hermitd update`, not `--plugins-only`, so the image is rebuilt with Bun 1.5.0.
+
+No `config.json` changes required.
+
 ## [1.4.62] - 2026-12-18
 
 ### Added
