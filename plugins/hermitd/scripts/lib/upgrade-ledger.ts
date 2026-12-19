@@ -57,7 +57,12 @@ export function recordedAnswer(task: Task, generation: number, since?: string, r
   const lines = extractSection(task.body, 'Decisions')?.split('\n') ?? [];
   // Closure needs one unambiguous answer already present at resolution.
   // Ordinary resume still reads the latest decision as before.
-  if (resolvedAt && lines.filter(line => line.trim()).length !== 1) return null;
+  if (resolvedAt) {
+    const entries = lines.filter(line => line.trim());
+    // Each renewed failure keeps the preceding Retry answers on this task.
+    const expected = task.dedupe_key?.endsWith(':failure') ? generation : 1;
+    if (entries.length !== expected) return null;
+  }
   for (const line of lines.reverse()) {
     const match = /^- (\S+) \S+: (.+)$/.exec(line);
     if (match && resolvedAt && !(Date.parse(match[1]) <= Date.parse(resolvedAt))) return null;
@@ -100,6 +105,26 @@ export function rowDecision(rows: LedgerRow[], row: LedgerRow, events: ReceiptEv
       linked.some(e => e.options && JSON.stringify(e.options) !== JSON.stringify(initial.options))) return;
   const link: ReceiptEvent = { ...initial, ...linked[0], options: initial.options };
   return link;
+}
+
+export function stepDeferral(dir: string, rows: LedgerRow[]): ReceiptEvent | undefined {
+  const row = rows.at(-1);
+  if (!row) return;
+  const events = readReceipt(dir, row.attempt_id).filter(e => e.step_id === row.step_id);
+  const decision = rowDecision(rows, row, events);
+  if (decision || row.status !== 'failed') return decision;
+
+  // A finalizer can issue Retry/Skip in a different attempt, but only
+  // after this failure. Never fall back to an earlier question.
+  const step = stepReceipt(rows, row, events);
+  if (!step) return;
+  const failures = listAttempts(dir).flatMap(({ attempt_id }) => {
+    const same = attempt_id === row.attempt_id;
+    const candidates = same ? events.slice(events.indexOf(step) + 1) : readReceipt(dir, attempt_id);
+    return candidates.filter(e => e.step_id === row.step_id && e.event === 'deferred' &&
+      e.decision_kind === 'failure' && (same || e.ts > step.ts));
+  });
+  if (failures.length === 1) return failures[0];
 }
 
 function interruptedSteps(receipts: ReceiptEvent[][], latest: Map<string, LedgerRow>): Set<string> {

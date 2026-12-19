@@ -8,7 +8,7 @@ import {
   actorName, appendEvent, CLAIM_STALE_MS, claimStep, join, listAttempts, readReceipt, releaseClaim, withLock,
   type ReceiptEvent,
 } from './lib/upgrade-attempt';
-import { STEP_STATUSES, stepReceipt, rowDecision, openStepDecision, latestLedgerRows, readLedger, recordLedgerRow, recordedAnswer, type LedgerRow, type PendingStep, type StepStatus } from './lib/upgrade-ledger';
+import { STEP_STATUSES, stepDeferral, stepReceipt, rowDecision, openStepDecision, latestLedgerRows, readLedger, recordLedgerRow, recordedAnswer, type LedgerRow, type PendingStep, type StepStatus } from './lib/upgrade-ledger';
 import { stepArgv } from './lib/upgrade-steps';
 import { auditScope, resolveScope, snapshotOperatorFiles } from './lib/upgrade-scope';
 import { sha256 } from './lib/hash';
@@ -158,7 +158,8 @@ function resolveDecisionTasks(dir: string, rows: LedgerRow[]) {
     if (task.status !== 'open' || !task.decision || !links.some(e => e.task_id === task.id)) continue;
     const decision = decodeDecision(task.decision);
     if (decision.purpose !== 'input' || decision.authority !== 'admin' ||
-        decision.resume !== 'hermit-evolve/deferred-step.md#resume' || decision.form || decision.closes_on) continue;
+        (decision.resume !== 'hermit-evolve/deferred-step.md#resume' && decision.resume !== 'deferred-step.md#resume') ||
+        decision.form || decision.closes_on) continue;
     const matches = links.filter(e => e.task_id === task.id && e.generation === decision.generation);
     const link = matches[0];
     if (!link || matches.some(e => e.attempt_id !== link.attempt_id || e.decision_kind !== link.decision_kind ||
@@ -268,26 +269,6 @@ export function nextStep(dir: string, id: string, steps: PendingStep[]) {
     }
     return { status: 'none' };
   }, { attemptId: id });
-}
-
-function stepDeferral(dir: string, rows: LedgerRow[]): ReceiptEvent | undefined {
-  const row = rows.at(-1);
-  if (!row) return;
-  const events = readReceipt(dir, row.attempt_id).filter(e => e.step_id === row.step_id);
-  const decision = rowDecision(rows, row, events);
-  if (decision || row.status !== 'failed') return decision;
-
-  // A finalizer can issue Retry/Skip in a different attempt, but only
-  // after this failure. Never fall back to an earlier question.
-  const step = stepReceipt(rows, row, events);
-  if (!step) return;
-  const failures = listAttempts(dir).flatMap(({ attempt_id }) => {
-    const same = attempt_id === row.attempt_id;
-    const candidates = same ? events.slice(events.indexOf(step) + 1) : readReceipt(dir, attempt_id);
-    return candidates.filter(e => e.step_id === row.step_id && e.event === 'deferred' &&
-      e.decision_kind === 'failure' && (same || e.ts > step.ts));
-  });
-  if (failures.length === 1) return failures[0];
 }
 
 export function resumeStep(dir: string, id: string, stepId: string) {

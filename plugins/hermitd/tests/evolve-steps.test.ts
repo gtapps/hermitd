@@ -1,3 +1,4 @@
+import { finalize } from '../scripts/evolve-finalize';
 import { acquireLock, releaseLock } from '../scripts/lib/lockfile';
 import { snapshotOperatorFiles } from '../scripts/lib/upgrade-scope';
 import { expect, test } from 'bun:test';
@@ -148,7 +149,7 @@ test('a prose step written before the step grammar records operator edits withou
   expect(readReceipt(dir, id).some(event => event.event === 'scope_violation')).toBe(false);
 }));
 
-function ordinary(dir: string, id: string, step: PendingStep) {
+function ordinary(dir: string, id: string, step: PendingStep, resume = 'hermit-evolve/deferred-step.md#resume') {
   snapshotOperatorFiles(dir, id);
   const options = ['Manter', 'Remover'];
   recordStep(dir, id, step, 'deferred', { deferred: { options } });
@@ -156,7 +157,7 @@ function ordinary(dir: string, id: string, step: PendingStep) {
     requester: 'agent', title: 'Escolha', done: 'Aplicado', 'waiting-on': 'admin',
     'dedupe-key': `upgrade:${id}:${step.id}`,
     decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, options,
-      resume: 'hermit-evolve/deferred-step.md#resume' }),
+      resume }),
   }, '') as { id: string };
   appendEvent(dir, id, 'deferred', { step_id: step.id, task_id, generation: 1 });
   mutateTask(dir, 'answer', task_id, { local: true, reply: 'Manter' }, '');
@@ -362,4 +363,32 @@ test('a Retry answer cannot resume a later unanswered deferral in the same attem
   expect(resumeStep(dir, id, step.id)).toMatchObject({ answer: 'B' });
   recordStep(dir, id, plan()[0], 'done');
   expect(listTasks(dir).total).toBe(0);
+}));
+
+test('the relative Resume link from the skill closes the ordinary choice', withDir(cwd => {
+  const { dir, id, step } = fixture(cwd);
+  const task = ordinary(dir, id, step, 'deferred-step.md#resume');
+  recordStep(dir, id, { ...step, resume_task_id: task }, 'done');
+  expect(listTasks(dir).total).toBe(0);
+}));
+
+test('finalization asks again after a failed Retry and Skip resolves the task', withDir(cwd => {
+  const { dir, id, step } = fixture(cwd);
+  fs.writeFileSync(hermit(cwd, 'config.json'), '{"_hermit_versions":{"hermitd":"1.4.51"}}');
+  snapshotOperatorFiles(dir, id);
+  const finish = () => finalize({ hermitDir: dir, pluginRoot: null, core: step.version, siblings: [], attemptId: id, pendingSteps: [step] });
+  recordStep(dir, id, step, 'failed');
+  expect(finish().errors[0].code).toBe('steps_failed');
+  const task = readTasks(dir)[0];
+  mutateTask(dir, 'answer', task.id, { local: true, reply: 'Retry' }, '');
+  expect(resumeStep(dir, id, step.id)).toMatchObject({ answer: 'Retry' });
+  recordStep(dir, id, step, 'failed');
+  for (let i = 0; i < 2; i++) expect(finish().errors[0].code).toBe('steps_failed');
+  expect(readTasks(dir)).toMatchObject([{ id: task.id, waiting_on: 'admin' }]);
+  expect(readReceipt(dir, id).filter(e => e.event === 'deferred').map(e => e.generation)).toEqual([1, 2]);
+  mutateTask(dir, 'answer', task.id, { local: true, reply: 'Skip' }, '');
+  expect(resumeStep(dir, id, step.id)).toMatchObject({ status: 'skipped' });
+  expect(listTasks(dir).total).toBe(0);
+  expect(readTasks(dir)[0].body).toContain(': Retry');
+  expect(readTasks(dir)[0].body).toContain(': Skip');
 }));

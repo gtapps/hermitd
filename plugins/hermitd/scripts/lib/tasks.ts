@@ -768,7 +768,8 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       if (!found) throw new Error('not_found');
       record = found;
       // A replacement question can be answered without advancing the result revision.
-      if (expected && (verb !== 'close' || record.status !== 'open' || record.owner !== 'resident' ||
+      if (expected && ((verb !== 'close' && verb !== 'block') ||
+          (verb === 'block' && record.result_rev !== 0) || record.status !== 'open' || record.owner !== 'resident' ||
           record.requester !== 'agent' || record.waiting_on || record.result || ownsItsClosure(record) ||
           record.dedupe_key !== expected.dedupe_key || record.decision !== expected.decision ||
           record.body !== expected.body)) return { status: 'refused', reason: 'stale_wait' };
