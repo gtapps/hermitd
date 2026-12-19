@@ -5,6 +5,9 @@
 ### Fixed
 
 - Generated `Dockerfile.hermit` and `docker-compose.hermit.yml` snapshots in the project could show outdated build settings after a core upgrade.
+### Changed
+
+- Routines asked for from chat prepare the operator's goal when a skill can (such as drafted replies, never sent), say so once, and keep a summary-only request as asked. Routine skills the agent writes state their goal; see [routine authoring](docs/routine-authoring.md)
 
 ## [1.4.63] - 2026-12-19
 
