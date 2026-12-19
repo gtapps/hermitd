@@ -29,7 +29,7 @@ All three must stay in sync. This skill is the single operation that touches all
 /bump-core-req <fleet-slug> [version]
 ```
 
-- `<fleet-slug>` — directory name of the fleet plugin under `plugins/` (e.g. `hermitd-fitness`)
+- `<fleet-slug>` is the directory name of the fleet plugin under `plugins/` (e.g. `hermitd-feed`)
 - `[version]` — optional target version like `1.0.26`. If omitted, read `plugins/hermitd/.claude-plugin/plugin.json` → `.version` and use that.
 
 ## Steps

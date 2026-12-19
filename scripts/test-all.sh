@@ -6,8 +6,8 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-BUN_TEST_SLUGS=(hermitd hermitd-homeassistant hermitd-feed hermitd-connector hermitd-relay)
-RUN_ALL_SLUGS=(hermitd-dev hermitd-fitness hermitd-scribe hermitd-laravel-forge)
+BUN_TEST_SLUGS=(hermitd hermitd-feed hermitd-connector hermitd-relay)
+RUN_ALL_SLUGS=(hermitd-dev hermitd-scribe hermitd-laravel-forge)
 
 usage() {
   echo "usage: bun run test [slug...] [-- <bun test args>]; slugs: ${BUN_TEST_SLUGS[*]} ${RUN_ALL_SLUGS[*]} root; forwarded args need exactly one of: ${BUN_TEST_SLUGS[*]}" >&2
@@ -66,13 +66,12 @@ console.log(...(cores >= 8 ? [8, 2] : [Math.min(4, cores), 4]), slots);
 EOF
 
 # Flags every suite gets: --timeout bounds a hung test, and the concurrency
-# caps are a contention budget, since every core and HA file runs its tests
+# caps are a contention budget, since every core file runs its tests
 # concurrently (bunfig concurrentTestGlob) and most of them spawn subprocesses.
 # Forwarded args come last, so they win.
 bun_flags() {
   case "$1" in
     hermitd) echo "--parallel=$CORE_WORKERS --max-concurrency=$CORE_CONCURRENCY --timeout=45000" ;;
-    hermitd-homeassistant) echo "--max-concurrency=4 --timeout=45000" ;;
     *) echo "--timeout=45000" ;;
   esac
 }

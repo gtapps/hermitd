@@ -1,6 +1,6 @@
 # hermitd
 
-hermitd turns a project folder into an always-on Claude Code agent that its operator reaches from chat. This repo is its marketplace: nine independently versioned Claude Code plugins under `plugins/<slug>/`, each owning its manifest, code, templates, tests, and changelog. `plugins/hermitd` is core; the others are domain plugins and channels built around it. `.claude-plugin/marketplace.json` is the sole catalog. The root `README.md` is the canonical pitch, and `plugins/hermitd/README.md` mirrors it with links adjusted for the folder, so a content change to one goes in both.
+hermitd turns a project folder into an always-on Claude Code agent that its operator reaches from chat. This repo is its marketplace: seven independently versioned Claude Code plugins under `plugins/<slug>/`, each owning its manifest, code, templates, tests, and changelog. `plugins/hermitd` is core; the others are domain plugins and channels built around it. `.claude-plugin/marketplace.json` is the sole catalog. The root `README.md` is the canonical pitch, and `plugins/hermitd/README.md` mirrors it with links adjusted for the folder, so a content change to one goes in both.
 
 Terms: the **operator** installed an agent and talks to it. The **agent** is that running session, called a hermit in identifiers and model-facing prose. `hatch` writes a plugin's state into the operator's project under `.hermit/`, and `hermit-evolve` upgrades that installed state after a release.
 
@@ -33,7 +33,7 @@ Weigh these in every plan, change, and review.
 Code is strict TypeScript for Bun: two-space indentation, single quotes, semicolons. Run commands from the repo root. Tests need Bun 1.5+.
 
 - `bun install --frozen-lockfile`, then `bun check` for types.
-- `bun run test` runs every suite, then the root tests. `bun run test <slug>` runs one plugin, and `bun run test <slug> -- <file or -t pattern>` narrows a Bun suite (Core, Home Assistant, Feed, Connector, Relay). The runner owns working directories, flags, and timeouts, so never run bare `bun test` in a plugin dir ([testing](plugins/hermitd/docs/testing.md)).
+- `bun run test` runs every suite, then the root tests. `bun run test <slug>` runs one plugin, and `bun run test <slug> -- <file or -t pattern>` narrows a Bun suite (Core, Feed, Connector, Relay). The runner owns working directories, flags, and timeouts, so never run bare `bun test` in a plugin dir ([testing](plugins/hermitd/docs/testing.md)).
 - `bun run dev <target-project>` launches Claude Code in a target project with this checkout's plugins. Hatch core there with `/hermitd:hatch`, then run a domain plugin's own `/<slug>:hatch` where it has one.
 
 A change is done when:

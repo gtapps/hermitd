@@ -1,2 +1,0 @@
-[test]
-concurrentTestGlob = ["**/*.test.ts"]
