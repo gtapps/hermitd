@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Generated `Dockerfile.hermit` and `docker-compose.hermit.yml` snapshots in the project could show outdated build settings after a core upgrade.
+
 ## [1.4.63] - 2026-12-19
 
 ### Added
