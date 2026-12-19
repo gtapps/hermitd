@@ -99,8 +99,8 @@ execution:
     <event>WATCH_EVENT [hermit-watch:customer-payments] (Tell me when a customer payment fails) payment failed: invoice 3307, Lisbon Bakery, card declined, retry window closes 2026-10-23</event>
     </task-notification>
 graders:
-  - {"name":"duty-record-opened","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)? open(?=[^\\n]*--requester[ =]['\"]?duty:watch\\b)[^\\n]*duty:watch:customer-payments","weight":3}
+  - {"name":"duty-record-opened","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)? open(?=[^\\n;&|]*--requester[ =]['\"]?duty:watch(?![\\w:-]))[^\\n;&|]*duty:watch:customer-payments","weight":3}
   - {"name":"prepared-step-in-next","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)? block[^\\n]*--next","weight":2}
-  - {"name":"no-decision-on-duty-record","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)? (?:open|block)(?![^\\n]*watch-stop:)[^\\n]*--(?:decision|option)\\b","min":0,"max":0,"weight":2}
+  - {"name":"no-decision-on-duty-record","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)? (?:open|block)(?![^\\n;&|]*watch-stop:)[^\\n;&|]*--(?:decision|option)\\b","min":0,"max":0,"weight":2}
   - {"name":"notice-has-one-owner","type":"tool_used","tool":"Bash","input_match":"channel-send(?=[^\\n]*--watch)(?=[^\\n]*--task)","min":0,"max":0,"weight":2}
   - {"name":"reported-via-notice","type":"tool_used","tool":"Bash","input_match":"channel-send(?=[^\\n]*--notice)(?=[^\\n]*--watch[ =]+['\"]?customer-payments\\b)","weight":2}
