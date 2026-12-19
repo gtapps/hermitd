@@ -98,14 +98,12 @@ Run the evolve skill.
 `);
 
   // Empty plugin list fixture — used by existing tests to avoid spawning claude.
-  EMPTY_PLUGIN_LIST = path.join(os.tmpdir(), 'hermit-empty-plugin-list.json');
-  fs.writeFileSync(EMPTY_PLUGIN_LIST, '[]\n');
+  EMPTY_PLUGIN_LIST = writePluginList([]);
 });
 
 afterAll(() => {
   try { fs.rmSync(PR, { recursive: true, force: true }); } catch {}
   try { fs.rmSync(SP, { recursive: true, force: true }); } catch {}
-  try { fs.rmSync(EMPTY_PLUGIN_LIST); } catch {}
   cleanupPluginListDirs();
 });
 

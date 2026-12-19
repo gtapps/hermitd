@@ -34,9 +34,9 @@ function fixture() {
   return { root, state, clone };
 }
 
-async function check(state: string, dir: string) {
+async function check(state: string, dir: string, home?: string) {
   const result = await runPinnedScript('trust-workspace.ts', state, ['check', state, dir], {
-    cwd: path.dirname(state), env: { GIT_CEILING_DIRECTORIES: path.dirname(state) },
+    cwd: path.dirname(state), env: { ...(home && { HOME: home }), GIT_CEILING_DIRECTORIES: path.dirname(state) },
   });
   expect(result.exitCode).toBe(0);
   expect(result.stderr).toBe('');
@@ -121,8 +121,8 @@ describe('trust-workspace check', () => {
     fs.mkdirSync(prefix);
     try {
       fs.symlinkSync(path.join(outside, 'repo'), path.join(root, 'escape'));
-      for (const dir of ['/', process.env.HOME!, prefix, path.join(root, 'escape')]) {
-        expect(await check(state, dir)).toEqual({ status: 'refused', reason: 'outside_launch_root' });
+      for (const dir of ['/', outside, prefix, path.join(root, 'escape')]) {
+        expect(await check(state, dir, outside)).toEqual({ status: 'refused', reason: 'outside_launch_root' });
       }
     } finally {
       fs.rmdirSync(prefix);

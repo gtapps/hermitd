@@ -15,10 +15,11 @@ import { freshDirFactory } from './helpers/workdir';
 const { freshDir, cleanup } = freshDirFactory('hermit-backup-run-');
 afterAll(cleanup);
 
+const gitEnv = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_COUNT: '0', GIT_CONFIG_PARAMETERS: '' };
 const IDENT = ['-c', 'user.name=test', '-c', 'user.email=test@test', '-c', 'commit.gpgsign=false'];
 
 function git(cwd: string, ...args: string[]): string {
-  return execFileSync('git', ['-c', `safe.directory=${cwd}`, ...IDENT, ...args], { cwd, encoding: 'utf-8' });
+  return execFileSync('git', ['-c', `safe.directory=${cwd}`, ...IDENT, ...args], { cwd, encoding: 'utf-8', env: { ...process.env, ...gitEnv } });
 }
 
 // An explicit git dir, so this also works where safe.bareRepository=explicit.
@@ -51,7 +52,7 @@ function fixture(over: any = {}): Fixture {
   // Without -b it follows the machine's init.defaultBranch, so on a host where
   // that is master the pushed `main` is a non-HEAD ref and `rev-parse HEAD`
   // resolves nothing — green locally, red on CI.
-  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  git(root, 'init', '-q', '--bare', '-b', 'main', bare);
 
   const configDir = freshDir();
   const key = root.replace(/[^a-zA-Z0-9]/g, '-');
@@ -76,7 +77,7 @@ async function run(f: Fixture, verb = 'run', args: string[] = []) {
   return runScript('backup.ts', {
     args: [verb, ...args],
     cwd: f.root,
-    env: { CLAUDE_CONFIG_DIR: f.configDir, HERMIT_BACKUP_TOKEN: '' },
+    env: { ...gitEnv, CLAUDE_CONFIG_DIR: f.configDir, HERMIT_BACKUP_TOKEN: '' },
   });
 }
 
@@ -154,7 +155,7 @@ describe('backup run — workspace mode', () => {
 
     // Someone else pushed in the meantime.
     const other = freshDir();
-    execFileSync('git', ['clone', '-q', f.bare, other]);
+    git(f.root, 'clone', '-q', f.bare, other);
     fs.writeFileSync(path.join(other, 'other.txt'), 'from elsewhere\n');
     git(other, 'add', '-A');
     git(other, 'commit', '-q', '-m', 'other work');
@@ -302,8 +303,8 @@ describe('backup setup', () => {
     const f = bareFixture();
     const child = path.join(f.root, 'app');
     fs.mkdirSync(child, { recursive: true });
-    execFileSync('git', ['init', '-q', child]);
-    execFileSync('git', ['-C', child, 'remote', 'add', 'origin', 'git@github.com:acme/app.git']);
+    git(child, 'init', '-q');
+    git(child, 'remote', 'add', 'origin', 'git@github.com:acme/app.git');
 
     const res = await run(f, 'setup', ['--mode', 'workspace', '--remote', 'git@github.com:acme/app.git', '--yes']);
     expect(res.exitCode).toBe(2);

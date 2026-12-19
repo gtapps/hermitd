@@ -156,7 +156,7 @@ describe('status', () => {
   });
 
   test('scopes answered marks to reply_to and older messages of the same person', async () => {
-    const env = setup();
+    const env = setup({ wait_seconds: 0 });
     const { access, grant } = await pair(env, 'Ana');
     await call(env, access, 'agent_message', { text: 'first' });
     env.clock.t += 10;
@@ -773,7 +773,7 @@ describe('background task forms', () => {
 
 describe('messages', () => {
   test('refusals happen before anything reaches the agent', async () => {
-    const env = setup({ rate_per_hour: 2 });
+    const env = setup({ wait_seconds: 0, rate_per_hour: 2 });
     const p = await pair(env, 'Ana');
     expect(await call(env, p.access, 'agent_message', { text: ' ' })).toContain('empty');
     expect(await call(env, p.access, 'agent_message', { text: 'x'.repeat(8001) })).toContain('8000');

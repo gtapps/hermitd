@@ -89,18 +89,57 @@ test('a truncated trailing line does not brick the ledger', withDir(async dir =>
   expect(ledger(dir)).toHaveLength(1);
 }));
 
-test('a verdict landing during a slow check survives the check\'s write', withDir(async dir => {
-  const slow = await add(dir, 'sleep 2; printf done', 'slow claim');
-  const fast = await add(dir, 'true', 'fast claim');
+const gatedCommand = 'touch ready; until test -f release; do sleep 0.02; done; printf done';
+
+async function duringCheck(dir: string, id: string, action: () => Promise<void>) {
   const checking = runScript('later.ts', {
-    cwd: dir, args: ['check', path.join(dir, '.hermit'), slow], env: { HERMIT_NOW: NOW, LATER_CHECK_TIMEOUT_MS: '10000' },
+    cwd: dir, args: ['check', path.join(dir, '.hermit'), id], env: { HERMIT_NOW: NOW, LATER_CHECK_TIMEOUT_MS: '10000' },
   });
-  await new Promise(resolve => setTimeout(resolve, 500));
-  expect((await call(dir, 'verdict', [fast, 'held', '--reason-stdin'], 'fine')).stdout.trim()).toBe(JSON.stringify({ id: fast, state: 'held' }));
-  expect(JSON.parse((await checking).stdout)).toMatchObject({ id: slow, cmd: 'sleep 2; printf done', output: 'done', exit: 0 });
+  let result;
+  try {
+    const deadline = Date.now() + 5000;
+    while (!fs.existsSync(path.join(dir, 'ready'))) {
+      if (Date.now() >= deadline) throw new Error('check did not signal readiness');
+      await Bun.sleep(10);
+    }
+    await action();
+  } finally {
+    fs.writeFileSync(path.join(dir, 'release'), '');
+    result = await checking;
+  }
+  expect(result.exitCode).toBe(0);
+  return JSON.parse(result.stdout);
+}
+
+test("a verdict landing during a slow check survives the check's write", withDir(async dir => {
+  const slow = await add(dir, gatedCommand, 'slow claim');
+  const fast = await add(dir, 'true', 'fast claim');
+  const result = await duringCheck(dir, slow, async () => {
+    expect((await call(dir, 'verdict', [fast, 'held', '--reason-stdin'], 'fine')).stdout.trim()).toBe(JSON.stringify({ id: fast, state: 'held' }));
+  });
+  expect(result).toMatchObject({ id: slow, cmd: gatedCommand, output: 'done', exit: 0, timed_out: false });
   expect(ledger(dir).find(row => row.id === fast)).toMatchObject({ state: 'held', reason: 'fine' });
   expect(ledger(dir).find(row => row.id === slow)).toMatchObject({ state: 'pending', output: 'done' });
 }));
+
+test('cancellation during a check prevents a stale evidence write', withDir(async dir => {
+  const id = await add(dir, gatedCommand);
+  const [before] = ledger(dir);
+  const result = await duringCheck(dir, id, async () => {
+    expect(JSON.parse((await call(dir, 'cancel', [id])).stdout)).toEqual({ id, state: 'cancelled' });
+  });
+  expect(result).toEqual({ status: 'noop', reason: 'not_pending', state: 'cancelled' });
+  expect(ledger(dir)).toEqual([{ ...before, state: 'cancelled' }]);
+}));
+
+for (const seconds of ['0', '301']) {
+  test(`add rejects a timeout of ${seconds} seconds without writing a ledger`, withDir(async dir => {
+    const result = await call(dir, 'add', ['--claim', 'check', '--due', NOW, '--origin', 'operator', '--timeout-s', seconds]);
+    expect(result.exitCode).toBe(1);
+    expect(JSON.parse(result.stdout)).toEqual({ error: 'invalid_timeout' });
+    expect(fs.existsSync(path.join(dir, '.hermit/state/hypotheses.jsonl'))).toBe(false);
+  }));
+}
 
 test('the first fire after due is never late; the second is', withDir(async dir => {
   writeConfig(dir, { timezone: 'UTC', routines: [{ id: 'hermitd:later-check', enabled: true, schedule: '3 9 * * 1-5' }] });
