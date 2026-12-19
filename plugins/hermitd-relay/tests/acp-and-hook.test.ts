@@ -310,11 +310,11 @@ describe('ACP adapter', () => {
     };
     const first = await submit(2, a.sid);
     expect(await submit(3, a.sid)).toBe(first);
-    a.write({ jsonrpc: '2.0', id: 4, method: 'session/new', params: { cwd: dir } });
+    a.write({ jsonrpc: '2.0', id: 4, method: 'session/new', params: { cwd: path.join(dir, 'other') } });
     const other = (await a.next(m => m.id === 4)).result.sessionId;
     expect(await submit(5, other)).not.toBe(first);
-    a.write({ jsonrpc: '2.0', id: 6, method: 'session/list', params: {} });
-    await a.next(m => m.id === 6);
+    a.write({ jsonrpc: '2.0', id: 6, method: 'session/list', params: { cwd: dir } });
+    expect((await a.next(m => m.id === 6)).result.sessions).toEqual([{ sessionId: a.sid, cwd: dir }]);
     expect(JSON.stringify(a.lines)).not.toContain('private-key');
     expect(a.lines.filter(m => m.params?.update?.sessionUpdate === 'user_message')).toHaveLength(2);
     expect(await (await a.api('GET', '/events?wait=0')).json()).toMatchObject({
@@ -333,6 +333,9 @@ describe('ACP adapter', () => {
       { params: { update: { state: 'idle' } } }, { id: 2 },
     ]);
     await a.api('POST', '/describe', { chat_id: `acp:${sessionId}`, commands: [{ name: 'status', description: 'Status' }] });
+    const invalid = [{ type: 'resource_link', name: 'missing URI' }];
+    a.write({ jsonrpc: '2.0', id: 4, method: 'session/prompt', params: { sessionId, prompt: invalid } });
+    expect((await a.next(m => m.id === 4)).error.code).toBe(-32602);
     const prompt = [{ type: 'resource_link', name: 'link', uri: '/status' }];
     a.write({ jsonrpc: '2.0', id: 3, method: 'session/prompt', params: { sessionId, prompt } });
     expect(await (await a.api('GET', '/events?wait=2')).json()).toMatchObject({ events: [{ text: '</status>' }] });
@@ -496,7 +499,26 @@ describe('native ACP permissions', () => {
     a.write(selected(request.id, 'allow'));
     expect(await (await decision).json()).toMatchObject({ behavior: 'allow' });
     await a.close();
+    expect(a.lines.some(m => m.method === '$/cancel_request')).toBe(false);
     expect(a.lines.flatMap(m => m.params?.update?.state ?? [])).toEqual(['running', 'requires_action', 'running']);
+  });
+
+  test('v2 withdraws unanswered permission requests before idle and ignores late decisions', async () => {
+    const a = await adapter([], 2);
+    a.write(prompt(a.sid));
+    await a.api('GET', '/events');
+    const decision = a.api('POST', '/permission', body);
+    const request = await a.next(m => m.method === 'session/request_permission');
+    a.write({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: a.sid } });
+    expect(await (await decision).json()).toEqual({});
+    await a.next(m => m.params?.update?.state === 'idle');
+    expect(a.lines.slice(-2)).toMatchObject([
+      { method: '$/cancel_request', params: { requestId: request.id } },
+      { params: { update: { stopReason: 'cancelled' } } },
+    ]);
+    a.write(selected(request.id, 'allow'));
+    await a.close();
+    expect(a.lines.filter(m => m.method === '$/cancel_request')).toHaveLength(1);
   });
 
   test('asks with a non-read kind and waits for a matching one-time decision', async () => {

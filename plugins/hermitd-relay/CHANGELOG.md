@@ -2,12 +2,9 @@
 
 ## [Unreleased]
 
-### Added
-
-- Immediate late results in connected ACP v2 conversations by default. `--late-results=hold` keeps them for the next message
-
 ### Changed
 
+- Immediate late results in connected ACP v2 conversations by default. `--late-results=hold` keeps them for the next message
 - A late `reply` refused with `result_conflict` says its text was not saved
 
 ## [0.0.4] - 2026-12-19

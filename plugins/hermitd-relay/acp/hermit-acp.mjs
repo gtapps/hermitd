@@ -136,7 +136,7 @@ function endTurn(sid, stopReason) {
   if (!t) return;
   clearTimeout(t.timer);
   turns.delete(sid);
-  for (const pending of permissions.values()) if (pending.turn === t) pending.finish();
+  for (const pending of permissions.values()) if (pending.turn === t) pending.cancel();
   // A cancelled prompt the relay has not picked up yet never reaches the agent.
   if (stopReason === "cancelled") for (let i = queue.length - 1; i >= 0; i--) if (queue[i].message_id === t.messageId) queue.splice(i, 1);
   // A v2 state update belongs to the session. A delayed closure receipt must
@@ -220,19 +220,20 @@ function requestPermission(body, res) {
   const [sessionId, turn] = turns.entries().next().value;
   const id = `permission-${rid()}`;
   return new Promise((resolve) => {
-    const finish = (behavior) => {
+    const finish = (behavior, cancel = false) => {
       if (!permissions.delete(id)) return;
       clearTimeout(timer);
+      if (v2 && cancel) out({ jsonrpc: "2.0", method: "$/cancel_request", params: { requestId: id } });
       if (v2 && turns.get(sessionId) === turn && !awaitingPermission(turn)) running(sessionId);
       res.off("close", closed);
       resolve(behavior ? { request_id, behavior } : {});
     };
-    const closed = () => finish();
+    const closed = () => finish(undefined, true);
     const timer = setTimeout(closed, 120000);
     res.once("close", closed);
     if (v2 && !awaitingPermission(turn))
       update(sessionId, { sessionUpdate: "state_update", state: "requires_action" });
-    permissions.set(id, { turn, finish });
+    permissions.set(id, { turn, finish, cancel: closed });
     out({ jsonrpc: "2.0", id, method: "session/request_permission", params: {
       sessionId,
       toolCall: { toolCallId: id, kind: "other", title: `${tool_name}: ${description}`, rawInput: { preview: input_preview } },
@@ -276,7 +277,7 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
     case "authenticate":
       return out({ jsonrpc: "2.0", id: m.id, result: {} });
     case "session/list":
-      if (v2) return out({ jsonrpc: "2.0", id: m.id, result: { sessions: [...sessions.values()].filter(s => !p.cwd || s.cwd === p.cwd).map(s => s.info) } });
+      if (v2) return out({ jsonrpc: "2.0", id: m.id, result: { sessions: [...sessions.values()].map(s => s.info).filter(s => !p.cwd || s.cwd === p.cwd) } });
       break;
     case "session/close":
       if (!v2) break;
@@ -320,6 +321,8 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
         if (messageId) return out({ jsonrpc: "2.0", id: m.id, result: { messageId } });
       }
       const blocks = Array.isArray(p.prompt) ? p.prompt : [];
+      if (v2 && blocks.some(b => b?.type === "resource_link" && (typeof b.uri !== "string" || !b.uri.trim())))
+        return out({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: "Invalid resource link" } });
       const ev = promptToEvent(p.sessionId, blocks);
       const wake = blocks.every(b => b?.type === "text") && /^!relay-wake ([A-Za-z0-9_-]{8,64})$/.exec(ev.text);
       // A notice can lose a race with a real prompt after the sender checked for idle.
