@@ -122,14 +122,24 @@ function resolveDecisionTasks(dir: string, rows: LedgerRow[]) {
   if (!terminal) return;
 
   const links: ReceiptEvent[] = [];
-  for (const row of sequence) {
+  const appliedAt = new Map<ReceiptEvent, string>();
+  for (const [position, row] of sequence.entries()) {
     const events = receipts.get(row.attempt_id) ?? [];
     const step = stepReceipt(rows, row, events);
     if (!step) continue;
     const index = events.indexOf(step);
     const initial = events[index - 1];
     if (initial?.event !== 'deferred' || !(initial.ts <= row.at)) continue;
-    if (row.status === 'failed' && initial.decision_kind === 'scope') links.push(initial);
+    if (row.status === 'failed' && initial.decision_kind === 'scope') {
+      // A later audit may have restored entirely different files. Older
+      // receipts lack a task id, so require the immediately preceding audit
+      // and its files in the terminal write.
+      const audit = events[index - 2];
+      const legacy = terminal.scope_task_id === undefined && row === prior.at(-1) &&
+        audit?.event === 'scope_violation' && Array.isArray(audit.files) && audit.files.length &&
+        audit.files.every(file => end.touched.includes(file));
+      if (end.status !== 'skipped' && (legacy || terminal.scope_task_id === initial.task_id)) links.push(initial);
+    }
     if (row.status !== 'deferred' || initial.decision_kind !== undefined) continue;
 
     // The task can be opened after the instruction was recorded.
@@ -142,7 +152,14 @@ function resolveDecisionTasks(dir: string, rows: LedgerRow[]) {
     const linked = candidates.filter(e => e.task_id);
     if (new Set(linked.map(e => JSON.stringify([e.task_id, e.generation]))).size === 1 &&
         linked.every(e => !e.options || JSON.stringify(e.options) === JSON.stringify(initial.options))) {
-      links.push({ ...linked[0], options: initial.options });
+      const link: ReceiptEvent = { ...linked[0], options: initial.options };
+      links.push(link);
+      // The next application can itself defer for a different question.
+      const next = sequence[position + 1] ?? end;
+      const application = stepReceipt(rows, next, receipts.get(next.attempt_id) ?? []);
+      if (application && (!application.resume_task_id || application.resume_task_id === link.task_id)) {
+        appliedAt.set(link, next.at);
+      }
     }
   }
   // Finalization can ask about another attempt's failure. Attribute the
@@ -171,13 +188,11 @@ function resolveDecisionTasks(dir: string, rows: LedgerRow[]) {
     const link = matches[0];
     if (!link || matches.some(e => e.attempt_id !== link.attempt_id || e.decision_kind !== link.decision_kind ||
         JSON.stringify(e.options) !== JSON.stringify(link.options))) continue;
-    if (!link.decision_kind && [terminal, ...Array.from(receipts.values()).flat().filter(e =>
-      e.event === 'step' && e.ts >= link.ts && e.ts <= end.at && e.hash === end.hash)]
-      .some(e => e.resume_task_id && e.resume_task_id !== task.id)) continue;
+    if (!link.decision_kind && matches.some(e => !appliedAt.has(e))) continue;
     const suffix = link.decision_kind ? ':' + link.decision_kind : '';
     if (task.dedupe_key !== `upgrade:${link.attempt_id}:${end.step_id}${suffix}` ||
         !decision.options || JSON.stringify(decision.options) !== JSON.stringify(link.options)) continue;
-    const answer = recordedAnswer(task, decision.generation, link.ts, end.at);
+    const answer = recordedAnswer(task, decision.generation, link.ts, appliedAt.get(link) ?? end.at);
     if (!answer || !decision.options.some(option => option.replace(/[\r\n]+/g, ' ') === answer)) continue;
     try {
       closeAnsweredTask(dir, task, `Upgrade ${end.step_id}: ${end.status}`);
@@ -190,7 +205,7 @@ function resolveDecisionTasks(dir: string, rows: LedgerRow[]) {
 
 export function recordStep(
   dir: string, id: string, step: PendingStep, status: StepStatus,
-  options: { verify?: string; deferred?: Deferral; touched?: string[]; scopeResolved?: boolean } = {},
+  options: { verify?: string; deferred?: Deferral; touched?: string[]; scopeResolved?: boolean; scopeTaskId?: string } = {},
 ): StepStatus {
   return withLock(dir, 'step_record', () => {
     const owner = attemptActor(dir, id);
@@ -230,7 +245,9 @@ export function recordStep(
     const row = { ...fields, attempt_id: id, at: new Date().toISOString() };
     const prior = unresolved(row) ? [] : readLedger(dir).filter(r => r.step_id === step.id);
     recordLedgerRow(dir, row);
-    appendEvent(dir, id, 'step', { ...fields, resume_task_id: step.resume_task_id });
+    appendEvent(dir, id, 'step', {
+      ...fields, resume_task_id: step.resume_task_id, scope_task_id: options.scopeTaskId ?? null,
+    });
     if (claim) releaseClaim(dir, id, owner);
     if (prior.length) resolveDecisionTasks(dir, [...prior, row]);
     return status;
@@ -301,7 +318,8 @@ export function resumeStep(dir: string, id: string, stepId: string) {
     if (!event) throw new Error('decision_not_recorded');
     const task = readTasks(dir).find(record => record.id === event.task_id);
     const generation = typeof event.generation === 'number' ? event.generation : 1;
-    const answer = task ? recordedAnswer(task, generation, event.ts) : null;
+    if (!task) throw new Error('decision_not_recorded');
+    const answer = recordedAnswer(task, generation, event.ts);
     if (answer === null) throw new Error('decision_not_recorded');
     if (event.decision_kind === 'failure' && answer === 'Skip') {
       if (latest?.status !== 'failed') throw new Error('step_not_failed');
@@ -321,7 +339,7 @@ export function resumeStep(dir: string, id: string, stepId: string) {
           id: stepId, kind: latest.kind, plugin, version, text: '', hash: latest.hash, touches: [], plugin_root: ownRoot,
         };
         recordStep(dir, id, step, resolution.status, {
-          touched: [...new Set([...latest.touched, ...resolution.files])], scopeResolved: true,
+          touched: [...new Set([...latest.touched, ...resolution.files])], scopeResolved: true, scopeTaskId: task.id,
         });
       }
       return { id: stepId, task_id: event.task_id, ...resolution };

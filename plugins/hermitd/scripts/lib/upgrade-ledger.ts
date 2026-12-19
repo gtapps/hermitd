@@ -96,7 +96,10 @@ export function planLedger(dir: string, sources: StepSource[]) {
       const id = event.step_id as string;
       const task = tasks.get(event.task_id as string);
       const generation = typeof event.generation === 'number' ? event.generation : 1;
-      if (latest.get(id)?.status === 'deferred' && task && recordedAnswer(task, generation, event.ts) !== null) {
+      // A previous attempt's answer cannot stand in for the current question.
+      const row = latest.get(id);
+      if (row?.status === 'deferred' && row.attempt_id === event.attempt_id &&
+          task && recordedAnswer(task, generation, event.ts) !== null) {
         resumed.set(id, task.id);
       }
     }

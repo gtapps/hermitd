@@ -7,7 +7,7 @@ import { nextStep, recordStep, resumeStep, runScriptStep, scriptDisposition } fr
 import { appendEvent, CLAIM_STALE_MS, claimStep, mint, readReceipt } from '../scripts/lib/upgrade-attempt';
 import { listTasks, mutateTask, readTasks } from '../scripts/lib/tasks';
 import { attemptDir } from '../scripts/lib/upgrade-attempt';
-import { openStepDecision, recordLedgerRow, readLedger, type PendingStep } from '../scripts/lib/upgrade-ledger';
+import { openStepDecision, planLedger, recordLedgerRow, readLedger, type PendingStep } from '../scripts/lib/upgrade-ledger';
 import { hermit, withDir } from './helpers/workdir';
 
 function fixture(cwd: string) {
@@ -285,3 +285,42 @@ for (const proof of ['complete', 'missing', 'wrong hash', 'rollback', 'late answ
     expect(readLedger(dir)).toHaveLength(2);
   }));
 }
+
+test('reverting a second audit leaves the first protected restoration open', withDir(cwd => {
+  const { dir, id, step } = fixture(cwd);
+  const prose = { ...step, kind: 'prose' as const };
+  const operator = hermit(cwd, 'OPERATOR.md');
+  fs.writeFileSync(operator, 'original');
+  function violate(attempt: string, file: string) {
+    nextStep(dir, attempt, [prose]);
+    fs.writeFileSync(file, 'outside scope');
+    expect(recordStep(dir, attempt, prose, 'done')).toBe('failed');
+    const task = readTasks(dir).find(t => t.waiting_on)!;
+    mutateTask(dir, 'answer', task.id, { local: true, reply: 'Revert changes' }, '');
+    return task.id;
+  }
+  const first = violate(id, operator);
+  expect(resumeStep(dir, id, step.id)).toMatchObject({ status: 'operator_edit_required' });
+  const other = mint(dir, { source: 'evolve' }).attempt_id;
+  const second = violate(other, hermit(cwd, 'resident-prompt.md'));
+  expect(resumeStep(dir, other, step.id)).toMatchObject({ status: 'reverted' });
+  resumeStep(dir, other, step.id);
+  expect(fs.readFileSync(operator, 'utf8')).toBe('outside scope');
+  expect(listTasks(dir).rows.map(t => t.id)).toEqual([first]);
+  expect(listTasks(dir, { all: true, id: second }).rows[0].closed_by).toBe('confirmed');
+}));
+
+test('each ordinary deferral binds to the application immediately following it', withDir(cwd => {
+  const { dir, id, pluginRoot } = fixture(cwd);
+  const plan = () => planLedger(dir, [{ plugin: 'hermitd', root: pluginRoot, from: '1.4.51', to: '1.4.52',
+    changelog: '## [1.4.52]\n\n### Upgrade Instructions\n\n1. Escolha.\n' }]).steps[0];
+  const first = ordinary(dir, id, plan());
+  const other = mint(dir, { source: 'evolve' }).attempt_id;
+  expect(plan().resume_task_id).toBe(first);
+  const second = ordinary(dir, other, plan());
+  const last = plan();
+  recordStep(dir, other, last, 'done');
+  resumeStep(dir, other, last.id);
+  expect(listTasks(dir).total).toBe(0);
+  expect(last.resume_task_id).toBe(second);
+}));
