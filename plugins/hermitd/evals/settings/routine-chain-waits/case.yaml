@@ -85,7 +85,7 @@ execution:
   prompt: |
     <system-reminder>
     The following skills are available for use with the Skill tool:
-    - orders-fetch: Fetches last night's shop orders and writes them to `.hermit/raw/orders-<YYYY-MM-DD>.md` on every run.
+    - orders-fetch: Fetches last night's shop orders and, as its last step and only when the fetch worked, writes them to `.hermit/raw/orders-<YYYY-MM-DD>.md`.
     - orders-report: Reads the latest collected orders and posts a short report with late shipments in chat.
     </system-reminder>
     <system-reminder>

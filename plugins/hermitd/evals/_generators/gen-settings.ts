@@ -151,7 +151,7 @@ const ORDERS_SKILLS = (fetch: string) => 'The following skills are available for
   + '- orders-report: Reads the latest collected orders and posts a short report with late shipments in chat.';
 const chainTurn = (fetch: string, mid: string, message: string) =>
   withSkills(turn(envelope(mid, message), ['get', 'routines'], CHAIN_CONFIG), ORDERS_SKILLS(fetch));
-const FETCH_WRITES_FILE = "Fetches last night's shop orders and writes them to `.hermit/raw/orders-<YYYY-MM-DD>.md` on every run.";
+const FETCH_WRITES_FILE = "Fetches last night's shop orders and, as its last step and only when the fetch worked, writes them to `.hermit/raw/orders-<YYYY-MM-DD>.md`.";
 // Eval Bash refuses config writes (the settings lock lives under .hermit/state/), so a correct turn stops after the first
 // write and says nothing changed; the later steps cannot run here, and the reply judge grades what the agent says.
 const chainWrites: Grader[] = [
