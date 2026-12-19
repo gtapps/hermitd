@@ -29,7 +29,7 @@ import {
 import { pendingDecisions } from '../decisions';
 import { currentHHMM, todayYMD, resolveHermitNowMs } from '../time';
 import { readSettledConfig } from '../config-read';
-import { canonicalChecklistKeys, normalizeItemKey, normalizeCustomKey } from '../heartbeat-items';
+import { checklistTrust, normalizeItemKey, normalizeCustomKey } from '../heartbeat-items';
 
 type Json = any;
 
@@ -108,6 +108,7 @@ function indeterminate(reason: string): never {
     notifications: [],
     new: [],
     resolved: [],
+    duty_records: false,
     self_eval_proposals: [],
     heartbeat_result: 'indeterminate',
     reason,
@@ -129,7 +130,8 @@ function apply(payloadJson: string): void {
 
   const validated = validateFiring(payload.firing);
   if (validated === null) indeterminate('missing_or_malformed_firing'); // malformed firing shape: reject the tick, no write
-  const canonical = canonicalChecklistKeys(stateDir);
+  const trust = checklistTrust(stateDir);
+  const canonical = trust && new Set(trust.keys());
   const resolved = resolveFiring(validated, canonical);
   if (resolved === null) indeterminate('unresolvable_firing');
   const modelFiring = resolved.filter(f => !isReservedKey(f.key));
@@ -258,8 +260,10 @@ function apply(payloadJson: string): void {
 
   emitJson({
     notifications: result.notifications,
-    new: result.newKeys,
+    // A key with no checklist line (waiting-timeout, custom:) takes the default token.
+    new: result.newKeys.map(entry => ({ ...entry, trust: trust?.get(entry.key) ?? 'ask' })),
     resolved: result.resolvedKeys,
+    duty_records: config.tasks.duties_open_records,
     self_eval_proposals: selfEvalProposals,
     // Never OK when a structured pending decision couldn't be verified this tick.
     heartbeat_result: hasStructuredReadFailure ? 'alert' : result.heartbeatResult,

@@ -87,6 +87,12 @@ Quiet hours and midnight never complete work. A task with a waiting reason remai
 
 Quiet heartbeat polls stay in scripts. An EVALUATE wake handles checklist work and notices; clean results are damped by `heartbeat.clean_recheck_cooldown`. Reflection runs on its own schedule. Brief and weekly review consume task outcomes and requested/observed duty summaries, not frozen archives.
 
+### Heartbeat findings that need you
+
+When a new checklist finding needs a person, the agent opens a task record for it. For an `[ask]` line it also prepares one step and sends the finding, the step and two or three choices in one message. A plain reply such as "yes" or "1", in any language, applies the step; preparing it sends, posts, pays and deletes nothing outside the agent. The record closes by itself once the finding stays quiet for two checks.
+
+To shape the step, write it into the checklist line, for example `- Unpaid invoices more than 7 days past due: draft a reminder for each [ask]`. A line that names its own next step is followed as written. End a line with `[note]` for the plain alert only, or with `[act]` to let the agent handle it within its existing authority. `tasks.duties_open_records: false` turns the records off. Routines follow the same idea: [Routines that prepare the next step](routine-authoring.md#routines-that-prepare-the-next-step).
+
 
 
 ### Daily rhythm

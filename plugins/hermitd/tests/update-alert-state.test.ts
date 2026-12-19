@@ -51,8 +51,9 @@ describe('update-alert-state', () => {
     expect(stdout.heartbeat_result).toBe('alert');
     expect(monitoring).toEqual([]);
     expect(stdout.notifications).toEqual(['Session idle 3h']); // first observation notifies
-    expect(stdout.new).toEqual([{ key: 'checklist:idle0001', text: 'Session idle 3h' }]);
+    expect(stdout.new).toEqual([{ key: 'checklist:idle0001', text: 'Session idle 3h', trust: 'ask' }]);
     expect(stdout.resolved).toEqual([]);
+    expect(stdout.duty_records).toBe(true);
   }));
 
   // Issue #690: v1.2.17–v1.2.24 persisted doctor:* keys here, when this writer
@@ -257,7 +258,7 @@ describe('update-alert-state', () => {
     write(stateFile, before);
     let r = await runScript('heartbeat.ts', { args: ['alert-state', stateFile], stdin: JSON.stringify({ firing: 'not-an-array', self_eval_updates: {} }), env: { HERMIT_NOW: NOW } });
     expect(r.exitCode).toBe(0);
-    expect(JSON.parse(r.stdout.trim())).toMatchObject({ heartbeat_result: 'indeterminate', reason: 'missing_or_malformed_firing', new: [], resolved: [] });
+    expect(JSON.parse(r.stdout.trim())).toMatchObject({ heartbeat_result: 'indeterminate', reason: 'missing_or_malformed_firing', new: [], resolved: [], duty_records: false });
     expect(readJson(stateFile)).toEqual(JSON.parse(before)); // untouched — never coerced to empty and aged
 
     write(stateFile, before);
@@ -310,6 +311,27 @@ describe('update-alert-state', () => {
     ]));
     expect(state.alerts[normalizeItemKey(CREDENTIAL_ITEM)!]).toMatchObject({ text: 'claude-subscription needs re-auth', count: 1 });
     expect(Object.keys(state.alerts).some(k => k.startsWith('custom:'))).toBe(false);
+  }));
+
+  test('update-alert-state (a new item carries its trailing trust token)', withDir(async (dir) => {
+    write(hermit(dir, 'state', 'alert-state.json'), '{"alerts":{},"self_eval":{},"total_ticks":1}');
+    writeHeartbeat(dir, '# Heartbeat Checklist\n- Disk above 85% [note]\n- Backup older than a day [act]\n- Unpaid invoices past due\n');
+    const { stdout } = await updateAlertState(dir, firingPayload([
+      { item: '- Disk above 85% [note]', text: 'Disk at 91%' },
+      { item: '- Backup older than a day [act]', text: 'Backup is 30 hours old' },
+      { item: '- Unpaid invoices past due', text: 'Two invoices are past due' },
+      { key: 'waiting-timeout', text: 'A task has waited two days' },
+    ]));
+    expect(Object.fromEntries(stdout.new.map((e: { text: string; trust: string }) => [e.text, e.trust]))).toEqual({
+      'Disk at 91%': 'note', 'Backup is 30 hours old': 'act', 'Two invoices are past due': 'ask', 'A task has waited two days': 'ask',
+    });
+  }));
+
+  test('update-alert-state (duty_records follows tasks.duties_open_records)', withDir(async (dir) => {
+    write(hermit(dir, 'state', 'alert-state.json'), '{"alerts":{},"self_eval":{},"total_ticks":1}');
+    write(hermit(dir, 'config.json'), JSON.stringify({ tasks: { duties_open_records: false } }));
+    const { stdout } = await updateAlertState(dir, firingPayload([{ key: 'waiting-timeout', text: 'A task has waited two days' }]));
+    expect(stdout.duty_records).toBe(false);
   }));
 
   test('update-alert-state (indented or backtick-less item echo snaps to the checklist key)', withDir(async (dir) => {

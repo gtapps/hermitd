@@ -17,6 +17,7 @@ cat > .hermit/config.json <<HERMIT_CONFIG
     }
   },
   "tasks": {
+    "duties_open_records": false,
     "queue_nudge_minutes": 60
   },
   "channels": {

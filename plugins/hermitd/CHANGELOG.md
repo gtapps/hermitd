@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Heartbeat findings that need a person open their task record on first sighting and close it by check once quiet for two ticks. An `[ask]` finding arrives as one message with a prepared step and fixed choices, answered with one reply in any language; `[act]` and `[note]` lines keep their plain alert. See [Heartbeat findings that need you](docs/always-on-ops.md#heartbeat-findings-that-need-you)
+
 ### Fixed
 
 - Replies sent after the inbound turn closed set `reply_to`, so turn-bound channels can hold them
