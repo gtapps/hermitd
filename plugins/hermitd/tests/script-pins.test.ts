@@ -48,7 +48,7 @@ function write(dir: string, rel: string, body: string) {
   fs.writeFileSync(path.join(dir, rel), body, { mode: 0o755 });
 }
 
-function setup(dir: string) {
+function setup(dir: string, sender = SEND) {
   fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({
     timezone: 'UTC',
     routines: [{ id: 'gated', skill: 'my-plugin:thing', schedule: '0 * * * *', enabled: true, precheck: 'tools/gate.sh' }],
@@ -57,7 +57,7 @@ function setup(dir: string) {
   fs.writeFileSync(hermit(dir, 'state', 'routine-schedule.json'),
     JSON.stringify({ gated: { last_consumed_mark: '2026-07-15T08:00:00.000Z' } }));
   write(dir, 'tools/gate.sh', GATE);
-  write(dir, 'tools/send.sh', SEND);
+  write(dir, 'tools/send.sh', sender);
   pinFixtureScript(dir, 'tools/gate.sh');
   pinFixtureScript(dir, 'tools/send.sh', 'send');
 }
@@ -105,9 +105,18 @@ describe('gate scripts', () => {
     expect(reviews(dir)).toBe(1);
   }));
 
+  function setupTeam(dir: string, route: 'maintainer' | 'primary' | 'findings') {
+    setup(dir, '#!/bin/sh\ncat >> "$HERMIT_CHAT_ID.out"\n');
+    const config = readJson(hermit(dir, 'config.json'));
+    config.routines[0].chat = 'custom:team';
+    if (route === 'maintainer') config.channels.custom.maintainer_channel_id = 'ops';
+    if (route === 'findings') config.operator_profile = 'non-technical';
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(config));
+  }
+
   for (const delivery of ['monitor', 'cron-create']) for (const verdict of ['WAKE', 'SKIP', 'HOLD']) {
     test(`${delivery}: an approved gate announces its review once even on ${verdict}`, withDir(async dir => {
-      setup(dir);
+      setupTeam(dir, 'maintainer');
       write(dir, 'tools/gate.sh', `#!/bin/sh\necho ran >> runs.log\necho ${verdict}\n`);
       const bin = fakeClaude(dir, 'approve');
       const precheck = () => runScript('routines.ts', {
@@ -125,7 +134,34 @@ describe('gate scripts', () => {
       }
       expect(read(path.join(dir, 'runs.log'))).toBe('ran\n');
       expect(events(dir).filter(row => row.event === 'gate-reviewed')).toHaveLength(1);
-      expect(read(path.join(dir, 'sent.out')).match(/A review found it safe/g)).toHaveLength(1);
+      expect(read(path.join(dir, 'ops.out')).match(/A review found it safe/g)).toHaveLength(1);
+      const team = read(path.join(dir, 'team.out'));
+      if (delivery === 'monitor' && verdict === 'HOLD') expect(team).toContain('on hold');
+      else expect(team).toBe('');
+      expect(team).not.toContain('A review found it safe');
+    }));
+  }
+
+  test('gate approval reaches the maintainer even when the routine chat only supports replies', withDir(async dir => {
+    setupTeam(dir, 'maintainer');
+    const config = readJson(hermit(dir, 'config.json'));
+    config.channels.reply = { enabled: true };
+    config.routines[0].chat = 'reply:team';
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(config));
+    write(dir, 'tools/gate.sh', '#!/bin/sh\necho SKIP\n');
+    expect((await due(dir, fakeClaude(dir, 'approve'))).exitCode).toBe(0);
+    expect(read(path.join(dir, 'ops.out'))).toContain('A review found it safe');
+  }));
+
+  for (const route of ['primary', 'findings'] as const) {
+    test(`gate approval without a maintainer goes to ${route}, away from the routine chat`, withDir(async dir => {
+      setupTeam(dir, route);
+      write(dir, 'tools/gate.sh', '#!/bin/sh\necho SKIP\n');
+      expect((await due(dir, fakeClaude(dir, 'approve'))).exitCode).toBe(0);
+      expect(read(path.join(dir, 'team.out'))).toBe('');
+      const home = read(path.join(dir, 'C1.out'));
+      if (route === 'findings') expect(home).toBe('');
+      expect(route === 'primary' ? home : read(hermit(dir, 'state', 'watchdog-events.jsonl'))).toContain('A review found it safe');
     }));
   }
 

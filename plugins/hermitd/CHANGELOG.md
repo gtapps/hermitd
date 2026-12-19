@@ -12,7 +12,7 @@
 
 ### Fixed
 
-- A reviewed routine precheck now announces approval even when it returns `SKIP` or `HOLD` in CronCreate fallback mode
+- Routine script approvals follow maintainer routing, including when a check skips or pauses a run in CronCreate fallback mode.
 - Browser flow failures and session commands are handled correctly when a session name matches the command
 
 ## [1.4.64] - 2026-12-19

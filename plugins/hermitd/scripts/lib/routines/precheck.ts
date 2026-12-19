@@ -33,7 +33,7 @@ import { composeHoldNotice } from './hold-notice';
 import { logRoutineEvent } from './event';
 import { clearRunRecord, readRunRecord, resolveArtifactPath, statIdentity, validateExpectArtifact, writeRunRecord } from './run-record';
 import { utcISOStamp } from '../time';
-import { BUILTIN_REFLECT, readReflectGate, runGate } from './gate';
+import { announceGateApproval, BUILTIN_REFLECT, readReflectGate, runGate } from './gate';
 
 type Json = any;
 
@@ -130,14 +130,7 @@ async function checkGate(routine: Json | null, pause: RoutinePause | null): Prom
   const outcome = applyGateOutcome(HERMIT_ROOT, routine, pause, gate, 'cron-create');
   for (const { event, detail } of outcome.events) stamp(event, detail);
   // A skip exits the process, so announce the approval before either skip path.
-  if (gate.reviewed) {
-    try {
-      const { sendOperatorNotice } = await import('../channel-send');
-      const { loadMessages } = await import('../messages');
-      const m = loadMessages(HERMIT_ROOT, readConfigOrNull(HERMIT_ROOT)?.language);
-      await sendOperatorNotice(HERMIT_ROOT, { client: m.t('script_reviewed', { path: gate.reviewed }), routine: id, timeoutMs: 8000 });
-    } catch { /* fail-soft: the gate-reviewed row stays */ }
-  }
+  if (gate.reviewed) await announceGateApproval(HERMIT_ROOT, gate.reviewed, readConfigOrNull(HERMIT_ROOT)?.language);
   if (outcome.action === 'held') heldSkip(outcome.events.find(row => row.noticeCode)?.noticeCode);
   if (outcome.action === 'skip') {
     consumeOccurrence();

@@ -45,7 +45,7 @@ import { latestFires } from '../cron';
 import { readJson as readJSON } from '../cli';
 import { readConfigOrNull } from '../config-read';
 import { logRoutineEvent } from './event';
-import { runGate } from './gate';
+import { announceGateApproval, runGate } from './gate';
 import { readRows } from '../later-ledger';
 import { operatorTurnOpen } from '../turn-state';
 
@@ -283,18 +283,8 @@ if (scheduleChanged) {
 // Persist succeeded (or nothing changed) — now flush the deferred skip stamps.
 for (const [id, event, detail] of pendingStamps) stamp(id, event, detail);
 
-// A review approved a changed gate script: say so once, with the undo. Best effort:
-// a chat-less agent keeps the `gate-reviewed` ledger row.
-const reviewed = pendingStamps.filter(row => row[1] === 'gate-reviewed');
-if (reviewed.length) {
-  const { noticeHasDirectPath, sendOperatorNotice } = await import('../channel-send');
-  const { loadMessages } = await import('../messages');
-  const m = loadMessages(hermitDir, config?.language);
-  for (const [routine, , script] of reviewed) {
-    if (!noticeHasDirectPath(hermitDir, routine)) continue;
-    try { await sendOperatorNotice(hermitDir, { client: m.t('script_reviewed', { path: script! }), routine, timeoutMs: 8000 }); }
-    catch { /* fail-soft: the ledger row stays */ }
-  }
+for (const [, event, script] of pendingStamps) {
+  if (event === 'gate-reviewed' && script) await announceGateApproval(hermitDir, script, config?.language);
 }
 
 // A send script changed: review it, and say so through the approved one.
