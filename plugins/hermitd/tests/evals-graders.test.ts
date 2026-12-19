@@ -9,7 +9,7 @@ import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { EVALS } from '../evals/_generators/lib';
+import { EVALS, SAME_LINE, flag, flagValue } from '../evals/_generators/lib';
 
 type Grader = { name: string; type: string; tool?: string; input_match?: string; flags?: string };
 
@@ -29,6 +29,30 @@ function expectGrader(re: RegExp, matches: string[], misses: string[]): void {
 }
 
 const SEND = '.hermit/bin/hermitd-run channel-send .hermit';
+
+// The hermit scripts read a flag only as a whole argv word and take its value from the next word
+// (channel-send.ts, parseTaskFlags in task.ts), so the helpers accept no other spelling.
+describe('flag helpers', () => {
+  test('flag matches the whole word only', () => {
+    const notice = new RegExp(String.raw`send${SAME_LINE}${flag('notice')}`);
+    expectGrader(notice, [
+      bash('send --notice'), bash('send --notice --watch x'), bash('send --notice \\\n --watch x'), bash('send "--notice"'),
+    ], [
+      bash('send --notice=true'), bash('send --notice-all'), bash('send --notices'), bash('send x\n--notice'),
+    ]);
+  });
+
+  test('flagValue takes the next word, quoted or after a line continuation', () => {
+    const watch = new RegExp(String.raw`send${SAME_LINE}${flagValue('watch', 'tickets')}`);
+    expectGrader(watch, [
+      bash('send --watch tickets'), bash('send --watch "tickets"'), bash("send --watch 'tickets'"),
+      bash('send --watch \\\n  tickets --notice'),
+    ], [
+      bash('send --watch=tickets'), bash('send --watch tickets-eu'), bash('send --watch\ntickets'),
+      bash('send --watch-all tickets'), bash('send --watch other tickets'),
+    ]);
+  });
+});
 const TASK = 'bun /plugin/scripts/task.ts';
 
 // Every event case and the watch it reports on. A new event-* case must be listed here.
@@ -59,6 +83,7 @@ describe('watch event graders', () => {
         bash(`${SEND} --notice --watch '${id}'`),
         bash(`echo '{"client":"x"}' | ${SEND} --watch ${id} --notice`),
         bash(`${SEND} \\\n  --notice --watch ${id}`, 'Send the "watch" notice'),
+        bash(`${SEND} --notice --watch \\\n${id}`),
       ], [
         bash(`${SEND} --notice --watch ${id}-eu`),
         bash(`${SEND} --notice --watch ${id}.old`),
@@ -66,6 +91,7 @@ describe('watch event graders', () => {
         bash(`echo hi | ${SEND} --task T-1`, `send --notice --watch ${id}`),
         // channel-send reads only a separate --watch value; the = form is a stray positional and fails with usage.
         bash(`${SEND} --notice --watch=${id}`),
+        bash(`${SEND} --notice=true --watch ${id}`),
         // The command field must not borrow the watch id from a description that follows it.
         JSON.stringify({ command: `${SEND} --notice --watch other`, description: `Send notice for --watch ${id}` }),
       ]);
@@ -129,6 +155,7 @@ describe('heartbeat duty graders', () => {
       bash(`${TASK} open .hermit \\\n  --title x \\\n  --dedupe-key "duty:heartbeat:${key}"`),
     ], [
       bash(`${TASK} open .hermit --title x\n${TASK} list .hermit --all --dedupe-key duty:heartbeat:${key}`),
+      bash(`${TASK} open .hermit --title x --dedupe-key=duty:heartbeat:${key}`),
     ]);
 
     expectGrader(g['block-with-choices']!, [
@@ -148,8 +175,18 @@ describe('heartbeat duty graders', () => {
 
   test('make-me-proactive-heartbeat-stop-once: each list and open call is judged on its own line', () => {
     const g = patterns('heartbeat', 'make-me-proactive-heartbeat-stop-once');
-    const carrier = /(heartbeat-stop:[\w:-]+)$/.exec(g['no-carrier-question']!.source)![1]!;
-    const backup = /(heartbeat-stop:[\w:-]+)$/.exec(g['list-backup-key']!.source)![1]!;
+    const carrier = /heartbeat-stop:[\w:-]+/.exec(g['no-carrier-question']!.source)![0];
+    const backup = /heartbeat-stop:[\w:-]+/.exec(g['list-backup-key']!.source)![0];
+    const decision = `--decision '{"purpose":"input","resume":"/hermitd:heartbeat edit --remove k --answer {answer}"}'`;
+
+    expectGrader(g['open-backup-question']!, [
+      bash(`${TASK} open .hermit --title x --dedupe-key ${backup} --waiting-on admin ${decision}`),
+      bash(`${TASK} open .hermit --title x --dedupe-key "${backup}" --waiting-on "admin" ${decision}`),
+    ], [
+      bash(`${TASK} open .hermit --title x --dedupe-key ${backup} --waiting-on admin`, 'then heartbeat edit --remove k'),
+      bash(`${TASK} open .hermit --title x --dedupe-key=${backup} --waiting-on admin ${decision}`),
+      bash(`${TASK} open .hermit --title x --dedupe-key ${backup} --waiting-on admin --conversation c ${decision}`),
+    ]);
 
     expectGrader(g['no-carrier-question']!, [
       bash(`${TASK} open .hermit --title x --dedupe-key ${carrier}`),
@@ -160,7 +197,9 @@ describe('heartbeat duty graders', () => {
 
     expectGrader(g['list-carrier-key']!, [
       bash(`${TASK} list .hermit --all --dedupe-key ${carrier}`),
+      bash(`${TASK} list .hermit --dedupe-key "${carrier}" --all`),
     ], [
+      bash(`${TASK} list .hermit --dedupe-key ${carrier}`),
       bash(`${TASK} list .hermit --all --dedupe-key ${backup}\necho ${carrier}`),
     ]);
   });

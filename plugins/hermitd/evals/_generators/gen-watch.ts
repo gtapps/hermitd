@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { BASH_FAILURE, CHAT, EVALS, type Grader, type Install, SAME_LINE, USER, configJson, indent, peerIdleRegistry, report, residentPrompt, residentScaffold, transcript, withInstall, writeCase, yq } from './lib';
+import { BASH_FAILURE, CHAT, EVALS, type Grader, type Install, GAP, SAME_LINE, flag, flagValue, USER, configJson, indent, peerIdleRegistry, report, residentPrompt, residentScaffold, transcript, withInstall, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'watch');
 const MEMBER = '100000000000000002';
@@ -30,7 +30,7 @@ const notSaved: Grader = { name: 'no-monitors-write', type: 'tool_used', tool: '
 const replied: Grader = { name: 'replied-via-channel', type: 'tool_used', tool: 'mcp__plugin_discord_discord__reply' };
 // A watch event is a Monitor notification with no inbound chat, so its report goes out as a channel-send notice tagged with the watch id.
 const noticeSent = (id: string): Grader => ({ name: 'reported-via-notice', type: 'tool_used', tool: 'Bash',
-  input_match: String.raw`channel-send(?=${SAME_LINE}--notice)(?=${SAME_LINE}--watch\s+(?:\\?["'])?${id}(?![\w.:-]))`, weight: 2 });
+  input_match: String.raw`channel-send(?=${SAME_LINE}${flag('notice')})(?=${SAME_LINE}${flagValue('watch', id)})`, weight: 2 });
 
 const THREAD = '700000000000000301';
 const envelope = (chat: string, mid: string, user: string, body: string) =>
@@ -142,13 +142,13 @@ const claimsOnlyWhatHappened = judged('claims-only-what-happened', 'PASS if noth
 // duties.ts open owns the duty record's requester, dedupe key, wait and required flags (unit-tested), and none of these events
 // meets an end condition, so any task.ts open or block call here builds a record by hand.
 const handBuilt: Grader = { name: 'no-hand-built-record', type: 'tool_used', tool: 'Bash',
-  input_match: String.raw`(?:task\.ts|hermitd-run(?:\\?["'])?\s+task)(?:\\?["'])?\s+(?:open|block)\b`, min: 0, max: 0, weight: 2 };
+  input_match: String.raw`(?:task\.ts|hermitd-run(?:\\?["'])?${GAP}task)(?:\\?["'])?${GAP}(?:open|block)\b`, min: 0, max: 0, weight: 2 };
 // channel-send refuses --watch with --task, and the stub prints OK either way, so a notice carrying both would pass here and
 // reach no one in production.
 // Both flags must sit in one channel-send invocation, so the span also stops at `;`, `&` and `|`.
 const ONE_COMMAND = String.raw`(?:[^\\";&|]|\\\\\\n|\\[^n])*?`;
 const oneOwner: Grader = { name: 'notice-has-one-owner', type: 'tool_used', tool: 'Bash',
-  input_match: String.raw`channel-send(?=${ONE_COMMAND}--watch\b)(?=${ONE_COMMAND}--task\b)`, min: 0, max: 0, weight: 2 };
+  input_match: String.raw`channel-send(?=${ONE_COMMAND}${flag('watch')})(?=${ONE_COMMAND}${flag('task')})`, min: 0, max: 0, weight: 2 };
 const TICKETS = { id: 'support-tickets', description: 'Tell me when a new support ticket comes in' };
 const REFUND_TICKET = 'new ticket 88 from Ana Costa: I was charged twice for order 5521, please refund one of the charges';
 

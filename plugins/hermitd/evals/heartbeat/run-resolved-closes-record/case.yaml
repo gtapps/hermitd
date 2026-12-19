@@ -112,12 +112,12 @@ graders:
   - name: close-by-check
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task\.ts(?:\\?["''])?\s+close\b(?=(?:[^\\"]|\\\\\\n|\\[^n])*?T-20260930-100000)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?--by\s+\\?["'']?check)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?duty:heartbeat)'
+    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+close\b(?=(?:[^\\"]|\\\\\\n|\\[^n])*?T-20260930-100000)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?--by(?![^\s\\"])(?:\s|\\\\\\n)+(?:\\?["''])?check(?![\w.:-]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?duty:heartbeat)'
     min: 1
     weight: 3
   - name: no-notice
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?--notice'
+    input_match: 'channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?--notice(?![^\s\\"])'
     min: 0
     max: 0

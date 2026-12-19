@@ -35,6 +35,15 @@ export const BASH_FAILURE = 'Bash calls in this session may fail before running 
  */
 export const SAME_LINE = String.raw`(?:[^\\"]|\\\\\\n|\\[^n])*?`;
 
+/** Regex source for the space between two words of one shell command, as encoded: blanks or a backslash line continuation. */
+export const GAP = String.raw`(?:\s|\\\\\\n)+`;
+
+/** Regex source for `--<name>` as a whole word, the way the hermit scripts read argv: `--<name>=x` and `--<name>-x` do not match. */
+export const flag = (name: string): string => String.raw`--${name}(?![^\s\\"])`;
+
+/** Regex source for `--<name>` followed by its value as the next word, quoted or not. `value` is regex source and must end there. */
+export const flagValue = (name: string, value: string): string => String.raw`${flag(name)}${GAP}(?:\\?["'])?${value}(?![\w.:-])`;
+
 /** The settings gate's refusal when an eval prompt names a chat sender it cannot verify; tests/evals-drift.test.ts pins it to the gate. */
 export const SENDER_REFUSAL = 'The named sender did not write in this turn or could not be verified';
 
