@@ -12,6 +12,7 @@ afterAll(cleanup);
 const script = path.resolve(import.meta.dir, '../scripts/role-review.ts');
 function fixture(source = 'fakechat') {
   const root = freshDir();
+  fs.mkdirSync(path.join(root, '.git'));
   const dir = path.join(root, '.hermit');
   const configDir = path.join(root, 'config');
   const memory = memoryDirFor(root, configDir);
@@ -195,6 +196,7 @@ test('foreign state dirs and unresolved memory derivations are refused', async (
   fs.writeFileSync(path.join(f.root, '.claude', 'settings.json'), JSON.stringify({ autoMemoryDirectory: '/custom' }));
   expect((await f.snap()).status).toBe('memory_dir_unresolved');
   fs.unlinkSync(path.join(f.root, '.claude', 'settings.json'));
+  fs.rmdirSync(path.join(f.root, '.git'));
   fs.writeFileSync(path.join(f.root, '.git'), 'gitdir: /some/worktree');
   expect((await f.snap()).status).toBe('memory_dir_unresolved');
 });
