@@ -43,7 +43,7 @@ Run `evolve-apply` (Commands) with `--attempt <id>` first, once for Steps 5 thro
 
 The script copies missing/unmodified wrappers, backs up and replaces boot-wrapper conflicts, refreshes unmodified entrypoints, and seeds the corresponding pristine baselines. Resolve only `remaining` entries in Steps 5b–5c; preserve customized files unless that procedure resolves their entrypoint sidecar migration.
 
-On Docker installs, run `.hermit/bin/hermitd-run render-docker-templates <project-root> --attempt <id>` after `evolve-apply`. Generated Docker files are header-gated. `skipped(newer_renderer)` needs a newer host plugin. `skipped(not_converted)` means the installed Docker files stay as they are, so a rebuild applies nothing from this release: record the Convert procedure for the maintainer through `upgrade-attempt note` with `host_command: true`.
+`upgrade-run` refreshes generated Dockerfile and Compose snapshots together and records the render outcome. Leave skipped files in place.
 
 Keep the receipt for Step 10:
 - Bin wrappers: `restored`/`refreshed` from `applied`, with `<name>.bak` for replaced conflicts; untouched `remaining` wrappers count as kept.
