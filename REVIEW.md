@@ -18,7 +18,7 @@ Report at most five Nits per review.
 ## Do not report
 
 - Lockfiles (`bun.lock`), anything under `graphify-out/`, and test fixtures (any `fixtures/` or `_fixtures/` folder).
-- What CI already enforces: `bunx tsc` type errors and test failures.
+- What CI already enforces: `bun check` type errors and test failures.
 
 ## Always check
 

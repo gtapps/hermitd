@@ -10,7 +10,7 @@ The rest of this guide is for code changes.
 
 These are non-negotiable. Read them before making any changes.
 
-- **No runtime dependencies.** Nothing under `plugins/` may import from `node_modules` outside `*.test.ts` — shipped code uses Bun built-ins and `node:*` stdlib only. The repo-root `package.json` exists for the dev toolchain (`bunx tsc`, test-only fuzzing); it is not an opening to add runtime deps.
+- **No runtime dependencies.** Nothing under `plugins/` may import from `node_modules` outside `*.test.ts` — shipped code uses Bun built-ins and `node:*` stdlib only. The repo-root `package.json` exists for the dev toolchain (`bun check` types, the TypeScript compiler API for a boundary test, test-only fuzzing); it is not an opening to add runtime deps.
 - **No build step.** Skills are plain markdown. Hooks are standalone `.ts` / `.sh` scripts.
 - **Hooks fail open.** A hook must never block Claude Code. Catch errors, `process.exit(0)`. Never exit non-zero on transient failures.
 - **Consume stdin.** Every hook must read stdin to completion even if unused, to avoid broken pipe errors from Claude Code.

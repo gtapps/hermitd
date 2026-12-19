@@ -1,7 +1,7 @@
 {
   "name": "hermitd-monorepo",
   "private": true,
-  "description": "Dev-only toolchain for the hermit plugin monorepo. Shipped plugins have zero runtime dependencies — bun runs their .ts sources directly; these devDependencies exist solely for `bunx tsc --noEmit` typechecking and test-only fuzzing.",
+  "description": "Dev-only toolchain for the hermit plugin monorepo. Shipped plugins have zero runtime dependencies — bun runs their .ts sources directly; these devDependencies exist solely for `bun check` typechecking (`bun-types`), the TypeScript compiler API in the dev-boundary test, and test-only fuzzing.",
   "scripts": {
     "test": "bash scripts/test-all.sh",
     "graph": "bash scripts/graphify-refresh.sh",

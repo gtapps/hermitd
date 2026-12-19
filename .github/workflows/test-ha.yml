@@ -39,5 +39,5 @@ jobs:
           python-version: '3.12'
       - run: pip install pyyaml python-dotenv
       - run: bun install --frozen-lockfile
-      - run: bunx tsc
+      - run: bun check
       - run: bun run test hermitd-homeassistant
