@@ -298,6 +298,8 @@ function showFiles(changed: string[], oldSet: string, set: string, report: (mess
     } else {
       const patch = Bun.diff.createPatch(oldText.toString('utf8'), newText.toString('utf8'), { oldFileName: oldFile, newFileName: newFile });
       if (patch) report(patch.trimEnd());
+      // Bytes that are not UTF-8 decode alike, so a change in them leaves the patch empty.
+      else if (!oldText.equals(newText)) report('Compare ' + oldFile + ' and ' + newFile);
     }
     if (composeNames.includes(name)) {
       warnCompose((oldText ?? fs.readFileSync(oldFile)).toString('utf8'), (newText ?? fs.readFileSync(newFile)).toString('utf8'), line => warnings.add(line));

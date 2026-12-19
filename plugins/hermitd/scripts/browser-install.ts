@@ -42,8 +42,10 @@ export async function installBrowser(options: InstallOptions = {}) {
     for (const name of fs.readdirSync(data)) if (name.startsWith('.install-')) fs.rmSync(path.join(data, name), { recursive: true });
     temp = fs.mkdtempSync(path.join(data, '.install-'));
     const extract = async (file: string, dir: string, glob?: string) => {
-      try { await new Bun.Archive(Bun.file(file)).extract(dir, glob ? { glob } : undefined); }
+      let count = 0;
+      try { count = await new Bun.Archive(Bun.file(file)).extract(dir, glob ? { glob } : undefined); }
       catch (error) { throw new Error(`extract_failed:${path.basename(file)}:${error instanceof Error ? error.message : String(error)}`); }
+      if (!count) throw new Error(`extract_failed:${path.basename(file)}:no matching entries`);
     };
     const download = async (url: string, name: string, algorithm: string, digest: string, encoding: 'hex' | 'base64' = 'hex') => {
       const response = await (options.fetch ?? fetch)(url, { signal: AbortSignal.timeout(120_000) });

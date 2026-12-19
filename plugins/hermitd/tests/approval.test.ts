@@ -389,6 +389,17 @@ test('the review diff names both files and shows removals and additions without 
   expect(shown).toMatch(/Compare \/dev\/null and \S+docker-build\.hermit-local\.sh/);
 });
 
+test('a change only in bytes that are not UTF-8 still names the file to compare', async () => {
+  const f = fixture();
+  fs.writeFileSync(path.join(f.project, 'docker-entrypoint.hermit.sh'), Buffer.from([0x61, 0x0a, 0xff, 0x0a]));
+  const first = (await f.approve()).applied!;
+  fs.writeFileSync(path.join(f.project, 'docker-entrypoint.hermit.sh'), Buffer.from([0x61, 0x0a, 0xfe, 0x0a]));
+  f.messages.length = 0;
+  let shown = '';
+  await f.approve(() => { shown = f.messages.join('\n'); return 'n'; });
+  expect(shown).toContain(`Compare ${path.join(first, 'docker-entrypoint.hermit.sh')} and `);
+});
+
 test('a legacy approval without an entrypoint hash uses the frozen entrypoint bytes', async () => {
   const f = fixture();
   await f.approve();

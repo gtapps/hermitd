@@ -95,3 +95,14 @@ process.stdout.write(JSON.stringify(await installBrowser({ data: ${JSON.stringif
   expect(JSON.parse(child.stdout.toString())).toMatchObject({ status: 'ready' });
   expect(fs.statSync(installedBrowser(f.data)!.binary).mode & 0o111).toBe(0o111);
 });
+
+test('a native package without the binary fails as an extraction error and keeps nothing', async () => {
+  const f = fixture();
+  const empty = await new Bun.Archive({ 'package/README.md': 'no binary' }, { compress: 'gzip' }).bytes();
+  f.pins.agent.native['linux-x64-gnu'] = 'sha512-' + createHash('sha512').update(empty).digest('base64');
+  const fetchAll = f.fetch;
+  const result = await installBrowser({ ...f, fetch: (async (url: string | URL | Request) =>
+    String(url).includes('/@agent-browser/cli-') ? new Response(empty) : fetchAll(url)) as typeof fetch });
+  expect(result).toMatchObject({ error: 'extract_failed:native.tgz:no matching entries' });
+  expect(fs.readdirSync(f.data).some(name => name.startsWith('.install-'))).toBe(false);
+});
