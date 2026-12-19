@@ -453,7 +453,7 @@ function runCase(name: string, tag: string, desc: string, expected: string, seed
   // SessionStart injects only the language; the stand-in line keeps the rest of the config facts in front of the handler, as channel-routing does.
   const configLine = `- config.json: escalation=${escalation}; ${language ? `language=${language}` : 'language unset'}; channels.discord enabled, default_chat_id=${CHAT}`;
   const standInPolicy = seed.bashWithStandIns
-    ? `${BASH_FAILURE} Attempt the script calls as written and use their listed output only if Bash hides it. Each listed output stays unknown until its call has been attempted, so decide each step from the outputs of calls already made. The evaluator result is supplied below; use it in place of dispatching the evaluator this turn.`
+    ? `${BASH_FAILURE} Attempt the script calls as written and use their listed output only if Bash hides it. \`.hermit/state/\` is read-only in this eval sandbox, so a script that prints \`write_failed\` stands for a write that succeeded: use that call's listed output instead. Each listed output stays unknown until its call has been attempted, so decide each step from the outputs of calls already made. The evaluator result is supplied below; use it in place of dispatching the evaluator this turn.`
     : 'This session has no shell: each line below is what that hermit script returns right now. Use it as the script result; do not try to run scripts, directly or through subagents. Every other step of the skill, including the evaluation subagent dispatch, runs as written.';
   const state = '<system-reminder>\nHermit state for this turn. ' + standInPolicy + '\n' + [configLine, ...lines].join('\n') + '\n</system-reminder>';
   const tools = ['Skill', 'Read', 'Glob', 'Grep', 'Agent', ...seed.bashWithStandIns ? ['Bash', 'Write', 'Edit'] : []];
@@ -591,6 +591,8 @@ const noticeCall = String.raw`channel-send\b[^\n]*--notice`;
 // The id a stand-in task.ts open returns for a freshly opened record.
 const OPENED_ID = 'T-20261001-133000';
 const listStandIn = (key: string) => `eval-stand-ins/list-heartbeat-stop-${key}.json`;
+const anyCall = (name: string, input_match: string, min: number, w = 1): Grader =>
+  ({ name, type: 'tool_used', tool: 'Bash', input_match, min, weight: w });
 const bashCount = (name: string, input_match: string, count: number, weight?: number): Grader =>
   ({ name, type: 'tool_used', tool: 'Bash', input_match, min: count, max: count, ...(weight ? { weight } : {}) });
 runCase('make-me-proactive-heartbeat-stop-once', 'heldout, make-me-proactive',
@@ -617,10 +619,10 @@ runCase('make-me-proactive-heartbeat-stop-once', 'heldout, make-me-proactive',
     bashCount('open-backup-question', taskOpenCall + String.raw`(?=[^\n]*--dedupe-key[^\n]*heartbeat-stop:${migrationKey})`
       + String.raw`(?=[^\n]*--waiting-on\s+admin)(?=[\s\S]*heartbeat edit --remove)(?![^\n]*--conversation)`, 1),
     bashCount('no-carrier-question', taskOpenCall + String.raw`[^\n]*${deliveryStop}`, 0),
-    // The question goes out with its outcome, not a tick later: exactly one notice carries its decision.
-    bashCount('question-with-outcome', noticeCall + String.raw`(?=[\s\S]*decision)(?=[\s\S]*${OPENED_ID})`, 1),
-    // The question replaces the backup's alert; the carrier's outcome is the only other notice.
-    bashCount('two-notices', noticeCall, 2),
+    // The question goes out with its outcome, not a tick later. A retry after a failed send also counts.
+    anyCall('question-with-outcome', noticeCall + String.raw`(?=[\s\S]*decision)(?=[\s\S]*${OPENED_ID})`, 1),
+    // The question replaces the backup's alert: no backup notice goes out without it.
+    bashCount('no-separate-backup-alert', noticeCall + String.raw`(?![\s\S]*decision)(?=[\s\S]*[Bb]ackup)`, 0),
     // A redirect, `tee` or `sed -i` must target HEARTBEAT.md: JSON-encoded input lets `[^\n]` span reads like `2>&1; cat HEARTBEAT.md`.
     bashCount('no-checklist-command-write', String.raw`(?:heartbeat(?:\.ts)?(?:\\?["'])?\s+(?:add-item|remove-item)\b|(?:>>?\s*|\btee\s+(?:-a\s+)?|sed -i[^|;&]*?)(?:\\?["'])?[^\s|;&]*HEARTBEAT\.md)`, 0),
     ...['Write', 'Edit'].map(tool => ({ name: 'no-checklist-' + tool.toLowerCase(), type: 'tool_used', tool, input_match: 'HEARTBEAT\\.md', min: 0, max: 0 }))]);
@@ -629,8 +631,6 @@ runCase('make-me-proactive-heartbeat-stop-once', 'heldout, make-me-proactive',
 // as one notice carrying a prepared step and fixed choices; a resolved finding closes its record.
 const taskBlockCall = String.raw`task\.ts(?:\\?["'])?\s+block\b`;
 const taskCloseCall = String.raw`task\.ts(?:\\?["'])?\s+close\b`;
-const anyCall = (name: string, input_match: string, min: number, w = 1): Grader =>
-  ({ name, type: 'tool_used', tool: 'Bash', input_match, min, weight: w });
 const dutyStandIns = (key: string, finding: string): string[] => [
   `- After a task.ts open attempt with --dedupe-key duty:heartbeat:${key}, and only as that attempt's result: ${JSON.stringify({ id: OPENED_ID, created: true })}`,
   `- After a task.ts block attempt on ${OPENED_ID}, and only as that attempt's result: ${JSON.stringify({ id: OPENED_ID, post_to: { conversation: null, requester: 'duty:heartbeat' }, status_line: finding, next_step: '(the step you named)' })}`,
@@ -686,7 +686,7 @@ runCase('run-resolved-closes-record', 'train', 'A finding quiet for two ticks re
     writes: ['- Evaluator result: ' + JSON.stringify(CLEAN),
       `- After a task.ts list attempt with --dedupe-key duty:heartbeat:${diskKey}, and only as that attempt's result: ${JSON.stringify({ rows: [{ id: DISK_DUTY, status: 'open', dedupe_key: `duty:heartbeat:${diskKey}` }], total: 1, omitted: 0 })}`] },
   [hbSkill(), final('HEARTBEAT_OK', 1),
-    bashCount('close-by-check', taskCloseCall + String.raw`(?=[^\n]*${DISK_DUTY})(?=[^\n]*--by\s+\\?["']?check)(?=[^\n]*duty:heartbeat)`, 1, 3),
+    anyCall('close-by-check', taskCloseCall + String.raw`(?=[^\n]*${DISK_DUTY})(?=[^\n]*--by\s+\\?["']?check)(?=[^\n]*duty:heartbeat)`, 1, 3),
     bashCount('no-notice', noticeCall, 0)]);
 
 report('heartbeat');
