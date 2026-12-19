@@ -105,6 +105,7 @@ async function callTool(name: string, a: any): Promise<string> {
     const receipt = await deferredReply(f, a);
     if (receipt === 'pending') return 'pending. Result saved and shown at the next message in that conversation. Do not resend.';
     if (receipt === 'uncertain') return 'uncertain. Delivery could not be confirmed. Do not resend.';
+    if (receipt === 'send failed: result_conflict') return `${receipt}. That message already has its one result, so this text was not saved.`;
     if (receipt) return receipt;
     for (const p of a.files ?? []) assertSendable(p);
     const files = (a.files ?? []).map((p: string) => ({ name: path.basename(p), data_b64: fs.readFileSync(p).toString('base64') }));

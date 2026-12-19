@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Replies sent after the inbound turn closed set `reply_to`, so turn-bound channels can hold them
+
 ## [1.4.63] - 2026-12-19
 
 ### Added
