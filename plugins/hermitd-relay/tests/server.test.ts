@@ -557,7 +557,8 @@ test('accepted work survives interruption, restart and offline delivery without 
   await prompt('b');
   expect(JSON.parse(await c.call('accept_task', accept))).toMatchObject({ status: 'accepted', id });
   expect(f.calls.filter(r => r.route === 'POST /send')).toHaveLength(1);
-  snapshot({ id, status: 'open', result_rev: 1, result: 'final' });
+  const outcome = { id, status: 'open', result_rev: 1, result: 'final', result_at: '2026-12-20T12:01:00Z' };
+  snapshot(outcome);
   const milestone = { event_id: 'run-1', text: 'checked' };
   expect(await publish(milestone)).toEqual({ status: 'pending' });
   expect(await publish({ ...milestone, text: 'change' })).toMatchObject({ reason: 'result_conflict' });
@@ -573,6 +574,8 @@ test('accepted work survives interruption, restart and offline delivery without 
   expect(sent().slice(2).map(r => [r.text, r.contact_id])).toEqual([['checked', 'd'], ['final', 'd']]);
   expect(new Set(sent().map(r => r.delivery_id)).size).toBe(2);
   expect(await publish({ result_rev: 1 })).toEqual({ status: 'sent' });
+  snapshot({ ...outcome, result_rev: 2 });
+  expect(await publish({ result_rev: 2 })).toEqual({ status: 'sent' });
   expect(sent()).toHaveLength(4);
   mode = 'lost';
   const ambiguous = { ...milestone, event_id: 'run-2' };
@@ -583,13 +586,21 @@ test('accepted work survives interruption, restart and offline delivery without 
   await prompt('e');
   expect(await publish(ambiguous)).toEqual({ status: 'uncertain' });
   expect(sent()).toHaveLength(7);
+  const repeated = { ...outcome, result_rev: 3, result_at: '2026-12-20T12:02:00Z' };
+  mode = 'lost';
+  snapshot(repeated);
+  expect(await publish({ result_rev: 3 })).toEqual({ status: 'uncertain' });
+  mode = 'ok';
+  snapshot({ ...repeated, result_rev: 4 });
+  expect(await publish({ result_rev: 4 })).toEqual({ status: 'uncertain' });
+  expect(sent()).toHaveLength(8);
   mode = 'wait';
   expect(await publish({ ...milestone, event_id: 'run-4' })).toEqual({ status: 'pending' });
   snapshot({ status: 'cancelled' });
   mode = 'ok';
   await prompt('f');
   expect(await publish({ result_rev: 1 })).toMatchObject({ reason: 'cancelled' });
-  expect(sent()).toHaveLength(8);
+  expect(sent()).toHaveLength(9);
   await c.close();
 }, 20000);
 

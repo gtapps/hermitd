@@ -34,7 +34,7 @@ function store(f: Feeder): Database {
     CREATE TABLE IF NOT EXISTS outbox (
       scope TEXT NOT NULL, delivery_id TEXT NOT NULL, binding TEXT NOT NULL,
       digest TEXT NOT NULL, body TEXT, state TEXT NOT NULL, via TEXT,
-      checked REAL DEFAULT 0, PRIMARY KEY(scope, delivery_id)
+      result_at TEXT, checked REAL DEFAULT 0, PRIMARY KEY(scope, delivery_id), UNIQUE(binding, result_at)
     );
     CREATE INDEX IF NOT EXISTS waiting ON outbox(scope, state);
     DELETE FROM replies WHERE state NOT IN ('pending', 'uncertain') AND created < unixepoch('now', '-30 days')`);
@@ -241,14 +241,18 @@ export async function publishTask(config: RelayConfig, a: { id: string; result_r
   }
   if (task.id !== id || !['open', 'closed'].includes(task.status)) return refused('task_unavailable');
   const delivery_id = hash(JSON.stringify([binding, id, milestone ? 'event' : 'result', event_id ?? result_rev]));
-  const receipt = () => d.query<{ digest: string; state: string; via: string | null }, [string, string]>(
-    'SELECT digest, state, via FROM outbox WHERE scope = ? AND delivery_id = ?').get(key, delivery_id);
+  // Changing a completion check advances the approval revision without
+  // recording a new outcome. Recover its original receipt, even if uncertain.
+  const recorded = milestone ? null : task.result_at ?? null;
+  const receipt = () => d.query<{ digest: string; state: string; via: string | null }, [string, string, string, string | null]>(
+    'SELECT digest, state, via FROM outbox WHERE scope = ? AND (delivery_id = ? OR (binding = ? AND result_at = ?))')
+    .get(key, delivery_id, binding, recorded);
   const body = milestone ? a.text : task.result;
   let saved = receipt();
   if (!saved) {
-    if (!validText(body) || (milestone && task.status !== 'open')) return refused('invalid_result');
-    d.run("INSERT INTO outbox(scope, delivery_id, binding, digest, body, state) VALUES (?, ?, ?, ?, ?, 'pending')",
-      [key, delivery_id, binding, hash(body), body]);
+    if (!validText(body) || (milestone ? task.status !== 'open' : !validText(recorded))) return refused('invalid_result');
+    d.run("INSERT INTO outbox(scope, delivery_id, binding, digest, body, result_at, state) VALUES (?, ?, ?, ?, ?, ?, 'pending')",
+      [key, delivery_id, binding, hash(body), body, recorded]);
     await deliver(f, row, { origin, body, delivery_id });
     saved = receipt()!;
   } else if (body !== undefined && saved.digest !== hash(body)) return refused('result_conflict');
