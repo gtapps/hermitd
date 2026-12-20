@@ -82,7 +82,7 @@ An optional `description` supplies the command menu label in one line of at most
 - `allow` lists who can run the command. An empty list grants nobody access.
 - `session` is `"resident"` by default. Set it to `"helper"` for an added mod command that runs in a helper.
 - `script` is a project-relative path for an added script command. Use `script-save command` to save and pin it. A script command runs in the resident. Built-ins accept only `enabled` and `allow`.
-- An added entry with no `script` runs a command a [mod](mods.md#chat-commands) registers. An entry that names another Claude Code built-in command or bundled skill, such as `usage` or `plugin`, is refused in chat, because a built-in can open a terminal panel that holds the agent's command queue until someone closes it. Use a script command for them.
+- An added entry with no `script` runs a command from a [mod](mods.md#chat-commands), a plugin or the agent's own user commands. An entry that names another Claude Code built-in command or bundled skill, such as `usage` or `plugin`, is refused in chat, because a built-in can open a terminal panel that holds the agent's command queue until someone closes it. Use a script command for them.
 
 An admitted sender can run a command when any `allow` item matches:
 
