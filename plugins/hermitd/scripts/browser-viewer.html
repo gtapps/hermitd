@@ -48,7 +48,7 @@ const notice = document.querySelector('#notice'), keyboard = document.querySelec
 const app = document.querySelector('#app'), stage = document.querySelector('#stage'), view = document.querySelector('#view'), screen = document.querySelector('#screen');
 const DISPLAY = { width: 500, height: 1082 }, viewport = window.visualViewport;
 const MESSAGES = { browser_lost: 'The browser stopped. Ask your agent to reopen the page.', browser_closing: 'The browser is closing after being idle. Ask your agent to reopen the page.' };
-let rfb, generation, holding = false, tapY, lastWidth, stableScale;
+let rfb, generation, holding = false, tapY, lastWidth;
 // The frame follows the visible area, so an open keyboard shrinks it and the tapped field stays in view.
 function fit() {
   const layoutHeight = document.documentElement.clientHeight;
@@ -62,13 +62,11 @@ function fit() {
     lastWidth = width;
     tapY = undefined;
   }
-  const armed = document.activeElement === keyboard && tapY !== undefined;
-  const typing = armed && viewport.height < layoutHeight * 0.8;
+  const typing = document.activeElement === keyboard && tapY !== undefined && viewport.height < layoutHeight * 0.8;
   app.classList.toggle('typing', typing);
-  const fitScale = Math.min(width / DISPLAY.width, view.clientHeight / DISPLAY.height);
-  // Intermediate keyboard animation frames still fit, but must not replace the pre-shrink scale.
-  if (!armed || viewport.height >= layoutHeight) stableScale = fitScale;
-  const scale = typing ? stableScale : fitScale;
+  // While typing, the picture keeps the size it had before the keyboard took its share of the screen.
+  const height = view.clientHeight + (typing ? layoutHeight - viewport.height : 0);
+  const scale = Math.min(width / DISPLAY.width, height / DISPLAY.height);
   screen.style.width = DISPLAY.width * scale + 'px';
   screen.style.height = DISPLAY.height * scale + 'px';
   view.scrollTop = typing ? Math.max(0, tapY * DISPLAY.height * scale - view.clientHeight / 3) : 0;
@@ -79,10 +77,12 @@ viewport.addEventListener('scroll', fit);
 fit();
 // The first touch also clears the gesture hint.
 view.addEventListener('pointerdown', event => {
+  if (holding) say('');
+  // A second finger of a gesture is not a field tap.
+  if (!event.isPrimary) return;
   const rect = screen.getBoundingClientRect();
   const x = event.clientX - rect.left, y = event.clientY - rect.top;
   tapY = rect.height && x >= 0 && x <= rect.width && y >= 0 && y <= rect.height ? y / rect.height : undefined;
-  if (holding) say('');
 }, true);
 const task = new URL(location.href).searchParams.get('task');
 function say(text) { notice.textContent = text; notice.hidden = !text; }

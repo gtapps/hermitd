@@ -239,8 +239,7 @@ test('viewer fits rotations and pans only for a focused keyboard with a current 
     let typing = false;
     const app = { style: {}, classList: { toggle(_: string, value: boolean) { typing = value; } } };
     const keyboard = new EventTarget();
-    const view = Object.assign(new EventTarget(), { clientWidth: 390, clientHeight: 789, scrollTop: 0,
-      getBoundingClientRect: () => ({ top: 55 }) });
+    const view = Object.assign(new EventTarget(), { clientWidth: 390, clientHeight: 789, scrollTop: 0 });
     const screen = {
       style: { width: '', height: '' },
       getBoundingClientRect() {
@@ -270,7 +269,7 @@ test('viewer fits rotations and pans only for a focused keyboard with a current 
     }
     function tap() {
       view.dispatchEvent(Object.assign(new Event('pointerdown'), {
-        clientX: viewport.width / 2, clientY: 55 + parseFloat(screen.style.height) * 0.9,
+        isPrimary: true, clientX: viewport.width / 2, clientY: 55 + parseFloat(screen.style.height) * 0.9,
       }));
     }
     function focus(on: boolean) {
@@ -319,5 +318,15 @@ test('viewer fits rotations and pans only for a focused keyboard with a current 
     picture(497, true);
     focus(false);
     picture(245);
+    resize(390, 844);
+    picture(789);
+    focus(true);
+    picture(741);
+    resize(390, 844, 400);
+    picture(297);
+    tap();
+    view.dispatchEvent(Object.assign(new Event('pointerdown'), { isPrimary: false, clientX: 2, clientY: 60 }));
+    viewport.dispatchEvent(new Event('scroll'));
+    picture(741, true);
   } finally { f.stop(); }
 });
