@@ -656,6 +656,18 @@ export function closeAnsweredTask(dir: string, expected: Task, reason: string): 
 
 export function mutateTask(dir: string, verb: string, id: string | undefined, flags: TaskFlags, input: string, threadConversation = false, senderParent: string | null = null, report?: { author: string; autoClose: boolean; store: (record: Task) => void }, expected?: Task): unknown {
   if (id !== undefined && !TASK_ID.test(id)) throw new Error('invalid_id');
+  // Checks that need no record run before the lock, so a call refused for its own flags never
+  // reports lock_unavailable as if it had been taken.
+  if (verb === 'open' && !validRequester(required(flags, 'requester'))) throw new Error('invalid_requester');
+  if (verb === 'block' && flags.option) {
+    if ('decision' in flags || flags['result-stdin']) throw new Error('option_with_decision');
+    const options = (flags.option as string[]).map(label => clean(label.trim()));
+    if (options.length < 2 || options.some(label => !label) || new Set(options.map(label => label.toLowerCase())).size !== options.length) throw new Error('invalid_options');
+  }
+  if (verb === 'open' || verb === 'block') {
+    const decision = flag(flags, 'decision');
+    if (decision !== undefined) decodeDecision(decision);
+  }
   const lock = path.join(dir, 'state', 'tasks.lock');
   fs.mkdirSync(path.dirname(lock), { recursive: true });
   if (!acquireLockWithWait(lock, 2000)) throw new Error('lock_unavailable');
@@ -710,7 +722,6 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
     }
     if (verb === 'open') {
       const requester = required(flags, 'requester');
-      if (!validRequester(requester)) throw new Error('invalid_requester');
       const conversation = flag(flags, 'conversation') ?? null;
       try { if (conversation !== null) checkKey(conversation); } catch { throw new Error('invalid_conversation'); }
       const owner = 'owner' in flags ? ownerFlag(flags) : 'resident';
@@ -885,10 +896,6 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
         // no chat makes it the admin's, since only an admin decision is asked and answered outside a
         // record's own chat.
         const options = (flags.option as string[] | undefined)?.map(label => clean(label.trim()));
-        if (options) {
-          if ('decision' in flags || flags['result-stdin']) throw new Error('option_with_decision');
-          if (options.length < 2 || options.some(label => !label) || new Set(options.map(label => label.toLowerCase())).size !== options.length) throw new Error('invalid_options');
-        }
         const waiting = waitingOnFlag(record, flags);
         if (options && waiting === undefined) throw new Error('missing_waiting_on');
         if (options && !['requester', 'admin', 'maintainer', 'chat'].includes(waiting!)) throw new Error('invalid_waiting_on:requester|admin|maintainer|chat (who picks between the options)');
@@ -1395,6 +1402,23 @@ export function openWatchDuty(dir: string, id: string, flags: TaskFlags): unknow
   const due = flag(flags, 'due');
   if (due !== undefined) open.due = due;
   return mutateTask(dir, 'open', undefined, open, '');
+}
+// A heartbeat finding's duty record, from the same fixed shape. With yes and no labels the new
+// record also carries the admin's question, resuming the duty procedure under its own id; the
+// caller sends the one notice for it. A record already open for the finding is returned as is.
+export function openHeartbeatDuty(dir: string, key: string, flags: TaskFlags, client: string): { id: string; created: boolean } | { status: 'skipped'; reason: string } {
+  const [title, done, next] = ['title', 'done', 'next'].map(name => required(flags, name));
+  const ask = 'yes' in flags || 'no' in flags;
+  const options = ask ? [required(flags, 'yes'), required(flags, 'no')] : [];
+  if (ask) {
+    if (options[0].toLowerCase() === options[1].toLowerCase()) throw new Error('invalid_options');
+    if (!client) throw new Error('missing_client');
+  }
+  if (readSettledConfig(dir).tasks.duties_open_records === false) return { status: 'skipped', reason: 'duty_records_off' };
+  const wait: TaskFlags = { 'waiting-on': 'admin', 'status-line': flag(flags, 'status-line') ?? title, next };
+  const opened = mutateTask(dir, 'open', undefined, { requester: 'duty:heartbeat', title, done, 'dedupe-key': `duty:heartbeat:${key}`, ...wait }, '') as { id: string; created: boolean };
+  if (ask && opened.created) mutateTask(dir, 'block', opened.id, { ...wait, decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, options, resume: `/hermitd:heartbeat duty ${opened.id} --answer {answer}` }) }, '');
+  return opened;
 }
 export function recordWatchDuty(dir: string, id: string, verdict: string): void {
   const configured = readSettledConfig(dir).monitors.some((watch: any) => watch?.id === id);

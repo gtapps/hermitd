@@ -14,11 +14,13 @@
 - Setup loads the questionnaire for the selected mode. Existing installations still use Advanced to preserve customizations.
 - Answers about customization distinguish the installed documentation from settings verified in the project.
 - Task workers use the report receipt to identify a reusable procedure and treat quoted material as context for the assignment.
+- Heartbeat duty records and their yes or no questions are opened and sent through one `duties.ts open heartbeat` call, which sends the question's notice only for a new record
 
 ### Fixed
 
 - Routine script approvals follow maintainer routing, including when a check skips or holds a run in CronCreate fallback mode.
 - Browser flow failures and session commands are handled correctly when a session name matches the command
+- `task.ts open` and `block` refuse a malformed `--decision`, a missing or invalid `--requester`, or invalid `--option` choices before taking the task lock, instead of reporting `lock_unavailable` when the lock is busy
 
 ## [1.4.64] - 2026-12-19
 

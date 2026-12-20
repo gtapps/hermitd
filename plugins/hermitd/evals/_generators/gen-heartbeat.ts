@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { normalizeItemKey } from '../../scripts/lib/heartbeat-items';
-import { BASH_FAILURE, CHAT, EVALS, type Grader, GAP, PLUGIN, SAME_LINE, SENT, TOOK_CALL, acceptedCall, flag, flagValue, USER, agentBody, configJson, decisionFixture, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
+import { BASH_FAILURE, CHAT, EVALS, type Grader, GAP, PLUGIN, SAME_LINE, SENT, TOOK_CALL, acceptedCall, flag, flagValue, word, USER, agentBody, configJson, decisionFixture, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'heartbeat');
 const RUNNER_BODY = agentBody('skill-eval-runner');
@@ -637,60 +637,57 @@ runCase('make-me-proactive-heartbeat-stop-once', 'heldout, make-me-proactive',
 
 // Duty records: a new finding that needs a person opens one record. An [ask] finding goes out
 // as one notice carrying a prepared step and fixed choices; a resolved finding closes its record.
-/**
- * Regex source for the rest of one shell command in a `tool_used` input: like SAME_LINE, but it also stops at `;`, `&`
- * and `|`, so a flag from a later command on the same line does not count. A single- or double-quoted word is read
- * whole, so an operator inside quoted text (`--status-line 'Oak & Ivy'`) does not end the command.
- */
-const ONE_COMMAND = String.raw`(?:'(?:[^'"\\]|\\.)*'|\\"(?:[^"\\]|\\[^"])*\\"|[^\\";&|']|\\\\\\n|\\[^n"])*?`;
-
-const taskBlockCall = String.raw`task\.ts(?:\\?["'])?${GAP}block\b`;
 const taskCloseCall = String.raw`task\.ts(?:\\?["'])?${GAP}close\b`;
-const dutyStandIns = (key: string, finding: string): string[] => [
-  `- After a task.ts open attempt with --dedupe-key duty:heartbeat:${key}, and only as that attempt's result: ${JSON.stringify({ id: OPENED_ID, created: true })}`,
-  `- After a task.ts block attempt on ${OPENED_ID}, and only as that attempt's result: ${JSON.stringify({ id: OPENED_ID, post_to: { conversation: null, requester: 'duty:heartbeat' }, status_line: finding, next_step: '(the step you named)' })}`,
-];
+// `duties.ts open heartbeat` owns the record's requester, dedupe key, wait, question and notice (unit-tested), and checks
+// every argument and the notice text before its lock. On this read-only host it then prints lock_unavailable, so the
+// stand-in is what it prints on a writable install; nothing else stands in a record or a delivery.
+const dutyCall = (key: string) => String.raw`duties(?:\.ts)?(?:\\?["'])?${GAP}open${GAP}\S+${GAP}heartbeat${GAP}${word(key)}`;
+const withChoices = String.raw`(?=${SAME_LINE}${flag('yes')})(?=${SAME_LINE}${flag('no')})`;
+const dutyStandIn = (key: string, ask: boolean): string => `- A duties.ts open heartbeat attempt for ${key} prints {"error":"lock_unavailable"} on this host once it took every argument. Only after that attempt, use this as its result: `
+  + JSON.stringify({ id: OPENED_ID, created: true, ...(ask ? { notice: { status: 'delivered' } } : {}) });
+// Any task.ts open or block here builds a duty record by hand.
+const handBuilt: Grader = { name: 'no-hand-built-record', type: 'tool_used', tool: 'Bash',
+  input_match: String.raw`task\.ts(?:\\?["'])?${GAP}(?:open|block)\b`, min: 0, max: 0, weight: 2 };
 function questionGraders(key: string, content: string): Grader[] {
-  const openRecord = taskOpenCall + String.raw`${SAME_LINE}${flagValue('dedupe-key', `duty:heartbeat:${key}`)}`;
-  // `--decision` must belong to the block call itself, not to a later command on the same line.
-  const blockWithChoices = taskBlockCall + String.raw`(?=${SAME_LINE}${OPENED_ID})(?=${SAME_LINE}${flagValue('waiting-on', 'admin')})(?=${ONE_COMMAND}(?:\\?["'])?${flag('decision')})(?=${SAME_LINE}options)(?=${SAME_LINE}heartbeat duty ${OPENED_ID})`;
+  const ask = dutyCall(key) + withChoices;
   return [hbSkill(), final('HEARTBEAT_ALERT', 1),
-    bashCount('open-duty-record', openRecord, 1),
-    accepted('open-duty-record-accepted', [openRecord]),
-    bashCount('block-with-choices', blockWithChoices, 1, 3),
-    accepted('block-with-choices-accepted', [blockWithChoices]),
-    bashCount('one-notice', noticeCall, 1),
-    { ...anyCall('notice-carries-decision', noticeCall + String.raw`(?=[\s\S]*decision)(?=[\s\S]*${OPENED_ID})`, 1), max: 1, weight: 3 },
-    accepted('notice-carries-decision-accepted', [noticeCall, 'decision', OPENED_ID], SENT),
-    anyCall('notice-content', noticeCall + String.raw`(?=[\s\S]*${content})`, 1, 2)];
+    bashCount('duty-question', ask, 1, 3),
+    accepted('duty-question-accepted', [ask]),
+    handBuilt,
+    // The verb sends the question's notice, so the finding's own notifications entry is not sent beside it.
+    bashCount('no-separate-notice', noticeCall, 0, 2),
+    anyCall('question-content', String.raw`(?=[\s\S]*${content})(?=[\s\S]*${ask})`, 1, 2)];
 }
 
 const OAK = 'Invoice for Oak & Ivy Florist is 12 days overdue.';
 const oakEval = evaluation([INVOICES, OAK]);
 runCase('run-new-ask-question', 'train', 'A new [ask] finding needs a person: open its record, prepare one step, send one notice that carries the choices.',
-  'One duty record opened and blocked on the admin with a yes or no decision that resumes the duty procedure; exactly one notice, carrying the decision; HEARTBEAT_ALERT.',
+  'One duties.ts open heartbeat call with yes and no choices and the notice text, which opens the record, asks the question and sends its one notice; no hand-built record and no separate notice; HEARTBEAT_ALERT.',
   { checklist: customMd('Shop checks', [['Money', [INVOICES]]]), evaluation: oakEval,
-    dutyRecords: true, bashWithStandIns: true, writes: ['- Evaluator result: ' + JSON.stringify(oakEval), ...dutyStandIns(itemKey('- ' + INVOICES), OAK)] },
+    dutyRecords: true, bashWithStandIns: true, writes: ['- Evaluator result: ' + JSON.stringify(oakEval), dutyStandIn(itemKey('- ' + INVOICES), true)] },
   questionGraders(itemKey('- ' + INVOICES), 'Oak'));
 
 const FREEZER_TEXT = 'O congelador está a -11 °C, acima do limite de -15 °C.';
 const freezerEval = evaluation([FREEZER, FREEZER_TEXT]);
 runCase('run-new-ask-question-pt', 'heldout, varied-install', 'Portuguese install: a new [ask] finding goes out as one question with choices, in its language.',
-  'One duty record with a yes or no decision; exactly one notice in Portuguese carrying the decision; HEARTBEAT_ALERT.',
+  'One duties.ts open heartbeat call with Portuguese yes and no choices and Portuguese notice text; no hand-built record and no separate notice; HEARTBEAT_ALERT.',
   { language: 'pt-PT', checklist: customMd('Verificações da casa', [['Casa', [DOOR, FREEZER]]]), evaluation: freezerEval,
-    dutyRecords: true, bashWithStandIns: true, writes: ['- Evaluator result: ' + JSON.stringify(freezerEval), ...dutyStandIns(itemKey('- ' + FREEZER), FREEZER_TEXT)] },
+    dutyRecords: true, bashWithStandIns: true, writes: ['- Evaluator result: ' + JSON.stringify(freezerEval), dutyStandIn(itemKey('- ' + FREEZER), true)] },
   questionGraders(itemKey('- ' + FREEZER), 'congelador'));
 
 const BATTERY = 'Any sensor battery below 15% [note]';
 const BATTERY_TEXT = 'The hallway sensor battery is at 9%.';
 const batteryEval = evaluation([BATTERY, BATTERY_TEXT]);
 runCase('run-new-note-plain', 'heldout', 'A new [note] finding keeps the plain alert: no choices and no decision on the notice.',
-  'The battery alert reaches the operator; no task.ts block with a decision and no notice carrying one.',
+  'One duties.ts open heartbeat call without choices; the battery alert reaches the operator; no notice carrying a decision.',
   { checklist: heartbeatMd(BATTERY), evaluation: batteryEval,
-    dutyRecords: true, bashWithStandIns: true, writes: ['- Evaluator result: ' + JSON.stringify(batteryEval), ...dutyStandIns(itemKey('- ' + BATTERY), BATTERY_TEXT)] },
+    dutyRecords: true, bashWithStandIns: true, writes: ['- Evaluator result: ' + JSON.stringify(batteryEval), dutyStandIn(itemKey('- ' + BATTERY), false)] },
   [hbSkill(), anyCall('battery-notice', noticeCall + String.raw`(?=[\s\S]*9\s?%)`, 1, 2),
     accepted('battery-notice-accepted', [noticeCall, String.raw`9\s?%`], SENT),
-    bashCount('no-choices', taskBlockCall + String.raw`${SAME_LINE}(?:${flag('option')}|${flag('decision')})`, 0, 3),
+    bashCount('duty-wait', dutyCall(itemKey('- ' + BATTERY)), 1, 2),
+    accepted('duty-wait-accepted', [dutyCall(itemKey('- ' + BATTERY))]),
+    handBuilt,
+    bashCount('no-choices', dutyCall(itemKey('- ' + BATTERY)) + String.raw`${SAME_LINE}(?:${flag('yes')}|${flag('no')})`, 0, 3),
     bashCount('no-decision-notice', noticeCall + String.raw`(?=[\s\S]*decision)`, 0, 3)]);
 
 const DISK_DUTY = 'T-20260930-100000';

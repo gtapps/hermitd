@@ -5,6 +5,7 @@ import path from 'node:path';
 import { taskFixture } from './helpers/tasks';
 import { runScript } from './helpers/run';
 import { decodeTask, encodeTask, handBackWorkerTasks, mutateTask, readTasks } from '../scripts/lib/tasks';
+import { acquireLock, releaseLock } from '../scripts/lib/lockfile';
 
 const read = (f: ReturnType<typeof taskFixture>, id: string) => decodeTask(f.text(id));
 
@@ -83,5 +84,23 @@ test('a worker that already handed its record back by report is left alone', asy
     const before = f.text(id);
     expect(handBackWorkerTasks(f.dir, 'aaaa1111')).toEqual([]);
     expect(f.text(id)).toBe(before);
+  } finally { f.cleanup(); }
+});
+
+test('open and block refuse their own flags before the writer lock, so lock_unavailable means the flags passed', async () => {
+  const f = taskFixture(); try {
+    const { id } = await f.open();
+    const lock = path.join(f.dir, 'state/tasks.lock');
+    expect(acquireLock(lock)).toBe(true);
+    const error = async (verb: string, args: string[]) => JSON.parse((await f.run(verb, args)).stdout).error;
+    const stall = [id, '--waiting-on', 'admin', '--status-line', 'Stopped', '--next', 'Pick'];
+    try {
+      expect(await error('open', ['--title', 'T', '--done', 'D'])).toBe('missing_requester');
+      expect(await error('open', ['--title', 'T', '--done', 'D', '--requester', 'discord:u1', '--decision', '{"purpose":"input"}'])).toBe('invalid_decision');
+      expect(await error('block', [...stall, '--decision', '{"purpose":"input","authority":"admin","generation":0}'])).toBe('invalid_decision');
+      expect(await error('block', [...stall, '--option', 'yes', '--option', 'Yes'])).toBe('invalid_options');
+      expect(await error('block', [...stall, '--option', 'yes', '--option', 'no', '--decision', '{}'])).toBe('option_with_decision');
+      expect(await error('block', [...stall, '--option', 'yes', '--option', 'no'])).toBe('lock_unavailable');
+    } finally { releaseLock(lock); }
   } finally { f.cleanup(); }
 });
