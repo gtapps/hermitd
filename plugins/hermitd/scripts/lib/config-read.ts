@@ -82,6 +82,7 @@ export const TABLE: Record<string, Spec> = {
   push_notifications: bool(true),
   ask_gate: bool(true),
   worktree_gate: bool(true),
+  channel_mcp_gate: bool(true),
   approvals: str('personal'),
   approval_chats: str('any', { enum: ['any', 'console'] }),
   enroll_chats: str('admin', { enum: ['admin', 'prompt'] }),

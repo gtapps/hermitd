@@ -51,6 +51,7 @@ For a single value, [settings-edit.ts](../scripts/settings-edit.ts) with `get he
 | `enroll_chats` | `admin` \| `prompt` | `"admin"` | In auto mode, a channel admin acting alone can enroll a chat without shared history or change who may talk without a prompt. Choose `prompt` to keep approval. See [security](security.md). |
 | `ask_gate` | boolean | `true` | See [`ask_gate`](#ask_gate) below. |
 | `worktree_gate` | boolean | `true` | See [`worktree_gate`](#worktree_gate) below. |
+| `channel_mcp_gate` | boolean | `true` | See [`channel_mcp_gate`](#channel_mcp_gate) below. |
 | `unattended_prompts` | `ask` \| `deny` | `"ask"` | `deny` starts the agent with Claude Code's `permissions.denyInsteadOfPrompting`: anything that would open a permission prompt is refused at once and the model is told not to retry. Use it for an agent nobody answers at a terminal. It also turns off approving from chat through the permission relay, and questions and plan approvals stop appearing. Takes effect at the next start. |
 | `notices` | object | `{"prompt_waiting": true}` | Built-in operator notices. See [`notices`](#notices). |
 | `quality_gate` | object | `{"tier": "budget"}` | Post-implementation quality gate at step (e.5) of the shared proposal task apply procedure. `tier` is one of: `"budget"` (never runs `/simplify`; default), `"balanced"` (makes an inline per-implementation run/skip decision from the proposal category and touched files), `"quality"` (always runs `/simplify`). Cleanup cost depends on the native command, selected models, and target. Anything outside the enum or a missing key resolves to `budget` at runtime (default-safe). The run/skip decision itself is owned by `proposal.ts quality-gate`, which reads this key and the proposal's `category` and returns one verdict to every caller — the tiers above describe intent, the verb is the authority. Tune via `/hermit-settings quality-gate`. |
@@ -64,7 +65,7 @@ For a single value, [settings-edit.ts](../scripts/settings-edit.ts) with `get he
 
 ## `chat_commands`
 
-Each key is a built-in or added command name. Names use 1 to 64 lowercase letters, digits, underscores or hyphens. `reload-plugins` is reserved. `checkup` is an alias for `doctor` and follows its entry. It cannot be a separate key.
+Each key is a built-in or added command name. Names use 1 to 64 lowercase letters, digits, underscores or hyphens. `checkup` is an alias for `doctor` and follows its entry. It cannot be a separate key.
 An optional `description` supplies the command menu label in one line of at most 100 characters. Added commands default to their name.
 
 ```json
@@ -89,7 +90,7 @@ An admitted sender can run a command when any `allow` item matches:
 - `"chat:<conversation key>"` matches a chat and its threads, or just the named thread when the key includes a thread.
 - `"user:<channel>:<id>"` matches a sender by channel key and user ID.
 
-An omitted `allow` defaults to `["operators"]` for `pause`, `stop`, `resume`, `snooze`, `cancel`, `release`, `model`, `effort`, `advisor`, `permission-mode`, `compact`, `clear`, `doctor`, and added commands. It defaults to `["members"]` for `status`, `scheduled`, `help`, `mute`, `unmute`, and `restart`. Status and schedule detail still follows the sender's role.
+An omitted `allow` defaults to `["operators"]` for `pause`, `stop`, `resume`, `snooze`, `cancel`, `release`, `model`, `effort`, `advisor`, `permission-mode`, `compact`, `clear`, `doctor`, `mcp`, `context`, `reload-plugins`, and added commands. It defaults to `["members"]` for `status`, `scheduled`, `help`, `mute`, `unmute`, and `restart`. Status and schedule detail still follows the sender's role.
 
 ## Settings Change History
 
@@ -283,6 +284,16 @@ Single boolean. When `true` (default), the resident and its subagents are refuse
 ```
 
 Set to `false` when your own skills should run the always-on session inside a worktree; the change applies without a restart.
+
+## `channel_mcp_gate`
+
+Single boolean. When `true` (default), `!mcp disable <server>` from chat is refused for a server that carries one of the agent's enabled channels: a name starting `plugin:<plugin>:`, where `<plugin>` is `channels.<name>.plugin`, or the channel name when that is unset. Turning that server off could cut the chat needed to turn it back on. `!mcp reconnect` and `!mcp enable` are never refused by it.
+
+```json
+"channel_mcp_gate": true
+```
+
+Set to `false` to let operators turn off channel servers from chat; turn one back on from a terminal or another channel. The change applies without a restart.
 
 ---
 

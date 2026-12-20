@@ -48,7 +48,6 @@ export function isChatCommandAllow(item: unknown): item is string {
 export function chatCommandAccess(config: ChatCommandConfig, name: string, sender: Sender, defaultAllow?: string[]): ChatCommandAccess {
   const { source, sourceKey, userId, conversationKey } = sender;
   if (!isAllowedSender(config, source, userId)) return 'not_admitted';
-  if (name === 'reload-plugins') return 'not_allowed';
   const entry = chatCommandEntry(config, name);
   if (entry?.enabled === false) return 'off';
   const allow = entry?.allow ?? defaultAllow ?? [MEMBER_DEFAULTS.has(name) ? 'members' : 'operators'];

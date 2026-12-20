@@ -8,9 +8,10 @@ const member = { source: 'plugin:sample:example', sourceKey: 'example', userId: 
 const operator = { ...member, userId: 'owner' };
 
 test('all built-ins keep their default audience with an absent or empty map', () => {
-  const operators = ['pause', 'stop', 'resume', 'snooze', 'cancel', 'release', 'model', 'effort', 'advisor', 'permission-mode', 'compact', 'clear', 'doctor', 'checkup'];
+  const operators = ['pause', 'stop', 'resume', 'snooze', 'cancel', 'release', 'model', 'effort', 'advisor', 'permission-mode', 'compact', 'clear', 'doctor', 'checkup', 'mcp', 'context', 'reload-plugins'];
   const members = ['status', 'scheduled', 'help', 'mute', 'unmute', 'restart'];
-  expect(new Set([...operators, ...members, 'reload-plugins'])).toEqual(RESERVED_BANG_NAMES);
+  expect(new Set([...operators, ...members])).toEqual(RESERVED_BANG_NAMES);
+  for (const name of ['recap', 'usage']) expect(RESERVED_BANG_NAMES.has(name)).toBe(false);
   for (const settings of [config, { ...config, chat_commands: {} }]) {
     for (const name of [...operators, 'added']) {
       expect(chatCommandAccess(settings, name, operator)).toBe('run');
@@ -45,7 +46,8 @@ test('disabled and reserved entries do not appear among enabled added commands',
   expect(chatCommandAccess(settings, 'model', operator)).toBe('off');
   expect(chatCommandAccess(settings, 'model', { ...member, userId: 'stranger' })).toBe('not_admitted');
   expect(chatCommandAccess(settings, 'status', operator)).toBe('not_allowed');
-  expect(chatCommandAccess(settings, 'reload-plugins', operator)).toBe('not_allowed');
+  expect(chatCommandAccess(settings, 'reload-plugins', member)).toBe('run');
+  expect(chatCommandAccess({ ...config, chat_commands: { 'reload-plugins': { enabled: false } } }, 'reload-plugins', operator)).toBe('off');
   expect(enabledAddedCommands(settings)).toEqual([['report', {}]]);
 });
 

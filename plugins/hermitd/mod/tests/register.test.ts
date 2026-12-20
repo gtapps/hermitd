@@ -434,7 +434,32 @@ test('stdout classification recognizes observed success and failures', () => {
     ['/reload-plugins', 'Failed to reload', 'failed'],
     ['/clear', '', 'ok'],
     ['/clear', 'Could not clear', 'failed'],
+    ['/mcp', "Couldn't reconnect to bad", 'failed'],
+    ['/mcp', 'Couldn’t reconnect to bad', 'failed'],
+    ['/mcp', 'Failed to reconnect to bad', 'failed'],
+    ['/mcp', 'MCP server "computer-use" not found', 'failed'],
+    ['/mcp', 'Turned on MCP server "good"', 'ok'],
+    ['/mcp', 'Turned off MCP server "good"', 'ok'],
+    ['/mcp', '', 'failed'],
   ] as const) expect(classifyStdout(command, text)).toBe(expected);
+});
+
+test('an /mcp run reports from its plugin-origin stdout row', async ($, on) => {
+  const clock = mock.clock(on);
+  const r = rig(on);
+  on('command.run', ($, e) => { r.commands.push(`${e.command} ${e.args}`); return {}; });
+  // Claude Code records a mod's own command rows with its plugin origin (probe, 2.1.353).
+  const origin = { kind: 'plugin', name: 'hermitd-mod-tests' };
+  const row = (content: string, uuid: string) =>
+    $.session.append({ message: { type: 'user', content: [{ type: 'text', text: content }] }, door: 'command', origin, uuid } as any);
+  r.queue.push(entry('a', [{ command: '/mcp', arg: 'reconnect bad' }]));
+  await boot($);
+  await clock.advance(2000);
+  expect(r.commands).toEqual(['mcp reconnect bad']);
+  await row('<command-name>/mcp</command-name>\n            <command-message>mcp</command-message>\n            <command-args>reconnect bad</command-args>', 'c');
+  await row("<local-command-stdout>Couldn't reconnect to bad</local-command-stdout>", 's');
+  await clock.settle();
+  expect(finalized(r)).toEqual([{ id: 'a', legs: [{ command: '/mcp', status: 'failed', text: "Couldn't reconnect to bad" }] }]);
 });
 
 for (const command of ['/compact', '/clear']) {
@@ -749,6 +774,26 @@ test('chat runs output, missing, empty and error cases', async ($, on) => {
     await clock.settle();
     expect(finalized(r).at(-1).reason).toBe(expected);
   }
+});
+
+test('a chat command with no text replies with its context notes', async ($, on) => {
+  const clock = mock.clock(on);
+  const r = rig(on, { handlers: { intake: () => ({ decision: 'chat', command: '/context', args: null, reply_to: { source: 'telegram', chat_id: '12345' } }) } });
+  on('command.list', () => ({ value: [{ name: 'context', description: 'Show what fills the context', source: 'builtin' }] }));
+  on('command.run', () => ({ context: ['## Context Usage\n\n| Category | Tokens |'] }));
+  expect((await $.prompt.submit(channel('!context'))).drop).toBeDefined();
+  await clock.settle();
+  expect(finalized(r).at(-1).reason).toBe('## Context Usage\n\n| Category | Tokens |');
+});
+
+test('an added command keeps its notes for the model out of chat', async ($, on) => {
+  const clock = mock.clock(on);
+  const r = rig(on, { handlers: { intake: () => ({ decision: 'chat', command: '/issues', args: null, reply_to: { source: 'telegram', chat_id: '12345' } }) } });
+  on('command.list', () => ({ value: [{ name: 'issues', description: 'Issues', source: 'plugin' }] }));
+  on('command.run', () => ({ context: ['private notes'] }));
+  expect((await $.prompt.submit(channel('!issues'))).drop).toBeDefined();
+  await clock.settle();
+  expect(finalized(r).at(-1).reason).toBe('!issues returned no output.');
 });
 
 test('forwarded results require a matching id and helper', async ($, on) => {

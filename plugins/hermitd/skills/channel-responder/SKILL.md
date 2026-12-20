@@ -83,11 +83,11 @@ In task threads, apply `/hermitd:task`’s intake rules.
 
 Before archive traversal, multi-file search or delegated execution, apply **Context-hygiene & delegation**: delegate when its criteria hold and retain only the verdict.
 
-- **Harness command** (exactly `!compact [instructions]`, `!clear`, `!model <arg>`, `!effort <arg>`, `!permission-mode <mode>`, `!advisor <model>`, or `!doctor` (alias `!checkup`))
-  - The core mod handles `!model`, `!effort`, `!compact`, `!clear`, `!advisor`, and `!doctor` before an agent turn. Do not run them yourself or treat them as skill invocations. Relay a mod-provided outcome only when explicitly asked to do so after a failed direct send.
+- **Harness command** (exactly `!compact [instructions]`, `!clear`, `!model <arg>`, `!effort <arg>`, `!permission-mode <mode>`, `!advisor <model>`, `!doctor` (alias `!checkup`), `!mcp <action> <server>`, `!reload-plugins`, or `!context`)
+  - The core mod handles all of these except `!permission-mode` before an agent turn. Do not run them yourself or treat them as skill invocations. Relay a mod-provided outcome only when explicitly asked to do so after a failed direct send.
   - `!permission-mode` still uses the Stop hook; its `[harness-command]` lines follow §0's exception.
-  - In a worker-owned task thread `!clear` arrives as `[conversation command: restart]` and the other harness commands as `[conversation command refused: …]`, handled under **Conversation command**. A resident-owned thread takes session commands like any other chat.
-  - If one of the six mod commands reaches you without a verdict, say chat harness commands are unavailable here. Promise no delivery and no tmux fallback.
+  - In a worker-owned task thread `!clear` arrives as `[conversation command: restart]` and `!model`, `!effort`, `!compact`, `!advisor` and `!permission-mode` as `[conversation command refused: …]`, handled under **Conversation command**. A resident-owned thread takes session commands like any other chat.
+  - If one of these mod commands reaches you without a verdict, say chat harness commands are unavailable here. Promise no delivery and no tmux fallback.
   - For permission-mode without a verdict, or model, effort, permission-mode, advisor, doctor, or near-miss details, read `reference.md` § Harness command details.
 
 - **Typed-only command** (a request, as a slash command or in plain words, for what only a typed command does: updating, restarting or upgrading the agent itself (not a task worker or a config setting), or any skill whose `Skill` call refuses with `disable-model-invocation`)

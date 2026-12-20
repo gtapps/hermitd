@@ -41,6 +41,10 @@ export const EN = {
   command_desc_doctor: 'Check the agent setup',
   command_desc_checkup: 'Check the agent setup',
   'command_desc_reload-plugins': 'Reload plugins',
+  command_desc_mcp: 'Reconnect, enable or disable an MCP server',
+  command_desc_context: 'Show context usage',
+  mcp_usage: 'Usage: !mcp reconnect <server>, !mcp enable <server> or !mcp disable <server>.',
+  mcp_channel_gate: '"{server}" carries a chat channel this agent uses, so it stays on. Turning it off from chat could cut the chat that turns it back on. To allow it, set `channel_mcp_gate: false`.',
   command_result_truncated: 'The rest of this result was cut.',
   task_report_truncated: 'The rest of this report is on the task.',
   transcript_echo: '🎙️ "{text}"',
@@ -232,6 +236,8 @@ export const NOTES: Partial<Record<MessageKey, string>> = {
   mod_reviewed: '{name} is a mod name; do not translate it.',
   mod_blocked: '{name} is a mod name; do not translate it.',
   mod_unreviewed: '{name} is a mod name; do not translate it.',
+  mcp_usage: 'The !mcp commands, reconnect, enable and disable are typed as shown; do not translate them.',
+  mcp_channel_gate: '{server} is an MCP server name; do not translate it. The setting is a config key.',
   elicitation_sign_in: '{server} is an MCP server name and {url} is a sign-in link; do not translate either. {host} is the link\'s host name. {message} is the server\'s own text.',
 };
 

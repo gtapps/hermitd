@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- Chat commands `!mcp reconnect|enable|disable <server>`, `!reload-plugins` and `!context`, open to operators by default and run without an agent turn. A bare `!mcp` gets a usage reply. Narrow or turn them off with `chat_commands.<name>`. **Operator action required:** if you added a command named `mcp` or `context`, rename it; config validation now rejects it. See [`chat_commands`](docs/config-reference.md#chat_commands)
+- `channel_mcp_gate` setting, on by default: `!mcp disable` is refused for a server that carries one of the agent's enabled chat channels. Set it to `false` to allow it. See [`channel_mcp_gate`](docs/config-reference.md#channel_mcp_gate)
+
 ### Changed
 
 - Home Assistant and fitness moved to separate marketplaces. **Operator action required:** For each installed plugin, replace `<slug>` with `hermitd-homeassistant` or `hermitd-fitness` and `<scope>` with its original scope (`local`, `project` or `user`). Run `claude plugin marketplace add gtapps/<slug>`, `claude plugin uninstall <slug>@hermitd --scope <scope> --keep-data`, then `claude plugin install <slug>@<slug> --scope <scope>`. Update the matching Docker recommendation to `gtapps/<slug>`, then restart. For Home Assistant, choose re-verification in `/hermitd-homeassistant:hatch` to refresh the launcher. For fitness, run Step 4 of `/hermitd-fitness:hatch` to replace the weekly precheck. The `verify` path skips this step.

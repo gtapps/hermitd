@@ -60,14 +60,20 @@ test('per-command validation keeps each contract', () => {
     { command: '/advisor', arg: 'opus' }, { command: '/doctor', arg: null }, { command: '/compact', arg: null },
     { command: '/compact', arg: 'focus on unfinished work' }, { command: '/reload-plugins', arg: null },
     { command: '/hermitd:hermit-evolve', arg: 'unattended' }, { command: '/hermitd:heartbeat', arg: null },
+    { command: '/mcp', arg: 'reconnect github' }, { command: '/mcp', arg: 'disable claude.ai Slack' }, { command: '/mcp', arg: 'enable x' },
   ]) expect(validCommand(command)).toBe(true);
   for (const command of [
     { command: '/advisor', arg: null }, { command: '/model', arg: 'a b' }, { command: '/clear', arg: 'x' },
     { command: '/permission-mode', arg: 'auto' }, { command: '/compact', arg: 'line\n/clear' },
     { command: '/hermitd:x', arg: 'a'.repeat(513) }, { command: '/rm', arg: null }, { command: '/hermitd:../x', arg: null },
+    { command: '/mcp', arg: null }, { command: '/mcp', arg: 'reconnect' }, { command: '/mcp', arg: 'reconnect ' }, { command: '/mcp', arg: 'list x' },
+    { command: '/mcp', arg: 'reconnect a\n/clear' }, { command: '/context', arg: null },
   ]) expect(validCommand(command)).toBe(false);
   const { dir } = fixture();
   expect(() => enqueue(dir, { source: 'chat', commands: [{ command: '/advisor', arg: null }] })).toThrow('invalid_command');
+  for (const source of ['terminal', 'update', 'watchdog'] as const) {
+    expect(() => enqueue(dir, { source, commands: [{ command: '/mcp', arg: 'disable plugin:telegram:telegram' }] })).toThrow('invalid_command');
+  }
 });
 
 test('claims in FIFO order and a pause goes first', () => {
@@ -1049,6 +1055,55 @@ test('chat command intake routes directly, enforces readiness and validates argu
   expect((await call(wd, 'intake', envelope('!issues'))).reason).toContain('shutting down');
   expect(listing(dir, QUEUE_DIR)).toEqual([]);
 });
+
+test('!context replies on the resident text path and !reload-plugins queues', async () => {
+  const { wd, dir } = fixture();
+  expect(await call(wd, 'intake', envelope('!context'))).toEqual({ decision: 'chat', command: '/context', args: null, reply_to: { source: 'telegram', chat_id: '12345' } });
+  expect(listing(dir, QUEUE_DIR)).toEqual([]);
+  expect((await call(wd, 'intake', envelope('!reload-plugins'))).decision).toBe('queued');
+  expect(claim(dir, 'resident', VERSION)?.commands).toEqual([{ command: '/reload-plugins', arg: null }]);
+});
+
+test('!mcp queues a named action, answers usage otherwise and gates channel servers', async () => {
+  const { wd, dir } = fixture();
+  const file = path.join(dir, 'config.json');
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  config.channels.telegram.allowed_users = ['u1', 'u2'];
+  config.channels.chat = { plugin: 'Discord', allowed_users: ['u1'] };
+  config.channels.off = { enabled: false, allowed_users: ['u1'] };
+  fs.writeFileSync(file, JSON.stringify(config));
+  const intake = (body: string, user = 'u1') => call(wd, 'intake', envelope(body, user));
+  for (const body of ['!mcp', '!mcp reconnect', '!mcp list github']) {
+    expect(await intake(body)).toEqual({ decision: 'refuse', reason: expect.stringContaining('Usage: !mcp reconnect <server>'), reply_to: { source: 'telegram', chat_id: '12345' } });
+  }
+  for (const server of ['plugin:telegram:telegram', 'plugin:discord:discord']) {
+    const refused = await intake(`!mcp disable ${server}`);
+    expect(refused.decision).toBe('refuse');
+    expect(refused.reason).toContain(`"${server}" carries a chat channel`);
+  }
+  expect(listing(dir, QUEUE_DIR)).toEqual([]);
+  // A member is refused by access before any usage text.
+  expect((await intake('!mcp', 'u2')).decision).toBe('pass');
+  const member = await runPromptPipelineText(dir, envelope('!mcp', 'u2'));
+  expect(member).toContain('!mcp refused: it is not open to this sender.');
+  expect(member).not.toContain('Usage');
+  for (const body of ['!mcp reconnect plugin:telegram:telegram', '!mcp enable plugin:telegram:telegram', '!mcp disable github',
+    '!mcp disable plugin:off:off', '!mcp disable claude.ai Slack']) {
+    expect((await intake(body)).decision).toBe('queued');
+  }
+  config.channel_mcp_gate = false;
+  fs.writeFileSync(file, JSON.stringify(config));
+  expect((await intake('!mcp disable plugin:telegram:telegram')).decision).toBe('queued');
+  expect(fs.readdirSync(path.join(dir, 'state', QUEUE_DIR)).map(name => JSON.parse(fs.readFileSync(path.join(dir, 'state', QUEUE_DIR, name), 'utf8')).commands[0].arg).sort())
+    .toEqual(['disable claude.ai Slack', 'disable github', 'disable plugin:off:off', 'disable plugin:telegram:telegram', 'enable plugin:telegram:telegram', 'reconnect plugin:telegram:telegram']);
+});
+
+async function runPromptPipelineText(dir: string, prompt: string): Promise<string> {
+  const { runPromptPipeline } = await import('../scripts/user-prompt-pipeline');
+  let out = '';
+  await runPromptPipeline(JSON.stringify({ prompt, session_id: 'resident' }), false, { dir, write: (text: string) => { out += text; } });
+  return out;
+}
 
 test('helper chat forwarding uses its own task handoff, cloud binding, or name', async () => {
   const { wd, dir } = fixture();

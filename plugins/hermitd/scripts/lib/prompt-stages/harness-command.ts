@@ -4,8 +4,10 @@ import { clip, safeForLLM } from '../sanitize';
 import { senderLabel } from '../channel-envelope';
 import { channelBotIdentity } from '../channel-auth';
 import { chatCommandRefusal, envelopeCommandAccess } from '../chat-commands';
-import { parseHarnessCommand, resolveChatCommand, writePendingCommand, renderCommand, permissionModeRefusal } from '../harness-command';
+import { mcpArg, parseHarnessCommand, resolveChatCommand, writePendingCommand, renderCommand, permissionModeRefusal } from '../harness-command';
 import { resolveSlashCommand } from '../channel-slash-address';
+import { getEnabledChannels } from '../channel-config';
+import { loadMessages } from '../messages';
 import type { ReplyTarget } from '../harness-mod';
 
 import type { StageContext, StageResult } from './types';
@@ -22,6 +24,21 @@ export function resolveCommand(ctx: StageContext) {
 
 export function mayRun(parsed: NonNullable<ReturnType<typeof resolveCommand>>, env: NonNullable<StageContext['envelope']>, config: ReturnType<StageContext['config']>) {
   return config ? envelopeCommandAccess(config, parsed.command.slice(1), env) : 'not_admitted';
+}
+
+/**
+ * Why an `!mcp` request is not run, or null. A bare /mcp opens a panel that blocks the
+ * queue, and turning off a channel's own server cuts the chat that would turn it back on.
+ * Claude Code names a plugin's servers `plugin:<plugin>:<server>`.
+ */
+function mcpRefusal(ctx: StageContext, arg: string | null): string | null {
+  const config = ctx.config();
+  const mcp = mcpArg(arg);
+  if (!mcp) return loadMessages(ctx.dir, config?.language).t('mcp_usage');
+  if (mcp.action !== 'disable' || config?.channel_mcp_gate === false) return null;
+  const server = mcp.server.toLowerCase();
+  const channel = getEnabledChannels(config).some(key => server.startsWith(`plugin:${String(config.channels[key].plugin ?? key).toLowerCase()}:`));
+  return channel ? loadMessages(ctx.dir, config?.language).t('mcp_channel_gate', { server: mcp.server }) : null;
 }
 
 export function run(ctx: StageContext): StageResult | void {
@@ -41,12 +58,16 @@ export function run(ctx: StageContext): StageResult | void {
     if (ctx.runtime()?.transition) {
       return { harness: { decision: 'refuse', reason: 'A restart or context reset is in progress. Resend the command once it finishes.', reply_to } };
     }
+    const refusal = parsed.command === '/mcp' ? mcpRefusal(ctx, parsed.arg) : null;
+    if (refusal) return { harness: { decision: 'refuse', reason: refusal, reply_to } };
+    // !context answers on the text path: its table comes back from the run, not a stdout row.
+    const chat = 'session' in parsed ? {
+      session: parsed.session === 'helper' ? 'helper' as const : 'resident' as const, owner: ctx.conversation?.owner ?? 'resident', task: ctx.conversation?.task_id,
+      ...('script' in parsed && parsed.script ? { script: true } : {}),
+    } : parsed.command === '/context' ? { session: 'resident' as const, owner: 'resident' } : null;
     return { harness: {
       decision: 'run', commands: [{ command: parsed.command, arg: parsed.arg }], dir, reply_to,
-      ...('session' in parsed ? { chat: {
-        session: parsed.session === 'helper' ? 'helper' as const : 'resident' as const, owner: ctx.conversation?.owner ?? 'resident', task: ctx.conversation?.task_id,
-        ...('script' in parsed && parsed.script ? { script: true } : {}),
-      } } : {}),
+      ...(chat ? { chat } : {}),
       by: safeForLLM(clip(senderLabel(env), 64)),
     } };
   }
