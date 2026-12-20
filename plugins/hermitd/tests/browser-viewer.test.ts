@@ -228,3 +228,96 @@ test('Take over restores phone width first only when the agent widened the page'
     expect(resets).toEqual([f.dir, f.dir]);
   } finally { f.stop(); fs.rmSync(path.dirname(marker), { recursive: true, force: true }); }
 });
+
+test('viewer fits rotations and pans only for a focused keyboard with a current tap', async () => {
+  const f = fixture();
+  try {
+    const html = await (await f.request('/')).text();
+    const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)![1];
+    const viewport = Object.assign(new EventTarget(), { width: 390, height: 844, offsetTop: 0 });
+    const win = Object.assign(new EventTarget(), { visualViewport: viewport, scrollTo() {} });
+    let typing = false;
+    const app = { style: {}, classList: { toggle(_: string, value: boolean) { typing = value; } } };
+    const keyboard = new EventTarget();
+    const view = Object.assign(new EventTarget(), { clientWidth: 390, clientHeight: 789, scrollTop: 0,
+      getBoundingClientRect: () => ({ top: 55 }) });
+    const screen = {
+      style: { width: '', height: '' },
+      getBoundingClientRect() {
+        const width = parseFloat(this.style.width);
+        return { width, height: parseFloat(this.style.height), left: (viewport.width - width) / 2, top: 55 - view.scrollTop };
+      },
+    };
+    const nodes: Record<string, unknown> = { '#type': { setAttribute() {} }, '#app': app, '#view': view, '#screen': screen, '#keyboard': keyboard };
+    const layout = { clientHeight: 844, clientWidth: 390 };
+    const doc = { documentElement: layout, activeElement: null as EventTarget | null,
+      querySelector: (selector: string) => nodes[selector] ?? {} };
+    new Function('window', 'document', 'location', 'fetch', 'RFB', script.replace("import RFB from './core/rfb.js';", ''))(
+      win, doc, new URL(f.base), async () => ({ json: () => ({}) }), class {},
+    );
+    function resize(width: number, height: number, visible = height, target: EventTarget = viewport) {
+      layout.clientWidth = viewport.width = view.clientWidth = width;
+      layout.clientHeight = height;
+      viewport.height = visible;
+      view.clientHeight = visible - 55 - (doc.activeElement ? 48 : 0);
+      target.dispatchEvent(new Event('resize'));
+    }
+    function picture(height: number, panned = false) {
+      expect(typing).toBe(panned);
+      expect(parseFloat(screen.style.height)).toBeCloseTo(height);
+      expect(parseFloat(screen.style.width)).toBeCloseTo(height * 500 / 1082);
+      expect(view.scrollTop).toBeCloseTo(panned ? height * 0.9 - view.clientHeight / 3 : 0);
+    }
+    function tap() {
+      view.dispatchEvent(Object.assign(new Event('pointerdown'), {
+        clientX: viewport.width / 2, clientY: 55 + parseFloat(screen.style.height) * 0.9,
+      }));
+    }
+    function focus(on: boolean) {
+      doc.activeElement = on ? keyboard : null;
+      view.clientHeight += on ? -48 : 48;
+      keyboard.dispatchEvent(new Event(on ? 'focus' : 'blur'));
+    }
+    picture(789);
+    resize(844, 390);
+    picture(335);
+    for (const height of [844, 600, 500, 844]) {
+      resize(390, height);
+      picture(height - 55);
+    }
+    tap();
+    focus(true);
+    picture(741);
+    resize(390, 844, 844 * 0.9);
+    picture(844 * 0.9 - 103);
+    resize(390, 844, 633);
+    picture(741, true);
+    resize(390, 844, 400);
+    picture(741, true);
+    resize(390, 844);
+    picture(741);
+    resize(390, 844, 400);
+    picture(741, true);
+    resize(844, 390, 280);
+    picture(177);
+    resize(844, 390, 220);
+    picture(117);
+    viewport.dispatchEvent(new Event('scroll'));
+    picture(117);
+    resize(844, 390);
+    picture(287);
+    tap();
+    resize(0, 0);
+    picture(287);
+    resize(844, 390, 200);
+    picture(287, true);
+    resize(844, 900);
+    picture(797);
+    resize(844, 600, 600, win);
+    picture(497);
+    resize(844, 600, 300);
+    picture(497, true);
+    focus(false);
+    picture(245);
+  } finally { f.stop(); }
+});

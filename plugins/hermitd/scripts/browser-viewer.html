@@ -48,26 +48,42 @@ const notice = document.querySelector('#notice'), keyboard = document.querySelec
 const app = document.querySelector('#app'), stage = document.querySelector('#stage'), view = document.querySelector('#view'), screen = document.querySelector('#screen');
 const DISPLAY = { width: 500, height: 1082 }, viewport = window.visualViewport;
 const MESSAGES = { browser_lost: 'The browser stopped. Ask your agent to reopen the page.', browser_closing: 'The browser is closing after being idle. Ask your agent to reopen the page.' };
-let rfb, generation, holding = false, tapY = 0, fullHeight = 0;
+let rfb, generation, holding = false, tapY, lastWidth, stableScale;
 // The frame follows the visible area, so an open keyboard shrinks it and the tapped field stays in view.
 function fit() {
+  const layoutHeight = document.documentElement.clientHeight;
+  if (!viewport.width || !viewport.height || !layoutHeight) return;
   app.style.top = viewport.offsetTop + 'px';
   app.style.height = viewport.height + 'px';
   window.scrollTo(0, 0);
-  fullHeight = Math.max(fullHeight, viewport.height);
-  const typing = viewport.height < fullHeight * 0.8;
+  const width = view.clientWidth;
+  if (!width || !view.clientHeight) return;
+  if (width !== lastWidth) {
+    lastWidth = width;
+    tapY = undefined;
+  }
+  const armed = document.activeElement === keyboard && tapY !== undefined;
+  const typing = armed && viewport.height < layoutHeight * 0.8;
   app.classList.toggle('typing', typing);
-  if (typing) { view.scrollTop = Math.max(0, tapY - view.clientHeight / 3); return; }
-  view.scrollTop = 0;
-  const scale = Math.min(view.clientWidth / DISPLAY.width, view.clientHeight / DISPLAY.height);
+  const fitScale = Math.min(width / DISPLAY.width, view.clientHeight / DISPLAY.height);
+  // Intermediate keyboard animation frames still fit, but must not replace the pre-shrink scale.
+  if (!armed || viewport.height >= layoutHeight) stableScale = fitScale;
+  const scale = typing ? stableScale : fitScale;
   screen.style.width = DISPLAY.width * scale + 'px';
   screen.style.height = DISPLAY.height * scale + 'px';
+  view.scrollTop = typing ? Math.max(0, tapY * DISPLAY.height * scale - view.clientHeight / 3) : 0;
 }
+window.addEventListener('resize', fit);
 viewport.addEventListener('resize', fit);
 viewport.addEventListener('scroll', fit);
 fit();
 // The first touch also clears the gesture hint.
-view.addEventListener('pointerdown', event => { tapY = event.clientY - view.getBoundingClientRect().top + view.scrollTop; if (holding) say(''); }, true);
+view.addEventListener('pointerdown', event => {
+  const rect = screen.getBoundingClientRect();
+  const x = event.clientX - rect.left, y = event.clientY - rect.top;
+  tapY = rect.height && x >= 0 && x <= rect.width && y >= 0 && y <= rect.height ? y / rect.height : undefined;
+  if (holding) say('');
+}, true);
 const task = new URL(location.href).searchParams.get('task');
 function say(text) { notice.textContent = text; notice.hidden = !text; }
 function setControl(mine, label = 'Agent has control') {

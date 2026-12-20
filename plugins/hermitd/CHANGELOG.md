@@ -17,6 +17,7 @@
 
 ### Fixed
 
+- The full browser picture fits again after rotating your phone during takeover.
 - Routine script approvals follow maintainer routing, including when a check skips or holds a run in CronCreate fallback mode.
 - Browser flow failures and session commands are handled correctly when a session name matches the command
 
