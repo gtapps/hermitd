@@ -4,7 +4,7 @@
 
 ### Added
 
-- Chat commands `!mcp reconnect|enable|disable <server>`, `!reload-plugins` and `!context`, open to operators by default and run without an agent turn. A bare `!mcp` gets a usage reply. Narrow or turn them off with `chat_commands.<name>`. See [`chat_commands`](docs/config-reference.md#chat_commands)
+- Chat commands `!mcp reconnect|enable|disable <server>`, `!reload-plugins` and `!context`, open to operators by default and run without an agent turn. A bare `!mcp` gets a usage reply. Narrow or turn them off with `chat_commands.<name>`. An earlier added command named `mcp` or `context` no longer runs; rename it. See [`chat_commands`](docs/config-reference.md#chat_commands)
 - `channel_mcp_gate` setting, on by default: `!mcp disable` is refused for a server that carries one of the agent's enabled chat channels. Set it to `false` to allow it. See [`channel_mcp_gate`](docs/config-reference.md#channel_mcp_gate)
 
 ### Changed

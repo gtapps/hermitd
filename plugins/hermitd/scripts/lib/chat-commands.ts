@@ -48,7 +48,10 @@ export function isChatCommandAllow(item: unknown): item is string {
 export function chatCommandAccess(config: ChatCommandConfig, name: string, sender: Sender, defaultAllow?: string[]): ChatCommandAccess {
   const { source, sourceKey, userId, conversationKey } = sender;
   if (!isAllowedSender(config, source, userId)) return 'not_admitted';
-  const entry = chatCommandEntry(config, name);
+  // A script or session entry under a built-in name is an added command from before the name
+  // was reserved: it neither runs nor lends its audience to the built-in.
+  const raw = chatCommandEntry(config, name);
+  const entry = RESERVED_BANG_NAMES.has(name) && (raw?.script !== undefined || raw?.session !== undefined) ? undefined : raw;
   if (entry?.enabled === false) return 'off';
   const allow = entry?.allow ?? defaultAllow ?? [MEMBER_DEFAULTS.has(name) ? 'members' : 'operators'];
   if (!Array.isArray(allow)) return 'not_allowed';

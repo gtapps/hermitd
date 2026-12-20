@@ -34,6 +34,17 @@ test('allow items match admitted senders by role, chat or identity', () => {
   }
 });
 
+test('an added command left under a built-in name neither runs nor widens it', () => {
+  for (const leftover of [{ script: 'bin/mcp', allow: ['members'] }, { session: 'helper', allow: ['members'] }]) {
+    const settings = { ...config, chat_commands: { mcp: leftover, context: leftover } };
+    for (const name of ['mcp', 'context']) {
+      expect(chatCommandAccess(settings, name, member)).toBe('not_allowed');
+      expect(chatCommandAccess(settings, name, operator)).toBe('run');
+    }
+  }
+  expect(chatCommandAccess({ ...config, chat_commands: { mcp: { allow: ['members'] } } }, 'mcp', member)).toBe('run');
+});
+
 test('a pinned home controller retains access', () => {
   const settings = { operator_profile: 'non-technical', channels: { example: { default_chat_id: 'room' } }, chat_commands: {} };
   expect(chatCommandAccess(settings, 'pause', member)).toBe('run');

@@ -71,6 +71,9 @@ test('per-command validation keeps each contract', () => {
   ]) expect(validCommand(command)).toBe(false);
   const { dir } = fixture();
   expect(() => enqueue(dir, { source: 'chat', commands: [{ command: '/advisor', arg: null }] })).toThrow('invalid_command');
+  for (const source of ['terminal', 'update', 'watchdog'] as const) {
+    expect(() => enqueue(dir, { source, commands: [{ command: '/mcp', arg: 'disable plugin:telegram:telegram' }] })).toThrow('invalid_command');
+  }
 });
 
 test('claims in FIFO order and a pause goes first', () => {

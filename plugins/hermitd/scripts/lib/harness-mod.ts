@@ -203,6 +203,8 @@ export function enqueue(dir: string, request: QueueRequest, now = Date.now()): E
   if (!Array.isArray(request.commands)
     || !request.commands.every(command => command?.command === '/keepalive'
       ? request.source === 'watchdog' && command.arg === null
+      // /mcp is a chat command: channel_mcp_gate is checked at chat intake only.
+      : command?.command === '/mcp' ? request.source === 'chat' && validCommand(command)
       : validCommand(command) || (request.source === 'stop' && isShutdownSkill(dir, command)))
     || (!ABORT_SOURCES.has(request.source) && request.commands.length === 0)) throw new Error('invalid_command');
   return withQueueLock(dir, () => {
