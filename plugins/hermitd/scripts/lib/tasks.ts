@@ -658,7 +658,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
   if (id !== undefined && !TASK_ID.test(id)) throw new Error('invalid_id');
   // Checks that need no record run before the lock, so a call refused for its own flags never
   // reports lock_unavailable as if it had been taken.
-  if (verb === 'open') {
+  if (verb === 'open' || verb === 'channel') {
     if (!validRequester(required(flags, 'requester'))) throw new Error('invalid_requester');
     const conversation = flag(flags, 'conversation');
     try { if (conversation !== undefined) checkKey(conversation); } catch { throw new Error('invalid_conversation'); }
@@ -720,13 +720,28 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       }
       return { ...answered.verdict, ...(answered.record ? closeLearning(dir, answered.record) : {}) };
     }
-    if (verb === 'open') {
+    if (verb === 'channel') {
+      // Resolve retries under the task lock, including closed tasks. Reusing an
+      // acceptance after cancellation must never create another assignment.
+      const existing = records.find(r => r.dedupe_key === flags['dedupe-key']);
+      if (existing) {
+        if ((id && existing.id !== id) || existing.conversation !== flags.conversation ||
+            existing.requester !== flags.requester || existing.origin_message_id !== flags['origin-message-id'] ||
+            existing.kind !== null || existing.owner !== 'resident') return { status: 'refused', reason: 'wrong_task' };
+        if (existing.closed_by === 'cancelled') return { status: 'cancelled' };
+        if (!id) return existing.status === 'open' ? openDigest(dir, existing, records, false) : { status: 'closed' };
+        const include = existing.result !== null && String(existing.result_rev) === flags['result-rev'];
+        return { id, status: existing.status, result_rev: existing.result_rev, ...(include ? { result: existing.result } : {}) };
+      }
+      if (id) return { status: 'refused', reason: 'not_found' };
+    }
+    if (verb === 'open' || verb === 'channel') {
       const requester = required(flags, 'requester');
       const conversation = flag(flags, 'conversation') ?? null;
       try { if (conversation !== null) checkKey(conversation); } catch { throw new Error('invalid_conversation'); }
       const owner = 'owner' in flags ? ownerFlag(flags) : 'resident';
       const dedupe = flag(flags, 'dedupe-key') ?? null;
-      const existing = dedupe && records.find(r => (r.status === 'open' || (flags.kind === 'proposal' && r.kind === 'proposal' && r.closed_by === 'cancelled')) && r.dedupe_key === dedupe);
+      const existing = verb === 'open' && dedupe && records.find(r => (r.status === 'open' || (flags.kind === 'proposal' && r.kind === 'proposal' && r.closed_by === 'cancelled')) && r.dedupe_key === dedupe);
       if (existing) return openDigest(dir, existing, records, false);
       checkOwnerAvailable(records, owner);
       const title = required(flags, 'title');

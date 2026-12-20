@@ -49,3 +49,14 @@ On `thread_busy` from `thread-open` or `task.ts open`, keep the original thread 
 - With `reason: no_top_level`, say a separate task cannot be opened here and create no record. A Discord forum post cannot host a second task.
 
 `task.ts open` reports only `status: refused, reason: thread_busy`; recover the destination by re-running `thread-open` for the original thread, then apply the result above.
+
+## Background delivery
+
+After authorization, use this path for one resident-owned background assignment on an unthreaded `task_delivery="true"` prompt with both channel tools below. It replaces the separate acknowledgment, thread, card, open and result send. Keep the usual procedure for foreground work, separate task threads and workers that take record ownership.
+
+1. Call the originating channel’s `accept_task` with `chat_id`, `reply_to` set to the inbound message ID, `title`, `done`, any `due` and named `approver` key, and acknowledgment `text` accepting responsibility. Only `accepted` with an `id` permits dispatch. The separate `ack` receipt describes the write. On a missing response retry identical inputs. Reconcile existing work before dispatch on a recovered ID. Report a refusal in the foreground when possible.
+2. Keep that ID with the execution and monitoring evidence. Verify the current run before reporting. Ignore superseded runs. For a meaningful milestone or setup blocker call `publish_task` with the task `id`, a stable source `event_id` and your verified `text`. Choose the language, grouping and frequency for the requester.
+3. For an outcome awaiting confirmation, record it first with `task-block` (Commands) with `<id> --result-stdin`. Call `publish_task` with just `id` and the returned `result_rev`. On recovery, `task-list` (Commands) with `--id <id> --json` exposes the `channel:` dedupe key and revision. Reconcile by publishing that same revision again without recording another copy. Use a stable event for an outcome that needs no confirmation before closing by check.
+4. `pending` is saved. `sent` confirms a write. Reconcile `uncertain`, failed or refused delivery against the original conversation. Never invent another ID or redirect a retry.
+
+Stopping or replacing a prompt leaves accepted assignments intact. On explicit authorized cancellation, cancel the selected task per § Closure to revoke publication and use the execution system’s existing stop operation for its linked work. Verify and report each outcome separately.

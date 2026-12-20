@@ -1,6 +1,8 @@
 import { noticeStoredReport, submitHelperReport } from './lib/helper-reports';
 import { parseDecideArgs } from './lib/task-decide-args';
 import { pinStateDirOrExit } from './lib/cc-compat';
+import { isAllowedSender } from './lib/channel-auth';
+import { DIRECT_SEND_CHANNELS, getEnabledChannels } from './lib/channel-config';
 import { classifyChat, needsThread, threadParent } from './lib/channel-chats';
 import { isKey, parseKey } from './lib/conversation-key';
 import { readSettledConfig } from './lib/config-read';
@@ -14,6 +16,7 @@ import type { ElicitationContent } from './lib/elicitation-form';
 const STDIN_VERBS = new Set(['note', 'lesson', 'close', 'cancel', 'dismiss']);
 
 const allowed: Record<string, string[]> = {
+  channel: [],
   report: ['as', 'kind', 'file'],
   open: ['source', 'category', 'tags', 'waiting-on', 'waiting-label', 'decision', 'body-stdin', 'kind', 'note-stdin', 'title', 'requester', 'done', 'requester-name', 'origin-message-id', 'due', 'conversation', 'card', 'owner', 'muted', 'approver', 'dedupe-key', 'claim', 'check'],
   answer: ['local', 'chat', 'user', 'reply', 'content', 'generation', 'result-rev'],
@@ -98,7 +101,27 @@ async function main(): Promise<void> {
   const flags = parseTaskFlags(verb, args);
   if (flags.id && !TASK_ID.test(String(flags.id))) throw new Error('invalid_id');
   let result: unknown;
-  if (verb === 'report') {
+  if (verb === 'channel') {
+    // The channel has accepted an unthreaded inbound assignment. It supplies
+    // the sender and destination, never a model-selected owner or decision.
+    const { plugin, chat, user, origin, binding, title, done, due, approver, id, result_rev } = JSON.parse(await Bun.stdin.text());
+    const config = readSettledConfig(dir);
+    const sources = getEnabledChannels(config).filter(key => (config.channels[key].plugin ?? key) === plugin);
+    const [source] = sources;
+    if (sources.length !== 1 || DIRECT_SEND_CHANNELS.includes(source) ||
+        ![plugin, chat, user, origin, binding].every(v => typeof v === 'string' && v && !/[\r\n]/.test(v)) ||
+        !isAllowedSender(config, source, user) || chat.includes('~') || !/^[a-f0-9]{64}$/.test(binding) || !isKey(`${source}:${chat}`) || !isKey(`${source}:${user}`) ||
+        (due !== undefined && typeof due !== 'string') || (approver !== undefined && !isKey(approver)) ||
+        (result_rev !== undefined && (!Number.isSafeInteger(result_rev) || result_rev < 1)) ||
+        (id === undefined ? ![title, done].every(v => typeof v === 'string' && v.trim()) : typeof id !== 'string' || !TASK_ID.test(id))) {
+      result = { status: 'refused', reason: 'invalid_channel_task' };
+    } else {
+      result = mutateTask(dir, verb, id, {
+        conversation: `${source}:${chat}`, requester: `${source}:${user}`, 'origin-message-id': origin,
+        'dedupe-key': 'channel:' + binding, title, done, due, approver, 'result-rev': String(result_rev),
+      }, '');
+    }
+  } else if (verb === 'report') {
     result = await submitHelperReport(dir, id, flags, await Bun.stdin.text());
     if ((result as { recorded?: boolean }).recorded) await noticeStoredReport(dir, id!, flags);
   } else if (verb === 'helper-eligible') {
