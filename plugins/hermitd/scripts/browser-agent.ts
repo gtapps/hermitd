@@ -302,7 +302,7 @@ async function changeLogin(
   }
 }
 
-// takeoverReset: the viewer restoring phone width before a person takes over; it holds no claim.
+// takeoverReset: the viewer clearing page emulation before a person takes over; it holds no claim.
 interface AgentOptions { takeoverReset?: boolean; deployment?: BrowserDeployment; data?: string; browserData?: string; platform?: NodeJS.Platform; waitMs?: number; marker?: string; systemChrome?: string | null; ensureDisplay?: (dir: string) => Promise<DisplayResult> }
 export async function runBrowserAgent(argv: string[], realBinary?: string, chromeAlive = persistentChromeAlive, options: AgentOptions = {}): Promise<number> {
   const dir = hermitDir();
@@ -608,7 +608,7 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
     const [stdout, stderr, code] = await Promise.all([
       new Response(child.stdout).arrayBuffer(), new Response(child.stderr).arrayBuffer(), child.exited,
     ]);
-    // A restart drops the override; a wider layout would be clipped in the phone-width takeover.
+    // A restart drops the override; Take over clears it so the page fits the viewer.
     if (!session && !options.takeoverReset && code === 0) {
       if (closing) fs.rmSync(viewportOverrideMarker(dir), { force: true });
       else if (verb === 'set' && ['viewport', 'device'].includes(operand ?? '')) fs.writeFileSync(viewportOverrideMarker(dir), '');

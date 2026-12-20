@@ -230,7 +230,7 @@ test('Take over resets emulation only when the agent overrode the page size', as
   } finally { f.stop(); fs.rmSync(path.dirname(marker), { recursive: true, force: true }); }
 });
 
-for (const exit of ['hand-back', 'disconnect', 'second socket']) {
+for (const exit of ['hand-back', 'disconnect', 'pending handshake', 'two resizing clients']) {
   test(`the final RFB resize restores the agent display on ${exit}`, async () => {
     const f = fixture();
     try {
@@ -242,14 +242,20 @@ for (const exit of ['hand-back', 'disconnect', 'second socket']) {
       const resize = Buffer.from([251, 0, 3, 76, 1, 79, 1, 0, 0, 0, 0, 9, 0, 0, 0, 0, 3, 76, 1, 79, 0, 0, 0, 0]);
       ws.send(resize);
       await echoed;
-      if (exit === 'second socket') {
+      if (exit === 'pending handshake' || exit === 'two resizing clients') {
         const second = openSocket(f, epoch);
         await opened(second);
         await f.request('/status');
+        if (exit === 'two resizing clients') {
+          const secondEcho = new Promise<void>(resolve => { second.onmessage = () => resolve(); });
+          second.send(resize);
+          await secondEcho;
+        }
         const firstClosed = closed(ws);
         ws.close();
         await firstClosed;
-        expect(f.frames).toHaveLength(1);
+        if (exit === 'pending handshake') await expect.poll(() => f.frames.length).toBe(2);
+        else expect(f.frames).toHaveLength(2);
         const secondClosed = closed(second);
         second.close();
         await secondClosed;
@@ -259,13 +265,13 @@ for (const exit of ['hand-back', 'disconnect', 'second socket']) {
         else await f.request(`/hand-back?generation=${epoch}`, { method: 'POST' });
         await done;
       }
-      await expect.poll(() => f.frames.length).toBe(2);
+      await expect.poll(() => f.frames.length).toBe(exit === 'two resizing clients' ? 3 : 2);
       expect(f.frames[0]).toEqual(resize);
       for (const offset of [2, 16]) {
         resize.writeUInt16BE(500, offset);
         resize.writeUInt16BE(1082, offset + 2);
       }
-      expect(f.frames[1]).toEqual(resize);
+      expect(f.frames.at(-1)).toEqual(resize);
     } finally { f.stop(); }
   });
 }

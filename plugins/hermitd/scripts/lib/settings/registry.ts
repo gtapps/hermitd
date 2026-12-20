@@ -79,7 +79,7 @@ const ROWS: readonly SettingRow[] = [
     label: 'Browser inactivity timeout', hint: 'seconds before an unused signed-in browser closes; 0 turns it off',
     applies: 'within a minute' },
   { arg: 'browser-viewport', path: 'browser.viewport', group: 'Operational',
-    label: 'Browser page size', hint: "page size for the agent's signed-in browser as WIDTHxHEIGHT, such as 1280x900, or 'none' for phone width; Take over still shows phone width",
+    label: 'Browser page size', hint: "page size for the agent's signed-in browser as WIDTHxHEIGHT, such as 1280x900, or 'none' for phone width; Take over fits the page to the viewer",
     applies: "next command in the agent's browser" },
   { arg: 'browser-saved-logins', path: 'browser.saved_logins', group: 'Operational',
     label: 'Browser saved logins', hint: 'off stops the agent from saving or using saved logins; existing saved logins stay on disk until deleted',

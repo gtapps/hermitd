@@ -8,7 +8,7 @@ import { isContainer } from './lib/container';
 import { browserSocketDir, browserViewerPaths, viewportOverrideMarker } from './lib/browser-runtime';
 import { readSettledConfig } from './lib/config-read';
 
-interface ViewerSocket { generation: number; login: string; bridge?: Socket; closed: boolean }
+interface ViewerSocket { generation: number; login: string; bridge?: Socket; closed: boolean; restore?: Buffer }
 interface ViewerOptions {
   dir?: string; port?: number; hostname?: string; novncRoot?: string; vncSocket?: string;
   chromeAlive?: () => boolean;
@@ -30,7 +30,6 @@ export function startBrowserViewer(options: ViewerOptions = {}) {
   if (!(options.container ?? isContainer)() && !bind) throw new Error('browser_viewer_bind_required');
   const chromeAlive = options.chromeAlive ?? (() => persistentChromeAlive(dir));
   const novncRoot = options.novncRoot ?? '/opt/novnc';
-  let restore: Buffer | undefined;
   const clients = new Set<ServerWebSocket<ViewerSocket>>();
   const lease = (action: Parameters<typeof browserLease>[0], task?: string, extra = {}) =>
     browserLease(action, task, dir, Date.now(), { chromeAlive, ...extra });
@@ -137,20 +136,22 @@ export function startBrowserViewer(options: ViewerOptions = {}) {
         // Pinned noVNC flushes each single-screen SetDesktopSize as a 24-byte frame.
         // Retain Xvnc's screen id and flags for a final resize even if the phone disappears.
         if (message.length === 24 && message[0] === 251 && message[6] === 1) {
-          restore = Buffer.from(message);
+          const restore = Buffer.from(message);
           for (const offset of [2, 16]) {
             restore.writeUInt16BE(500, offset);
             restore.writeUInt16BE(1082, offset + 2);
           }
+          ws.data.restore = restore;
         }
         ws.data.bridge?.write(message);
       },
       close(ws) {
         ws.data.closed = true;
         clients.delete(ws);
-        if (!clients.size && restore) {
-          ws.data.bridge?.write(restore);
-          restore = undefined;
+        // A second WebSocket may still be negotiating RFB. Only a client that
+        // has already resized the display can reliably send the final resize.
+        if (ws.data.restore && ![...clients].some(client => client.data.restore)) {
+          ws.data.bridge?.write(ws.data.restore);
         }
         ws.data.bridge?.end();
         if (![...clients].some(client => client.data.generation === ws.data.generation)) lease('disconnect', undefined, { generation: ws.data.generation });
