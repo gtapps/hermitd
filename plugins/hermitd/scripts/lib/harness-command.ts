@@ -12,7 +12,7 @@ import { PERMISSION_MODE } from './settings/enums';
 import { resolveSlashCommand } from './channel-slash-address';
 import { chatCommandEntry } from './chat-commands';
 import type { ChannelBotIdentity } from './channel-auth';
-import { CANCEL_COMMAND, PAUSE_COMMANDS, STATUS_COMMANDS, CONVERSATION_COMMANDS, THREAD_HARNESS_COMMANDS } from './prompt-stages/command-names';
+import { CANCEL_COMMAND, PAUSE_COMMANDS, STATUS_COMMANDS, CONVERSATION_COMMANDS, THREAD_HARNESS_COMMANDS, REMOTE_CONTROL_COMMANDS } from './prompt-stages/command-names';
 
 type PermissionMode = (typeof PERMISSION_MODE)[number];
 
@@ -37,10 +37,20 @@ export const BARE_COMMANDS = new Set(['/compact', '/clear', '/doctor', '/checkup
 // that picker from ever being deliverable; do not add a bare `/advisor` acceptance path.
 /** Commands requiring exactly one argument. */
 export const ARG_COMMANDS = new Set(['/model', '/effort', '/permission-mode', '/advisor']);
+/** The `/mcp` subcommands a mod can run without opening the panel. */
+export const MCP_ACTIONS = new Set(['reconnect', 'enable', 'disable']);
+
+/** Splits an `/mcp` argument into its action and server; a server name may hold spaces (`claude.ai Slack`). */
+export function mcpArg(arg: unknown): { action: string; server: string } | null {
+  if (!freeText(arg)) return null;
+  const match = /^(\S+)\s+(.+)$/.exec((arg as string).trim());
+  const action = match?.[1].toLowerCase() ?? '';
+  return match && MCP_ACTIONS.has(action) ? { action, server: match[2] } : null;
+}
 
 export const RESERVED_BANG_NAMES = new Set([
   CANCEL_COMMAND, ...PAUSE_COMMANDS, ...STATUS_COMMANDS, ...BARE_COMMANDS, ...ARG_COMMANDS,
-  ...CONVERSATION_COMMANDS, ...THREAD_HARNESS_COMMANDS, 'checkup', 'reload-plugins',
+  ...CONVERSATION_COMMANDS, ...THREAD_HARNESS_COMMANDS, ...REMOTE_CONTROL_COMMANDS, 'checkup',
 ].map(name => name.replace(/^\//, '')));
 
 export function resolveChatCommand(body: string, config: any, identity: ChannelBotIdentity = { username: null, userId: null }): (ParsedCommand & { session: 'resident' | 'helper'; script?: string }) | null {
@@ -99,6 +109,13 @@ export function parseHarnessCommand(body: string): ParsedCommand | null {
     if (parts.length !== 2) return null;
     const arg = parts[1];
     return ARG_RE.test(arg) ? { command, arg } : null;
+  }
+  if (command === '/context' || command === '/reload-plugins') return parts.length === 1 ? { command, arg: null } : null;
+  // Anything short of `<action> <server>` keeps a null arg: access is still checked and
+  // the prompt stage answers with usage, since a bare /mcp opens a panel.
+  if (command === '/mcp') {
+    const mcp = mcpArg(trimmed.slice(parts[0].length).trim());
+    return { command, arg: mcp && `${mcp.action} ${mcp.server}` };
   }
   return null;
 }

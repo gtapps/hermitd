@@ -44,6 +44,7 @@ export function classifyStdout(command: string, text: string): 'ok' | 'failed' {
   const success = command === '/model' ? /^Set model to\b/i.test(text)
     : command === '/advisor' ? /^(?:Advisor set to\b|Advisor (?:disabled|turned off)\b)/i.test(text)
     : command === '/reload-plugins' ? /^Reloaded:/.test(text)
+    : command === '/mcp' ? text.trim() !== '' && !/^(?:Couldn['’]t|Failed)\b|not found/i.test(text.trim())
     : command === '/clear' && text === '';
   return success ? 'ok' : 'failed';
 }
@@ -343,7 +344,8 @@ async function commandText($: EngineInterface, name: string, args: string | null
   try {
     if (!(await $.command.list()).some(command => command.name === name)) return `!${name} is not available.`;
     const out = await $.command.run({ command: name, args: args ?? '' });
-    return out.text || `!${name} returned no output.`;
+    // /context prints a terminal grid and leaves its markdown table for the model.
+    return out.text || out.context?.join('\n\n') || `!${name} returned no output.`;
   } catch (error) {
     return `!${name} failed: ${errorText(error).replace(/[\r\n]+/g, ' ')}`;
   }

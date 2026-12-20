@@ -884,7 +884,6 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
     for (const [name, entry] of Object.entries(commands)) {
       const key = `chat_commands.${name}`;
       if (!/^[a-z0-9_-]{1,64}$/.test(name)) errors.push(`${key}: invalid name`);
-      if (name === 'reload-plugins') errors.push(`${key}: reserved name`);
       if (name === 'checkup') errors.push(`${key}: use chat_commands.doctor instead`);
       if (!isPlainObject(entry)) {
         errors.push(`${key}: must be an object`);
@@ -968,6 +967,10 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
 
   if (config.worktree_gate !== undefined && typeof config.worktree_gate !== 'boolean') {
     errors.push('worktree_gate: must be a boolean');
+  }
+
+  if (config.channel_mcp_gate !== undefined && typeof config.channel_mcp_gate !== 'boolean') {
+    errors.push('channel_mcp_gate: must be a boolean');
   }
 
   if (config.settings_from_chat !== undefined) {

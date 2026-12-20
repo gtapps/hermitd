@@ -10,7 +10,7 @@ import path from 'node:path';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { readJson } from './cli';
 import { readSettledConfig } from './config-read';
-import { ARG_COMMANDS, ARG_RE, BARE_COMMANDS, COMMAND_MARKER_TTL_SECS, FREE_TEXT_MAX, freeText, type ParsedCommand } from './harness-command';
+import { ARG_COMMANDS, ARG_RE, BARE_COMMANDS, COMMAND_MARKER_TTL_SECS, FREE_TEXT_MAX, freeText, mcpArg, type ParsedCommand } from './harness-command';
 import { readRuntimeJson } from './runtime';
 import { readBootId } from './routines/registry';
 import { passesExecutionBoundary } from './tasks';
@@ -130,6 +130,10 @@ export function validCommand(command: ParsedCommand): boolean {
   if (ARG_COMMANDS.has(name)) return typeof arg === 'string' && ARG_RE.test(arg);
   if (name === '/compact' || SKILL_RE.test(name)) return arg === null || freeText(arg);
   if (BARE_COMMANDS.has(name) || name === '/reload-plugins') return arg === null;
+  if (name === '/mcp') {
+    const mcp = mcpArg(arg);
+    return !!mcp && arg === `${mcp.action} ${mcp.server}`;
+  }
   return false;
 }
 

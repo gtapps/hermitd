@@ -27,10 +27,11 @@ test('the command list respects sender, channel, thread and disabled entries', (
     expect(owner).toContainEqual({ name: 'issues', description: 'issues' });
     const names = owner.map((c: any) => c.name);
     expect(names).toContain('model');
-    for (const name of ['status', 'doctor', 'checkup', 'reload-plugins']) expect(names).not.toContain(name);
+    for (const name of ['mcp', 'context', 'reload-plugins']) expect(owner).toContainEqual({ name, description: expect.any(String) });
+    for (const name of ['status', 'doctor', 'checkup']) expect(names).not.toContain(name);
     const guest = run('guest', 'sample').commands;
     expect(guest).toContainEqual({ name: 'local', description: 'Local work' });
-    expect(guest.some((c: any) => c.name === 'model' || c.name === 'issues')).toBe(false);
+    expect(guest.some((c: any) => ['model', 'issues', 'mcp', 'context', 'reload-plugins'].includes(c.name))).toBe(false);
     expect(run('stranger')).toEqual({ commands: [] });
     expect(run('owner', 'missing')).toEqual({ status: 'none', reason: 'no_channel' });
     expect(run('').error).toBeTruthy();

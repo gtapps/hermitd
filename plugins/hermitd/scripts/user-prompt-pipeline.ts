@@ -161,7 +161,7 @@ export async function runPromptPipeline(raw: string, harnessMode = false,
       if (!fs.existsSync(dir) || !sessionId || ctx.runtime()?.cc_session_id !== sessionId) return;
       const env = ctx.envelope;
       const parsed = resolveCommand(ctx);
-      if (!env || !parsed || !('session' in parsed) && !['/model', '/effort', '/compact', '/clear', '/advisor', '/doctor', '/cancel'].includes(parsed.command)
+      if (!env || !parsed || !('session' in parsed) && !['/model', '/effort', '/compact', '/clear', '/advisor', '/doctor', '/cancel', '/mcp', '/context', '/reload-plugins'].includes(parsed.command)
         || mayRun(parsed, env, ctx.config()) !== 'run') return;
     }
     const guest = isGuest(path.join(dir, 'state'), sessionId);

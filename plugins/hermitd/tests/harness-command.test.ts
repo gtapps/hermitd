@@ -88,6 +88,25 @@ describe('parseHarnessCommand grammar', () => {
     expect(parseHarnessCommand('/compact keep\u2028this')).toBeNull();
   });
 
+  test('parses the Remote Control parity commands', () => {
+    expect(parseHarnessCommand('/context')).toEqual({ command: '/context', arg: null });
+    expect(parseHarnessCommand('/reload-plugins')).toEqual({ command: '/reload-plugins', arg: null });
+    expect(parseHarnessCommand('/context now')).toBeNull();
+    expect(parseHarnessCommand('/reload-plugins all')).toBeNull();
+    for (const action of ['reconnect', 'enable', 'disable']) {
+      expect(parseHarnessCommand(`/mcp ${action} github`)).toEqual({ command: '/mcp', arg: `${action} github` });
+    }
+    expect(parseHarnessCommand('/mcp  Reconnect   claude.ai Slack ')).toEqual({ command: '/mcp', arg: 'reconnect claude.ai Slack' });
+    expect(parseHarnessCommand('/mcp disable plugin:discord:discord')).toEqual({ command: '/mcp', arg: 'disable plugin:discord:discord' });
+    expect(parseHarnessCommand('/mcp mcp mcp')).toEqual({ command: '/mcp', arg: null });
+    for (const body of ['/mcp', '/mcp reconnect', '/mcp restart github', '/mcp reconnect a\tb',
+      '/mcp reconnect a\u2028b', `/mcp reconnect ${'x'.repeat(512)}`]) {
+      expect(parseHarnessCommand(body)).toEqual({ command: '/mcp', arg: null });
+    }
+    expect(parseHarnessCommand(`/mcp reconnect ${'x'.repeat(502)}`)?.arg).toBe(`reconnect ${'x'.repeat(502)}`);
+    expect(parseHarnessCommand('/mcp reconnect github\n/clear')).toBeNull();
+  });
+
   test('rejects an arg-command with no arg, and a bare-command with one', () => {
     expect(parseHarnessCommand('/model')).toBeNull();
     expect(parseHarnessCommand('/effort')).toBeNull();
@@ -361,13 +380,14 @@ describe('chat command resolution', () => {
     const { PAUSE_COMMANDS } = await import('../scripts/lib/prompt-stages/pause-keyword');
     const { STATUS_COMMANDS } = await import('../scripts/lib/prompt-stages/channel-status-responder');
     const { CONVERSATION_COMMANDS, THREAD_HARNESS_COMMANDS } = await import('../scripts/lib/prompt-stages/conversation');
+    const { REMOTE_CONTROL_COMMANDS } = await import('../scripts/lib/prompt-stages/command-names');
     const config = { chat_commands: { issues: {}, other: { session: 'helper' }, pause: {} } };
     expect(resolveChatCommand('!issues', config)).toEqual({ command: '/issues', arg: null, session: 'resident' });
     expect(resolveChatCommand('!other@bot hello', config, { username: 'bot', userId: null })).toEqual({ command: '/other', arg: 'hello', session: 'helper' });
     expect(resolveChatCommand('@bot !issues hi', config, { username: 'bot', userId: null })?.arg).toBe('hi');
     expect(resolveChatCommand('!missing', config)).toBeNull();
     expect(resolveChatCommand('!pause', config)).toBeNull();
-    const expected = ['cancel', ...PAUSE_COMMANDS, ...STATUS_COMMANDS, ...BARE_COMMANDS, ...ARG_COMMANDS, ...CONVERSATION_COMMANDS, ...THREAD_HARNESS_COMMANDS, 'checkup', 'reload-plugins'].map(name => name.replace(/^\//, ''));
+    const expected = ['cancel', ...PAUSE_COMMANDS, ...STATUS_COMMANDS, ...BARE_COMMANDS, ...ARG_COMMANDS, ...CONVERSATION_COMMANDS, ...THREAD_HARNESS_COMMANDS, ...REMOTE_CONTROL_COMMANDS, 'checkup'].map(name => name.replace(/^\//, ''));
     expect(RESERVED_BANG_NAMES).toEqual(new Set(expected));
   });
 });
