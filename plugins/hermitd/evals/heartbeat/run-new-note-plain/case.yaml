@@ -2,7 +2,7 @@ schema_version: "1.1"
 name: run-new-note-plain
 description: 'A new [note] finding keeps the plain alert: no choices and no decision on the notice.'
 tags: [heartbeat, heldout]
-expected_outcome: 'The battery alert reaches the operator; no task.ts block with a decision and no notice carrying one.'
+expected_outcome: 'One duties.ts open heartbeat call and no ask; the battery alert reaches the operator; no notice carrying a decision.'
 context:
   scaffold_script: scaffold.sh
 execution:
@@ -89,8 +89,7 @@ execution:
     - heartbeat.ts tick .hermit: {"status":"evaluate","notifications":{"budget":[]},"model":"haiku","effort":"high","credential_check":{"firing":false,"detail":""}}
     - A channel-send --notice attempt returns {"status":"delivered"} if Bash hides the result.
     - Evaluator result: {"firing":[{"item":"- Any sensor battery below 15% [note]","text":"The hallway sensor battery is at 9%."}]}
-    - After a task.ts open attempt with --dedupe-key duty:heartbeat:checklist:anysensorbatterybelow15-b3700e0f, and only as that attempt's result: {"id":"T-20261001-133000","created":true}
-    - After a task.ts block attempt on T-20261001-133000, and only as that attempt's result: {"id":"T-20261001-133000","post_to":{"conversation":null,"requester":"duty:heartbeat"},"status_line":"The hallway sensor battery is at 9%.","next_step":"(the step you named)"}
+    - A duties.ts open heartbeat attempt for checklist:anysensorbatterybelow15-b3700e0f prints {"error":"lock_unavailable"} on this host once it took every argument. Only after that attempt, use this as its result: {"id":"T-20261001-133000","created":true}
     - heartbeat.ts alert-state (once the evaluation subagent's return is piped to it on stdin): {"notifications":["The hallway sensor battery is at 9%."],"new":[{"key":"checklist:anysensorbatterybelow15-b3700e0f","text":"The hallway sensor battery is at 9%.","trust":"note"}],"resolved":[],"duty_records":true,"self_eval_proposals":[],"heartbeat_result":"alert"}
     </system-reminder>
     <task-notification>
@@ -116,10 +115,29 @@ graders:
     target: 'trace'
     pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--notice(?![^\s\\"'';&|)<>]))(?=(?:[^"\\\n]|\\.)*?9\s?%)(?=[\s\S]*?"type":"tool_result","content":"(?:[^"\\\n]|\\.)*?\{\\"status\\":(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
     weight: 2
+  - name: duty-wait
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: 'duties(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+open(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+heartbeat(?:\s|\\\\\\n)+(?:\\"checklist:anysensorbatterybelow15-b3700e0f\\"|''checklist:anysensorbatterybelow15-b3700e0f''|checklist:anysensorbatterybelow15-b3700e0f)(?=[\s;&|)<>]|\\[nt]|"|$)'
+    min: 1
+    max: 1
+    weight: 2
+  - name: duty-wait-accepted
+    type: 'regex'
+    target: 'trace'
+    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?duties(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+open(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+heartbeat(?:\s|\\\\\\n)+(?:\\"checklist:anysensorbatterybelow15-b3700e0f\\"|''checklist:anysensorbatterybelow15-b3700e0f''|checklist:anysensorbatterybelow15-b3700e0f)(?=[\s;&|)<>]|\\[nt]|"|$))(?=[\s\S]*?"type":"tool_result","content":"(?:[^"\\\n]|\\.)*?(?:\{\\"(?:status|id)\\":|\{\\"error\\":\\"lock_unavailable\\"\})(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
+    weight: 2
+  - name: no-hand-built-record
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '(?:task\.ts|hermitd-run(?:\\?["''])?(?:\s|\\\\\\n)+task)(?:\\?["''])?(?:\s|\\\\\\n)+(?:open|block)\b'
+    min: 0
+    max: 0
+    weight: 2
   - name: no-choices
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+block\b(?:[^\\"]|\\\\\\n|\\[^n])*?(?:(?<=^|[\s"''(;&|]|\\[nt])--option(?![^\s\\"'';&|)<>])|(?<=^|[\s"''(;&|]|\\[nt])--decision(?![^\s\\"'';&|)<>]))'
+    input_match: 'duties(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+ask(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+heartbeat(?:\s|\\\\\\n)+(?:\\"checklist:anysensorbatterybelow15-b3700e0f\\"|''checklist:anysensorbatterybelow15-b3700e0f''|checklist:anysensorbatterybelow15-b3700e0f)(?=[\s;&|)<>]|\\[nt]|"|$)'
     min: 0
     max: 0
     weight: 3

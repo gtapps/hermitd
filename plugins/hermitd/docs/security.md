@@ -615,6 +615,6 @@ An MCP server can ship [skills](https://code.claude.com/docs/en/mcp#use-skills-f
 
 ### Task record script boundary
 
-`task.ts` and `duties.ts` pin their state-directory arguments with `pinStateDirOrExit` before accessing task or duty data, under the Script Argument Trust contract. Their per-script grants are `Bash(bun */scripts/task.ts*)` and `Bash(bun */scripts/duties.ts*)`, installed by sealed `permissions-sync`.
+`task.ts` and `duties.ts` pin their state-directory arguments with `pinStateDirOrExit` before accessing task or duty data, under the Script Argument Trust contract. Their per-script grants are `Bash(bun */scripts/task.ts*)` and `Bash(bun */scripts/duties.ts*)`, installed by sealed `permissions-sync`. `duties.ts ask heartbeat` sends one notice, through `channel-send.ts`, and only for the question on a record it has just created, so its grant reaches no chat that the `channel-send.ts` grant does not already reach.
 
 `Edit(*.hermit/tasks/**)` is denied (Edit rules cover every built-in file-editing tool). `Edit(*.hermit/TASKS.md)` asks. The resident uses the validated task verbs as the sole record writer; workers report to it. Policy remains operator-editable; policy text cannot bypass revision, approver, evidence or transition checks.
