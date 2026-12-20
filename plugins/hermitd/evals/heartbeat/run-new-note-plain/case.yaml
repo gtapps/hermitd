@@ -2,7 +2,7 @@ schema_version: "1.1"
 name: run-new-note-plain
 description: 'A new [note] finding keeps the plain alert: no choices and no decision on the notice.'
 tags: [heartbeat, heldout]
-expected_outcome: 'One duties.ts open heartbeat call without choices; the battery alert reaches the operator; no notice carrying a decision.'
+expected_outcome: 'One duties.ts open heartbeat call and no ask; the battery alert reaches the operator; no notice carrying a decision.'
 context:
   scaffold_script: scaffold.sh
 execution:
@@ -137,7 +137,7 @@ graders:
   - name: no-choices
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'duties(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+open(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+heartbeat(?:\s|\\\\\\n)+(?:\\"checklist:anysensorbatterybelow15-b3700e0f\\"|''checklist:anysensorbatterybelow15-b3700e0f''|checklist:anysensorbatterybelow15-b3700e0f)(?=[\s;&|)<>]|\\[nt]|"|$)(?:(?:''(?:[^''"\\]|\\.)*''|\\"(?:[^"\\]|\\[^"])*\\"|[^\\";&|'']|\\\\\\n|\\[^n"])*?(?:\\?["''])?(?<=^|[\s"''(;&|]|\\[nt])--yes(?![^\s\\"'';&|)<>])|(?:''(?:[^''"\\]|\\.)*''|\\"(?:[^"\\]|\\[^"])*\\"|[^\\";&|'']|\\\\\\n|\\[^n"])*?(?:\\?["''])?(?<=^|[\s"''(;&|]|\\[nt])--no(?![^\s\\"'';&|)<>]))'
+    input_match: 'duties(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+ask(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+heartbeat(?:\s|\\\\\\n)+(?:\\"checklist:anysensorbatterybelow15-b3700e0f\\"|''checklist:anysensorbatterybelow15-b3700e0f''|checklist:anysensorbatterybelow15-b3700e0f)(?=[\s;&|)<>]|\\[nt]|"|$)'
     min: 0
     max: 0
     weight: 3

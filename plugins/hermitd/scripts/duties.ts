@@ -6,11 +6,10 @@ import { exitError, printJson } from './lib/cli';
 import { dutyRows } from './lib/duty-summary';
 import { deriveDuties, openHeartbeatDuty, openWatchDuty, recordWatchDuty, reportTaskError, type TaskFlags } from './lib/tasks';
 
-// `open` takes only these flags, each once; there is no way to pass a decision, a requester or a dedupe key.
-const OPEN_FLAGS = {
-  watch: ['event', 'title', 'done', 'next', 'due', 'status-line'],
-  heartbeat: ['title', 'done', 'next', 'status-line', 'yes', 'no'],
-};
+// `open` and `ask` take only these flags, each once; there is no way to pass a decision, a requester or a dedupe key.
+const WATCH_FLAGS = ['event', 'title', 'done', 'next', 'due', 'status-line'];
+const HEARTBEAT_FLAGS = ['title', 'done', 'next', 'status-line'];
+const ASK_FLAGS = [...HEARTBEAT_FLAGS, 'yes', 'no'];
 function openFlags(args: string[], accepted: string[]): TaskFlags {
   const flags: TaskFlags = {};
   for (let i = 0; i < args.length; i += 2) {
@@ -40,12 +39,12 @@ try {
   else if (verb === 'record' && args.length === 4 && args[0] === 'watch' && args[2] === '--verdict' && args[1] && args[3].trim()) {
     recordWatchDuty(dir, args[1], args[3]);
     console.log(JSON.stringify({ id: args[1], last_verdict: args[3] }));
-  } else if (verb === 'open' && args[0] === 'watch' && args[1] && !args[1].startsWith('--')) console.log(JSON.stringify(openWatchDuty(dir, args[1], openFlags(args.slice(2), OPEN_FLAGS.watch))));
-  else if (verb === 'open' && args[0] === 'heartbeat' && args[1] && !args[1].startsWith('--')) {
-    const flags = openFlags(args.slice(2), OPEN_FLAGS.heartbeat);
-    const ask = 'yes' in flags || 'no' in flags;
-    const client = ask ? fs.readFileSync(0, 'utf8').trim() : '';
+  } else if (verb === 'open' && args[0] === 'watch' && args[1] && !args[1].startsWith('--')) console.log(JSON.stringify(openWatchDuty(dir, args[1], openFlags(args.slice(2), WATCH_FLAGS))));
+  else if (verb === 'open' && args[0] === 'heartbeat' && args[1] && !args[1].startsWith('--')) console.log(JSON.stringify(openHeartbeatDuty(dir, args[1], openFlags(args.slice(2), HEARTBEAT_FLAGS))));
+  else if (verb === 'ask' && args[0] === 'heartbeat' && args[1] && !args[1].startsWith('--')) {
+    const flags = openFlags(args.slice(2), ASK_FLAGS);
+    const client = fs.readFileSync(0, 'utf8').trim();
     const result = openHeartbeatDuty(dir, args[1], flags, client);
-    console.log(JSON.stringify(ask && 'id' in result && result.created ? { ...result, notice: sendQuestion(dir, result.id, client) } : result));
+    console.log(JSON.stringify('id' in result && result.created ? { ...result, notice: sendQuestion(dir, result.id, client) } : result));
   } else throw new Error('invalid_arguments');
 } catch (error) { reportTaskError(error); }

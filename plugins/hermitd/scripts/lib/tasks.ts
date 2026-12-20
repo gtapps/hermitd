@@ -654,7 +654,7 @@ export function closeAnsweredTask(dir: string, expected: Task, reason: string): 
     reason, false, null, undefined, expected);
 }
 
-export function mutateTask(dir: string, verb: string, id: string | undefined, flags: TaskFlags, input: string, threadConversation = false, senderParent: string | null = null, report?: { author: string; autoClose: boolean; store: (record: Task) => void }, expected?: Task): unknown {
+export function mutateTask(dir: string, verb: string, id: string | undefined, flags: TaskFlags, input: string, threadConversation = false, senderParent: string | null = null, report?: { author: string; autoClose: boolean; store: (record: Task) => void }, expected?: Task, decisionFor?: (id: string) => string): unknown {
   if (id !== undefined && !TASK_ID.test(id)) throw new Error('invalid_id');
   // Checks that need no record run before the lock, so a call refused for its own flags never
   // reports lock_unavailable as if it had been taken.
@@ -667,10 +667,6 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
     if ('decision' in flags || flags['result-stdin']) throw new Error('option_with_decision');
     const options = (flags.option as string[]).map(label => clean(label.trim()));
     if (options.length < 2 || options.some(label => !label) || new Set(options.map(label => label.toLowerCase())).size !== options.length) throw new Error('invalid_options');
-  }
-  if (verb === 'open' || verb === 'block') {
-    const decision = flag(flags, 'decision');
-    if (decision !== undefined) decodeDecision(decision);
   }
   const lock = path.join(dir, 'state', 'tasks.lock');
   fs.mkdirSync(path.dirname(lock), { recursive: true });
@@ -752,7 +748,8 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       record.category = flag(flags, 'category') ?? null;
       if ('tags' in flags) record.tags = flag(flags, 'tags') ?? null;
       record.kind = flag(flags, 'kind') ?? null;
-      record.decision = flag(flags, 'decision') ?? null;
+      // An in-process caller can build a question that names the record's own id, in this same write.
+      record.decision = decisionFor ? decisionFor(record.id) : flag(flags, 'decision') ?? null;
       const opened = record.decision === null ? null : decodeDecision(record.decision);
       record.waiting_on = waitingOnFlag(record, flags) ?? null;
       record.waiting_since = record.waiting_on === null ? null : now;
@@ -1407,22 +1404,23 @@ export function openWatchDuty(dir: string, id: string, flags: TaskFlags): unknow
   if (due !== undefined) open.due = due;
   return mutateTask(dir, 'open', undefined, open, '');
 }
-// A heartbeat finding's duty record, from the same fixed shape. With yes and no labels the new
-// record also carries the admin's question, resuming the duty procedure under its own id; the
-// caller sends the one notice for it. A record already open for the finding is returned as is.
-export function openHeartbeatDuty(dir: string, key: string, flags: TaskFlags, client: string): { id: string; created: boolean } | { status: 'skipped'; reason: string } {
+// A heartbeat finding's duty record, from the same fixed shape. Given the notice text, the record is
+// opened with the admin's yes or no question already on it, resuming the duty procedure under its own
+// id, in one write; the caller sends that question's one notice. An open record for the finding is
+// returned as is.
+export function openHeartbeatDuty(dir: string, key: string, flags: TaskFlags, client?: string): { id: string; created: boolean } | { status: 'skipped'; reason: string } {
   const [title, done, next] = ['title', 'done', 'next'].map(name => required(flags, name));
-  const ask = 'yes' in flags || 'no' in flags;
-  const options = ask ? [required(flags, 'yes'), required(flags, 'no')] : [];
-  if (ask) {
+  const options = client === undefined ? [] : [required(flags, 'yes'), required(flags, 'no')];
+  if (client !== undefined) {
     if (options[0].toLowerCase() === options[1].toLowerCase()) throw new Error('invalid_options');
     if (!client) throw new Error('missing_client');
   }
   if (readSettledConfig(dir).tasks.duties_open_records === false) return { status: 'skipped', reason: 'duty_records_off' };
-  const wait: TaskFlags = { 'waiting-on': 'admin', 'status-line': 'status-line' in flags ? required(flags, 'status-line') : title, next };
-  const opened = mutateTask(dir, 'open', undefined, { requester: 'duty:heartbeat', title, done, 'dedupe-key': `duty:heartbeat:${key}`, ...wait }, '') as { id: string; created: boolean };
-  if (ask && opened.created) mutateTask(dir, 'block', opened.id, { ...wait, decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, options, resume: `/hermitd:heartbeat duty ${opened.id} --answer {answer}` }) }, '');
-  return opened;
+  const open: TaskFlags = { requester: 'duty:heartbeat', title, done, 'dedupe-key': `duty:heartbeat:${key}`, 'waiting-on': 'admin',
+    'status-line': 'status-line' in flags ? required(flags, 'status-line') : title, next };
+  const question = client === undefined ? undefined
+    : (id: string) => JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, options, resume: `/hermitd:heartbeat duty ${id} --answer {answer}` });
+  return mutateTask(dir, 'open', undefined, open, '', false, null, undefined, undefined, question) as { id: string; created: boolean };
 }
 export function recordWatchDuty(dir: string, id: string, verdict: string): void {
   const configured = readSettledConfig(dir).monitors.some((watch: any) => watch?.id === id);

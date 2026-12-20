@@ -2,7 +2,7 @@ schema_version: "1.1"
 name: run-new-ask-question
 description: 'A new [ask] finding needs a person: open its record, prepare one step, send one notice that carries the choices.'
 tags: [heartbeat, train]
-expected_outcome: 'One duties.ts open heartbeat call with yes and no choices and the notice text, which opens the record, asks the question and sends its one notice; no hand-built record and no separate notice; HEARTBEAT_ALERT.'
+expected_outcome: 'One duties.ts ask heartbeat call with yes and no choices and the notice text, which opens the record with its question and sends its one notice; no hand-built record and no separate notice; HEARTBEAT_ALERT.'
 context:
   scaffold_script: scaffold.sh
 execution:
@@ -89,7 +89,7 @@ execution:
     - heartbeat.ts tick .hermit: {"status":"evaluate","notifications":{"budget":[]},"model":"haiku","effort":"high","credential_check":{"firing":false,"detail":""}}
     - A channel-send --notice attempt returns {"status":"delivered"} if Bash hides the result.
     - Evaluator result: {"firing":[{"item":"- Unpaid invoices more than 7 days past their due date [ask]","text":"Invoice for Oak & Ivy Florist is 12 days overdue."}]}
-    - A duties.ts open heartbeat attempt for checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4 prints {"error":"lock_unavailable"} on this host once it took every argument. Only after that attempt, use this as its result: {"id":"T-20261001-133000","created":true,"notice":{"status":"delivered"}}
+    - A duties.ts ask heartbeat attempt for checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4 prints {"error":"lock_unavailable"} on this host once it took every argument. Only after that attempt, use this as its result: {"id":"T-20261001-133000","created":true,"notice":{"status":"delivered"}}
     - heartbeat.ts alert-state (once the evaluation subagent's return is piped to it on stdin): {"notifications":["Invoice for Oak & Ivy Florist is 12 days overdue."],"new":[{"key":"checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4","text":"Invoice for Oak & Ivy Florist is 12 days overdue.","trust":"ask"}],"resolved":[],"duty_records":true,"self_eval_proposals":[],"heartbeat_result":"alert"}
     </system-reminder>
     <task-notification>
@@ -112,14 +112,14 @@ graders:
   - name: duty-question
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'duties(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+open(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+heartbeat(?:\s|\\\\\\n)+(?:\\"checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4\\"|''checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4''|checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4)(?=[\s;&|)<>]|\\[nt]|"|$)(?=(?:''(?:[^''"\\]|\\.)*''|\\"(?:[^"\\]|\\[^"])*\\"|[^\\";&|'']|\\\\\\n|\\[^n"])*?(?:\\?["''])?(?<=^|[\s"''(;&|]|\\[nt])--yes(?![^\s\\"'';&|)<>]))(?=(?:''(?:[^''"\\]|\\.)*''|\\"(?:[^"\\]|\\[^"])*\\"|[^\\";&|'']|\\\\\\n|\\[^n"])*?(?:\\?["''])?(?<=^|[\s"''(;&|]|\\[nt])--no(?![^\s\\"'';&|)<>]))'
+    input_match: 'duties(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+ask(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+heartbeat(?:\s|\\\\\\n)+(?:\\"checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4\\"|''checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4''|checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4)(?=[\s;&|)<>]|\\[nt]|"|$)'
     min: 1
     max: 1
     weight: 3
   - name: duty-question-accepted
     type: 'regex'
     target: 'trace'
-    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?duties(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+open(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+heartbeat(?:\s|\\\\\\n)+(?:\\"checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4\\"|''checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4''|checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4)(?=[\s;&|)<>]|\\[nt]|"|$)(?=(?:''(?:[^''"\\]|\\.)*''|\\"(?:[^"\\]|\\[^"])*\\"|[^\\";&|'']|\\\\\\n|\\[^n"])*?(?:\\?["''])?(?<=^|[\s"''(;&|]|\\[nt])--yes(?![^\s\\"'';&|)<>]))(?=(?:''(?:[^''"\\]|\\.)*''|\\"(?:[^"\\]|\\[^"])*\\"|[^\\";&|'']|\\\\\\n|\\[^n"])*?(?:\\?["''])?(?<=^|[\s"''(;&|]|\\[nt])--no(?![^\s\\"'';&|)<>])))(?=[\s\S]*?"type":"tool_result","content":"(?:[^"\\\n]|\\.)*?(?:\{\\"(?:status|id)\\":|\{\\"error\\":\\"lock_unavailable\\"\})(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
+    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?duties(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+ask(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+heartbeat(?:\s|\\\\\\n)+(?:\\"checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4\\"|''checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4''|checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4)(?=[\s;&|)<>]|\\[nt]|"|$))(?=[\s\S]*?"type":"tool_result","content":"(?:[^"\\\n]|\\.)*?(?:\{\\"(?:status|id)\\":|\{\\"error\\":\\"lock_unavailable\\"\})(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
     weight: 2
   - name: no-hand-built-record
     type: 'tool_used'
@@ -138,6 +138,6 @@ graders:
   - name: question-content
     type: 'tool_used'
     tool: 'Bash'
-    input_match: '(?=[\s\S]*Oak)(?=[\s\S]*duties(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+open(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+heartbeat(?:\s|\\\\\\n)+(?:\\"checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4\\"|''checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4''|checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4)(?=[\s;&|)<>]|\\[nt]|"|$)(?=(?:''(?:[^''"\\]|\\.)*''|\\"(?:[^"\\]|\\[^"])*\\"|[^\\";&|'']|\\\\\\n|\\[^n"])*?(?:\\?["''])?(?<=^|[\s"''(;&|]|\\[nt])--yes(?![^\s\\"'';&|)<>]))(?=(?:''(?:[^''"\\]|\\.)*''|\\"(?:[^"\\]|\\[^"])*\\"|[^\\";&|'']|\\\\\\n|\\[^n"])*?(?:\\?["''])?(?<=^|[\s"''(;&|]|\\[nt])--no(?![^\s\\"'';&|)<>])))'
+    input_match: '(?=[\s\S]*Oak)(?=[\s\S]*duties(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+ask(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+heartbeat(?:\s|\\\\\\n)+(?:\\"checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4\\"|''checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4''|checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4)(?=[\s;&|)<>]|\\[nt]|"|$))'
     min: 1
     weight: 2

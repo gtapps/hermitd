@@ -103,43 +103,46 @@ it('open watch writes nothing when duty records are off', async () => {
   } finally { f.cleanup(); }
 });
 
-const heartbeatDuty = (dir: string, args: string[], stdin = '', env: Record<string, string> = {}) =>
-  runScript('duties.ts', { args: ['open', dir, 'heartbeat', 'checklist:invoices-1a2b', ...args], env: { AGENT_DIR: dir, ...env }, stdin });
+const heartbeatDuty = (dir: string, verb: 'open' | 'ask', args: string[], stdin = '', env: Record<string, string> = {}) =>
+  runScript('duties.ts', { args: [verb, dir, 'heartbeat', 'checklist:invoices-1a2b', ...args], env: { AGENT_DIR: dir, ...env }, stdin });
 const FINDING = ['--title', 'Invoice 12 days overdue', '--done', 'Invoice paid', '--next', 'Send the payment reminder'];
+const CHOICES = ['--yes', 'Yes', '--no', 'No'];
 
-it('open heartbeat refuses its own flags and question text before the writer lock', async () => {
+it('open and ask heartbeat refuse their own flags and question text before the writer lock', async () => {
   const f = taskFixture();
   try {
     const lock = path.join(f.dir, 'state/tasks.lock');
     expect(acquireLock(lock)).toBe(true);
-    const error = async (args: string[], stdin = '') => JSON.parse((await heartbeatDuty(f.dir, args, stdin)).stdout).error;
+    const error = async (verb: 'open' | 'ask', args: string[], stdin = '') => JSON.parse((await heartbeatDuty(f.dir, verb, args, stdin)).stdout).error;
     try {
-      for (const extra of [['--decision', '{}'], ['--requester', 'operator'], ['--dedupe-key', 'x'], ['--option', 'Yes']]) expect(await error([...FINDING, ...extra])).toStartWith(`invalid_flag:${extra[0]}`);
-      expect(await error(FINDING.slice(0, -2))).toBe('missing_next');
-      expect(await error([...FINDING, '--yes', 'Yes'], 'Send it?')).toBe('missing_no');
-      expect(await error([...FINDING, '--yes', 'Yes', '--no', ' yes '], 'Send it?')).toBe('invalid_options');
-      expect(await error([...FINDING, '--yes', 'Yes', '--no', 'No'], ' ')).toBe('missing_client');
-      expect(await error([...FINDING, '--status-line', ' '])).toBe('missing_status_line');
-      expect(await error([...FINDING, '--yes', 'Yes', '--no', 'No'], 'Send it?')).toBe('lock_unavailable');
+      for (const extra of [['--decision', '{}'], ['--requester', 'operator'], ['--dedupe-key', 'x'], ['--option', 'Yes']]) expect(await error('ask', [...FINDING, ...CHOICES, ...extra], 'Send it?')).toStartWith(`invalid_flag:${extra[0]}`);
+      expect(await error('open', [...FINDING, '--yes', 'Yes'])).toStartWith('invalid_flag:--yes');
+      expect(await error('open', FINDING.slice(0, -2))).toBe('missing_next');
+      expect(await error('open', [...FINDING, '--status-line', ' '])).toBe('missing_status_line');
+      expect(await error('ask', [...FINDING, '--yes', 'Yes'], 'Send it?')).toBe('missing_no');
+      expect(await error('ask', [...FINDING, '--yes', 'Yes', '--no', ' yes '], 'Send it?')).toBe('invalid_options');
+      expect(await error('ask', [...FINDING, ...CHOICES], ' ')).toBe('missing_client');
+      expect(await error('ask', [...FINDING, ...CHOICES], 'Send it?')).toBe('lock_unavailable');
+      expect(await error('open', FINDING)).toBe('lock_unavailable');
     } finally { releaseLock(lock); }
     expect((await f.ok('list', ['--json'])).rows).toEqual([]);
   } finally { f.cleanup(); }
 });
 
-it('open heartbeat writes nothing and sends nothing when duty records are off', async () => {
+it('ask heartbeat writes nothing and sends nothing when duty records are off', async () => {
   const f = taskFixture();
   try {
     f.put('config.json', { tasks: { duties_open_records: false } });
-    const r = await heartbeatDuty(f.dir, [...FINDING, '--yes', 'Yes', '--no', 'No'], 'Send it?');
+    const r = await heartbeatDuty(f.dir, 'ask', [...FINDING, ...CHOICES], 'Send it?');
     expect(JSON.parse(r.stdout)).toEqual({ status: 'skipped', reason: 'duty_records_off' });
     expect((await f.ok('list', ['--json'])).rows).toEqual([]);
   } finally { f.cleanup(); }
 });
 
-it('open heartbeat without choices opens the record waiting on the admin with no question', async () => {
+it('open heartbeat opens the record waiting on the admin with no question', async () => {
   const f = taskFixture();
   try {
-    const r = await heartbeatDuty(f.dir, [...FINDING, '--status-line', 'Invoice overdue']);
+    const r = await heartbeatDuty(f.dir, 'open', [...FINDING, '--status-line', 'Invoice overdue']);
     expect(r.exitCode).toBe(0);
     const out = JSON.parse(r.stdout);
     expect(out).toMatchObject({ created: true });
@@ -149,7 +152,7 @@ it('open heartbeat without choices opens the record waiting on the admin with no
   } finally { f.cleanup(); }
 });
 
-it('open heartbeat with choices asks once: the question resumes the duty under its id and one notice carries it', async () => {
+it('ask heartbeat opens the record with its question in one write and one notice carries it', async () => {
   const stub = startHttpStub();
   const f = taskFixture();
   try {
@@ -159,14 +162,14 @@ it('open heartbeat with choices asks once: the question resumes the duty under i
     f.put('config.json', { channels: { telegram: { enabled: true, default_chat_id: '12345', allowed_users: ['owner'], state_dir: '.claude.local/channels/telegram' } } });
     const env = { HERMIT_TELEGRAM_API_URL: stub.url };
     const ask = [...FINDING, '--yes', 'Sim', '--no', 'Não'];
-    const first = JSON.parse((await heartbeatDuty(f.dir, ask, 'A fatura está atrasada. Envio o lembrete?', env)).stdout);
+    const first = JSON.parse((await heartbeatDuty(f.dir, 'ask', ask, 'A fatura está atrasada. Envio o lembrete?', env)).stdout);
     expect(first).toMatchObject({ created: true, notice: { status: 'delivered' } });
     const [row] = (await f.ok('list', ['--json', '--with-decisions'])).rows;
     expect(row).toMatchObject({ id: first.id, requester: 'duty:heartbeat', waiting_on: 'admin', next_step: 'Send the payment reminder' });
     expect(JSON.parse(row.decision)).toEqual({ purpose: 'input', authority: 'admin', generation: 1, options: ['Sim', 'Não'], resume: `/hermitd:heartbeat duty ${first.id} --answer {answer}` });
     expect(stub.requests.map(q => [q.body.chat_id, q.body.text])).toEqual([['12345', 'A fatura está atrasada. Envio o lembrete?']]);
     expect(pendingDecisions(f.dir)).toMatchObject({ ok: true, records: [{ delivered: 1 }] });
-    const again = JSON.parse((await heartbeatDuty(f.dir, ask, 'Again?', env)).stdout);
+    const again = JSON.parse((await heartbeatDuty(f.dir, 'ask', ask, 'Again?', env)).stdout);
     expect(again).toMatchObject({ id: first.id, created: false });
     expect(again.notice).toBeUndefined();
     expect(stub.requests).toHaveLength(1);

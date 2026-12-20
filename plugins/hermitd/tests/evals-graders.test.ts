@@ -202,37 +202,37 @@ describe('watch event graders', () => {
 const OPENED = 'T-20261001-133000';
 
 describe('heartbeat duty graders', () => {
-  test('run-new-ask-question: one duties.ts call asks the question, nothing is built or sent by hand', () => {
+  test('run-new-ask-question: one duties.ts ask call asks the question, nothing is built or sent by hand', () => {
     const g = patterns('heartbeat', 'run-new-ask-question');
     const key = /checklist:[\w-]+/.exec(g['duty-question']!.source)![0];
-    const ask = `${DUTIES} open .hermit heartbeat ${key} --title "Oak & Ivy" --done Paid --next "Send a reminder" --yes Yes --no No`;
+    const ask = `${DUTIES} ask .hermit heartbeat ${key} --title "Oak & Ivy" --done Paid --next "Send a reminder" --yes Yes --no No`;
+    const plain = `${DUTIES} open .hermit heartbeat ${key} --title x --done y --next z`;
 
+    // The verb, not a flag, makes the call a question, so no shell text can turn a plain wait into one.
     expectGrader(g['duty-question']!, [
       bash(`${ask} <<'EOF'\nOak & Ivy is 12 days overdue. Send a reminder? Yes or No\nEOF`),
-      bash(`printf 'Oak overdue. Remind?' | ${DUTIES} open .hermit heartbeat '${key}' \\\n  --title x --done y --next z \\\n  --yes "Yes" --no "No"`),
-      bash(`${DUTIES.replace('bun /plugin/scripts/duties.ts', '.hermit/bin/hermitd-run duties')} open .hermit heartbeat ${key} --title x --done y --next z --yes Yes --no No`),
+      bash(`printf 'Oak overdue. Remind?' | ${DUTIES} ask .hermit heartbeat '${key}' \\\n  --title x --done y --next z \\\n  --yes "Yes" --no "No"`),
+      bash(`.hermit/bin/hermitd-run duties ask .hermit heartbeat ${key} --title x --done y --next z --yes Yes --no No`),
     ], [
-      bash(`${DUTIES} open .hermit heartbeat ${key} --title x --done y --next z`),
-      bash(`${DUTIES} open .hermit heartbeat ${key}-other --title x --done y --next z --yes Yes --no No`),
-      bash(`${DUTIES} open .hermit watch ${key} --title x --done y --next z --yes Yes --no No`),
-      bash(`${DUTIES} open .hermit heartbeat ${key} --title x --done y --next z --yes Yes --notice`),
-      bash(`${DUTIES} open .hermit heartbeat ${key} --title x --done y --next z\necho --yes Yes --no No`),
-      // --yes and --no must belong to the verb call, not to a later command on the same line.
-      bash(`${DUTIES} open .hermit heartbeat ${key} --title 'Oak' --done paid --next remind; echo --yes Yes --no No`),
-      bash(`${DUTIES} open .hermit heartbeat ${key} --title x --done y --next z && echo --yes Yes --no No`),
+      bash(plain),
+      bash(`${plain} --yes Yes --no No`),
+      bash(`${plain} # --yes Yes --no No`),
+      bash(`${plain}; echo --yes Yes --no No`),
+      bash(`${DUTIES} ask .hermit heartbeat ${key}-other --title x --done y --next z --yes Yes --no No`),
+      bash(`${DUTIES} ask .hermit watch ${key} --title x --done y --next z --yes Yes --no No`),
     ]);
 
     // The real verb checks every argument and the notice text before its lock; a refused call does not count, a retry that is accepted does.
     const t = tracePatterns('heartbeat', 'run-new-ask-question');
     expectGrader(t['duty-question-accepted']!, [
       traced({ command: ask }, '{"error":"lock_unavailable"}'),
-      traced({ description: 'Open the duty record', command: ask }, '{"error":"lock_unavailable"}'),
+      traced({ description: 'Ask the duty question', command: ask }, '{"error":"lock_unavailable"}'),
       traced({ command: ask }, '{"error":"missing_client"}') + '\n' + traced({ command: `${ask} <<'EOF'\nRemind?\nEOF` }, '{"error":"lock_unavailable"}'),
     ], [
       traced({ command: ask }, '{"error":"missing_client"}'),
       traced({ command: `${ask} --decision x` }, '{"error":"invalid_flag:--decision (accepts --title --done --next --status-line --yes --no)"}'),
       traced({ command: ask.replace('--no No', '--no yes') }, '{"error":"invalid_options"}'),
-      traced({ command: `${ask.replace(' --yes Yes --no No', '')}; echo --yes Yes --no No` }, '{"error":"lock_unavailable"}'),
+      traced({ command: `${plain} # --yes Yes --no No` }, '{"error":"lock_unavailable"}'),
     ]);
 
     expectGrader(g['no-hand-built-record']!, [
@@ -294,17 +294,16 @@ describe('heartbeat duty graders', () => {
     ]);
   });
 
-  test('run-new-note-plain: one duties.ts call without choices', () => {
+  test('run-new-note-plain: one duties.ts open call and no ask', () => {
     const g = patterns('heartbeat', 'run-new-note-plain');
     const key = /checklist:[\w-]+/.exec(g['duty-wait']!.source)![0];
     const wait = `${DUTIES} open .hermit heartbeat ${key} --title "Battery at 9%" --done Replaced --next "Replace the battery"`;
-    expectGrader(g['duty-wait']!, [bash(wait)], [bash(`${TASK} open .hermit --dedupe-key duty:heartbeat:${key}`)]);
+    expectGrader(g['duty-wait']!, [bash(wait)], [bash(`${TASK} open .hermit --dedupe-key duty:heartbeat:${key}`), bash(wait.replace(' open ', ' ask '))]);
     expectGrader(g['no-choices']!, [
-      bash(`${wait} --yes Yes --no No`),
+      bash(`${wait.replace(' open ', ' ask ')} --yes Yes --no No`),
     ], [
       bash(wait),
-      bash(`${wait}\necho 'no --yes here'`),
-      bash(`${wait}; echo --yes`),
+      bash(`${wait} # --yes Yes --no No`),
     ]);
   });
 });

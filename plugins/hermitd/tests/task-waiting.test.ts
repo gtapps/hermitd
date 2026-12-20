@@ -87,7 +87,7 @@ test('a worker that already handed its record back by report is left alone', asy
   } finally { f.cleanup(); }
 });
 
-test('open and block refuse their own flags before the writer lock, so lock_unavailable means the flags passed', async () => {
+test('open and block refuse a requester, conversation or options of their own before the writer lock', async () => {
   const f = taskFixture(); try {
     const { id } = await f.open();
     const lock = path.join(f.dir, 'state/tasks.lock');
@@ -96,9 +96,7 @@ test('open and block refuse their own flags before the writer lock, so lock_unav
     const stall = [id, '--waiting-on', 'admin', '--status-line', 'Stopped', '--next', 'Pick'];
     try {
       expect(await error('open', ['--title', 'T', '--done', 'D'])).toBe('missing_requester');
-      expect(await error('open', ['--title', 'T', '--done', 'D', '--requester', 'discord:u1', '--decision', '{"purpose":"input"}'])).toBe('invalid_decision');
-      expect(await error('open', ['--title', 'T', '--done', 'D', '--requester', 'discord:u1', '--conversation', 'not a key', '--decision', '{}'])).toBe('invalid_conversation');
-      expect(await error('block', [...stall, '--decision', '{"purpose":"input","authority":"admin","generation":0}'])).toBe('invalid_decision');
+      expect(await error('open', ['--title', 'T', '--done', 'D', '--requester', 'discord:u1', '--conversation', 'not a key'])).toBe('invalid_conversation');
       expect(await error('block', [...stall, '--option', 'yes', '--option', 'Yes'])).toBe('invalid_options');
       expect(await error('block', [...stall, '--option', 'yes', '--option', 'no', '--decision', '{}'])).toBe('option_with_decision');
       expect(await error('block', [...stall, '--option', 'yes', '--option', 'no'])).toBe('lock_unavailable');
