@@ -654,8 +654,20 @@ export function closeAnsweredTask(dir: string, expected: Task, reason: string): 
     reason, false, null, undefined, expected);
 }
 
-export function mutateTask(dir: string, verb: string, id: string | undefined, flags: TaskFlags, input: string, threadConversation = false, senderParent: string | null = null, report?: { author: string; autoClose: boolean; store: (record: Task) => void }, expected?: Task): unknown {
+export function mutateTask(dir: string, verb: string, id: string | undefined, flags: TaskFlags, input: string, threadConversation = false, senderParent: string | null = null, report?: { author: string; autoClose: boolean; store: (record: Task) => void }, expected?: Task, decisionFor?: (id: string) => string): unknown {
   if (id !== undefined && !TASK_ID.test(id)) throw new Error('invalid_id');
+  // Checks that need no record run before the lock, so a call refused for its own flags never
+  // reports lock_unavailable as if it had been taken.
+  if (verb === 'open') {
+    if (!validRequester(required(flags, 'requester'))) throw new Error('invalid_requester');
+    const conversation = flag(flags, 'conversation');
+    try { if (conversation !== undefined) checkKey(conversation); } catch { throw new Error('invalid_conversation'); }
+  }
+  if (verb === 'block' && flags.option) {
+    if ('decision' in flags || flags['result-stdin']) throw new Error('option_with_decision');
+    const options = (flags.option as string[]).map(label => clean(label.trim()));
+    if (options.length < 2 || options.some(label => !label) || new Set(options.map(label => label.toLowerCase())).size !== options.length) throw new Error('invalid_options');
+  }
   const lock = path.join(dir, 'state', 'tasks.lock');
   fs.mkdirSync(path.dirname(lock), { recursive: true });
   if (!acquireLockWithWait(lock, 2000)) throw new Error('lock_unavailable');
@@ -710,7 +722,6 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
     }
     if (verb === 'open') {
       const requester = required(flags, 'requester');
-      if (!validRequester(requester)) throw new Error('invalid_requester');
       const conversation = flag(flags, 'conversation') ?? null;
       try { if (conversation !== null) checkKey(conversation); } catch { throw new Error('invalid_conversation'); }
       const owner = 'owner' in flags ? ownerFlag(flags) : 'resident';
@@ -737,7 +748,8 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       record.category = flag(flags, 'category') ?? null;
       if ('tags' in flags) record.tags = flag(flags, 'tags') ?? null;
       record.kind = flag(flags, 'kind') ?? null;
-      record.decision = flag(flags, 'decision') ?? null;
+      // An in-process caller can build a question that names the record's own id, in this same write.
+      record.decision = decisionFor ? decisionFor(record.id) : flag(flags, 'decision') ?? null;
       const opened = record.decision === null ? null : decodeDecision(record.decision);
       record.waiting_on = waitingOnFlag(record, flags) ?? null;
       record.waiting_since = record.waiting_on === null ? null : now;
@@ -885,10 +897,6 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
         // no chat makes it the admin's, since only an admin decision is asked and answered outside a
         // record's own chat.
         const options = (flags.option as string[] | undefined)?.map(label => clean(label.trim()));
-        if (options) {
-          if ('decision' in flags || flags['result-stdin']) throw new Error('option_with_decision');
-          if (options.length < 2 || options.some(label => !label) || new Set(options.map(label => label.toLowerCase())).size !== options.length) throw new Error('invalid_options');
-        }
         const waiting = waitingOnFlag(record, flags);
         if (options && waiting === undefined) throw new Error('missing_waiting_on');
         if (options && !['requester', 'admin', 'maintainer', 'chat'].includes(waiting!)) throw new Error('invalid_waiting_on:requester|admin|maintainer|chat (who picks between the options)');
@@ -1395,6 +1403,24 @@ export function openWatchDuty(dir: string, id: string, flags: TaskFlags): unknow
   const due = flag(flags, 'due');
   if (due !== undefined) open.due = due;
   return mutateTask(dir, 'open', undefined, open, '');
+}
+// A heartbeat finding's duty record, from the same fixed shape. Given the notice text, the record is
+// opened with the admin's yes or no question already on it, resuming the duty procedure under its own
+// id, in one write; the caller sends that question's one notice. An open record for the finding is
+// returned as is.
+export function openHeartbeatDuty(dir: string, key: string, flags: TaskFlags, client?: string): { id: string; created: boolean } | { status: 'skipped'; reason: string } {
+  const [title, done, next] = ['title', 'done', 'next'].map(name => required(flags, name));
+  const options = client === undefined ? [] : [required(flags, 'yes'), required(flags, 'no')];
+  if (client !== undefined) {
+    if (options[0].toLowerCase() === options[1].toLowerCase()) throw new Error('invalid_options');
+    if (!client) throw new Error('missing_client');
+  }
+  if (readSettledConfig(dir).tasks.duties_open_records === false) return { status: 'skipped', reason: 'duty_records_off' };
+  const open: TaskFlags = { requester: 'duty:heartbeat', title, done, 'dedupe-key': `duty:heartbeat:${key}`, 'waiting-on': 'admin',
+    'status-line': 'status-line' in flags ? required(flags, 'status-line') : title, next };
+  const question = client === undefined ? undefined
+    : (id: string) => JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, options, resume: `/hermitd:heartbeat duty ${id} --answer {answer}` });
+  return mutateTask(dir, 'open', undefined, open, '', false, null, undefined, undefined, question) as { id: string; created: boolean };
 }
 export function recordWatchDuty(dir: string, id: string, verdict: string): void {
   const configured = readSettledConfig(dir).monitors.some((watch: any) => watch?.id === id);

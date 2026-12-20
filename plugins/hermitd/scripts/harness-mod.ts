@@ -225,7 +225,7 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
         if (arg !== null && !freeText(arg)) return refuse('Arguments must be one line, at most 512 characters, with no control characters.');
         const base = { command, args: arg, reply_to: decision.reply_to };
         if (decision.chat.script) return { decision: 'script', name: command.slice(1), args: arg, reply_to: decision.reply_to };
-        if (decision.chat.session !== 'helper' || !HELPER_OWNER.test(decision.chat.owner)) return { decision: 'chat', ...base };
+        if (decision.chat.session !== 'helper' || !HELPER_OWNER.test(decision.chat.owner)) return { decision: 'chat', ...base, ...(decision.chat.builtin ? { builtin: true } : {}) };
         const helper = decision.chat.owner.slice('helper:'.length);
         const task = readTasks(dir).find(record => record.id === decision.chat!.task);
         const binding = readCloudBindings(dir).find(item => item.task === decision.chat!.task);

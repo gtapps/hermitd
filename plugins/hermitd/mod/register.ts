@@ -20,6 +20,7 @@ type Decision = Partial<Entry> & {
   reason?: string;
   text?: string;
   silent?: boolean;
+  builtin?: boolean;
   state?: string;
   reply_to?: { source: string; chat_id: string };
   relays?: { text: string; reply_to: { source: string; chat_id: string } }[];
@@ -340,9 +341,13 @@ function schedule($: EngineInterface) {
   });
 }
 
-async function commandText($: EngineInterface, name: string, args: string | null | undefined): Promise<string> {
+// A Claude Code built-in run by a mod can open a terminal panel that settles only when someone
+// presses Escape, holding the one-run slot; only built-ins core routes here (`builtin`) run.
+async function commandText($: EngineInterface, name: string, args: string | null | undefined, builtin = false): Promise<string> {
   try {
-    if (!(await $.command.list()).some(command => command.name === name)) return `!${name} is not available.`;
+    const listed = (await $.command.list()).find(command => command.name === name);
+    if (!listed) return `!${name} is not available.`;
+    if (listed.source === 'builtin' && !builtin) return `!${name} is a Claude Code built-in, which chat cannot run. Use a script or mod command instead.`;
     const out = await $.command.run({ command: name, args: args ?? '' });
     // /context prints a terminal grid and leaves its markdown table for the model; other
     // commands' notes for the model stay out of chat.
@@ -355,7 +360,7 @@ async function commandText($: EngineInterface, name: string, args: string | null
 async function runChat($: EngineInterface, decision: Decision) {
   running = true;
   try {
-    const text = await commandText($, decision.command!.slice(1), decision.args);
+    const text = await commandText($, decision.command!.slice(1), decision.args, decision.builtin);
     await finalize($, { reason: text, reply_to: decision.reply_to });
   } finally {
     running = false;

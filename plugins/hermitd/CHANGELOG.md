@@ -14,12 +14,15 @@
 - Setup loads the questionnaire for the selected mode. Existing installations still use Advanced to preserve customizations.
 - Answers about customization distinguish the installed documentation from settings verified in the project.
 - Task workers use the report receipt to identify a reusable procedure and treat quoted material as context for the assignment.
+- Heartbeat duty records open through one `duties.ts` call: `ask heartbeat` opens the record with its yes or no question in one write and sends that question's notice only for a new record, and `open heartbeat` opens a plain wait
 
 ### Fixed
 
 - The full browser picture fits again after rotating your phone during takeover.
+- A chat command entry with no `script` that names a Claude Code built-in command or bundled skill, such as `usage` or `plugin`, is refused in chat instead of opening a terminal panel that held `!model`, `!compact`, `!clear` and update reloads until someone pressed Escape. Use a script command for a built-in's text. See [`chat_commands`](docs/config-reference.md#chat_commands)
 - Routine script approvals follow maintainer routing, including when a check skips or holds a run in CronCreate fallback mode.
 - Browser flow failures and session commands are handled correctly when a session name matches the command
+- `task.ts open` and `block` refuse a missing or invalid `--requester`, an invalid `--conversation`, or invalid `--option` choices before taking the task lock, instead of reporting `lock_unavailable` when the lock is busy
 
 ## [1.4.64] - 2026-12-19
 

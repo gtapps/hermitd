@@ -1043,7 +1043,10 @@ test('chat command intake routes directly, enforces readiness and validates argu
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
   config.chat_commands = { issues: {} };
   fs.writeFileSync(file, JSON.stringify(config));
-  expect(await call(wd, 'intake', envelope('!issues'))).toMatchObject({ decision: 'chat', command: '/issues', args: null });
+  const added = await call(wd, 'intake', envelope('!issues'));
+  expect(added).toMatchObject({ decision: 'chat', command: '/issues', args: null });
+  // Only a core-routed built-in carries the flag the mod exempts.
+  expect(added.builtin).toBeUndefined();
   expect(await call(wd, 'intake', envelope('!issues hello'))).toMatchObject({ decision: 'chat', args: 'hello' });
   expect((await call(wd, 'intake', envelope(`!issues ${'x'.repeat(513)}`))).reason).toContain('512');
   expect((await call(wd, 'intake', envelope('!issues a\nb'))).reason).toContain('one line');
@@ -1058,7 +1061,7 @@ test('chat command intake routes directly, enforces readiness and validates argu
 
 test('!context replies on the resident text path and !reload-plugins queues', async () => {
   const { wd, dir } = fixture();
-  expect(await call(wd, 'intake', envelope('!context'))).toEqual({ decision: 'chat', command: '/context', args: null, reply_to: { source: 'telegram', chat_id: '12345' } });
+  expect(await call(wd, 'intake', envelope('!context'))).toEqual({ decision: 'chat', command: '/context', args: null, reply_to: { source: 'telegram', chat_id: '12345' }, builtin: true });
   expect(listing(dir, QUEUE_DIR)).toEqual([]);
   expect((await call(wd, 'intake', envelope('!reload-plugins'))).decision).toBe('queued');
   expect(claim(dir, 'resident', VERSION)?.commands).toEqual([{ command: '/reload-plugins', arg: null }]);

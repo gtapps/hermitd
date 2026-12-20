@@ -778,12 +778,26 @@ test('chat runs output, missing, empty and error cases', async ($, on) => {
 
 test('a chat command with no text replies with its context notes', async ($, on) => {
   const clock = mock.clock(on);
-  const r = rig(on, { handlers: { intake: () => ({ decision: 'chat', command: '/context', args: null, reply_to: { source: 'telegram', chat_id: '12345' } }) } });
+  const r = rig(on, { handlers: { intake: () => ({ decision: 'chat', command: '/context', args: null, reply_to: { source: 'telegram', chat_id: '12345' }, builtin: true }) } });
   on('command.list', () => ({ value: [{ name: 'context', description: 'Show what fills the context', source: 'builtin' }] }));
   on('command.run', () => ({ context: ['## Context Usage\n\n| Category | Tokens |'] }));
   expect((await $.prompt.submit(channel('!context'))).drop).toBeDefined();
   await clock.settle();
   expect(finalized(r).at(-1).reason).toBe('## Context Usage\n\n| Category | Tokens |');
+});
+
+test('an added entry naming a Claude Code built-in is refused without running and the queue moves on', async ($, on) => {
+  const clock = mock.clock(on);
+  const r = rig(on, { handlers: { intake: () => ({ decision: 'chat', command: '/usage', args: null, reply_to: { source: 'telegram', chat_id: '12345' } }) } });
+  on('command.list', () => ({ value: [{ name: 'usage', description: 'Show usage', source: 'builtin' }] }));
+  on('command.run', ($, e) => { r.commands.push(e.command); return {}; });
+  await boot($);
+  expect((await $.prompt.submit(channel('!usage'))).drop).toBeDefined();
+  await clock.settle();
+  expect(finalized(r).at(-1).reason).toBe('!usage is a Claude Code built-in, which chat cannot run. Use a script or mod command instead.');
+  r.queue.push(entry('queued', [{ command: '/model', arg: 'opus' }]));
+  await clock.advance(2000);
+  expect(r.commands).toEqual(['model']);
 });
 
 test('an added command keeps its notes for the model out of chat', async ($, on) => {
@@ -818,10 +832,11 @@ test('forwarded results require a matching id and helper', async ($, on) => {
 
 test('helper uses structured sender and passes unknown commands and other senders', async ($, on) => {
   const clock = mock.clock(on);
-  const r = rig(on, { handlers: { 'peer-name': () => ({ name: 'resident-name', commands: ['issues', 'missing'] }) } });
+  const r = rig(on, { handlers: { 'peer-name': () => ({ name: 'resident-name', commands: ['issues', 'missing', 'usage'] }) } });
   let sent = '';
-  on('command.list', () => ({ value: [{ name: 'issues', description: 'Issues', source: 'builtin' }, { name: 'clear', description: 'Clear', source: 'builtin' }] }));
-  on('command.run', () => ({ text: 'helper output' }));
+  const ran: string[] = [];
+  on('command.list', () => ({ value: [{ name: 'issues', description: 'Issues', source: 'plugin' }, { name: 'clear', description: 'Clear', source: 'builtin' }, { name: 'usage', description: 'Usage', source: 'builtin' }] }));
+  on('command.run', ($, e) => { ran.push(e.command); return { text: 'helper output' }; });
   on('session.send', ($, e) => { sent = e.text; return { isDelivered: true }; });
   on('session.receive', ($, e) => ({ text: e.text }));
   const receive = (name: string, command: string, args = '') => {
@@ -836,6 +851,10 @@ test('helper uses structured sender and passes unknown commands and other sender
   expect(sent).toContain('Result of `!issues`:\nhelper output\n');
   expect(sent).toContain('[hermitd chat-command-result ');
   expect(r.calls).toContain('peer-name');
+  expect((await receive('resident-name', 'usage')).consumed).toBeDefined();
+  await clock.settle();
+  expect(sent).toContain('Result of `!usage`:\n!usage is a Claude Code built-in, which chat cannot run.');
+  expect(ran).toEqual(['issues']);
 });
 
 test('chat and queued commands wait for each other', async ($, on) => {
