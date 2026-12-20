@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { browserDeployment, browserDataDir, browserProfile, browserEnabled, browserSocketDir, dockerfileHasOwnBrowser, managedImageBrowser, phoneViewport, systemChrome, systemChromePath, expectedAppArmorProfile, browserAppArmorProfile, browserHostPrerequisite } from '../scripts/lib/browser-runtime';
+import { browserDeployment, browserDataDir, browserProfile, browserEnabled, browserSocketDir, dockerfileHasOwnBrowser, managedImageBrowser, systemChrome, systemChromePath, expectedAppArmorProfile, browserAppArmorProfile, browserHostPrerequisite } from '../scripts/lib/browser-runtime';
 import { render } from '../scripts/render-docker-templates';
 import { registerProject } from '../scripts/lib/host-registry';
 import { freshDirFactory } from './helpers/workdir';
@@ -64,23 +64,13 @@ test('delimited managed browser is excluded while operator installs remain visib
   expect(dockerfileHasOwnBrowser(file)).toBe(true);
 });
 
-test('the image marker names the browser, and the phone page height follows it', () => {
-  const dir = path.join(freshDir(), '.hermit');
-  fs.mkdirSync(dir);
-  fs.writeFileSync(path.join(dir, 'config.json'), '{}');
-  const marker = path.join(dir, 'marker');
+test('the image marker names the browser', () => {
+  const marker = path.join(freshDir(), 'marker');
   expect(managedImageBrowser(marker)).toBeNull();
-  expect(phoneViewport(dir, 'container', marker)).toEqual(['500', '935']);
   fs.writeFileSync(marker, 'display=plugin\nchrome=159.0.8154.59\n');
   expect(managedImageBrowser(marker)).toEqual({ binary: '/opt/chrome-linux64/chrome', chromeVersion: '159.0.8154.59' });
-  expect(phoneViewport(dir, 'container', marker)).toEqual(['500', '935']);
   fs.writeFileSync(marker, 'display=plugin\nchrome=159.0.8154.58\nbinary=/opt/google/chrome/chrome\n');
   expect(managedImageBrowser(marker)).toEqual({ binary: '/opt/google/chrome/chrome', chromeVersion: '159.0.8154.58' });
-  expect(phoneViewport(dir, 'container', marker)).toEqual(['500', '991']);
-  expect(phoneViewport(dir, 'host', marker, () => null)).toEqual(['500', '935']);
-  expect(phoneViewport(dir, 'host', marker, () => '/opt/google/chrome/chrome')).toEqual(['500', '991']);
-  fs.writeFileSync(path.join(dir, 'config.json'), '{"browser":{"executable_path":"google-chrome"}}');
-  expect(phoneViewport(dir, 'host', marker, () => null)).toEqual(['500', '991']);
 });
 
 test('browser.chrome selects a system Google Chrome only where Google installs it', () => {

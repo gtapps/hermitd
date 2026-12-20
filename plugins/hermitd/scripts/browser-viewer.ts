@@ -5,7 +5,7 @@ import type { ServerWebSocket, Socket } from 'bun';
 import { hermitDir } from './lib/cc-compat';
 import { browserLease, humanGeneration, persistentChromeAlive } from './lib/browser-lease';
 import { isContainer } from './lib/container';
-import { browserSocketDir, browserViewerPaths, phoneViewport, viewportOverrideMarker } from './lib/browser-runtime';
+import { browserSocketDir, browserViewerPaths, viewportOverrideMarker } from './lib/browser-runtime';
 import { readSettledConfig } from './lib/config-read';
 
 interface ViewerSocket { generation: number; login: string; bridge?: Socket; closed: boolean }
@@ -18,8 +18,9 @@ interface ViewerOptions {
 
 // A child process keeps the wrapper's output off the viewer's readiness pipe.
 async function resetViewport(dir: string): Promise<number> {
+  // Zero metrics let Chrome follow the window on the next resize, including after set device.
   const agent = JSON.stringify(path.join(import.meta.dir, 'browser-agent.ts'));
-  const child = Bun.spawn([process.execPath, '-e', `import { runBrowserAgent } from ${agent}; process.exitCode = await runBrowserAgent(${JSON.stringify(['set', 'viewport', ...phoneViewport(dir)])}, undefined, undefined, { takeoverReset: true });`], { env: { ...process.env, AGENT_DIR: dir }, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', timeout: 30_000, killSignal: 'SIGKILL' });
+  const child = Bun.spawn([process.execPath, '-e', `import { runBrowserAgent } from ${agent}; process.exitCode = await runBrowserAgent(${JSON.stringify(['set', 'viewport', '0', '0'])}, undefined, undefined, { takeoverReset: true });`], { env: { ...process.env, AGENT_DIR: dir }, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', timeout: 30_000, killSignal: 'SIGKILL' });
   return child.exited;
 }
 
@@ -29,6 +30,7 @@ export function startBrowserViewer(options: ViewerOptions = {}) {
   if (!(options.container ?? isContainer)() && !bind) throw new Error('browser_viewer_bind_required');
   const chromeAlive = options.chromeAlive ?? (() => persistentChromeAlive(dir));
   const novncRoot = options.novncRoot ?? '/opt/novnc';
+  let restore: Buffer | undefined;
   const clients = new Set<ServerWebSocket<ViewerSocket>>();
   const lease = (action: Parameters<typeof browserLease>[0], task?: string, extra = {}) =>
     browserLease(action, task, dir, Date.now(), { chromeAlive, ...extra });
@@ -72,7 +74,7 @@ export function startBrowserViewer(options: ViewerOptions = {}) {
           closeStale();
           return reply({ status: 'recovery', error: 'browser_lost' }, 409);
         }
-        // The person sees a phone-width window, so a wider layout left by the agent would be cut off.
+        // Let the page follow the window instead of retaining the agent's emulated dimensions.
         // Cleared first: an agent widening the page during the reset marks it again.
         const marker = viewportOverrideMarker(dir);
         if (fs.existsSync(marker)) {
@@ -132,12 +134,25 @@ export function startBrowserViewer(options: ViewerOptions = {}) {
       message(ws, message) {
         // Runs on every input frame; the timer below owns expiry, browser loss and revoked admins.
         if (humanGeneration(dir) !== ws.data.generation || typeof message === 'string') { ws.close(1008, 'Control refused'); return; }
+        // Pinned noVNC flushes each single-screen SetDesktopSize as a 24-byte frame.
+        // Retain Xvnc's screen id and flags for a final resize even if the phone disappears.
+        if (message.length === 24 && message[0] === 251 && message[6] === 1) {
+          restore = Buffer.from(message);
+          for (const offset of [2, 16]) {
+            restore.writeUInt16BE(500, offset);
+            restore.writeUInt16BE(1082, offset + 2);
+          }
+        }
         ws.data.bridge?.write(message);
       },
       close(ws) {
         ws.data.closed = true;
-        ws.data.bridge?.end();
         clients.delete(ws);
+        if (!clients.size && restore) {
+          ws.data.bridge?.write(restore);
+          restore = undefined;
+        }
+        ws.data.bridge?.end();
         if (![...clients].some(client => client.data.generation === ws.data.generation)) lease('disconnect', undefined, { generation: ws.data.generation });
       },
     },

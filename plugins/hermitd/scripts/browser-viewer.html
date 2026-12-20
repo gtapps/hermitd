@@ -46,22 +46,23 @@ import RFB from './core/rfb.js';
 const main = document.querySelector('#main'), type = document.querySelector('#type'), chip = document.querySelector('#chip');
 const notice = document.querySelector('#notice'), keyboard = document.querySelector('#keyboard');
 const app = document.querySelector('#app'), stage = document.querySelector('#stage'), view = document.querySelector('#view'), screen = document.querySelector('#screen');
-const DISPLAY = { width: 500, height: 1082 }, viewport = window.visualViewport;
+const MIN_WIDTH = 500, viewport = window.visualViewport;
 const MESSAGES = { browser_lost: 'The browser stopped. Ask your agent to reopen the page.', browser_closing: 'The browser is closing after being idle. Ask your agent to reopen the page.' };
-let rfb, generation, holding = false, tapY = 0, fullHeight = 0;
+let rfb, generation, holding = false, tapY = 0, fullHeight = 0, lastWidth;
 // The frame follows the visible area, so an open keyboard shrinks it and the tapped field stays in view.
 function fit() {
   app.style.top = viewport.offsetTop + 'px';
   app.style.height = viewport.height + 'px';
   window.scrollTo(0, 0);
+  if (!view.clientWidth || !view.clientHeight) return;
+  if (lastWidth !== view.clientWidth) { lastWidth = view.clientWidth; fullHeight = 0; }
   fullHeight = Math.max(fullHeight, viewport.height);
   const typing = viewport.height < fullHeight * 0.8;
   app.classList.toggle('typing', typing);
   if (typing) { view.scrollTop = Math.max(0, tapY - view.clientHeight / 3); return; }
   view.scrollTop = 0;
-  const scale = Math.min(view.clientWidth / DISPLAY.width, view.clientHeight / DISPLAY.height);
-  screen.style.width = DISPLAY.width * scale + 'px';
-  screen.style.height = DISPLAY.height * scale + 'px';
+  screen.style.width = view.clientWidth + 'px';
+  screen.style.height = view.clientHeight + 'px';
 }
 viewport.addEventListener('resize', fit);
 viewport.addEventListener('scroll', fit);
@@ -90,7 +91,19 @@ async function takeOver() {
   const result = await post('/takeover', task ? { task } : {});
   generation = result.human.generation;
   const session = rfb = new RFB(screen, `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/socket?generation=${generation}`, { wsProtocols: ['binary'] });
-  session.scaleViewport = true; session.resizeSession = false; session.focusOnClick = false;
+  // noVNC 1.7 uses the same measurement for local scaling and remote resize.
+  // Only the latter needs Chrome's minimum width. Keep pointer coordinates local.
+  const measure = session._screenSize, resize = session._requestRemoteResize;
+  session._requestRemoteResize = function () {
+    const { w, h } = measure.call(this);
+    if (!w || !h) return;
+    this._screenSize = () => {
+      const width = Math.max(MIN_WIDTH, Math.round(w));
+      return { w: width, h: Math.min(8192, Math.round(h * width / w)) };
+    };
+    try { resize.call(this); } finally { this._screenSize = measure; }
+  };
+  session.scaleViewport = true; session.resizeSession = true; session.focusOnClick = false;
   session.addEventListener('connect', () => { setControl(true); say('Two fingers scroll, pinch zooms the page.'); });
   session.addEventListener('disconnect', event => {
     if (session !== rfb) return;

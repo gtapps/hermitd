@@ -20,7 +20,8 @@ function fixture(resetViewport?: (dir: string) => Promise<number>) {
   fs.writeFileSync(path.join(dir, 'secret'), 'secret');
   fs.symlinkSync(path.join(dir, 'secret'), path.join(novncRoot, 'core/escape.js'));
   const vncSocket = path.join(dir, 'vnc.sock');
-  const vnc = Bun.listen({ unix: vncSocket, socket: { data(socket, data) { socket.write(data); } } });
+  const frames: Buffer[] = [];
+  const vnc = Bun.listen({ unix: vncSocket, socket: { data(socket, data) { frames.push(Buffer.from(data)); socket.write(data); } } });
   let alive = true;
   const viewer = startBrowserViewer({ dir, port: 0, hostname: '127.0.0.1', novncRoot, vncSocket, chromeAlive: () => alive, container: () => true, resetViewport });
   const base = viewer.server.url.origin;
@@ -29,7 +30,7 @@ function fixture(resetViewport?: (dir: string) => Promise<number>) {
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
   const headers = { 'Tailscale-User-Login': 'admin', Origin: base };
   const request = (route: string, init: RequestInit = {}) => fetch(base + route, { ...init, headers: { ...headers, ...init.headers } });
-  return { dir, base, headers, request, viewer, vnc, vncSocket, novncRoot, loseBrowser() { alive = false; }, stop() { viewer.stop(); vnc.stop(true); } };
+  return { frames, dir, base, headers, request, viewer, vnc, vncSocket, novncRoot, loseBrowser() { alive = false; }, stop() { viewer.stop(); vnc.stop(true); } };
 }
 
 test('HTTP identity, cross-origin POST, no-cache page and contained module files', async () => {
@@ -210,7 +211,7 @@ test('Take over is refused while the idle close holds the browser', async () => 
   } finally { f.stop(); }
 });
 
-test('Take over restores phone width first only when the agent widened the page', async () => {
+test('Take over resets emulation only when the agent overrode the page size', async () => {
   const resets: string[] = [];
   let code = 1;
   const f = fixture(async dir => { resets.push(dir); return code; });
@@ -228,3 +229,43 @@ test('Take over restores phone width first only when the agent widened the page'
     expect(resets).toEqual([f.dir, f.dir]);
   } finally { f.stop(); fs.rmSync(path.dirname(marker), { recursive: true, force: true }); }
 });
+
+for (const exit of ['hand-back', 'disconnect', 'second socket']) {
+  test(`the final RFB resize restores the agent display on ${exit}`, async () => {
+    const f = fixture();
+    try {
+      const { epoch } = await (await f.request('/takeover', { method: 'POST' })).json() as { epoch: number };
+      const ws = openSocket(f, epoch);
+      await opened(ws);
+      await f.request('/status');
+      const echoed = new Promise<void>(resolve => { ws.onmessage = () => resolve(); });
+      const resize = Buffer.from([251, 0, 3, 76, 1, 79, 1, 0, 0, 0, 0, 9, 0, 0, 0, 0, 3, 76, 1, 79, 0, 0, 0, 0]);
+      ws.send(resize);
+      await echoed;
+      if (exit === 'second socket') {
+        const second = openSocket(f, epoch);
+        await opened(second);
+        await f.request('/status');
+        const firstClosed = closed(ws);
+        ws.close();
+        await firstClosed;
+        expect(f.frames).toHaveLength(1);
+        const secondClosed = closed(second);
+        second.close();
+        await secondClosed;
+      } else {
+        const done = closed(ws);
+        if (exit === 'disconnect') ws.close();
+        else await f.request(`/hand-back?generation=${epoch}`, { method: 'POST' });
+        await done;
+      }
+      await expect.poll(() => f.frames.length).toBe(2);
+      expect(f.frames[0]).toEqual(resize);
+      for (const offset of [2, 16]) {
+        resize.writeUInt16BE(500, offset);
+        resize.writeUInt16BE(1082, offset + 2);
+      }
+      expect(f.frames[1]).toEqual(resize);
+    } finally { f.stop(); }
+  });
+}

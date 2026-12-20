@@ -108,6 +108,22 @@ function profileAlive(profile: string): boolean {
     return Number.isInteger(pid) && pid > 0 && pidAlive(pid);
   } catch { return false; }
 }
+// Chrome can draw its own caption buttons even when Openbox removes the frame.
+// Seed the managed profile while Chrome is stopped, preserving explicit preferences.
+export function prepareBrowserWindow(profile: string, socketDir: string): string {
+  const config = path.join(socketDir, 'openbox.xml');
+  writeFileAtomic(config, '<openbox_config xmlns="http://openbox.org/3.4/rc"><applications><application class="*" type="normal"><decor>no</decor><maximized>yes</maximized></application></applications></openbox_config>');
+  const file = path.join(profile, 'Default', 'Preferences');
+  const prefs = fs.existsSync(file) ? readJson(file) : {};
+  if (prefs && !profileAlive(profile) && prefs.browser?.custom_chrome_frame === undefined) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    prefs.browser ??= {};
+    prefs.browser.custom_chrome_frame = false;
+    writeFileAtomic(file, JSON.stringify(prefs), 0o600);
+  }
+  return config;
+}
+
 export function browserDisplaySettings(dir: string, deployment = browserDeployment(dir)) {
   const socketDir = browserSocketDir(dir);
   const port = readSettledConfig(dir).browser.port;
@@ -174,9 +190,9 @@ export async function runBrowserDisplay(dir = hermitDir()): Promise<void> {
     if (!fs.existsSync(vncSocket)) throw new Error('browser_display_start_failed');
     const display = owned.display;
     const publish = (viewer: 'up' | 'down' | 'off') => writeFileAtomic(file, JSON.stringify({ viewer, pid: process.pid, xvncPid: xvnc.pid, display, vncSocket, profile }) + '\n', 0o600);
-    publish(readSettledConfig(dir).browser.port ? 'down' : 'off');
     const env = { ...process.env, DISPLAY: owned.display, AGENT_DIR: dir };
-    children.push(Bun.spawn(['openbox'], { env, stdin: 'ignore', stdout: 'ignore', stderr: 'inherit' }));
+    children.push(Bun.spawn(['openbox', '--config-file', prepareBrowserWindow(profile, socketDir)], { env, stdin: 'ignore', stdout: 'ignore', stderr: 'inherit' }));
+    publish(readSettledConfig(dir).browser.port ? 'down' : 'off');
     // tmux kill-session delivers SIGHUP, the signal this display normally stops on.
     process.on('SIGHUP', stop); process.on('SIGTERM', stop); process.on('SIGINT', stop);
     const done = new Promise<void>(resolve => { finish = resolve; });

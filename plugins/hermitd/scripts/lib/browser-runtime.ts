@@ -29,11 +29,6 @@ export function browserProfile(dir = hermitDir(), deployment = browserDeployment
 export function browserSocketDir(dir: string): string {
   return `/tmp/hermit-browser-${createHash('sha256').update(dir).digest('hex').slice(0, 16)}`;
 }
-// The signed-in window is 500x1082; Chrome's own toolbar leaves this page area. Measured under
-// Xvnc and openbox at 100% zoom on Chrome for Testing 159 (935, below its "Chrome for Testing" bar)
-// and Google Chrome 159 (991): recheck when the browser pin changes.
-const CFT_PHONE_VIEWPORT = ['500', '935'];
-const CHROME_PHONE_VIEWPORT = ['500', '991'];
 export const MANAGED_BROWSER_MARKER = '/etc/hermit/managed-browser';
 // The Docker image's browser, from its marker. Images built before the marker named its binary carry
 // Chrome for Testing; a missing marker means no managed browser in the image.
@@ -43,13 +38,6 @@ export function managedImageBrowser(marker = MANAGED_BROWSER_MARKER): { binary: 
   const value = (key: string) => lines.find(line => line.startsWith(`${key}=`))?.slice(key.length + 1);
   const binary = value('binary');
   return { binary: binary && path.isAbsolute(binary) ? binary : CFT_BINARY, chromeVersion: value('chrome') };
-}
-// Page area for the phone layout: only the bundled Chrome for Testing shows the extra bar.
-export function phoneViewport(dir = hermitDir(), deployment = browserDeployment(dir), marker = MANAGED_BROWSER_MARKER, system = () => systemChrome(dir)): string[] {
-  const noBar = readSettledConfig(dir).browser.executable_path
-    || (deployment === 'container' && managedImageBrowser(marker)?.binary === CHROME_BINARY)
-    || (deployment === 'host' && system() !== null);
-  return noBar ? CHROME_PHONE_VIEWPORT : CFT_PHONE_VIEWPORT;
 }
 // Present while the agent's `set viewport` or `set device` overrides the phone layout.
 export function viewportOverrideMarker(dir: string): string {

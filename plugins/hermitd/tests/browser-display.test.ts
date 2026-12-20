@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { browserDisplaySession, ensureDisplay, reserveDisplay, maybeStartBrowserDisplay, stopBrowserDisplay, idleCloseStep } from '../scripts/browser-display';
+import { prepareBrowserWindow, browserDisplaySession, ensureDisplay, reserveDisplay, maybeStartBrowserDisplay, stopBrowserDisplay, idleCloseStep } from '../scripts/browser-display';
 import { browserLease } from '../scripts/lib/browser-lease';
 import { browserSocketDir } from '../scripts/lib/browser-runtime';
 import { freshDirFactory } from './helpers/workdir';
@@ -275,4 +275,16 @@ test('browser.inactivity_timeout sets the delay and 0 turns the idle close off',
   expect(idleCloseStep(dir, 0, 59_999, () => true, spawn)).toBe(0);
   expect(idleCloseStep(dir, 0, 60_000, () => true, spawn)).toBeNull();
   expect(spawns).toBe(1);
+});
+
+test('the managed display fills normal windows and preserves Chrome profile choices', () => {
+  const profile = freshDir();
+  const file = path.join(profile, 'Default', 'Preferences');
+  const config = prepareBrowserWindow(profile, profile);
+  expect(fs.readFileSync(config, 'utf8')).toContain('<decor>no</decor><maximized>yes</maximized>');
+  expect(JSON.parse(fs.readFileSync(file, 'utf8')).browser.custom_chrome_frame).toBe(false);
+  const existing = '{"browser":{"custom_chrome_frame":true},"other":42}';
+  fs.writeFileSync(file, existing);
+  prepareBrowserWindow(profile, profile);
+  expect(fs.readFileSync(file, 'utf8')).toBe(existing);
 });
