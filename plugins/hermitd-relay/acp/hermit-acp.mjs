@@ -396,7 +396,10 @@ const routes = {
     if (!lifecycle) return { events };
     for (const ev of events) {
       const turn = turns.get(ev.chat_id.slice(4));
-      if (ev.message_id !== undefined && turn?.messageId === ev.message_id) turn.deferred = ev.deferred = true;
+      if (ev.message_id !== undefined && turn?.messageId === ev.message_id) {
+        turn.deferred = ev.deferred = true;
+        if (res.req.headers["x-relay-tasks"] === "1") turn.tasks = ev.task_delivery = true;
+      }
     }
     const closed = [];
     for (const { event } of closures.values()) {
@@ -417,7 +420,22 @@ const routes = {
     return { ok: true };
   },
   "POST /permission": (url, body, res) => requestPermission(body, res),
-  "POST /send": async (url, b) => {
+  "POST /accept": (url, b) => {
+    const turn = turns.get(String(b.chat_id).slice(4));
+    if (!turn?.tasks || !b.chat_id.startsWith("acp:") || turn.messageId !== b.reply_to ||
+        typeof b.binding !== "string" || !/^[a-f0-9]{64}$/.test(b.binding) || (turn.binding && turn.binding !== b.binding))
+      return { ok: false, error: "stale_reply" };
+    turn.binding = b.binding;
+    return { ok: true, binding: b.binding };
+  },
+  "POST /publish": (url, b) => {
+    if (typeof b.delivery_id !== "string" || !/^[a-f0-9]{64}$/.test(b.delivery_id) ||
+        typeof b.text !== "string" || !b.text.trim() || Buffer.byteLength(b.text) > 65536 ||
+        b.late !== true || b.files || b.thread_id != null || Object.hasOwn(b, "wake") || b.final != null)
+      return { ok: false, error: "invalid_publication" };
+    return routes["POST /send"](url, b, null, `publication-${b.delivery_id}`);
+  },
+  "POST /send": async (url, b, res, publication) => {
     const sid = String(b.chat_id ?? "").replace(/^acp:/, "");
     if ((b.final !== undefined && typeof b.final !== "boolean") ||
         (b.final && (!b.reply_to || b.chat_id !== `acp:${sid}` || b.thread_id != null || b.late || Object.hasOwn(b, "wake")
@@ -445,7 +463,7 @@ const routes = {
       if (!b.reply_to || hasFiles || b.thread_id || b.chat_id !== `acp:${sid}`) return wait;
       if (!turn && b.contact_id === undefined) {
         if (LATE_RESULTS === "auto" && v2 && sessions.has(sid))
-          return stream(sid, `result-${b.reply_to}`, b.text, wakes.has(sid) ? "chunk" : "standalone");
+          return stream(sid, publication ?? `result-${b.reply_to}`, b.text, wakes.has(sid) ? "chunk" : "standalone");
         if (LATE_RESULTS !== "out-route") return wait;
         try {
           const result = await viaBridge({ text: b.text });
@@ -455,8 +473,8 @@ const routes = {
           throw error;
         }
       }
-      if (!turn?.deferred || b.contact_id !== turn.messageId || b.reply_to === turn.messageId) return wait;
-      return stream(sid, `result-${b.reply_to}`, b.text);
+      if (!turn?.deferred || (publication && !turn.tasks) || b.contact_id !== turn.messageId || b.reply_to === turn.messageId) return wait;
+      return stream(sid, publication ?? `result-${b.reply_to}`, b.text);
     }
     if (b.reply_to != null && b.reply_to !== turn?.messageId) return { ok: false, error: "stale_reply" };
     if (!turn || hasFiles) {

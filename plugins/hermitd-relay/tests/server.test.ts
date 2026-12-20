@@ -40,7 +40,8 @@ function fakeFeeder(permissionAnswer?: object, late?: () => Response, sendAnswer
       if (route === 'GET /status') return Response.json(status.body);
       if (route === 'POST /describe') return Response.json({ ok: true });
       if (route === 'POST /permission') return Response.json(permissionAnswer ?? {});
-      if (route === 'POST /send' && body.late && late) return late();
+      if (route === 'POST /accept') return Response.json({ ok: true, binding: body.binding });
+      if ((route === 'POST /send' || route === 'POST /publish') && body.late && late) return late();
       if (route === 'POST /send') return Response.json(sendAnswer ?? { ok: true, message_id: 'm-1' });
       if (route === 'POST /edit' || route === 'POST /react') return Response.json({ ok: true });
       if (route === 'GET /attachment') return new Response('PNGDATA');
@@ -525,3 +526,112 @@ test('a final MCP acknowledgement permits one distinct result during a new unans
   expect(updates.map(u => u.content.text.trim())).toEqual(['progress', 'checking', 'verified', 'answer']);
   expect(updates[2].messageId).toBe(`result-${first.reply_to}`);
 });
+
+test('accepted work survives interruption, restart and offline delivery without consuming the next prompt', async () => {
+  let mode = 'wait';
+  const f = fakeFeeder(undefined, () => mode === 'lost' ? new Response('broken') :
+    Response.json(mode === 'wait' ? { ok: false, error: 'wait' } : { ok: true }));
+  const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+  const env = { RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project };
+  const runner = path.join(project, '.hermit/bin/hermitd-run');
+  const task = path.join(project, 'snapshot');
+  fs.writeFileSync(runner, '#!/bin/sh\ncat >/dev/null\ncat snapshot\n', { mode: 0o755 });
+  const id = 'T-20261220-120000';
+  const snapshot = (obj: object) => fs.writeFileSync(task, JSON.stringify(obj));
+  snapshot({ id, created: true, status: 'open' });
+  let c = channel(env);
+  await c.init();
+  const chat_id = 'chat:original';
+  const prompt = async (message_id: string, chat = chat_id) => {
+    f.push({ chat_id: chat, message_id, text: 'request', user_id: '@alice:x', deferred: true, task_delivery: true });
+    await c.next(m => m.params?.meta?.message_id === message_id && m.params.meta.task_delivery === 'true');
+  };
+  const close = (message_id: string) => f.push({ type: 'closed', chat_id, message_id, outcome: 'cancelled' });
+  const accept = { chat_id, reply_to: 'a', title: 'Review', done: 'Verified', text: 'On it' };
+  const publish = async (args: object) => JSON.parse(await c.call('publish_task', { id, ...args }));
+  const sent = () => f.calls.filter(r => r.route === 'POST /publish').map(r => r.body);
+  await prompt('a');
+  expect(JSON.parse(await c.call('accept_task', { ...accept, reply_to: 'stale' })).status).toBe('refused');
+  expect(JSON.parse(await c.call('accept_task', accept))).toMatchObject({ status: 'accepted', id, ack: 'sent' });
+  close('a');
+  await prompt('b');
+  expect(JSON.parse(await c.call('accept_task', accept))).toMatchObject({ status: 'accepted', id });
+  expect(f.calls.filter(r => r.route === 'POST /send')).toHaveLength(1);
+  snapshot({ id, status: 'open', result_rev: 1, result: 'final' });
+  const milestone = { event_id: 'run-1', text: 'checked' };
+  expect(await publish(milestone)).toEqual({ status: 'pending' });
+  expect(await publish({ ...milestone, text: 'change' })).toMatchObject({ reason: 'result_conflict' });
+  expect(await publish({ result_rev: 1 })).toEqual({ status: 'pending' });
+  expect(sent().map(r => r.contact_id)).toEqual(['b', 'b']);
+  await c.close();
+  c = channel(env);
+  await c.init();
+  mode = 'ok';
+  await prompt('c', 'chat:elsewhere');
+  expect(sent()).toHaveLength(2);
+  await prompt('d');
+  expect(sent().slice(2).map(r => [r.text, r.contact_id])).toEqual([['checked', 'd'], ['final', 'd']]);
+  expect(new Set(sent().map(r => r.delivery_id)).size).toBe(2);
+  expect(await publish({ result_rev: 1 })).toEqual({ status: 'sent' });
+  expect(sent()).toHaveLength(4);
+  mode = 'lost';
+  const ambiguous = { ...milestone, event_id: 'run-2' };
+  expect(await publish(ambiguous)).toEqual({ status: 'uncertain' });
+  mode = 'wait';
+  expect(await publish({ ...milestone, event_id: 'run-3' })).toEqual({ status: 'pending' });
+  mode = 'ok';
+  await prompt('e');
+  expect(await publish(ambiguous)).toEqual({ status: 'uncertain' });
+  expect(sent()).toHaveLength(7);
+  mode = 'wait';
+  expect(await publish({ ...milestone, event_id: 'run-4' })).toEqual({ status: 'pending' });
+  snapshot({ status: 'cancelled' });
+  mode = 'ok';
+  await prompt('f');
+  expect(await publish({ result_rev: 1 })).toMatchObject({ reason: 'cancelled' });
+  expect(sent()).toHaveLength(8);
+  await c.close();
+}, 20000);
+
+test('two assignments finish in reverse order, recovering registration and a wait at closure', async () => {
+  let wait = false;
+  const f = fakeFeeder(undefined, () => Response.json(wait ? { ok: false, error: 'wait' } : { ok: true }));
+  const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+  const env = { RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project };
+  const runner = path.join(project, '.hermit/bin/hermitd-run');
+  const snapshot = (data: object) => fs.writeFileSync(runner, '#!/bin/sh\ncat >/dev/null\necho \'' + JSON.stringify(data) + '\'\n');
+  let c = channel(env);
+  await c.init();
+  const accept = (n: number) => ({ chat_id: 'chat:' + n, reply_to: 'prompt-' + n, title: 'Review', done: 'Verified', text: 'Accepted' });
+  const task = (n: number) => ({ id: 'T-20261220-12000' + n, status: 'open' });
+  for (const n of [1, 2]) {
+    const { chat_id, reply_to } = accept(n);
+    f.push({ chat_id, message_id: reply_to, user_id: '@alice:x', deferred: true, task_delivery: true });
+    await c.next(m => m.params?.meta?.message_id === reply_to);
+    if (n === 1) {
+      snapshot({ status: 'refused' });
+      expect(JSON.parse(await c.call('accept_task', accept(n))).status).toBe('refused');
+      await c.close();
+      c = channel(env);
+      await c.init();
+    }
+    snapshot({ ...task(n), created: n === 2 });
+    expect(JSON.parse(await c.call('accept_task', accept(n)))).toMatchObject({ status: 'accepted', id: task(n).id });
+  }
+  expect(f.calls.filter(r => r.route === 'POST /accept')).toHaveLength(2);
+  const event = { event_id: 'setup', text: 'Monitoring unavailable' };
+  const publish = async (n: number, extra = {}) => JSON.parse(await c.call('publish_task', { id: task(n).id, ...event, ...extra }));
+  const sent = () => f.calls.filter(r => r.route === 'POST /publish').map(r => r.body);
+  expect((await publish(2, { chat_id: 'chat:1' })).status).toBe('refused');
+  wait = true;
+  expect((await publish(2)).status).toBe('pending');
+  wait = false;
+  f.push({ type: 'closed', chat_id: 'chat:2', message_id: 'prompt-2', outcome: 'cancelled' });
+  for (let i = 0; i < 100 && sent().length < 2; i++) await Bun.sleep(25);
+  expect((await publish(2)).status).toBe('sent');
+  snapshot(task(1));
+  expect((await publish(1)).status).toBe('sent');
+  expect(sent().map(r => [r.chat_id, r.contact_id])).toEqual([['chat:2', 'prompt-2'], ['chat:2', undefined], ['chat:1', undefined]]);
+  expect(new Set(sent().map(r => r.delivery_id)).size).toBe(2);
+  await c.close();
+}, 20000);

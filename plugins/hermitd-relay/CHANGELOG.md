@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Background assignments accepted through `accept_task` can deliver multiple verified updates in the original conversation, even after a follow-up or Stop. Offline results wait for the next authorized message. See [setup](docs/setup.md#accepted-background-assignments)
+
 ## [0.0.6] - 2026-12-19
 
 ### Added

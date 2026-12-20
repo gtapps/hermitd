@@ -107,7 +107,7 @@ export async function feederFetch(f: Feeder, method: string, route: string, body
   const res = await fetch(f.url + route, {
     method,
     headers: { authorization: `Bearer ${f.secret}`,
-      ...(closed && { 'X-Relay-Describe': '1', 'X-Relay-Lifecycle': '1', 'X-Relay-Closed': closed.map(encodeURIComponent).join(',') }),
+      ...(closed && { 'X-Relay-Describe': '1', 'X-Relay-Lifecycle': '1', 'X-Relay-Tasks': '1', 'X-Relay-Closed': closed.map(encodeURIComponent).join(',') }),
       ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: typeof timeout === 'number' ? AbortSignal.timeout(timeout) : timeout,

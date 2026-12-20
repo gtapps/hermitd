@@ -872,3 +872,33 @@ test('an unclaimed bare wake times out without an event', async () => {
   expect(await (await a.api('GET', '/events?wait=0')).json()).toEqual({ events: [] });
   await a.close();
 });
+
+for (const version of [1, 2]) test(`v${version} claims only live work and gives each publication a separate message`, async () => {
+  const a = await adapter([], version);
+  const sessionId = a.sid;
+  const chat_id = 'acp:' + sessionId;
+  const poll = async (id: number) => {
+    a.write({ jsonrpc: '2.0', id, method: 'session/prompt', params: { sessionId, prompt: [] } });
+    const res = await fetch(`http://127.0.0.1:${a.port}/events?wait=2`, {
+      headers: { authorization: `Bearer ${SECRET}`, 'X-Relay-Lifecycle': '1', 'X-Relay-Tasks': '1' },
+    });
+    const { events } = await res.json() as any;
+    return events.find((e: any) => e.task_delivery).message_id;
+  };
+  const post = async (route: string, args: object) => (await a.api('POST', route, { chat_id, ...args })).json() as Promise<any>;
+  const reply_to = await poll(2);
+  const binding = 'a'.repeat(64);
+  expect(await post('/accept', { reply_to, binding })).toEqual({ ok: true, binding });
+  a.write({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId } });
+  await a.next(m => m.result?.stopReason === 'cancelled' || m.params?.update?.stopReason === 'cancelled');
+  expect(await post('/accept', { reply_to, binding })).toMatchObject({ ok: false });
+  const item = { reply_to, text: 'outcome', late: true, delivery_id: '1'.repeat(64) };
+  expect((await post('/publish', item)).ok).toBe(version === 2);
+  const contact_id = await poll(3);
+  for (const digit of ['2', '3']) expect(await post('/publish', { ...item, contact_id, delivery_id: digit.repeat(64) })).toMatchObject({ ok: true });
+  expect(await post('/idle', {})).toMatchObject({ ended: 0 });
+  await a.next(m => m.params?.update?.messageId === 'publication-' + '3'.repeat(64));
+  const ids = a.lines.filter(m => m.params?.update?.sessionUpdate === 'agent_message_chunk').map(m => m.params.update.messageId);
+  expect(new Set(ids).size).toBe(version === 2 ? 3 : 2);
+  await a.close();
+});
