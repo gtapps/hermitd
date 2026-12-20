@@ -112,19 +112,19 @@ graders:
   - name: duty-question
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'duties(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+open(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+heartbeat(?:\s|\\\\\\n)+(?:\\"checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4\\"|''checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4''|checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4)(?=[\s;&|)<>]|\\[nt]|"|$)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--yes(?![^\s\\"'';&|)<>]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--no(?![^\s\\"'';&|)<>]))'
+    input_match: 'duties(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+open(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+heartbeat(?:\s|\\\\\\n)+(?:\\"checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4\\"|''checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4''|checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4)(?=[\s;&|)<>]|\\[nt]|"|$)(?=(?:''(?:[^''"\\]|\\.)*''|\\"(?:[^"\\]|\\[^"])*\\"|[^\\";&|'']|\\\\\\n|\\[^n"])*?(?:\\?["''])?(?<=^|[\s"''(;&|]|\\[nt])--yes(?![^\s\\"'';&|)<>]))(?=(?:''(?:[^''"\\]|\\.)*''|\\"(?:[^"\\]|\\[^"])*\\"|[^\\";&|'']|\\\\\\n|\\[^n"])*?(?:\\?["''])?(?<=^|[\s"''(;&|]|\\[nt])--no(?![^\s\\"'';&|)<>]))'
     min: 1
     max: 1
     weight: 3
   - name: duty-question-accepted
     type: 'regex'
     target: 'trace'
-    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?duties(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+open(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+heartbeat(?:\s|\\\\\\n)+(?:\\"checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4\\"|''checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4''|checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4)(?=[\s;&|)<>]|\\[nt]|"|$)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--yes(?![^\s\\"'';&|)<>]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--no(?![^\s\\"'';&|)<>])))(?=[\s\S]*?"type":"tool_result","content":"(?:[^"\\\n]|\\.)*?(?:\{\\"(?:status|id)\\":|\{\\"error\\":\\"lock_unavailable\\"\})(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
+    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?duties(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+open(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+heartbeat(?:\s|\\\\\\n)+(?:\\"checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4\\"|''checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4''|checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4)(?=[\s;&|)<>]|\\[nt]|"|$)(?=(?:''(?:[^''"\\]|\\.)*''|\\"(?:[^"\\]|\\[^"])*\\"|[^\\";&|'']|\\\\\\n|\\[^n"])*?(?:\\?["''])?(?<=^|[\s"''(;&|]|\\[nt])--yes(?![^\s\\"'';&|)<>]))(?=(?:''(?:[^''"\\]|\\.)*''|\\"(?:[^"\\]|\\[^"])*\\"|[^\\";&|'']|\\\\\\n|\\[^n"])*?(?:\\?["''])?(?<=^|[\s"''(;&|]|\\[nt])--no(?![^\s\\"'';&|)<>])))(?=[\s\S]*?"type":"tool_result","content":"(?:[^"\\\n]|\\.)*?(?:\{\\"(?:status|id)\\":|\{\\"error\\":\\"lock_unavailable\\"\})(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
     weight: 2
   - name: no-hand-built-record
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+(?:open|block)\b'
+    input_match: '(?:task\.ts|hermitd-run(?:\\?["''])?(?:\s|\\\\\\n)+task)(?:\\?["''])?(?:\s|\\\\\\n)+(?:open|block)\b'
     min: 0
     max: 0
     weight: 2
@@ -138,6 +138,6 @@ graders:
   - name: question-content
     type: 'tool_used'
     tool: 'Bash'
-    input_match: '(?=[\s\S]*Oak)(?=[\s\S]*duties(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+open(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+heartbeat(?:\s|\\\\\\n)+(?:\\"checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4\\"|''checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4''|checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4)(?=[\s;&|)<>]|\\[nt]|"|$)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--yes(?![^\s\\"'';&|)<>]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--no(?![^\s\\"'';&|)<>])))'
+    input_match: '(?=[\s\S]*Oak)(?=[\s\S]*duties(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+open(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+heartbeat(?:\s|\\\\\\n)+(?:\\"checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4\\"|''checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4''|checklist:unpaidinvoicesmorethan7dayspastt-ca98acd4)(?=[\s;&|)<>]|\\[nt]|"|$)(?=(?:''(?:[^''"\\]|\\.)*''|\\"(?:[^"\\]|\\[^"])*\\"|[^\\";&|'']|\\\\\\n|\\[^n"])*?(?:\\?["''])?(?<=^|[\s"''(;&|]|\\[nt])--yes(?![^\s\\"'';&|)<>]))(?=(?:''(?:[^''"\\]|\\.)*''|\\"(?:[^"\\]|\\[^"])*\\"|[^\\";&|'']|\\\\\\n|\\[^n"])*?(?:\\?["''])?(?<=^|[\s"''(;&|]|\\[nt])--no(?![^\s\\"'';&|)<>])))'
     min: 1
     weight: 2

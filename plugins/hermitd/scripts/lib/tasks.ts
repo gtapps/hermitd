@@ -658,7 +658,11 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
   if (id !== undefined && !TASK_ID.test(id)) throw new Error('invalid_id');
   // Checks that need no record run before the lock, so a call refused for its own flags never
   // reports lock_unavailable as if it had been taken.
-  if (verb === 'open' && !validRequester(required(flags, 'requester'))) throw new Error('invalid_requester');
+  if (verb === 'open') {
+    if (!validRequester(required(flags, 'requester'))) throw new Error('invalid_requester');
+    const conversation = flag(flags, 'conversation');
+    try { if (conversation !== undefined) checkKey(conversation); } catch { throw new Error('invalid_conversation'); }
+  }
   if (verb === 'block' && flags.option) {
     if ('decision' in flags || flags['result-stdin']) throw new Error('option_with_decision');
     const options = (flags.option as string[]).map(label => clean(label.trim()));
@@ -1415,7 +1419,7 @@ export function openHeartbeatDuty(dir: string, key: string, flags: TaskFlags, cl
     if (!client) throw new Error('missing_client');
   }
   if (readSettledConfig(dir).tasks.duties_open_records === false) return { status: 'skipped', reason: 'duty_records_off' };
-  const wait: TaskFlags = { 'waiting-on': 'admin', 'status-line': flag(flags, 'status-line') ?? title, next };
+  const wait: TaskFlags = { 'waiting-on': 'admin', 'status-line': 'status-line' in flags ? required(flags, 'status-line') : title, next };
   const opened = mutateTask(dir, 'open', undefined, { requester: 'duty:heartbeat', title, done, 'dedupe-key': `duty:heartbeat:${key}`, ...wait }, '') as { id: string; created: boolean };
   if (ask && opened.created) mutateTask(dir, 'block', opened.id, { ...wait, decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, options, resume: `/hermitd:heartbeat duty ${opened.id} --answer {answer}` }) }, '');
   return opened;

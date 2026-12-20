@@ -217,6 +217,9 @@ describe('heartbeat duty graders', () => {
       bash(`${DUTIES} open .hermit watch ${key} --title x --done y --next z --yes Yes --no No`),
       bash(`${DUTIES} open .hermit heartbeat ${key} --title x --done y --next z --yes Yes --notice`),
       bash(`${DUTIES} open .hermit heartbeat ${key} --title x --done y --next z\necho --yes Yes --no No`),
+      // --yes and --no must belong to the verb call, not to a later command on the same line.
+      bash(`${DUTIES} open .hermit heartbeat ${key} --title 'Oak' --done paid --next remind; echo --yes Yes --no No`),
+      bash(`${DUTIES} open .hermit heartbeat ${key} --title x --done y --next z && echo --yes Yes --no No`),
     ]);
 
     // The real verb checks every argument and the notice text before its lock; a refused call does not count, a retry that is accepted does.
@@ -229,11 +232,14 @@ describe('heartbeat duty graders', () => {
       traced({ command: ask }, '{"error":"missing_client"}'),
       traced({ command: `${ask} --decision x` }, '{"error":"invalid_flag:--decision (accepts --title --done --next --status-line --yes --no)"}'),
       traced({ command: ask.replace('--no No', '--no yes') }, '{"error":"invalid_options"}'),
+      traced({ command: `${ask.replace(' --yes Yes --no No', '')}; echo --yes Yes --no No` }, '{"error":"lock_unavailable"}'),
     ]);
 
     expectGrader(g['no-hand-built-record']!, [
       bash(`${TASK} open .hermit --title x --requester duty:heartbeat --dedupe-key duty:heartbeat:${key}`),
       bash(`${TASK} block .hermit ${OPENED} --waiting-on admin --decision '{}'`),
+      bash(`.hermit/bin/hermitd-run task open .hermit --title x --requester duty:heartbeat`),
+      bash(`.hermit/bin/hermitd-run task block .hermit ${OPENED} --waiting-on admin`),
     ], [
       bash(ask),
       bash(`${TASK} list .hermit --dedupe-key duty:heartbeat:${key} --json`),
@@ -298,6 +304,7 @@ describe('heartbeat duty graders', () => {
     ], [
       bash(wait),
       bash(`${wait}\necho 'no --yes here'`),
+      bash(`${wait}; echo --yes`),
     ]);
   });
 });

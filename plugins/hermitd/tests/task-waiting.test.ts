@@ -97,6 +97,7 @@ test('open and block refuse their own flags before the writer lock, so lock_unav
     try {
       expect(await error('open', ['--title', 'T', '--done', 'D'])).toBe('missing_requester');
       expect(await error('open', ['--title', 'T', '--done', 'D', '--requester', 'discord:u1', '--decision', '{"purpose":"input"}'])).toBe('invalid_decision');
+      expect(await error('open', ['--title', 'T', '--done', 'D', '--requester', 'discord:u1', '--conversation', 'not a key', '--decision', '{}'])).toBe('invalid_conversation');
       expect(await error('block', [...stall, '--decision', '{"purpose":"input","authority":"admin","generation":0}'])).toBe('invalid_decision');
       expect(await error('block', [...stall, '--option', 'yes', '--option', 'Yes'])).toBe('invalid_options');
       expect(await error('block', [...stall, '--option', 'yes', '--option', 'no', '--decision', '{}'])).toBe('option_with_decision');

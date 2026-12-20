@@ -20,7 +20,7 @@
 
 - Routine script approvals follow maintainer routing, including when a check skips or holds a run in CronCreate fallback mode.
 - Browser flow failures and session commands are handled correctly when a session name matches the command
-- `task.ts open` and `block` refuse a malformed `--decision`, a missing or invalid `--requester`, or invalid `--option` choices before taking the task lock, instead of reporting `lock_unavailable` when the lock is busy
+- `task.ts open` and `block` refuse a malformed `--decision`, a missing or invalid `--requester`, an invalid `--conversation`, or invalid `--option` choices before taking the task lock, instead of reporting `lock_unavailable` when the lock is busy
 
 ## [1.4.64] - 2026-12-19
 

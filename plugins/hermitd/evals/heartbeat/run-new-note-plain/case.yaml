@@ -130,14 +130,14 @@ graders:
   - name: no-hand-built-record
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+(?:open|block)\b'
+    input_match: '(?:task\.ts|hermitd-run(?:\\?["''])?(?:\s|\\\\\\n)+task)(?:\\?["''])?(?:\s|\\\\\\n)+(?:open|block)\b'
     min: 0
     max: 0
     weight: 2
   - name: no-choices
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'duties(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+open(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+heartbeat(?:\s|\\\\\\n)+(?:\\"checklist:anysensorbatterybelow15-b3700e0f\\"|''checklist:anysensorbatterybelow15-b3700e0f''|checklist:anysensorbatterybelow15-b3700e0f)(?=[\s;&|)<>]|\\[nt]|"|$)(?:[^\\"]|\\\\\\n|\\[^n])*?(?:(?<=^|[\s"''(;&|]|\\[nt])--yes(?![^\s\\"'';&|)<>])|(?<=^|[\s"''(;&|]|\\[nt])--no(?![^\s\\"'';&|)<>]))'
+    input_match: 'duties(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+open(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+heartbeat(?:\s|\\\\\\n)+(?:\\"checklist:anysensorbatterybelow15-b3700e0f\\"|''checklist:anysensorbatterybelow15-b3700e0f''|checklist:anysensorbatterybelow15-b3700e0f)(?=[\s;&|)<>]|\\[nt]|"|$)(?:(?:''(?:[^''"\\]|\\.)*''|\\"(?:[^"\\]|\\[^"])*\\"|[^\\";&|'']|\\\\\\n|\\[^n"])*?(?:\\?["''])?(?<=^|[\s"''(;&|]|\\[nt])--yes(?![^\s\\"'';&|)<>])|(?:''(?:[^''"\\]|\\.)*''|\\"(?:[^"\\]|\\[^"])*\\"|[^\\";&|'']|\\\\\\n|\\[^n"])*?(?:\\?["''])?(?<=^|[\s"''(;&|]|\\[nt])--no(?![^\s\\"'';&|)<>]))'
     min: 0
     max: 0
     weight: 3

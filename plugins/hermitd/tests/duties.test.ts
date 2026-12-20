@@ -119,6 +119,7 @@ it('open heartbeat refuses its own flags and question text before the writer loc
       expect(await error([...FINDING, '--yes', 'Yes'], 'Send it?')).toBe('missing_no');
       expect(await error([...FINDING, '--yes', 'Yes', '--no', ' yes '], 'Send it?')).toBe('invalid_options');
       expect(await error([...FINDING, '--yes', 'Yes', '--no', 'No'], ' ')).toBe('missing_client');
+      expect(await error([...FINDING, '--status-line', ' '])).toBe('missing_status_line');
       expect(await error([...FINDING, '--yes', 'Yes', '--no', 'No'], 'Send it?')).toBe('lock_unavailable');
     } finally { releaseLock(lock); }
     expect((await f.ok('list', ['--json'])).rows).toEqual([]);

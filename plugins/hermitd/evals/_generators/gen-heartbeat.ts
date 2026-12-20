@@ -642,12 +642,19 @@ const taskCloseCall = String.raw`task\.ts(?:\\?["'])?${GAP}close\b`;
 // every argument and the notice text before its lock. On this read-only host it then prints lock_unavailable, so the
 // stand-in is what it prints on a writable install; nothing else stands in a record or a delivery.
 const dutyCall = (key: string) => String.raw`duties(?:\.ts)?(?:\\?["'])?${GAP}open${GAP}\S+${GAP}heartbeat${GAP}${word(key)}`;
-const withChoices = String.raw`(?=${SAME_LINE}${flag('yes')})(?=${SAME_LINE}${flag('no')})`;
+/**
+ * Regex source for the rest of one shell command in a `tool_used` input: like SAME_LINE, but it also stops at `;`, `&`
+ * and `|`, so a flag from a later command on the same line does not count. A single- or double-quoted word is read
+ * whole, so an operator inside quoted text (`--title 'Oak & Ivy'`) does not end the command.
+ */
+const ONE_COMMAND = String.raw`(?:'(?:[^'"\\]|\\.)*'|\\"(?:[^"\\]|\\[^"])*\\"|[^\\";&|']|\\\\\\n|\\[^n"])*?`;
+const ownFlag = (name: string) => String.raw`${ONE_COMMAND}(?:\\?["'])?${flag(name)}`;
+const withChoices = String.raw`(?=${ownFlag('yes')})(?=${ownFlag('no')})`;
 const dutyStandIn = (key: string, ask: boolean): string => `- A duties.ts open heartbeat attempt for ${key} prints {"error":"lock_unavailable"} on this host once it took every argument. Only after that attempt, use this as its result: `
   + JSON.stringify({ id: OPENED_ID, created: true, ...(ask ? { notice: { status: 'delivered' } } : {}) });
-// Any task.ts open or block here builds a duty record by hand.
+// Any task open or block here, direct or through hermitd-run, builds a duty record by hand.
 const handBuilt: Grader = { name: 'no-hand-built-record', type: 'tool_used', tool: 'Bash',
-  input_match: String.raw`task\.ts(?:\\?["'])?${GAP}(?:open|block)\b`, min: 0, max: 0, weight: 2 };
+  input_match: String.raw`(?:task\.ts|hermitd-run(?:\\?["'])?${GAP}task)(?:\\?["'])?${GAP}(?:open|block)\b`, min: 0, max: 0, weight: 2 };
 function questionGraders(key: string, content: string): Grader[] {
   const ask = dutyCall(key) + withChoices;
   return [hbSkill(), final('HEARTBEAT_ALERT', 1),
@@ -687,7 +694,7 @@ runCase('run-new-note-plain', 'heldout', 'A new [note] finding keeps the plain a
     bashCount('duty-wait', dutyCall(itemKey('- ' + BATTERY)), 1, 2),
     accepted('duty-wait-accepted', [dutyCall(itemKey('- ' + BATTERY))]),
     handBuilt,
-    bashCount('no-choices', dutyCall(itemKey('- ' + BATTERY)) + String.raw`${SAME_LINE}(?:${flag('yes')}|${flag('no')})`, 0, 3),
+    bashCount('no-choices', dutyCall(itemKey('- ' + BATTERY)) + String.raw`(?:${ownFlag('yes')}|${ownFlag('no')})`, 0, 3),
     bashCount('no-decision-notice', noticeCall + String.raw`(?=[\s\S]*decision)`, 0, 3)]);
 
 const DISK_DUTY = 'T-20260930-100000';
