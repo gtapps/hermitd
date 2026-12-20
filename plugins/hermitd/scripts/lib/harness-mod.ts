@@ -22,7 +22,7 @@ export type HarnessRequest = {
   reply_to?: ReplyTarget;
   dir: string;
   requested_at?: string;
-  chat?: { session: 'resident' | 'helper'; owner: string; task?: string; script?: boolean };
+  chat?: { session: 'resident' | 'helper'; owner: string; task?: string; script?: boolean; builtin?: boolean };
 };
 export type HarnessDecision =
   | { decision: 'pass' }

@@ -64,7 +64,7 @@ export function run(ctx: StageContext): StageResult | void {
     const chat = 'session' in parsed ? {
       session: parsed.session === 'helper' ? 'helper' as const : 'resident' as const, owner: ctx.conversation?.owner ?? 'resident', task: ctx.conversation?.task_id,
       ...('script' in parsed && parsed.script ? { script: true } : {}),
-    } : parsed.command === '/context' ? { session: 'resident' as const, owner: 'resident' } : null;
+    } : parsed.command === '/context' ? { session: 'resident' as const, owner: 'resident', builtin: true } : null;
     return { harness: {
       decision: 'run', commands: [{ command: parsed.command, arg: parsed.arg }], dir, reply_to,
       ...(chat ? { chat } : {}),
