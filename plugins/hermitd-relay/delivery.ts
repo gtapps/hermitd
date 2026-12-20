@@ -33,7 +33,8 @@ function store(f: Feeder): Database {
     );
     CREATE TABLE IF NOT EXISTS outbox (
       scope TEXT NOT NULL, delivery_id TEXT NOT NULL, binding TEXT NOT NULL,
-      digest TEXT NOT NULL, body TEXT, state TEXT NOT NULL, PRIMARY KEY(scope, delivery_id)
+      digest TEXT NOT NULL, body TEXT, state TEXT NOT NULL, via TEXT,
+      checked REAL DEFAULT 0, PRIMARY KEY(scope, delivery_id)
     );
     CREATE INDEX IF NOT EXISTS waiting ON outbox(scope, state);
     DELETE FROM replies WHERE state NOT IN ('pending', 'uncertain') AND created < unixepoch('now', '-30 days')`);
@@ -77,16 +78,18 @@ async function offer(f: Feeder, chat: string, key: string, contact: string | und
     const r: any = await response.json();
     if (!contact && typeof r.via === 'string' && /^[a-z_]{1,32}$/.test(r.via)) via = r.via;
     if (r.ok === true) state = 'sent';
-    else if (r.ok === false) state = r.error === 'wait' ? 'pending' : 'failed';
+    else if (r.ok === false && !(item.delivery_id && r.error === 'uncertain'))
+      state = r.error === 'wait' ? 'pending' : 'failed';
   } catch (e: any) {
     // Failures before a connection opens are definitive refusals.
     if (['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN'].includes(e?.code)) state = 'pending';
   }
   try {
-    d.run(`UPDATE ${table} SET state = ?, body = CASE WHEN ? = 'sent' THEN NULL ELSE body END WHERE ${where}`,
-      [state, state, key, id]);
+    d.run(`UPDATE ${table} SET state = ?, body = CASE WHEN ? = 'sent' THEN NULL ELSE body END
+      ${item.delivery_id ? ', via = ?' : ''} WHERE ${where}`,
+      [state, state, ...(item.delivery_id ? [state === 'sent' && via ? via : null] : []), key, id]);
   } catch { return 'uncertain'; }
-  return state === 'sent' && via ? `sent (via: ${via})` : state;
+  return !item.delivery_id && state === 'sent' && via ? `sent (via: ${via})` : state;
 }
 
 export async function contact(f: Feeder, chat: string, origin: string, user: string | undefined, allowed: Set<string>) {
@@ -238,15 +241,18 @@ export async function publishTask(config: RelayConfig, a: { id: string; result_r
   }
   if (task.id !== id || !['open', 'closed'].includes(task.status)) return refused('task_unavailable');
   const delivery_id = hash(JSON.stringify([binding, id, milestone ? 'event' : 'result', event_id ?? result_rev]));
-  const saved = d.query<{ digest: string; state: string }, [string, string]>(
-    'SELECT digest, state FROM outbox WHERE scope = ? AND delivery_id = ?').get(key, delivery_id);
+  const receipt = () => d.query<{ digest: string; state: string; via: string | null }, [string, string]>(
+    'SELECT digest, state, via FROM outbox WHERE scope = ? AND delivery_id = ?').get(key, delivery_id);
   const body = milestone ? a.text : task.result;
-  if (saved) return body !== undefined && saved.digest !== hash(body) ? refused('result_conflict') : { status: saved.state };
-  if (!validText(body) || (milestone && task.status !== 'open')) return refused('invalid_result');
-  d.run("INSERT INTO outbox(scope, delivery_id, binding, digest, body, state) VALUES (?, ?, ?, ?, ?, 'pending')",
-    [key, delivery_id, binding, hash(body), body]);
-  const item = { origin, body, delivery_id };
-  return { status: await deliver(f, row, item) };
+  let saved = receipt();
+  if (!saved) {
+    if (!validText(body) || (milestone && task.status !== 'open')) return refused('invalid_result');
+    d.run("INSERT INTO outbox(scope, delivery_id, binding, digest, body, state) VALUES (?, ?, ?, ?, ?, 'pending')",
+      [key, delivery_id, binding, hash(body), body]);
+    await deliver(f, row, { origin, body, delivery_id });
+    saved = receipt()!;
+  } else if (body !== undefined && saved.digest !== hash(body)) return refused('result_conflict');
+  return { status: saved.state, ...(saved.via ? { via: saved.via } : {}) };
 }
 
 async function drainTasks(f: Feeder, chat: string, user: string, limit: number, deadline: number) {
@@ -254,11 +260,11 @@ async function drainTasks(f: Feeder, chat: string, user: string, limit: number, 
   const key = scope(f, chat);
   const items = d.query<Assignment & Held, [string, string, number]>(`SELECT a.*, o.body, o.delivery_id FROM outbox o
     JOIN assignments a ON a.binding = o.binding AND a.scope = o.scope
-    WHERE o.scope = ? AND a.user = ? AND o.state = 'pending' ORDER BY o.rowid LIMIT ?`).all(key, user, limit);
+    WHERE o.scope = ? AND a.user = ? AND o.state = 'pending' ORDER BY o.checked, o.rowid LIMIT ?`).all(key, user, limit);
   for (const item of items) {
     if (item.chat !== chat || performance.now() + 500 > deadline) break;
     const status = await deliver(f, item, item, deadline);
-    if (status !== 'sent' && status !== 'cancelled') break;
+    if (status !== 'sent' && status !== 'cancelled' && status !== 'unavailable') break;
   }
 }
 
@@ -273,7 +279,13 @@ async function deliver(f: Feeder, row: Assignment, item: Held, deadline?: number
         revoke(store(f), row.binding);
         return 'cancelled';
       }
-      if (!id || check.id !== id || !['open', 'closed'].includes(check.status)) return 'pending';
+      if (!id || check.id !== id || !['open', 'closed'].includes(check.status)) {
+        // Rotate unavailable records behind unexamined items, even across
+        // batches. Missing authority never permits a send or drops a body.
+        store(f).run("UPDATE outbox SET checked = unixepoch('subsec') WHERE scope = ? AND delivery_id = ? AND state = 'pending'",
+          [key, item.delivery_id!]);
+        return 'unavailable';
+      }
     }
     const current = contacts.get(key);
     if (current && current.user !== user) return 'pending';

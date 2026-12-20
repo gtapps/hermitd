@@ -635,3 +635,52 @@ test('two assignments finish in reverse order, recovering registration and a wai
   expect(new Set(sent().map(r => r.delivery_id)).size).toBe(2);
   await c.close();
 }, 20000);
+
+test('a missing task cannot block another publication, and out-route receipts survive retries', async () => {
+  let response: object = { ok: false, error: 'wait' };
+  const f = fakeFeeder(undefined, () => Response.json(response));
+  const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+  const env = { RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project };
+  const runner = path.join(project, '.hermit/bin/hermitd-run');
+  const id = (n: number) => 'T-20261220-12000' + n;
+  const available = (n: number) => fs.writeFileSync(runner,
+    `#!/bin/sh\ncat >/dev/null\necho '{"id":"${id(n)}","created":true,"status":"open"}'\n`);
+  const chat_id = 'chat:one';
+  let c = channel(env);
+  await c.init();
+  const prompt = async (message_id: string) => {
+    f.push({ chat_id, message_id, user_id: '@alice:x', deferred: true, task_delivery: true });
+    await c.next(m => m.params?.meta?.message_id === message_id);
+  };
+  for (const n of [1, 2]) {
+    available(n);
+    const reply_to = 'p' + n;
+    await prompt(reply_to);
+    const args = { chat_id, reply_to, title: 'Review', done: 'Verified', text: 'Accepted' };
+    expect(JSON.parse(await c.call('accept_task', args)).id).toBe(id(n));
+  }
+  const publish = async (n: number, event_id: string) =>
+    JSON.parse(await c.call('publish_task', { id: id(n), event_id, text: event_id }));
+  for (const n of [1, 2]) {
+    available(n);
+    expect(await publish(n, 'pending-' + n)).toEqual({ status: 'pending' });
+  }
+  response = { ok: true };
+  await prompt('followup');
+  expect(await publish(2, 'pending-2')).toEqual({ status: 'sent' });
+  await c.close();
+  c = channel(env);
+  await c.init();
+  response = { ok: true, via: 'gateway_send' };
+  const routed = { status: 'sent', via: 'gateway_send' };
+  expect(await publish(2, 'via')).toEqual(routed);
+  expect(await publish(2, 'via')).toEqual(routed);
+  response = { ok: false, error: 'uncertain' };
+  expect(await publish(2, 'timeout')).toEqual({ status: 'uncertain' });
+  available(1);
+  response = { ok: true };
+  await prompt('return');
+  expect(f.calls.filter(r => r.route === 'POST /publish').map(r => r.body.text))
+    .toEqual(['pending-1', 'pending-2', 'pending-2', 'via', 'timeout', 'pending-1']);
+  await c.close();
+}, 20000);

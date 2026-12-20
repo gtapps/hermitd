@@ -467,7 +467,10 @@ const routes = {
         if (LATE_RESULTS !== "out-route") return wait;
         try {
           const result = await viaBridge({ text: b.text });
-          return result.ok === true ? result : wait;
+          if (result.ok === true) return result;
+          // A gateway timeout can follow a successful write. Only a
+          // refused connection proves that a publication never reached it.
+          return publication ? { ok: false, error: "uncertain" } : wait;
         } catch (error) {
           if (error.cause?.code === "ECONNREFUSED") return wait;
           throw error;
