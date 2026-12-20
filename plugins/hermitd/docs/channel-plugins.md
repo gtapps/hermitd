@@ -83,7 +83,7 @@ An unthreaded channel can expose `task_delivery="true"` on an authorized prompt 
 
 Pass JSON on stdin to `.hermit/bin/hermitd-run task channel .hermit`. Supply the configured `plugin`, bare `chat`, sender `user`, message `origin` and a stable opaque `binding` (64 lowercase hex characters) from the authenticated route. Exactly one enabled plugin channel must match. Send `title`, `done`, optional ISO `due` and optional `approver` key to open or recover a resident task. Save the returned `id` before acknowledging. Repeating acceptance must reuse the binding and original inputs.
 
-For publication and redelivery pass the same route fields and `id`. Require the matching ID and task status. A positive integer `result_rev` retrieves only the matching current result. Refuse missing or mismatched state. Cancellation revokes publication, including queued messages. Use a distinct immutable receipt per revision or source event and retain uncertain writes for manual reconciliation. Never publish historical notes automatically.
+For publication and redelivery pass the same route fields and `id`. Require the matching ID and task status. A positive integer `result_rev` retrieves only the matching current result and its `result_at`. A changed completion check advances the revision while retaining that outcome and receipt. Refuse missing or mismatched state. Cancellation revokes publication, including queued messages. Use a distinct immutable receipt per recorded outcome or source event and retain uncertain writes for manual reconciliation. Never publish historical notes automatically.
 
 ## Platforms through OpenClaw or ACP
 

@@ -731,7 +731,8 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
         if (existing.closed_by === 'cancelled') return { status: 'cancelled' };
         if (!id) return existing.status === 'open' ? openDigest(dir, existing, records, false) : { status: 'closed' };
         const include = existing.result !== null && String(existing.result_rev) === flags['result-rev'];
-        return { id, status: existing.status, result_rev: existing.result_rev, ...(include ? { result: existing.result } : {}) };
+        return { id, status: existing.status, result_rev: existing.result_rev,
+          ...(include ? { result: existing.result, result_at: existing.result_at } : {}) };
       }
       if (id) return { status: 'refused', reason: 'not_found' };
     }
