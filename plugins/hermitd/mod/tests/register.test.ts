@@ -786,6 +786,16 @@ test('a chat command with no text replies with its context notes', async ($, on)
   expect(finalized(r).at(-1).reason).toBe('## Context Usage\n\n| Category | Tokens |');
 });
 
+test('an added command keeps its notes for the model out of chat', async ($, on) => {
+  const clock = mock.clock(on);
+  const r = rig(on, { handlers: { intake: () => ({ decision: 'chat', command: '/issues', args: null, reply_to: { source: 'telegram', chat_id: '12345' } }) } });
+  on('command.list', () => ({ value: [{ name: 'issues', description: 'Issues', source: 'plugin' }] }));
+  on('command.run', () => ({ context: ['private notes'] }));
+  expect((await $.prompt.submit(channel('!issues'))).drop).toBeDefined();
+  await clock.settle();
+  expect(finalized(r).at(-1).reason).toBe('!issues returned no output.');
+});
+
 test('forwarded results require a matching id and helper', async ($, on) => {
   const clock = mock.clock(on);
   const r = rig(on, { handlers: { intake: () => ({ decision: 'forward', command: '/issues', args: 'x', helper: 'review', to: 'review', reply_to: { source: 'telegram', chat_id: '12345' } }) } });

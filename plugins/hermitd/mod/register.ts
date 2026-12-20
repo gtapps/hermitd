@@ -344,8 +344,9 @@ async function commandText($: EngineInterface, name: string, args: string | null
   try {
     if (!(await $.command.list()).some(command => command.name === name)) return `!${name} is not available.`;
     const out = await $.command.run({ command: name, args: args ?? '' });
-    // /context prints a terminal grid and leaves its markdown table for the model.
-    return out.text || out.context?.join('\n\n') || `!${name} returned no output.`;
+    // /context prints a terminal grid and leaves its markdown table for the model; other
+    // commands' notes for the model stay out of chat.
+    return out.text || (name === 'context' && out.context?.join('\n\n')) || `!${name} returned no output.`;
   } catch (error) {
     return `!${name} failed: ${errorText(error).replace(/[\r\n]+/g, ' ')}`;
   }
