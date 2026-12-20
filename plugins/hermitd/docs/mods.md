@@ -38,8 +38,6 @@ export const register: Register = on => {
 };
 ```
 
-A Claude Code built-in named in an entry with no `script` is [refused in chat](config-reference.md#chat_commands).
-
 For a helper-owned conversation, use `"issues": { "session": "helper" }` in `chat_commands` to run the command in that helper. A local helper answers without a model turn only when the hermitd plugin and its mod are loaded where it runs. Cloud helpers answer through their model.
 
 ## Shipping a mod to other agents
