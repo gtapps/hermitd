@@ -17,16 +17,22 @@ describe('resolvePricing', () => {
     expect(r.rates).toEqual(PRICING['claude-haiku-4-5']);
   });
 
+  test('claude-sonnet-5-6 is exact', () => {
+    const r = resolvePricing('claude-sonnet-5-6');
+    expect(r.exact).toBe(true);
+    expect(r.rates).toEqual(PRICING['claude-sonnet-5-6']);
+  });
+
   test('claude-sonnet-5-5 is exact', () => {
     const r = resolvePricing('claude-sonnet-5-5');
     expect(r.exact).toBe(true);
     expect(r.rates).toEqual(PRICING['claude-sonnet-5-5']);
   });
 
-  test('tier alias sonnet → sonnet-5-5, not exact', () => {
+  test('tier alias sonnet → sonnet-5-6, not exact', () => {
     const r = resolvePricing('sonnet');
     expect(r.exact).toBe(false);
-    expect(r.rates).toBe(PRICING['claude-sonnet-5-5']);
+    expect(r.rates).toBe(PRICING['claude-sonnet-5-6']);
   });
 
   test('claude-haiku-5-5 is exact', () => {
@@ -59,16 +65,22 @@ describe('resolvePricing', () => {
     expect(r.rates).toBe(PRICING['claude-fable-5-2']);
   });
 
+  test('claude-opus-5-6 is exact', () => {
+    const r = resolvePricing('claude-opus-5-6');
+    expect(r.exact).toBe(true);
+    expect(r.rates).toEqual(PRICING['claude-opus-5-6']);
+  });
+
   test('claude-opus-5-5 is exact', () => {
     const r = resolvePricing('claude-opus-5-5');
     expect(r.exact).toBe(true);
     expect(r.rates).toEqual(PRICING['claude-opus-5-5']);
   });
 
-  test('tier alias opus → opus-5-5, not exact', () => {
+  test('tier alias opus → opus-5-6, not exact', () => {
     const r = resolvePricing('opus');
     expect(r.exact).toBe(false);
-    expect(r.rates).toEqual(PRICING['claude-opus-5-5']);
+    expect(r.rates).toBe(PRICING['claude-opus-5-6']);
   });
 
   test('dated opus-4-5 snapshot is exact, not the opus alias', () => {
@@ -126,6 +138,26 @@ describe('calculateCost', () => {
 
   test('fast on opus-5 1M input = $10', () => {
     expect(calculateCost('claude-opus-5', { ...empty, input: 1_000_000, fast: true }).total).toBeCloseTo(10, 9);
+  });
+
+  test('Sonnet 5.6: 1M input = $2, output = $10, reads = $0.10', () => {
+    const cost = (t: Partial<typeof empty>) => calculateCost('claude-sonnet-5-6', { ...empty, ...t }).total;
+    expect(cost({ input: 1_000_000 })).toBeCloseTo(2, 9);
+    expect(cost({ output: 1_000_000 })).toBeCloseTo(10, 9);
+    expect(cost({ cacheRead: 1_000_000 })).toBeCloseTo(0.10, 9);
+  });
+
+  test('Opus 5.6: 1M input = $4, output = $20, reads = $0.20', () => {
+    const cost = (t: Partial<typeof empty>) => calculateCost('claude-opus-5-6', { ...empty, ...t }).total;
+    expect(cost({ input: 1_000_000 })).toBeCloseTo(4, 9);
+    expect(cost({ output: 1_000_000 })).toBeCloseTo(20, 9);
+    expect(cost({ cacheRead: 1_000_000 })).toBeCloseTo(0.20, 9);
+  });
+
+  test('fast on opus-5-6: 1M input = $8, 1M output = $40, 1M reads = $0.40', () => {
+    expect(calculateCost('claude-opus-5-6', { ...empty, input: 1_000_000, fast: true }).total).toBeCloseTo(8, 9);
+    expect(calculateCost('claude-opus-5-6', { ...empty, output: 1_000_000, fast: true }).total).toBeCloseTo(40, 9);
+    expect(calculateCost('claude-opus-5-6', { ...empty, cacheRead: 1_000_000, fast: true }).total).toBeCloseTo(0.40, 9);
   });
 
   test('Sonnet 5.5 1M reads = $0.10', () => {

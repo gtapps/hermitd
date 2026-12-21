@@ -6,7 +6,7 @@ Use Linux, macOS, or Windows via WSL2. You need Claude Code access through a sub
 
 Claude Code auto memory must stay enabled (the default): learning, preferences, and standing roles live there. Setting `autoMemoryEnabled: false` or `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` disables them.
 
-The installer below provisions the rest: [Claude Code](https://code.claude.com) v2.1.347+, **Bun** ≥1.5.0 (the hooks and scripts are TypeScript run directly by `bun`), and **tmux** for always-on mode.
+The installer below provisions the rest: [Claude Code](https://code.claude.com) v2.1.354+, **Bun** ≥1.5.0 (the hooks and scripts are TypeScript run directly by `bun`), and **tmux** for always-on mode.
 
 ---
 

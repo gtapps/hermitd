@@ -1,11 +1,11 @@
 // Per-1M-token pricing (USD). Source of truth for all cost calculations.
-// Verified 2026-11-09 against:
+// Verified 2026-12-21 against:
 //   https://platform.claude.com/docs/en/about-claude/models/overview.md
 //   https://platform.claude.com/docs/en/about-claude/pricing.md
 //   https://platform.claude.com/docs/en/build-with-claude/prompt-caching.md
 // Change ONLY this file when Anthropic updates prices; bump the verified date to today.
 
-export const PRICING_VERIFIED = '2026-11-09';
+export const PRICING_VERIFIED = '2026-12-21';
 
 export const CACHE_WRITE_5M = 1.25;
 export const CACHE_WRITE_1H = 2;
@@ -31,8 +31,8 @@ const CURRENT_TIER: Record<string, string> = {
   // No Mythos API id is published; Mythos 5.2 rates equal Fable 5.2's (older Mythos is $10 / $50).
   mythos: 'claude-fable-5-2',
   fable: 'claude-fable-5-2',
-  opus: 'claude-opus-5-5',
-  sonnet: 'claude-sonnet-5-5',
+  opus: 'claude-opus-5-6',
+  sonnet: 'claude-sonnet-5-6',
   haiku: 'claude-haiku-5-5',
 };
 
@@ -40,12 +40,14 @@ const PRICING: Record<string, ModelPricing> = {
   'claude-fable-5-2': { input: 8, output: 40, cacheReadMult: 0.025, fast: { input: 16, output: 80 } },
   'claude-fable-5-1': { input: 10, output: 50, cacheReadMult: 0.025 },
   'claude-fable-5':   { input: 10, output: 50 },
+  'claude-opus-5-6':  { input: 4, output: 20, cacheReadMult: 0.05, fast: { input: 8, output: 40 } },
   'claude-opus-5-5':  { input: 4, output: 20, cacheReadMult: 0.05, fast: { input: 8, output: 40 } },
   'claude-opus-5':    { input: 5, output: 25, fast: { input: 10, output: 50 } },
   'claude-opus-4-8':  { input: 5, output: 25, fast: { input: 10, output: 50 } },
   'claude-opus-4-7':  { input: 5, output: 25 },
   'claude-opus-4-6':  { input: 5, output: 25 },
   'claude-opus-4-5':  { input: 5, output: 25 },
+  'claude-sonnet-5-6': { input: 2, output: 10, cacheReadMult: 0.05 },
   'claude-sonnet-5-5': { input: 2, output: 10, cacheReadMult: 0.05 },
   'claude-sonnet-5':  { input: 2, output: 10 },
   'claude-sonnet-4-6': { input: 3, output: 15 },
