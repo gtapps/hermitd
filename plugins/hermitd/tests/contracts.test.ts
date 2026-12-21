@@ -3269,7 +3269,7 @@ describe('doctor routine template contract', () => {
     const routine = template.routines.find((r: any) => r.id === 'hermitd:doctor');
     expect(routine).toBeDefined();
     expect(routine.schedule).toBe('10 9 * * 1');
-    expect(routine.skill).toBe('hermitd:hermit-doctor --maintainer');
+    expect(routine.skill).toBe('hermitd:hermit-doctor');
     expect(routine.enabled).toBe(true);
 
     const { errors, warnings } = validate(template);

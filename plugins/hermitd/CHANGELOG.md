@@ -6,6 +6,7 @@
 
 - Claude Code 2.1.354 or later is required, for Sonnet 5.6 and Opus 5.6
 - Heartbeat stop and restore questions open through one `heartbeat.ts ask stop|restore` call, which opens the question with its decision in one write and sends its notice only for a new record. A stop question already asked, answered or not, is skipped under the task lock. Nothing extra to run: `permissions-sync` adds `Bash(bun */scripts/heartbeat.ts ask*)`.
+- `OPERATOR.md`, `TASKS.md`, the last task and undeclared-type notes end with `[...truncated]` at session start when they are cut to fit, so the agent knows part is missing. The `TASKS.md` limit is 2,000 characters, up from 1,500, which cut the end of the shipped file
 
 ### Fixed
 
@@ -16,6 +17,18 @@
 - Heartbeat and watch evals check script results and heartbeat question text on stdin. Heartbeat notice cases run the real `channel-send` command.
 - Notices that come back with no reachable chat, including questions waiting on your answer, now also appear in the conversation, plus a push notification when those are on. This covers questions sent with no channel set up and an enabled chat the agent has not learned yet. A question stays open, so a typed reply still answers it.
 - The same conversation fallback covers a notice whose maintainer chat send fails and leaves its detail only in Findings, such as an admin question, and a notice whose own chat is on a disabled channel. A question that reaches no chat counts that send, so it gets one reminder in the conversation and the heartbeat then stops waking daily for it.
+- The health check no longer tells the agent that findings it could not deduplicate go to `state/watchdog-events.jsonl`. They stay in the check's own results, and nothing is sent.
+- Upgrades no longer add a note about an `obsidian/` folder in the project
+
+### Removed
+
+- The `--maintainer` argument of `/hermitd:hermit-doctor`, which had no effect. A routine that still passes it runs the same checks.
+
+### Upgrade Instructions
+
+1. [script] Drop the unused `--maintainer` argument from scheduled health check routines. Other arguments and `hermitd:cost-reflect --maintainer` stay as they are.
+   run: settings-edit .hermit/config.json migrate doctor-maintainer-flag
+   verify: settings-edit .hermit/config.json migrate doctor-maintainer-flag
 
 ## [1.4.65] - 2026-12-21
 

@@ -51,7 +51,6 @@ execution:
     - **Config writes:** never Edit or Write `.hermit/config.json`. Migration steps go through
       `settings-edit` verbs; the version stamp is the finalizer's single write.
     - **Mechanical file work (steps 5–5c):** `evolve-apply` owns copies, boot-wrapper backups and entrypoint baselines. Resolve only `remaining` entries using `reference.md`. `upgrade-run` owns Docker snapshot refresh.
-    - **Legacy `## Plan` strip (step 4b):** warn only, never strip.
     - **Entrypoint sidecar migration (step 5c, when the entry carries `base_path`):** after the replace, park
       the `diff -u` delta and move the operator's shell-level hunks into `docker-entrypoint.hermit-local.sh` per
       `reference.md`. Hunks inside a heredoc, a loop body, or the plugin-install logic are never moved — that

@@ -2988,10 +2988,11 @@ if (import.meta.main) {
     if (process.argv[3] === '--gate') {
       // Routine precheck gate (lib/routines/gate.ts runDoctorGate). SKIP only when
       // nothing is owed AND the ledger itself is trustworthy; either failure must
-      // wake so the skill's own fail-open path (SKILL.md: record under ## Findings,
-      // send nothing) still gets to run. The escalation ledger is idempotent across
-      // runs — `notified` only flips on a confirmed send — so the skill re-running
-      // these checks on a WAKE re-offers the same findings rather than losing them.
+      // wake so the skill's own path for an untrusted ledger (SKILL.md step 5: send
+      // nothing, return the per-check lines) still gets to run. The escalation
+      // ledger is idempotent across runs (`notified` only flips on a confirmed
+      // send), so the skill re-running these checks on a WAKE re-offers the same
+      // findings rather than losing them.
       const skip = escalation.new.length === 0 && escalation.persisted && escalation.prior_state_known;
       process.stdout.write((skip ? 'SKIP' : 'WAKE') + '\n');
       process.exit(0);

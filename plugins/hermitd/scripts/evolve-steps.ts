@@ -30,7 +30,7 @@ export function pendingStepWork(dir: string, plan: ReturnType<typeof buildPlan>,
   }
   if (!plan.up_to_date) {
     const kept = plan.bin_changed.filter((entry: ClassifiedFile) => entry.class === 'customized-kept');
-    if (kept.length) add('remaining-files', 'Follow reference.md Steps 5a and 5b for the customized files: ' + JSON.stringify(kept));
+    if (kept.length) add('remaining-files', 'Follow reference.md Step 5b for the customized files: ' + JSON.stringify(kept));
   }
   if (plan.messages_pending) add('messages', 'Translate pending operator notices using reference.md Step 8b.');
   return steps;

@@ -699,10 +699,6 @@ describe('config template defaults', () => {
     expect(['budget', 'balanced', 'quality']).toContain(template.quality_gate?.tier);
   });
 
-  test('doctor routine uses explicit maintainer delivery', () => {
-    expect(template.routines.find((r: any) => r.id === 'hermitd:doctor')?.skill).toBe('hermitd:hermit-doctor --maintainer');
-  });
-
   test('compact.min_context_tokens default is 100k', () => {
     expect(template.context_hygiene.compact.min_context_tokens).toBe(100000);
   });
@@ -775,7 +771,6 @@ describe('markAlwaysOn', () => {
     const expected = structuredClone(original) as any;
     expected.always_on = true;
     expected.routines[0].schedule = '10 9 * * *';
-    expected.routines[0].skill = 'hermitd:hermit-doctor --maintainer';
     expect(written).toEqual(expected);
   });
 
@@ -2100,40 +2095,6 @@ describe('applyAlwaysOnDoctorSchedule', () => {
     const config = { routines: [{ id: 'hermitd:doctor', schedule: '10 9 * * *', enabled: true }] };
     applyAlwaysOnDoctorSchedule(config);
     expect(config.routines[0].schedule).toBe('10 9 * * *');
-  });
-
-  test('legacy default skill ratchets to explicit maintainer delivery', () => {
-    const config = {
-      routines: [{
-        id: 'hermitd:doctor',
-        schedule: '10 9 * * *',
-        skill: 'hermitd:hermit-doctor',
-        model: 'haiku',
-        enabled: true,
-      }],
-    };
-    applyAlwaysOnDoctorSchedule(config);
-    expect(config.routines[0]).toEqual({
-      id: 'hermitd:doctor',
-      schedule: '10 9 * * *',
-      skill: 'hermitd:hermit-doctor --maintainer',
-      model: 'haiku',
-      enabled: true,
-    });
-  });
-
-  test('maintainer skill ratchet is idempotent', () => {
-    const config = {
-      routines: [{
-        id: 'hermitd:doctor',
-        schedule: '10 9 * * *',
-        skill: 'hermitd:hermit-doctor --maintainer',
-        enabled: true,
-      }],
-    };
-    applyAlwaysOnDoctorSchedule(config);
-    applyAlwaysOnDoctorSchedule(config);
-    expect(config.routines[0].skill).toBe('hermitd:hermit-doctor --maintainer');
   });
 
   test('custom doctor skill arguments are left untouched', () => {

@@ -21,7 +21,7 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "routines": [
     {
       "id": "hermitd:doctor",
-      "skill": "hermitd:hermit-doctor --maintainer",
+      "skill": "hermitd:hermit-doctor",
       "schedule": "0 9 * * *",
       "enabled": true
     }

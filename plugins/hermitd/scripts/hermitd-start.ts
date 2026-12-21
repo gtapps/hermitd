@@ -171,10 +171,10 @@ function loadConfig(): Json {
   return settleConfig(raw ?? undefined);
 }
 
-// One-way ratchet: an always-on boot upgrades template-default doctor fields.
-// Only exact known defaults move forward; operator-customized schedules and
-// skill arguments are left alone. Does not downgrade the schedule on stop; a
-// box that reverts to interactive keeps daily doctor, which is harmless.
+// One-way ratchet: an always-on boot moves the doctor schedule to daily.
+// Only exact known defaults move forward; operator-customized schedules are
+// left alone. Does not downgrade the schedule on stop; a box that reverts to
+// interactive keeps daily doctor, which is harmless.
 //
 // The set has three entries, not one, because it must recognize schedules from
 // every prior template generation: '0 10 * * 1' is the pre-clustering weekly
@@ -188,8 +188,6 @@ function loadConfig(): Json {
 // from interactive to always-on later).
 const KNOWN_DEFAULT_SCHEDULES = ['0 10 * * 1', '10 9 * * 1', '0 10 * * *'];
 const DOCTOR_DAILY_SCHEDULE = '10 9 * * *';
-const LEGACY_DOCTOR_SKILL = 'hermitd:hermit-doctor';
-const MAINTAINER_DOCTOR_SKILL = 'hermitd:hermit-doctor --maintainer';
 
 function applyAlwaysOnDoctorSchedule(config: Json): void {
   const routine = Array.isArray(config.routines)
@@ -197,9 +195,6 @@ function applyAlwaysOnDoctorSchedule(config: Json): void {
     : null;
   if (routine && KNOWN_DEFAULT_SCHEDULES.includes(routine.schedule)) {
     routine.schedule = DOCTOR_DAILY_SCHEDULE;
-  }
-  if (routine?.skill === LEGACY_DOCTOR_SKILL) {
-    routine.skill = MAINTAINER_DOCTOR_SKILL;
   }
 }
 

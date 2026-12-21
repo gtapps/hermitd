@@ -92,7 +92,7 @@ Skills therefore use the braced `${CLAUDE_PLUGIN_ROOT}` form in their command te
 ## Agent Ignoring OPERATOR.md
 
 - Verify location: `.hermit/OPERATOR.md`
-- **50-line rule:** The SessionStart hook reads only the first 50 lines. Critical context must be at the top.
+- **50-line rule:** The SessionStart hook reads only the first 50 lines, up to 2,000 characters. Critical context must be at the top.
 - Verify the SessionStart hook is registered in `hooks/hooks.json`.
 
 ## Interrupted Work on Every Start
