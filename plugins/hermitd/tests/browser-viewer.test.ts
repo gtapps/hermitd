@@ -229,15 +229,21 @@ test('Take over restores phone width first only when the agent widened the page'
   } finally { f.stop(); fs.rmSync(path.dirname(marker), { recursive: true, force: true }); }
 });
 
-test('viewer fits rotations and pans only for a focused keyboard with a current tap', async () => {
+test('viewer separates pinch, rotation and keyboard resizing and pans to a current tap', async () => {
   const f = fixture();
   try {
     const html = await (await f.request('/')).text();
     const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)![1];
-    const viewport = Object.assign(new EventTarget(), { width: 390, height: 844, offsetTop: 0 });
+    const viewport = Object.assign(new EventTarget(), { width: 390, height: 844, offsetTop: 0, scale: 1 });
     const win = Object.assign(new EventTarget(), { visualViewport: viewport, scrollTo() {} });
+    const primaryTouch = { matches: false };
+    const frames: Array<() => void> = [];
+    function flush() {
+      expect(frames.length).toBeLessThanOrEqual(1);
+      frames.shift()?.();
+    }
     let typing = false;
-    const app = { style: {}, classList: { toggle(_: string, value: boolean) { typing = value; } } };
+    const app = { style: { top: '', height: '' }, classList: { toggle(_: string, value: boolean) { typing = value; } } };
     const keyboard = new EventTarget();
     const view = Object.assign(new EventTarget(), { clientWidth: 390, clientHeight: 789, scrollTop: 0 });
     const screen = {
@@ -251,8 +257,8 @@ test('viewer fits rotations and pans only for a focused keyboard with a current 
     const layout = { clientHeight: 844, clientWidth: 390 };
     const doc = { documentElement: layout, activeElement: null as EventTarget | null,
       querySelector: (selector: string) => nodes[selector] ?? {} };
-    new Function('window', 'document', 'location', 'fetch', 'RFB', script.replace("import RFB from './core/rfb.js';", ''))(
-      win, doc, new URL(f.base), async () => ({ json: () => ({}) }), class {},
+    new Function('window', 'document', 'location', 'fetch', 'RFB', 'matchMedia', 'requestAnimationFrame', script.replace("import RFB from './core/rfb.js';", ''))(
+      win, doc, new URL(f.base), async () => ({ json: () => ({}) }), class {}, () => primaryTouch, (callback: () => void) => frames.push(callback),
     );
     function resize(width: number, height: number, visible = height, target: EventTarget = viewport) {
       layout.clientWidth = viewport.width = view.clientWidth = width;
@@ -260,9 +266,10 @@ test('viewer fits rotations and pans only for a focused keyboard with a current 
       viewport.height = visible;
       view.clientHeight = visible - 55 - (doc.activeElement ? 48 : 0);
       target.dispatchEvent(new Event('resize'));
+      flush();
     }
-    function picture(height: number, panned = false) {
-      expect(typing).toBe(panned);
+    function picture(height: number, panned = false, keyboardOpen = panned) {
+      expect(typing).toBe(keyboardOpen);
       expect(parseFloat(screen.style.height)).toBeCloseTo(height);
       expect(parseFloat(screen.style.width)).toBeCloseTo(height * 500 / 1082);
       expect(view.scrollTop).toBeCloseTo(panned ? height * 0.9 - view.clientHeight / 3 : 0);
@@ -276,6 +283,7 @@ test('viewer fits rotations and pans only for a focused keyboard with a current 
       doc.activeElement = on ? keyboard : null;
       view.clientHeight += on ? -48 : 48;
       keyboard.dispatchEvent(new Event(on ? 'focus' : 'blur'));
+      flush();
     }
     picture(789);
     resize(844, 390);
@@ -287,6 +295,20 @@ test('viewer fits rotations and pans only for a focused keyboard with a current 
     tap();
     focus(true);
     picture(741);
+    // Zooming and panning with the strip focused must leave the frame alone.
+    Object.assign(viewport, { width: 195, height: 422, scale: 2, offsetTop: 133 });
+    viewport.dispatchEvent(new Event('resize'));
+    viewport.dispatchEvent(new Event('scroll'));
+    win.dispatchEvent(new Event('resize'));
+    flush();
+    expect(app.style).toMatchObject({ top: '0px', height: '844px' });
+    picture(741);
+    viewport.height = 200;
+    view.clientHeight = 297;
+    viewport.dispatchEvent(new Event('resize'));
+    flush();
+    picture(741, true);
+    Object.assign(viewport, { scale: 1, offsetTop: 0 });
     resize(390, 844, 844 * 0.9);
     picture(844 * 0.9 - 103);
     resize(390, 844, 633);
@@ -302,6 +324,7 @@ test('viewer fits rotations and pans only for a focused keyboard with a current 
     resize(844, 390, 220);
     picture(117);
     viewport.dispatchEvent(new Event('scroll'));
+    flush();
     picture(117);
     resize(844, 390);
     picture(287);
@@ -323,10 +346,22 @@ test('viewer fits rotations and pans only for a focused keyboard with a current 
     focus(true);
     picture(741);
     resize(390, 844, 400);
-    picture(297);
+    picture(741, false, true);
     tap();
     view.dispatchEvent(Object.assign(new Event('pointerdown'), { isPrimary: false, clientX: 2, clientY: 60 }));
     viewport.dispatchEvent(new Event('scroll'));
+    flush();
     picture(741, true);
+    // A touch browser can also shrink the layout itself.
+    primaryTouch.matches = true;
+    resize(390, 844);
+    resize(390, 705);
+    picture(602);
+    resize(390, 704);
+    picture(741, true);
+    resize(390, 400);
+    picture(741, true);
+    resize(390, 844);
+    picture(741);
   } finally { f.stop(); }
 });

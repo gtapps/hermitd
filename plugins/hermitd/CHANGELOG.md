@@ -18,7 +18,7 @@
 
 ### Fixed
 
-- The full browser picture fits again after rotating your phone during takeover.
+- The full browser picture fits again after rotating your phone during takeover. Pinching to zoom keeps the viewer frame steady, and opening the keyboard before tapping a field keeps the picture at its original scale.
 - A chat command entry with no `script` that names a Claude Code built-in command or bundled skill, such as `usage` or `plugin`, is refused in chat instead of opening a terminal panel that held `!model`, `!compact`, `!clear` and update reloads until someone pressed Escape. Use a script command for a built-in's text. See [`chat_commands`](docs/config-reference.md#chat_commands)
 - Routine script approvals follow maintainer routing, including when a check skips or holds a run in CronCreate fallback mode.
 - Browser flow failures and session commands are handled correctly when a session name matches the command

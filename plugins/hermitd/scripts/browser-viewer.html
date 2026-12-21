@@ -48,32 +48,48 @@ const notice = document.querySelector('#notice'), keyboard = document.querySelec
 const app = document.querySelector('#app'), stage = document.querySelector('#stage'), view = document.querySelector('#view'), screen = document.querySelector('#screen');
 const DISPLAY = { width: 500, height: 1082 }, viewport = window.visualViewport;
 const MESSAGES = { browser_lost: 'The browser stopped. Ask your agent to reopen the page.', browser_closing: 'The browser is closing after being idle. Ask your agent to reopen the page.' };
-let rfb, generation, holding = false, tapY, lastWidth;
-// The frame follows the visible area, so an open keyboard shrinks it and the tapped field stays in view.
+let rfb, generation, holding = false, tapY, lastWidth, baseline, frame;
+let unzoomedTop = 0;
 function fit() {
+  frame = undefined;
   const layoutHeight = document.documentElement.clientHeight;
-  if (!viewport.width || !viewport.height || !layoutHeight) return;
-  app.style.top = viewport.offsetTop + 'px';
-  app.style.height = viewport.height + 'px';
-  window.scrollTo(0, 0);
+  // A native pinch changes the visible rectangle. Leave magnification and panning to the browser.
+  const visible = viewport.height * viewport.scale;
+  if (!viewport.width || !Number.isFinite(visible) || visible <= 0 || !layoutHeight) return;
+  if (Math.abs(viewport.scale - 1) < 0.01) {
+    unzoomedTop = Math.max(0, viewport.offsetTop);
+    window.scrollTo(0, 0);
+  }
+  app.style.top = Math.min(unzoomedTop, Math.max(0, layoutHeight - visible)) + 'px';
+  app.style.height = visible + 'px';
   const width = view.clientWidth;
   if (!width || !view.clientHeight) return;
-  if (width !== lastWidth) {
+  const focused = document.activeElement === keyboard;
+  // A phone keyboard can shrink both viewports. A mouse-first laptop may also have a touchscreen.
+  const canShrink = layoutHeight - visible >= 1 || matchMedia('(pointer: coarse)').matches;
+  const widthChanged = width !== lastWidth;
+  if (widthChanged) {
     lastWidth = width;
     tapY = undefined;
   }
-  const typing = document.activeElement === keyboard && tapY !== undefined && viewport.height < layoutHeight * 0.8;
+  if (widthChanged || !focused || !canShrink || visible > baseline) baseline = visible;
+  const drop = baseline - visible;
+  const typing = focused && canShrink && drop >= 140;
   app.classList.toggle('typing', typing);
-  // While typing, the picture keeps the size it had before the keyboard took its share of the screen.
-  const height = view.clientHeight + (typing ? layoutHeight - viewport.height : 0);
+  // Keep the picture at its pre-keyboard size even when the strip opened before the tap.
+  const viewHeight = view.clientHeight;
+  const height = viewHeight + (typing ? drop : 0);
   const scale = Math.min(width / DISPLAY.width, height / DISPLAY.height);
   screen.style.width = DISPLAY.width * scale + 'px';
   screen.style.height = DISPLAY.height * scale + 'px';
-  view.scrollTop = typing ? Math.max(0, tapY * DISPLAY.height * scale - view.clientHeight / 3) : 0;
+  view.scrollTop = typing && tapY !== undefined ? Math.max(0, tapY * DISPLAY.height * scale - viewHeight / 3) : 0;
 }
-window.addEventListener('resize', fit);
-viewport.addEventListener('resize', fit);
-viewport.addEventListener('scroll', fit);
+function scheduleFit() {
+  frame ??= requestAnimationFrame(fit);
+}
+window.addEventListener('resize', scheduleFit);
+viewport.addEventListener('resize', scheduleFit);
+viewport.addEventListener('scroll', scheduleFit);
 fit();
 // The first touch also clears the gesture hint.
 view.addEventListener('pointerdown', event => {
@@ -134,8 +150,8 @@ type.onclick = () => document.activeElement === keyboard ? keyboard.blur() : key
 keyboard.addEventListener('focus', () => type.setAttribute('aria-pressed', 'true'));
 keyboard.addEventListener('blur', () => type.setAttribute('aria-pressed', 'false'));
 // The strip takes stage height, and a desktop has no keyboard resize to refit the picture.
-keyboard.addEventListener('focus', fit);
-keyboard.addEventListener('blur', fit);
+keyboard.addEventListener('focus', scheduleFit);
+keyboard.addEventListener('blur', scheduleFit);
 keyboard.addEventListener('input', () => { if (rfb) for (const char of keyboard.value) { const code = char.codePointAt(0); rfb.sendKey(code === 10 ? 0xff0d : code === 9 ? 0xff09 : code <= 255 ? code : 0x01000000 + code); } keyboard.value = ''; });
 keyboard.addEventListener('keydown', event => {
   const keysym = { Enter: 0xff0d, Backspace: 0xff08, Tab: 0xff09 }[event.key];
