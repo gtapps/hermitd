@@ -1,12 +1,18 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.17] - 2026-12-21
 
 ### Changed
 
 - The privacy check treats personal plugins outside this marketplace as private project context.
 
 - Issue and comment previews stop when the privacy check refuses a draft or returns a malformed result.
+
+### Upgrade Instructions
+
+No action required.
+
+No `config.json` changes required.
 
 ## [0.1.16] - 2026-12-15
 
