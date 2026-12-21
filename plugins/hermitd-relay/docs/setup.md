@@ -223,7 +223,9 @@ The workflow owns cancellation. Suppress stale completions, stop the worker with
 
 The relay requires a previously seen, authorized private conversation on a supporting feeder. A missing or ambiguous destination is refused. Changing feeder credentials isolates stored receipts. Pending messages wait for authorized contact or an eligible idle transition. Sent bodies are cleared. Check uncertain writes in the original conversation before intervening. No synthetic prompts, extra credentials or polling jobs are needed.
 
-Ordinary deferred replies go first when both queues have messages. If the relay restarts during a prompt, queued updates may wait for the next authorized message in that conversation. An HTTP error alone cannot prove whether a feeder wrote an update. Reconcile an uncertain receipt before taking action.
+On a new prompt the relay tries ordinary deferred replies first. An independent update can still arrive before a blocked reply, including when a prompt closes. If the relay restarts during a prompt, queued updates may wait for the next authorized message in that conversation.
+
+A duplicate call can return `uncertain` while the first write is still in progress. Let that call finish and check the receipt with the same ID and text. If it remains uncertain, check the original conversation. An HTTP error alone cannot prove whether a feeder wrote an update.
 
 Reuse an existing report ID or a worker run ID plus an event name when available. Keep the same ID when rechecking the same event. To replace a stale pending update, first confirm its withdrawal. A verified correction is a separate event with its own ID.
 

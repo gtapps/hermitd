@@ -651,6 +651,7 @@ test('withdrawal during a refused write prevents a later retry', async () => {
   await c.next(m => m.params?.meta?.message_id === 'start');
   const pending = c.call('send_message', { ...args, text: 'update' });
   await started.promise;
+  expect(JSON.parse(await c.call('send_message', { ...args, text: 'update' })).status).toBe('uncertain');
   expect(JSON.parse(await c.call('withdraw_message', args)).status).toBe('uncertain');
   result.resolve(Response.json({ ok: false, error: 'wait' }));
   expect(JSON.parse(await pending).status).toBe('withdrawn');
