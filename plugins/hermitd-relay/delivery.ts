@@ -155,7 +155,9 @@ export async function deferredReply(f: Feeder, a: { chat_id: string; reply_to?: 
 const refused = (reason: string) => ({ status: 'refused', reason });
 const validText = (s: unknown): s is string => typeof s === 'string' && !!s.trim() && Buffer.byteLength(s) <= 65536;
 
-function destination(config: RelayConfig, chat: string) {
+type Destination = { f: Feeder; key: string; user: string };
+
+function destination(config: RelayConfig, chat: string): Destination | undefined {
   // Never guess from a prefix or the most recent prompt. Only a negotiated
   // inbound conversation can authorize independent delivery after restart.
   const matches = config.feeders.flatMap(f => {
@@ -173,7 +175,7 @@ export async function conversationMessage(config: RelayConfig, a: { chat_id: str
   const target = destination(config, chat);
   if (!target) return refused('unknown_or_ambiguous_chat');
   const { f, key, user } = target;
-  if (!(f.allowedUsers ?? config.allowedUsers).has(user)) return refused('sender_disallowed');
+  if (!f.allowedUsers.has(user)) return refused('sender_disallowed');
   const d = store(f);
   const id = hash(JSON.stringify([key, user, delivery_id]));
   let digest: string | undefined;
@@ -186,7 +188,7 @@ export async function conversationMessage(config: RelayConfig, a: { chat_id: str
     digest = hash(text);
     const saved = d.run("INSERT OR IGNORE INTO outbox(scope, delivery_id, digest, body, state) VALUES (?, ?, ?, ?, 'pending')",
       [key, id, digest, text]);
-    if (saved.changes) await deliver(config, f, chat, user, { delivery_id: id, body: text });
+    if (saved.changes) await deliver(config, chat, target, { delivery_id: id, body: text });
   }
   const receipt = d.query<{ state: string; digest: string | null; via: string | null }, [string, string]>(
     'SELECT state, digest, via FROM outbox WHERE scope = ? AND delivery_id = ?').get(key, id)!;
@@ -200,16 +202,17 @@ async function drainMessages(config: RelayConfig, f: Feeder, chat: string, user:
   const items = d.query<Held, [string, number]>(
     "SELECT delivery_id, body FROM outbox WHERE scope = ? AND state = 'pending' ORDER BY rowid LIMIT ?").all(key, limit);
   for (const item of items) {
-    if (await deliver(config, f, chat, user, item, deadline) === 'pending') break;
+    const target = destination(config, chat);
+    if (target?.f !== f || target.user !== user) break;
+    if (await deliver(config, chat, target, item, deadline) === 'pending') break;
   }
 }
 
-async function deliver(config: RelayConfig, f: Feeder, chat: string, user: string, item: Held, deadline?: number) {
-  const key = scope(f, chat);
+async function deliver(config: RelayConfig, chat: string, { f, key, user }: Destination, item: Held, deadline?: number) {
   // A contact transition skips in-flight rows. Reconsider a definitive
   // refusal once if the contact changed during the offer.
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (destination(config, chat)?.f !== f) return 'pending';
+    if (attempt && destination(config, chat)?.f !== f) return 'pending';
     const current = contacts.get(key);
     if (current && current.user !== user) return 'pending';
     const budget = deadline ? Math.ceil(deadline - performance.now()) : undefined;

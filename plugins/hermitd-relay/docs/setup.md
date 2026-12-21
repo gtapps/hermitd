@@ -223,7 +223,9 @@ The workflow owns cancellation. Suppress stale completions, stop the worker with
 
 The relay requires a previously seen, authorized private conversation on a supporting feeder. A missing or ambiguous destination is refused. Changing feeder credentials isolates stored receipts. Pending messages wait for authorized contact or an eligible idle transition. Sent bodies are cleared. Check uncertain writes in the original conversation before intervening. No synthetic prompts, extra credentials or polling jobs are needed.
 
-Conversation bindings, receipts and withdrawal markers have no automatic expiry. This prevents old events from being sent again or routed to another sender. Pending, failed and uncertain messages retain their text locally for delivery or reconciliation.
+Reuse an existing report ID or a worker run ID plus an event name when available. Keep the same ID when rechecking the same event. A workflow with several updates per run needs a separate ID for each one.
+
+Conversation bindings, receipts and withdrawal markers have no automatic expiry. A cancellation can arrive before the first send, even across a restart. Keeping the marker prevents a late completion from reviving that update. Pending, failed and uncertain messages retain their text locally for delivery or reconciliation.
 
 #### Ordinary deferred replies
 

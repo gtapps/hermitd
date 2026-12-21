@@ -24,13 +24,12 @@ export interface Feeder {
   secretPath: string;
   turnEnd: boolean;
   nativePermissionUser?: string;
-  /** Senders allowed through this feeder; null means the top-level list. */
-  allowedUsers: Set<string> | null;
+  /** Effective sender list. An explicit empty override denies everyone. */
+  allowedUsers: ReadonlySet<string>;
 }
 
 export interface RelayConfig {
   feeders: Feeder[];
-  allowedUsers: Set<string>;
   permissionChats: string[];
   permissionWords: { allow: string[]; deny: string[] };
 }
@@ -45,13 +44,14 @@ export function loadConfig(dir = stateDir()): RelayConfig | null {
   if (!fs.existsSync(file)) return null;
   const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.feeders)) throw new Error('config_invalid:feeders');
+  const defaults = new Set(strings(raw.allowed_users));
   const feeders = raw.feeders.map((f: any, i: number): Feeder => {
     if (typeof f?.url !== 'string' || typeof f?.secret_file !== 'string') throw new Error(`config_invalid:feeders[${i}]`);
     const secretPath = path.isAbsolute(f.secret_file) ? f.secret_file : path.join(dir, f.secret_file);
     const secret = fs.readFileSync(secretPath, 'utf8').trim();
     if (!secret) throw new Error(`config_invalid:feeders[${i}].secret_file`);
     const prefixes = Array.isArray(f.prefixes) ? f.prefixes.filter((p: unknown) => typeof p === 'string') : [];
-    const allowedUsers = Array.isArray(f.allowed_users) ? new Set(strings(f.allowed_users)) : null;
+    const allowedUsers = Array.isArray(f.allowed_users) ? new Set(strings(f.allowed_users)) : defaults;
     const nativePermissionUser = f.native_permission_user;
     if (nativePermissionUser !== undefined && (typeof nativePermissionUser !== 'string' || !nativePermissionUser.trim())) {
       throw new Error(`config_invalid:feeders[${i}].native_permission_user`);
@@ -60,7 +60,7 @@ export function loadConfig(dir = stateDir()): RelayConfig | null {
   });
   const words = (v: unknown, fallback: string[]) => { const w = strings(v).map((s) => s.trim().toLowerCase()).filter(Boolean); return w.length ? w : fallback; };
   return {
-    feeders, allowedUsers: new Set(strings(raw.allowed_users)), permissionChats: strings(raw.permission_chats),
+    feeders, permissionChats: strings(raw.permission_chats),
     permissionWords: { allow: words(raw.permission_words?.allow, ['yes', 'y']), deny: words(raw.permission_words?.deny, ['no', 'n']) },
   };
 }

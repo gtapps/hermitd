@@ -679,11 +679,25 @@ test('independent messages refuse unnegotiated, ambiguous and deauthorized conve
   await c.close();
   const file = path.join(state, 'config.json');
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const restart = async () => {
+    fs.writeFileSync(file, JSON.stringify(config));
+    c = channel(env);
+    await c.init();
+  };
   config.allowed_users = ['@other:x'];
-  fs.writeFileSync(file, JSON.stringify(config));
-  c = channel(env);
-  await c.init();
+  await restart();
   expect((await send('chat:private')).reason).toBe('sender_disallowed');
+  await c.close();
+  config.allowed_users = ['@alice:x'];
+  config.feeders[0].allowed_users = [];
+  await restart();
+  expect((await send('chat:private')).reason).toBe('sender_disallowed');
+  await c.close();
+  config.allowed_users = ['@other:x'];
+  config.feeders[0].allowed_users = ['@alice:x'];
+  await restart();
+  const receipt = await c.call('withdraw_message', { chat_id: 'chat:private', delivery_id: 'one' });
+  expect(JSON.parse(receipt)).toEqual({ status: 'withdrawn' });
   expect([...one.calls, ...two.calls].filter(r => r.route === 'POST /publish')).toHaveLength(1);
   await c.close();
 });

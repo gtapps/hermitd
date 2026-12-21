@@ -148,7 +148,7 @@ async function callTool(name: string, a: any): Promise<string> {
 }
 
 async function onEvent(f: Feeder, ev: any) {
-  if (!config || typeof ev?.chat_id !== 'string' || !(f.allowedUsers ?? config.allowedUsers).has(String(ev.user_id))) return;
+  if (!config || typeof ev?.chat_id !== 'string' || !f.allowedUsers.has(String(ev.user_id))) return;
   if (ev.type === 'describe') {
     // Not awaited, so prompts in the same batch never wait behind the lookup.
     void commandList(f, ev.chat_id, String(ev.user_id))
@@ -229,7 +229,7 @@ const pendingPermissions = new Map<string, AbortController>();
 
 async function requestNativePermissions(config: RelayConfig, p: any) {
   const { request_id, tool_name, description, input_preview } = p;
-  const feeders = config.feeders.filter(f => f.nativePermissionUser && (f.allowedUsers ?? config.allowedUsers).has(f.nativePermissionUser));
+  const feeders = config.feeders.filter(f => f.nativePermissionUser && f.allowedUsers.has(f.nativePermissionUser));
   if (!feeders.length || typeof request_id !== 'string' || !/^[a-km-z]{5}$/.test(request_id)) return;
 
   pendingPermissions.get(request_id)?.abort();
@@ -348,7 +348,7 @@ function start() {
   }
   active = true;
   for (const [index, f] of config.feeders.entries()) {
-    if (f.nativePermissionUser && !(f.allowedUsers ?? config.allowedUsers).has(f.nativePermissionUser)) {
+    if (f.nativePermissionUser && !f.allowedUsers.has(f.nativePermissionUser)) {
       log(`feeders[${index}].native_permission_user is missing from allowed_users. This feeder cannot answer permission requests.`);
     }
     pullLoop(f);
