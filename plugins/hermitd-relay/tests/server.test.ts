@@ -18,7 +18,7 @@ afterAll(() => { for (const c of cleanup) c(); });
 const FAKE_BIN = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-bin-'));
 cleanup.push(() => fs.rmSync(FAKE_BIN, { recursive: true, force: true }));
 fs.writeFileSync(path.join(FAKE_BIN, 'claude'), `#!/bin/sh
-input=$(cat)
+IFS= read -r input
 [ -n "$FAKE_CLAUDE_LOG" ] && printf '%s|%s|%s\\n' "$PWD" "$*" "$input" >> "$FAKE_CLAUDE_LOG"
 case "$FAKE_CLAUDE_MODE" in
   fail) echo '{"type":"control_response","response":{"subtype":"success","request_id":"menu","response":{"commands":[{"name":"recall","description":"Late"}]}}}'; exit 1 ;;
@@ -531,7 +531,10 @@ test('a failed, garbled or missing skill lookup leaves the chat commands and is 
     const recovered = { chat_id: 'chat:a', commands: [...menu.commands, { name: 'recall', description: 'Search the past', kind: 'skill' }] };
     expect(posted()).toEqual([menu, env.PATH ? recovered : menu]);
     // Neither the chat menu nor the skill list kept the failure: the second ask looked again.
-    expect(fs.readFileSync(claudeLog, 'utf8').trim().split('\n')).toHaveLength(env.PATH ? 1 : 2);
+    const calls = fs.readFileSync(claudeLog, 'utf8').trim().split('\n');
+    expect(calls).toHaveLength(env.PATH ? 1 : 2);
+    // Every lookup, including the recovered one, received the initialize request.
+    for (const call of calls) expect(JSON.parse(call.split('|')[2]).request).toEqual({ subtype: 'initialize' });
     await c.close();
   }
 });
