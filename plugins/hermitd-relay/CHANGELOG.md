@@ -4,7 +4,7 @@
 
 ### Added
 
-- Background assignments accepted through `accept_task` can deliver multiple verified updates in the original conversation, even after a follow-up or Stop. Offline results wait for the next authorized message. See [setup](docs/setup.md#accepted-background-assignments)
+- Independent conversation updates through `send_message`, with offline queuing and `withdraw_message` for pending updates. See [setup](docs/setup.md#independent-conversation-messages)
 
 ## [0.0.6] - 2026-12-19
 
