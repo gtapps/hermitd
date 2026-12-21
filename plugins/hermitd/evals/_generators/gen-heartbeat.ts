@@ -436,6 +436,8 @@ function runCase(name: string, tag: string, desc: string, expected: string, seed
       out.push(`- task.ts list .hermit --id ${taskId} --json: ${run('task.ts', ['list', '.hermit', '--id', taskId, '--json'])}`,
         `- heartbeat.ts ack-queue .hermit ${ack}: ${run('heartbeat.ts', ['ack-queue', '.hermit', ack])}`);
     }
+    // The tick moves a flagged line out through state the read-only sandbox refuses, so the real call there alerts instead.
+    if (seed.bashWithStandIns && tick.quarantine?.removed?.length) out.push('- On this host `.hermit/state/` is read-only, so the real heartbeat.ts tick cannot move the flagged line out and prints "status":"alert" with "reason":"injection_suspect". That result stands for the heartbeat.ts tick output listed above: use the listed output.');
     for (const { hash } of tick.quarantine?.removed ?? []) out.push(askStandIn('restore', hash, { id: OPENED_ID, created: true, notice: { status: 'delivered' } }));
     out.push(...seed.writes ?? []);
     if (seed.evaluation !== undefined) {
