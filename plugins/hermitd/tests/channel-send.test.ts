@@ -1182,8 +1182,29 @@ describe('channel-send CLI --notice', () => {
       // The maintainer leg landed in its intended Findings home, but the client
       // leg reached nobody — reporting delivered here would drop it silently.
       expect(out.status).toBe('undelivered');
+      // The reason the conversation fallback keys on survives the Findings leg.
+      expect(out.reason).toBe('no_reachable_channel');
       expect(r.exitCode).toBe(0);
       expect(findings(wd)).toContain('DETAIL');
+    } finally {
+      wd.cleanup();
+    }
+  });
+
+  test('client unreachable and maintainer chat failing over to Findings -> still no_reachable_channel', async () => {
+    const wd = setupWorkdir();
+    write(hermit(wd.dir, 'config.json'), JSON.stringify({
+      channels: { telegram: { enabled: true, maintainer_channel_id: '99999' } }, // home chat not learned yet
+    }));
+    try {
+      const r = await runChannelSend({
+        args: [hermit(wd.dir), '--notice'],
+        stdin: JSON.stringify({ client: 'PLAIN', maintainer: 'DETAIL' }),
+        env: { HERMIT_TELEGRAM_API_URL: 'http://127.0.0.1:9' },
+      });
+      const out = JSON.parse(r.stdout);
+      expect(out.result.maintainer).toMatchObject({ ok: true, route: 'findings', delivered: false });
+      expect(out).toMatchObject({ status: 'undelivered', reason: 'no_reachable_channel' });
     } finally {
       wd.cleanup();
     }
@@ -1200,6 +1221,29 @@ describe('channel-send CLI --notice', () => {
       expect(r.exitCode).toBe(0);
       const out = JSON.parse(r.stdout);
       expect(out).toMatchObject({ status: 'undelivered', reason: 'no_reachable_channel' });
+    } finally {
+      wd.cleanup();
+    }
+  });
+
+  // The resident's conversation fallback keys on this reason, and the question must stay answerable.
+  test('a decision notice with no channel -> no_reachable_channel, decision still pending and unspent', async () => {
+    const wd = setupWorkdir();
+    write(hermit(wd.dir, 'config.json'), JSON.stringify({ channels: {} }));
+    try {
+      const { id } = mutateTask(hermit(wd.dir), 'open', undefined, { requester: 'agent', title: 'Put the check back?', done: 'Answer recorded' }, '') as { id: string };
+      mutateTask(hermit(wd.dir), 'block', id, { 'waiting-on': 'admin', 'status-line': 'Put the check back?', next: 'Answer yes or no', option: ['yes', 'no'] }, '');
+      const before = pendingDecisions(hermit(wd.dir));
+      if (!before.ok) throw new Error('inventory');
+      const generation = before.records[0].decision.generation;
+      const r = await runChannelSend({
+        args: [hermit(wd.dir), '--notice'],
+        stdin: JSON.stringify({ client: 'Put the check back?', decision: { task: id, generation } }),
+      });
+      expect(r.exitCode).toBe(0);
+      expect(JSON.parse(r.stdout)).toMatchObject({ status: 'undelivered', reason: 'no_reachable_channel' });
+      const after = pendingDecisions(hermit(wd.dir));
+      expect(after.ok && after.records.map(row => [row.task.id, row.delivered])).toEqual([[id, 0]]);
     } finally {
       wd.cleanup();
     }
