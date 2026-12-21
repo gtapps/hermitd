@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Background results and helper reports use `send_message` on supported chats so a follow-up can interrupt the original turn without losing the result
+
 ## [1.4.65] - 2026-12-21
 
 ### Added
