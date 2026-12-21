@@ -211,7 +211,29 @@ In T3 Code 0.1.16 the client releases an idle adapter after about two minutes, e
 
 `--late-results=out-route` sends an idle result through the out-route instead. This declares that the out-route is the conversation people ask in. Leave it off when one adapter serves several conversations.
 
-1. For a deferred task, keep the original `chat_id` and inbound `message_id`. Use `reply` with that chat and `reply_to` set to the inbound ID for both the acknowledgment and the verified result. For an ACP text acknowledgment that hands work to the background, set `final: true` to finish the prompt immediately after streaming. Omit `final` or set it to false for progress that should leave the prompt open. Omit it on the delayed result. Direct OpenClaw chats ignore the flag and keep ordinary thread and file delivery. If you receive `inactive_final`, skip the acknowledgment and reserve the original target for the actual result.
+#### Independent conversation messages
+
+Only the agent session running the relay as a channel can send or withdraw messages. A separate worker returns its result to that agent. A configured session without an active channel returns `invalid_request`. Missing or invalid configuration returns `relay not configured` with details.
+
+Update the relay and adapter together. For a prompt tagged `conversation_messages="true"`, answer normally with `reply`. Use `final: true` to finish an acknowledgment when convenient. Its timing has no effect on future independent messages. Stop and steering affect the foreground interaction. Ordinary cancelled replies remain ineligible.
+
+For custom skills, routines and worker reports, save the authorized `chat_id` and a stable source event ID with the work. Once the owner has verified the current result, call `send_message` with that chat, `delivery_id` (for example a run ID plus an event name) and `text` up to 64 KiB. No task record or special worker is required. Each distinct update needs a distinct ID. Retrying identical inputs returns the stored receipt. Changing text under the same ID conflicts. Never retry an uncertain write under a new ID.
+
+The workflow owns cancellation. Suppress stale completions, stop the worker with its existing controls and call `withdraw_message` with the same chat and delivery ID for each outstanding update. Withdrawal prevents a future or pending send. It cannot retract an in-flight or delivered message. Check the returned status before reporting success.
+
+The relay requires a previously seen, authorized private conversation on a supporting feeder. A missing or ambiguous destination is refused. Changing feeder credentials isolates stored receipts. Pending messages wait for authorized contact or an eligible idle transition. Sent bodies are cleared. Check uncertain writes in the original conversation before intervening. No synthetic prompts, extra credentials or polling jobs are needed.
+
+On a new prompt the relay tries ordinary deferred replies first. An independent update can still arrive before a blocked reply, including when a prompt closes. If the relay restarts during a prompt, queued updates may wait for the next authorized message in that conversation.
+
+A duplicate call can return `uncertain` while the first write is still in progress. Let that call finish and check the receipt with the same ID and text. If it remains uncertain, check the original conversation. An HTTP error alone cannot prove whether a feeder wrote an update.
+
+Reuse an existing report ID or a worker run ID plus an event name when available. Keep the same ID when rechecking the same event. To replace a stale pending update, first confirm its withdrawal. A verified correction is a separate event with its own ID.
+
+Conversation bindings, receipts and withdrawal markers have no automatic expiry. A cancellation can arrive before the first send, even across a restart. Keeping the marker prevents a late completion from reviving that update. Pending, failed and uncertain messages retain their text locally for delivery or reconciliation.
+
+#### Ordinary deferred replies
+
+1. For an ordinary deferred reply, keep the original `chat_id` and inbound `message_id`. Use `reply` with that chat and `reply_to` set to the inbound ID for both the acknowledgment and the verified result. For an ACP text acknowledgment that hands work to the background, set `final: true` to finish the prompt immediately after streaming. Omit `final` or set it to false for progress that should leave the prompt open. Omit it on the delayed result. Direct OpenClaw chats ignore the flag and keep ordinary thread and file delivery. If you receive `inactive_final`, skip the acknowledgment and reserve the original target for the actual result.
 2. After an acknowledged prompt ends normally, the relay accepts one delayed text result up to 64 KiB. It can accept it even while the adapter is offline. Repeating identical text returns the stored receipt. Different text returns `result_conflict`. Cancelled, superseded or unconfirmed prompts cannot authorize a delayed result.
    If the operator stops the prompt or replaces it before completion, the origin is cancelled even after ordinary progress. The relay did not save the result. Retrying that origin cannot deliver it. Only include outstanding work in a new answer when the authorized follow-up clearly continues the request.
 3. During an authorized open prompt the relay delivers the result in that conversation without ending the prompt. It releases up to 16 waiting results per contact. Each gets its own assistant message. The new prompt still needs an answer. Loading alone does not release results.

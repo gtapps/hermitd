@@ -360,10 +360,13 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
   if (m.id !== undefined && m.method) out({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "method not found" } });
 });
 
-async function viaBridge(body) {
+async function viaBridge(body, publication = false) {
   const res = await fetch(`${BRIDGE_URL}/send`, { method: "POST", headers: { authorization: `Bearer ${SECRET}`, "content-type": "application/json" }, body: JSON.stringify({ ...body, chat_id: OUT_ROUTE }) });
-  if (!res.ok) return { ok: false, error: `bridge_http_${res.status}` };
-  return { ...(await res.json()), via: "gateway_send" };
+  // The bridge checks credentials before dispatch. A downstream error,
+  // including an authentication error after a redirect, may follow a write.
+  if (publication && res.status === 401 && !res.redirected) return { ok: false, error: "wait" };
+  const result = res.ok ? { ...(await res.json()), via: "gateway_send" } : { ok: false, error: `bridge_http_${res.status}` };
+  return publication && result.ok !== true ? { ok: false, error: "uncertain" } : result;
 }
 
 function stream(sessionId, message_id, text, mode = "chunk") {
@@ -376,6 +379,27 @@ function stream(sessionId, message_id, text, mode = "chunk") {
     update(sessionId, chunk);
     update(sessionId, { sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" }, written);
   });
+}
+
+async function deliverLate(sid, b, publication = false) {
+  const turn = turns.get(sid);
+  const wait = { ok: false, error: "wait" };
+  const messageId = publication ? `publication-${b.delivery_id}` : `result-${b.reply_to}`;
+  if (!turn && b.contact_id === undefined) {
+    if (LATE_RESULTS === "auto" && v2 && sessions.has(sid))
+      return stream(sid, messageId, b.text, wakes.has(sid) ? "chunk" : "standalone");
+    if (LATE_RESULTS !== "out-route") return wait;
+    try {
+      const result = await viaBridge({ text: b.text }, publication);
+      return publication || result.ok === true ? result : wait;
+    } catch (error) {
+      if (error.cause?.code === "ECONNREFUSED") return wait;
+      throw error;
+    }
+  }
+  if (!turn?.deferred || b.contact_id !== turn.messageId) return wait;
+  if (publication ? !turn.messages : b.reply_to === turn.messageId) return wait;
+  return stream(sid, messageId, b.text);
 }
 
 const routes = {
@@ -396,7 +420,10 @@ const routes = {
     if (!lifecycle) return { events };
     for (const ev of events) {
       const turn = turns.get(ev.chat_id.slice(4));
-      if (ev.message_id !== undefined && turn?.messageId === ev.message_id) turn.deferred = ev.deferred = true;
+      if (ev.message_id !== undefined && turn?.messageId === ev.message_id) {
+        turn.deferred = ev.deferred = true;
+        if (res.req.headers["x-relay-messages"] === "1") turn.messages = ev.conversation_messages = true;
+      }
     }
     const closed = [];
     for (const { event } of closures.values()) {
@@ -417,6 +444,14 @@ const routes = {
     return { ok: true };
   },
   "POST /permission": (url, body, res) => requestPermission(body, res),
+  "POST /publish": (url, b) => {
+    if (typeof b.chat_id !== "string" || !b.chat_id.startsWith("acp:") || !b.chat_id.slice(4) ||
+        typeof b.delivery_id !== "string" || !/^[a-f0-9]{64}$/.test(b.delivery_id) ||
+        typeof b.text !== "string" || !b.text.trim() || Buffer.byteLength(b.text) > 65536 ||
+        Object.keys(b).some(key => !["chat_id", "delivery_id", "contact_id", "text"].includes(key)))
+      return { ok: false, error: "invalid_publication" };
+    return deliverLate(b.chat_id.slice(4), b, true);
+  },
   "POST /send": async (url, b) => {
     const sid = String(b.chat_id ?? "").replace(/^acp:/, "");
     if ((b.final !== undefined && typeof b.final !== "boolean") ||
@@ -439,25 +474,11 @@ const routes = {
       }
     }
     const hasFiles = Array.isArray(b.files) && b.files.length > 0;
-    const turn = turns.get(sid);
     if (b.late === true) {
-      const wait = { ok: false, error: "wait" };
-      if (!b.reply_to || hasFiles || b.thread_id || b.chat_id !== `acp:${sid}`) return wait;
-      if (!turn && b.contact_id === undefined) {
-        if (LATE_RESULTS === "auto" && v2 && sessions.has(sid))
-          return stream(sid, `result-${b.reply_to}`, b.text, wakes.has(sid) ? "chunk" : "standalone");
-        if (LATE_RESULTS !== "out-route") return wait;
-        try {
-          const result = await viaBridge({ text: b.text });
-          return result.ok === true ? result : wait;
-        } catch (error) {
-          if (error.cause?.code === "ECONNREFUSED") return wait;
-          throw error;
-        }
-      }
-      if (!turn?.deferred || b.contact_id !== turn.messageId || b.reply_to === turn.messageId) return wait;
-      return stream(sid, `result-${b.reply_to}`, b.text);
+      if (!b.reply_to || hasFiles || b.thread_id || b.chat_id !== `acp:${sid}`) return { ok: false, error: "wait" };
+      return deliverLate(sid, b);
     }
+    const turn = turns.get(sid);
     if (b.reply_to != null && b.reply_to !== turn?.messageId) return { ok: false, error: "stale_reply" };
     if (!turn || hasFiles) {
       if (!OUT_ROUTE) return { ok: false, error: turn ? "files_need_out_route" : "no_open_turn_and_no_out_route" };

@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Independent conversation updates through `send_message`, with offline queuing and `withdraw_message` for pending updates. See [setup](docs/setup.md#independent-conversation-messages)
+
 ## [0.0.6] - 2026-12-19
 
 ### Added

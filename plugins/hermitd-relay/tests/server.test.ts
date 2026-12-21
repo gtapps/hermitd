@@ -20,7 +20,7 @@ interface FakeFeeder {
   status: { body: object };
 }
 
-function fakeFeeder(permissionAnswer?: object, late?: () => Response, sendAnswer?: object): FakeFeeder {
+function fakeFeeder(permissionAnswer?: object, late?: () => Response | Promise<Response>, sendAnswer?: object): FakeFeeder {
   const pending: object[] = [];
   const calls: FakeFeeder['calls'] = [];
   const status = { body: { ok: true, kind: 'fake' } as object };
@@ -40,7 +40,7 @@ function fakeFeeder(permissionAnswer?: object, late?: () => Response, sendAnswer
       if (route === 'GET /status') return Response.json(status.body);
       if (route === 'POST /describe') return Response.json({ ok: true });
       if (route === 'POST /permission') return Response.json(permissionAnswer ?? {});
-      if (route === 'POST /send' && body.late && late) return late();
+      if (((route === 'POST /send' && body.late) || route === 'POST /publish') && late) return late();
       if (route === 'POST /send') return Response.json(sendAnswer ?? { ok: true, message_id: 'm-1' });
       if (route === 'POST /edit' || route === 'POST /react') return Response.json({ ok: true });
       if (route === 'GET /attachment') return new Response('PNGDATA');
@@ -337,13 +337,16 @@ test('one reply tool holds a closed result across restart and flushes only on au
   f.push({ ...ev, message_id: 'a3', user_id: 'blocked' });
   f.push({ ...ev, message_id: 'a4', text: 'yes abcde' });
   f.push({ ...ev, message_id: 'b2', chat_id: 'chat:B' });
-  f.push({ ...ev, message_id: 'a5' });
+  f.push({ ...ev, message_id: 'a5', conversation_messages: true });
   await resumed.next(m => m.params?.meta?.message_id === 'a5');
   const sends = () => f.calls.filter(c => c.route === 'POST /send').map(c => c.body);
   expect(sends()).toEqual([{ ...reply, late: true, contact_id: 'a5' }]);
+  const update = { chat_id: ev.chat_id, delivery_id: 'update', text: 'background' };
+  expect(JSON.parse(await resumed.call('send_message', update)).status).toBe('pending');
   wait = false;
-  f.push({ ...ev, message_id: 'a6' });
+  f.push({ ...ev, message_id: 'a6', conversation_messages: true });
   await resumed.next(m => m.params?.meta?.message_id === 'a6');
+  expect(f.calls.filter(c => c.body?.contact_id === 'a6').map(c => c.route)).toEqual(['POST /send', 'POST /publish']);
   expect(await resumed.call('reply', reply)).toBe('sent');
   expect(sends()).toHaveLength(2);
   expect(sends()[1].contact_id).toBe('a6');
@@ -524,4 +527,181 @@ test('a final MCP acknowledgement permits one distinct result during a new unans
     .filter(u => u?.sessionUpdate === 'agent_message_chunk');
   expect(updates.map(u => u.content.text.trim())).toEqual(['progress', 'checking', 'verified', 'answer']);
   expect(updates[2].messageId).toBe(`result-${first.reply_to}`);
+});
+
+test('independent messages survive prompt cancellation and restart with stable receipts', async () => {
+  let response: object = { ok: false, error: 'wait' };
+  const f = fakeFeeder(undefined, () => Response.json(response));
+  const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+  const env = { RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project };
+  let c = channel(env);
+  await c.init();
+  const chat_id = 'chat:original';
+  const prompt = async (message_id: string, chat = chat_id) => {
+    f.push({ chat_id: chat, message_id, text: 'request', user_id: '@alice:x', deferred: true, conversation_messages: true });
+    await c.next(m => m.params?.meta?.message_id === message_id && m.params.meta.conversation_messages === 'true');
+  };
+  const send = async (delivery_id: string, text = 'same', extra = {}) =>
+    JSON.parse(await c.call('send_message', { chat_id, delivery_id, text, ...extra }));
+  const withdraw = async (delivery_id: string) => JSON.parse(await c.call('withdraw_message', { chat_id, delivery_id }));
+  const sent = () => f.calls.filter(r => r.route === 'POST /publish').map(r => r.body);
+  expect((await send('first')).status).toBe('refused');
+  await prompt('a');
+  f.push({ type: 'closed', chat_id, message_id: 'a', outcome: 'cancelled' });
+  await prompt('b');
+  expect(await c.call('reply', { chat_id, reply_to: 'a', text: 'stale' })).toContain('cancelled');
+  expect((await send('first', 'same', { reply_to: 'a' })).status).toBe('refused');
+  expect(await send('first')).toEqual({ status: 'pending' });
+  expect(await send('first', 'changed')).toMatchObject({ reason: 'message_conflict' });
+  expect(await send('second')).toEqual({ status: 'pending' });
+  expect(await send('withdraw')).toEqual({ status: 'pending' });
+  expect(await withdraw('withdraw')).toEqual({ status: 'withdrawn' });
+  expect(await withdraw('future')).toEqual({ status: 'withdrawn' });
+  expect(sent().map(r => r.contact_id)).toEqual(['b', 'b', 'b']);
+  expect(sent()[0]).not.toHaveProperty('reply_to');
+  await c.close();
+  c = channel(env);
+  await c.init();
+  response = { ok: true, via: 'gateway_send' };
+  expect(await send('idle')).toEqual({ status: 'sent', via: 'gateway_send' });
+  expect(await send('idle')).toEqual({ status: 'sent', via: 'gateway_send' });
+  expect(await send('withdraw')).toEqual({ status: 'withdrawn' });
+  expect(await send('future')).toEqual({ status: 'withdrawn' });
+  await prompt('c', 'chat:elsewhere');
+  expect(sent()).toHaveLength(4);
+  await prompt('d');
+  expect(sent().slice(4).map(r => r.contact_id)).toEqual(['d', 'd']);
+  expect(sent().slice(4).map(r => r.delivery_id)).toEqual(sent().slice(0, 2).map(r => r.delivery_id));
+  expect(new Set(sent().map(r => r.delivery_id)).size).toBe(4);
+  expect(await withdraw('first')).toEqual({ status: 'sent' });
+  response = { ok: false, error: 'uncertain' };
+  expect(await send('lost')).toEqual({ status: 'uncertain' });
+  response = { ok: true };
+  await prompt('e');
+  expect(await send('lost')).toEqual({ status: 'uncertain' });
+  expect(sent()).toHaveLength(7);
+  await c.close();
+}, 20000);
+
+test('a failed or uncertain message does not block later independent updates', async () => {
+  const outcomes = ['wait', 'wait', 'wait', 'invalid_publication', 'uncertain'];
+  const f = fakeFeeder(undefined, () => {
+    const error = outcomes.shift();
+    return Response.json(error ? { ok: false, error } : { ok: true });
+  });
+  const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+  const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+  await c.init();
+  const chat_id = 'chat:updates';
+  const prompt = async (message_id: string) => {
+    f.push({ chat_id, message_id, text: 'request', user_id: '@alice:x', deferred: true, conversation_messages: true });
+    await c.next(m => m.params?.meta?.message_id === message_id);
+  };
+  const send = async (delivery_id: string) =>
+    JSON.parse(await c.call('send_message', { chat_id, delivery_id, text: delivery_id })).status;
+  await prompt('start');
+  for (const id of ['one', 'two', 'three']) expect(await send(id)).toBe('pending');
+  await prompt('resume');
+  expect(await send('three')).toBe('sent');
+  expect(await send('two')).toBe('uncertain');
+  expect(await send('one')).toBe('failed');
+  await prompt('again');
+  expect(f.calls.filter(r => r.route === 'POST /publish')).toHaveLength(6);
+  await c.close();
+});
+
+test('a background send after closure can outlast the foreground deadline', async () => {
+  const finished = Promise.withResolvers<void>();
+  let attempts = 0;
+  const f = fakeFeeder(undefined, async () => {
+    if (++attempts === 1) return Response.json({ ok: false, error: 'wait' });
+    await Bun.sleep(3300);
+    finished.resolve();
+    return Response.json({ ok: true });
+  });
+  const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+  const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+  await c.init();
+  const chat_id = 'chat:slow';
+  f.push({ chat_id, message_id: 'start', text: 'request', user_id: '@alice:x', deferred: true, conversation_messages: true });
+  await c.next(m => m.params?.meta?.message_id === 'start');
+  const send = async () => JSON.parse(await c.call('send_message', { chat_id, delivery_id: 'one', text: 'update' })).status;
+  expect(await send()).toBe('pending');
+  f.push({ type: 'closed', chat_id, message_id: 'start', outcome: 'cancelled' });
+  await finished.promise;
+  let status = await send();
+  for (let i = 0; i < 20 && status === 'uncertain'; i++) {
+    await Bun.sleep(25);
+    status = await send();
+  }
+  expect(status).toBe('sent');
+  expect(attempts).toBe(2);
+  await c.close();
+}, 15000);
+
+test('withdrawal during a refused write prevents a later retry', async () => {
+  const started = Promise.withResolvers<void>();
+  const result = Promise.withResolvers<Response>();
+  const f = fakeFeeder(undefined, () => { started.resolve(); return result.promise; });
+  const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+  const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+  await c.init();
+  const args = { chat_id: 'chat:one', delivery_id: 'event' };
+  f.push({ chat_id: args.chat_id, message_id: 'start', user_id: '@alice:x', deferred: true, conversation_messages: true });
+  await c.next(m => m.params?.meta?.message_id === 'start');
+  const pending = c.call('send_message', { ...args, text: 'update' });
+  await started.promise;
+  expect(JSON.parse(await c.call('send_message', { ...args, text: 'update' })).status).toBe('uncertain');
+  expect(JSON.parse(await c.call('withdraw_message', args)).status).toBe('uncertain');
+  result.resolve(Response.json({ ok: false, error: 'wait' }));
+  expect(JSON.parse(await pending).status).toBe('withdrawn');
+  expect(JSON.parse(await c.call('send_message', { ...args, text: 'update' })).status).toBe('withdrawn');
+  expect(f.calls.filter(r => r.route === 'POST /publish')).toHaveLength(1);
+  await c.close();
+});
+
+test('independent messages refuse unnegotiated, ambiguous and deauthorized conversations', async () => {
+  const one = fakeFeeder(undefined, () => Response.json({ ok: false, error: 'wait' }));
+  const two = fakeFeeder();
+  const { state, project } = setup([one, two].map(f => ({ url: f.url, prefixes: ['chat:'] })));
+  const env = { RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project };
+  let c = channel(env);
+  await c.init();
+  const send = async (chat_id: string) => JSON.parse(await c.call('send_message', { chat_id, delivery_id: 'one', text: 'update' }));
+  const contact = async (f: FakeFeeder, chat_id: string, message_id: string, conversation_messages = true) => {
+    f.push({ chat_id, message_id, user_id: '@alice:x', deferred: true, conversation_messages });
+    await c.next(m => m.params?.meta?.message_id === message_id);
+  };
+  await contact(one, 'chat:legacy', 'legacy', false);
+  expect((await send('chat:legacy')).status).toBe('refused');
+  await contact(one, 'chat:both', 'one');
+  expect((await send('chat:both')).status).toBe('pending');
+  await contact(two, 'chat:both', 'two');
+  await contact(one, 'chat:both', 'again');
+  expect((await send('chat:both')).status).toBe('refused');
+  await contact(one, 'chat:private', 'private');
+  await c.close();
+  const file = path.join(state, 'config.json');
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const restart = async () => {
+    fs.writeFileSync(file, JSON.stringify(config));
+    c = channel(env);
+    await c.init();
+  };
+  config.allowed_users = ['@other:x'];
+  await restart();
+  expect((await send('chat:private')).reason).toBe('sender_disallowed');
+  await c.close();
+  config.allowed_users = ['@alice:x'];
+  config.feeders[0].allowed_users = [];
+  await restart();
+  expect((await send('chat:private')).reason).toBe('sender_disallowed');
+  await c.close();
+  config.allowed_users = ['@other:x'];
+  config.feeders[0].allowed_users = ['@alice:x'];
+  await restart();
+  const receipt = await c.call('withdraw_message', { chat_id: 'chat:private', delivery_id: 'one' });
+  expect(JSON.parse(receipt)).toEqual({ status: 'withdrawn' });
+  expect([...one.calls, ...two.calls].filter(r => r.route === 'POST /publish')).toHaveLength(1);
+  await c.close();
 });

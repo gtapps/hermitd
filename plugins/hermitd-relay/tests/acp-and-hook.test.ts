@@ -467,6 +467,20 @@ describe('ACP adapter', () => {
     expect(bridgeCalls.slice(before)).toEqual([{ route: '/send', body: { chat_id: 'matrix:room:!bound', text: 'result' } }]);
   });
 
+  test('only direct bridge authentication refusal permits retry after an HTTP response', async () => {
+    let response = new Response(null, { status: 401 });
+    const gateway = Bun.serve({ port: 0, fetch: () => response });
+    cleanup.push(() => gateway.stop(true));
+    const a = await adapter(['--out-route=matrix:bound', '--late-results=out-route', `--bridge-url=http://127.0.0.1:${gateway.port}`], 2);
+    const item = { chat_id: `acp:${a.sid}`, delivery_id: 'a'.repeat(64), text: 'result' };
+    expect(await (await a.api('POST', '/publish', item)).json()).toEqual({ ok: false, error: 'wait' });
+    response = Response.json({ ok: false, error: 'bridge_http_401' });
+    expect(await (await a.api('POST', '/publish', item)).json()).toEqual({ ok: false, error: 'uncertain' });
+    response = Response.json({ ok: false, error: 'gateway timeout' });
+    expect(await (await a.api('POST', '/publish', item)).json()).toEqual({ ok: false, error: 'uncertain' });
+    await a.close();
+  });
+
   test('with an out-route, messages outside a turn and files go through the bridge', async () => {
     const a = await adapter([`--out-route=matrix:room:!bound`, `--bridge-url=http://127.0.0.1:${bridge.port}`]);
     const chat_id = `acp:${a.sid}`;
@@ -870,5 +884,33 @@ test('an unclaimed bare wake times out without an event', async () => {
   } });
   expect((await a.next(m => m.id === 2)).result.stopReason).toBe('cancelled');
   expect(await (await a.api('GET', '/events?wait=0')).json()).toEqual({ events: [] });
+  await a.close();
+});
+
+for (const version of [1, 2]) test(`v${version} delivers independent messages across cancellation without answering the next prompt`, async () => {
+  const a = await adapter([], version);
+  const sessionId = a.sid;
+  const chat_id = 'acp:' + sessionId;
+  const poll = async (id: number, closed = '') => {
+    a.write({ jsonrpc: '2.0', id, method: 'session/prompt', params: { sessionId, prompt: [] } });
+    const res = await fetch(`http://127.0.0.1:${a.port}/events?wait=2`, {
+      headers: { authorization: `Bearer ${SECRET}`, 'X-Relay-Lifecycle': '1', 'X-Relay-Messages': '1', 'X-Relay-Closed': closed },
+    });
+    const { events } = await res.json() as any;
+    return events.find((e: any) => e.conversation_messages).message_id;
+  };
+  const post = async (route: string, args: object) => (await a.api('POST', route, { chat_id, ...args })).json() as Promise<any>;
+  const reply_to = await poll(2);
+  a.write({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId } });
+  await a.next(m => m.result?.stopReason === 'cancelled' || m.params?.update?.stopReason === 'cancelled');
+  const item = { text: 'outcome', delivery_id: '1'.repeat(64) };
+  expect(await post('/publish', { ...item, reply_to })).toMatchObject({ ok: false, error: 'invalid_publication' });
+  expect((await post('/publish', item)).ok).toBe(version === 2);
+  const contact_id = await poll(3, reply_to);
+  for (const digit of ['2', '3']) expect(await post('/publish', { ...item, contact_id, delivery_id: digit.repeat(64) })).toMatchObject({ ok: true });
+  expect(await post('/idle', {})).toMatchObject({ ended: 0 });
+  await a.next(m => m.params?.update?.messageId === 'publication-' + '3'.repeat(64));
+  const ids = a.lines.filter(m => m.params?.update?.sessionUpdate === 'agent_message_chunk').map(m => m.params.update.messageId);
+  expect(new Set(ids).size).toBe(version === 2 ? 3 : 2);
   await a.close();
 });
