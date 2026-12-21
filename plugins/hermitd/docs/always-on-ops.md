@@ -10,7 +10,7 @@ tmux-based setup for running your hermit without Docker, plus the lifecycle refe
 | ------------------------ | ------------ | ------------------------------------------ |
 | **tmux**                 | Boot scripts | `brew install tmux` / `apt install tmux` — see [Installing tmux](https://github.com/tmux/tmux/wiki/Installing) for other platforms |
 | **Bun 1.5.0+**           | Hooks, scripts | Every hook and helper script runs on Bun |
-| **Claude Code v2.1.347+** | Channels, sandbox | Minimum supported version |
+| **Claude Code v2.1.354+** | Channels, sandbox | Minimum supported version |
 
 tmux is required. Channels are optional. To choose an account and sign-in method, see [Account and sign-in](always-on.md#account-and-sign-in).
 
@@ -254,6 +254,16 @@ Use the session model when the routine needs to produce chat or transcript outpu
 **4. Checklist curation.** A shorter, sharper `HEARTBEAT.md` lets the free OK precheck path fire more often, skipping the full LLM eval. `/hermitd:heartbeat edit` warns when the list exceeds 10 items.
 
 **Measure before and after:** run `/hermitd:cost-reflect` to see spend broken down by trigger source (`heartbeat`, `routine:<id>`, `routine:multi`, `channel:<name>`, `peer`, `other`) and by token type. The routine rows are the ones a per-routine model override shrinks; `heartbeat` responds to cooldown, active hours and checklist changes; `channel:<name>` identifies channel-triggered turns; `peer` appears as "other sessions on this machine"; `other` covers interactive and unattributed turns.
+
+### Model and effort on Claude 5.6
+
+The `sonnet` and `opus` aliases resolve to Sonnet 5.6 and Opus 5.6 on most providers:
+
+- **Lower effort:** `config.effort: "low"` on Sonnet 5.6 costs less than the default `medium` and suits routine work. Raise it again if answers look shallow.
+- **Stay on Sonnet 5.5:** set `config.model: "claude-sonnet-5-5"`. The alias follows new releases; a full model ID does not.
+- **Zero data retention:** Opus 5.6 needs 30-day data retention unless Anthropic has approved your organization for zero retention. Otherwise set `ANTHROPIC_DEFAULT_OPUS_MODEL` to `claude-opus-5-5` in `config.env`, so `opus` resolves to it.
+
+All three apply at the agent's next restart. See also [Model and Effort](how-to-use.md#model-and-effort).
 
 ---
 

@@ -39,7 +39,7 @@ Make it yours: change its [prompt](plugins/hermitd/docs/how-to-use.md#replacing-
 <details open>
 <summary>Already run Claude Code? Install the plugin</summary>
 
-With Claude Code 2.1.337+ and Bun 1.5.0+ installed:
+With Claude Code 2.1.354+ and Bun 1.5.0+ installed:
 
 > Check `claude --version` against [the plugin manifest](plugins/hermitd/.claude-plugin/plugin.json) before installing. Use the minimum in `engines.claude-code` if it differs from the version above.
 

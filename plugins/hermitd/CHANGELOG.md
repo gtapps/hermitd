@@ -4,10 +4,12 @@
 
 ### Changed
 
+- Claude Code 2.1.354 or later is required, for Sonnet 5.6 and Opus 5.6
 - Heartbeat stop and restore questions open through one `heartbeat.ts ask stop|restore` call, which opens the question with its decision in one write and sends its notice only for a new record. A stop question already asked, answered or not, is skipped under the task lock. Nothing extra to run: `permissions-sync` adds `Bash(bun */scripts/heartbeat.ts ask*)`.
 
 ### Fixed
 
+- Sonnet 5.6 and Opus 5.6 are in the cost rate table, so doctor recognizes them as priced models. The `sonnet` and `opus` aliases now use their rates.
 - The browser takeover keyboard no longer sends an extra accent before a composed character or partial text when you cancel composition.
 - Invalid `--decision` shapes on `task open` and `task block` now surface before a busy writer lock, a duplicate open or a missing or closed task can mask them.
 - Docker startup checks the image’s Bun version before replacing the agent after an interrupted upgrade. `hermitd doctor` reports an outdated runtime and how to recover.
