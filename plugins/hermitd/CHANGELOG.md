@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Invalid `--decision` shapes on `task open` and `task block` now surface before a busy writer lock, a duplicate open or a missing or closed task can mask them.
+
 ## [1.4.65] - 2026-12-21
 
 ### Added
