@@ -35,6 +35,7 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
   let ccAfter = '';
   // Set when the image is rebuilt.
   let buildVersion = '';
+  let verifiedImage = '';
   let countBefore = 0;
 
   const compose = async (args: string[], opts?: RunOptions): Promise<RunResult> => {
@@ -178,24 +179,23 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
     // The restart starts the approved set's image, rebuilt or not; the updated core refuses an older Bun.
     // The install path is the container's, so the core's metadata is read there.
     async checkImage(core: string) {
-      if (!core) return null;
-      const meta = await run(['cat', `${core}/.claude-plugin/hermit-meta.json`]);
-      let declared: unknown;
-      let read = meta.code === 0;
-      if (read) { try { declared = JSON.parse(meta.out).required_bun_version; } catch { read = false; } }
-      const minimum = typeof declared === 'string' ? declared.replace(/^[>=\s]+/, '').trim() : '';
-      if (read && !minimum) return null;
-      const probe = read ? await oneOff(['bun', '--version']) : null;
-      const image = probe?.code === 0 ? probe.out.match(/[0-9]+(\.[0-9]+)+/)?.[0] ?? '' : '';
-      if (!image) {
-        err(`[hermit] Could not check ${read ? "the image's Bun version" : "the updated core's Bun minimum"}, so the agent keeps running on its current image. Check \`hermitd docker logs\`, then rerun \`hermitd update\`.`);
-        return 'bun_probe_failed';
+      let minimum = '';
+      if (core) {
+        const meta = await run(['cat', `${core}/.claude-plugin/hermit-meta.json`]);
+        try {
+          if (meta.code !== 0) throw new Error();
+          minimum = JSON.parse(meta.out).required_bun_version?.replace(/^[>=\s]+/, '').trim() ?? '';
+        } catch {
+          err("[hermit] Could not check the updated core's Bun minimum, so the agent keeps running on its current image.");
+          return 'bun_probe_failed';
+        }
       }
-      if (cmpSemver(image, minimum) >= 0) return null;
-      err(pluginsOnly
-        ? `[hermit] With --plugins-only the restart keeps the current image, and the image's Bun ${image} is below hermitd's minimum ${minimum}: run \`hermitd update\` to rebuild it. The agent keeps running.`
-        : `[hermit] The rebuilt image's Bun ${image} is below hermitd's minimum ${minimum}, so the agent keeps running on its current image. Set \`BUN_VERSION\` to ${minimum} or newer in a Dockerfile.hermit you maintain, or convert it with \`hermitd setup docker-customize\`, and make sure docker-build.hermit-local.sh does not install an older Bun; then rerun \`hermitd update\`.`);
-      return 'bun_below_floor';
+      const candidate = await spawnCommand(['bash', path.join(HOST_SCRIPTS, 'hermitd-docker.sh'),
+        'update-step', 'verify-image', filesSet, minimum], projectDir, { stderr: 'inherit' });
+      if (candidate.code === 2) return 'bun_below_floor';
+      if (candidate.code !== 0) return 'bun_probe_failed';
+      verifiedImage = candidate.out.trim();
+      return null;
     },
 
     // A one-off container shares the config volume, so the pin moves on the rebuilt image.
@@ -223,7 +223,7 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
           }
         }
       }
-      const up = await step(['bounce-up', filesSet, String(pluginsOnly)]);
+      const up = await step(['bounce-up', filesSet, String(pluginsOnly), verifiedImage]);
       if (up.code !== 0) throw new UpdateExit(up.code, false, 'container_bounce_failed');
       return true;
     },

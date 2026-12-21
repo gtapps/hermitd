@@ -299,10 +299,34 @@ _build_netguard_cached() {
   fi
 }
 
+# Always resolve the approved stack, including operator image and volume overrides.
+_verified_image() {
+  _dc config --format json | bun "$HOST_SCRIPTS/lib/docker-runtime.ts" "${1:-}"
+}
+
+_prepare_image() {
+  local code=0
+  VERIFIED_IMAGE="$(_verified_image)" || code=$?
+  if [ "$code" = 3 ] && [ "${1:-}" != --no-build ]; then
+    _dc build "$SERVICE"
+    VERIFIED_IMAGE="$(_verified_image)"
+  elif [ "$code" != 0 ]; then
+    [ "$code" != 3 ] || echo '[hermit] Missing agent image. Run hermitd start --build.' >&2
+    return "$code"
+  fi
+}
+
 # Between the stop and the start.
 _start_stack() {
   (cd "$PROJECT_DIR" && _remove_stale_sidecars) || echo "[hermit] Warning: could not check for stale sidecar containers." >&2
-  cd "$PROJECT_DIR" && _dc up -d "$@"
+  # Pin only the agent. Other services retain their own build and pull policies.
+  [[ "$VERIFIED_IMAGE" =~ ^sha256:[a-f0-9]{64}$ ]] || return 1
+  cd "$PROJECT_DIR" && _dc -f - up -d "$@" <<EOF
+services:
+  hermit:
+    image: $VERIFIED_IMAGE
+    pull_policy: never
+EOF
   _stamp_deployed
 }
 
@@ -508,8 +532,10 @@ case "$CMD" in
         if [ -z "$cid" ]; then
           printf '%s\n' '{"checks":[{"id":"container","status":"fail","detail":"no agent container; start it with `hermitd start`"}]}'
         else
+          repair=managed
+          if [ -f "$PROJECT_DIR/Dockerfile.hermit" ] && ! _is_generated_dockerfile "$PROJECT_DIR/Dockerfile.hermit"; then repair=custom; fi
           (_dc logs --no-color --tail 20 "$SERVICE" 2>&1 || true) \
-            | bun "$HOST_SCRIPTS/lib/docker-down-report.ts" "$cid"
+            | bun "$HOST_SCRIPTS/lib/docker-down-report.ts" "$cid" "$repair"
         fi
       fi
     elif [ "$#" -eq 2 ] && [ "$1" = evolve ]; then
@@ -530,6 +556,7 @@ case "$CMD" in
       # The approval above may have changed the netguard rules baked into its image.
       _build_netguard_cached
       export HERMIT_RESUME=1
+      _prepare_image --no-build
       _up_and_verify
     else
       echo 'Usage: hermitd-docker doctor [evolve <version> | rebuild [<version>]]' >&2
@@ -594,20 +621,39 @@ case "$CMD" in
 
   up)
     UP_ARGS=()
+    build=false
+    missing=''
     for arg in "$@"; do
-      if [ "$arg" = "--resume" ]; then
-        export HERMIT_RESUME=1
-      else
-        UP_ARGS+=("$arg")
-      fi
+      case "$arg" in
+        --resume) export HERMIT_RESUME=1 ;;
+        --build) build=true ;;
+        --no-build) missing=--no-build; UP_ARGS+=("$arg") ;;
+        *) UP_ARGS+=("$arg") ;;
+      esac
     done
-    # Guarded: expanding an empty array under `set -u` aborts on bash < 4.4 (the
-    # macOS system bash), which would break a plain `hermitd-docker up`.
+    if [ "$build" = true ] && [ -n "$missing" ]; then
+      echo '[hermit] Choose either --build or --no-build.' >&2
+      exit 1
+    fi
+    # Bash 3 treats an empty array as unset under set -u.
     if [ ${#UP_ARGS[@]} -gt 0 ]; then set -- "${UP_ARGS[@]}"; else set --; fi
     _approve_docker_inputs
     _validate_compose
     _refuse_if_host_tmux_owner
-    case " $* " in *' --no-build '*) ;; *) _build_netguard_cached ;; esac
+    if [ "$build" = true ]; then
+      _dc build
+    elif [ -z "$missing" ]; then
+      _build_netguard_cached
+    fi
+    _prepare_image "$missing"
+    case " $* " in
+      *' --no-recreate '*)
+        existing="$(_dc ps -a -q "$SERVICE")"
+        if [ -n "$existing" ] && [ "$(docker inspect --format '{{.Image}}' "$existing")" != "$VERIFIED_IMAGE" ]; then
+          echo '[hermit] --no-recreate would keep a different image. Run hermitd start to apply the verified image.' >&2
+          exit 1
+        fi ;;
+    esac
     _up_and_verify "$@"
     ;;
 
@@ -814,6 +860,7 @@ case "$CMD" in
     else
       _build_netguard_cached
     fi
+    _prepare_image
     echo "[hermit] Restarting container..."
     (cd "$PROJECT_DIR" && _dc down)
     # No --no-build: an operator service with its own build: still gets a missing image built.
@@ -874,6 +921,14 @@ case "$CMD" in
         _validate_compose
         (cd "$PROJECT_DIR" && _build_netguard_cached && _dc build --build-arg "CLAUDE_CODE_VERSION=${CC_BUILD_VERSION}")
         ;;
+      verify-image)
+        DOCKER_FILES_SET="${1:-}"
+        _verified_image "${2:-}" || {
+          code=$?
+          [ "$code" != 3 ] || echo '[hermit] Missing agent image. Run hermitd start --build.' >&2
+          exit "$code"
+        }
+        ;;
       bounce-down)
         DOCKER_FILES_SET="${1:-}"
         PLUGINS_ONLY="${2:-false}"
@@ -887,6 +942,8 @@ case "$CMD" in
         PLUGINS_ONLY="${2:-false}"
         _validate_compose
         export HERMIT_RESUME=1
+        VERIFIED_IMAGE="${3:-}"
+        if [ -z "$VERIFIED_IMAGE" ]; then _prepare_image --no-build; fi
         _start_and_verify
         if [ "$START_VERDICT" = failed ]; then
           cd "$PROJECT_DIR" && _dc logs --tail=30 "$SERVICE" >&2
