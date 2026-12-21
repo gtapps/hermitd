@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Clearer guidance for sending verified background results with `send_message` after a follow-up interrupts the original turn
+
 ## [0.0.7] - 2026-12-21
 
 ### Added
