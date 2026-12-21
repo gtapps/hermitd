@@ -438,6 +438,20 @@ export interface OperatorNoticeResult {
   relay?: { channel: string; chat_id: string };
 }
 
+/**
+ * No chat took a leg that missed: each missed leg found no reachable chat, its chat's
+ * channel is disabled, or its maintainer detail fell back to Findings. The caller then
+ * answers in its conversation, so a decision's send counts as delivered. A relayed
+ * client leg is the caller's to send and is not a miss.
+ */
+export function noReachableChannel(out: OperatorNoticeResult): boolean {
+  const legs = [out.relay ? undefined : out.client, out.maintainer].filter((r): r is SendResult => !!r);
+  const missed = legs.filter(r => !r.ok || r.delivered === false);
+  return missed.length > 0 && missed.every(r => r.ok
+    ? r.route === 'findings'
+    : r.error === 'no_reachable_channel' || r.error === 'channel_disabled');
+}
+
 const findingsPath = (hermitDir: string) => path.join(hermitDir, 'state', 'watchdog-events.jsonl');
 
 /** Append one notice row to Findings. Returns null on success, else the error. */
@@ -641,7 +655,8 @@ export async function sendOperatorNotice(hermitDir: string, notice: OperatorNoti
       client: admin ? undefined : text,
       maintainer: admin ? { text, fallback: 'primary' } : undefined,
     }, admin ? null : pending.task.conversation);
-    if (admin ? result.maintainer?.delivered && result.maintainer.route !== 'findings' : result.client?.ok || !!result.relay) {
+    const landed = admin ? result.maintainer?.delivered && result.maintainer.route !== 'findings' : result.client?.ok || !!result.relay;
+    if (landed || noReachableChannel(result)) {
       budget[key] = { ...budget[key], delivered: pending.delivered + 1 };
       writeFileAtomic(budgetPath, JSON.stringify(budget) + '\n');
     }
@@ -653,8 +668,9 @@ export async function sendOperatorNotice(hermitDir: string, notice: OperatorNoti
 // A task's notice goes to whoever the task waits on. A notice with one text for a task the
 // admin or maintainer unblocks goes on the admin route, so a question is never put to a chat
 // that cannot answer it. Any other notice sends its client part to the chat the task lives in
-// (the home chat when it has none) and its maintainer part on the admin route. A landed send
-// that reached a pending decision's decider is one of its two deliveries, so the heartbeat
+// (the home chat when it has none) and its maintainer part on the admin route. A send that
+// reached a pending decision's decider, or that would have and reached no chat, is one of its
+// two deliveries, so the heartbeat
 // does not repeat the ask.
 async function sendTaskNotice(hermitDir: string, id: string, notice: OperatorNotice): Promise<OperatorNoticeResult> {
   const inventory = readTaskInventory(hermitDir);
@@ -680,10 +696,14 @@ async function sendTaskNotice(hermitDir: string, id: string, notice: OperatorNot
     const home = resolveOutboundChannel(readSettledConfig(hermitDir).channels);
     if (home) result = { client: { ok: false, error: 'no_send_path' }, relay: { channel: home.id, chat_id: String(home.chat_id) } };
   }
+  // Only a notice that put the question to its decider can count.
+  const asks = toAdmin || (!!notice.client && (decision?.authority === 'admin') === !task.conversation);
   const landed = toAdmin
     ? result.maintainer?.delivered && result.maintainer.route !== 'findings'
-    : result.client?.ok && !result.relay && (decision?.authority === 'admin') === !task.conversation;
+    : result.client?.ok && !result.relay && asks;
+  // A send that reached no chat counts only when no relay is pending and the question went nowhere.
+  const unreached = asks && !result.relay && !result.client?.ok && noReachableChannel(result);
   // Best effort: an uncounted ask only costs one repeat from the heartbeat.
-  if (landed && decision) recordDecisionAttempts(hermitDir, [`${task.id}:${decision.generation}`], resolveHermitNowMs(), true);
+  if ((landed || unreached) && decision) recordDecisionAttempts(hermitDir, [`${task.id}:${decision.generation}`], resolveHermitNowMs(), true);
   return result;
 }

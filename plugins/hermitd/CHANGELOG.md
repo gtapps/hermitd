@@ -12,7 +12,8 @@
 - Invalid `--decision` shapes on `task open` and `task block` now surface before a busy writer lock, a duplicate open or a missing or closed task can mask them.
 - Docker startup checks the image’s Bun version before replacing the agent after an interrupted upgrade. `hermitd doctor` reports an outdated runtime and how to recover.
 - Heartbeat and watch evals check script results and heartbeat question text on stdin. Heartbeat notice cases run the real `channel-send` command.
-- Notices that come back with no reachable chat, including questions waiting on your answer, now also appear in the conversation, plus a push notification when those are on. This covers questions sent with no channel set up and an enabled chat the agent has not learned yet. A question stays open, so a typed reply still answers it, and its daily reminder does not repeat this fallback.
+- Notices that come back with no reachable chat, including questions waiting on your answer, now also appear in the conversation, plus a push notification when those are on. This covers questions sent with no channel set up and an enabled chat the agent has not learned yet. A question stays open, so a typed reply still answers it.
+- The same conversation fallback covers a notice whose maintainer chat send fails and leaves its detail only in Findings, such as an admin question, and a notice whose own chat is on a disabled channel. A question that reaches no chat counts that send, so it gets one reminder in the conversation and the heartbeat then stops waking daily for it.
 
 ## [1.4.65] - 2026-12-21
 

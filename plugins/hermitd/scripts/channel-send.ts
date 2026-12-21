@@ -32,15 +32,17 @@ import { TASK_ID } from './lib/tasks';
 //   Prints {"status","reason"?,"relay"?,"result"} at exit 0 whether or not it landed:
 //     delivered    every requested leg landed where it was meant to
 //     degraded     every leg was accepted, but maintainer detail fell back to Findings
-//     undelivered  a leg failed to land (`reason: no_reachable_channel` when none could)
+//     undelivered  a leg failed to land
 //     relay        the client leg's channel has no send path and every other leg landed;
 //                  the caller sends the client text through that channel's reply tool to
 //                  `relay.chat_id`. `relay` also prints beside degraded or undelivered.
+//   `reason: no_reachable_channel` beside degraded or undelivered: every leg that missed
+//   reached no chat (none reachable, its channel disabled, or maintainer detail only in Findings).
 //   A rejected payload prints {"error":"invalid_payload:<detail>"} at exit 1: nothing
 //   was sent, and it is not evidence the channel is broken.
 
 import { pinStateDirOrExit } from './lib/cc-compat';
-import { sendToChannel, sendOperatorNotice, type SendResult } from './lib/channel-send';
+import { noReachableChannel, sendToChannel, sendOperatorNotice, type SendResult } from './lib/channel-send';
 import { readSettledConfig } from './lib/config-read';
 import { maintainerEligible } from './resolve-outbound-channel';
 import { emit, emitJson, exitError, failJson, isHelp, printUsage } from './lib/cli';
@@ -197,10 +199,7 @@ async function runNotice(hermitDir: string, routine?: string, watch?: string, ta
   // Accepted-but-not-delivered can only be the maintainer leg's Findings fallback.
   const delivered = legs.every(legDelivered) ? 'delivered' : legs.every((r) => r.ok) ? 'degraded' : 'undelivered';
   const status = relay && delivered === 'delivered' ? 'relay' : delivered;
-  // A maintainer leg saved to Findings (ok) does not hide that no chat took the rest.
-  const missed = legs.filter((r) => !r.ok);
-  const no_channel = missed.length > 0 && missed.every((r) => r.error === 'no_reachable_channel');
-  const reason = status === 'undelivered' && no_channel ? 'no_reachable_channel' : undefined;
+  const reason = noReachableChannel(out) ? 'no_reachable_channel' : undefined;
   emitJson({ status, ...(reason && { reason }), ...(relay && { relay }), result });
 }
 

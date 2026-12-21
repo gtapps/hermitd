@@ -3504,7 +3504,7 @@ describe('heartbeat eval-runner return contract', () => {
     expect(skill).toContain('When the tick JSON carries `decision_refresh`');
     expect(spec).toContain('one `refresh` entry for every supplied key');
     expect(spec).toContain('Never mutate a record');
-    expect(spec).toContain('It alone counts confirmed sends');
+    expect(spec).toContain('It alone counts sends');
     expect(spec).toContain('at most two per generation');
   });
 

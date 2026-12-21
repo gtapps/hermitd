@@ -41,7 +41,7 @@ export function pendingDecisions(dir: string): { ok: true; records: PendingDecis
   } catch { return { ok: false }; }
 }
 
-/** Stamp attempts on these decisions; `landed` also counts one confirmed delivery for each. */
+/** Stamp attempts on these decisions; `landed` also counts one delivery for each. */
 export function recordDecisionAttempts(dir: string, keys: string[], nowMs: number, landed = false): boolean {
   const lock = path.join(dir, 'state', 'decision-deliveries.lock');
   try {

@@ -67,7 +67,7 @@ execution:
       ]
     }
     --- decision delivery budget ---
-    Two confirmed deliveries per generation; failed sends consume none. Exhausted decisions remain listed only.
+    Two deliveries per generation; a send that reaches no chat counts, other failed sends consume none. Exhausted decisions remain listed only.
     </system-reminder>
     Read `spec/heartbeat-reference.md` for the complete evaluation instructions. Execute the evaluation steps in that file against `.hermit/` in the current project directory, using the file paths described there. Return the JSON object exactly as specified in reference.md § Return Schema (no prose). Do NOT write any files or send any notifications — the calling session handles all writes and notifications.
 

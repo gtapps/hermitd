@@ -331,7 +331,7 @@ Consent yes -> normal task intake -> shared apply procedure -> executable check 
 Consent no -> cancelled task with a dedupe latch
 ```
 
-Task records own proposals and durable questions. Reflect never applies a change on an evidence label alone. Pending decisions receive at most two confirmed deliveries per generation; failed or degraded sends consume none. After that they remain in scoped briefs, status and the dashboard without expiring. Admin decisions reach the maintainer chat, else the home chat on every profile; other inputs reach their owning chat. Delivery does not grant authority.
+Task records own proposals and durable questions. Reflect never applies a change on an evidence label alone. Pending decisions receive at most two confirmed deliveries per generation; a send that reaches no chat counts as one, because the agent asks in its conversation instead, and other failed sends consume none. After that they remain in scoped briefs, status and the dashboard without expiring. Admin decisions reach the maintainer chat, else the home chat on every profile; other inputs reach their owning chat. Delivery does not grant authority.
 
 Hermit provides the **timing infrastructure** (when to reflect), the **proposal pipeline** (structured proposals with an operator gate), and the **tier classification** (which proposals need what level of approval). Claude handles the intelligence — noticing patterns, assessing confidence, formulating proposals.
 
