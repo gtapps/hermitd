@@ -1,10 +1,16 @@
 # Changelog — laravel-forge-hermit
 
-## [Unreleased]
+## [0.0.26] - 2026-12-21
 
 ### Changed
 
 - Deployment status questions use the existing run. A queued deployment still needs a status check before the agent reports success.
+
+### Upgrade Instructions
+
+No action required.
+
+No `config.json` changes required.
 
 ## [0.0.25] - 2026-12-04
 
