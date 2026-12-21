@@ -418,6 +418,7 @@ function emitFullContext(source: string | null) {
     if (available <= 0) return;
     let body = content;
     if (body.length > available) {
+      if (available < 15) return; // no room for the marker itself
       body = body.slice(0, available - 15) + '\n[...truncated]';
     }
     process.stdout.write(header + body + '\n');

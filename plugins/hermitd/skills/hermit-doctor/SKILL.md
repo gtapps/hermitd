@@ -69,8 +69,8 @@ is unreachable fails closed to `state/watchdog-events.jsonl` and never spills in
      no "recovered" ping.
    - `escalation.persisted: false` — the ledger could not be written. `prior_state_known: false` —
      the ledger was unreadable and had to be rebuilt, so what was already announced is unknown.
-     **On either, send nothing**: a notification you cannot dedup would repeat every run. The findings
-     stay in `.hermit/state/doctor-report.json` and in the per-check lines you return.
+     **On either, send nothing**: a notification you cannot dedup would repeat every run. The per-check
+     lines you return still carry the findings.
 
    **When `escalation.new` is non-empty.** Compose one complete, concise summary covering every
    listed check, its detail, and a named next action, in the operator's configured language.

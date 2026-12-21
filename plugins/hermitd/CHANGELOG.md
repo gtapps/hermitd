@@ -17,7 +17,7 @@
 - Heartbeat and watch evals check script results and heartbeat question text on stdin. Heartbeat notice cases run the real `channel-send` command.
 - Notices that come back with no reachable chat, including questions waiting on your answer, now also appear in the conversation, plus a push notification when those are on. This covers questions sent with no channel set up and an enabled chat the agent has not learned yet. A question stays open, so a typed reply still answers it.
 - The same conversation fallback covers a notice whose maintainer chat send fails and leaves its detail only in Findings, such as an admin question, and a notice whose own chat is on a disabled channel. A question that reaches no chat counts that send, so it gets one reminder in the conversation and the heartbeat then stops waking daily for it.
-- The health check no longer tells the agent that findings it could not deduplicate go to `state/watchdog-events.jsonl`. They stay in `.hermit/state/doctor-report.json`, and nothing is sent.
+- The health check no longer tells the agent that findings it could not deduplicate go to `state/watchdog-events.jsonl`. They stay in the check's own results, and nothing is sent.
 - Upgrades no longer add a note about an `obsidian/` folder in the project
 
 ### Removed

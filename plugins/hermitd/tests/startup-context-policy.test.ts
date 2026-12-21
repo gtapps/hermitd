@@ -88,6 +88,37 @@ test('a failed baseline write does not suppress resident context', async () => {
   } finally { f.cleanup(); }
 });
 
+test('a section that starts just under the size cap never pushes the context past it', async () => {
+  const f = taskFixture();
+  try {
+    fs.writeFileSync(path.join(f.dir, 'OPERATOR.md'), 'o'.repeat(2000));
+    fs.writeFileSync(path.join(f.dir, 'TASKS.md'), 't'.repeat(2000));
+    fs.writeFileSync(path.join(f.dir, 'config.json'), JSON.stringify({ knowledge: { compiled_budget_chars: 9000 } }));
+    fs.mkdirSync(path.join(f.dir, 'compiled'), { recursive: true });
+    const page = (name: string) => fs.writeFileSync(path.join(f.dir, 'compiled', `${name}.md`), '---\ntype: topic\ncreated: 2026-01-01\n---\nbody\n');
+    for (let i = 0; i < 20; i++) page(`topic-${String(i).padStart(2, '0')}-${'x'.repeat(150)}`);
+    const run = async () => (await runScript('startup-context.ts', {
+      cwd: path.dirname(f.dir),
+      env: { AGENT_DIR: f.dir, HERMIT_RESIDENT: '1', HERMIT_MANAGED: '', CLAUDE_CONFIG_DIR: path.join(f.dir, 'registry') },
+      stdin: JSON.stringify({ source: 'clear', session_id: 'resident' }),
+    })).stdout;
+    const header = '---Context cleared---\n';
+    const room = 9000 - (await run()).indexOf(header) - header.length - 1;
+    // Lengthen the listed pages so the next section is left with 5 characters.
+    let pad = room - 5;
+    for (let i = 0; pad > 0; i++) {
+      const name = `topic-${String(i).padStart(2, '0')}-${'x'.repeat(150)}`;
+      const add = Math.min(pad, 80);
+      fs.renameSync(path.join(f.dir, 'compiled', `${name}.md`), path.join(f.dir, 'compiled', `${name}${'x'.repeat(add)}.md`));
+      pad -= add;
+    }
+    const out = await run();
+    expect(out.length).toBeGreaterThan(8900);
+    expect(out.length).toBeLessThanOrEqual(9000);
+    expect(out).not.toContain(header);
+  } finally { f.cleanup(); }
+});
+
 test('operator instructions reload with the same bounded guard at startup, clear and compact', async () => {
   const f = taskFixture();
   try {
