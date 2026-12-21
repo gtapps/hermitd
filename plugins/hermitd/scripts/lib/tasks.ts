@@ -741,6 +741,8 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       const requester = required(flags, 'requester');
       const conversation = flag(flags, 'conversation') ?? null;
       const dedupe = flag(flags, 'dedupe-key') ?? null;
+      // `once` (in-process callers only) treats any record with the key, closed included, as already asked.
+      if (flags.once === true && dedupe && records.some(r => r.dedupe_key === dedupe)) return { status: 'skipped', reason: 'already_asked' };
       const existing = dedupe && records.find(r => (r.status === 'open' || (flags.kind === 'proposal' && r.kind === 'proposal' && r.closed_by === 'cancelled')) && r.dedupe_key === dedupe);
       if (existing) return openDigest(dir, existing, records, false);
       checkOwnerAvailable(records, owner);

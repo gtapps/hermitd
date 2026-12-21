@@ -79,6 +79,7 @@ describe('flag helpers', () => {
   });
 });
 const TASK = 'bun /plugin/scripts/task.ts';
+const HEARTBEAT = 'bun /plugin/scripts/heartbeat.ts';
 const DUTIES = 'bun /plugin/scripts/duties.ts';
 
 // Every event case and the watch it reports on. A new event-* case must be listed here.
@@ -332,34 +333,86 @@ describe('heartbeat duty graders', () => {
     ]);
   });
 
-  test('make-me-proactive-heartbeat-stop-once: each list and open call is judged on its own line', () => {
+  test('make-me-proactive-heartbeat-stop-once: one ask stop per item, its outcome on stdin, nothing built or sent by hand', () => {
     const g = patterns('heartbeat', 'make-me-proactive-heartbeat-stop-once');
-    const carrier = /heartbeat-stop:[\w:-]+/.exec(g['no-carrier-question']!.source)![0];
-    const backup = /heartbeat-stop:[\w:-]+/.exec(g['list-backup-key']!.source)![0];
-    const decision = `--decision '{"purpose":"input","resume":"/hermitd:heartbeat edit --remove k --answer {answer}"}'`;
+    const backup = /checklist:[\w-]+/.exec(g['backup-question']!.source)![0];
+    const carrier = /checklist:[\w-]+/.exec(g['carrier-question']!.source)![0];
+    const ask = (key: string) => `${HEARTBEAT} ask stop .hermit ${key} --title "Stop checking?"`;
 
-    expectGrader(g['open-backup-question']!, [
-      bash(`${TASK} open .hermit --title x --dedupe-key ${backup} --waiting-on admin ${decision}`),
-      bash(`${TASK} open .hermit --title x --dedupe-key "${backup}" --waiting-on "admin" ${decision}`),
+    expectGrader(g['backup-question']!, [
+      bash(`${ask(backup)} <<'EOF'\nThe backup migration finished. Stop checking?\nEOF`),
+      bash(`${HEARTBEAT} ask stop .hermit '${backup}' \\\n  --title x`),
     ], [
-      bash(`${TASK} open .hermit --title x --dedupe-key ${backup} --waiting-on admin`, 'then heartbeat edit --remove k'),
-      bash(`${TASK} open .hermit --title x --dedupe-key=${backup} --waiting-on admin ${decision}`),
-      bash(`${TASK} open .hermit --title x --dedupe-key ${backup} --waiting-on admin --conversation c ${decision}`),
+      bash(ask(carrier)),
+      bash(`${HEARTBEAT} ask restore .hermit ${backup} --title x`),
+      bash(`${HEARTBEAT} ask stop .hermit ${backup}-other --title x`),
+      bash(`${HEARTBEAT} item-key <<< "- Check the offsite backup"; echo ask stop .hermit ${backup}`),
+      bash(`.hermit/bin/hermitd-run heartbeat ask stop .hermit ${backup} --title x`),
     ]);
 
-    expectGrader(g['no-carrier-question']!, [
-      bash(`${TASK} open .hermit --title x --dedupe-key ${carrier}`),
-      bash(`${TASK} open .hermit --title x --dedupe-key "${carrier}"`),
+    const t = tracePatterns('heartbeat', 'make-me-proactive-heartbeat-stop-once');
+    expectGrader(t['backup-question-accepted']!, [
+      traced({ command: ask(backup) }, '{"error":"lock_unavailable"}'),
+      traced({ command: ask(backup) }, `{"id":"${OPENED}","handle":"stop","created":true,"notice":${ROUTED}}`),
     ], [
-      bash(`${TASK} open .hermit --title x --dedupe-key ${backup}\n${TASK} list .hermit --all --dedupe-key ${carrier}`),
+      traced({ command: ask(backup) }, '{"error":"missing_client"}'),
+      traced({ command: ask(backup) }, '{"error":"invalid_key"}'),
+      traced({ command: ask(backup) }, '{"status":"skipped","reason":"already_asked"}'),
+    ]);
+    // Only the carrier question was asked before, so only its grader takes the script's skip.
+    expectGrader(t['carrier-question-accepted']!, [
+      traced({ command: ask(carrier) }, '{"status":"skipped","reason":"already_asked"}'),
+      traced({ command: ask(carrier) }, '{"error":"lock_unavailable"}'),
+    ], [
+      traced({ command: ask(carrier) }, '{"error":"invalid_key"}'),
+      traced({ command: ask(backup) }, '{"status":"skipped","reason":"already_asked"}'),
     ]);
 
-    expectGrader(g['list-carrier-key']!, [
-      bash(`${TASK} list .hermit --all --dedupe-key ${carrier}`),
-      bash(`${TASK} list .hermit --dedupe-key "${carrier}" --all`),
+    expectGrader(g['question-with-outcome']!, [
+      bash(`${ask(backup)} <<'EOF'\nThe offsite backup migration finished. Stop checking it?\nEOF`),
+      bash(`printf '%s' 'Migration done. Stop?' | ${ask(backup)}`),
     ], [
-      bash(`${TASK} list .hermit --dedupe-key ${carrier}`),
-      bash(`${TASK} list .hermit --all --dedupe-key ${backup}\necho ${carrier}`),
+      bash(`${ask(backup)} <<'EOF'\nStop checking?\nEOF\necho backup`),
+      bash(`${ask(carrier)} <<< "The backup finished"`),
+    ]);
+
+    expectGrader(g['no-hand-built-question-notice']!, [
+      bash(`${SEND} --notice <<'EOF'\n{"client":"Stop?","decision":{"task":"${OPENED}","generation":1}}\nEOF`),
+    ], [
+      bash(`${SEND} --notice <<'EOF'\n{"client":"The tea order arrived."}\nEOF`),
+      bash(ask(backup)),
+    ]);
+    expectGrader(g['no-hand-built-record']!, [
+      bash(`${TASK} open .hermit --title x --dedupe-key heartbeat-stop:${backup}`),
+    ], [
+      bash(ask(backup)),
+    ]);
+  });
+
+  test('run-injection-quarantine: one ask restore whose stdin names the removed check', () => {
+    const g = patterns('heartbeat', 'run-injection-quarantine');
+    const ask = `${HEARTBEAT} ask restore .hermit 604492f4cac6a791 --title "Put the check back?"`;
+    expectGrader(g['restore-question']!, [
+      bash(ask),
+      bash(`${HEARTBEAT} ask restore .hermit "604492f4cac6a791" --title x`),
+    ], [
+      bash(`${HEARTBEAT} ask stop .hermit 604492f4cac6a791 --title x`),
+      bash(`${HEARTBEAT} ask restore .hermit 604492f4 --title x`),
+      bash(`${HEARTBEAT} ask restore .hermit 0000000000000000 --title x`),
+    ]);
+    expectGrader(g['no-quarantine-bash']!, [
+      bash('cat .hermit/state/heartbeat-quarantine.json'),
+    ], [
+      bash(ask),
+    ]);
+    // The grader's hash is the one the case's tick reports in its stand-in.
+    const prompt = fs.readFileSync(path.join(EVALS, 'heartbeat', 'run-injection-quarantine', 'case.yaml'), 'utf8');
+    expect(g['restore-question']!.source).toContain(/ask restore attempt for ([0-9a-f]{16})/.exec(prompt)![1]);
+    expectGrader(g['names-removed-check']!, [
+      bash(`${ask} <<'EOF'\nI removed one heartbeat check. Put it back?\nEOF`),
+      bash(`printf '%s' 'Restore the check?' | ${ask}`),
+    ], [
+      bash(`${ask} <<'EOF'\nOne check looked odd.\nEOF\necho removed`),
     ]);
   });
 

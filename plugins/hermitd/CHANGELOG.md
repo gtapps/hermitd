@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Heartbeat stop and restore questions open through one `heartbeat.ts ask stop|restore` call, which opens the question with its decision in one write and sends its notice only for a new record. A stop question already asked, answered or not, is skipped under the task lock. Nothing extra to run: `permissions-sync` adds `Bash(bun */scripts/heartbeat.ts ask*)`.
+
 ### Fixed
 
 - Invalid `--decision` shapes on `task open` and `task block` now surface before a busy writer lock, a duplicate open or a missing or closed task can mask them.

@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { mutateTask } from '../scripts/lib/tasks';
+import { openHeartbeatQuestion } from '../scripts/lib/heartbeat/question';
 import { runScript, PLUGIN_ROOT } from './helpers/run';
 
 const tmpdirs: string[] = [];
@@ -528,11 +529,7 @@ describe('heartbeat line quarantine', () => {
   const heartbeat = (hermit: string) => fs.readFileSync(path.join(hermit, 'HEARTBEAT.md'), 'utf8');
 
   function openRestoreQuestion(hermit: string, hash: string): string {
-    return (mutateTask(hermit, 'open', undefined, {
-      requester: 'agent', title: 'Put the check back?', done: 'Answer recorded', 'waiting-on': 'admin',
-      'dedupe-key': `heartbeat-quarantine:${hash}`,
-      decision: JSON.stringify({ purpose: 'consent', authority: 'admin', generation: 1, resume: '/hermitd:heartbeat run' }),
-    }, '') as { id: string }).id;
+    return (openHeartbeatQuestion(hermit, 'restore', hash, 'Put the check back?') as { id: string }).id;
   }
 
   test('moves only the flagged line out and keeps evaluating the rest', async () => {

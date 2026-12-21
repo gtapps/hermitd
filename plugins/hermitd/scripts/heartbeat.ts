@@ -26,6 +26,10 @@
 //   bun heartbeat.ts add-item <hermit-dir>           # checklist line on stdin
 //   bun heartbeat.ts remove-item <hermit-dir> <key>
 //
+//   bun heartbeat.ts ask stop <hermit-dir> <item key> --title <question>      # notice on stdin
+//   bun heartbeat.ts ask restore <hermit-dir> <line hash> --title <question>  # notice on stdin
+//     Opens the stop or restore question with its decision and sends its one notice, only for a new record.
+//
 // Exception to the helper-output convention: precheck, interval and control-state
 // keep the line grammar heartbeat-monitor.sh parses.
 //
@@ -84,6 +88,23 @@ switch (verb) {
   case 'remove-item':
     emitJson(await checklistVerb(verb, process.argv.slice(2)));
     break;
+  case 'ask': {
+    const { reportTaskError } = await import('./lib/tasks');
+    try {
+      const [kind, dirArg, key, titleFlag, title, ...rest] = process.argv.slice(2);
+      const { isQuestionKind, openHeartbeatQuestion } = await import('./lib/heartbeat/question');
+      if (!isQuestionKind(kind) || !dirArg || !key || titleFlag !== '--title' || title === undefined || rest.length > 0) throw new Error('invalid_arguments');
+      const { pinStateDirOrExit } = await import('./lib/cc-compat');
+      const dir = pinStateDirOrExit(dirArg);
+      // A TTY sends no end of input without Ctrl-D, so an interactive call fails on the empty notice instead of waiting.
+      const client = process.stdin.isTTY ? '' : (await readStdin()).trim();
+      if (!client) throw new Error('missing_client');
+      const result = openHeartbeatQuestion(dir, kind, key, title);
+      const { sendQuestion } = await import('./lib/send-question');
+      console.log(JSON.stringify('id' in result && result.created ? { ...result, notice: sendQuestion(dir, result.id, client) } : result));
+    } catch (error) { reportTaskError(error); }
+    break;
+  }
   default:
     exitError();
 }

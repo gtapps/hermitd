@@ -4,7 +4,7 @@
 // context: nothing reads this file except this module.
 //
 // The operator restores a line by answering yes to the admin consent decision the
-// heartbeat skill opens with dedupe key `heartbeat-quarantine:<hash>`. The next tick
+// heartbeat skill opens through `heartbeat.ts ask restore` (dedupe key `heartbeat-quarantine:<hash>`). The next tick
 // finds that approval, appends the line back, exempts its exact text from the scan
 // and closes the record. A declined decision leaves the line quarantined, and the
 // same text written again is removed without a second notice. A removed line with
