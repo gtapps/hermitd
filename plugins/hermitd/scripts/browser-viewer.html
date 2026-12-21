@@ -109,7 +109,11 @@ function setControl(mine, label = 'Agent has control') {
   chip.classList.toggle('mine', mine);
   stage.classList.toggle('live', mine);
   type.hidden = !mine;
-  if (!mine) keyboard.blur();
+  if (!mine) {
+    composing = false;
+    keyboard.value = '';
+    keyboard.blur();
+  }
 }
 async function post(path, values) {
   const response = await fetch(path + '?' + new URLSearchParams(values), { method: 'POST', cache: 'no-store' });
@@ -152,8 +156,29 @@ keyboard.addEventListener('blur', () => type.setAttribute('aria-pressed', 'false
 // The strip takes stage height, and a desktop has no keyboard resize to refit the picture.
 keyboard.addEventListener('focus', scheduleFit);
 keyboard.addEventListener('blur', scheduleFit);
-keyboard.addEventListener('input', () => { if (rfb) for (const char of keyboard.value) { const code = char.codePointAt(0); rfb.sendKey(code === 10 ? 0xff0d : code === 9 ? 0xff09 : code <= 255 ? code : 0x01000000 + code); } keyboard.value = ''; });
+let composing = false;
+function sendText(text) {
+  if (!holding) return;
+  for (const char of text) {
+    const code = char.codePointAt(0);
+    rfb.sendKey(code === 10 ? 0xff0d : code === 9 ? 0xff09 : code <= 255 ? code : 0x01000000 + code);
+  }
+}
+keyboard.addEventListener('compositionstart', () => { composing = true; });
+keyboard.addEventListener('compositionend', event => {
+  if (composing && event.data) sendText(event.data);
+  composing = false;
+  keyboard.value = '';
+});
+keyboard.addEventListener('input', event => {
+  if (composing || event.isComposing) return;
+  // Some keyboards report the committed text again after compositionend.
+  if (event.inputType !== 'insertFromComposition') sendText(keyboard.value);
+  keyboard.value = '';
+});
 keyboard.addEventListener('keydown', event => {
+  // WebKit can deliver the IME's confirming Enter after compositionend.
+  if (composing || event.isComposing || (event.key === 'Enter' && event.keyCode === 229)) return;
   const keysym = { Enter: 0xff0d, Backspace: 0xff08, Tab: 0xff09 }[event.key];
   if (keysym) { rfb?.sendKey(keysym); event.preventDefault(); }
 });

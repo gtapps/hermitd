@@ -365,3 +365,58 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
     picture(741);
   } finally { f.stop(); }
 });
+
+test('takeover keyboard sends only committed composition and leaves editing keys to the IME', async () => {
+  const f = fixture();
+  try {
+    const html = await (await f.request('/')).text();
+    const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)![1];
+    const keyboard = Object.assign(new EventTarget(), { value: '', blur() {} });
+    const node = Object.assign(new EventTarget(), { classList: { toggle() {} }, style: {} });
+    const doc = { documentElement: {}, querySelector: (selector: string) => selector === '#keyboard' ? keyboard : node };
+    const win = Object.assign(new EventTarget(), { visualViewport: new EventTarget() });
+    const sent: number[] = [];
+    const control = new Function('window', 'document', 'location', 'fetch', 'matchMedia', 'session',
+      script.replace("import RFB from './core/rfb.js';", '') + '\nrfb = session; return setControl;')(
+      win, doc, new URL(f.base), async () => ({ json: () => ({}) }), () => ({}), { sendKey: (key: number) => sent.push(key) },
+    );
+    control(true);
+    function input(value: string, inputType = 'insertText', isComposing = false) {
+      keyboard.value = value;
+      keyboard.dispatchEvent(Object.assign(new Event('input'), { inputType, isComposing }));
+    }
+    function keydown(key: string, isComposing = false, keyCode = 0) {
+      return keyboard.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key, isComposing, keyCode }));
+    }
+    function end(data: string) {
+      keyboard.dispatchEvent(Object.assign(new Event('compositionend'), { data }));
+    }
+    for (const [draft, commit] of [['´', 'á'], ['に', '日本'], ['ㄱ', '가'], ['x', '']]) {
+      keyboard.dispatchEvent(new Event('compositionstart'));
+      input(draft, 'insertCompositionText', true);
+      expect(keyboard.value).toBe(draft);
+      for (const key of ['Enter', 'Backspace', 'Tab']) expect(keydown(key)).toBe(true);
+      input(commit, 'insertCompositionText');
+      expect(sent).toEqual([]);
+      end(commit);
+      // A confirming Enter can arrive after compositionend.
+      if (commit) expect(keydown('Enter', false, 229)).toBe(true);
+      expect(keyboard.value).toBe('');
+      input(commit, 'insertFromComposition');
+      expect(sent.splice(0)).toEqual(Array.from(commit, char => {
+        const code = char.codePointAt(0)!;
+        return code <= 255 ? code : 0x01000000 + code;
+      }));
+    }
+    keyboard.dispatchEvent(new Event('compositionstart'));
+    input('draft');
+    control(false);
+    control(true);
+    end('stale');
+    expect(keydown('Enter', true)).toBe(true);
+    input('a');
+    input('éλ', 'insertFromPaste');
+    for (const key of ['Enter', 'Backspace', 'Tab']) expect(keydown(key)).toBe(false);
+    expect(sent).toEqual([97, 233, 0x010003bb, 0xff0d, 0xff08, 0xff09]);
+  } finally { f.stop(); }
+});
