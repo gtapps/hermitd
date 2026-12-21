@@ -6,6 +6,7 @@
 
 - Invalid `--decision` shapes on `task open` and `task block` now surface before a busy writer lock, a duplicate open or a missing or closed task can mask them.
 - Docker startup checks the image’s Bun version before replacing the agent after an interrupted upgrade. `hermitd doctor` reports an outdated runtime and how to recover.
+- Heartbeat and watch evals check script results and heartbeat question text on stdin. Heartbeat notice cases run the real `channel-send` command.
 
 ## [1.4.65] - 2026-12-21
 

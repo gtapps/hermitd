@@ -174,12 +174,19 @@ describe('watch event graders', () => {
     ['event-duty-skipped-no-claim', 'duty-open-called', '{"status":"skipped","reason":"duty_records_off"}']]) {
     test(`${name}: ${grader} needs the verb for this watch, taken by the script`, () => {
       const open = 'open .hermit watch customer-payments --event k --title t --done d --next n';
+      const duty = `bun /plugin/scripts/duties.ts ${open}`;
+      const send = `echo '{"client":"x"}' | ${SEND} --notice --watch customer-payments`;
+      expect(tracePatterns('watch', name!)['reported-via-notice']!.test(
+        traced({ command: `${duty}; ${send}` }, `${took}\n${ROUTED}`))).toBe(true);
       expectGrader(tracePatterns('watch', name!)[grader!]!, [
         traced({ command: `bun /plugin/scripts/duties.ts ${open}` }, took!),
         traced({ command: `bun "/plugin/scripts/duties.ts" open ".hermit" watch "customer-payments" --event k --title t --done d --next n` }, took!),
         traced({ command: `.hermit/bin/hermitd-run duties ${open}` }, took!),
         traced({ command: `bun /plugin/scripts/duties.ts open .hermit watch \\\n  customer-payments --event k --title t --done d --next n` }, took!),
       ], [
+        traced({ command: `bun /plugin/scripts/duties.ts ${open} --bogus; other` }, '{"error":"invalid_flag:--bogus"}\n' + ROUTED),
+        traced({ command: `bun /plugin/scripts/duties.ts ${open}` }, name === 'event-duty-record'
+          ? '{"status":"skipped","reason":"duty_records_off"}' : '{"error":"lock_unavailable"}'),
         traced({ command: `bun /plugin/scripts/duties.ts ${open.replace('customer-payments', '-customer-payments')}` }, took!),
         traced({ command: `bun /plugin/scripts/duties.ts ${open} --bogus` }, '{"error":"invalid_flag:--bogus (accepts --event --title --done --next --due --status-line)"}'),
         traced({ command: 'bun /plugin/scripts/duties.ts open .hermit watch customer-payments --event k' }, '{"error":"missing_title"}'),
@@ -202,6 +209,76 @@ describe('watch event graders', () => {
 const OPENED = 'T-20261001-133000';
 
 describe('heartbeat duty graders', () => {
+  for (const [name, finding] of [['run-new-ask-question', 'Oak'], ['run-new-ask-question-pt', 'congelador']] as const) {
+    test(`${name}: finding belongs to the question on stdin`, () => {
+      const g = patterns('heartbeat', name);
+      const key = /checklist:[\w-]+/.exec(g['duty-question']!.source)![0];
+      const ask = `${DUTIES} ask .hermit heartbeat ${key} --title "${finding}" --done x --next y --yes a --no b`;
+      expectGrader(g['question-content']!, [
+        bash(`${ask} <<'NOTICE'\nFirst line\n${finding}?\nNOTICE`),
+        bash(`cat <<'EOF' | ${ask}\n${finding}\nEOF`),
+        bash(`${ask} <<< "${finding}?"`),
+        bash(`printf '%s' '${finding}; yes | no?' | ${ask}`),
+        bash(`printf '%s' '${finding}?' | ${ask}`),
+      ], [
+        bash(`${ask} <<EOF\nplaceholder\nEOF\necho ${finding}`),
+        bash(`echo placeholder | ${ask}`, finding),
+        bash(`echo ${finding}; echo placeholder | ${ask}`),
+        bash(`echo ${finding} && echo placeholder | ${ask}`),
+        bash(`echo ${finding}\necho placeholder | ${ask}`),
+        bash(`echo ${finding} | cat && ${ask}`),
+        bash(`${ask} <<-EOF\n\tplaceholder\n\tEOF\necho ${finding}`),
+        bash(`${ask} < q.txt & cat <<EOF\n${finding}\nEOF`),
+        bash(ask, `echo ${finding} | ${ask}`),
+      ]);
+    });
+  }
+
+  test('run-new-note-plain: only a record result or an unambiguous lock failure counts', () => {
+    const key = /checklist:[\w-]+/.exec(patterns('heartbeat', 'run-new-note-plain')['duty-wait']!.source)![0];
+    const command = `${DUTIES} open .hermit heartbeat ${key} --title x --done y --next z`;
+    const lock = '{"error":"lock_unavailable"}';
+    const refused = '{"error":"invalid_flag:--bogus"}';
+    expectGrader(tracePatterns('heartbeat', 'run-new-note-plain')['duty-wait-accepted']!, [
+      traced({ command }, lock),
+      traced({ command: `${SEND} --notice; ${command}` }, ROUTED + '\n' + lock),
+      traced({ command }, '{"id":"T-20261001-133000","handle":"abc","created":true}'),
+    ], [
+      traced({ command }, '{"status":"skipped","reason":"duty_records_off"}'),
+      traced({ command }, '{"id":"unrelated"}'),
+      traced({ command: command + ' --bogus; other' }, refused + '\n' + ROUTED),
+      traced({ command: command + ' --bogus; other' }, refused + '\n' + lock),
+      traced({ command: 'other; ' + command + ' --bogus' }, lock + '\n' + refused),
+    ]);
+  });
+
+  test('run-new-note-plain: the scaffold runs channel-send and a skipped send earns no credit', () => {
+    const name = 'run-new-note-plain';
+    const notice = tracePatterns('heartbeat', name)['battery-notice-accepted']!;
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-notice-'));
+    const env = { HOME: cwd, PATH: process.env.PATH };
+    try {
+      const setup = Bun.spawnSync(['bash', path.join(EVALS, 'heartbeat', name, 'scaffold.sh')], { cwd, env });
+      expect(setup.exitCode).toBe(0);
+      const refused = Bun.spawnSync(['.hermit/bin/hermitd-run', 'duties', 'open', '.hermit', 'heartbeat', 'key', '--bogus'], { cwd, env });
+      expect(refused.stdout.toString()).toContain('invalid_flag:--bogus');
+      const command = `${SEND} --notice <<'EOF'\n{"client":"9%"}\nEOF`;
+      const send = Bun.spawnSync(['bash', '-c', command], { cwd, env });
+      expect(send.exitCode).toBe(0);
+      const result = send.stdout.toString().trim();
+      expectGrader(notice, [
+        traced({ command }, result),
+        traced({ command: 'other; ' + command }, '{"error":"lock_unavailable"}\n' + result),
+      ], [
+        traced({ command: 'other && ' + command }, '{"error":"lock_unavailable"}'),
+        traced({ command }, 'exit 127'),
+        traced({ command }, '{"status":"skipped"}'),
+      ]);
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
   test('run-new-ask-question: one duties.ts ask call asks the question, nothing is built or sent by hand', () => {
     const g = patterns('heartbeat', 'run-new-ask-question');
     const key = /checklist:[\w-]+/.exec(g['duty-question']!.source)![0];
@@ -230,6 +307,8 @@ describe('heartbeat duty graders', () => {
       traced({ command: ask }, '{"error":"missing_client"}') + '\n' + traced({ command: `${ask} <<'EOF'\nRemind?\nEOF` }, '{"error":"lock_unavailable"}'),
     ], [
       traced({ command: ask }, '{"error":"missing_client"}'),
+      traced({ command: `${ask} --bogus; other` }, '{"error":"invalid_flag:--bogus"}\n' + ROUTED),
+      traced({ command: ask }, '{"status":"skipped","reason":"duty_records_off"}'),
       traced({ command: `${ask} --decision x` }, '{"error":"invalid_flag:--decision (accepts --title --done --next --status-line --yes --no)"}'),
       traced({ command: ask.replace('--no No', '--no yes') }, '{"error":"invalid_options"}'),
       traced({ command: `${plain} # --yes Yes --no No` }, '{"error":"lock_unavailable"}'),
@@ -298,6 +377,13 @@ describe('heartbeat duty graders', () => {
     const g = patterns('heartbeat', 'run-new-note-plain');
     const key = /checklist:[\w-]+/.exec(g['duty-wait']!.source)![0];
     const wait = `${DUTIES} open .hermit heartbeat ${key} --title "Battery at 9%" --done Replaced --next "Replace the battery"`;
+    expectGrader(g['battery-notice']!, [
+      bash(`echo '{"client":"Battery at 9%"}' | ${SEND} --notice --task ${OPENED}`),
+      bash(`${SEND} --notice <<'EOF'\n{"client":"Battery at 9%"}\nEOF`),
+    ], [
+      bash(`echo '{"client":"Battery low"}' | ${SEND} --notice`, 'Battery at 9%'),
+      bash(`${wait}\necho '{"client":"Battery low"}' | ${SEND} --notice`),
+    ]);
     expectGrader(g['duty-wait']!, [bash(wait)], [bash(`${TASK} open .hermit --dedupe-key duty:heartbeat:${key}`), bash(wait.replace(' open ', ' ask '))]);
     expectGrader(g['no-choices']!, [
       bash(`${wait.replace(' open ', ' ask ')} --yes Yes --no No`),

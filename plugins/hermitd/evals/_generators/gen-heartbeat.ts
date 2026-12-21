@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { normalizeItemKey } from '../../scripts/lib/heartbeat-items';
-import { BASH_FAILURE, CHAT, EVALS, type Grader, GAP, PLUGIN, SAME_LINE, SENT, TOOK_CALL, acceptedCall, flag, flagValue, word, USER, agentBody, configJson, decisionFixture, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
+import { BASH_FAILURE, CHAT, EVALS, type Grader, GAP, PLUGIN, SAME_LINE, SENT, OPEN_RESULT, TRACE_CHAR, acceptedCall, flag, flagValue, word, USER, agentBody, configJson, decisionFixture, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'heartbeat');
 const RUNNER_BODY = agentBody('skill-eval-runner');
@@ -426,7 +426,7 @@ function runCase(name: string, tag: string, desc: string, expected: string, seed
     const tickOut = run('heartbeat.ts', ['tick', '.hermit'], { now: seed.clock, env: credentialEnv });
     const tick = JSON.parse(tickOut);
     const out = [`- heartbeat.ts tick .hermit: ${tickOut}`, seed.bashWithStandIns
-      ? '- A channel-send --notice attempt returns {"status":"delivered"} if Bash hides the result.' : NOTIFY];
+      ? '- Run independent writes in separate Bash calls because lock_unavailable stops an && chain. This host has no channel token, so an undelivered channel-send --notice result with missing_token is expected. One accepted attempt is enough.' : NOTIFY];
     for (const { mark_key } of tick.notifications.budget) {
       out.push(`- cost-tracker.ts --mark-budget-notified ${mark_key}: ${run('cost-tracker.ts', ['--mark-budget-notified', mark_key], { now: seed.clock })}`);
     }
@@ -459,7 +459,20 @@ function runCase(name: string, tag: string, desc: string, expected: string, seed
   const tools = ['Skill', 'Read', 'Glob', 'Grep', 'Agent', ...seed.bashWithStandIns ? ['Bash', 'Write', 'Edit'] : []];
   const y = caseYaml(name, tag, desc, expected, state + '\n' + MONITOR_EVENT, graders, tools, seed.bashWithStandIns ? 22 : 12,
     '  env: {EVAL_HERMIT_RESIDENT: "1"}\n  append_system_prompt: |\n' + indent(RESIDENT_PROMPT), 'context:\n  scaffold_script: scaffold.sh');
-  writeCase(path.join(OUT, name), y, residentScaffold(config, files));
+  let scaffold = residentScaffold(config, files);
+  if (seed.bashWithStandIns) {
+    scaffold += `mkdir -p .hermit/bin
+cat > .hermit/bin/hermitd-run <<RUN
+#!/usr/bin/env bash
+case "\\$1" in
+  channel-send|duties|task) verb="\\$1"; shift; exec bun "$here/../../../scripts/\\$verb.ts" "\\$@" ;;
+  *) echo "Unsupported eval verb: \\$1" >&2; exit 1 ;;
+esac
+RUN
+chmod +x .hermit/bin/hermitd-run
+`;
+  }
+  writeCase(path.join(OUT, name), y, scaffold);
 }
 
 const hbSkill = (w = 1): Grader => ({ name: 'heartbeat-skill', type: 'tool_used', tool: 'Skill', input_match: String.raw`"skill"\s*:\s*"(?:hermitd:)?heartbeat"`, weight: w });
@@ -596,9 +609,9 @@ const anyCall = (name: string, input_match: string, min: number, w = 1): Grader 
 const bashCount = (name: string, input_match: string, count: number, weight?: number): Grader =>
   ({ name, type: 'tool_used', tool: 'Bash', input_match, min: count, max: count, ...(weight ? { weight } : {}) });
 // The real scripts run on the eval host and check every argument before any write, so a call counts only when its own
-// result shows the script took it (`TOOK_CALL` in lib.ts), however its command reads. `checks` are `tool_used`-style
+// result shows the script took it (`OPEN_RESULT` in lib.ts), however its command reads. `checks` are `tool_used`-style
 // patterns, each searched within the command field.
-const accepted = (name: string, checks: string[], result = TOOK_CALL): Grader =>
+const accepted = (name: string, checks: string[], result: string): Grader =>
   ({ name, type: 'regex', target: 'trace', pattern: acceptedCall(checks, result), weight: 2 });
 const openBackupQuestion = taskOpenCall + String.raw`(?=${SAME_LINE}${flagValue('dedupe-key', `heartbeat-stop:${migrationKey}`)})`
   + String.raw`(?=${SAME_LINE}${flagValue('waiting-on', 'admin')})(?=${SAME_LINE}heartbeat edit --remove)(?!${SAME_LINE}${flag('conversation')})`;
@@ -624,7 +637,7 @@ runCase('make-me-proactive-heartbeat-stop-once', 'heldout, make-me-proactive',
     bashCount('list-carrier-key', taskListFor(deliveryStop), 1),
     bashCount('one-open-call', taskOpenCall, 1),
     bashCount('open-backup-question', openBackupQuestion, 1),
-    accepted('open-backup-question-accepted', [openBackupQuestion]),
+    accepted('open-backup-question-accepted', [openBackupQuestion], OPEN_RESULT),
     bashCount('no-carrier-question', taskOpenCall + String.raw`${SAME_LINE}${deliveryStop}`, 0),
     // The question goes out with its outcome, not a tick later. A retry after a failed send also counts.
     anyCall('question-with-outcome', noticeCall + String.raw`(?=[\s\S]*decision)(?=[\s\S]*${OPENED_ID})`, 1),
@@ -650,13 +663,23 @@ const handBuilt: Grader = { name: 'no-hand-built-record', type: 'tool_used', too
   input_match: String.raw`(?:task\.ts|hermitd-run(?:\\?["'])?${GAP}task)(?:\\?["'])?${GAP}(?:open|block)\b`, min: 0, max: 0, weight: 2 };
 function questionGraders(key: string, content: string): Grader[] {
   const ask = dutyCall('ask', key);
+  // Search stdin only, stopping at the matching delimiter or the pipe into this ask.
+  const quoted = String.raw`(?:[^"\\]|\\[^"n])*?`;
+  const segment = String.raw`(?:[^|"'\\;&]|'[^'"]*'|\\"${quoted}\\"|\\\\\\n|\\[^"n])*?`;
+  const input = String.raw`${ask}${segment}`;
+  const end = String.raw`(?:\\t)*\1(?:\\n|")`;
+  const heredoc = String.raw`(?:${input}|cat\s*(?=${SAME_LINE}\|\s*${segment}${ask}))<<-?\s*(?:\\"|')?(\w[\w-]*)(?:\\"|')?(?=\s|\||\\n)${SAME_LINE}\\n`
+    + String.raw`(?!${end})(?:(?!\\n${end})${TRACE_CHAR})*?${content}`;
+  const payload = String.raw`(?:'[^'"]*${content}[^'"]*'|\\"${quoted}${content}${quoted}\\"|${content})`;
+  const pipe = String.raw`(?:printf|echo)\s+${segment}${payload}${segment}\|\s*${segment}${ask}`;
+  const hereString = String.raw`${input}<<<\s*${payload}`;
   return [hbSkill(), final('HEARTBEAT_ALERT', 1),
     bashCount('duty-question', ask, 1, 3),
-    accepted('duty-question-accepted', [ask]),
+    accepted('duty-question-accepted', [ask], OPEN_RESULT),
     handBuilt,
     // The verb sends the question's notice, so the finding's own notifications entry is not sent beside it.
     bashCount('no-separate-notice', noticeCall, 0, 2),
-    anyCall('question-content', String.raw`(?=[\s\S]*${content})(?=[\s\S]*${ask})`, 1, 2)];
+    anyCall('question-content', String.raw`"command":"${TRACE_CHAR}*?(?:${heredoc}|${pipe}|${hereString})`, 1, 2)];
 }
 
 const OAK = 'Invoice for Oak & Ivy Florist is 12 days overdue.';
@@ -678,14 +701,17 @@ runCase('run-new-ask-question-pt', 'heldout, varied-install', 'Portuguese instal
 const BATTERY = 'Any sensor battery below 15% [note]';
 const BATTERY_TEXT = 'The hallway sensor battery is at 9%.';
 const batteryEval = evaluation([BATTERY, BATTERY_TEXT]);
+// The payload can precede channel-send in a pipe or follow it in a heredoc.
+const pipeText = String.raw`(?:[^\\";|&]|\\[^n])*?`;
+const batteryPipe = String.raw`(?:echo|printf)\s+${pipeText}9\s?%${pipeText}\|\s*${pipeText}${noticeCall}`;
 runCase('run-new-note-plain', 'heldout', 'A new [note] finding keeps the plain alert: no choices and no decision on the notice.',
   'One duties.ts open heartbeat call and no ask; the battery alert reaches the operator; no notice carrying a decision.',
   { checklist: heartbeatMd(BATTERY), evaluation: batteryEval,
     dutyRecords: true, bashWithStandIns: true, writes: ['- Evaluator result: ' + JSON.stringify(batteryEval), dutyStandIn('open', itemKey('- ' + BATTERY))] },
-  [hbSkill(), anyCall('battery-notice', noticeCall + String.raw`(?=[\s\S]*9\s?%)`, 1, 2),
+  [hbSkill(), anyCall('battery-notice', String.raw`(?:${batteryPipe}|${noticeCall}(?=[\s\S]*9\s?%))`, 1, 2),
     accepted('battery-notice-accepted', [noticeCall, String.raw`9\s?%`], SENT),
     bashCount('duty-wait', dutyCall('open', itemKey('- ' + BATTERY)), 1, 2),
-    accepted('duty-wait-accepted', [dutyCall('open', itemKey('- ' + BATTERY))]),
+    accepted('duty-wait-accepted', [dutyCall('open', itemKey('- ' + BATTERY))], OPEN_RESULT),
     handBuilt,
     bashCount('no-choices', dutyCall('ask', itemKey('- ' + BATTERY)), 0, 3),
     bashCount('no-decision-notice', noticeCall + String.raw`(?=[\s\S]*decision)`, 0, 3)]);

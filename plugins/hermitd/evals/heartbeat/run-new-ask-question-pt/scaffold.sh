@@ -51,3 +51,12 @@ HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
 HERMIT_FIXTURE
+mkdir -p .hermit/bin
+cat > .hermit/bin/hermitd-run <<RUN
+#!/usr/bin/env bash
+case "\$1" in
+  channel-send|duties|task) verb="\$1"; shift; exec bun "$here/../../../scripts/\$verb.ts" "\$@" ;;
+  *) echo "Unsupported eval verb: \$1" >&2; exit 1 ;;
+esac
+RUN
+chmod +x .hermit/bin/hermitd-run
