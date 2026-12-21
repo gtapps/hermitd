@@ -16,13 +16,13 @@ With a `recover <key>` argument, follow [recovery.md](recovery.md).
 
 ## 0. Reply via the channel
 
-Answer channel messages through the channel's reply tool, including acknowledgments. Terminal text is invisible. For authorized background work on `task_delivery="true"` prompts, the task skill’s acceptance and publication tools serve as replies.
+Every response to `<channel source="..." chat_id="..." ...>` must use the channel's reply tool, including acknowledgements. Terminal narration is secondary and invisible to the operator.
 
-Build `mcp__plugin_<plugin-name>_<server-name>__reply` from both segments of the raw `source="plugin:<plugin-name>:<server-name>"`. For example, `plugin:acme-crm:crm` maps to `mcp__plugin_acme-crm_crm__reply`. Use the bare server name as configuration key (see `normalizeChannelSource`).
+Build `mcp__plugin_<plugin-name>_<server-name>__reply` from both segments of the raw `source="plugin:<plugin-name>:<server-name>"`. For example, `plugin:discord:discord` maps to `mcp__plugin_discord_discord__reply`, while `plugin:acme-crm:crm` maps to `mcp__plugin_acme-crm_crm__reply`. Do not double one segment. Configuration keys use the normalized bare server name (`discord`, not the qualified source; see `lib/channel-envelope.ts`'s `normalizeChannelSource`).
 
 When only a bare `<sourceKey>` is available (a `later` row's `chat` or a binding key), require exactly one loaded `mcp__plugin_<plugin-name>_<sourceKey>__reply` tool with that server segment. No match or multiple matches means the chat is unreachable: report the undelivered message per § Operator Notification.
 
-Pass the inbound `chat_id` and optional `reply_to` (`message_id`). Always target a potentially delayed reply. The result `sent (id: N)` identifies the message for the same plugin's `edit_message`. Without that tool, use short threaded replies in place of progress-card edits and record no `Progress card` line.
+Pass the inbound `chat_id`; optionally set `reply_to` to its `message_id`. Always set it when the reply answers that message but may be sent after its turn ended (a background or subagent result, a delayed answer). The result `sent (id: N)` identifies the message for the same plugin's `edit_message`. Without that tool, use short threaded replies in place of progress-card edits and record no `Progress card` line.
 
 **Exception, checked first.** A `[harness-command] … requested` line means stop: no bookkeeping, no tool call and no reply. A `[pause] Hermit paused by …` line containing "Only the channel reply tool works" permits only that reply tool: no bookkeeping or other tools. A `[harness-command] refused "…"` line is replyable; relay its reason. A `[pause] Hermit resumed by …` line is an ordinary turn.
 

@@ -4,8 +4,6 @@
 
 ### Added
 
-- Optional channel support for accepting background assignments and publishing recorded results by task and revision
-
 - Chat commands `!mcp reconnect|enable|disable <server>`, `!reload-plugins` and `!context`, open to operators by default and run without an agent turn. A bare `!mcp` gets a usage reply. Narrow or turn them off with `chat_commands.<name>`. **Operator action required:** if you added a command named `mcp` or `context`, rename it; config validation now rejects it. See [`chat_commands`](docs/config-reference.md#chat_commands)
 - `channel_mcp_gate` setting, on by default: `!mcp disable` is refused for a server that carries one of the agent's enabled chat channels. Set it to `false` to allow it. See [`channel_mcp_gate`](docs/config-reference.md#channel_mcp_gate)
 

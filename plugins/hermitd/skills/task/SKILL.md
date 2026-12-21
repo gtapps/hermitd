@@ -26,9 +26,9 @@ Dispatch independent new work at once, in parallel with running tasks. Only for 
 
 ### Complete a task turn
 
-After authorization (`channel-responder/SKILL.md` § 1c), use [branches.md](branches.md) § Background delivery for resident-owned background work on `task_delivery="true"` prompts or `channel:` records. Otherwise:
+For a task assignment or update, follow this order once the caller's authorization check has passed (`channel-responder/SKILL.md` § 1c for a channel turn):
 
-1. **Accept an assignment.** Acknowledge through the channel and create the record per § Channel task procedures before reading inputs or starting work. For a terminal assignment, follow [branches.md](branches.md#reuse-an-idle-helper) § Reuse an idle helper after opening the record.
+1. **Accept an assignment.** Send the short "On it" acknowledgement through the channel, then create its record using the route § Channel task procedures selects. Do this before reading task inputs or doing substantive work. For a terminal assignment, follow [branches.md](branches.md#reuse-an-idle-helper) § Reuse an idle helper after opening the record.
 2. **Do the work.** Record progress on the selected record per § Progress and results.
 3. **Deliver and record the outcome.** Send the outcome through the channel. When it needs human acceptance, pipe that same outcome into `task.ts block .hermit <id> --result-stdin` before ending the turn. Require the returned digest to say `listing: "unconfirmed"` with a positive `result_rev`; this saves the result and waits on the named approver or requester.
 4. **Acknowledge updates.** After a requested record change succeeds, acknowledge it through the channel, including short bookkeeping-only turns. A terminal summary does not complete this step. Confirmed results close through § Closure's revision and actor checks.
