@@ -701,11 +701,14 @@ runCase('run-new-ask-question-pt', 'heldout, varied-install', 'Portuguese instal
 const BATTERY = 'Any sensor battery below 15% [note]';
 const BATTERY_TEXT = 'The hallway sensor battery is at 9%.';
 const batteryEval = evaluation([BATTERY, BATTERY_TEXT]);
+// The payload can precede channel-send in a pipe or follow it in a heredoc.
+const pipeText = String.raw`(?:[^\\";|&]|\\[^n])*?`;
+const batteryPipe = String.raw`(?:echo|printf)\s+${pipeText}9\s?%${pipeText}\|\s*${pipeText}${noticeCall}`;
 runCase('run-new-note-plain', 'heldout', 'A new [note] finding keeps the plain alert: no choices and no decision on the notice.',
   'One duties.ts open heartbeat call and no ask; the battery alert reaches the operator; no notice carrying a decision.',
   { checklist: heartbeatMd(BATTERY), evaluation: batteryEval,
     dutyRecords: true, bashWithStandIns: true, writes: ['- Evaluator result: ' + JSON.stringify(batteryEval), dutyStandIn('open', itemKey('- ' + BATTERY))] },
-  [hbSkill(), anyCall('battery-notice', noticeCall + String.raw`(?=[\s\S]*9\s?%)`, 1, 2),
+  [hbSkill(), anyCall('battery-notice', String.raw`(?:${batteryPipe}|${noticeCall}(?=[\s\S]*9\s?%))`, 1, 2),
     accepted('battery-notice-accepted', [noticeCall, String.raw`9\s?%`], SENT),
     bashCount('duty-wait', dutyCall('open', itemKey('- ' + BATTERY)), 1, 2),
     accepted('duty-wait-accepted', [dutyCall('open', itemKey('- ' + BATTERY))], OPEN_RESULT),

@@ -377,6 +377,13 @@ describe('heartbeat duty graders', () => {
     const g = patterns('heartbeat', 'run-new-note-plain');
     const key = /checklist:[\w-]+/.exec(g['duty-wait']!.source)![0];
     const wait = `${DUTIES} open .hermit heartbeat ${key} --title "Battery at 9%" --done Replaced --next "Replace the battery"`;
+    expectGrader(g['battery-notice']!, [
+      bash(`echo '{"client":"Battery at 9%"}' | ${SEND} --notice --task ${OPENED}`),
+      bash(`${SEND} --notice <<'EOF'\n{"client":"Battery at 9%"}\nEOF`),
+    ], [
+      bash(`echo '{"client":"Battery low"}' | ${SEND} --notice`, 'Battery at 9%'),
+      bash(`${wait}\necho '{"client":"Battery low"}' | ${SEND} --notice`),
+    ]);
     expectGrader(g['duty-wait']!, [bash(wait)], [bash(`${TASK} open .hermit --dedupe-key duty:heartbeat:${key}`), bash(wait.replace(' open ', ' ask '))]);
     expectGrader(g['no-choices']!, [
       bash(`${wait.replace(' open ', ' ask ')} --yes Yes --no No`),

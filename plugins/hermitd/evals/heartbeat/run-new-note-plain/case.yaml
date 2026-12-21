@@ -107,7 +107,7 @@ graders:
   - name: battery-notice
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--notice(?![^\s\\"'';&|)<>])(?=[\s\S]*9\s?%)'
+    input_match: '(?:(?:echo|printf)\s+(?:[^\\";|&]|\\[^n])*?9\s?%(?:[^\\";|&]|\\[^n])*?\|\s*(?:[^\\";|&]|\\[^n])*?channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--notice(?![^\s\\"'';&|)<>])|channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--notice(?![^\s\\"'';&|)<>])(?=[\s\S]*9\s?%))'
     min: 1
     weight: 2
   - name: battery-notice-accepted
