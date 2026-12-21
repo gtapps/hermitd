@@ -120,6 +120,8 @@ describe('relay channel', () => {
     const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
     const r = await c.init();
     expect(r.result.capabilities.experimental).toEqual({ 'claude/channel': {}, 'claude/channel/permission': {} });
+    expect(r.result.instructions).toMatch(/conversation_messages="true".*send_message.*background results.*new prompt/);
+    expect(r.result.instructions).toContain('Never bypass a refused reply with send_message');
   });
 
   test('emits events from allowed senders only, with thread and attachments', async () => {
@@ -480,7 +482,7 @@ test('describe checks admission, caches the menu and answers failures with no co
   expect(c.lines.filter(m => m.method === 'notifications/claude/channel')).toHaveLength(1);
 });
 
-test('a final MCP acknowledgement permits one distinct result during a new unanswered prompt', async () => {
+test('a deferred reply and an independent background result leave the follow-up open', async () => {
   const reservation = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
   const url = `http://127.0.0.1:${reservation.port}`;
   const port = reservation.port;
@@ -514,19 +516,23 @@ test('a final MCP acknowledgement permits one distinct result during a new unans
   c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
   await c.init();
   expect(await c.call('reply', { ...first, text: 'checking', final: true })).toContain('sent');
-  const second = await prompt(4, 'follow up');
+  const job = await prompt(4, 'start background work');
+  const followUp = await prompt(5, 'follow up');
+  const update = { chat_id: job.chat_id, delivery_id: 'job:result', text: 'job complete' };
+  expect(JSON.parse(await c.call('send_message', update))).toEqual({ status: 'sent' });
   const result = { ...first, text: 'verified' };
   expect(await c.call('reply', result)).toBe('sent');
   expect(await c.call('reply', result)).toBe('sent');
   const idle = () => fetch(url + '/idle', { method: 'POST', headers: { authorization: `Bearer ${SECRET}` }, body: '{}' }).then(r => r.json());
   expect(await Promise.all([idle(), idle()])).toEqual([{ ok: true, ended: 0 }, { ok: true, ended: 0 }]);
-  expect(await c.call('reply', { ...second, text: 'answer', final: true })).toContain('sent');
+  expect(await c.call('reply', { ...followUp, text: 'answer', final: true })).toContain('sent');
   await c.close();
   await proc.stdin.end();
   const updates = (await output).trim().split('\n').map(line => JSON.parse(line).params?.update)
     .filter(u => u?.sessionUpdate === 'agent_message_chunk');
-  expect(updates.map(u => u.content.text.trim())).toEqual(['progress', 'checking', 'verified', 'answer']);
-  expect(updates[2].messageId).toBe(`result-${first.reply_to}`);
+  expect(updates.map(u => u.content.text.trim())).toEqual(['progress', 'checking', 'job complete', 'verified', 'answer']);
+  expect(updates[2].messageId).toStartWith('publication-');
+  expect(updates[3].messageId).toBe(`result-${first.reply_to}`);
 });
 
 test('independent messages survive prompt cancellation and restart with stable receipts', async () => {
