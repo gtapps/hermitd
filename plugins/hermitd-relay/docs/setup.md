@@ -213,6 +213,8 @@ In T3 Code 0.1.16 the client releases an idle adapter after about two minutes, e
 
 #### Independent conversation messages
 
+Only the agent session running the relay as a channel can send or withdraw messages. A separate worker returns its result to that agent. Calling these tools in an inactive session returns `invalid_request`.
+
 Update the relay and adapter together. For a prompt tagged `conversation_messages="true"`, answer normally with `reply`. Use `final: true` to finish an acknowledgment when convenient. Its timing has no effect on future independent messages. Stop and steering affect the foreground interaction. Ordinary cancelled replies remain ineligible.
 
 For custom skills, routines and worker reports, save the authorized `chat_id` and a stable source event ID with the work. Once the owner has verified the current result, call `send_message` with that chat, `delivery_id` (for example a run ID plus an event name) and `text` up to 64 KiB. No task record or special worker is required. Each distinct update needs a distinct ID. Retrying identical inputs returns the stored receipt. Changing text under the same ID conflicts. Never retry an uncertain write under a new ID.
@@ -220,6 +222,8 @@ For custom skills, routines and worker reports, save the authorized `chat_id` an
 The workflow owns cancellation. Suppress stale completions, stop the worker with its existing controls and call `withdraw_message` with the same chat and delivery ID for each outstanding update. Withdrawal prevents a future or pending send. It cannot retract an in-flight or delivered message. Check the returned status before reporting success.
 
 The relay requires a previously seen, authorized private conversation on a supporting feeder. A missing or ambiguous destination is refused. Changing feeder credentials isolates stored receipts. Pending messages wait for authorized contact or an eligible idle transition. Sent bodies are cleared. Check uncertain writes in the original conversation before intervening. No synthetic prompts, extra credentials or polling jobs are needed.
+
+Conversation bindings, receipts and withdrawal markers have no automatic expiry. This prevents old events from being sent again or routed to another sender. Pending, failed and uncertain messages retain their text locally for delivery or reconciliation.
 
 #### Ordinary deferred replies
 

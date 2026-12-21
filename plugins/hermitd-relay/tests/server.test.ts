@@ -580,6 +580,33 @@ test('independent messages survive prompt cancellation and restart with stable r
   await c.close();
 }, 20000);
 
+test('a failed or uncertain message does not block later independent updates', async () => {
+  const outcomes = ['wait', 'wait', 'wait', 'invalid_publication', 'uncertain'];
+  const f = fakeFeeder(undefined, () => {
+    const error = outcomes.shift();
+    return Response.json(error ? { ok: false, error } : { ok: true });
+  });
+  const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+  const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+  await c.init();
+  const chat_id = 'chat:updates';
+  const prompt = async (message_id: string) => {
+    f.push({ chat_id, message_id, text: 'request', user_id: '@alice:x', deferred: true, conversation_messages: true });
+    await c.next(m => m.params?.meta?.message_id === message_id);
+  };
+  const send = async (delivery_id: string) =>
+    JSON.parse(await c.call('send_message', { chat_id, delivery_id, text: delivery_id })).status;
+  await prompt('start');
+  for (const id of ['one', 'two', 'three']) expect(await send(id)).toBe('pending');
+  await prompt('resume');
+  expect(await send('three')).toBe('sent');
+  expect(await send('two')).toBe('uncertain');
+  expect(await send('one')).toBe('failed');
+  await prompt('again');
+  expect(f.calls.filter(r => r.route === 'POST /publish')).toHaveLength(6);
+  await c.close();
+});
+
 test('withdrawal during a refused write prevents a later retry', async () => {
   const started = Promise.withResolvers<void>();
   const result = Promise.withResolvers<Response>();

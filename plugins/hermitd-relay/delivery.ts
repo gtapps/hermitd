@@ -200,7 +200,7 @@ async function drainMessages(config: RelayConfig, f: Feeder, chat: string, user:
   const items = d.query<Held, [string, number]>(
     "SELECT delivery_id, body FROM outbox WHERE scope = ? AND state = 'pending' ORDER BY rowid LIMIT ?").all(key, limit);
   for (const item of items) {
-    if (await deliver(config, f, chat, user, item, deadline) !== 'sent') break;
+    if (await deliver(config, f, chat, user, item, deadline) === 'pending') break;
   }
 }
 

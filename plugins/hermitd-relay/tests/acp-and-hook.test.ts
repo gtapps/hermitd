@@ -467,11 +467,16 @@ describe('ACP adapter', () => {
     expect(bridgeCalls.slice(before)).toEqual([{ route: '/send', body: { chat_id: 'matrix:room:!bound', text: 'result' } }]);
   });
 
-  test('a gateway timeout after accepting a publication is ambiguous', async () => {
-    const gateway = Bun.serve({ port: 0, fetch: () => Response.json({ ok: false, error: 'gateway timeout' }) });
+  test('only direct bridge authentication refusal permits retry after an HTTP response', async () => {
+    let response = new Response(null, { status: 401 });
+    const gateway = Bun.serve({ port: 0, fetch: () => response });
     cleanup.push(() => gateway.stop(true));
     const a = await adapter(['--out-route=matrix:bound', '--late-results=out-route', `--bridge-url=http://127.0.0.1:${gateway.port}`], 2);
     const item = { chat_id: `acp:${a.sid}`, delivery_id: 'a'.repeat(64), text: 'result' };
+    expect(await (await a.api('POST', '/publish', item)).json()).toEqual({ ok: false, error: 'wait' });
+    response = Response.json({ ok: false, error: 'bridge_http_401' });
+    expect(await (await a.api('POST', '/publish', item)).json()).toEqual({ ok: false, error: 'uncertain' });
+    response = Response.json({ ok: false, error: 'gateway timeout' });
     expect(await (await a.api('POST', '/publish', item)).json()).toEqual({ ok: false, error: 'uncertain' });
     await a.close();
   });

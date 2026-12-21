@@ -360,10 +360,13 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
   if (m.id !== undefined && m.method) out({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "method not found" } });
 });
 
-async function viaBridge(body) {
+async function viaBridge(body, publication = false) {
   const res = await fetch(`${BRIDGE_URL}/send`, { method: "POST", headers: { authorization: `Bearer ${SECRET}`, "content-type": "application/json" }, body: JSON.stringify({ ...body, chat_id: OUT_ROUTE }) });
-  if (!res.ok) return { ok: false, error: `bridge_http_${res.status}` };
-  return { ...(await res.json()), via: "gateway_send" };
+  // The bridge checks credentials before dispatch. A downstream error,
+  // including an authentication error after a redirect, may follow a write.
+  if (publication && res.status === 401 && !res.redirected) return { ok: false, error: "wait" };
+  const result = res.ok ? { ...(await res.json()), via: "gateway_send" } : { ok: false, error: `bridge_http_${res.status}` };
+  return publication && result.ok !== true ? { ok: false, error: "uncertain" } : result;
 }
 
 function stream(sessionId, message_id, text, mode = "chunk") {
@@ -387,11 +390,8 @@ async function deliverLate(sid, b, publication = false) {
       return stream(sid, messageId, b.text, wakes.has(sid) ? "chunk" : "standalone");
     if (LATE_RESULTS !== "out-route") return wait;
     try {
-      const result = await viaBridge({ text: b.text });
-      if (result.ok === true) return result;
-      // A gateway timeout can follow a successful write. Only a
-      // refused connection proves that a publication never reached it.
-      return publication ? { ok: false, error: "uncertain" } : wait;
+      const result = await viaBridge({ text: b.text }, publication);
+      return publication || result.ok === true ? result : wait;
     } catch (error) {
       if (error.cause?.code === "ECONNREFUSED") return wait;
       throw error;
