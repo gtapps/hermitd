@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.4.65] - 2026-12-21
 
 ### Added
 
@@ -23,6 +23,10 @@
 - Routine script approvals follow maintainer routing, including when a check skips or holds a run in CronCreate fallback mode.
 - Browser flow failures and session commands are handled correctly when a session name matches the command
 - `task.ts open` and `block` refuse a missing or invalid `--requester`, an invalid `--conversation`, or invalid `--option` choices before taking the task lock, instead of reporting `lock_unavailable` when the lock is busy
+
+### Upgrade Instructions
+
+Run `/hermitd:hermit-evolve`. No `config.json` changes required.
 
 ## [1.4.64] - 2026-12-19
 
