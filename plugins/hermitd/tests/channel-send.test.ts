@@ -1182,6 +1182,8 @@ describe('channel-send CLI --notice', () => {
       // The maintainer leg landed in its intended Findings home, but the client
       // leg reached nobody — reporting delivered here would drop it silently.
       expect(out.status).toBe('undelivered');
+      // The reason the conversation fallback keys on survives the Findings leg.
+      expect(out.reason).toBe('no_reachable_channel');
       expect(r.exitCode).toBe(0);
       expect(findings(wd)).toContain('DETAIL');
     } finally {

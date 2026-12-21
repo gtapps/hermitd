@@ -101,7 +101,7 @@ Want me to go ahead?
 
 Suppressed and duplicate ideas, and a run that created no proposal, are bookkeeping for whoever maintains the agent. Send them once as `{"maintainer":"<lines>"}`, one line per idea (`<short title>: suppressed, <code>` or `<short title>: duplicate of <task-id>`), or for a run with nothing created, `Capability brainstorm: 0 ideas emitted (<thin context | all suppressed | all duplicates>)`.
 
-Follow [Operator Notification](../../prompts/resident.md#operator-notification) when no channel is enabled. When the operator asked for ideas, also answer the asking turn in one line that says the ideas went to whoever decides them, without repeating them.
+Follow [Operator Notification](../../prompts/resident.md#operator-notification) when no channel is enabled or a send returns `no_reachable_channel`. When the operator asked for ideas, also answer the asking turn in one line that says the ideas went to whoever decides them, without repeating them.
 
 ## 5. Write compiled artifact (non-empty runs only)
 

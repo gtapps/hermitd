@@ -197,7 +197,9 @@ async function runNotice(hermitDir: string, routine?: string, watch?: string, ta
   // Accepted-but-not-delivered can only be the maintainer leg's Findings fallback.
   const delivered = legs.every(legDelivered) ? 'delivered' : legs.every((r) => r.ok) ? 'degraded' : 'undelivered';
   const status = relay && delivered === 'delivered' ? 'relay' : delivered;
-  const no_channel = legs.every((r) => r.error === 'no_reachable_channel');
+  // A maintainer leg already in its intended Findings home does not hide that no chat took the rest.
+  const missed = legs.filter((r) => !legDelivered(r));
+  const no_channel = missed.length > 0 && missed.every((r) => r.error === 'no_reachable_channel');
   const reason = status === 'undelivered' && no_channel ? 'no_reachable_channel' : undefined;
   emitJson({ status, ...(reason && { reason }), ...(relay && { relay }), result });
 }

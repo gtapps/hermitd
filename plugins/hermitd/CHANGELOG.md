@@ -8,7 +8,7 @@
 - Invalid `--decision` shapes on `task open` and `task block` now surface before a busy writer lock, a duplicate open or a missing or closed task can mask them.
 - Docker startup checks the image’s Bun version before replacing the agent after an interrupted upgrade. `hermitd doctor` reports an outdated runtime and how to recover.
 - Heartbeat and watch evals check script results and heartbeat question text on stdin. Heartbeat notice cases run the real `channel-send` command.
-- A notice that no chat can take, including a question waiting on your answer, now also appears in the conversation, plus a push notification when those are on. The question stays open, so a typed reply still answers it.
+- When no chat is set up, or the agent has not learned its chat yet, notices (including questions waiting on your answer) now also appear in the conversation, plus a push notification when those are on. A question stays open, so a typed reply still answers it.
 
 ## [1.4.65] - 2026-12-21
 
