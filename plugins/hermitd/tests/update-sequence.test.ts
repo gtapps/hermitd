@@ -393,10 +393,10 @@ describe('update sequence order (Docker shape)', () => {
     expect(probe.events).toContainEqual(expect.objectContaining({ event: 'blocked', reason: 'plan_error', detail: 'bun_probe_failed' }));
   });
 
-  test('a Claude Code-only rebuild moves no core, so it skips the image check', async () => {
+  test('a Claude Code-only rebuild must still satisfy the startup core', async () => {
     const r = await update({ docker: true, mode: 'cc-only', imageBlocked: 'bun_below_floor' });
-    expect(r.calls.some(x => x.startsWith('check-image'))).toBe(false);
-    expect(r.calls.filter(x => x.startsWith('bounce'))).toHaveLength(1);
+    expect(r.calls.some(x => x.startsWith('check-image'))).toBe(true);
+    expect(r.calls.filter(x => x.startsWith('bounce'))).toHaveLength(0);
   });
 
   test('a refused approval ends with exit 1, removes the marker and records why it stopped', async () => {

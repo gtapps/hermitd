@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Docker startup checks the image’s Bun version before replacing the agent after an interrupted upgrade. `hermitd doctor` reports an outdated runtime and how to recover.
+
 ## [1.4.65] - 2026-12-21
 
 ### Added

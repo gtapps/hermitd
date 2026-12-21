@@ -11,6 +11,25 @@ import { doctorPassStub, listDuplicateScopes, runInterruptedBash } from './helpe
 const { freshDir: freshDockerHome, cleanup: cleanupDockerHomes } = freshDirFactory('hermit-docker-home-');
 afterAll(cleanupDockerHomes);
 
+const candidateId = 'sha256:' + 'a'.repeat(64);
+const runtimeStub = `
+if [ -n "$DOCKER_STUB_CALLS" ]; then echo "$*" >> "$DOCKER_STUB_CALLS"; fi
+case "$*" in
+  *"config --format json") echo '{"services":{"hermit":{"image":"approved","volumes":[{"type":"volume","target":"/home/claude/.claude","source":"config"}]}},"volumes":{"config":{"name":"persistent"}}}'; exit 0 ;;
+  "image inspect --format {{.Id}} approved") echo ${candidateId}; exit 0 ;;
+  "volume ls --format {{.Name}}") [ "$EMPTY_VOLUME" = yes ] || echo persistent; exit 0 ;;
+  *"--entrypoint sh ${candidateId} -c bun --version"*)
+    case "$UPDATE_SCENARIO" in
+      *old-bun) echo 1.4.5 ;;
+      *newer-bun) echo 1.6.0 ;;
+      *probe-fails) exit 1 ;;
+      *) echo "\${IMAGE_BUN:-1.5.0}" ;;
+    esac; exit 0 ;;
+  *"src=persistent,dst=/config,readonly"*) echo "\${CORE_META:-}" | grep . || echo '{"required_bun_version":">=1.5.0"}'; exit 0 ;;
+  *" -f - up -d"*) cat > "$PWD/verified-overlay" ;;
+esac
+`;
+
 describe('static file checks', () => {
   test('hermitd-docker update hands off to the shared update sequence', () => {
     const src = fs.readFileSync(path.join(PLUGIN_ROOT, 'scripts', 'hermitd-docker.sh'), 'utf8');
@@ -36,7 +55,7 @@ describe('static file checks', () => {
     expect(src).toContain('/home/claude/docker-entrypoint.sh');
     expect(src).toContain('sha256sum');
     // `up` invokes it after bringing the container up.
-    const upIdx = src.indexOf('_dc up -d "$@"');
+    const upIdx = src.indexOf('_dc -f - up -d "$@"');
     const upGuardIdx = src.indexOf('_warn_if_entrypoint_stale', upIdx);
     expect(upIdx).toBeGreaterThan(-1);
     expect(upGuardIdx).toBeGreaterThan(upIdx);
@@ -156,7 +175,7 @@ describe('hermitd-docker running-container gate', () => {
     const callsFile = path.join(stubDir, 'docker-calls.txt');
     fs.mkdirSync(stubDir, { recursive: true });
     write(path.join(stubDir, 'docker'), `#!/usr/bin/env bash
-printf '%s\n' "$*" >> "$DOCKER_STUB_CALLS"
+${runtimeStub}
 if [[ " $* " == *" config -q "* ]] && [ "$DOCKER_STUB_MODE" = "invalid" ]; then
   printf 'services.hermit.volumes must be a list\n' >&2
   exit 42
@@ -264,6 +283,62 @@ exit 0
         { id: 'image', status: 'fail', detail: expect.stringContaining('bun --version (exit 127)'), fix: 'rebuild', installed_version: '2.1.336' },
       ]);
       expect(fs.readFileSync(f.callsFile, 'utf8')).not.toContain('exec -T');
+    } finally { f.wd.cleanup(); }
+  });
+
+  test.each([['up'], ['restart'], ['restart', '--build'], ['doctor', 'rebuild'], ['update-step', 'verify-image']].map(args => ({ args })))(
+    'the persisted core blocks an incompatible %s candidate before replacement', async ({ args }) => {
+      const f = fixture('healthy');
+      try {
+        write(path.join(f.proj, 'Dockerfile.hermit'), 'ARG BUN_VERSION=1.5.0\n');
+        const result = await runBash(hermit(f.proj, 'bin', 'hermitd-docker'), {
+          args, cwd: f.proj, env: { ...f.env, IMAGE_BUN: '1.4.5', DOCKER_STUB_RUNNING: '1' },
+        });
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr).toContain('Bun 1.4.5 is below required 1.5.0');
+        expect(fs.readFileSync(f.callsFile, 'utf8')).not.toMatch(/ down| up -d/);
+      } finally { f.wd.cleanup(); }
+    });
+
+  test('recovery reuses the approved set but rechecks the persisted floor before starting its image', async () => {
+    const f = fixture('healthy');
+    try {
+      const start = (version: string, args: string[]) => runBash(hermit(f.proj, 'bin', 'hermitd-docker'), {
+        args, cwd: f.proj, env: { ...f.env, IMAGE_BUN: version, CORE_META: '{"required_bun_version":">=1.6.0"}' },
+      });
+      const blocked = await start('1.5.0', ['up']);
+      expect(blocked.stderr).toContain('The host renderer pins Bun 1.5.0');
+      const set = appliedSet(f.proj, path.join(f.env.HOME, '.claude'))!;
+      const calls = fs.readFileSync(f.callsFile, 'utf8');
+      expect(calls.split('\n').find(line => line.endsWith(' config --format json'))).toContain(set);
+      expect(calls).not.toContain(' up -d');
+      expect((await start('1.6.0', ['up', '--build'])).exitCode).toBe(0);
+      expect(appliedSet(f.proj, path.join(f.env.HOME, '.claude'))).toBe(set);
+      expect(fs.readFileSync(path.join(f.proj, 'verified-overlay'), 'utf8')).toContain('pull_policy: never');
+    } finally { f.wd.cleanup(); }
+  });
+
+  test('--no-recreate cannot restart a stopped container with a different image', async () => {
+    const f = fixture('healthy');
+    try {
+      const result = await runBash(hermit(f.proj, 'bin', 'hermitd-docker'), {
+        args: ['up', '--no-recreate'], cwd: f.proj, env: f.env,
+      });
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain('--no-recreate would keep a different image');
+      expect(fs.readFileSync(f.callsFile, 'utf8')).not.toContain(' up -d');
+    } finally { f.wd.cleanup(); }
+  });
+
+  test('unreadable persistent metadata blocks startup, empty first install pins the verified image', async () => {
+    const f = fixture('healthy');
+    try {
+      const up = (env: Record<string, string>) => runBash(hermit(f.proj, 'bin', 'hermitd-docker'), {
+        args: ['up'], cwd: f.proj, env: { ...f.env, ...env },
+      });
+      expect((await up({ CORE_META: '{}' })).exitCode).toBe(1);
+      expect((await up({ EMPTY_VOLUME: 'yes' })).exitCode).toBe(0);
+      expect(fs.readFileSync(path.join(f.proj, 'verified-overlay'), 'utf8')).toContain('image: ' + candidateId);
     } finally { f.wd.cleanup(); }
   });
 
@@ -621,7 +696,7 @@ esac
       if (scenario === 'plugins-only-below-floor' || scenario.includes('full') || scenario.includes('bun') || scenario.includes('probe') || scenario === 'engine-held') for (const p of list) p.installPath = `/cache/${p.id.split('@')[0]}/${p.version}`;
       write(path.join(stub, 'list.json'), JSON.stringify(list));
       write(path.join(stub, 'docker'), `#!/usr/bin/env bash
-printf '%s\\n' "$*" >> "$DOCKER_STUB_CALLS"
+${runtimeStub}
 echo "HERMIT_BROWSER=$HERMIT_BROWSER" >> "$DOCKER_STUB_CALLS"
 if [[ " $* " == *" up -d "* ]]; then echo "HERMIT_RESUME=$HERMIT_RESUME" >> "$DOCKER_STUB_CALLS"; fi
 if [[ " $* " == *" build "* ]]; then
@@ -640,13 +715,6 @@ case "$*" in
   *"exec -T hermit cat /cache/hermitd/"*"/.claude-plugin/hermit-meta.json"*)
     [ "$UPDATE_SCENARIO" != plugins-only-meta-probe-fails ] || exit 1
     echo '{"required_bun_version":">=1.5.0"}' ;;
-  *"run --rm --no-deps -T --entrypoint bun hermit --version"*)
-    case "$UPDATE_SCENARIO" in
-      *old-bun) echo 1.4.5 ;;
-      *newer-bun) echo 1.6.0 ;;
-      *probe-fails) exit 1 ;;
-      *) echo 1.5.0 ;;
-    esac ;;
   *".claude-plugin/plugin.json"*) [ "$UPDATE_SCENARIO" != plugins-only-below-floor ] || echo '{"engines":{"claude-code":">=2.1.308"}}' ;;
   *"run --rm --no-deps -T --entrypoint claude hermit --version"*) echo '2.1.301 (Claude Code)' ;;
   *"await-quiet"*)
@@ -739,10 +807,10 @@ exit 0
           expect(entry.await.reason).toBe('rebuild_required');
           expect(r.stderr).toContain("the image's Claude Code 2.1.301 is below hermitd's minimum 2.1.308");
           expect(idx('await-')).toBe(-1);
-          expect(idx('--entrypoint bun hermit --version')).toBe(-1);
+          expect(idx('-c bun --version')).toBe(-1);
         } else {
           // The probe runs on the approved image the restart would start, after the final build.
-          const probe = idx('run --rm --no-deps -T --entrypoint bun hermit --version');
+          const probe = idx('-c bun --version');
           if (scenario === 'plugins-only-meta-probe-fails') {
             // Without the updated core's minimum there is nothing to probe the image against.
             expect(probe).toBe(-1);
@@ -753,17 +821,17 @@ exit 0
           const meta = calls.findIndex(l => /exec -T hermit cat \/cache\/hermitd\/[0-9.]+\/\.claude-plugin\/hermit-meta\.json/.test(l));
           expect(meta).toBeGreaterThan(-1);
           expect(probe).toBeGreaterThan(meta);
-          expect(calls[probe]).toContain('--project-directory');
+          expect(calls[probe]).toContain(candidateId);
           if (scenario === 'full-old-bun') {
             expect(probe).toBeGreaterThan(idx(' build '));
-            expect(r.stderr).toContain("The rebuilt image's Bun 1.4.5 is below hermitd's minimum 1.5.0, so the agent keeps running on its current image. Set `BUN_VERSION` to 1.5.0 or newer");
+            expect(r.stderr).toContain('Bun 1.4.5 is below required 1.5.0');
             expect(r.stdout).toContain("the rebuilt image's Bun is below hermitd's minimum; raise it");
           }
           if (scenario === 'plugins-only-old-bun') {
-            expect(r.stderr).toContain("With --plugins-only the restart keeps the current image, and the image's Bun 1.4.5 is below hermitd's minimum 1.5.0: run `hermitd update` to rebuild it.");
+            expect(r.stderr).toContain('Bun 1.4.5 is below required 1.5.0');
           }
           expect(entry.await.reason).toBe(scenario.endsWith('probe-fails') ? 'bun_probe_failed' : 'bun_below_floor');
-          if (scenario === 'plugins-only-probe-fails') expect(r.stderr).toContain("Could not check the image's Bun version, so the agent keeps running on its current image.");
+          if (scenario === 'plugins-only-probe-fails') expect(r.stderr).toContain("Cannot run Bun in the candidate image");
         }
       } else {
         expect(calls).toContain('HERMIT_RESUME=1');
@@ -796,7 +864,7 @@ exit 0
       ]);
       }
       if (scenario === 'full' || scenario === 'plugins-only-newer-bun') {
-        const probe = idx('run --rm --no-deps -T --entrypoint bun hermit --version');
+        const probe = idx('-c bun --version');
         expect(probe).toBeGreaterThan(idx(scenario === 'full' ? ' build ' : 'claude plugin update hermitd-scribe'));
         expect(probe).toBeLessThan(idx(' down'));
       }
@@ -817,10 +885,10 @@ exit 0
         expect(held).toBeGreaterThan(idx(' build '));
         expect(held).toBeLessThan(idx(' down'));
         // The Bun probe runs on the image after the held core moved, before the restart.
-        const probe = idx('run --rm --no-deps -T --entrypoint bun hermit --version');
+        const probe = idx('-c bun --version');
         expect(probe).toBeGreaterThan(held);
         expect(probe).toBeLessThan(idx(' down'));
-        expect(calls.filter(l => l.includes(' run --rm'))).toHaveLength(2);
+        expect(calls.filter(l => l.includes(' run --rm'))).toHaveLength(1);
       }
       if (scenario === 'old-watchdog') {
         expect(r.stderr.split('await-upgrade unavailable')).toHaveLength(2);
@@ -851,7 +919,8 @@ describe('hermitd-docker up host tmux guard', () => {
     const stub = path.join(proj, '.stub');
     const dockerLog = path.join(stub, 'docker.log');
     fs.mkdirSync(stub);
-    write(path.join(stub, 'docker'), `#!/usr/bin/env bash\necho "$*" >> "${dockerLog}"\ncase "$*" in *" ps "*) echo hermit ;; *"up -d"*) echo "HERMIT_RESUME=\${HERMIT_RESUME:-unset}" >> "${dockerLog}" ;; esac\nexit 0\n`);
+    write(path.join(stub, 'docker'), `#!/usr/bin/env bash\n${runtimeStub}
+echo "$*" >> "${dockerLog}"\ncase "$*" in *" ps "*) echo hermit ;; *"up -d"*) echo "HERMIT_RESUME=\${HERMIT_RESUME:-unset}" >> "${dockerLog}" ;; esac\nexit 0\n`);
     write(path.join(stub, 'tmux'), '#!/usr/bin/env bash\n[ "$1 $2 $3" = "has-session -t =hermit-demo" ] && exit 0\nexit 1\n');
     write(path.join(stub, 'sleep'), '#!/usr/bin/env bash\nexit 0\n');
     for (const f of ['docker', 'tmux', 'sleep']) fs.chmodSync(path.join(stub, f), 0o755);
@@ -961,7 +1030,7 @@ describe('hermitd-docker restart build arguments', () => {
         const stub = path.join(proj, '.stub');
         fs.mkdirSync(stub);
         const callsFile = path.join(stub, 'docker-calls.txt');
-        write(path.join(stub, 'docker'), '#!/bin/sh\necho "$HERMIT_BROWSER $HERMIT_TRANSCRIPTION $*" >> "$DOCKER_STUB_CALLS"\ncase "$*" in *"claude --version"*) echo "2.1.301";; *"ps --status running"*) echo hermit;; esac\n');
+        write(path.join(stub, 'docker'), '#!/bin/sh\n' + runtimeStub + 'echo "$HERMIT_BROWSER $HERMIT_TRANSCRIPTION $*" >> "$DOCKER_STUB_CALLS"\ncase "$*" in *"claude --version"*) echo "2.1.301";; *"ps --status running"*) echo hermit;; esac\n');
         fs.chmodSync(path.join(stub, 'docker'), 0o755);
         write(hermit(proj, 'bin', 'hermitd-run'), '#!/bin/sh\necho OK\n');
         fs.chmodSync(hermit(proj, 'bin', 'hermitd-run'), 0o755);
@@ -973,7 +1042,9 @@ describe('hermitd-docker restart build arguments', () => {
         const calls = fs.readFileSync(callsFile, 'utf8').trim().split('\n');
         expect(calls.some(line => line.includes(' build '))).toBe(true);
         // Compose calls only; the stale-sidecar check is a plain `docker ps`.
-        expect(calls.filter(line => !line.includes('ps -aq') && !line.includes('inspect --format')).every(line => line.startsWith(enabled === false ? '0 0 ' : '1 1 '))).toBe(true);
+        const compose = calls.filter(line => line.includes(' compose '));
+        expect(compose.length).toBeGreaterThan(0);
+        expect(compose.every(line => line.startsWith(enabled === false ? '0 0 ' : '1 1 '))).toBe(true);
       } finally { wd.cleanup(); }
     });
   }
@@ -993,6 +1064,7 @@ test.each([
     const stub = path.join(proj, '.stub'); fs.mkdirSync(stub);
     write(path.join(stub, 'sleep'), '#!/bin/sh\nexit 0\n');
     write(path.join(stub, 'docker'), `#!/bin/sh
+${runtimeStub}
 case "$*" in
   *"config -q"*)
     for arg in "$@"; do
@@ -1042,6 +1114,7 @@ test('Docker lifecycle pins approved inputs through build and refuses pending ch
     // Each call records its argv (NUL-delimited), HERMIT_BROWSER and copies of the
     // override and contexts files it was given, numbered in call order.
     fs.writeFileSync(path.join(stub, 'docker'), `#!/usr/bin/env bash
+${runtimeStub}
 dir=${JSON.stringify(callDir)}
 until mkdir "$dir/lock" 2>/dev/null; do :; done
 n=$(( $(cat "$dir/count" 2>/dev/null || echo 0) + 1 ))
@@ -1106,7 +1179,7 @@ esac
     expect(rebuild.some(row => row.args.slice(-3).join(' ') === 'build --no-cache hermit-netguard')).toBe(true);
     for (const row of rebuild) {
       expect(row.envFile).toBe(path.join(set, '.env'));
-      expect(row.files.every((file: string) => file.startsWith(set + path.sep))).toBe(true);
+      expect(row.files.every((file: string) => file === '-' || file.startsWith(set + path.sep))).toBe(true);
       expect(row.contexts.services.hermit.build.context).toBe(set);
       expect(row.contexts.services['hermit-netguard'].build.context).toBe(path.join(set, '.hermit/docker'));
       expect(row.browser).toBe('0');
@@ -1137,7 +1210,8 @@ describe('Docker lifecycle renders the credential proxy from the host-only store
     const stub = path.join(proj, '.stub'); fs.mkdirSync(stub);
     const calls = path.join(stub, 'calls');
     write(path.join(stub, 'sleep'), '#!/bin/sh\nexit 0\n');
-    write(path.join(stub, 'docker'), `#!/bin/sh\necho "$*" >> "${calls}"\ncase "$*" in\n  *"ps --status running"*) echo hermit ;;\n  *"claude --version"*) echo 2.1.325 ;;\nesac\n`);
+    write(path.join(stub, 'docker'), `#!/bin/sh\n${runtimeStub}
+echo "$*" >> "${calls}"\ncase "$*" in\n  *"ps --status running"*) echo hermit ;;\n  *"claude --version"*) echo 2.1.325 ;;\nesac\n`);
     for (const name of ['sleep', 'docker']) fs.chmodSync(path.join(stub, name), 0o755);
     const configDir = path.join(proj, '..', path.basename(proj) + '-config');
     const run = (args: string[]) => runBash(path.join(SCRIPTS_DIR, 'hermitd-docker.sh'), {
@@ -1183,7 +1257,8 @@ describe('Docker lifecycle renders the credential proxy from the host-only store
 
   function stubDocker(p: { proj: string }, cases: string) {
     const stub = path.join(p.proj, '.stub');
-    write(path.join(stub, 'docker'), `#!/bin/sh\necho "$*" >> "${path.join(stub, 'calls')}"\ncase "$*" in\n  *"ps --status running"*) echo hermit ;;\n  *"claude --version"*) echo 2.1.325 ;;\n${cases}\nesac\n`);
+    write(path.join(stub, 'docker'), `#!/bin/sh\n${runtimeStub}
+echo "$*" >> "${path.join(stub, 'calls')}"\ncase "$*" in\n  *"ps --status running"*) echo hermit ;;\n  *"claude --version"*) echo 2.1.325 ;;\n${cases}\nesac\n`);
     fs.chmodSync(path.join(stub, 'docker'), 0o755);
   }
 
