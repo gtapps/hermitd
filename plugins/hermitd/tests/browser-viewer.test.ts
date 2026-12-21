@@ -228,3 +228,140 @@ test('Take over restores phone width first only when the agent widened the page'
     expect(resets).toEqual([f.dir, f.dir]);
   } finally { f.stop(); fs.rmSync(path.dirname(marker), { recursive: true, force: true }); }
 });
+
+test('viewer separates pinch, rotation and keyboard resizing and pans to a current tap', async () => {
+  const f = fixture();
+  try {
+    const html = await (await f.request('/')).text();
+    const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)![1];
+    const viewport = Object.assign(new EventTarget(), { width: 390, height: 844, offsetTop: 0, scale: 1 });
+    const win = Object.assign(new EventTarget(), { visualViewport: viewport, scrollTo() {} });
+    const primaryTouch = { matches: false };
+    const frames: Array<() => void> = [];
+    function flush() {
+      expect(frames.length).toBeLessThanOrEqual(1);
+      frames.shift()?.();
+    }
+    let typing = false;
+    const app = { style: { top: '', height: '' }, classList: { toggle(_: string, value: boolean) { typing = value; } } };
+    const keyboard = new EventTarget();
+    const view = Object.assign(new EventTarget(), { clientWidth: 390, clientHeight: 789, scrollTop: 0 });
+    const screen = {
+      style: { width: '', height: '' },
+      getBoundingClientRect() {
+        const width = parseFloat(this.style.width);
+        return { width, height: parseFloat(this.style.height), left: (viewport.width - width) / 2, top: 55 - view.scrollTop };
+      },
+    };
+    const nodes: Record<string, unknown> = { '#type': { setAttribute() {} }, '#app': app, '#view': view, '#screen': screen, '#keyboard': keyboard };
+    const layout = { clientHeight: 844, clientWidth: 390 };
+    const doc = { documentElement: layout, activeElement: null as EventTarget | null,
+      querySelector: (selector: string) => nodes[selector] ?? {} };
+    new Function('window', 'document', 'location', 'fetch', 'RFB', 'matchMedia', 'requestAnimationFrame', script.replace("import RFB from './core/rfb.js';", ''))(
+      win, doc, new URL(f.base), async () => ({ json: () => ({}) }), class {}, () => primaryTouch, (callback: () => void) => frames.push(callback),
+    );
+    function resize(width: number, height: number, visible = height, target: EventTarget = viewport) {
+      layout.clientWidth = viewport.width = view.clientWidth = width;
+      layout.clientHeight = height;
+      viewport.height = visible;
+      view.clientHeight = visible - 55 - (doc.activeElement ? 48 : 0);
+      target.dispatchEvent(new Event('resize'));
+      flush();
+    }
+    function picture(height: number, panned = false, keyboardOpen = panned) {
+      expect(typing).toBe(keyboardOpen);
+      expect(parseFloat(screen.style.height)).toBeCloseTo(height);
+      expect(parseFloat(screen.style.width)).toBeCloseTo(height * 500 / 1082);
+      expect(view.scrollTop).toBeCloseTo(panned ? height * 0.9 - view.clientHeight / 3 : 0);
+    }
+    function tap() {
+      view.dispatchEvent(Object.assign(new Event('pointerdown'), {
+        isPrimary: true, clientX: viewport.width / 2, clientY: 55 + parseFloat(screen.style.height) * 0.9,
+      }));
+    }
+    function focus(on: boolean) {
+      doc.activeElement = on ? keyboard : null;
+      view.clientHeight += on ? -48 : 48;
+      keyboard.dispatchEvent(new Event(on ? 'focus' : 'blur'));
+      flush();
+    }
+    picture(789);
+    resize(844, 390);
+    picture(335);
+    for (const height of [844, 600, 500, 844]) {
+      resize(390, height);
+      picture(height - 55);
+    }
+    tap();
+    focus(true);
+    picture(741);
+    // Zooming and panning with the strip focused must leave the frame alone.
+    Object.assign(viewport, { width: 195, height: 422, scale: 2, offsetTop: 133 });
+    viewport.dispatchEvent(new Event('resize'));
+    viewport.dispatchEvent(new Event('scroll'));
+    win.dispatchEvent(new Event('resize'));
+    flush();
+    expect(app.style).toMatchObject({ top: '0px', height: '844px' });
+    picture(741);
+    viewport.height = 200;
+    view.clientHeight = 297;
+    viewport.dispatchEvent(new Event('resize'));
+    flush();
+    picture(741, true);
+    Object.assign(viewport, { scale: 1, offsetTop: 0 });
+    resize(390, 844, 844 * 0.9);
+    picture(844 * 0.9 - 103);
+    resize(390, 844, 633);
+    picture(741, true);
+    resize(390, 844, 400);
+    picture(741, true);
+    resize(390, 844);
+    picture(741);
+    resize(390, 844, 400);
+    picture(741, true);
+    resize(844, 390, 280);
+    picture(177);
+    resize(844, 390, 220);
+    picture(117);
+    viewport.dispatchEvent(new Event('scroll'));
+    flush();
+    picture(117);
+    resize(844, 390);
+    picture(287);
+    tap();
+    resize(0, 0);
+    picture(287);
+    resize(844, 390, 200);
+    picture(287, true);
+    resize(844, 900);
+    picture(797);
+    resize(844, 600, 600, win);
+    picture(497);
+    resize(844, 600, 300);
+    picture(497, true);
+    focus(false);
+    picture(245);
+    resize(390, 844);
+    picture(789);
+    focus(true);
+    picture(741);
+    resize(390, 844, 400);
+    picture(741, false, true);
+    tap();
+    view.dispatchEvent(Object.assign(new Event('pointerdown'), { isPrimary: false, clientX: 2, clientY: 60 }));
+    viewport.dispatchEvent(new Event('scroll'));
+    flush();
+    picture(741, true);
+    // A touch browser can also shrink the layout itself.
+    primaryTouch.matches = true;
+    resize(390, 844);
+    resize(390, 705);
+    picture(602);
+    resize(390, 704);
+    picture(741, true);
+    resize(390, 400);
+    picture(741, true);
+    resize(390, 844);
+    picture(741);
+  } finally { f.stop(); }
+});
