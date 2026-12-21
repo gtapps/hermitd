@@ -1,28 +1,51 @@
 name: Issue Priority Label
 
-# Issue forms cannot apply a label from a dropdown answer, so this turns the
-# "### Priority" answer into a `priority: <answer>` label, creating it if missing.
 on:
   issues:
-    types: [opened]
+    types: [opened, reopened, labeled, unlabeled]
 
 permissions:
   issues: write
 
 jobs:
   label:
-    if: contains(github.event.issue.body, '### Priority')
+    if: >-
+      github.event.action == 'opened' || github.event.action == 'reopened' ||
+      startsWith(github.event.label.name, 'priority:')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
-            const match = (context.payload.issue.body || '').match(/^### Priority\s+(high|medium|low)\s*$/im);
-            if (!match) return;
-            const name = `priority: ${match[1].toLowerCase()}`;
-            try {
-              await github.rest.issues.createLabel({ ...context.repo, name, color: 'fbca04' });
-            } catch (err) {
-              if (err.status !== 422) throw err; // already exists
+            const issue = { ...context.repo, issue_number: context.issue.number };
+            const triage = 'needs-triage';
+            const hasPriority = labels => labels.some(({ name }) => /^priority:/i.test(name));
+            const hasTriage = labels => labels.some(({ name }) => name.toLowerCase() === triage);
+
+            async function addLabel(name) {
+              try {
+                await github.rest.issues.createLabel({ ...context.repo, name, color: 'fbca04' });
+              } catch (err) {
+                if (err.status !== 422 || !err.response?.data?.errors?.some(e => e.code === 'already_exists')) throw err;
+              }
+              return (await github.rest.issues.addLabels({ ...issue, labels: [name] })).data;
             }
-            await github.rest.issues.addLabels({ ...context.repo, issue_number: context.issue.number, labels: [name] });
+
+            // Only the opening form supplies a default. Explicit labels always win.
+            const { data } = await github.rest.issues.get(issue);
+            let labels = data.labels;
+            if (context.payload.action === 'opened' && !hasPriority(labels)) {
+              const match = (context.payload.issue.body || '').match(/^### Priority\s+(high|medium|low)\s*$/im);
+              if (match) labels = await addLabel(`priority: ${match[1].toLowerCase()}`);
+            }
+            if (!hasPriority(labels) && !hasTriage(labels)) {
+              labels = await addLabel(triage);
+            }
+            // Our own token's label writes won't trigger another run.
+            if (hasPriority(labels) && hasTriage(labels)) {
+              try {
+                await github.rest.issues.removeLabel({ ...issue, name: triage });
+              } catch (err) {
+                if (err.status !== 404) throw err; // Already removed by another run.
+              }
+            }
