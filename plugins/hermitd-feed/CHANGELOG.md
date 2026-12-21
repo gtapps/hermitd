@@ -1,10 +1,16 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.11] - 2026-12-21
 
 ### Changed
 
 - Deep dives stay within registered domains and flag claims that could not be verified against a primary source.
+
+### Upgrade Instructions
+
+No action required.
+
+No `config.json` changes required.
 
 ## [0.2.10] - 2026-12-10
 

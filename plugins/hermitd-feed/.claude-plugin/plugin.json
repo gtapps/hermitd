@@ -1,10 +1,10 @@
 {
   "name": "hermitd-feed",
-  "version": "0.2.10",
+  "version": "0.2.11",
   "dependencies": [
     {
       "name": "hermitd",
-      "version": "^1.4.56"
+      "version": "^1.4.65"
     }
   ],
   "description": "Scheduled briefs for Hermit from sources you choose, with story tracking, weekly summaries, and source-quality checks.",
