@@ -151,7 +151,7 @@ describe('pending decision delivery budget', () => {
     return { ...f, id: receipt.id, send, precheck };
   }
   test('a decision wakes once per attempt window, and a failed attempt still waits a day', async () => {
-    const f = decisionFixture('admin', { maintainer_channel_id: 'maintainer' });
+    const f = decisionFixture('chat');
     const stub = startHttpStub(); stub.setStatus(403);
     try {
       const now = Date.now();
@@ -198,12 +198,13 @@ describe('pending decision delivery budget', () => {
       expect(stub.requests[0].body.chat_id).toBe('home');
     } finally { stub.stop(); f.cleanup(); }
   });
-  test('failed and unreachable maintainer sends consume none', async () => {
+  // No chat took it, so the agent asks in its conversation and that counts as the send.
+  test('a failed maintainer send stays off the client chat and counts one send', async () => {
     const f = decisionFixture('admin', { maintainer_channel_id: 'maintainer' });
     const stub = startHttpStub(); stub.setStatus(403);
     try {
-      await f.send(stub.url);
-      expect(pendingDecisions(f.dir)).toMatchObject({ ok: true, records: [{ delivered: 0 }] });
+      expect(JSON.parse((await f.send(stub.url)).stdout)).toMatchObject({ status: 'degraded', reason: 'no_reachable_channel' });
+      expect(pendingDecisions(f.dir)).toMatchObject({ ok: true, records: [{ delivered: 1 }] });
       expect(stub.requests.every(request => request.body.chat_id === 'maintainer')).toBe(true);
     } finally { stub.stop(); f.cleanup(); }
   });

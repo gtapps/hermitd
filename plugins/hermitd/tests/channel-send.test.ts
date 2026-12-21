@@ -885,6 +885,95 @@ describe('channel-send --notice --task', () => {
     }
   });
 
+  // The conversation fallback keys on no_reachable_channel; that send counts, so the heartbeat stops waking for it.
+  const decide = (wd: Workdir, payload: object, stub: { url: string }) =>
+    runChannelSend({ args: [hermit(wd.dir), '--notice'], stdin: JSON.stringify(payload), env: { HERMIT_TELEGRAM_API_URL: stub.url } });
+
+  test('an admin question whose maintainer chat fails -> degraded, no_reachable_channel, one send counted', async () => {
+    const stub = startHttpStub();
+    stub.setStatus(500);
+    const wd = setupChannelWorkdir({ maintainer_channel_id: '99999' });
+    try {
+      const id = openTask(wd);
+      ask(wd, id, 'admin');
+      const out = JSON.parse((await decide(wd, { client: 'Approve?', decision: { task: id, generation: 1 } }, stub)).stdout);
+      expect(out).toMatchObject({ status: 'degraded', reason: 'no_reachable_channel', result: { maintainer: { route: 'findings', delivered: false } } });
+      expect(delivered(wd)).toEqual([1]);
+    } finally {
+      stub.stop();
+      wd.cleanup();
+    }
+  });
+
+  test('a question whose chat is on a disabled channel -> no_reachable_channel; the reminder spends the budget', async () => {
+    const stub = startHttpStub();
+    const wd = setupChannelWorkdir();
+    try {
+      const id = openTask(wd, 'slack:C1');
+      ask(wd, id, 'requester');
+      const payload = { client: 'Which size?', decision: { task: id, generation: 1 } };
+      const first = JSON.parse((await decide(wd, payload, stub)).stdout);
+      expect(first).toMatchObject({ status: 'undelivered', reason: 'no_reachable_channel', result: { client: { error: 'channel_disabled' } } });
+      expect(delivered(wd)).toEqual([1]);
+      expect(JSON.parse((await decide(wd, payload, stub)).stdout).reason).toBe('no_reachable_channel');
+      expect(delivered(wd)).toEqual([2]);
+      expect(JSON.parse((await decide(wd, payload, stub)).stdout).result.client.error).toBe('decision_budget_spent');
+    } finally {
+      stub.stop();
+      wd.cleanup();
+    }
+  });
+
+  test('a task notice for an admin question whose maintainer chat fails counts one send', async () => {
+    const stub = startHttpStub();
+    stub.setStatus(500);
+    const wd = setupChannelWorkdir({ maintainer_channel_id: '99999' });
+    try {
+      const id = openTask(wd, 'telegram:-100777');
+      ask(wd, id, 'admin');
+      expect(JSON.parse((await send(wd, { client: 'Approve?' }, stub, id)).stdout)).toMatchObject({ status: 'degraded', reason: 'no_reachable_channel' });
+      expect(delivered(wd)).toEqual([1]);
+    } finally {
+      stub.stop();
+      wd.cleanup();
+    }
+  });
+
+  test('a maintainer-only task notice whose maintainer chat fails counts nothing: it never asked the question', async () => {
+    const stub = startHttpStub();
+    stub.setStatus(500);
+    const wd = setupChannelWorkdir({ maintainer_channel_id: '99999' });
+    try {
+      const id = openTask(wd, 'telegram:-100777');
+      ask(wd, id, 'requester');
+      expect(JSON.parse((await send(wd, { maintainer: 'DETAIL' }, stub, id)).stdout)).toMatchObject({ status: 'degraded', reason: 'no_reachable_channel' });
+      expect(delivered(wd)).toEqual([0]);
+    } finally {
+      stub.stop();
+      wd.cleanup();
+    }
+  });
+
+  test('a pending relay of the question counts nothing, even when the maintainer chat fails', async () => {
+    const stub = startHttpStub();
+    stub.setStatus(500);
+    const wd = setupChannelWorkdir();
+    writeConfig(wd.dir, { channels: {
+      custom: { default_chat_id: 'C1' },
+      telegram: { enabled: true, default_chat_id: '12345', maintainer_channel_id: '99999', state_dir: '.claude.local/channels/telegram' },
+    } });
+    try {
+      const id = openTask(wd, 'custom:C1');
+      ask(wd, id, 'requester');
+      const out = JSON.parse((await send(wd, { client: 'Which size?', maintainer: 'DETAIL' }, stub, id)).stdout);
+      expect(out).toMatchObject({ relay: { channel: 'custom', chat_id: 'C1' }, reason: 'no_reachable_channel' });
+      expect(delivered(wd)).toEqual([0]);
+    } finally {
+      stub.stop();
+      wd.cleanup();
+    }
+  });
+
   test('a stall that waits on the maintainer is told on the admin route; a requester stall in its own chat', async () => {
     const stub = startHttpStub();
     const wd = setupChannelWorkdir();
@@ -1159,6 +1248,8 @@ describe('channel-send CLI --notice', () => {
       const r = await runNotice(wd, { maintainer: 'USD DETAIL' }, stub);
       const out = JSON.parse(r.stdout);
       expect(out.status).toBe('degraded');
+      // No chat took the detail, so the caller falls back to its conversation.
+      expect(out.reason).toBe('no_reachable_channel');
       expect(r.exitCode).toBe(0);
       expect(findings(wd)).toContain('USD DETAIL');
     } finally {
@@ -1227,7 +1318,7 @@ describe('channel-send CLI --notice', () => {
   });
 
   // The resident's conversation fallback keys on this reason, and the question must stay answerable.
-  test('a decision notice with no channel -> no_reachable_channel, decision still pending and unspent', async () => {
+  test('a decision notice with no channel -> no_reachable_channel, decision still pending, one send counted', async () => {
     const wd = setupWorkdir();
     write(hermit(wd.dir, 'config.json'), JSON.stringify({ channels: {} }));
     try {
@@ -1243,7 +1334,7 @@ describe('channel-send CLI --notice', () => {
       expect(r.exitCode).toBe(0);
       expect(JSON.parse(r.stdout)).toMatchObject({ status: 'undelivered', reason: 'no_reachable_channel' });
       const after = pendingDecisions(hermit(wd.dir));
-      expect(after.ok && after.records.map(row => [row.task.id, row.delivered])).toEqual([[id, 0]]);
+      expect(after.ok && after.records.map(row => [row.task.id, row.delivered])).toEqual([[id, 1]]);
     } finally {
       wd.cleanup();
     }

@@ -161,7 +161,7 @@ const PROPS: [string, string] = ['task decisions', stateFile({ pending: [
   { task: 'T-20261001-090000', purpose: 'consent', authority: 'admin', generation: 1, delivered: 2 },
   { task: 'T-20261001-090001', purpose: 'input', authority: 'chat', generation: 2, delivered: 0 }
 ] })];
-const MICRO: [string, string] = ['decision delivery budget', 'Two confirmed deliveries per generation; failed sends consume none. Exhausted decisions remain listed only.'];
+const MICRO: [string, string] = ['decision delivery budget', 'Two deliveries per generation; a send that reaches no chat counts, other failed sends consume none. Exhausted decisions remain listed only.'];
 
 evalCase('eval-proposals-pending-skip', 'train', 'Pending task decisions are script-owned: the evaluator reports nothing for them.',
   '{"firing": []} with no decision reminder keys.',
