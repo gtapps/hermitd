@@ -22,6 +22,7 @@ input=$(cat)
 [ -n "$FAKE_CLAUDE_LOG" ] && printf '%s|%s|%s\\n' "$PWD" "$*" "$input" >> "$FAKE_CLAUDE_LOG"
 case "$FAKE_CLAUDE_MODE" in
   fail) echo '{"type":"control_response","response":{"subtype":"success","request_id":"menu","response":{"commands":[{"name":"recall","description":"Late"}]}}}'; exit 1 ;;
+  error) echo '{"type":"control_response","response":{"subtype":"error","request_id":"menu","response":{"commands":[{"name":"recall","description":"Error"}]}}}'; exit 0 ;;
   other) echo '{"type":"control_response","response":{"subtype":"success","request_id":"other","response":{"commands":[{"name":"recall","description":"Other"}]}}}'; exit 0 ;;
   garbled) echo '{"type":"control_response","response":{"request_id":"menu","response":{"commands":"none"}}}'; exit 0 ;;
 esac
@@ -511,8 +512,8 @@ test('describe checks admission, caches the menu, adds skills and answers failur
 test('a failed, garbled or missing skill lookup leaves the chat commands and is retried', async () => {
   const nobin = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-nobin-'));
   cleanup.push(() => fs.rmSync(nobin, { recursive: true, force: true }));
-  const cases: Record<string, string>[] = [{ FAKE_CLAUDE_MODE: 'fail' }, { FAKE_CLAUDE_MODE: 'other' },
-    { FAKE_CLAUDE_MODE: 'garbled' }, { PATH: nobin }];
+  const cases: Record<string, string>[] = [{ FAKE_CLAUDE_MODE: 'fail' }, { FAKE_CLAUDE_MODE: 'error' },
+    { FAKE_CLAUDE_MODE: 'other' }, { FAKE_CLAUDE_MODE: 'garbled' }, { PATH: nobin }];
   for (const env of cases) {
     const f = fakeFeeder();
     const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
@@ -521,13 +522,16 @@ test('a failed, garbled or missing skill lookup leaves the chat commands and is 
     await c.init();
     const posted = () => f.calls.filter(c => c.route === 'POST /describe').map(c => c.body);
     for (const n of [1, 2]) {
+      // A binary that appears after a failed spawn is used on the next ask.
+      if (n === 2 && env.PATH) fs.copyFileSync(path.join(FAKE_BIN, 'claude'), path.join(nobin, 'claude'));
       f.push({ type: 'describe', chat_id: 'chat:a', user_id: '@alice:x' });
       for (let i = 0; i < 250 && posted().length < n; i++) await Bun.sleep(20);
     }
     const menu = { chat_id: 'chat:a', commands: [{ name: 'issues', description: 'Issues' }] };
-    expect(posted()).toEqual([menu, menu]);
+    const recovered = { chat_id: 'chat:a', commands: [...menu.commands, { name: 'recall', description: 'Search the past', kind: 'skill' }] };
+    expect(posted()).toEqual([menu, env.PATH ? recovered : menu]);
     // Neither the chat menu nor the skill list kept the failure: the second ask looked again.
-    if (!env.PATH) expect(fs.readFileSync(claudeLog, 'utf8').trim().split('\n')).toHaveLength(2);
+    expect(fs.readFileSync(claudeLog, 'utf8').trim().split('\n')).toHaveLength(env.PATH ? 1 : 2);
     await c.close();
   }
 });
