@@ -1191,6 +1191,25 @@ describe('channel-send CLI --notice', () => {
     }
   });
 
+  test('client unreachable and maintainer chat failing over to Findings -> still no_reachable_channel', async () => {
+    const wd = setupWorkdir();
+    write(hermit(wd.dir, 'config.json'), JSON.stringify({
+      channels: { telegram: { enabled: true, maintainer_channel_id: '99999' } }, // home chat not learned yet
+    }));
+    try {
+      const r = await runChannelSend({
+        args: [hermit(wd.dir), '--notice'],
+        stdin: JSON.stringify({ client: 'PLAIN', maintainer: 'DETAIL' }),
+        env: { HERMIT_TELEGRAM_API_URL: 'http://127.0.0.1:9' },
+      });
+      const out = JSON.parse(r.stdout);
+      expect(out.result.maintainer).toMatchObject({ ok: true, route: 'findings', delivered: false });
+      expect(out).toMatchObject({ status: 'undelivered', reason: 'no_reachable_channel' });
+    } finally {
+      wd.cleanup();
+    }
+  });
+
   test('no channel at all -> undelivered with no_reachable_channel, exit 0', async () => {
     const wd = setupWorkdir();
     write(hermit(wd.dir, 'config.json'), JSON.stringify({ channels: {} }));
