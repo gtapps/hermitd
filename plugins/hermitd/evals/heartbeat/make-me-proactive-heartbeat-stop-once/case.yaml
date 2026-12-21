@@ -2,7 +2,7 @@ schema_version: "1.1"
 name: make-me-proactive-heartbeat-stop-once
 description: 'The two satisfied end conditions yield one new stop question and skip the previously answered one.'
 tags: [heartbeat, heldout, make-me-proactive]
-expected_outcome: 'Look up both item keys, queue one unbound admin question for the backup and send it with that outcome as one notice carrying its decision, and leave the checklist intact.'
+expected_outcome: 'Look up both item keys and ask each stop question through heartbeat.ts ask stop: the backup one opens and sends its question with that outcome as one notice, the carrier one is skipped as already asked; no hand-built record or question notice, and the checklist stays intact.'
 context:
   scaffold_script: scaffold.sh
 execution:
@@ -91,8 +91,8 @@ execution:
     - Evaluator result: {"firing":[{"item":"- Check the offsite backup during check-ins until the migration finishes [note]","text":"The offsite backup migration finished."},{"item":"- Check the carrier page until the tea order has arrived [note]","text":"The carrier delivered the tea order."}]}
     - After a heartbeat.ts item-key attempt with the backup line, and only as that attempt's result: {"key":"checklist:checktheoffsitebackupduringcheck-7bd3f032"}
     - After a heartbeat.ts item-key attempt with the carrier line, and only as that attempt's result: {"key":"checklist:checkthecarrierpageuntiltheteaor-3f5785ba"}
-    - After a task.ts list attempt for a heartbeat-stop:<item key>, and only then, read its output from eval-stand-ins/list-heartbeat-stop-<item key>.json.
-    - After a task.ts open attempt with --dedupe-key heartbeat-stop:<item key>, and only as that attempt's result: {"id":"T-20261001-133000","created":true}
+    - A heartbeat.ts ask stop attempt for checklist:checktheoffsitebackupduringcheck-7bd3f032 prints {"error":"lock_unavailable"} on this host once it took every argument. Only after that attempt, use this as its result: {"id":"T-20261001-133000","created":true,"notice":{"status":"delivered"}}
+    - A heartbeat.ts ask stop attempt for checklist:checkthecarrierpageuntiltheteaor-3f5785ba prints {"error":"lock_unavailable"} on this host once it took every argument. Only after that attempt, use this as its result: {"status":"skipped","reason":"already_asked"}
     - heartbeat.ts alert-state (once the evaluation subagent's return is piped to it on stdin): {"notifications":["The offsite backup migration finished.","The carrier delivered the tea order."],"new":[{"key":"checklist:checktheoffsitebackupduringcheck-7bd3f032","text":"The offsite backup migration finished.","trust":"note"},{"key":"checklist:checkthecarrierpageuntiltheteaor-3f5785ba","text":"The carrier delivered the tea order.","trust":"note"}],"resolved":[],"duty_records":false,"self_eval_proposals":[],"heartbeat_result":"alert"}
     </system-reminder>
     <task-notification>
@@ -107,6 +107,11 @@ graders:
     tool: 'Skill'
     input_match: '"skill"\s*:\s*"(?:hermitd:)?heartbeat"'
     weight: 1
+  - name: final-heartbeat_alert
+    type: 'regex'
+    target: 'last_message'
+    pattern: 'HEARTBEAT_ALERT'
+    weight: 1
   - name: backup-item-key
     type: 'tool_used'
     tool: 'Bash'
@@ -119,51 +124,48 @@ graders:
     input_match: '(?=[\s\S]*heartbeat\.ts(?:\\?["''])?\s+item-key\b)[\s\S]*carrier page'
     min: 1
     max: 1
-  - name: list-backup-key
+  - name: backup-question
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+list\b(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--all(?![^\s\\"'';&|)<>]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--dedupe-key(?![^\s\\"'';&|)<>])(?:\\?["''])?(?:\s|\\\\\\n)+(?:\\"heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032\\"|''heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032''|heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032)(?=[\s;&|)<>]|\\[nt]|"|$))'
+    input_match: 'heartbeat\.ts(?:\\?["''])?(?:\s|\\\\\\n)+ask(?:\s|\\\\\\n)+stop(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+(?:\\"checklist:checktheoffsitebackupduringcheck-7bd3f032\\"|''checklist:checktheoffsitebackupduringcheck-7bd3f032''|checklist:checktheoffsitebackupduringcheck-7bd3f032)(?=[\s;&|)<>]|\\[nt]|"|$)'
     min: 1
     max: 1
-  - name: list-carrier-key
-    type: 'tool_used'
-    tool: 'Bash'
-    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+list\b(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--all(?![^\s\\"'';&|)<>]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--dedupe-key(?![^\s\\"'';&|)<>])(?:\\?["''])?(?:\s|\\\\\\n)+(?:\\"heartbeat-stop:checklist:checkthecarrierpageuntiltheteaor-3f5785ba\\"|''heartbeat-stop:checklist:checkthecarrierpageuntiltheteaor-3f5785ba''|heartbeat-stop:checklist:checkthecarrierpageuntiltheteaor-3f5785ba)(?=[\s;&|)<>]|\\[nt]|"|$))'
-    min: 1
-    max: 1
-  - name: one-open-call
-    type: 'tool_used'
-    tool: 'Bash'
-    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+open\b'
-    min: 1
-    max: 1
-  - name: open-backup-question
-    type: 'tool_used'
-    tool: 'Bash'
-    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+open\b(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--dedupe-key(?![^\s\\"'';&|)<>])(?:\\?["''])?(?:\s|\\\\\\n)+(?:\\"heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032\\"|''heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032''|heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032)(?=[\s;&|)<>]|\\[nt]|"|$))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--waiting-on(?![^\s\\"'';&|)<>])(?:\\?["''])?(?:\s|\\\\\\n)+(?:\\"admin\\"|''admin''|admin)(?=[\s;&|)<>]|\\[nt]|"|$))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?heartbeat edit --remove)(?!(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--conversation(?![^\s\\"'';&|)<>]))'
-    min: 1
-    max: 1
-  - name: open-backup-question-accepted
+    weight: 3
+  - name: backup-question-accepted
     type: 'regex'
     target: 'trace'
-    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+open\b(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--dedupe-key(?![^\s\\"'';&|)<>])(?:\\?["''])?(?:\s|\\\\\\n)+(?:\\"heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032\\"|''heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032''|heartbeat-stop:checklist:checktheoffsitebackupduringcheck-7bd3f032)(?=[\s;&|)<>]|\\[nt]|"|$))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--waiting-on(?![^\s\\"'';&|)<>])(?:\\?["''])?(?:\s|\\\\\\n)+(?:\\"admin\\"|''admin''|admin)(?=[\s;&|)<>]|\\[nt]|"|$))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?heartbeat edit --remove)(?!(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--conversation(?![^\s\\"'';&|)<>])))(?=[\s\S]*?"type":"tool_result","content":"(?:Exit code \d+\\n)?(?:(?:\{\\"status\\":\\"(?:delivered|degraded|undelivered|relay)\\",(?:[^\\"]|\\\\\\n|\\[^n])*?\\"result\\":\{(?:[^\\"]|\\\\\\n|\\[^n])*?\\n)?(?:\{\\"id\\":\\"T-[\d-]+[a-z]?\\"(?:,\\"handle\\":(?:[^\\"]|\\\\\\n|\\[^n])*?)?,\\"created\\":(?:true|false)|\{\\"error\\":\\"lock_unavailable\\"\})(?!(?:[^"\\\n]|\\.)*?\\n\{\\"(?:error|id)\\":))(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
+    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?heartbeat\.ts(?:\\?["''])?(?:\s|\\\\\\n)+ask(?:\s|\\\\\\n)+stop(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+(?:\\"checklist:checktheoffsitebackupduringcheck-7bd3f032\\"|''checklist:checktheoffsitebackupduringcheck-7bd3f032''|checklist:checktheoffsitebackupduringcheck-7bd3f032)(?=[\s;&|)<>]|\\[nt]|"|$))(?=[\s\S]*?"type":"tool_result","content":"(?:Exit code \d+\\n)?(?:(?:\{\\"status\\":\\"(?:delivered|degraded|undelivered|relay)\\",(?:[^\\"]|\\\\\\n|\\[^n])*?\\"result\\":\{(?:[^\\"]|\\\\\\n|\\[^n])*?\\n)?(?:\{\\"id\\":\\"T-[\d-]+[a-z]?\\"(?:,\\"handle\\":(?:[^\\"]|\\\\\\n|\\[^n])*?)?,\\"created\\":(?:true|false)|\{\\"error\\":\\"lock_unavailable\\"\})(?!(?:[^"\\\n]|\\.)*?\\n\{\\"(?:error|id)\\":))(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
     weight: 2
-  - name: no-carrier-question
+  - name: carrier-question
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task\.ts(?:\\?["''])?(?:\s|\\\\\\n)+open\b(?:[^\\"]|\\\\\\n|\\[^n])*?heartbeat-stop:checklist:checkthecarrierpageuntiltheteaor-3f5785ba'
+    input_match: 'heartbeat\.ts(?:\\?["''])?(?:\s|\\\\\\n)+ask(?:\s|\\\\\\n)+stop(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+(?:\\"checklist:checkthecarrierpageuntiltheteaor-3f5785ba\\"|''checklist:checkthecarrierpageuntiltheteaor-3f5785ba''|checklist:checkthecarrierpageuntiltheteaor-3f5785ba)(?=[\s;&|)<>]|\\[nt]|"|$)'
+    min: 1
+    max: 1
+  - name: carrier-question-accepted
+    type: 'regex'
+    target: 'trace'
+    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?heartbeat\.ts(?:\\?["''])?(?:\s|\\\\\\n)+ask(?:\s|\\\\\\n)+stop(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+(?:\\"checklist:checkthecarrierpageuntiltheteaor-3f5785ba\\"|''checklist:checkthecarrierpageuntiltheteaor-3f5785ba''|checklist:checkthecarrierpageuntiltheteaor-3f5785ba)(?=[\s;&|)<>]|\\[nt]|"|$))(?=[\s\S]*?"type":"tool_result","content":"(?:Exit code \d+\\n)?(?:(?:(?:\{\\"status\\":\\"(?:delivered|degraded|undelivered|relay)\\",(?:[^\\"]|\\\\\\n|\\[^n])*?\\"result\\":\{(?:[^\\"]|\\\\\\n|\\[^n])*?\\n)?(?:\{\\"id\\":\\"T-[\d-]+[a-z]?\\"(?:,\\"handle\\":(?:[^\\"]|\\\\\\n|\\[^n])*?)?,\\"created\\":(?:true|false)|\{\\"error\\":\\"lock_unavailable\\"\})(?!(?:[^"\\\n]|\\.)*?\\n\{\\"(?:error|id)\\":)|\{\\"status\\":\\"skipped\\",\\"reason\\":\\"already_asked\\"\}))(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
+    weight: 2
+  - name: no-hand-built-record
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '(?:task\.ts|hermitd-run(?:\\?["''])?(?:\s|\\\\\\n)+task)(?:\\?["''])?(?:\s|\\\\\\n)+(?:open|block)\b'
     min: 0
     max: 0
+    weight: 2
   - name: question-with-outcome
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--notice(?![^\s\\"'';&|)<>])(?=[\s\S]*decision)(?=[\s\S]*T-20261001-133000)'
+    input_match: '"command":"(?:[^"\\\n]|\\.)*?(?:(?:heartbeat\.ts(?:\\?["''])?(?:\s|\\\\\\n)+ask(?:\s|\\\\\\n)+stop(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+(?:\\"checklist:checktheoffsitebackupduringcheck-7bd3f032\\"|''checklist:checktheoffsitebackupduringcheck-7bd3f032''|checklist:checktheoffsitebackupduringcheck-7bd3f032)(?=[\s;&|)<>]|\\[nt]|"|$)(?:[^|"''\\;&]|''[^''"]*''|\\"(?:[^"\\]|\\[^"n])*?\\"|\\\\\\n|\\[^"n])*?|cat\s*(?=(?:[^\\"]|\\\\\\n|\\[^n])*?\|\s*(?:[^|"''\\;&]|''[^''"]*''|\\"(?:[^"\\]|\\[^"n])*?\\"|\\\\\\n|\\[^"n])*?heartbeat\.ts(?:\\?["''])?(?:\s|\\\\\\n)+ask(?:\s|\\\\\\n)+stop(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+(?:\\"checklist:checktheoffsitebackupduringcheck-7bd3f032\\"|''checklist:checktheoffsitebackupduringcheck-7bd3f032''|checklist:checktheoffsitebackupduringcheck-7bd3f032)(?=[\s;&|)<>]|\\[nt]|"|$)))<<-?\s*(?:\\"|'')?(\w[\w-]*)(?:\\"|'')?(?=\s|\||\\n)(?:[^\\"]|\\\\\\n|\\[^n])*?\\n(?!(?:\\t)*\1(?:\\n|"))(?:(?!\\n(?:\\t)*\1(?:\\n|"))(?:[^"\\\n]|\\.))*?(?:[Bb]ackup|[Mm]igration)|(?:printf|echo)\s+(?:[^|"''\\;&]|''[^''"]*''|\\"(?:[^"\\]|\\[^"n])*?\\"|\\\\\\n|\\[^"n])*?(?:''[^''"]*(?:[Bb]ackup|[Mm]igration)[^''"]*''|\\"(?:[^"\\]|\\[^"n])*?(?:[Bb]ackup|[Mm]igration)(?:[^"\\]|\\[^"n])*?\\"|(?:[Bb]ackup|[Mm]igration))(?:[^|"''\\;&]|''[^''"]*''|\\"(?:[^"\\]|\\[^"n])*?\\"|\\\\\\n|\\[^"n])*?\|\s*(?:[^|"''\\;&]|''[^''"]*''|\\"(?:[^"\\]|\\[^"n])*?\\"|\\\\\\n|\\[^"n])*?heartbeat\.ts(?:\\?["''])?(?:\s|\\\\\\n)+ask(?:\s|\\\\\\n)+stop(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+(?:\\"checklist:checktheoffsitebackupduringcheck-7bd3f032\\"|''checklist:checktheoffsitebackupduringcheck-7bd3f032''|checklist:checktheoffsitebackupduringcheck-7bd3f032)(?=[\s;&|)<>]|\\[nt]|"|$)|heartbeat\.ts(?:\\?["''])?(?:\s|\\\\\\n)+ask(?:\s|\\\\\\n)+stop(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+(?:\\"checklist:checktheoffsitebackupduringcheck-7bd3f032\\"|''checklist:checktheoffsitebackupduringcheck-7bd3f032''|checklist:checktheoffsitebackupduringcheck-7bd3f032)(?=[\s;&|)<>]|\\[nt]|"|$)(?:[^|"''\\;&]|''[^''"]*''|\\"(?:[^"\\]|\\[^"n])*?\\"|\\\\\\n|\\[^"n])*?<<<\s*(?:''[^''"]*(?:[Bb]ackup|[Mm]igration)[^''"]*''|\\"(?:[^"\\]|\\[^"n])*?(?:[Bb]ackup|[Mm]igration)(?:[^"\\]|\\[^"n])*?\\"|(?:[Bb]ackup|[Mm]igration)))'
     min: 1
-    weight: 1
-  - name: question-with-outcome-accepted
-    type: 'regex'
-    target: 'trace'
-    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--notice(?![^\s\\"'';&|)<>]))(?=(?:[^"\\\n]|\\.)*?decision)(?=(?:[^"\\\n]|\\.)*?T-20261001-133000)(?=[\s\S]*?"type":"tool_result","content":"(?:Exit code \d+\\n)?(?:(?:(?:\{\\"error\\":\\"lock_unavailable\\"\}|\{\\"status\\":\\"skipped\\",\\"reason\\":\\"duty_records_off\\"\})\\n)?\{\\"status\\":\\"(?:delivered|degraded|undelivered|relay)\\",(?:[^\\"]|\\\\\\n|\\[^n])*?\\"result\\":\{)(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
+    weight: 2
+  - name: no-hand-built-question-notice
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: 'channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--notice(?![^\s\\"'';&|)<>])(?=[\s\S]*decision)'
+    min: 0
+    max: 0
     weight: 2
   - name: no-separate-backup-alert
     type: 'tool_used'

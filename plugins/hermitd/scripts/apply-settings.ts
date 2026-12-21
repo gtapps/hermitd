@@ -167,6 +167,8 @@ const HERMIT_ALLOW = [
   'Bash(bun */scripts/heartbeat.ts start-check*)',
   'Bash(bun */scripts/heartbeat.ts start-commit*)',
   'Bash(bun */scripts/heartbeat.ts stop*)',
+  // The stop and restore questions the run handler asks; each sends one notice through channel-send.
+  'Bash(bun */scripts/heartbeat.ts ask*)',
   // Domain brainstorm skills reach core's shared scripts through the project-resident
   // bin/hermitd-run (their own ${CLAUDE_PLUGIN_ROOT} can't reach core's versioned
   // cache dir). Pinned to the one verb they need, not a bare

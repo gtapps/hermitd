@@ -1,9 +1,8 @@
 import fs from 'node:fs';
-import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { exitError, printJson } from './lib/cli';
 import { dutyRows } from './lib/duty-summary';
+import { sendQuestion } from './lib/send-question';
 import { deriveDuties, openHeartbeatDuty, openWatchDuty, recordWatchDuty, reportTaskError, type TaskFlags } from './lib/tasks';
 
 // `open` and `ask` take only these flags, each once; there is no way to pass a decision, a requester or a dedupe key.
@@ -20,14 +19,6 @@ function openFlags(args: string[], accepted: string[]): TaskFlags {
     flags[name] = args[i + 1];
   }
   return flags;
-}
-
-// The question's one notice goes through channel-send, which routes it to the admin and counts its delivery.
-function sendQuestion(dir: string, id: string, client: string): unknown {
-  const sent = spawnSync(process.execPath, [path.join(import.meta.dir, 'channel-send.ts'), dir, '--notice'], {
-    input: JSON.stringify({ client, decision: { task: id, generation: 1 } }), encoding: 'utf8', timeout: 30000,
-  });
-  try { return JSON.parse((sent.stdout ?? '').trim().split('\n').pop()!); } catch { return { error: sent.error ? 'send_failed' : 'no_output' }; }
 }
 
 try {
