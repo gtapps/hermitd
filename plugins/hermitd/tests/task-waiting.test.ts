@@ -103,3 +103,41 @@ test('open and block refuse a requester, conversation or options of their own be
     } finally { releaseLock(lock); }
   } finally { f.cleanup(); }
 });
+
+test('explicit decision errors keep flag order for each verb before the writer lock', async () => {
+  const f = taskFixture(); try {
+    const key = ['--dedupe-key', 'repeat'];
+    const { id } = await f.open(key);
+    const open = ['--requester', 'agent', '--title', 'T', '--done', 'D'];
+    const block = [id, '--status-line', 'Stopped', '--next', 'Pick'];
+    const bad = ['--decision', '{}'];
+    const wait = ['--waiting-on', 'unknown'];
+    const error = async (verb: string, args: string[]) => JSON.parse((await f.run(verb, args)).stdout).error;
+    expect(await error('open', [...open, ...key, ...bad])).toBe('invalid_decision');
+    expect(await error('block', ['T-20000101-000000', ...bad])).toBe('invalid_decision');
+    await f.ok('cancel', [id, '--actor', 'operator', '--reason', 'Done']);
+    expect(await error('block', [...block, ...bad])).toBe('invalid_decision');
+
+    const lock = path.join(f.dir, 'state/tasks.lock');
+    expect(acquireLock(lock)).toBe(true);
+    try {
+      for (const [verb, args, expected] of [
+        ['open', open, 'invalid_decision'],
+        ['open', [...open, '--owner', 'unknown'], 'invalid_owner'],
+        ['open', ['--requester', 'agent'], 'missing_title'],
+        ['open', ['--requester', 'agent', '--title', 'T'], 'missing_done'],
+        ['open', [...open, '--due', 'tomorrow'], 'invalid_due'],
+        ['open', [...open, '--muted', 'maybe'], 'invalid_muted'],
+        ['open', [...open, ...wait], 'invalid_decision'],
+        ['block', block, 'invalid_decision'],
+        ['block', [...block, ...wait], 'invalid_waiting_on:requester|admin|maintainer|chat|agent|<source>:<user_id> (a name goes in --waiting-label)'],
+        ['block', [...block, '--option', 'A', '--option', 'B'], 'option_with_decision'],
+      ] as const) {
+        expect(await error(verb, [...args, ...bad])).toBe(expected);
+      }
+      expect(() => mutateTask(f.dir, 'block', id, { decision: 'nope' }, '')).toThrow(SyntaxError);
+      const valid = JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1 });
+      expect(await error('open', [...open, '--decision', valid])).toBe('lock_unavailable');
+    } finally { releaseLock(lock); }
+  } finally { f.cleanup(); }
+});

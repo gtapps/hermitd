@@ -330,12 +330,12 @@ function dateFlag(flags: TaskFlags, name: string): string | null {
   if (!iso(value)) throw new Error(`invalid_${name.replaceAll('-', '_')}`);
   return new Date(value).toISOString();
 }
-function waitingOnFlag(record: Task, flags: TaskFlags): string | undefined {
+function waitingOnFlag(flags: TaskFlags): string | undefined {
   const value = flag(flags, 'waiting-on');
   if (value === undefined) return undefined;
   const type = parseWaitingType(value);
   if (type === null) throw new Error(`invalid_waiting_on:${WAITING_TYPES.join('|')}|<source>:<user_id> (a name goes in --waiting-label)`);
-  return waitingType(record, type);
+  return type;
 }
 function waitingLabelFlag(flags: TaskFlags): string | null {
   return 'waiting-label' in flags ? required(flags, 'waiting-label') : null;
@@ -654,20 +654,37 @@ export function closeAnsweredTask(dir: string, expected: Task, reason: string): 
     reason, false, null, undefined, expected);
 }
 
+function openFields(flags: TaskFlags) {
+  const title = required(flags, 'title');
+  const summary = flag(flags, 'done') ?? (flags['note-stdin'] ? title : required(flags, 'done'));
+  const due = dateFlag(flags, 'due');
+  const muted = 'muted' in flags ? mutedFlag(flags) : false;
+  return { title, summary, due, muted };
+}
+
 export function mutateTask(dir: string, verb: string, id: string | undefined, flags: TaskFlags, input: string, threadConversation = false, senderParent: string | null = null, report?: { author: string; autoClose: boolean; store: (record: Task) => void }, expected?: Task, decisionFor?: (id: string) => string): unknown {
   if (id !== undefined && !TASK_ID.test(id)) throw new Error('invalid_id');
   // Checks that need no record run before the lock, so a call refused for its own flags never
   // reports lock_unavailable as if it had been taken.
+  const explicit = verb === 'block' || (verb === 'open' && !decisionFor) ? flag(flags, 'decision') : undefined;
+  let fields: ReturnType<typeof openFields> | undefined;
+  let owner = 'resident';
   if (verb === 'open') {
     if (!validRequester(required(flags, 'requester'))) throw new Error('invalid_requester');
     const conversation = flag(flags, 'conversation');
     try { if (conversation !== undefined) checkKey(conversation); } catch { throw new Error('invalid_conversation'); }
+    if ('owner' in flags) owner = ownerFlag(flags);
+    // Keep dedupe's early return for opens without an explicit decision.
+    if (explicit !== undefined) fields = openFields(flags);
   }
   if (verb === 'block' && flags.option) {
     if ('decision' in flags || flags['result-stdin']) throw new Error('option_with_decision');
     const options = (flags.option as string[]).map(label => clean(label.trim()));
     if (options.length < 2 || options.some(label => !label) || new Set(options.map(label => label.toLowerCase())).size !== options.length) throw new Error('invalid_options');
   }
+  // Only block checks the wait before the decision. Resolving a requester needs the record.
+  const waitType = verb === 'block' && explicit !== undefined ? waitingOnFlag(flags) : undefined;
+  const decoded = explicit === undefined ? null : decodeDecision(explicit);
   const lock = path.join(dir, 'state', 'tasks.lock');
   fs.mkdirSync(path.dirname(lock), { recursive: true });
   if (!acquireLockWithWait(lock, 2000)) throw new Error('lock_unavailable');
@@ -723,25 +740,23 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
     if (verb === 'open') {
       const requester = required(flags, 'requester');
       const conversation = flag(flags, 'conversation') ?? null;
-      try { if (conversation !== null) checkKey(conversation); } catch { throw new Error('invalid_conversation'); }
-      const owner = 'owner' in flags ? ownerFlag(flags) : 'resident';
       const dedupe = flag(flags, 'dedupe-key') ?? null;
       const existing = dedupe && records.find(r => (r.status === 'open' || (flags.kind === 'proposal' && r.kind === 'proposal' && r.closed_by === 'cancelled')) && r.dedupe_key === dedupe);
       if (existing) return openDigest(dir, existing, records, false);
       checkOwnerAvailable(records, owner);
-      const title = required(flags, 'title');
+      const { title, summary, due, muted } = fields ?? openFields(flags);
       const base = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32) || 'task';
       let handle = base;
       for (let n = 2; records.some(r => r.status === 'open' && r.handle === handle); n++) handle = `${base}-${n}`;
       record = {
         ...nullableDefaults(),
-        id: allocateTaskId(records.map(r => r.id), now), type: 'task', title, created: now, summary: flag(flags, 'done') ?? (flags['note-stdin'] ? title : required(flags, 'done')),
+        id: allocateTaskId(records.map(r => r.id), now), type: 'task', title, created: now, summary,
         tags: ['task', requester], audience: conversation ?? 'operator', status: 'open', opened_at: now,
         requester, requester_name: flag(flags, 'requester-name') ?? null, origin_message_id: flag(flags, 'origin-message-id') ?? null,
-        approver: flag(flags, 'approver') ?? null, due: dateFlag(flags, 'due'), conversation, handle, owner,
+        approver: flag(flags, 'approver') ?? null, due, conversation, handle, owner,
         dedupe_key: dedupe, claims: (flags.claim as string[] | undefined) ?? [], result_rev: 0,
         delegated: owner !== 'resident' || !!dedupe?.startsWith('helper:'),
-        muted: 'muted' in flags ? mutedFlag(flags) : false,
+        muted,
         body: '## Progress\n\n## Decisions\n\n## Approvals\n\n## Lessons\n\n## Outcome\n',
       } as Task;
       record.source = flag(flags, 'source') ?? null;
@@ -749,14 +764,15 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       if ('tags' in flags) record.tags = flag(flags, 'tags') ?? null;
       record.kind = flag(flags, 'kind') ?? null;
       // An in-process caller can build a question that names the record's own id, in this same write.
-      record.decision = decisionFor ? decisionFor(record.id) : flag(flags, 'decision') ?? null;
-      const opened = record.decision === null ? null : decodeDecision(record.decision);
-      record.waiting_on = waitingOnFlag(record, flags) ?? null;
+      record.decision = decisionFor ? decisionFor(record.id) : explicit ?? null;
+      const opened = record.decision === null ? null : decoded ?? decodeDecision(record.decision);
+      const waiting = waitingOnFlag(flags);
+      record.waiting_on = waiting === undefined ? null : waitingType(record, waiting);
       record.waiting_since = record.waiting_on === null ? null : now;
       if (record.kind === 'proposal') {
         record.approver = null;
         if (record.decision === null) record.decision = JSON.stringify({ purpose: 'consent', authority: 'admin', generation: 1 });
-        const consent = decodeDecision(record.decision);
+        const consent = opened ?? decodeDecision(record.decision);
         const chatDecided = consent.authority === 'chat' && chatDecidable(readSettledConfig(dir), consent.resume, conversation);
         if (consent.purpose !== 'consent' || (consent.authority !== 'admin' && !chatDecided)) throw new Error('invalid_decision');
         record.waiting_on = consent.authority;
@@ -897,16 +913,17 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
         // no chat makes it the admin's, since only an admin decision is asked and answered outside a
         // record's own chat.
         const options = (flags.option as string[] | undefined)?.map(label => clean(label.trim()));
-        const waiting = waitingOnFlag(record, flags);
+        const type = waitType ?? waitingOnFlag(flags);
+        const waiting = type === undefined ? undefined : waitingType(record, type);
         if (options && waiting === undefined) throw new Error('missing_waiting_on');
         if (options && !['requester', 'admin', 'maintainer', 'chat'].includes(waiting!)) throw new Error('invalid_waiting_on:requester|admin|maintainer|chat (who picks between the options)');
         const authority = record.conversation === null || waiting === 'admin' || waiting === 'maintainer' ? 'admin' : waiting as 'requester' | 'chat';
         const decisionFlag = options
           ? JSON.stringify({ purpose: 'input', authority, generation: previousGeneration + 1, options })
-          : flag(flags, 'decision');
+          : explicit;
         const awaitingConsent = record.kind === 'proposal' && decision?.purpose === 'consent';
         if (awaitingConsent && !decisionFlag) throw new Error('consent_required');
-        const next = decisionFlag === undefined ? null : decodeDecision(decisionFlag);
+        const next = decisionFlag === undefined ? null : decoded ?? decodeDecision(decisionFlag);
         if (awaitingConsent && next?.purpose !== 'consent') throw new Error('consent_required');
         record.decision = decisionFlag ?? null;
         if (record.kind === 'proposal') {
