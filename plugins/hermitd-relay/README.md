@@ -9,7 +9,7 @@ Use it where no native channel exists. For Discord or Telegram, a native channel
 ## How it works
 
 - **Relay channel** (`server.ts`): a platform-neutral Claude Code channel. It pulls messages from feeders over the [feeder contract](docs/feeder-contract.md), gates senders and relays permission prompts.
-- **Feeders**: the OpenClaw plugin (`openclaw/`) and the ACP adapter (`acp/`). Any front end that serves the contract can be one.
+- **Feeders**: the OpenClaw plugin (`openclaw/`) and the ACP adapter (`acp/`). Any front end that serves the contract can be one. A feeder with a command menu also gets the agent's skills.
 - **Sender gates**: OpenClaw's channel access, then the relay's `allowed_users`.
 - **Unclaimed chats** go to OpenClaw, which answers "No model is configured". Limit OpenClaw's channel access to the chats you relay.
 

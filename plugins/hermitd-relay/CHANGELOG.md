@@ -2,9 +2,19 @@
 
 ## [Unreleased]
 
+### Added
+
+- The agent's skills in command menus, after its chat commands. An ACP client such as T3 sends a picked skill as typed `/name` text. See [feeder contract](docs/feeder-contract.md#command-menus-optional)
+
 ### Fixed
 
 - Clearer guidance for sending verified background results with `send_message` after a follow-up interrupts the original turn
+
+### Upgrade Instructions
+
+**Operator action required:** update the relay and ACP adapter together. An older ACP adapter sends a picked skill as a chat command, which the agent does not know.
+
+No `config.json` changes required.
 
 ## [0.0.7] - 2026-12-21
 

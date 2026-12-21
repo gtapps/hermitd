@@ -13,6 +13,23 @@ const SECRET = 'test-secret-0123456789';
 const cleanup: (() => void)[] = [];
 afterAll(() => { for (const c of cleanup) c(); });
 
+// A fake `claude` answers the relay's menu lookup, so no test reaches the real binary.
+// FAKE_CLAUDE_MODE picks garbled output or a failure; FAKE_CLAUDE_LOG records each call.
+const FAKE_BIN = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-bin-'));
+cleanup.push(() => fs.rmSync(FAKE_BIN, { recursive: true, force: true }));
+fs.writeFileSync(path.join(FAKE_BIN, 'claude'), `#!/bin/sh
+IFS= read -r input
+[ -n "$FAKE_CLAUDE_LOG" ] && printf '%s|%s|%s\\n' "$PWD" "$*" "$input" >> "$FAKE_CLAUDE_LOG"
+case "$FAKE_CLAUDE_MODE" in
+  fail) echo '{"type":"control_response","response":{"subtype":"success","request_id":"menu","response":{"commands":[{"name":"recall","description":"Late"}]}}}'; exit 1 ;;
+  error) echo '{"type":"control_response","response":{"subtype":"error","request_id":"menu","response":{"commands":[{"name":"recall","description":"Error"}]}}}'; exit 0 ;;
+  other) echo '{"type":"control_response","response":{"subtype":"success","request_id":"other","response":{"commands":[{"name":"recall","description":"Other"}]}}}'; exit 0 ;;
+  garbled) echo '{"type":"control_response","response":{"request_id":"menu","response":{"commands":"none"}}}'; exit 0 ;;
+esac
+echo '{"type":"system","subtype":"hook_started"}'
+echo '{"type":"control_response","response":{"subtype":"success","request_id":"menu","response":{"commands":[{"name":"recall","description":"Search the past","source":"plugin"},{"name":"issues","description":"Shadowed"},{"name":"compact","description":"Built in","builtin":true},{"name":7}]}}}'
+`, { mode: 0o755 });
+
 interface FakeFeeder {
   url: string;
   calls: { route: string; auth: string | null; body: any }[];
@@ -82,7 +99,7 @@ echo "$@" >> "${alerts}"\ncat >> "${alerts}"\necho >> "${alerts}"\n`, { mode: 0o
  * relay in its channel flag. The trailing `; :` keeps the shell alive as the parent.
  */
 function channel(env: Record<string, string>, stderr: 'ignore' | ReturnType<typeof Bun.file> = 'ignore') {
-  const proc = Bun.spawn(['sh', '-c', `"${process.execPath}" "${SERVER}"; :`, 'claude', '--channels', 'plugin:hermitd-relay@hermitd'], { stdin: 'pipe', stdout: 'pipe', stderr, env: { PATH: process.env.PATH ?? '', HOME: os.tmpdir(), ...env } });
+  const proc = Bun.spawn(['/bin/sh', '-c', `"${process.execPath}" "${SERVER}"; :`, 'claude', '--channels', 'plugin:hermitd-relay@hermitd'], { stdin: 'pipe', stdout: 'pipe', stderr, env: { PATH: `${FAKE_BIN}:${process.env.PATH ?? ''}`, HOME: os.tmpdir(), ...env } });
   cleanup.push(() => proc.kill());
   const lines: any[] = [];
   (async () => {
@@ -464,10 +481,11 @@ test('stale replies advise one targeted retry', async () => {
   await c.close();
 });
 
-test('describe checks admission, caches the menu and answers failures with no commands', async () => {
+test('describe checks admission, caches the menu, adds skills and answers failures with no commands', async () => {
   const f = fakeFeeder();
   const { state, project, alerts } = setup([{ url: f.url, prefixes: ['chat:'] }]);
-  const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+  const claudeLog = path.join(state, 'claude.log');
+  const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project, FAKE_CLAUDE_LOG: claudeLog });
   await c.init();
   f.push({ type: 'describe', chat_id: 'chat:private', user_id: '@mallory:x' });
   for (const chat_id of ['chat:a', 'chat:a', 'chat:fail']) f.push({ type: 'describe', chat_id, user_id: '@alice:x' });
@@ -475,11 +493,50 @@ test('describe checks admission, caches the menu and answers failures with no co
   await c.next(m => m.params?.content === 'ready');
   const posted = () => f.calls.filter(c => c.route === 'POST /describe').map(c => c.body);
   for (let i = 0; i < 250 && posted().length < 3; i++) await Bun.sleep(20);
-  const menu = { chat_id: 'chat:a', commands: [{ name: 'issues', description: 'Issues' }] };
+  // Commands first; a skill never shadows a command, and built-ins and malformed entries are dropped.
+  const menu = { chat_id: 'chat:a', commands: [{ name: 'issues', description: 'Issues' },
+    { name: 'recall', description: 'Search the past', kind: 'skill' }] };
   expect(posted().sort((a, b) => a.chat_id.localeCompare(b.chat_id)))
     .toEqual([menu, menu, { chat_id: 'chat:fail', commands: [] }]);
   expect(fs.readFileSync(alerts, 'utf8').trim().split('\n')).toHaveLength(2);
+  // One shared lookup for every chat, none for the refused sender,
+  // run in the project with no MCP servers or hooks, sending one initialize request.
+  const calls = fs.readFileSync(claudeLog, 'utf8').trim().split('\n').map(l => l.split('|'));
+  expect(calls).toHaveLength(1);
+  expect(fs.realpathSync(calls[0][0])).toBe(fs.realpathSync(project));
+  expect(calls[0][1]).toBe('-p --input-format stream-json --output-format stream-json --verbose --strict-mcp-config --settings {"disableAllHooks":true}');
+  expect(JSON.parse(calls[0][2])).toEqual({ type: 'control_request', request_id: 'menu', request: { subtype: 'initialize' } });
   expect(c.lines.filter(m => m.method === 'notifications/claude/channel')).toHaveLength(1);
+});
+
+test('a failed, garbled or missing skill lookup leaves the chat commands and is retried', async () => {
+  const nobin = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-nobin-'));
+  cleanup.push(() => fs.rmSync(nobin, { recursive: true, force: true }));
+  const cases: Record<string, string>[] = [{ FAKE_CLAUDE_MODE: 'fail' }, { FAKE_CLAUDE_MODE: 'error' },
+    { FAKE_CLAUDE_MODE: 'other' }, { FAKE_CLAUDE_MODE: 'garbled' }, { PATH: nobin }];
+  for (const env of cases) {
+    const f = fakeFeeder();
+    const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+    const claudeLog = path.join(state, 'claude.log');
+    const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project, FAKE_CLAUDE_LOG: claudeLog, ...env });
+    await c.init();
+    const posted = () => f.calls.filter(c => c.route === 'POST /describe').map(c => c.body);
+    for (const n of [1, 2]) {
+      // A binary that appears after a failed spawn is used on the next ask.
+      if (n === 2 && env.PATH) fs.copyFileSync(path.join(FAKE_BIN, 'claude'), path.join(nobin, 'claude'));
+      f.push({ type: 'describe', chat_id: 'chat:a', user_id: '@alice:x' });
+      for (let i = 0; i < 250 && posted().length < n; i++) await Bun.sleep(20);
+    }
+    const menu = { chat_id: 'chat:a', commands: [{ name: 'issues', description: 'Issues' }] };
+    const recovered = { chat_id: 'chat:a', commands: [...menu.commands, { name: 'recall', description: 'Search the past', kind: 'skill' }] };
+    expect(posted()).toEqual([menu, env.PATH ? recovered : menu]);
+    // Neither the chat menu nor the skill list kept the failure: the second ask looked again.
+    const calls = fs.readFileSync(claudeLog, 'utf8').trim().split('\n');
+    expect(calls).toHaveLength(env.PATH ? 1 : 2);
+    // Every lookup, including the recovered one, received the initialize request.
+    for (const call of calls) expect(JSON.parse(call.split('|')[2]).request).toEqual({ subtype: 'initialize' });
+    await c.close();
+  }
 });
 
 test('a deferred reply and an independent background result leave the follow-up open', async () => {

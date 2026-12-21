@@ -271,7 +271,7 @@ function coreRunner() {
   return { project, runner: path.join(project, '.hermit', 'bin', 'hermitd-run') };
 }
 
-type Command = { name: string; description: string };
+type Command = { name: string; description: string; kind?: 'skill' };
 type Menu = { expires: number; commands: Promise<Command[]> };
 const menus = new Map<Feeder, Map<string, Menu>>();
 // Concurrent asks for one chat share a lookup; a failed lookup is not cached.
@@ -283,9 +283,12 @@ function commandList(f: Feeder, chat: string, user: string): Promise<Command[]> 
   for (const [id, entry] of cache) if (entry.expires <= now) cache.delete(id);
   const hit = cache.get(key);
   if (hit) return hit.commands;
-  const commands = lookupCommands(chat, user).then(list => {
-    if (!list) cache.delete(key);
-    return list ?? [];
+  const commands = Promise.all([lookupCommands(chat, user), skillList()]).then(([list, skills]) => {
+    if (!list || !skills) cache.delete(key);
+    // Core lists nothing for a sender it does not admit, so an empty list shows no skills either.
+    if (!list?.length) return list ?? [];
+    const names = new Set(list.map(c => c.name));
+    return [...list, ...(skills ?? []).filter(s => !names.has(s.name))];
   });
   cache.set(key, { commands, expires: now + 300000 });
   return commands;
@@ -301,6 +304,34 @@ async function lookupCommands(chat: string, user: string): Promise<Command[] | n
     const { commands } = JSON.parse(output);
     if (!Array.isArray(commands) || !commands.every(c => typeof c?.name === 'string' && typeof c.description === 'string')) return null;
     return commands;
+  } catch { return null; }
+}
+// The agent's own `/` menu, from the same `initialize` control request the Agent SDK sends for
+// supportedCommands(). A short-lived Claude Code with no MCP servers and no hooks answers it
+// without a model call; built-in commands are dropped. It depends only on the project, so one
+// lookup serves every chat for five minutes; a failed lookup (null) is not cached.
+let skills: { expires: number; list: Promise<Command[] | null> } | null = null;
+function skillList(): Promise<Command[] | null> {
+  if (skills && skills.expires > Date.now()) return skills.list;
+  const entry = { expires: Date.now() + 300000, list: lookupSkills() };
+  entry.list.then(list => { if (!list && skills === entry) skills = null; });
+  skills = entry;
+  return entry.list;
+}
+async function lookupSkills(): Promise<Command[] | null> {
+  try {
+    const proc = Bun.spawn(['claude', '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
+      '--strict-mcp-config', '--settings', '{"disableAllHooks":true}'],
+    { cwd: coreRunner().project, stdin: 'pipe', stdout: 'pipe', stderr: 'ignore', timeout: 10000, killSignal: 'SIGKILL' });
+    proc.stdin.write(JSON.stringify({ type: 'control_request', request_id: 'menu', request: { subtype: 'initialize' } }) + '\n');
+    await proc.stdin.end();
+    const line = (await new Response(proc.stdout).text()).split('\n').find(l => l.includes('"control_response"'));
+    if (await proc.exited !== 0 || !line) return null;
+    const { response } = JSON.parse(line);
+    const commands = response?.subtype === 'success' && response.request_id === 'menu' ? response.response?.commands : null;
+    if (!Array.isArray(commands)) return null;
+    return commands.filter(c => !c?.builtin && typeof c?.name === 'string' && typeof c.description === 'string')
+      .map(c => ({ name: c.name, description: c.description, kind: 'skill' as const }));
   } catch { return null; }
 }
 

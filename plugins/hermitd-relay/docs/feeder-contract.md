@@ -74,7 +74,7 @@ The first matching decision consumes the request. Discard outstanding work when 
 
 ### Command menus (optional)
 
-A relay supporting command discovery sends `X-Relay-Describe: 1` on event polls. Only after seeing this header may a feeder queue `{"type":"describe","chat_id":"chat:A","user_id":"user"}`. For an allowed sender the relay answers with `POST /describe` and `{"chat_id":"chat:A","commands":[{"name":"help","description":"List available commands"}]}`. A failed lookup gives an empty list. The relay caches a sender's list for five minutes per feeder and chat. The menu grants no access. Each command still goes through the agent's checks.
+A relay supporting command discovery sends `X-Relay-Describe: 1` on event polls. Only after seeing this header may a feeder queue `{"type":"describe","chat_id":"chat:A","user_id":"user"}`. For an allowed sender the relay answers with `POST /describe` and `{"chat_id":"chat:A","commands":[{"name":"help","description":"List available commands"}]}`. A failed lookup gives an empty list. After the chat commands the list may add the agent's skills, each marked `"kind":"skill"`. Send a picked skill as ordinary message text, `/name args`, never as a command; entries without `kind` are chat commands. A feeder may show, hide or ignore skill entries. The relay caches a sender's list for five minutes per feeder and chat. The menu grants no access. Each command still goes through the agent's checks.
 
 ### Deferred replies (optional)
 

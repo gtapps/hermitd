@@ -777,13 +777,15 @@ test('menu discovery needs a supporting poll and translates only listed one-line
   a.write({ jsonrpc: '2.0', id: 2, method: 'session/load', params: { sessionId: a.sid } });
   await a.next(m => m.id === 2);
   expect(await poll()).toEqual([{ type: 'describe', chat_id, user_id: 'acp' }]);
-  const commands = [{ name: 'issues', description: 'Issues' }];
+  const commands = [{ name: 'issues', description: 'Issues' }, { name: 'recall', description: 'Search', kind: 'skill' }];
   await a.api('POST', '/describe', { chat_id, commands });
+  // The client gets standard entries; only chat commands become `!name`, skills stay typed text.
   expect((await a.next(m => m.method === 'session/update')).params).toEqual({
-    sessionId: a.sid, update: { sessionUpdate: 'available_commands_update', availableCommands: commands },
+    sessionId: a.sid, update: { sessionUpdate: 'available_commands_update', availableCommands: [
+      { name: 'issues', description: 'Issues' }, { name: 'recall', description: 'Search' }] },
   });
   let id = 3;
-  for (const text of ['/issues open', '/unknown x', '/issues open\nnext']) {
+  for (const text of ['/issues open', '/recall last week', '/unknown x', '/issues open\nnext']) {
     a.write({ jsonrpc: '2.0', id: id++, method: 'session/prompt', params: { sessionId: a.sid, prompt: [{ type: 'text', text }] } });
     const { events } = await (await a.api('GET', '/events?wait=2')).json() as any;
     expect(events[0].text).toBe(text === '/issues open' ? '!issues open' : text);

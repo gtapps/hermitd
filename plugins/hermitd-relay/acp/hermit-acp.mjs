@@ -439,8 +439,10 @@ const routes = {
       return { ok: false, error: "invalid_description" };
     }
     if (v2 && !sessions.has(sessionId)) return { ok: false, error: "inactive_session" };
-    menus.set(sessionId, new Set(body.commands.map(c => c.name)));
-    update(sessionId, { sessionUpdate: "available_commands_update", availableCommands: body.commands });
+    // Only chat commands become `!name`; a picked skill reaches the agent as typed `/name` text.
+    menus.set(sessionId, new Set(body.commands.filter(c => c.kind !== "skill").map(c => c.name)));
+    const availableCommands = body.commands.map(c => ({ name: c.name, description: c.description }));
+    update(sessionId, { sessionUpdate: "available_commands_update", availableCommands });
     return { ok: true };
   },
   "POST /permission": (url, body, res) => requestPermission(body, res),
