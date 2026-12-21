@@ -285,6 +285,7 @@ function commandList(f: Feeder, chat: string, user: string): Promise<Command[]> 
   if (hit) return hit.commands;
   const commands = Promise.all([lookupCommands(chat, user), skillList()]).then(([list, skills]) => {
     if (!list || !skills) cache.delete(key);
+    // Core lists nothing for a sender it does not admit, so an empty list shows no skills either.
     if (!list?.length) return list ?? [];
     const names = new Set(list.map(c => c.name));
     return [...list, ...(skills ?? []).filter(s => !names.has(s.name))];
@@ -325,7 +326,9 @@ async function lookupSkills(): Promise<Command[] | null> {
     proc.stdin.write(JSON.stringify({ type: 'control_request', request_id: 'menu', request: { subtype: 'initialize' } }) + '\n');
     await proc.stdin.end();
     const line = (await new Response(proc.stdout).text()).split('\n').find(l => l.includes('"control_response"'));
-    const commands = line && JSON.parse(line).response?.response?.commands;
+    if (await proc.exited !== 0 || !line) return null;
+    const { response } = JSON.parse(line);
+    const commands = response?.subtype === 'success' && response.request_id === 'menu' ? response.response?.commands : null;
     if (!Array.isArray(commands)) return null;
     return commands.filter(c => !c?.builtin && typeof c?.name === 'string' && typeof c.description === 'string')
       .map(c => ({ name: c.name, description: c.description, kind: 'skill' as const }));

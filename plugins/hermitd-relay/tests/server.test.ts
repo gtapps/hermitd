@@ -21,7 +21,8 @@ fs.writeFileSync(path.join(FAKE_BIN, 'claude'), `#!/bin/sh
 input=$(cat)
 [ -n "$FAKE_CLAUDE_LOG" ] && printf '%s|%s|%s\\n' "$PWD" "$*" "$input" >> "$FAKE_CLAUDE_LOG"
 case "$FAKE_CLAUDE_MODE" in
-  fail) exit 1 ;;
+  fail) echo '{"type":"control_response","response":{"subtype":"success","request_id":"menu","response":{"commands":[{"name":"recall","description":"Late"}]}}}'; exit 1 ;;
+  other) echo '{"type":"control_response","response":{"subtype":"success","request_id":"other","response":{"commands":[{"name":"recall","description":"Other"}]}}}'; exit 0 ;;
   garbled) echo '{"type":"control_response","response":{"request_id":"menu","response":{"commands":"none"}}}'; exit 0 ;;
 esac
 echo '{"type":"system","subtype":"hook_started"}'
@@ -507,17 +508,26 @@ test('describe checks admission, caches the menu, adds skills and answers failur
   expect(c.lines.filter(m => m.method === 'notifications/claude/channel')).toHaveLength(1);
 });
 
-test('a failed, garbled or missing skill lookup leaves the chat commands', async () => {
-  const cases: Record<string, string>[] = [{ FAKE_CLAUDE_MODE: 'fail' }, { FAKE_CLAUDE_MODE: 'garbled' }, { PATH: fs.mkdtempSync(path.join(os.tmpdir(), 'relay-nobin-')) }];
+test('a failed, garbled or missing skill lookup leaves the chat commands and is retried', async () => {
+  const nobin = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-nobin-'));
+  cleanup.push(() => fs.rmSync(nobin, { recursive: true, force: true }));
+  const cases: Record<string, string>[] = [{ FAKE_CLAUDE_MODE: 'fail' }, { FAKE_CLAUDE_MODE: 'other' },
+    { FAKE_CLAUDE_MODE: 'garbled' }, { PATH: nobin }];
   for (const env of cases) {
     const f = fakeFeeder();
     const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
-    const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project, ...env });
+    const claudeLog = path.join(state, 'claude.log');
+    const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project, FAKE_CLAUDE_LOG: claudeLog, ...env });
     await c.init();
-    f.push({ type: 'describe', chat_id: 'chat:a', user_id: '@alice:x' });
     const posted = () => f.calls.filter(c => c.route === 'POST /describe').map(c => c.body);
-    for (let i = 0; i < 250 && !posted().length; i++) await Bun.sleep(20);
-    expect(posted()).toEqual([{ chat_id: 'chat:a', commands: [{ name: 'issues', description: 'Issues' }] }]);
+    for (const n of [1, 2]) {
+      f.push({ type: 'describe', chat_id: 'chat:a', user_id: '@alice:x' });
+      for (let i = 0; i < 250 && posted().length < n; i++) await Bun.sleep(20);
+    }
+    const menu = { chat_id: 'chat:a', commands: [{ name: 'issues', description: 'Issues' }] };
+    expect(posted()).toEqual([menu, menu]);
+    // Neither the chat menu nor the skill list kept the failure: the second ask looked again.
+    if (!env.PATH) expect(fs.readFileSync(claudeLog, 'utf8').trim().split('\n')).toHaveLength(2);
     await c.close();
   }
 });
