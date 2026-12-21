@@ -1,10 +1,16 @@
 # Changelog
 
-## [Unreleased]
+## [0.0.7] - 2026-12-21
 
 ### Added
 
 - Independent conversation updates through `send_message`, with offline queuing and `withdraw_message` for pending updates. See [setup](docs/setup.md#independent-conversation-messages)
+
+### Upgrade Instructions
+
+**Operator action required:** update and restart the relay and ACP adapter together.
+
+No `config.json` changes required.
 
 ## [0.0.6] - 2026-12-19
 

@@ -1,13 +1,13 @@
 {
   "name": "hermitd-relay",
-  "version": "0.0.6",
+  "version": "0.0.7",
   "engines": {
     "claude-code": ">=2.1.337"
   },
   "dependencies": [
     {
       "name": "hermitd",
-      "version": "^1.4.64"
+      "version": "^1.4.65"
     }
   ],
   "description": "A front-end-neutral channel: chats from any platform OpenClaw connects (through its bundled OpenClaw plugin) or from an ACP front end reach the agent, with replies, edits, reactions, files and permission prompts going back.",
