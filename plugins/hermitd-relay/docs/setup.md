@@ -207,7 +207,7 @@ The ACP adapter and relay negotiate this automatically over authenticated HTTP. 
 
 With no prompt open, the default `--late-results=auto` sends a delayed result immediately in its connected ACP v2 session. ACP v1 sessions and disconnected adapters keep the result for the next message. Use `--late-results=hold` to wait even on v2.
 
-In T3 Code 0.1.16 the client releases an idle adapter after about two minutes, even with declared background work. Verify delivery once while connected and again after idle release. After idle release a send can fail with connection refused. A saved result should appear when you next message the same conversation. Reconnection alone does not deliver queued results.
+The adapter reports background work while idle on ACP v2. T3 Code 0.1.17 defers its usual two-minute idle close for up to four hours after the last agent activity. After the session closes, saved results wait for your next message in the same conversation. Reconnecting alone does not deliver them.
 
 `--late-results=out-route` sends an idle result through the out-route instead. This declares that the out-route is the conversation people ask in. Leave it off when one adapter serves several conversations.
 

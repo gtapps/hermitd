@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Late results waiting for your next prompt when clients such as T3 Code close idle ACP v2 sessions after two minutes
+
 ## [0.0.8] - 2026-12-21
 
 ### Added
