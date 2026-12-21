@@ -18,7 +18,7 @@ Config watches run under the background watch monitor started at boot, with no r
 
 Main owns `AskUserQuestion` and proactive notices. Workers deliver their own task reports through `task report` and helpers send theirs by message; workers edit only their dispatched card while working. To notify the operator proactively:
 
-- **No channel enabled** (no channel entry with `enabled !== false`, excluding `primary`): if `push_notifications === true`, fire `PushNotification(message="<≤200 chars, no markdown, actionable first>", status="proactive")` and respond in conversation.
+- **No channel enabled** (no channel entry with `enabled !== false`, excluding `primary`), or a notice returns `no_reachable_channel`: if `push_notifications === true`, fire `PushNotification(message="<≤200 chars, no markdown, actionable first>", status="proactive")` and respond in conversation; a decision stays open.
 - **Channel enabled:** compose the audience version(s) and run `.hermit/bin/hermitd-run channel-send .hermit --notice` with `{"client": "<plain>", "maintainer": "<technical/spend detail>"}` on stdin (either key alone is fine).
 
 Delivery failures, degraded legs, and status handling: `skills/channel-responder/outbound.md`.

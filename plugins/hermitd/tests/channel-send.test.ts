@@ -1205,6 +1205,29 @@ describe('channel-send CLI --notice', () => {
     }
   });
 
+  // The resident's conversation fallback keys on this reason, and the question must stay answerable.
+  test('a decision notice with no channel -> no_reachable_channel, decision still pending and unspent', async () => {
+    const wd = setupWorkdir();
+    write(hermit(wd.dir, 'config.json'), JSON.stringify({ channels: {} }));
+    try {
+      const { id } = mutateTask(hermit(wd.dir), 'open', undefined, { requester: 'agent', title: 'Put the check back?', done: 'Answer recorded' }, '') as { id: string };
+      mutateTask(hermit(wd.dir), 'block', id, { 'waiting-on': 'admin', 'status-line': 'Put the check back?', next: 'Answer yes or no', option: ['yes', 'no'] }, '');
+      const before = pendingDecisions(hermit(wd.dir));
+      if (!before.ok) throw new Error('inventory');
+      const generation = before.records[0].decision.generation;
+      const r = await runChannelSend({
+        args: [hermit(wd.dir), '--notice'],
+        stdin: JSON.stringify({ client: 'Put the check back?', decision: { task: id, generation } }),
+      });
+      expect(r.exitCode).toBe(0);
+      expect(JSON.parse(r.stdout)).toMatchObject({ status: 'undelivered', reason: 'no_reachable_channel' });
+      const after = pendingDecisions(hermit(wd.dir));
+      expect(after.ok && after.records.map(row => [row.task.id, row.delivered])).toEqual([[id, 0]]);
+    } finally {
+      wd.cleanup();
+    }
+  });
+
   test('sensitive:true on the maintainer leg writes no channel-log row', async () => {
     const stub = startHttpStub();
     const wd = setupChannelWorkdir({ maintainer_channel_id: '99999' });
