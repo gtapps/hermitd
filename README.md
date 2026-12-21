@@ -142,7 +142,7 @@ Moving from OpenClaw, Hermes, or any other agent? Run this in Claude Code from y
 
 ## Build your own agent
 
-Add [skills, plugins, hooks, MCP servers](plugins/hermitd/docs/build-your-agent.md), [routines](plugins/hermitd/docs/routine-authoring.md), and [chat commands and mods](plugins/hermitd/docs/how-to-use.md#your-own-chat-commands). The [extension contract](plugins/hermitd/docs/extension-contract.md) lists every extension point.
+Add [skills, plugins, hooks, MCP servers](plugins/hermitd/docs/build-your-agent.md), [routines](plugins/hermitd/docs/routine-authoring.md), [chat commands](plugins/hermitd/docs/how-to-use.md#your-own-chat-commands) and [mods](plugins/hermitd/docs/mods.md). The [extension contract](plugins/hermitd/docs/extension-contract.md) lists every extension point.
 
 - **[Evals](plugins/hermitd/docs/agent-evals.md):** Assess your agent's behavior across scenarios with its own prompt, skills, hooks and simulated chat.
 - **Config:** `config.json` keeps only the settings you changed; defaults ship with the plugin.
