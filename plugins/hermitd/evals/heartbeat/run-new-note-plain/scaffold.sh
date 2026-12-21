@@ -55,3 +55,11 @@ HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
 HERMIT_FIXTURE
+mkdir -p .hermit/bin
+cat > .hermit/bin/hermitd-run <<RUN
+#!/usr/bin/env bash
+[[ "\$1" == channel-send ]] || exit 1
+shift
+exec bun "$here/../../../scripts/channel-send.ts" "\$@"
+RUN
+chmod +x .hermit/bin/hermitd-run

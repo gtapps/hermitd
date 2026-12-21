@@ -5,6 +5,7 @@
 ### Fixed
 
 - Docker startup checks the image’s Bun version before replacing the agent after an interrupted upgrade. `hermitd doctor` reports an outdated runtime and how to recover.
+- Heartbeat and watch evals check script results and heartbeat question text on stdin. Heartbeat notice cases run the real `channel-send` command.
 
 ## [1.4.65] - 2026-12-21
 
