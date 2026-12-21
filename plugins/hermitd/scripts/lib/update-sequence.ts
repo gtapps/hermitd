@@ -580,7 +580,7 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
           }
         }
       }
-      if (target.checkImage && target.mode !== 'cc-only') {
+      if (target.checkImage) {
         const blocked = await target.checkImage(coreInstallPath(listAfter, projectDir));
         if (blocked) return block(blocked);
       }
