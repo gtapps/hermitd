@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- The shipped `FEEDS.md` no longer repeats the brief steps that `/hermitd-feed:feed-brief` owns, which described collecting sources differently
+
+### Upgrade Instructions
+
+1. In the project root, run `sed -n '/^## Brief Pipeline$/,/^---$/p' FEEDS.md | sha256sum`. Only when the hash is `99124aced69964719b16f0cca9a53649644a78b01a71e147b9d022988fe0f194` is the section unedited: delete it, from the `## Brief Pipeline` heading through the first `---` line after it, and change nothing else in the file. For any other hash or a missing file, change nothing.
+   touches: FEEDS.md
+
+No `config.json` changes required.
+
 ## [0.2.11] - 2026-12-21
 
 ### Changed

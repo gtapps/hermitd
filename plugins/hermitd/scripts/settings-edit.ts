@@ -93,6 +93,18 @@ const migrations: Record<string, Migration> = {
     }
     return Object.keys(receipt).length ? receipt : undefined;
   }),
+  'doctor-maintainer-flag': noArgs(config => {
+    if (!Array.isArray(config.routines)) return;
+    const rewritten: string[] = [];
+    for (const routine of config.routines) {
+      const bare = typeof routine?.skill === 'string'
+        ? routine.skill.match(/^\s*(\/?hermitd:hermit-doctor)\s+--maintainer\s*$/)?.[1] : undefined;
+      if (!bare) continue;
+      routine.skill = bare;
+      rewritten.push(String(routine.id ?? ''));
+    }
+    return rewritten.length ? { rewritten } : undefined;
+  }),
   'chat-commands-map': noArgs(config => {
     if (!Array.isArray(config.chat_commands)) return;
     config.chat_commands = Object.fromEntries(config.chat_commands.map((entry: Json) => {

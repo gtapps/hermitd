@@ -19,7 +19,7 @@ import { execSync } from 'node:child_process';
 import { readFileWithFrontmatter, globDir } from './lib/frontmatter';
 import { hermitDir } from './lib/cc-compat';
 import { findStorageDrift, findSchemaDrift } from './lib/drift';
-import { safe, safeForLLMMultiline, scanInjected } from './lib/sanitize';
+import { clip, safe, safeForLLMMultiline, scanInjected } from './lib/sanitize';
 import { resolve as resolveOutboundChannel } from './resolve-outbound-channel';
 import { operatorLanguage as resolveOperatorLanguage } from './lib/operator-language';
 import { readSettledConfig } from './lib/config-read';
@@ -50,7 +50,7 @@ const COMPACT_CAP = 1200; // total stdout when source === "compact" (delta capsu
 // Lower-priority sections are dropped entirely once HARD_CAP is reached.
 const BUDGETS = {
   operator:      2000,
-  taskPolicy:    1500,
+  taskPolicy:    2000, // the shipped TASKS.md is just over 1500
   knowledge:     2500, // compiled/ artifacts — read from config, 2500 default
   schemaDrift:    400, // only emitted when compiled/ types are undeclared in knowledge-schema.md
   storageDrift:   800, // only emitted when misplaced files are found
@@ -360,10 +360,17 @@ function recordClear(stateDir: string): void {
   } catch { /* fail-open: bookkeeping must not suppress startup context */ }
 }
 
+// `text` cut to `max` chars, with the marker when any of `full` was left out.
+function cut(text: string, max: number, full = text): string {
+  const kept = clip(text, max);
+  return kept.length < full.length ? `${kept}\n[...truncated]` : kept;
+}
+
 function readOperatorContext(): string {
   try {
-    const lines = fs.readFileSync(path.resolve(AGENT_DIR, 'OPERATOR.md'), 'utf8').split('\n').slice(0, 50).join('\n');
-    return lines.trim() ? guarded('OPERATOR.md', lines.slice(0, BUDGETS.operator)) : '';
+    const text = fs.readFileSync(path.resolve(AGENT_DIR, 'OPERATOR.md'), 'utf8').trimEnd();
+    const lines = text.split('\n').slice(0, 50).join('\n');
+    return lines.trim() ? guarded('OPERATOR.md', cut(lines, BUDGETS.operator, text)) : '';
   } catch {
     return '';
   }
@@ -435,7 +442,7 @@ function emitFullContext(source: string | null) {
 
   try {
     const policy = fs.readFileSync(path.resolve(AGENT_DIR, 'TASKS.md'), 'utf8');
-    if (policy.trim()) emit('Task policy (TASKS.md)', guarded('TASKS.md', policy.slice(0, BUDGETS.taskPolicy)));
+    if (policy.trim()) emit('Task policy (TASKS.md)', guarded('TASKS.md', cut(policy.trimEnd(), BUDGETS.taskPolicy)));
   } catch { /* no task policy yet */ }
 
   try { emit('Open tasks', guarded('tasks/', startupTasks(AGENT_DIR).join('\n'))); } catch { /* malformed task record */ }
@@ -561,7 +568,7 @@ function emitFullContext(source: string | null) {
       if (drifts.length > 0) {
         const lines = drifts.map(({ type, example }) => `- \`${type}\` (e.g. compiled/${example})`).join('\n');
         const body = `${drifts.length} undeclared type${drifts.length !== 1 ? 's' : ''} in compiled/ — add to knowledge-schema.md ## Work Products:\n${lines}`;
-        emit('Schema Drift', body.slice(0, BUDGETS.schemaDrift));
+        emit('Schema Drift', cut(body, BUDGETS.schemaDrift));
       }
     } catch {}
   }
@@ -575,7 +582,7 @@ function emitFullContext(source: string | null) {
     try {
       const reports = readTaskReports(AGENT_DIR);
       const latest = reports.at(-1);
-      if (latest) emit('Last Task', guarded(latest.source_path, JSON.stringify(latest).slice(0, BUDGETS.report)));
+      if (latest) emit('Last Task', guarded(latest.source_path, cut(JSON.stringify(latest), BUDGETS.report)));
     } catch { /* malformed records do not break startup */ }
   }
 

@@ -11,7 +11,7 @@ Record notes only inside an open record's turn, using `bun ${CLAUDE_PLUGIN_ROOT}
 
 Pick the mode from the argument or the operator's request:
 
-- **Checks (default, or `--maintainer` alone):** run the diagnostic check flow below.
+- **Checks (default, for any argument not listed below):** run the diagnostic check flow below.
 - **`--fix` (safe repairs, typed by the operator):** follow [fix.md](fix.md).
 - **`health` (state-of-the-hermit snapshot, alerts, pending decisions, routine engagement, knowledge lint, fragile zones, recent learnings):** follow [health.md](health.md).
 - **`trends` (cost trend, proposal velocity, monthly evolution report, top outputs, growth since hatch):** follow [trends.md](trends.md).
@@ -39,9 +39,6 @@ Every run sends the same two-leg notice and `channel-send.ts` resolves each leg 
 install's own config: the maintainer leg reaches the configured `maintainer_channel_id`, else the
 primary chat on a `technical` profile (both parts arrive together there), else `state/watchdog-events.jsonl` on a `non-technical` one. A configured maintainer destination that
 is unreachable fails closed to `state/watchdog-events.jsonl` and never spills into the primary chat.
-
-`--maintainer` is accepted and ignored (routine strings may still pass it): audience is decided by
-the row's own tier and the operator's config, not by the flag.
 
 ## Steps
 
@@ -72,8 +69,8 @@ the row's own tier and the operator's config, not by the flag.
      no "recovered" ping.
    - `escalation.persisted: false` — the ledger could not be written. `prior_state_known: false` —
      the ledger was unreadable and had to be rebuilt, so what was already announced is unknown.
-     **On either, send nothing** and let the maintainer fallback record the findings in `state/watchdog-events.jsonl` instead;
-     a notification you cannot dedup would repeat every run.
+     **On either, send nothing**: a notification you cannot dedup would repeat every run. The findings
+     stay in `.hermit/state/doctor-report.json` and in the per-check lines you return.
 
    **When `escalation.new` is non-empty.** Compose one complete, concise summary covering every
    listed check, its detail, and a named next action, in the operator's configured language.

@@ -2,7 +2,7 @@
 
 Mirror host-installed plugins into the container so the container starts with the same plugin set the operator already curated, including any domain hermit that may have triggered this setup flow.
 
-> **SECURITY-CRITICAL STEP.** Every plugin written here is auto-installed on container boot with whatever `permission_mode` the operator chose — for `bypassPermissions` hermits, this means full unrestricted execution.
+> Every plugin written here is installed on container boot and runs under the operator's `permission_mode`. Under `bypassPermissions` that means unrestricted execution.
 
 1. Run `resolve-plugins` (Commands) to enumerate plugins. It emits a JSON array of the project-or-local + enabled entries (each carrying `plugin`, `id`, `marketplace_name`, `scope`, `installPath`), with user-scope, managed, disabled, and cross-project entries already dropped, and deduped by `(plugin, marketplace_name)` keeping the `local` entry over `project` (local is the override scope in Claude Code's overlay model). Different marketplaces remain distinct entries.
 
@@ -99,7 +99,7 @@ After plugin selection is finalized, union the two sources of apt package candid
    - Extract the bullet-list entries under that heading (stop at the next `##` heading). Ignore lines starting with `#`.
    - **Validate every extracted package name** against `^[a-z0-9][a-z0-9+\-.]+$`. Entries that fail are dropped with a clear warning to the operator — never passed to Dockerfile rendering.
    - Track provenance: `<package-name> — declared by <plugin-name>`.
-   - If no section is found for a plugin, skip silently (backward-compatible with plugins that predate this convention).
+   - If no section is found for a plugin, skip silently.
 
 3. **Unified confirmation prompt** — present the combined deduped list with origin labels:
    ```

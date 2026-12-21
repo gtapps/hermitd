@@ -205,7 +205,7 @@ When drafting, **Quick** uses Phases 2 and 4 with the scan and Mission answer it
 
 #### Phase 1 — Project scan (silent, no output to operator)
 
-Scan the target project for context. Read ONLY the following if they exist — never read source code files. **Read all existing files in parallel** (batch into a single tool-call turn) to minimize scan time:
+Scan the target project for context. Read only the following if they exist, never source code files. **Read all existing files in parallel** (batch into a single tool-call turn) to minimize scan time:
 
 <!-- Intentionally NOT in this list: `.hermit/config.json`.
      Reading config.json during the draft scan would invite the model to
@@ -238,7 +238,7 @@ Using the scan results, draft concise standing instructions addressed to the age
 
 1. **Only standing instructions written to the agent.** State what you are for and who you serve, where your unattended time goes, what you never do on your own, and what needs the operator's OK first. Stack, layout, build and test commands, CI details, and anything else Claude Code can read from the project or every session needs belong in the project's CLAUDE file, outside OPERATOR.md.
 2. **Never duplicate `config.json` fields.** `routines`, `channels` (including Discord/Telegram user IDs), `permission_mode`, `agent_name`, `escalation`, `boot_skill`, `shutdown_skill`, and `_hermit_versions` are already loaded structurally; do not restate them as prose. OPERATOR.md is for instructions the model can't infer from config (mission, focus, red lines, what to ask first). Tone and comms style have their own home: `config.json`'s `voice` block, written in Phase 4b.
-3. **Keep it under 50 lines.** OPERATOR.md is loaded every SessionStart, so bloat costs tokens. Write concise prose, not documentation.
+3. **Keep it within 50 lines and 2,000 characters.** Only that much loads at session start; the rest is left out. Write concise prose, not documentation.
 4. **No rigid sections required.** Use headers if they help organize, but don't create empty sections. The goal is a useful context document, not a filled-in form.
 
 Write the draft to `.hermit/OPERATOR.md`.

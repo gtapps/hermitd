@@ -80,8 +80,8 @@ For each source whose type is `chrome`, `reddit`, `reddit-home`, or `x`:
 - **`chrome` / `reddit-home` / `x`:** these require a running Chrome. Check whether the Chrome MCP tools are
   available (search `mcp__claude-in-chrome__` via ToolSearch). If Chrome is not available, SKIP the source
   gracefully and mark it in `sources_skipped` — Chrome availability is a deployment concern; do not attempt
-  to launch a browser. If available, fetch per the operator's `FEEDS.md` Chrome guidance (process
-  sequentially, extract the visible top items) into the item format.
+  to launch a browser. If available, extract the visible top items into the item format, following any
+  Chrome guidance in the operator's `FEEDS.md`.
 
 Process Chrome-backed sources one at a time. Deduplicate against Phase 1 items.
 

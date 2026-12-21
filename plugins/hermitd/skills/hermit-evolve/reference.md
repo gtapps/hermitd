@@ -35,8 +35,6 @@ Use `evolve-steps next` to claim the next prose instruction. Execute only the cl
 
 Nothing to write. Tunable defaults live in the plugin and reach the agent without a config write, so `config.json` keeps only what the operator set. A new list entry or written key arrives as an Upgrade Instructions step.
 
-### 4b. Legacy plan-table check
-
 ### 5. Update templates
 
 Run `evolve-apply` (Commands) with `--attempt <id>` first, once for Steps 5 through 5c. Parse its JSON receipt: `applied` and `remaining`. On an error, report the error and stop this upgrade rather than claiming files were refreshed.
@@ -51,14 +49,6 @@ Keep the receipt for Step 10:
 - `baseline-seeded` reports baseline recovery only, not a file refresh.
 
 **Never refresh from templates:** sessions, proposals, OPERATOR.md, HEARTBEAT.md, resident-prompt.md and helper-prompt.md (operator-editable), or config.json (handled separately).
-
-### 5a. Migrate obsidian/ surface
-
-If `<project-root>/obsidian/` exists in the target project:
-
-- Leave the directory untouched — operators may have customised it.
-- Append to open record notes: `"obsidian/ no longer maintained by hermit; safe to delete or keep as personal vault."`
-- Also leave `.hermit/cortex-manifest.json` in place if present — operator-managed.
 
 ### 5b. Update boot script wrappers
 

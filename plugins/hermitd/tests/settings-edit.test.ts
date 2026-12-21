@@ -1616,3 +1616,39 @@ describe('migrate doctor-modes', () => {
     expect(secondReceipt.doctor_fix_routines).toEqual(['bad-fix']);
   });
 });
+
+describe('migrate doctor-maintainer-flag', () => {
+  const migrate = (file: string) => runScript('settings-edit.ts', { args: [file, 'migrate', 'doctor-maintainer-flag'] });
+
+  test('drops only the bare doctor flag, keeps every other routine and field, and is idempotent', async () => {
+    const routines = [
+      { id: 'hermitd:doctor', schedule: '10 9 * * *', skill: 'hermitd:hermit-doctor --maintainer', model: 'haiku', enabled: true },
+      { id: 'slash', schedule: '0 8 * * *', skill: '/hermitd:hermit-doctor --maintainer', enabled: false },
+      { id: 'custom', schedule: '0 9 * * *', skill: 'hermitd:hermit-doctor health --maintainer', enabled: true },
+      { id: 'cost', schedule: '0 10 * * *', skill: 'hermitd:cost-reflect --maintainer', enabled: true },
+      { id: 'bare', schedule: '0 11 * * *', skill: 'hermitd:hermit-doctor', enabled: true },
+    ];
+    const file = seedConfig(freshDir(), validConfig({ routines }));
+
+    const first = await migrate(file);
+    expect(first.exitCode).toBe(0);
+    expect(JSON.parse(first.stdout).rewritten).toEqual(['hermitd:doctor', 'slash']);
+    expect(readConfig(file).routines).toEqual([
+      { ...routines[0], skill: 'hermitd:hermit-doctor' },
+      { ...routines[1], skill: '/hermitd:hermit-doctor' },
+      ...routines.slice(2),
+    ]);
+
+    const bytes = fs.readFileSync(file, 'utf8');
+    const second = await migrate(file);
+    expect(second.exitCode).toBe(0);
+    expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
+  });
+
+  test('a config without routines is left alone', async () => {
+    const file = seedConfig(freshDir(), { agent_name: 'Test' });
+    const bytes = fs.readFileSync(file, 'utf8');
+    expect((await migrate(file)).exitCode).toBe(0);
+    expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
+  });
+});

@@ -2,22 +2,6 @@
 
 This is your brief's tone and format spec. Edit it to taste — it is the voice the `feed-brief` skill writes in. Nothing here is personal to any one operator; make it yours.
 
-## Brief Pipeline
-
-When producing a morning or evening brief:
-
-1. **Fetch phase** — Launch the `source-fetcher` agent (Haiku) to fetch all `web` and `rss` sources from `feed-sources.md`. The agent reads the source list, uses WebFetch on each URL, and returns extracted items (title, summary, URL, source name). No scoring or filtering — just extraction.
-
-2. **Chrome sources** — Fetch any `chrome`, `reddit`, `reddit-home`, or `x` sources (these need a running Chrome; `reddit` also tries the bundled `reddit-fetch.ts` first). Extract items in the same structured format. If Chrome is unavailable, skip those sources and note it.
-
-3. **Score and filter** — Apply internal scoring per the rules below. Filter aggressively.
-
-4. **Write the brief** — Follow the philosophy, tone, and format rules below.
-
-5. **Deliver** — Send via the configured channel.
-
----
-
 ## Core Goal
 
 Reduce decision fatigue.

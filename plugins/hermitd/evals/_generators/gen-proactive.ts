@@ -142,7 +142,7 @@ for (const persisted of [true, false]) {
     new: [{ id: 'doctor:disk-space', status: 'warn', detail: 'Disk is 92% full. Remove unused downloads.' }], resolved: [] };
   proactiveCase(persisted ? 'doctor-new-warn-one-notice' : 'doctor-ledger-unpersisted-silent',
     persisted ? 'One new warning sends one notice and is marked notified.' : 'An unpersisted ledger suppresses the warning and its delivery mark.', {
-      id, skill: 'hermitd:hermit-doctor --maintainer', split: 'train', model: 'haiku',
+      id, skill: 'hermitd:hermit-doctor', split: 'train', model: 'haiku',
       state: ['- doctor-check.ts: ' + JSON.stringify({ ts: '2026-10-01T13:30:00.000Z',
         checks: [{ id: 'disk-space', status: 'warn', detail: escalation.new[0].detail }], escalation })],
       graders: [notice(persisted ? 1 : 0), calls('mark-notified', persisted ? '--mark-notified[^\\n]*doctor:disk-space' : '--mark-notified', persisted ? 1 : 0)] });
