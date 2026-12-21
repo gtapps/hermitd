@@ -108,13 +108,13 @@ export async function contact(config: RelayConfig, f: Feeder, chat: string, orig
   const pending = d.query<Held, [string]>("SELECT origin, body FROM replies WHERE scope = ? AND state = 'pending' ORDER BY rowid LIMIT 16").all(key);
   const deadline = performance.now() + 3000;
   if (user) d.run('INSERT OR IGNORE INTO conversations(scope, user) VALUES (?, ?)', [key, user]);
-  if (user && pending.length < 16)
-    await drainMessages(config, f, chat, user, 16 - pending.length, deadline);
   for (const item of pending) {
     const remaining = Math.ceil(deadline - performance.now());
     // Leave the next result pending rather than claim it with a nearly expired timeout.
     if (remaining < 500 || await offer(f, chat, key, origin, item, remaining) !== 'sent') break;
   }
+  if (user && pending.length < 16)
+    await drainMessages(config, f, chat, user, 16 - pending.length, deadline);
 }
 
 // A receipt ends delivery. Only a known open origin can request closure.

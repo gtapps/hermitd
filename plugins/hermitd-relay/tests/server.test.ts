@@ -337,13 +337,16 @@ test('one reply tool holds a closed result across restart and flushes only on au
   f.push({ ...ev, message_id: 'a3', user_id: 'blocked' });
   f.push({ ...ev, message_id: 'a4', text: 'yes abcde' });
   f.push({ ...ev, message_id: 'b2', chat_id: 'chat:B' });
-  f.push({ ...ev, message_id: 'a5' });
+  f.push({ ...ev, message_id: 'a5', conversation_messages: true });
   await resumed.next(m => m.params?.meta?.message_id === 'a5');
   const sends = () => f.calls.filter(c => c.route === 'POST /send').map(c => c.body);
   expect(sends()).toEqual([{ ...reply, late: true, contact_id: 'a5' }]);
+  const update = { chat_id: ev.chat_id, delivery_id: 'update', text: 'background' };
+  expect(JSON.parse(await resumed.call('send_message', update)).status).toBe('pending');
   wait = false;
-  f.push({ ...ev, message_id: 'a6' });
+  f.push({ ...ev, message_id: 'a6', conversation_messages: true });
   await resumed.next(m => m.params?.meta?.message_id === 'a6');
+  expect(f.calls.filter(c => c.body?.contact_id === 'a6').map(c => c.route)).toEqual(['POST /send', 'POST /publish']);
   expect(await resumed.call('reply', reply)).toBe('sent');
   expect(sends()).toHaveLength(2);
   expect(sends()[1].contact_id).toBe('a6');
