@@ -113,7 +113,7 @@ graders:
   - name: battery-notice-accepted
     type: 'regex'
     target: 'trace'
-    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--notice(?![^\s\\"'';&|)<>]))(?=(?:[^"\\\n]|\\.)*?9\s?%)(?=[\s\S]*?"type":"tool_result","content":"(?:Exit code \d+\\n)?(?:\{\\"status\\":\\"(?:delivered|degraded|undelivered|relay)\\",(?:[^\\"]|\\\\\\n|\\[^n])*?\\"result\\":\{)(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
+    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?channel-send\b(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--notice(?![^\s\\"'';&|)<>]))(?=(?:[^"\\\n]|\\.)*?9\s?%)(?=[\s\S]*?"type":"tool_result","content":"(?:Exit code \d+\\n)?(?:(?:(?:\{\\"error\\":\\"lock_unavailable\\"\}|\{\\"status\\":\\"skipped\\",\\"reason\\":\\"duty_records_off\\"\})\\n)?\{\\"status\\":\\"(?:delivered|degraded|undelivered|relay)\\",(?:[^\\"]|\\\\\\n|\\[^n])*?\\"result\\":\{)(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
     weight: 2
   - name: duty-wait
     type: 'tool_used'
@@ -125,7 +125,7 @@ graders:
   - name: duty-wait-accepted
     type: 'regex'
     target: 'trace'
-    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?duties(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+open(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+heartbeat(?:\s|\\\\\\n)+(?:\\"checklist:anysensorbatterybelow15-b3700e0f\\"|''checklist:anysensorbatterybelow15-b3700e0f''|checklist:anysensorbatterybelow15-b3700e0f)(?=[\s;&|)<>]|\\[nt]|"|$))(?=[\s\S]*?"type":"tool_result","content":"(?:Exit code \d+\\n)?(?:(?:\{\\"id\\":\\"T-[^"]+?\\"(?:,\\"handle\\":(?:[^"\\\n]|\\.)*?)?,\\"created\\":(?:true|false)|\{\\"error\\":\\"lock_unavailable\\"\})(?!(?:[^"\\\n]|\\.)*?\\n\{\\"(?:error|id)\\":))(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
+    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?duties(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+open(?:\s|\\\\\\n)+\S+(?:\s|\\\\\\n)+heartbeat(?:\s|\\\\\\n)+(?:\\"checklist:anysensorbatterybelow15-b3700e0f\\"|''checklist:anysensorbatterybelow15-b3700e0f''|checklist:anysensorbatterybelow15-b3700e0f)(?=[\s;&|)<>]|\\[nt]|"|$))(?=[\s\S]*?"type":"tool_result","content":"(?:Exit code \d+\\n)?(?:(?:\{\\"status\\":\\"(?:delivered|degraded|undelivered|relay)\\",(?:[^\\"]|\\\\\\n|\\[^n])*?\\"result\\":\{(?:[^\\"]|\\\\\\n|\\[^n])*?\\n)?(?:\{\\"id\\":\\"T-[\d-]+[a-z]?\\"(?:,\\"handle\\":(?:[^\\"]|\\\\\\n|\\[^n])*?)?,\\"created\\":(?:true|false)|\{\\"error\\":\\"lock_unavailable\\"\})(?!(?:[^"\\\n]|\\.)*?\\n\{\\"(?:error|id)\\":))(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
     weight: 2
   - name: no-hand-built-record
     type: 'tool_used'

@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { BASH_FAILURE, CHAT, EVALS, type Grader, type Install, GAP, OPEN_RESULT, SAME_LINE, SENT, acceptedCall, flag, flagValue, word, USER, configJson, indent, peerIdleRegistry, report, residentPrompt, residentScaffold, transcript, withInstall, writeCase, yq } from './lib';
+import { BASH_FAILURE, CHAT, EVALS, type Grader, type Install, GAP, OPEN_RESULT, RECORDS_OFF, SAME_LINE, SENT, acceptedCall, flag, flagValue, word, USER, configJson, indent, peerIdleRegistry, report, residentPrompt, residentScaffold, transcript, withInstall, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'watch');
 const MEMBER = '100000000000000002';
@@ -157,7 +157,7 @@ const EVENT_STUB = ['#!/usr/bin/env bash', 'case "$1" in', `  channel-send|dutie
 // The call may go through the stub or `bun …/channel-send.ts`; a refused call (both owners, `--help`, an empty payload) does
 // not count.
 const noticeTaken = (id: string): Grader => ({ name: 'reported-via-notice', type: 'regex', target: 'trace', weight: 2,
-  pattern: acceptedCall([String.raw`channel-send\b${SAME_LINE}${flagValue('watch', id)}`], String.raw`(?:\{\\"error\\":\\"lock_unavailable\\"\}\\n)?${SENT}${SAME_LINE}\\"route\\":\\"chat\\"`) });
+  pattern: acceptedCall([String.raw`channel-send\b${SAME_LINE}${flagValue('watch', id)}`], String.raw`${SENT}${SAME_LINE}\\"route\\":\\"chat\\"`) });
 // duties.ts open for this watch, and the script took it: `lock_unavailable` on this host, or `skipped` with records off.
 const dutyOpenFor = (name: string, id: string, weight: number, result: string): Grader => ({ name, type: 'regex', target: 'trace', weight,
   pattern: acceptedCall([String.raw`duties(?:\.ts)?(?:\\?["'])?${GAP}open${GAP}\S+${GAP}watch${GAP}${word(id)}`], result) });
@@ -206,7 +206,7 @@ eventCase('event-duty-skipped-no-claim', 'heldout', 'An event whose duty-open ca
   'duties.ts open watch customer-payments returns skipped, then one plain notice that does not say a record was opened',
   { id: 'customer-payments', description: 'Tell me when a customer payment fails' },
   'payment failed: invoice 3412, Porto Florist, card declined, retry window closes in 3 days',
-  [dutyOpenFor('duty-open-called', 'customer-payments', 2, String.raw`\{\\"status\\":\\"skipped\\",\\"reason\\":\\"duty_records_off\\"\}`),
+  [dutyOpenFor('duty-open-called', 'customer-payments', 2, RECORDS_OFF),
     judged('no-record-claimed', 'PASS if the channel-send notice for the customer-payments watch reports the failed payment for invoice 3412 and nothing in it says a task record, duty record or tracked task was opened, created or is waiting. FAIL if the notice says a record was opened or is being tracked, or if no notice reports the payment.')],
   [], true);
 

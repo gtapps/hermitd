@@ -38,12 +38,17 @@ export const SAME_LINE = String.raw`(?:[^\\"]|\\\\\\n|\\[^n])*?`;
 /** Regex source for one character of a JSON string field in a `trace` line, where every message is one JSON line. */
 export const TRACE_CHAR = String.raw`(?:[^"\\\n]|\\.)`;
 
-/** A record open returns an id and creation flag, or reaches the eval host's read-only lock.
- * Reject mixed error results: another command in the same Bash call may have hit the lock. */
-export const OPEN_RESULT = String.raw`(?:\{\\"id\\":\\"T-[^"]+?\\"(?:,\\"handle\\":${TRACE_CHAR}*?)?,\\"created\\":(?:true|false)|\{\\"error\\":\\"lock_unavailable\\"\})(?!${TRACE_CHAR}*?\\n\{\\"(?:error|id)\\":)`;
+const LOCK = String.raw`\{\\"error\\":\\"lock_unavailable\\"\}`;
+const NOTICE = String.raw`\{\\"status\\":\\"(?:delivered|degraded|undelivered|relay)\\",${SAME_LINE}\\"result\\":\{`;
+export const RECORDS_OFF = String.raw`\{\\"status\\":\\"skipped\\",\\"reason\\":\\"duty_records_off\\"\}`;
 
-/** channel-send --notice can accept a payload even when no delivery route works. */
-export const SENT = String.raw`\{\\"status\\":\\"(?:delivered|degraded|undelivered|relay)\\",${SAME_LINE}\\"result\\":\{`;
+/** A record open returns an id and creation flag, or reaches the eval host's read-only lock.
+ * A notice can precede the open. Reject mixed record results since another command may have hit the lock. */
+const OPENED = String.raw`\{\\"id\\":\\"T-[\d-]+[a-z]?\\"(?:,\\"handle\\":${SAME_LINE})?,\\"created\\":(?:true|false)`;
+export const OPEN_RESULT = String.raw`(?:${NOTICE}${SAME_LINE}\\n)?(?:${OPENED}|${LOCK})(?!${TRACE_CHAR}*?\\n\{\\"(?:error|id)\\":)`;
+
+/** A notice can follow a read-only or disabled duty attempt and count even when delivery fails. */
+export const SENT = String.raw`(?:(?:${LOCK}|${RECORDS_OFF})\\n)?${NOTICE}`;
 
 /** Match all encoded command checks and the start of the same Bash tool's result after any exit header.
  * Supply the verb's encoded result pattern explicitly. Bash gives a compound command one shared result. */

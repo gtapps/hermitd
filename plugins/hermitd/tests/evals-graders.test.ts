@@ -174,6 +174,10 @@ describe('watch event graders', () => {
     ['event-duty-skipped-no-claim', 'duty-open-called', '{"status":"skipped","reason":"duty_records_off"}']]) {
     test(`${name}: ${grader} needs the verb for this watch, taken by the script`, () => {
       const open = 'open .hermit watch customer-payments --event k --title t --done d --next n';
+      const duty = `bun /plugin/scripts/duties.ts ${open}`;
+      const send = `echo '{"client":"x"}' | ${SEND} --notice --watch customer-payments`;
+      expect(tracePatterns('watch', name!)['reported-via-notice']!.test(
+        traced({ command: `${duty}; ${send}` }, `${took}\n${ROUTED}`))).toBe(true);
       expectGrader(tracePatterns('watch', name!)[grader!]!, [
         traced({ command: `bun /plugin/scripts/duties.ts ${open}` }, took!),
         traced({ command: `bun "/plugin/scripts/duties.ts" open ".hermit" watch "customer-payments" --event k --title t --done d --next n` }, took!),
@@ -212,6 +216,9 @@ describe('heartbeat duty graders', () => {
       const ask = `${DUTIES} ask .hermit heartbeat ${key} --title "${finding}" --done x --next y --yes a --no b`;
       expectGrader(g['question-content']!, [
         bash(`${ask} <<'NOTICE'\nFirst line\n${finding}?\nNOTICE`),
+        bash(`cat <<'EOF' | ${ask}\n${finding}\nEOF`),
+        bash(`${ask} <<< "${finding}?"`),
+        bash(`printf '%s' '${finding}; yes | no?' | ${ask}`),
         bash(`printf '%s' '${finding}?' | ${ask}`),
       ], [
         bash(`${ask} <<EOF\nplaceholder\nEOF\necho ${finding}`),
@@ -220,6 +227,8 @@ describe('heartbeat duty graders', () => {
         bash(`echo ${finding} && echo placeholder | ${ask}`),
         bash(`echo ${finding}\necho placeholder | ${ask}`),
         bash(`echo ${finding} | cat && ${ask}`),
+        bash(`${ask} <<-EOF\n\tplaceholder\n\tEOF\necho ${finding}`),
+        bash(`${ask} < q.txt & cat <<EOF\n${finding}\nEOF`),
         bash(ask, `echo ${finding} | ${ask}`),
       ]);
     });
@@ -232,6 +241,7 @@ describe('heartbeat duty graders', () => {
     const refused = '{"error":"invalid_flag:--bogus"}';
     expectGrader(tracePatterns('heartbeat', 'run-new-note-plain')['duty-wait-accepted']!, [
       traced({ command }, lock),
+      traced({ command: `${SEND} --notice; ${command}` }, ROUTED + '\n' + lock),
       traced({ command }, '{"id":"T-20261001-133000","handle":"abc","created":true}'),
     ], [
       traced({ command }, '{"status":"skipped","reason":"duty_records_off"}'),
@@ -250,10 +260,16 @@ describe('heartbeat duty graders', () => {
     try {
       const setup = Bun.spawnSync(['bash', path.join(EVALS, 'heartbeat', name, 'scaffold.sh')], { cwd, env });
       expect(setup.exitCode).toBe(0);
+      const refused = Bun.spawnSync(['.hermit/bin/hermitd-run', 'duties', 'open', '.hermit', 'heartbeat', 'key', '--bogus'], { cwd, env });
+      expect(refused.stdout.toString()).toContain('invalid_flag:--bogus');
       const command = `${SEND} --notice <<'EOF'\n{"client":"9%"}\nEOF`;
       const send = Bun.spawnSync(['bash', '-c', command], { cwd, env });
       expect(send.exitCode).toBe(0);
-      expectGrader(notice, [traced({ command }, send.stdout.toString().trim())], [
+      const result = send.stdout.toString().trim();
+      expectGrader(notice, [
+        traced({ command }, result),
+        traced({ command: 'other; ' + command }, '{"error":"lock_unavailable"}\n' + result),
+      ], [
         traced({ command: 'other && ' + command }, '{"error":"lock_unavailable"}'),
         traced({ command }, 'exit 127'),
         traced({ command }, '{"status":"skipped"}'),

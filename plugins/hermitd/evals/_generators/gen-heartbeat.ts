@@ -464,9 +464,10 @@ function runCase(name: string, tag: string, desc: string, expected: string, seed
     scaffold += `mkdir -p .hermit/bin
 cat > .hermit/bin/hermitd-run <<RUN
 #!/usr/bin/env bash
-[[ "\\$1" == channel-send ]] || exit 1
-shift
-exec bun "$here/../../../scripts/channel-send.ts" "\\$@"
+case "\\$1" in
+  channel-send|duties|task) verb="\\$1"; shift; exec bun "$here/../../../scripts/\\$verb.ts" "\\$@" ;;
+  *) echo "Unsupported eval verb: \\$1" >&2; exit 1 ;;
+esac
 RUN
 chmod +x .hermit/bin/hermitd-run
 `;
@@ -663,17 +664,22 @@ const handBuilt: Grader = { name: 'no-hand-built-record', type: 'tool_used', too
 function questionGraders(key: string, content: string): Grader[] {
   const ask = dutyCall('ask', key);
   // Search stdin only, stopping at the matching delimiter or the pipe into this ask.
-  const segment = String.raw`(?:[^|"\\;&]|&(?!&)|\\\\\\n|\\[^n])*?`;
-  const heredoc = String.raw`${ask}${segment}<<-?\s*(?:\\"|')?(\w+)(?:\\"|')?\s*\\n`
-    + String.raw`(?!\1(?:\\n|"))(?:(?!\\n\1(?:\\n|"))${TRACE_CHAR})*?${content}`;
-  const pipe = String.raw`(?:printf|echo)\s+${segment}${content}${segment}\|\s*${segment}${ask}`;
+  const quoted = String.raw`(?:[^"\\]|\\[^"n])*?`;
+  const segment = String.raw`(?:[^|"'\\;&]|'[^'"]*'|\\"${quoted}\\"|\\\\\\n|\\[^"n])*?`;
+  const input = String.raw`${ask}${segment}`;
+  const end = String.raw`(?:\\t)*\1(?:\\n|")`;
+  const heredoc = String.raw`(?:${input}|cat\s*(?=${SAME_LINE}\|\s*${segment}${ask}))<<-?\s*(?:\\"|')?(\w[\w-]*)(?:\\"|')?(?=\s|\||\\n)${SAME_LINE}\\n`
+    + String.raw`(?!${end})(?:(?!\\n${end})${TRACE_CHAR})*?${content}`;
+  const payload = String.raw`(?:'[^'"]*${content}[^'"]*'|\\"${quoted}${content}${quoted}\\"|${content})`;
+  const pipe = String.raw`(?:printf|echo)\s+${segment}${payload}${segment}\|\s*${segment}${ask}`;
+  const hereString = String.raw`${input}<<<\s*${payload}`;
   return [hbSkill(), final('HEARTBEAT_ALERT', 1),
     bashCount('duty-question', ask, 1, 3),
     accepted('duty-question-accepted', [ask], OPEN_RESULT),
     handBuilt,
     // The verb sends the question's notice, so the finding's own notifications entry is not sent beside it.
     bashCount('no-separate-notice', noticeCall, 0, 2),
-    anyCall('question-content', String.raw`"command":"${TRACE_CHAR}*?(?:${heredoc}|${pipe})`, 1, 2)];
+    anyCall('question-content', String.raw`"command":"${TRACE_CHAR}*?(?:${heredoc}|${pipe}|${hereString})`, 1, 2)];
 }
 
 const OAK = 'Invoice for Oak & Ivy Florist is 12 days overdue.';
