@@ -54,7 +54,7 @@ export function closeOrigin(config: RelayConfig, f: Feeder, chat: string, origin
   // An offer can be refused just before the contact closes. Recheck saved
   // items once on that transition, without delaying the closure receipt.
   if (closing?.user)
-    void drainMessages(config, f, chat, closing.user, 16, performance.now() + 3000).catch(() => {});
+    void drainMessages(config, f, chat, closing.user, 16).catch(() => {});
 }
 
 type Held = { body: string } & ({ origin: string; delivery_id?: never } | { delivery_id: string; origin?: never });
@@ -194,7 +194,7 @@ export async function conversationMessage(config: RelayConfig, a: { chat_id: str
   return { status: receipt.state, ...(receipt.via ? { via: receipt.via } : {}) };
 }
 
-async function drainMessages(config: RelayConfig, f: Feeder, chat: string, user: string, limit: number, deadline: number) {
+async function drainMessages(config: RelayConfig, f: Feeder, chat: string, user: string, limit: number, deadline?: number) {
   const d = store(f);
   const key = scope(f, chat);
   const items = d.query<Held, [string, number]>(
@@ -209,7 +209,7 @@ async function deliver(config: RelayConfig, f: Feeder, chat: string, user: strin
   // A contact transition skips in-flight rows. Reconsider a definitive
   // refusal once if the contact changed during the offer.
   for (let attempt = 0; attempt < 2; attempt++) {
-    if ((deadline || attempt) && destination(config, chat)?.f !== f) return 'pending';
+    if (destination(config, chat)?.f !== f) return 'pending';
     const current = contacts.get(key);
     if (current && current.user !== user) return 'pending';
     const budget = deadline ? Math.ceil(deadline - performance.now()) : undefined;

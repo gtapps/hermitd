@@ -213,7 +213,7 @@ In T3 Code 0.1.16 the client releases an idle adapter after about two minutes, e
 
 #### Independent conversation messages
 
-Only the agent session running the relay as a channel can send or withdraw messages. A separate worker returns its result to that agent. Calling these tools in an inactive session returns `invalid_request`.
+Only the agent session running the relay as a channel can send or withdraw messages. A separate worker returns its result to that agent. A configured session without an active channel returns `invalid_request`. Missing or invalid configuration returns `relay not configured` with details.
 
 Update the relay and adapter together. For a prompt tagged `conversation_messages="true"`, answer normally with `reply`. Use `final: true` to finish an acknowledgment when convenient. Its timing has no effect on future independent messages. Stop and steering affect the foreground interaction. Ordinary cancelled replies remain ineligible.
 

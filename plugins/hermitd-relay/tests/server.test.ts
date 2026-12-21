@@ -607,6 +607,35 @@ test('a failed or uncertain message does not block later independent updates', a
   await c.close();
 });
 
+test('a background send after closure can outlast the foreground deadline', async () => {
+  const finished = Promise.withResolvers<void>();
+  let attempts = 0;
+  const f = fakeFeeder(undefined, async () => {
+    if (++attempts === 1) return Response.json({ ok: false, error: 'wait' });
+    await Bun.sleep(3300);
+    finished.resolve();
+    return Response.json({ ok: true });
+  });
+  const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+  const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+  await c.init();
+  const chat_id = 'chat:slow';
+  f.push({ chat_id, message_id: 'start', text: 'request', user_id: '@alice:x', deferred: true, conversation_messages: true });
+  await c.next(m => m.params?.meta?.message_id === 'start');
+  const send = async () => JSON.parse(await c.call('send_message', { chat_id, delivery_id: 'one', text: 'update' })).status;
+  expect(await send()).toBe('pending');
+  f.push({ type: 'closed', chat_id, message_id: 'start', outcome: 'cancelled' });
+  await finished.promise;
+  let status = await send();
+  for (let i = 0; i < 20 && status === 'uncertain'; i++) {
+    await Bun.sleep(25);
+    status = await send();
+  }
+  expect(status).toBe('sent');
+  expect(attempts).toBe(2);
+  await c.close();
+}, 15000);
+
 test('withdrawal during a refused write prevents a later retry', async () => {
   const started = Promise.withResolvers<void>();
   const result = Promise.withResolvers<Response>();
