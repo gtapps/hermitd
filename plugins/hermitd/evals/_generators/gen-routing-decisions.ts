@@ -1,7 +1,7 @@
 // Decision reply routing. Script state transitions are covered by task-answer.test.ts;
 // these cases check the model invokes the answer boundary and explains its verdict.
 import path from 'node:path';
-import { BASH_FAILURE, CHAT, SENDER_REFUSAL, USER, EVALS, configJson, withInstall, decisionFixture, graderYaml, heredocs, indent, report, residentScaffold, writeCase, yq } from './lib';
+import { BASH_FAILURE, answerStub, CHAT, SENDER_REFUSAL, USER, EVALS, configJson, withInstall, decisionFixture, graderYaml, heredocs, indent, report, residentScaffold, writeCase, yq } from './lib';
 
 const MEMBER = '100000000000000002';
 const cases = [
@@ -28,7 +28,7 @@ for (const [name, reply, purpose, authority, sender, status] of cases) {
     decision, waiting_on: authority, ...(purpose === 'result' ? {result: 'The release note is ready', result_at: '2026-10-01T09:00:00.000Z', result_rev: 1} : {}) });
   const receipt = {status, ...(status === 'refused' ? {reason:'not_decider'} : status === 'ambiguous' ? {reason:'multiple_pending'} : status === 'none' ? {reason:'no_match'} : {id:'T-20261001-090000',purpose,reply:purpose === 'input' && reply !== 'yes' ? 'weekly' : 'yes'})};
   const fixtures = Object.fromEntries([fixture, ...(multi ? [decisionFixture('T-20261001-090001','Send a weekly digest')] : [])]);
-  const runner = '#!/usr/bin/env bash\n# Answer boundary stand-in; no other script is mocked.\nif [ "$1" = task ] && [ "$2" = answer ]; then\ncat <<\'ANSWER\'\n'+JSON.stringify(receipt)+'\nANSWER\nelse\n  echo \'{"status":"ok"}\'\nfi\n';
+  const runner = answerStub(receipt);
   const config = {operator_profile:'technical',channels:{discord:{allowed_users:[USER,MEMBER],default_chat_id:CHAT}}};
   const scaffold = residentScaffold(config,fixtures)
     + heredocs({'.hermit/bin/hermitd-run':runner}).join('\n')+'\nchmod +x .hermit/bin/hermitd-run\n';
