@@ -15,6 +15,7 @@
 
 ### Fixed
 
+- Chat messages that arrive while the agent is working carry the same authority as idle ones: the agent is told whether each sender is an operator, an admitted member or not admitted, and is no longer prompted to reply to a sender who is not admitted.
 - Docker agents report outdated host Bun and core versions. Approval and update errors show the cause and the next step.
 - **Operator action required:** Hosts already below Bun 1.5.0 with a Docker change waiting need a manual upgrade once. Run `~/.bun/bin/bun upgrade` for the default bun.sh installation or use your package manager. The old `hermitd update` opens the review before updating the host core.
 

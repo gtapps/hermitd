@@ -19,6 +19,7 @@ import { BASH_FAILURE, EVALS, PLUGIN, SENDER_REFUSAL, agentBody, residentPrompt 
 import { runScript, walkFiles } from './helpers/run';
 import { approvalReason } from '../scripts/lib/harness-mod';
 import { normalizeChannelSource } from '../scripts/lib/channel-envelope';
+import { senderCheckLine } from '../scripts/lib/prompt-stages/channel-reply-reminder';
 import { setupWorkdir } from './helpers/workdir';
 
 interface Case { file: string; prompt: string; appendSystemPrompt?: string }
@@ -68,8 +69,7 @@ describe('eval case copies of live text', () => {
   });
 
   test('channel reminder and nudge in every channel case match the UserPromptSubmit pipeline', async () => {
-    // A message queued mid-turn reaches the model inside Claude Code's wrapper with no UserPromptSubmit run.
-    const routed = CASES.filter(c => c.prompt.includes('<channel ') && !c.prompt.includes('while you were working:'));
+    const routed = CASES.filter(c => c.prompt.includes('<channel '));
     expect(routed.length).toBeGreaterThan(0);
     // Each case gets its own workdir, so the pipeline runs are independent; batch them so a
     // loaded host running other suites does not get dozens of bun processes at once.
@@ -86,6 +86,16 @@ describe('eval case copies of live text', () => {
         const reminder = lines.find(l => l.startsWith('[channel reply reminder]'));
         const nudge = lines.find(l => l.startsWith('Handle it with the channel-responder skill'));
         const out: string[] = [];
+        // Cases carry the verdict for the sender's role in their own config, so a copy must equal one of the three.
+        const messageId = envelope.match(/message_id="([^"]*)"/)?.[1] ?? null;
+        const notAdmitted = senderCheckLine('none', messageId).trim();
+        const verdicts = [senderCheckLine('operator', messageId).trim(), senderCheckLine('member', messageId).trim(), notAdmitted];
+        const copied = c.prompt.split('\n').filter(l => l.startsWith('[sender check]'));
+        // Claude Code runs the hook on a message queued mid-turn too, and its output follows the wrapper.
+        const queued = c.prompt.includes('while you were working:');
+        if (copied.some(l => !verdicts.includes(l)) || (queued && copied.length !== 1)) out.push(`${c.file}: sender check`);
+        // A sender who is not admitted gets the verdict alone.
+        if (copied.includes(notAdmitted)) return out;
         if (!reminder || !c.prompt.includes(reminder)) out.push(`${c.file}: reminder`);
         // Paused and harness-command cases carry no nudge by design; when a case has one it must be current.
         if (c.prompt.includes('Handle it with the channel-responder skill') && (!nudge || !c.prompt.includes(nudge))) {
