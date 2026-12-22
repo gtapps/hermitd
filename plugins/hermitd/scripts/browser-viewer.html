@@ -25,6 +25,7 @@
   #stage::after { content: ''; position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 0 2px var(--live); opacity: 0; transition: opacity .2s; }
   #stage.live::after { opacity: 1; }
   #view { display: flex; height: 100%; overflow: hidden; } #screen { margin: auto; flex: none; touch-action: none; }
+  @media (pointer: fine) { #stage.live #view.zoomed { overflow: auto; } }
   #notice { position: absolute; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: rgba(17, 22, 28, .92); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); color: var(--text); font-size: 14px; text-align: center; pointer-events: none; }
   /* 16px stops iOS zooming on focus; inside the pinned frame it never scrolls the page. */
   #keyboard { position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; font-size: 16px; }
@@ -91,8 +92,9 @@ function fit() {
   }
   app.style.top = Math.min(unzoomedTop, Math.max(0, layoutHeight - visible)) + 'px';
   app.style.height = visible + 'px';
-  const width = view.clientWidth;
-  if (!width || !view.clientHeight) return;
+  // Measure the outer box so showing scrollbars cannot change the fit scale.
+  const width = view.offsetWidth;
+  if (!width || !view.offsetHeight) return;
   const focused = document.activeElement === keyboard;
   // A phone keyboard can shrink both viewports. A mouse-first laptop may also have a touchscreen.
   const canShrink = layoutHeight - visible >= 1 || matchMedia('(pointer: coarse)').matches;
@@ -106,7 +108,7 @@ function fit() {
   const typing = focused && canShrink && drop >= 140;
   app.classList.toggle('typing', typing);
   // Keep the picture at its pre-keyboard size even when the strip opened before the tap.
-  const viewHeight = view.clientHeight;
+  const viewHeight = view.offsetHeight;
   const height = viewHeight + (typing ? drop : 0);
   const scale = Math.min(width / DISPLAY.width, height / DISPLAY.height) * zoom;
   screen.style.width = DISPLAY.width * scale + 'px';
@@ -160,7 +162,7 @@ async function post(path, values) {
   return result;
 }
 function placeMenu() {
-  menu.style.right = Math.max(10, Math.min(view.clientWidth - menu.offsetWidth - 10, view.clientWidth - tools.getBoundingClientRect().right)) + 'px';
+  menu.style.right = Math.max(10, Math.min(view.offsetWidth - menu.offsetWidth - 10, view.offsetWidth - tools.getBoundingClientRect().right)) + 'px';
 }
 function showMenu(open) {
   // The stage receives the dismissal click instead of the remote canvas.
@@ -188,6 +190,7 @@ for (const name of ['click', 'focusin']) window.addEventListener(name, event => 
 
 function magnify(value) {
   zoom = Math.max(1, Math.min(value, 5));
+  view.classList.toggle('zoomed', zoom > 1);
   byId('value').textContent = zoom === 1 ? '' : zoom + '×';
   minus.disabled = reset.disabled = zoom === 1;
   plus.disabled = zoom === 5;
@@ -216,28 +219,6 @@ for (const name of ['gesturestart', 'gesturemove', 'gestureend']) view.addEventL
   else if (name === 'gestureend') drag = undefined;
   else if (drag) pan(event.detail);
 }, true);
-// Delay the mouse press until release confirms a click. A drag sends neither button event.
-view.addEventListener('mousedown', event => {
-  if (zoom === 1 || !event.isTrusted || event.button !== 0) return;
-  event.stopPropagation();
-  event.preventDefault();
-  begin(event);
-  drag.press = event;
-}, true);
-window.addEventListener('mousemove', event => {
-  if (!drag?.press) return;
-  event.stopPropagation();
-  if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 4) drag.moved = true;
-  if (drag.moved) pan(event);
-}, true);
-window.addEventListener('mouseup', event => {
-  if (!drag?.press) return;
-  const { press, moved } = drag;
-  drag = undefined;
-  if (moved || event.target !== press.target || Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) > 4) event.stopPropagation();
-  else press.target.dispatchEvent(new MouseEvent('mousedown', press));
-}, true);
-window.addEventListener('blur', () => { drag = undefined; });
 
 function display(mode) {
   DISPLAY = sizes[mode];

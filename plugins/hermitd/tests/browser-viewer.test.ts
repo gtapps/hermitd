@@ -252,7 +252,8 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
     let typing = false;
     const app = { style: { top: '', height: '' }, classList: { toggle(_: string, value: boolean) { typing = value; } } };
     const keyboard = new EventTarget();
-    const view = Object.assign(new EventTarget(), { clientWidth: 390, clientHeight: 789, scrollTop: 0, inert: false });
+    let zoomed = false;
+    const view = Object.assign(new EventTarget(), { classList: { toggle(_: string, value: boolean) { zoomed = value; } }, offsetWidth: 390, offsetHeight: 789, scrollTop: 0, inert: false });
     const screen = {
       style: { width: '', height: '' },
       getBoundingClientRect() {
@@ -276,10 +277,10 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
       win, doc, new URL(f.base), async () => ({ json: () => ({}) }), class {}, () => primaryTouch, (callback: () => void) => frames.push(callback),
     );
     function resize(width: number, height: number, visible = height, target: EventTarget = viewport) {
-      layout.clientWidth = viewport.width = view.clientWidth = width;
+      layout.clientWidth = viewport.width = view.offsetWidth = width;
       layout.clientHeight = height;
       viewport.height = visible;
-      view.clientHeight = visible - 55 - (doc.activeElement ? 48 : 0);
+      view.offsetHeight = visible - 55 - (doc.activeElement ? 48 : 0);
       target.dispatchEvent(new Event('resize'));
       flush();
     }
@@ -287,7 +288,7 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
       expect(typing).toBe(keyboardOpen);
       expect(parseFloat(screen.style.height)).toBeCloseTo(height);
       expect(parseFloat(screen.style.width)).toBeCloseTo(height * 500 / 1082);
-      expect(view.scrollTop).toBeCloseTo(panned ? height * 0.9 - view.clientHeight / 3 : 0);
+      expect(view.scrollTop).toBeCloseTo(panned ? height * 0.9 - view.offsetHeight / 3 : 0);
     }
     function tap() {
       view.dispatchEvent(Object.assign(new Event('pointerdown'), {
@@ -296,7 +297,7 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
     }
     function focus(on: boolean) {
       doc.activeElement = on ? keyboard : null;
-      view.clientHeight += on ? -48 : 48;
+      view.offsetHeight += on ? -48 : 48;
       keyboard.dispatchEvent(new Event(on ? 'focus' : 'blur'));
       flush();
     }
@@ -315,6 +316,7 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
     flush();
     expect(parseFloat(screen.style.height)).toBeCloseTo(789 * 5);
     expect(view.scrollTop).toBeCloseTo(789 * 2);
+    expect(zoomed).toBe(true);
     expect(value.textContent).toBe('5×');
     expect(plus.disabled).toBe(true);
     minus.onclick();
@@ -322,6 +324,7 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
     expect(value.textContent).toBe('4×');
     reset.onclick();
     flush();
+    expect(zoomed).toBe(false);
     expect(value.textContent).toBe('');
     expect(reset.disabled && minus.disabled).toBe(true);
     picture(789);
@@ -343,7 +346,7 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
     expect(app.style).toMatchObject({ top: '0px', height: '844px' });
     picture(741);
     viewport.height = 200;
-    view.clientHeight = 297;
+    view.offsetHeight = 297;
     viewport.dispatchEvent(new Event('resize'));
     flush();
     picture(741, true);
@@ -511,10 +514,12 @@ test('an open sign-in popup does not become the main window', () => {
 
 for (const action of ['hand-back', 'human-release', 'expiry', 'replacement'] as const) {
   test('failed Phone resize cannot change the ownership result on ' + action, async () => {
-    const calls: string[] = [];
+    const restore = Promise.withResolvers<void>();
     const f = fixture(undefined, driver(mode => {
-      calls.push(mode);
-      if (mode === 'phone') throw new Error('offline');
+      if (mode === 'phone') {
+        restore.resolve();
+        throw new Error('offline');
+      }
     }));
     try {
       const post = (route: string) => f.request(route, { method: 'POST' });
@@ -535,8 +540,7 @@ for (const action of ['hand-back', 'human-release', 'expiry', 'replacement'] as 
       expect(state.pending.map((event: { reason: string }) => event.reason)).toEqual([
         action === 'expiry' ? 'expired' : action === 'human-release' ? 'released' : 'hand_back',
       ]);
-      await Bun.sleep(action === 'expiry' || action === 'human-release' ? 2200 : 30);
-      expect(calls).toContain('phone');
+      await restore.promise;
       expect(browserLease('claim', 'next', f.dir).status).toBe('claimed');
     } finally { f.stop(); }
   });
