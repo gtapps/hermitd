@@ -228,6 +228,12 @@ async function updateProject(project: string, args: string[], docker: boolean, t
   appendEvent(dir, id, 'stage', { stage: 'confirmed', state: 'updating' });
   let fresh = host;
   function updateHost(): number {
+    if (behind) {
+      // The update command resolves against the cached catalog.
+      const market = host.id.split('@')[1];
+      const refresh = execute('claude', ['plugin', 'marketplace', 'update', market], project, { ...env, BUN_OPTIONS: '' });
+      if (refresh !== 0) console.error(`[hermit] Could not refresh ${market}. Checking the cached version.`);
+    }
     const code = execute('claude', ['plugin', 'update', host.id, '--scope', host.scope], project, { ...env, BUN_OPTIONS: '' });
     if (code !== 0) {
       appendEvent(dir, id, 'failed', { stage: 'host_pin', reason: 'host_update_failed', detail: { exit_code: code } });
@@ -338,7 +344,12 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
   // a repair does not change it.
   const hermitDir = path.join(project, '.hermit');
   const hostDrift = useDocker && browserEnabled(hermitDir) ? hostDriftRow({ hermitDir }, undefined, 'browser-host') : null;
-  const snapshot = useDocker ? rendererCheck(project, hostVersion(host)) : undefined;
+  let snapshot: ReturnType<typeof rendererCheck>;
+  let snapshotError: string | undefined;
+  if (useDocker) {
+    try { snapshot = rendererCheck(project, hostVersion(host)); }
+    catch (error) { snapshotError = error instanceof Error ? error.message : String(error); }
+  }
   const checks = (): DoctorCheck[] => {
     const report = useDocker ? capture('bash', dockerArgs([]))
       : capture(process.execPath, [path.join(host.installPath, 'scripts/doctor-check.ts'), path.join(project, '.hermit')]);
@@ -363,17 +374,23 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
         id: 'host-core', status: 'warn',
         detail: `Host core ${hostVersion(host)} is behind Docker renderer ${snapshot.version}. Run \`${hostRemedy(host)}\` in the project on the host.`,
       });
-      return rows.filter(row => row.id !== 'docker-approval' && (!snapshot.blocked || row.fix !== 'rebuild'));
+    }
+    if (snapshotError) {
+      rows.push({ id: 'docker-inputs', status: 'fail', detail: snapshotError });
     }
     if (!rows.some(row => row.id === 'docker-approval')) {
       rows.push(checkDockerApproval(resolvePaths(hermitDir, host.installPath)) as DoctorCheck);
     }
     if (hostDrift) rows.push(hostDrift as DoctorCheck);
-    return rows;
+    if (!snapshot && !snapshotError) return rows;
+    return rows.filter(row => {
+      if (row.id === 'docker-approval') return deploymentState(project) === 'approved_not_deployed';
+      return row.fix !== 'rebuild' || snapshot?.blocked === false;
+    });
   };
   // Only the host can select an executable or decide a review is pending.
   const problem = hostBunProblem(host.installPath);
-  const pending = useDocker && !snapshot && deploymentState(project) === 'approval_required';
+  const pending = useDocker && !snapshot && !snapshotError && deploymentState(project) === 'approval_required';
   const skip = updateRunning(project, process.env.HERMIT_UPGRADE_ATTEMPT)
     ? 'skipped: during update; run `hermitd doctor --fix` afterwards'
     : !(process.stdin.isTTY && process.stdout.isTTY)
@@ -727,8 +744,9 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
   if (verb === 'run' && !hostStore) {
     if (runScript === 'hermitd-cli') throw new Error('hermitd run refuses recursive hermitd-cli dispatch');
     if (useDocker && runScript === 'browser-host') {
-      const install = hostInstall(project).installPath;
-      return execute(process.execPath, [path.join(install, 'scripts/browser-host.ts'), ...args.slice(1)], project);
+      const host = hostInstall(project);
+      return execute(process.execPath, [path.join(host.installPath, 'scripts/browser-host.ts'), ...args.slice(1)], project,
+        { HERMIT_HOST_REMEDY: hostRemedy(host) });
     }
     if (useDocker) return dockerScript(project, [verb, ...args], hostInstall(project));
     return wrapper(project, 'hermitd-run', args);

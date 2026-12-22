@@ -494,3 +494,20 @@ test.each(['y\x03', '\x04', '\r', 'n\r'])('terminal approval releases the lock a
   expect(unannouncedCandidate(f.project)).toBeUndefined();
   expect(fs.readdirSync(f.store).sort()).toEqual(['record.json', path.basename(old)].sort());
 });
+
+test('legacy byte tracking settles on equivalent generated files while preserving real review', async () => {
+  const f = fixture(true);
+  const old = (await f.approve()).applied!;
+  const file = path.join(f.store, 'record.json');
+  const record = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (const name of ['Dockerfile.hermit', 'docker-compose.hermit.yml']) {
+    const data = fs.readFileSync(path.join(old, name));
+    record.files[name] = new Bun.CryptoHasher('sha256').update(data).digest('hex');
+    f.write(name, data.toString().replace(/hermitd \d+\.\d+\.\d+/, 'hermitd 999.0.0'));
+  }
+  fs.writeFileSync(file, JSON.stringify(record));
+  f.write('.env', 'UNREFERENCED=ok\n');
+  expect((await f.approve()).code).toBe(0);
+  f.write('docker-build.hermit-local.sh', 'echo changed');
+  expect(await f.approve()).toMatchObject({ reason: 'host_behind' });
+});

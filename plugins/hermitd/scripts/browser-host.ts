@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { newerSnapshot, behindMessage } from './lib/approval';
 import { composeFiles } from './lib/compose-files';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -275,6 +276,10 @@ export async function setupBrowserHost(project = process.cwd(), options: HostOpt
     await set('monitors', index >= 0 ? monitors.map((current: any, i: number) => i === index ? entry : current) : [...monitors, entry]);
   };
   const ready = `Browser viewer ready: https://${host}:${port}/ (handback monitor registered)`;
+  if (deployment === 'docker_host' && (!configured || config.browser.port !== port)) {
+    const newer = newerSnapshot(project);
+    if (newer) throw new Error(behindMessage(newer));
+  }
   if (config.browser.port !== port) await set('browser.port', port);
   if (config.browser.host !== host) await set('browser.host', host);
   if (configured && config.browser.port === port) {

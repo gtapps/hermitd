@@ -240,10 +240,10 @@ function intact(set: string, record: RecordFile): boolean {
     fileBytes(path.join(set, contextsName))?.equals(Buffer.from(buildContexts(set, converted))) === true;
 }
 
-export function liveInputsMatch(project: string, approved: string, host = pluginVersion()): boolean {
+export function liveInputsMatch(project: string, approved: string): boolean {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-inputs-'));
   try {
-    const { incompatible } = collect(project, scratch, approved, host);
+    const { incompatible } = collect(project, scratch, approved);
     if (incompatible) return false;
     return buildInputsDigest(scratch) === buildInputsDigest(approved);
   } finally {
@@ -288,6 +288,10 @@ function collect(project: string, set: string, approved?: string, host = pluginV
     }
   }
   const rendered = !newer && renderCopy(set, inputs);
+  if (!bytes.has(entrypoint)) {
+    const seeded = fileBytes(path.join(set, entrypoint));
+    if (seeded) bytes.set(entrypoint, seeded);
+  }
   // A generated Dockerfile does not confer ownership of a hand-written Compose file.
   const customCompose = rendered && !renderer(bytes.get(composeNames[0]));
   if (customCompose) writeCopy(set, composeNames[0], bytes.get(composeNames[0])!);
@@ -450,12 +454,34 @@ function pendingNote(project: string, changed: string[], candidate: string, refu
   });
 }
 
+function reviewChanges(previous: RecordFile | undefined, old: string | undefined, next: RecordFile, candidate: string) {
+  if (previous && old && !Object.hasOwn(previous.files, entrypoint)) {
+    const file = path.join(old, entrypoint);
+    const data = linkText(file) ?? fileBytes(file);
+    if (data !== undefined) previous.files[entrypoint] = sha256(data);
+  }
+  if (previous && old) {
+    for (const name of snapshots) {
+      if (previous.files[name] && !next.files[name]) {
+        const prior = fileBytes(path.join(old, name));
+        const current = fileBytes(path.join(candidate, name));
+        if (prior && current && renderer(prior) && equivalent(current, prior)) delete previous.files[name];
+      }
+    }
+  }
+  const files = previous ? changedKeys(previous.files, next.files) : Object.keys(next.files);
+  const env = previous ? changedKeys(previous.env, next.env) : Object.keys(next.env);
+  const values = previous ? changedKeys(previous.values, next.values) : Object.keys(next.values).filter(key => next.values[key] !== undefined);
+  const names = [...files, ...env.map(key => '.env ' + key), ...values];
+  return { files, env, values, names };
+}
+
 export function newerSnapshot(project: string, host = pluginVersion()) {
   return newerVersion(name => fileBytes(path.join(project, name)), host);
 }
 
 export function behindMessage(version: string, remedy = process.env.HERMIT_HOST_REMEDY ?? 'claude plugin update hermitd@hermitd --scope local') {
-  return `[hermit] Host core ${pluginVersion()} is behind Docker renderer ${version}. Run \`${remedy}\` on the host.`;
+  return `[hermit] Host core ${pluginVersion()} is behind Docker renderer ${version}. Run \`${remedy}\` in the project on the host.`;
 }
 
 // Read-only preflight for doctor, stopped restart and an update about to take the stack down.
@@ -468,7 +494,14 @@ export function rendererCheck(project: string, host = pluginVersion()) {
   const record = readRecord(store);
   if (!record) return { version, blocked: true };
   const old = path.join(store, record.applied);
-  return { version, blocked: !intact(old, record) || !liveInputsMatch(project, old, host) };
+  if (!intact(old, record)) return { version, blocked: true };
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-review-'));
+  try {
+    const next = collect(project, scratch, old, host);
+    const blocked = next.incompatible || (next.digest !== record.digest &&
+      reviewChanges(record, old, next, scratch).names.length > 0);
+    return { version, blocked };
+  } finally { fs.rmSync(scratch, { recursive: true, force: true }); }
 }
 
 export async function approveProject(project: string, options: ApprovalOptions = {}): Promise<ApprovalResult> {
@@ -507,24 +540,7 @@ export async function approveProject(project: string, options: ApprovalOptions =
       approvedNote(project, previous.applied, security, reason);
       return { code: 0, applied: path.join(store, previous.applied), unchanged: true };
     }
-    if (previous && !Object.hasOwn(previous.files, entrypoint)) {
-      const file = path.join(store, previous.applied, entrypoint);
-      const data = linkText(file) ?? fileBytes(file);
-      if (data !== undefined) previous.files[entrypoint] = sha256(data);
-    }
-    if (previous && old) {
-      for (const name of snapshots) {
-        if (previous.files[name] && !next.files[name]) {
-          const prior = fileBytes(path.join(old, name));
-          const current = fileBytes(path.join(candidate, name));
-          if (prior && current && renderer(prior) && equivalent(current, prior)) delete previous.files[name];
-        }
-      }
-    }
-    const files = previous ? changedKeys(previous.files, next.files) : Object.keys(next.files);
-    const env = previous ? changedKeys(previous.env, next.env) : Object.keys(next.env);
-    const values = previous ? changedKeys(previous.values, next.values) : Object.keys(next.values).filter(key => next.values[key] !== undefined);
-    const names = [...files, ...env.map(key => '.env ' + key), ...values];
+    const { files, env, values, names } = reviewChanges(previous, old, next, candidate);
     if (newer && names.length) return behind(newer);
     if (newer && !process.env.HERMIT_RENDERER_WARNED) report(behindMessage(newer));
     if (previous && names.length) {
