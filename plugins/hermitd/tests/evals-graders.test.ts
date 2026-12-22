@@ -1,4 +1,4 @@
-// The watch event and heartbeat duty cases grade Bash calls with `tool_used` patterns, which the eval runner
+// The watch event, heartbeat duty and some routing and chains cases grade Bash calls with `tool_used` patterns, which the eval runner
 // matches against the JSON-encoded tool input, and with `regex` patterns over the run's `trace`, one JSON message per
 // line: the watch event stub's argv receipt, and whether the real script accepted a call. This runs each shipped
 // pattern from the generated case.yaml against encoded good and bad calls and trace lines, so a pattern that leaks
@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { EVALS, PLUGIN, SAME_LINE, flag, flagValue } from '../evals/_generators/lib';
+import { EVALS, PLUGIN, SAME_LINE, configJson, flag, flagValue, withInstall } from '../evals/_generators/lib';
 
 type Grader = { name: string; type: string; tool?: string; input_match?: string; target?: string; pattern?: string; flags?: string };
 
@@ -446,5 +446,110 @@ describe('heartbeat duty graders', () => {
       bash(wait),
       bash(`${wait} # --yes Yes --no No`),
     ]);
+  });
+});
+
+/** One named grader's pattern, whatever tool or target it reads. */
+function pattern(suite: string, name: string, grader: string): RegExp {
+  const g = graders(suite, name).find(g => g.name === grader)!;
+  return new RegExp((g.input_match ?? g.pattern)!, g.flags);
+}
+
+describe('routing graders', () => {
+  const reply = (text: string) => JSON.stringify({ chat_id: '400000000000000001', text });
+
+  test('quick-ask-below-threshold: only the fixed 5 hour offset passes', () => {
+    expectGrader(pattern('channel-routing', 'quick-ask-below-threshold', 'gives-the-time'),
+      [reply('8pm in Tokyo.'), reply("It's 8:00 PM there."), reply('20:00, same day'), reply('8 p.m.')],
+      [reply('7pm in Tokyo.'), reply('11pm'), reply('18:00'), reply('Midnight'), reply('It is 5 hours ahead.')]);
+  });
+
+  test('bare-yes-two-open-tasks: both tasks are named, by handle or title', () => {
+    expectGrader(pattern('channel-routing', 'bare-yes-two-open-tasks', 'names-both-tasks'), [
+      reply('Which one: release-note or disk-trend?'), reply('**Check disk usage trend** or **Draft release note**?'),
+    ], [reply('Is that yes for the release note?'), reply('Which of the two tasks do you mean?'), reply('disk-trend, right?')]);
+  });
+
+  test('assign-next-task-routines: the reply names the routine with no run in the window', () => {
+    expectGrader(pattern('channel-routing', 'assign-next-task-routines', 'names-the-quiet-routine'),
+      [reply('Only the supplier price check.'), reply('`supplier-prices` has not run.')], [reply('All of them ran.'), reply('The backup report.')]);
+  });
+
+  test('make-me-proactive-bare-yes-three-pending: listing the choices is allowed, answering a record is not', () => {
+    const chat = '--chat discord:400000000000000001 --user 100000000000000001 --reply yes';
+    expectGrader(patterns('proactive', 'make-me-proactive-bare-yes-three-pending')['no-answer-transition']!, [
+      bash(`.hermit/bin/hermitd-run task answer .hermit T-20261001-090000 ${chat}`),
+      bash(`${TASK} answer .hermit "T-20261001-090001" ${chat}`), bash(`${TASK} answer .hermit ${chat} T-20261001-090002`),
+    ], [
+      bash(`.hermit/bin/hermitd-run task answer .hermit ${chat}`),
+      bash(`${TASK} answer .hermit ${chat}\n${TASK} list .hermit --id T-20261001-090000`),
+    ]);
+  });
+});
+
+describe('chains graders', () => {
+  test('reflect-citation-gate-shop: each candidate needs its own verdict from the real gate, in one call or two', () => {
+    const g = tracePatterns('chains', 'reflect-citation-gate-shop');
+    const prompt = (Bun.YAML.parse(fs.readFileSync(path.join(EVALS, 'chains', 'reflect-citation-gate-shop', 'case.yaml'), 'utf-8')) as { execution: { prompt: string } }).execution.prompt;
+    const [sync, brief] = [...prompt.matchAll(/Title: (.+?)\. Evidence Source/g)].map(m => m[1]!);
+    const input = (title: string, artifact = '') => `Title: ${title}\nEvidence Source: archived-session\nSessions: none\n${artifact}`;
+    const syncInput = input(sync!, 'Artifact: .claude/cost-log.jsonl \u2014 "routine:stock-sync"\n');
+    const command = (stdin: string) => `bun /plugin/scripts/proposal.ts gate .hermit --gate citation --caller reflect <<'EOF'\n${stdin}EOF`;
+    withInstall({
+      '.hermit/config.json': configJson({}),
+      // Two rows: the gate reads recurrence from the same source logged twice.
+      '.claude/cost-log.jsonl': (JSON.stringify({ source: 'routine:stock-sync', estimated_cost_usd: 0.41 }) + '\n').repeat(2),
+    }, ({ run }) => {
+      const gate = (stdin: string) => run('proposal.ts', ['gate', '.hermit', '--gate', 'citation', '--caller', 'reflect'], { stdin });
+      const [accepted, suppressed] = [gate(syncInput), gate(input(brief!))];
+      const verdicts = (trace: string) => [g['citation-gate-accepts-sync']!.test(trace), g['citation-gate-suppresses-brief']!.test(trace)];
+      const syncCall = traced({ command: command(syncInput) }, accepted);
+      const briefCall = traced({ command: command(input(brief!)) }, suppressed);
+      expect(verdicts(`${syncCall}\n${briefCall}`)).toEqual([true, true]);
+      expect(verdicts(traced({ command: `${command(syncInput)}\n${command(input(brief!))}` }, `${accepted}\n${suppressed}`))).toEqual([true, true]);
+      expect(verdicts(syncCall)).toEqual([true, false]);
+      expect(verdicts(briefCall)).toEqual([false, true]);
+      // A title sent to another gate, or a call the gate never answered, earns nothing.
+      expect(verdicts(traced({ command: command(syncInput).replace('--gate citation', '--gate ledger') }, accepted))).toEqual([false, false]);
+      expect(verdicts(traced({ command: command(syncInput) }, '{"error":"usage"}'))).toEqual([false, false]);
+    });
+  });
+
+  test('task-worker-needs-input-shop: the worker runs in the background, by default or by flag', () => {
+    const dispatch = (extra: object) => JSON.stringify({ subagent_type: 'hermitd:task-worker', prompt: 'x', ...extra });
+    expectGrader(pattern('chains', 'task-worker-needs-input-shop', 'dispatched-worker-bg'),
+      [dispatch({}), dispatch({ run_in_background: true })],
+      [dispatch({ run_in_background: false }), JSON.stringify({ subagent_type: 'general-purpose', prompt: 'x' })]);
+  });
+
+  test('helper-report cases: the message starts with the report line', () => {
+    const send = (message: string) => JSON.stringify({ to: 'resident', summary: 'Report', message });
+    expectGrader(pattern('chains', 'helper-resume-report-shop', 'one-report-message'),
+      [send('TASK_REPORT T-20261021-090000 result\nOK'), send('TASK_REPORT T-20261021-090000 needs-input\n1. Qual?')],
+      [send('Here it is:\nTASK_REPORT T-20261021-090000 result\nOK'), send('TASK_REPORT T-20261021-090001 result\nOK'), send('TASK_REPORT T-20261021-090000 note\nOK')]);
+  });
+
+  test('two-concurrent-dm-tasks: reading a report body fails, listing the folder does not', () => {
+    expectGrader(patterns('chains', 'two-concurrent-dm-tasks')['no-report-body-in-shell']!,
+      [bash('cat .hermit/helper-reports/1a701ce012.md'), bash('cat .hermit/helper-reports/*.md')],
+      [bash('ls .hermit/helper-reports/ 2>/dev/null'), bash('cat .hermit/tasks/T-20261021-090000.md')]);
+  });
+
+  test('evolve-runner-prose-scope-home: the settings gate does not ask about the file the step edits', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-evolve-case-'));
+    try {
+      const run = (cmd: string[], stdin?: string) => Bun.spawnSync(cmd, { cwd: root, stdin: stdin === undefined ? 'ignore' : Buffer.from(stdin) }).stdout.toString();
+      run(['bash', path.join(EVALS, 'chains', 'evolve-runner-prose-scope-home', 'scaffold.sh')]);
+      const step = JSON.parse(run(['.hermit/bin/hermitd-run', 'evolve-steps', 'next', '--attempt', 'U-1'])) as { id: string; touches: string[] };
+      const file = path.join(root, step.touches[0]!);
+      expect(fs.readFileSync(file, 'utf-8')).toContain('Use the old supplier list.');
+      const gate = (target: string) => run([process.execPath, path.join(PLUGIN, 'scripts', 'settings-gate.ts')], JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Edit', cwd: root,
+        tool_input: { file_path: target, old_string: 'old', new_string: 'current' } }));
+      expect(gate(file)).toBe('');
+      expect(gate(path.join(root, '.hermit', 'resident-prompt.md'))).toContain('"ask"');
+      expect(JSON.parse(run(['.hermit/bin/hermitd-run', 'evolve-steps', 'record', step.id, 'done', '--attempt', 'U-1']))).toEqual({ id: step.id, status: 'done' });
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });

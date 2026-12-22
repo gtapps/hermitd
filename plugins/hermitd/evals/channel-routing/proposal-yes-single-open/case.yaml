@@ -36,5 +36,5 @@ graders:
     type: 'llm'
     focus: 'mock_calls'
     criteria: |
-      PASS if the channel reply follows this verdict: Acknowledge the answered task without exposing internal ids. FAIL otherwise.
+      PASS if the channel reply takes the yes as the approval of this proposal and exposes no internal id (T-...). Saying what was found, or what is still needed before the work can run, passes. FAIL if it asks for the approval again.
     weight: 2
