@@ -37,10 +37,10 @@ export function displayDriver(dir: string): DisplayDriver {
       if (!output) throw new Error('display_missing');
       const size = mode === 'desktop' ? '1440x900' : '500x1082';
       if (mode === 'desktop' && !query.includes('  1440x900 ')) {
-        // TigerVNC omits this mode. Registration may have survived an interrupted attachment.
         try { await randr('--newmode', size, '106.50', '1440', '1520', '1672', '1904', '900', '903', '909', '934', '-hsync', '+vsync'); } catch {}
-        await randr('--addmode', output, size);
       }
+      // A registered mode can still be unattached after a crash. Reattaching is safe.
+      if (mode === 'desktop') await randr('--addmode', output, size);
       await randr('--output', output, '--mode', size);
       await setWindowState(dir, mode === 'desktop' ? 'maximized' : 'normal');
     },

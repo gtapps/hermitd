@@ -232,9 +232,10 @@ async function change(mode) {
   phone.disabled = desktop.disabled = true;
   try {
     await post('/display', { generation, mode });
-    if (owner === generation) say('');
-  } catch (error) { say(error.message); }
-  finally {
+    if (holding && owner === generation) say('');
+  } catch (error) {
+    if (holding && owner === generation && error.message !== 'stale_generation') say(error.message);
+  } finally {
     phone.disabled = desktop.disabled = false;
     if (!menu.hidden) (DISPLAY === sizes.phone ? phone : desktop).focus();
   }

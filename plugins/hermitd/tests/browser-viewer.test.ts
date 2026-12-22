@@ -590,3 +590,62 @@ for (const action of ['!release', 'shutdown', 'hand-back']) test('slow switch ca
     expect(browserLease('inspect', undefined, f.dir).pending).toHaveLength(1);
   } finally { finish.resolve(); f.stop(); }
 });
+
+test('late display errors cannot overwrite hand back or a new takeover', async () => {
+  const html = fs.readFileSync(path.join(import.meta.dir, '../scripts/browser-viewer.html'), 'utf8');
+  const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)![1];
+  const node = Object.assign(new EventTarget(), { hidden: true, setAttribute() {}, blur() {}, classList: { toggle() {} }, style: {} });
+  const notice = { textContent: '' };
+  const menu = { hidden: true };
+  const doc = { documentElement: {}, querySelector: (id: string) => id === '#notice' ? notice : id === '#menu' ? menu : node };
+  const win = Object.assign(new EventTarget(), { visualViewport: new EventTarget() });
+  let pending = Promise.withResolvers<Response>();
+  const viewer = new Function('window', 'document', 'location', 'fetch', 'sessionStorage',
+    script.replace("import RFB from './core/rfb.js';", '') +
+    '\nreturn { change, handBack, take(id) { generation = id; setControl(true); } };')(
+    win, doc, new URL('http://localhost'), async (url: string) => url.startsWith('/display') ? pending.promise : Response.json({}), { removeItem() {} },
+  );
+  viewer.take(1);
+  const switching = viewer.change('desktop');
+  await viewer.handBack();
+  pending.resolve(Response.json({ error: 'stale_generation' }, { status: 409 }));
+  await switching;
+  expect(notice.textContent).toStartWith('Handed back.');
+  viewer.take(2);
+  pending = Promise.withResolvers<Response>();
+  const replaced = viewer.change('desktop');
+  viewer.take(3);
+  notice.textContent = 'Connected';
+  pending.resolve(Response.json({ error: 'browser_switch_failed' }, { status: 503 }));
+  await replaced;
+  expect(notice.textContent).toBe('Connected');
+  pending = Promise.withResolvers<Response>();
+  pending.resolve(Response.json({ error: 'browser_switch_failed' }, { status: 503 }));
+  await viewer.change('desktop');
+  expect(notice.textContent).toContain('Try again');
+});
+
+test('Desktop attaches a registered mode after an interrupted first switch', () => {
+  const dir = freshDir();
+  fs.mkdirSync(path.join(dir, 'state'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'state/browser-display.json'), JSON.stringify({ display: ':276' }));
+  // Real Xvnc output between --newmode and --addmode. Stop before contacting Chrome.
+  fs.writeFileSync(path.join(dir, 'xrandr'), `#!/bin/sh
+case "$3" in
+  '') echo 'VNC-0 connected 500x1082+0+0 0mm x 0mm
+   500x1082      59.73*+
+  1440x900 (0x486) 106.500MHz -HSync +VSync' ;;
+  --addmode) echo "$4 $5" > attached ;;
+  --output) exit 1 ;;
+esac
+`, { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, 'attached'), '');
+  const driver = path.resolve(import.meta.dir, '../scripts/lib/browser-size.ts');
+  const result = Bun.spawnSync([process.execPath, '-e', `
+    import { displayDriver } from ${JSON.stringify(driver)};
+    try { await displayDriver(process.cwd()).apply('desktop'); }
+    catch (error) { console.log(error.message); }
+  `], { cwd: dir, env: { ...process.env, PATH: dir } });
+  expect(result.stdout.toString().trim()).toBe('browser_resize_failed');
+  expect(fs.readFileSync(path.join(dir, 'attached'), 'utf8').trim()).toBe('VNC-0 1440x900');
+});
