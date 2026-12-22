@@ -432,7 +432,7 @@ test('Docker browser-host runs the installed script on the host', async () => {
   const f = fixture();
   write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
   write(path.join(f.core, 'scripts/browser-host.ts'), "console.log(process.cwd(), process.argv[2], process.env.HERMIT_HOST_REMEDY); process.exitCode = 7;");
-  expect(await f.run(['run', 'demo', 'browser-host', 'sample'])).toMatchObject({ exitCode: 7, stdout: `${f.p} sample claude plugin update hermitd@mp --scope project\n` });
+  expect(await f.run(['run', 'demo', 'browser-host', 'sample'])).toMatchObject({ exitCode: 7, stdout: `${f.p} sample claude plugin marketplace update mp && claude plugin update hermitd@mp --scope project\n` });
   expect(f.calls()).toBe('');
 });
 test('Docker commands warn if the host Claude configuration overlaps the project', async () => {
@@ -757,7 +757,12 @@ test('approve calls the installed host script from outside the Docker project', 
   expect(container.exitCode).toBe(1);
   expect(JSON.parse(container.stdout)).toEqual({ error: 'host_only' });
   fs.unlinkSync(path.join(f.core, 'scripts/approve.ts'));
-  expect(await f.run(['approve', 'demo'], f.root)).toMatchObject({ exitCode: 1, stderr: expect.stringContaining('Run hermitd update first') });
+  expect(await f.run(['approve', 'demo'], f.root)).toMatchObject({ exitCode: 1, stderr: expect.stringContaining('Run `hermitd update` first') });
+  const list = JSON.parse(fs.readFileSync(f.env.LIST, 'utf8'));
+  list[0].scope = 'user';
+  write(f.env.LIST, JSON.stringify(list));
+  expect((await f.run(['approve', 'demo'], f.root)).stderr)
+    .toContain('Run `claude plugin marketplace update mp && claude plugin install hermitd@mp --scope local` in the project on the host first');
   expect(f.calls()).toBe('');
 });
 test('setup opens a project-scope skill with user settings even when the skill matches an agent name', async () => {
@@ -1143,7 +1148,7 @@ test.each(['local', 'project', 'user'])('older %s host selects the scoped remedy
   write(path.join(f.core, '.claude-plugin/plugin.json'), '{"name":"hermitd","version":"1.0.0"}');
   write(path.join(f.fresh, '.claude-plugin/plugin.json'), '{"name":"hermitd","version":"1.4.51"}');
   write(path.join(f.core, 'scripts/approve.ts'), 'throw new Error("old approval ran")');
-  const command = scope === 'user' ? 'claude plugin install hermitd@mp --scope local' : 'claude plugin update hermitd@mp --scope ' + scope;
+  const command = '`claude plugin marketplace update mp && ' + (scope === 'user' ? 'claude plugin install hermitd@mp --scope local`' : 'claude plugin update hermitd@mp --scope ' + scope + '`');
   expect((await f.run(['update', 'demo', '--yes', '--cc-only'])).stderr).toContain(command);
   expect(f.calls()).toBe('');
   const result = await f.run(['update', 'demo', '--yes']);
@@ -1155,6 +1160,21 @@ test.each(['local', 'project', 'user'])('older %s host selects the scoped remedy
     expect(result.exitCode).toBe(0);
     expect(f.calls()).toBe(`refresh mp\nupdate-host\nfresh|${f.p}|update --yes\n`);
   }
+});
+
+test('a Docker update that skips a current user-scope host prints the command for this project', async () => {
+  const f = fixture();
+  write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
+  const list = JSON.parse(fs.readFileSync(f.env.LIST, 'utf8'));
+  const registry = path.join(f.root, 'agent-list.json');
+  write(registry, JSON.stringify(list));
+  list[0].scope = 'user';
+  write(f.env.LIST, JSON.stringify(list));
+  const result = await f.run(['update', 'demo', '--yes'], f.root, { AGENT_LIST: registry });
+  expect(result.exitCode).toBe(0);
+  expect(result.stderr).toContain('Skipping shared user-scope host update.');
+  expect(result.stderr).toContain('`claude plugin marketplace update mp && claude plugin install hermitd@mp --scope local`');
+  expect(f.calls()).not.toContain('update-host');
 });
 
 test.each(['rebuild', undefined])('doctor filters stale container approval guidance with image fix %s', async fix => {

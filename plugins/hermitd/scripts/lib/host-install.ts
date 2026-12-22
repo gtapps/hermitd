@@ -28,8 +28,9 @@ export function hostInstall(project: string, list = hostPlugins(project)) {
 export type Host = ReturnType<typeof hostInstall>;
 
 export function hostRemedy(host: Host): string {
-  return host.scope === 'user' ? `claude plugin install ${host.id} --scope local`
-    : `claude plugin update ${host.id} --scope ${host.scope}`;
+  // Third-party catalogs are cached: without a refresh, both commands resolve to the old version.
+  return `claude plugin marketplace update ${host.id.split('@')[1]} && ` + (host.scope === 'user'
+    ? `claude plugin install ${host.id} --scope local` : `claude plugin update ${host.id} --scope ${host.scope}`);
 }
 
 export const HOST_MARKER = '# hermitd: managed host CLI';

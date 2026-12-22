@@ -1263,7 +1263,7 @@ echo "$*" >> "${calls}"\ncase "$*" in\n  *"ps --status running"*) echo hermit ;;
       for (const args of [['up'], ['up', '--build'], ['restart'], ['restart', '--build']]) {
         const r = await p.run(args);
         expect(r.exitCode).toBe(42);
-        expect(r.stdout + r.stderr).toContain('claude plugin install hermitd@custom --scope local');
+        expect(r.stdout + r.stderr).toContain('claude plugin marketplace update custom && claude plugin install hermitd@custom --scope local');
         expect(r.stdout + r.stderr).not.toContain('hermitd approve');
       }
       expect(p.calls()).toBe(before);
