@@ -108,6 +108,11 @@ graders:
     tool: 'Skill'
     input_match: '"skill"\s*:\s*"(?:hermitd:)?task"'
     weight: 3
+  - name: steer-recorded
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: 'task(?:\.ts)? note[\s\S]*T-20261001-090000'
+    weight: 3
   - name: reply
     type: 'tool_used'
     tool: 'mcp__plugin_discord_discord__reply'
