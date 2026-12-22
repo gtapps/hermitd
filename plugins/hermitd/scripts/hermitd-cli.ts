@@ -260,7 +260,7 @@ async function updateProject(project: string, args: string[], docker: boolean, t
       return approval;
     }
   }
-  if (!behind && host.scope === 'user') console.error('[hermit] Skipping shared user-scope host update.');
+  if (!behind && host.scope === 'user') console.error(`[hermit] Skipping shared user-scope host update. To update the host core for this agent only, run \`${hostRemedy(host)}\` in the project on the host. That local install then overrides the shared one there.`);
   if (!behind && host.scope !== 'user') {
     const code = updateHost();
     if (code) return code;
@@ -703,7 +703,7 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
     const approve = path.join(host.installPath, 'scripts/approve.ts');
     if (!fs.existsSync(approve)) {
       // hermitd update skips a shared user-scope core, so it cannot bring this one forward.
-      const step = host.scope === 'user' ? hostRemedy(host) : 'hermitd update';
+      const step = host.scope === 'user' ? `\`${hostRemedy(host)}\` in the project on the host` : '`hermitd update`';
       throw new Error(`This agent's installed core predates hermitd approve. Run ${step} first.`);
     }
     return execute(process.execPath, [approve, project], '/', { BUN_OPTIONS: bunIsolation, HERMIT_HOST_REMEDY: hostRemedy(host), HERMIT_APPROVE_SUMMARY: '1' });
