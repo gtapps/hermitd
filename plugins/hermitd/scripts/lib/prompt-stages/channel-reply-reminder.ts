@@ -16,6 +16,7 @@ import { isPaused } from '../pause';
 import { isAllowedSender, inboundSenderRole, type SenderRole, allowedUserIds, channelBotIdentity, chatInstructions, isPassiveChat, isPassiveChatSync, isSelfMentioned } from '../channel-auth';
 import { escapeRegExp } from '../md-write';
 import { pendingCount } from '../role-review';
+import { askAboutUnlistedSender } from '../unlisted-sender';
 import type { ChannelEnvelope, StageContext, StageResult } from './types';
 
 // Known channel sources → exact MCP reply tool name.
@@ -206,6 +207,15 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   if (!role) return { context: reminder };
   const check = senderCheckLine(role, envelope.messageId);
   if (role === 'none') {
+    // Every connector chat is one person the operator paired, so nobody else needs this message as context.
+    if (sourceKey === 'connector') {
+      try {
+        await askAboutUnlistedSender(ctx.dir, ctx.config(), envelope);
+      } catch (e: any) {
+        process.stderr.write(`[unlisted-sender] ${e?.message || e}\n`);
+      }
+      return { block: 'connector: sender is not on the allowed list' };
+    }
     // A reply instruction or skill nudge would contradict the verdict.
     ctx.suppressResponderInvoke = true;
     return { context: check };

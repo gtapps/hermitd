@@ -157,6 +157,10 @@ export const EN = {
   owned_chat_unreachable: "{owner} can't post to its chat, so its messages are coming here.",
   owned_chat_unreachable_task: "A task can't post to its chat, so its messages are coming here.",
 
+  // Paired person missing from the allowed list (lib/unlisted-sender.ts)
+  unlisted_sender_question: '{person} wrote to me through the connector, but is not on the list of people I answer. Shall I add them?',
+  unlisted_sender_reply: 'This agent cannot answer you yet. Ask whoever set it up to give you access.',
+
   // Held routine (lib/routines/hold-notice.ts)
   routine_held: "{routine} is on hold: {why} It starts again by itself once that's fixed.",
   routine_held_generic: 'its check found something it needs fixed first.',
@@ -223,6 +227,8 @@ export const NOTES: Partial<Record<MessageKey, string>> = {
   elicitation_background_input: '{server} is an MCP server name; do not translate it. {message} is the server\'s own text.',
   elicitation_link_omitted: 'Replaces a sign-in link inside the server\'s text in elicitation_background_input.',
   owned_chat_unreachable: '{owner} is the id of a routine or watch; do not translate it.',
+  unlisted_sender_question: 'Asks the operator. {person} is a name with an id in parentheses, or only the id; do not translate it.',
+  unlisted_sender_reply: 'Sent once to a person the agent does not answer. Name nobody and no setting.',
   routine_held: '{routine} is the routine id; do not translate it. {why} is the operator\'s own note, or routine_held_generic.',
   routine_held_generic: 'Fills {why} in routine_held when the operator wrote no note for this reason.',
   routine_held_script_blocked: 'Fills {why} in routine_held. {path} is a file path; do not translate it.',

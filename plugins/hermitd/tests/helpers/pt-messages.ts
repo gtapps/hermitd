@@ -119,6 +119,8 @@ const PT_TEXT: Record<MessageKey, string> = {
   owned_chat_thread_unreachable: '(o tópico original já não está acessível)',
   owned_chat_unreachable: '{owner} não consegue publicar no seu chat, por isso as mensagens vêm para aqui.',
   owned_chat_unreachable_task: 'Uma tarefa não consegue publicar no seu chat, por isso as mensagens vêm para aqui.',
+  unlisted_sender_question: '{person} escreveu-me pelo conector, mas não está na lista de pessoas a quem respondo. Adiciono?',
+  unlisted_sender_reply: 'Este agente ainda não te pode responder. Pede acesso a quem o configurou.',
   routine_held: '{routine} está em espera: {why} Volta a correr sozinha quando isso estiver resolvido.',
   routine_held_generic: 'a verificação encontrou algo que precisa de ser resolvido primeiro.',
   routine_held_script_blocked: 'o script de verificação {path} mudou e a revisão não aprovou a nova versão. Peça ao agente para repor a última versão aprovada, ou para aprovar esta, o que pede autorização ao operador.',
