@@ -193,7 +193,7 @@ exec "$(dirname "$0")/hermitd-run.real" "$@"
         }
         if (scenario === 'bun-below-floor') {
           // The live resident keeps running: hermitd-start would refuse the updated core on this Bun.
-          expect(r.stderr).toContain(`Bun ${Bun.version} is below hermitd's minimum 99.0.0: run \`bun upgrade\``);
+          expect(r.stderr).toContain(`Bun ${Bun.version} is below hermitd's minimum 99.0.0`);
           expect(r.stdout).toContain("Update blocked: Bun is below hermitd's minimum");
           expect(history.restarted).toBe(false);
           expect(calls.some(l => /^(stop|start)/.test(l) || l.includes('await-') || l.startsWith('request-restart'))).toBe(false);

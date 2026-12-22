@@ -47,6 +47,7 @@ test('a passive chat without a bot identity or an allowlist warns on both', () =
     expect(result.status).toBe('warn');
     expect(result.detail).toContain('set bot_user_id');
     expect(result.detail).toContain('set allowed_users');
+    expect(result.detail).toContain('/hermitd:channel-access');
   } finally { wd.cleanup(); }
 });
 

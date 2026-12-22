@@ -1,3 +1,5 @@
+import { isDockerProject } from './lib/host-registry';
+import { bunProblem, pathBun } from './lib/host-bun';
 import { composeFiles } from './lib/compose-files';
 import { readTaskInventory } from './lib/tasks';
 import { readSeedPatterns } from './lib/settings/seed-patterns';
@@ -121,18 +123,13 @@ function checkRuntime(p: DoctorPaths = PATHS) {
   const { pluginRoot } = p;
   try {
     const required: string | null = readHermitMeta(pluginRoot).required_bun_version || null;
-    let version: string;
-    try {
-      version = execFileSync('bun', ['--version'], { encoding: 'utf8', timeout: 5000 }).trim();
-    } catch {
-      return {
-        id: 'runtime', status: 'fail',
-        detail: `bun not found — required${required ? ` (${required})` : ''}. Install: curl -fsSL https://bun.sh/install | bash`,
-      };
-    }
-    if (required && !satisfiesRange(version, required)) {
-      return { id: 'runtime', status: 'fail', detail: `bun ${version} below required ${required} — run: bun upgrade` };
-    }
+    const bun = pathBun();
+    if (!bun) return { id: 'runtime', status: 'fail', detail: 'bun not found. Install: curl -fsSL https://bun.sh/install | bash' };
+    const { version, realPath } = bun;
+    const problem = bunProblem(required, version, realPath);
+    if (problem) return { id: 'runtime', status: 'fail', detail: isContainer()
+      ? `Bun ${version} is below hermitd's minimum ${problem.minimum}. Run \`hermitd update\` on the host.`
+      : problem.text };
     return { id: 'runtime', status: 'ok', detail: `bun ${version}${required ? ` (required ${required})` : ''}` };
   } catch (e: any) {
     return { id: 'runtime', status: 'fail', detail: `check failed: ${e.message}` };
@@ -143,15 +140,15 @@ function checkConfig(p: DoctorPaths = PATHS) {
   const { configPath } = p;
   try {
     if (!fs.existsSync(configPath)) {
-      return { id: 'config', status: 'fail', detail: 'config.json not found' };
+      return { id: 'config', status: 'fail', detail: 'config.json not found. Run /hermitd:hatch' };
     }
     const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
     const { errors, warnings } = validate(config);
     if (errors.length > 0) {
-      return { id: 'config', status: 'fail', detail: `${errors.length} error(s): ${errors[0]}` };
+      return { id: 'config', status: 'fail', detail: `${errors.length} error(s): ${errors[0]}. Fix it with /hermitd:hermit-settings` };
     }
     if (warnings.length > 0) {
-      return { id: 'config', status: 'warn', detail: `${warnings.length} warning(s): ${warnings[0]}` };
+      return { id: 'config', status: 'warn', detail: `${warnings.length} warning(s): ${warnings[0]}. Fix it with /hermitd:hermit-settings` };
     }
     return { id: 'config', status: 'ok', detail: 'all required keys present' };
   } catch (e: any) {
@@ -179,7 +176,7 @@ function checkHooks(p: DoctorPaths = PATHS) {
   const { pluginRoot, hooksPath } = p;
   try {
     if (!fs.existsSync(hooksPath)) {
-      return { id: 'hooks', status: 'fail', detail: `hooks.json not found at ${hooksPath}` };
+      return { id: 'hooks', status: 'fail', detail: `hooks.json not found at ${hooksPath}. Run hermitd update on the host` };
     }
     const hooks = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
     const missing: string[] = [];
@@ -203,7 +200,7 @@ function checkHooks(p: DoctorPaths = PATHS) {
       }
     }
     if (missing.length > 0) {
-      return { id: 'hooks', status: 'fail', detail: `missing script(s): ${missing.join(', ')}` };
+      return { id: 'hooks', status: 'fail', detail: `missing script(s): ${missing.join(', ')}. Run hermitd update on the host` };
     }
     return { id: 'hooks', status: 'ok', detail: 'all referenced hook scripts exist' };
   } catch (e: any) {
@@ -217,7 +214,7 @@ function checkStateFiles(p: DoctorPaths = PATHS, repair = true) {
   const { hermitDir, stateDir } = p;
   try {
     if (!fs.existsSync(stateDir)) {
-      return { id: 'state', status: 'warn', detail: 'state/ directory does not exist' };
+      return { id: 'state', status: 'warn', detail: 'state/ directory does not exist. Run hermitd start on the host to create it' };
     }
     const stateFiles = globDir(stateDir, /\.jsonl?$/);
     const broken: string[] = [];
@@ -258,7 +255,7 @@ function checkStateFiles(p: DoctorPaths = PATHS, repair = true) {
       } catch (e) { broken.push(name); }
     }
     if (broken.length > 0) {
-      return { id: 'state', status: 'fail', detail: `unparseable: ${broken.join(', ')}` };
+      return { id: 'state', status: 'fail', detail: `unparseable: ${broken.join(', ')}. Fix the named file or move it aside` };
     }
     if (residue.length > 0 && !repair) {
       return {
@@ -292,7 +289,7 @@ function checkStateFiles(p: DoctorPaths = PATHS, repair = true) {
         tier: 'maintainer' as const,
         status: 'warn',
         detail: failed.length > 0
-          ? `crash leftovers (NUL bytes) at ${residue.map(r => r.cite).join(', ')}; repair failed: ${failed.join(', ')}`
+          ? `crash leftovers (NUL bytes) at ${residue.map(r => r.cite).join(', ')}; repair failed: ${failed.join(', ')}. Fix the named file or move it aside`
           : `repaired crash leftovers (NUL bytes) at ${residue.map(r => r.cite).join(', ')}; originals kept as ${residue.map(r => `${r.name}.bak`).join(', ')}`,
       };
     }
@@ -310,17 +307,17 @@ function checkStateFiles(p: DoctorPaths = PATHS, repair = true) {
     try {
       const m = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
       if (!m || typeof m.files !== 'object' || Array.isArray(m.files)) {
-        return { id: 'state', status: 'fail', detail: 'template-manifest.json: missing or invalid `files` object' };
+        return { id: 'state', status: 'fail', detail: 'template-manifest.json: missing or invalid `files` object. Run hermitd update on the host' };
       }
       const badKeys = Object.entries(m.files).filter(
         ([, v]: [string, any]) => typeof v?.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(v.sha256)
       ).map(([k]) => k);
       if (badKeys.length > 0) {
-        return { id: 'state', status: 'fail', detail: `template-manifest.json: invalid sha256 in: ${badKeys.join(', ')}` };
+        return { id: 'state', status: 'fail', detail: `template-manifest.json: invalid sha256 in: ${badKeys.join(', ')}. Run hermitd update on the host` };
       }
     } catch {
       // file existence was already checked above; any error here is unexpected
-      return { id: 'state', status: 'fail', detail: 'template-manifest.json: unreadable' };
+      return { id: 'state', status: 'fail', detail: 'template-manifest.json: unreadable. Run hermitd update on the host' };
     }
     return { id: 'state', status: 'ok', detail: `${stateFiles.length} state file(s) parse cleanly` };
   } catch (e: any) {
@@ -332,7 +329,7 @@ function checkCost(p: DoctorPaths = PATHS) {
   const { hermitDir, costLog } = p;
   try {
     if (!fs.existsSync(costLog)) {
-      return { id: 'cost', status: 'warn', detail: 'no cost data yet (.claude/cost-log.jsonl absent)' };
+      return { id: 'cost', status: 'warn', detail: 'no cost data yet (.claude/cost-log.jsonl absent). Nothing to do. Data appears after the first turn' };
     }
 
     const today = new Date().toISOString().slice(0, 10);
@@ -357,7 +354,7 @@ function checkCost(p: DoctorPaths = PATHS) {
       const idx = readCostIndex(costIndexPath(hermitDir));
       if (idx && idx.skipped_corrupt_lines > 0) {
         const corruptCount = idx.skipped_corrupt_lines;
-        const corruptDetail = `${corruptCount} corrupt cost-log ${corruptCount === 1 ? 'line' : 'lines'} skipped; recorded spend may be understated`;
+        const corruptDetail = `${corruptCount} corrupt cost-log ${corruptCount === 1 ? 'line' : 'lines'} skipped; recorded spend may be understated. Remove unreadable lines from .claude/cost-log.jsonl`;
         return {
           id: 'cost',
           status: 'warn',
@@ -378,10 +375,10 @@ function checkCost(p: DoctorPaths = PATHS) {
 function checkProposals(p: DoctorPaths = PATHS) {
   try {
     const inventory = readTaskInventory(p.hermitDir);
-    if (!inventory.ok) return { id: 'proposals', status: 'fail', detail: 'Task decisions unreadable' };
+    if (!inventory.ok) return { id: 'proposals', status: 'fail', detail: 'Task decisions unreadable. Run .hermit/bin/hermitd-run task list .hermit --all --json to see the error' };
     const waiting = inventory.records.filter(record => record.status === 'open' && record.waiting_on && record.decision);
     return { id: 'proposals', status: 'ok', detail: `${waiting.length} pending decision(s)` };
-  } catch (error: any) { return { id: 'proposals', status: 'fail', detail: error.message }; }
+  } catch (error: any) { return { id: 'proposals', status: 'fail', detail: error.message + '. Run .hermit/bin/hermitd-run task list .hermit --all --json to see the error' }; }
 }
 
 // Full npm-style range evaluation (`>=`, `~`, `^`, `||`, comparators) via Bun.semver.
@@ -404,7 +401,7 @@ function checkDependencies(p: DoctorPaths = PATHS) {
     try {
       coreManifest = JSON.parse(fs.readFileSync(corePj, 'utf8'));
     } catch {
-      return { id: 'dependencies', status: 'warn', detail: 'core plugin.json unreadable' };
+      return { id: 'dependencies', status: 'warn', detail: 'core plugin.json unreadable. Run hermitd update on the host' };
     }
     const coreVersion: string = coreManifest.version;
     if (!coreVersion) {
@@ -430,7 +427,7 @@ function checkDependencies(p: DoctorPaths = PATHS) {
       return {
         id: 'dependencies',
         status: 'warn',
-        detail: `${mismatches.length} sibling(s) outside required_core_version range: ${mismatches[0]}${mismatches.length > 1 ? '…' : ''}`,
+        detail: `${mismatches.length} sibling(s) outside required_core_version range: ${mismatches[0]}${mismatches.length > 1 ? '…' : ''}. Run hermitd update on the host`,
       };
     }
     if (checked === 0) {
@@ -1017,7 +1014,7 @@ function checkScheduler(p: DoctorPaths = PATHS) {
     const detail = `${cronDesc}, ${taskDesc} — as of ${tsShort}${ccVer}`;
 
     if (hasUnsupported) {
-      return { id: 'scheduler', status: 'warn', detail };
+      return { id: 'scheduler', status: 'warn', detail: detail + '. Update Claude Code, then restart the agent.' };
     }
     return { id: 'scheduler', status: 'ok', detail };
   } catch (e: any) {
@@ -1040,6 +1037,42 @@ function watchdogUnitName(config: Json, hermitDir: string): string {
   // cmdInstall templates the session name into the instance unit.
   return `hermit-watchdog@${expandSessionName(config, path.dirname(hermitDir))}`;
 }
+
+function onHost(p: DoctorPaths, mode: unknown) {
+  if (mode === 'docker' || isContainer()) return false;
+  try { return !isDockerProject(path.dirname(p.hermitDir), p.pluginRoot); }
+  catch { return false; } // An unreadable registry cannot establish host ownership.
+}
+
+function checkLinger(p: DoctorPaths = PATHS) {
+  const ok = { id: 'linger', status: 'ok', detail: 'No logout risk detected' };
+  if (process.platform !== 'linux' || !onHost(p, readRuntimeJson(p.stateDir)?.runtime_mode) || !Bun.which('systemctl')) return ok;
+  try {
+    const unit = watchdogUnitName(readConfigOrNull(p.hermitDir) ?? {}, p.hermitDir);
+    if (!fs.existsSync(path.join(os.homedir(), '.config/systemd/user', unit + '.timer'))) return ok;
+    const user = os.userInfo();
+    const linger = execFileSync('loginctl', ['show-user', String(user.uid), '--property=Linger', '--value'],
+      { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] });
+    if (linger.trim() === 'no') return {
+      id: 'linger', status: 'warn',
+      detail: 'The watchdog timer stops when you log out, and after a reboot it waits until you log in. ' +
+        `Run \`loginctl enable-linger\` (if refused: \`sudo loginctl enable-linger ${user.username}\`).`,
+    };
+  } catch { /* No login manager or bus. */ }
+  return ok;
+}
+
+function checkTmux(p: DoctorPaths = PATHS) {
+  // A first start without tmux records interactive before installing a watchdog.
+  const mode = readRuntimeJson(p.stateDir)?.runtime_mode;
+  if ((mode === 'tmux' || mode === 'interactive') && onHost(p, mode) && !Bun.which('tmux')) {
+    const install = process.platform === 'darwin' ? '`brew install tmux`' : '`sudo apt install tmux` or your package manager';
+    return { id: 'tmux', status: 'warn', detail: 'tmux is not installed, so `hermitd start` runs the agent in your terminal ' +
+      `and it stops when that terminal closes. Install it (${install}), close the running session, then run \`hermitd start\`.` };
+  }
+  return { id: 'tmux', status: 'ok', detail: 'No missing tmux detected' };
+}
+
 
 /**
  * Ask systemd how the unit's last run actually ended.
@@ -1464,12 +1497,12 @@ function checkHeartbeat(p: DoctorPaths = PATHS) {
         };
       }
       if (health.reason !== 'liveness-absent') {
-        return { id: 'heartbeat', status: 'fail', detail: `heartbeat monitor ${health.reason}` };
+        return { id: 'heartbeat', status: 'fail', detail: `heartbeat monitor ${health.reason}. Re-arm with /hermitd:heartbeat start, then run hermitd restart on the host` };
       }
       return {
         id: 'heartbeat',
         status: 'fail',
-        detail: 'heartbeat not ticking — no tick ever landed. Monitor subprocess spawn likely blocked (seccomp / nested-userns in container); shell /watch streams are dead too.',
+        detail: 'heartbeat not ticking; no tick ever landed. Monitor subprocess spawn likely blocked (seccomp / nested-userns in container); shell /watch streams are dead too. Re-arm with /hermitd:heartbeat start, then run hermitd restart on the host',
       };
     }
 
@@ -1542,13 +1575,14 @@ function checkRoutineMonitor(p: DoctorPaths = PATHS) {
     if (!health.healthy) {
       if (['liveness-stale', 'liveness-absent', 'liveness-predates-start'].includes(health.reason)) {
         const tickStr = lastPeekAt === null ? 'never' : `${Math.round((now - lastPeekAt) / 60000)}m ago${health.reason === 'liveness-predates-start' ? ' (predates current monitor — stale)' : ''}`;
-        return { id: 'routine-monitor', status: 'fail', detail: `routine-monitor not ticking — Monitor subprocess spawn likely blocked (seccomp / nested-userns in container). Last tick: ${tickStr}.` };
+        return { id: 'routine-monitor', status: 'fail', detail: `routine-monitor not ticking; Monitor subprocess spawn likely blocked (seccomp / nested-userns in container). Last tick: ${tickStr}. Re-arm with /hermitd:hermit-routines load, then run hermitd restart on the host` };
       }
       if (health.reason === 'restart-required') {
         return { id: 'routine-monitor', status: 'fail', detail: DRIFT_RESTART_DETAIL('routine-monitor') };
       }
       const rearm = ['runtime-missing', 'command-drift', 'launch-drift'].includes(health.reason)
-        ? ' — re-arm with /hermitd:hermit-routines load' : '';
+        ? '; re-arm with /hermitd:hermit-routines load'
+        : '; re-arm with /hermitd:hermit-routines load, then run hermitd restart on the host';
       return { id: 'routine-monitor', status: 'fail', detail: `routine-monitor ${health.reason}${rearm}` };
     }
 
@@ -1739,7 +1773,7 @@ function checkRawSize(p: DoctorPaths = PATHS) {
       const parts: string[] = [];
       if (sizeWarn) parts.push(`${mb.toFixed(1)} MB (>${WARN_MB} MB threshold)`);
       if (staleWarn) parts.push(archiveDays === null ? 'archive-raw has never run' : `archive-raw last ran ${archiveDays.toFixed(0)}d ago`);
-      return { id: 'raw-size', status: 'warn', detail: `raw/: ${parts.join('; ')}` };
+      return { id: 'raw-size', status: 'warn', detail: `raw/: ${parts.join('; ')}. Run .hermit/bin/hermitd-run archive-raw .hermit` };
     }
 
     return {
@@ -1908,7 +1942,7 @@ function checkModelPricingKnown(p: DoctorPaths = PATHS) {
     if (unknown.length > 0) {
       return {
         id: 'model-pricing-known', status: 'warn',
-        detail: `unpriced model(s): ${unknown.join(', ')} ; cost tracking silently falls back to the matching tier's current model (sonnet-5 if no tier matches); ${unpricedBit}; ${verified}`,
+        detail: `unpriced model(s): ${unknown.join(', ')} ; cost tracking silently falls back to the matching tier's current model (sonnet-5 if no tier matches); ${unpricedBit}; ${verified}. Run hermitd update on the host for new prices`,
       };
     }
     return { id: 'model-pricing-known', status: 'ok', detail: `all configured models known to the pricing table; ${unpricedBit}; ${verified}` };
@@ -1925,7 +1959,7 @@ function checkChannelSendPath(p: DoctorPaths = PATHS) {
   const config = read.config;
   const missing = getEnabledChannels(config).filter(name => !DIRECT_SEND_CHANNELS.includes(name) && !config.channels[name].send_script);
   return missing.length
-    ? { id, tier, status: 'warn', detail: `${missing.join(', ')} lack a send_script. Command results go through the model, script command output is dropped, and script-owned notices cannot be sent there.` }
+    ? { id, tier, status: 'warn', detail: `${missing.join(', ')} lack a send_script. Command results go through the model, script command output is dropped, and script-owned notices cannot be sent there. Set channels.<name>.send_script for each missing channel` }
     : { id, tier, status: 'ok', detail: 'Every enabled channel has a send path.' };
 }
 
@@ -1949,7 +1983,7 @@ function checkPassiveChats(p: DoctorPaths = PATHS) {
         warnings.push(`${name}: set bot_user_id via /channel-setup — no mention can match, so a passive chat never wakes`);
       }
       if (!Array.isArray(channel.allowed_users)) {
-        warnings.push(`${name}: set allowed_users — without it any member who mentions the bot wakes it`);
+        warnings.push(`${name}: set allowed_users; without it any member who mentions the bot wakes it. Check access with /hermitd:channel-access`);
       }
       try {
         const { groups = {} } = readAccess(path.join(channelStateDir(p.hermitDir, name, channel), 'access.json'));
@@ -1973,7 +2007,7 @@ function checkPassiveChats(p: DoctorPaths = PATHS) {
     }
     return { id, tier, status: warnings.length ? 'warn' : 'ok', detail: [...warnings, ...notes, note].join('; ') };
   } catch {
-    return { id, tier, status: 'warn', detail: `could not verify passive chats; ${note}` };
+    return { id, tier, status: 'warn', detail: `could not verify passive chats; ${note}. Check access with /hermitd:channel-access` };
   }
 }
 
@@ -1997,7 +2031,7 @@ function checkMaintainerDeciders(p: DoctorPaths = PATHS) {
     }
     return { id, tier, status: warnings.length ? 'warn' : 'ok', detail: warnings.join('; ') || 'maintainer chat deciders match the operators list' };
   } catch {
-    return { id, tier, status: 'warn', detail: 'could not verify who answers decisions in the maintainer chat' };
+    return { id, tier, status: 'warn', detail: 'could not verify who answers decisions in the maintainer chat. Check access with /hermitd:channel-access' };
   }
 }
 
@@ -2028,7 +2062,7 @@ function checkMemorySize(p: DoctorPaths = PATHS) {
           parts.push(`${name}: ${lines} lines (>=${CLAUDE_WARN_LINES}); trim it with Claude Code's own /doctor (not /hermit-doctor): send it from chat or type it in a terminal session`);
         }
       } catch (e: any) {
-        parts.push(`${name}: unreadable (${e.message})`);
+        parts.push(`${name}: unreadable (${e.message}). Check file permissions`);
       }
     }
 
@@ -2053,10 +2087,10 @@ function checkMemorySize(p: DoctorPaths = PATHS) {
         if (lines >= MEMORY_WARN_LINES) bounds.push(`${lines} lines (>=${MEMORY_WARN_LINES} line threshold)`);
         if (bytes >= MEMORY_WARN_BYTES) bounds.push(`${(bytes / 1024).toFixed(1)} KB (>=${MEMORY_WARN_BYTES / 1024} KB byte threshold)`);
         if (bounds.length > 0) {
-          parts.push(`MEMORY.md: ${bounds.join('; ')}; approaching the 200-line / 25 KB hard cap (whichever comes first is silently truncated)`);
+          parts.push(`MEMORY.md: ${bounds.join('; ')}; approaching the 200-line / 25 KB hard cap (whichever comes first is silently truncated). Ask the agent to shorten it`);
         }
       } catch (e: any) {
-        parts.push(`MEMORY.md: unreadable (${e.message})`);
+        parts.push(`MEMORY.md: unreadable (${e.message}). Check file permissions`);
       }
     }
 
@@ -2158,7 +2192,7 @@ function checkRoutineCost(p: DoctorPaths = PATHS) {
     if (worst.costPerRun > threshold) {
       return {
         id: 'routine-cost', status: 'warn',
-        detail: `${worst.id} $${worst.costPerRun.toFixed(2)}/run vs peer median $${peerMedian.toFixed(2)} (threshold $${threshold.toFixed(2)}) — audit what it reads`,
+        detail: `${worst.id} $${worst.costPerRun.toFixed(2)}/run vs peer median $${peerMedian.toFixed(2)} (threshold $${threshold.toFixed(2)}); audit what it reads. Use /hermitd:hermit-routines to change or pause it`,
       };
     }
     return { id: 'routine-cost', status: 'ok', detail: `${perRun.length} routine(s) compared, none over $${threshold.toFixed(2)}/run` };
@@ -2181,6 +2215,7 @@ function checkKeepalive(p: DoctorPaths = PATHS) {
     ];
     if (misses) details.push(`${misses} cache miss(es)`);
     if (overEstimate) details.push('spend exceeds estimated savings');
+    if (misses || overEstimate) details.push('Set context_hygiene.keep_alive.enabled: false to turn it off');
     return { id, status: misses || overEstimate ? 'warn' : 'ok', detail: details.join('. ') };
   } catch (e: any) {
     return { id, status: 'fail', detail: `check failed: ${e.message}` };
@@ -2257,13 +2292,13 @@ async function checkChannelLiveness(p: DoctorPaths = PATHS) {
           }
           return { note: `${name}: reachable`, severity: null };
         } else if (resp.status === 401 || resp.status === 403) {
-          return { note: `${name}: auth rejected (HTTP ${resp.status}) — bot token invalid or revoked`, severity: 'fail' };
+          return { note: `${name}: auth rejected (HTTP ${resp.status}): bot token invalid or revoked. Run /hermitd:channel-setup`, severity: 'fail' };
         } else {
-          return { note: `${name}: unexpected HTTP ${resp.status}`, severity: 'warn' };
+          return { note: `${name}: unexpected HTTP ${resp.status}. Try again later, then check the network`, severity: 'warn' };
         }
       } catch (e: any) {
         const reason = e?.name === 'TimeoutError' ? 'timeout' : 'network error';
-        return { note: `${name}: unreachable (${reason})`, severity: 'warn' };
+        return { note: `${name}: unreachable (${reason}). Try again later, then check the network`, severity: 'warn' };
       }
     }));
 
@@ -2343,6 +2378,7 @@ async function checkConnector(p: DoctorPaths = PATHS, socket = connectorSocket(p
 async function checkPeerInbox(p: DoctorPaths = PATHS) {
   const { stateDir } = p;
   const id = 'peer-inbox';
+  const step = '. Nothing to repair if the agent answers. Otherwise run hermitd restart on the host.';
   try {
     const runtimePath = path.join(stateDir, 'runtime.json');
     if (!fs.existsSync(runtimePath)) return { id, status: 'ok', detail: 'no runtime state' };
@@ -2351,12 +2387,12 @@ async function checkPeerInbox(p: DoctorPaths = PATHS) {
     // The stamp is written by the resident's own SessionStart hook, so it is
     // absent exactly while no managed session has started since the upgrade.
     if (typeof rt.session_pid !== 'number') {
-      return { id, status: 'warn', detail: 'session not registered yet (no session_pid stamp) — wedge nudge will type' };
+      return { id, status: 'warn', detail: 'session not registered yet (no session_pid stamp); wedge nudge will type' + step };
     }
     const resident = findResident(rt);
     if (!resident) {
       if (residentInOtherPidNamespace(rt)) return { id, status: 'ok', detail: `pid ${rt.session_pid} is in another pid namespace (sandboxed command), not checked` };
-      return { id, status: 'warn', detail: `no live registry entry for pid ${rt.session_pid} — wedge nudge will type` };
+      return { id, status: 'warn', detail: `no live registry entry for pid ${rt.session_pid}; wedge nudge will type` + step };
     }
 
     const notes: string[] = [];
@@ -2385,7 +2421,7 @@ async function checkPeerInbox(p: DoctorPaths = PATHS) {
       notes.push('bypassPermissions holds peer messages — wedge nudge will type');
     }
 
-    if (notes.length > 0) return { id, status: 'warn', detail: notes.join('; ') };
+    if (notes.length > 0) return { id, status: 'warn', detail: notes.join('; ') + step };
     return { id, status: 'ok', detail: `resident "${resident.name}" registered (${resident.status}), inbox reachable` };
   } catch (e: any) {
     return { id, status: 'warn', detail: `check failed: ${e.message}` };
@@ -2418,14 +2454,14 @@ function checkHarnessMod(p: DoctorPaths = PATHS) {
   if (modLoadedForResident(p.hermitDir)) {
     return { id, status: 'ok', detail: 'Core mod loaded for the current resident session: it runs chat harness commands, watchdog compaction and clear, shutdown and update.' };
   }
-  return { id, status: 'warn', detail: 'chat harness commands unavailable: no queue-capable core mod has loaded for the current resident session, so chat harness commands, watchdog compaction and clear, the shutdown skill and live update are skipped.' };
+  return { id, status: 'warn', detail: 'chat harness commands unavailable: no queue-capable core mod has loaded for the current resident session, so chat harness commands, watchdog compaction and clear, the shutdown skill and live update are skipped. Run hermitd restart on the host.' };
 }
 
 /** Check launch configuration, without claiming that the running session executed it. */
 function checkOverlayHooks(p: DoctorPaths = PATHS) {
   const id = 'overlay-hooks';
   const scope = 'Configuration check only, not observed hook execution.';
-  const result = (status: string, detail: string) => ({ id, status, detail: `${detail} ${scope}` });
+  const result = (status: string, detail: string) => ({ id, status, detail: `${detail}${status === 'ok' ? '' : ' Run hermitd restart on the host.'} ${scope}` });
   let overlay: Json;
   try {
     overlay = JSON.parse(fs.readFileSync(path.join(p.stateDir, 'claude-settings.overlay.json'), 'utf8'));
@@ -2477,7 +2513,7 @@ function checkOverlayHooks(p: DoctorPaths = PATHS) {
       if (path.dirname(project) === project) break;
     }
   }
-  return result('warn', 'Workspace trust flag not set for the project or any ancestor directory.');
+  return result('warn', 'Workspace trust flag not set for the project or any ancestor directory. Open claude in the project once and accept workspace trust.');
 }
 
 /**
@@ -2511,7 +2547,7 @@ function checkVoiceCarrier(p: DoctorPaths = PATHS) {
         const parsed = JSON.parse(fs.readFileSync(override, 'utf8'));
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object');
       } catch {
-        return { id, status: 'warn', detail: 'claude-settings.json is malformed; the launch override is ignored' };
+        return { id, status: 'warn', detail: 'claude-settings.json is malformed; the launch override is ignored. Fix or delete .hermit/claude-settings.json' };
       }
     }
     const overlayPath = path.join(p.hermitDir, 'state', 'claude-settings.overlay.json');
@@ -2533,7 +2569,7 @@ function checkVoiceCarrier(p: DoctorPaths = PATHS) {
       };
     }
 
-    const remedy = 'restart the hermit, or run: /hermitd:hermit-settings voice';
+    const remedy = 'restart the agent, or run: /hermitd:hermit-settings voice';
     if (value !== want) {
       return {
         id, status: 'warn',
@@ -2622,7 +2658,7 @@ function checkClassifierDenials(p: DoctorPaths = PATHS) {
     const damaged = read.malformed > 0 ? `; ${read.malformed} unreadable row(s)` : '';
     if (read.rows.length === 0) {
       return read.malformed > 0
-        ? { id, tier, status: 'warn', detail: `no readable classifier denials in 7d${damaged}` }
+        ? { id, tier, status: 'warn', detail: `no readable classifier denials in 7d${damaged}. Inspect permission-denied-events.jsonl` }
         : { id, tier, status: 'ok', detail: 'no classifier denials recorded in 7d' };
     }
 
@@ -2661,8 +2697,9 @@ function checkClassifierDenials(p: DoctorPaths = PATHS) {
       // A cluster is not the documented consecutive-denial count (see CLUSTER_MS),
       // so this correlates rather than asserting that the session actually stalled.
       + (status === 'fail'
-        ? `; a cluster this size is around where auto mode falls back to prompting`
-        : '');
+        ? (damaged ? '; auto mode may prompt' : '; around where auto mode falls back to prompting')
+        : '')
+      + (status === 'ok' ? '' : '; to allow one: /hermitd:hermit-settings rules');
     const budget = CLASSIFIER_DENIALS_DETAIL_MAX - head.length - tail.length;
     let body = parts.join('; ');
     if (body.length > budget) body = body.slice(0, Math.max(0, budget - 1)) + '…';
@@ -2725,6 +2762,8 @@ async function runAllChecks(p: DoctorPaths = PATHS, repair = true, outbound = tr
     checkReflectLoop(p),
     checkScheduler(p),
     checkWatchdog(p),
+    checkLinger(p),
+    checkTmux(p),
     checkContextAge(p),
     checkRoutineCost(p),
     checkHeartbeat(p),
@@ -2754,8 +2793,10 @@ async function runAllChecks(p: DoctorPaths = PATHS, repair = true, outbound = tr
     // order, so the pinned check-id sequence is unchanged.
     ...(outbound ? await Promise.all([checkChannelLiveness(p), checkPeerInbox(p), checkConnector(p)]) : []),
     checkBackup(p),
-    ...await custom,
-  ];
+  ].map(row => row.detail.startsWith('check failed:')
+    ? { ...row, detail: row.detail + '. Run hermitd update on the host. Report it if it persists.' }
+    : row).concat(await custom);
+
 }
 
 /**
@@ -2799,14 +2840,14 @@ function checkBackup(p: DoctorPaths = PATHS) {
       if (missed) {
         const what = status?.last_result ? `${status.last_result}${status.last_error ? `: ${status.last_error}` : ''}` : 'no run recorded';
         const since = Number.isFinite(successMs) ? `last success ${Math.round((Date.now() - successMs) / 3600000)}h ago` : 'never succeeded';
-        return { id, status: 'warn', detail: `backup: two scheduled runs missed — ${since} (${what})` };
+        return { id, status: 'warn', detail: `backup: two scheduled runs missed; ${since} (${what}). Run .hermit/bin/hermitd-run backup setup (docs/backup.md)` };
       }
     }
 
     if (pushBroken) {
       const detail = status.push === 'diverged'
         ? 'backup: commits are landing locally but the remote has diverged — reconcile manually (docs/backup.md)'
-        : `backup: push failing (${status.consecutive_push_failures}× in a row) — ${status.last_push_error ?? 'no detail'}`;
+        : `backup: push failing (${status.consecutive_push_failures}× in a row); ${status.last_push_error ?? 'no detail'}. Run .hermit/bin/hermitd-run backup setup (docs/backup.md)`;
       return { id, status: 'warn', detail };
     }
 
@@ -2956,7 +2997,7 @@ export {
   checkRuntime, checkConfig, checkAccounts, checkHooks, checkStateFiles,
   checkCost, checkProposals, checkDependencies, checkVersionCurrency,
   checkDockerSecurity, checkDockerApproval, checkReflectLoop, checkScheduler,
-  checkWatchdog, checkContextAge, checkRoutineCost, checkKeepalive, checkHeartbeat, checkRoutineMonitor,
+  checkWatchdog, checkLinger, checkTmux, checkContextAge, checkRoutineCost, checkKeepalive, checkHeartbeat, checkRoutineMonitor,
   checkRoutinePrecheck, checkScriptPins, checkStalePluginPath, checkRawSize, hostDriftRow,
   checkCredentialExpiry, checkChromeAuth, checkBrowser, checkTranscription, checkModelPricingKnown, checkMemorySize, checkContextScan, checkVoiceCarrier, checkMessageCatalog, checkOverlayHooks, checkHarnessMod, upgradeStalled, checkClassifierDenials, checkChannelLiveness, checkPeerInbox, checkConnector, checkBackup,
   satisfiesRange, cidrOverlap,

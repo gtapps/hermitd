@@ -73,6 +73,7 @@ if [ "$2" = list ]; then cat "$LIST"; else printf "update-host\\n" >> "$CALLS"; 
     if (tty) {
       const chunks: Buffer[] = [];
       const proc = Bun.spawn(cmd, { ...options, terminal: { data: (_, chunk) => chunks.push(Buffer.from(chunk)) } });
+      if (prompt?.input) proc.terminal?.write(prompt.input);
       const exitCode = await proc.exited;
       proc.terminal?.close();
       return { stdout: Buffer.concat(chunks).toString().replaceAll('\r\n', '\n'), stderr: '', exitCode };
@@ -459,7 +460,7 @@ for (const [rows, text, code] of [
     const r = await f.run(['doctor', 'demo']);
     expect(r.exitCode).toBe(code);
     expect(r.stdout).toContain(text);
-    if (rows[0].id === 'version-currency') expect(r.stdout).toContain('`hermitd doctor --fix` applies 1 safe repair(s)');
+    if (rows[0].id === 'version-currency') expect(r.stdout).toContain('`hermitd doctor --fix` can act on 1 of these.');
     expect(f.calls()).toContain(`check|${f.p}|${f.p}/.hermit|${f.core}|${f.root}/resident-config`);
     expect(f.calls()).not.toContain('queue|');
   });
@@ -469,7 +470,7 @@ test('doctor --fix queues an upgrade once and never counts it fixed', async () =
   const r = await f.run(['doctor', '--fix'], f.p, { TMUX_LIVE: '0' });
   expect(r.exitCode).toBe(0);
   expect(r.stdout).toContain('evolve: queued');
-  expect(r.stdout).toContain('Fixed 0');
+  expect(r.stdout).toContain('2 finding(s) need you:');
   expect(r.stdout).toContain('2. warn another-gap');
   expect(f.calls().split('queue|')).toHaveLength(2);
   expect(f.calls()).toContain('/reload-plugins --then /hermitd:hermit-evolve unattended --expect-version 1.4.30 --purpose upgrade');
@@ -486,14 +487,14 @@ ${repaired ? `printf '%s' '{"checks":[{"id":"watchdog","status":"ok","detail":"f
     expect(r.exitCode).toBe(0);
     expect(f.calls()).toContain('watchdog|install');
     expect(r.stdout).toContain('watchdog-install: applied');
-    expect(r.stdout).toContain(`Fixed ${repaired ? 1 : 0}`);
+    expect(r.stdout).toContain(repaired ? 'All checks passed.' : '1 finding(s) need you:');
     expect(r.stdout.includes('within 5 minutes')).toBe(!repaired);
   });
 }
 test('doctor leaves untagged findings manual', async () => {
   const f = doctorFixture([{ id: 'runtime', status: 'warn', detail: 'restart the resident' }]);
   const r = await f.run(['doctor', '--fix'], f.p);
-  expect(r.stdout).toContain('Fixed 0');
+  expect(r.stdout).toContain('No repairs could be applied.');
   expect(f.calls()).not.toContain('queue|');
   expect(f.calls()).not.toContain('watchdog|');
 });
@@ -507,7 +508,7 @@ for (const [result, text] of [
     const f = doctorFixture([gap]);
     const r = await f.run(['doctor', '--fix'], f.p, { TMUX_LIVE: '0', REPAIR_RESULT: result });
     expect(r.stdout).toContain(`evolve: ${text}`);
-    expect(r.stdout).toContain('Fixed 0');
+    expect(r.stdout).toContain('1 finding(s) need you:');
   });
 }
 test('doctor watchdog failure and stopped tmux guidance', async () => {
@@ -570,11 +571,11 @@ test.each([
   expect(f.calls()).toContain('docker|doctor rebuild 2.1.336\n');
   if (code === 0) {
     expect(r.stdout).toContain('rebuild: applied; the container stayed up, the agent may still be starting');
-    expect(r.stdout).toContain('Fixed 1');
+    expect(r.stdout).not.toContain('No repairs could be applied.');
     expect(r.stdout).not.toContain('fail container');
     expect(r.stdout).not.toContain('fail image');
   } else {
-    expect(r.stdout).toContain('Fixed 0');
+    expect(r.stdout).toContain('2 finding(s) need you:');
     expect(r.stdout).toContain('fail image: bun: command not found');
   }
 });
@@ -584,7 +585,7 @@ test('doctor --fix reports a healthy image without rebuilding it', async () => {
   const r = await f.run(['doctor', '--fix'], f.p);
   expect(r.exitCode).toBe(1);
   expect(r.stdout).toContain('ok image: bun 1.4.5; claude 2.1.336');
-  expect(r.stdout).toContain('Fixed 0');
+  expect(r.stdout).toContain('1 finding(s) need you:');
   expect(f.calls()).not.toContain('docker|doctor rebuild');
 });
 
@@ -597,7 +598,7 @@ test.each([
   const r = await f.run(['doctor', '--fix'], f.p, id ? { HERMIT_UPGRADE_ATTEMPT: id } : {}, undefined, tty);
   expect(r.exitCode).toBe(1);
   expect(r.stdout).toContain(`rebuild: skipped: ${tty ? 'rebuild skipped during update' : 'rebuild needs a terminal'}`);
-  expect(r.stdout).toContain('Fixed 0');
+  expect(r.stdout).toContain('2 finding(s) need you:');
   expect(f.calls()).not.toContain('docker|doctor rebuild');
 });
 
@@ -617,7 +618,7 @@ test.each(['finished', 'cancelled', 'stale', 'unknown'] as const)('doctor --fix 
   const r = await f.run(['doctor', '--fix'], f.p, { HERMIT_UPGRADE_ATTEMPT: id, HERMIT_UPGRADE_ACTOR: 'operator:terminal' }, undefined, true);
   expect(r.exitCode).toBe(0);
   expect(f.calls()).toContain('docker|doctor rebuild 2.1.336\n');
-  expect(r.stdout).toContain('Fixed 1');
+  expect(r.stdout).toContain('rebuild: applied');
 });
 test('doctor explains failed install lookup and rejects malformed checks and flags', async () => {
   const f = doctorFixture([gap]);
@@ -1004,4 +1005,114 @@ test('zero spend is distinct from a malformed, incompatible or unreadable index'
   fs.unlinkSync(index);
   fs.mkdirSync(index);
   expect(statusCost(dir, 'UTC')).toBeNull();
+});
+
+test.each(['core', 'fresh'] as const)('Docker update checks the %s Bun minimum', async key => {
+  const f = fixture();
+  write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
+  write(path.join(f[key], '.claude-plugin/hermit-meta.json'), '{"required_bun_version":">=99.0.0"}');
+  const r = await f.run(['update', 'demo', '--yes']);
+  expect(r.exitCode).toBe(1);
+  expect(r.stderr).toContain("below hermitd's minimum 99.0.0");
+  const attempts = listAttempts(path.join(f.p, '.hermit'));
+  if (key === 'core') {
+    expect(attempts).toHaveLength(0);
+    expect(r.stdout).not.toContain('Update plan');
+    expect(f.calls()).toBe('');
+  } else {
+    expect(attempts[0].state).toBe('blocked');
+    expect(f.calls()).toBe('update-host\n');
+    expect(r.stderr).toContain('rerun `hermitd update`');
+  }
+});
+
+function lowBun(f: ReturnType<typeof fixture>, npm = false) {
+  const dir = path.join(f.root, npm ? 'node_modules/bun/bin' : '.bun/bin');
+  write(path.join(f.core, '.claude-plugin/hermit-meta.json'), '{"required_bun_version":">=1.5.0"}');
+  write(path.join(f.root, 'version'), '1.4.5');
+  write(path.join(dir, 'bun'), `#!/bin/sh
+case "$1" in
+  --version) cat "$HOME/version" ;;
+  upgrade)
+    echo "upgrade|$PWD|\${BUN_OPTIONS-unset}|\${DOTENV_MARK-unset}" >> "$CALLS"
+    [ "$RESULT" != fail ] || exit 1
+    echo "\${RESULT:-1.5.0}" > "$HOME/version" ;;
+  *) echo "restart|$PWD|$BUN_OPTIONS" >> "$CALLS"; exec "${process.execPath}" "$@" ;;
+esac
+`);
+  return { PATH: dir + ':' + f.env.PATH, BUN_OPTIONS: '--config=/dev/null --no-env-file' };
+}
+
+const ready = { id: 'runtime', status: 'ok', detail: 'ready' };
+test('Docker doctor puts old host Bun first even with a healthy container', async () => {
+  const f = dockerDoctorFixture();
+  write(f.report, JSON.stringify({ checks: [ready] }));
+  const env = { ...lowBun(f), DOCKER_LIVE: 'hermit' };
+  const r = await f.run(['doctor'], f.p, env);
+  expect(r.exitCode).toBe(1);
+  expect(r.stdout).toStartWith('1. fail host-bun: Bun 1.4.5');
+  expect(r.stdout).toContain(Bun.$.escape(f.root + '/.bun/bin/bun') + ' upgrade');
+  for (const tty of [false, true]) {
+    const id = tty ? mint(path.join(f.p, '.hermit'), { source: 'update' }).attempt_id : '';
+    const fix = await f.run(['doctor', '--fix'], f.p, { ...env, HERMIT_UPGRADE_ATTEMPT: id }, undefined, tty);
+    expect(fix.stdout).toContain(tty ? 'during update' : 'needs a terminal');
+    expect(f.calls()).not.toContain('upgrade|');
+  }
+});
+
+test.each(['1.5.0', 'fail', '1.4.5', 'npm'])('host upgrade result %s', async result => {
+  const f = doctorFixture([ready]);
+  write(path.join(f.p, '.env'), 'DOTENV_MARK=unsafe');
+  const env = { ...lowBun(f, result === 'npm'), RESULT: result };
+  const r = await f.run(['doctor', '--fix'], f.p, env, undefined, true);
+  if (result === 'npm') {
+    expect(r.stdout).toContain('npm install -g bun@latest');
+    expect(f.calls()).not.toContain('upgrade|');
+    return;
+  }
+  expect(f.calls()).toContain('upgrade|/|unset|unset');
+  if (result === '1.5.0') {
+    expect(r.stdout).toContain('Bun is now 1.5.0');
+    expect(r.stdout).toContain('hermitd restart');
+    expect(f.calls()).toContain(`restart|${f.p}|${env.BUN_OPTIONS}`);
+    expect(r.exitCode).toBe(0);
+  } else {
+    expect(r.stdout).toContain('Bun upgrade failed');
+    expect(f.calls()).not.toContain('restart|');
+  }
+});
+
+test('host-core compares installed versions and ignores container upgrade requests', async () => {
+  const f = dockerDoctorFixture();
+  write(path.join(f.core, '.claude-plugin/plugin.json'), '{"name":"hermitd","version":"1.0.0"}');
+  for (const version of ['2.0.0', '1.0.0', '']) {
+    const rows = [{ id: 'host-bun', status: 'fail', detail: 'fake', fix: 'bun-upgrade' }];
+    write(f.report, JSON.stringify({ checks: version ? [...rows, { ...gap, installed_version: version }] : rows }));
+    const r = await f.run(['doctor', '--fix'], f.p, {}, undefined, true);
+    expect(r.stdout.includes('claude plugin update hermitd@mp --scope project')).toBe(version === '2.0.0');
+    expect(r.stdout).toContain('bun-upgrade: skipped: unknown repair');
+  }
+});
+
+test('pending approval with a stopped container needs a terminal and a yes, rebuild owns its review', async () => {
+  const f = dockerDoctorFixture();
+  await f.run(['approve'], f.p);
+  write(path.join(f.p, 'docker-compose.override.yml'), 'services: {}');
+  await f.run(['approve'], f.p);
+  write(f.report, JSON.stringify({ checks: [downContainer] }));
+  const skipped = await f.run(['doctor', '--fix'], f.p);
+  expect(skipped.stdout).toContain('docker-approval: skipped: needs a terminal');
+  const declined = await f.run(['doctor', '--fix'], f.p, {}, { input: 'n\n', timeoutMs: 2000 }, true);
+  expect(declined.stdout).toContain('Apply these changes?');
+  expect(declined.stdout).toContain('warn docker-approval: A Docker change is waiting');
+  write(f.report, JSON.stringify({ checks: [downContainer, badImage] }));
+  const rebuild = await f.run(['doctor', '--fix'], f.p, {}, { input: 'n\n', timeoutMs: 2000 }, true);
+  expect(rebuild.stdout).not.toContain('Opening the review');
+  expect(f.calls()).toContain('doctor rebuild');
+});
+
+test('Docker inspection failures retain the daemon message', async () => {
+  const f = dockerDoctorFixture();
+  write(path.join(f.bin, 'docker'), '#!/bin/sh\necho daemon-unavailable >&2\nexit 1');
+  expect((await f.run(['doctor'], f.p)).stderr).toContain('daemon-unavailable');
 });

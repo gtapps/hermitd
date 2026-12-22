@@ -4,6 +4,7 @@
  * Claude Code is updated first with `claude update` under the agent's own profile.
  */
 
+import { bunProblem, pathBun } from './host-bun';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readSettledConfig } from './config-read';
@@ -124,11 +125,10 @@ export function hostTarget(projectDir: string, options: { ccUpdate: boolean } = 
       }
       // The restart runs the updated core on the host's Bun; hermitd-start refuses one below this minimum.
       const declared = core ? readHermitMeta(core).required_bun_version : undefined;
-      const minimum = typeof declared === 'string' ? declared.replace(/^[>=\s]+/, '').trim() : '';
-      if (!minimum) return null;
-      const bun = (await run(['bun', '--version'])).out.trim();
-      if (!bun || cmpSemver(bun, minimum) >= 0) return null;
-      err(`[hermit] Bun ${bun} is below hermitd's minimum ${minimum}: run \`bun upgrade\`, then rerun \`hermitd update\`.`);
+      const bun = declared && pathBun();
+      const problem = bun && bunProblem(declared, bun.version, bun.realPath);
+      if (!problem) return null;
+      err(`[hermit] ${problem.text} Then rerun \`hermitd update\`.`);
       return 'bun_below_floor';
     },
 
