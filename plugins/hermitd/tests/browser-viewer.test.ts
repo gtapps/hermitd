@@ -241,7 +241,7 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
   try {
     const html = await (await f.request('/')).text();
     const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)![1];
-    const viewport = Object.assign(new EventTarget(), { width: 390, height: 844, offsetTop: 0, scale: 1 });
+    const viewport = Object.assign(new EventTarget(), { width: 390, height: 844, offsetTop: 0, offsetLeft: 0, scale: 1 });
     const win = Object.assign(new EventTarget(), { visualViewport: viewport, scrollTo() {} });
     const primaryTouch = { matches: false };
     const frames: Array<() => void> = [];
@@ -264,11 +264,12 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
     let focused = '';
     function button(name: string) {
       return { focus() { focused = name; }, onclick() {}, setAttribute() {}, disabled: false, textContent: '',
-        getBoundingClientRect: () => ({ right: 280 }) };
+        offsetLeft: 242, offsetWidth: 38 };
     }
     const tools = button('tools'), plus = button('plus'), minus = button('minus'), reset = button('fit'), value = button('value');
-    const menu = { style: {}, hidden: true, offsetWidth: 244 };
-    const nodes: Record<string, unknown> = { '#menu': menu, '#tools': tools, '#phone': button('phone'),
+    const header = { style: { transform: '' } };
+    const menu = { style: { right: '' }, hidden: true, offsetWidth: 244 };
+    const nodes: Record<string, unknown> = { header, '#menu': menu, '#tools': tools, '#phone': button('phone'),
       '#plus': plus, '#minus': minus, '#fit': reset, '#value': value, '#type': { setAttribute() {} }, '#app': app, '#view': view, '#screen': screen, '#keyboard': keyboard };
     const layout = { clientHeight: 844, clientWidth: 390 };
     const doc = { documentElement: layout, activeElement: null as EventTarget | null,
@@ -338,20 +339,25 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
     focus(true);
     picture(741);
     // Zooming and panning with the strip focused must leave the frame alone.
-    Object.assign(viewport, { width: 195, height: 422, scale: 2, offsetTop: 133 });
+    Object.assign(viewport, { width: 195, height: 422, scale: 2, offsetTop: 133, offsetLeft: 45 });
     viewport.dispatchEvent(new Event('resize'));
     viewport.dispatchEvent(new Event('scroll'));
     win.dispatchEvent(new Event('resize'));
     flush();
     expect(app.style).toMatchObject({ top: '0px', height: '844px' });
+    expect(header.style.transform).toBe('translate(45px, 133px) scale(0.5)');
+    tools.onclick();
+    expect(menu.style.right).toBe('110px');
+    tools.onclick();
     picture(741);
     viewport.height = 200;
     view.offsetHeight = 297;
     viewport.dispatchEvent(new Event('resize'));
     flush();
     picture(741, true);
-    Object.assign(viewport, { scale: 1, offsetTop: 0 });
+    Object.assign(viewport, { scale: 1, offsetTop: 0, offsetLeft: 0 });
     resize(390, 844, 844 * 0.9);
+    expect(header.style.transform).toBe('');
     picture(844 * 0.9 - 103);
     resize(390, 844, 633);
     picture(741, true);
