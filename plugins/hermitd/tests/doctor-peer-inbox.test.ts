@@ -123,6 +123,7 @@ describe('doctor peer-inbox', () => {
     const r = await scenario({ runtime: { peer_name: 'scout' }, listen: true });
     expect(r.status).toBe('warn');
     expect(r.detail).toContain('registered as "hermit"');
+    expect(r.detail).toContain('hermitd restart');
   });
 
   // Without the overlay's `accept`, the wake is inert under bypassPermissions

@@ -69,6 +69,7 @@ describe('doctor overlay-hooks check', () => {
     const result = scenario({ missingOverlay: true, booted: true });
     expect(result.status).toBe('fail');
     expect(result.detail).toContain('missing after a boot');
+    expect(result.detail).toContain('hermitd restart');
   });
   test('fail: overlay unreadable', () => {
     const result = scenario({ corruptOverlay: true, booted: true });
@@ -107,6 +108,7 @@ describe('doctor overlay-hooks check', () => {
     const result = scenario({ trust: 'none' });
     expect(result.status).toBe('warn');
     expect(result.detail).toContain('trust flag not set');
+    expect(result.detail).toContain('accept workspace trust');
   });
   test('ok: trust set on a parent directory', () => {
     expect(scenario({ trust: 'parent' }).status).toBe('ok');

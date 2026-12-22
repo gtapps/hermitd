@@ -19,13 +19,16 @@ export type Transport = 'up' | 'down' | 'unknown';
 export function inspect(command: string, args: string[], cwd: string) {
   return spawnSync(command, args, { cwd, env: { ...process.env }, encoding: 'utf8', timeout: 10000 });
 }
-export function dockerTransport(project: string, docker = isDockerProject(project)): Transport {
+export function dockerTransport(project: string, docker = isDockerProject(project), onError?: (message: string) => void): Transport {
   if (!docker) return 'down';
   const files = composeFiles(project);
   if (files[0] === '-f' && !fs.existsSync(files[1])) return 'down';
   const args = ['compose', ...files];
   const result = inspect('docker', [...args, 'ps', '--status', 'running', '--format', '{{.Service}}'], project);
-  if (result.error || result.status !== 0) return 'unknown';
+  if (result.error || result.status !== 0) {
+    onError?.(result.error?.message || result.stderr.trim() || result.stdout.trim());
+    return 'unknown';
+  }
   return result.stdout.split(/\r?\n/).includes('hermit') ? 'up' : 'down';
 }
 export function tmuxTransport(project: string, session?: string): Transport {

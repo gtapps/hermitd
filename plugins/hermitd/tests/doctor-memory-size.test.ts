@@ -84,6 +84,7 @@ describe('doctor memory-size check', () => {
 
     expect(result.status).toBe('warn');
     expect(result.detail).toContain('MEMORY.md');
+    expect(result.detail).toContain('shorten it');
     expect(result.detail).toContain('20 KB byte threshold');
     expect(result.detail).not.toContain('line threshold');
   });
@@ -125,6 +126,7 @@ describe('doctor memory-size check', () => {
 
     expect(result.status).toBe('warn');
     expect(result.detail).toContain('MEMORY.md: unreadable');
+    expect(result.detail).toContain('permissions');
     expect(result.detail).toContain('CLAUDE.md: 250 lines');
   });
 });

@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { bunProblem } from './lib/host-bun';
 import { stampInterrupted } from './lib/routines/unfinished';
 import { composeFiles } from './lib/compose-files';
 /**
@@ -279,12 +280,10 @@ function checkPrerequisites(): Json {
     try {
       const metaPath = path.join(PLUGIN_ROOT, '.claude-plugin', 'hermit-meta.json');
       const declared = JSON.parse(fs.readFileSync(metaPath, 'utf-8')).required_bun_version;
-      if (pyTruthy(declared)) required = String(declared).replace(/^[>=\s]+/, '').trim();
+      if (pyTruthy(declared)) required = String(declared);
     } catch {} // unreadable meta — fall back to the baseline floor
-    // cmpSemver ignores prerelease suffixes (a newer canary passes) and never blocks on an unparseable probe.
-    if (cmpSemver(bunVersion, required) < 0) {
-      errors.push(`bun: version ${bunVersion} below required ${required}. Upgrade: bun upgrade`);
-    }
+    const problem = bunProblem(required, bunVersion, process.execPath);
+    if (problem) errors.push(problem.text);
   }
 
   if (errors.length) {

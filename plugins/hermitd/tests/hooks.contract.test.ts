@@ -1469,7 +1469,7 @@ describe('doctor-check', () => {
     const report = await doctorReport(dir);
     expect(report.checks.map((c: any) => c.id)).toEqual([
       'runtime', 'config', 'accounts', 'hooks', 'state', 'cost', 'keep-alive', 'proposals', 'dependencies', 'version-currency',
-      'permission-rules', 'docker-security', 'docker-approval', 'reflect', 'scheduler', 'watchdog', 'context-age', 'routine-cost', 'heartbeat',
+      'permission-rules', 'docker-security', 'docker-approval', 'reflect', 'scheduler', 'watchdog', 'linger', 'tmux', 'context-age', 'routine-cost', 'heartbeat',
       'routine-monitor', 'routine-precheck', 'script-pins', 'stale-plugin-path', 'raw-size', 'credential-expiry', 'chrome-auth', 'browser', 'transcription', 'model-pricing-known', 'memory-size', 'passive-chats', 'channel-send-path', 'maintainer-deciders', 'context-scan', 'voice-carrier', 'message-catalog', 'overlay-hooks', 'harness-mod', 'classifier-denials', 'channel-liveness', 'peer-inbox', 'connector', 'backup',
     ]);
   }));
@@ -1586,7 +1586,7 @@ describe('doctor-check', () => {
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('today $0.0012');
     expect(c.detail).toContain('2 corrupt cost-log lines skipped; recorded spend may be understated');
-    expect(c.alert_detail).toBe('2 corrupt cost-log lines skipped; recorded spend may be understated');
+    expect(c.alert_detail).toBe('2 corrupt cost-log lines skipped; recorded spend may be understated. Remove unreadable lines from .claude/cost-log.jsonl');
     expect(c.alert_detail).not.toContain('today $');
     expect(c.alert_detail).not.toContain('tokens');
   }));
@@ -1596,6 +1596,7 @@ describe('doctor-check', () => {
       '{"agent_name":"test","language":"en","timezone":"UTC","escalation":"balanced","channels":{},"env":{},"heartbeat":{"enabled":true},"routines":[]}');
     const c = checkById(await doctorReport(dir), 'cost');
     expect(c.status).toBe('warn');
+    expect(c.detail).toContain('after the first turn');
   }));
 
   test('doctor-check (cost-log resolved from hermit dir arg, not cwd)', withDir(async (dir) => {
@@ -1927,6 +1928,7 @@ describe('checkDependencies', () => {
     const root = seedFakePlugins(dir, { sibling: true, meta: '{"required_core_version":"~2.0.0"}' });
     const d = await depsCheck(dir, root);
     expect(d.status).toBe('warn');
+    expect(d.detail).toContain('hermitd update');
   }));
 
   test('checkDependencies (tilde range satisfied → ok)', withDir(async (dir) => {

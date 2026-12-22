@@ -1,3 +1,5 @@
+import { bunProblem } from './host-bun';
+import { readHermitMeta } from './plugin-siblings';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,7 +37,7 @@ type ApprovalOptions = {
   report?: (message: string) => void;
 };
 export type ApprovalResult = { code: 0; applied?: string; unchanged?: true } |
-  { code: 1; reason: 'declined' | 'timeout' | 'no_tty' | 'lock_busy'; applied?: undefined; unchanged?: undefined };
+  { code: 1; reason: 'declined' | 'timeout' | 'no_tty' | 'lock_busy' | 'bun_below_floor'; applied?: undefined; unchanged?: undefined };
 
 export function approvalStore(project: string, configRoot?: string): string {
   const credentials = storeDir(project, configRoot);
@@ -433,6 +435,13 @@ export async function approveProject(project: string, options: ApprovalOptions =
         report('Changed: ' + names.join(', ') + '. Run hermitd approve in a terminal.');
         pendingNote(project, names, next.digest, false);
         return { code: 1, reason: 'no_tty' };
+      }
+      const required = readHermitMeta(path.resolve(import.meta.dir, '../..')).required_bun_version;
+      const problem = bunProblem(required, Bun.version, process.execPath);
+      if (problem) {
+        report(problem.text);
+        pendingNote(project, names, next.digest, true);
+        return { code: 1, reason: 'bun_below_floor' };
       }
       const oldSet = path.join(store, previous.applied);
       // A changed security value changes the rendered rules and overlay, which are not tracked by bytes.
