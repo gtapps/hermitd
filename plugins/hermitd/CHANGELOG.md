@@ -16,9 +16,17 @@
 ### Fixed
 
 - Chat messages that arrive while the agent is working carry the same authority as idle ones: the agent is told whether each sender is an operator, an admitted member or not admitted, and is no longer prompted to reply to a sender who is not admitted.
-- **Operator action required:** If a channel has a `channels.<name>.allowed_users` list, check that everyone who should get answers is on it, including people paired through the connector (`hermitd connector <agent-name> list` shows their IDs). The agent no longer answers people missing from the list. Change it with `/hermitd:hermit-settings`. Channels without a list need no change.
+- The agent no longer answers someone a channel lets in who is missing from its `channels.<name>.allowed_users` list. The upgrade asks once whether to keep, extend or remove existing lists.
 - Docker agents report outdated host Bun and core versions. Approval and update errors show the cause and the next step.
 - **Operator action required:** Hosts already below Bun 1.5.0 with a Docker change waiting need a manual upgrade once. Run `~/.bun/bin/bun upgrade` for the default bun.sh installation or use your package manager. The old `hermitd update` opens the review before updating the host core.
+
+### Upgrade Instructions
+
+1. Run `.hermit/bin/hermitd-run settings-edit .hermit/config.json get channels`. Consider each channel whose `allowed_users` is a non-empty list, unless it has `enabled: false`. With none, ask nothing and record this step done. Otherwise defer one question covering all of them, asked in the operator's language: name each channel and the IDs on its list, say that anyone else the channel lets in now gets no answer, and offer `Keep`, `Add people` and `Remove`. Do not guess who is missing. For `connector`, say that `hermitd connector <agent-name> list` on the host shows the paired IDs. Until they answer, write nothing and the lists stay.
+   - Keep: write nothing.
+   - Add people: get the IDs and their channel, then run `.hermit/bin/hermitd-run settings-edit .hermit/config.json append channels.<name>.allowed_users '"<id>"'` for each. The first entry stays first, because it is the operator when `operators` is absent.
+   - Remove: with several lists, ask which. Say that everyone the channel lets in is then answered and the operator stays the same. If the channel has no `operators` key and no `members_only: true`, run `.hermit/bin/hermitd-run settings-edit .hermit/config.json set channels.<name>.operators '["<first listed ID>"]' && .hermit/bin/hermitd-run settings-edit .hermit/config.json unset channels.<name>.allowed_users`. Otherwise run only the `unset`.
+   touches: `.hermit/config.json`
 
 ## [1.4.66] - 2026-12-21
 
