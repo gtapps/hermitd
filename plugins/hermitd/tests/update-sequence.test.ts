@@ -24,6 +24,7 @@ interface Scenario {
   held?: string;
   startFails?: boolean;
   approveFails?: boolean;
+  behind?: boolean;
   heldApprovalDeclines?: boolean;
   ccFails?: boolean;
   badListAfter?: boolean;
@@ -113,6 +114,7 @@ function recorder(proj: string, s: Scenario = {}) {
     target.beforeBounce = async coreHeld => {
       if (coreHeld) calls.push('find-set');
       calls.push('before-bounce');
+      if (s.behind) throw new UpdateExit(42, false, 'host_behind');
       if (s.approveFails) throw new UpdateExit(1, false, 'approval_failed');
     };
     target.checkImage = async core => {
@@ -482,4 +484,12 @@ describe('update sequence helpers', () => {
     expect(host.skipped.map(r => r.id)).toEqual(['u@m']);
     expect(classifyPlugins(list, '/p', true).update.map(r => r.id)).toEqual(['hermitd@m', 'x@m', 'u@m']);
   });
+});
+
+test('renderer skew stops the update without requesting approval', async () => {
+  const r = await update({ docker: true, behind: true });
+  expect(r.code).toBe(42);
+  expect(r.calls.some(x => x.startsWith('bounce'))).toBe(false);
+  expect(r.events).toContainEqual(expect.objectContaining({ event: 'blocked', reason: 'host_behind' }));
+  expect(r.history).toMatchObject({ restarted: false, await: { reason: 'host_behind' } });
 });

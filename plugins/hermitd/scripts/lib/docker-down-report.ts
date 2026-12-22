@@ -4,6 +4,7 @@ type DoctorCheck = {
   id: string;
   status: 'ok' | 'warn' | 'fail';
   detail: string;
+  diagnosis?: string;
   fix?: string;
   installed_version?: string;
 };
@@ -42,7 +43,7 @@ function imageCheck(cid: string): DoctorCheck {
     const installed_version = claude.exitCode === 0 ? claude.stdout.match(/[0-9.]+/)?.[0] : undefined;
     if (bun.exitCode === 0) {
       const problem = runtimeProblem(image, bun.stdout, deployedMount(cid));
-      if (problem) return { id, status: 'fail', detail: problem.detail,
+      if (problem) return { id, status: 'fail', detail: problem.detail, diagnosis: problem.diagnosis,
         ...(problem.rebuild && process.argv[3] !== 'custom' ? { fix: 'rebuild', installed_version } : {}) };
     }
     if (bun.exitCode === 0 && claude.exitCode === 0) {
@@ -53,7 +54,7 @@ function imageCheck(cid: string): DoctorCheck {
     if (bun.exitCode !== 0) failures.push(`bun --version (exit ${bun.exitCode}): ${bun.output.slice(0, 300)}`);
     if (claude.exitCode !== 0) failures.push(`claude --version (exit ${claude.exitCode}): ${claude.output.slice(0, 300)}`);
     return {
-      id, status: 'fail', detail: failures.join('\n') + '\n`hermitd doctor --fix` rebuilds the image',
+      id, status: 'fail', diagnosis: failures.join('\n'), detail: failures.join('\n') + '\n`hermitd doctor --fix` rebuilds the image',
       fix: 'rebuild', installed_version,
     };
   } catch (error) {

@@ -68,6 +68,7 @@ test('exit 127 offers a rebuild with the parsed Claude version and capped probe 
   const [, image] = await report('missing-bun');
   expect(image).toEqual({
     id: 'image', status: 'fail',
+    diagnosis: `bun --version (exit 127): ${'0'.repeat(300)}`,
     detail: `bun --version (exit 127): ${'0'.repeat(300)}\n\`hermitd doctor --fix\` rebuilds the image`,
     fix: 'rebuild', installed_version: '2.1.336',
   });
