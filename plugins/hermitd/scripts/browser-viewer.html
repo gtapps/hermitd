@@ -31,6 +31,8 @@
   #keyboard { position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; font-size: 16px; }
   /* While open it is a visible strip, so a phone can long-press it to paste; pasted text is typed like keys. */
   #keyboard:focus { position: static; flex: none; width: 100%; height: 48px; padding: 13px 14px; border-top: 1px solid var(--line); outline: 0; resize: none; opacity: 1; background: #1b222b; color: var(--text); caret-color: #8fb8ff; }
+  /* Reserve the strip on desktop so opening it cannot move the second click of a double-click. */
+  @media (any-pointer: fine), (pointer: none) { #stage.live:has(+ #keyboard:not(:focus)) { margin-bottom: 48px; } }
   #keyboard::placeholder { color: var(--muted); }
   #tools, #menu button { background: var(--line); color: var(--text); font-size: 14px; font-weight: 500; }
   #tools { display: grid; place-items: center; width: 38px; flex: none; padding: 0; }
@@ -152,6 +154,7 @@ function setControl(mine, label = 'Agent has control') {
   chip.textContent = mine ? 'You have control' : label;
   chip.classList.toggle('mine', mine);
   stage.classList.toggle('live', mine);
+  scheduleFit();
   type.hidden = tools.hidden = !mine;
   if (!mine) {
     if (!menu.hidden) showMenu(false);
@@ -247,6 +250,18 @@ async function change(mode) {
 }
 phone.onclick = () => change('phone');
 desktop.onclick = () => change('desktop');
+function bindMouseKeyboard(canvas) {
+  // noVNC can capture the release on an overlay, so click may never reach the canvas.
+  // Its mouseup handler forwards the release before ours opens the strip.
+  let mouse = false;
+  canvas.addEventListener('pointerdown', event => {
+    mouse = holding && event.isPrimary && event.pointerType === 'mouse' && event.button === 0;
+  });
+  canvas.addEventListener('mouseup', event => {
+    if (mouse && holding && event.button === 0) keyboard.focus();
+    mouse = false;
+  });
+}
 async function takeOver() {
   rfb?.disconnect();
   const previous = sessionStorage.getItem(reconnectKey);
@@ -264,6 +279,7 @@ async function takeOver() {
   session.scaleViewport = true; session.resizeSession = false; session.focusOnClick = false;
   // noVNC updates the canvas backing size on every framebuffer resize, including partial switches.
   const canvas = screen.querySelector('canvas');
+  bindMouseKeyboard(canvas);
   const syncSize = () => display(canvas.width === sizes.desktop.width ? 'desktop' : 'phone');
   const observer = new MutationObserver(syncSize);
   observer.observe(canvas, { attributes: true, attributeFilter: ['width'] });

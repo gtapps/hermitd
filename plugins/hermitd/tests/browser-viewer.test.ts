@@ -419,15 +419,34 @@ test('takeover keyboard sends only committed composition and leaves editing keys
   try {
     const html = await (await f.request('/')).text();
     const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)![1];
-    const keyboard = Object.assign(new EventTarget(), { value: '', blur() {} });
+    let focused = false;
+    const keyboard = Object.assign(new EventTarget(), { value: '', focus() { focused = true; }, blur() { focused = false; } });
+    const canvas = new EventTarget();
     const node = Object.assign(new EventTarget(), { hidden: true, setAttribute() {}, classList: { toggle() {} }, style: {} });
     const doc = { documentElement: {}, querySelector: (selector: string) => selector === '#keyboard' ? keyboard : node };
     const win = Object.assign(new EventTarget(), { visualViewport: new EventTarget() });
     const sent: number[] = [];
-    const control = new Function('window', 'document', 'location', 'fetch', 'matchMedia', 'session',
-      script.replace("import RFB from './core/rfb.js';", '') + '\nrfb = session; return setControl;')(
-      win, doc, new URL(f.base), async () => ({ json: () => ({}) }), () => ({}), { sendKey: (key: number) => sent.push(key) },
+    const control = new Function('window', 'document', 'location', 'fetch', 'matchMedia', 'session', 'requestAnimationFrame', 'canvas',
+      script.replace("import RFB from './core/rfb.js';", '') + '\nrfb = session; bindMouseKeyboard(canvas); return setControl;')(
+      win, doc, new URL(f.base), async () => ({ json: () => ({}) }), () => ({}), { sendKey: (key: number) => sent.push(key) }, () => 1, canvas,
     );
+    function click(pointerType: string, button = 0) {
+      canvas.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType, button, isPrimary: true }));
+      expect(focused).toBe(false);
+      canvas.dispatchEvent(Object.assign(new Event('mouseup'), { button }));
+    }
+    click('mouse');
+    expect(focused).toBe(false);
+    control(true);
+    click('touch');
+    click('pen');
+    click('mouse', 2);
+    expect(focused).toBe(false);
+    click('mouse');
+    expect(focused).toBe(true);
+    control(false);
+    click('mouse');
+    expect(focused).toBe(false);
     control(true);
     function input(value: string, inputType = 'insertText', isComposing = false) {
       keyboard.value = value;
@@ -606,10 +625,10 @@ test('late display errors cannot overwrite hand back or a new takeover', async (
   const doc = { documentElement: {}, querySelector: (id: string) => id === '#notice' ? notice : id === '#menu' ? menu : node };
   const win = Object.assign(new EventTarget(), { visualViewport: new EventTarget() });
   let pending = Promise.withResolvers<Response>();
-  const viewer = new Function('window', 'document', 'location', 'fetch', 'sessionStorage',
+  const viewer = new Function('window', 'document', 'location', 'fetch', 'sessionStorage', 'requestAnimationFrame',
     script.replace("import RFB from './core/rfb.js';", '') +
     '\nreturn { change, handBack, take(id) { generation = id; setControl(true); } };')(
-    win, doc, new URL('http://localhost'), async (url: string) => url.startsWith('/display') ? pending.promise : Response.json({}), { removeItem() {} },
+    win, doc, new URL('http://localhost'), async (url: string) => url.startsWith('/display') ? pending.promise : Response.json({}), { removeItem() {} }, () => 1,
   );
   viewer.take(1);
   const switching = viewer.change('desktop');

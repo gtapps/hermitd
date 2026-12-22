@@ -104,7 +104,8 @@ export function runtimeProblem(image: string, version: string, mount: string[] |
   const rebuild = !!pin && meetsFloor(pin, minimum);
   const reason = rebuild ? 'Check any custom Dockerfile and docker-build.hermit-local.sh.'
     : `The host renderer pins Bun ${pin ?? 'unknown'}. Update the host core used by this CLI first.`;
-  return { rebuild, detail: `Image Bun ${version} is below required ${minimum}. ${reason} Run "hermitd approve" to render and review changes, then "hermitd start --build" to rebuild and verify.` };
+  const diagnosis = `Image Bun ${version} is below required ${minimum}. ${reason}`;
+  return { rebuild, diagnosis, detail: `${diagnosis} Run "hermitd approve" to render and review changes, then "hermitd start --build" to rebuild and verify.` };
 }
 
 if (import.meta.main) {

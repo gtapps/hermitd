@@ -48,7 +48,7 @@ exit \${WRAPPER_EXIT:-0}
   write(path.join(bin, 'tmux'), '#!/bin/sh\nif [ "$1" = list-sessions ]; then printf "%s\\n" "$PROJECTS"; exit 0; fi\nexit "$TMUX_LIVE"\n');
   write(path.join(bin, 'docker'), `#!/bin/sh
 if [ "$1" = ps ] && [ "$2" = --filter ]; then printf '%s\\n' aabbccddeeff; exit 0; fi
-if [ "$1" = exec ]; then cat "$LIST"; exit 0; fi
+if [ "$1" = exec ]; then cat "\${AGENT_LIST:-$LIST}"; exit 0; fi
 if [ "$1" = ps ]; then printf "%s\\n" "$PROJECTS"; else printf "%s\\n" "$DOCKER_LIVE"; fi
 `);
   write(path.join(bin, 'claude'), `#!/bin/sh
@@ -62,6 +62,7 @@ if [ "$1" = -p ]; then
 fi
 if [ "$1" = agents ]; then printf "claude|%s|%s|%s\\n" "$PWD" "$CLAUDE_CONFIG_DIR" "$*" >> "$CALLS"; exit "\${AGENTS_EXIT:-0}"; fi
 if [ "$1" = --setting-sources ]; then printf 'setup|%s|%s|%s\\n' "$PWD" "$BUN_OPTIONS" "$*" >> "$CALLS"; exit 0; fi
+if [ "$2" = marketplace ]; then echo "refresh $4" >> "$CALLS"; exit 0; fi
 if [ "$2" = list ]; then cat "$LIST"; else printf "update-host\\n" >> "$CALLS"; [ "\${UPDATE_EXIT:-0}" = 0 ] || exit "$UPDATE_EXIT"; cp "$FRESH_LIST" "$LIST"; fi
 `);
   const register = (projects = [p], runtimeHint = 'tmux') => write(path.join(root, 'plugins/data/hermitd-mp/instances.json'), JSON.stringify(projects.map(project_dir => ({ project_dir, name: path.basename(project_dir), agent_name: JSON.parse(fs.readFileSync(path.join(project_dir, '.hermit/config.json'), 'utf8')).agent_name, runtime_hint: runtimeHint, registered_at: new Date().toISOString() }))));
@@ -135,7 +136,7 @@ test('Docker updates host first then runs fresh script; dry-run skips host', asy
   const f = fixture(); write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
   const record = path.join(f.root, 'claude-record');
   expect((await f.run(['update', 'demo', '--yes'], f.root, { BUN_OPTIONS: '--config=/dev/null --no-env-file', RECORD_CLAUDE: record })).exitCode).toBe(0);
-  expect(f.calls()).toBe(`update-host\nfresh|${f.p}|update --yes\n`);
+  expect(f.calls()).toBe(`refresh mp\nupdate-host\nfresh|${f.p}|update --yes\n`);
   // The host update runs without Bun options, so Claude Code prints no warning about them.
   expect(fs.readFileSync(record, 'utf8').split('\n').filter(line => line.startsWith('plugin update'))).toEqual(['plugin update||pipe']);
   fs.unlinkSync(f.env.CALLS);
@@ -189,12 +190,12 @@ test('Docker update of a core without approve.ts skips the early check and updat
   const r = await f.run(['update', 'demo', '--yes']);
   expect(r.exitCode).toBe(0);
   expect(r.stderr).not.toContain('Nothing was applied');
-  expect(f.calls()).toBe(`update-host\nfresh|${f.p}|update --yes\n`);
+  expect(f.calls()).toBe(`refresh mp\nupdate-host\nfresh|${f.p}|update --yes\n`);
   const failed = fixture();
   write(path.join(failed.p, 'docker-compose.hermit.yml'), 'services: {}');
   fs.unlinkSync(path.join(failed.core, 'scripts/approve.ts'));
   expect((await failed.run(['update', 'demo', '--yes'], failed.root, { UPDATE_EXIT: '1' })).exitCode).not.toBe(0);
-  expect(failed.calls()).toBe('update-host\n');
+  expect(failed.calls()).toBe('refresh mp\nupdate-host\n');
 });
 test('Docker stop and status use approved inputs while up refuses pending changes', async () => {
   const f = fixture();
@@ -425,13 +426,13 @@ test('Docker verbs dispatch through the installed plugin without invoking projec
   ] as const;
   for (const [args] of calls) expect((await f.run([...args])).exitCode).toBe(0);
   expect(f.calls()).toBe(calls.map(([args, install, command]) =>
-    (args[0] === 'update' ? 'update-host\n' : '') + `${install}|${f.p}|${command}\n`).join(''));
+    (args[0] === 'update' ? 'refresh mp\nupdate-host\n' : '') + `${install}|${f.p}|${command}\n`).join(''));
 });
 test('Docker browser-host runs the installed script on the host', async () => {
   const f = fixture();
   write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
-  write(path.join(f.core, 'scripts/browser-host.ts'), "console.log(process.cwd(), process.argv[2]); process.exitCode = 7;");
-  expect(await f.run(['run', 'demo', 'browser-host', 'sample'])).toMatchObject({ exitCode: 7, stdout: `${f.p} sample\n` });
+  write(path.join(f.core, 'scripts/browser-host.ts'), "console.log(process.cwd(), process.argv[2], process.env.HERMIT_HOST_REMEDY); process.exitCode = 7;");
+  expect(await f.run(['run', 'demo', 'browser-host', 'sample'])).toMatchObject({ exitCode: 7, stdout: `${f.p} sample claude plugin update hermitd@mp --scope project\n` });
   expect(f.calls()).toBe('');
 });
 test('Docker commands warn if the host Claude configuration overlaps the project', async () => {
@@ -1037,7 +1038,7 @@ test.each(['core', 'fresh'] as const)('Docker update checks the %s Bun minimum',
     expect(f.calls()).toBe('');
   } else {
     expect(attempts[0].state).toBe('blocked');
-    expect(f.calls()).toBe('update-host\n');
+    expect(f.calls()).toBe('refresh mp\nupdate-host\n');
     expect(r.stderr).toContain('rerun `hermitd update`');
   }
 });
@@ -1131,4 +1132,121 @@ test('Docker inspection failures retain the daemon message', async () => {
   const f = dockerDoctorFixture();
   write(path.join(f.bin, 'docker'), '#!/bin/sh\necho daemon-unavailable >&2\nexit 1');
   expect((await f.run(['doctor'], f.p)).stderr).toContain('daemon-unavailable');
+});
+
+test.each(['local', 'project', 'user'])('older %s host selects the scoped remedy before Docker approval', async scope => {
+  const f = fixture();
+  write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
+  const list = JSON.parse(fs.readFileSync(f.env.LIST, 'utf8'));
+  list[0].scope = scope;
+  write(f.env.LIST, JSON.stringify(list));
+  write(path.join(f.core, '.claude-plugin/plugin.json'), '{"name":"hermitd","version":"1.0.0"}');
+  write(path.join(f.fresh, '.claude-plugin/plugin.json'), '{"name":"hermitd","version":"1.4.51"}');
+  write(path.join(f.core, 'scripts/approve.ts'), 'throw new Error("old approval ran")');
+  const command = scope === 'user' ? 'claude plugin install hermitd@mp --scope local' : 'claude plugin update hermitd@mp --scope ' + scope;
+  expect((await f.run(['update', 'demo', '--yes', '--cc-only'])).stderr).toContain(command);
+  expect(f.calls()).toBe('');
+  const result = await f.run(['update', 'demo', '--yes']);
+  if (scope === 'user') {
+    expect(result.stderr).toContain(command);
+    expect(result.exitCode).toBe(42);
+    expect(f.calls()).toBe('');
+  } else {
+    expect(result.exitCode).toBe(0);
+    expect(f.calls()).toBe(`refresh mp\nupdate-host\nfresh|${f.p}|update --yes\n`);
+  }
+});
+
+test.each(['rebuild', undefined])('doctor filters stale container approval guidance with image fix %s', async fix => {
+  const f = dockerDoctorFixture();
+  write(path.join(f.core, '.claude-plugin/plugin.json'), '{"name":"hermitd","version":"1.0.0"}');
+  write(path.join(f.p, 'Dockerfile.hermit'), '# Generated by hermitd 999.0.0\nFROM scratch');
+  write(f.report, JSON.stringify({ checks: [{ ...badImage, fix, diagnosis: badImage.detail, detail: badImage.detail + ' REBUILD_HINT' }, { id: 'docker-approval', status: 'warn', detail: 'Run hermitd approve' }] }));
+  const r = await f.run(['doctor', '--fix'], f.p, {}, undefined, true);
+  expect(r.stdout).toContain('claude plugin update hermitd@mp --scope project');
+  expect(r.stdout).not.toContain('Run hermitd approve');
+  expect(r.stdout).toContain('bun: command not found');
+  expect(r.stdout).not.toContain('REBUILD_HINT');
+  expect(f.calls()).not.toContain('doctor rebuild');
+});
+
+test('behind host refuses stale catalog results and only refreshes after confirmation', async () => {
+  const f = fixture();
+  write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
+  for (const root of [f.core, f.fresh]) write(path.join(root, '.claude-plugin/plugin.json'), '{"name":"hermitd","version":"1.0.0"}');
+  expect((await f.run(['update', 'demo', '--dry-run'])).exitCode).toBe(0);
+  expect((await f.run(['update', 'demo'], f.root, {}, { input: 'n\n', timeoutMs: 2000 })).exitCode).toBe(0);
+  expect(f.calls()).toBe(`old|${f.p}|update --dry-run\n`);
+  const result = await f.run(['update', 'demo', '--yes']);
+  expect(result.exitCode).toBe(42);
+  expect(result.stderr).toContain('still behind');
+  expect(f.calls()).toEndWith('refresh mp\nupdate-host\n');
+});
+
+test('doctor retains unrelated checks when renderer comparison fails', async () => {
+  const f = dockerDoctorFixture();
+  write(path.join(f.core, '.claude-plugin/plugin.json'), '{"name":"hermitd","version":"1.0.0"}');
+  expect((await f.run(['approve'], f.p)).exitCode).toBe(0);
+  write(path.join(f.p, 'Dockerfile.hermit'), '# Generated by hermitd 999.0.0\nFROM scratch');
+  write(path.join(f.p, '.hermit/config.json'), '{');
+  write(path.join(f.p, '.hermit/state/docker-approval.json'), '{"status":"pending","candidate":"real"}');
+  write(f.report, JSON.stringify({ checks: [{ id: 'other', status: 'warn', detail: 'keep this warning' }] }));
+  const r = await f.run(['doctor'], f.p);
+  expect(r.stdout).toContain('keep this warning');
+  expect(r.stdout).toContain('docker-inputs');
+  expect(r.stdout).toContain('waiting for your approval');
+});
+
+test('effective container core is independent of the host registry and user ordering', async () => {
+  const f = fixture();
+  write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
+  write(path.join(f.core, '.claude-plugin/plugin.json'), '{"name":"hermitd","version":"1.0.0"}');
+  const list = JSON.parse(fs.readFileSync(f.env.LIST, 'utf8'));
+  const registry = path.join(f.root, 'agent-list.json');
+  write(registry, JSON.stringify([{ ...list[0], scope: 'user', version: '0.8.0' },
+    { ...list[0], scope: 'local', version: '2.0.0' }]));
+  const result = await f.run(['update', 'demo', '--yes', '--cc-only'], f.root, { AGENT_LIST: registry });
+  expect(result.exitCode).toBe(42);
+  expect(result.stdout).toContain("agent's 2.0.0");
+  expect(f.calls()).toBe('');
+});
+
+test('doctor retains approved but undeployed inputs under version-only drift', async () => {
+  const f = dockerDoctorFixture();
+  write(path.join(f.core, '.claude-plugin/plugin.json'), '{"name":"hermitd","version":"1.0.0"}');
+  write(path.join(f.p, '.hermit/config.json'), '{"channels":{},"docker":{"packages":[]}}');
+  const files = ['Dockerfile.hermit', 'docker-compose.hermit.yml'];
+  for (const name of files) write(path.join(f.p, name), '# Generated by hermitd 0.0.1\n');
+  expect((await f.run(['approve'], f.p)).exitCode).toBe(0);
+  const { appliedSet } = await import('../scripts/lib/approval');
+  const old = appliedSet(f.p, path.join(f.root, '.claude'))!;
+  for (const name of files) {
+    write(path.join(f.p, name), fs.readFileSync(path.join(old, name), 'utf8').replace(/hermitd \d+\.\d+\.\d+/, 'hermitd 999.0.0'));
+  }
+  write(f.report, JSON.stringify({ checks: [downContainer] }));
+  const r = await f.run(['doctor'], f.p);
+  expect(r.stdout).toContain('Approved Docker changes have not started yet');
+  expect(r.stdout).toContain('behind Docker renderer');
+  expect(r.stdout).toContain('hermitd restart --build');
+  fs.appendFileSync(path.join(f.p, files[0]), 'RUN false\n');
+  const blocked = await f.run(['doctor'], f.p);
+  expect(blocked.stdout).toContain('behind Docker renderer');
+  expect(blocked.stdout).not.toContain('hermitd restart --build');
+  expect(blocked.stdout).not.toContain('hermitd start --build');
+});
+
+test('cc-only can repair a broken CLI unless a newer renderer establishes skew', async () => {
+  const f = fixture();
+  write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
+  for (const root of [f.core, f.fresh]) write(path.join(root, '.claude-plugin/plugin.json'), '{"name":"hermitd","version":"1.0.0"}');
+  const env = { AGENT_LIST: path.join(f.root, 'missing') };
+  const args = ['update', 'demo', '--yes', '--cc-only'];
+  expect((await f.run(args, f.root, env)).exitCode).toBe(0);
+  const before = f.calls();
+  expect(before).toContain('update --cc-only --yes');
+  write(path.join(f.p, 'Dockerfile.hermit'), '# Generated by hermitd 999.0.0\nFROM scratch');
+  const refused = await f.run(args, f.root, env);
+  expect(refused.exitCode).toBe(42);
+  expect(refused.stderr).toContain('claude plugin update hermitd@mp --scope project');
+  expect(f.calls()).toBe(before);
 });
