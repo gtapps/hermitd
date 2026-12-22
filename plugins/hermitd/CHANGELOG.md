@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Night shift mascot in the plugin directory icon
+
 ## [1.4.66] - 2026-12-21
 
 ### Changed
