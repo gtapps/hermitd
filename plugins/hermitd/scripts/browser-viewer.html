@@ -251,7 +251,7 @@ async function change(mode) {
   phone.disabled = desktop.disabled = true;
   try {
     await post('/display', { generation, mode });
-    if (owner === generation) { display(mode); say(''); }
+    if (owner === generation) say('');
   } catch (error) { say(error.message); }
   finally {
     phone.disabled = desktop.disabled = false;
@@ -271,12 +271,18 @@ async function takeOver() {
   sessionStorage.setItem(reconnectKey, generation);
   byId('sizes').hidden = !state.switchable;
   byId('update').hidden = state.switchable;
-  display(state.mode);
+  magnify(1);
   showMenu(false);
   const session = rfb = new RFB(screen, `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/socket?generation=${generation}`, { wsProtocols: ['binary'] });
   session.scaleViewport = true; session.resizeSession = false; session.focusOnClick = false;
-  session.addEventListener('connect', () => { setControl(true); say('Two fingers scroll, pinch zooms the page.'); });
+  // noVNC updates the canvas backing size on every framebuffer resize, including partial switches.
+  const canvas = screen.querySelector('canvas');
+  const syncSize = () => display(canvas.width === sizes.desktop.width ? 'desktop' : 'phone');
+  const observer = new MutationObserver(syncSize);
+  observer.observe(canvas, { attributes: true, attributeFilter: ['width'] });
+  session.addEventListener('connect', () => { syncSize(); setControl(true); say('Two fingers scroll, pinch zooms the page.'); });
   session.addEventListener('disconnect', event => {
+    observer.disconnect();
     if (session !== rfb) return;
     setControl(false, 'Not connected');
     say(event.detail.clean ? 'Disconnected. Take over to reconnect.' : 'Connection lost. Take over to retry.');

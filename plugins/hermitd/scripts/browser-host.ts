@@ -106,13 +106,21 @@ export async function installHostPrerequisites(project: string, options: HostOpt
     }
     await run(['sudo', ...args], { input });
   };
-  if (platform === 'linux' && [...BROWSER_PACKAGE_COMMANDS, 'xrandr'].some(name => !which(name))) {
+  if (platform === 'linux' && BROWSER_PACKAGE_COMMANDS.some(name => !which(name))) {
     if (which('apt-get')) {
       await privileged(['apt-get', 'update']);
-      await privileged(['apt-get', 'install', '-y', 'tigervnc-standalone-server', 'openbox', 'x11-xserver-utils']);
-    } else if (which('dnf')) await privileged(['dnf', 'install', '-y', 'tigervnc-server', 'openbox', '/usr/bin/xrandr']);
-    else if (which('pacman')) await privileged(['pacman', '-S', '--needed', '--noconfirm', 'tigervnc', 'openbox', 'xorg-xrandr']);
-    else throw new Error('package_manager_unsupported: install Xvnc, openbox and xrandr, then rerun hermitd run browser-host');
+      await privileged(['apt-get', 'install', '-y', 'tigervnc-standalone-server', 'openbox']);
+    } else if (which('dnf')) await privileged(['dnf', 'install', '-y', 'tigervnc-server', 'openbox']);
+    else if (which('pacman')) await privileged(['pacman', '-S', '--needed', '--noconfirm', 'tigervnc', 'openbox']);
+    else throw new Error('package_manager_unsupported: install Xvnc and openbox, then rerun hermitd run browser-host');
+  }
+  if (platform === 'linux' && !which('xrandr')) {
+    const install = which('apt-get') ? ['apt-get', 'install', '-y', 'x11-xserver-utils']
+      : which('dnf') ? ['dnf', 'install', '-y', '/usr/bin/xrandr']
+      : which('pacman') ? ['pacman', '-S', '--needed', '--noconfirm', 'xorg-xrandr'] : null;
+    try {
+      if (!install || !which('sudo') || await interactive(['sudo', ...install])) throw new Error();
+    } catch { log('For display switching, install xrandr' + (install ? ' with sudo ' + install.join(' ') : ' using your package manager') + '.'); }
   }
   const dir = path.join(project, '.hermit');
   const config = readSettledConfig(dir);

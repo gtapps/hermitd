@@ -1,7 +1,8 @@
 import { afterAll, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { mainPage } from '../scripts/lib/browser-size';
+import { stopBrowserDisplay } from '../scripts/browser-display';
+import { mainPage, type DisplayDriver, type Mode } from '../scripts/lib/browser-size';
 import { startBrowserViewer } from '../scripts/browser-viewer';
 import { browserLease } from '../scripts/lib/browser-lease';
 import { viewportOverrideMarker } from '../scripts/lib/browser-runtime';
@@ -10,7 +11,7 @@ import { freshDirFactory } from './helpers/workdir';
 const { freshDir, cleanup } = freshDirFactory('browser-viewer-');
 afterAll(cleanup);
 
-function fixture(resetViewport?: (dir: string) => Promise<number>, display?: typeof driver | null) {
+function fixture(resetViewport?: (dir: string) => Promise<number>, display: DisplayDriver | null = null) {
   const dir = freshDir();
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ browser: { admins: [{ login: 'admin' }, { login: 'other' }] } }));
   const novncRoot = path.join(dir, 'novnc');
@@ -157,20 +158,25 @@ test('browser loss at a task link still wakes the waiting task', async () => {
 });
 
 test('Hand back after a viewer restart preserves the display and records one durable return event', async () => {
-  const f = fixture();
+  const display = driver(() => {});
+  const f = fixture(undefined, display);
   let restarted: ReturnType<typeof startBrowserViewer> | undefined;
   try {
     const take: any = await (await f.request('/takeover', { method: 'POST' })).json();
+    await f.request(`/display?generation=${take.epoch}&mode=desktop`, { method: 'POST' });
     const ws = openSocket(f, take.epoch); await opened(ws);
     const done = closed(ws);
     // Restart only the viewer, keeping the fake display and its Unix listener alive.
     f.viewer.stop(); await done;
-    restarted = startBrowserViewer({ dir: f.dir, port: 0, hostname: '127.0.0.1', novncRoot: f.novncRoot, vncSocket: f.vncSocket, chromeAlive: () => true, container: () => true });
+    restarted = startBrowserViewer({ display, dir: f.dir, port: 0, hostname: '127.0.0.1', novncRoot: f.novncRoot, vncSocket: f.vncSocket, chromeAlive: () => true, container: () => true });
     const base = restarted.server.url.origin;
     const config = JSON.parse(fs.readFileSync(path.join(f.dir, 'config.json'), 'utf8'));
     config.browser.port = restarted.server.port;
     fs.writeFileSync(path.join(f.dir, 'config.json'), JSON.stringify(config));
-    const response = await fetch(`${base}/hand-back?generation=${take.epoch}`, { method: 'POST', headers: { ...f.headers, Origin: base } });
+    const post = (action: string) => fetch(`${base}/${action}?generation=${take.epoch}`, { method: 'POST', headers: { ...f.headers, Origin: base } });
+    expect((await post('reconnect')).status).toBe(200);
+    expect(await display.read()).toBe('desktop');
+    const response = await post('hand-back');
     expect(response.status).toBe(200);
     const state = browserLease('inspect', undefined, f.dir);
     expect(state.pending).toHaveLength(1);
@@ -454,10 +460,13 @@ test('takeover keyboard sends only committed composition and leaves editing keys
   } finally { f.stop(); }
 });
 
-const driver = {
-  capture: () => ({ windowId: 7, bounds: { left: 1, top: 2, width: 498, height: 1078 } }),
-  apply(_mode: string) {},
-};
+function driver(change: (mode: Mode) => void | Promise<void>, initial: Mode = 'phone') {
+  let actual = initial;
+  return {
+    read: async () => actual,
+    async apply(mode: Mode) { await change(mode); actual = mode; },
+  };
+}
 
 test('older display without xrandr still offers takeover and picture zoom', async () => {
   const f = fixture(undefined, null);
@@ -471,7 +480,7 @@ test('older display without xrandr still offers takeover and picture zoom', asyn
 
 test('display switches require the current admin, origin, host, generation and named preset', async () => {
   const calls: string[] = [];
-  const f = fixture(undefined, { ...driver, apply(mode) { calls.push(mode); } });
+  const f = fixture(undefined, driver(mode => { calls.push(mode); }));
   try {
     const post = (route: string, headers = {}) => f.request(route, { method: 'POST', headers });
     await post('/takeover');
@@ -483,17 +492,17 @@ test('display switches require the current admin, origin, host, generation and n
     expect((await post('/display?generation=1&mode=1440x900')).status).toBe(400);
     expect(calls).toEqual([]);
     await Promise.all([post(route), post(route)]);
-    expect(calls).toEqual(['desktop']);
-    expect(await (await post('/reconnect?generation=1')).json()).toMatchObject({ mode: 'desktop' });
+    expect(calls).toEqual(['desktop', 'desktop']);
+    expect(await (await post('/reconnect?generation=1')).json()).toMatchObject({ switchable: true });
     await post('/takeover');
-    expect(calls).toEqual(['desktop', 'phone']);
+    expect(calls).toEqual(['desktop', 'desktop', 'phone']);
     expect((await post(route)).status).toBe(409);
     expect(await (await post('/hand-back?generation=2')).json()).toMatchObject({ status: 'released' });
     expect(browserLease('inspect', undefined, f.dir).pending).toHaveLength(1);
   } finally { f.stop(); }
 });
 
-test('an open sign-in popup does not supply the saved Phone bounds', () => {
+test('an open sign-in popup does not become the main window', () => {
   const page = { type: 'page', targetId: 'original' };
   const popup = { type: 'page', targetId: 'sign-in', openerId: page.targetId };
   expect(mainPage([popup, page])).toBe(page);
@@ -503,10 +512,10 @@ test('an open sign-in popup does not supply the saved Phone bounds', () => {
 for (const action of ['hand-back', 'human-release', 'expiry', 'replacement'] as const) {
   test('failed Phone resize cannot change the ownership result on ' + action, async () => {
     const calls: string[] = [];
-    const f = fixture(undefined, { ...driver, apply(mode) {
+    const f = fixture(undefined, driver(mode => {
       calls.push(mode);
       if (mode === 'phone') throw new Error('offline');
-    } });
+    }));
     try {
       const post = (route: string) => f.request(route, { method: 'POST' });
       await post('/takeover');
@@ -518,7 +527,7 @@ for (const action of ['hand-back', 'human-release', 'expiry', 'replacement'] as 
       } else if (action === 'expiry') {
         expect(browserLease('status', undefined, f.dir, Date.now() + 2_000_000, { chromeAlive: () => true }).status).toBe('available');
       } else {
-        expect(await (await post('/takeover')).json()).toMatchObject({ epoch: 2, mode: 'phone' });
+        expect(await (await post('/takeover')).json()).toMatchObject({ epoch: 2 });
         await post('/hand-back?generation=2');
       }
       const state: any = await (await f.request('/status')).json();
@@ -526,8 +535,54 @@ for (const action of ['hand-back', 'human-release', 'expiry', 'replacement'] as 
       expect(state.pending.map((event: { reason: string }) => event.reason)).toEqual([
         action === 'expiry' ? 'expired' : action === 'human-release' ? 'released' : 'hand_back',
       ]);
-      expect(calls).toEqual(['desktop', 'phone']);
+      await Bun.sleep(action === 'expiry' || action === 'human-release' ? 2200 : 30);
+      expect(calls).toContain('phone');
       expect(browserLease('claim', 'next', f.dir).status).toBe('claimed');
     } finally { f.stop(); }
   });
 }
+
+test('failed cleanup keeps Desktop visible and a later Phone tap retries', async () => {
+  let offline = true;
+  const screen = driver(mode => { if (offline && mode === 'phone') throw Error('offline'); });
+  const f = fixture(undefined, screen);
+  const post = (route: string) => f.request(route, { method: 'POST' });
+  try {
+    await post('/takeover');
+    await post('/display?generation=1&mode=desktop');
+    await post('/hand-back?generation=1');
+    expect(await (await post('/takeover')).json()).toMatchObject({ switchable: true });
+    expect(await screen.read()).toBe('desktop');
+    offline = false;
+    expect(await (await post('/display?generation=3&mode=phone')).json()).toMatchObject({ mode: 'phone' });
+  } finally { f.stop(); }
+});
+
+for (const action of ['!release', 'shutdown', 'hand-back']) test('slow switch cannot hold up ' + action, async () => {
+  const started = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  const screen = driver(async mode => {
+    if (mode === 'desktop') { started.resolve(); await finish.promise; }
+  });
+  const f = fixture(undefined, screen);
+  try {
+    await f.request('/takeover', { method: 'POST' });
+    const switching = f.request('/display?generation=1&mode=desktop', { method: 'POST' });
+    await Promise.race([started.promise, switching.then(() => { throw Error('switch ended early'); })]);
+    if (action === 'shutdown') {
+      const calls: string[] = [];
+      stopBrowserDisplay(f.dir, ((cmd: string, args: string[]) => {
+        calls.push(args.some(arg => arg.endsWith('/browser-agent.ts')) ? 'close' : cmd);
+        return { status: 0 };
+      }) as any, () => true);
+      expect(calls).toEqual(['close', 'tmux']);
+    } else if (action === '!release') {
+      expect(browserLease('human-release', undefined, f.dir).status).toBe('released');
+    } else {
+      expect(await (await f.request('/hand-back?generation=1', { method: 'POST' })).json()).toEqual({ status: 'released' });
+    }
+    finish.resolve();
+    expect((await switching).status).toBe(409);
+    expect(await screen.read()).toBe('phone');
+    expect(browserLease('inspect', undefined, f.dir).pending).toHaveLength(1);
+  } finally { finish.resolve(); f.stop(); }
+});

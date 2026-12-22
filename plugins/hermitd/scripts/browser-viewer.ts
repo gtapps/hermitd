@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { ServerWebSocket, Socket } from 'bun';
 import { hermitDir } from './lib/cc-compat';
 import { browserLease, humanGeneration, persistentChromeAlive } from './lib/browser-lease';
-import { displayDriver, viewerDisplay, type DisplayDriver } from './lib/browser-size';
+import { displayDriver, type DisplayDriver, type Mode } from './lib/browser-size';
 import { isContainer } from './lib/container';
 import { browserSocketDir, browserViewerPaths, phoneViewport, viewportOverrideMarker } from './lib/browser-runtime';
 import { readSettledConfig } from './lib/config-read';
@@ -31,22 +31,37 @@ export function startBrowserViewer(options: ViewerOptions = {}) {
   if (!(options.container ?? isContainer)() && !bind) throw new Error('browser_viewer_bind_required');
   const chromeAlive = options.chromeAlive ?? (() => persistentChromeAlive(dir));
   const novncRoot = options.novncRoot ?? '/opt/novnc';
-  const switchable = options.display === undefined ? !!Bun.which('xrandr') : !!options.display;
+  const display = options.display === undefined ? (Bun.which('xrandr') ? displayDriver(dir) : null) : options.display;
+  const switchable = !!display;
   const socket = options.vncSocket ?? path.join(browserSocketDir(dir), 'vnc.sock');
-  const display = switchable ? viewerDisplay(socket, options.display ?? displayDriver(dir)) : null;
   const clients = new Set<ServerWebSocket<ViewerSocket>>();
   const lease = (action: Parameters<typeof browserLease>[0], task?: string, extra = {}) =>
     browserLease(action, task, dir, Date.now(), { chromeAlive, ...extra });
-  const initial = lease('restart');
-  display?.reconcile(initial.human?.generation, chromeAlive);
+  lease('restart');
   const admins = (): string[] => readSettledConfig(dir).browser.admins.map((admin: { login: string } | null) => admin?.login);
   const isAdmin = (login: string | null): login is string => !!login && admins().includes(login);
   const closeStale = () => {
     const current = lease('inspect');
     for (const ws of clients) if (current.human?.generation !== ws.data.generation || !isAdmin(ws.data.login)) ws.close(1000, 'Control changed');
-    display?.reconcile(current.human?.generation, chromeAlive);
     return current;
   };
+  // The viewer serializes display work. No ownership transaction waits for RandR or Chrome.
+  let tail = Promise.resolve();
+  function resize(generation: number | null, mode: Mode, login?: string) {
+    const change = tail.then(async () => {
+      if (!display || humanGeneration(dir) !== generation) return;
+      if (!login && await display.read() === mode) return mode;
+      const current = () => humanGeneration(dir) === generation && (!login || isAdmin(login));
+      if (!current()) return;
+      try { await display.apply(mode); }
+      finally {
+        if (mode === 'desktop' && !current()) await display.apply('phone');
+      }
+      return display.read();
+    });
+    tail = change.then(() => {}, () => {});
+    return change;
+  }
   const server = Bun.serve<ViewerSocket>({
     port: options.port ?? (bind ? Number(bind.split(':')[1]) : 6080), hostname: options.hostname ?? bind?.split(':')[0] ?? '0.0.0.0',
     async fetch(req, server) {
@@ -75,16 +90,14 @@ export function startBrowserViewer(options: ViewerOptions = {}) {
         const generation = Number(url.searchParams.get('generation'));
         const current = lease('inspect');
         if (!current.human || current.human.login !== login || current.human.generation !== generation) return reply({ error: 'stale_generation' }, 409);
-        const active = display?.reconcile(generation, chromeAlive) ?? 'phone';
-        if (url.pathname === '/reconnect') return reply({ generation, mode: active, switchable });
+        if (url.pathname === '/reconnect') return reply({ generation, switchable });
         const mode = url.searchParams.get('mode');
         if (mode !== 'phone' && mode !== 'desktop') return reply({ error: 'invalid_display' }, 400);
         if (!display) return reply({ error: 'display_unavailable' }, 409);
-        try {
-          const result = lease('display', undefined, { login, generation, switchDisplay: () => display.switch(mode, generation) });
-          if (result.status !== 'human') return reply({ error: 'stale_generation' }, 409);
-        } catch { return reply({ error: 'browser_switch_failed' }, 503); }
-        return reply({ mode });
+        const actual = await resize(generation, mode, login).catch(() => undefined);
+        if (humanGeneration(dir) !== generation || !isAdmin(login)) return reply({ error: 'stale_generation' }, 409);
+        if (actual !== mode) return reply({ error: 'browser_switch_failed' }, 503);
+        return reply({ mode: actual });
       }
       if (req.method === 'POST' && url.pathname === '/takeover') {
         const task = url.searchParams.get('task') ?? undefined;
@@ -106,7 +119,8 @@ export function startBrowserViewer(options: ViewerOptions = {}) {
         // A lost HTTP response must also start the no-viewer expiry clock.
         lease('disconnect', undefined, { generation: result.epoch });
         closeStale();
-        return reply({ ...result, switchable, mode: 'phone' });
+        await resize(result.epoch!, 'phone').catch(() => {});
+        return reply({ ...result, switchable });
       }
       if (req.method === 'POST' && url.pathname === '/hand-back') {
         const current = lease('inspect');
@@ -165,7 +179,7 @@ export function startBrowserViewer(options: ViewerOptions = {}) {
     },
   });
   // A contended lock retries on the next tick; an uncaught throw would drop every socket.
-  function sweep() { try { closeStale(); } catch {} }
+  function sweep() { try { if (!closeStale().human && display) void resize(null, 'phone'); } catch {} }
   const timer = setInterval(sweep, 2000);
   return { server, stop() { clearInterval(timer); for (const client of clients) client.close(); server.stop(true); } };
 }

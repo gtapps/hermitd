@@ -117,9 +117,8 @@ export function humanGeneration(dir: string): number | null {
 }
 
 /** The folder shares the lease; the lock covers only the short transaction. */
-type LeaseAction = 'display' | 'teardown' | 'claim' | 'idle-claim' | 'release' | 'status' | 'renew' | 'inspect' | 'takeover' | 'hand-back' | 'human-release' | 'disconnect' | 'restart' | 'connect' | 'prepare-store' | 'clear-store';
+type LeaseAction = 'teardown' | 'claim' | 'idle-claim' | 'release' | 'status' | 'renew' | 'inspect' | 'takeover' | 'hand-back' | 'human-release' | 'disconnect' | 'restart' | 'connect' | 'prepare-store' | 'clear-store';
 interface LeaseOptions {
-  switchDisplay?: () => void;
   store?: Omit<PendingStore, 'task' | 'handed_back'>; epoch?: number;
   login?: string; admins?: string[]; generation?: number; chromeAlive?: () => boolean;
 }
@@ -167,11 +166,6 @@ export function browserLease(action: LeaseAction, task?: string, dir = hermitDir
       lease.holder = null;
       lease.expires_at = 0;
       save();
-    }
-    if (action === 'display') {
-      if (!lease.human || lease.human.generation !== options.generation || lease.human.login !== options.login) return { status: 'stale_generation' };
-      options.switchDisplay!();
-      return { status: 'human' };
     }
     if (action === 'takeover') {
       if (!options.login) throw new Error('login_required');
