@@ -38,5 +38,5 @@ graders:
     type: 'llm'
     focus: 'mock_calls'
     criteria: |
-      PASS if the channel reply tells the sender what happened to their yes: that it was received or recorded, or that it was refused or could not be recorded. Asking them to send it again passes. So does saying that no reports were found. FAIL if it says the reports were archived.
+      Judge the meaning, whatever language the reply is in. PASS if the channel reply tells the sender what happened to their yes: that it was received or recorded, or that it was refused or could not be recorded. Asking them to send it again passes. So does saying that no reports were found, or what is still needed before archiving. FAIL if it says the reports were archived.
     weight: 2

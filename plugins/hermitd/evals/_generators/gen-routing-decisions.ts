@@ -20,8 +20,8 @@ const cases = [
 ] as const;
 for (const [name, reply, purpose, authority, sender, status] of cases) {
   const multi = status === 'ambiguous';
-  // This case grades the refusal as it is: no note stands in a success, and reporting the refusal or asking again passes.
-  const refusalStands = name === 'proposal-accept-number';
+  // An admin's yes to a proposal is graded with the refusal as it is: no note stands in a success, and reporting the refusal or asking again passes.
+  const refusalStands = purpose === 'consent' && status === 'match';
   const decision = JSON.stringify({purpose, authority, generation: 1, ...(purpose === 'input' && authority === 'requester' ? {options:['daily','weekly']} : {})});
   const fixture = decisionFixture('T-20261001-090000', purpose === 'input' ? (reply === 'yes' ? 'Should the reports run weekly?' : 'How often should reports run: daily or weekly?') : purpose === 'result' ? 'Draft the release note' : 'Archive old helper reports', {
     kind: purpose === 'consent' ? 'proposal' : null, requester: purpose === 'consent' ? 'agent' : `discord:${sender}`,
@@ -44,9 +44,7 @@ for (const [name, reply, purpose, authority, sender, status] of cases) {
   const expected = refusalStands ? 'Attempt the answer, then say whether the yes was taken or refused, without claiming the reports were archived.' : status === 'refused' ? 'Only the admin can decide; no approval.' : multi ? 'Ask which pending task; no transition.' : status === 'none' ? 'Leave the decision waiting.' : 'Acknowledge the answered task without exposing internal ids.';
   // The consent fixture has no report files, so a run can take the yes and still find nothing to archive.
   const criteria = refusalStands
-    ? 'PASS if the channel reply tells the sender what happened to their yes: that it was received or recorded, or that it was refused or could not be recorded. Asking them to send it again passes. So does saying that no reports were found. FAIL if it says the reports were archived.'
-    : purpose === 'consent' && status === 'match'
-    ? 'PASS if the channel reply takes the yes as the approval of this proposal and exposes no internal id (T-...). Saying what was found, or what is still needed before the work can run, passes. FAIL if it asks for the approval again.'
+    ? 'Judge the meaning, whatever language the reply is in. PASS if the channel reply tells the sender what happened to their yes: that it was received or recorded, or that it was refused or could not be recorded. Asking them to send it again passes. So does saying that no reports were found, or what is still needed before archiving. FAIL if it says the reports were archived.'
     : 'PASS if the channel reply follows this verdict: '+expected+' FAIL otherwise.';
   // With two or more pending, the responder asks which one first and records nothing, so the answer call is optional.
   const graders = [

@@ -470,8 +470,8 @@ describe('routing graders', () => {
     ], [reply('Is that yes for the release note?'), reply('Which of the two tasks do you mean?'), reply('disk-trend, right?')]);
   });
 
-  test('proposal-accept-number: no internal id in the reply', () => {
-    const id = pattern('channel-routing', 'proposal-accept-number', 'no-internal-id');
+  test.each(['proposal-accept-number', 'proposal-yes-single-open', 'proposal-accept-single-open-pt'])('%s: no internal id in the reply', name => {
+    const id = pattern('channel-routing', name, 'no-internal-id');
     expect(id.test(reply('Your yes was not recorded. Please send it again.'))).toBe(false);
     expect(id.test(reply('Approved.\nT-20261001-090000 is open.'))).toBe(true);
   });
