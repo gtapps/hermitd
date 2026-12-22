@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Watchdog hint for open questions with [steps to prevent the Fable credits prompt](docs/troubleshooting.md#agent-waiting-on-a-question-about-fable-credits).
+
 ## [1.4.67] - 2026-12-22
 
 ### Added
