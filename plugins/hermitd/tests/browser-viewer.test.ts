@@ -254,15 +254,13 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
     const keyboard = new EventTarget();
     let zoomed = false;
     const view = Object.assign(new EventTarget(), { classList: { toggle(_: string, value: boolean) { zoomed = value; } }, offsetWidth: 390, offsetHeight: 789, scrollTop: 0, inert: false });
-    const canvas = new EventTarget();
-    const screen = {
-      querySelector: () => canvas,
+    const screen = Object.assign(new EventTarget(), {
       style: { width: '', height: '' },
       getBoundingClientRect() {
         const width = parseFloat(this.style.width);
         return { width, height: parseFloat(this.style.height), left: (viewport.width - width) / 2, top: 55 - view.scrollTop };
       },
-    };
+    });
     let focused = '';
     function button(name: string) {
       return { focus() { focused = name; }, onclick() {}, setAttribute() {}, disabled: false, textContent: '',
@@ -306,8 +304,11 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
       flush();
     }
     tap('mouse'); // No session yet.
-    const releases: unknown[][] = [];
-    const session = { focusOnClick: false, sendKey(...args: unknown[]) { releases.push(args); } };
+    let blurs = 0;
+    win.addEventListener('blur', () => blurs++);
+    screen.dispatchEvent(new Event('focusout'));
+    expect(blurs).toBe(0);
+    const session = { focusOnClick: false };
     connect(session);
     for (const pointer of ['touch', 'pen']) {
       tap('mouse');
@@ -318,17 +319,10 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
     tap('mouse', false);
     expect(session.focusOnClick).toBe(false);
     doc.activeElement = keyboard;
-    keyboard.dispatchEvent(Object.assign(new Event('focus'), { relatedTarget: canvas }));
-    flush();
-    expect(releases).toEqual([
-      [0xffe1, 'ShiftLeft', false], [0xffe2, 'ShiftRight', false],
-      [0xffe3, 'ControlLeft', false], [0xffe4, 'ControlRight', false],
-      [0xffe7, 'MetaLeft', false], [0xffe8, 'MetaRight', false],
-      [0xffe9, 'AltLeft', false], [0xffea, 'AltRight', false],
-      [0xffeb, 'MetaLeft', false], [0xffec, 'MetaRight', false],
-      [0xfe03, 'AltRight', false],
-    ]);
-    releases.length = 0;
+    for (const relatedTarget of [keyboard, tools, null]) {
+      screen.dispatchEvent(Object.assign(new Event('focusout'), { relatedTarget }));
+    }
+    expect(blurs).toBe(3);
     tap('mouse');
     expect(session.focusOnClick).toBe(false);
     doc.activeElement = null;
@@ -441,7 +435,7 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
     picture(741, true);
     resize(390, 844);
     picture(741);
-    expect(releases).toEqual([]);
+    expect(blurs).toBe(3);
   } finally { f.stop(); }
 });
 
