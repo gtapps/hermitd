@@ -209,7 +209,7 @@ describe('doctor monitor command drift', () => {
     const routine = checkRoutineMonitor(p);
     expect(routine.status).toBe('fail');
     expect(routine.detail).toContain('/hermitd:hermit-routines load');
-    expect(routine.detail).toContain('hermitd restart');
+    expect(routine.detail).not.toContain('hermitd restart');
   });
 });
 

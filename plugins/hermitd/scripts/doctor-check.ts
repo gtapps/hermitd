@@ -1037,13 +1037,16 @@ function watchdogUnitName(config: Json, hermitDir: string): string {
   // cmdInstall templates the session name into the instance unit.
   return `hermit-watchdog@${expandSessionName(config, path.dirname(hermitDir))}`;
 }
-function dockerAgent(p: DoctorPaths, mode: unknown) {
-  return mode === 'docker' || isContainer() || isDockerProject(path.dirname(p.hermitDir), p.pluginRoot);
+
+function onHost(p: DoctorPaths, mode: unknown) {
+  if (mode === 'docker' || isContainer()) return false;
+  try { return !isDockerProject(path.dirname(p.hermitDir), p.pluginRoot); }
+  catch { return false; } // An unreadable registry cannot establish host ownership.
 }
 
 function checkLinger(p: DoctorPaths = PATHS) {
   const ok = { id: 'linger', status: 'ok', detail: 'No logout risk detected' };
-  if (process.platform !== 'linux' || dockerAgent(p, readRuntimeJson(p.stateDir)?.runtime_mode) || !Bun.which('systemctl')) return ok;
+  if (process.platform !== 'linux' || !onHost(p, readRuntimeJson(p.stateDir)?.runtime_mode) || !Bun.which('systemctl')) return ok;
   try {
     const unit = watchdogUnitName(readConfigOrNull(p.hermitDir) ?? {}, p.hermitDir);
     if (!fs.existsSync(path.join(os.homedir(), '.config/systemd/user', unit + '.timer'))) return ok;
@@ -1062,7 +1065,7 @@ function checkLinger(p: DoctorPaths = PATHS) {
 function checkTmux(p: DoctorPaths = PATHS) {
   // A first start without tmux records interactive before installing a watchdog.
   const mode = readRuntimeJson(p.stateDir)?.runtime_mode;
-  if ((mode === 'tmux' || mode === 'interactive') && !dockerAgent(p, mode) && !Bun.which('tmux')) {
+  if ((mode === 'tmux' || mode === 'interactive') && onHost(p, mode) && !Bun.which('tmux')) {
     const install = process.platform === 'darwin' ? '`brew install tmux`' : '`sudo apt install tmux` or your package manager';
     return { id: 'tmux', status: 'warn', detail: 'tmux is not installed, so `hermitd start` runs the agent in your terminal ' +
       `and it stops when that terminal closes. Install it (${install}), close the running session, then run \`hermitd start\`.` };
@@ -1577,7 +1580,9 @@ function checkRoutineMonitor(p: DoctorPaths = PATHS) {
       if (health.reason === 'restart-required') {
         return { id: 'routine-monitor', status: 'fail', detail: DRIFT_RESTART_DETAIL('routine-monitor') };
       }
-      const rearm = '; re-arm with /hermitd:hermit-routines load, then run hermitd restart on the host';
+      const rearm = ['runtime-missing', 'command-drift', 'launch-drift'].includes(health.reason)
+        ? '; re-arm with /hermitd:hermit-routines load'
+        : '; re-arm with /hermitd:hermit-routines load, then run hermitd restart on the host';
       return { id: 'routine-monitor', status: 'fail', detail: `routine-monitor ${health.reason}${rearm}` };
     }
 
@@ -2692,7 +2697,7 @@ function checkClassifierDenials(p: DoctorPaths = PATHS) {
       // A cluster is not the documented consecutive-denial count (see CLUSTER_MS),
       // so this correlates rather than asserting that the session actually stalled.
       + (status === 'fail'
-        ? `; a cluster this size is around where auto mode falls back to prompting`
+        ? (damaged ? '; auto mode may prompt' : '; around where auto mode falls back to prompting')
         : '')
       + (status === 'ok' ? '' : '; to allow one: /hermitd:hermit-settings rules');
     const budget = CLASSIFIER_DENIALS_DETAIL_MAX - head.length - tail.length;
@@ -2842,8 +2847,8 @@ function checkBackup(p: DoctorPaths = PATHS) {
     if (pushBroken) {
       const detail = status.push === 'diverged'
         ? 'backup: commits are landing locally but the remote has diverged — reconcile manually (docs/backup.md)'
-        : `backup: push failing (${status.consecutive_push_failures}× in a row); ${status.last_push_error ?? 'no detail'}`;
-      return { id, status: 'warn', detail: detail + '. Run .hermit/bin/hermitd-run backup setup (docs/backup.md)' };
+        : `backup: push failing (${status.consecutive_push_failures}× in a row); ${status.last_push_error ?? 'no detail'}. Run .hermit/bin/hermitd-run backup setup (docs/backup.md)`;
+      return { id, status: 'warn', detail };
     }
 
     if (!Number.isFinite(successMs)) {

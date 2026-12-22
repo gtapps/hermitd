@@ -221,12 +221,18 @@ function hostRows(container = '') {
   const code = `import { checkLinger, checkTmux, resolvePaths } from ${JSON.stringify(script)};
     const p = resolvePaths(process.argv[1], process.argv[2]);
     console.log(JSON.stringify([checkLinger(p), checkTmux(p)]));`;
-  const result = Bun.spawnSync([process.execPath, '-e', code, hermit, dir], {
-    env: { ...process.env, HOME: dir, PATH: fakeBin, container },
+  const result = Bun.spawnSync([process.execPath, '-e', code, hermit, path.join(dir, 'cache/mp/hermitd/1')], {
+    env: { ...process.env, HOME: dir, CLAUDE_CODE_PLUGIN_CACHE_DIR: dir, PATH: fakeBin, container },
   });
   expect(result.exitCode).toBe(0);
   return JSON.parse(result.stdout.toString());
 }
+
+test.serial('an unreadable host registry skips both host checks without aborting doctor', () => {
+  fs.mkdirSync(path.join(dir, 'data/hermitd-mp'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'data/hermitd-mp/instances.json'), '{');
+  expect(hostRows()).toMatchObject([{ status: 'ok' }, { status: 'ok' }]);
+});
 
 test.serial('tmux is required only after host start, including its interactive fallback', () => {
   const runtime = path.join(hermit, 'state/runtime.json');

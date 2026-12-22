@@ -89,6 +89,7 @@ describe('doctor: backup', () => {
     });
     expect(r.status).toBe('warn');
     expect(r.detail).toContain('docs/backup.md');
+    expect(r.detail).not.toContain('backup setup');
   });
 
   test('three consecutive push failures warn with the last error', () => {

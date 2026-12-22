@@ -116,6 +116,18 @@ describe('doctor classifier-denials check', () => {
     expect(result.detail).not.toContain('session may have stalled');
   });
 
+  test('a damaged log with different recent and weekly clusters still fits the limit', () => {
+    const rows = [...spread(3, 1), ...spread(7, 1, 1500)];
+    const result = scenario(rows.map(row => JSON.stringify(row)).join('\n') + '\nbroken\n');
+    expect(result.status).toBe('fail');
+    expect(result.detail.length).toBeLessThanOrEqual(200);
+    expect(result.detail).toContain('Bash');
+    expect(result.detail).toContain('largest cluster 7 in 10 min (last 24h: 3)');
+    expect(result.detail).toContain('auto mode may prompt');
+    expect(result.detail).toContain('1 unreadable row(s)');
+    expect(result.detail).toContain('/hermitd:hermit-settings rules');
+  });
+
   test('a cluster spanning more than ten minutes warns rather than failing', () => {
     const result = scenario(spread(3, 6)); // 0, 6, 12 minutes — no 3 inside any 10
     expect(result.status).toBe('warn');
