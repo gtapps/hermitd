@@ -52,9 +52,10 @@
  *                            availableModels to ["opus","sonnet","haiku"] in settings.local.json.
  *                            Prints {"status":"applied"}, or {"status":"skipped","reason":...} and
  *                            writes nothing when a settings file cannot be read (settings_unreadable),
- *                            any scope already has a list (list_exists), Fable is configured anywhere
+ *                            any of the agent's scopes already has a list (list_exists), Fable is configured anywhere
  *                            (fable_configured), this agent was given the list before (decided_before),
- *                            or the plan is another one (not_pro) or unknown (plan_unreadable).
+ *                            the plan is another one (not_pro), or it is unknown, the agent has a setup
+ *                            token, or the signs of its account disagree (all three plan_unreadable).
  *                            `operator_note` is the line to pass on to the operator, in their language.
  *                            It comes with already_off too (the list is the one this op wrote), so an
  *                            upgrade's verify, or its rerun after an interruption, still says it.
@@ -88,7 +89,7 @@ import { VOICE_FILE_REL, outputStyleFor } from './lib/voice';
 import { writeFileAtomic } from './lib/md-write';
 import { SEALED_SETTINGS_OPS, TERMINAL_ONLY_SETTINGS_OPS } from './lib/settings/automode-entries';
 import { readSeedPatterns } from './lib/settings/seed-patterns';
-import { MODELS_WITHOUT_FABLE, readModelChoices, readPlan } from './lib/settings/fable-access';
+import { MODELS_WITHOUT_FABLE, readModelChoices, onAgentAccount, readPlan } from './lib/settings/fable-access';
 import { emitJson, exitError, printJson } from './lib/cli';
 import { readTargetState, settingsFile } from './lib/domain-hatch/target';
 import { isContainer, managedFloorApplies } from './lib/container';
@@ -669,12 +670,15 @@ switch (op) {
   case 'fable-off': {
     const asked = rest[0] === 'asked';
     if (rest.length > (asked ? 1 : 0)) exitError();
-    const { lists, fable } = modelChoices!;
+    const { lists, fable, envs } = modelChoices!;
     const stateDir = path.join(project, '.hermit');
     const skip = (reason: string, extra: object = {}) => {
       readOnly = true;
       printJson({ status: 'skipped', reason, ...extra });
     };
+    const unchecked = () => skip('plan_unreadable', {
+      operator_note: 'The agent could not check which Claude plan it runs on. If it is Pro, ask the agent to stay off Fable, which needs paid usage credits on that plan.',
+    });
     const appliedNote = asked ? {} : {
       operator_note: 'Fable needs paid usage credits on a Pro plan, so this agent is kept off it. Ask the agent if you want Fable back.',
     };
@@ -683,18 +687,17 @@ switch (op) {
       skip('already_off', appliedNote);
       break;
     }
-    if (lists.length) { skip('list_exists', { files: lists.map(relative) }); break; }
-    if (fable.length) { skip('fable_configured', { files: fable.map(relative) }); break; }
     if (!asked) {
       // The list was here and is gone: someone took it out, and that choice stands.
       if (last) { skip('decided_before'); break; }
-      const plan = readPlan(project, readSettledConfig(stateDir));
-      if (plan === null) {
-        skip('plan_unreadable', {
-          operator_note: 'The agent could not check which Claude plan it runs on. If it is Pro, ask the agent to stay off Fable, which needs paid usage credits on that plan.',
-        });
-        break;
-      }
+      // Before the lists: the user settings read here could be another account's.
+      if (!onAgentAccount(project, envs)) { unchecked(); break; }
+    }
+    if (lists.length) { skip('list_exists', { files: lists.map(relative) }); break; }
+    if (fable.length) { skip('fable_configured', { files: fable.map(relative) }); break; }
+    if (!asked) {
+      const plan = readPlan(project, readSettledConfig(stateDir), envs);
+      if (plan === null) { unchecked(); break; }
       if (plan !== 'pro') { skip('not_pro', { plan }); break; }
     }
     settings.availableModels = [...MODELS_WITHOUT_FABLE];

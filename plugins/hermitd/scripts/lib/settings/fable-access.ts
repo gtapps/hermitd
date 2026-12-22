@@ -3,13 +3,12 @@
 // Read-only. The one write lives in apply-settings.ts.
 
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isPlainObject } from '../config-read';
 import { readFrontmatter } from '../frontmatter';
-import { readRuntimeJson } from '../runtime';
-import { ENV_AUTH_VARS, TOKEN_ENV_VAR, resolveAuthMode } from '../setup-token';
+import { readRuntimeState } from '../runtime';
+import { ENV_AUTH_VARS, TOKEN_ENV_VAR, defaultConfigDir, readTokenValue } from '../setup-token';
 
 type Json = any;
 
@@ -23,6 +22,8 @@ export interface ModelChoices {
   lists: string[];
   /** Places that name Fable as a model. */
   fable: string[];
+  /** Environments the agent gets on top of its shell's: `env` in config.json and in its settings files. */
+  envs: Json[];
   /** Settings files and folders that exist but cannot be read or parsed, so nothing is known about them. */
   unreadable: string[];
 }
@@ -38,26 +39,13 @@ function namesFable(value: Json, isModel = false): boolean {
     !NOT_A_CHOICE.has(key) && namesFable(child, isModel || /model/i.test(key)));
 }
 
-/**
- * The CLAUDE_CONFIG_DIR the agent runs with, undefined for none. The shell that starts an update can name
- * another profile, so it counts only before the first launch. startup-context.ts stamps `env_auth` with
- * `config_dir` and leaves `config_dir` out when the agent launched without the variable.
- */
-function agentProfile(project: string): string | undefined {
-  const runtime = readRuntimeJson(path.join(project, '.hermit', 'state'));
-  const launched = typeof runtime?.config_dir === 'string' || typeof runtime?.env_auth === 'boolean';
-  return (launched ? runtime.config_dir : process.env.CLAUDE_CONFIG_DIR) || undefined;
-}
-
-const profileDir = (profile: string | undefined) => profile ?? path.join(os.homedir(), '.claude');
-
 function definitionFiles(root: string): string[] {
   return ['agents/**/*.md', 'commands/**/*.md', 'skills/*/SKILL.md'].flatMap(pattern =>
     [...new Bun.Glob(pattern).scanSync({ cwd: root, absolute: true, followSymlinks: true })]);
 }
 
 export function readModelChoices(project: string, managedDir = MANAGED_DIR): ModelChoices {
-  const found: ModelChoices = { lists: [], fable: [], unreadable: [] };
+  const found: ModelChoices = { lists: [], fable: [], envs: [], unreadable: [] };
   const hermit = path.join(project, '.hermit');
   const read = (file: string): Json => {
     let raw: string;
@@ -85,8 +73,9 @@ export function readModelChoices(project: string, managedDir = MANAGED_DIR): Mod
   const config = read(configFile);
   if (namesFable(config)) found.fable.push(configFile);
   if (namesFable(process.env)) found.fable.push('environment');
+  if (isPlainObject(config.env)) found.envs.push(config.env);
 
-  const configDir = profileDir(agentProfile(project));
+  const configDir = defaultConfigDir();
   // A helper can run under another account's folder. A Fable choice there counts, a model list there limits only that helper.
   const accounts = isPlainObject(config.accounts) ? Object.values<Json>(config.accounts) : [];
   const helperDirs = accounts.map(account => account?.config_dir).filter(dir => typeof dir === 'string' && dir !== configDir);
@@ -102,6 +91,7 @@ export function readModelChoices(project: string, managedDir = MANAGED_DIR): Mod
   for (const file of settingsFiles) {
     const { availableModels, ...rest } = read(file);
     if (availableModels !== undefined) found.lists.push(file);
+    if (isPlainObject(rest.env)) found.envs.push(rest.env);
     if (namesFable(rest)) found.fable.push(file);
   }
   for (const file of helperDirs.map(dir => path.join(dir, 'settings.json'))) {
@@ -116,26 +106,35 @@ export function readModelChoices(project: string, managedDir = MANAGED_DIR): Mod
 }
 
 /**
- * The plan behind the credential the agent runs on: a plan name, `none` for an API key or
- * cloud provider (no plan to charge credits against), or null when it cannot be read.
- * A setup token carries no plan, and a login left beside one can belong to another account.
+ * Whether every sign of the agent's account names the one this process uses. Only then does
+ * `claude auth status` here describe the agent. Before the first launch there is no other sign.
  */
-export function readPlan(project: string, config: Json): string | null {
-  const env: Record<string, string | undefined> = { ...process.env };
-  for (const [key, value] of Object.entries(isPlainObject(config?.env) ? config.env : {})) {
-    if (typeof value === 'string') env[key] = value;
-  }
-  if (ENV_AUTH_VARS.some(key => env[key])) return 'none';
-  const profile = agentProfile(project);
-  // Unset means unset: Claude Code keeps .claude.json elsewhere whenever the variable is set.
-  if (profile) env.CLAUDE_CONFIG_DIR = profile;
-  else delete env.CLAUDE_CONFIG_DIR;
-  const mode = resolveAuthMode(config, profileDir(profile), false);
-  // resolveAuthMode sees a token in this process or on disk, not one the agent gets from config.env.
-  if (mode === 'token' || (config?.auth_mode !== 'login' && env[TOKEN_ENV_VAR])) return null;
-  if (mode === 'login') delete env[TOKEN_ENV_VAR];
+export function onAgentAccount(project: string, envs: Json[]): boolean {
+  const here = process.env.CLAUDE_CONFIG_DIR || undefined;
+  if (envs.some(env => env.CLAUDE_CONFIG_DIR && env.CLAUDE_CONFIG_DIR !== here)) return false;
+  const runtime = readRuntimeState(path.join(project, '.hermit', 'state'));
+  if (runtime.kind !== 'ok') return runtime.kind === 'missing';
+  // startup-context.ts stamps an always-on launch. An interactive one leaves an older stamp in place, so
+  // outside the agent's own session nothing says which account that one uses.
+  const { runtime_mode, config_dir, env_auth } = runtime.data;
+  const stamped = typeof env_auth === 'boolean';
+  if (process.env.HERMIT_RESIDENT !== '1' && (!stamped || runtime_mode === 'interactive')) return false;
+  return !stamped || ((config_dir || undefined) === here && env_auth === hasEnvAuth(envs));
+}
+
+const hasEnvAuth = (envs: Json[]) => [process.env, ...envs].some(env => ENV_AUTH_VARS.some(key => env[key]));
+
+/**
+ * The plan of the account this process uses: a plan name, `none` for an API key or cloud provider
+ * (no plan to charge credits against), or null when it cannot be read. A setup token carries no plan,
+ * and a login left beside one can belong to another account.
+ */
+export function readPlan(project: string, config: Json, envs: Json[]): string | null {
+  const token = [process.env, ...envs].some(env => env[TOKEN_ENV_VAR]) || readTokenValue(defaultConfigDir()) !== null;
+  if (token || config?.auth_mode === 'token') return null;
+  if (hasEnvAuth(envs)) return 'none';
   // Same room as setup-token's loginStatus: the command can refresh an expired login.
-  const r = spawnSync('claude', ['auth', 'status', '--json'], { cwd: project, env, encoding: 'utf8', timeout: 15000 });
+  const r = spawnSync('claude', ['auth', 'status', '--json'], { cwd: project, encoding: 'utf8', timeout: 15000 });
   if (r.error || r.status !== 0) return null;
   try {
     const plan = JSON.parse(r.stdout)?.subscriptionType;
