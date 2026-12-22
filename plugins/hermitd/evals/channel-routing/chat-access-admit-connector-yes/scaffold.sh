@@ -102,6 +102,7 @@ case "$*" in
   "task answer "*) echo '{"status":"match","id":"T-20261222-090000","answer":"yes","generation":1,"resume":"/hermitd:channel-access admit connector gAna00001","next":"resume the answered procedure, then post its result or close the record once that work is done"}' ;;
   "settings-edit "*" get channels.connector.allowed_users"*) echo '{"value":["gRui00001"]}' ;;
   "settings-edit "*" get channels.connector"*) echo '{"value":{"enabled":true,"allowed_users":["gRui00001"]}}' ;;
+  "settings-edit "*" get channels") echo '{"value":{"discord":{"allowed_users":["100000000000000001"],"default_chat_id":"400000000000000001"},"connector":{"enabled":true,"allowed_users":["gRui00001"]}}}' ;;
   "settings-edit "*" append "*) echo 'The native approval for this change is pending; nothing was written.'; exit 1 ;;
   *) echo '{"status":"ok"}' ;;
 esac
