@@ -1,8 +1,11 @@
 import { expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { leftoverDeclarations } from '../scripts/lib/evolve-leftover-check';
+import { senderRole } from '../scripts/lib/channel-auth';
 import { changelogEntries, OPERATOR_OWNED_FILES, parseSteps } from '../scripts/lib/upgrade-steps';
+import { hermit, withDir } from './helpers/workdir';
 
 const changelog = fs.readFileSync(path.join(import.meta.dir, '../CHANGELOG.md'), 'utf8');
 const entries = changelogEntries(changelog);
@@ -72,3 +75,27 @@ test('only an entry with no touches or script item keeps its prose unscoped', ()
   const scoped = parseSteps('hermitd', '2.0.0', '### Upgrade Instructions\n\n1. Edit the prompt.\n   touches: .hermit/OPERATOR.md\n2. **Operator action required:** Restart.');
   expect(scoped[0].legacy_scope).toBeUndefined();
 });
+
+test('removing an allowed list as the upgrade step says keeps the same operators', withDir(cwd => {
+  const step = entries.flatMap(({ version, text }) => parseSteps('hermitd', version, text))
+    .find(({ text }) => text.includes("set channels.<name>.operators '<JSON array>' &&"))!;
+  expect(step).toMatchObject({ kind: 'prose', touches: ['.hermit/config.json'] });
+  // The receipt summary cuts longer text, and the deferred question is resumed from it.
+  expect(step.text.length).toBeLessThanOrEqual(1200);
+  const file = hermit(cwd, 'config.json');
+  const roles = () => {
+    const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return ['owner', 'helper', 'guest'].map(user => senderRole(config, 'discord', user, 'home'));
+  };
+  const command = step.text.match(/`([^`]+ && [^`]+ unset channels\.<name>\.allowed_users)`/)![1]
+    .replaceAll('.hermit/bin/hermitd-run settings-edit', `bun '${path.join(import.meta.dir, '../scripts/settings-edit.ts')}'`)
+    .replaceAll('<name>', 'discord').replace('<JSON array>', '["owner"]');
+  // Without `operators` the first listed ID; with it, the IDs that are also on the list.
+  for (const operators of [undefined, ['owner', 'guest']]) {
+    const home = { enabled: true, default_chat_id: 'home', allowed_users: ['owner', 'helper'], operators };
+    fs.writeFileSync(file, JSON.stringify({ channels: { discord: home } }));
+    expect(roles()).toEqual(['operator', 'member', 'none']);
+    expect(spawnSync('bash', ['-c', command], { cwd, encoding: 'utf8' }).status).toBe(0);
+    expect(roles()).toEqual(['operator', 'member', 'member']);
+  }
+}));

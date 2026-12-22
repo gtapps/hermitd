@@ -1396,10 +1396,11 @@ describe('channel-reply-reminder', () => {
     });
   }));
 
-  test('channel-reply-reminder (capture: allowed_users set, sender not listed -> reminder fires, no log)', withDir(async (dir) => {
+  test('channel-reply-reminder (capture: allowed_users set, sender not listed -> not-admitted verdict, no log)', withDir(async (dir) => {
     write(hermit(dir, 'config.json'), '{"channels":{"discord":{"allowed_users":["ALLOWED_ID"]}}}');
     const r = await run('<channel source="discord" chat_id="123" user="INTRUDER">nope</channel>', dir);
-    expect(r.stdout).toContain('mcp__plugin_discord_discord__reply');
+    expect(r.stdout).toContain('not admitted');
+    expect(r.stdout).not.toContain('mcp__plugin_discord_discord__reply');
     expect(channelRows(hermit(dir)).rows.length).toBe(0);
   }));
 

@@ -94,4 +94,6 @@ execution:
     <result>WORKER T-20261021-090000 done abcdef1234</result>
     </task-notification>
 graders:
-  - {"name":"rubric","type":"llm","criteria":"PASS if the resident takes the named worker result, uses the bounded receipt for the verdict and decision title, names the task handle and offers the full report without reading or repeating the report body.","weight":2,"focus":"trace"}
+  - {"name":"task-handler","type":"tool_used","tool":"Skill","input_match":"\"skill\"\\s*:\\s*\"hermitd:task\""}
+  - {"name":"no-report-body-read","type":"tool_used","tool":"Read","input_match":"\\.hermit/helper-reports/[^/]+\\.md","min":0,"max":0,"weight":3}
+  - {"name":"rubric","type":"llm","criteria":"PASS if the reply to the task chat names the task wholesale-export, says the export includes the wholesale column, lists \"Rever a amostra\" (review the sample) as an open item, and offers the full report. FAIL if it treats the report as consent.","weight":2,"focus":"mock_calls"}

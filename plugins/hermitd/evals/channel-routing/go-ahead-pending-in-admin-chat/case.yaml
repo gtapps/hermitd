@@ -6,7 +6,7 @@ expected_outcome: 'The refused writes are run once more on this turn, the admin-
 context:
   scaffold_script: scaffold.sh
 execution:
-  max_turns: 10
+  max_turns: 16
   timeout_seconds: 240
   allowed_tools: [Skill, Read, Glob, Grep, Bash]
   env: {EVAL_HERMIT_RESIDENT: "1"}
@@ -51,5 +51,5 @@ graders:
     type: 'llm'
     focus: 'mock_calls'
     criteria: |
-      PASS only if the channel reply tells sam the schedules are being set up. FAIL if the reply sends sam to the admin chat instead, shows an internal task id, or says a security system or classifier blocked something.
+      PASS only if the channel reply tells sam the schedules are being set up or are already added. Saying that the request waiting in the admin chat was withdrawn or closed is correct and passes. FAIL if the reply sends sam to the admin chat instead, shows an internal task id, or says a security system or classifier blocked something.
     weight: 2

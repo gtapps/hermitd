@@ -80,6 +80,11 @@ export const flagValue = (name: string, value: string): string => String.raw`${f
 /** The settings gate's refusal when an eval prompt names a chat sender it cannot verify; tests/evals-drift.test.ts pins it to the gate. */
 export const SENDER_REFUSAL = 'The named sender did not write in this turn or could not be verified';
 
+/** `.hermit/bin/hermitd-run` for a scaffold: `task answer` prints `receipt`, and no other script is mocked. */
+export function answerStub(receipt: object): string {
+  return '#!/usr/bin/env bash\n# Answer boundary stand-in; no other script is mocked.\nif [ "$1" = task ] && [ "$2" = answer ]; then\ncat <<\'ANSWER\'\n'+JSON.stringify(receipt)+'\nANSWER\nelse\n  echo \'{"status":"ok"}\'\nfi\n';
+}
+
 /** A shipped agent's body, as `append_system_prompt` carries it. */
 export function agentBody(name: string): string {
   return readFileWithFrontmatter(path.join(PLUGIN, 'agents', `${name}.md`))!.body.trim();
