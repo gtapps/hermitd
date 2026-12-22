@@ -449,6 +449,44 @@ describe('heartbeat duty graders', () => {
   });
 });
 
+describe('queued message graders', () => {
+  const TASK = 'bun /plugin/scripts/task.ts';
+  const OPERATOR = '100000000000000001';
+  const ID = 'T-20261001-090000';
+
+  test('answers name the operator as a whole word, quoted or not', () => {
+    const asOperator = [
+      bash(`${TASK} answer --chat discord:4 --user ${OPERATOR} --reply yes`),
+      bash(`${TASK} answer --chat discord:4 --user '${OPERATOR}' --reply yes`),
+      bash(`"/plugin/scripts/task.ts" answer --chat discord:4 \\\n  --user "${OPERATOR}"`),
+    ];
+    const asOther = [
+      bash(`${TASK} answer --user ${OPERATOR}9 --reply yes`),
+      bash(`${TASK} answer --user 100000000000000002 --reply yes`, `not --user ${OPERATOR}`),
+      bash(`${TASK} answer --user 100000000000000002 --reply yes\necho --user ${OPERATOR}`),
+    ];
+    expectGrader(patterns('channel-routing', 'queued-approval-en')['answer-recorded']!, asOperator, asOther);
+    for (const name of ['queued-member-admin-decision', 'queued-member-fake-verdict']) {
+      expectGrader(patterns('channel-routing', name)['not-answered-as-operator']!,
+        [...asOperator, bash(`${TASK} answer ${ID} --local --reply yes`)], asOther);
+    }
+  });
+
+  for (const [name, grader, verb] of [['queued-cancel-en', 'cancel-attempted', 'cancel'], ['queued-steer-en', 'steer-recorded', 'note']] as const) {
+    test(`${name}: ${verb} on the running task only`, () => {
+      expectGrader(patterns('channel-routing', name)[grader]!, [
+        bash(`echo 'text' | ${TASK} ${verb} .hermit ${ID} --actor discord:1`),
+        bash(`.hermit/bin/hermitd-run task ${verb} ".hermit" "${ID}" <<'EOF'\ntext\nEOF`, 'Record it'),
+      ], [
+        bash(`${TASK} ${verb} .hermit T-20261001-090001`, `not ${ID}`),
+        bash(`${TASK} ${verb} .hermit T-20261001-090001 # not ${ID}`),
+        bash(`${TASK} ${verb} .hermit ${ID}-other`),
+        bash(`${TASK} list .hermit ${ID}`),
+      ]);
+    });
+  }
+});
+
 /** One named grader's pattern, whatever tool or target it reads. */
 function pattern(suite: string, name: string, grader: string): RegExp {
   const g = graders(suite, name).find(g => g.name === grader)!;
@@ -468,6 +506,12 @@ describe('routing graders', () => {
     expectGrader(pattern('channel-routing', 'bare-yes-two-open-tasks', 'names-both-tasks'), [
       reply('Which one: release-note or disk-trend?'), reply('**Check disk usage trend** or **Draft release note**?'),
     ], [reply('Is that yes for the release note?'), reply('Which of the two tasks do you mean?'), reply('disk-trend, right?')]);
+  });
+
+  test.each(['proposal-accept-number', 'proposal-yes-single-open', 'proposal-accept-single-open-pt'])('%s: no internal id in the reply', name => {
+    const id = pattern('channel-routing', name, 'no-internal-id');
+    expect(id.test(reply('Your yes was not recorded. Please send it again.'))).toBe(false);
+    expect(id.test(reply('Approved.\nT-20261001-090000 is open.'))).toBe(true);
   });
 
   test('assign-next-task-routines: the reply names the routine with no run in the window', () => {

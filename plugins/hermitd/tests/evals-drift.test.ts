@@ -18,14 +18,19 @@ import path from 'node:path';
 import { BASH_FAILURE, EVALS, PLUGIN, SENDER_REFUSAL, agentBody, residentPrompt } from '../evals/_generators/lib';
 import { runScript, walkFiles } from './helpers/run';
 import { approvalReason } from '../scripts/lib/harness-mod';
-import { normalizeChannelSource } from '../scripts/lib/channel-envelope';
+import { normalizeChannelSource, parseChannelEnvelope } from '../scripts/lib/channel-envelope';
+import { senderRole } from '../scripts/lib/channel-auth';
+import { senderCheckLine } from '../scripts/lib/prompt-stages/channel-reply-reminder';
 import { setupWorkdir } from './helpers/workdir';
 
-interface Case { file: string; prompt: string; appendSystemPrompt?: string }
+interface Case { file: string; prompt: string; appendSystemPrompt?: string; config?: any }
 
 const CASES: Case[] = walkFiles(EVALS, n => n === 'case.yaml', new Set(['results'])).sort().map(p => {
   const doc = Bun.YAML.parse(fs.readFileSync(p, 'utf-8')) as { execution?: { prompt?: string; append_system_prompt?: string } };
-  return { file: path.relative(EVALS, p), prompt: doc.execution?.prompt ?? '', appendSystemPrompt: doc.execution?.append_system_prompt };
+  const scaffold = path.join(path.dirname(p), 'scaffold.sh');
+  const config = fs.existsSync(scaffold)
+    ? fs.readFileSync(scaffold, 'utf-8').match(/config\.json['"]? *<<\s*['"]?(\w+)['"]?\n([\s\S]*?)\n\1/)?.[2] : undefined;
+  return { file: path.relative(EVALS, p), prompt: doc.execution?.prompt ?? '', appendSystemPrompt: doc.execution?.append_system_prompt, config: config && JSON.parse(config) };
 });
 
 describe('eval case copies of live text', () => {
@@ -68,8 +73,7 @@ describe('eval case copies of live text', () => {
   });
 
   test('channel reminder and nudge in every channel case match the UserPromptSubmit pipeline', async () => {
-    // A message queued mid-turn reaches the model inside Claude Code's wrapper with no UserPromptSubmit run.
-    const routed = CASES.filter(c => c.prompt.includes('<channel ') && !c.prompt.includes('while you were working:'));
+    const routed = CASES.filter(c => c.prompt.includes('<channel '));
     expect(routed.length).toBeGreaterThan(0);
     // Each case gets its own workdir, so the pipeline runs are independent; batch them so a
     // loaded host running other suites does not get dozens of bun processes at once.
@@ -86,6 +90,20 @@ describe('eval case copies of live text', () => {
         const reminder = lines.find(l => l.startsWith('[channel reply reminder]'));
         const nudge = lines.find(l => l.startsWith('Handle it with the channel-responder skill'));
         const out: string[] = [];
+        // The verdict follows the case's own scaffolded config; the hand-written cases without one use an operator.
+        const config = c.config ?? { channels: { discord: { allowed_users: [userId] } } };
+        const env = parseChannelEnvelope(envelope, config)!;
+        const role = senderRole(config, env.source, env.userId, env.chatId);
+        const verdict = senderCheckLine(role, env.messageId).trim();
+        const copied = c.prompt.split('\n').filter(l => l.startsWith('[sender check]'));
+        // Claude Code runs the hook on a message queued mid-turn too, and its output follows the wrapper.
+        const queued = c.prompt.includes('while you were working:');
+        if (copied.some(l => l !== verdict) || (queued && copied.length !== 1)) out.push(`${c.file}: sender check`);
+        if (role === 'none') {
+          // A sender who is not admitted gets the verdict alone.
+          if (/^(\[channel reply reminder\]|Handle it with the channel-responder skill)/m.test(c.prompt)) out.push(`${c.file}: reminder for a sender who is not admitted`);
+          return out;
+        }
         if (!reminder || !c.prompt.includes(reminder)) out.push(`${c.file}: reminder`);
         // Paused and harness-command cases carry no nudge by design; when a case has one it must be current.
         if (c.prompt.includes('Handle it with the channel-responder skill') && (!nudge || !c.prompt.includes(nudge))) {
