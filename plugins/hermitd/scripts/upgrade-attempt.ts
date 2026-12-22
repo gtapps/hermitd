@@ -4,7 +4,7 @@ import { readRoutineArmState } from './lib/routines/arm';
 import { restoreUpgradeFiles } from './lib/upgrade-scope';
 import { hermitDir } from './lib/cc-compat';
 import { emitJson, exitError, failJson, readStdin } from './lib/cli';
-import { appendEvent, current, EVENTS, join, loadedUpgradeVersion, mint, parseActor, readReceipt, summary, withLock, type ReceiptEvent } from './lib/upgrade-attempt';
+import { appendEvent, current, EVENTS, join, loadedUpgradeVersion, mint, parseActor, pendingNotePage, readReceipt, summary, withLock, type ReceiptEvent } from './lib/upgrade-attempt';
 
 async function fields(args: string[]): Promise<Record<string, unknown>> {
   if (args.length > 1) exitError('usage');
@@ -64,6 +64,10 @@ async function main(): Promise<void> {
   }
 
   if (verb === 'show' || verb === 'summary') {
+    if (verb === 'summary' && args.length === 3 && args[1] === '--pending-notes' && /^\d+$/.test(args[2])) {
+      if (!join(dir, args[0])) exitError('unknown_attempt');
+      emitJson(pendingNotePage(dir, args[0], Number(args[2])));
+    }
     const positional = args.filter(arg => arg !== '--json');
     if (positional.length > 1) exitError('usage');
     const attempt = positional[0] ? join(dir, positional[0]) : current(dir);

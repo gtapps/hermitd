@@ -6,6 +6,10 @@
 
 - Watchdog hint for open questions with [steps to prevent the Fable credits prompt](docs/troubleshooting.md#agent-waiting-on-a-question-about-fable-credits).
 
+### Fixed
+
+- Upgrade notes reach the operator at the next start when script steps finish while the agent is stopped.
+
 ## [1.4.67] - 2026-12-22
 
 ### Added
