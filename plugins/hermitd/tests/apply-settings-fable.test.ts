@@ -70,6 +70,45 @@ describe('fable-off', () => {
     expect((await op('fable-off')).status).toBe('applied');
   }));
 
+  test('an agent that launched on the default profile is read there, whatever the shell names', withDir(async cwd => {
+    const { env, configDir, local } = setup(cwd);
+    const home = path.join(cwd, 'home');
+    const run = async () => JSON.parse((await runScript('apply-settings.ts', { cwd, env: { ...env, HOME: home }, args: [TARGET, 'fable-off'] })).stdout);
+    // The shell's profile is a Max account with its own list; the default one is Pro.
+    write(path.join(configDir, 'settings.json'), { availableModels: ['sonnet'] });
+    fs.writeFileSync(path.join(cwd, 'bin/claude'), `#!/bin/sh\n[ -z "\${CLAUDE_CONFIG_DIR+set}" ] && echo '{"subscriptionType":"pro"}' || echo '{"subscriptionType":"max"}'\n`);
+    // Before the first launch only the shell can say which profile it will be.
+    write(path.join(cwd, '.hermit/state/runtime.json'), { runtime_mode: 'tmux' });
+    expect(await run()).toMatchObject({ reason: 'list_exists', files: ['profile/settings.json'] });
+    write(path.join(cwd, '.hermit/state/runtime.json'), { env_auth: false });
+    write(path.join(home, '.claude/settings.json'), { model: 'fable' });
+    expect(await run()).toMatchObject({ reason: 'fable_configured', files: ['home/.claude/settings.json'] });
+    write(path.join(home, '.claude/settings.json'), {});
+    expect((await run()).status).toBe('applied');
+    expect(local()).toEqual({ availableModels: LIST });
+  }));
+
+  test('a model list in a helper account\'s folder does not count as the agent\'s', withDir(async cwd => {
+    const { op, local } = setup(cwd);
+    const helper = path.join(cwd, 'helper');
+    write(path.join(helper, 'settings.json'), { availableModels: ['sonnet'] });
+    write(path.join(cwd, '.hermit/config.json'), { auth_mode: 'login', accounts: { work: { config_dir: helper } } });
+    expect((await op('fable-off')).status).toBe('applied');
+    expect(local()).toEqual({ availableModels: LIST });
+    expect(await op('fable-on')).toEqual({ exitCode: 0, status: 'applied' });
+  }));
+
+  test('a setup token in config.json env is recognised without auth_mode, and an explicit login still wins', withDir(async cwd => {
+    const { op, local, asked } = setup(cwd);
+    const env = { CLAUDE_CODE_OAUTH_TOKEN: 'placeholder' };
+    write(path.join(cwd, '.hermit/config.json'), { env });
+    expect(await op('fable-off')).toMatchObject({ exitCode: 0, status: 'skipped', reason: 'plan_unreadable' });
+    expect(asked()).toBe(false);
+    expect(local()).toBeNull();
+    write(path.join(cwd, '.hermit/config.json'), { env, auth_mode: 'login' });
+    expect((await op('fable-off')).status).toBe('applied');
+  }));
+
   test.skipIf(process.getuid?.() === 0)('a folder it cannot open is a skip, not a failed step', withDir(async cwd => {
     const { op } = setup(cwd);
     const folder = path.join(cwd, 'profile/agents/private');
