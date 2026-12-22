@@ -16,6 +16,7 @@
 
 ### Fixed
 
+- Desktop clicks on the browser picture during takeover now open the keyboard strip for typing and pasting. Shortcuts, arrow keys and Escape do not reach the remote page through the strip.
 - Chat messages that arrive while the agent is working carry the same authority as idle ones: the agent is told whether each sender is an operator, an admitted member or not admitted, and is no longer prompted to reply to a sender who is not admitted.
 - The agent no longer answers someone a channel lets in who is missing from its `channels.<name>.allowed_users` list. The upgrade asks once whether to keep, extend or remove existing lists.
 - Docker agents report outdated host Bun and core versions. Approval and update errors show the cause and the next step.
