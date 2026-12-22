@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Browser takeover has a **⋯** menu for Phone and Desktop layouts and picture zoom up to 5×. **Operator action required:** For display switching, run `hermitd update` on the Docker host or `hermitd run browser-host` on native Linux and restart the viewer. Picture zoom works without the new prerequisite.
+
 ### Changed
 
 - Pixel Night shift mascot from hermitd.dev in the plugin directory and README

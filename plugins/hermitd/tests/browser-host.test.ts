@@ -237,9 +237,9 @@ test('host prerequisites need no Tailscale or admins and matching AppArmor is id
 });
 for (const manager of ['apt-get', 'dnf', 'pacman']) test(`host package setup selects ${manager} with inherited execution`, async () => {
   const f = hostFixture();
-  await installHostPrerequisites(f.project, { ...f.options, restriction: () => '0', which: name => [manager, 'sudo'].includes(name) ? '/fake/' + name : null });
-  const install = f.calls.find(args => args[0] === 'sudo' && args[1] === manager && args.includes('openbox'));
-  expect(install).toBeDefined();
+  await installHostPrerequisites(f.project, { ...f.options, restriction: () => '0', which: name => [manager, 'sudo', 'Xvnc', 'openbox'].includes(name) ? '/fake/' + name : null });
+  const install = f.calls.find(args => args[0] === 'sudo' && args[1] === manager && args.some(name => ['x11-xserver-utils', '/usr/bin/xrandr', 'xorg-xrandr'].includes(name)));
+  expect(install).toContain(manager === 'apt-get' ? 'x11-xserver-utils' : manager === 'dnf' ? '/usr/bin/xrandr' : 'xorg-xrandr');
   // The browser installer unpacks its archives natively, so unzip is not a managed package.
   expect(install).not.toContain('unzip');
 });
@@ -370,4 +370,13 @@ test.serial('Docker display is ensured after recreate and before route readiness
     fs.writeFileSync(path.join(f.project, 'display-down'), '');
     await expect(setupBrowserHost(f.project, f.opts)).rejects.toThrow('Viewer loopback route failed');
   } finally { f.stop(); }
+});
+
+for (const commands of [[], ['apt-get'], ['sudo'], ['sudo', 'apt-get']]) test('optional xrandr failure leaves setup usable with ' + commands.join(' '), async () => {
+  const f = hostFixture(), messages: string[] = [];
+  await installHostPrerequisites(f.project, { ...f.options, restriction: () => '0',
+    which: name => ['Xvnc', 'openbox', ...commands].includes(name) ? '/fake/' + name : null,
+    interactive: async () => 1, log: line => messages.push(line) });
+  expect(messages).toEqual([expect.stringContaining('xrandr')]);
+  expect(f.calls.some(args => args[0] === 'ldd')).toBe(true);
 });

@@ -603,6 +603,13 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
       if (await resize.exited === 0) fs.writeFileSync(viewportOverrideMarker(dir), '');
     }
   }
+  // Chrome can retain the previous page size until a resize. Set Phone first, then
+  // release agent-browser's emulation so future window changes reflow the page.
+  if (options.takeoverReset) {
+    const resize = Bun.spawn([realBinary, ...args], { env, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' });
+    if (await resize.exited !== 0) return 1;
+    args.splice(0, args.length, 'set', 'viewport', '0', '0');
+  }
   try {
     const child = Bun.spawn([realBinary, ...args], { env, stdin: 'inherit', stdout: 'pipe', stderr: 'pipe' });
     const [stdout, stderr, code] = await Promise.all([

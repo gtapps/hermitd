@@ -63,6 +63,10 @@ export function persistentChromeReplaced(dir = hermitDir(), deployment = browser
   if (pid === undefined) return false;
   try { return exe(pid).endsWith(' (deleted)'); } catch { return false; }
 }
+export function chromeArguments(command: string): string[] {
+  const argv = command.split('\0');
+  return argv.length === 2 ? argv[0].split(/ (?=--)/) : argv;
+}
 function persistentChromePid(dir: string, deployment: BrowserDeployment, mountNs = (pid: string) => fs.readlinkSync(`/proc/${pid}/ns/mnt`)): string | undefined {
   const profile = browserProfile(dir, deployment);
   let own: string | null = null;
@@ -70,7 +74,8 @@ function persistentChromePid(dir: string, deployment: BrowserDeployment, mountNs
   return fs.readdirSync('/proc').find(pid => {
     if (!/^\d+$/.test(pid)) return false;
     try {
-      const args = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0');
+      // Chrome 159 can rewrite argv as one process title. Keep spaces inside profile paths.
+      const args = chromeArguments(fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8'));
       return args.some(arg => arg === `--user-data-dir=${profile}`)
         && !args.some(arg => arg.startsWith('--type='))
         && (own === null || mountNs(pid) === own);

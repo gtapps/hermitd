@@ -390,6 +390,7 @@ test('browser.chrome chrome-for-testing pins and verifies both architectures', a
   expect((await render(dir, { browser: true, chromeBuild: 'chrome-for-testing' })).exitCode).toBe(0);
   const image = dockerfile(dir);
   expect(image).toContain(BROWSER_PINS.chrome.version);
+  expect(image).toContain('openbox x11-xserver-utils');
   expect(image).toContain('sha256sum -c -');
   expect(image).toContain('amd64) platform=linux64');
   expect(image).toContain('arm64) platform=linux-arm64');

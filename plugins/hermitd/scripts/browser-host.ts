@@ -114,6 +114,14 @@ export async function installHostPrerequisites(project: string, options: HostOpt
     else if (which('pacman')) await privileged(['pacman', '-S', '--needed', '--noconfirm', 'tigervnc', 'openbox']);
     else throw new Error('package_manager_unsupported: install Xvnc and openbox, then rerun hermitd run browser-host');
   }
+  if (platform === 'linux' && !which('xrandr')) {
+    const install = which('apt-get') ? ['apt-get', 'install', '-y', 'x11-xserver-utils']
+      : which('dnf') ? ['dnf', 'install', '-y', '/usr/bin/xrandr']
+      : which('pacman') ? ['pacman', '-S', '--needed', '--noconfirm', 'xorg-xrandr'] : null;
+    try {
+      if (!install || !which('sudo') || await interactive(['sudo', ...install])) throw new Error();
+    } catch { log('For display switching, install xrandr' + (install ? ' with sudo ' + install.join(' ') : ' using your package manager') + '.'); }
+  }
   const dir = path.join(project, '.hermit');
   const config = readSettledConfig(dir);
   const findChrome = options.findChrome ?? (() => systemChromePath(platform));

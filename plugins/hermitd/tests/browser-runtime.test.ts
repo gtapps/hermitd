@@ -114,8 +114,9 @@ test('host prerequisites check the libraries of the browser that runs', () => {
   fs.writeFileSync(path.join(install, 'config.json'), '{}');
   fs.writeFileSync(path.join(install, 'complete.json'), '{"binary":"agent-browser","chrome":"chrome/chrome"}');
   const checked: string[] = [];
-  const options = { data, platform: 'linux' as const, which: (name: string) => name, restriction: () => '0', libraries: (chrome: string) => { checked.push(chrome); return null; } };
+  const options = { data, platform: 'linux' as const, which: (name: string) => name === 'xrandr' ? null : name, restriction: () => '0', libraries: (chrome: string) => { checked.push(chrome); return null; } };
   expect(browserHostPrerequisite({ ...options, systemChrome: '/opt/google/chrome/chrome' })).toBeNull();
   expect(browserHostPrerequisite({ ...options, systemChrome: null })).toBeNull();
+  expect(browserHostPrerequisite({ ...options, systemChrome: null, libraries: () => 'missing library' })).toBe('missing library');
   expect(checked).toEqual(['/opt/google/chrome/chrome', path.join(install, 'chrome/chrome')]);
 });
