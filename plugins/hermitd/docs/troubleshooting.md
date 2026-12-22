@@ -76,7 +76,7 @@ Skills therefore use the braced `${CLAUDE_PLUGIN_ROOT}` form in their command te
 
 ## Agent Waiting on a Question About Fable Credits
 
-Depending on the plan, Fable can bill to usage credits, and Claude Code can ask before using them. Open the terminal and choose to switch models: that buys nothing. To stop it happening again, leave Fable out of `availableModels` in the agent's `.claude/settings.local.json`. See Anthropic's pages on [Fable and usage credits](https://code.claude.com/docs/en/model-config#fable-and-usage-credits) and [restricting models](https://code.claude.com/docs/en/model-config#restrict-model-selection).
+Depending on the plan, Fable can bill to usage credits, and Claude Code can ask before using them. Open the terminal and choose to switch models: that doesn't cost anything. To stop it happening again, leave Fable out of `availableModels` in the agent's `.claude/settings.local.json`. See Anthropic's pages on [Fable and usage credits](https://code.claude.com/docs/en/model-config#fable-and-usage-credits) and [restricting models](https://code.claude.com/docs/en/model-config#restrict-model-selection).
 
 ## Costs Unexpectedly High
 
