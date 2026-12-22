@@ -200,8 +200,11 @@ describe('disable, render, status and the admin handshake', () => {
     expect(await f.cmdNoServer('pair', 'abcd2345')).toEqual({ status: 'pending', reason: 'server_not_running' });
   });
 
-  test('pair says when the allowed list leaves the person out, with a command that lets them in', async () => {
-    const f = fixture(undefined, undefined, "it's $(a) project");
+  test.each([
+    ['my $(a) project', 'run the command.', '/'],
+    ["it's a project", "run the command from the agent's folder.", undefined],
+  ])('pair says when the allowed list leaves the person out, with a command that lets them in: %s', async (folder, how, from) => {
+    const f = fixture(undefined, undefined, folder);
     await f.cmd(...ENABLE);
     const gw = startGateway(f.store, { port: 0 });
     const file = path.join(f.project, '.hermit/config.json');
@@ -210,13 +213,15 @@ describe('disable, render, status and the admin handshake', () => {
     try {
       const paired: any = await f.cmd('pair', await pairingCode(gw.port), '--name', 'Ana');
       expect(paired).toMatchObject({ status: 'paired', label: 'Ana', note: expect.stringContaining('will not answer') });
+      expect(paired.note).toEndWith(how);
+      expect(JSON.stringify(paired)).toContain(paired.command); // Pastes as printed.
       expect(fs.readFileSync(file, 'utf8')).toBe(listed);
 
       // Stands in for the installed `hermitd run`, which hands its arguments to the project's script runner.
       const bin = path.join(f.root, 'bin');
       fs.mkdirSync(bin);
       fs.writeFileSync(path.join(bin, 'hermitd'), '#!/bin/sh\nshift 2\nexec "$BUN" "$SETTINGS_EDIT" "$@"\n', { mode: 0o755 });
-      const fixed = Bun.spawnSync(['bash', '-c', paired.command], { cwd: f.root, env: {
+      const fixed = Bun.spawnSync(['bash', '-c', paired.command], { cwd: from ?? f.project, env: {
         ...process.env, PATH: `${bin}:${process.env.PATH}`, BUN: process.execPath, SETTINGS_EDIT: path.resolve(import.meta.dir, '../scripts/settings-edit.ts'),
       } });
       expect(fixed.stdout.toString()).toBe('OK\n');

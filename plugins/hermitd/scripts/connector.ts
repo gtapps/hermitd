@@ -114,11 +114,13 @@ function allowedListNote(project: string, id: string): { note?: string; command?
   // The pairing is already done, so an unreadable config reads as no list. An empty list is a deliberate lockdown.
   const config = readSettledConfig(path.join(project, '.hermit'));
   if (!allowedUserIds(config, 'connector')?.length || isAllowedSender(config, 'connector', id)) return {};
-  const folder = `'${project.replaceAll("'", `'\\''`)}'`;
+  // The output is JSON, which would escape the quoting these characters need, and the command must paste as printed.
+  const cd = /['"\\\p{Cc}]/u.test(project) ? '' : `cd '${project}' && `;
   return {
-    note: 'The agent will not answer this person yet: channels.connector.allowed_users does not include them. To let them in, run the command.',
+    note: 'The agent will not answer this person yet: channels.connector.allowed_users does not include them. '
+      + `To let them in, run the command${cd ? '' : " from the agent's folder"}.`,
     // `hermitd run` edits the config inside the container on a Docker agent.
-    command: `cd ${folder} && hermitd run settings-edit .hermit/config.json append channels.connector.allowed_users ${id}`,
+    command: `${cd}hermitd run settings-edit .hermit/config.json append channels.connector.allowed_users ${id}`,
   };
 }
 
