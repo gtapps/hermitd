@@ -145,7 +145,7 @@ ${system ? `profile hermit-google-chrome "${system}" flags=(unconfined) {
 ` : ''}`;
 }
 
-export const BROWSER_PACKAGE_COMMANDS = ['Xvnc', 'openbox'];
+export const BROWSER_PACKAGE_COMMANDS = ['Xvnc', 'openbox', 'xrandr'];
 export const APPARMOR_PROFILE_FILE = '/etc/apparmor.d/hermit-browser';
 export function browserImageProbe(compose: string): string[] {
   return ['docker', 'compose', ...composeFiles(path.dirname(compose)), 'exec', '-T', 'hermit', 'grep', '-qx', 'display=plugin', MANAGED_BROWSER_MARKER];

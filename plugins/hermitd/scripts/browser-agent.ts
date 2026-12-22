@@ -522,7 +522,13 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
     }
   } else {
     // A task whose claim expired must not drive the page the next holder opened.
-    const before = inspect();
+    let before;
+    try { before = inspect(); }
+    catch (error) {
+      if (!(error instanceof Error && error.message === 'browser_restore_failed')) throw error;
+      printJson({ error: error.message, detail: 'Phone display restore failed. Retry before continuing browser work.' });
+      return 1;
+    }
     epoch = before.epoch;
     pending = before.pending_store;
     if (before.human) { printJson({ error: 'human_has_control' }); return 1; }
@@ -602,6 +608,13 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
       const resize = Bun.spawn([realBinary, ...args.slice(0, verbIndex), 'set', 'viewport', viewport[1], viewport[2]], { env, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' });
       if (await resize.exited === 0) fs.writeFileSync(viewportOverrideMarker(dir), '');
     }
+  }
+  // Chrome can retain the previous page size until a resize. Set Phone first, then
+  // release agent-browser's emulation so future window changes reflow the page.
+  if (options.takeoverReset) {
+    const resize = Bun.spawn([realBinary, ...args], { env, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' });
+    if (await resize.exited !== 0) return 1;
+    args.splice(0, args.length, 'set', 'viewport', '0', '0');
   }
   try {
     const child = Bun.spawn([realBinary, ...args], { env, stdin: 'inherit', stdout: 'pipe', stderr: 'pipe' });

@@ -10,6 +10,7 @@ import { readSettledConfig } from './lib/config-read';
 
 interface ViewerSocket { generation: number; login: string; bridge?: Socket; closed: boolean }
 interface ViewerOptions {
+  display?: import('./lib/browser-size').DisplayDriver | null;
   dir?: string; port?: number; hostname?: string; novncRoot?: string; vncSocket?: string;
   chromeAlive?: () => boolean;
   container?: () => boolean;
@@ -29,10 +30,13 @@ export function startBrowserViewer(options: ViewerOptions = {}) {
   if (!(options.container ?? isContainer)() && !bind) throw new Error('browser_viewer_bind_required');
   const chromeAlive = options.chromeAlive ?? (() => persistentChromeAlive(dir));
   const novncRoot = options.novncRoot ?? '/opt/novnc';
+  const switchable = options.display === undefined ? !!Bun.which('xrandr') : !!options.display;
   const clients = new Set<ServerWebSocket<ViewerSocket>>();
   const lease = (action: Parameters<typeof browserLease>[0], task?: string, extra = {}) =>
-    browserLease(action, task, dir, Date.now(), { chromeAlive, ...extra });
-  lease('restart');
+    browserLease(action, task, dir, Date.now(), { chromeAlive, display: options.display ?? undefined, ...extra });
+  try { lease('restart'); } catch (error) {
+    if (!(error instanceof Error && error.message === 'browser_restore_failed')) throw error;
+  }
   const admins = (): string[] => readSettledConfig(dir).browser.admins.map((admin: { login: string } | null) => admin?.login);
   const isAdmin = (login: string | null): login is string => !!login && admins().includes(login);
   const closeStale = () => {
@@ -41,6 +45,9 @@ export function startBrowserViewer(options: ViewerOptions = {}) {
     return current;
   };
   const server = Bun.serve<ViewerSocket>({
+    error(error) {
+      return Response.json({ error: error.message === 'browser_restore_failed' ? error.message : 'browser_switch_failed' }, { status: 503 });
+    },
     port: options.port ?? (bind ? Number(bind.split(':')[1]) : 6080), hostname: options.hostname ?? bind?.split(':')[0] ?? '0.0.0.0',
     async fetch(req, server) {
       const login = req.headers.get('Tailscale-User-Login');
@@ -64,6 +71,18 @@ export function startBrowserViewer(options: ViewerOptions = {}) {
         if (server.upgrade(req, { data: { generation, login, closed: false }, headers: { ...headers, 'Sec-WebSocket-Protocol': 'binary' } })) return;
         return reply({ error: 'upgrade_failed' }, 400);
       }
+      if (req.method === 'POST' && ['/display', '/reconnect'].includes(url.pathname)) {
+        const generation = Number(url.searchParams.get('generation'));
+        const current = lease('inspect');
+        if (!current.human || current.human.login !== login || current.human.generation !== generation) return reply({ error: 'stale_generation' }, 409);
+        if (url.pathname === '/reconnect') return reply({ generation, mode: current.display ? 'desktop' : 'phone', switchable });
+        const mode = url.searchParams.get('mode');
+        if (mode !== 'phone' && mode !== 'desktop') return reply({ error: 'invalid_display' }, 400);
+        if (!switchable) return reply({ error: 'display_unavailable' }, 409);
+        const result = lease('display', undefined, { login, generation, mode });
+        if (result.status !== 'human') return reply({ error: 'stale_generation' }, 409);
+        return reply({ mode });
+      }
       if (req.method === 'POST' && url.pathname === '/takeover') {
         const task = url.searchParams.get('task') ?? undefined;
         if (!chromeAlive()) {
@@ -84,7 +103,7 @@ export function startBrowserViewer(options: ViewerOptions = {}) {
         // A lost HTTP response must also start the no-viewer expiry clock.
         lease('disconnect', undefined, { generation: result.epoch });
         closeStale();
-        return reply(result);
+        return reply({ ...result, switchable, mode: 'phone' });
       }
       if (req.method === 'POST' && url.pathname === '/hand-back') {
         const current = lease('inspect');

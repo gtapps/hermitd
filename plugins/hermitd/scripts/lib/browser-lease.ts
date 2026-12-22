@@ -1,3 +1,4 @@
+import { displayDriver, type DisplayDriver, type Mode } from './browser-size';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -25,6 +26,7 @@ export interface PendingStore {
   task: string; name: string; file: string; placeholder: string; handed_back: boolean;
 }
 export interface BrowserLease {
+  display?: { original: ReturnType<DisplayDriver['capture']>; switching: boolean; ending?: BrowserEvent['reason'] };
   holder: string | null; expires_at: number; waiters: Waiter[];
   epoch: number; human: HumanLease | null; pending: BrowserEvent[]; pending_store?: PendingStore;
   /** Last time a held claim was released, so the idle close sees a claim that came and went between checks. */
@@ -63,6 +65,10 @@ export function persistentChromeReplaced(dir = hermitDir(), deployment = browser
   if (pid === undefined) return false;
   try { return exe(pid).endsWith(' (deleted)'); } catch { return false; }
 }
+export function chromeArguments(command: string): string[] {
+  const argv = command.split('\0');
+  return argv.length === 2 ? argv[0].split(/ (?=--)/) : argv;
+}
 function persistentChromePid(dir: string, deployment: BrowserDeployment, mountNs = (pid: string) => fs.readlinkSync(`/proc/${pid}/ns/mnt`)): string | undefined {
   const profile = browserProfile(dir, deployment);
   let own: string | null = null;
@@ -70,7 +76,8 @@ function persistentChromePid(dir: string, deployment: BrowserDeployment, mountNs
   return fs.readdirSync('/proc').find(pid => {
     if (!/^\d+$/.test(pid)) return false;
     try {
-      const args = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0');
+      // Chrome 159 can rewrite argv as one process title. Keep spaces inside profile paths.
+      const args = chromeArguments(fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8'));
       return args.some(arg => arg === `--user-data-dir=${profile}`)
         && !args.some(arg => arg.startsWith('--type='))
         && (own === null || mountNs(pid) === own);
@@ -99,6 +106,16 @@ function readLease(file: string): BrowserLease {
       || lease.waiters.some((waiter: Waiter) => !waiter || typeof waiter.task !== 'string' || typeof waiter.waiting_on !== 'string')) {
       throw new Error('invalid_browser_lease');
     }
+    if (lease.display !== undefined) {
+      const { original, switching, ending } = lease.display ?? {};
+      const bounds = original?.bounds;
+      if (!lease.human || typeof switching !== 'boolean' || !Number.isInteger(original?.windowId)
+        || !bounds || ![bounds.left, bounds.top, bounds.width, bounds.height].every(Number.isInteger)
+        || bounds.width <= 0 || bounds.height <= 0
+        || (ending !== undefined && (!switching || !['hand_back', 'released', 'expired', 'browser_lost'].includes(ending)))) {
+        throw new Error('invalid_browser_lease');
+      }
+    }
     return lease;
   } catch (error: any) {
     if (error.code === 'ENOENT') return { holder: null, expires_at: 0, waiters: [], epoch: 0, human: null, pending: [] };
@@ -108,12 +125,14 @@ function readLease(file: string): BrowserLease {
 
 /** Lock-free for the viewer's per-frame input path: lease writes are atomic renames. */
 export function humanGeneration(dir: string): number | null {
-  return readLease(path.join(dir, 'state/browser-lease.json')).human?.generation ?? null;
+  const lease = readLease(path.join(dir, 'state/browser-lease.json'));
+  return lease.display?.switching ? null : lease.human?.generation ?? null;
 }
 
 /** The folder shares the lease; the lock covers only the short transaction. */
-type LeaseAction = 'teardown' | 'claim' | 'idle-claim' | 'release' | 'status' | 'renew' | 'inspect' | 'takeover' | 'hand-back' | 'human-release' | 'disconnect' | 'restart' | 'connect' | 'prepare-store' | 'clear-store';
+type LeaseAction = 'display' | 'teardown' | 'claim' | 'idle-claim' | 'release' | 'status' | 'renew' | 'inspect' | 'takeover' | 'hand-back' | 'human-release' | 'disconnect' | 'restart' | 'connect' | 'prepare-store' | 'clear-store';
 interface LeaseOptions {
+  display?: DisplayDriver; mode?: Mode;
   store?: Omit<PendingStore, 'task' | 'handed_back'>; epoch?: number;
   login?: string; admins?: string[]; generation?: number; chromeAlive?: () => boolean;
 }
@@ -131,8 +150,22 @@ export function browserLease(action: LeaseAction, task?: string, dir = hermitDir
     const pending = lease.pending.filter(event => browserEventSequence(event.id) > cursor);
     if (pending.length !== lease.pending.length) { lease.pending = pending; save(); }
     let recovery = false;
+    const alive = options.chromeAlive ?? (() => persistentChromeAlive(dir));
+    const driver = () => options.display ?? displayDriver(dir);
+    // Persist intent before either external operation. A dead lock owner leaves a repairable lease.
+    const restore = (reason?: BrowserEvent['reason']) => {
+      if (!lease.display) return;
+      lease.display.switching = true;
+      lease.display.ending = reason;
+      save();
+      try { driver().apply('phone', lease.display.original, !alive()); }
+      catch { throw new Error('browser_restore_failed'); }
+      delete lease.display;
+      if (!reason) save();
+    };
     const clearHuman = (reason: BrowserEvent['reason']) => {
       const human = lease.human!;
+      restore(reason);
       lease.pending.push({ id: `${lease.epoch + 1}-${randomUUID()}`, reason, task: human.task, waiting_since: human.waiting_since });
       if (reason === 'hand_back' && lease.pending_store && human.task === lease.pending_store.task) {
         lease.pending_store.handed_back = true;
@@ -142,7 +175,9 @@ export function browserLease(action: LeaseAction, task?: string, dir = hermitDir
       if (lease.holder) lease.expires_at = now + BROWSER_IDLE_MS;
       save();
     };
-    if (lease.human && action !== 'human-release' && !(options.chromeAlive ?? (() => persistentChromeAlive(dir)))()) {
+    if (lease.display?.ending) clearHuman(lease.display.ending);
+    else if (lease.display?.switching) restore();
+    if (lease.human && action !== 'human-release' && !alive()) {
       clearHuman('browser_lost');
       recovery = true;
     } else if (lease.human && lease.human.disconnected_at !== null && now - lease.human.disconnected_at >= HUMAN_IDLE_MS) {
@@ -162,8 +197,21 @@ export function browserLease(action: LeaseAction, task?: string, dir = hermitDir
       lease.expires_at = 0;
       save();
     }
+    if (action === 'display') {
+      if (!lease.human || lease.human.generation !== options.generation || lease.human.login !== options.login) return { status: 'stale_generation' };
+      if (options.mode === 'phone') restore();
+      else if (options.mode === 'desktop' && !lease.display) {
+        lease.display = { original: driver().capture(), switching: true };
+        save();
+        driver().apply('desktop', lease.display.original, false);
+        lease.display.switching = false;
+        save();
+      }
+      return { status: 'human', display: lease.display };
+    }
     if (action === 'takeover') {
       if (!options.login) throw new Error('login_required');
+      restore();
       // The idle close is about to end Chrome: control taken now would be lost with it.
       if (lease.holder === IDLE_CLOSE_HOLDER) return { status: 'closing' };
       // Only a sign-in wait counts: a confirmation wait on the same task must survive, and a stale

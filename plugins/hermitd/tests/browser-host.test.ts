@@ -239,7 +239,7 @@ for (const manager of ['apt-get', 'dnf', 'pacman']) test(`host package setup sel
   const f = hostFixture();
   await installHostPrerequisites(f.project, { ...f.options, restriction: () => '0', which: name => [manager, 'sudo'].includes(name) ? '/fake/' + name : null });
   const install = f.calls.find(args => args[0] === 'sudo' && args[1] === manager && args.includes('openbox'));
-  expect(install).toBeDefined();
+  expect(install).toContain(manager === 'apt-get' ? 'x11-xserver-utils' : manager === 'dnf' ? '/usr/bin/xrandr' : 'xorg-xrandr');
   // The browser installer unpacks its archives natively, so unzip is not a managed package.
   expect(install).not.toContain('unzip');
 });

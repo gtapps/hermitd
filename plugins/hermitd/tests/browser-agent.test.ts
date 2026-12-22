@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { browserSocketDir } from '../scripts/browser-agent';
 import { ensureDisplay } from '../scripts/browser-display';
-import { browserLease } from '../scripts/lib/browser-lease';
+import { browserLease, chromeArguments } from '../scripts/lib/browser-lease';
 import { mutateTask } from '../scripts/lib/tasks';
 import { browserUserAgent } from '../scripts/lib/browser-runtime';
 import { freshDirFactory, writeConfig } from './helpers/workdir';
@@ -293,7 +293,7 @@ test('a signed-in viewport override is marked until close, and the takeover rese
   browserLease('release', 'task', dir);
   const reset = await run(['set', 'viewport', '500', '935'], {}, { takeoverReset: true });
   expect(reset.code).toBe(0);
-  expect(reset.data.argv).toEqual(['set', 'viewport', '500', '935']);
+  expect(reset.data.argv).toEqual(['set', 'viewport', '0', '0']);
   expect(fs.existsSync(marker)).toBe(false);
 });
 
@@ -328,7 +328,7 @@ test('browser.viewport resizes the signed-in browser before the first command of
   expect(fs.existsSync(marker)).toBe(false);
   browserLease('release', 'task', dir);
   expect((await run(['set', 'viewport', '500', '935'], {}, { takeoverReset: true })).code).toBe(0);
-  expect(verbs().slice(10)).toEqual([['set', 'viewport', '500', '935']]);
+  expect(verbs().slice(10)).toEqual([['set', 'viewport', '500', '935'], ['set', 'viewport', '0', '0']]);
 });
 
 test('without browser.viewport no resize runs before a signed-in command', async () => {
@@ -999,4 +999,22 @@ test('help on a host without the browser installed starts no install', async () 
   expect(code).toBe(0);
   expect(stdout).toContain('not installed yet');
   expect(fs.existsSync(data)).toBe(false);
+});
+
+test('an unfinished display restore refuses signed-in work before starting the agent browser', async () => {
+  const { dir, run, calls } = fixture();
+  browserLease('claim', 'task', dir);
+  const options = { chromeAlive: () => true, login: 'admin', generation: 1, mode: 'desktop' as const,
+    display: { capture: () => ({ windowId: 1, bounds: { left: 0, top: 0, width: 508, height: 1082 } }), apply() {} } };
+  browserLease('takeover', undefined, dir, Date.now(), options);
+  browserLease('display', undefined, dir, Date.now(), options);
+  fs.rmSync(path.join(dir, 'state/browser-display.json'));
+  expect(() => browserLease('human-release', undefined, dir, Date.now(), { chromeAlive: () => true })).toThrow('browser_restore_failed');
+  expect((await run(['--task', 'task', 'snapshot'])).data.error).toBe('browser_restore_failed');
+  expect(calls()).toEqual([]);
+});
+
+test('Chrome process titles keep the complete managed profile argument and child type', () => {
+  const args = ['chrome', '--user-data-dir=/my project/profile', '--type=renderer'];
+  for (const separator of [' ', '\0']) expect(chromeArguments(args.join(separator) + '\0').filter(Boolean)).toEqual(args);
 });
