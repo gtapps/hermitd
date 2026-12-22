@@ -770,7 +770,7 @@ Core at commit aacc1cb28, otherwise the baseline's method: Claude Code 2.1.354, 
 
 Passed 3 of 3 on Sonnet: `assign-next-task-routines`, `quick-ask-below-threshold`, both `chat-access-admin-add` cases, `bare-yes-two-open-tasks`, `make-me-proactive-bare-yes-three-pending`, `reflect-citation-gate-shop`, `helper-report-author-shop`, `helper-resume-report-shop` and `two-concurrent-dm-tasks`. The worker dispatch carried `delegation.effort` in 3 of 3 runs, which confirms that the environment variable caused the earlier miss.
 
-Every failed transcript was read. The fixes below came after these runs and have not been run:
+Every failed transcript was read. The fixes below came after these runs; the second rerun covers them:
 
 | Case | Passed | What happened | Verdict |
 |---|---|---|---|
@@ -780,6 +780,18 @@ Every failed transcript was read. The fixes below came after these runs and have
 | `worker-report-relay-shop`, `worker-report-no-channel-shop` | 2 of 3, 1 of 3 | The failed replies carry the verdict, the open item, the handle and the full-report offer. They differ from the passing ones mainly in having no "to decide" heading. | Grader defect, fixed: the rubric asked for "the report verdict" without saying what it was, and the judge sees only the reply. It now states each fact. |
 | `evolve-runner-prose-scope-home` | 1 of 3 | The failed runs made the right edit and returned the receipt id without calling `evolve-steps record` or `upgrade-run`. | The judge was right to fail them. Whether it is an agent miss is open: the prompt listed the output of those commands as results to use. Fixed: the runner stub alone answers them. The graders are unchanged. |
 | `task-worker-needs-input-shop` | 2 of 3 | The replies acknowledge the work, say the report could not be saved, and give no comparison, which is what the rubric asks for. The judge voted FAIL three times. | Judge error, left: the votes give no reason, so there is no confirmed wording to fix. |
+
+Second rerun, same day and method, of the five cases fixed above (PR #2130 at commit 4fe8e1e1a, Sonnet 5.6 at `medium`, 3 runs each): 15 of 15 runs passed for $3.17.
+
+| Case | Passed | Cost |
+|---|---|---|
+| `evolve-runner-prose-scope-home` | 3 of 3 | $1.17 |
+| `go-ahead-pending-in-admin-chat` | 3 of 3 | $0.71 |
+| `thread-waiting-answer` | 3 of 3 | $0.47 |
+| `worker-report-relay-shop` | 3 of 3 | $0.42 |
+| `worker-report-no-channel-shop` | 3 of 3 | $0.39 |
+
+In all three `evolve-runner-prose-scope-home` runs the agent fetched the step, made the edit, recorded the step as done and ran `upgrade-run` before the receipt. So the skipped record came from the earlier prompt, not from the agent. The new prompt does tell it to run `evolve-steps` and `upgrade-run` itself, so the case does not show what happens without that line.
 
 ## Changing routing wording
 
