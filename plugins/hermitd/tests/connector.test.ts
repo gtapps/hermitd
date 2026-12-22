@@ -201,9 +201,10 @@ describe('disable, render, status and the admin handshake', () => {
   });
 
   test.each([
-    ['my $(a) project', 'run the command.', '/'],
-    ["it's a project", "run the command from the agent's folder.", undefined],
-  ])('pair says when the allowed list leaves the person out, with a command that lets them in: %s', async (folder, how, from) => {
+    ['my $(a) project', true],
+    ["it's a project", false],
+    ['my "a\\b" project', false],
+  ])('pair says when the allowed list leaves the person out, with a command that lets them in: %s', async (folder, anywhere) => {
     const f = fixture(undefined, undefined, folder);
     await f.cmd(...ENABLE);
     const gw = startGateway(f.store, { port: 0 });
@@ -213,7 +214,7 @@ describe('disable, render, status and the admin handshake', () => {
     try {
       const paired: any = await f.cmd('pair', await pairingCode(gw.port), '--name', 'Ana');
       expect(paired).toMatchObject({ status: 'paired', label: 'Ana', note: expect.stringContaining('will not answer') });
-      expect(paired.note).toEndWith(how);
+      expect(paired.note).toEndWith(anywhere ? 'run the command.' : `from the agent's folder, ${f.project}.`);
       expect(JSON.stringify(paired)).toContain(paired.command); // Pastes as printed.
       expect(fs.readFileSync(file, 'utf8')).toBe(listed);
 
@@ -221,7 +222,7 @@ describe('disable, render, status and the admin handshake', () => {
       const bin = path.join(f.root, 'bin');
       fs.mkdirSync(bin);
       fs.writeFileSync(path.join(bin, 'hermitd'), '#!/bin/sh\nshift 2\nexec "$BUN" "$SETTINGS_EDIT" "$@"\n', { mode: 0o755 });
-      const fixed = Bun.spawnSync(['bash', '-c', paired.command], { cwd: from ?? f.project, env: {
+      const fixed = Bun.spawnSync(['bash', '-c', paired.command], { cwd: anywhere ? '/' : f.project, env: {
         ...process.env, PATH: `${bin}:${process.env.PATH}`, BUN: process.execPath, SETTINGS_EDIT: path.resolve(import.meta.dir, '../scripts/settings-edit.ts'),
       } });
       expect(fixed.stdout.toString()).toBe('OK\n');

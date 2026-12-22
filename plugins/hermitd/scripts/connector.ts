@@ -118,7 +118,7 @@ function allowedListNote(project: string, id: string): { note?: string; command?
   const cd = /['"\\\p{Cc}]/u.test(project) ? '' : `cd '${project}' && `;
   return {
     note: 'The agent will not answer this person yet: channels.connector.allowed_users does not include them. '
-      + `To let them in, run the command${cd ? '' : " from the agent's folder"}.`,
+      + `To let them in, run the command${cd ? '' : ` from the agent's folder, ${project}`}.`,
     // `hermitd run` edits the config inside the container on a Docker agent.
     command: `${cd}hermitd run settings-edit .hermit/config.json append channels.connector.allowed_users ${id}`,
   };
