@@ -102,9 +102,8 @@ export async function threadParent(hermitDir: string, config: Json, source: stri
   if (source !== 'discord') return { status: 'none' };
   const chat = await lookupChat(hermitDir, config, chatId, retryError);
   if (!chat) return { status: 'unresolved' };
-  return (chat.type === 10 || chat.type === 11) && chat.parent_id
-    ? { status: 'public', parent: chat.parent_id }
-    : { status: 'none' };
+  if (chat.type !== 10 && chat.type !== 11) return { status: 'none' };
+  return chat.parent_id ? { status: 'public', parent: chat.parent_id } : { status: 'unresolved' };
 }
 
 export async function lookupGuildRoles(hermitDir: string, config: Json, guildId: string): Promise<GuildRoles | null> {

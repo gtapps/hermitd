@@ -118,9 +118,12 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   const envelope = ctx.envelope;
   if (!envelope) return;
 
-  const passive = await isPassiveChat(ctx.dir, ctx.config(), envelope.sourceKey, envelope.chatId);
   const sourceKey = envelope.sourceKey;
   const chatIdRaw = envelope.chatId;
+  // An unreadable config admits everyone below; that default is no basis for vouching for a sender.
+  // First, because its lookup retries an older failure that the passive and instruction checks would still trust.
+  const role = ctx.config() && await inboundSenderRole(ctx.dir, ctx.config(), sourceKey, envelope.userId, chatIdRaw);
+  const passive = await isPassiveChat(ctx.dir, ctx.config(), envelope.sourceKey, envelope.chatId);
 
   const source = safeForLLM(sourceKey.slice(0, MAX_SOURCE_LEN));
   const chatId = safeForLLM(chatIdRaw.slice(0, MAX_CHAT_ID_LEN));
@@ -196,8 +199,6 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
     return { block: 'passive chat: recorded, not addressed' };
   }
 
-  // An unreadable config admits everyone below; that default is no basis for vouching for a sender.
-  const role = ctx.config() && await inboundSenderRole(ctx.dir, ctx.config(), sourceKey, envelope.userId, chatIdRaw);
   if (!role) return { context: reminder };
   const check = senderCheckLine(role, envelope.messageId);
   if (role === 'none') {

@@ -303,6 +303,36 @@ describe('channel-reply-reminder', () => {
     } finally { server.stop(true); }
   }, JSON.stringify({ channels: { discord: HOME } })));
 
+  test('sender check: a public thread without a parent id gives no verdict', withDir(async (dir) => {
+    write(hermit(dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: { '50': { type: 11, parent_id: null } } } }));
+    const { stdout } = await run(from('50'), dir);
+    expect(senderCheck(stdout)).toEqual([]);
+    expect(stdout).toContain('[channel reply reminder]');
+  }, JSON.stringify({ channels: { discord: HOME } })));
+
+  test('a lookup that recovers applies the parent chat rules to the same message', withDir(async (dir) => {
+    const token = path.join(dir, 'discord');
+    fs.mkdirSync(token);
+    write(path.join(token, '.env'), 'DISCORD_BOT_TOKEN=test-token\n');
+    const failed = () => write(hermit(dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: {
+      '50': { error: 503, fetched_at: new Date(Date.now() - 60_000).toISOString() } } } }));
+    const server = Bun.serve({ port: 0, fetch: () => Response.json({ type: 11, parent_id: '1', guild_id: '2' }) });
+    const env = { DISCORD_STATE_DIR: token, HERMIT_DISCORD_API_URL: server.url.toString().replace(/\/$/, ''), HERMIT_DISCORD_LOOKUP_TIMEOUT_MS: '5000' };
+    const discord = (extra: object) => write(hermit(dir, 'config.json'), JSON.stringify({ channels: { discord: { ...HOME, ...extra } } }));
+    try {
+      failed();
+      discord({ instructions: [{ chat_id: '1', text: 'Answer in one line.' }] });
+      const { stdout } = await run(from('50'), dir, env);
+      expect(senderCheck(stdout)).toEqual([expect.stringContaining('an operator')]);
+      expect(stdout).toContain('[chat instructions] Answer in one line.');
+      failed();
+      discord({ passive_chats: ['1'], bot_user_id: '7' });
+      const passive = (await run(from('50'), dir, env)).stdout;
+      expect(passive).toContain('passive chat: recorded, not addressed');
+      expect(passive).not.toContain('[sender check]');
+    } finally { server.stop(true); }
+  }));
+
   test('sender check: an unreadable config vouches for nobody', withDir(async (dir) => {
     const r = await run('<channel source="plugin:discord:discord" chat_id="9" message_id="77" user="x" user_id="3">hi</channel>', dir);
     expect(senderCheck(r.stdout)).toEqual([]);
