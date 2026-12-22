@@ -1,37 +1,44 @@
 # Changelog
 
-## [Unreleased]
+## [1.4.67] - 2026-12-22
 
 ### Added
 
 - `hermitd up` and `hermitd down` aliases for `hermitd start` and `hermitd stop` on Docker and tmux projects.
-- Browser takeover has a **⋯** menu for Phone and Desktop layouts and picture zoom up to 5×. **Operator action required:** For display switching, run `hermitd update` on the Docker host or `hermitd run browser-host` on native Linux and restart the viewer. Picture zoom works without the new prerequisite.
+- Browser takeover has a **⋯** menu for Phone and Desktop layouts and picture zoom up to 5×.
 - `hermitd connector pair` says when `channels.connector.allowed_users` leaves out the person you just paired, and gives the command to add them.
 
 ### Changed
 
-- Pixel Night shift mascot from hermitd.dev in the plugin directory and README
+- Pixel Night shift mascot from hermitd.dev in the plugin directory.
 - `hermitd doctor --fix` in a host terminal upgrades outdated default bun.sh and Homebrew installations shared by your agents, opens pending Docker reviews for your decision and lists remaining steps.
 - Doctor warns about missing tmux after a host launch and systemd watchdog timers that stop at logout.
 
 ### Fixed
 
-- Repeated Docker approval requests for generated version changes when the host core is older than the agent. `hermitd start` and `restart` stop before changing containers when a newer renderer changed the recipe. When the host core is behind, `hermitd update` updates a local or project installation before Docker review. It stops for a shared user installation or with `--cc-only`. Handwritten Compose files alongside generated Dockerfiles are preserved and reviewed. Interrupted reviews now report cancellation. **Operator action required:** For an older host without this fix, run `claude plugin marketplace update hermitd && claude plugin update hermitd@hermitd --scope local` in the project (use `--scope project` for project installs). For user installs, run `claude plugin marketplace update hermitd && claude plugin install hermitd@hermitd --scope local` instead.
+- Repeated Docker approval requests for generated version changes when the host core is older than the agent. `hermitd start` and `restart` stop before changing containers when a newer renderer changed the recipe. When the host core is behind, `hermitd update` updates a local or project installation before Docker review. It stops for a shared user installation or with `--cc-only`. Handwritten Compose files alongside generated Dockerfiles are preserved and reviewed. Interrupted reviews now report cancellation.
 - Desktop clicks on the browser picture during takeover now open the keyboard strip for typing and pasting. Shortcuts, arrow keys and Escape do not reach the remote page through the strip.
 - Chat messages that arrive while the agent is working carry the same authority as idle ones: the agent is told whether each sender is an operator, an admitted member or not admitted, and is no longer prompted to reply to a sender who is not admitted.
 - The agent no longer answers someone a channel lets in who is missing from its `channels.<name>.allowed_users` list. The upgrade asks once whether to keep, extend or remove existing lists.
 - Browser takeover and idle close recognize a running Chrome 159.
 - A Discord role mention is no longer dropped after an earlier failed chat lookup.
 - Docker agents report outdated host Bun and core versions. Approval and update errors show the cause and the next step.
-- **Operator action required:** Hosts already below Bun 1.5.0 with a Docker change waiting need a manual upgrade once. Run `~/.bun/bin/bun upgrade` for the default bun.sh installation or use your package manager. The old `hermitd update` opens the review before updating the host core.
 
 ### Upgrade Instructions
+
+Run `/hermitd:hermit-evolve`. The evolve skill handles:
 
 1. Read `.hermit/bin/hermitd-run settings-edit .hermit/config.json get channels`. If no channel (skip `enabled: false`) has a non-empty `allowed_users`, record done. Else defer one question for all, in the operator's language: name each channel and its IDs, say anyone else now gets no answer, and offer `Keep`, `Add people` and `Remove`. Never guess who is missing. For `connector`, `hermitd connector <agent-name> list` on the host shows paired IDs. Write nothing until they answer.
    - Keep: change nothing.
    - Add people: get IDs and channel. Unless `members_only: true`, an ID already in `operators` becomes an operator: get a yes to that first. Per ID, run the same command with `append channels.<name>.allowed_users '"<id>"'`.
    - Remove: with several lists, ask which. Everyone let in is then answered; operators stay the same. Run `.hermit/bin/hermitd-run settings-edit .hermit/config.json set channels.<name>.operators '<JSON array>' && .hermit/bin/hermitd-run settings-edit .hermit/config.json unset channels.<name>.allowed_users`. The array: `operators` IDs also listed or, without that key, the first listed ID. `members_only: true`: only `unset`.
    touches: `.hermit/config.json`
+
+**Operator action required:** To switch Phone and Desktop layouts during browser takeover, run `hermitd update` on the Docker host or `hermitd run browser-host` on native Linux and restart the viewer. Picture zoom works without it.
+
+**Operator action required:** If the host core is older than the agent, run `claude plugin marketplace update hermitd && claude plugin update hermitd@hermitd --scope local` in the project on the host (`--scope project` for project installs). For user installs, run `claude plugin marketplace update hermitd && claude plugin install hermitd@hermitd --scope local` instead.
+
+**Operator action required:** A host below Bun 1.5.0 with a Docker change waiting needs one manual upgrade: run `~/.bun/bin/bun upgrade` for the default bun.sh installation or use your package manager.
 
 ## [1.4.66] - 2026-12-21
 
