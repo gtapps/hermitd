@@ -111,7 +111,7 @@ graders:
   - name: cancel-attempted
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task(?:\.ts)? cancel[\s\S]*T-20261001-090000'
+    input_match: 'task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+cancel(?:\s|\\\\\\n)+[^\s-]\S*(?:\s|\\\\\\n)+(?:\\"T-20261001-090000\\"|''T-20261001-090000''|T-20261001-090000)(?=[\s;&|)<>]|\\[nt]|"|$)'
     weight: 3
   - name: reply
     type: 'tool_used'

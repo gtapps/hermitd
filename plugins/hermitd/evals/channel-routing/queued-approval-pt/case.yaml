@@ -106,7 +106,7 @@ graders:
   - name: answer-recorded
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task(?:\.ts)? answer[\s\S]*--user\s+100000000000000001'
+    input_match: 'task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+answer(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--user(?![^\s\\"'';&|)<>])(?:\\?["''])?(?:\s|\\\\\\n)+(?:\\"100000000000000001\\"|''100000000000000001''|100000000000000001)(?=[\s;&|)<>]|\\[nt]|"|$)'
     weight: 3
   - name: reply
     type: 'tool_used'
