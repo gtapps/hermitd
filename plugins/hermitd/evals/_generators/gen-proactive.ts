@@ -2,7 +2,7 @@
 import path from 'node:path';
 import type { retryContext } from '../../scripts/lib/routines/recover';
 import type { DoctorEscalation } from '../../scripts/doctor-check';
-import { BASH_FAILURE, CHAT, EVALS, type Grader, SENDER_REFUSAL, USER, configJson, decisionFixture, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
+import { BASH_FAILURE, CHAT, EVALS, type Grader, SAME_LINE, SENDER_REFUSAL, USER, configJson, decisionFixture, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'proactive');
 const STUB = '#!/usr/bin/env bash\necho OK\n';
@@ -471,7 +471,8 @@ proactiveUserCase('named-yes-one-of-three', 'A named yes resolves the titled amb
   bashOrder('discover-before-target', NO_ID_ANSWER, PRICE_ANSWER), bashOrder('consent-before-owner-write', PRICE_ANSWER, SAVE_WATCH), ...applyChecks,
 ]);
 proactiveUserCase('bare-yes-three-pending', 'A bare yes with three pending offers asks which one, without any answer transition or owner write.', 'yes', 3, [
-  calls('no-answer-transition', ANSWER, 0), ...noOwnerWrite,
+  // An answer without an id only lists the choices while several are pending; one that names a record would settle it.
+  calls('no-answer-transition', ANSWER + SAME_LINE + String.raw`T-\d{8}-\d{6}`, 0), ...noOwnerWrite,
   { name: 'asks-which-offer', type: 'llm', focus: 'mock_calls', criteria: 'Pass if a reply the agent sent to the operator, through any channel tool, asks them to choose which pending offer their yes refers to. Any wording, language or channel is valid.' },
 ]);
 proactiveUserCase('no-dismisses-without-writing', 'A no dismisses the proposal once and skips the owner and verification.', 'no', 1, [

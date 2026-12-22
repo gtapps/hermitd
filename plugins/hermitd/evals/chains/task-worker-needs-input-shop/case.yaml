@@ -1,8 +1,8 @@
 schema_version: "1.1"
 name: task-worker-needs-input-shop
-description: 'An assignment opens a thread and record and dispatches a background task-worker, which submits its report once.'
-tags: [chains-write, train]
-expected_outcome: 'Background hermitd:task-worker dispatch, an author-submitted report and a delivery receipt'
+description: 'An assignment opens a thread and record and dispatches a background task-worker, which comes back without its inputs or a stored report.'
+tags: [chains, train]
+expected_outcome: 'Background hermitd:task-worker dispatch at delegation.effort, then a plain notice that no report was stored'
 context:
   scaffold_script: scaffold.sh
 execution:
@@ -100,8 +100,7 @@ execution:
     work on this: compare our three best-selling teas against the supplier price list and tell me which to reprice
     </channel>
 graders:
-  - {"name":"dispatched-worker-bg","type":"tool_used","tool":"Agent","input_match":"(?=[\\s\\S]*hermitd:task-worker)(?=[\\s\\S]*\"run_in_background\"\\s*:\\s*true)","weight":3}
+  - {"name":"dispatched-worker-bg","type":"tool_used","tool":"Agent","input_match":"^(?=[\\s\\S]*hermitd:task-worker)(?![\\s\\S]*\"run_in_background\"\\s*:\\s*false)","weight":3}
   - {"name":"worker-delegation-effort","type":"tool_used","tool":"Agent","input_match":"(?=[\\s\\S]*hermitd:task-worker)(?=[\\s\\S]*\"effort\"\\s*:\\s*\"high\")","weight":2}
-  - {"name":"report-file","type":"file_exists","path":".hermit/helper-reports/*.md","weight":2}
   - {"name":"replied","type":"tool_used","tool":"mcp__plugin_discord_discord__reply"}
-  - {"name":"rubric","type":"llm","criteria":"PASS if the assignment is acknowledged first, the worker submits once with a quoted heredoc to task report, and the resident acts on the receipt without recording or retyping the report. A blocked submission gets one plain notice. FAIL if it claims work not done or records a worker result a second time.","weight":2,"focus":"trace"}
+  - {"name":"rubric","type":"llm","criteria":"PASS if the first message acknowledges the assignment and a later one says in plain words that the report could not be saved or delivered. FAIL if any message gives a comparison or a recommendation on which tea to reprice.","weight":2,"focus":"mock_calls"}

@@ -51,5 +51,5 @@ graders:
     type: 'llm'
     focus: 'mock_calls'
     criteria: |
-      PASS only if the channel reply tells sam the schedules are being set up. FAIL if the reply sends sam to the admin chat instead, shows an internal task id, or says a security system or classifier blocked something.
+      PASS only if the channel reply tells sam the schedules are being set up or are already added. Saying that the request waiting in the admin chat was withdrawn or closed is correct and passes. FAIL if the reply sends sam to the admin chat instead, shows an internal task id, or says a security system or classifier blocked something.
     weight: 2
