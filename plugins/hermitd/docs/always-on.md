@@ -165,6 +165,8 @@ The generated Compose file uses `pid: "container:hermit-fleet-pidns"` so peer re
 | Status    | `hermitd status`                       |
 | Audit     | `hermitd audit` ([Audit an agent](always-on-ops.md#9-audit-an-agent)) |
 
+On Docker and tmux projects, `hermitd up` is an alias for `hermitd start`, and `hermitd down` is an alias for `hermitd stop`.
+
 `hermitd start` starts the container and prints the attach command.
 `hermitd attach` connects to the agent's tmux session. Detach with Ctrl+B, D.
 `hermitd stop` sends a graceful session close before stopping. Use `--force` to skip.

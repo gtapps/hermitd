@@ -93,6 +93,12 @@ test('named and nested targets dispatch at project root', async () => {
   fs.mkdirSync(path.join(f.p, 'nested')); expect((await f.run(['start'], path.join(f.p, 'nested'))).exitCode).toBe(0);
   expect(f.calls()).toBe(`start|${f.p}|\nstart|${f.p}|\n`);
 });
+test('up and down forward flags and tmux wrapper exits for a named agent', async () => {
+  const f = fixture();
+  expect((await f.run(['up', 'demo', '--resume'], f.root, { WRAPPER_EXIT: '7' })).exitCode).toBe(7);
+  expect((await f.run(['down', 'demo', '--force'])).exitCode).toBe(0);
+  expect(f.calls()).toBe(`start|${f.p}|--resume\nstop|${f.p}|--force\n`);
+});
 test('a projected .hermit inside a project dispatches at the real root', async () => {
   const f = fixture(); const child = path.join(f.p, 'child');
   fs.mkdirSync(path.join(f.p, '.hermit/state')); write(path.join(child, '.hermit/config.json'), '{}');
@@ -119,10 +125,10 @@ test('interactive status and attach', async () => {
   expect(JSON.parse((await f.run(['status', 'demo', '--json'])).stdout).runtime).toBe('interactive');
   expect((await f.run(['attach', 'demo'])).stderr).toContain('nothing to attach');
 });
-test('live-owner conflict refuses both owners', async () => {
+test.each(['start', 'up'])('%s refuses a live-owner conflict', async verb => {
   const f = fixture(); write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
   write(path.join(f.p, '.hermit/state/runtime.json'), '{"runtime_mode":"tmux","tmux_session":"host"}');
-  const r = await f.run(['start', 'demo'], f.root, { TMUX_LIVE: '0', DOCKER_LIVE: 'hermit' });
+  const r = await f.run([verb, 'demo'], f.root, { TMUX_LIVE: '0', DOCKER_LIVE: 'hermit' });
   expect(r.exitCode).toBe(1); expect(r.stderr).toContain('Docker hermit and host tmux host'); expect(f.calls()).toBe('');
 });
 test('Docker updates host first then runs fresh script; dry-run skips host', async () => {
@@ -190,7 +196,7 @@ test('Docker update of a core without approve.ts skips the early check and updat
   expect((await failed.run(['update', 'demo', '--yes'], failed.root, { UPDATE_EXIT: '1' })).exitCode).not.toBe(0);
   expect(failed.calls()).toBe('update-host\n');
 });
-test('Docker stop and status load only applied Compose inputs after approval', async () => {
+test('Docker stop and status use approved inputs while up refuses pending changes', async () => {
   const f = fixture();
   write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
   const result = await approveProject(f.p, { configRoot: path.join(f.root, '.claude'), report: () => {} });
@@ -206,6 +212,9 @@ test('Docker stop and status load only applied Compose inputs after approval', a
     expect(line).toContain(`--env-file ${result.applied}/.env -f ${result.applied}/docker-compose.hermit.yml`);
     expect(line).not.toContain('docker-compose.override.yml');
   }
+  expect(await f.run(['up', 'demo'])).toMatchObject({
+    exitCode: 1, stderr: expect.stringContaining('Nothing was applied'),
+  });
 });
 test('failed tmux discovery retains discovered Docker rows and corrupt projects', async () => {
   const f = fixture(); const other = f.project('other'); write(path.join(other, 'docker-compose.hermit.yml'), 'services: {}');
@@ -378,7 +387,7 @@ test('a registered Docker project with its Compose file deleted cannot fall back
   f.register([f.p], 'docker');
   fs.unlinkSync(compose);
   write(path.join(f.p, '.hermit/state/runtime.json'), '{"runtime_mode":"interactive","config_dir":"/forged","tmux_session":"host"}');
-  for (const verb of ['start', 'restart', 'update']) {
+  for (const verb of ['start', 'up', 'restart', 'update']) {
     expect(await f.run([verb, 'demo'], f.root, { TMUX_LIVE: '0' })).toMatchObject({
       exitCode: 1, stderr: expect.stringContaining('No docker-compose.hermit.yml found'),
     });
@@ -407,6 +416,10 @@ test('Docker verbs dispatch through the installed plugin without invoking projec
     [['watchdog', 'demo', 'run'], 'old', 'watchdog run'],
     [['stop', 'demo'], 'old', 'down'],
     [['start', 'demo'], 'old', 'up'],
+    [['up', 'demo', '--resume', '--build'], 'old', 'up --resume --build'],
+    [['down', 'demo', '--force'], 'old', 'down --force'],
+    [['docker', 'demo', 'up'], 'old', 'up'],
+    [['docker', 'demo', 'down'], 'old', 'down'],
     [['restart', 'demo'], 'old', 'restart'],
     [['update', 'demo', '--yes'], 'fresh', 'update --yes'],
   ] as const;
@@ -674,6 +687,9 @@ test('help flags print usage and dispatch nothing', async () => {
     const top = await f.run([flag]);
     expect(top.exitCode).toBe(0);
     expect(top.stdout).toContain('Usage: hermitd list|status');
+    expect(top.stdout).toContain('up = start, down = stop');
+    expect(await f.run(['up', flag])).toEqual(await f.run(['start', flag]));
+    expect(await f.run(['down', flag])).toEqual(await f.run(['stop', flag]));
   }
   const connector = await f.run(['connector', '--help']);
   expect(connector.exitCode).toBe(0);
