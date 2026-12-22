@@ -254,13 +254,13 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
     const keyboard = new EventTarget();
     let zoomed = false;
     const view = Object.assign(new EventTarget(), { classList: { toggle(_: string, value: boolean) { zoomed = value; } }, offsetWidth: 390, offsetHeight: 789, scrollTop: 0, inert: false });
-    const screen = Object.assign(new EventTarget(), {
+    const screen = {
       style: { width: '', height: '' },
       getBoundingClientRect() {
         const width = parseFloat(this.style.width);
         return { width, height: parseFloat(this.style.height), left: (viewport.width - width) / 2, top: 55 - view.scrollTop };
       },
-    });
+    };
     let focused = '';
     function button(name: string) {
       return { focus() { focused = name; }, onclick() {}, setAttribute() {}, disabled: false, textContent: '',
@@ -274,8 +274,7 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
     const layout = { clientHeight: 844, clientWidth: 390 };
     const doc = { documentElement: layout, activeElement: null as EventTarget | null,
       querySelector: (selector: string) => nodes[selector] ?? {} };
-    const connect = new Function('window', 'document', 'location', 'fetch', 'RFB', 'matchMedia', 'requestAnimationFrame',
-      script.replace("import RFB from './core/rfb.js';", '') + '\nreturn session => { rfb = session; holding = true; };')(
+    new Function('window', 'document', 'location', 'fetch', 'RFB', 'matchMedia', 'requestAnimationFrame', script.replace("import RFB from './core/rfb.js';", ''))(
       win, doc, new URL(f.base), async () => ({ json: () => ({}) }), class {}, () => primaryTouch, (callback: () => void) => frames.push(callback),
     );
     function resize(width: number, height: number, visible = height, target: EventTarget = viewport) {
@@ -292,9 +291,9 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
       expect(parseFloat(screen.style.width)).toBeCloseTo(height * 500 / 1082);
       expect(view.scrollTop).toBeCloseTo(panned ? height * 0.9 - view.offsetHeight / 3 : 0);
     }
-    function tap(pointerType = 'touch', isPrimary = true) {
+    function tap() {
       view.dispatchEvent(Object.assign(new Event('pointerdown'), {
-        pointerType, isPrimary, clientX: viewport.width / 2, clientY: 55 + parseFloat(screen.style.height) * 0.9,
+        isPrimary: true, clientX: viewport.width / 2, clientY: 55 + parseFloat(screen.style.height) * 0.9,
       }));
     }
     function focus(on: boolean) {
@@ -303,29 +302,6 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
       keyboard.dispatchEvent(new Event(on ? 'focus' : 'blur'));
       flush();
     }
-    tap('mouse'); // No session yet.
-    let blurs = 0;
-    win.addEventListener('blur', () => blurs++);
-    screen.dispatchEvent(new Event('focusout'));
-    expect(blurs).toBe(0);
-    const session = { focusOnClick: false };
-    connect(session);
-    for (const pointer of ['touch', 'pen']) {
-      tap('mouse');
-      expect(session.focusOnClick).toBe(true);
-      tap(pointer);
-      expect(session.focusOnClick).toBe(false);
-    }
-    tap('mouse', false);
-    expect(session.focusOnClick).toBe(false);
-    doc.activeElement = keyboard;
-    for (const relatedTarget of [keyboard, tools, null]) {
-      screen.dispatchEvent(Object.assign(new Event('focusout'), { relatedTarget }));
-    }
-    expect(blurs).toBe(3);
-    tap('mouse');
-    expect(session.focusOnClick).toBe(false);
-    doc.activeElement = null;
     picture(789);
     tools.onclick();
     expect(focused).toBe('phone');
@@ -435,7 +411,6 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
     picture(741, true);
     resize(390, 844);
     picture(741);
-    expect(blurs).toBe(3);
   } finally { f.stop(); }
 });
 
@@ -444,15 +419,34 @@ test('takeover keyboard sends only committed composition and leaves editing keys
   try {
     const html = await (await f.request('/')).text();
     const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)![1];
-    const keyboard = Object.assign(new EventTarget(), { value: '', blur() {} });
+    let focused = false;
+    const keyboard = Object.assign(new EventTarget(), { value: '', focus() { focused = true; }, blur() { focused = false; } });
+    const canvas = new EventTarget();
     const node = Object.assign(new EventTarget(), { hidden: true, setAttribute() {}, classList: { toggle() {} }, style: {} });
     const doc = { documentElement: {}, querySelector: (selector: string) => selector === '#keyboard' ? keyboard : node };
     const win = Object.assign(new EventTarget(), { visualViewport: new EventTarget() });
     const sent: number[] = [];
-    const control = new Function('window', 'document', 'location', 'fetch', 'matchMedia', 'session',
-      script.replace("import RFB from './core/rfb.js';", '') + '\nrfb = session; return setControl;')(
-      win, doc, new URL(f.base), async () => ({ json: () => ({}) }), () => ({}), { sendKey: (key: number) => sent.push(key) },
+    const control = new Function('window', 'document', 'location', 'fetch', 'matchMedia', 'session', 'requestAnimationFrame', 'canvas',
+      script.replace("import RFB from './core/rfb.js';", '') + '\nrfb = session; bindMouseKeyboard(canvas); return setControl;')(
+      win, doc, new URL(f.base), async () => ({ json: () => ({}) }), () => ({}), { sendKey: (key: number) => sent.push(key) }, () => 1, canvas,
     );
+    function click(pointerType: string, button = 0) {
+      canvas.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType, button, isPrimary: true }));
+      expect(focused).toBe(false);
+      canvas.dispatchEvent(Object.assign(new Event('mouseup'), { button }));
+    }
+    click('mouse');
+    expect(focused).toBe(false);
+    control(true);
+    click('touch');
+    click('pen');
+    click('mouse', 2);
+    expect(focused).toBe(false);
+    click('mouse');
+    expect(focused).toBe(true);
+    control(false);
+    click('mouse');
+    expect(focused).toBe(false);
     control(true);
     function input(value: string, inputType = 'insertText', isComposing = false) {
       keyboard.value = value;
@@ -631,10 +625,10 @@ test('late display errors cannot overwrite hand back or a new takeover', async (
   const doc = { documentElement: {}, querySelector: (id: string) => id === '#notice' ? notice : id === '#menu' ? menu : node };
   const win = Object.assign(new EventTarget(), { visualViewport: new EventTarget() });
   let pending = Promise.withResolvers<Response>();
-  const viewer = new Function('window', 'document', 'location', 'fetch', 'sessionStorage',
+  const viewer = new Function('window', 'document', 'location', 'fetch', 'sessionStorage', 'requestAnimationFrame',
     script.replace("import RFB from './core/rfb.js';", '') +
     '\nreturn { change, handBack, take(id) { generation = id; setControl(true); } };')(
-    win, doc, new URL('http://localhost'), async (url: string) => url.startsWith('/display') ? pending.promise : Response.json({}), { removeItem() {} },
+    win, doc, new URL('http://localhost'), async (url: string) => url.startsWith('/display') ? pending.promise : Response.json({}), { removeItem() {} }, () => 1,
   );
   viewer.take(1);
   const switching = viewer.change('desktop');
