@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { appliedSet, approveProject, composeNames, contextsName } from './approval';
-import { failJson, printJson } from './cli';
+import { printJson } from './cli';
 import { isContainer } from './container';
 import { UPDATE_PROMPT_TIMEOUT_MS } from './terminal-prompt';
 
@@ -49,7 +49,10 @@ if (import.meta.main) {
         const result = await approveProject(project, { timeoutMs: UPDATE_PROMPT_TIMEOUT_MS });
         if (result.applied) fs.writeSync(3, result.applied);
         process.exitCode = result.code;
-      } catch (error) { failJson(error, 'approval_failed'); }
+      } catch (error) {
+        console.error('[hermit] ' + (error instanceof Error ? error.message : String(error)));
+        process.exitCode = 1;
+      }
     }
   } else {
     const set = findSet(project, pinned);

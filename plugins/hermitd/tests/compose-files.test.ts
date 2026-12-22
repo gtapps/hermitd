@@ -44,7 +44,7 @@ console.log(JSON.stringify(composeFiles(process.argv[1])));`;
 function stackProject(browser: boolean): string {
   const project = freshDir();
   fs.writeFileSync(path.join(project, 'docker-compose.hermit.yml'), 'services: {}\n');
-  fs.mkdirSync(path.join(project, '.hermit'));
+  fs.mkdirSync(path.join(project, '.hermit/state'), { recursive: true });
   fs.writeFileSync(path.join(project, '.hermit/config.json'), JSON.stringify({ browser: { enabled: browser } }));
   return project;
 }
@@ -79,3 +79,44 @@ test('--print emits the argv, an empty field, then the env pairs', async () => {
   expect(out.split('\0').slice(0, -1)).toEqual(['docker', 'compose', '-f', path.join(project, 'docker-compose.hermit.yml'), 'ps', '-q',
     '', 'HERMIT_BROWSER=1', 'HERMIT_TRANSCRIPTION=1']);
 });
+
+for (const compose of [true, false]) {
+  test(`terminal review on old Bun through ${compose ? 'compose-files' : 'approve'}`, async () => {
+    const core = freshDir();
+    const project = freshDir();
+    const home = freshDir();
+    for (const dir of ['scripts', '.claude-plugin']) {
+      fs.cpSync(path.resolve(import.meta.dir, '..', dir), path.join(core, dir), { recursive: true });
+    }
+    fs.writeFileSync(path.join(core, '.claude-plugin/hermit-meta.json'), '{"required_bun_version":">=99.0.0"}');
+    fs.mkdirSync(path.join(project, '.hermit/state'), { recursive: true });
+    fs.writeFileSync(path.join(project, '.hermit/config.json'), '{}');
+    const base = path.join(project, 'docker-compose.hermit.yml');
+    const fd = path.join(home, 'approved');
+    const run = async () => {
+      const args = compose ? [path.join(core, 'scripts/lib/compose-files.ts'), project, '', '--approve']
+        : [path.join(core, 'scripts/approve.ts'), project];
+      const chunks: Buffer[] = [];
+      const child = Bun.spawn(['bash', '-c', 'exec "$@" 3>"$FD"', '_', process.execPath, ...args], {
+        env: { ...process.env, FD: fd, HOME: home, CLAUDE_CONFIG_DIR: home, container: '' },
+        terminal: { data: (_, chunk) => chunks.push(Buffer.from(chunk)) },
+      });
+      const code = await child.exited;
+      child.terminal?.close();
+      return { code, text: Buffer.concat(chunks).toString() };
+    };
+    expect(await run()).toMatchObject({ code: 1, text: expect.stringContaining('[hermit] No docker-compose.hermit.yml found') });
+    fs.writeFileSync(base, 'services: {}');
+    expect((await run()).code).toBe(0);
+    expect((await run()).code).toBe(0);
+    if (compose) expect(fs.existsSync(fs.readFileSync(fd, 'utf8'))).toBe(true);
+    fs.writeFileSync(base, 'services: {hermit: {}}');
+    const result = await run();
+    expect(result.code).toBe(1);
+    expect(result.text).toContain(`Bun ${Bun.version} is below hermitd's minimum 99.0.0`);
+    expect(result.text).not.toContain('Apply these changes?');
+    expect(fs.readFileSync(fd, 'utf8')).toBe('');
+    expect(JSON.parse(fs.readFileSync(path.join(project, '.hermit/state/docker-approval.json'), 'utf8')))
+      .toMatchObject({ status: 'pending', notified: true });
+  });
+}

@@ -177,6 +177,10 @@ Common causes:
 - For a routine upgrade, check `claude plugin list` in the project and run `hermitd doctor` on the host for pending migrations. Follow the [update procedure](upgrading.md#one-command-recommended) for your deployment.
 - If the plugin was updated but the marketplace cache is stale: `claude plugin marketplace update hermitd` to refresh the catalog, then `claude plugin update hermitd@hermitd --scope <local|project|user>`. `hermitd-docker update` / `hermitd-update` refresh the catalog automatically before moving pins, so this manual step is mainly for driving `plugin update` by hand.
 
+## Docker approval fails
+
+A healthy container can have a host whose Bun is too old to display a Docker review. Run `hermitd doctor` on the host. Follow the `host-bun` instructions or run `hermitd doctor --fix` in a host terminal to upgrade a supported installation and review the change. If an older core only prints `approval_failed`, upgrade the host Bun manually first. After approval, rerun the interrupted update or run `hermitd restart --build`.
+
 ## Docker Container Keeps Restarting
 
 `hermitd start`, `restart` and `update` point here when the agent's container fails at startup. Run `hermitd doctor` on the host first. It reports the container's status and recent logs and checks the runtimes in its image. If the image is missing its runtime, run `hermitd doctor --fix` in a host terminal to rebuild and start the container. If Bun is below the startup core’s minimum, check the host renderer and any custom build hook. Update the host core if its template still pins an older Bun. Run `hermitd approve` to review the rendered inputs, then `hermitd start --build` to verify the rebuilt image before starting the agent.

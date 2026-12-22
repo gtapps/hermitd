@@ -1590,6 +1590,7 @@ describe('stop payload snapshot', () => {
     expect(scheduler).toBeDefined();
     // Must say "unsupported or unreachable", not "0 crons" or "0 armed"
     expect(scheduler.detail.toLowerCase()).toContain('unsupported');
+    expect(scheduler.detail).toContain('Update Claude Code');
   }));
 
   test("missing snapshot → ok + 'not yet captured'", withTmpdir(async (dir) => {
@@ -2197,7 +2198,7 @@ describe('reflect routine gating contract (token efficiency)', () => {
 
 const DOCTOR_CHECK_IDS = [
   'runtime', 'config', 'accounts', 'hooks', 'state', 'cost', 'keep-alive', 'proposals', 'dependencies', 'version-currency',
-  'permission-rules', 'docker-security', 'docker-approval', 'reflect', 'scheduler', 'watchdog', 'context-age',
+  'permission-rules', 'docker-security', 'docker-approval', 'reflect', 'scheduler', 'watchdog', 'linger', 'tmux', 'context-age',
   'routine-cost', 'heartbeat', 'routine-monitor', 'routine-precheck', 'script-pins', 'stale-plugin-path', 'raw-size', 'credential-expiry', 'chrome-auth', 'browser', 'transcription', 'model-pricing-known',
   'memory-size', 'passive-chats', 'channel-send-path', 'maintainer-deciders', 'context-scan', 'voice-carrier', 'message-catalog', 'overlay-hooks', 'harness-mod', 'classifier-denials', 'channel-liveness', 'peer-inbox', 'connector',
   'backup',
@@ -2266,6 +2267,7 @@ describe('doctor keep-alive check', () => {
     expect(verdict.status).toBe('warn');
     expect(verdict.detail).toContain('0 estimated rewrite(s) avoided');
     expect(verdict.detail).toContain('1 cache miss(es)');
+    expect(verdict.detail).toContain('context_hygiene.keep_alive.enabled: false');
   }));
 });
 
@@ -2302,6 +2304,7 @@ describe('doctor per-check seam', () => {
         expect(missing.id).toBe('config');
         expect(missing.status).toBe('fail');
         expect(missing.detail).toContain('not found');
+        expect(missing.detail).toContain('/hermitd:hatch');
       } finally {
         try { fs.rmSync(empty, { recursive: true, force: true }); } catch {}
       }
@@ -2836,6 +2839,7 @@ describe('doctor model-pricing-known check', () => {
     const c = priceCheck(report);
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('config.model');
+    expect(c.detail).toContain('hermitd update');
   }));
 
   test('full Claude model id (detectModel-priced) → ok, not a false warn', withTmpdir(async (dir) => {
@@ -3146,6 +3150,7 @@ describe('doctor channel-liveness check', () => {
       const c = liveCheck(report);
       expect(c.status).toBe('fail');
       expect(c.detail).toContain('auth rejected');
+      expect(c.detail).toContain('/hermitd:channel-setup');
       expect(c.detail).not.toContain('dummy');
     } finally {
       server.stop(true);
@@ -3236,6 +3241,7 @@ describe('doctor channel-liveness check', () => {
       const c = liveCheck(report);
       expect(c.status).toBe('warn');
       expect(c.detail).toContain('unreachable');
+      expect(c.detail).toContain('check the network');
     } finally {
       server.stop(true);
     }

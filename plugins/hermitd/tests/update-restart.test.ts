@@ -173,7 +173,8 @@ process.stdout.write('\\n' + JSON.stringify({ ...fields, blocked, update }));`);
   test("a host Bun below the updated core's minimum blocks the restart; a supported one passes", async () => {
     const old = await ccUpdate({ bun: '1.4.5' });
     expect(old.result.blocked).toBe('bun_below_floor');
-    expect(old.stderr).toContain("Bun 1.4.5 is below hermitd's minimum 1.5.0: run `bun upgrade`, then rerun `hermitd update`.");
+    expect(old.stderr).toContain("Bun 1.4.5 is below hermitd's minimum 1.5.0");
+    expect(old.stderr).toContain("Upgrade it the way it was installed. Then rerun `hermitd update`.");
     const supported = await ccUpdate({ bun: '1.5.0' });
     expect(supported.result.blocked).toBeNull();
   });

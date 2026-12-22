@@ -110,6 +110,7 @@ describe('doctor classifier-denials check', () => {
     expect(result.tier).toBe('maintainer');
     expect(result.detail).toContain('largest cluster 3 in 10 min');
     expect(result.detail).toContain('around where auto mode falls back to prompting');
+    expect(result.detail).toContain('/hermitd:hermit-settings rules');
     // A cluster is not the documented consecutive-denial count, so the row must
     // not claim this session actually stalled.
     expect(result.detail).not.toContain('session may have stalled');
@@ -166,6 +167,7 @@ describe('doctor classifier-denials check', () => {
     ]);
     expect(result.detail.length).toBeLessThanOrEqual(200);
     expect(result.detail).toContain('largest cluster 1 in 10 min');
+    expect(result.detail).toContain('/hermitd:hermit-settings rules');
   });
 
   test('rows older than 7 days are ignored', () => {
