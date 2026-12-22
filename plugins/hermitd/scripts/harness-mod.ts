@@ -12,7 +12,7 @@ import { costLogPath, hermitDir, transcriptDirFor } from './lib/cc-compat';
 import { readJson } from './lib/cli';
 import { readRuntimeJson } from './lib/runtime';
 import { readBootId } from './lib/routines/registry';
-import { appendEvent, current, isTerminal, withLock } from './lib/upgrade-attempt';
+import { appendEvent, current, isTerminal, pendingUpgradeReport, withLock } from './lib/upgrade-attempt';
 import { residentPeerName } from './lib/session-registry';
 import { readCloudBindings } from './lib/cloud-bindings';
 import { readTaskCostRows, readTasks, HELPER_OWNER } from './lib/tasks';
@@ -102,6 +102,15 @@ function queueStartUpgrade(dir: string): void {
   };
   if (attempt) withLock(dir, 'boot_queue', queue, { attemptId: attempt.attempt_id });
   else queue();
+}
+
+function queueUpgradeReport(dir: string): void {
+  const attempt = current(dir);
+  if (!attempt || !['finalized', 'healthy', 'unhealthy'].includes(attempt.state) || !pendingUpgradeReport(dir, attempt.attempt_id)) return;
+  enqueue(dir, {
+    source: 'recovery', purpose: `upgrade-report:${attempt.attempt_id}`,
+    commands: [{ command: '/hermitd:hermit-evolve', arg: `report ${attempt.attempt_id}` }],
+  });
 }
 
 function recordUpgradeBoot(dir: string, version: string, bootId: string | null): void {
@@ -251,6 +260,7 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
       writeModState(dir, MOD_LOADED_FILE, { session_id: sessionId, queue: QUEUE_PROTOCOL, approvals, version, boot_id: bootId, root });
       try { recordUpgradeBoot(dir, version, bootId); } catch { /* A later load can record the boot. */ }
       try { queueStartUpgrade(dir); } catch { /* doctor reports a version gap that stays */ }
+      try { queueUpgradeReport(dir); } catch { /* Retry on the next load. */ }
       return { decision: 'ok', state: path.join(dir, 'state'), session_id: sessionId, approvals };
     }
     case 'reconcile': {

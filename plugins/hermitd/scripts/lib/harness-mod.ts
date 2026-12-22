@@ -2,6 +2,7 @@
 // chat, the terminal, the watchdog, shutdown, update and pause write and the core mod
 // drains with `$.command.run`. No tmux fallback.
 import { recoveryTurnLive, stillPendingRoutine, stillLostRoutine } from './routines/recover';
+import { claimUpgradeReport } from './upgrade-attempt';
 import { claimAttempt, stillUnfinished } from './channel-recovery';
 import { isPaused } from './pause';
 import crypto from 'node:crypto';
@@ -366,7 +367,9 @@ export function claim(
           const live = recoveryTurnLive(dir, runtime.cc_session_id, options.lastTurnCompleteAt);
           if (!isPaused(dir).paused && !live) {
             const purpose = entry.purpose ?? '';
-            if (purpose.startsWith('channel-recover:')) {
+            if (purpose.startsWith('upgrade-report:')) {
+              verdict = claimUpgradeReport(dir, purpose.slice('upgrade-report:'.length)) ? 'run' : 'done';
+            } else if (purpose.startsWith('channel-recover:')) {
               const key = purpose.slice('channel-recover:'.length);
               verdict = !stillUnfinished(dir, key) ? 'done' : claimAttempt(dir, key, now) ? 'run' : 'wait';
             } else if (purpose.startsWith('routine-retry:')) {

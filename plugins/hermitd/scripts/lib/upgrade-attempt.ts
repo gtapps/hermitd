@@ -10,7 +10,7 @@ import { readBootId } from './routines/registry';
 export const EVENTS = [
   'attempt_started', 'stage', 'plan', 'no_work', 'blocked', 'cancelled', 'failed', 'apply',
   'render', 'note', 'deferred', 'finding', 'step', 'scope_violation', 'step_started',
-  'finalize_started', 'finalized', 'deploy_pending', 'handback_denied', 'reported',
+  'finalize_started', 'finalized', 'deploy_pending', 'handback_denied', 'report_started', 'reported',
   'resume_queued', 'restart_requested', 'restart_dropped', 'health', 'restored',
 ] as const;
 export const STAGES = [
@@ -470,6 +470,34 @@ export function latestStopEvent(state: AttemptState, events: ReceiptEvent[]): Re
   if (state !== 'blocked' && state !== 'failed') return null;
   const event = events.findLast(row => row.event === state);
   return event ? boundedEvent(event) : null;
+}
+
+function unreportedNotes(events: ReceiptEvent[]) {
+  const lastReported = events.findLastIndex(row => row.event === 'reported');
+  return events.filter((row, index) => index > lastReported && row.event === 'note');
+}
+
+export function pendingUpgradeReport(dir: string, id: string): boolean {
+  const events = readReceipt(dir, id);
+  const starts = events.filter(row => row.event === 'report_started');
+  const bootId = readBootId(dir);
+  // One initial turn and one retry. A session reload can happen within the same boot.
+  return runnerEnd(events) === 'finalized' && unreportedNotes(events).length > 0 &&
+    starts.length < 2 && (!bootId || !starts.some(row => row.boot_id === bootId));
+}
+
+export function claimUpgradeReport(dir: string, id: string): boolean {
+  return withLock(dir, 'report', () => {
+    if (!pendingUpgradeReport(dir, id)) return false;
+    appendEvent(dir, id, 'report_started', { boot_id: readBootId(dir) });
+    return true;
+  }, { attemptId: id });
+}
+
+export function pendingNotePage(dir: string, id: string, offset: number) {
+  const notes = unreportedNotes(readReceipt(dir, id));
+  const end = offset + 12;
+  return { notes: notes.slice(offset, end).map(boundedEvent), next: end < notes.length ? end : null };
 }
 
 export function summary(dir: string, id: string) {

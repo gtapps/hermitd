@@ -424,6 +424,68 @@ function startUpgradeFixture(config: object, runtime: object = { session_pid: 42
 }
 const queuedUpgrades = (dir: string) => listing(dir, 'harness-queue').map(name => JSON.parse(fs.readFileSync(path.join(dir, 'state/harness-queue', name), 'utf8')));
 
+function offlineUpgrade(notes = 1) {
+  const fixture = startUpgradeFixture({ _hermit_versions: { hermitd: VERSION } });
+  const { dir } = fixture;
+  const { attempt_id: id } = mint(dir, { source: 'update', targets: [{ plugin: 'hermitd', from: '0.0.1', to: VERSION }] });
+  appendEvent(dir, id, 'stage', { stage: 'confirmed', state: 'updating' });
+  for (let i = 0; i < notes; i++) appendEvent(dir, id, 'note', { text: `Check setting ${i}`, operator_action: true });
+  appendEvent(dir, id, 'finalized');
+  return { ...fixture, id };
+}
+
+test('loaded queues unreported offline upgrade notes once', async () => {
+  const { wd, dir, id } = offlineUpgrade();
+  await call(wd, 'loaded');
+  await call(wd, 'loaded');
+  expect(queuedUpgrades(dir)).toHaveLength(1);
+  expect(claim(dir, 'resident', VERSION)?.commands).toEqual([{ command: '/hermitd:hermit-evolve', arg: `report ${id}` }]);
+});
+
+test('offline reports skip empty receipts and notes acknowledged before load or claim', async () => {
+  for (const notes of [0, 1]) {
+    const { wd, dir, id } = offlineUpgrade(notes);
+    if (notes) appendEvent(dir, id, 'reported');
+    await call(wd, 'loaded');
+    expect(queuedUpgrades(dir)).toHaveLength(0);
+  }
+  const { wd, dir, id } = offlineUpgrade();
+  await call(wd, 'loaded');
+  appendEvent(dir, id, 'reported');
+  expect(claim(dir, 'resident', VERSION)).toBeNull();
+});
+
+test('an interrupted offline report retries once across boots without running migration', async () => {
+  const { wd, dir, id } = offlineUpgrade();
+  for (const boot of ['first', 'second', 'third']) {
+    fs.writeFileSync(path.join(dir, 'state/.boot-id'), boot);
+    await call(wd, 'loaded');
+    recover(dir, VERSION);
+    const entry = claim(dir, 'resident', VERSION);
+    if (boot === 'third') expect(entry).toBeNull();
+    else expect(entry?.purpose).toBe(`upgrade-report:${id}`);
+    await call(wd, 'loaded');
+    expect(queuedUpgrades(dir)).toHaveLength(0);
+  }
+  expect(current(dir)?.state).toBe('finalized');
+  expect(readReceipt(dir, id).filter(row => row.event === 'report_started')).toHaveLength(2);
+});
+
+test('offline report pages include every outstanding note and stop after acknowledgment', async () => {
+  const { wd, dir, id } = offlineUpgrade(13);
+  const page = async (offset: number) => {
+    const result = await runScript('upgrade-attempt.ts', { cwd: wd.dir, env: { AGENT_DIR: dir },
+      args: ['summary', id, '--pending-notes', String(offset)] });
+    expect(result.exitCode).toBe(0);
+    return JSON.parse(result.stdout);
+  };
+  const first = await page(0);
+  expect(first.notes).toHaveLength(12);
+  expect(await page(first.next)).toMatchObject({ notes: [{ text: 'Check setting 12', operator_action: true }], next: null });
+  appendEvent(dir, id, 'reported');
+  expect(await page(0)).toEqual({ notes: [], next: null });
+});
+
 test('loaded queues the upgrade once and a managed session requests a quiet restart', async () => {
   const { wd, dir, restarts } = startUpgradeFixture({ _hermit_versions: { hermitd: '0.0.1' } }, { session_pid: 4242, runtime_mode: 'tmux' });
   await call(wd, 'loaded');

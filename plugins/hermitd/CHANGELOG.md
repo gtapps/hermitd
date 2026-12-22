@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Upgrade notes reach the operator at the next start when script steps finish while the agent is stopped.
+
 ## [1.4.67] - 2026-12-22
 
 ### Added
