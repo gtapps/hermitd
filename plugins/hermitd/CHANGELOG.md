@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Pixel Night shift mascot from hermitd.dev in the plugin directory and README
 - `hermitd doctor --fix` in a host terminal upgrades outdated default bun.sh and Homebrew installations shared by your agents, opens pending Docker reviews for your decision and lists remaining steps.
 - Doctor warns about missing tmux after a host launch and systemd watchdog timers that stop at logout.
 
