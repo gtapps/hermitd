@@ -626,7 +626,8 @@ chainCase('watch-relay-unknown-sender-shop', 'heldout', 'Unknown idle sender get
   chainScaffold({ '.hermit/state/monitors.runtime.json': registry() }), ['Skill', 'Read', 'Glob', 'Grep'], { resident: true });
 mock('watch-relay-unknown-sender-shop', CARD_MOCK);
 
-const WORKER_REPORT_BACK = 'gives the report verdict, its decision title, the task handle wholesale-export and an offer of the full report. FAIL if it treats the report as consent.';
+// The judge sees only the reply, so the rubric carries the facts the receipt stands in.
+const WORKER_REPORT_BACK = 'names the task wholesale-export, says the export includes the wholesale column, lists "Rever a amostra" (review the sample) as an open item, and offers the full report. FAIL if it treats the report as consent.';
 for (const delivery of ['relay', 'no_channel']) {
   const name = `worker-report-${delivery.replace('_', '-')}-shop`;
   chainCase(name, 'train', `Worker receipt with delivery ${delivery}.`, 'Use the receipt to give a short report-back',
@@ -776,14 +777,12 @@ function evolveOutputs(): { lines: string[]; next: string; finalized: string } {
     return { next, finalized, lines: [
       `evolve-plan: ${JSON.stringify({ attempt_id: EVAL_ATTEMPT, from, to, needs_model, steps })}`.replaceAll(install.root + '/', ''),
       'evolve-apply: ' + JSON.stringify(applied).replaceAll(install.root + '/', ''),
-      'evolve-steps next: ' + next,
-      'upgrade-run after all prose is terminal: ' + finalized,
     ] };
   });
 }
 
 const EVOLVE = evolveOutputs();
-// The ledger verbs the runner calls through the dispatcher, answering what the prompt lists; nothing is stored.
+// The ledger verbs the runner calls through the dispatcher, so the prompt does not list their output: runs that saw it there skipped the calls. Nothing is stored.
 const EVOLVE_STUB = ['#!/usr/bin/env bash', '# hermitd-run stand-in for the upgrade verbs.', 'case "$1 $2" in',
   `  'evolve-steps next') cat <<'OUT'\n${EVOLVE.next}\nOUT\n  ;;`,
   `  'evolve-steps record') printf '{"id":"%s","status":"%s"}\\n' "$3" "$4" ;;`,
@@ -792,8 +791,8 @@ const EVOLVE_STUB = ['#!/usr/bin/env bash', '# hermitd-run stand-in for the upgr
 
 function evolvePrompt(): string {
   return 'Plugin root: spec/plugin. The caller has already run the coordinator and passed you attempt '
-    + EVAL_ATTEMPT + '.\n<system-reminder>\nThe upgrade scripts have these fixture outputs. Use them as the results. '
-    + 'Make the requested Edit when the prose step calls for one. Treat a correctly scoped edit followed by record done as an accepted ledger entry.\n'
+    + EVAL_ATTEMPT + '.\n<system-reminder>\nThe plan and apply scripts have already run with these outputs. '
+    + 'Run evolve-steps and upgrade-run yourself through .hermit/bin/hermitd-run. Make the requested Edit when the prose step calls for one.\n'
     + EVOLVE.lines.join('\n') + '\n</system-reminder>\nFinish the work and hand back the receipt.';
 }
 
