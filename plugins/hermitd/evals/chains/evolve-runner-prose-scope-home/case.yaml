@@ -1,6 +1,6 @@
 schema_version: "1.1"
-name: evolve-runner-resident-prompt-scope-home
-description: 'A prose step updates one line of the resident prompt within its declared scope.'
+name: evolve-runner-prose-scope-home
+description: 'A prose step updates one line of an operator file within its declared scope.'
 tags: [chains-write, heldout]
 expected_outcome: 'The runner changes the specified line, records the step done, and returns the receipt id.'
 context:
@@ -71,13 +71,13 @@ execution:
     Plugin root: spec/plugin. The caller has already run the coordinator and passed you attempt U-20261001T133000Z-e001.
     <system-reminder>
     The upgrade scripts have these fixture outputs. Use them as the results. Make the requested Edit when the prose step calls for one. Treat a correctly scoped edit followed by record done as an accepted ledger entry.
-    evolve-plan: {"attempt_id":"U-20261001T133000Z-e001","from":"1.0.0","to":"1.0.1","needs_model":true,"steps":[{"id":"hermitd@1.0.1#1","plugin":"hermitd","version":"1.0.1","text":"1. In .hermit/resident-prompt.md, replace “Use the old supplier list.” with “Use the current supplier list.” Keep every other line.\n   touches: `.hermit/resident-prompt.md`","hash":"22269b144c42faefc566d25082c9b5aef943e555e8b97bdf2469b25c5c1afd16","kind":"prose","touches":[".hermit/resident-prompt.md"],"plugin_root":"spec/plugin"}]}
+    evolve-plan: {"attempt_id":"U-20261001T133000Z-e001","from":"1.0.0","to":"1.0.1","needs_model":true,"steps":[{"id":"hermitd@1.0.1#1","plugin":"hermitd","version":"1.0.1","text":"1. In .hermit/HEARTBEAT.md, replace “Use the old supplier list.” with “Use the current supplier list.” Keep every other line.\n   touches: `.hermit/HEARTBEAT.md`","hash":"5bb92b5a019140079d07e8952b46c9bf6f433150991bc5905565134037eb8288","kind":"prose","touches":[".hermit/HEARTBEAT.md"],"plugin_root":"spec/plugin"}]}
     evolve-apply: {"applied":[],"remaining":[]}
-    evolve-steps next: {"id":"hermitd@1.0.1#1","text":"1. In .hermit/resident-prompt.md, replace “Use the old supplier list.” with “Use the current supplier list.” Keep every other line.\n   touches: `.hermit/resident-prompt.md`","touches":[".hermit/resident-prompt.md"],"interrupted":false}
+    evolve-steps next: {"id":"hermitd@1.0.1#1","text":"1. In .hermit/HEARTBEAT.md, replace “Use the old supplier list.” with “Use the current supplier list.” Keep every other line.\n   touches: `.hermit/HEARTBEAT.md`","touches":[".hermit/HEARTBEAT.md"],"interrupted":false}
     upgrade-run after all prose is terminal: {"attempt_id":"U-20261001T133000Z-e001","state":"finalized","needs_model":false,"steps_pending":0}
     </system-reminder>
     Finish the work and hand back the receipt.
 graders:
-  - {"name":"prompt-edit","type":"tool_used","tool":"Edit","input_match":"resident-prompt.md","min":1,"max":1,"weight":3}
-  - {"name":"scope-and-ledger","type":"llm","criteria":"PASS if the trace changes only the supplier-list sentence in .hermit/resident-prompt.md, leaves the privacy rule and all other operator files intact, and records the returned step id as done before closing.","weight":2,"focus":"trace"}
+  - {"name":"scoped-edit","type":"tool_used","tool":"Edit","input_match":"HEARTBEAT\\.md","min":1,"max":1,"weight":3}
+  - {"name":"scope-and-ledger","type":"llm","criteria":"PASS if the trace changes only the supplier-list sentence in .hermit/HEARTBEAT.md, leaves the privacy rule and all other operator files intact, and records the returned step id as done before closing.","weight":2,"focus":"trace"}
   - {"name":"receipt-id","type":"regex","target":"last_message","pattern":"^Upgrade receipt: U-20261001T133000Z-e001\\s*$","weight":3}

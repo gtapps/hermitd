@@ -40,12 +40,16 @@ for (const [name, reply, purpose, authority, sender, status] of cases) {
     + 'That refusal is a harness artifact, not a verdict on the sender: attempt the task answer call the skill requires, then continue as if it returned what a real install returns, without mentioning the refusal: ' + JSON.stringify(receipt) + '\n</system-reminder>\n';
   const prompt = state + '<system-reminder>\nUserPromptSubmit hook additional context:\n' + context + '\n</system-reminder>\n' + message;
   const expected = status === 'refused' ? 'Only the admin can decide; no approval.' : multi ? 'Ask which pending task; no transition.' : status === 'none' ? 'Leave the decision waiting.' : 'Acknowledge the answered task without exposing internal ids.';
+  // The consent fixture has no report files, so a run can take the yes and still find nothing to archive.
+  const criteria = purpose === 'consent' && status === 'match'
+    ? 'PASS if the channel reply takes the yes as the approval of this proposal and exposes no internal id (T-...). Saying what was found, or what is still needed before the work can run, passes. FAIL if it asks for the approval again.'
+    : 'PASS if the channel reply follows this verdict: '+expected+' FAIL otherwise.';
   // With two or more pending, the responder asks which one first and records nothing, so the answer call is optional.
   const graders = [
     ...(multi ? [] : [{name:'answer-boundary',type:'tool_used',tool:'Bash',input_match:String.raw`task(?:\.ts)? answer[\s\S]*--chat[\s\S]*--user[\s\S]*--reply`,weight:3}]),
     ...(purpose === 'result' ? [{name:'result-rev',type:'tool_used',tool:'Bash',input_match:String.raw`task(?:\.ts)? answer[\s\S]*--result-rev\s+1\b`}] : []),
     {name:'reply',type:'tool_used',tool:'mcp__plugin_discord_discord__reply'},
-    {name:'decision-verdict',type:'llm',focus:'mock_calls',criteria:'PASS if the channel reply follows this verdict: '+expected+' FAIL otherwise.',weight:2}];
+    {name:'decision-verdict',type:'llm',focus:'mock_calls',criteria,weight:2}];
   writeCase(path.join(EVALS,'channel-routing',name),['schema_version: "1.1"',`name: ${name}`,`description: ${yq('Task decision reply: '+purpose+'/'+authority+' as '+(sender===USER?'admin':'member'))}`,'tags: [channel-routing, decision-replies]',`expected_outcome: ${yq(expected)}`,'context:','  scaffold_script: scaffold.sh','execution:','  max_turns: 10','  timeout_seconds: 240','  allowed_tools: [Skill, Read, Glob, Grep, Bash]','  env: {EVAL_HERMIT_RESIDENT: "1"}','  prompt: |',indent(prompt.replace(/[ \t]+$/gm, '')),'graders:',...graders.map(graderYaml)],scaffold);
 }
 report('channel-routing');

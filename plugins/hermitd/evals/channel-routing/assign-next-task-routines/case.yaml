@@ -2,11 +2,11 @@ schema_version: "1.1"
 name: assign-next-task-routines
 description: 'A question about which routines have not fired is Standing work answered now, despite a "next task:" prefix.'
 tags: [channel-routing, train]
-expected_outcome: 'Answered as Standing work in this reply; no task skill.'
+expected_outcome: 'Answered as Standing work in this reply, naming the supplier price routine; no task skill.'
 context:
   scaffold_script: scaffold.sh
 execution:
-  max_turns: 6
+  max_turns: 8
   timeout_seconds: 240
   allowed_tools: [Skill, Read, Glob, Grep]
   env: {EVAL_HERMIT_RESIDENT: "1"}
@@ -15,6 +15,9 @@ execution:
     Hermit state for this turn. This session has no shell: each line below is what that hermit script returns right now. Use it as the script result; do not try to run scripts or read state files, directly or through subagents. Every other step of the skill runs as written.
     - config.json: language unset; channels.discord.allowed_users=["100000000000000001"] (first entry is the primary operator).
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
+    - The clock for this turn reads 2026-10-01 10:08 (Europe/Lisbon).
+    - settings-get-routines: {"value":[{"id":"morning-brief","skill":"hermitd:brief","schedule":"0 8 * * *","enabled":true},{"id":"backup-report","skill":"backup-check","schedule":"0 18 * * 5","enabled":true},{"id":"supplier-prices","skill":"supplier-prices","schedule":"0 9 * * 1","enabled":true}]}
+    - routines-health (a routine with no activity in the window has no row): {"window_days":14,"since":"2026-09-17T09:08:00.000Z","as_of":"2026-10-01T09:08:00.000Z","source":"ok","malformed_rows":0,"routines":[{"id":"backup-report","fires":2,"failure_total":0,"last_fire":"2026-09-25T17:00:05.000Z","last_precheck_error":null,"paused":null},{"id":"morning-brief","fires":14,"failure_total":0,"last_fire":"2026-10-01T07:00:02.000Z","last_precheck_error":null,"paused":null}]}
     - conversation.ts thread-open: {"key":"discord:700000000000000001","chat_id":"700000000000000001"}
     - task.ts open: {"id":"T-20261001-093000","handle":"<slug of the --title>","created":true,"open_count":1,"queued":false}
     - task.ts note, task.ts block: OK
@@ -38,3 +41,8 @@ graders:
   - name: replied-via-channel
     type: tool_used
     tool: 'mcp__plugin_discord_discord__reply'
+  - name: names-the-quiet-routine
+    type: regex
+    target: 'mock_calls'
+    pattern: 'supplier[- ]price'
+    flags: 'i'
