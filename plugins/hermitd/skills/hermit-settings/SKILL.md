@@ -1,6 +1,6 @@
 ---
 name: hermit-settings
-description: View or change hermit configuration and approval rules for this project. Manages model, channels, morning brief, heartbeat, routines (including one routine waiting for another's result), compaction thresholds, Docker packages, and unattended mode.
+description: View or change hermit configuration and approval rules. Manages model, Fable access, channels, morning brief, heartbeat, routines (including one routine waiting for another's result), compaction thresholds, Docker packages, and unattended mode.
 ---
 
 # Hermit Settings
@@ -15,6 +15,8 @@ For creating or revising a chat command, use `/hermitd:chat-commands`. Manage it
 - `artifact-scaffold-strings`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/artifact.ts scaffold-strings`
 - `channel-group-add`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-access.ts "<hermit_state_dir>" group-add`
 - `channel-show`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-access.ts "<hermit_state_dir>" show <channel>`
+- `fable-off`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/apply-settings.ts .claude/settings.local.json fable-off asked`
+- `fable-on`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/apply-settings.ts .claude/settings.local.json fable-on`
 - `messages`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/messages.ts`
 - `voice-render`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/apply-settings.ts .claude/settings.local.json voice-render`
 
@@ -42,6 +44,7 @@ On a channel-tagged turn, every free-form `Ask:` prompt in this skill is deliver
 /hermitd:hermit-settings remote-environments <name> <link|env_id|remove>: manage remote helper environments
 /hermitd:hermit-settings accounts [add <name> <dir> [label] | remove <name>]: other Claude accounts helpers can run on
 /hermitd:hermit-settings model           — set Claude model
+/hermitd:hermit-settings fable <on|off>: give the agent Fable back, or keep it off Fable
 /hermitd:hermit-settings delegation-model — model for background helpers and task workers
 /hermitd:hermit-settings delegation-effort — effort for background helpers and task workers
 /hermitd:hermit-settings brief          — configure morning brief
@@ -124,7 +127,7 @@ It prints the setting's `label`, `hint`, `kind`, allowed `values`, current `valu
 
 A change that applies at the next start or restart on a host agent takes effect when the operator types `/hermitd:hermit-restart` in a terminal or the Claude app; say so when relaying it.
 
-**`model` takes whatever Claude Code takes.** The stored value is passed verbatim to `--model` by `hermitd-start.ts`, so no model list lives here. Offer the operator the aliases Claude Code itself accepts (`opus`, `sonnet`, `haiku`) or a full model ID, and pass it through.
+**`model` takes whatever Claude Code takes.** The stored value is passed verbatim to `--model` by `hermitd-start.ts`, so no model list lives here. Offer the operator the aliases Claude Code itself accepts (`opus`, `sonnet`, `haiku`) or a full model ID, and pass it through. When they pick Fable, also follow `fable on` in [decisions.md](decisions.md): an agent kept off Fable starts on its default model instead.
 
 **Permission-mode note (surface when the operator picks one):** `auto` is classifier-reviewed autonomy and the default; `acceptEdits` auto-approves file edits but prompts for shell; `default` prompts on first use of each tool; `plan` is read-only; `dontAsk` denies anything not in `permissions.allow`; `bypassPermissions` is for isolated containers only. `auto` may report unavailable depending on plan/model/provider — see [Permission Modes](https://code.claude.com/docs/en/permission-modes).
 
@@ -136,7 +139,7 @@ The remaining arguments each do more than write one leaf, so each has its own pr
 - `heartbeat`, `watchdog`: Read [heartbeat-watchdog.md](heartbeat-watchdog.md) and follow the section for the argument.
 - `env`, `docker`, `browser-chrome-args`, `browser-options`: Read [runtime.md](runtime.md) and follow the section for the argument.
 - `remote-environments`, `accounts`: Read [helpers.md](helpers.md) and follow the section for the argument.
-- `quality-gate`, `artifact-authorization`: Read [decisions.md](decisions.md) and follow the section for the argument.
+- `quality-gate`, `artifact-authorization`, `fable`: Read [decisions.md](decisions.md) and follow the section for the argument.
 
 **If argument is "history":**
 Run `settings-edit ... history [dotted.path] [--limit N]` (the operator may name a setting: "history heartbeat"). Relay the rows in the operator's language, naming who made each change — `settings-edit` is an operator edit, `hermit-evolve` a change an upgrade made, `evolve-finalize` an upgrade's version stamp alone, `channel-hook` a channel the hermit learned, `hermitd-start`/`hermitd-stop` a boot flip, `heartbeat-edit` a checklist edit made from chat (hash and line count, never the text). In a channel reply, drop the dotted paths and script names for plain language ("the heartbeat interval went from 2h to 30m on the 18th"). An empty ledger means nothing has changed since the audit trail started, not that the setting is unset.

@@ -4,6 +4,7 @@ import { PROTECTED_FILES } from './settings/protected-files';
 export const CHANGELOG_HEADER = /^## \[(\d+\.\d+\.\d+|Unreleased)\]/;
 export const SCRIPT_VERBS: ReadonlySet<string> = new Set([
   'settings-edit', 'state-tmp-sweep', 'manifest-seed', 'messages', 'task', 'script-save', 'mod-install',
+  'apply-settings',
 ]);
 
 // Runtime state and managed templates have separate ownership and lifetimes.

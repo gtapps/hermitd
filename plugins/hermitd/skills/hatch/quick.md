@@ -64,3 +64,4 @@ Quick replaces Step 4 entirely and applies these defaults silently at the shared
 | Step 7.5 | git init (fresh dirs only) | run `git init` if `git_init_eligible`; omit otherwise |
 | Step 8 | plugin permissions (target settings file) | merge silently into `hatch_target` settings file (auto-mode policy ships in the per-session overlay `hermitd-start` renders at boot) |
 | Step 9 | deny patterns (target settings file) | Standard (`deny standard`) silently; write to `hatch_target` settings file |
+| Step 9b | Fable on a Pro plan | run `fable-off`; pass on its `operator_note` when present |

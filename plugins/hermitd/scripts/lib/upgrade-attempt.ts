@@ -11,7 +11,7 @@ export const EVENTS = [
   'attempt_started', 'stage', 'plan', 'no_work', 'blocked', 'cancelled', 'failed', 'apply',
   'render', 'note', 'deferred', 'finding', 'step', 'scope_violation', 'step_started',
   'finalize_started', 'finalized', 'deploy_pending', 'handback_denied', 'reported',
-  'resume_queued', 'restart_requested', 'restart_dropped', 'health', 'restored',
+  'resume_queued', 'report_queued', 'restart_requested', 'restart_dropped', 'health', 'restored',
 ] as const;
 export const STAGES = [
   'confirmed', 'awaiting_approval', 'approved', 'pins_moved', 'pass_done', 'restarting',

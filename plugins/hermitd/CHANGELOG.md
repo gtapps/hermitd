@@ -7,15 +7,19 @@
 - `hermitd up` and `hermitd down` aliases for `hermitd start` and `hermitd stop` on Docker and tmux projects.
 - Browser takeover has a **⋯** menu for Phone and Desktop layouts and picture zoom up to 5×. **Operator action required:** For display switching, run `hermitd update` on the Docker host or `hermitd run browser-host` on native Linux and restart the viewer. Picture zoom works without the new prerequisite.
 - `hermitd connector pair` says when `channels.connector.allowed_users` leaves out the person you just paired, and gives the command to add them.
+- `/hermitd:hermit-settings fable <on|off>`, or asking in chat, gives the agent Fable back or keeps it off Fable.
 
 ### Changed
 
+- Agents on a Pro plan are kept off Fable, which needs paid usage credits there and could stop the agent on a question chat cannot answer. Setup and the upgrade add `availableModels` to `.claude/settings.local.json` once and tell you. Nothing changes if you already have a model list, use Fable anywhere, or run on another plan. If the plan cannot be read, the agent says so.
+- The alert for an open question says it may be about paid Fable credits, that declining buys nothing, and that you can ask the agent to stay off Fable.
 - Pixel Night shift mascot from hermitd.dev in the plugin directory and README
 - `hermitd doctor --fix` in a host terminal upgrades outdated default bun.sh and Homebrew installations shared by your agents, opens pending Docker reviews for your decision and lists remaining steps.
 - Doctor warns about missing tmux after a host launch and systemd watchdog timers that stop at logout.
 
 ### Fixed
 
+- Notes from an upgrade that finished while the agent was stopped now reach the operator at the next start.
 - Repeated Docker approval requests for generated version changes when the host core is older than the agent. `hermitd start` and `restart` stop before changing containers when a newer renderer changed the recipe. When the host core is behind, `hermitd update` updates a local or project installation before Docker review. It stops for a shared user installation or with `--cc-only`. Handwritten Compose files alongside generated Dockerfiles are preserved and reviewed. Interrupted reviews now report cancellation. **Operator action required:** For an older host without this fix, run `claude plugin update hermitd@hermitd --scope local` in the project (use `--scope project` for project installs). For user installs, run `claude plugin install hermitd@hermitd --scope local` instead.
 - Desktop clicks on the browser picture during takeover now open the keyboard strip for typing and pasting. Shortcuts, arrow keys and Escape do not reach the remote page through the strip.
 - Chat messages that arrive while the agent is working carry the same authority as idle ones: the agent is told whether each sender is an operator, an admitted member or not admitted, and is no longer prompted to reply to a sender who is not admitted.
@@ -30,6 +34,9 @@
    - Add people: get IDs and channel. Unless `members_only: true`, an ID already in `operators` becomes an operator: get a yes to that first. Per ID, run the same command with `append channels.<name>.allowed_users '"<id>"'`.
    - Remove: with several lists, ask which. Everyone let in is then answered; operators stay the same. Run `.hermit/bin/hermitd-run settings-edit .hermit/config.json set channels.<name>.operators '<JSON array>' && .hermit/bin/hermitd-run settings-edit .hermit/config.json unset channels.<name>.allowed_users`. The array: `operators` IDs also listed or, without that key, the first listed ID. `members_only: true`: only `unset`.
    touches: `.hermit/config.json`
+2. [script] Keep an agent on a Pro plan off Fable, which needs paid usage credits on that plan. A model list or a Fable choice already in place stays as it is.
+   run: apply-settings .claude/settings.local.json fable-off
+   verify: apply-settings .claude/settings.local.json fable-off
 
 ## [1.4.66] - 2026-12-21
 

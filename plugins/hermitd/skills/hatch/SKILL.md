@@ -323,7 +323,7 @@ Either way the file is a render of `config.json` — say so if the operator asks
 
 ### Project setup for both modes
 
-In Steps 7 through 9, Advanced asks the questions below. Quick applies the defaults from `quick.md` silently, including Standard in Step 9. Both modes honor the backup marker, existing entries, git eligibility and the permissions plan. Continue through Step 9a and the report.
+In Steps 7 through 9, Advanced asks the questions below. Quick applies the defaults from `quick.md` silently, including Standard in Step 9. Both modes honor the backup marker, existing entries, git eligibility and the permissions plan. Continue through Step 9b and the report.
 
 ### 7. Update .gitignore
 
@@ -436,6 +436,14 @@ Claude Code ships its own native bash sandbox (`sandbox.*` settings, `bwrap`/`sa
    - **Already declared**: stay silent — the operator already made the call.
 
 No `AskUserQuestion` — enabling or disabling `sandbox.*` is entirely the operator's call via `/sandbox` or by editing their settings file directly.
+
+### 9b. Fable on a Pro plan (no question)
+
+```
+bun ${CLAUDE_PLUGIN_ROOT}/scripts/apply-settings.ts .claude/settings.local.json fable-off
+```
+
+Always this file, whatever `hatch_target` is. The script reads the plan and the settings and decides. When its JSON has `operator_note`, tell the operator that in one line, in their language. Otherwise say nothing. Never retry a skip or edit the setting yourself.
 
 ---
 

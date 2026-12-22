@@ -258,6 +258,34 @@ Delete a step's entry from `permissions.ask` to stop it asking for everyone; an 
 
 Configured chat commands are restricted to controllers; other admitted senders receive a refusal.
 
+### Questions that can stop an unattended agent
+
+Claude Code opens these in the terminal. Where the last column names nothing, the watchdog alert is the only cover, and it needs a running session: a question at startup can open before the session registers. A Remote Control connection lets Claude Code close some dialogs by itself after five minutes ([`dialogExpiry`](https://code.claude.com/docs/en/settings-reference)); hermitd leaves that setting alone.
+
+| Question | Opens when | What covers it |
+|---|---|---|
+| Permission prompt | a call matches an `ask` rule or no rule | Meant to wait. Relayed to chat; `unattended_prompts: "deny"` refuses instead |
+| `AskUserQuestion` | the model asks | `ask-gate.ts` sends it to chat |
+| MCP form or sign-in | a server asks during a call | [MCP elicitation](#mcp-elicitation) |
+| Model switch confirmation | `/model` on a long conversation | `PreModelSwitch` hook, for switches hermitd queued |
+| Paid usage credits for Fable | an agent or subagent on Pro asks for Fable | `availableModels` without Fable, below |
+| Switch models after a flagged message | a safety check flags a request | None. `switchModelsOnFlag` answers it in advance, but whether to change models is your choice, so hermitd does not set it |
+| Usage limit reached | the plan's limit is used up | Claude Code waits for the reset (`autoContinueAtUsageLimit`, on by default) |
+| Auto mode setup offer | auto mode blocked several actions | `skillOverrides` turns it off |
+| Message from another session | another session writes to the agent | `crossSessionInbound` in the launch overlay |
+| Picker from a bare `/model`, `/effort` or `/config` | someone types it without a value | None at the terminal. Chat commands require a value |
+| Folder trust | first start in a folder | `hermitd start` marks the agent folder trusted |
+| Project MCP servers | first start with a new `.mcp.json` | Docker approves channel servers only |
+| First-run setup | first start of a Docker agent | The container entrypoint |
+| API key, bypass-permissions, external `CLAUDE.md` import and managed-settings approval | first start with each | None. Answer once in an attended start |
+| Offers after a Claude Code update | first start on that version | None. No setting was found |
+
+**Fable on a Pro plan.** Fable is not part of the Pro plan and [runs on paid usage credits](https://support.claude.com/en/articles/12429409-extra-usage-for-paid-claude-plans). When the agent or a subagent asks for it, Claude Code offers to set credits up and waits. Declining buys nothing. Setup and one upgrade run `apply-settings.ts .claude/settings.local.json fable-off`, which adds `"availableModels": ["opus", "sonnet", "haiku"]` when `claude auth status --json` reports Pro. A subagent that asks for Fable then runs on another model. That file also applies to Claude Code sessions you start in the same folder yourself.
+
+It changes nothing when any settings file already has `availableModels` (an empty list counts), when Fable is named as a model in `config.json`, Claude Code settings, the environment, or your agent, skill or command files, or when the plan is not Pro. A setup token does not say which plan it belongs to, so there the agent reports that it could not check. Ask the agent to give Fable back or to stay off it, or use `/hermitd:hermit-settings fable <on|off>`.
+
+Max and Ultra include Fable but have a [separate weekly limit](https://support.claude.com/en/articles/12429409-extra-usage-for-paid-claude-plans) for it. Past that limit, further Fable use can need credits, so the same question may open. hermitd does not change those plans: ask the agent to stay off Fable if you prefer that to a stop.
+
 ### MCP elicitation
 
 The managed resident cancels MCP elicitation dialogs. For a supported form tied to one in-flight call, a task decision goes to the requester in personal mode or to admitted senders in the admin chat in team mode. At the terminal, the operator can use `task answer --local`. An unattended call with a supported form goes to the admin chat as an admin decision. Use `task answer` to submit field values or decline. The answer is consumed once, within ten minutes, when the same server and tool ask the same question with the same arguments and form schema. A "no" to the approval prompt of a tool that needs one reaches the server as cancel, not decline, because the blocked retry never asks again.

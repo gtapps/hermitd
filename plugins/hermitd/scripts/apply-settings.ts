@@ -48,6 +48,20 @@
  *   deny-add <rule>...       Append each exact string to permissions.deny if absent. Creates the
  *                            file and section if missing. Rewrites nothing when every rule is
  *                            already present. Prints {"added": true|false} (true if any was added).
+ *   fable-off [asked]        Keep a Pro agent off Fable, which needs paid usage credits there: set
+ *                            availableModels to ["opus","sonnet","haiku"] in settings.local.json.
+ *                            Prints {"status":"applied"}, or {"status":"skipped","reason":...} and
+ *                            writes nothing when a settings file cannot be read (settings_unreadable),
+ *                            any scope already has a list (list_exists), Fable is configured anywhere
+ *                            (fable_configured), this agent was given the list before (decided_before),
+ *                            or the plan is another one (not_pro) or unknown (plan_unreadable).
+ *                            `operator_note` is the line to pass on to the operator, in their language.
+ *                            `asked`: the operator asked for it, so the plan and an earlier removal
+ *                            do not matter; a list or a Fable choice of theirs still does.
+ *   fable-on                 Remove that list again, only while it is exactly the one above. Prints
+ *                            {"status":"applied"}, {"status":"skipped","reason":"not_set"} or
+ *                            {"status":"refused","reason":"operator_list"}; `still_limited_by` names
+ *                            the other settings files that hold a list.
  *   channel-env <CH> <dir>   Set env.<CH>_STATE_DIR and strip any stale env.*_BOT_TOKEN
  *
  * Rules:
@@ -56,7 +70,8 @@
  *   permissions-sync, which removes only entries named in the sealed HERMIT_OBSOLETE /
  *   HERMIT_OBSOLETE_DENY registries below (rules this plugin itself seeded and has
  *   since retired), including the other settings file on stamped installs,
- *   voice-render, which replaces outputStyle by design — config.json owns that key.
+ *   voice-render, which replaces outputStyle by design (config.json owns that key),
+ *   and fable-on, which removes only the exact list fable-off writes.
  * - Permission sets are read from state-templates — callers cannot inject arbitrary JSON.
  * - Safe to call under AGENT_HOOK_PROFILE=strict: writes via fs, not the Edit/Write tools.
  * - A failure prints {"error":"<token>[:detail]"} on stdout and exits 1.
@@ -64,13 +79,14 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { auditConfigChange } from './lib/config-audit';
+import { auditConfigChange, readHistory } from './lib/config-audit';
 import { readSettledConfig } from './lib/config-read';
 import { channelStateDirKey } from './lib/channel-config';
 import { VOICE_FILE_REL, outputStyleFor } from './lib/voice';
 import { writeFileAtomic } from './lib/md-write';
 import { SEALED_SETTINGS_OPS, TERMINAL_ONLY_SETTINGS_OPS } from './lib/settings/automode-entries';
 import { readSeedPatterns } from './lib/settings/seed-patterns';
+import { MODELS_WITHOUT_FABLE, readModelChoices, readPlan } from './lib/settings/fable-access';
 import { emitJson, exitError, printJson } from './lib/cli';
 import { readTargetState, settingsFile } from './lib/domain-hatch/target';
 import { isContainer, managedFloorApplies } from './lib/container';
@@ -456,6 +472,21 @@ if (hatchTarget && path.basename(resolvedTarget) === settingsFile(hatchTarget ==
   process.exit(0);
 }
 
+const fableOp = op === 'fable-off' || op === 'fable-on';
+if (fableOp && path.basename(resolvedTarget) !== 'settings.local.json') exitError('not_settings_local');
+const project = path.dirname(path.dirname(resolvedTarget));
+const relative = (file: string) => file.startsWith(project + path.sep) ? path.relative(project, file) : file;
+const modelChoices = fableOp ? readModelChoices(project) : null;
+// fable-off runs as an upgrade step, where a non-zero exit would stop the upgrade.
+if (op === 'fable-off' && modelChoices!.unreadable.length) {
+  const files = modelChoices!.unreadable.map(relative);
+  printJson({
+    status: 'skipped', reason: 'settings_unreadable', files,
+    operator_note: `The agent could not check whether to stay off Fable, because it could not read ${files.join(', ')}. Once that is fixed, if the agent runs on a Pro plan, ask it to stay off Fable, which needs paid usage credits there.`,
+  });
+  process.exit(0);
+}
+
 const settings = readTargetJson(targetFile);
 // Snapshot before the ops below mutate in place — the audit ledger records what
 // this run actually changed in the operator's settings file.
@@ -630,6 +661,54 @@ switch (op) {
     const added = mergePermissionKey(settings, 'deny', rules);
     if (added.length === 0) readOnly = true;
     console.log(JSON.stringify({ added: added.length > 0 }));
+    break;
+  }
+
+  case 'fable-off': {
+    const asked = rest[0] === 'asked';
+    if (rest.length > (asked ? 1 : 0)) exitError();
+    const { lists, fable } = modelChoices!;
+    const stateDir = path.join(project, '.hermit');
+    const skip = (reason: string, extra: object = {}) => {
+      readOnly = true;
+      printJson({ status: 'skipped', reason, ...extra });
+    };
+    if (lists.length) { skip('list_exists', { files: lists.map(relative) }); break; }
+    if (fable.length) { skip('fable_configured', { files: fable.map(relative) }); break; }
+    if (!asked) {
+      // The list was here and is gone: someone took it out, and that choice stands.
+      if (readHistory(stateDir, 'availableModels', 1).length) { skip('decided_before'); break; }
+      const plan = readPlan(project, readSettledConfig(stateDir));
+      if (plan === null) {
+        skip('plan_unreadable', {
+          operator_note: 'The agent could not check which Claude plan it runs on. If it is Pro, ask the agent to stay off Fable, which needs paid usage credits on that plan.',
+        });
+        break;
+      }
+      if (plan !== 'pro') { skip('not_pro', { plan }); break; }
+    }
+    settings.availableModels = [...MODELS_WITHOUT_FABLE];
+    printJson({
+      status: 'applied',
+      ...(asked ? {} : { operator_note: 'Fable needs paid usage credits on a Pro plan, so this agent is kept off it. Ask the agent if you want Fable back.' }),
+    });
+    break;
+  }
+
+  case 'fable-on': {
+    const others = modelChoices!.lists.filter(file => file !== resolvedTarget).map(relative);
+    const extra = others.length ? { still_limited_by: others } : {};
+    const current = settings.availableModels;
+    if (current === undefined) {
+      readOnly = true;
+      printJson({ status: 'skipped', reason: 'not_set', ...extra });
+    } else if (JSON.stringify(current) !== JSON.stringify(MODELS_WITHOUT_FABLE)) {
+      readOnly = true;
+      printJson({ status: 'refused', reason: 'operator_list', ...extra });
+    } else {
+      delete settings.availableModels;
+      printJson({ status: 'applied', ...extra });
+    }
     break;
   }
 

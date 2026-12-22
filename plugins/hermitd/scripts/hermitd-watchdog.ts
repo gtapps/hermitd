@@ -315,9 +315,11 @@ export function composeWedgeRecoveredMessage(timezone: string, m: Messages = OPE
 
 /** Operator-language message for an un-redirectable stalled question (PROP-024's fail-loud half).
  *  `waitingFor` is the session's own account of what it waits on (the registry's `waitingFor`). */
-export function composeStallQuestionMessage(timezone: string, m: Messages = OPERATOR_MESSAGES, waitingFor?: string): string {
+export function composeStallQuestionMessage(timezone: string, m: Messages = OPERATOR_MESSAGES, waitingFor?: string, keptOffFable = false): string {
   const sentence = m.t('watchdog_stall_question', { time: nowHHMM(timezone) });
   if (!waitingFor) return sentence;
+  // The registry's word for any dialog without its own name, the Fable usage-credits one included.
+  if (waitingFor === 'dialog open' && !keptOffFable) return `${sentence}\n\n${waitingFor}\n\n${m.t('watchdog_stall_dialog')}`;
   return `${sentence}\n\n${waitingFor}`;
 }
 
@@ -2389,7 +2391,8 @@ function stallQuestion({ world, config, timezone, snap }: RecoveryContext): Deci
       world.notify.operator(
         waitingFor === 'permission prompt' && permissionRelayReachesAnyone(world.paths.hermitRoot, config, (file) => world.files.readJson(file))
           ? composeStallPermissionMessage(timezone, OPERATOR_MESSAGES)
-          : composeStallQuestionMessage(timezone, OPERATOR_MESSAGES, waitingFor));
+          : composeStallQuestionMessage(timezone, OPERATOR_MESSAGES, waitingFor,
+            world.files.readJson(path.join(world.paths.hermitRoot, '..', '.claude', 'settings.local.json'))?.availableModels !== undefined));
       appendEvent('stall-question-detected', `pending dialog, session alive${waitingFor ? `: ${waitingFor}` : ''}`, world);
       watchdogState.stall_question_notified = true;
       writeWatchdogState(watchdogState, world);

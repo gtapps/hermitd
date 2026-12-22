@@ -74,6 +74,12 @@ Skills therefore use the braced `${CLAUDE_PLUGIN_ROOT}` form in their command te
 - **Interrupted work:** inspect open task records and the execution observation with `/hermitd:task`. Restart through `hermitd-start` when process metadata needs recovery; do not delete records.
 - **Auth expired:** Check with `claude --version`. Run `claude /login` if needed.
 
+## Agent Waiting on a Question About Fable Credits
+
+On a Pro plan, Fable needs paid usage credits, and Claude Code asks about them in the terminal. Open the terminal or the Claude app and decline: that buys nothing and the agent continues. Then ask the agent to stay off Fable, or type `/hermitd:hermit-settings fable off`. The same can happen on Max or Ultra past their weekly Fable limit. Details: [Fable on a Pro plan](security.md#questions-that-can-stop-an-unattended-agent).
+
+If you chose Fable and the agent starts on another model, it is being kept off Fable: `/hermitd:hermit-settings fable on`.
+
 ## Costs Unexpectedly High
 
 - Check the auto-compact window with `/autocompact`. A `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` in `config.json` `env` replaces the window Claude Code tunes for the model; remove it with `/hermit-settings env`.

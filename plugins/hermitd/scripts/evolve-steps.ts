@@ -37,7 +37,7 @@ export function pendingStepWork(dir: string, plan: ReturnType<typeof buildPlan>,
 }
 
 type Deferral = { instruction?: string; options: string[]; skipped?: string; task_id?: string; generation?: number };
-type ExecResult = { exit_code: number; output: string; ok: boolean };
+type ExecResult = { exit_code: number; output: string; ok: boolean; note?: string };
 function stepTouches(dir: string, id: string, step: PendingStep): string[] {
   if (step.id.endsWith('#docker-entrypoint')) return [...step.touches, 'docker-entrypoint.hermit-local.sh'];
   if (step.marker !== 'leftover_check') return step.touches;
@@ -70,6 +70,8 @@ function mustAsk(argv: string[], project: string): boolean {
   if (verb === 'task' && (['answer', 'decide', 'dismiss'].includes(file) || argv.includes('--local'))) return true;
   // Pinning the scripts and mods already configured is the migration; any other save goes through the session's gate.
   if (verb === 'script-save' || verb === 'mod-install') return file !== 'pin-existing';
+  // Permission and sandbox writes stay with the operator.
+  if (verb === 'apply-settings') return argv.slice(1).join(' ') !== '.claude/settings.local.json fable-off';
   if (verb !== 'settings-edit') return false;
   if (!file || path.resolve(project, file) !== path.join(project, '.hermit', 'config.json')) throw new Error('foreign_config_file');
   const command = ['.hermit/bin/hermitd-run', ...argv].map(quotedArg).join(' ');
@@ -92,11 +94,13 @@ async function execute(dir: string, pluginRoot: string, argv: string[]): Promise
   const [raw, exit_code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
   const output = raw.trim();
   let refused = false;
+  let note: string | undefined;
   try {
     const verdict = JSON.parse(output);
+    if (typeof verdict?.operator_note === 'string') note = verdict.operator_note;
     refused = !!verdict?.error || ['pending', 'refused', 'failed', 'blocked'].includes(verdict?.status);
   } catch { refused = /^(?:FAIL|REFUSED)(?:\s|$)/.test(output); }
-  return { exit_code, output: output.slice(0, 1000), ok: exit_code === 0 && !refused };
+  return { exit_code, output: output.slice(0, 1000), ok: exit_code === 0 && !refused, note };
 }
 
 const unresolved = (row: LedgerRow) => row.status === 'failed' || row.status === 'deferred';
@@ -238,9 +242,14 @@ export async function runScriptStep(dir: string, id: string, step: PendingStep, 
     if (previous && ['done', 'skipped', 'deferred', 'reverted'].includes(previous.status)) return { status: previous.status };
     snapshotOperatorFiles(dir, id);
     const verify = () => execute(dir, pluginRoot, stepArgv(step.verify!));
+    // The step's record keeps the verify output, so what a command has to say goes to the receipt itself.
+    const tell = ({ note: text }: ExecResult) => {
+      if (text) appendEvent(dir, id, 'note', { source: `${step.plugin}@${step.version}`, text, operator_action: false, host_command: false });
+    };
     if (step.interrupted) {
       const result = await verify();
       if (result.ok) {
+        tell(result);
         recordStep(dir, id, step, 'done', { verify: result.output });
         return { status: 'done' as const };
       }
@@ -248,6 +257,7 @@ export async function runScriptStep(dir: string, id: string, step: PendingStep, 
     const run = await execute(dir, pluginRoot, stepArgv(step.run!));
     const result = run.ok ? await verify() : run;
     const status = result.ok ? 'done' : 'failed';
+    if (result.ok) tell(run);
     recordStep(dir, id, step, status, { verify: result.output || `exit ${result.exit_code}` });
     return { status };
   }, { attemptId: id, refreshMs: REFRESH_MS });

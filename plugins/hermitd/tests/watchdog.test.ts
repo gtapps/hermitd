@@ -5061,6 +5061,16 @@ describe('watchdog message localization', () => {
       /^O seu agente está à espera de uma pergunta que não pode fazer pelo chat — abra o terminal ou a app Claude para responder \(\d{2}:\d{2}\)\.$/);
   });
 
+  test('composeStallQuestionMessage names Fable credits as a possibility only for an unnamed dialog', () => {
+    const text = composeStallQuestionMessage('UTC', EN_MESSAGES, 'dialog open');
+    expect(text).toContain('It may be asking to set up paid usage credits for Fable. Declining buys nothing');
+    expect(text).toContain('ask the agent to stay off Fable');
+    expect(composeStallQuestionMessage('UTC', PT, 'dialog open')).toContain('Pode estar a pedir');
+    expect(composeStallQuestionMessage('UTC', EN_MESSAGES, 'permission prompt')).not.toContain('Fable');
+    expect(composeStallQuestionMessage('UTC', EN_MESSAGES, 'dialog open', true)).not.toContain('Fable');
+    expect(composeStallQuestionMessage('UTC', EN_MESSAGES)).not.toContain('Fable');
+  });
+
   test('composeStallPermissionMessage en / pt-PT', () => {
     expect(composeStallPermissionMessage('UTC', EN_MESSAGES)).toMatch(
       /^The agent asked for permission to continue and is waiting for an answer \(\d{2}:\d{2}\)\. It will pick up where it left off once someone approves\.$/);

@@ -369,7 +369,7 @@ describe('settings registry', () => {
     const tableArgs = new Set(tableSettings().map(s => s.arg));
     // A branch that is also a scalar argument means the prose was left behind.
     for (const b of branches) expect(tableArgs.has(b)).toBe(false);
-    expect(branches.length).toBe(20); // 11 stateful + browser-chrome-args + browser-options + 3 side-effecting + history + voice + messages + rules
+    expect(branches.length).toBe(21); // 11 stateful + browser-chrome-args + browser-options + fable + 3 side-effecting + history + voice + messages + rules
   });
 
   test('every Usage argument has one home, and SKILL.md points at each sibling section', () => {

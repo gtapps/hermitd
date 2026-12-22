@@ -12,7 +12,7 @@ import { costLogPath, hermitDir, transcriptDirFor } from './lib/cc-compat';
 import { readJson } from './lib/cli';
 import { readRuntimeJson } from './lib/runtime';
 import { readBootId } from './lib/routines/registry';
-import { appendEvent, current, isTerminal, withLock } from './lib/upgrade-attempt';
+import { appendEvent, current, isTerminal, readReceipt, withLock, type Attempt } from './lib/upgrade-attempt';
 import { residentPeerName } from './lib/session-registry';
 import { readCloudBindings } from './lib/cloud-bindings';
 import { readTaskCostRows, readTasks, HELPER_OWNER } from './lib/tasks';
@@ -65,6 +65,21 @@ function matchesBoot(dir: string, installed: string | undefined, version: string
   return identity.status === 'matched' || (identity.status === 'absent' && installed === version);
 }
 
+/** An upgrade of script steps alone finishes while the agent is down, so nobody has passed its notes on. */
+function queueUpgradeReport(dir: string, attempt: Attempt, installed: string | undefined, version: string): void {
+  const events = readReceipt(dir, attempt.attempt_id);
+  const has = (name: string) => events.some(event => event.event === name);
+  if (!has('note') || has('reported') || has('report_queued') || !matchesBoot(dir, installed, version)) return;
+  withLock(dir, 'boot_queue', () => {
+    if (upgradePending(dir, version)) return;
+    const queued = enqueue(dir, {
+      source: 'update', purpose: 'upgrade', expect_version: version,
+      commands: [{ command: '/hermitd:hermit-evolve', arg: `unattended ${attempt.attempt_id}` }],
+    });
+    if (queued.status === 'queued') appendEvent(dir, attempt.attempt_id, 'report_queued', { queue_id: queued.id });
+  }, { attemptId: attempt.attempt_id });
+}
+
 /** An agent that starts with a version gap migrates from the queue after its boot turn. A
  *  managed session then restarts once when quiet so the next boot runs on the migrated state;
  *  a session the operator launched directly has no restart path and keeps running. */
@@ -83,6 +98,7 @@ function queueStartUpgrade(dir: string): void {
         !attempt.targets.some(target => target.plugin !== 'hermitd' && target.from !== target.to)) {
       appendEvent(dir, attempt.attempt_id, 'no_work', { reason: 'up_to_date' });
     }
+    if (active?.runner_end === 'finalized' && applied === version) queueUpgradeReport(dir, active, installed, version);
     return;
   }
   // A copy the next start does not load must not be applied: its stamp would loop restarts.

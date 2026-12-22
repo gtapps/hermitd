@@ -95,6 +95,7 @@ const PT_TEXT: Record<MessageKey, string> = {
   watchdog_paused_until_resume: 'O seu agente está em pausa ({label}) até que a retome.',
   watchdog_paused_until_date: 'O seu agente está em pausa ({label}) até {boundary}.',
   watchdog_stall_question: 'O seu agente está à espera de uma pergunta que não pode fazer pelo chat — abra o terminal ou a app Claude para responder ({time}).',
+  watchdog_stall_dialog: 'Pode estar a pedir para configurar créditos de utilização pagos para o Fable. Recusar não compra nada e deixa o agente continuar. Depois pode pedir ao agente que não use o Fable.',
   watchdog_stall_permission: 'O agente pediu autorização para continuar e está à espera de resposta ({time}). Retoma onde parou assim que alguém aprovar.',
   prompt_waiting_terminal: 'O agente está à espera de um pedido de permissão que o chat não consegue responder. Responda no terminal do agente ou na app Claude, onde o botão de parar também o termina.',
   cancel_done: 'Cancelado. O agente parou o que estava a fazer e não vai retomar a não ser que peça.',

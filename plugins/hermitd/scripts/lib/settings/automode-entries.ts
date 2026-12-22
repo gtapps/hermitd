@@ -26,6 +26,8 @@ export const SEALED_SETTINGS_OPS = [
   'deny',
   'deny-add',
   'channel-env',
+  'fable-off',
+  'fable-on',
 ] as const;
 
 // Ops apply-settings.ts dispatches but deliberately does NOT expose to the classifier
