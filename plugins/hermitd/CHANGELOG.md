@@ -4,7 +4,7 @@
 
 ### Changed
 
-- Night shift mascot in the plugin directory icon
+- Pixel Night shift mascot from hermitd.dev in the plugin directory and README
 
 ## [1.4.66] - 2026-12-21
 

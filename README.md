@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/gtapps/hermitd/9ca91679ca950c3f22528ef1fd842dfca05d3c28/plugins/hermitd/assets/logo-dark.svg" />
-    <img src="https://raw.githubusercontent.com/gtapps/hermitd/9ca91679ca950c3f22528ef1fd842dfca05d3c28/plugins/hermitd/assets/logo-light.svg" alt="hermitd" width="310" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/gtapps/hermitd/main/plugins/hermitd/assets/logo-dark.svg" />
+    <img src="https://raw.githubusercontent.com/gtapps/hermitd/main/plugins/hermitd/assets/logo-light.svg" alt="hermitd" width="310" />
   </picture>
 </p>
 
