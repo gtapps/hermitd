@@ -333,6 +333,24 @@ describe('channel-reply-reminder', () => {
     } finally { server.stop(true); }
   }));
 
+  test('a blocked message in a listed passive chat costs no lookup, an addressed one still gets a verdict', withDir(async (dir) => {
+    const token = path.join(dir, 'discord');
+    fs.mkdirSync(token);
+    write(path.join(token, '.env'), 'DISCORD_BOT_TOKEN=test-token\n');
+    write(hermit(dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: {
+      '50': { error: 503, fetched_at: new Date(Date.now() - 60_000).toISOString() } } } }));
+    let lookups = 0;
+    const server = Bun.serve({ port: 0, fetch: () => { lookups++; return Response.json({ type: 11, parent_id: '1', guild_id: '2' }); } });
+    const env = { DISCORD_STATE_DIR: token, HERMIT_DISCORD_API_URL: server.url.toString().replace(/\/$/, ''), HERMIT_DISCORD_LOOKUP_TIMEOUT_MS: '5000' };
+    try {
+      expect((await run(from('50'), dir, env)).stdout).toContain('passive chat: recorded, not addressed');
+      expect(lookups).toBe(0);
+      const { stdout } = await run(from('50').replace('</channel>', ' <@7></channel>'), dir, env);
+      expect(senderCheck(stdout)).toEqual([expect.stringContaining('an operator')]);
+      expect(lookups).toBe(1);
+    } finally { server.stop(true); }
+  }, JSON.stringify({ channels: { discord: { ...HOME, passive_chats: ['50'], bot_user_id: '7' } } })));
+
   test('sender check: an unreadable config vouches for nobody', withDir(async (dir) => {
     const r = await run('<channel source="plugin:discord:discord" chat_id="9" message_id="77" user="x" user_id="3">hi</channel>', dir);
     expect(senderCheck(r.stdout)).toEqual([]);

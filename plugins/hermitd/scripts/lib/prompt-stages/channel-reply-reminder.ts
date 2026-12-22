@@ -13,7 +13,7 @@ import { logMessage, isLoggingEnabled, unaddressedSince, conversationHistory } f
 import path from 'node:path';
 import { readJson } from '../cli';
 import { isPaused } from '../pause';
-import { isAllowedSender, inboundSenderRole, type SenderRole, allowedUserIds, channelBotIdentity, chatInstructions, isPassiveChat, isSelfMentioned } from '../channel-auth';
+import { isAllowedSender, inboundSenderRole, type SenderRole, allowedUserIds, channelBotIdentity, chatInstructions, isPassiveChat, isPassiveChatSync, isSelfMentioned } from '../channel-auth';
 import { escapeRegExp } from '../md-write';
 import { pendingCount } from '../role-review';
 import type { ChannelEnvelope, StageContext, StageResult } from './types';
@@ -121,8 +121,11 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   const sourceKey = envelope.sourceKey;
   const chatIdRaw = envelope.chatId;
   // An unreadable config admits everyone below; that default is no basis for vouching for a sender.
+  const senderRole = async () => ctx.config() && await inboundSenderRole(ctx.dir, ctx.config(), sourceKey, envelope.userId, chatIdRaw);
   // First, because its lookup retries an older failure that the passive and instruction checks would still trust.
-  const role = ctx.config() && await inboundSenderRole(ctx.dir, ctx.config(), sourceKey, envelope.userId, chatIdRaw);
+  // A chat already known to be passive waits until the message is not blocked, which needs no verdict.
+  const knownPassive = isPassiveChatSync(ctx.dir, ctx.config(), sourceKey, chatIdRaw);
+  let role = knownPassive ? null : await senderRole();
   const passive = await isPassiveChat(ctx.dir, ctx.config(), envelope.sourceKey, envelope.chatId);
 
   const source = safeForLLM(sourceKey.slice(0, MAX_SOURCE_LEN));
@@ -146,6 +149,7 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   const admittedConversation = !!(ctx.conversation || ctx.closedThread || ctx.openTasksInChat)
     && isAllowedSender(ctx.config(), envelope.source, envelope.userId);
   const willBlock = passive && !addressed && !admittedConversation;
+  if (knownPassive && !willBlock) role = await senderRole();
   if (!willBlock && isAllowedSender(ctx.config(), envelope.source, envelope.userId)) {
     const instructions = await chatInstructions(ctx.dir, ctx.config(), sourceKey, chatIdRaw);
     if (instructions) reminder += `[chat instructions] ${clip(safeForLLMMultiline(instructions.text), 2000)}\n`;

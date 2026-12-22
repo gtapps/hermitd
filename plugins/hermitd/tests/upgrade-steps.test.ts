@@ -76,21 +76,26 @@ test('only an entry with no touches or script item keeps its prose unscoped', ()
   expect(scoped[0].legacy_scope).toBeUndefined();
 });
 
-test('removing an allowed list as the upgrade step says keeps the same operator', withDir(cwd => {
+test('removing an allowed list as the upgrade step says keeps the same operators', withDir(cwd => {
   const step = entries.flatMap(({ version, text }) => parseSteps('hermitd', version, text))
-    .find(({ text }) => text.includes('unset channels.<name>.allowed_users`. Otherwise'))!;
+    .find(({ text }) => text.includes("set channels.<name>.operators '<JSON array>' &&"))!;
   expect(step).toMatchObject({ kind: 'prose', touches: ['.hermit/config.json'] });
+  // The receipt summary cuts longer text, and the deferred question is resumed from it.
+  expect(step.text.length).toBeLessThanOrEqual(1200);
   const file = hermit(cwd, 'config.json');
-  const home = { enabled: true, default_chat_id: 'home', allowed_users: ['owner', 'helper'] };
-  fs.writeFileSync(file, JSON.stringify({ channels: { discord: home } }));
   const roles = () => {
     const config = JSON.parse(fs.readFileSync(file, 'utf8'));
     return ['owner', 'helper', 'guest'].map(user => senderRole(config, 'discord', user, 'home'));
   };
-  expect(roles()).toEqual(['operator', 'member', 'none']);
   const command = step.text.match(/`([^`]+ && [^`]+ unset channels\.<name>\.allowed_users)`/)![1]
     .replaceAll('.hermit/bin/hermitd-run settings-edit', `bun '${path.join(import.meta.dir, '../scripts/settings-edit.ts')}'`)
-    .replaceAll('<name>', 'discord').replace('<first listed ID>', 'owner');
-  expect(spawnSync('bash', ['-c', command], { cwd, encoding: 'utf8' }).status).toBe(0);
-  expect(roles()).toEqual(['operator', 'member', 'member']);
+    .replaceAll('<name>', 'discord').replace('<JSON array>', '["owner"]');
+  // Without `operators` the first listed ID; with it, the IDs that are also on the list.
+  for (const operators of [undefined, ['owner', 'guest']]) {
+    const home = { enabled: true, default_chat_id: 'home', allowed_users: ['owner', 'helper'], operators };
+    fs.writeFileSync(file, JSON.stringify({ channels: { discord: home } }));
+    expect(roles()).toEqual(['operator', 'member', 'none']);
+    expect(spawnSync('bash', ['-c', command], { cwd, encoding: 'utf8' }).status).toBe(0);
+    expect(roles()).toEqual(['operator', 'member', 'member']);
+  }
 }));
