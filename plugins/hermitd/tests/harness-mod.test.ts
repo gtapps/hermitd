@@ -496,10 +496,11 @@ test('loaded applies no upgrade from a core copy the project does not pin', asyn
 });
 
 test('an upgrade that finished while the agent was down is reported when it left a note', async () => {
-  for (const [note, reported, expected] of [[true, false, 1], [false, false, 0], [true, true, 0]] as const) {
+  for (const [note, evolved, reported, expected] of [[true, false, false, 1], [false, false, false, 0], [true, false, true, 0], [true, true, false, 0]] as const) {
     const { wd, dir, restarts } = startUpgradeFixture({ _hermit_versions: { hermitd: VERSION } }, { session_pid: 4242, runtime_mode: 'tmux' });
     const { attempt_id: id } = mint(dir, { source: 'update', targets: [{ plugin: 'hermitd', from: '0.0.1', to: VERSION }] });
     appendEvent(dir, id, 'stage', { stage: 'confirmed', state: 'updating' });
+    if (evolved) appendEvent(dir, id, 'stage', { stage: 'evolve_started', state: 'migrating' });
     if (note) appendEvent(dir, id, 'note', { source: `hermitd@${VERSION}`, text: 'Kept off Fable.', operator_action: false, host_command: false });
     appendEvent(dir, id, 'finalized');
     if (reported) appendEvent(dir, id, 'reported');

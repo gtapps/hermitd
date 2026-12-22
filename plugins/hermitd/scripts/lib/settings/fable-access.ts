@@ -26,19 +26,21 @@ export interface ModelChoices {
   unreadable: string[];
 }
 
+/** These name Fable without choosing it: one blocks models, the other says which version the alias means. */
+const NOT_A_CHOICE = new Set(['deniedModels', 'ANTHROPIC_DEFAULT_FABLE_MODEL']);
+
 /** True when any setting whose key names a model holds a Fable value, at any depth. */
 function namesFable(value: Json, isModel = false): boolean {
   if (typeof value === 'string') return isModel && /fable/i.test(value);
   if (value === null || typeof value !== 'object') return false;
   return Object.entries(value).some(([key, child]) =>
-    key !== 'deniedModels' && namesFable(child, isModel || /model/i.test(key)));
+    !NOT_A_CHOICE.has(key) && namesFable(child, isModel || /model/i.test(key)));
 }
 
-/** The profile the agent runs on. An update started from another shell may not have it in its environment. */
-function agentConfigDir(project: string, config: Json): string {
+/** The profile hermitd-start recorded for the agent. The shell that starts an update can name another one. */
+function agentConfigDir(project: string): string {
   const recorded = readRuntimeJson(path.join(project, '.hermit', 'state'))?.config_dir;
-  return [config?.env?.CLAUDE_CONFIG_DIR, process.env.CLAUDE_CONFIG_DIR, recorded]
-    .find(dir => typeof dir === 'string' && dir) ?? defaultConfigDir();
+  return typeof recorded === 'string' && recorded ? recorded : defaultConfigDir();
 }
 
 function definitionFiles(root: string): string[] {
@@ -78,7 +80,7 @@ export function readModelChoices(project: string, managedDir = MANAGED_DIR): Mod
 
   // A helper can run under another account's folder, with that folder's own settings.
   const accounts = isPlainObject(config.accounts) ? Object.values<Json>(config.accounts) : [];
-  const configDirs = [agentConfigDir(project, config), ...accounts.map(account => account?.config_dir).filter(dir => typeof dir === 'string')];
+  const configDirs = [agentConfigDir(project), ...accounts.map(account => account?.config_dir).filter(dir => typeof dir === 'string')];
   const dropIns = path.join(managedDir, 'managed-settings.d');
   const settingsFiles = [
     path.join(project, '.claude', 'settings.local.json'),
@@ -111,7 +113,7 @@ export function readPlan(project: string, config: Json): string | null {
     if (typeof value === 'string') env[key] = value;
   }
   if (ENV_AUTH_VARS.some(key => env[key])) return 'none';
-  const configDir = agentConfigDir(project, config);
+  const configDir = agentConfigDir(project);
   // Set only for another profile: Claude Code keeps .claude.json elsewhere whenever it is set.
   if (configDir !== defaultConfigDir()) env.CLAUDE_CONFIG_DIR = configDir;
   const mode = resolveAuthMode(config, configDir, false);

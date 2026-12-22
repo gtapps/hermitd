@@ -56,7 +56,7 @@
  *                            (fable_configured), this agent was given the list before (decided_before),
  *                            or the plan is another one (not_pro) or unknown (plan_unreadable).
  *                            `operator_note` is the line to pass on to the operator, in their language.
- *                            It stays with list_exists while the list is the one this op wrote, so an
+ *                            It comes with already_off too (the list is the one this op wrote), so an
  *                            upgrade's verify, or its rerun after an interruption, still says it.
  *                            `asked`: the operator asked for it, so the plan and an earlier removal
  *                            do not matter; a list or a Fable choice of theirs still does.
@@ -679,11 +679,11 @@ switch (op) {
       operator_note: 'Fable needs paid usage credits on a Pro plan, so this agent is kept off it. Ask the agent if you want Fable back.',
     };
     const last = readHistory(stateDir, 'availableModels', 1).at(-1);
-    if (lists.length) {
-      const own = last?.actor === 'apply-settings' && JSON.stringify(settings.availableModels) === JSON.stringify(MODELS_WITHOUT_FABLE);
-      skip('list_exists', { files: lists.map(relative), ...(own ? appliedNote : {}) });
+    if (last?.actor === 'apply-settings' && JSON.stringify(settings.availableModels) === JSON.stringify(MODELS_WITHOUT_FABLE)) {
+      skip('already_off', appliedNote);
       break;
     }
+    if (lists.length) { skip('list_exists', { files: lists.map(relative) }); break; }
     if (fable.length) { skip('fable_configured', { files: fable.map(relative) }); break; }
     if (!asked) {
       // The list was here and is gone: someone took it out, and that choice stands.

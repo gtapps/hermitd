@@ -138,7 +138,7 @@ If "skip": tell them to DM the bot later and run the commands manually.
 
 ### 8b. Finalize — clean restart
 
-**Skip this step entirely if the operator chose "No — manual" at step 8.** The container isn't running, so there's nothing to restart.
+**Skip this step entirely if the operator chose "No — manual" at step 8.** The container isn't running, so there's nothing to restart. Tell the operator that if they sign it in with a Pro plan, they can ask the agent to stay off Fable, which needs paid usage credits on that plan.
 
 Tell the operator (set expectations — this step takes ~30-60s and otherwise looks like a hang):
 
@@ -155,6 +155,14 @@ Then run, in sequence:
 Why this step exists: mid-setup, claude REPL starts before plugins are fully enabled and channel pairing completes. The session it was running is a "bootstrap session" full of setup chatter. A clean restart gives the operator a first *real* session with correctly-loaded plugins, fresh tmux state, and no config-time noise.
 
 Why `down` + `up` rather than `hermitd-docker restart`: a recreated container clears ephemeral container-layer state and re-runs the entrypoint from a clean slate.
+
+Then check the plan of the account signed in to the container:
+
+```bash
+docker compose "${COMPOSE_FILES[@]}" exec -T -e HERMIT_PLUGIN_ROOT=/home/claude/.claude/plugins/marketplaces/hermitd/plugins/hermitd hermit .hermit/bin/hermitd-run apply-settings .claude/settings.local.json fable-off
+```
+
+The script decides whether to keep the agent off Fable, which needs paid usage credits on a Pro plan. When its JSON has `operator_note`, tell the operator that in one line, in their language. Otherwise say nothing.
 
 If `browser.enabled` is true, finish with one public-page check inside the container: `docker compose "${COMPOSE_FILES[@]}" exec -T -e HERMIT_PLUGIN_ROOT=/home/claude/.claude/plugins/marketplaces/hermitd/plugins/hermitd hermit agent-browser --session setup-check open https://example.com`, then close that session with `agent-browser --session setup-check close` through the same compose exec. The `-e` is required because `exec` does not inherit the entrypoint's environment. Report whether the page loaded; surface a failure rather than switching browsers.
 

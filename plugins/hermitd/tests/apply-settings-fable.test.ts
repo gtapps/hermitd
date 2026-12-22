@@ -49,7 +49,8 @@ describe('fable-off', () => {
     expect(local()).toEqual({ env: { A: '1' }, permissions: { allow: ['Bash(ls)'] }, availableModels: LIST });
     expect(fs.readFileSync(path.join(cwd, 'calls'), 'utf8')).toBe('auth status --json\n');
     // The upgrade's verify runs the same command, and the receipt takes the note from it.
-    expect(await op('fable-off')).toEqual({ exitCode: 0, status: 'skipped', reason: 'list_exists', files: [TARGET], operator_note: out.operator_note });
+    expect(await op('fable-off')).toEqual({ exitCode: 0, status: 'skipped', reason: 'already_off', operator_note: out.operator_note });
+    expect(await op('fable-off', 'asked')).toEqual({ exitCode: 0, status: 'skipped', reason: 'already_off' });
   }));
 
   test('the same list written by hand is not reported as the agent\'s work', withDir(async cwd => {
@@ -59,17 +60,14 @@ describe('fable-off', () => {
   }));
 
   test('reads the profile the agent runs on, not the one of the shell that started the update', withDir(async cwd => {
-    const { op, configDir } = setup(cwd);
+    const { op } = setup(cwd);
     const work = path.join(cwd, 'work');
     write(path.join(work, 'settings.json'), { model: 'fable' });
-    write(path.join(cwd, '.hermit/config.json'), { auth_mode: 'login', env: { CLAUDE_CONFIG_DIR: work } });
-    expect(await op('fable-off')).toMatchObject({ reason: 'fable_configured', files: ['work/settings.json'] });
-    write(path.join(cwd, '.hermit/config.json'), { auth_mode: 'login' });
     write(path.join(cwd, '.hermit/state/runtime.json'), { config_dir: work });
-    const r = await runScript('apply-settings.ts', {
-      cwd, env: { PATH: `${path.join(cwd, 'bin')}:${process.env.PATH}`, HOME: configDir, CLAUDE_CONFIG_DIR: '' }, args: [TARGET, 'fable-off'],
-    });
-    expect(JSON.parse(r.stdout)).toMatchObject({ reason: 'fable_configured', files: ['work/settings.json'] });
+    expect(await op('fable-off')).toMatchObject({ reason: 'fable_configured', files: ['work/settings.json'] });
+    write(path.join(work, 'settings.json'), {});
+    fs.writeFileSync(path.join(cwd, 'bin/claude'), `#!/bin/sh\n[ "$CLAUDE_CONFIG_DIR" = "${work}" ] && echo '{"subscriptionType":"pro"}' || echo '{"subscriptionType":"max"}'\n`);
+    expect((await op('fable-off')).status).toBe('applied');
   }));
 
   test.skipIf(process.getuid?.() === 0)('a folder it cannot open is a skip, not a failed step', withDir(async cwd => {
@@ -135,7 +133,7 @@ describe('fable-off', () => {
     expect(await op('fable-off')).toMatchObject({ reason: 'fable_configured', files: ['helper/settings.json'] });
     write(path.join(cwd, '.hermit/config.json'), { auth_mode: 'login', agent_name: 'Fable' });
     write(path.join(cwd, '.claude/agents/a.md'), '---\nname: a\nmodel: sonnet\n---\nNot for fable work.\nmodel: fable\n');
-    write(path.join(cwd, 'profile/settings.json'), { deniedModels: ['fable'] });
+    write(path.join(cwd, 'profile/settings.json'), { deniedModels: ['fable'], env: { ANTHROPIC_DEFAULT_FABLE_MODEL: 'claude-fable-5-2' } });
     expect((await op('fable-off')).status).toBe('applied');
     expect(local().availableModels).toEqual(LIST);
   }));

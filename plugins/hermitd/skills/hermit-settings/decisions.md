@@ -36,6 +36,7 @@ Fable needs paid usage credits on a Pro plan, and Claude Code asks about them in
 
 **off:** run `fable-off` (Commands).
 - `applied`: the agent is kept off Fable. A subagent that asks for Fable runs on another model.
+- `already_off`: the agent was already kept off Fable. Nothing changed.
 - `list_exists`: `files` already say which models are allowed. That is the operator's list, so leave it and name the file.
 - `fable_configured`: `files` name Fable as a model. Ask whether to change those first, then run `fable-off` again.
 - `settings_unreadable`: name the files that need fixing.

@@ -69,6 +69,8 @@ function matchesBoot(dir: string, installed: string | undefined, version: string
 function queueUpgradeReport(dir: string, attempt: Attempt, installed: string | undefined, version: string): void {
   const events = readReceipt(dir, attempt.attempt_id);
   const count = (name: string) => events.filter(event => event.event === name).length;
+  // An evolve turn that ran made its own report.
+  if (attempt.stages.evolve_started) return;
   // A queued report can end unrun with its session, so a later start tries again, a few times at most.
   if (!count('note') || count('reported') || count('report_queued') >= 3 || !matchesBoot(dir, installed, version)) return;
   withLock(dir, 'boot_queue', () => {
