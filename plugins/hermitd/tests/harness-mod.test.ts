@@ -495,7 +495,7 @@ test('loaded applies no upgrade from a core copy the project does not pin', asyn
   } finally { fs.rmSync(profile, { recursive: true, force: true }); }
 });
 
-test('an upgrade that finished while the agent was down is reported once when it left a note', async () => {
+test('an upgrade that finished while the agent was down is reported when it left a note', async () => {
   for (const [note, reported, expected] of [[true, false, 1], [false, false, 0], [true, true, 0]] as const) {
     const { wd, dir, restarts } = startUpgradeFixture({ _hermit_versions: { hermitd: VERSION } }, { session_pid: 4242, runtime_mode: 'tmux' });
     const { attempt_id: id } = mint(dir, { source: 'update', targets: [{ plugin: 'hermitd', from: '0.0.1', to: VERSION }] });
@@ -509,9 +509,13 @@ test('an upgrade that finished while the agent was down is reported once when it
     expect(queued).toHaveLength(expected);
     if (expected) {
       expect(queued[0].commands).toEqual([{ command: '/hermitd:hermit-evolve', arg: `unattended ${id}` }]);
-      fs.rmSync(path.join(dir, 'state/harness-queue'), { recursive: true });
-      await call(wd, 'loaded');
-      expect(queuedUpgrades(dir)).toEqual([]);
+      // The entry ends unrun with its session: later starts try again, then stop.
+      const lose = () => fs.rmSync(path.join(dir, 'state/harness-queue'), { recursive: true });
+      for (const retried of [1, 1, 0]) {
+        lose();
+        await call(wd, 'loaded');
+        expect(queuedUpgrades(dir)).toHaveLength(retried);
+      }
     }
     expect(await restarts(0)).toEqual([]);
   }

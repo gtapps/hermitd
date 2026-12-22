@@ -68,8 +68,9 @@ function matchesBoot(dir: string, installed: string | undefined, version: string
 /** An upgrade of script steps alone finishes while the agent is down, so nobody has passed its notes on. */
 function queueUpgradeReport(dir: string, attempt: Attempt, installed: string | undefined, version: string): void {
   const events = readReceipt(dir, attempt.attempt_id);
-  const has = (name: string) => events.some(event => event.event === name);
-  if (!has('note') || has('reported') || has('report_queued') || !matchesBoot(dir, installed, version)) return;
+  const count = (name: string) => events.filter(event => event.event === name).length;
+  // A queued report can end unrun with its session, so a later start tries again, a few times at most.
+  if (!count('note') || count('reported') || count('report_queued') >= 3 || !matchesBoot(dir, installed, version)) return;
   withLock(dir, 'boot_queue', () => {
     if (upgradePending(dir, version)) return;
     const queued = enqueue(dir, {

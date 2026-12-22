@@ -48,7 +48,38 @@ describe('fable-off', () => {
     expect(out.operator_note).toContain('paid usage credits');
     expect(local()).toEqual({ env: { A: '1' }, permissions: { allow: ['Bash(ls)'] }, availableModels: LIST });
     expect(fs.readFileSync(path.join(cwd, 'calls'), 'utf8')).toBe('auth status --json\n');
-    expect(await op('fable-off')).toMatchObject({ exitCode: 0, status: 'skipped', reason: 'list_exists', files: [TARGET] });
+    // The upgrade's verify runs the same command, and the receipt takes the note from it.
+    expect(await op('fable-off')).toEqual({ exitCode: 0, status: 'skipped', reason: 'list_exists', files: [TARGET], operator_note: out.operator_note });
+  }));
+
+  test('the same list written by hand is not reported as the agent\'s work', withDir(async cwd => {
+    const { op } = setup(cwd);
+    write(path.join(cwd, TARGET), { availableModels: LIST });
+    expect(await op('fable-off')).toEqual({ exitCode: 0, status: 'skipped', reason: 'list_exists', files: [TARGET] });
+  }));
+
+  test('reads the profile the agent runs on, not the one of the shell that started the update', withDir(async cwd => {
+    const { op, configDir } = setup(cwd);
+    const work = path.join(cwd, 'work');
+    write(path.join(work, 'settings.json'), { model: 'fable' });
+    write(path.join(cwd, '.hermit/config.json'), { auth_mode: 'login', env: { CLAUDE_CONFIG_DIR: work } });
+    expect(await op('fable-off')).toMatchObject({ reason: 'fable_configured', files: ['work/settings.json'] });
+    write(path.join(cwd, '.hermit/config.json'), { auth_mode: 'login' });
+    write(path.join(cwd, '.hermit/state/runtime.json'), { config_dir: work });
+    const r = await runScript('apply-settings.ts', {
+      cwd, env: { PATH: `${path.join(cwd, 'bin')}:${process.env.PATH}`, HOME: configDir, CLAUDE_CONFIG_DIR: '' }, args: [TARGET, 'fable-off'],
+    });
+    expect(JSON.parse(r.stdout)).toMatchObject({ reason: 'fable_configured', files: ['work/settings.json'] });
+  }));
+
+  test.skipIf(process.getuid?.() === 0)('a folder it cannot open is a skip, not a failed step', withDir(async cwd => {
+    const { op } = setup(cwd);
+    const folder = path.join(cwd, 'profile/agents/private');
+    fs.mkdirSync(folder, { recursive: true });
+    fs.chmodSync(folder, 0);
+    try {
+      expect(await op('fable-off')).toMatchObject({ exitCode: 0, status: 'skipped', reason: 'settings_unreadable', files: ['profile'] });
+    } finally { fs.chmodSync(folder, 0o700); }
   }));
 
   test.each([
@@ -213,27 +244,49 @@ describe('the upgrade step', () => {
     }
   }));
 
+  // The step inherits the environment, which concurrent tests share, so it runs in its own process.
+  const upgrade = async (cwd: string, id: string, env: Record<string, string>, pending: object) => {
+    const code = `import { runScriptStep } from ${JSON.stringify(path.join(PLUGIN_ROOT, 'scripts/evolve-steps.ts'))};
+      console.log(JSON.stringify(await runScriptStep(${[path.join(cwd, '.hermit'), id, pending, PLUGIN_ROOT].map(arg => JSON.stringify(arg)).join()})));`;
+    const proc = Bun.spawn([process.execPath, '-e', code], { cwd, env: { ...process.env, ...env }, stdout: 'pipe' });
+    return JSON.parse(await new Response(proc.stdout).text());
+  };
+
+  test('an upgrade interrupted right after the write still tells the operator', withDir(async cwd => {
+    const { env, op } = setup(cwd);
+    const dir = path.join(cwd, '.hermit');
+    const { attempt_id: id } = mint(dir, { source: 'evolve' });
+    await op('fable-off');
+    expect(await upgrade(cwd, id, env, { ...step(cwd), interrupted: true })).toEqual({ status: 'done' });
+    expect(readReceipt(dir, id).filter(event => event.event === 'note')).toMatchObject([{ text: expect.stringContaining('kept off it') }]);
+  }));
+
+  test('the note follows the final state when the plan is readable only the second time', withDir(async cwd => {
+    const { env, local } = setup(cwd);
+    const dir = path.join(cwd, '.hermit');
+    const { attempt_id: id } = mint(dir, { source: 'evolve' });
+    fs.writeFileSync(path.join(cwd, 'bin/claude'), `#!/bin/sh\n[ -f "${cwd}/calls" ] || { touch "${cwd}/calls"; exit 1; }\necho '{"subscriptionType":"pro"}'\n`);
+    expect(await upgrade(cwd, id, env, step(cwd))).toEqual({ status: 'done' });
+    expect(local()).toEqual({ availableModels: LIST });
+    const notes = readReceipt(dir, id).filter(event => event.event === 'note');
+    expect(notes).toHaveLength(1);
+    expect(notes[0].text).toContain('kept off it');
+  }));
+
   test('writes once, leaves a note for the operator, and never repeats after Fable is given back', withDir(async cwd => {
     const { env, op, local } = setup(cwd);
     const dir = path.join(cwd, '.hermit');
     const { attempt_id: id } = mint(dir, { source: 'evolve' });
-    // In its own process: the step inherits the environment, which concurrent tests share.
-    const upgrade = async (version?: string) => {
-      const code = `import { runScriptStep } from ${JSON.stringify(path.join(PLUGIN_ROOT, 'scripts/evolve-steps.ts'))};
-        console.log(JSON.stringify(await runScriptStep(${[dir, id, step(cwd, version), PLUGIN_ROOT].map(arg => JSON.stringify(arg)).join()})));`;
-      const proc = Bun.spawn([process.execPath, '-e', code], { cwd, env: { ...process.env, ...env }, stdout: 'pipe' });
-      return JSON.parse(await new Response(proc.stdout).text());
-    };
     const notes = () => readReceipt(dir, id).filter(event => event.event === 'note');
-    expect(await upgrade()).toEqual({ status: 'done' });
+    expect(await upgrade(cwd, id, env, step(cwd))).toEqual({ status: 'done' });
     expect(local()).toEqual({ availableModels: LIST });
     expect(notes()).toMatchObject([
       { source: 'hermitd@9.9.9', operator_action: false, host_command: false, text: expect.stringContaining('kept off it') },
     ]);
     expect((await op('fable-on')).status).toBe('applied');
-    expect(await upgrade()).toEqual({ status: 'done' });
+    expect(await upgrade(cwd, id, env, step(cwd))).toEqual({ status: 'done' });
     // Even a release that shipped the step again would find the choice already made.
-    expect(await upgrade('9.9.10')).toEqual({ status: 'done' });
+    expect(await upgrade(cwd, id, env, step(cwd, '9.9.10'))).toEqual({ status: 'done' });
     expect(local()).toEqual({});
     expect(readLedger(dir)).toHaveLength(2);
     expect(notes()).toHaveLength(1);

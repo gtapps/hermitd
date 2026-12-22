@@ -2387,12 +2387,13 @@ function stallQuestion({ world, config, timezone, snap }: RecoveryContext): Deci
   const watchdogState = readWatchdogState(world);
   if (pendingQuestion) {
     if (!watchdogState.stall_question_notified) {
+      const models = world.files.readJson(path.join(world.paths.hermitRoot, '..', '.claude', 'settings.local.json'))?.availableModels;
+      const keptOffFable = Array.isArray(models) && !models.some(model => /fable/i.test(String(model)));
       const waitingFor = typeof resident?.waitingFor === 'string' && resident.waitingFor ? resident.waitingFor : undefined;
       world.notify.operator(
         waitingFor === 'permission prompt' && permissionRelayReachesAnyone(world.paths.hermitRoot, config, (file) => world.files.readJson(file))
           ? composeStallPermissionMessage(timezone, OPERATOR_MESSAGES)
-          : composeStallQuestionMessage(timezone, OPERATOR_MESSAGES, waitingFor,
-            world.files.readJson(path.join(world.paths.hermitRoot, '..', '.claude', 'settings.local.json'))?.availableModels !== undefined));
+          : composeStallQuestionMessage(timezone, OPERATOR_MESSAGES, waitingFor, keptOffFable));
       appendEvent('stall-question-detected', `pending dialog, session alive${waitingFor ? `: ${waitingFor}` : ''}`, world);
       watchdogState.stall_question_notified = true;
       writeWatchdogState(watchdogState, world);

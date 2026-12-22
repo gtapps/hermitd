@@ -439,6 +439,8 @@ No `AskUserQuestion` — enabling or disabling `sandbox.*` is entirely the opera
 
 ### 9b. Fable on a Pro plan (no question)
 
+First-time setup only: when `is_reinit` is true, skip this step. An existing agent gets it once, from its upgrade.
+
 ```
 bun ${CLAUDE_PLUGIN_ROOT}/scripts/apply-settings.ts .claude/settings.local.json fable-off
 ```

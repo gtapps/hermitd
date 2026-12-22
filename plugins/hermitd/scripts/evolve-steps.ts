@@ -242,7 +242,7 @@ export async function runScriptStep(dir: string, id: string, step: PendingStep, 
     if (previous && ['done', 'skipped', 'deferred', 'reverted'].includes(previous.status)) return { status: previous.status };
     snapshotOperatorFiles(dir, id);
     const verify = () => execute(dir, pluginRoot, stepArgv(step.verify!));
-    // The step's record keeps the verify output, so what a command has to say goes to the receipt itself.
+    // verify sees the final state, also when it recovers an interrupted run, so its note is the one that counts.
     const tell = ({ note: text }: ExecResult) => {
       if (text) appendEvent(dir, id, 'note', { source: `${step.plugin}@${step.version}`, text, operator_action: false, host_command: false });
     };
@@ -257,7 +257,7 @@ export async function runScriptStep(dir: string, id: string, step: PendingStep, 
     const run = await execute(dir, pluginRoot, stepArgv(step.run!));
     const result = run.ok ? await verify() : run;
     const status = result.ok ? 'done' : 'failed';
-    if (result.ok) tell(run);
+    if (result.ok) tell(result);
     recordStep(dir, id, step, status, { verify: result.output || `exit ${result.exit_code}` });
     return { status };
   }, { attemptId: id, refreshMs: REFRESH_MS });
