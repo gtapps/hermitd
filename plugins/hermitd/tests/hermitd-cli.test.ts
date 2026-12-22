@@ -1227,6 +1227,12 @@ test('doctor retains approved but undeployed inputs under version-only drift', a
   const r = await f.run(['doctor'], f.p);
   expect(r.stdout).toContain('Approved Docker changes have not started yet');
   expect(r.stdout).toContain('behind Docker renderer');
+  expect(r.stdout).toContain('hermitd restart --build');
+  fs.appendFileSync(path.join(f.p, files[0]), 'RUN false\n');
+  const blocked = await f.run(['doctor'], f.p);
+  expect(blocked.stdout).toContain('behind Docker renderer');
+  expect(blocked.stdout).not.toContain('hermitd restart --build');
+  expect(blocked.stdout).not.toContain('hermitd start --build');
 });
 
 test('cc-only can repair a broken CLI unless a newer renderer establishes skew', async () => {

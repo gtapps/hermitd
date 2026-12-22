@@ -318,6 +318,13 @@ function collect(project: string, set: string, approved?: string, host = pluginV
     return data === undefined ? [] : [[name, sha256(data)]];
   }));
   const compose = composeNames.map(name => fileBytes(path.join(set, name))?.toString('utf8') ?? '');
+  if (newer && approved) {
+    // Compare the entire rendered recipe, including files added or removed by either
+    // renderer. Config and .env remain reviewed through values and referenced keys.
+    const recipe = [...composeNames, dockerfile, entrypoint, buildHook, ...new Set([...netguardFiles(set), ...netguardFiles(approved)])];
+    const prior = fileDigests(approved, recipe);
+    if (fileDigests(set, recipe).some(([, hash], i) => hash !== prior[i][1])) incompatible = true;
+  }
   const digest = digestSet(set);
   return { newer, incompatible, applied: path.basename(set), digest, files, env: trackEnvironment(env, compose), values: trackedValues(config, inputs), security: security.status, reason: security.reason };
 }

@@ -377,7 +377,7 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
         if (typeof row.diagnosis === 'string') row.detail = row.diagnosis;
       }
     }
-    if (snapshot && deploymentState(project) !== 'approved_not_deployed') {
+    if (snapshot && (snapshot.blocked || deploymentState(project) !== 'approved_not_deployed')) {
       return rows.filter(row => row.id !== 'docker-approval');
     }
     return rows;

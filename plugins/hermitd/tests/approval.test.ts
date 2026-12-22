@@ -294,6 +294,28 @@ describe('netguard rendered in the approved copy', () => {
     expect(record.security).toBeUndefined();
   });
 
+  test.each(['docker-compose.security.yml', 'nftables.conf'])('an older renderer cannot replace approved %s', async name => {
+    const f = fixture(true);
+    f.write('.hermit/config.json', JSON.stringify({ channels: {}, docker: { packages: [], security: { network: NETWORK } } }));
+    // Approve with a disposable newer core whose only template change is in security output.
+    const core = freshDir();
+    for (const dir of ['scripts', 'state-templates/docker', '.claude-plugin']) {
+      fs.cpSync(path.resolve(import.meta.dir, '..', dir), path.join(core, dir), { recursive: true });
+    }
+    fs.writeFileSync(path.join(core, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'hermitd', version: '999.0.0' }));
+    fs.appendFileSync(path.join(core, 'state-templates/docker/security', name + '.template'), '\n# newer rules\n');
+    const result = Bun.spawnSync([process.execPath, path.join(core, 'scripts/approve.ts'), f.project], {
+      cwd: '/', env: { ...process.env, HOME: path.dirname(f.configRoot), container: '', CLAUDE_CONFIG_DIR: f.configRoot },
+    });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    const old = appliedSet(f.project, f.configRoot)!;
+    for (const file of ['Dockerfile.hermit', 'docker-compose.hermit.yml']) {
+      fs.copyFileSync(path.join(old, file), path.join(f.project, file));
+    }
+    expect(await f.approve()).toMatchObject({ reason: 'host_behind' });
+    expect(appliedSet(f.project, f.configRoot)).toBe(old);
+  });
+
   test('a changed security value shows the rule diff and asks', async () => {
     const f = lan();
     await f.approve();
