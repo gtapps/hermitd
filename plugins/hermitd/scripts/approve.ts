@@ -8,7 +8,7 @@
 // With HERMIT_APPROVE_SUMMARY=1 (set by `hermitd approve` only) a successful run also says whether
 // anything changed and what applies an approved set that has not started yet.
 import path from 'node:path';
-import { APPLY_APPROVED, approveProject, deploymentState, markApprovalNote, unannouncedCandidate } from './lib/approval';
+import { HOST_BEHIND, behindMessage, rendererCheck, APPLY_APPROVED, approveProject, deploymentState, markApprovalNote, unannouncedCandidate } from './lib/approval';
 import { isContainer } from './lib/container';
 import { failJson, printJson } from './lib/cli';
 import { UPDATE_PROMPT_TIMEOUT_MS } from './lib/terminal-prompt';
@@ -20,6 +20,12 @@ if (import.meta.main) {
     if (isContainer()) {
       printJson({ error: 'host_only' });
       process.exitCode = 1;
+    } else if (process.argv[2] === 'check-renderer') {
+      const check = rendererCheck(process.argv[3]);
+      if (check?.blocked) {
+        console.error(behindMessage(check.version));
+        process.exitCode = HOST_BEHIND;
+      }
     } else if (process.argv[2] === 'note') {
       const [mark, project, value, ...extra] = process.argv.slice(3);
       if (!project || extra.length) throw new Error('usage');
@@ -37,8 +43,9 @@ if (import.meta.main) {
       if (attempt) {
         const dir = path.join(fs.realpathSync(project), '.hermit');
         if (result.code === 0) appendEvent(dir, attempt, 'stage', { stage: 'approved', state: 'updating' });
-        else if (result.reason === 'declined' || result.reason === 'timeout') {
-          appendEvent(dir, attempt, 'cancelled', { reason: result.reason === 'timeout' ? 'approval_timeout' : 'declined' });
+        else if (result.code === HOST_BEHIND) appendEvent(dir, attempt, 'blocked', { reason: result.reason });
+        else if (result.reason === 'cancelled' || result.reason === 'declined' || result.reason === 'timeout') {
+          appendEvent(dir, attempt, 'cancelled', { reason: result.reason === 'timeout' ? 'approval_timeout' : result.reason });
         } else appendEvent(dir, attempt, 'blocked', { reason: 'approval_required', detail: result.reason });
       }
       process.exitCode = result.code;

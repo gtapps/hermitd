@@ -13,7 +13,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { liveInputsMatch } from './approval';
+import { HOST_BEHIND, behindMessage, rendererCheck, liveInputsMatch } from './approval';
 import { composeInvocation, findSet } from './compose-files';
 import { cmpSemver } from './semver';
 import { reportHostCliInstall } from './update-target-host';
@@ -67,11 +67,21 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
     return compose(['run', '--rm', '--no-deps', '-T', '--entrypoint', entrypoint, SERVICE, ...args], opts);
   }
 
+  function checkRenderer() {
+    const check = rendererCheck(projectDir);
+    if (check?.blocked) {
+      console.error(behindMessage(check.version));
+      throw new UpdateExit(HOST_BEHIND, false, 'host_behind');
+    }
+  }
+
   async function approveInputs(): Promise<boolean> {
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-update-'));
     try {
       const approved = path.join(scratch, 'files-set');
-      if ((await step(['approve', approved])).code !== 0) return false;
+      const { code } = await step(['approve', approved]);
+      if (code === HOST_BEHIND) throw new UpdateExit(code, false, 'host_behind');
+      if (code !== 0) return false;
       filesSet = fs.readFileSync(approved, 'utf8');
       return true;
     } finally { fs.rmSync(scratch, { recursive: true, force: true }); }
@@ -159,6 +169,7 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
 
     async beforeBounce(coreHeld) {
       if (coreHeld) {
+        checkRenderer();
         try { filesSet = findSet(projectDir, filesSet) ?? ''; } catch { throw new UpdateExit(1, false, 'approval_failed'); }
       }
       // A direct wrapper invocation can start without a baseline.
@@ -206,6 +217,7 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
     },
 
     async bounce(offline) {
+      checkRenderer();
       const down = await step(['bounce-down', filesSet, String(pluginsOnly)]);
       if (down.code !== 0) throw new UpdateExit(down.code, false, 'container_bounce_failed');
       if (offline) {

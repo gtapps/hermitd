@@ -1,3 +1,4 @@
+import { SCOPE_RANK } from './lib/plugin-install';
 import { bunProblem, pathBun, type BunProblem } from './lib/host-bun';
 import { readHermitMeta } from './lib/plugin-siblings';
 import fs from 'node:fs';
@@ -10,7 +11,7 @@ import { isContainer } from './lib/container';
 import { resolvePlugin, isResolveError } from './lib/domain-hatch/resolve';
 import { isDockerProject, marketplace, readRegistry, registerProject, prune } from './lib/host-registry';
 import { dockerTransport, tmuxTransport, readRuntime, projectStatus, renderStatus, inspect } from './lib/hermit-status';
-import { deploymentState } from './lib/approval';
+import { deploymentState, HOST_BEHIND, newerSnapshot, rendererCheck } from './lib/approval';
 import { cmpSemver } from './lib/semver';
 import { checkDockerApproval, resolvePaths, hostDriftRow, verdictLine } from './doctor-check';
 import { browserEnabled } from './lib/browser-runtime';
@@ -122,8 +123,20 @@ export function hostInstall(project: string, list = hostPlugins(project)) {
   if (!entry) throw new Error('Core installation binding is unavailable');
   return { id: entry.id as string, scope: entry.scope as string, projectPath: entry.projectPath as string | undefined, installPath: resolved.installPath };
 }
-function dockerScript(project: string, args: string[], root: string, env: Record<string, string> = {}): number {
-  return execute('bash', [path.join(root, 'scripts/hermitd-docker.sh'), ...args], project, env);
+type Host = ReturnType<typeof hostInstall>;
+
+function hostRemedy(host: Host): string {
+  return host.scope === 'user' ? `claude plugin install ${host.id} --scope local`
+    : `claude plugin update ${host.id} --scope ${host.scope}`;
+}
+
+function hostVersion(host: Host): string {
+  return JSON.parse(fs.readFileSync(path.join(host.installPath, '.claude-plugin/plugin.json'), 'utf8')).version;
+}
+
+function dockerScript(project: string, args: string[], host: Host, env: Record<string, string> = {}): number {
+  return execute('bash', [path.join(host.installPath, 'scripts/hermitd-docker.sh'), ...args], project,
+    { ...env, HERMIT_HOST_REMEDY: hostRemedy(host) });
 }
 
 function dockerInstalledRows(project: string): PluginRow[] {
@@ -162,7 +175,7 @@ async function updateProject(project: string, args: string[], docker: boolean, t
   if (args.includes('--dry-run')) {
     if (!docker) return execute('bash', [path.join(host.installPath, 'scripts/hermitd-update.sh'), ...args], project);
     console.log('[hermit] Dry run: skipping the host core update.');
-    return dockerScript(project, ['update', ...args], host.installPath);
+    return dockerScript(project, ['update', ...args], host);
   }
   const pluginsOnly = args.includes('--plugins-only');
   const ccOnly = args.includes('--cc-only');
@@ -174,7 +187,20 @@ async function updateProject(project: string, args: string[], docker: boolean, t
     console.error(problem.text);
     return 1;
   }
-  const rows = docker ? (ccOnly ? [] : dockerInstalledRows(project)) : classifyPlugins(list, project).update;
+  const installed = docker ? dockerInstalledRows(project) : classifyPlugins(list, project).update;
+  const rows = docker && ccOnly ? [] : installed;
+  const agent = installed.filter(row => row.id.startsWith('hermitd@'))
+    .sort((a, b) => SCOPE_RANK[a.scope] - SCOPE_RANK[b.scope])[0]?.version;
+  const version = docker && agent ? hostVersion(host) : undefined;
+  const behind = version && agent && cmpSemver(version, agent) < 0;
+  if (behind) {
+    console.log(`[hermit] Host core ${version} is older than the agent's ${agent}.`);
+    if (ccOnly || host.scope === 'user') {
+      console.error(`Run \`${hostRemedy(host)}\` in the project on the host.`);
+      return HOST_BEHIND;
+    }
+    console.log(`[hermit] First update the host core: ${hostRemedy(host)}`);
+  }
   if (docker) {
     console.log('[hermit] Update plan (installed versions):');
     for (const row of rows) console.log(`  - ${row.id} (${row.scope}, v${row.version})`);
@@ -194,41 +220,59 @@ async function updateProject(project: string, args: string[], docker: boolean, t
   if (!args.includes('--yes') && !args.includes('-y')) {
     const answer = await askWithTimeout(signal => askTerminal('Continue? [y/N] ', signal), timeoutMs);
     if (!answer || !/^(y|yes)$/i.test(answer.trim())) {
-      appendEvent(dir, id, 'cancelled', { reason: answer === undefined ? 'confirmation_timeout' : 'declined' });
-      console.log('[hermit] Aborted.');
+      appendEvent(dir, id, 'cancelled', { reason: answer === undefined ? 'confirmation_timeout' : answer === null ? 'cancelled' : 'declined' });
+      console.log(answer === null ? '[hermit] Cancelled, nothing was applied.' : '[hermit] Aborted.');
       return 0;
     }
   }
   appendEvent(dir, id, 'stage', { stage: 'confirmed', state: 'updating' });
-  // A core older than Docker approval has no checker; the updated install's lifecycle records the baseline after the host update.
-  const approve = path.join(host.installPath, 'scripts/approve.ts');
-  if (fs.existsSync(approve)) {
-    appendEvent(dir, id, 'stage', { stage: 'awaiting_approval', state: 'awaiting_approval' });
-    const approval = execute(process.execPath, [approve, project], '/', {
-      ...env, BUN_OPTIONS: bunIsolation, HERMIT_APPROVE_SUMMARY: '',
-    });
-    if (approval !== 0) {
-      console.error('[hermit] Nothing was applied. A pending approval stays recorded as waiting.');
-      dockerScript(project, ['notify-approval'], host.installPath, env);
-      return approval;
-    }
-  }
-  if (host.scope === 'user') console.error(`[hermit] Skipping shared user-scope host update: run \`claude plugin update ${host.id} --scope user\`, then \`hermitd update\`.`);
-  else {
+  let fresh = host;
+  function updateHost(): number {
     const code = execute('claude', ['plugin', 'update', host.id, '--scope', host.scope], project, { ...env, BUN_OPTIONS: '' });
     if (code !== 0) {
       appendEvent(dir, id, 'failed', { stage: 'host_pin', reason: 'host_update_failed', detail: { exit_code: code } });
       return code;
     }
+    fresh = hostInstall(project);
+    const blocked = hostBunProblem(fresh.installPath);
+    if (blocked) {
+      appendEvent(dir, id, 'blocked', { reason: 'bun_below_floor' });
+      console.error(blocked.text + ' Then rerun `hermitd update`.');
+      return 1;
+    }
+    if (agent && cmpSemver(hostVersion(fresh), agent) < 0) {
+      appendEvent(dir, id, 'blocked', { reason: 'host_behind' });
+      console.error(`Host core is still behind. Run \`${hostRemedy(fresh)}\` in the project on the host.`);
+      return HOST_BEHIND;
+    }
+    return 0;
   }
-  const fresh = hostInstall(project);
-  const blocked = hostBunProblem(fresh.installPath);
-  if (blocked) {
-    appendEvent(dir, id, 'blocked', { reason: 'bun_below_floor' });
-    console.error(blocked.text + ' Then rerun `hermitd update`.');
-    return 1;
+  if (behind) {
+    const code = updateHost();
+    if (code) return code;
   }
-  return dockerScript(project, ['update', ...args.filter(arg => arg !== '-y' && arg !== '--yes'), '--yes'], fresh.installPath, env);
+  // A core older than Docker approval has no checker; the updated install's lifecycle records the baseline after the host update.
+  const approve = path.join(fresh.installPath, 'scripts/approve.ts');
+  if (fs.existsSync(approve)) {
+    appendEvent(dir, id, 'stage', { stage: 'awaiting_approval', state: 'awaiting_approval' });
+    const approval = execute(process.execPath, [approve, project], '/', {
+      ...env, HERMIT_HOST_REMEDY: hostRemedy(fresh), BUN_OPTIONS: bunIsolation, HERMIT_APPROVE_SUMMARY: '',
+    });
+    if (approval !== 0) {
+      if (approval === HOST_BEHIND) return approval;
+      if (behind) console.error('[hermit] Host core updated. Docker changes were not applied.');
+      else console.error('[hermit] Nothing was applied. A pending approval stays recorded as waiting.');
+      dockerScript(project, ['notify-approval'], fresh, env);
+      return approval;
+    }
+  }
+  if (!behind && host.scope === 'user') console.error('[hermit] Skipping shared user-scope host update.');
+  if (!behind && host.scope !== 'user') {
+    const code = updateHost();
+    if (code) return code;
+  }
+  return dockerScript(project, ['update', ...args.filter(arg => arg !== '-y' && arg !== '--yes'), '--yes'], fresh,
+    { ...env, HERMIT_RENDERER_WARNED: newerSnapshot(project, hostVersion(fresh)) ? '1' : '' });
 }
 type DoctorCheck = { id: string; status: 'ok' | 'warn' | 'fail'; detail: string; fix?: string; installed_version?: string };
 /**
@@ -294,6 +338,7 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
   // a repair does not change it.
   const hermitDir = path.join(project, '.hermit');
   const hostDrift = useDocker && browserEnabled(hermitDir) ? hostDriftRow({ hermitDir }, undefined, 'browser-host') : null;
+  const snapshot = useDocker ? rendererCheck(project, hostVersion(host)) : undefined;
   const checks = (): DoctorCheck[] => {
     const report = useDocker ? capture('bash', dockerArgs([]))
       : capture(process.execPath, [path.join(host.installPath, 'scripts/doctor-check.ts'), path.join(project, '.hermit')]);
@@ -307,12 +352,18 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
     if (problem) rows.unshift({ id: 'host-bun', status: 'fail', detail: problem.text });
     const installed = rows.find(row => row.id === 'version-currency')?.installed_version;
     if (installed) {
-      const manifest = path.join(host.installPath, '.claude-plugin/plugin.json');
-      const version = JSON.parse(fs.readFileSync(manifest, 'utf8')).version;
+      const version = hostVersion(host);
       if (cmpSemver(version, installed) < 0) rows.push({
         id: 'host-core', status: 'warn',
-        detail: `Host core ${version} is older than the agent's ${installed}. Run \`claude plugin update ${host.id} --scope ${host.scope}\` on the host.`,
+        detail: `Host core ${version} is older than the agent's ${installed}. Run \`${hostRemedy(host)}\` in the project on the host.`,
       });
+    }
+    if (snapshot) {
+      if (!rows.some(row => row.id === 'host-core')) rows.push({
+        id: 'host-core', status: 'warn',
+        detail: `Host core ${hostVersion(host)} is behind Docker renderer ${snapshot.version}. Run \`${hostRemedy(host)}\` in the project on the host.`,
+      });
+      return rows.filter(row => row.id !== 'docker-approval' && (!snapshot.blocked || row.fix !== 'rebuild'));
     }
     if (!rows.some(row => row.id === 'docker-approval')) {
       rows.push(checkDockerApproval(resolvePaths(hermitDir, host.installPath)) as DoctorCheck);
@@ -322,7 +373,7 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
   };
   // Only the host can select an executable or decide a review is pending.
   const problem = hostBunProblem(host.installPath);
-  const pending = useDocker && deploymentState(project) === 'approval_required';
+  const pending = useDocker && !snapshot && deploymentState(project) === 'approval_required';
   const skip = updateRunning(project, process.env.HERMIT_UPGRADE_ATTEMPT)
     ? 'skipped: during update; run `hermitd doctor --fix` afterwards'
     : !(process.stdin.isTTY && process.stdout.isTTY)
@@ -374,7 +425,7 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
           else if (!process.stdin.isTTY) outcomes.set(row.fix, 'skipped: rebuild needs a terminal; run `hermitd doctor --fix` on the host');
           else {
             console.log("Rebuilding the agent's image (a few minutes)...");
-            const code = dockerScript(project, ['doctor', 'rebuild', ...(row.installed_version ? [row.installed_version] : [])], host.installPath);
+            const code = dockerScript(project, ['doctor', 'rebuild', ...(row.installed_version ? [row.installed_version] : [])], host);
             outcomes.set(row.fix, code === 0 ? 'applied' : `failed: exit ${code}`);
           }
         } else outcomes.set(row.fix, 'skipped: unknown repair');
@@ -641,10 +692,10 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
     const approve = path.join(host.installPath, 'scripts/approve.ts');
     if (!fs.existsSync(approve)) {
       // hermitd update skips a shared user-scope core, so it cannot bring this one forward.
-      const step = host.scope === 'user' ? `claude plugin update ${host.id} --scope user` : 'hermitd update';
+      const step = host.scope === 'user' ? hostRemedy(host) : 'hermitd update';
       throw new Error(`This agent's installed core predates hermitd approve. Run ${step} first.`);
     }
-    return execute(process.execPath, [approve, project], '/', { BUN_OPTIONS: bunIsolation, HERMIT_APPROVE_SUMMARY: '1' });
+    return execute(process.execPath, [approve, project], '/', { BUN_OPTIONS: bunIsolation, HERMIT_HOST_REMEDY: hostRemedy(host), HERMIT_APPROVE_SUMMARY: '1' });
   }
   if (verb === 'audit') {
     // Handled before the generic dispatch, which loads the project's .env into this process.
@@ -679,11 +730,11 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
       const install = hostInstall(project).installPath;
       return execute(process.execPath, [path.join(install, 'scripts/browser-host.ts'), ...args.slice(1)], project);
     }
-    if (useDocker) return dockerScript(project, [verb, ...args], hostInstall(project).installPath);
+    if (useDocker) return dockerScript(project, [verb, ...args], hostInstall(project));
     return wrapper(project, 'hermitd-run', args);
   }
   if (['pause', 'watchdog', 'skills'].includes(verb)) {
-    if (useDocker) return dockerScript(project, [verb, ...args], hostInstall(project).installPath);
+    if (useDocker) return dockerScript(project, [verb, ...args], hostInstall(project));
     return wrapper(project, `hermitd-${verb}`, args);
   }
   if (hostStore) {
@@ -696,7 +747,7 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
     const script = channelToken ? 'channel-token' : verb;
     return execute(process.execPath, [path.join(install, `scripts/${script}.ts`), sub ?? '', project, ...rest], '/', { BUN_OPTIONS: bunIsolation });
   }
-  if (verb === 'docker') return args[0] === 'update' ? updateProject(project, args.slice(1), true, timeoutMs) : dockerScript(project, args, hostInstall(project).installPath);
+  if (verb === 'docker') return args[0] === 'update' ? updateProject(project, args.slice(1), true, timeoutMs) : dockerScript(project, args, hostInstall(project));
   let dockerError = '';
   const docker = dockerTransport(project, useDocker, message => { dockerError = message; });
   // A live conflict still deserves a diagnostic; Docker routing never falls back to tmux.
@@ -708,12 +759,12 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
   if (verb === 'doctor') return doctorProject(project, args, useDocker, useDocker ? docker === 'up' : tmux === 'up');
   if (verb === 'update') return updateProject(project, args, useDocker, timeoutMs);
   if (verb === 'agents') {
-    if (useDocker) return dockerScript(project, ['agents', ...args], hostInstall(project).installPath);
+    if (useDocker) return dockerScript(project, ['agents', ...args], hostInstall(project));
     return execute('claude', ['agents', ...args], project, runtime.config_dir ? { CLAUDE_CONFIG_DIR: runtime.config_dir } : {});
   }
   if (interactive && verb === 'attach') { console.error('[hermit] Interactive session: nothing to attach to.'); return 1; }
   if (interactive && verb === 'stop') return wrapper(project, 'hermitd-stop', args);
-  if (useDocker) return dockerScript(project, [verb === 'start' ? 'up' : verb === 'stop' ? 'down' : verb, ...args], hostInstall(project).installPath);
+  if (useDocker) return dockerScript(project, [verb === 'start' ? 'up' : verb === 'stop' ? 'down' : verb, ...args], hostInstall(project));
   if (verb === 'restart') {
     // Restart keeps the conversation unless --fresh; --resume is accepted as a no-op.
     const fresh = args.includes('--fresh');

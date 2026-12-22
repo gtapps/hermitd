@@ -671,7 +671,8 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
     }
     if (e.interrupted) noteInterrupt();
     const reason = e.reason ?? (e.interrupted ? 'interrupted' : 'update_stopped');
-    if (reason === 'approval_failed') record('blocked', { reason: 'approval_required', detail: reason });
+    if (reason === 'host_behind') record('blocked', { reason });
+    else if (reason === 'approval_failed') record('blocked', { reason: 'approval_required', detail: reason });
     else fail('update', reason, { exit_code: e.code });
     // A stop after a plugin update ran still leaves a row. It records only what this run saw and
     // starts no subprocess, which could stop again or reach a container that is down. A stop inside
