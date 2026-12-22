@@ -137,6 +137,8 @@ fit();
 // The first touch also clears the gesture hint.
 view.addEventListener('pointerdown', event => {
   if (holding) say('');
+  // noVNC reads this on mousedown or touchstart, after pointerdown.
+  if (rfb) rfb.focusOnClick = holding && event.isPrimary && event.pointerType === 'mouse' && document.activeElement !== keyboard;
   // A second finger of a gesture is not a field tap.
   if (!event.isPrimary) return;
   const rect = screen.getBoundingClientRect();
@@ -293,7 +295,17 @@ main.onclick = async () => {
 // The button never takes focus, so a second tap still sees the open keyboard and closes it.
 type.onmousedown = event => event.preventDefault();
 type.onclick = () => document.activeElement === keyboard ? keyboard.blur() : keyboard.focus();
-keyboard.addEventListener('focus', () => type.setAttribute('aria-pressed', 'true'));
+keyboard.addEventListener('focus', event => {
+  type.setAttribute('aria-pressed', 'true');
+  // Canvas keyup is lost here. Match physical presses with scancodes when noVNC negotiates extended keys.
+  if (holding && event.relatedTarget === screen.querySelector('canvas')) {
+    for (const [left, code] of [[0xffe1, 'Shift'], [0xffe3, 'Control'], [0xffe7, 'Meta'], [0xffe9, 'Alt'], [0xffeb, 'Meta']]) {
+      rfb.sendKey(left, code + 'Left', false);
+      rfb.sendKey(left + 1, code + 'Right', false);
+    }
+    rfb.sendKey(0xfe03, 'AltRight', false); // ISO_Level3_Shift (AltGr)
+  }
+});
 keyboard.addEventListener('blur', () => type.setAttribute('aria-pressed', 'false'));
 // The strip takes stage height, and a desktop has no keyboard resize to refit the picture.
 keyboard.addEventListener('focus', scheduleFit);

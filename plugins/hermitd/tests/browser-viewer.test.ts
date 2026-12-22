@@ -254,7 +254,9 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
     const keyboard = new EventTarget();
     let zoomed = false;
     const view = Object.assign(new EventTarget(), { classList: { toggle(_: string, value: boolean) { zoomed = value; } }, offsetWidth: 390, offsetHeight: 789, scrollTop: 0, inert: false });
+    const canvas = new EventTarget();
     const screen = {
+      querySelector: () => canvas,
       style: { width: '', height: '' },
       getBoundingClientRect() {
         const width = parseFloat(this.style.width);
@@ -274,7 +276,8 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
     const layout = { clientHeight: 844, clientWidth: 390 };
     const doc = { documentElement: layout, activeElement: null as EventTarget | null,
       querySelector: (selector: string) => nodes[selector] ?? {} };
-    new Function('window', 'document', 'location', 'fetch', 'RFB', 'matchMedia', 'requestAnimationFrame', script.replace("import RFB from './core/rfb.js';", ''))(
+    const connect = new Function('window', 'document', 'location', 'fetch', 'RFB', 'matchMedia', 'requestAnimationFrame',
+      script.replace("import RFB from './core/rfb.js';", '') + '\nreturn session => { rfb = session; holding = true; };')(
       win, doc, new URL(f.base), async () => ({ json: () => ({}) }), class {}, () => primaryTouch, (callback: () => void) => frames.push(callback),
     );
     function resize(width: number, height: number, visible = height, target: EventTarget = viewport) {
@@ -291,9 +294,9 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
       expect(parseFloat(screen.style.width)).toBeCloseTo(height * 500 / 1082);
       expect(view.scrollTop).toBeCloseTo(panned ? height * 0.9 - view.offsetHeight / 3 : 0);
     }
-    function tap() {
+    function tap(pointerType = 'touch', isPrimary = true) {
       view.dispatchEvent(Object.assign(new Event('pointerdown'), {
-        isPrimary: true, clientX: viewport.width / 2, clientY: 55 + parseFloat(screen.style.height) * 0.9,
+        pointerType, isPrimary, clientX: viewport.width / 2, clientY: 55 + parseFloat(screen.style.height) * 0.9,
       }));
     }
     function focus(on: boolean) {
@@ -302,6 +305,33 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
       keyboard.dispatchEvent(new Event(on ? 'focus' : 'blur'));
       flush();
     }
+    tap('mouse'); // No session yet.
+    const releases: unknown[][] = [];
+    const session = { focusOnClick: false, sendKey(...args: unknown[]) { releases.push(args); } };
+    connect(session);
+    for (const pointer of ['touch', 'pen']) {
+      tap('mouse');
+      expect(session.focusOnClick).toBe(true);
+      tap(pointer);
+      expect(session.focusOnClick).toBe(false);
+    }
+    tap('mouse', false);
+    expect(session.focusOnClick).toBe(false);
+    doc.activeElement = keyboard;
+    keyboard.dispatchEvent(Object.assign(new Event('focus'), { relatedTarget: canvas }));
+    flush();
+    expect(releases).toEqual([
+      [0xffe1, 'ShiftLeft', false], [0xffe2, 'ShiftRight', false],
+      [0xffe3, 'ControlLeft', false], [0xffe4, 'ControlRight', false],
+      [0xffe7, 'MetaLeft', false], [0xffe8, 'MetaRight', false],
+      [0xffe9, 'AltLeft', false], [0xffea, 'AltRight', false],
+      [0xffeb, 'MetaLeft', false], [0xffec, 'MetaRight', false],
+      [0xfe03, 'AltRight', false],
+    ]);
+    releases.length = 0;
+    tap('mouse');
+    expect(session.focusOnClick).toBe(false);
+    doc.activeElement = null;
     picture(789);
     tools.onclick();
     expect(focused).toBe('phone');
@@ -411,6 +441,7 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
     picture(741, true);
     resize(390, 844);
     picture(741);
+    expect(releases).toEqual([]);
   } finally { f.stop(); }
 });
 

@@ -15,6 +15,7 @@
 
 ### Fixed
 
+- Desktop keyboard input after clicking the browser picture during takeover.
 - Docker agents report outdated host Bun and core versions. Approval and update errors show the cause and the next step.
 - **Operator action required:** Hosts already below Bun 1.5.0 with a Docker change waiting need a manual upgrade once. Run `~/.bun/bin/bun upgrade` for the default bun.sh installation or use your package manager. The old `hermitd update` opens the review before updating the host core.
 
