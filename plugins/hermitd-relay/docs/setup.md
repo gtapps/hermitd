@@ -205,9 +205,11 @@ Check `relay_status` or `bun <plugin folder>/status.ts`. A reachable ACP feeder 
 
 The ACP adapter and relay negotiate this automatically over authenticated HTTP. Update both together. Direct OpenClaw chats and other feeders without lifecycle events keep their existing delivery paths.
 
-With no prompt open, the default `--late-results=auto` sends a delayed result immediately in its connected ACP v2 session. ACP v1 sessions and disconnected adapters keep the result for the next message. Use `--late-results=hold` to wait even on v2.
+With no prompt open, the default `--late-results=auto` sends a delayed result immediately in its connected ACP v2 session. ACP v1 sessions and disconnected adapters keep the result for the next message.
 
-The adapter reports background work while idle on ACP v2. T3 Code 0.1.17 defers its usual two-minute idle close for up to four hours after the last agent activity. After the session closes, saved results wait for your next message in the same conversation. Reconnecting alone does not deliver them.
+The adapter reports background work while idle on ACP v2. T3 Code 0.1.17 then keeps the port in use and refuses access-mode and workspace changes for up to four hours after the last exchange. Its “press Stop” advice does not apply because idle chats have no Stop button.
+
+Use `--late-results=hold` to turn off background reporting and keep T3's usual two-minute idle close. Late results then wait for your next message in the same conversation. Reconnecting alone does not deliver them.
 
 `--late-results=out-route` sends an idle result through the out-route instead. This declares that the out-route is the conversation people ask in. Leave it off when one adapter serves several conversations.
 

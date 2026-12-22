@@ -64,7 +64,7 @@ let v2 = false;
 const sessions = new Map();
 function update(sessionId, update, callback) {
   // Clients such as T3 Code defer idle close so the agent can still send late results.
-  if (v2 && update.sessionUpdate === "state_update" && update.state === "idle")
+  if (v2 && LATE_RESULTS !== "hold" && update.sessionUpdate === "state_update" && update.state === "idle")
     update.background = [{ type: "agent" }];
   out({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update } }, callback);
 }

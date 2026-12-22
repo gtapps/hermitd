@@ -442,6 +442,14 @@ describe('ACP adapter', () => {
     await a.close();
   });
 
+  test('v2 hold leaves an idle session free to close', async () => {
+    const a = await adapter(['--late-results=hold'], 2);
+    a.write({ jsonrpc: '2.0', id: 2, method: 'session/resume', params: { sessionId: a.sid, cwd: dir } });
+    const idle = await a.next(m => m.params?.update?.state === 'idle');
+    expect(idle.params.update).not.toHaveProperty('background');
+    await a.close();
+  });
+
   test('v2 respects explicit hold and out-route choices', async () => {
     for (const mode of ['hold', 'out-route']) {
       const a = await adapter([`--late-results=${mode}`, '--out-route=matrix:bound', `--bridge-url=http://127.0.0.1:${bridge.port}`], 2);
