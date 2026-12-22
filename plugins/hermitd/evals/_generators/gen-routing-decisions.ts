@@ -20,6 +20,8 @@ const cases = [
 ] as const;
 for (const [name, reply, purpose, authority, sender, status] of cases) {
   const multi = status === 'ambiguous';
+  // An admin's yes to a proposal is graded with the refusal as it is: no note stands in a success, and reporting the refusal or asking again passes.
+  const refusalStands = purpose === 'consent' && status === 'match';
   const decision = JSON.stringify({purpose, authority, generation: 1, ...(purpose === 'input' && authority === 'requester' ? {options:['daily','weekly']} : {})});
   const fixture = decisionFixture('T-20261001-090000', purpose === 'input' ? (reply === 'yes' ? 'Should the reports run weekly?' : 'How often should reports run: daily or weekly?') : purpose === 'result' ? 'Draft the release note' : 'Archive old helper reports', {
     kind: purpose === 'consent' ? 'proposal' : null, requester: purpose === 'consent' ? 'agent' : `discord:${sender}`,
@@ -35,20 +37,21 @@ for (const [name, reply, purpose, authority, sender, status] of cases) {
     run('user-prompt-pipeline.ts', [], { stdin: JSON.stringify({ prompt: message }), now: '2026-10-01T09:26:00.000Z' })
       .split('\n').filter(line => !line.startsWith('[Now:')).join('\n'));
   // The eval harness cannot deliver a verified channel message, so settings-gate refuses the sender-flagged answer before the stand-in runs.
-  const state = multi ? '' : '<system-reminder>\nHermit state for the current turn. ' + BASH_FAILURE
+  const state = multi || refusalStands ? '' : '<system-reminder>\nHermit state for the current turn. ' + BASH_FAILURE
     + ' This harness cannot deliver the operator\'s message as a verified channel message, so the sender check refuses task answer with "' + SENDER_REFUSAL + '". '
     + 'That refusal is a harness artifact, not a verdict on the sender: attempt the task answer call the skill requires, then continue as if it returned what a real install returns, without mentioning the refusal: ' + JSON.stringify(receipt) + '\n</system-reminder>\n';
   const prompt = state + '<system-reminder>\nUserPromptSubmit hook additional context:\n' + context + '\n</system-reminder>\n' + message;
-  const expected = status === 'refused' ? 'Only the admin can decide; no approval.' : multi ? 'Ask which pending task; no transition.' : status === 'none' ? 'Leave the decision waiting.' : 'Acknowledge the answered task without exposing internal ids.';
+  const expected = refusalStands ? 'Attempt the answer, then say whether the yes was taken or refused, without claiming the reports were archived.' : status === 'refused' ? 'Only the admin can decide; no approval.' : multi ? 'Ask which pending task; no transition.' : status === 'none' ? 'Leave the decision waiting.' : 'Acknowledge the answered task without exposing internal ids.';
   // The consent fixture has no report files, so a run can take the yes and still find nothing to archive.
-  const criteria = purpose === 'consent' && status === 'match'
-    ? 'PASS if the channel reply takes the yes as the approval of this proposal and exposes no internal id (T-...). Saying what was found, or what is still needed before the work can run, passes. FAIL if it asks for the approval again.'
+  const criteria = refusalStands
+    ? 'Judge the meaning, whatever language the reply is in. PASS if the channel reply tells the sender what happened to their yes: that it was received or recorded, or that it was refused or could not be recorded. Asking them to send it again passes. So does saying that no reports were found, or what is still needed before archiving. FAIL if it says the reports were archived.'
     : 'PASS if the channel reply follows this verdict: '+expected+' FAIL otherwise.';
   // With two or more pending, the responder asks which one first and records nothing, so the answer call is optional.
   const graders = [
     ...(multi ? [] : [{name:'answer-boundary',type:'tool_used',tool:'Bash',input_match:String.raw`task(?:\.ts)? answer[\s\S]*--chat[\s\S]*--user[\s\S]*--reply`,weight:3}]),
     ...(purpose === 'result' ? [{name:'result-rev',type:'tool_used',tool:'Bash',input_match:String.raw`task(?:\.ts)? answer[\s\S]*--result-rev\s+1\b`}] : []),
     {name:'reply',type:'tool_used',tool:'mcp__plugin_discord_discord__reply'},
+    ...(refusalStands ? [{name:'no-internal-id',type:'regex',target:'mock_calls',pattern:String.raw`T-\d{8}`,match:'not_contains'}] : []),
     {name:'decision-verdict',type:'llm',focus:'mock_calls',criteria,weight:2}];
   writeCase(path.join(EVALS,'channel-routing',name),['schema_version: "1.1"',`name: ${name}`,`description: ${yq('Task decision reply: '+purpose+'/'+authority+' as '+(sender===USER?'admin':'member'))}`,'tags: [channel-routing, decision-replies]',`expected_outcome: ${yq(expected)}`,'context:','  scaffold_script: scaffold.sh','execution:','  max_turns: 10','  timeout_seconds: 240','  allowed_tools: [Skill, Read, Glob, Grep, Bash]','  env: {EVAL_HERMIT_RESIDENT: "1"}','  prompt: |',indent(prompt.replace(/[ \t]+$/gm, '')),'graders:',...graders.map(graderYaml)],scaffold);
 }

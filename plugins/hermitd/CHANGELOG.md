@@ -6,6 +6,7 @@
 
 - `hermitd up` and `hermitd down` aliases for `hermitd start` and `hermitd stop` on Docker and tmux projects.
 - Browser takeover has a **⋯** menu for Phone and Desktop layouts and picture zoom up to 5×. **Operator action required:** For display switching, run `hermitd update` on the Docker host or `hermitd run browser-host` on native Linux and restart the viewer. Picture zoom works without the new prerequisite.
+- `hermitd connector pair` says when `channels.connector.allowed_users` leaves out the person you just paired, and gives the command to add them.
 
 ### Changed
 

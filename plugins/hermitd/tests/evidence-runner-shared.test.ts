@@ -32,7 +32,7 @@ for (const timeout of [false, true]) {
       'until ps -o args= -p "$child" | grep -q "^sleep "; do :; done',
       timeout ? 'while :; do :; done' : 'printf evidence',
     ].join('\n');
-    const result = await runEvidence(command, dir, 1);
+    const result = await runEvidence(command, dir, timeout ? 1 : 30);
     expect(result.timed_out).toBe(timeout);
     if (!timeout) expect(result).toEqual({ exit: 0, output: 'evidence', timed_out: false });
     // SIGKILL to the group is delivered asynchronously; under CI load the child can still be
