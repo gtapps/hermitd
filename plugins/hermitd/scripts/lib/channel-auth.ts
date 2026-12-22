@@ -291,7 +291,8 @@ export async function isSelfMentioned(hermitDir: string, config: Json, sourceKey
   if (normalizeChannelSource(sourceKey) !== 'discord') return false;
   const mentions = [...body.matchAll(/<@&(\d+)>/g)];
   if (!mentions.length) return false;
-  const guild = (await lookupChat(hermitDir, config, chatId))?.guild_id;
+  // The mention may be all that addresses the agent here, so a failure from an earlier message is retried.
+  const guild = (await lookupChat(hermitDir, config, chatId, performance.timeOrigin))?.guild_id;
   const roles = guild ? (await lookupGuildRoles(hermitDir, config, guild))?.role_ids : undefined;
   return mentions.some(match => roles?.includes(match[1]) === true);
 }

@@ -436,6 +436,10 @@ describe('passive capture', () => {
       blocked((await run(prompt('<@&789> hello'), dir, env)).stdout);
       expect(requests).toEqual(['/channels/1', '/guilds/guild/members/123']);
       expect(channelRows(hermit(dir)).rows.length).toBe(2);
+      // A failure cached by an earlier message must not drop a role mention.
+      fs.writeFileSync(hermit(dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: {
+        '1': { error: 503, fetched_at: new Date(Date.now() - 60_000).toISOString() } } } }));
+      expect((await run(prompt('<@&456> again'), dir, env)).stdout).toContain('[channel reply reminder]');
     } finally { server.stop(true); }
   }, config()));
 

@@ -23,10 +23,10 @@
 
 ### Upgrade Instructions
 
-1. Read `.hermit/bin/hermitd-run settings-edit .hermit/config.json get channels`. If no channel (skip `enabled: false`) has a non-empty `allowed_users`, ask nothing and record done. Otherwise defer one question for all of them, in the operator's language: name each channel and its listed IDs, say anyone else it lets in now gets no answer, and offer `Keep`, `Add people` and `Remove`. Do not guess who is missing. For `connector`, `hermitd connector <agent-name> list` on the host shows paired IDs. Write nothing until they answer.
+1. Read `.hermit/bin/hermitd-run settings-edit .hermit/config.json get channels`. If no channel (skip `enabled: false`) has a non-empty `allowed_users`, record done. Else defer one question for all, in the operator's language: name each channel and its IDs, say anyone else now gets no answer, and offer `Keep`, `Add people` and `Remove`. Never guess who is missing. For `connector`, `hermitd connector <agent-name> list` on the host shows paired IDs. Write nothing until they answer.
    - Keep: change nothing.
-   - Add people: ask for IDs and channel. For each, run the same command with `append channels.<name>.allowed_users '"<id>"'`.
-   - Remove: with several lists, ask which. Everyone the channel lets in is then answered; operators stay the same. Run `.hermit/bin/hermitd-run settings-edit .hermit/config.json set channels.<name>.operators '<JSON array>' && .hermit/bin/hermitd-run settings-edit .hermit/config.json unset channels.<name>.allowed_users`. The array is the `operators` IDs also on the list or, with no `operators` key, the first listed ID. With `members_only: true`, only `unset`.
+   - Add people: get IDs and channel. Unless `members_only: true`, an ID already in `operators` becomes an operator: get a yes to that first. Per ID, run the same command with `append channels.<name>.allowed_users '"<id>"'`.
+   - Remove: with several lists, ask which. Everyone let in is then answered; operators stay the same. Run `.hermit/bin/hermitd-run settings-edit .hermit/config.json set channels.<name>.operators '<JSON array>' && .hermit/bin/hermitd-run settings-edit .hermit/config.json unset channels.<name>.allowed_users`. The array: `operators` IDs also listed or, without that key, the first listed ID. `members_only: true`: only `unset`.
    touches: `.hermit/config.json`
 
 ## [1.4.66] - 2026-12-21
