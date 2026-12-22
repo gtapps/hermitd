@@ -58,6 +58,27 @@ Claude Code's built-in `claude-api` skill has eval guides that work on these cas
 - **Draft cases for what nothing covers yet.** `claude plugin eval init` proposes cases and graders in this format, and `/claude-api build-eval` helps pick realistic inputs and a grading method. Keep what you use as `case.yaml` folders under `evals/` and run each once before trusting it.
 - **Audit the prompts now and then.** `/claude-api prompt-audit` reports skill and instruction text written for older models, and `/claude-api harness-audit` does the same for your own code that calls the Claude API. Both report and propose a diff without editing. To run one on a schedule, add a routine as in [Plugin checks](routine-authoring.md#plugin-checks), so its findings reach you through the usual proposal path.
 
+## 5. Keep the suite current
+
+Once people use the agent, its suite should follow what goes wrong in real use. Anthropic's [Demystifying evals for AI agents](https://www.anthropic.com/research/demystifying-evals-for-ai-agents) covers taking cases from real failures and turning cases with high pass rates into a regression suite. The rules below help you decide when a problem needs a case and what to do with the case later.
+
+**Decide first whether the problem needs a case.** An eval measures behavior; it does not prevent a mistake.
+
+- A fixed rule, such as a required format or a calculation, belongs in a script with a unit test.
+- A limit on what the agent may do belongs in a [permission rule](security.md#seeded-permission-rules) or a hook.
+- A preference belongs in the skill's text, or in [`OPERATOR.md`](how-to-use.md#operatormd) when it applies everywhere.
+- A judgment call, such as when to ask and when to act, is what an eval is for.
+
+**Then choose what to do with the case.**
+
+- **Add** one for a problem seen in real use when it happened twice or did serious harm, and the agent as it is now fails at least one of three runs. If all three pass, the case does not show the problem yet. Add its opposite too, even if that already passes: if the agent should ask in one situation, cover one where it should not.
+- **Edit** one when correct behavior fails it, when it demands one exact sequence of steps although another would do, or when its facts are out of date. If a case never passes, even after a fix, check the case before blaming the agent. The run may not see the rule at all: it does [not load your project's `CLAUDE.md` or memory](https://code.claude.com/docs/en/plugin-evals#how-runs-are-isolated), and the example scaffold does not seed `OPERATOR.md`.
+- **Merge** two that would fail for the same reason and lead to the same fix.
+- **Keep** one as a regression check when every attempt passed the last three times you ran the suite and a failure would still matter.
+- **Remove** one when the behavior no longer exists, another case covers it, or a tested script, hook or permission rule now blocks every way it could go wrong. Passing every run is not a reason on its own. Say why in the commit.
+
+**Keep private data out.** Write each case with invented names, messages and amounts, and never copy a real conversation into `context.history_file`. `evals/` is committed and reports include the case text. A run you start in a terminal can also [publish its report](https://code.claude.com/docs/en/plugin-evals#html-report) as a private page on claude.ai; pass `--no-publish` to keep it local.
+
 ## What differs from a live agent
 
 - The run loads hermitd's real hooks, including the one that injects the session context, and the resident prompt. The chat context a live message would get (which tool to reply with) is a copy pasted into the prompt, because hermitd drops a bare chat message that does not come from a real channel.
