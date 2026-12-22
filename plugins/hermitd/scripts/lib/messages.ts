@@ -124,6 +124,7 @@ export const EN = {
   watchdog_paused_until_resume: 'Your agent is paused ({label}) until you resume it.',
   watchdog_paused_until_date: 'Your agent is paused ({label}) until {boundary}.',
   watchdog_stall_question: "Your agent is waiting on a question it can't ask over chat — open the terminal or Claude app to answer ({time}).",
+  watchdog_stall_fable: 'If it’s about Fable credits, switching models doesn’t cost anything and the troubleshooting page explains how to prevent the prompt.',
   watchdog_stall_permission: 'The agent asked for permission to continue and is waiting for an answer ({time}). It will pick up where it left off once someone approves.',
   prompt_waiting_terminal: "The agent is waiting on a permission prompt that chat can't answer. Answer it at the agent's terminal or in the Claude app, where the stop button also ends it.",
   cancel_done: 'Cancelled. The agent stopped what it was doing and will not resume it unless you ask.',
