@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { readJson } from './cli';
+import { writeFileAtomic } from './md-write';
 import { browserProfile } from './browser-runtime';
 
 export type Mode = 'phone' | 'desktop';
@@ -10,6 +12,41 @@ interface WindowState {
 export interface DisplayDriver {
   capture(): WindowState;
   apply(mode: Mode, original: WindowState, lost: boolean): void;
+}
+
+// Only the viewer touches this marker. A crashed switch or a change of owner calls for
+// one best-effort reset. Neither the marker nor a failed resize participates in release.
+export function viewerDisplay(socket: string, driver: DisplayDriver) {
+  const file = socket + '.desktop';
+  let saved: { generation: number; original: WindowState; switching: boolean } | null = readJson(file);
+  function forget() {
+    saved = null;
+    fs.rmSync(file, { force: true });
+  }
+  return {
+    reconcile(generation: number | undefined, alive: () => boolean) {
+      if (saved && (saved.switching || saved.generation !== generation)) {
+        try { driver.apply('phone', saved.original, !alive()); } catch {}
+        try { forget(); } catch {}
+      }
+      return saved ? 'desktop' : 'phone';
+    },
+    switch(mode: Mode, generation: number) {
+      if (mode === 'phone' && !saved || mode === 'desktop' && saved) return;
+      saved = { generation, original: saved?.original ?? driver.capture(), switching: true };
+      writeFileAtomic(file, JSON.stringify(saved), 0o600);
+      driver.apply(mode, saved.original, false);
+      if (mode === 'phone') return forget();
+      saved.switching = false;
+      writeFileAtomic(file, JSON.stringify(saved), 0o600);
+    },
+  };
+}
+
+interface PageTarget { type: string; targetId: string; openerId?: string }
+export function mainPage(targets: PageTarget[]) {
+  return targets.find(target => target.type === 'page' && !target.openerId)
+    ?? targets.find(target => target.type === 'page');
 }
 
 // Keep the synchronous lease transaction across RandR and Chrome's asynchronous window manager.
@@ -68,14 +105,22 @@ if (import.meta.main) {
       ws.send(JSON.stringify({ id: ++id, method, params }));
     });
   }
-  if (mode === 'capture') {
+  async function mainWindow() {
     const { targetInfos } = await send('Target.getTargets');
-    const page = targetInfos.find((target: { type: string }) => target.type === 'page');
-    const { windowId, bounds } = await send('Browser.getWindowForTarget', { targetId: page.targetId });
+    const page = mainPage(targetInfos);
+    if (!page) throw new Error('browser_window_missing');
+    return send('Browser.getWindowForTarget', { targetId: page.targetId });
+  }
+  if (mode === 'capture') {
+    const { windowId, bounds } = await mainWindow();
     const { left, top, width, height } = bounds;
     console.log(JSON.stringify({ windowId, bounds: { left, top, width, height } }));
   } else {
-    const { windowId, bounds }: WindowState = JSON.parse(saved);
+    let { windowId, bounds }: WindowState = JSON.parse(saved);
+    if (mode === 'phone') {
+      try { await send('Browser.getWindowBounds', { windowId }); }
+      catch { windowId = (await mainWindow()).windowId; }
+    }
     const set = (bounds: object) => send('Browser.setWindowBounds', { windowId, bounds });
     async function verify(expected: object) {
       for (let attempt = 0; attempt < 50; attempt++) {

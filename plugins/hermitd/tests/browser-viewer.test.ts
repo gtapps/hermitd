@@ -1,6 +1,7 @@
 import { afterAll, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { mainPage } from '../scripts/lib/browser-size';
 import { startBrowserViewer } from '../scripts/browser-viewer';
 import { browserLease } from '../scripts/lib/browser-lease';
 import { viewportOverrideMarker } from '../scripts/lib/browser-runtime';
@@ -245,7 +246,7 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
     let typing = false;
     const app = { style: { top: '', height: '' }, classList: { toggle(_: string, value: boolean) { typing = value; } } };
     const keyboard = new EventTarget();
-    const view = Object.assign(new EventTarget(), { clientWidth: 390, clientHeight: 789, scrollTop: 0 });
+    const view = Object.assign(new EventTarget(), { clientWidth: 390, clientHeight: 789, scrollTop: 0, inert: false });
     const screen = {
       style: { width: '', height: '' },
       getBoundingClientRect() {
@@ -296,12 +297,14 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
     picture(789);
     tools.onclick();
     expect(focused).toBe('phone');
+    expect(view.inert).toBe(true);
     expect(menu.hidden).toBe(false);
     const escape = Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' });
     win.dispatchEvent(escape);
     expect(escape.defaultPrevented).toBe(true);
     expect(menu.hidden).toBe(true);
     expect(focused).toBe('tools');
+    expect(view.inert).toBe(false);
     for (let i = 0; i < 6; i++) plus.onclick();
     flush();
     expect(parseFloat(screen.style.height)).toBeCloseTo(789 * 5);
@@ -490,26 +493,41 @@ test('display switches require the current admin, origin, host, generation and n
   } finally { f.stop(); }
 });
 
-for (const action of ['hand-back', 'human-release', 'status'] as const) test('verified restore before ' + action, () => {
-  const dir = freshDir();
-  let fail = true;
-  const calls: string[] = [];
-  const display = { ...driver, apply(mode: string) {
-    calls.push(mode);
-    if (mode === 'phone' && fail) throw new Error('offline');
-  } };
-  const opts = { chromeAlive: () => true, display, generation: 1, login: 'admin', mode: 'desktop' as const };
-  browserLease('takeover', undefined, dir, 1, opts);
-  browserLease('display', undefined, dir, 2, opts);
-  if (action === 'status') browserLease('disconnect', undefined, dir, 3, opts);
-  const end = () => browserLease(action, undefined, dir, 2_000_000, opts);
-  expect(end).toThrow('browser_restore_failed');
-  expect(() => browserLease('renew', 'task', dir, 2_000_001, opts)).toThrow('browser_restore_failed');
-  fail = false;
-  end();
-  end();
-  expect(calls).toEqual(['desktop', 'phone', 'phone', 'phone']);
-  expect(browserLease('inspect', undefined, dir).pending?.map(event => event.reason)).toEqual([
-    action === 'status' ? 'expired' : action === 'hand-back' ? 'hand_back' : 'released',
-  ]);
+test('an open sign-in popup does not supply the saved Phone bounds', () => {
+  const page = { type: 'page', targetId: 'original' };
+  const popup = { type: 'page', targetId: 'sign-in', openerId: page.targetId };
+  expect(mainPage([popup, page])).toBe(page);
+  expect(mainPage([popup])).toBe(popup);
 });
+
+for (const action of ['hand-back', 'human-release', 'expiry', 'replacement'] as const) {
+  test('failed Phone resize cannot change the ownership result on ' + action, async () => {
+    const calls: string[] = [];
+    const f = fixture(undefined, { ...driver, apply(mode) {
+      calls.push(mode);
+      if (mode === 'phone') throw new Error('offline');
+    } });
+    try {
+      const post = (route: string) => f.request(route, { method: 'POST' });
+      await post('/takeover');
+      expect((await post('/display?generation=1&mode=desktop')).status).toBe(200);
+      if (action === 'hand-back') {
+        expect(await (await post('/hand-back?generation=1')).json()).toEqual({ status: 'released' });
+      } else if (action === 'human-release') {
+        expect(browserLease('human-release', undefined, f.dir).status).toBe('released');
+      } else if (action === 'expiry') {
+        expect(browserLease('status', undefined, f.dir, Date.now() + 2_000_000, { chromeAlive: () => true }).status).toBe('available');
+      } else {
+        expect(await (await post('/takeover')).json()).toMatchObject({ epoch: 2, mode: 'phone' });
+        await post('/hand-back?generation=2');
+      }
+      const state: any = await (await f.request('/status')).json();
+      expect(state.human).toBeNull();
+      expect(state.pending.map((event: { reason: string }) => event.reason)).toEqual([
+        action === 'expiry' ? 'expired' : action === 'human-release' ? 'released' : 'hand_back',
+      ]);
+      expect(calls).toEqual(['desktop', 'phone']);
+      expect(browserLease('claim', 'next', f.dir).status).toBe('claimed');
+    } finally { f.stop(); }
+  });
+}

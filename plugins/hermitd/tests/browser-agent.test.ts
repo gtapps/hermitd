@@ -1001,17 +1001,17 @@ test('help on a host without the browser installed starts no install', async () 
   expect(fs.existsSync(data)).toBe(false);
 });
 
-test('an unfinished display restore refuses signed-in work before starting the agent browser', async () => {
-  const { dir, run, calls } = fixture();
+test('a stale display after a crash cannot block signed-in work or clean close', async () => {
+  const { dir, socket, run, calls } = fixture();
   browserLease('claim', 'task', dir);
-  const options = { chromeAlive: () => true, login: 'admin', generation: 1, mode: 'desktop' as const,
-    display: { capture: () => ({ windowId: 1, bounds: { left: 0, top: 0, width: 508, height: 1082 } }), apply() {} } };
-  browserLease('takeover', undefined, dir, Date.now(), options);
-  browserLease('display', undefined, dir, Date.now(), options);
-  fs.rmSync(path.join(dir, 'state/browser-display.json'));
-  expect(() => browserLease('human-release', undefined, dir, Date.now(), { chromeAlive: () => true })).toThrow('browser_restore_failed');
-  expect((await run(['--task', 'task', 'snapshot'])).data.error).toBe('browser_restore_failed');
-  expect(calls()).toEqual([]);
+  browserLease('takeover', undefined, dir, Date.now(), { login: 'admin' });
+  fs.writeFileSync(path.join(socket, 'vnc.sock.desktop'), JSON.stringify({ generation: 1, switching: true }));
+  fs.writeFileSync(path.join(dir, 'state/browser-display.json'), JSON.stringify({ display: ':17', xvncPid: 999999 }));
+  expect(browserLease('human-release', undefined, dir).status).toBe('released');
+  expect((await run(['--task', 'task', 'snapshot'])).code).toBe(0);
+  browserLease('teardown', 'shutdown', dir);
+  expect((await run(['--task', 'shutdown', 'close'])).code).toBe(0);
+  expect(calls().map(call => call.argv)).toEqual([['snapshot'], ['close']]);
 });
 
 test('Chrome process titles keep the complete managed profile argument and child type', () => {

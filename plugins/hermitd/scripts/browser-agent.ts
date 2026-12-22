@@ -522,13 +522,7 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
     }
   } else {
     // A task whose claim expired must not drive the page the next holder opened.
-    let before;
-    try { before = inspect(); }
-    catch (error) {
-      if (!(error instanceof Error && error.message === 'browser_restore_failed')) throw error;
-      printJson({ error: error.message, detail: 'Phone display restore failed. Retry before continuing browser work.' });
-      return 1;
-    }
+    const before = inspect();
     epoch = before.epoch;
     pending = before.pending_store;
     if (before.human) { printJson({ error: 'human_has_control' }); return 1; }

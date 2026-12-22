@@ -76,7 +76,7 @@ const byId = id => document.querySelector('#' + id);
 const tools = byId('tools'), menu = byId('menu'), phone = byId('phone'), desktop = byId('desktop');
 const minus = byId('minus'), reset = byId('fit'), plus = byId('plus');
 let DISPLAY = sizes.phone, zoom = 1, center = true;
-const MESSAGES = { browser_restore_failed: 'Could not restore Phone. Retry Hand back.', browser_switch_failed: 'Could not switch displays. Try again.', browser_lost: 'The browser stopped. Ask your agent to reopen the page.', browser_closing: 'The browser is closing after being idle. Ask your agent to reopen the page.' };
+const MESSAGES = { browser_switch_failed: 'Could not switch displays. Try again.', browser_lost: 'The browser stopped. Ask your agent to reopen the page.', browser_closing: 'The browser is closing after being idle. Ask your agent to reopen the page.' };
 let rfb, generation, holding = false, tapY, lastWidth, baseline, frame;
 let unzoomedTop = 0;
 function fit() {
@@ -163,6 +163,8 @@ function placeMenu() {
   menu.style.right = Math.max(10, Math.min(view.clientWidth - menu.offsetWidth - 10, view.clientWidth - tools.getBoundingClientRect().right)) + 'px';
 }
 function showMenu(open) {
+  // The stage receives the dismissal click instead of the remote canvas.
+  view.inert = open;
   menu.hidden = !open;
   tools.setAttribute('aria-expanded', String(open));
   if (open) {
@@ -180,7 +182,7 @@ window.addEventListener('keydown', event => {
     tools.focus();
   }
 }, true);
-for (const name of ['pointerdown', 'focusin']) window.addEventListener(name, event => {
+for (const name of ['click', 'focusin']) window.addEventListener(name, event => {
   if (!menu.hidden && !menu.contains(event.target) && !tools.contains(event.target)) showMenu(false);
 }, true);
 

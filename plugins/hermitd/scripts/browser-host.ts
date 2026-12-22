@@ -106,7 +106,7 @@ export async function installHostPrerequisites(project: string, options: HostOpt
     }
     await run(['sudo', ...args], { input });
   };
-  if (platform === 'linux' && BROWSER_PACKAGE_COMMANDS.some(name => !which(name))) {
+  if (platform === 'linux' && [...BROWSER_PACKAGE_COMMANDS, 'xrandr'].some(name => !which(name))) {
     if (which('apt-get')) {
       await privileged(['apt-get', 'update']);
       await privileged(['apt-get', 'install', '-y', 'tigervnc-standalone-server', 'openbox', 'x11-xserver-utils']);
