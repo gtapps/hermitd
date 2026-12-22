@@ -19,6 +19,7 @@ import path from 'node:path';
 import { isContainer } from './lib/container';
 import { failJson, flagValue, printJson } from './lib/cli';
 import { assertOutside } from './lib/credproxy';
+import { allowedUserIds, isAllowedSender } from './lib/channel-auth';
 import { readSettledConfig } from './lib/config-read';
 import { acquireLockWithWait, releaseLock } from './lib/lockfile';
 import {
@@ -108,6 +109,19 @@ function hostNetwork(project: string): boolean {
     && readSettledConfig(path.join(project, '.hermit')).docker?.network_mode === 'host';
 }
 
+/** What to add to a pairing's output when the agent's own allowed list would still drop the new person. */
+function allowedListNote(project: string, id: string): { note?: string; command?: string } {
+  // The pairing is already done, so an unreadable config reads as no list. An empty list is a deliberate lockdown.
+  const config = readSettledConfig(path.join(project, '.hermit'));
+  if (!allowedUserIds(config, 'connector')?.length || isAllowedSender(config, 'connector', id)) return {};
+  const folder = `'${project.replaceAll("'", `'\\''`)}'`;
+  return {
+    note: 'The agent will not answer this person yet: channels.connector.allowed_users does not include them. To let them in, run the command.',
+    // `hermitd run` edits the config inside the container on a Docker agent.
+    command: `cd ${folder} && hermitd run settings-edit .hermit/config.json append channels.connector.allowed_users ${id}`,
+  };
+}
+
 export async function run(argv: string[], container = isContainer, configRoot?: string, probe = portFree, adminWaitMs?: number): Promise<object> {
   const [sub, projectArg, ...args] = argv;
   if (container()) throw new Error('host_only');
@@ -173,7 +187,8 @@ export async function run(argv: string[], container = isContainer, configRoot?: 
     const code = String(args[0] ?? '').trim().toUpperCase();
     if (!code || code.startsWith('-')) throw new Error('usage');
     const name = flagValue(args, '--name');
-    return adminRequest(store, { kind: 'pair', code, ...(name ? { name } : {}) }, adminWaitMs);
+    const result: { status?: string; id?: string } = await adminRequest(store, { kind: 'pair', code, ...(name ? { name } : {}) }, adminWaitMs);
+    return result.status === 'paired' && result.id ? { ...result, ...allowedListNote(project, result.id) } : result;
   }
   if (sub === 'list') return adminRequest(store, { kind: 'list' }, adminWaitMs);
   if (sub === 'revoke') {

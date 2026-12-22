@@ -17,10 +17,10 @@ const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
 const roots: string[] = [];
 afterAll(() => { for (const dir of roots) fs.rmSync(dir, { recursive: true, force: true }); });
 
-function fixture(docker?: object, probe: (port: number) => boolean = () => true) {
+function fixture(docker?: object, probe: (port: number) => boolean = () => true, folder = 'project') {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'connector-cmd-')));
   roots.push(root);
-  const project = path.join(root, 'project');
+  const project = path.join(root, folder);
   const config = path.join(root, 'home/.claude');
   fs.mkdirSync(path.join(project, '.hermit'), { recursive: true });
   fs.writeFileSync(path.join(project, '.hermit/config.json'), JSON.stringify(docker ? { docker } : {}));
@@ -36,6 +36,15 @@ const ENABLE = ['enable', '--port', '8790', '--public-url', 'https://agent.examp
 
 function claimSibling(store: string, port: number, public_url = 'https://other.example.com') {
   writeConfig(path.join(path.dirname(store), 'other-agent'), { port, public_url, wait_seconds: 25, rate_per_hour: 60 });
+}
+
+/** Signs in as an app would, up to the page that shows the pairing code. */
+async function pairingCode(port: number | undefined): Promise<string> {
+  const base = `http://127.0.0.1:${port}`;
+  const client = (await (await fetch(`${base}/register`, { method: 'POST', body: JSON.stringify({ redirect_uris: [CALLBACK] }) })).json() as any).client_id;
+  const challenge = createHash('sha256').update(randomBytes(32)).digest('base64url');
+  const q = new URLSearchParams({ response_type: 'code', client_id: client, redirect_uri: CALLBACK, code_challenge: challenge, code_challenge_method: 'S256' });
+  return /<code>([A-Z0-9]+)<\/code>/.exec(await (await fetch(`${base}/authorize?${q}`)).text())![1];
 }
 
 describe('enable', () => {
@@ -191,16 +200,75 @@ describe('disable, render, status and the admin handshake', () => {
     expect(await f.cmdNoServer('pair', 'abcd2345')).toEqual({ status: 'pending', reason: 'server_not_running' });
   });
 
+  test('pair says when the allowed list leaves the person out, with a command that lets them in', async () => {
+    const f = fixture(undefined, undefined, "it's $(a) project");
+    await f.cmd(...ENABLE);
+    const gw = startGateway(f.store, { port: 0 });
+    const file = path.join(f.project, '.hermit/config.json');
+    const listed = JSON.stringify({ channels: { connector: { allowed_users: ['gOther'] } } });
+    fs.writeFileSync(file, listed);
+    try {
+      const paired: any = await f.cmd('pair', await pairingCode(gw.port), '--name', 'Ana');
+      expect(paired).toMatchObject({ status: 'paired', label: 'Ana', note: expect.stringContaining('will not answer') });
+      expect(fs.readFileSync(file, 'utf8')).toBe(listed);
+
+      // Stands in for the installed `hermitd run`, which hands its arguments to the project's script runner.
+      const bin = path.join(f.root, 'bin');
+      fs.mkdirSync(bin);
+      fs.writeFileSync(path.join(bin, 'hermitd'), '#!/bin/sh\nshift 2\nexec "$BUN" "$SETTINGS_EDIT" "$@"\n', { mode: 0o755 });
+      const fixed = Bun.spawnSync(['bash', '-c', paired.command], { cwd: f.root, env: {
+        ...process.env, PATH: `${bin}:${process.env.PATH}`, BUN: process.execPath, SETTINGS_EDIT: path.resolve(import.meta.dir, '../scripts/settings-edit.ts'),
+      } });
+      expect(fixed.stdout.toString()).toBe('OK\n');
+      expect(JSON.parse(fs.readFileSync(file, 'utf8')).channels.connector.allowed_users).toEqual(['gOther', paired.id]);
+    } finally { gw.stop(); }
+  });
+
+  test.each([
+    ['no list', '{"channels":{"connector":{}}}'],
+    ['an empty list', '{"channels":{"connector":{"allowed_users":[]}}}'],
+    ['an unreadable config', '{ not json'],
+    ['no config', null],
+  ])('pair adds nothing with %s', async (_name, text) => {
+    const f = fixture();
+    await f.cmd(...ENABLE);
+    const gw = startGateway(f.store, { port: 0 });
+    const file = path.join(f.project, '.hermit/config.json');
+    if (text === null) fs.rmSync(file); else fs.writeFileSync(file, text);
+    try {
+      const paired = await f.cmd('pair', await pairingCode(gw.port));
+      expect(paired).toMatchObject({ status: 'paired' });
+      expect(Object.keys(paired)).toEqual(['status', 'id', 'label', 'requested_seconds_ago']);
+      expect(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null).toBe(text);
+    } finally { gw.stop(); }
+  });
+
+  test('pair adds nothing for a person already listed or a refused code', async () => {
+    const f = fixture();
+    await f.cmd(...ENABLE);
+    // Stands in for the server, so the id is known before it is listed.
+    const admin = path.join(f.store, 'data/admin');
+    const answer = async (result: object) => {
+      const pending = f.cmd('pair', 'ABCD2345');
+      while (!fs.readdirSync(admin).some(n => n.endsWith('.request.json'))) await Bun.sleep(5);
+      const name = fs.readdirSync(admin).find(n => n.endsWith('.request.json'))!;
+      fs.rmSync(path.join(admin, name));
+      fs.writeFileSync(path.join(admin, 'result.tmp'), JSON.stringify(result));
+      fs.renameSync(path.join(admin, 'result.tmp'), path.join(admin, name.replace('.request.', '.result.')));
+      return pending;
+    };
+    fs.writeFileSync(path.join(f.project, '.hermit/config.json'), JSON.stringify({ channels: { connector: { allowed_users: ['gAna'] } } }));
+    for (const result of [{ status: 'paired', id: 'gAna', label: 'Ana' }, { status: 'refused', reason: 'unknown_code' }]) {
+      expect(await answer(result)).toEqual(result);
+    }
+  });
+
   test('disable then enable keeps grants; list, status and revoke go through the server', async () => {
     const f = fixture();
     await f.cmd(...ENABLE);
     const gw = startGateway(f.store, { port: 0 });
     try {
-      const base = `http://127.0.0.1:${gw.port}`;
-      const client = (await (await fetch(`${base}/register`, { method: 'POST', body: JSON.stringify({ redirect_uris: [CALLBACK] }) })).json() as any).client_id;
-      const challenge = createHash('sha256').update(randomBytes(32)).digest('base64url');
-      const q = new URLSearchParams({ response_type: 'code', client_id: client, redirect_uri: CALLBACK, code_challenge: challenge, code_challenge_method: 'S256' });
-      const code = /<code>([A-Z0-9]+)<\/code>/.exec(await (await fetch(`${base}/authorize?${q}`)).text())![1];
+      const code = await pairingCode(gw.port);
       const paired: any = await f.cmd('pair', code.toLowerCase(), '--name', 'Ana');
       expect(paired).toMatchObject({ status: 'paired', label: 'Ana' });
       expect(await f.cmd('status')).toMatchObject({
