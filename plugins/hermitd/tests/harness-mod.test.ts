@@ -426,12 +426,15 @@ const queuedUpgrades = (dir: string) => listing(dir, 'harness-queue').map(name =
 
 function offlineUpgrade(notes = 1) {
   const fixture = startUpgradeFixture({ _hermit_versions: { hermitd: VERSION } });
-  const { dir } = fixture;
+  return { ...fixture, id: finalizeOffline(fixture.dir, notes) };
+}
+
+function finalizeOffline(dir: string, notes: number) {
   const { attempt_id: id } = mint(dir, { source: 'update', targets: [{ plugin: 'hermitd', from: '0.0.1', to: VERSION }] });
   appendEvent(dir, id, 'stage', { stage: 'confirmed', state: 'updating' });
   for (let i = 0; i < notes; i++) appendEvent(dir, id, 'note', { text: `Check setting ${i}`, operator_action: true });
   appendEvent(dir, id, 'finalized');
-  return { ...fixture, id };
+  return id;
 }
 
 test('loaded queues unreported offline upgrade notes once', async () => {
@@ -440,6 +443,14 @@ test('loaded queues unreported offline upgrade notes once', async () => {
   await call(wd, 'loaded');
   expect(queuedUpgrades(dir)).toHaveLength(1);
   expect(claim(dir, 'resident', VERSION)?.commands).toEqual([{ command: '/hermitd:hermit-evolve', arg: `report ${id}` }]);
+});
+
+test('a later offline upgrade does not displace outstanding notes', async () => {
+  const { wd, dir, id } = offlineUpgrade();
+  const latest = finalizeOffline(dir, 0);
+  await call(wd, 'loaded');
+  expect(claim(dir, 'resident', VERSION)?.purpose).toBe(`upgrade-report:${id}`);
+  expect(current(dir)?.attempt_id).toBe(latest);
 });
 
 test('offline reports skip empty receipts and notes acknowledged before load or claim', async () => {
@@ -479,9 +490,14 @@ test('offline report pages include every outstanding note and stop after acknowl
     expect(result.exitCode).toBe(0);
     return JSON.parse(result.stdout);
   };
+  const text = 'a'.repeat(1200) + ' then run the command';
+  appendEvent(dir, id, 'note', { text, operator_action: true });
   const first = await page(0);
   expect(first.notes).toHaveLength(12);
-  expect(await page(first.next)).toMatchObject({ notes: [{ text: 'Check setting 12', operator_action: true }], next: null });
+  const last = await page(first.next);
+  expect(last.next).toBeNull();
+  expect(last.notes[0]).toMatchObject({ text: 'Check setting 12', operator_action: true });
+  expect(last.notes.slice(1).map((part: { text: string }) => part.text).join('')).toBe(text);
   appendEvent(dir, id, 'reported');
   expect(await page(0)).toEqual({ notes: [], next: null });
 });

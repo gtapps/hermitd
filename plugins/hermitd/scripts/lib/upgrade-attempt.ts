@@ -495,9 +495,14 @@ export function claimUpgradeReport(dir: string, id: string): boolean {
 }
 
 export function pendingNotePage(dir: string, id: string, offset: number) {
-  const notes = unreportedNotes(readReceipt(dir, id));
+  // Unlike the diagnostic summary, a report must carry the end of a long instruction.
+  const parts = unreportedNotes(readReceipt(dir, id)).flatMap(row => {
+    const note = boundedEvent(row);
+    if (typeof row.text !== 'string' || row.text === note.text) return [note];
+    return (row.text.match(/[\s\S]{1,1200}/gu) ?? []).map((text, part) => ({ ...note, text, part }));
+  });
   const end = offset + 12;
-  return { notes: notes.slice(offset, end).map(boundedEvent), next: end < notes.length ? end : null };
+  return { notes: parts.slice(offset, end), next: end < parts.length ? end : null };
 }
 
 export function summary(dir: string, id: string) {

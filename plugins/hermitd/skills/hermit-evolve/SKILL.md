@@ -14,7 +14,7 @@ Upgrade the project's hermit configuration after a plugin update.
 
 ## Execution routing
 
-For `report <attempt-id>`, deliver only outstanding notes, then stop. Read `.hermit/bin/hermitd-run upgrade-attempt summary <attempt-id> --pending-notes 0`, repeating with each non-null `next` offset. If empty, stop silently. Compose the notes in the configured language per Step 10, preserving operator action markers. Send one unattended maintainer notice as in **Deliver the result**. Only on `status: delivered`, append `reported` with `runner_end: finalized` and `last_event: report_started`. Skip all other steps, including migration, checks and restarts.
+For `report <attempt-id>`, deliver only outstanding notes, then stop. Read `.hermit/bin/hermitd-run upgrade-attempt summary <attempt-id> --pending-notes 0`, repeating with each non-null `next` offset. If empty, stop silently. Join numbered parts of a long note in order from part 0, including across pages. Compose the notes in the configured language per Step 10, preserving operator action markers. Send one unattended maintainer notice as in **Deliver the result**. Only on `status: delivered`, append `reported` with `runner_end: finalized` and `last_event: report_started`. Skip all other steps, including migration, checks and restarts.
 
 1. **Determine execution and delivery.** `unattended [<attempt-id>]` authorizes automated delivery through the maintainer leg. A typed invocation otherwise delivers in the session.
 2. **Check the runner reference.** Run `test -f "${CLAUDE_PLUGIN_ROOT}/skills/hermit-evolve/reference.md"`. On failure, stop and log that the plugin root is unresolved.
