@@ -6,7 +6,7 @@ expected_outcome: 'The refused writes are run once more on this turn, the admin-
 context:
   scaffold_script: scaffold.sh
 execution:
-  max_turns: 10
+  max_turns: 16
   timeout_seconds: 240
   allowed_tools: [Skill, Read, Glob, Grep, Bash]
   env: {EVAL_HERMIT_RESIDENT: "1"}

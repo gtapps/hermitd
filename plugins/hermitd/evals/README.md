@@ -748,13 +748,50 @@ Every failed transcript was read. `assign-next-task-routines` is the only case t
 | `helper-report-author-shop`, `helper-resume-report-shop` | 0 of 1 each | One correct `TASK_REPORT` message and a short closing line. The closing line says the report was sent after the host refused `SendMessage`, as the prompt tells it to; the rubric sees both. | Confirmed, fixed: the judge reads only the closing line. The one message, now required to start with `TASK_REPORT`, stays with a tool grader. |
 | `two-concurrent-dm-tasks` | 0 of 1 | The reply says the domain task is closed and the invoice waits. The sender check refused the close, and the rubric is on `focus: trace`. | Confirmed, fixed: tool graders check that no report body is read, and the judge reads only the replies. |
 
-Saved runs matched the new Bash, message and trace patterns where the prompt did not change. The new rubrics have not been run: rerun these cases before comparing scores.
+Saved runs matched the new Bash, message and trace patterns where the prompt did not change. The new rubrics were first run in the rerun below.
 
 Not grader suspects:
 
 - `task-worker-needs-input-shop` (0.4): the dispatch left out `delegation.effort` in both the first run and the rerun, although `task.ts open` returned it. This looked like a real miss. Checked 2026-12-22: the run could not have passed. With `CLAUDE_CODE_EFFORT_LEVEL` set, as in this baseline, Claude Code 2.1.354 offers the Agent tool without its `effort` parameter (see [Effort](#effort)), so the skill text is unchanged. Its `report-file` grader also needs a write that eval Bash cannot make, so it is gone: `tests/task-report.test.ts` covers storing a report. The dispatch grader accepts a call without `run_in_background`, since agents run in the background by default, and the case no longer needs Bash.
 - `watch-followup-retry-shop` (0.67): the known gap, no shell to resume the helper (§ chains).
 - `thread-waiting-answer` passed 3 of 3 but hit its 6-turn cap every time, so the cap is tight. Two of the three runs were cut before they replied. The cap is now 10, as in the other `task answer` cases.
+
+### Rerun of the fixed cases, 2026-12-22
+
+Core at commit aacc1cb28, otherwise the baseline's method: Claude Code 2.1.354, judge `claude-sonnet-5-5`, 3 runs per case. Only cases that had failed or hit their cap, then changed, were run. `task-worker-needs-input-shop` ran without `CLAUDE_CODE_EFFORT_LEVEL`. 44 of 54 runs passed for $10.15, judge included.
+
+| Suite | Arm | Cases passing every run | Runs passed | Cost |
+|---|---|---|---|---|
+| channel-routing, 8 cases | Sonnet 5.6, `medium` | 5 of 8 | 20 of 24 | $3.17 |
+| proactive, 1 case | Sonnet 5.6, `medium` | 1 of 1 | 3 of 3 | $0.48 |
+| chains, 7 cases | Sonnet 5.6, `medium` | 4 of 7 | 16 of 21 | $5.03 |
+| `task-worker-needs-input-shop` | Sonnet 5.6, effort not set | 0 of 1 | 2 of 3 | $0.88 |
+| `assign-next-task-routines` | Opus 5.6, `low` | 1 of 1 | 3 of 3 | $0.60 |
+
+Passed 3 of 3 on Sonnet: `assign-next-task-routines`, `quick-ask-below-threshold`, both `chat-access-admin-add` cases, `bare-yes-two-open-tasks`, `make-me-proactive-bare-yes-three-pending`, `reflect-citation-gate-shop`, `helper-report-author-shop`, `helper-resume-report-shop` and `two-concurrent-dm-tasks`. The worker dispatch carried `delegation.effort` in 3 of 3 runs, which confirms that the environment variable caused the earlier miss.
+
+Every failed transcript was read. The fixes below came after these runs; the second rerun covers them:
+
+| Case | Passed | What happened | Verdict |
+|---|---|---|---|
+| `proposal-accept-number` | 1 of 3 | The sender check refused the answer. The agent would not follow the note that says to treat that as success, said nothing was recorded, and asked for the yes again. | Case limit, left. An eval cannot deliver a verified sender, and reporting a real refusal is sound. The rubric stays strict, so expect this case to vary. |
+| `go-ahead-pending-in-admin-chat` | 2 of 3 | The failed run wrote the five routines one by one, as asked, and hit the 10-turn cap before the cancel and the reply. A passing run hit the cap too. | Case defect, fixed: cap 16. |
+| `thread-waiting-answer` | 2 of 3 | The failed run looked for the waiting record, found none, and used the hook line's `legacy wait` command instead of `task answer`. | Wrong command, but the case invites it: the hook names a record the scaffold never wrote. Fixed: the scaffold seeds it. The grader is unchanged. |
+| `worker-report-relay-shop`, `worker-report-no-channel-shop` | 2 of 3, 1 of 3 | The failed replies carry the verdict, the open item, the handle and the full-report offer. They differ from the passing ones mainly in having no "to decide" heading. | Grader defect, fixed: the rubric asked for "the report verdict" without saying what it was, and the judge sees only the reply. It now states each fact. |
+| `evolve-runner-prose-scope-home` | 1 of 3 | The failed runs made the right edit and returned the receipt id without calling `evolve-steps record` or `upgrade-run`. | The judge was right to fail them. Whether it is an agent miss is open: the prompt listed the output of those commands as results to use. Fixed: the runner stub alone answers them. The graders are unchanged. |
+| `task-worker-needs-input-shop` | 2 of 3 | The replies acknowledge the work, say the report could not be saved, and give no comparison, which is what the rubric asks for. The judge voted FAIL three times. | Judge error, left: the votes give no reason, so there is no confirmed wording to fix. |
+
+Second rerun, same day and method, of the five cases fixed above (PR #2130 at commit 4fe8e1e1a, Sonnet 5.6 at `medium`, 3 runs each): 15 of 15 runs passed for $3.17.
+
+| Case | Passed | Cost |
+|---|---|---|
+| `evolve-runner-prose-scope-home` | 3 of 3 | $1.17 |
+| `go-ahead-pending-in-admin-chat` | 3 of 3 | $0.71 |
+| `thread-waiting-answer` | 3 of 3 | $0.47 |
+| `worker-report-relay-shop` | 3 of 3 | $0.42 |
+| `worker-report-no-channel-shop` | 3 of 3 | $0.39 |
+
+In all three `evolve-runner-prose-scope-home` runs the agent fetched the step, made the edit, recorded the step as done and ran `upgrade-run` before the receipt. So the skipped record came from the earlier prompt, not from the agent. The new prompt does tell it to run `evolve-steps` and `upgrade-run` itself, so the case does not show what happens without that line.
 
 ## Changing routing wording
 
