@@ -1213,6 +1213,7 @@ describe('stall-question, relayed permission prompt', () => {
   test('permission prompt + empty allowFrom → unchanged notice', async () => {
     const texts = await run('permission prompt', []);
     expect(texts[0]).toContain("can't ask over chat");
+    expect(texts[0]).not.toContain('Fable');
     expect(texts[0]).toContain('permission prompt');
   });
 
@@ -2332,6 +2333,7 @@ test('registry waiting stall notice names what the session waits for', withHermi
     expect(r.exitCode).toBe(0);
     expect(fs.readFileSync(eventsFile(h), 'utf-8')).toContain('pending dialog, session alive: dialog open');
     expect(stub.requests).toHaveLength(1);
+    expect(stub.requests[0].body.text).toContain('Fable credits');
     expect(stub.requests[0].body.text).toContain('dialog open');
     expect(stub.requests[0].body.text).not.toContain('Authentication timeout');
   } finally { stub.stop(); }
@@ -5055,9 +5057,11 @@ describe('watchdog message localization', () => {
   });
 
   test('composeStallQuestionMessage en / pt-PT', () => {
-    expect(composeStallQuestionMessage('UTC', EN_MESSAGES)).toMatch(
+    expect(composeStallQuestionMessage('UTC', EN_MESSAGES)).toContain('Fable credits');
+    expect(composeStallQuestionMessage('UTC', EN_MESSAGES, 'permission prompt').split('\n')[0]).toMatch(
       /^Your agent is waiting on a question it can't ask over chat — open the terminal or Claude app to answer \(\d{2}:\d{2}\)\.$/);
-    expect(composeStallQuestionMessage('UTC', PT)).toMatch(
+    expect(composeStallQuestionMessage('UTC', PT)).toContain('créditos do Fable');
+    expect(composeStallQuestionMessage('UTC', PT, 'permission prompt').split('\n')[0]).toMatch(
       /^O seu agente está à espera de uma pergunta que não pode fazer pelo chat — abra o terminal ou a app Claude para responder \(\d{2}:\d{2}\)\.$/);
   });
 

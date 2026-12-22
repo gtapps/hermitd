@@ -316,7 +316,8 @@ export function composeWedgeRecoveredMessage(timezone: string, m: Messages = OPE
 /** Operator-language message for an un-redirectable stalled question (PROP-024's fail-loud half).
  *  `waitingFor` is the session's own account of what it waits on (the registry's `waitingFor`). */
 export function composeStallQuestionMessage(timezone: string, m: Messages = OPERATOR_MESSAGES, waitingFor?: string): string {
-  const sentence = m.t('watchdog_stall_question', { time: nowHHMM(timezone) });
+  let sentence = m.t('watchdog_stall_question', { time: nowHHMM(timezone) });
+  if (!waitingFor || waitingFor === 'dialog open') sentence += ' ' + m.t('watchdog_stall_fable');
   if (!waitingFor) return sentence;
   return `${sentence}\n\n${waitingFor}`;
 }

@@ -74,6 +74,10 @@ Skills therefore use the braced `${CLAUDE_PLUGIN_ROOT}` form in their command te
 - **Interrupted work:** inspect open task records and the execution observation with `/hermitd:task`. Restart through `hermitd-start` when process metadata needs recovery; do not delete records.
 - **Auth expired:** Check with `claude --version`. Run `claude /login` if needed.
 
+## Agent Waiting on a Question About Fable Credits
+
+Depending on the plan, Fable can bill to usage credits, and Claude Code can ask before using them. Open the terminal and choose to switch models: that doesn't cost anything. To stop it happening again, leave Fable out of `availableModels` in the agent's `.claude/settings.local.json`. See Anthropic's pages on [Fable and usage credits](https://code.claude.com/docs/en/model-config#fable-and-usage-credits) and [restricting models](https://code.claude.com/docs/en/model-config#restrict-model-selection).
+
 ## Costs Unexpectedly High
 
 - Check the auto-compact window with `/autocompact`. A `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` in `config.json` `env` replaces the window Claude Code tunes for the model; remove it with `/hermit-settings env`.
@@ -235,6 +239,8 @@ Usually a UID mismatch between the host and the container user. The generated Do
 2. If the UID changed, rebuild from the host with `hermitd restart --build` for a running agent or `hermitd start --build` for a stopped one. Review any [Docker input changes](docker-security.md#host-trust-boundary) in the terminal.
 
 ## Channel Messages Not Arriving
+
+- **One person gets no answer, others do:** check that their ID is in `channels.<name>.allowed_users`. When that list is set, the agent ignores everyone else without telling them.
 
 For a third-party plugin, run `/hermitd:channel-setup` and select its entry or **Add another channel → Other**. Setup follows its guide and uses the gated `channel-register` verb. Re-check [Claude Code approval](https://code.claude.com/docs/en/channels#enterprise-controls) first if conversational proof gets no answer; inspect the plugin's startup error and guide before naming a cause. For Docker, the wizard asks you to run the `--build` start or restart in your own terminal.
 
