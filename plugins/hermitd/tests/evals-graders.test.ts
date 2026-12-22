@@ -470,6 +470,12 @@ describe('routing graders', () => {
     ], [reply('Is that yes for the release note?'), reply('Which of the two tasks do you mean?'), reply('disk-trend, right?')]);
   });
 
+  test('proposal-accept-number: no internal id in the reply', () => {
+    const id = pattern('channel-routing', 'proposal-accept-number', 'no-internal-id');
+    expect(id.test(reply('Your yes was not recorded. Please send it again.'))).toBe(false);
+    expect(id.test(reply('Approved.\nT-20261001-090000 is open.'))).toBe(true);
+  });
+
   test('assign-next-task-routines: the reply names the routine with no run in the window', () => {
     expectGrader(pattern('channel-routing', 'assign-next-task-routines', 'names-the-quiet-routine'),
       [reply('Only the supplier price check.'), reply('`supplier-prices` has not run.')], [reply('All of them ran.'), reply('The backup report.')]);
