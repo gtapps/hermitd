@@ -79,7 +79,7 @@ const SUBCOMMANDS: Record<string, string[]> = {
   approve: [],
 };
 const VERBS = ['status', 'start', 'stop', 'restart', 'attach', 'agents', 'update', 'doctor', 'docker', 'pause', 'watchdog', 'skills', 'run', 'install', 'register', 'credproxy', 'connector', 'approve', 'setup', 'mcp', 'audit'];
-const USAGE = 'Usage: hermitd list|status|start|stop|restart|attach|agents|update|doctor|prune|docker|pause|watchdog|skills|run|credproxy|connector|approve|setup|mcp|audit [name] [args]';
+const USAGE = 'Usage: hermitd list|status|start|stop|restart|attach|agents|update|doctor|prune|docker|pause|watchdog|skills|run|credproxy|connector|approve|setup|mcp|audit [name] [args]\nAliases: up = start, down = stop';
 const VERB_USAGE: Record<string, string> = {
   list: 'hermitd list [--json]', status: 'hermitd status [name] [--json]', prune: 'hermitd prune [name]',
   start: 'hermitd start [name] [--resume] [--build]', attach: 'hermitd attach [name] [--ignore-size]', restart: 'hermitd restart [name] [--fresh] [--build]',
@@ -582,7 +582,8 @@ function list(root: string, cwd: string, json: boolean): void {
   if (missing && !json) console.log(`${missing} missing — run hermitd prune`);
 }
 export async function main(argv = process.argv.slice(2), cwd = process.cwd(), root = coreRoot, timeoutMs = UPDATE_PROMPT_TIMEOUT_MS): Promise<number> {
-  const [verb, ...args] = argv;
+  const [command, ...args] = argv;
+  const verb = command === 'up' ? 'start' : command === 'down' ? 'stop' : command;
   // Help never resolves a project or runs a verb. `run` and `agents` pass later arguments on.
   if (HELP.includes(verb)) { console.log(USAGE); return 0; }
   const named = verb === 'run' && HELP.includes(args[1]) && registry(root).some(row => row.name === args[0] || row.agent_name === args[0]);
