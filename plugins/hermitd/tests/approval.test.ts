@@ -1,11 +1,18 @@
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { appliedSet, approvalStore, approveProject, contextsName, deploymentState, liveInputsMatch, markApprovalNote, readApprovalNote, unannouncedCandidate } from '../scripts/lib/approval';
 import { freshDirFactory } from './helpers/workdir';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-approval-');
-afterAll(cleanup);
+// Model the host CLI here. The direct wrapper suite exercises plugin discovery.
+const remedy = process.env.HERMIT_HOST_REMEDY;
+beforeAll(() => { process.env.HERMIT_HOST_REMEDY = 'claude plugin update hermitd@fixture --scope local'; });
+afterAll(() => {
+  if (remedy === undefined) delete process.env.HERMIT_HOST_REMEDY;
+  else process.env.HERMIT_HOST_REMEDY = remedy;
+  cleanup();
+});
 
 function fixture(generated = false) {
   const root = freshDir();
@@ -467,33 +474,36 @@ test('first approval requires a compatible renderer', async () => {
   expect(appliedSet(f.project, f.configRoot)).toBeUndefined();
 });
 
-test.each(['y\x03', '\x04', '\r', 'n\r'])('terminal approval releases the lock and retains pending input on %j', async input => {
-  const f = fixture();
-  fs.mkdirSync(path.join(f.project, '.hermit/state'));
-  const old = (await f.approve()).applied!;
-  f.write('docker-compose.override.yml', 'services: {}\n');
-  let output = '';
-  let sent = false;
-  const proc = Bun.spawn([process.execPath, path.resolve(import.meta.dir, '../scripts/approve.ts'), f.project], {
-    cwd: '/', env: { ...process.env, HOME: path.dirname(f.configRoot), CLAUDE_CONFIG_DIR: f.configRoot, container: '' },
-    terminal: { data(terminal, bytes) {
-      output += Buffer.from(bytes).toString();
-      if (!sent && output.includes('[y/N]')) {
-        sent = true;
-        terminal.write(input);
-      }
-    } },
-    timeout: 5000,
+// Keep synchronous renders in other tests from starving the terminal data callback.
+for (const input of ['y\x03', '\x04', '\r', 'n\r']) {
+  test.serial(`terminal approval releases the lock and retains pending input on ${JSON.stringify(input)}`, async () => {
+    const f = fixture();
+    fs.mkdirSync(path.join(f.project, '.hermit/state'));
+    const old = (await f.approve()).applied!;
+    f.write('docker-compose.override.yml', 'services: {}\n');
+    let output = '';
+    let sent = false;
+    const proc = Bun.spawn([process.execPath, path.resolve(import.meta.dir, '../scripts/approve.ts'), f.project], {
+      cwd: '/', env: { ...process.env, HOME: path.dirname(f.configRoot), CLAUDE_CONFIG_DIR: f.configRoot, container: '' },
+      terminal: { data(terminal, bytes) {
+        output += Buffer.from(bytes).toString();
+        if (!sent && output.includes('[y/N]')) {
+          sent = true;
+          terminal.write(input);
+        }
+      } },
+      timeout: 5000,
+    });
+    const code = await proc.exited;
+    proc.terminal?.close();
+    expect(code).toBe(1);
+    expect(output).toContain('Type y and press Enter');
+    expect(output.includes('Cancelled, nothing was applied')).toBe(!input.endsWith('\r'));
+    expect(deploymentState(f.project)).toBe('approval_required');
+    expect(unannouncedCandidate(f.project)).toBeUndefined();
+    expect(fs.readdirSync(f.store).sort()).toEqual(['record.json', path.basename(old)].sort());
   });
-  const code = await proc.exited;
-  proc.terminal?.close();
-  expect(code).toBe(1);
-  expect(output).toContain('Type y and press Enter');
-  expect(output.includes('Cancelled, nothing was applied')).toBe(!input.endsWith('\r'));
-  expect(deploymentState(f.project)).toBe('approval_required');
-  expect(unannouncedCandidate(f.project)).toBeUndefined();
-  expect(fs.readdirSync(f.store).sort()).toEqual(['record.json', path.basename(old)].sort());
-});
+}
 
 test('legacy byte tracking settles on equivalent generated files while preserving real review', async () => {
   const f = fixture(true);
@@ -524,6 +534,18 @@ test.each(['Dockerfile.hermit', 'docker-compose.hermit.yml'])('a hand-written %s
   f.write('.env', 'UNREFERENCED=ok\n');
   expect((await f.approve()).code).toBe(0);
   expect(JSON.parse(fs.readFileSync(path.join(f.store, 'record.json'), 'utf8')).files[custom]).toBeDefined();
+  f.write(generated, bytes);
+  f.write('.env', 'UNREFERENCED=again\n');
+  expect((await f.approve()).code).toBe(0);
+  f.write(generated, bytes.replace(/hermitd \d+\.\d+\.\d+/, 'hermitd 999.0.0'));
   f.write(custom, '# operator edit\n');
   expect(await f.approve()).toMatchObject({ reason: 'host_behind' });
+});
+
+test('an older host sees the approved renderer even when project snapshots are stale', async () => {
+  const f = fixture(true);
+  const old = (await f.approve()).applied!;
+  const { newerSnapshot } = await import('../scripts/lib/approval');
+  const version = fs.readFileSync(path.join(old, 'Dockerfile.hermit'), 'utf8').match(/hermitd ([\d.]+)\./)![1];
+  expect(newerSnapshot(f.project, '0.0.1', f.configRoot)).toBe(version);
 });

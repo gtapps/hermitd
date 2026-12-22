@@ -23,7 +23,7 @@ if (import.meta.main) {
     } else if (process.argv[2] === 'check-renderer') {
       const check = rendererCheck(process.argv[3]);
       if (check?.blocked) {
-        console.error(behindMessage(check.version));
+        console.error(behindMessage(check.version, process.argv[3]));
         process.exitCode = HOST_BEHIND;
       }
     } else if (process.argv[2] === 'note') {

@@ -278,7 +278,7 @@ export async function setupBrowserHost(project = process.cwd(), options: HostOpt
   const ready = `Browser viewer ready: https://${host}:${port}/ (handback monitor registered)`;
   if (deployment === 'docker_host' && (!configured || config.browser.port !== port)) {
     const newer = newerSnapshot(project);
-    if (newer) throw new Error(behindMessage(newer));
+    if (newer) throw new Error(behindMessage(newer, project));
   }
   if (config.browser.port !== port) await set('browser.port', port);
   if (config.browser.host !== host) await set('browser.host', host);

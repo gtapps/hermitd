@@ -6,9 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parseEnv } from 'node:util';
-import { installHost } from './lib/host-install';
+import { installHost, hostInstall, hostPlugins, hostRemedy, type Host } from './lib/host-install';
 import { isContainer } from './lib/container';
-import { resolvePlugin, isResolveError } from './lib/domain-hatch/resolve';
+export { hostInstall } from './lib/host-install';
 import { isDockerProject, marketplace, readRegistry, registerProject, prune } from './lib/host-registry';
 import { dockerTransport, tmuxTransport, readRuntime, projectStatus, renderStatus, inspect } from './lib/hermit-status';
 import { deploymentState, HOST_BEHIND, newerSnapshot, rendererCheck } from './lib/approval';
@@ -104,32 +104,6 @@ function target(args: string[], verb: string, cwd: string, root: string): string
   if (!project) throw new Error('No hermit project here. Pass a registered name.');
   return project;
 }
-function hostPlugins(project: string): any[] {
-  const result = inspect('claude', ['plugin', 'list', '--json'], project);
-  if (result.error || result.status !== 0) throw new Error('Could not read claude plugin list --json');
-  const list = JSON.parse(result.stdout);
-  if (!Array.isArray(list)) throw new Error('Invalid claude plugin list --json');
-  return list;
-}
-
-export function hostInstall(project: string, list = hostPlugins(project)) {
-  // `project` is a realpath; compare Claude Code's projectPath the same way (macOS /var -> /private/var, symlinked folders).
-  const canonical = (p: unknown) => { if (typeof p !== 'string') return p; try { return fs.realpathSync(p); } catch { return p; } };
-  const resolved = resolvePlugin(list.map(p => ({ ...p, projectPath: canonical(p?.projectPath) })), 'hermitd', project);
-  if (isResolveError(resolved)) throw new Error(resolved.message);
-  const ranks = ['local', 'project', 'user'];
-  const entry = list.filter(p => p.enabled === true && p.id?.startsWith('hermitd@') && p.installPath === resolved.installPath
-    && (p.scope === 'user' || canonical(p.projectPath) === project)).sort((a, b) => ranks.indexOf(a.scope) - ranks.indexOf(b.scope))[0];
-  if (!entry) throw new Error('Core installation binding is unavailable');
-  return { id: entry.id as string, scope: entry.scope as string, projectPath: entry.projectPath as string | undefined, installPath: resolved.installPath };
-}
-type Host = ReturnType<typeof hostInstall>;
-
-function hostRemedy(host: Host): string {
-  return host.scope === 'user' ? `claude plugin install ${host.id} --scope local`
-    : `claude plugin update ${host.id} --scope ${host.scope}`;
-}
-
 function hostVersion(host: Host): string {
   return JSON.parse(fs.readFileSync(path.join(host.installPath, '.claude-plugin/plugin.json'), 'utf8')).version;
 }
@@ -399,8 +373,7 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
     if (!snapshot && !snapshotError) return rows;
     if (snapshotError || snapshot?.blocked) {
       for (const row of rows) {
-        if (row.fix !== 'rebuild') continue;
-        delete row.fix;
+        if (row.fix === 'rebuild') delete row.fix;
         if (typeof row.diagnosis === 'string') row.detail = row.diagnosis;
       }
     }

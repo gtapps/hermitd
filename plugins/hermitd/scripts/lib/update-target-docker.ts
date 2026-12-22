@@ -70,7 +70,7 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
   function checkRenderer() {
     const check = rendererCheck(projectDir);
     if (check?.blocked) {
-      console.error(behindMessage(check.version));
+      console.error(behindMessage(check.version, projectDir));
       throw new UpdateExit(HOST_BEHIND, false, 'host_behind');
     }
   }
