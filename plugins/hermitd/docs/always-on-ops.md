@@ -12,7 +12,7 @@ tmux-based setup for running your hermit without Docker, plus the lifecycle refe
 | **Bun 1.5.0+**           | Hooks, scripts | Every hook and helper script runs on Bun |
 | **Claude Code v2.1.354+** | Channels, sandbox | Minimum supported version |
 
-tmux is required. Channels are optional. To choose an account and sign-in method, see [Account and sign-in](always-on.md#account-and-sign-in).
+Without tmux, `hermitd start` runs in the current terminal and closing it stops the agent. Install tmux, close the running session and start again. Channels are optional. To choose an account and sign-in method, see [Account and sign-in](always-on.md#account-and-sign-in).
 
 ---
 
@@ -349,6 +349,8 @@ If Telegram/Discord goes down, your hermit keeps running — just loses remote c
 Hermit assumes one person giving it direction per project. For teams, use separate branches or git worktrees with isolated state directories.
 
 ### Auto-restart on reboot
+
+For a systemd user timer, run `loginctl enable-linger` so the watchdog continues after logout and starts at boot before you log in. If refused, run `sudo loginctl enable-linger "$USER"`. On WSL2, systemd services alone do not keep the WSL instance running.
 
 **Linux (systemd):**
 

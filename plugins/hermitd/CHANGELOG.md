@@ -5,6 +5,13 @@
 ### Changed
 
 - Pixel Night shift mascot from hermitd.dev in the plugin directory and README
+- `hermitd doctor --fix` in a host terminal upgrades outdated default bun.sh and Homebrew installations shared by your agents, opens pending Docker reviews for your decision and lists remaining steps.
+- Doctor warns about missing tmux after a host launch and systemd watchdog timers that stop at logout.
+
+### Fixed
+
+- Docker agents report outdated host Bun and core versions. Approval and update errors show the cause and the next step.
+- **Operator action required:** Hosts already below Bun 1.5.0 with a Docker change waiting need a manual upgrade once. Run `~/.bun/bin/bun upgrade` for the default bun.sh installation or use your package manager. The old `hermitd update` opens the review before updating the host core.
 
 ## [1.4.66] - 2026-12-21
 

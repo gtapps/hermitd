@@ -420,3 +420,9 @@ test('live build inputs ignore a config change outside the tracked Docker values
   f.write('.hermit/config.json', JSON.stringify({ channels: {}, docker: { packages: ['jq'] } }));
   expect(liveInputsMatch(f.project, result.applied!)).toBe(false);
 });
+
+test('approval note errors remain machine readable', () => {
+  const result = Bun.spawnSync([process.execPath, path.resolve(import.meta.dir, '../scripts/approve.ts'), 'note']);
+  expect(result.exitCode).toBe(1);
+  expect(JSON.parse(result.stdout.toString())).toEqual({ error: 'usage' });
+});

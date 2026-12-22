@@ -1,3 +1,5 @@
+import { bunProblem, pathBun, type BunProblem } from './lib/host-bun';
+import { readHermitMeta } from './lib/plugin-siblings';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,7 +10,9 @@ import { isContainer } from './lib/container';
 import { resolvePlugin, isResolveError } from './lib/domain-hatch/resolve';
 import { isDockerProject, marketplace, readRegistry, registerProject, prune } from './lib/host-registry';
 import { dockerTransport, tmuxTransport, readRuntime, projectStatus, renderStatus, inspect } from './lib/hermit-status';
-import { hostDriftRow, verdictLine } from './doctor-check';
+import { deploymentState } from './lib/approval';
+import { cmpSemver } from './lib/semver';
+import { checkDockerApproval, resolvePaths, hostDriftRow, verdictLine } from './doctor-check';
 import { browserEnabled } from './lib/browser-runtime';
 import { printJson } from './lib/cli';
 import { inside } from './lib/credproxy';
@@ -17,6 +21,9 @@ import { classifyPlugins, type PluginRow } from './lib/update-sequence';
 import { actorName, appendEvent, join, mint, parseActor } from './lib/upgrade-attempt';
 import { askTerminal, askWithTimeout, UPDATE_PROMPT_TIMEOUT_MS } from './lib/terminal-prompt';
 
+// Capture before restoreTmuxEnvironment loads agent-writable download settings.
+const hostEnv = { ...process.env };
+delete hostEnv.BUN_OPTIONS;
 const coreRoot = path.resolve(import.meta.dir, '..');
 const bunIsolation = '--config=/dev/null --no-env-file';
 function restoreTmuxEnvironment(project: string): void {
@@ -137,6 +144,13 @@ function dockerInstalledRows(project: string): PluginRow[] {
   return classifyPlugins(list, project, true).update;
 }
 
+function hostBunProblem(install: string) {
+  const minimum = readHermitMeta(install).required_bun_version;
+  if (!minimum) return null;
+  const bun = pathBun();
+  return bun && bunProblem(minimum, bun.version, bun.realPath);
+}
+
 async function updateProject(project: string, args: string[], docker: boolean, timeoutMs: number): Promise<number> {
   const actorIdx = args.indexOf('--actor');
   const actorArg = actorIdx < 0 ? undefined : args.splice(actorIdx, 2)[1];
@@ -155,6 +169,11 @@ async function updateProject(project: string, args: string[], docker: boolean, t
   const allowed = docker ? ['--yes', '-y', '--plugins-only', '--cc-only'] : ['--yes', '-y', '--no-cc-update'];
   if (args.some(arg => !allowed.includes(arg))) throw new Error(usage('update'));
   if (docker && pluginsOnly && ccOnly) throw new Error('--cc-only and --plugins-only are mutually exclusive.');
+  const problem = docker && hostBunProblem(host.installPath);
+  if (problem) {
+    console.error(problem.text);
+    return 1;
+  }
   const rows = docker ? (ccOnly ? [] : dockerInstalledRows(project)) : classifyPlugins(list, project).update;
   if (docker) {
     console.log('[hermit] Update plan (installed versions):');
@@ -203,6 +222,12 @@ async function updateProject(project: string, args: string[], docker: boolean, t
     }
   }
   const fresh = hostInstall(project);
+  const blocked = hostBunProblem(fresh.installPath);
+  if (blocked) {
+    appendEvent(dir, id, 'blocked', { reason: 'bun_below_floor' });
+    console.error(blocked.text + ' Then rerun `hermitd update`.');
+    return 1;
+  }
   return dockerScript(project, ['update', ...args.filter(arg => arg !== '-y' && arg !== '--yes'), '--yes'], fresh.installPath, env);
 }
 type DoctorCheck = { id: string; status: 'ok' | 'warn' | 'fail'; detail: string; fix?: string; installed_version?: string };
@@ -223,6 +248,27 @@ function updateRunning(project: string, id: string | undefined): boolean {
   return !history.split('\n').some(line => {
     try { return JSON.parse(line).attempt_id === id; } catch { return false; }
   });
+}
+
+function upgradeBun(project: string, docker: boolean, problem: BunProblem, run: string[]): number | null {
+  const [command, ...args] = run;
+  const file = command === 'brew' ? Bun.which('brew', { PATH: hostEnv.PATH }) : command;
+  if (!file) {
+    console.error('Homebrew is missing from PATH. ' + problem.text);
+    return null;
+  }
+  console.log(problem.text + ' All agents of this user share this Bun. Upgrading now.');
+  const result = spawnSync(file, args, { cwd: '/', env: hostEnv, stdio: 'inherit' });
+  const next = pathBun();
+  if (result.status !== 0 || !next || !Bun.semver.satisfies(next.version, '>=' + problem.minimum)) {
+    console.error('Bun upgrade failed or PATH still selects an unsupported Bun. ' + (next?.realPath ?? 'Check PATH.'));
+    return null;
+  }
+  console.log(`Bun is now ${next.version}.`);
+  if (!docker) console.log('Run `hermitd restart` to refresh the watchdog PATH.');
+  return spawnSync(next.realPath, [import.meta.path, 'doctor', '--fix'], {
+    cwd: project, env: { ...hostEnv, BUN_OPTIONS: bunIsolation }, stdio: 'inherit',
+  }).status ?? 1;
 }
 
 function doctorProject(project: string, args: string[], useDocker: boolean, up: boolean): number {
@@ -255,12 +301,54 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
       row && typeof row.id === 'string' && ['ok', 'warn', 'fail'].includes(row.status) && typeof row.detail === 'string')) {
       throw new Error('malformed doctor report');
     }
-    return hostDrift ? [...report.checks, hostDrift] : report.checks;
+    const rows: DoctorCheck[] = report.checks;
+    if (!useDocker) return rows;
+    const problem = hostBunProblem(host.installPath);
+    if (problem) rows.unshift({ id: 'host-bun', status: 'fail', detail: problem.text });
+    const installed = rows.find(row => row.id === 'version-currency')?.installed_version;
+    if (installed) {
+      const manifest = path.join(host.installPath, '.claude-plugin/plugin.json');
+      const version = JSON.parse(fs.readFileSync(manifest, 'utf8')).version;
+      if (cmpSemver(version, installed) < 0) rows.push({
+        id: 'host-core', status: 'warn',
+        detail: `Host core ${version} is older than the agent's ${installed}. Run \`claude plugin update ${host.id} --scope ${host.scope}\` on the host.`,
+      });
+    }
+    if (!rows.some(row => row.id === 'docker-approval')) {
+      rows.push(checkDockerApproval(resolvePaths(hermitDir, host.installPath)) as DoctorCheck);
+    }
+    if (hostDrift) rows.push(hostDrift as DoctorCheck);
+    return rows;
   };
+  // Only the host can select an executable or decide a review is pending.
+  const problem = hostBunProblem(host.installPath);
+  const pending = useDocker && deploymentState(project) === 'approval_required';
+  const skip = updateRunning(project, process.env.HERMIT_UPGRADE_ATTEMPT)
+    ? 'skipped: during update; run `hermitd doctor --fix` afterwards'
+    : !(process.stdin.isTTY && process.stdout.isTTY)
+      ? 'skipped: needs a terminal; run `hermitd doctor --fix` on the host' : '';
+  if (fix && problem) {
+    if (!problem.run) console.log(problem.text);
+    else if (skip) console.log('host-bun: ' + skip);
+    else {
+      const code = upgradeBun(project, useDocker, problem, problem.run);
+      if (code !== null) return code;
+    }
+  }
   const before = checks();
   let after = before;
   if (fix) {
     const outcomes = new Map<string, string>();
+    if (pending && !before.some(row => row.fix === 'rebuild')) {
+      if (skip) console.log('docker-approval: ' + skip);
+      else if (problem) console.log('docker-approval: skipped until Bun is upgraded.');
+      else {
+        console.log('A Docker change is waiting for your approval. Opening the review.');
+        const code = execute(process.execPath, [path.join(host.installPath, 'scripts/approve.ts'), project], '/',
+          { BUN_OPTIONS: bunIsolation, HERMIT_APPROVE_SUMMARY: '' });
+        outcomes.set('docker-approval', code === 0 ? 'applied' : 'not applied');
+      }
+    }
     for (const row of before) {
       if (!row.fix || outcomes.has(row.fix)) continue;
       try {
@@ -293,7 +381,8 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
       } catch (error) { outcomes.set(row.fix, `failed: ${error instanceof Error ? error.message : error}`); }
     }
     const rebuilt = outcomes.get('rebuild') === 'applied';
-    if ([...outcomes.values()].some(outcome => outcome === 'applied' || outcome === 'queued')) {
+    const repairStarted = [...outcomes.values()].some(outcome => outcome === 'applied' || outcome === 'queued');
+    if (repairStarted) {
       try { after = checks(); }
       catch (error) {
         if (!rebuilt) throw error;
@@ -310,18 +399,19 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
       }
       console.log(`${repair}: ${outcome}${suffix}`);
     }
-    const fixed = before.filter(row => row.fix && row.fix !== 'evolve' && row.fix !== 'rebuild' && row.status !== 'ok'
-      && after.some(check => check.id === row.id && check.status === 'ok')).length + Number(rebuilt);
-    console.log(`Fixed ${fixed}`);
+    if (!repairStarted && after.some(row => row.status !== 'ok')) {
+      console.log('No repairs could be applied.');
+    }
   }
   const remaining = after.filter(row => row.status !== 'ok');
+  if (fix && remaining.length) console.log(`${remaining.length} finding(s) need you:`);
   const visible = after.filter(row => row.status !== 'ok' || (useDocker && row.id === 'image'));
   visible.forEach((row, i) => console.log(`${i + 1}. ${row.status} ${row.id}: ${row.detail}`));
   if (!remaining.length) console.log('All checks passed.');
   else if (!remaining.some(row => row.status === 'fail')) console.log(`No failures; ${remaining.length} warning(s).`);
   if (!fix) {
-    const repairs = before.filter(row => row.fix).length;
-    if (repairs) console.log(`\`hermitd doctor --fix\` applies ${repairs} safe repair(s)`);
+    const repairs = before.filter(row => row.fix).length + Number(!!problem?.run) + Number(pending);
+    if (repairs) console.log(`\`hermitd doctor --fix\` can act on ${repairs} of these.`);
   }
   return verdictLine(after).startsWith('FAIL') ? 1 : 0;
 }
@@ -606,12 +696,13 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
     return execute(process.execPath, [path.join(install, `scripts/${script}.ts`), sub ?? '', project, ...rest], '/', { BUN_OPTIONS: bunIsolation });
   }
   if (verb === 'docker') return args[0] === 'update' ? updateProject(project, args.slice(1), true, timeoutMs) : dockerScript(project, args, hostInstall(project).installPath);
-  const docker = dockerTransport(project, useDocker);
+  let dockerError = '';
+  const docker = dockerTransport(project, useDocker, message => { dockerError = message; });
   // A live conflict still deserves a diagnostic; Docker routing never falls back to tmux.
   const runtime = !useDocker || docker === 'up' ? readRuntime(project) : {};
   const tmux = tmuxTransport(project, runtime.tmux_session);
   if (docker === 'up' && tmux === 'up') throw new Error(`Live-owner conflict: Docker hermit and host tmux ${runtime.tmux_session} are both running`);
-  if (docker === 'unknown' || tmux === 'unknown') throw new Error('Owner inspection failed: runtime is unknown');
+  if (docker === 'unknown' || tmux === 'unknown') throw new Error(dockerError || 'Owner inspection failed: runtime is unknown');
   const interactive = !useDocker && runtime.runtime_mode === 'interactive' && tmux !== 'up';
   if (verb === 'doctor') return doctorProject(project, args, useDocker, useDocker ? docker === 'up' : tmux === 'up');
   if (verb === 'update') return updateProject(project, args, useDocker, timeoutMs);

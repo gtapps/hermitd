@@ -72,6 +72,7 @@ describe('doctor: backup', () => {
     });
     expect(r.status).toBe('warn');
     expect(r.detail).toContain('two scheduled runs missed');
+    expect(r.detail).toContain('backup setup');
     expect(r.detail).toContain('dirty-index');
   });
 
@@ -88,6 +89,7 @@ describe('doctor: backup', () => {
     });
     expect(r.status).toBe('warn');
     expect(r.detail).toContain('docs/backup.md');
+    expect(r.detail).not.toContain('backup setup');
   });
 
   test('three consecutive push failures warn with the last error', () => {
@@ -97,6 +99,7 @@ describe('doctor: backup', () => {
     });
     expect(r.status).toBe('warn');
     expect(r.detail).toContain('push failing');
+    expect(r.detail).toContain('backup setup');
     expect(r.detail).toContain('could not read Username');
   });
 

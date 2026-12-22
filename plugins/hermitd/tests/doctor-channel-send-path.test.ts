@@ -20,6 +20,7 @@ test('only enabled channels without either kind of sender warn', () => {
     expect(result).toMatchObject({ id: 'channel-send-path', status: 'warn' });
     expect(result.detail).toContain('alpha, beta');
     expect(result.detail).toContain('script command output is dropped');
+    expect(result.detail).toContain('channels.<name>.send_script');
     fs.writeFileSync(path.join(dir, 'config.json'), '{');
     expect(checkChannelSendPath(resolvePaths(dir, path.resolve(import.meta.dir, '..'))).status).toBe('ok');
   } finally { wd.cleanup(); }

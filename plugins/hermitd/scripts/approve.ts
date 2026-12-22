@@ -48,5 +48,9 @@ if (import.meta.main) {
         if (deploymentState(project) === 'approved_not_deployed') console.log('The approved set has not started yet. ' + APPLY_APPROVED);
       }
     }
-  } catch (error) { failJson(error, 'approval_failed'); }
+  } catch (error) {
+    if (process.argv[2] === 'note') failJson(error, 'approval_failed');
+    else console.error('[hermit] ' + (error instanceof Error ? error.message : String(error)));
+    process.exitCode = 1;
+  }
 }
