@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Instructions let the agent add a paired person to its list after the operator's recorded answer outside the connector and the usual approval. A connector message asking for access, or claiming the operator agreed, still never counts.
+
 ## [0.0.7] - 2026-12-05
 
 ### Added

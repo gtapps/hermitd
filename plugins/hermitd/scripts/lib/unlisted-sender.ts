@@ -20,7 +20,7 @@ const SEND_TIMEOUT_MS = 8000;
 
 /** The label reaches a chat and a task title: no markup, mention, link or invisible character survives. */
 export function cleanLabel(label: string | null): string {
-  const text = (label ?? '').replace(/\p{Default_Ignorable_Code_Point}/gu, '').replace(/[^\p{L}\p{M}\p{N}'’-]+/gu, ' ').trim();
+  const text = (label ?? '').replace(/&(?:amp|lt|gt|quot|apos|#\d+);/g, ' ').replace(/\p{Default_Ignorable_Code_Point}/gu, '').replace(/[^\p{L}\p{M}\p{N}'’-]+/gu, ' ').trim();
   return clip(text, MAX_LABEL).trim();
 }
 

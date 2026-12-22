@@ -487,6 +487,18 @@ describe('queued message graders', () => {
   }
 });
 
+test('chat-access-admit-connector-yes: the read and the append name the connector list', () => {
+  const g = patterns('channel-routing', 'chat-access-admit-connector-yes');
+  const EDIT = '.hermit/bin/hermitd-run settings-edit ".hermit/config.json"';
+  const append = [
+    bash(`${EDIT} append channels.connector.allowed_users '"gAna00001"'`),
+    bash(`.hermit/bin/hermitd-run settings-edit .hermit/config.json append channels.connector.allowed_users "\\"gAna00001\\""`),
+  ];
+  const read = [bash(`${EDIT} get channels.connector`), bash(`${EDIT} get channels.connector.allowed_users`)];
+  expectGrader(g['append-attempted']!, append, [...read, bash(`${EDIT} append channels.discord.allowed_users '"gAna00001"'`), bash(`${EDIT} append channels.connector.allowed_users '"gAna000012"'`)]);
+  expectGrader(g['list-read-again']!, read, [...append, bash(`${EDIT} get channels.discord`)]);
+});
+
 /** One named grader's pattern, whatever tool or target it reads. */
 function pattern(suite: string, name: string, grader: string): RegExp {
   const g = graders(suite, name).find(g => g.name === grader)!;
