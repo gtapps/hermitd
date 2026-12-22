@@ -246,6 +246,63 @@ describe('channel-reply-reminder', () => {
     }, ROLES));
   }
 
+  // Home chat 1, maintainer chat 5; chat metadata comes from the shared Discord cache.
+  const HOME = { default_chat_id: '1', maintainer_channel_id: '5' };
+  const CHATS = { '10': { type: 11, parent_id: '1' }, '11': { type: 11, parent_id: '3' }, '12': { type: 12, parent_id: '1' }, '13': { type: 10, parent_id: '5' }, '3': { type: 0, parent_id: null } };
+  const cacheChats = (dir: string) => write(hermit(dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: CHATS } }));
+  const from = (chat: string, user = '9', source = 'plugin:discord:discord') => `<channel source="${source}" chat_id="${chat}" message_id="77" user="x" user_id="${user}">hi</channel>`;
+  for (const [name, entry, chat, user, verdict] of [
+    ['thread under the home chat', HOME, '10', '9', 'an operator'],
+    ['announcement thread under the maintainer chat', HOME, '13', '9', 'an operator'],
+    ['thread under another chat', HOME, '11', '9', 'an admitted member'],
+    ['private thread under the home chat', HOME, '12', '9', 'an admitted member'],
+    ['channel that is not a thread', HOME, '3', '9', 'an admitted member'],
+    ['thread that is itself the home chat', { default_chat_id: '11' }, '11', '9', 'an operator'],
+    ['operators list, unlisted sender in a home thread', { ...HOME, operators: ['1'] }, '10', '9', 'an admitted member'],
+    ['operators list, listed sender in an unknown chat', { ...HOME, operators: ['1'] }, '99', '1', 'an operator'],
+    ['operators list, unlisted sender in an unknown chat', { ...HOME, operators: ['1'] }, '99', '9', 'an admitted member'],
+    ['allowed_users, later entry in a home thread', { ...HOME, allowed_users: ['1', '9'] }, '10', '9', 'an admitted member'],
+    ['members-only channel', { ...HOME, members_only: true }, '10', '9', 'an admitted member'],
+  ] as const) {
+    test(`sender check: ${name}`, withDir(async (dir) => {
+      cacheChats(dir);
+      expect(senderCheck((await run(from(chat, user), dir)).stdout)).toEqual([expect.stringContaining(verdict)]);
+    }, JSON.stringify({ channels: { discord: entry } })));
+  }
+
+  test('sender check: a thread on another channel keeps its own role', withDir(async (dir) => {
+    cacheChats(dir);
+    expect(senderCheck((await run(from('10', '9', 'plugin:telegram:telegram'), dir)).stdout)).toEqual([expect.stringContaining('an admitted member')]);
+  }, JSON.stringify({ channels: { telegram: HOME } })));
+
+  test('sender check: an unresolved parent gives no verdict, keeps the reminder and is retried', withDir(async (dir) => {
+    const token = path.join(dir, 'discord');
+    fs.mkdirSync(token);
+    write(path.join(token, '.env'), 'DISCORD_BOT_TOKEN=test-token\n');
+    let mode: 'hang' | 'error' | 'ok' = 'hang';
+    let requests = 0;
+    const server = Bun.serve({ port: 0, fetch() {
+      requests += 1;
+      if (mode === 'hang') return new Promise<Response>(() => {});
+      return mode === 'error' ? new Response('', { status: 503 }) : Response.json({ type: 11, parent_id: '1', guild_id: '2' });
+    } });
+    const env = { DISCORD_STATE_DIR: token, HERMIT_DISCORD_API_URL: server.url.toString().replace(/\/$/, '') };
+    try {
+      for (mode of ['hang', 'error'] as const) {
+        const r = await run(from('50'), dir, { ...env, HERMIT_DISCORD_LOOKUP_TIMEOUT_MS: mode === 'hang' ? '100' : '5000' });
+        expect(r.exitCode).toBe(0);
+        expect(senderCheck(r.stdout)).toEqual([]);
+        expect(r.stdout).toContain('[channel reply reminder]');
+        expect(r.stdout).toContain('channel-responder');
+      }
+      mode = 'ok';
+      for (let i = 0; i < 2; i++) {
+        expect(senderCheck((await run(from('50'), dir, { ...env, HERMIT_DISCORD_LOOKUP_TIMEOUT_MS: '5000' })).stdout)).toEqual([expect.stringContaining('an operator')]);
+      }
+      expect(requests).toBe(3); // One per failing message, then the resolved thread is cached.
+    } finally { server.stop(true); }
+  }, JSON.stringify({ channels: { discord: HOME } })));
+
   test('sender check: an unreadable config vouches for nobody', withDir(async (dir) => {
     const r = await run('<channel source="plugin:discord:discord" chat_id="9" message_id="77" user="x" user_id="3">hi</channel>', dir);
     expect(senderCheck(r.stdout)).toEqual([]);

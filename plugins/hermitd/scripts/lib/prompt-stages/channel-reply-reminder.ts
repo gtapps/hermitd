@@ -13,7 +13,7 @@ import { logMessage, isLoggingEnabled, unaddressedSince, conversationHistory } f
 import path from 'node:path';
 import { readJson } from '../cli';
 import { isPaused } from '../pause';
-import { isAllowedSender, senderRole, type SenderRole, allowedUserIds, channelBotIdentity, chatInstructions, isPassiveChat, isSelfMentioned } from '../channel-auth';
+import { isAllowedSender, inboundSenderRole, type SenderRole, allowedUserIds, channelBotIdentity, chatInstructions, isPassiveChat, isSelfMentioned } from '../channel-auth';
 import { escapeRegExp } from '../md-write';
 import { pendingCount } from '../role-review';
 import type { ChannelEnvelope, StageContext, StageResult } from './types';
@@ -197,8 +197,8 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   }
 
   // An unreadable config admits everyone below; that default is no basis for vouching for a sender.
-  if (!ctx.config()) return { context: reminder };
-  const role = senderRole(ctx.config(), envelope.source, envelope.userId, envelope.chatId);
+  const role = ctx.config() && await inboundSenderRole(ctx.dir, ctx.config(), sourceKey, envelope.userId, chatIdRaw);
+  if (!role) return { context: reminder };
   const check = senderCheckLine(role, envelope.messageId);
   if (role === 'none') {
     // A reply instruction or skill nudge would contradict the verdict.

@@ -52,10 +52,11 @@ export function cachedGuildRoles(hermitDir: string, guildId: string): GuildRoles
   return entry && 'role_ids' in entry ? entry as GuildRoles : null;
 }
 
-async function lookup(hermitDir: string, config: Json, bucket: Bucket, id: string, retryError = false, cacheResult = true): Promise<Entry | null> {
+async function lookup(hermitDir: string, config: Json, bucket: Bucket, id: string, retryError: boolean | number = false, cacheResult = true): Promise<Entry | null> {
   try {
     const cached = cachedEntry(hermitDir, bucket, id);
-    if (cached && !('error' in cached && retryError)) return 'error' in cached ? null : cached;
+    const retry = typeof retryError === 'number' ? Date.parse(cached?.fetched_at ?? '') < retryError : retryError;
+    if (cached && !('error' in cached && retry)) return 'error' in cached ? null : cached;
     let entry: Entry;
     const fetched_at = new Date().toISOString();
     try {
@@ -89,16 +90,17 @@ async function lookup(hermitDir: string, config: Json, bucket: Bucket, id: strin
 }
 
 // `retryError` refetches past a cached failure. A task open asks for it, since a day-long
-// cached timeout would otherwise refuse every task in that chat.
-export async function lookupChat(hermitDir: string, config: Json, chatId: string, retryError = false, cacheResult = true): Promise<Chat | null> {
+// cached timeout would otherwise refuse every task in that chat. A time (epoch ms) retries only
+// failures recorded before it, so one hook run does not wait on the same dead lookup twice.
+export async function lookupChat(hermitDir: string, config: Json, chatId: string, retryError: boolean | number = false, cacheResult = true): Promise<Chat | null> {
   return await lookup(hermitDir, config, 'chats', chatId, retryError, cacheResult) as Chat | null;
 }
 
 export type ThreadParent = { status: 'none' } | { status: 'public'; parent: string } | { status: 'unresolved' };
 
-export async function threadParent(hermitDir: string, config: Json, source: string, chatId: string): Promise<ThreadParent> {
+export async function threadParent(hermitDir: string, config: Json, source: string, chatId: string, retryError: boolean | number = true): Promise<ThreadParent> {
   if (source !== 'discord') return { status: 'none' };
-  const chat = await lookupChat(hermitDir, config, chatId, true);
+  const chat = await lookupChat(hermitDir, config, chatId, retryError);
   if (!chat) return { status: 'unresolved' };
   return (chat.type === 10 || chat.type === 11) && chat.parent_id
     ? { status: 'public', parent: chat.parent_id }

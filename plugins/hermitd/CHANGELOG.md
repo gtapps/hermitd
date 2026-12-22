@@ -16,6 +16,7 @@
 ### Fixed
 
 - Chat messages that arrive while the agent is working carry the same authority as idle ones: the agent is told whether each sender is an operator, an admitted member or not admitted, and is no longer prompted to reply to a sender who is not admitted.
+- **Operator action required:** If a channel has a `channels.<name>.allowed_users` list, check that everyone who should get answers is on it, including people paired through the connector (`hermitd connector <agent-name> list` shows their IDs). The agent no longer answers people missing from the list. Change it with `/hermitd:hermit-settings`. Channels without a list need no change.
 - Docker agents report outdated host Bun and core versions. Approval and update errors show the cause and the next step.
 - **Operator action required:** Hosts already below Bun 1.5.0 with a Docker change waiting need a manual upgrade once. Run `~/.bun/bin/bun upgrade` for the default bun.sh installation or use your package manager. The old `hermitd update` opens the review before updating the host core.
 
