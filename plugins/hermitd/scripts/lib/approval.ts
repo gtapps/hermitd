@@ -303,7 +303,10 @@ function collect(project: string, set: string, approved?: string, host = pluginV
 
   // Rendered files are tracked through their config inputs; the operator's own files by bytes.
   const tracked = [composeNames[1], composeNames[2], entrypoint, buildHook, ...netguard].filter(name => !generated.has(name));
-  if (!rendered && !newer) tracked.push(...snapshots);
+  if (newer) {
+    // The pair may have only one generated member. Keep tracking the other by bytes.
+    tracked.push(...snapshots.filter(name => !renderer(bytes.get(name))));
+  } else if (!rendered) tracked.push(...snapshots);
   if (customCompose) tracked.push(composeNames[0]);
   const files = Object.fromEntries(tracked.flatMap(name => {
     const data = bytes.get(name);

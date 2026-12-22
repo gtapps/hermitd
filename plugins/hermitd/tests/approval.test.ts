@@ -511,3 +511,19 @@ test('legacy byte tracking settles on equivalent generated files while preservin
   f.write('docker-build.hermit-local.sh', 'echo changed');
   expect(await f.approve()).toMatchObject({ reason: 'host_behind' });
 });
+
+test.each(['Dockerfile.hermit', 'docker-compose.hermit.yml'])('a hand-written %s remains tracked alongside a newer snapshot', async custom => {
+  const f = fixture(true);
+  const generated = custom === 'Dockerfile.hermit' ? 'docker-compose.hermit.yml' : 'Dockerfile.hermit';
+  const base = (await f.approve()).applied!;
+  const bytes = fs.readFileSync(path.join(base, generated), 'utf8');
+  f.write(generated, bytes);
+  f.write(custom, custom === 'Dockerfile.hermit' ? 'FROM scratch\n' : 'services: {}\n');
+  expect((await f.approve(() => 'y')).code).toBe(0);
+  f.write(generated, bytes.replace(/hermitd \d+\.\d+\.\d+/, 'hermitd 999.0.0'));
+  f.write('.env', 'UNREFERENCED=ok\n');
+  expect((await f.approve()).code).toBe(0);
+  expect(JSON.parse(fs.readFileSync(path.join(f.store, 'record.json'), 'utf8')).files[custom]).toBeDefined();
+  f.write(custom, '# operator edit\n');
+  expect(await f.approve()).toMatchObject({ reason: 'host_behind' });
+});

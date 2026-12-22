@@ -139,7 +139,7 @@ function dockerScript(project: string, args: string[], host: Host, env: Record<s
     { ...env, HERMIT_HOST_REMEDY: hostRemedy(host) });
 }
 
-function dockerInstalledRows(project: string): PluginRow[] {
+function dockerInstalledRows(project: string, ccOnly: boolean): PluginRow[] {
   // Read the running container by its Docker labels. Loading a pending Compose
   // file just to show the plan would read inputs before terminal approval.
   const listing = inspect('docker', [
@@ -151,9 +151,18 @@ function dockerInstalledRows(project: string): PluginRow[] {
     throw new Error('The project needs one running Docker agent to plan the update. Run: hermitd doctor');
   }
   const result = inspect('docker', ['exec', '--workdir', project, ids[0], 'claude', 'plugin', 'list', '--json'], project);
-  if (result.status !== 0) throw new Error('Could not read the Docker agent’s installed plugins. Run: hermitd doctor');
-  const list: unknown = JSON.parse(result.stdout);
-  if (!Array.isArray(list)) throw new Error('Invalid Docker agent plugin list.');
+  let list: unknown;
+  if (result.status === 0) {
+    try { list = JSON.parse(result.stdout); } catch { /* handled below */ }
+  }
+  if (!Array.isArray(list)) {
+    // Rebuilding a broken Claude Code installation must not depend on executing it.
+    if (ccOnly) {
+      console.error('[hermit] Cannot read the installed agent version. Checking Docker snapshots.');
+      return [];
+    }
+    throw new Error('Could not read the Docker agent’s installed plugins. Run: hermitd doctor');
+  }
   return classifyPlugins(list, project, true).update;
 }
 
@@ -187,10 +196,17 @@ async function updateProject(project: string, args: string[], docker: boolean, t
     console.error(problem.text);
     return 1;
   }
-  const installed = docker ? dockerInstalledRows(project) : classifyPlugins(list, project).update;
+  const installed = docker ? dockerInstalledRows(project, ccOnly) : classifyPlugins(list, project).update;
   const rows = docker && ccOnly ? [] : installed;
   const agent = installed.filter(row => row.id.startsWith('hermitd@'))
     .sort((a, b) => SCOPE_RANK[a.scope] - SCOPE_RANK[b.scope])[0]?.version;
+  if (docker && ccOnly && !agent) {
+    const snapshot = newerSnapshot(project, hostVersion(host));
+    if (snapshot) {
+      console.error(`Host core ${hostVersion(host)} is behind Docker renderer ${snapshot}. Run \`${hostRemedy(host)}\` in the project on the host.`);
+      return HOST_BEHIND;
+    }
+  }
   const version = docker && agent ? hostVersion(host) : undefined;
   const behind = version && agent && cmpSemver(version, agent) < 0;
   if (behind) {
@@ -228,12 +244,10 @@ async function updateProject(project: string, args: string[], docker: boolean, t
   appendEvent(dir, id, 'stage', { stage: 'confirmed', state: 'updating' });
   let fresh = host;
   function updateHost(): number {
-    if (behind) {
-      // The update command resolves against the cached catalog.
-      const market = host.id.split('@')[1];
-      const refresh = execute('claude', ['plugin', 'marketplace', 'update', market], project, { ...env, BUN_OPTIONS: '' });
-      if (refresh !== 0) console.error(`[hermit] Could not refresh ${market}. Checking the cached version.`);
-    }
+    // Match the container update's catalog refresh even when the pins start equal.
+    const market = host.id.split('@')[1];
+    const refresh = execute('claude', ['plugin', 'marketplace', 'update', market], project, { ...env, BUN_OPTIONS: '' });
+    if (refresh !== 0) console.error(`[hermit] Could not refresh ${market}. Checking the cached version.`);
     const code = execute('claude', ['plugin', 'update', host.id, '--scope', host.scope], project, { ...env, BUN_OPTIONS: '' });
     if (code !== 0) {
       appendEvent(dir, id, 'failed', { stage: 'host_pin', reason: 'host_update_failed', detail: { exit_code: code } });
@@ -280,7 +294,7 @@ async function updateProject(project: string, args: string[], docker: boolean, t
   return dockerScript(project, ['update', ...args.filter(arg => arg !== '-y' && arg !== '--yes'), '--yes'], fresh,
     { ...env, HERMIT_RENDERER_WARNED: newerSnapshot(project, hostVersion(fresh)) ? '1' : '' });
 }
-type DoctorCheck = { id: string; status: 'ok' | 'warn' | 'fail'; detail: string; fix?: string; installed_version?: string };
+type DoctorCheck = { id: string; status: 'ok' | 'warn' | 'fail'; detail: string; diagnosis?: string; fix?: string; installed_version?: string };
 /**
  * An update passes its attempt id to the doctor --fix it runs, and the value can outlive the update
  * in a terminal's environment. The update writes its history row after that doctor run, so an
@@ -383,10 +397,17 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
     }
     if (hostDrift) rows.push(hostDrift as DoctorCheck);
     if (!snapshot && !snapshotError) return rows;
-    return rows.filter(row => {
-      if (row.id === 'docker-approval') return deploymentState(project) === 'approved_not_deployed';
-      return row.fix !== 'rebuild' || snapshot?.blocked === false;
-    });
+    if (snapshotError || snapshot?.blocked) {
+      for (const row of rows) {
+        if (row.fix !== 'rebuild') continue;
+        delete row.fix;
+        if (typeof row.diagnosis === 'string') row.detail = row.diagnosis;
+      }
+    }
+    if (snapshot && deploymentState(project) !== 'approved_not_deployed') {
+      return rows.filter(row => row.id !== 'docker-approval');
+    }
+    return rows;
   };
   // Only the host can select an executable or decide a review is pending.
   const problem = hostBunProblem(host.installPath);
