@@ -2940,3 +2940,24 @@ for (const mode of ['--no-tmux', 'dead tmux'] as const) {
     expect(fs.readFileSync('launch-env', 'utf8')).toBe('unset:unset');
   }, 15000);
 }
+
+for (const previous of ['no record', 'a previous session'] as const) {
+  test(`tmux launch over ${previous} marks the session as not begun, and a failed launch undoes it`, () => {
+    const file = '.hermit/state/runtime.json';
+    fs.writeFileSync('.hermit/config.json', '{"timezone":"UTC","auto_session":false}');
+    if (previous === 'a previous session') {
+      fs.writeFileSync(file, JSON.stringify({ version: 1, runtime_mode: 'tmux', tmux_session: 'gone', session_pid: 4242, shutdown_completed_at: '2026-01-01T00:00:00Z' }));
+    }
+    // The launch record as tmux finds it, then a launch that fails.
+    fs.writeFileSync('tmux', `#!/bin/sh\ncase "$*" in *new-session*) cp ${file} at-launch.json;; esac\nexit 1\n`, { mode: 0o755 });
+    fs.writeFileSync('claude', '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const child = Bun.spawnSync([process.execPath, HERMIT_START_TS], {
+      cwd: tmpdir,
+      env: { HOME: tmpdir, CLAUDE_CONFIG_DIR: path.join(tmpdir, 'profile'), PATH: `${tmpdir}:${path.dirname(process.execPath)}:/usr/bin:/bin` },
+    });
+    expect(child.stdout.toString() + child.stderr.toString()).toContain('tmux new-session failed');
+    expect(JSON.parse(fs.readFileSync('at-launch.json', 'utf8')).session_pid).toBeNull();
+    if (previous === 'no record') expect(fs.existsSync(file)).toBe(false);
+    else expect(JSON.parse(fs.readFileSync(file, 'utf8')).session_pid).toBe(4242);
+  }, 15000);
+}

@@ -322,6 +322,12 @@ export function composeStallQuestionMessage(timezone: string, m: Messages = OPER
   return `${sentence}\n\n${waitingFor}`;
 }
 
+/** Operator-language notice for a launch whose session has not begun. The Claude app is not
+ *  named: Remote Control connects only once the session exists. */
+export function composeStartupStalledMessage(timezone: string, m: Messages = OPERATOR_MESSAGES): string {
+  return m.t('watchdog_startup_stalled', { time: nowHHMM(timezone), command: LOCKED.host_attach });
+}
+
 /** Operator-language notice for a native permission prompt the channel relay delivered to approvers. */
 export function composeStallPermissionMessage(timezone: string, m: Messages = OPERATOR_MESSAGES): string {
   return m.t('watchdog_stall_permission', { time: nowHHMM(timezone) });
@@ -2126,6 +2132,7 @@ type Snapshot = {
   envAuthFailing: boolean;
   registryWaiting: boolean;
   pendingQuestion: boolean;
+  starting: boolean;
   watchdogCfg: Json;
   staleFactor: number;
   escalateAfter: number;
@@ -2169,9 +2176,14 @@ function buildSnapshot({ world, config }: TickContext): Snapshot | null {
   // for a day lets the pane-frozen restart reclaim the session.
   const registryWaiting = resident?.status === 'waiting' && world.clock.nowMs() - resident.statusUpdatedAt < 24 * 3600 * 1000;
   const pendingQuestion = registryWaiting;
+  // hermitd-start nulls `session_pid` at launch and the SessionStart hook stamps it, so an
+  // explicit null means the session has not begun. A record without the field predates that
+  // and proves nothing. Bounded like a pending dialog.
+  const starting = liveness.state === 'alive' && runtime.session_pid === null
+    && bootMs !== null && world.clock.nowMs() - bootMs < 24 * 3600 * 1000;
   return {
     runtime, sessionName, liveness, resident, sessionEnvAuth, authFailed,
-    authLapsed, envAuthFailing, registryWaiting, pendingQuestion, watchdogCfg,
+    authLapsed, envAuthFailing, registryWaiting, pendingQuestion, starting, watchdogCfg,
     staleFactor: watchdogCfg.stale_factor ?? 2,
     escalateAfter: watchdogCfg.escalate_after ?? 3,
     operatorGraceSecs: parseDuration(watchdogCfg.operator_grace ?? '15m'),
@@ -2366,6 +2378,23 @@ async function auth({ world, config, timezone, snap }: RecoveryContext): Promise
   return 'continue';
 }
 
+function startupStalled({ world, timezone, snap }: RecoveryContext): DecisionResult {
+  // A question Claude Code asks while starting (an unapproved API key, the bypass warning)
+  // blocks before it writes a registry entry or fires a hook, so the `waiting` check below
+  // never sees it. The missing SessionStart is the signal: it depends on no dialog text.
+  // Notify only, once per boot, under its own marker so a question inside the session that
+  // follows still alerts.
+  if (!snap.starting || !bootGraceElapsed(world)) return 'continue';
+  const watchdogState = readWatchdogState(world);
+  const bootId = readBootId(world.paths.hermitRoot);
+  if (watchdogState.startup_stalled_boot_id === bootId) return 'continue';
+  world.notify.operator(composeStartupStalledMessage(timezone));
+  appendEvent('startup-stalled', 'session not begun, tmux alive', world);
+  watchdogState.startup_stalled_boot_id = bootId;
+  writeWatchdogState(watchdogState, world);
+  return 'continue';
+}
+
 function stallQuestion({ world, config, timezone, snap }: RecoveryContext): DecisionResult {
   const { resident, pendingQuestion } = snap;
   // 3b. Stall-question detection (PROP-024) — catches the un-redirectable remainder
@@ -2506,8 +2535,9 @@ function pendingQuestionStop({ snap }: RecoveryContext): DecisionResult {
   // notified above (once per episode). Stop here: the wedge nudge (step 4) and the
   // monitor re-arm (step 5) would only queue work behind the dialog, and the
   // pane-frozen restart path would kill the session outright — auto-deciding what is
-  // always the operator's to make.
-  if (snap.pendingQuestion) return 'stop';
+  // always the operator's to make. A session that has not begun may be behind such a prompt
+  // too, and a restart would only bring the same one back.
+  if (snap.pendingQuestion || snap.starting) return 'stop';
 
   return 'continue';
 }
@@ -2607,6 +2637,7 @@ async function heartbeatWedge({ world, config, timezone, snap }: RecoveryContext
 const RECOVERY: Decision<RecoveryContext>[] = [
   { id: 'dead-session', run: deadSession },
   { id: 'auth', run: auth },
+  { id: 'startup-stalled', run: startupStalled },
   { id: 'stall-question', run: stallQuestion },
   { id: 'queue-wedge', run: queueWedge },
   { id: 'api-failure', run: apiFailure },

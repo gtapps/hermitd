@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- An agent stopped at a question Claude Code asks while starting sends one alert that says to run `hermitd attach`, instead of staying silent or being restarted into the same question every few minutes.
 - Upgrade notes reach the operator at the next start when script steps finish while the agent is stopped.
 
 ## [1.4.67] - 2026-12-22

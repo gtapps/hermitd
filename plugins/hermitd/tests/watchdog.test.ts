@@ -1175,6 +1175,78 @@ describe('stall-question detection', () => {
   });
 });
 
+describe('launch whose session has not begun', () => {
+  const HOUR = 3600;
+
+  // An established agent: old heartbeat and dead monitor, one tick short of a restart.
+  function launched(h: Hermit, bootAgeSecs: number, patch: Record<string, unknown> = { session_pid: null }): void {
+    writeConfig(h);
+    configureChannel(h);
+    writeFakeTmux(h, 0, 'frozen pane');
+    writeFakePgrep(h, 1);
+    patchRuntime(h, patch);
+    touchAgo(state(h, '.heartbeat'), 30 * HOUR);
+    writeState(h, 'watchdog-state.json', {
+      consecutive_stale: 2, last_nudge_at: '2026-01-01T00:00:00Z',
+      last_pane_hash: crypto.createHash('sha256').update('frozen pane\n').digest('hex'),
+    });
+    writeBootMarker(h, 'boot-1', bootAgeSecs / 60);
+  }
+  async function ticks(h: Hermit, count = 1) {
+    const stub = startHttpStub();
+    try {
+      for (let i = 0; i < count; i++) {
+        expect((await watchdog(h, 'run', { env: { HERMIT_TELEGRAM_API_URL: stub.url } })).exitCode).toBe(0);
+      }
+      return { sent: stub.requests.map((r) => r.body.text), events: events(h), queue: queueLog(h) };
+    } finally { stub.stop(); }
+  }
+
+  test('inside the boot grace → no alert, no nudge, no restart', withHermit(async (h) => {
+    launched(h, 300);
+    expect(await ticks(h, 2)).toEqual({ sent: [], events: '', queue: '' });
+  }));
+
+  test('past the grace → one alert across ticks, and recovery stays held', withHermit(async (h) => {
+    launched(h, 700);
+    const r = await ticks(h, 4);
+    expect(r.sent).toEqual([expect.stringContaining('run hermitd attach in a terminal')]);
+    expect(r.events.match(/startup-stalled/g)).toHaveLength(1);
+    expect(r.events).not.toContain('restart');
+    expect(r.queue).toBe('');
+  }));
+
+  test('a new boot alerts again', withHermit(async (h) => {
+    launched(h, 700);
+    expect((await ticks(h)).sent).toHaveLength(1);
+    writeBootMarker(h, 'boot-2', 700 / 60);
+    expect((await ticks(h)).sent).toHaveLength(1);
+  }));
+
+  test('a question inside the session that follows still alerts', withHermit(async (h) => {
+    launched(h, 700);
+    await ticks(h);
+    waitOnDialog(h);
+    expect((await ticks(h)).sent).toEqual([expect.stringContaining("can't ask over chat")]);
+  }));
+
+  test('after 24 hours recovery resumes', withHermit(async (h) => {
+    launched(h, 25 * HOUR);
+    const r = await ticks(h);
+    expect(r.events).toContain('pane-frozen');
+    expect(r.events).not.toContain('startup-stalled');
+  }));
+
+  for (const [name, patch] of [['a stamped session_pid', { session_pid: process.pid }], ['a record without the field', {}]] as const) {
+    test(`${name} → no alert, recovery unchanged`, withHermit(async (h) => {
+      launched(h, 700, patch);
+      const r = await ticks(h);
+      expect(r.events).not.toContain('startup-stalled');
+      expect(r.events).toContain('pane-frozen');
+    }));
+  }
+});
+
 describe('stall-question, relayed permission prompt', () => {
   // `other` adds a second channel, under any name, whose only paired user is '1'.
   const run = async (waitingFor: string, allowFrom: unknown, other?: { name: string; enabled: boolean }) => {
