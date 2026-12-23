@@ -25,6 +25,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { writeFileAtomic } from './lib/md-write';
+import { pinStateDirOrExit } from './lib/cc-compat';
 import { SETTINGS, READ_ONLY, byArg, type Setting } from './lib/settings/registry';
 import { auditConfigChange, readHistory } from './lib/config-audit';
 import { sha256 } from './lib/hash';
@@ -723,20 +724,22 @@ const USAGE: Record<string, string> = {
 };
 
 if (import.meta.main) {
-  const [, , targetFile, op, ...rest] = process.argv;
+  const [, , fileArg, op, ...rest] = process.argv;
   // A known op refuses with its own line; anything else gets the op names and a pointer to --help.
   const usageFor = (name?: string) => (name && Object.hasOwn(USAGE, name) ? [USAGE[name]]
     : [`settings-edit <config-file> ${Object.keys(USAGE).join('|')} [args...]`, 'settings-edit --help   every operation\'s syntax']);
 
   // Help reads nothing, so it works without a config file. A dotted path never starts with `-`,
   // and a value is never checked, so `set <path> -h` still writes `-h`.
-  if (isHelp(targetFile) || isHelp(op)) { printUsage(Object.values(USAGE)); process.exit(0); }
+  if (isHelp(fileArg) || isHelp(op)) { printUsage(Object.values(USAGE)); process.exit(0); }
   if (isHelp(rest[0])) { printUsage(Object.hasOwn(USAGE, op) ? [USAGE[op]] : Object.values(USAGE)); process.exit(0); }
-  if (!targetFile || !op) emitJson({ error: 'usage', usage: usageFor() });
+  if (!fileArg || !op) emitJson({ error: 'usage', usage: usageFor() });
 
   // The state dir is the config's own directory (.hermit/), where the
-  // audit ledger lives under state/.
-  const stateDir = path.dirname(path.resolve(targetFile));
+  // audit ledger lives under state/. Pinned to this project: the script runs under a
+  // whole-script grant (docs/security.md § Script Argument Trust).
+  const stateDir = pinStateDirOrExit(path.dirname(path.resolve(fileArg)));
+  const targetFile = path.join(stateDir, path.basename(fileArg));
 
   // `history` reads the ledger, never the config — and it runs BEFORE the strict
   // read below on purpose. A config someone corrupted is exactly when the operator

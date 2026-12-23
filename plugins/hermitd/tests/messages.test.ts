@@ -139,7 +139,7 @@ describe('friendlyDate', () => {
 describe('messages.ts CLI', () => {
   let dir: string;
   const run = (...args: string[]) => {
-    const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { ...process.env, AGENT_DIR: dir } });
     const out = r.stdout.trim();
     return { code: r.status, out, json: out.startsWith('{') ? JSON.parse(out) : null };
   };

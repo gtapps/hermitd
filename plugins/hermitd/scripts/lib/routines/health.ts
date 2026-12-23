@@ -11,7 +11,7 @@
 // they justify a disable/retime proposal.
 
 import path from 'node:path';
-import { hermitDir as resolveHermitDir, costLogPath } from '../cc-compat';
+import { hermitDir as resolveHermitDir, pinStateDirOrExit, costLogPath } from '../cc-compat';
 import { scanRoutineCostWindow } from '../cost-log';
 import { emptyEntry, readRoutineHistory, type RoutineHistoryEntry } from './history';
 import { exitError } from '../cli';
@@ -115,7 +115,7 @@ export function run(args: string[]): void {
   // weekly-review.ts's hermit arg.
   let hermit: string;
   try {
-    hermit = dir && path.isAbsolute(dir) ? dir : resolveHermitDir();
+    hermit = dir && path.isAbsolute(dir) ? pinStateDirOrExit(dir) : resolveHermitDir();
   } catch {
     exitError('no_hermit_dir');
   }
