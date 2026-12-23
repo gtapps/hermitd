@@ -1179,18 +1179,19 @@ describe('launch whose session has not begun', () => {
   const HOUR = 3600;
 
   // An established agent: old heartbeat and dead monitor, one tick short of a restart.
-  function launched(h: Hermit, bootAgeSecs: number, patch: Record<string, unknown> = { session_pid: null }): void {
+  const at = (ageSecs: number) => new Date(Date.now() - ageSecs * 1000).toISOString();
+  function launched(h: Hermit, ageSecs: number, patch: Record<string, unknown> = { session_pid: null }): void {
     writeConfig(h);
     configureChannel(h);
     writeFakeTmux(h, 0, 'frozen pane');
     writeFakePgrep(h, 1);
-    patchRuntime(h, patch);
+    patchRuntime(h, { launched_at: at(ageSecs), ...patch });
     touchAgo(state(h, '.heartbeat'), 30 * HOUR);
     writeState(h, 'watchdog-state.json', {
       consecutive_stale: 2, last_nudge_at: '2026-01-01T00:00:00Z',
       last_pane_hash: crypto.createHash('sha256').update('frozen pane\n').digest('hex'),
     });
-    writeBootMarker(h, 'boot-1', bootAgeSecs / 60);
+    writeBootMarker(h, 'boot-1', ageSecs / 60);
   }
   async function ticks(h: Hermit, count = 1) {
     const stub = startHttpStub();
@@ -1202,7 +1203,7 @@ describe('launch whose session has not begun', () => {
     } finally { stub.stop(); }
   }
 
-  test('inside the boot grace → no alert, no nudge, no restart', withHermit(async (h) => {
+  test('inside the ten-minute grace → no alert, no nudge, no restart', withHermit(async (h) => {
     launched(h, 300);
     expect(await ticks(h, 2)).toEqual({ sent: [], events: '', queue: '' });
   }));
@@ -1216,10 +1217,10 @@ describe('launch whose session has not begun', () => {
     expect(r.queue).toBe('');
   }));
 
-  test('a new boot alerts again', withHermit(async (h) => {
+  test('a new launch alerts again', withHermit(async (h) => {
     launched(h, 700);
     expect((await ticks(h)).sent).toHaveLength(1);
-    writeBootMarker(h, 'boot-2', 700 / 60);
+    patchRuntime(h, { launched_at: at(650) });
     expect((await ticks(h)).sent).toHaveLength(1);
   }));
 
@@ -1230,13 +1231,56 @@ describe('launch whose session has not begun', () => {
     expect((await ticks(h)).sent).toEqual([expect.stringContaining("can't ask over chat")]);
   }));
 
-  test('a question notice left by the previous session does not mute that alert', withHermit(async (h) => {
-    launched(h, 700);
-    writeState(h, 'watchdog-state.json', { stall_question_notified: true });
-    await ticks(h);
-    waitOnDialog(h);
-    expect((await ticks(h)).sent).toEqual([expect.stringContaining("can't ask over chat")]);
+  // The previous session was waiting on a question it had already alerted about.
+  for (const held of ['past the grace', 'inside the grace', 'never'] as const) {
+    test(`a question in the new session alerts, watchdog run during the blocked start: ${held}`, withHermit(async (h) => {
+      launched(h, held === 'past the grace' ? 700 : 300);
+      writeState(h, 'watchdog-state.json', { stall_question_notified: true, stall_question_launch: at(9 * HOUR) });
+      if (held !== 'never') await ticks(h);
+      waitOnDialog(h);
+      expect((await ticks(h, 2)).sent).toEqual([expect.stringContaining("can't ask over chat")]);
+    }));
+  }
+
+  // hermitd-start refreshes .boot-id only after tmux exists, so a tick can still see the old one.
+  test('a launch over a boot marker more than 24 hours old is held', withHermit(async (h) => {
+    launched(h, 2, { session_pid: null, env_auth: false });
+    writeBootMarker(h, 'boot-0', 30 * 60);
+    await watchdog(h, 'run', { env: { CLAUDE_CONFIG_DIR: writeSetupToken(h, -1) } });
+    expect(events(h)).toBe('');
   }));
+
+  test('a launch over a one-hour-old boot marker sends no early alert', withHermit(async (h) => {
+    launched(h, 2);
+    writeBootMarker(h, 'boot-0', 60);
+    expect((await ticks(h)).sent).toEqual([]);
+    writeBootMarker(h, 'boot-1', 0);
+    patchRuntime(h, { launched_at: at(700) });
+    expect((await ticks(h, 2)).sent).toHaveLength(1);
+  }));
+
+  describe('state written by an older version', () => {
+    test('a dialog it already alerted about is not repeated after the upgrade', withHermit(async (h) => {
+      launched(h, 700, { launched_at: undefined });
+      writeState(h, 'watchdog-state.json', { stall_question_notified: true });
+      waitOnDialog(h);
+      expect((await ticks(h, 2)).sent).toEqual([]);
+    }));
+
+    test('its leftover flag does not mute the first launch of this version', withHermit(async (h) => {
+      launched(h, 300);
+      writeState(h, 'watchdog-state.json', { stall_question_notified: true });
+      waitOnDialog(h);
+      expect((await ticks(h, 2)).sent).toHaveLength(1);
+    }));
+
+    test('a null pid with no launch time is not taken for a blocked start', withHermit(async (h) => {
+      launched(h, 700, { session_pid: null, launched_at: undefined });
+      const r = await ticks(h);
+      expect(r.events).not.toContain('startup-stalled');
+      expect(r.events).toContain('pane-frozen');
+    }));
+  });
 
   test('an expired token starts no sign-in relay until the session has begun', withHermit(async (h) => {
     launched(h, 700, { session_pid: null, env_auth: false });
@@ -1267,7 +1311,7 @@ describe('launch whose session has not begun', () => {
       writeState(h, 'last-operator-action.json', { at: isoAgo(1) });
       writeFakeTmux(h, 0, 'static pane content');
       writeFakePgrep(h, 1);
-      patchRuntime(h, { session_pid: begun ? process.pid : null });
+      patchRuntime(h, { session_pid: begun ? process.pid : null, launched_at: at(720) });
       writeBootMarker(h, 'boot-1', 12);
       await watchdog(h, 'run');
       if (begun) expect(queueLog(h)).toContain('/compact');
@@ -1292,7 +1336,7 @@ describe('launch whose session has not begun', () => {
     expect(r.events).not.toContain('startup-stalled');
   }));
 
-  for (const [name, patch] of [['a stamped session_pid', { session_pid: process.pid }], ['a record without the field', {}]] as const) {
+  for (const [name, patch] of [['a stamped session_pid', { session_pid: process.pid }], ['a record without either field', { launched_at: undefined }]] as const) {
     test(`${name} → no alert, recovery unchanged`, withHermit(async (h) => {
       launched(h, 700, patch);
       const r = await ticks(h);

@@ -2133,6 +2133,7 @@ type Snapshot = {
   envAuthFailing: boolean;
   registryWaiting: boolean;
   pendingQuestion: boolean;
+  launchAgeMs: number;
   starting: boolean;
   watchdogCfg: Json;
   staleFactor: number;
@@ -2178,13 +2179,15 @@ function buildSnapshot({ world, config }: TickContext): Snapshot | null {
   const registryWaiting = resident?.status === 'waiting' && world.clock.nowMs() - resident.statusUpdatedAt < 24 * 3600 * 1000;
   const pendingQuestion = registryWaiting;
   // hermitd-start nulls `session_pid` at launch and the SessionStart hook stamps it, so an
-  // explicit null means the session has not begun. A record without the field predates that
-  // and proves nothing. Bounded like a pending dialog.
-  const starting = liveness.state === 'alive' && runtime.session_pid === null
-    && bootMs !== null && world.clock.nowMs() - bootMs < 24 * 3600 * 1000;
+  // explicit null means the session has not begun. `launched_at` comes from that same write;
+  // `.boot-id` is refreshed later and would date a launch by the previous boot. A record
+  // without either field is an older version's and proves nothing (NaN never compares).
+  // Bounded like a pending dialog.
+  const launchAgeMs = world.clock.nowMs() - Date.parse(runtime.launched_at ?? '');
+  const starting = liveness.state === 'alive' && runtime.session_pid === null && launchAgeMs < 24 * 3600 * 1000;
   return {
     runtime, sessionName, liveness, resident, sessionEnvAuth, authFailed,
-    authLapsed, envAuthFailing, registryWaiting, pendingQuestion, starting, watchdogCfg,
+    authLapsed, envAuthFailing, registryWaiting, pendingQuestion, launchAgeMs, starting, watchdogCfg,
     staleFactor: watchdogCfg.stale_factor ?? 2,
     escalateAfter: watchdogCfg.escalate_after ?? 3,
     operatorGraceSecs: parseDuration(watchdogCfg.operator_grace ?? '15m'),
@@ -2385,17 +2388,15 @@ function startupStalled({ world, timezone, snap }: RecoveryContext): DecisionRes
   // never sees it. The missing SessionStart is the signal: it depends on no dialog text.
   // Ends the tick from the first run: until the session begins, every step below would judge
   // it by the previous session's record, and a restart would only bring the question back.
-  // Notifies once per boot, under its own marker so a question inside the session that
+  // Notifies once per launch, under its own marker so a question inside the session that
   // follows still alerts.
   if (!snap.starting) return 'continue';
-  if (!bootGraceElapsed(world)) return 'stop';
+  if (snap.launchAgeMs < BOOT_GATE_GRACE_SECS * 1000) return 'stop';
   const watchdogState = readWatchdogState(world);
-  const bootId = readBootId(world.paths.hermitRoot);
-  if (watchdogState.startup_stalled_boot_id === bootId) return 'stop';
+  if (watchdogState.startup_stalled_launch === snap.runtime.launched_at) return 'stop';
   world.notify.operator(composeStartupStalledMessage(timezone));
   appendEvent('startup-stalled', 'session not begun, tmux alive', world);
-  watchdogState.startup_stalled_boot_id = bootId;
-  watchdogState.stall_question_notified = false; // the previous session's dialog went with it
+  watchdogState.startup_stalled_launch = snap.runtime.launched_at;
   writeWatchdogState(watchdogState, world);
   return 'stop';
 }
@@ -2418,8 +2419,11 @@ function stallQuestion({ world, config, timezone, snap }: RecoveryContext): Deci
   // `statusUpdatedAt` dates the current state, so it is the dialog's own age: honour
   // it for a day, then let that tier reclaim the session.
   const watchdogState = readWatchdogState(world);
+  // The flag counts only for the launch it was set in: a restart can replace a waiting
+  // session before any tick clears it. An older version's record and flag name no launch.
+  const launch = snap.runtime.launched_at ?? null;
   if (pendingQuestion) {
-    if (!watchdogState.stall_question_notified) {
+    if (!watchdogState.stall_question_notified || (watchdogState.stall_question_launch ?? null) !== launch) {
       const waitingFor = typeof resident?.waitingFor === 'string' && resident.waitingFor ? resident.waitingFor : undefined;
       world.notify.operator(
         waitingFor === 'permission prompt' && permissionRelayReachesAnyone(world.paths.hermitRoot, config, (file) => world.files.readJson(file))
@@ -2427,6 +2431,7 @@ function stallQuestion({ world, config, timezone, snap }: RecoveryContext): Deci
           : composeStallQuestionMessage(timezone, OPERATOR_MESSAGES, waitingFor));
       appendEvent('stall-question-detected', `pending dialog, session alive${waitingFor ? `: ${waitingFor}` : ''}`, world);
       watchdogState.stall_question_notified = true;
+      watchdogState.stall_question_launch = launch;
       writeWatchdogState(watchdogState, world);
     }
   } else if (watchdogState.stall_question_notified) {
