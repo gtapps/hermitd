@@ -20,7 +20,7 @@ import { BROWSER_FLAGS, type BrowserSetting } from './lib/browser-pins';
 import { recordFlowFailure } from './lib/flow-failures';
 
 const LOGIN_USAGE: Record<LoginVerb, string> = {
-  'save-login': "browser-agent save-login <name> --url '<login-url>' --username '<user>'   password on stdin, or typed at a terminal",
+  'save-login': "browser-agent save-login <name> --url '<login-url>' --username '<user>'   password on stdin, or typed twice at a terminal",
   'delete-login': 'browser-agent delete-login <name>',
 };
 const REAL_BINARY = `/usr/lib/node_modules/agent-browser/bin/agent-browser-linux-${process.arch}`;
@@ -238,10 +238,21 @@ async function changeLogin(
   try {
     let password: string | undefined;
     if (save) {
-      // A terminal on stdin alone gets the hidden prompt, even with stdout redirected.
-      password = process.stdin.isTTY
-        ? await readHidden(`Password for ${name} (not shown): `)
-        : (await readStdin()).replace(/\r?\n$/, '');
+      // A terminal on stdin alone gets the hidden prompts, even with stdout redirected.
+      if (process.stdin.isTTY) {
+        const ask = (label: string) => {
+          // readHidden prints its prompt before it turns echo off, so fast input could show.
+          process.stdin.setRawMode(true);
+          return readHidden(`${label} for ${name} (not shown): `);
+        };
+        for (;;) {
+          password = await ask('Password');
+          if (!password || await ask('Repeat password') === password) break;
+          process.stderr.write('Passwords do not match. Nothing was saved. Enter both again.\n');
+        }
+      } else {
+        password = (await readStdin()).replace(/\r?\n$/, '');
+      }
       if (!password) return refuseBrowserCommand('empty_password');
     }
 

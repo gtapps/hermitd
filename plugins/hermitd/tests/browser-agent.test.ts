@@ -50,18 +50,34 @@ if (env.TEST_STDERR) console.error(env.TEST_STDERR);
 process.exit(Number((argv[3] === 'save' ? env.TEST_SAVE_EXIT : argv[0] === 'set' ? env.TEST_SET_EXIT : undefined) ?? env.TEST_EXIT ?? 0));
 `, { mode: 0o755 });
   type RunOptions = { deployment?: 'host' | 'container'; data?: string; platform?: NodeJS.Platform; takeoverReset?: boolean; systemChrome?: string | null };
-  // With a file, a shell appends stdout and stderr to it the way the Bash tool collects output.
-  const spawnAgent = (argv: string[], env: Record<string, string>, options: RunOptions, stdin: string | undefined, file?: string) => Bun.spawn([...file ? ['sh', '-c', 'exec "$@" >>"$OUTPUT_FILE" 2>&1', 'sh'] : [], process.execPath, '-e', `import { runBrowserAgent } from ${JSON.stringify(path.join(PLUGIN_ROOT, 'scripts/browser-agent.ts'))}; process.exitCode = await runBrowserAgent(${JSON.stringify(argv)}, ${JSON.stringify(binary)}, () => true, { deployment: 'container', systemChrome: null, browserData: ${JSON.stringify(browserData)}, marker: ${JSON.stringify(path.join(root, 'marker'))}, ...${JSON.stringify(options)}, ensureDisplay: async () => {
+  const agentScript = (argv: string[], options: RunOptions = {}) => `import { runBrowserAgent } from ${JSON.stringify(path.join(PLUGIN_ROOT, 'scripts/browser-agent.ts'))}; process.exitCode = await runBrowserAgent(${JSON.stringify(argv)}, ${JSON.stringify(binary)}, () => true, { deployment: 'container', systemChrome: null, browserData: ${JSON.stringify(browserData)}, marker: ${JSON.stringify(path.join(root, 'marker'))}, ...${JSON.stringify(options)}, ensureDisplay: async () => {
       const fs = await import('node:fs');
       fs.appendFileSync(${JSON.stringify(path.join(root, 'display-calls'))}, 'ensure\\n');
       return process.env.TEST_BLOCKER ? { blocker: process.env.TEST_BLOCKER } : JSON.parse(fs.readFileSync(${JSON.stringify(path.join(dir, 'state/browser-display.json'))}, 'utf8'));
-    } });`], {
+    } });`;
+  // With a file, a shell appends stdout and stderr to it the way the Bash tool collects output.
+  const spawnAgent = (argv: string[], env: Record<string, string>, options: RunOptions, stdin: string | undefined, file?: string) => Bun.spawn([...file ? ['sh', '-c', 'exec "$@" >>"$OUTPUT_FILE" 2>&1', 'sh'] : [], process.execPath, '-e', agentScript(argv, options)], {
       cwd: root, env: { ...process.env, HOME: root, AGENT_DIR: dir, HERMIT_PLUGIN_ROOT: PLUGIN_ROOT, DISPLAY: ':99', AGENT_BROWSER_PROFILE: '/bad', AGENT_BROWSER_HEADED: '1', AGENT_BROWSER_IDLE_TIMEOUT_MS: '15', XDG_RUNTIME_DIR: '/run/shared', WAYLAND_DISPLAY: 'wayland-0', XDG_SESSION_TYPE: 'wayland', ...file ? { OUTPUT_FILE: file } : {}, ...env }, stdin: stdin === undefined ? 'ignore' : new Blob([stdin]), stdout: 'pipe', stderr: 'pipe',
     });
   const runCaptured = async (argv: string[], env: Record<string, string> = {}, options: RunOptions = {}, stdin?: string) => {
     const child = spawnAgent(argv, env, options, stdin);
     const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
     return { code, stdout, stderr, data: JSON.parse(stdout) };
+  };
+  // Types each entry at a real terminal once the next hidden prompt is on screen.
+  const runTyped = async (argv: string[], entries: string[]) => {
+    let screen = '';
+    let answered = 0;
+    const child = Bun.spawn([process.execPath, '-e', agentScript(argv)], {
+      cwd: root, env: { ...process.env, HOME: root, AGENT_DIR: dir, HERMIT_PLUGIN_ROOT: PLUGIN_ROOT }, timeout: 5000,
+      terminal: { data(terminal, bytes) {
+        screen += Buffer.from(bytes).toString();
+        while (answered < entries.length && screen.split('(not shown): ').length - 1 > answered) terminal.write(entries[answered++]);
+      } },
+    });
+    const code = await child.exited;
+    child.terminal?.close();
+    return { code, lines: screen.trimEnd().split('\r\n') };
   };
   const runToFile = async (argv: string[]) => {
     const file = path.join(root, 'shared-output');
@@ -75,7 +91,7 @@ process.exit(Number((argv[3] === 'save' ? env.TEST_SAVE_EXIT : argv[0] === 'set'
   };
   const calls = (): { argv: string[]; stdin: string; env: Record<string, string> }[] =>
     fs.existsSync(callsFile) ? fs.readFileSync(callsFile, 'utf8').trimEnd().split('\n').map(line => JSON.parse(line)) : [];
-  return { dir, root, binary, browserData, socket, run, runCaptured, runToFile, calls };
+  return { dir, root, binary, browserData, socket, run, runCaptured, runTyped, runToFile, calls };
 }
 
 test('concurrent first calls and later calls use one private vault key instead of the ambient key', async () => {
@@ -176,6 +192,37 @@ test('personal save sends the password only on stdin in a private session withou
     expect(env.AGENT_BROWSER_ENCRYPTION_KEY).toBe(key);
   }
   expect(fs.existsSync(path.join(socket, 'admissions.json'))).toBe(false);
+});
+
+const passwordPrompt = 'Password for example (not shown): ';
+const repeatPrompt = 'Repeat password for example (not shown): ';
+
+test('a typed password is asked for twice, never shown, and saved once both entries match', async () => {
+  const saved = '{"status":"saved","login":"example"}';
+  const mismatch = 'Passwords do not match. Nothing was saved. Enter both again.';
+  const cases: [string[], string[]][] = [
+    [['fixture pässword \r', 'fixture pässword \r'], [passwordPrompt, repeatPrompt, saved]],
+    [['typo\r', 'other\r', 'fixture pässword \r', 'fixture pässword \r'],
+      [passwordPrompt, repeatPrompt, mismatch, passwordPrompt, repeatPrompt, saved]],
+  ];
+  for (const [entries, lines] of cases) {
+    const { calls, runTyped } = fixture();
+    expect(await runTyped(saveLogin, entries)).toEqual({ code: 0, lines });
+    expect(calls().map(child => child.argv.slice(2))).toEqual([['auth', 'list', '--json'], savedCommand, ['close']]);
+    expect(calls().map(child => child.stdin)).toEqual(['', 'fixture pässword ', '']);
+  }
+});
+
+test('cancelling at the repeat prompt or typing an empty password saves nothing', async () => {
+  const cases: [string[], { code: number; lines: string[] }][] = [
+    [['fixture secret\r', '\u0003'], { code: 1, lines: [passwordPrompt, repeatPrompt, '{"error":"login_failed:password"}'] }],
+    [['\r'], { code: 0, lines: [passwordPrompt, '{"status":"refused","reason":"empty_password"}'] }],
+  ];
+  for (const [entries, expected] of cases) {
+    const { calls, runTyped } = fixture();
+    expect(await runTyped(saveLogin, entries)).toEqual(expected);
+    expect(calls()).toEqual([]);
+  }
 });
 
 test('a failed save hides upstream output and closes the session', async () => {

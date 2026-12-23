@@ -6,6 +6,10 @@
 
 - Watchdog hint for open questions with [steps to prevent the Fable credits prompt](docs/troubleshooting.md#agent-waiting-on-a-question-about-fable-credits).
 
+### Changed
+
+- `hermitd run browser-agent save-login` asks for a typed password twice and saves it only when both entries match.
+
 ### Fixed
 
 - Upgrade notes reach the operator at the next start when script steps finish while the agent is stopped.
