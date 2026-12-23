@@ -42,6 +42,19 @@ function write(root: string, rel: string, body: string): void {
   fs.writeFileSync(path.join(root, rel), body);
 }
 
+/** Create a file whose name ends in a byte that is not valid UTF-8. */
+function writeRawName(prefix: string): void {
+  fs.writeFileSync(Buffer.concat([Buffer.from(prefix), Buffer.from([0xff])]), 'x\n');
+}
+
+// macOS filesystems refuse such names with EILSEQ. Any other error is a real failure.
+const RAW_NAMES = (() => {
+  try { writeRawName(`${freshDir()}/probe-`); return true; } catch (e: any) {
+    if (e?.code === 'EILSEQ') return false;
+    throw e;
+  }
+})();
+
 /** A hatched-looking workspace on a real branch, plus a bare remote and a CC config dir. */
 function fixture(over: any = {}): Fixture {
   const root = freshDir();
@@ -434,7 +447,7 @@ describe('local settings, workspace mode only', () => {
     const f = fixture();
     const before = Buffer.concat([Buffer.from(`${MARKER}\nprivate-`), Buffer.from([0xff])]);
     fs.writeFileSync(path.join(f.root, '.gitignore'), before);
-    fs.writeFileSync(Buffer.concat([Buffer.from(`${f.root}/private-`), Buffer.from([0xff])]), 'x\n');
+    if (RAW_NAMES) writeRawName(`${f.root}/private-`);
 
     await run(f);
 
@@ -492,11 +505,10 @@ exec '${real}' "$@"
     expect(trackedFiles(f.root)).not.toContain(LOCAL_FILES[0]);
   });
 
-  test('a tracked worktree file with a non-UTF-8 name stops being tracked', async () => {
+  test.skipIf(!RAW_NAMES)('a tracked worktree file with a non-UTF-8 name stops being tracked', async () => {
     const f = fixture();
     write(f.root, '.claude/worktrees/leftover/note.md', 'x\n');
-    const dir = path.join(f.root, '.claude/worktrees/leftover');
-    fs.writeFileSync(Buffer.concat([Buffer.from(`${dir}/`), Buffer.from([0xff])]), 'x\n');
+    writeRawName(`${f.root}/.claude/worktrees/leftover/`);
     git(f.root, 'add', '-f', '.claude/worktrees');
     git(f.root, 'commit', '-q', '-m', 'earlier backup');
 
