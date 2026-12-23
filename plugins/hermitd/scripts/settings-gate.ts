@@ -31,7 +31,7 @@ import { senderRole, atLeast } from './lib/channel-auth';
 import { cachedChat, isThreadChannelType } from './lib/channel-chats';
 import { conversationKey, coversChat, isKey, parseKey } from './lib/conversation-key';
 import { parseChannelEnvelope } from './lib/channel-envelope';
-import { hermitDir as resolveHermitDir, readTurn, readWideTurn, transcriptPath, dispatchIndex, dispatchTool, turnPromptText } from './lib/cc-compat';
+import { hermitDir as resolveHermitDir, resolveProjection, readTurn, readWideTurn, transcriptPath, dispatchIndex, dispatchTool, turnPromptText } from './lib/cc-compat';
 import { notificationKind, wakeOwners } from './lib/trigger-source';
 import { channelStateDirs } from './lib/channel-config';
 import { clip, safeForLLM } from './lib/sanitize';
@@ -83,7 +83,9 @@ function opaqueValue(token: string): boolean {
  */
 function simulatedEdit(file: string, cwd: string, verb: string, args: string[]): { after: Json; changed: string[] } | null {
   try {
-    const target = path.resolve(cwd, file);
+    const named = path.resolve(cwd, file);
+    // settings-edit writes the main config when a worktree's projected copy is named.
+    const target = path.join(resolveProjection(path.dirname(named)), path.basename(named));
     let before: Json = {};
     try {
       const text = fs.readFileSync(target, 'utf8');

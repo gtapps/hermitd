@@ -9,6 +9,8 @@
 ### Fixed
 
 - Upgrade notes reach the operator at the next start when script steps finish while the agent is stopped.
+- `settings-edit`, `messages` and `later`, the heartbeat check, tick, start and stop commands, and the routine arm, health and resume commands refuse a state folder or config file that belongs to another project.
+- Settings changed from a worktree inside the project are saved to the agent's main config instead of the worktree's copy.
 
 ## [1.4.67] - 2026-12-22
 
