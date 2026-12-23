@@ -95,9 +95,16 @@ describe('doctor peer-inbox', () => {
   });
 
   test.serial('no session_pid stamp → warn, wake will type', async () => {
-    const r = await scenario({ runtime: { session_pid: null }, listen: true });
+    const r = await scenario({ runtime: { session_pid: undefined }, listen: true });
     expect(r.status).toBe('warn');
     expect(r.detail).toContain('not registered yet');
+  });
+
+  test.serial('launch whose session has not begun → warn, attach instead of restart', async () => {
+    const r = await scenario({ runtime: { session_pid: null }, listen: true });
+    expect(r.status).toBe('warn');
+    expect(r.detail).toContain('hermitd attach');
+    expect(r.detail).not.toContain('restart');
   });
 
   test.serial('stamped pid has no live registry entry → warn', async () => {

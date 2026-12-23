@@ -2384,6 +2384,11 @@ async function checkPeerInbox(p: DoctorPaths = PATHS) {
     if (!fs.existsSync(runtimePath)) return { id, status: 'ok', detail: 'no runtime state' };
     const rt = JSON.parse(fs.readFileSync(runtimePath, 'utf8'));
 
+    // A launch writes null, and it stays null while Claude Code waits on a startup
+    // question. A restart would only bring that question back.
+    if (rt.session_pid === null) {
+      return { id, status: 'warn', detail: "session has not begun yet. Nothing to repair if the agent was just started. Otherwise run hermitd attach on the host and answer what's on screen." };
+    }
     // The stamp is written by the resident's own SessionStart hook, so it is
     // absent exactly while no managed session has started since the upgrade.
     if (typeof rt.session_pid !== 'number') {
