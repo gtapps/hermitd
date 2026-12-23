@@ -155,10 +155,8 @@ export function historyFor(dir: string, key: string) {
   if (!entry || !isKey(key)) return null;
   const { source, chatId, thread } = conversation(key);
   const config = readSettledConfig(dir);
-  // An entry admitted before an upgrade can hold the channel's own spelling of its time, and the log
-  // row either that or the repaired one. The log compares text, so the lower of the two finds both.
-  const canonical = canonicalTime(entry.since) ?? entry.since;
-  const since = canonical < entry.since ? canonical : entry.since;
+  // An entry admitted before an upgrade can hold any text, which no longer compares with the log: read the chat's latest rows.
+  const since = canonicalTime(entry.since) === entry.since ? entry.since : '';
   return { conversation: key, source, chatId, thread, rows: conversationHistory(dir, source, chatId, {
     limit: 50, senderIds: allowedUserIds(config, source), since, thread: thread ?? null,
   }) };

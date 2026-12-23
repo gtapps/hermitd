@@ -194,15 +194,36 @@ describe('rows saved with an unchecked channel time', () => {
   });
 
   test('a turn left unfinished before the upgrade keeps its message before and after the repair', () => {
-    for (const ts of [iso(HOUR).replace(/\.\d+Z/, 'Z'), iso(0).replace('Z', '+01:00'), iso(6 * HOUR).replace('Z', '-05:00')]) {
-      const dir = seed([ts]);
+    for (const ts of [iso(HOUR).replace(/\.\d+Z/, 'Z'), iso(0).replace('Z', '+01:00'), iso(6 * HOUR).replace('Z', '-05:00'),
+      iso(HOUR).slice(0, -1), new Date(now - HOUR).toUTCString(), '2099-01-01T00:00:00.000Z']) {
+      const dir = seed([iso(2 * HOUR), ts]);
       fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: { custom: {} } }));
       markUnfinished(dir, 'custom:chat', ts);
       const found = () => historyFor(dir, 'custom:chat')?.rows.map(row => row.text);
-      expect(found()).toEqual(['row0']);
+      expect(found()).toContain('row1');
       expect(prune(dir, 90)).toEqual({ ok: true, deleted: 0 });
-      expect(found()).toEqual(['row0']);
+      expect(found()).toContain('row1');
     }
+  });
+
+  test('a message logged during a large repair is saved', async () => {
+    const dir = seed(['just now']);
+    const file = path.join(dir, 'state', 'channel-log.sqlite');
+    const db = new Database(file);
+    db.run(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 45000)
+      INSERT INTO messages (ts, source, chat_id, direction, text) SELECT 'just now', 'custom', 'chat', 'in', 'bulk' FROM n`);
+    const lib = path.join(import.meta.dir, '../scripts/lib/channel-log');
+    const child = Bun.spawn([process.execPath, '-e', `console.log(JSON.stringify((await import(${JSON.stringify(lib)})).prune(${JSON.stringify(dir)}, 90)))`], { stdout: 'pipe' });
+    // The first repaired row is visible while later batches are still to come.
+    const bad = db.query("SELECT COUNT(*) AS n FROM messages WHERE ts = 'just now'");
+    let left = 45001;
+    while (left === 45001 && child.exitCode === null) { await Bun.sleep(1); left = (bad.get() as { n: number }).n; }
+    expect(left).toBeGreaterThan(0);
+    expect(left).toBeLessThan(45001);
+    expect(logMessage(dir, { source: 'custom', chat_id: 'chat', direction: 'in', text: 'meanwhile' }).ok).toBe(true);
+    expect(JSON.parse(await new Response(child.stdout).text())).toEqual({ ok: true, deleted: 0 });
+    expect((bad.get() as { n: number }).n).toBe(0);
+    db.close();
   });
 
   test('rows with no valid neighbour take the current time', () => {

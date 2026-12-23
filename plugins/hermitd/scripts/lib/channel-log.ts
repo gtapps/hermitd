@@ -174,11 +174,13 @@ function repairTimes(db: Database): void {
     time = row.valid ?? time;
     if (row.ts !== time) fixes.push([time, row.id]);
   }
-  db.transaction(() => {
-    const update = db.query('UPDATE messages SET ts = ? WHERE id = ?');
-    for (const fix of fixes) update.run(...fix);
-    db.run('PRAGMA user_version = 1');
-  }).immediate();
+  const update = db.query('UPDATE messages SET ts = ? WHERE id = ?');
+  // Short writes with gaps longer than SQLite's 100 ms retry, so a waiting hook gets its turn.
+  for (let i = 0; i < fixes.length; i += 20000) {
+    if (i) Bun.sleepSync(120);
+    db.transaction(() => { for (const fix of fixes.slice(i, i + 20000)) update.run(...fix); }).immediate();
+  }
+  db.run('PRAGMA user_version = 1');
 }
 
 // Shared by every write path so stored text keeps one redaction and size cap.
