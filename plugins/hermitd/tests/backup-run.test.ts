@@ -593,7 +593,7 @@ describe('backup setup, linked settings file', () => {
 
     const res = await setup(f, 'workspace');
 
-    expect(res.stdout).toContain('config/dev.json will be committed and it defines env vars: EXAMPLE_PASSWORD.');
+    expect(res.stdout).toContain('config/dev.json may be committed, unless git ignores it or it is in a nested repository, and it defines env vars: EXAMPLE_PASSWORD.');
     expect(res.stdout).not.toContain('made-up-value');
     expect(trackedFiles(f.root)).toContain('config/dev.json');
   });

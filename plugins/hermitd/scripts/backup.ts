@@ -433,12 +433,12 @@ async function doSetup(hermitDir: string, root: string, configDir: string, argv:
     }
 
     const envFiles = [
-      { file: 'config.json', keys: Object.keys(readConfigOrNull(hermitDir)?.env ?? {}) },
-      linkedSettingsEnv(root, mode),
+      { file: 'config.json', fate: 'will be committed', keys: Object.keys(readConfigOrNull(hermitDir)?.env ?? {}) },
+      { fate: 'may be committed, unless git ignores it or it is in a nested repository,', ...linkedSettingsEnv(root, mode) },
     ].filter(e => e.keys.length);
     if (envFiles.length) {
       process.stdout.write('\n');
-      for (const e of envFiles) process.stdout.write(`${e.file} will be committed and it defines env vars: ${e.keys.join(', ')}.\n`);
+      for (const e of envFiles) process.stdout.write(`${e.file} ${e.fate} and it defines env vars: ${e.keys.join(', ')}.\n`);
       process.stdout.write('Credentials belong in .env (refused by the backup), not in config.env.\n');
       if (!yes && tty) {
         const go = await ask('Continue? (y/n)', 'y');
@@ -482,7 +482,7 @@ async function doSetup(hermitDir: string, root: string, configDir: string, argv:
 
 /**
  * The backup refuses settings.local.json by name. When that file is a link, the project
- * file it points to is still backed up under its own name, so setup names its env keys.
+ * file it points to can still be backed up under its own name, so setup names its env keys.
  */
 function linkedSettingsEnv(root: string, mode: string): { file: string; keys: string[] } {
   const none = { file: '', keys: [] };
