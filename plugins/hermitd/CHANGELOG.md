@@ -9,6 +9,7 @@
 ### Fixed
 
 - Upgrade notes reach the operator at the next start when script steps finish while the agent is stopped.
+- The agent is told that a non-technical client in their home chat may control it with chat commands, instead of describing them as a plain member.
 
 ## [1.4.67] - 2026-12-22
 
