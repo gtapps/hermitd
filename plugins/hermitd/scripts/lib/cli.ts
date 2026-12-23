@@ -79,7 +79,12 @@ function readHidden(prompt: string): Promise<string> {
     const stdin = process.stdin;
     // Echo off before the prompt shows, so input that arrives with it stays hidden.
     stdin.setRawMode(true);
-    process.stderr.write(prompt);
+    try {
+      process.stderr.write(prompt);
+    } catch (error) {
+      stdin.setRawMode(false);
+      throw error;
+    }
     stdin.setEncoding('utf8');
     let value = '';
     const done = (error?: Error) => {
