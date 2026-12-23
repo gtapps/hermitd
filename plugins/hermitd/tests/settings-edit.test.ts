@@ -3,13 +3,17 @@ import { validate } from '../scripts/validate-config';
 import { specAt } from '../scripts/lib/config-read';
 import fs from 'node:fs';
 import path from 'node:path';
-import { runScript, PLUGIN_ROOT } from './helpers/run';
+import { runPinnedScript, PLUGIN_ROOT, type RunOptions } from './helpers/run';
 import { getPath, setPath, unsetPath, togglePath, showData, applyKnown, applyEdit } from '../scripts/settings-edit';
 import { SETTINGS, byArg, tableSettings } from '../scripts/lib/settings/registry';
 import { freshDirFactory } from './helpers/workdir';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-settings-edit-');
 afterAll(cleanup);
+
+/** The CLI on a scratch config: `args[0]` is the config file. */
+const runEdit = ({ args, ...opts }: RunOptions & { args: string[] }) =>
+  runPinnedScript('settings-edit.ts', path.dirname(args[0]), args, opts);
 
 function seedConfig(dir: string, config: any): string {
   const hermit = path.join(dir, '.hermit');
@@ -171,7 +175,7 @@ describe('getPath / setPath / togglePath', () => {
 describe('settings-edit.ts CLI', () => {
   test('channel-register seeds defaults and preserves all omitted and learned fields on repeat', async () => {
     const file = seedConfig(freshDir(), {});
-    const register = (payload: any) => runScript('settings-edit.ts', { args: [file, 'channel-register', 'custom', JSON.stringify(payload)] });
+    const register = (payload: any) => runEdit({ args: [file, 'channel-register', 'custom', JSON.stringify(payload)] });
     expect((await register({ plugin: 'bridge', marketplace: 'registered' })).stdout.trim()).toBe('OK');
     expect(readConfig(file).channels.custom).toEqual({ plugin: 'bridge', marketplace: 'registered', enabled: true, default_chat_id: null, state_dir: '.claude.local/channels/custom' });
     const config = readConfig(file);
@@ -189,7 +193,7 @@ describe('settings-edit.ts CLI', () => {
 
   test('channel-register writes members_only', async () => {
     const file = seedConfig(freshDir(), {});
-    const result = await runScript('settings-edit.ts', { args: [file, 'channel-register', 'custom', JSON.stringify({ plugin: 'bridge', members_only: true })] });
+    const result = await runEdit({ args: [file, 'channel-register', 'custom', JSON.stringify({ plugin: 'bridge', members_only: true })] });
     expect(result.stdout.trim()).toBe('OK');
     expect(readConfig(file).channels.custom).toEqual({ plugin: 'bridge', members_only: true, enabled: true, default_chat_id: null, state_dir: '.claude.local/channels/custom' });
   });
@@ -198,7 +202,7 @@ describe('settings-edit.ts CLI', () => {
     for (const payload of [{ format: 'invalid' }, { members_only: 'yes' }, { docker_source: 'registered' }, { surprise: true }, [], null]) {
       const file = seedConfig(freshDir(), {});
       const before = fs.readFileSync(file, 'utf8');
-      const result = await runScript('settings-edit.ts', { args: [file, 'channel-register', 'custom', JSON.stringify(payload)] });
+      const result = await runEdit({ args: [file, 'channel-register', 'custom', JSON.stringify(payload)] });
       expect(result.exitCode).toBe(1);
       expect(JSON.parse(result.stdout).error).toMatch(/^[a-z_]+$/);
       expect(fs.readFileSync(file, 'utf8')).toBe(before);
@@ -208,7 +212,7 @@ describe('settings-edit.ts CLI', () => {
   test('channel-register never edits an existing matching boot entry', async () => {
     const entry = { plugin: 'bridge', marketplace: 'org/repo', scope: 'project', enabled: false };
     const file = seedConfig(freshDir(), { docker: { recommended_plugins: [entry] } });
-    const result = await runScript('settings-edit.ts', { args: [file, 'channel-register', 'custom', JSON.stringify({ plugin: 'bridge', docker_source: 'org/repo' })] });
+    const result = await runEdit({ args: [file, 'channel-register', 'custom', JSON.stringify({ plugin: 'bridge', docker_source: 'org/repo' })] });
     expect(result.exitCode).toBe(0);
     expect(readConfig(file).docker.recommended_plugins).toEqual([entry]);
   });
@@ -216,7 +220,7 @@ describe('settings-edit.ts CLI', () => {
   test('get with no path prints the whole config', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, { agent_name: 'Atlas', remote: true });
-    const r = await runScript('settings-edit.ts', { args: [file, 'get'] });
+    const r = await runEdit({ args: [file, 'get'] });
     expect(r.exitCode).toBe(0);
     expect(JSON.parse(r.stdout)).toEqual({ value: { agent_name: 'Atlas', remote: true } });
   });
@@ -224,7 +228,7 @@ describe('settings-edit.ts CLI', () => {
   test('get with a dotted path prints the leaf value', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, { quality_gate: { tier: 'balanced' } });
-    const r = await runScript('settings-edit.ts', { args: [file, 'get', 'quality_gate.tier'] });
+    const r = await runEdit({ args: [file, 'get', 'quality_gate.tier'] });
     expect(r.exitCode).toBe(0);
     expect(JSON.parse(r.stdout)).toEqual({ value: 'balanced', source: 'custom' });
   });
@@ -232,17 +236,17 @@ describe('settings-edit.ts CLI', () => {
   test('get on an absent tunable prints its default; an unknown path reports not_set', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, {});
-    const r = await runScript('settings-edit.ts', { args: [file, 'get', 'quality_gate.tier'] });
+    const r = await runEdit({ args: [file, 'get', 'quality_gate.tier'] });
     expect(r.exitCode).toBe(0);
     expect(JSON.parse(r.stdout)).toEqual({ value: 'budget', source: 'default' });
-    const unknown = await runScript('settings-edit.ts', { args: [file, 'get', 'nonesuch.leaf'] });
+    const unknown = await runEdit({ args: [file, 'get', 'nonesuch.leaf'] });
     expect(JSON.parse(unknown.stdout)).toEqual({ status: 'none', reason: 'not_set' });
   });
 
   test('set a scalar leaf, preserving siblings', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, { agent_name: 'Atlas', language: 'pt', escalation: 'balanced' });
-    const r = await runScript('settings-edit.ts', { args: [file, 'set', 'escalation', 'autonomous'] });
+    const r = await runEdit({ args: [file, 'set', 'escalation', 'autonomous'] });
     expect(r.exitCode).toBe(0);
     expect(r.stdout.trim()).toBe('OK');
     expect(readConfig(file)).toEqual({ agent_name: 'Atlas', language: 'pt', escalation: 'autonomous' });
@@ -251,32 +255,32 @@ describe('settings-edit.ts CLI', () => {
   test('set JSON-parses booleans and numbers', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, { remote: false });
-    await runScript('settings-edit.ts', { args: [file, 'set', 'remote', 'true'] });
+    await runEdit({ args: [file, 'set', 'remote', 'true'] });
     expect(readConfig(file).remote).toBe(true);
-    await runScript('settings-edit.ts', { args: [file, 'set', 'reflection.graduation_min_sessions', '2'] });
+    await runEdit({ args: [file, 'set', 'reflection.graduation_min_sessions', '2'] });
     expect(readConfig(file).reflection.graduation_min_sessions).toBe(2);
   });
 
   test('set treats an unparseable value as a raw string', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, {});
-    await runScript('settings-edit.ts', { args: [file, 'set', 'timezone', 'Europe/Lisbon'] });
+    await runEdit({ args: [file, 'set', 'timezone', 'Europe/Lisbon'] });
     expect(readConfig(file).timezone).toBe('Europe/Lisbon');
   });
 
   test('set with "none" or "clear" writes null', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, { agent_name: 'Atlas out.' });
-    await runScript('settings-edit.ts', { args: [file, 'set', 'agent_name', 'none'] });
+    await runEdit({ args: [file, 'set', 'agent_name', 'none'] });
     expect(readConfig(file).agent_name).toBeNull();
-    await runScript('settings-edit.ts', { args: [file, 'set', 'agent_name', 'clear'] });
+    await runEdit({ args: [file, 'set', 'agent_name', 'clear'] });
     expect(readConfig(file).agent_name).toBeNull();
   });
 
   test('set writes the literal string "default" (not null) — for permission_mode', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, { permission_mode: 'auto' });
-    await runScript('settings-edit.ts', { args: [file, 'set', 'permission_mode', 'default'] });
+    await runEdit({ args: [file, 'set', 'permission_mode', 'default'] });
     // "default" is a real Claude Code permission_mode enum value, distinct from null.
     expect(readConfig(file).permission_mode).toBe('default');
   });
@@ -284,7 +288,7 @@ describe('settings-edit.ts CLI', () => {
   test('set creates nested parents when absent', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, { agent_name: 'Atlas' });
-    await runScript('settings-edit.ts', { args: [file, 'set', 'quality_gate.tier', 'quality'] });
+    await runEdit({ args: [file, 'set', 'quality_gate.tier', 'quality'] });
     const out = readConfig(file);
     expect(out.quality_gate).toEqual({ tier: 'quality' });
     expect(out.agent_name).toBe('Atlas');
@@ -293,16 +297,16 @@ describe('settings-edit.ts CLI', () => {
   test('toggle flips a boolean, and an absent tunable flips its default', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, { remote: true });
-    await runScript('settings-edit.ts', { args: [file, 'toggle', 'remote'] });
+    await runEdit({ args: [file, 'toggle', 'remote'] });
     expect(readConfig(file).remote).toBe(false);
-    await runScript('settings-edit.ts', { args: [file, 'toggle', 'push_notifications'] });
+    await runEdit({ args: [file, 'toggle', 'push_notifications'] });
     expect(readConfig(file).push_notifications).toBe(false);
   });
 
   test('toggle refuses a non-boolean value, leaves file unchanged', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, { remote: 'yes' });
-    const r = await runScript('settings-edit.ts', { args: [file, 'toggle', 'remote'] });
+    const r = await runEdit({ args: [file, 'toggle', 'remote'] });
     expect(r.exitCode).not.toBe(0);
     expect(JSON.parse(r.stdout)).toEqual({ error: 'not_boolean:remote' });
     expect(readConfig(file)).toEqual({ remote: 'yes' });
@@ -315,7 +319,7 @@ describe('settings-edit.ts CLI', () => {
     const file = path.join(hermit, 'config.json');
     const malformed = '{ not valid json !!';
     fs.writeFileSync(file, malformed);
-    const r = await runScript('settings-edit.ts', { args: [file, 'set', 'agent_name', 'x'] });
+    const r = await runEdit({ args: [file, 'set', 'agent_name', 'x'] });
     expect(r.exitCode).not.toBe(0);
     expect(JSON.parse(r.stdout)).toEqual({ error: 'invalid_json' });
     expect(fs.readFileSync(file, 'utf8')).toBe(malformed);
@@ -324,7 +328,7 @@ describe('settings-edit.ts CLI', () => {
   test('unknown op exits non-zero', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, {});
-    const r = await runScript('settings-edit.ts', { args: [file, 'frobnicate', 'x'] });
+    const r = await runEdit({ args: [file, 'frobnicate', 'x'] });
     expect(r.exitCode).not.toBe(0);
   });
 });
@@ -420,11 +424,11 @@ describe('settings-edit show', () => {
   test('migrate drop-defaults strips defaults once and keeps custom values', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, { agent_name: 'A', escalation: 'balanced', model: 'sonnet', heartbeat: { enabled: true, every: '1h' }, routines: [] });
-    const r = await runScript('settings-edit.ts', { args: [file, 'migrate', 'drop-defaults'] });
+    const r = await runEdit({ args: [file, 'migrate', 'drop-defaults'] });
     expect(r.exitCode).toBe(0);
     expect(JSON.parse(r.stdout).removed.sort()).toEqual(['heartbeat.enabled', 'model']);
     expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ agent_name: 'A', escalation: 'balanced', heartbeat: { every: '1h' }, routines: [] });
-    const again = await runScript('settings-edit.ts', { args: [file, 'migrate', 'drop-defaults'] });
+    const again = await runEdit({ args: [file, 'migrate', 'drop-defaults'] });
     expect(again.stdout.trim()).toBe('OK');
   });
 
@@ -463,7 +467,7 @@ describe('settings-edit show', () => {
   test('CLI show exits 0 and prints one JSON object', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, { agent_name: 'Scout' });
-    const r = await runScript('settings-edit.ts', { args: [file, 'show'] });
+    const r = await runEdit({ args: [file, 'show'] });
     expect(r.exitCode).toBe(0);
     expect(row(JSON.parse(r.stdout), 'identity', 'name').value).toBe('Scout');
   });
@@ -473,14 +477,14 @@ describe('settings-edit apply-known', () => {
   test('writes the registry path and preserves siblings', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, { agent_name: 'Atlas', escalation: 'balanced', custom_key: 'kept' });
-    const r = await runScript('settings-edit.ts', { args: [file, 'apply-known', 'escalation', 'autonomous'] });
+    const r = await runEdit({ args: [file, 'apply-known', 'escalation', 'autonomous'] });
     expect(r.exitCode).toBe(0);
     expect(JSON.parse(r.stdout)).toEqual({ path: 'escalation', value: 'autonomous', previous: 'balanced', applies: 'immediately' });
     const cfg = readConfig(file);
     expect(cfg.escalation).toBe('autonomous');
     expect(cfg.custom_key).toBe('kept');
     expect(cfg.agent_name).toBe('Atlas');
-    const first = JSON.parse((await runScript('settings-edit.ts', { args: [file, 'apply-known', 'timezone', 'Europe/Lisbon'] })).stdout);
+    const first = JSON.parse((await runEdit({ args: [file, 'apply-known', 'timezone', 'Europe/Lisbon'] })).stdout);
     expect(first).toMatchObject({ path: 'timezone', value: 'Europe/Lisbon' });
     expect('previous' in first).toBe(false);
   });
@@ -488,7 +492,7 @@ describe('settings-edit apply-known', () => {
   test('the read verbs and apply-known report a missing config and create nothing', async () => {
     const file = path.join(freshDir(), 'config.json');
     for (const args of [['show'], ['describe', 'escalation'], ['get', 'routines'], ['apply-known', 'escalation', 'autonomous']]) {
-      const r = await runScript('settings-edit.ts', { args: [file, ...args] });
+      const r = await runEdit({ args: [file, ...args] });
       expect(r.exitCode).toBe(0);
       expect(JSON.parse(r.stdout)).toEqual({ status: 'none', reason: 'no_config' });
     }
@@ -498,7 +502,7 @@ describe('settings-edit apply-known', () => {
   test('refuses a value outside the enum', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, { escalation: 'balanced' });
-    const r = await runScript('settings-edit.ts', { args: [file, 'apply-known', 'escalation', 'aggressive'] });
+    const r = await runEdit({ args: [file, 'apply-known', 'escalation', 'aggressive'] });
     expect(r.exitCode).toBe(0);
     const out = JSON.parse(r.stdout);
     expect(out).toMatchObject({ status: 'refused', reason: 'invalid_value' });
@@ -517,7 +521,7 @@ describe('settings-edit apply-known', () => {
     const dir = freshDir();
     const file = seedConfig(dir, { escalation: 'balanced' });
     const before = fs.readFileSync(file, 'utf8');
-    const r = await runScript('settings-edit.ts', { args: [file, 'describe', 'escalation'] });
+    const r = await runEdit({ args: [file, 'describe', 'escalation'] });
     expect(r.exitCode).toBe(0);
     expect(JSON.parse(r.stdout)).toEqual({
       label: 'Escalation', hint: 'how much it acts without asking',
@@ -525,12 +529,12 @@ describe('settings-edit apply-known', () => {
     });
     expect(fs.readFileSync(file, 'utf8')).toBe(before);
 
-    const unset = JSON.parse((await runScript('settings-edit.ts', { args: [file, 'describe', 'timezone'] })).stdout);
+    const unset = JSON.parse((await runEdit({ args: [file, 'describe', 'timezone'] })).stdout);
     expect(unset).toMatchObject({ kind: 'string', nullable: true, applies: byArg('timezone')!.applies });
     expect(unset.value).toBeNull();
     expect('values' in unset).toBe(false);
 
-    const unknown = await runScript('settings-edit.ts', { args: [file, 'describe', 'nonesuch'] });
+    const unknown = await runEdit({ args: [file, 'describe', 'nonesuch'] });
     expect(unknown.exitCode).toBe(0);
     expect(JSON.parse(unknown.stdout)).toMatchObject({ status: 'none', reason: 'unknown_setting' });
     expect(fs.readFileSync(file, 'utf8')).toBe(before);
@@ -539,7 +543,7 @@ describe('settings-edit apply-known', () => {
   test('refuses an unknown argument rather than inventing a path', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, {});
-    const r = await runScript('settings-edit.ts', { args: [file, 'apply-known', 'nonesuch', 'x'] });
+    const r = await runEdit({ args: [file, 'apply-known', 'nonesuch', 'x'] });
     expect(r.exitCode).toBe(0);
     expect(JSON.parse(r.stdout)).toMatchObject({ status: 'refused', reason: 'unknown_setting' });
   });
@@ -598,7 +602,7 @@ describe('settings-edit voice', () => {
   test('writes a built-in style through the registry row', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, { agent_name: 'Atlas', voice: { style: null, prose: null } });
-    const r = await runScript('settings-edit.ts', { args: [file, 'apply-known', 'voice', 'Concise'] });
+    const r = await runEdit({ args: [file, 'apply-known', 'voice', 'Concise'] });
     expect(r.exitCode).toBe(0);
     const cfg = readConfig(file);
     expect(cfg.voice.style).toBe('Concise');
@@ -609,7 +613,7 @@ describe('settings-edit voice', () => {
   test('refuses a Claude Code built-in this hermit does not render', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, { voice: { style: 'Concise', prose: null } });
-    const r = await runScript('settings-edit.ts', { args: [file, 'apply-known', 'voice', 'Explanatory'] });
+    const r = await runEdit({ args: [file, 'apply-known', 'voice', 'Explanatory'] });
     expect(r.exitCode).toBe(0);
     const out = JSON.parse(r.stdout);
     expect(out).toMatchObject({ status: 'refused', reason: 'invalid_value' });
@@ -624,7 +628,7 @@ describe('settings-edit voice', () => {
   test('"default" persists as the literal, not as a cleared value', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, { voice: { style: 'Concise', prose: null } });
-    const r = await runScript('settings-edit.ts', { args: [file, 'apply-known', 'voice', 'default'] });
+    const r = await runEdit({ args: [file, 'apply-known', 'voice', 'default'] });
     expect(r.exitCode).toBe(0);
     expect(readConfig(file).voice.style).toBe('default');
   });
@@ -641,7 +645,7 @@ describe('settings-edit voice', () => {
   test('custom without prose is refused, so the boot render can never fail on it', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, { voice: { style: null, prose: null } });
-    const r = await runScript('settings-edit.ts', { args: [file, 'apply-known', 'voice', 'custom'] });
+    const r = await runEdit({ args: [file, 'apply-known', 'voice', 'custom'] });
     expect(r.exitCode).toBe(1);
     const out = JSON.parse(r.stdout);
     expect(out.error).toBe('invalid_config');
@@ -652,11 +656,11 @@ describe('settings-edit voice', () => {
   test('prose first, then custom — the order the skill writes them in', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, { voice: { style: null, prose: null } });
-    const p = await runScript('settings-edit.ts', {
+    const p = await runEdit({
       args: [file, 'set', 'voice.prose', '"Lead with the answer. No preamble."'],
     });
     expect(p.exitCode).toBe(0);
-    const s = await runScript('settings-edit.ts', { args: [file, 'apply-known', 'voice', 'custom'] });
+    const s = await runEdit({ args: [file, 'apply-known', 'voice', 'custom'] });
     expect(s.exitCode).toBe(0);
     const cfg = readConfig(file);
     expect(cfg.voice.style).toBe('custom');
@@ -666,7 +670,7 @@ describe('settings-edit voice', () => {
   test('prose must be a string — a bare number is refused', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, { voice: { style: null, prose: null } });
-    const r = await runScript('settings-edit.ts', { args: [file, 'set', 'voice.prose', '42'] });
+    const r = await runEdit({ args: [file, 'set', 'voice.prose', '42'] });
     expect(r.exitCode).toBe(1);
     const out = JSON.parse(r.stdout);
     expect(out.error).toBe('invalid_config');
@@ -696,7 +700,7 @@ describe('settings-edit audit ledger', () => {
   test('set records an attributed row with old → new', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, validConfig({ heartbeat: { enabled: true, every: '2h' } }));
-    await runScript('settings-edit.ts', { args: [file, 'set', 'heartbeat.every', '30m'] });
+    await runEdit({ args: [file, 'set', 'heartbeat.every', '30m'] });
     const rows = auditRows(dir);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
@@ -708,8 +712,8 @@ describe('settings-edit audit ledger', () => {
   test('apply-known and toggle are audited too', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, validConfig());
-    await runScript('settings-edit.ts', { args: [file, 'apply-known', 'escalation', 'autonomous'] });
-    await runScript('settings-edit.ts', { args: [file, 'toggle', 'remote'] });
+    await runEdit({ args: [file, 'apply-known', 'escalation', 'autonomous'] });
+    await runEdit({ args: [file, 'toggle', 'remote'] });
     expect(auditRows(dir).map((r) => r.path)).toEqual(['escalation', 'remote']);
   });
 
@@ -717,7 +721,7 @@ describe('settings-edit audit ledger', () => {
     const dir = freshDir();
     const file = seedConfig(dir, validConfig());
     const before = readConfig(file);
-    const r = await runScript('settings-edit.ts', {
+    const r = await runEdit({
       args: [file, 'set', 'routines', '[{"id":"x","skill":"s","schedule":"not a cron","enabled":true}]'],
     });
     expect(r.exitCode).toBe(1);
@@ -730,7 +734,7 @@ describe('settings-edit audit ledger', () => {
     const file = seedConfig(dir, validConfig({
       channels: { discord: { enabled: true }, primary: 'discord' },
     }));
-    const r = await runScript('settings-edit.ts', { args: [file, 'unset', 'channels.discord'] });
+    const r = await runEdit({ args: [file, 'unset', 'channels.discord'] });
     expect(r.exitCode).toBe(1);
     expect(readConfig(file).channels.discord).toBeDefined();
     expect(auditRows(dir)).toHaveLength(0);
@@ -740,7 +744,7 @@ describe('settings-edit audit ledger', () => {
     const dir = freshDir();
     // Missing required keys — the operator's config is already invalid.
     const file = seedConfig(dir, { agent_name: 'Atlas' });
-    const r = await runScript('settings-edit.ts', { args: [file, 'set', 'timezone', 'Europe/Lisbon'] });
+    const r = await runEdit({ args: [file, 'set', 'timezone', 'Europe/Lisbon'] });
     expect(r.exitCode).toBe(0);
     expect(readConfig(file).timezone).toBe('Europe/Lisbon');
   });
@@ -756,7 +760,7 @@ describe('settings-edit append', () => {
       if (existing === undefined) delete config.routines;
       else config.routines = existing;
       const file = seedConfig(dir, config);
-      const result = await runScript('settings-edit.ts', {
+      const result = await runEdit({
         args: [file, 'append', 'routines', JSON.stringify(routine('next'))],
       });
       expect(result.exitCode).toBe(0);
@@ -774,7 +778,7 @@ describe('settings-edit append', () => {
       id: 'tag', description: 'release tag', class: 'poll', enabled: true,
       command: `.hermit/bin/hermitd-run watch-poll tag -- "jq -r '.tag' rel.json | grep -v \\"\\$WATCH_LAST_STATE\\""`,
     };
-    const result = await runScript('settings-edit.ts', {
+    const result = await runEdit({
       args: [file, 'append', 'monitors', '--value-stdin'], stdin: `${JSON.stringify(watch)}\n`,
     });
     expect(result.exitCode).toBe(0);
@@ -785,7 +789,7 @@ describe('settings-edit append', () => {
     const dir = freshDir();
     const file = seedConfig(dir, validConfig());
     const before = fs.readFileSync(file, 'utf8');
-    const result = await runScript('settings-edit.ts', { args: [file, 'append', 'monitors', '--value-stdin'], stdin: '' });
+    const result = await runEdit({ args: [file, 'append', 'monitors', '--value-stdin'], stdin: '' });
     expect(result.exitCode).toBe(1);
     expect(JSON.parse(result.stdout)).toEqual({ error: 'usage', usage: [expect.stringContaining('settings-edit <config-file> append')] });
     expect(fs.readFileSync(file, 'utf8')).toBe(before);
@@ -795,7 +799,7 @@ describe('settings-edit append', () => {
     const dir = freshDir();
     const file = seedConfig(dir, validConfig({ routines: [routine('first')] }));
     const before = fs.readFileSync(file, 'utf8');
-    const result = await runScript('settings-edit.ts', {
+    const result = await runEdit({
       args: [file, 'append', 'routines', JSON.stringify(routine('first'))],
     });
     expect(result.exitCode).toBe(1);
@@ -808,7 +812,7 @@ describe('settings-edit append', () => {
     const dir = freshDir();
     const file = seedConfig(dir, validConfig());
     const before = fs.readFileSync(file, 'utf8');
-    const result = await runScript('settings-edit.ts', { args: [file, 'append', 'agent_name', '"next"'] });
+    const result = await runEdit({ args: [file, 'append', 'agent_name', '"next"'] });
     expect(result.exitCode).toBe(1);
     expect(JSON.parse(result.stdout)).toEqual({ error: 'not_an_array:agent_name' });
     expect(fs.readFileSync(file, 'utf8')).toBe(before);
@@ -819,7 +823,7 @@ describe('settings-edit append', () => {
     const dir = freshDir();
     const file = seedConfig(dir, validConfig({ extra: [] }));
     for (const value of ['true', '42', 'none', 'text']) {
-      const result = await runScript('settings-edit.ts', { args: [file, 'append', 'extra', value] });
+      const result = await runEdit({ args: [file, 'append', 'extra', value] });
       expect(result.exitCode).toBe(0);
     }
     expect(readConfig(file).extra).toEqual([true, 42, null, 'text']);
@@ -830,7 +834,7 @@ describe('settings-edit unset', () => {
   test('removes a nested leaf, leaving parents and siblings', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, validConfig({ channels: { discord: { enabled: true }, telegram: { enabled: true } } }));
-    await runScript('settings-edit.ts', { args: [file, 'unset', 'channels.discord'] });
+    await runEdit({ args: [file, 'unset', 'channels.discord'] });
     const cfg = readConfig(file);
     expect(cfg.channels.discord).toBeUndefined();
     expect(cfg.channels.telegram).toBeDefined();
@@ -841,7 +845,7 @@ describe('settings-edit unset', () => {
     const dir = freshDir();
     const file = path.join(dir, 'config.json');
     for (const args of [['set', 'model', '"sonnet"'], ['toggle', 'chrome'], ['append', 'routines', '{"id":"x"}'], ['unset', 'model']]) {
-      const r = await runScript('settings-edit.ts', { args: [file, ...args] });
+      const r = await runEdit({ args: [file, ...args] });
       expect(r.exitCode).toBe(0);
       expect(JSON.parse(r.stdout)).toEqual({ status: 'none', reason: 'no_config' });
     }
@@ -851,7 +855,7 @@ describe('settings-edit unset', () => {
   test('a missing path is a no-op, not an error', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, validConfig());
-    const r = await runScript('settings-edit.ts', { args: [file, 'unset', 'nope.not.here'] });
+    const r = await runEdit({ args: [file, 'unset', 'nope.not.here'] });
     expect(r.exitCode).toBe(0);
     expect(JSON.parse(r.stdout)).toEqual({ status: 'none', reason: 'not_set' });
     expect(auditRows(dir)).toHaveLength(0);
@@ -870,12 +874,12 @@ describe('settings-edit routines by index', () => {
     const file = seedConfig(dir, validConfig({
       routines: [routine('morning'), routine('gated', { precheck: 'reflect' }), routine('evening')],
     }));
-    const r = await runScript('settings-edit.ts', { args: [file, 'unset', 'routines.1'] });
+    const r = await runEdit({ args: [file, 'unset', 'routines.1'] });
     expect(r.exitCode).toBe(0);
     expect(readConfig(file).routines.map((x: any) => x.id)).toEqual(['morning', 'evening']);
 
     // The hole a `delete` used to leave made this next write fail validation.
-    const after = await runScript('settings-edit.ts', { args: [file, 'set', 'routines.1.enabled', 'false'] });
+    const after = await runEdit({ args: [file, 'set', 'routines.1.enabled', 'false'] });
     expect(after.exitCode).toBe(0);
     expect(readConfig(file).routines[1]).toMatchObject({ id: 'evening', enabled: false });
   });
@@ -883,7 +887,7 @@ describe('settings-edit routines by index', () => {
   test('set at the array length appends one routine', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, validConfig({ routines: [routine('morning')] }));
-    const r = await runScript('settings-edit.ts', {
+    const r = await runEdit({
       args: [file, 'set', 'routines.1', JSON.stringify(routine('evening'))],
     });
     expect(r.exitCode).toBe(0);
@@ -893,7 +897,7 @@ describe('settings-edit routines by index', () => {
   test('set past the end is refused, naming the valid range', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, validConfig({ routines: [routine('morning')] }));
-    const r = await runScript('settings-edit.ts', {
+    const r = await runEdit({
       args: [file, 'set', 'routines.7', JSON.stringify(routine('gap'))],
     });
     expect(r.exitCode).toBe(1);
@@ -907,26 +911,26 @@ describe('settings-edit history', () => {
   test('prints recorded changes, filters by path, and honors --limit', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, validConfig({ heartbeat: { enabled: true, every: '2h' } }));
-    await runScript('settings-edit.ts', { args: [file, 'set', 'heartbeat.every', '30m'] });
-    await runScript('settings-edit.ts', { args: [file, 'set', 'model', 'opus'] });
+    await runEdit({ args: [file, 'set', 'heartbeat.every', '30m'] });
+    await runEdit({ args: [file, 'set', 'model', 'opus'] });
 
-    const all = JSON.parse((await runScript('settings-edit.ts', { args: [file, 'history'] })).stdout).rows;
+    const all = JSON.parse((await runEdit({ args: [file, 'history'] })).stdout).rows;
     expect(all).toEqual([
       { ts: expect.any(String), path: 'heartbeat.every', actor: 'settings-edit', old: '2h', new: '30m' },
       { ts: expect.any(String), path: 'model', actor: 'settings-edit', new: 'opus' },
     ]);
 
-    const filtered = JSON.parse((await runScript('settings-edit.ts', { args: [file, 'history', 'heartbeat'] })).stdout).rows;
+    const filtered = JSON.parse((await runEdit({ args: [file, 'history', 'heartbeat'] })).stdout).rows;
     expect(filtered.map((r: any) => r.path)).toEqual(['heartbeat.every']);
 
-    const limited = JSON.parse((await runScript('settings-edit.ts', { args: [file, 'history', '--limit', '1'] })).stdout).rows;
+    const limited = JSON.parse((await runEdit({ args: [file, 'history', '--limit', '1'] })).stdout).rows;
     expect(limited).toHaveLength(1);
   });
 
   test('an empty ledger reports plainly', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, validConfig());
-    const r = await runScript('settings-edit.ts', { args: [file, 'history'] });
+    const r = await runEdit({ args: [file, 'history'] });
     expect(r.exitCode).toBe(0);
     expect(JSON.parse(r.stdout)).toEqual({ rows: [] });
   });
@@ -936,8 +940,8 @@ describe('settings-edit history', () => {
     const file = seedConfig(dir, validConfig({
       routines: [{ id: 'hermitd:heartbeat-restart', schedule: '0 9 * * *', skill: 'hermitd:brief', enabled: true }],
     }));
-    await runScript('settings-edit.ts', { args: [file, 'set', 'routines.0.schedule', '"0 8 * * *"'] });
-    const r = await runScript('settings-edit.ts', { args: [file, 'history', 'routines'] });
+    await runEdit({ args: [file, 'set', 'routines.0.schedule', '"0 8 * * *"'] });
+    const r = await runEdit({ args: [file, 'history', 'routines'] });
     expect(r.exitCode).toBe(0);
     expect(JSON.parse(r.stdout).rows[0].diff).toEqual({ added: [], removed: [], changed: { 'hermitd:heartbeat-restart': ['schedule'] } });
   });
@@ -950,7 +954,7 @@ describe('settings-edit record-file', () => {
     const heartbeat = path.join(dir, '.hermit', 'HEARTBEAT.md');
     fs.writeFileSync(heartbeat, '# Heartbeat\n- item one\n');
 
-    const first = await runScript('settings-edit.ts', { args: [file, 'record-file', 'HEARTBEAT.md'] });
+    const first = await runEdit({ args: [file, 'record-file', 'HEARTBEAT.md'] });
     expect(first.exitCode).toBe(0);
     expect(JSON.parse(first.stdout).status).toBe('recorded');
     const rows = auditRows(dir);
@@ -964,13 +968,13 @@ describe('settings-edit record-file', () => {
     const firstNew = rows[0].new;
     expect(firstNew).toMatch(/^[0-9a-f]{12} \(\d+ lines\)$/);
 
-    const second = await runScript('settings-edit.ts', { args: [file, 'record-file', 'HEARTBEAT.md'] });
+    const second = await runEdit({ args: [file, 'record-file', 'HEARTBEAT.md'] });
     expect(second.exitCode).toBe(0);
     expect(JSON.parse(second.stdout).status).toBe('unchanged');
     expect(auditRows(dir)).toHaveLength(1);
 
     fs.writeFileSync(heartbeat, '# Heartbeat\n- item one\n- item two\n');
-    const third = await runScript('settings-edit.ts', { args: [file, 'record-file', 'HEARTBEAT.md'] });
+    const third = await runEdit({ args: [file, 'record-file', 'HEARTBEAT.md'] });
     expect(third.exitCode).toBe(0);
     expect(JSON.parse(third.stdout).status).toBe('recorded');
     const after = auditRows(dir);
@@ -978,7 +982,7 @@ describe('settings-edit record-file', () => {
     expect(after[1].old).toBe(firstNew);
     expect(after[1].new).not.toBe(firstNew);
 
-    const history = await runScript('settings-edit.ts', { args: [file, 'history', 'HEARTBEAT.md'] });
+    const history = await runEdit({ args: [file, 'history', 'HEARTBEAT.md'] });
     expect(history.exitCode).toBe(0);
     const historyRows = JSON.parse(history.stdout).rows;
     expect(historyRows).toHaveLength(2);
@@ -988,7 +992,7 @@ describe('settings-edit record-file', () => {
   test('an unsupported file name exits 1', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, validConfig());
-    const r = await runScript('settings-edit.ts', { args: [file, 'record-file', 'OPERATOR.md'] });
+    const r = await runEdit({ args: [file, 'record-file', 'OPERATOR.md'] });
     expect(r.exitCode).toBe(1);
     expect(JSON.parse(r.stdout)).toEqual({ error: 'unsupported_file' });
     expect(auditRows(dir)).toHaveLength(0);
@@ -1009,7 +1013,7 @@ describe('migrate 1.4.0', () => {
       agent_name: 'Preserved',
     });
     const args = [file, 'migrate', '1.4.0'];
-    const first = await runScript('settings-edit.ts', { args });
+    const first = await runEdit({ args });
     expect(first.exitCode).toBe(0);
     const config = readConfig(file);
     expect(config.post_close_clear).toBeUndefined();
@@ -1030,7 +1034,7 @@ describe('migrate 1.4.0', () => {
     ]);
     const bytes = fs.readFileSync(file, 'utf8');
     const mtime = fs.statSync(file).mtimeMs;
-    expect((await runScript('settings-edit.ts', { args })).exitCode).toBe(0);
+    expect((await runEdit({ args })).exitCode).toBe(0);
     expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
     expect(fs.statSync(file).mtimeMs).toBe(mtime);
     expect(fs.readFileSync(ledger, 'utf8')).toBe(recorded);
@@ -1042,13 +1046,13 @@ describe('migrate 1.4.0', () => {
       context_hygiene: { clear: { enabled: false, quiet: '2h', max_age: '48h', min_tokens: 30000 } },
     });
     const before = fs.readFileSync(file, 'utf8');
-    expect((await runScript('settings-edit.ts', { args: [file, 'migrate', '1.4.0'] })).exitCode).toBe(0);
+    expect((await runEdit({ args: [file, 'migrate', '1.4.0'] })).exitCode).toBe(0);
     expect(fs.readFileSync(file, 'utf8')).toBe(before);
   });
 });
 
 describe('migrate drop-rearm-anchor', () => {
-  const migrate = (file: string) => runScript('settings-edit.ts', { args: [file, 'migrate', 'drop-rearm-anchor'] });
+  const migrate = (file: string) => runEdit({ args: [file, 'migrate', 'drop-rearm-anchor'] });
   const routine = { id: 'reflect', schedule: '0 9 * * *', skill: 'hermitd:reflect', enabled: true };
 
   test('drops stock and customized disabled entries and audits the change once', async () => {
@@ -1083,7 +1087,7 @@ describe('migrate drop-rearm-anchor', () => {
 });
 
 describe('migrate drop-default-env', () => {
-  const migrate = (file: string) => runScript('settings-edit.ts', { args: [file, 'migrate', 'drop-default-env'] });
+  const migrate = (file: string) => runEdit({ args: [file, 'migrate', 'drop-default-env'] });
 
   test('removes both shipped values in one write and keeps the rest of env', async () => {
     const dir = freshDir();
@@ -1113,7 +1117,7 @@ describe('migrate drop-default-env', () => {
 });
 
 describe('migrate dream-budget-default', () => {
-  const migrate = (file: string) => runScript('settings-edit.ts', { args: [file, 'migrate', 'dream-budget-default'] });
+  const migrate = (file: string) => runEdit({ args: [file, 'migrate', 'dream-budget-default'] });
 
   test('raises the shipped 5 to 10 once and keeps an operator value', async () => {
     const file = seedConfig(freshDir(), validConfig({ knowledge: { dream_max_budget_usd: 5 } }));
@@ -1131,7 +1135,7 @@ describe('migrate dream-budget-default', () => {
 });
 
 describe('migrate queue-nudge-default', () => {
-  const migrate = (file: string) => runScript('settings-edit.ts', { args: [file, 'migrate', 'queue-nudge-default'] });
+  const migrate = (file: string) => runEdit({ args: [file, 'migrate', 'queue-nudge-default'] });
 
   test('drops the earlier shipped 60 once and keeps an operator value', async () => {
     const file = seedConfig(freshDir(), validConfig({ tasks: { queue_nudge_minutes: 60 } }));
@@ -1152,7 +1156,7 @@ describe('migrate queue-nudge-default', () => {
 });
 
 describe('migrate flow-capture', () => {
-  const migrate = (file: string) => runScript('settings-edit.ts', { args: [file, 'migrate', 'flow-capture'] });
+  const migrate = (file: string) => runEdit({ args: [file, 'migrate', 'flow-capture'] });
 
   test('adds a missing capture once and keeps one the operator set', async () => {
     const file = seedConfig(freshDir(), validConfig({ browser: { enabled: true, options: { idleTimeout: 60 } } }));
@@ -1180,7 +1184,7 @@ describe('migrate channel-home', () => {
       },
     });
     const args = [file, 'migrate', 'channel-home'];
-    const result = await runScript('settings-edit.ts', { args });
+    const result = await runEdit({ args });
     expect(result.exitCode).toBe(0);
     expect(result.stdout.trim()).toBe('OK');
     expect(readConfig(file).channels).toEqual({
@@ -1193,7 +1197,7 @@ describe('migrate channel-home', () => {
     const audit = fs.readFileSync(ledger, 'utf8');
     const bytes = fs.readFileSync(file, 'utf8');
     const mtime = fs.statSync(file).mtimeMs;
-    const again = await runScript('settings-edit.ts', { args });
+    const again = await runEdit({ args });
     expect(again.exitCode).toBe(0);
     expect(again.stdout.trim()).toBe('OK');
     expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
@@ -1227,7 +1231,7 @@ test('chat instructions append, replace and remove preserve siblings and reject 
   const original = { chat_id: 'C1', text: 'Review' };
   const sibling = { chat_id: 'C2', text: 'Check' };
   const file = seedConfig(dir, validConfig({ channels: { discord: { instructions: [original], allowed_users: ['U1'] }, telegram: { enabled: true } } }));
-  const edit = (verb: string, key: string, value?: unknown) => runScript('settings-edit.ts', {
+  const edit = (verb: string, key: string, value?: unknown) => runEdit({
     args: [file, verb, `channels.discord.instructions.${key}`, ...(value === undefined ? [] : [JSON.stringify(value)])],
   });
   expect((await edit('set', '1', sibling)).exitCode).toBe(0);
@@ -1246,7 +1250,7 @@ test('chat instructions append, replace and remove preserve siblings and reject 
 describe('plugin routine migrations', () => {
   const row = (id: string, skill: string) => ({ id, skill, schedule: '0 9 * * *', enabled: true });
   const migrate = (file: string, plugin = 'hermitd-example', ids = 'morning-brief,patterns') =>
-    runScript('settings-edit.ts', { args: [file, 'migrate', 'plugin-routine-ids', '--plugin', plugin, '--ids', ids] });
+    runEdit({ args: [file, 'migrate', 'plugin-routine-ids', '--plugin', plugin, '--ids', ids] });
 
   test('renames only owned seeded routines, including reflect wrappers, and reruns as OK', async () => {
     const file = seedConfig(freshDir(), { routines: [
@@ -1347,14 +1351,14 @@ describe('plugin routine migrations', () => {
   test('empty input prints OK for both migrations', async () => {
     const file = seedConfig(freshDir(), {});
     expect((await migrate(file)).stdout.trim()).toBe('OK');
-    expect((await runScript('settings-edit.ts', { args: [file, 'migrate', 'clear-sibling-boot-skill', '--skill', '/hermitd-example:start'] })).stdout.trim()).toBe('OK');
+    expect((await runEdit({ args: [file, 'migrate', 'clear-sibling-boot-skill', '--skill', '/hermitd-example:start'] })).stdout.trim()).toBe('OK');
   });
 
   test('clears only the exact named startup skill', async () => {
     for (const boot_skill of ['/hermitd-example:start', '/hermitd-example:other', '/hermitd-other:start', '/acme-hermit:boot', '/hermitd:resident-start', '/operator:start', 'local-start', null]) {
       const file = seedConfig(freshDir(), { boot_skill, custom: true });
       const args = [file, 'migrate', 'clear-sibling-boot-skill', '--skill', '/hermitd-example:start'];
-      const r = await runScript('settings-edit.ts', { args });
+      const r = await runEdit({ args });
       expect(r.exitCode).toBe(0);
       if (boot_skill === '/hermitd-example:start') {
         expect(JSON.parse(r.stdout)).toEqual({ cleared: boot_skill });
@@ -1363,13 +1367,13 @@ describe('plugin routine migrations', () => {
         expect(r.stdout.trim()).toBe('OK');
         expect(readConfig(file)).toEqual({ boot_skill, custom: true });
       }
-      expect((await runScript('settings-edit.ts', { args })).stdout.trim()).toBe('OK');
+      expect((await runEdit({ args })).stdout.trim()).toBe('OK');
     }
   });
 
   test('argument-free migrations still reject extra arguments', async () => {
     const file = seedConfig(freshDir(), {});
-    const r = await runScript('settings-edit.ts', { args: [file, 'migrate', 'channel-home', 'extra'] });
+    const r = await runEdit({ args: [file, 'migrate', 'channel-home', 'extra'] });
     expect(r.exitCode).toBe(1);
     expect(JSON.parse(r.stdout)).toEqual({ error: 'unsupported_migration' });
   });
@@ -1389,7 +1393,7 @@ describe('plugin routine migrations', () => {
     ];
     for (const extra of bad) {
       const file = seedConfig(freshDir(), config);
-      const r = await runScript('settings-edit.ts', { args: [file, 'migrate', 'clear-sibling-boot-skill', ...extra] });
+      const r = await runEdit({ args: [file, 'migrate', 'clear-sibling-boot-skill', ...extra] });
       expect(r.exitCode).toBe(1);
       expect(JSON.parse(r.stdout).error).toContain('expected --skill /<plugin>:<name>');
       expect(readConfig(file)).toEqual(config);
@@ -1408,7 +1412,7 @@ test('dashboard asks only on first enable with undecided publish approval', asyn
     [{ dashboard: true }, 'no', false, false],
   ] as const) {
     const file = seedConfig(freshDir(), { artifacts });
-    const result = await runScript('settings-edit.ts', { args: [file, 'apply-known', 'artifact-dashboard', raw] });
+    const result = await runEdit({ args: [file, 'apply-known', 'artifact-dashboard', raw] });
     expect(result.exitCode).toBe(0);
     const reply = JSON.parse(result.stdout);
     expect(reply.applies.includes('/hermitd:hermit-settings artifact-authorization')).toBe(warning);
@@ -1419,7 +1423,7 @@ test('dashboard asks only on first enable with undecided publish approval', asyn
 test('chrome warns only when enabling it from off', async () => {
   for (const [before, raw, warned] of [[false, 'yes', true], [true, 'yes', false], [true, 'no', false], [false, 'no', false]] as const) {
     const file = seedConfig(freshDir(), { chrome: before });
-    const result = await runScript('settings-edit.ts', { args: [file, 'apply-known', 'chrome', raw] });
+    const result = await runEdit({ args: [file, 'apply-known', 'chrome', raw] });
     expect(result.exitCode).toBe(0);
     expect(JSON.parse(result.stdout).applies.includes('Warning: Claude in Chrome uses')).toBe(warned);
     expect(readConfig(file).chrome).toBe(raw === 'yes');
@@ -1429,7 +1433,7 @@ test('chrome warns only when enabling it from off', async () => {
 
 test('browser settings preserve Chrome prerequisites and refuse disabling its selected default', async () => {
   const file = seedConfig(freshDir(), { chrome: false });
-  const set = (arg: string, value: string) => runScript('settings-edit.ts', { args: [file, 'apply-known', arg, value] });
+  const set = (arg: string, value: string) => runEdit({ args: [file, 'apply-known', arg, value] });
   expect((await set('browser-default', 'chrome')).exitCode).toBe(1);
   expect((await set('chrome', 'true')).exitCode).toBe(0);
   expect((await set('browser-default', 'chrome')).exitCode).toBe(0);
@@ -1453,7 +1457,7 @@ test('browser settings preserve Chrome prerequisites and refuse disabling its se
 
 test('browser migration defaults on, preserves existing decisions, and declines an operator browser', async () => {
   const root = freshDir(), file = seedConfig(root, { chrome: false, custom: 'kept' });
-  const migrate = () => runScript('settings-edit.ts', { args: [file, 'migrate', 'browser-default-on'] });
+  const migrate = () => runEdit({ args: [file, 'migrate', 'browser-default-on'] });
   const first = await migrate();
   expect(first.exitCode).toBe(0);
   expect(JSON.parse(first.stdout).note).toContain('default browser: agent-browser');
@@ -1469,7 +1473,7 @@ test('browser migration defaults on, preserves existing decisions, and declines 
 test('browser migration retains Chrome only when its auth permits it', async () => {
   for (const auth_mode of ['login', 'token']) {
     const root = freshDir(), file = seedConfig(root, { chrome: true, auth_mode });
-    const result = await runScript('settings-edit.ts', { args: [file, 'migrate', 'browser-default-on'], env: {
+    const result = await runEdit({ args: [file, 'migrate', 'browser-default-on'], env: {
       CLAUDE_CONFIG_DIR: path.join(root, 'isolated-config'), ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '', CLAUDE_CODE_OAUTH_TOKEN: '',
     } });
     expect(result.exitCode).toBe(0);
@@ -1484,7 +1488,7 @@ test('task-decisions migration drops only the removed artifact key and is idempo
   fs.mkdirSync(path.dirname(artifacts), { recursive: true });
   fs.writeFileSync(artifacts, JSON.stringify({ dashboard: { id: 'keep' }, proposals: { id: 'old' } }));
   for (let pass = 0; pass < 2; pass++) {
-    const result = await runScript('settings-edit.ts', { cwd: dir, env: { AGENT_DIR: path.join(dir, '.hermit') }, args: [file, 'migrate', 'task-decisions'] });
+    const result = await runEdit({ cwd: dir, env: { AGENT_DIR: path.join(dir, '.hermit') }, args: [file, 'migrate', 'task-decisions'] });
     expect(result.exitCode).toBe(0);
     expect(readConfig(file)).toEqual({ agent_name: 'Atlas', artifacts: { dashboard: true, weekly_review: false }, custom: 'keep' });
     expect(JSON.parse(fs.readFileSync(artifacts, 'utf8'))).toEqual({ dashboard: { id: 'keep' } });
@@ -1502,7 +1506,7 @@ test('task-decisions leaves missing and unparseable artifact files untouched', a
       fs.mkdirSync(path.dirname(artifacts), { recursive: true });
       fs.writeFileSync(artifacts, content);
     }
-    const result = await runScript('settings-edit.ts', { cwd: dir, env: { AGENT_DIR: path.join(dir, '.hermit') }, args: [file, 'migrate', 'task-decisions'] });
+    const result = await runEdit({ cwd: dir, env: { AGENT_DIR: path.join(dir, '.hermit') }, args: [file, 'migrate', 'task-decisions'] });
     expect(result.exitCode).toBe(0);
     expect(result.stdout).not.toContain('The proposals page');
     if (content === null) expect(fs.existsSync(artifacts)).toBe(false);
@@ -1513,11 +1517,11 @@ test('task-decisions leaves missing and unparseable artifact files untouched', a
 test('timezone writes refuse scheduler-invalid values but preserve prior errors on unrelated edits', async () => {
   const file = seedConfig(freshDir(), { timezone: 'UTC' });
   const before = fs.readFileSync(file, 'utf8');
-  const refused = await runScript('settings-edit.ts', { args: [file, 'apply-known', 'timezone', 'WEST'] });
+  const refused = await runEdit({ args: [file, 'apply-known', 'timezone', 'WEST'] });
   expect(JSON.parse(refused.stdout).error).toBe('invalid_config');
   expect(fs.readFileSync(file, 'utf8')).toBe(before);
   fs.writeFileSync(file, JSON.stringify({ timezone: 'WEST' }));
-  const kept = await runScript('settings-edit.ts', { args: [file, 'apply-known', 'name', 'Atlas'] });
+  const kept = await runEdit({ args: [file, 'apply-known', 'name', 'Atlas'] });
   expect(kept.exitCode).toBe(0);
   expect(readConfig(file)).toMatchObject({ timezone: 'WEST', agent_name: 'Atlas' });
 });
@@ -1526,7 +1530,7 @@ for (const timezone of ['WEST', 'UTC', null]) {
   test(`timezone-check reports ${timezone} without touching config bytes`, async () => {
     const file = seedConfig(freshDir(), { timezone });
     const before = fs.readFileSync(file, 'utf8');
-    const result = await runScript('settings-edit.ts', { args: [file, 'migrate', 'timezone-check'] });
+    const result = await runEdit({ args: [file, 'migrate', 'timezone-check'] });
     expect(result.exitCode).toBe(0);
     const report = JSON.parse(result.stdout);
     expect(report.timezone_check).toBe(timezone === 'WEST' ? 'unusable' : timezone === null ? 'unset' : 'usable');
@@ -1540,18 +1544,18 @@ test('an env key that is not a valid variable name is refused, and one already t
   const dir = freshDir();
   const file = seedConfig(dir, validConfig());
   const before = readConfig(file);
-  const refused = await runScript('settings-edit.ts', { args: [file, 'set', 'env.MY-KEY', '"x"'] });
+  const refused = await runEdit({ args: [file, 'set', 'env.MY-KEY', '"x"'] });
   expect(refused.exitCode).toBe(1);
   expect(JSON.parse(refused.stdout).error).toBe('invalid_config');
   expect(readConfig(file)).toEqual(before);
 
   const kept = seedConfig(freshDir(), validConfig({ env: { 'A;touch x;B': '1' } }));
-  expect((await runScript('settings-edit.ts', { args: [kept, 'set', 'env.GOOD', '"1"'] })).exitCode).toBe(0);
+  expect((await runEdit({ args: [kept, 'set', 'env.GOOD', '"1"'] })).exitCode).toBe(0);
   expect(readConfig(kept).env).toEqual({ 'A;touch x;B': '1', GOOD: '1' });
 });
 
 describe('migrate chat-commands-map', () => {
-  const migrate = (file: string) => runScript('settings-edit.ts', { args: [file, 'migrate', 'chat-commands-map'] });
+  const migrate = (file: string) => runEdit({ args: [file, 'migrate', 'chat-commands-map'] });
 
   test('converts names, helper entries and scripts with chat bindings once', async () => {
     const file = seedConfig(freshDir(), validConfig({ chat_commands: [
@@ -1577,7 +1581,7 @@ describe('migrate chat-commands-map', () => {
 });
 
 describe('migrate doctor-modes', () => {
-  const migrate = (file: string) => runScript('settings-edit.ts', { args: [file, 'migrate', 'doctor-modes'] });
+  const migrate = (file: string) => runEdit({ args: [file, 'migrate', 'doctor-modes'] });
 
   test('rewrites hermit-health and hermit-evolution routines keeping trailing args, leaves doctor-fix listed, and is idempotent', async () => {
     const file = seedConfig(freshDir(), validConfig({
@@ -1618,7 +1622,7 @@ describe('migrate doctor-modes', () => {
 });
 
 describe('migrate doctor-maintainer-flag', () => {
-  const migrate = (file: string) => runScript('settings-edit.ts', { args: [file, 'migrate', 'doctor-maintainer-flag'] });
+  const migrate = (file: string) => runEdit({ args: [file, 'migrate', 'doctor-maintainer-flag'] });
 
   test('drops only the bare doctor flag, keeps every other routine and field, and is idempotent', async () => {
     const routines = [
