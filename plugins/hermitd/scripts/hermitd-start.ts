@@ -1713,6 +1713,8 @@ async function main(): Promise<void> {
       launch_prompt: willBootstrap ? bootstrap : null,
       tmux_session: sessionName,
       peer_name: peerName(config),
+      session_pid: null, // not started until SessionStart stamps it; the watchdog reads both
+      launched_at: new Date().toISOString(),
       transition: null,
       transition_target: null,
       transition_started_at: null,
@@ -1730,6 +1732,8 @@ async function main(): Promise<void> {
     existing.launch_prompt = willBootstrap ? bootstrap : null;
     existing.tmux_session = sessionName;
     existing.peer_name = peerName(config);
+    existing.session_pid = null; // the previous session's pid says nothing about this launch
+    existing.launched_at = new Date().toISOString();
     existing.last_start_error = null;
     existing.last_start_error_notified = null;
     stampFreshSessionOnBoot(existing, resume);

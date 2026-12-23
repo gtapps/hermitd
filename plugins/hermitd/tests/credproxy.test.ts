@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { runTyped } from './helpers/terminal';
 import { envoyConfig, headerValue, removeBindings, storeDir, upsertBinding, validLocalPort } from '../scripts/lib/credproxy';
 
 const SCRIPT = path.resolve(import.meta.dir, '../scripts/credproxy.ts');
@@ -24,7 +25,8 @@ function fixture(docker = true) {
     return { code, stdout, stderr, json: JSON.parse(stdout.trim().split('\n').pop() || 'null') };
   };
   const store = () => storeDir(project, config);
-  return { root, project, config, run, store };
+  const typeSecret = (name: string, entry: string) => runTyped([SCRIPT, 'set', project, name], [entry], { cwd: '/', env });
+  return { root, project, config, run, typeSecret, store };
 }
 
 /** Every file under `dir` whose content holds `needle`. */
@@ -147,6 +149,16 @@ describe('secret values', () => {
     expect(fs.existsSync(file)).toBe(false);
     expect((await f.run('status')).json.bindings[0].has_value).toBe(false);
     expect((await f.run('unset', ['k'])).code).toBe(0);
+  });
+
+  test('a typed value is never shown and is stored; Ctrl-C stores nothing', async () => {
+    const f = fixture();
+    const file = path.join(f.store(), 'secrets/k');
+    const prompt = 'Value for k (not shown): ';
+    expect(await f.typeSecret('k', '\u0003')).toEqual({ code: 1, lines: [prompt, '{"error":"cancelled"}'] });
+    expect(fs.existsSync(file)).toBe(false);
+    expect(await f.typeSecret('k', 'made-up value\r')).toEqual({ code: 0, lines: [prompt, '{"status":"set","secret":"k","apply":"hermitd restart"}'] });
+    expect(fs.readFileSync(file, 'utf8')).toBe('made-up value');
   });
 
   test('an empty value is refused', async () => {

@@ -2371,9 +2371,10 @@ async function checkConnector(p: DoctorPaths = PATHS, socket = connectorSocket(p
  * Connect-only, never a post: a post starts a turn, and a diagnostic must not
  * bill the operator for a full-context wake.
  *
- * Never `fail`, by design. Typing into the pane remains a working fallback for
- * every warn below, so a red line here would overstate a degraded-but-recovering
- * path — the check reports that the wake will type, not that the hermit is broken.
+ * Never `fail`, by design. Queuing the heartbeat skill for the core mod remains a
+ * working fallback for the warns below, so a red line here would overstate a
+ * degraded-but-recovering path. The exception is a session that has not begun: the
+ * watchdog queues nothing then, and a person has to attach.
  */
 async function checkPeerInbox(p: DoctorPaths = PATHS) {
   const { stateDir } = p;
@@ -2384,6 +2385,11 @@ async function checkPeerInbox(p: DoctorPaths = PATHS) {
     if (!fs.existsSync(runtimePath)) return { id, status: 'ok', detail: 'no runtime state' };
     const rt = JSON.parse(fs.readFileSync(runtimePath, 'utf8'));
 
+    // A launch writes null, and it stays null while Claude Code waits on a startup
+    // question. A restart would only bring that question back.
+    if (rt.session_pid === null) {
+      return { id, status: 'warn', detail: "session has not begun yet. Nothing to repair if the agent was just started. Otherwise run hermitd attach on the host and answer what's on screen." };
+    }
     // The stamp is written by the resident's own SessionStart hook, so it is
     // absent exactly while no managed session has started since the upgrade.
     if (typeof rt.session_pid !== 'number') {

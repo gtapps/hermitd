@@ -6,6 +6,7 @@ import { writeFileAtomic } from '../md-write';
 import fs from 'node:fs';
 import path from 'node:path';
 import { failJson, printJson, readJson, snakeToken } from '../cli';
+import { pinStateDirOrExit } from '../cc-compat';
 import { readConfigOrNull } from '../config-read';
 import { isGuest } from '../guest-marker';
 import { pidAlive } from '../lockfile';
@@ -374,7 +375,7 @@ export async function run(args: string[]): Promise<void> {
     return;
   }
   try {
-    const ctx = context(hermitDir, pluginRoot);
+    const ctx = context(pinStateDirOrExit(hermitDir), pluginRoot);
     if (subverb === 'anchor') cmdAnchor(ctx);
     else if (subverb === 'check') cmdCheck(ctx);
     else if (subverb === 'begin') cmdBegin(ctx, rest);

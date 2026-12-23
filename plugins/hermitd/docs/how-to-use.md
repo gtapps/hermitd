@@ -248,7 +248,7 @@ Anonymous public work uses up to three independent headless sessions. Signed-in 
 
 A routine that reads the same page each run saves the request behind the data as a flow, then reruns it in one call on later runs and goes back to the page when the site changes. Delete a flow's file under the browser data folder's `flows/` to remove it; `"capture": []` in `browser.options` turns flows off. `/hermitd:hermit-audit` lists flows that keep failing, with the cause agent-browser reported.
 
-For an account that belongs to the agent, save a login once at the host terminal. The password prompt hides typing. On Linux or WSL2 always-on tmux and on Docker, the agent checks saved logins in its signed-in profile before asking for takeover. A second step such as a code, passkey, SSO or CAPTCHA still needs a person. Set `browser.saved_logins: false` to turn off saving and send every sign-in through takeover once the browser next starts.
+For an account that belongs to the agent, save a login once at the host terminal. The command asks for the password twice, hides typing and saves only when both entries match. On Linux or WSL2 always-on tmux and on Docker, the agent checks saved logins in its signed-in profile before asking for takeover. A second step such as a code, passkey, SSO or CAPTCHA still needs a person. Set `browser.saved_logins: false` to turn off saving and send every sign-in through takeover once the browser next starts.
 
 ```bash
 hermitd run browser-agent save-login <name> --url '<login-url>' --username '<user>'

@@ -5,7 +5,7 @@
 // A single copy so the attribute regex and body-extraction rule can't drift
 // out of sync between callers.
 //
-// Fields are returned raw (unclamped, unsanitized) — callers that display
+// Fields except `ts` are returned raw (unclamped, unsanitized): callers that display
 // them (e.g. in an LLM-facing reminder) are responsible for their own
 // sanitize/length-clamp; callers that only compare or log them (auth gates,
 // episodic capture) use them as-is, matching pre-extraction behavior.
@@ -31,6 +31,7 @@ export interface ChannelEnvelope {
   messageId: string | null;
   /** The mapped `attributes.thread_id` value when the channel maps one and the tag carries exactly one. */
   thread: string | null;
+  /** Send time as `toISOString()`, null when canonicalTime() refuses the channel's value. */
   ts: string | null;
   body: string;
 }
@@ -55,6 +56,21 @@ export interface ChannelEnvelope {
 export function normalizeChannelSource(source: string): string {
   const m = /^plugin:[^:]+:([^:]+)$/.exec(source);
   return m ? m[1] : source;
+}
+
+/**
+ * A full ISO 8601 time with a zone that is not in the future, as `toISOString()`,
+ * else null. The harness promises nothing about a channel's `ts`, while the channel
+ * log and conversation recovery compare times as ISO UTC text.
+ */
+export function canonicalTime(value: string): string | null {
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)$/.test(value)) return null;
+  // Date.parse rolls an impossible day such as Feb 30 into the next month.
+  const day = value.slice(0, 10);
+  const midnight = Date.parse(day);
+  if (Number.isNaN(midnight) || new Date(midnight).toISOString().slice(0, 10) !== day) return null;
+  const ms = Date.parse(value);
+  return ms <= Date.now() ? new Date(ms).toISOString() : null;
 }
 
 /** Every value of a quoted attribute, in source order (`[]` when absent). */
@@ -110,7 +126,7 @@ export function parseChannelEnvelope(prompt: string, config?: any): ChannelEnvel
     userName,
     messageId: messageIds[0] ?? null,
     thread: threads.length === 1 ? threads[0] : null,
-    ts: tsMatch ? tsMatch[1] : null,
+    ts: tsMatch ? canonicalTime(tsMatch[1]) : null,
     body: body.trim(),
   };
 }

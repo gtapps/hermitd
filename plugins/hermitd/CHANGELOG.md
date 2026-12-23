@@ -13,11 +13,19 @@
 - A compiled page with a missing `audience` label counts as `operator` instead of `shared`: chats with limited recall no longer find it until you label it. Session start, terminal search, the maintainer chat and a technical install's home chat and dashboard still show it.
 - The dashboard of an `operator_profile: "non-technical"` install lists only `shared` pages, shows the weekly section only when that review is labelled `shared`, and leaves out questions from chats its home chat cannot see. A custom renderer on such an install gets only the tasks that chat may see.
 - `weekly-review.ts` accepts `--routine <id>` and prints a `client` object with the delivered titles and tidied page names the receiving chat may see. The weekly summary uses those lists and puts topic page findings in the maintainer part.
+- `hermitd run browser-agent save-login` asks for a typed password twice and saves it only when both entries match.
 
 ### Fixed
 
+- An agent stopped at a question Claude Code asks while starting sends one alert that says to run `hermitd attach`, instead of staying silent or being restarted into the same question every few minutes.
 - Upgrade notes reach the operator at the next start when script steps finish while the agent is stopped.
 - Nightly dream files a routine that has its own `chat` under that chat instead of `shared`, and never adds an `audience` label to an unlabelled page.
+- Messages from channels that send a non-standard time are no longer hidden from recall and recovery or deleted early from the chat log. Saved rows with an unreadable time get an estimated one, so very old ones may be deleted at the next cleanup. See [message time](docs/channel-plugins.md#plugin-contract).
+- `settings-edit`, `messages` and `later`, the heartbeat check, tick, start and stop commands, and the routine arm, health and resume commands refuse a state folder or config file that belongs to another project.
+- Settings changed from a worktree inside the project are saved to the agent's main config instead of the worktree's copy.
+- Notices about a changed mod, and replies from a chat command whose script changed, arrive when the review takes longer than 30 seconds.
+- Input typed or pasted the moment a hidden prompt appears no longer shows on screen in `hermitd run browser-agent save-login`, `hermitd run channel-token` and `hermitd credproxy set`.
+- The agent is told that a non-technical client in their home chat may control it with chat commands, instead of describing them as a plain member.
 
 ### Upgrade Instructions
 

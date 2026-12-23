@@ -461,6 +461,7 @@ describe('update-alert-state', () => {
 
     const r = await runScript('heartbeat.ts', {
       args: ['precheck', hermit(dir)],
+      cwd: dir,
       env: { CLAUDE_PLUGIN_ROOT: pluginRoot },
     });
     expect(r.exitCode).toBe(0);

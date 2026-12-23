@@ -24,6 +24,7 @@ import path from 'node:path';
 import { Database } from 'bun:sqlite';
 import { readSettledConfig } from './config-read';
 import { channelEntry } from './channel-auth';
+import { canonicalTime } from './channel-envelope';
 import { clip } from './sanitize';
 
 type Json = any;
@@ -152,6 +153,34 @@ function ensureSchema(db: Json): void {
     try { db.run('ALTER TABLE messages ADD COLUMN thread TEXT'); }
     catch (error: any) { if (!/duplicate column/i.test(error?.message || '')) throw error; }
   }
+  if (db.query('PRAGMA user_version').get().user_version < 1) {
+    // A failed repair is retried on the next message and must not cost this one.
+    try { repairTimes(db); } catch {}
+  }
+}
+
+/**
+ * Rows saved before channel times were checked can hold any text in `ts`. Rows are
+ * inserted in order, so one without a usable time takes the next valid row's (an
+ * inbound message is usually followed by its reply), else the previous one's, else now.
+ */
+function repairTimes(db: Database): void {
+  // Read and compare before taking the write lock: a hook logging a message waits only briefly for it.
+  const saved = (db.query('SELECT id, ts FROM messages ORDER BY id DESC').all() as { id: number; ts: string }[])
+    .map(row => ({ ...row, valid: canonicalTime(row.ts) }));
+  let time = saved.find(row => row.valid)?.valid ?? new Date().toISOString();
+  const fixes: [string, number][] = [];
+  for (const row of saved) {
+    time = row.valid ?? time;
+    if (row.ts !== time) fixes.push([time, row.id]);
+  }
+  const update = db.query('UPDATE messages SET ts = ? WHERE id = ?');
+  // Short writes with gaps longer than SQLite's 100 ms retry, so a waiting hook gets its turn.
+  for (let i = 0; i < fixes.length; i += 20000) {
+    if (i) Bun.sleepSync(120);
+    db.transaction(() => { for (const fix of fixes.slice(i, i + 20000)) update.run(...fix); }).immediate();
+  }
+  db.run('PRAGMA user_version = 1');
 }
 
 // Shared by every write path so stored text keeps one redaction and size cap.
@@ -404,6 +433,8 @@ function prune(hermitDir: string, retentionDays: number): { ok: boolean; deleted
   try {
     const db = openDb(hermitDir, { busyTimeoutMs: CLI_BUSY_TIMEOUT_MS });
     try {
+      // Every time, not once: a session still on an older version can add bad rows after the first repair.
+      repairTimes(db);
       const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
       // Count first: DELETE's .changes is inflated by the AFTER DELETE trigger's
       // own writes into the FTS5 shadow tables, so it isn't the real row count.
