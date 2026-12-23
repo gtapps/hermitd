@@ -14,7 +14,7 @@
 
 - An agent stopped at a question Claude Code asks while starting sends one alert that says to run `hermitd attach`, instead of staying silent or being restarted into the same question every few minutes.
 - Upgrade notes reach the operator at the next start when script steps finish while the agent is stopped.
-- Backups in both modes leave out `.claude/settings.local.json`, `.hermit/claude-settings.json`, the launch overlay and `.claude/worktrees/`. The next backup stops tracking copies saved earlier and keeps the files on disk.
+- Backups in both modes leave out `.claude/settings.local.json`, `.hermit/claude-settings.json`, the launch overlay and `.claude/worktrees/`. The next backup stops tracking copies saved earlier and keeps the files on disk. A new `.hermit/settings-mirror.json` in the backup keeps plugins, approval rules and permission rules other than command rules, and [names what a restore must fill in](docs/backup.md#the-settings-copy).
 - Messages from channels that send a non-standard time are no longer hidden from recall and recovery or deleted early from the chat log. Saved rows with an unreadable time get an estimated one, so very old ones may be deleted at the next cleanup. See [message time](docs/channel-plugins.md#plugin-contract).
 - `settings-edit`, `messages` and `later`, the heartbeat check, tick, start and stop commands, and the routine arm, health and resume commands refuse a state folder or config file that belongs to another project.
 - Settings changed from a worktree inside the project are saved to the agent's main config instead of the worktree's copy.
@@ -24,7 +24,7 @@
 
 ### Upgrade Instructions
 
-**Operator action required:** If backups were ever on for this agent, earlier ones may have saved passwords, tokens or keys from `.claude/settings.local.json`, `.hermit/claude-settings.json` or the generated `.hermit/state/claude-settings.overlay.json`, which also holds the agent's `env` settings. Replace any that these files held, especially if the backup was pushed to a remote. Updating does not remove them from earlier commits. If you restore from a backup, keep your own private copy of the first two files, because backups no longer include them.
+**Operator action required:** If backups were ever on for this agent, earlier ones may have saved passwords, tokens or keys from `.claude/settings.local.json`, `.hermit/claude-settings.json` or the generated `.hermit/state/claude-settings.overlay.json`, which also holds the agent's `env` settings. Replace any that these files held, especially if the backup was pushed to a remote. Updating does not remove them from earlier commits. Backups now keep plugins, approval rules and permission rules from the first two files in `.hermit/settings-mirror.json`, without command rules, hooks or `env` values. Keep your own private copy of both files if you want to restore those too.
 
 ## [1.4.67] - 2026-12-22
 

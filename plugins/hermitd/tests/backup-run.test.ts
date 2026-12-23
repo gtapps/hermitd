@@ -623,3 +623,106 @@ describe('backup setup, linked settings file', () => {
     expect((await setup(mirror, 'mirror')).stdout).not.toContain('EXAMPLE_PASSWORD');
   });
 });
+
+for (const mode of ['workspace', 'mirror']) describe(`settings copy, ${mode} mode`, () => {
+  const COPY = '.hermit/settings-mirror.json';
+  const repoOf = (f: Fixture) => mode === 'workspace' ? f.root : mirrorRepo(f);
+  const copyIn = (f: Fixture) => JSON.parse(git(repoOf(f), 'show', `HEAD:${COPY}`)).files;
+
+  // Two shapes a screen can recognize, placed everywhere, and a short word that no screen
+  // can, placed in every kind of free text the copy leaves out entirely.
+  const SHAPED = ['Zq81madeUPvalue00Zq81madeUP99', `ghp_${'m4'.repeat(18)}`];
+  const PLAIN = 'marmalade';
+  const loaded = (secret: string) => ({
+    [`custom_${secret}`]: secret,
+    customSetting: { nested: [secret, PLAIN] },
+    env: { DEPLOY_HOST: secret, OTHER: PLAIN, [`X_${secret}`]: '1' },
+    apiKeyHelper: `echo ${secret} ${PLAIN}`,
+    hooks: { Stop: [{ hooks: [
+      { type: 'command', command: `notify ${secret} ${PLAIN}` },
+      { type: 'http', url: `https://example.com/${PLAIN}`, headers: { Authorization: `Bearer ${secret}` } },
+    ] }] },
+    sandbox: { network: { allowedDomains: [secret, PLAIN] } },
+    extraKnownMarketplaces: { team: { source: { source: 'url', url: `https://me:${PLAIN}@example.com/${secret}` } } },
+    enabledPlugins: { [`${secret}@team`]: true, 'hermitd@hermitd': true, 'odd@team': [PLAIN] },
+    enabledMcpjsonServers: [secret, 'github'],
+    autoMode: { allow: ['$defaults', `Deploying with ${secret} is fine.`, `Cloning https://me:${PLAIN}@example.com is fine.`], notes: [PLAIN] },
+    permissions: {
+      defaultMode: PLAIN,
+      allow: [`Bash(deploy ${secret})`, `Bash(deploy -p ${PLAIN})`, `Read(/x/${secret})`, `WebFetch(domain:${secret})`, `mcp__team__${secret}`, 'Read(docs/**)'],
+      deny: [`Bash(curl ${PLAIN})`, secret],
+      ask: [`PowerShell(login ${PLAIN})`],
+    },
+  });
+
+  test.each(SHAPED)('no secret from any kind of setting reaches the history (%s)', async (secret) => {
+    const f = fixture({ mode });
+    write(f.root, LOCAL_FILES[0], JSON.stringify(loaded(secret)));
+    write(f.root, LOCAL_FILES[1], JSON.stringify(loaded(secret)));
+    const first = await run(f);
+    write(f.root, '.hermit/sessions/later.md', 'x\n');
+    const second = await run(f);
+
+    expect(status(f)).toMatchObject({ last_result: 'committed', push: 'ok' });
+    const history = git(repoOf(f), 'log', '--all', '-p');
+    for (const text of [history, first.stdout, second.stdout]) {
+      expect(text).not.toContain(secret);
+      expect(text).not.toContain(PLAIN);
+    }
+    for (const rel of LOCAL_FILES.slice(0, 2)) {
+      const entry = copyIn(f)[rel];
+      expect(entry.copied).toEqual({
+        enabledPlugins: { 'hermitd@hermitd': true },
+        enabledMcpjsonServers: ['github'],
+        autoMode: { allow: ['$defaults'] },
+        permissions: { allow: ['Read(docs/**)'], deny: [], ask: [] },
+      });
+      expect(entry.left_out.rules).toEqual({ allow: 5, deny: 2, ask: 1 });
+      expect(entry.left_out.env).toEqual(['DEPLOY_HOST', 'OTHER']);
+    }
+  });
+
+  test('is written only where that mode backs up, and unchanged settings add no commit', async () => {
+    const f = fixture({ mode });
+    write(f.root, LOCAL_FILES[1], JSON.stringify({ autoMode: { allow: ['$defaults'] } }));
+    await run(f);
+    expect(Object.keys(copyIn(f))).toEqual([LOCAL_FILES[1]]);
+    expect(fs.existsSync(path.join(f.root, COPY))).toBe(mode === 'workspace');
+    await run(f);
+    expect(status(f).last_result).toBe('nothing-to-commit');
+  });
+
+  test('a link or invalid JSON is noted, and the backup still runs', async () => {
+    const f = fixture({ mode });
+    const outside = freshDir();
+    write(outside, 'dev.json', MADE_UP);
+    fs.mkdirSync(path.join(f.root, '.claude'));
+    fs.symlinkSync(path.join(outside, 'dev.json'), path.join(f.root, LOCAL_FILES[0]));
+    write(f.root, LOCAL_FILES[1], '{ "env": made-up-value');
+    await run(f);
+    expect(status(f)).toMatchObject({ last_result: 'committed', push: 'ok' });
+    expect(copyIn(f)).toEqual({
+      [LOCAL_FILES[0]]: { status: 'skipped', reason: 'not_a_project_file' },
+      [LOCAL_FILES[1]]: { status: 'skipped', reason: 'unreadable' },
+    });
+  });
+
+  test('settings in a folder linked from outside the project are not read', async () => {
+    const f = fixture({ mode });
+    const outside = freshDir();
+    write(outside, 'settings.local.json', JSON.stringify({ enabledPlugins: { 'private@team': true } }));
+    fs.symlinkSync(outside, path.join(f.root, '.claude'));
+    await run(f);
+    expect(copyIn(f)[LOCAL_FILES[0]]).toEqual({ status: 'skipped', reason: 'not_a_project_file' });
+  });
+
+  test('the copy goes away once both settings files are gone', async () => {
+    const f = fixture({ mode });
+    write(f.root, LOCAL_FILES[1], '{}');
+    await run(f);
+    expect(trackedFiles(repoOf(f))).toContain(COPY);
+    fs.rmSync(path.join(f.root, LOCAL_FILES[1]));
+    await run(f);
+    expect(trackedFiles(repoOf(f))).not.toContain(COPY);
+  });
+});

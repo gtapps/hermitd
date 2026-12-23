@@ -61,6 +61,7 @@ import {
   writeBackupSchedule,
   writeBackupStatus,
 } from './lib/backup';
+import { SETTINGS_MIRROR, syncSettingsMirror } from './lib/settings-mirror';
 
 const HERMIT_DIR = '.hermit';
 // A first push of a repo carrying raw/ binaries can run for many minutes; the lock
@@ -157,7 +158,10 @@ function doRun(hermitDir: string, root: string, configDir: string, quiet = false
     if (!mirror && hasWorkspaceMarker(root)) ignoreLocalOnly(root);
 
     const include = Array.isArray(backup.include) ? backup.include : [];
-    if (!mirror) syncMemoryMirror(path.join(root, HERMIT_DIR), configDir, root, include);
+    if (!mirror) {
+      syncMemoryMirror(path.join(root, HERMIT_DIR), configDir, root, include);
+      syncSettingsMirror(path.join(root, HERMIT_DIR), root);
+    }
 
     const candidates = mirror ? walkManifest(root) : porcelainCandidates(repo);
     const refused: RefusedPath[] = scanRefusedPaths(root, candidates);
@@ -166,16 +170,17 @@ function doRun(hermitDir: string, root: string, configDir: string, quiet = false
     }
 
     // Mirror mode copies the manifest first (it replaces the mirror's copy of the
-    // hermit dir wholesale), then lays the memory mirror inside it — the reverse
-    // order would wipe the memory copy on the way in.
+    // hermit dir wholesale), then lays the memory and settings mirrors inside it, since
+    // the reverse order would wipe them on the way in.
     if (mirror) {
       syncMirror(root, repo, refused);
       syncMemoryMirror(path.join(repo, HERMIT_DIR), configDir, root, include);
+      syncSettingsMirror(path.join(repo, HERMIT_DIR), root);
       // The memory mirror lands inside the mirror repo, after the scan above could
       // see it — workspace mode catches it in `git status`, mirror mode only here.
       // docs/backup.md promises the same refusal table in both modes, and an
       // over-95MB transcript committed once breaks every later push permanently.
-      refused.push(...scanRefusedPaths(repo, walkManifest(repo, [`${HERMIT_DIR}/memory-mirror`])));
+      refused.push(...scanRefusedPaths(repo, walkManifest(repo, [`${HERMIT_DIR}/memory-mirror`, `${HERMIT_DIR}/${SETTINGS_MIRROR}`])));
     }
 
     // `.` in both modes: filtering to entries that still exist would leave a
