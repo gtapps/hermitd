@@ -12,8 +12,10 @@
 
 ### Fixed
 
+- An agent stopped at a question Claude Code asks while starting sends one alert that says to run `hermitd attach`, instead of staying silent or being restarted into the same question every few minutes.
 - Upgrade notes reach the operator at the next start when script steps finish while the agent is stopped.
 - Backups in both modes leave out `.claude/settings.local.json`, `.hermit/claude-settings.json`, the launch overlay and `.claude/worktrees/`. The next backup stops tracking copies saved earlier and keeps the files on disk.
+- Messages from channels that send a non-standard time are no longer hidden from recall and recovery or deleted early from the chat log. Saved rows with an unreadable time get an estimated one, so very old ones may be deleted at the next cleanup. See [message time](docs/channel-plugins.md#plugin-contract).
 - `settings-edit`, `messages` and `later`, the heartbeat check, tick, start and stop commands, and the routine arm, health and resume commands refuse a state folder or config file that belongs to another project.
 - Settings changed from a worktree inside the project are saved to the agent's main config instead of the worktree's copy.
 - Notices about a changed mod, and replies from a chat command whose script changed, arrive when the review takes longer than 30 seconds.

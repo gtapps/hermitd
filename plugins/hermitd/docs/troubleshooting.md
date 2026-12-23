@@ -74,6 +74,12 @@ Skills therefore use the braced `${CLAUDE_PLUGIN_ROOT}` form in their command te
 - **Interrupted work:** inspect open task records and the execution observation with `/hermitd:task`. Restart through `hermitd-start` when process metadata needs recovery; do not delete records.
 - **Auth expired:** Check with `claude --version`. Run `claude /login` if needed.
 
+## Agent Started but Not Ready
+
+Claude Code can ask a question before a session begins, for example to approve an `ANTHROPIC_API_KEY` it has not seen or to accept bypass mode. Nobody can answer it from chat. When the session has not begun ten minutes after a start, the agent's watchdog sends one alert and leaves the agent alone for up to a day. Run `hermitd attach` in a terminal and answer what is on screen, then detach with `Ctrl+B, D`. If there is no question on screen, run `hermitd restart`.
+
+To skip the bypass mode warning on later starts, set `"skipDangerousModePermissionPrompt": true` in `.hermit/claude-settings.json` ([docs](https://code.claude.com/docs/en/settings-reference#skipdangerousmodepermissionprompt)). Setting it accepts the risk that warning describes. Claude Code remembers the API key answer.
+
 ## Agent Waiting on a Question About Fable Credits
 
 Depending on the plan, Fable can bill to usage credits, and Claude Code can ask before using them. Open the terminal and choose to switch models: that doesn't cost anything. To stop it happening again, leave Fable out of `availableModels` in the agent's `.claude/settings.local.json`. See Anthropic's pages on [Fable and usage credits](https://code.claude.com/docs/en/model-config#fable-and-usage-credits) and [restricting models](https://code.claude.com/docs/en/model-config#restrict-model-selection).

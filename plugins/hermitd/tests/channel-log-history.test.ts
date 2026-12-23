@@ -1,8 +1,9 @@
 import { Database } from 'bun:sqlite';
-import { afterAll, expect, test } from 'bun:test';
+import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversationHistory, dbExists, enrichInbound, logMessage, rows, searchLog } from '../scripts/lib/channel-log';
+import { conversationHistory, dbExists, enrichInbound, logMessage, prune, rows, searchLog } from '../scripts/lib/channel-log';
+import { historyFor, markUnfinished } from '../scripts/lib/channel-recovery';
 import { freshDirFactory } from './helpers/workdir';
 
 const { freshDir, cleanup } = freshDirFactory('conversation-history-');
@@ -130,4 +131,104 @@ test('existing databases gain thread storage once across repeated writes', () =>
     const columns = migrated.query('PRAGMA table_info(messages)').all() as { name: string }[];
     expect(columns.filter(column => column.name === 'thread')).toHaveLength(1);
   } finally { migrated.close(); }
+});
+
+
+describe('rows saved with an unchecked channel time', () => {
+  const HOUR = 3600000;
+  const now = Date.now();
+  const iso = (ago: number) => new Date(now - ago).toISOString();
+  // Rows an earlier version saved: its schema, no user_version, times as each channel sent them.
+  function seed(times: string[]) {
+    const dir = freshDir();
+    for (let i = 0; i < times.length; i++) logMessage(dir, { source: 'custom', chat_id: 'chat', direction: 'in', text: `row${i}` });
+    const db = new Database(path.join(dir, 'state', 'channel-log.sqlite'));
+    times.forEach((ts, i) => db.query('UPDATE messages SET ts = ? WHERE id = ?').run(ts, i + 1));
+    db.run('PRAGMA user_version = 0');
+    db.close();
+    return dir;
+  }
+  const saved = (dir: string) => Object.fromEntries(rows(dir).rows.map(row => [row.text, row.ts]));
+  const mixed = [
+    'Mon, 01 Jun 2020 00:00:00 GMT', iso(200 * 24 * HOUR),
+    String((now - 3 * HOUR) / 1000), String(now - 3 * HOUR), iso(3 * HOUR),
+    iso(HOUR).replace('Z', '+01:00'), iso(HOUR), '2099-01-01T00:00:00.000Z', 'just now',
+  ];
+  const repaired = {
+    row2: iso(3 * HOUR), row3: iso(3 * HOUR), row4: iso(3 * HOUR),
+    row5: iso(2 * HOUR), row6: iso(HOUR), row7: iso(HOUR), row8: iso(HOUR),
+  };
+
+  test('prune repairs before deleting, and a second run changes nothing', () => {
+    const dir = seed(mixed);
+    expect(prune(dir, 90)).toEqual({ ok: true, deleted: 2 });
+    expect(saved(dir)).toEqual(repaired);
+    expect(prune(dir, 90)).toEqual({ ok: true, deleted: 0 });
+    expect(saved(dir)).toEqual(repaired);
+    expect(searchLog(dir, ['row2'], { since: iso(4 * HOUR) })).toHaveLength(1);
+    expect(searchLog(dir, ['row0'])).toEqual([]);
+  });
+
+  test('the first logged message repairs once, and prune still repairs rows added later', () => {
+    const dir = seed(mixed);
+    const log = () => logMessage(dir, { source: 'custom', chat_id: 'chat', direction: 'out', text: 'new' });
+    expect(log().ok).toBe(true);
+    expect(saved(dir)).toMatchObject({ row0: iso(200 * 24 * HOUR), row1: iso(200 * 24 * HOUR), ...repaired });
+    expect(conversationHistory(dir, 'custom', 'chat', { limit: 1 })[0].text).toBe('new');
+
+    logMessage(dir, { source: 'custom', chat_id: 'chat', direction: 'in', text: 'late', ts: '1786403590.06' });
+    log();
+    expect(saved(dir).late).toBe('1786403590.06');
+    expect(prune(dir, 90)).toEqual({ ok: true, deleted: 2 });
+    expect(saved(dir).late).toBe(saved(dir).new);
+  });
+
+  test('a failed repair never costs a message, and stops prune before it deletes', () => {
+    const dir = seed(['1786403590.06']);
+    const db = new Database(path.join(dir, 'state', 'channel-log.sqlite'));
+    db.run("CREATE TRIGGER no_repair BEFORE UPDATE OF ts ON messages BEGIN SELECT RAISE(ABORT, 'refused'); END");
+    db.close();
+    expect(logMessage(dir, { source: 'custom', chat_id: 'chat', direction: 'in', text: 'new' }).ok).toBe(true);
+    expect(prune(dir, 90)).toMatchObject({ ok: false, deleted: 0 });
+    expect(rows(dir).rows).toHaveLength(2);
+  });
+
+  test('a turn left unfinished before the upgrade keeps its message before and after the repair', () => {
+    for (const ts of [iso(HOUR).replace(/\.\d+Z/, 'Z'), iso(0).replace('Z', '+01:00'), iso(6 * HOUR).replace('Z', '-05:00'),
+      iso(HOUR).slice(0, -1), new Date(now - HOUR).toUTCString(), '2099-01-01T00:00:00.000Z']) {
+      const dir = seed([iso(2 * HOUR), ts]);
+      fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: { custom: {} } }));
+      markUnfinished(dir, 'custom:chat', ts);
+      const found = () => historyFor(dir, 'custom:chat')?.rows.map(row => row.text);
+      expect(found()).toContain('row1');
+      expect(prune(dir, 90)).toEqual({ ok: true, deleted: 0 });
+      expect(found()).toContain('row1');
+    }
+  });
+
+  test('a message logged during a large repair is saved', async () => {
+    const dir = seed(['just now']);
+    const file = path.join(dir, 'state', 'channel-log.sqlite');
+    const db = new Database(file);
+    db.run(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 45000)
+      INSERT INTO messages (ts, source, chat_id, direction, text) SELECT 'just now', 'custom', 'chat', 'in', 'bulk' FROM n`);
+    const lib = path.join(import.meta.dir, '../scripts/lib/channel-log');
+    const child = Bun.spawn([process.execPath, '-e', `console.log(JSON.stringify((await import(${JSON.stringify(lib)})).prune(${JSON.stringify(dir)}, 90)))`], { stdout: 'pipe' });
+    // The first repaired row is visible while later batches are still to come.
+    const bad = db.query("SELECT COUNT(*) AS n FROM messages WHERE ts = 'just now'");
+    let left = 45001;
+    while (left === 45001 && child.exitCode === null) { await Bun.sleep(1); left = (bad.get() as { n: number }).n; }
+    expect(left).toBeGreaterThan(0);
+    expect(left).toBeLessThan(45001);
+    expect(logMessage(dir, { source: 'custom', chat_id: 'chat', direction: 'in', text: 'meanwhile' }).ok).toBe(true);
+    expect(JSON.parse(await new Response(child.stdout).text())).toEqual({ ok: true, deleted: 0 });
+    expect((bad.get() as { n: number }).n).toBe(0);
+    db.close();
+  });
+
+  test('rows with no valid neighbour take the current time', () => {
+    const dir = seed(['1786403590.06', 'just now']);
+    expect(prune(dir, 90)).toEqual({ ok: true, deleted: 0 });
+    for (const ts of Object.values(saved(dir))) expect(Date.parse(ts)).toBeGreaterThanOrEqual(now);
+  });
 });

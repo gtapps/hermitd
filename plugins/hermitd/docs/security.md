@@ -15,6 +15,49 @@
 | A new script will run under a permission grant | [Script argument trust](#script-argument-trust) |
 | A command needs filesystem or network isolation | [Bash sandbox](#bash-sandbox) and [container hardening](#container-hardening) |
 
+## Threat model
+
+Use this section to judge a security finding, or to see what hermitd defends before you build on it. A way around a defence listed here is a bug. An accepted limit is not, unless a change makes it worse: wider reach, a new way in, or a weaker mechanism.
+
+**What we protect:** the operator's accounts and credentials, the host and its network, the agent's own permissions and settings, and each chat's history.
+
+**What we trust:** the operator, the people paired to approve prompts, the host and its OS user, Claude Code, and the plugins the operator installs.
+
+**What we do not trust:**
+
+- Content the agent reads: web pages, files, mail, tool results and text from MCP servers.
+- Chat members who are not operators, and any claim of authority inside a message.
+- Messages from other sessions. The agent may act on a request within its existing authority, but such a message cannot approve a guarded step or change permissions.
+- The agent itself, once such content has steered it. On Docker that includes every project file the host would act on.
+
+**What we defend against:**
+
+| Threat | Mechanism |
+|---|---|
+| The agent or a chat message loosens the agent's own policy | Protected settings raise Claude Code's native prompt, with the exceptions listed in [settings from chat](#settings-from-chat). Images built from the generated Dockerfile add a root-owned [deny floor](#managed-deny-floor-in-docker). |
+| A member acts as an operator | Scripts check the sender's role in the channel's access settings before a control command or task decision counts. With neither `operators` nor `allowed_users` set, that role comes from the chat, so everyone in a shared home or maintainer chat can hold it ([access model](access-model.md)). Permission prompts are relayed by the channel plugin, which also decides whose answer counts ([known limitations](#known-limitations)). |
+| One chat searches another chat's history | On a chat turn the agent is told to name the asking chat, and the search script then returns only [what that chat may see](access-model.md#participants). The maintainer chat, the home chat on a technical profile and chats the operator widens see more, even when they are shared. |
+| An approved routine gate, send, chat command or doctor check script, or a mod, is changed | [Script pins](#script-pins) and [mod pins](#mod-pins) keep the new text from running until it is reviewed or approved. Config watch scripts are not pinned; the settings gate covers recognized edits to them. |
+| A pre-approved script is pointed at another project | The scripts named in [script argument trust](#script-argument-trust) refuse a state folder or file outside the current project. |
+| A Docker agent changes what the host runs | The host runs installed plugin code, and changes to tracked Docker inputs wait for a yes in a terminal. The [host trust boundary](docker-security.md#host-trust-boundary) lists the files and setups this does not cover. |
+| A steered agent reaches the host kernel, the local network or an API key | On Docker, [container hardening](#container-hardening) is on by default. The [network guard and credential proxy](docker-security.md#what-each-toggle-does) are opt-in, and the proxy hides only the keys the operator maps to a host. |
+
+**What we accept:**
+
+- **Command rules and gates are not a sandbox.** They read the command text, so a disguised spelling can pass. A longer list misses the next spelling and prompts on ordinary work. This does not excuse a plain command that a gate is meant to read and misses, or a check that runs for one tool and not another, unless this page documents that gap. The boundary is the permission mode plus a container or [sandbox](#bash-sandbox).
+- **Fetched content reaches the model unfiltered.** A guard on one tool leaves the shell, the browser and MCP open, so the controls sit on what the agent may do next.
+- **Data can leave through any host the agent may reach.** It needs those hosts to work. The network guard narrows the list only in enforce mode and is opt-in, because a strict list breaks projects that use many hosts.
+- **The agent can read the credentials it holds and use the ones proxied for it.** Hiding them from its shell broke auto mode and left the files readable. Give it [scoped credentials of its own](#recommendations).
+- **One agent is one trust domain.** Everyone who can talk to it shares its context, tools and accounts. Chat scoping of history covers recall only. Control commands and task decisions still check the sender, and protected settings still ask, as listed above. People who must not see each other's work need separate agents.
+- **Processes under the agent's OS user are trusted.** Without a container or sandbox nothing separates them from the agent, and local sessions are not authenticated. This does not cover hermitd itself passing one agent's values to another. Do not run an agent on a shared host.
+- **Plugins and operator-written scripts run with the agent's rights.** Extending the agent is the point of hermitd, so the check is the operator's decision to [install](#plugin-security).
+- **Classifier and script reviews are a model's judgment.** A script that hides a harmful branch can pass. They lower the risk where nobody is present to ask.
+- **The operator can lower the protection**, for example with `bypassPermissions` or by turning off the deny floor. It is their agent.
+- **Docker approval covers changes to tracked inputs.** The first run records the files as they are, with nothing earlier to compare, and commands typed on the host by hand skip it.
+- **Hooks fail open on transient errors.** A broken hook must not stop an unattended agent. This does not cover a gate that refuses or asks by design, or input that reliably switches a gate off. Native permission rules and the permission mode still apply.
+
+Smaller limits are in [Known limitations](#known-limitations), [Docker limitations](docker-security.md#documented-limitations) and [connector limits](connector.md#limits). They are documented, not automatically accepted: a finding about one can still be reported.
+
 ## Seeded permission rules
 
 Native Claude Code `permissions.deny` / `permissions.ask` entries, seeded once at hatch (or `/docker-setup`) from `state-templates/deny-patterns.json`. Claude Code's engine owns runtime (deny > ask > allow). After the seed, the operator owns the settings file: evolve adds only ask entries not previously offered, tracked in `.hermit/state/ask-offered.json`, so removed entries stay removed in project settings; Docker images still enforce the never-allowed class through the managed deny floor described below; upgrades from before 1.4.24 re-add removed entries once before stamping the record, and evolve never removes anything; nothing re-applies or reconciles on boot.
