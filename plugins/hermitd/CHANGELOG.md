@@ -12,6 +12,7 @@
 
 ### Fixed
 
+- An upgrade could fail with `EEXIST` if it picked the same ID as another upgrade started in the same second.
 - An agent stopped at a question Claude Code asks while starting sends one alert that says to run `hermitd attach`, instead of staying silent or being restarted into the same question every few minutes.
 - Upgrade notes reach the operator at the next start when script steps finish while the agent is stopped.
 - Backups in both modes leave out `.claude/settings.local.json`, `.hermit/claude-settings.json`, the launch overlay and `.claude/worktrees/`. The next backup stops tracking copies saved earlier and keeps the files on disk. A new `.hermit/settings-mirror.json` in the backup keeps plugins, approval rules and permission rules other than command rules, and [names what a restore must fill in](docs/backup.md#the-settings-copy).
