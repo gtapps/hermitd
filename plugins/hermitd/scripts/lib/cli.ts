@@ -76,9 +76,15 @@ function snakeToken(token: string): string {
 /** Read a value from the terminal with echo off; Enter ends it, Ctrl-C cancels. */
 function readHidden(prompt: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    process.stderr.write(prompt);
     const stdin = process.stdin;
+    // Echo off before the prompt shows, so input that arrives with it stays hidden.
     stdin.setRawMode(true);
+    try {
+      process.stderr.write(prompt);
+    } catch (error) {
+      stdin.setRawMode(false);
+      throw error;
+    }
     stdin.setEncoding('utf8');
     let value = '';
     const done = (error?: Error) => {

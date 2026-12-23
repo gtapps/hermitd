@@ -1,7 +1,8 @@
 import { afterAll, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { runScript } from './helpers/run';
+import { runScript, SCRIPTS_DIR } from './helpers/run';
+import { runTyped } from './helpers/terminal';
 import { freshDirFactory } from './helpers/workdir';
 
 const { freshDir, cleanup } = freshDirFactory('channel-token-');
@@ -44,6 +45,19 @@ test.each([
   expect(result.exitCode).toBe(0);
   expect(JSON.parse(result.stdout)).toEqual({ error });
   expect(fs.readdirSync(root)).toEqual([]);
+});
+
+test.each([
+  ['a typed token is never shown and is saved', `${token}\r`, true],
+  ['Ctrl-C at the prompt saves nothing', '\u0003', false],
+] as const)('%s', async (_, entry, saves) => {
+  const root = freshDir();
+  const file = path.join(root, defaultFile);
+  const result = await runTyped([path.join(SCRIPTS_DIR, 'channel-token.ts'), 'telegram', root, name], [entry],
+    { cwd: root, env: { ...process.env, container: '' } });
+  const output = saves ? { status: 'saved', channel: 'telegram', file, length: token.length } : { error: 'cancelled' };
+  expect(result).toEqual({ code: 0, lines: [`Value for ${name} (not shown): `, JSON.stringify(output)] });
+  expect(fs.existsSync(file) && fs.readFileSync(file, 'utf8')).toBe(saves && `${name}=${token}\n`);
 });
 
 test('trims surrounding whitespace from the token', async () => {

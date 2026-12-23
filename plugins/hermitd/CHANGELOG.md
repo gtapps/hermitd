@@ -6,12 +6,17 @@
 
 - Watchdog hint for open questions with [steps to prevent the Fable credits prompt](docs/troubleshooting.md#agent-waiting-on-a-question-about-fable-credits).
 
+### Changed
+
+- `hermitd run browser-agent save-login` asks for a typed password twice and saves it only when both entries match.
+
 ### Fixed
 
 - Upgrade notes reach the operator at the next start when script steps finish while the agent is stopped.
 - `settings-edit`, `messages` and `later`, the heartbeat check, tick, start and stop commands, and the routine arm, health and resume commands refuse a state folder or config file that belongs to another project.
 - Settings changed from a worktree inside the project are saved to the agent's main config instead of the worktree's copy.
 - Notices about a changed mod, and replies from a chat command whose script changed, arrive when the review takes longer than 30 seconds.
+- Input typed or pasted the moment a hidden prompt appears no longer shows on screen in `hermitd run browser-agent save-login`, `hermitd run channel-token` and `hermitd credproxy set`.
 
 ## [1.4.67] - 2026-12-22
 
