@@ -2,8 +2,9 @@
 
 import path from 'node:path';
 
-// Adds a line to the screen when the command leaves the terminal in another mode.
-const CHECK_RESTORED = 'before=$(stty -g); "$@"; code=$?; [ "$(stty -g)" = "$before" ] || echo "terminal not restored"; exit $code';
+// Adds a line to the screen when the command leaves the terminal in another mode. macOS sets
+// `pendin` when raw mode ends and clears it at the next read, so it is not part of the mode.
+const CHECK_RESTORED = 'mode() { stty -a | tr -s "[:space:]" " " | sed "s/-*pendin //"; }; before=$(mode); "$@"; code=$?; [ "$(mode)" = "$before" ] || echo "terminal not restored"; exit $code';
 
 /** Type each entry as soon as the next hidden prompt shows; `lines` is everything on the screen. */
 export async function runTyped(bunArgs: string[], entries: string[], options: { cwd: string; env: Record<string, string | undefined> }): Promise<{ code: number; lines: string[] }> {
