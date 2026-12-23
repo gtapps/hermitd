@@ -41,6 +41,7 @@ import {
   readMessagesFile, messagesPath, type MessageKey,
 } from './lib/messages';
 import { readSettledConfig } from './lib/config-read';
+import { pinStateDirOrExit } from './lib/cc-compat';
 import { writeFileAtomic } from './lib/md-write';
 import { emit, emitJson, exitError, readJson } from './lib/cli';
 
@@ -166,8 +167,9 @@ function verbStatus(dir: string): never {
   });
 }
 
-const [verb, dir, ...rest] = process.argv.slice(2);
-if (!dir) exitError();
+const [verb, dirArg, ...rest] = process.argv.slice(2);
+if (!dirArg) exitError();
+const dir = pinStateDirOrExit(dirArg);
 switch (verb) {
   case 'scaffold': if (!rest[0]) exitError(); verbScaffold(dir, rest[0]); break;
   case 'apply': verbApply(dir); break;

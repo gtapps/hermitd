@@ -74,7 +74,7 @@ function monitoring(hermit: string): string[] {
 }
 
 async function run(verb: string, args: string[], env: Record<string, string> = {}) {
-  const r = await runScript('heartbeat.ts', { args: [verb, ...args], env: { HERMIT_NOW: NOW, ...env } });
+  const r = await runScript('heartbeat.ts', { args: [verb, ...args], env: { HERMIT_NOW: NOW, AGENT_DIR: path.resolve(args[0]), ...env } });
   expect(r.exitCode).toBe(0);
   return r.stdout;
 }
@@ -515,7 +515,7 @@ describe('heartbeat start-commit', () => {
 
     const r = await runScript('routines.ts', {
       args: ['arm', 'check', hermit, PLUGIN_ROOT],
-      env: { HERMIT_NOW: NOW },
+      env: { HERMIT_NOW: NOW, AGENT_DIR: hermit },
     });
     // The routines leg is unarmed in this fixture; what matters is that the
     // heartbeat leg is absent from the reasons.

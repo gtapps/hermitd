@@ -5,6 +5,7 @@ import { writeFileAtomic } from '../md-write';
 import fs from 'node:fs';
 import path from 'node:path';
 import { emit, exitError, printJson, readJson, snakeToken } from '../cli';
+import { pinStateDirOrExit } from '../cc-compat';
 import { readConfigOrNull } from '../config-read';
 import { isGuest } from '../guest-marker';
 import { pidAlive } from '../lockfile';
@@ -120,12 +121,14 @@ async function cmdCommit(hermitDir: string, config: Json, taskId: string): Promi
 }
 
 export async function run(verb: string, args: string[]): Promise<void> {
-  const hermitDir = args[0] ? path.resolve(args[0]) : null;
+  let hermitDir = args[0] ? path.resolve(args[0]) : null;
   if (!hermitDir) {
     // heartbeat-monitor.sh always passes its dir and falls back to 1800 on any
     // non-integer `interval` output, so a usage error here is a real failure.
     exitError();
   }
+  // `interval` only reads, and the monitor script calls it from whatever cwd it was started in.
+  if (verb !== 'interval') hermitDir = pinStateDirOrExit(hermitDir);
   const config = readConfigOrNull(hermitDir) ?? {};
   const sessionIndex = args.indexOf('--session-id');
   if (verb === 'start-check' && isGuest(path.join(hermitDir, 'state'), sessionIndex < 0 ? null : args[sessionIndex + 1])) {
