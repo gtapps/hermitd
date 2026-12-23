@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing';
-import { classifyStdout, isCommandPrompt, judgeAgentMod } from '../register';
+import { bridge, classifyStdout, isCommandPrompt, judgeAgentMod } from '../register';
 import type { ModelForkResult, ProcessRunResult } from 'claude-code';
 
 // Complete event inputs, so each test states only the fields the mod reads.
@@ -62,6 +62,18 @@ test('bridge processes use the session root when the shell cwd drifts', async ($
   await clock.settle();
   expect(r.calls).toEqual(['intake', 'loaded', 'recover', 'reconcile', 'claim']);
   expect(r.inits).toEqual(r.calls.map(() => ({ cwd: '/work' })));
+});
+
+test('only the calls that can run a script review outlive the default process limit', async () => {
+  const inits: Record<string, { cwd?: string; timeoutMs?: number }> = {};
+  const $ = {
+    plugin: { root: '/plugin' }, session: { id: async () => 'resident', root: async () => '/work' },
+    process: { run: async (argv: string[], init: object) => { inits[argv[3]!] = init; return { exitCode: 0, stdout: '{}', stderr: '' }; } },
+  } as any;
+  for (const verb of ['mod-review', 'command-run', 'claim', 'intake', 'finalize']) await bridge($, verb);
+  const long = { cwd: '/work', timeoutMs: 300_000 };
+  const short = { cwd: '/work' };
+  expect(inits).toEqual({ 'mod-review': long, 'command-run': long, claim: short, intake: short, finalize: short });
 });
 
 test('composer and ordinary channel prompts never start a process', async ($, on) => {
