@@ -14,6 +14,8 @@ The config key is the server portion of `source="plugin:<plugin>:<server>"`. Set
 
 Find a plugin's field names in its README, MCP server instructions, reply-tool input schema, and notification `meta` fields in its source. Inspect an incoming tag when necessary. Map canonical fields to wire names through `attributes`; omitted names retain official defaults. `user_id` and `user` must map to different names. A duplicate sender-id attribute voids identity, so it cannot impersonate an allowlisted sender.
 
+Send the message time as `ts`, a full ISO 8601 time with a zone, preferably UTC as `new Date(...).toISOString()` writes it. The official plugins do the same. When `ts` is missing, in another format (such as Slack's epoch seconds) or in the future, hermitd uses the time it processed the message.
+
 A conforming plugin with thread support needs only these integration fields (the names here are examples):
 
 ```json

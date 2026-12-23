@@ -115,3 +115,12 @@ test('mapped envelope attributes preserve sender duplicate protection', () => {
   const official = '<channel source="discord" chat_id="C1" user_id="U1">hello</channel>';
   expect(parseChannelEnvelope(official, {})).toEqual(parseChannelEnvelope(official));
 });
+
+test('ts is canonical UTC, or null when it is not a full zoned time in the past', () => {
+  const ts = (value: string) => parseChannelEnvelope(`<channel source="x" chat_id="1" ts="${value}">hi</channel>`)!.ts;
+  expect(ts('2026-08-17T23:13:10.060Z')).toBe('2026-08-17T23:13:10.060Z');
+  expect(ts('2026-08-17T23:13:10Z')).toBe('2026-08-17T23:13:10.000Z');
+  expect(ts('2026-08-17T23:13:10.060123+01:00')).toBe('2026-08-17T22:13:10.060Z');
+  for (const bad of ['', '1786403590.060000', '1786403590060', 'Mon, 17 Aug 2026 23:13:10 GMT', 'just now',
+    '2026-08-17', '2026-08-17T23:13:10', '2026-13-45T99:99:99Z', '2099-01-01T00:00:00.000Z']) expect(ts(bad)).toBeNull();
+});
