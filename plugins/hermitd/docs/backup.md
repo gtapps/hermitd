@@ -37,6 +37,8 @@ Some paths are never committed:
 | Reason | What it covers |
 |---|---|
 | `secret-filename` | `.env` and every suffixed variant of it (timestamped backups, per-environment copies, samples), `*.pem`, `*.key`, `id_rsa*`, `.credentials.json`, anything under `.claude.local/` |
+| `local-settings` | `.claude/settings.local.json`, `.hermit/claude-settings.json` and the launch overlay `.hermit/state/claude-settings.overlay.json`, which can hold `env` values |
+| `worktree` | `.claude/worktrees/`, the checkouts of helper sessions |
 | `report-attachment` | `.hermit/helper-reports/<id>.files/`, the copies of files a helper attached with a `FILE` line or `task report --file`, which may come from anywhere on the host |
 | `channel-log` | `state/channel-log.sqlite` and its journal files — your verbatim Discord/Telegram messages, documented as local-only in [security.md](security.md) |
 | `credential-marker` | A file whose text contains a recognizable credential shape (Anthropic, AWS, GitHub, Slack), checked for files under 512 KiB |
@@ -44,9 +46,9 @@ Some paths are never committed:
 | `nested-repo` | A directory that is its own git repository |
 | `transient` | Lock files, and the backup's own status and cursor files |
 
-**This is a screen, not a boundary.** It catches the obvious shapes and nothing else. A credential in a file with an ordinary name, in a format the patterns don't know, or past the size cap, will be committed. It is also not retroactive: a refused path that is *already tracked* stays at its last committed version rather than being deleted from your tree, and anything already in history stays in history.
+**This is a screen, not a boundary.** It catches the obvious shapes and nothing else. A credential in a file with an ordinary name, in a format the patterns don't know, or past the size cap, will be committed. It is also not retroactive: a refused path that is *already tracked* stays at its last committed version rather than being deleted from your tree, and anything already in history stays in history. For `local-settings` and `worktree` paths, the next backup stops tracking them and leaves the files on disk, but earlier commits still contain them.
 
-So before you enable this, look at what is already in the workspace. In particular `config.env` (and the resident launch overlay it produces) is free-form and will be committed — setup prints the key names and asks. Credentials belong in `.env`, which is refused.
+So before you enable this, look at what is already in the workspace. In particular `config.env` is free-form and will be committed — setup prints the key names and asks. Credentials belong in `.env`, which is refused.
 
 The destination must be a private repository. This is the one part of the hermit that ships its whole footprint outward, and unlike telemetry — which builds an allowlisted bundle of named numbers — a backup is denylist-shaped by necessity. You cannot restore from an allowlist.
 
@@ -95,7 +97,7 @@ Restore by hand. Work in a separate directory, confirm the snapshot and destinat
 2. **Workspace mode:** copy the clone's contents over a freshly hatched project directory. **Mirror mode:** copy `.hermit/`, `.claude/`, `CLAUDE.md` and `CLAUDE.local.md` back into the project.
 3. Copy `.hermit/memory-mirror/memory/` to the directory `hermitd run memory-dir` prints for the restored project. The path is keyed off the project's absolute path, so **restoring to a different path means a different directory** — run the verb from the new location rather than reusing the old path.
 4. In the stopped, restored copy only, set aside stale files under `.hermit/state/` matching `*.lock`, `runtime.json`, `.heartbeat` or `*-liveness.json`.
-5. Restore the secrets the backup refused: `.env`, `.claude.local/`, and anything else you keep outside the repo.
+5. Restore the files the backup refused: `.env`, `.claude.local/`, `.claude/settings.local.json`, `.hermit/claude-settings.json`, and anything else you keep outside the repo. `.claude/settings.local.json` can also hold permission rules and enabled plugins. Without a private copy, install the plugins again and re-run `/hermitd:hatch` to add the hermitd rules back. The launch overlay regenerates at the next start.
 6. Run `/hermitd:hermit-evolve` to reconcile the plugin version, then `/hermitd:hermit-doctor`. Check the restored backup destination and schedule before starting the agent. Verify a known task or memory and test the intended communication path.
 
 ## Configuration

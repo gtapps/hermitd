@@ -33,6 +33,7 @@ import { validateCronSchedule } from './validate-config';
 import {
   BACKUP_MANIFEST,
   CRED_HELPER_ARGS,
+  LOCAL_ONLY,
   type Json,
   type RefusedPath,
   childRepoDirs,
@@ -44,6 +45,7 @@ import {
   hasWorkspaceMarker,
   hostRepoRemotes,
   identityArgs,
+  ignoreLocalOnly,
   lockPath,
   mirrorDir,
   normalizeRemote,
@@ -151,6 +153,15 @@ function doRun(hermitDir: string, root: string, configDir: string, quiet = false
       return fail(status, 'dirty-index', 'index has staged changes; commit or unstage them first');
     }
 
+    if (!mirror) {
+      // Earlier backups may have tracked these. Untrack before listing candidates: a
+      // refused path that stays tracked would keep its last committed version. The
+      // mirror needs no such step, since its sync drops the copies.
+      const untracked = git(repo, ['rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', ...LOCAL_ONLY]);
+      if (!untracked.ok) return fail(status, 'error', safe(untracked.stderr).slice(0, 200) || 'git rm failed');
+      if (hasWorkspaceMarker(root)) ignoreLocalOnly(root);
+    }
+
     const include = Array.isArray(backup.include) ? backup.include : [];
     if (!mirror) syncMemoryMirror(path.join(root, HERMIT_DIR), configDir, root, include);
 
@@ -243,8 +254,8 @@ function walkManifest(root: string, entries: string[] = BACKUP_MANIFEST): string
     let children: fs.Dirent[];
     try { children = fs.readdirSync(abs, { withFileTypes: true }); } catch { return; }
     for (const e of children) {
-      if (e.name === '.git') continue;
       const childRel = `${rel}/${e.name}`;
+      if (e.name === '.git' || LOCAL_ONLY.includes(childRel)) continue;
       if (e.isDirectory()) walk(childRel);
       else if (e.isFile()) out.push(childRel);
     }
@@ -420,9 +431,9 @@ async function doSetup(hermitDir: string, root: string, configDir: string, argv:
       process.stdout.write(`.gitignore: stopped ignoring ${counts.removed} hermit path(s), added ${counts.added} guard line(s).\n`);
     }
 
-    const envKeys = collectEnvKeys(hermitDir, root);
+    const envKeys = Object.keys(readConfigOrNull(hermitDir)?.env ?? {});
     if (envKeys.length) {
-      process.stdout.write(`\nThese config files will be committed and they define env vars: ${envKeys.join(', ')}.\n`);
+      process.stdout.write(`\nconfig.json will be committed and it defines env vars: ${envKeys.join(', ')}.\n`);
       process.stdout.write('Credentials belong in .env (refused by the backup), not in config.env.\n');
       if (!yes && tty) {
         const go = await ask('Continue? (y/n)', 'y');
@@ -462,18 +473,6 @@ async function doSetup(hermitDir: string, root: string, configDir: string, argv:
   } finally {
     rl?.close();
   }
-}
-
-function collectEnvKeys(hermitDir: string, root: string): string[] {
-  const keys = new Set<string>();
-  const add = (obj: Json) => {
-    if (obj && typeof obj === 'object') for (const k of Object.keys(obj)) keys.add(k);
-  };
-  add(readConfigOrNull(hermitDir)?.env);
-  try {
-    add(JSON.parse(fs.readFileSync(path.join(root, '.claude', 'settings.local.json'), 'utf-8'))?.env);
-  } catch { /* absent is normal */ }
-  return [...keys];
 }
 
 // ---------------------------------------------------------------------------

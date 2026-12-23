@@ -84,6 +84,12 @@ async function run(f: Fixture, verb = 'run', args: string[] = []) {
 const status = (f: Fixture): any =>
   JSON.parse(fs.readFileSync(path.join(f.hermit, 'state', 'backup-status.json'), 'utf-8'));
 
+const trackedFiles = (repo: string): string[] => git(repo, 'ls-files').split('\n').filter(Boolean);
+const mirrorRepo = (f: Fixture): string => path.join(f.configDir, 'hermit-backups', f.key);
+
+const LOCAL_FILES = ['.claude/settings.local.json', '.hermit/claude-settings.json', '.hermit/state/claude-settings.overlay.json'];
+const MADE_UP = JSON.stringify({ env: { EXAMPLE_PASSWORD: 'made-up-value' } });
+
 const committedFiles = (repo: string): string[] =>
   git(repo, 'show', '--name-only', '--pretty=format:', 'HEAD').split('\n').filter(Boolean);
 
@@ -345,4 +351,98 @@ for (const mode of ['workspace', 'mirror']) test(`${mode} backup excludes every 
   const result = await run(f); expect(result.exitCode).toBe(0);
   const repo = mode === 'workspace' ? f.root : path.join(f.configDir, 'hermit-backups', f.key);
   expect(committedFiles(repo).some(file => file.includes('/state/dream/'))).toBe(false);
+});
+
+for (const mode of ['workspace', 'mirror']) describe(`local settings and worktrees, ${mode} mode`, () => {
+  const repoOf = (f: Fixture) => mode === 'workspace' ? f.root : mirrorRepo(f);
+
+  test('are left out while everything beside them is committed', async () => {
+    const f = fixture({ mode });
+    for (const rel of LOCAL_FILES) write(f.root, rel, MADE_UP);
+    write(f.root, '.claude/settings.json', '{}\n');
+    write(f.root, '.claude/worktrees/leftover/note.md', 'x\n');
+    git(f.root, 'worktree', 'add', '-q', '.claude/worktrees/helper', '-b', 'helper');
+
+    await run(f);
+
+    expect(status(f)).toMatchObject({ last_result: 'committed', push: 'ok' });
+    const files = trackedFiles(repoOf(f));
+    for (const rel of LOCAL_FILES) expect(files).not.toContain(rel);
+    expect(files.some(p => p.startsWith('.claude/worktrees'))).toBe(false);
+    expect(files).toContain('.claude/settings.json');
+    expect(files).toContain('.hermit/config.json');
+    expect(git(repoOf(f), 'log', '--all', '-p')).not.toContain('made-up-value');
+  });
+
+  test('copies an earlier backup tracked are dropped without rewriting history', async () => {
+    const f = fixture({ mode });
+    await run(f);
+    const repo = repoOf(f);
+    for (const rel of LOCAL_FILES) { write(f.root, rel, MADE_UP); write(repo, rel, MADE_UP); }
+    write(repo, '.claude/worktrees/leftover/note.md', 'x\n');
+    git(repo, 'add', '-f', ...LOCAL_FILES, '.claude/worktrees');
+    git(repo, 'commit', '-q', '-m', 'earlier backup');
+    const earlier = git(repo, 'rev-parse', 'HEAD').trim();
+
+    await run(f);
+
+    expect(status(f)).toMatchObject({ last_result: 'committed', push: 'ok' });
+    const files = trackedFiles(repo);
+    for (const rel of LOCAL_FILES) {
+      expect(files).not.toContain(rel);
+      expect(fs.readFileSync(path.join(f.root, rel), 'utf-8')).toBe(MADE_UP);
+    }
+    expect(files.some(p => p.startsWith('.claude/worktrees'))).toBe(false);
+    expect(files).toContain('.hermit/config.json');
+    expect(git(repo, 'rev-parse', 'HEAD^').trim()).toBe(earlier);
+
+    await run(f);
+    expect(status(f).last_result).toBe('nothing-to-commit');
+  });
+
+  test('a symlinked .claude folder still backs up', async () => {
+    const f = fixture({ mode });
+    const shared = freshDir();
+    write(shared, 'settings.local.json', MADE_UP);
+    fs.symlinkSync(shared, path.join(f.root, '.claude'));
+
+    await run(f);
+
+    expect(status(f)).toMatchObject({ last_result: 'committed', push: 'ok' });
+    expect(trackedFiles(repoOf(f))).toContain('.hermit/config.json');
+  });
+});
+
+describe('local settings, workspace mode only', () => {
+  const MARKER = '# .hermit state is tracked here (backup: workspace mode)';
+
+  test('a .gitignore from an earlier setup gains the missing lines and keeps the operator\'s', async () => {
+    const f = fixture();
+    fs.writeFileSync(path.join(f.root, '.gitignore'), `${MARKER}\n.hermit/raw/`);
+
+    await run(f);
+
+    const lines = fs.readFileSync(path.join(f.root, '.gitignore'), 'utf-8').trimEnd().split('\n');
+    expect(lines).toEqual([MARKER, '.hermit/raw/', ...LOCAL_FILES, '.claude/worktrees/']);
+    await run(f);
+    expect(status(f).last_result).toBe('nothing-to-commit');
+  });
+
+  test('staged work stops the run before anything is untracked', async () => {
+    const f = fixture();
+    write(f.root, LOCAL_FILES[0], MADE_UP);
+    write(f.root, '.gitignore', `${MARKER}\n`);
+    git(f.root, 'add', '-f', LOCAL_FILES[0], '.gitignore');
+    git(f.root, 'commit', '-q', '-m', 'earlier backup');
+    write(f.root, 'draft.md', 'mine\n');
+    git(f.root, 'add', 'draft.md');
+    const before = git(f.root, 'status', '--porcelain');
+
+    await run(f);
+
+    expect(status(f).last_result).toBe('dirty-index');
+    expect(git(f.root, 'status', '--porcelain')).toBe(before);
+    expect(trackedFiles(f.root)).toContain(LOCAL_FILES[0]);
+    expect(fs.readFileSync(path.join(f.root, '.gitignore'), 'utf-8')).toBe(`${MARKER}\n`);
+  });
 });

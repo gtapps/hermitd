@@ -406,7 +406,7 @@ Scheduled git snapshot of the hermit's own state, driven by the watchdog tick wi
 
 The backup never runs `pull`, `fetch`, `rebase`, `merge`, `reset`, `push --force` or `--no-verify`, and never edits the repository's remote configuration — the push target is passed as an explicit URL each time. A diverged remote is reported for you to reconcile, never resolved automatically.
 
-Secret-shaped paths, the channel log, oversized files and nested repositories are refused per path; see [`docs/backup.md`](backup.md) for the list and its limits. Push credentials come from `HERMIT_BACKUP_TOKEN`, then `GH_TOKEN`, then a `HERMIT_BACKUP_TOKEN=` line in the project-root `.env` — never from `config.json`.
+Secret-shaped paths, local settings files, helper worktrees, the channel log, oversized files and nested repositories are refused per path; see [`docs/backup.md`](backup.md) for the list and its limits. Push credentials come from `HERMIT_BACKUP_TOKEN`, then `GH_TOKEN`, then a `HERMIT_BACKUP_TOKEN=` line in the project-root `.env` — never from `config.json`.
 
 Configure with `hermitd run backup setup` from a terminal. Every `backup.*` key is on the settings gate's ask list (a write raises the native permission prompt), and setup itself is not reachable from chat: a remote set from content the hermit merely read would be a standing exfiltration path.
 

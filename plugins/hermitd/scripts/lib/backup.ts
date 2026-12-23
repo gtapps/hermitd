@@ -48,6 +48,20 @@ export const SECRET_NAME_RES: RegExp[] = [
   /^\.credentials\.json$/,
 ];
 
+// Machine-local settings: each carries an `env` block or is rendered from one, so
+// its content is free-form and the credential patterns cannot be relied on.
+const LOCAL_SETTINGS = [
+  '.claude/settings.local.json',
+  '.hermit/claude-settings.json',
+  '.hermit/state/claude-settings.overlay.json',
+];
+// Helper checkouts, each with its own copy of local files. Their commits already
+// live in the repo.
+const WORKTREES = '.claude/worktrees';
+/** Never tracked by a backup, in either mode. */
+export const LOCAL_ONLY = [...LOCAL_SETTINGS, WORKTREES];
+const LOCAL_ONLY_IGNORES = [...LOCAL_SETTINGS, `${WORKTREES}/`];
+
 // The operator's verbatim DM log. docs/security.md states it is never committed;
 // backup honors that in every mode regardless of the gitignore.
 const DREAM_RUN_RE = /(?:^|\/)\.hermit\/state\/dream(?:\/|$)/;
@@ -72,7 +86,15 @@ export interface RefusedPath { path: string; reason: string; }
 /** Refusal screen over candidate paths (repo-root-relative, POSIX separators). */
 export function scanRefusedPaths(root: string, relPaths: string[]): RefusedPath[] {
   const out: RefusedPath[] = [];
+  let worktrees = false;
   for (const rel of relPaths) {
+    if (LOCAL_SETTINGS.includes(rel)) { out.push({ path: rel, reason: 'local-settings' }); continue; }
+    if (rel.startsWith(`${WORKTREES}/`)) {
+      // One entry for the whole folder: each refusal becomes a git argument.
+      if (!worktrees) out.push({ path: WORKTREES, reason: 'worktree' });
+      worktrees = true;
+      continue;
+    }
     const segments = rel.split('/');
     const base = segments[segments.length - 1] ?? '';
     if (segments.includes('.claude.local')) { out.push({ path: rel, reason: 'secret-filename' }); continue; }
@@ -406,7 +428,7 @@ export function syncMirror(root: string, mirror: string, refused: RefusedPath[])
       dereference: false,
       filter: (from) => {
         const relative = path.relative(root, from).split(path.sep).join('/');
-        if (refusedAbs.has(from) || DREAM_RUN_RE.test(relative) || UPGRADE_COPY_RE.test(relative)) return false;
+        if (refusedAbs.has(from) || LOCAL_ONLY.includes(relative) || DREAM_RUN_RE.test(relative) || UPGRADE_COPY_RE.test(relative)) return false;
         const base = path.basename(from);
         if (base === '.git' || CHANNEL_LOG_RE.test(base) || TRANSIENT_RE.test(base) || QUEUE_DIR_RE.test(base)) return false;
         try { if (fs.statSync(from).isDirectory() && fs.existsSync(path.join(from, '.git'))) return false; } catch { /* ignore */ }
@@ -422,14 +444,14 @@ export function syncMirror(root: string, mirror: string, refused: RefusedPath[])
 
 /**
  * Lines the template ignores that workspace-mode backup must keep ignoring.
- * `claude-settings.json` is here for the same reason as `.claude.local/`: it
- * carries the operator's `env` block, so un-ignoring it would commit live
- * tokens into the backup repo on the next `git add -A`.
+ * The local settings files are here for the same reason as `.claude.local/`:
+ * they carry the operator's `env` values, so un-ignoring them would let any
+ * `git add -A` commit live tokens.
  */
 const GITIGNORE_KEEP = new Set([
   '.claude/scheduled_tasks.lock',
   '.claude.local/',
-  '.hermit/claude-settings.json',
+  ...LOCAL_ONLY_IGNORES,
 ]);
 
 const GITIGNORE_ALWAYS = [
@@ -437,6 +459,7 @@ const GITIGNORE_ALWAYS = [
   '.claude/scheduled_tasks.lock',
   '.env',
   '.env.*',
+  ...LOCAL_ONLY_IGNORES,
   '.hermit/state/channel-log.sqlite*',
   '.hermit/state/dream/',
   '.hermit/state/upgrade/attempts/*/before/',
@@ -450,6 +473,18 @@ export function hasWorkspaceMarker(root: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Add the local-only lines to a .gitignore an earlier setup wrote. Append-only: a
+ * full rewrite would undo ignore lines the operator added since.
+ */
+export function ignoreLocalOnly(root: string): void {
+  const target = path.join(root, '.gitignore');
+  const text = fs.readFileSync(target, 'utf-8');
+  const present = new Set(text.split('\n').map(l => l.trim()));
+  const missing = LOCAL_ONLY_IGNORES.filter(l => !present.has(l));
+  if (missing.length) writeFileAtomic(target, `${text.replace(/\n*$/, '\n')}${missing.join('\n')}\n`);
 }
 
 /**
