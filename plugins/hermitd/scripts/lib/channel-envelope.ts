@@ -65,6 +65,10 @@ export function normalizeChannelSource(source: string): string {
  */
 export function canonicalTime(value: string): string | null {
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)$/.test(value)) return null;
+  // Date.parse rolls an impossible day such as Feb 30 into the next month.
+  const day = value.slice(0, 10);
+  const midnight = Date.parse(day);
+  if (Number.isNaN(midnight) || new Date(midnight).toISOString().slice(0, 10) !== day) return null;
   const ms = Date.parse(value);
   return ms <= Date.now() ? new Date(ms).toISOString() : null;
 }

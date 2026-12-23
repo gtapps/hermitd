@@ -153,7 +153,10 @@ function ensureSchema(db: Json): void {
     try { db.run('ALTER TABLE messages ADD COLUMN thread TEXT'); }
     catch (error: any) { if (!/duplicate column/i.test(error?.message || '')) throw error; }
   }
-  if (db.query('PRAGMA user_version').get().user_version < 1) repairTimes(db);
+  if (db.query('PRAGMA user_version').get().user_version < 1) {
+    // A failed repair is retried on the next message and must not cost this one.
+    try { repairTimes(db); } catch {}
+  }
 }
 
 /**
@@ -162,15 +165,18 @@ function ensureSchema(db: Json): void {
  * inbound message is usually followed by its reply), else the previous one's, else now.
  */
 function repairTimes(db: Database): void {
+  // Read and compare before taking the write lock: a hook logging a message waits only briefly for it.
+  const saved = (db.query('SELECT id, ts FROM messages ORDER BY id DESC').all() as { id: number; ts: string }[])
+    .map(row => ({ ...row, valid: canonicalTime(row.ts) }));
+  let time = saved.find(row => row.valid)?.valid ?? new Date().toISOString();
+  const fixes: [string, number][] = [];
+  for (const row of saved) {
+    time = row.valid ?? time;
+    if (row.ts !== time) fixes.push([time, row.id]);
+  }
   db.transaction(() => {
-    const saved = (db.query('SELECT id, ts FROM messages ORDER BY id DESC').all() as { id: number; ts: string }[])
-      .map(row => ({ ...row, valid: canonicalTime(row.ts) }));
     const update = db.query('UPDATE messages SET ts = ? WHERE id = ?');
-    let time = saved.find(row => row.valid)?.valid ?? new Date().toISOString();
-    for (const row of saved) {
-      time = row.valid ?? time;
-      if (row.ts !== time) update.run(time, row.id);
-    }
+    for (const fix of fixes) update.run(...fix);
     db.run('PRAGMA user_version = 1');
   }).immediate();
 }

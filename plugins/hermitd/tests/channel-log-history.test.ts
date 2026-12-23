@@ -3,6 +3,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { conversationHistory, dbExists, enrichInbound, logMessage, prune, rows, searchLog } from '../scripts/lib/channel-log';
+import { historyFor, markUnfinished } from '../scripts/lib/channel-recovery';
 import { freshDirFactory } from './helpers/workdir';
 
 const { freshDir, cleanup } = freshDirFactory('conversation-history-');
@@ -180,6 +181,28 @@ describe('rows saved with an unchecked channel time', () => {
     expect(saved(dir).late).toBe('1786403590.06');
     expect(prune(dir, 90)).toEqual({ ok: true, deleted: 2 });
     expect(saved(dir).late).toBe(saved(dir).new);
+  });
+
+  test('a failed repair never costs a message, and stops prune before it deletes', () => {
+    const dir = seed(['1786403590.06']);
+    const db = new Database(path.join(dir, 'state', 'channel-log.sqlite'));
+    db.run("CREATE TRIGGER no_repair BEFORE UPDATE OF ts ON messages BEGIN SELECT RAISE(ABORT, 'refused'); END");
+    db.close();
+    expect(logMessage(dir, { source: 'custom', chat_id: 'chat', direction: 'in', text: 'new' }).ok).toBe(true);
+    expect(prune(dir, 90)).toMatchObject({ ok: false, deleted: 0 });
+    expect(rows(dir).rows).toHaveLength(2);
+  });
+
+  test('a turn left unfinished before the upgrade keeps its message before and after the repair', () => {
+    for (const ts of [iso(HOUR).replace(/\.\d+Z/, 'Z'), iso(0).replace('Z', '+01:00'), iso(6 * HOUR).replace('Z', '-05:00')]) {
+      const dir = seed([ts]);
+      fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: { custom: {} } }));
+      markUnfinished(dir, 'custom:chat', ts);
+      const found = () => historyFor(dir, 'custom:chat')?.rows.map(row => row.text);
+      expect(found()).toEqual(['row0']);
+      expect(prune(dir, 90)).toEqual({ ok: true, deleted: 0 });
+      expect(found()).toEqual(['row0']);
+    }
   });
 
   test('rows with no valid neighbour take the current time', () => {
