@@ -17,6 +17,7 @@
 - Settings changed from a worktree inside the project are saved to the agent's main config instead of the worktree's copy.
 - Notices about a changed mod, and replies from a chat command whose script changed, arrive when the review takes longer than 30 seconds.
 - Input typed or pasted the moment a hidden prompt appears no longer shows on screen in `hermitd run browser-agent save-login`, `hermitd run channel-token` and `hermitd credproxy set`.
+- The agent is told that a non-technical client in their home chat may control it with chat commands, instead of describing them as a plain member.
 
 ## [1.4.67] - 2026-12-22
 
