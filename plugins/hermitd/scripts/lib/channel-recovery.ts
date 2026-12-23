@@ -10,6 +10,7 @@ import { readJson } from './cli';
 import { readSettledConfig } from './config-read';
 import { isKey, parseKey } from './conversation-key';
 import { conversationHistory, isLoggingEnabled } from './channel-log';
+import { canonicalTime } from './channel-envelope';
 import { allowedUserIds } from './channel-auth';
 import { threadRecords, type Task } from './tasks';
 import { cachedChat, isThreadChannelType, classifyChat } from './channel-chats';
@@ -154,7 +155,9 @@ export function historyFor(dir: string, key: string) {
   if (!entry || !isKey(key)) return null;
   const { source, chatId, thread } = conversation(key);
   const config = readSettledConfig(dir);
+  // An entry admitted before an upgrade can hold any text, which no longer compares with the log: read the chat's latest rows.
+  const since = canonicalTime(entry.since) === entry.since ? entry.since : '';
   return { conversation: key, source, chatId, thread, rows: conversationHistory(dir, source, chatId, {
-    limit: 50, senderIds: allowedUserIds(config, source), since: entry.since, thread: thread ?? null,
+    limit: 50, senderIds: allowedUserIds(config, source), since, thread: thread ?? null,
   }) };
 }
