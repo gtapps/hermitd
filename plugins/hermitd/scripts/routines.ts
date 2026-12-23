@@ -104,7 +104,7 @@ switch (verb) {
     break;
   }
   case 'resume': {
-    const { hermitDir } = await import('./lib/cc-compat');
+    const { hermitDir, pinStateDirOrExit } = await import('./lib/cc-compat');
     const { emit } = await import('./lib/cli');
     const { clearPause, isHold, readPauses } = await import('./lib/routines/failure-pause');
     const path = await import('node:path');
@@ -113,7 +113,7 @@ switch (verb) {
     const id = rest[rest.length - 1];
     let dir: string;
     try {
-      dir = rest.length === 2 && path.isAbsolute(rest[0]) ? rest[0] : hermitDir();
+      dir = rest.length === 2 && path.isAbsolute(rest[0]) ? pinStateDirOrExit(rest[0]) : hermitDir();
     } catch {
       exitError('no_hermit_dir');
     }

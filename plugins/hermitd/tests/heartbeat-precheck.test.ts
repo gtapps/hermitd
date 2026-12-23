@@ -26,6 +26,7 @@ function seedHeartbeat(dir: string, opts: {
 async function precheckOut(dir: string, peek = false): Promise<string> {
   const r = await runScript('heartbeat.ts', {
     args: ['precheck', ...(peek ? ['--peek', hermit(dir)] : [hermit(dir)])],
+    cwd: dir,
   });
   expect(r.exitCode).toBe(0);
   return r.stdout.trimEnd();
@@ -233,6 +234,7 @@ function seedDamper(dir: string, opts: {
 async function precheckWithNow(dir: string, nowIso: string, peek = false): Promise<string> {
   const r = await runScript('heartbeat.ts', {
     args: ['precheck', ...(peek ? ['--peek', hermit(dir)] : [hermit(dir)])],
+    cwd: dir,
     env: { HERMIT_NOW: nowIso },
   });
   expect(r.exitCode).toBe(0);
