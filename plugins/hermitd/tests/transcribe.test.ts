@@ -135,12 +135,13 @@ describe('transcription engine', () => {
     expect(fs.statSync(errorFile).mode & 0o777).toBe(0o600);
     expect(installedEngine(root, 'linux', 'x64')).toBeNull();
   }));
-  test('installEngine records signal detail privately when doctor traps with SIGILL and empty stderr', withDir(async root => {
-    const options = fixture(root, '#!/bin/sh\nkill -ILL $$\n');
+  test('installEngine records signal detail privately when doctor is killed by a signal with empty stderr', withDir(async root => {
+    // Not SIGILL: signals that dump core trigger desktop crash reporters such as Apport.
+    const options = fixture(root, '#!/bin/sh\nkill -TERM $$\n');
     const result = await installEngine({ ...options, which: () => '/usr/bin/ffmpeg' });
-    expect(result).toHaveProperty('error', expect.stringContaining('signal SIGILL'));
+    expect(result).toHaveProperty('error', expect.stringContaining('signal SIGTERM'));
     const errorFile = path.join(transcriptionDir(root), 'install-error.json');
-    expect(fs.readFileSync(errorFile, 'utf8')).toContain('signal SIGILL');
+    expect(fs.readFileSync(errorFile, 'utf8')).toContain('signal SIGTERM');
     expect(fs.statSync(errorFile).mode & 0o777).toBe(0o600);
     expect(installedEngine(root, 'linux', 'x64')).toBeNull();
   }));
@@ -501,7 +502,7 @@ describe('transcribe verb', () => {
       ...opts, container: false, which: name => name === 'nemo-speech' ? '/custom/nemo-speech' : null, models: unexpected,
     })).result).toEqual({ status: 'unavailable', reason: 'ffmpeg_missing', path: '' });
   }));
-  test('real child SIGILL with empty stderr preserves signal detail privately and never uploads without credentials', withDir(async root => {
+  test('real child killed by a signal with empty stderr preserves signal detail privately and never uploads without credentials', withDir(async root => {
     const n = note(root, { transcription: { echo: false } });
     const binDir = path.join(root, 'fake-bin');
     fs.mkdirSync(binDir, { recursive: true });
@@ -511,7 +512,7 @@ describe('transcribe verb', () => {
       `#!/bin/sh\nfor last; do :; done\nprintf '%s' '${wavBytes}' | base64 -d > "$last"\n`,
       { mode: 0o755 },
     );
-    fs.writeFileSync(path.join(binDir, 'nemo-speech'), '#!/bin/sh\nkill -ILL $$\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(binDir, 'nemo-speech'), '#!/bin/sh\nkill -TERM $$\n', { mode: 0o755 });
     let uploads = 0;
     const out = await transcribe(n.argv, {
       dir: n.dir,
@@ -520,7 +521,7 @@ describe('transcribe verb', () => {
       env: { PATH: process.env.PATH, HOME: process.env.HOME, LANG: process.env.LANG },
       fetch: (async () => { uploads++; return new Response(); }) as unknown as typeof fetch,
     });
-    expect(out.result).toEqual({ status: 'unavailable', reason: 'nemo_speech_failed:signal SIGILL', path: n.file });
+    expect(out.result).toEqual({ status: 'unavailable', reason: 'nemo_speech_failed:signal SIGTERM', path: n.file });
     expect(uploads).toBe(0);
   }));
 });
