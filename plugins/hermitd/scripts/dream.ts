@@ -6,7 +6,7 @@ import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { sha256 as hash } from './lib/hash';
 import { entryText, isTurnBoundary, isToolResult, toolUseNames, transcriptDirFor, resolvedMemoryDir, pinStateDirOrExit } from './lib/cc-compat';
-import { classifySource } from './lib/trigger-source';
+import { classifySource, wakeOwners } from './lib/trigger-source';
 import { parseChannelEnvelope } from './lib/channel-envelope';
 import { rowAudience } from './lib/channel-auth';
 import { ownedTarget } from './resolve-outbound-channel';
@@ -141,7 +141,7 @@ export function eligibleEntries(dir: string, windowStart: string, runStart: stri
           const source = classifySource(prompt);
           const ids = [...prompt.matchAll(/\[hermit-routine:([A-Za-z0-9._:-]+)\]/g)].map(m => m[1]);
           const envelope = parseChannelEnvelope(prompt, config);
-          const audience = envelope ? rowAudience(config, envelope.sourceKey, envelope.chatId) : routineAudience(config, ids);
+          const audience = envelope ? rowAudience(config, envelope.sourceKey, envelope.chatId) : routineAudience(config, wakeOwners(prompt, entry)?.routines ?? []);
           // A background agent's completion notice opens a turn with no envelope; it belongs to the launching turn.
           const notice = /^<task-notification>\s*<task-id>([^<\s]+)<\/task-id>/.exec(prompt)?.[1];
           turn = { agent: file.agent, entries: [], sizes: [], audience, dropped: source === 'heartbeat' || (source.startsWith('routine:') && ids.includes('hermitd:dream')), launches: [], notice };

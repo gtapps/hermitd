@@ -71,8 +71,13 @@ describe('dream export', () => {
     ] }));
     const fires = [['hr'], ['news'], ['plain'], ['hr', 'plain'], ['hr', 'sales']];
     f.lines('one.jsonl', fires.map((ids, i) => user(`ROUTINE_DUE ${ids.map(id => `[hermit-routine:${id}]`).join(' ')} fire${i}`, i)));
-    const audiences = f.execute(() => eligibleEntries(f.dir, at(-1), new Date(now).toISOString())).entries.map((row: any) => row.audience);
-    expect(audiences).toEqual(['discord:7', 'shared', 'shared', 'discord:7', 'operator']);
+    const retry = (origin: object, n: number) => ({ ...user('<command-message>hermitd:hermit-routines</command-message>\n<command-name>/hermitd:hermit-routines</command-name>\n<command-args>run hr --retry</command-args>', n), ...origin });
+    f.lines('two.jsonl', [retry({ origin: { kind: 'plugin', name: 'hermitd' } }, 10), retry({}, 11), user('Why did [hermit-routine:hr] fail?', 12)]);
+    const audiences = (session: string) => f.execute(() => eligibleEntries(f.dir, at(-1), new Date(now).toISOString())).entries
+      .filter((row: any) => row.session === session).map((row: any) => row.audience);
+    expect(audiences('one')).toEqual(['discord:7', 'shared', 'shared', 'discord:7', 'operator']);
+    // A recovery run is that routine's turn; a typed copy or a quoted marker is not.
+    expect(audiences('two')).toEqual(['discord:7', 'shared', 'shared']);
   });
   test('abandoned lock closes without restoring and undo can still revert it', () => {
     const f = fixture(); fs.writeFileSync(path.join(f.memory, 'fact.md'), 'before');
