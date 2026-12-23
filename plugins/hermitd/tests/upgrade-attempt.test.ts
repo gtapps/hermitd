@@ -128,6 +128,24 @@ test('fresh claims prevent a stalled verdict until they expire', withDir((cwd) =
   expect(stalled(dir, { ...current(dir)!, updated_at: past }, afterExpiry)).toBe(false);
 }));
 
+test('mint retries only generated ID collisions and leaves the taken attempt intact', withDir((cwd) => {
+  const dir = hermit(cwd);
+  const taken = 'U-20261223T232121Z-93c9';
+  const fresh = 'U-20261223T232121Z-93ca';
+  const ids = [taken, taken, fresh];
+  const generate = () => ids.shift()!;
+  const original = mint(dir, { source: 'evolve' }, generate);
+  const receipt = readReceipt(dir, taken);
+  const next = mint(dir, { source: 'evolve' }, generate);
+  expect(next.attempt_id).toBe(fresh);
+  expect(readReceipt(dir, fresh)[0]?.attempt_id).toBe(fresh);
+  expect(() => mint(dir, { source: 'update', id: taken })).toThrow('EEXIST');
+  expect(() => mint(dir, { source: 'update' }, () => taken)).toThrow('upgrade_attempt_id_exhausted');
+  expect(join(dir, taken)).toEqual(original);
+  expect(readReceipt(dir, taken)).toEqual(receipt);
+  expect(current(dir)).toEqual(next);
+}));
+
 test('retention trims attempt folders and old snapshots of earlier terminal attempts', withDir((cwd) => {
   const dir = hermit(cwd);
   const oldest = mint(dir, { source: 'evolve' });
