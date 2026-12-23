@@ -139,7 +139,8 @@ sections and the `by_person` card no per-task cost. The compiled-docs index list
 <key>:<chat_id>`) are left out. On a `non-technical` install the index lists only
 `audience: shared` pages, the weekly section appears only when that review is labelled
 `shared`, and the waiting section leaves out questions from chats the home chat cannot
-see. The latest brief is shown as written. Relabelling a page changes the next render, so
+see. The state a custom renderer reads names only tasks that chat may see; the open-task
+count covers them all. The latest brief is shown as written. Relabelling a page changes the next render, so
 the refresh republishes without it; earlier versions already published are not recalled. A small inline script adds a search box and type
 filters over those rows and remembers the last choice in the viewer's `localStorage`;
 with scripts off the list renders in full.

@@ -554,7 +554,14 @@ describe('renderDashboard', () => {
     } } });
     const titles = (operator_profile: string) => {
       fs.writeFileSync(path.join(hermitDir, 'config.json'), JSON.stringify({ operator_profile, channels: { discord: { enabled: true, default_chat_id: 'HOME' } } }));
-      return loadDashboardState(hermitDir).waiting.map(row => row.title).sort();
+      const state = loadDashboardState(hermitDir);
+      const waiting = state.waiting.map(row => row.title).sort();
+      // Custom renderers read these too; the count tile still covers every task.
+      expect(state.tasks.map(task => task.title).sort()).toEqual(waiting);
+      expect(state.by_person.flatMap(person => person.promised.map(row => row.title)).sort()).toEqual(waiting);
+      expect(state.by_person.flatMap(person => person.waiting.map(row => row.title)).sort()).toEqual(waiting);
+      expect(state.open_tasks).toBe(6);
+      return waiting;
     };
     expect(titles('non-technical')).toEqual(['Admin offer', 'Home question', 'Public thread question']);
     expect(titles('technical')).toHaveLength(6);

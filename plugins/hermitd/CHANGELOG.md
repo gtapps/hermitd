@@ -11,7 +11,7 @@
 ### Changed
 
 - A compiled page with a missing `audience` label counts as `operator` instead of `shared`: chats with limited recall no longer find it until you label it. Session start, terminal search, the maintainer chat and a technical install's home chat and dashboard still show it.
-- The dashboard of an `operator_profile: "non-technical"` install lists only `shared` pages, shows the weekly section only when that review is labelled `shared`, and leaves out questions from chats its home chat cannot see.
+- The dashboard of an `operator_profile: "non-technical"` install lists only `shared` pages, shows the weekly section only when that review is labelled `shared`, and leaves out questions from chats its home chat cannot see. A custom renderer on such an install gets only the tasks that chat may see.
 - `weekly-review.ts` accepts `--routine <id>` and prints a `client` object with the delivered titles and tidied page names the receiving chat may see. The weekly summary uses those lists and puts topic page findings in the maintainer part.
 
 ### Fixed

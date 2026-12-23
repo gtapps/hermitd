@@ -1,5 +1,5 @@
 import { readTaskReports, type TaskReport } from './task-report';
-import { taskStandup, type PersonTasks } from './tasks';
+import { readTasks, taskStandup, type PersonTasks } from './tasks';
 import { readExecution } from './turn-state';
 // Deterministic renderer for the Hermit Dashboard artifact — the render itself is
 // script-authored, not model-authored, so a publish costs a render (pennies) instead
@@ -92,7 +92,9 @@ export interface DashboardState {
   by_person: PersonTasks[];
   agent_name: string;
   execution_state: string;
+  /** On a client-facing install, only the tasks its home chat may see; `open_tasks` counts them all. */
   tasks: TaskReport[];
+  open_tasks: number;
   alive_now: boolean;
   today_cost_usd: number;
   today_tokens: number;
@@ -307,18 +309,30 @@ export function loadDashboardState(hermitDir: string): DashboardState {
   const client = clientFacing(config.operator_profile);
   let by_person: PersonTasks[] = [];
   try { by_person = taskStandup(hermitDir).by_person; } catch { /* malformed task record: render the rest */ }
+  let tasks = readTaskReports(hermitDir);
+  const open_tasks = tasks.filter(task => task.outcome === 'open' || task.outcome === 'unconfirmed').length;
+  const waiting = loadWaiting(hermitDir, client);
+  if (client) {
+    const visible = homeChatVisible(hermitDir);
+    const ids = new Set([...waiting.map(row => row.id), ...readTasks(hermitDir).filter(task => visible(task.audience)).map(task => task.id)]);
+    const shown = (row: { id: string }) => ids.has(row.id);
+    tasks = tasks.filter(task => ids.has(path.basename(task.source_path, '.md')));
+    by_person = by_person.map(person => ({ ...person, promised: person.promised.filter(shown), late: person.late.filter(shown), waiting: person.waiting.filter(shown) }))
+      .filter(person => person.promised.length || person.waiting.length);
+  }
 
   return {
     by_person,
     agent_name: agentNameFromConfig(config),
     execution_state: readExecution(hermitDir).state,
-    tasks: readTaskReports(hermitDir),
+    tasks,
+    open_tasks,
     alive_now,
     today_cost_usd: today.cost_usd,
     today_tokens: today.tokens,
     operator_profile: config.operator_profile,
     alerts,
-    waiting: loadWaiting(hermitDir, client),
+    waiting,
     weekly: loadWeekly(hermitDir, client),
     last_brief: loadLastBrief(hermitDir),
     compiled_index: loadCompiledIndex(hermitDir, client),
@@ -477,7 +491,7 @@ function renderStatus(state: DashboardState): string {
   const execution = executionDisplay(state);
   const tiles = [
     statTile(s.status_execution, execution.label, execution.tone),
-    statTile(s.status_open_tasks, String(state.tasks.filter(task => task.outcome === 'open' || task.outcome === 'unconfirmed').length)),
+    statTile(s.status_open_tasks, String(state.open_tasks)),
     ...(technical(state) ? [
       statTile(s.status_today, `$${state.today_cost_usd.toFixed(2)}`),
       statTile(s.status_tokens, escapeHtml(formatTokens(state.today_tokens))),

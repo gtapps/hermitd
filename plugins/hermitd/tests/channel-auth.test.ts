@@ -266,6 +266,12 @@ describe('audienceVisible', () => {
     expect(audienceVisible(scope, 'telegram:C2')).toBe(false);
   });
 
+  test('a malformed chat id stays hidden from a channel-wide reader', () => {
+    const wide = recallScope({ channels: { slack: { isolate_chats: false } } }, 'slack', 'C1', scopeDir);
+    expect(audienceVisible(wide, 'slack:C2')).toBe(true);
+    expect(audienceVisible(wide, 'slack:bad chat')).toBe(false);
+  });
+
   test('malformed audience strings are hidden', () => {
     const scope = recallScope({ channels: { discord: {} } }, 'discord', 'C1', scopeDir);
     expect(audienceVisible(scope, 'discord')).toBe(false);

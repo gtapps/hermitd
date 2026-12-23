@@ -8,7 +8,7 @@ import { iterChannelConfigs } from './channel-config';
 import { normalizeChannelSource, envelopeAttr, type ChannelEnvelope } from './channel-envelope';
 import { cachedChat, cachedGuildRoles, lookupChat, lookupGuildRoles, threadParent, type ThreadParent } from './channel-chats';
 import { escapeRegExp } from './md-write';
-import { baseChat, parseKey } from './conversation-key';
+import { baseChat, isKey, parseKey } from './conversation-key';
 
 type Json = any;
 
@@ -178,12 +178,10 @@ export function recallScope(config: Json, key: string, chatId: string, hermitDir
  */
 export function audienceVisible(scope: Json | null | undefined, audience: unknown): boolean {
   if (scope == null || audience === 'shared') return true;
-  if (typeof audience !== 'string') return false;
+  if (!isKey(audience)) return false;
   const separator = audience.indexOf(':');
-  if (separator < 0) return false;
   const key = audience.slice(0, separator);
   const chatId = audience.slice(separator + 1);
-  if (!key || !chatId) return false;
   if (scope.own?.source === key && String(scope.own.chat_id) === chatId) return true;
   if (scope.channel && key === scope.channel) return true;
   if (Array.isArray(scope.shared)) {
