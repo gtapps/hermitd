@@ -565,7 +565,7 @@ function writeAuthMode(value: 'login' | 'token', hermitDir: string = HERMIT_DIR)
       'auth_mode',
       value,
     ],
-    { stdio: 'ignore' },
+    { stdio: 'ignore', env: { ...process.env, AGENT_DIR: path.resolve(hermitDir) } },
   );
 }
 

@@ -5,6 +5,7 @@ import { readTasks } from './lib/tasks';
 import path from 'node:path';
 import { appendJsonlLine } from './lib/append-jsonl';
 import { exitError, failJson, flagValue, printJson, readJson, readStdinIfFlagged } from './lib/cli';
+import { pinStateDirOrExit } from './lib/cc-compat';
 import { checkKey } from './lib/conversation-key';
 import { scanForInjection } from './lib/injection-scan';
 import { readConfigOrNull } from './lib/config-read';
@@ -77,7 +78,7 @@ function chatFlag(args: string[]): string | undefined {
 async function main() {
   const [verb, dirArg, ...args] = process.argv.slice(2);
   if (!dirArg) exitError();
-  const dir = path.resolve(dirArg);
+  const dir = pinStateDirOrExit(dirArg);
   const file = path.join(dir, 'state', 'hypotheses.jsonl');
   const rows = readRows(file);
   const date = new Date(resolveHermitNowMs());
