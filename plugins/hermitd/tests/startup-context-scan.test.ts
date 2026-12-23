@@ -302,18 +302,23 @@ describe('startup-context.ts — injection-time threat scan', () => {
     }
   });
 
-  it('injects shared and untagged foundational pages, not a tagged private audience', async () => {
+  it('injects shared, operator and unlabelled foundational pages, not a page for one chat', async () => {
     const wd = setupWorkdir();
     try {
       writeCompiled(wd.dir, 'private.md', AUDIENCE_PRIVATE);
       writeCompiled(wd.dir, 'shared.md', AUDIENCE_SHARED);
       writeCompiled(wd.dir, 'absent.md', AUDIENCE_ABSENT);
+      writeCompiled(wd.dir, 'operator.md', AUDIENCE_SHARED.replace('audience: shared', 'audience: operator').replaceAll('Distinctive Shared Title QW7', 'Distinctive Operator Title RT5'));
+      // A pinned page that a feed-style plugin writes with no label.
+      writeCompiled(wd.dir, 'brief-summary-last-2026-09-01.md', '---\ntitle: Distinctive Brief Title KP2\ntype: brief-summary\ncreated: 2026-09-01T00:00:00+00:00\ntags: [brief, foundational]\n---\nPinned summary\n');
 
       const res = await runStartupContext(wd.dir);
 
       expect(res.stdout).not.toContain('Distinctive Private Title ZX9');
       expect(res.stdout).toContain('Distinctive Shared Title QW7');
       expect(res.stdout).toContain('Distinctive Absent Title LM3');
+      expect(res.stdout).toContain('Distinctive Operator Title RT5');
+      expect(res.stdout).toContain('Distinctive Brief Title KP2');
     } finally {
       wd.cleanup();
     }

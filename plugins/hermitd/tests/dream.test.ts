@@ -62,6 +62,18 @@ describe('dream export', () => {
     expect(fs.statSync(out.inputs[0]).mode & 0o777).toBe(0o600);
     expect(f.run()).toEqual({ status: 'skipped', reason: 'run_in_progress' });
   });
+  test('a routine with its own chat is exported with that chat as its audience', () => {
+    const f = fixture();
+    const config = JSON.parse(fs.readFileSync(path.join(f.dir, 'config.json'), 'utf8'));
+    fs.writeFileSync(path.join(f.dir, 'config.json'), JSON.stringify({ ...config, routines: [
+      { id: 'hr', skill: 'x', chat: 'discord:7' }, { id: 'sales', skill: 'x', chat: 'discord:8' },
+      { id: 'news', skill: 'x', chat: 'discord:42' }, { id: 'plain', skill: 'x' },
+    ] }));
+    const fires = [['hr'], ['news'], ['plain'], ['hr', 'plain'], ['hr', 'sales']];
+    f.lines('one.jsonl', fires.map((ids, i) => user(`ROUTINE_DUE ${ids.map(id => `[hermit-routine:${id}]`).join(' ')} fire${i}`, i)));
+    const audiences = f.execute(() => eligibleEntries(f.dir, at(-1), new Date(now).toISOString())).entries.map((row: any) => row.audience);
+    expect(audiences).toEqual(['discord:7', 'shared', 'shared', 'discord:7', 'operator']);
+  });
   test('abandoned lock closes without restoring and undo can still revert it', () => {
     const f = fixture(); fs.writeFileSync(path.join(f.memory, 'fact.md'), 'before');
     f.lines('one.jsonl', [user('hello')]); const first = f.run();
@@ -367,13 +379,21 @@ describe('dream finish and undo', () => {
     const notes = fs.readFileSync(findings, 'utf8');
     expect(notes).toContain(JSON.stringify(PT.t('dream_behind')).slice(1, -1));
   });
+  for (const label of ['shared', 'operator']) test(`an unlabelled page gaining audience ${label} is flagged`, () => {
+    const f = fixture(), page = path.join(f.dir, 'compiled/topic-legacy.md');
+    fs.writeFileSync(page, 'Legacy fact\n');
+    f.lines('one.jsonl', [user('evidence'), agent('reply')]);
+    f.run();
+    fs.writeFileSync(page, `---\naudience: ${label}\n---\nLegacy fact\n`);
+    expect(finishDream(f.dir, {}).failures).toContain('audience');
+  });
   test('only seven run directories remain', () => {
     const f = prepare();
     for (let i = 0; i < 8; i++) fs.mkdirSync(path.join(f.dir, 'state/dream', `2026-01-0${i + 1}T00:00:00.000Z`));
     f.stops(); f.finish();
     expect(fs.readdirSync(path.join(f.dir, 'state/dream'))).toHaveLength(7);
   });
-  test('a retired topic stub and a legacy page gaining audience shared both validate', () => {
+  test('a retired topic stub and an edited page that stays unlabelled both validate', () => {
     const f = fixture();
     fs.writeFileSync(path.join(f.dir, 'compiled/topic-old.md'), '---\naudience: discord:1\n---\nMerged fact\n');
     fs.writeFileSync(path.join(f.dir, 'compiled/topic-new.md'), '---\naudience: discord:1\n---\nOther fact\n');
@@ -382,7 +402,7 @@ describe('dream finish and undo', () => {
     const out = f.run();
     fs.writeFileSync(path.join(f.dir, 'compiled/topic-new.md'), '---\naudience: discord:1\n---\nOther fact\nMerged fact\n');
     fs.writeFileSync(path.join(f.dir, 'compiled/topic-old.md'), 'MOVED TO [[topic-new]]');
-    fs.writeFileSync(path.join(f.dir, 'compiled/topic-legacy.md'), '---\naudience: shared\n---\nLegacy fact\n');
+    fs.writeFileSync(path.join(f.dir, 'compiled/topic-legacy.md'), 'Legacy fact\nNew fact\n');
     fs.writeFileSync(path.join(out.run_dir, 'agents.jsonl'), [{ agent_id: 'a', agent_type: 'hermitd:dream-analyzer' },
       { agent_id: 'o1', agent_type: 'hermitd:dream-organizer' }, { agent_id: 'o2', agent_type: 'hermitd:dream-organizer' }].map(r => JSON.stringify(r)).join('\n') + '\n');
     expect(finishDream(f.dir, {}).status).toBe('complete');

@@ -5,10 +5,25 @@
 ### Added
 
 - Watchdog hint for open questions with [steps to prevent the Fable credits prompt](docs/troubleshooting.md#agent-waiting-on-a-question-about-fable-credits).
+- `audience: operator` label for compiled pages only the operator may find. Weekly reviews and capability brainstorm reports carry it. See [frontmatter fields](docs/frontmatter-contract.md)
+- One Knowledge Health line in the weekly review that counts compiled pages with no valid `audience` label. Tell the agent in chat who may see each one.
+
+### Changed
+
+- A compiled page with a missing `audience` label counts as `operator` instead of `shared`: chats with limited recall no longer find it until you label it. Session start, terminal search, the maintainer chat and a technical install's home chat and dashboard still show it.
+- The dashboard of an `operator_profile: "non-technical"` install lists only `shared` pages, shows the weekly section only when that review is labelled `shared`, and leaves out questions from chats its home chat cannot see.
+- `weekly-review.ts` accepts `--routine <id>` and prints a `client` object with the delivered titles and tidied page names the receiving chat may see. The weekly summary uses those lists and puts topic page findings in the maintainer part.
 
 ### Fixed
 
 - Upgrade notes reach the operator at the next start when script steps finish while the agent is stopped.
+- Nightly dream files a routine that has its own `chat` under that chat instead of `shared`, and never adds an `audience` label to an unlabelled page.
+
+### Upgrade Instructions
+
+1. Run `.hermit/bin/hermitd-run knowledge-lint .hermit` and read `findings.audience_missing`. If it is there, tell the operator in their language how many pages have no audience label, with the page names it gives, that chats with limited recall no longer find those pages, and that they can say in chat who may see each one: everyone, one chat or only the operator. In a chat notice the page names go in the maintainer part. Label no page yourself.
+2. In `.hermit/knowledge-schema.md`, if the `- topic:` bullet still contains the exact text ``optional audience (`shared` or `<key>:<chat_id>`)``, replace that text with ``audience (`shared`, `<key>:<chat_id>` or `operator`; a page without one is the operator's only)``. Leave any other wording and the rest of the file unchanged.
+   touches: .hermit/knowledge-schema.md
 
 ## [1.4.67] - 2026-12-22
 

@@ -17,7 +17,7 @@
          Triggered by daily morning routine.
          location: compiled/briefing-<slug>-<date>.md
 -->
-- topic: living topic page, updated in place — merge new findings into the existing page; never write a second dated copy. Preferred for any subject the hermit will touch again. Frontmatter: title, type, created, updated, tags, summary (one-liner), optional session, optional audience (`shared` or `<key>:<chat_id>`). Exempt from archive rotation. location: compiled/topic-<slug>.md (undated)
+- topic: living topic page, updated in place — merge new findings into the existing page; never write a second dated copy. Preferred for any subject the hermit will touch again. Frontmatter: title, type, created, updated, tags, summary (one-liner), optional session, audience (`shared`, `<key>:<chat_id>` or `operator`). Exempt from archive rotation. location: compiled/topic-<slug>.md (undated)
 - note: general-purpose compiled note for one-off outputs. location: compiled/note-<slug>-<date>.md
 - review: weekly review report from the weekly-review routine. location: compiled/review-weekly-<YYYY>-W<NN>.md
 - capability-brainstorm: report from the monthly capability-brainstorm routine or an on-demand run, written only when the run created at least one proposal. location: compiled/capability-brainstorm-<YYYY-MM-DD-HHMM>.md
@@ -38,6 +38,7 @@
 
 ## Conventions
 <!-- Cross-linking and frontmatter style for compiled/ pages. -->
+- audience: who may find the page. `shared` is every chat, `<key>:<chat_id>` is that one chat, `operator` is the operator only, and a page without a label counts as that. Use the label all its sources share, `operator` when they differ or come from the operator's own chat or terminal. Only the operator widens it.
 - Wikilinks: compiled pages cross-reference each other with `[[name]]` (the target's filename stem). Pages may also link auto-memory entries the same way. Dangling links are fine — they mark pages worth writing.
 - summary: a plain one-line string. Don't wrap it in `[...]` (parses as an array) and avoid ` # ` (parses as an inline comment).
 

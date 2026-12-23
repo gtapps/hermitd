@@ -136,7 +136,11 @@ tiles and the alert text (the count stays); the state also carries no proposal
 sections and the `by_person` card no per-task cost. The compiled-docs index lists up to
 100 docs newest first, each with its frontmatter `title`, `type`, `summary`,
 `updated` (else `created`) date and `tags`; pages scoped to one chat (`audience:
-<key>:<chat_id>`) are left out. A small inline script adds a search box and type
+<key>:<chat_id>`) are left out. On a `non-technical` install the index lists only
+`audience: shared` pages, the weekly section appears only when that review is labelled
+`shared`, and the waiting section leaves out questions from chats the home chat cannot
+see. The latest brief is shown as written. Relabelling a page changes the next render, so
+the refresh republishes without it; earlier versions already published are not recalled. A small inline script adds a search box and type
 filters over those rows and remembers the last choice in the viewer's `localStorage`;
 with scripts off the list renders in full.
 
@@ -258,4 +262,6 @@ recorded one, and redeploy to the recorded `url` per step 3, runner hand-off inc
 dashboard's compiled-docs index is the discovery surface for what's available to ask
 for. A custom weekly skill that wants a page publishes a copy of the week's
 `compiled/review-weekly-<week>.md` under a fixed name to keep one link. Its frontmatter, including cost fields,
-is published with it unless the skill publishes a stripped copy.
+is published with it unless the skill publishes a stripped copy. The review names tasks
+and pages from every chat, so a page for a client is written from the `client` lists that
+`weekly-review.ts` prints, never copied from the review.

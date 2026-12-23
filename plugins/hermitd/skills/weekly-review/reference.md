@@ -36,7 +36,7 @@ there are no findings, never omit the key.
 ```
 <!-- weekly-review-eval-schema:end -->
 
-The main session renders `topic_findings` as a `Topic pages:` line in the weekly channel summary
-(step 6) when non-empty, and omits the line entirely when `[]`.
+The main session renders `topic_findings` as a `Topic pages:` line in the maintainer part of the
+weekly summary (step 6) when non-empty, and omits the line entirely when `[]`.
 
 Weekly report totals use records with `closed_at` inside the review window. The report includes the `taskStandup` by-person summary and a Duties section from `duties-summary` (Commands), showing requested and observed state separately. Open unconfirmed work stays visibly separate from completed work.

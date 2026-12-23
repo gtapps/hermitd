@@ -171,13 +171,13 @@ export function recallScope(config: Json, key: string, chatId: string, hermitDir
 
 /**
  * Whether a compiled page's `audience` is visible to a recallScope result.
- * Absent / `shared` / an unscoped reader (null) are always visible. A tagged
- * page is visible only when the pair matches `scope.own`, the key equals
+ * An unscoped reader (null) sees every page and every reader sees `shared`. A
+ * chat's page is visible only when the pair matches `scope.own`, the key equals
  * `scope.channel` (isolate_chats: false), or the pair is in `scope.shared`.
+ * `operator`, a missing label and anything else stay hidden from a scoped reader.
  */
 export function audienceVisible(scope: Json | null | undefined, audience: unknown): boolean {
-  if (audience == null || audience === 'shared') return true;
-  if (scope == null) return true;
+  if (scope == null || audience === 'shared') return true;
   if (typeof audience !== 'string') return false;
   const separator = audience.indexOf(':');
   if (separator < 0) return false;
@@ -192,6 +192,11 @@ export function audienceVisible(scope: Json | null | undefined, audience: unknow
     }
   }
   return false;
+}
+
+/** A page for the operator's own surfaces (session start, a technical dashboard): any but one chat's. */
+export function operatorPage(audience: unknown): boolean {
+  return audience == null || audience === 'shared' || audience === 'operator';
 }
 
 /** Brief-only public children supplement the answering chat's recall scope. */

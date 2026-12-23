@@ -276,12 +276,13 @@ describe('loadDashboardState', () => {
     expect(docs.find(d => d.name === 'note-old.md')).toEqual({ name: 'note-old.md', title: 'Old note', type: 'note', summary: null, date: '2026-09-01', tags: [] });
   }));
 
-  test('compiled_index lists only unscoped and shared pages', withHermitDir((hermitDir) => {
+  test('a technical compiled_index lists every page not scoped to one chat', withHermitDir((hermitDir) => {
+    writeCompiledDoc(hermitDir, 'topic-operator.md', { title: 'Operator', audience: 'operator' }, 'body');
     writeCompiledDoc(hermitDir, 'topic-open.md', { title: 'Open' }, 'body');
     writeCompiledDoc(hermitDir, 'topic-shared.md', { title: 'Shared', audience: 'shared' }, 'body');
     writeCompiledDoc(hermitDir, 'topic-private.md', { title: 'Private', audience: 'discord:123' }, 'body');
     const state = loadDashboardState(hermitDir);
-    expect(state.compiled_index.docs.map(d => d.name).sort()).toEqual(['topic-open.md', 'topic-shared.md']);
+    expect(state.compiled_index.docs.map(d => d.name).sort()).toEqual(['topic-open.md', 'topic-operator.md', 'topic-shared.md']);
     expect(renderDashboard(state).html).not.toContain('Private');
   }));
 
@@ -517,6 +518,46 @@ describe('renderDashboard', () => {
     expect(html).toContain('From the agent: Show detail. Waiting on you.');
     expect(html).not.toContain('<details class="proposal">');
     expect(html).not.toContain('The page hides');
+  }));
+
+  test('a client page shows shared pages and the weekly card only when the review is shared', withHermitDir(hermitDir => {
+    fs.writeFileSync(path.join(hermitDir, 'config.json'), JSON.stringify({ operator_profile: 'non-technical' }));
+    writeCompiledDoc(hermitDir, 'topic-bare.md', { title: 'Bare' }, 'body');
+    writeCompiledDoc(hermitDir, 'topic-operator.md', { title: 'Operator', audience: 'operator' }, 'body');
+    writeCompiledDoc(hermitDir, 'topic-shared.md', { title: 'Shared', audience: 'shared' }, 'body');
+    writeWeekly(hermitDir, '2026-W26', { week: '2026-W26', total_cost_usd: '9.87' }, 'Prior week');
+    writeWeekly(hermitDir, '2026-W27', { week: '2026-W27', total_cost_usd: '6.54', audience: 'operator' }, 'Private week');
+    let state = loadDashboardState(hermitDir);
+    expect(state.compiled_index.docs.map(d => d.name)).toEqual(['topic-shared.md']);
+    expect(state.weekly).toBeNull();
+    writeWeekly(hermitDir, '2026-W27', { week: '2026-W27', total_cost_usd: '6.54', audience: 'shared' }, 'Public week');
+    state = loadDashboardState(hermitDir);
+    expect(state.weekly?.body_html).toContain('Public week');
+    // The unlabelled prior week lends no figure to the comparison.
+    expect(state.weekly).toMatchObject({ has_prior: false, prior_cost_usd: null });
+  }));
+
+  test('a client page lists the questions its home chat would see', withHermitDir(hermitDir => {
+    const ask = (conversation: string | undefined, title: string) => {
+      const { id } = mutateTask(hermitDir, 'open', undefined, { requester: 'discord:u1', title, done: 'Answered', ...(conversation ? { conversation } : {}) }, '') as any;
+      mutateTask(hermitDir, 'block', id, { 'waiting-on': 'requester', 'status-line': 'Waiting', next: 'Answer', option: ['yes', 'no'] }, '');
+    };
+    ask('discord:HOME', 'Home question');
+    ask('discord:HR', 'Salary question');
+    ask('discord:PUB', 'Public thread question');
+    ask('discord:PRIV', 'Private thread question');
+    ask('discord:NEW', 'Uncached thread question');
+    mutateTask(hermitDir, 'open', undefined, { requester: 'agent', kind: 'proposal', title: 'Admin offer', done: 'Verified' }, '');
+    const fetched_at = '2026-07-05T08:00:00Z';
+    writeJson(hermitDir, 'state/channel-chats.json', { discord: { chats: {
+      PUB: { type: 11, parent_id: 'HOME', guild_id: 'G', fetched_at }, PRIV: { type: 12, parent_id: 'HOME', guild_id: 'G', fetched_at },
+    } } });
+    const titles = (operator_profile: string) => {
+      fs.writeFileSync(path.join(hermitDir, 'config.json'), JSON.stringify({ operator_profile, channels: { discord: { enabled: true, default_chat_id: 'HOME' } } }));
+      return loadDashboardState(hermitDir).waiting.map(row => row.title).sort();
+    };
+    expect(titles('non-technical')).toEqual(['Admin offer', 'Home question', 'Public thread question']);
+    expect(titles('technical')).toHaveLength(6);
   }));
 
   test('a technical install keeps spend and alert text', withHermitDir(hermitDir => {

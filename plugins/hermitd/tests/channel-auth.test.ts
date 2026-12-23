@@ -229,12 +229,12 @@ describe('recallScope', () => {
 });
 
 describe('audienceVisible', () => {
-  test('unscoped reader and shared/absent audience are always visible', () => {
+  test('an unscoped reader sees every page; a scoped one needs a label that names it', () => {
+    for (const audience of [undefined, null, '', 'operator', 'Shared']) expect(audienceVisible(null, audience)).toBe(true);
     expect(audienceVisible(null, 'discord:C2')).toBe(true);
     expect(audienceVisible(undefined, 'discord:C2')).toBe(true);
     const scoped = recallScope({ channels: { discord: {} } }, 'discord', 'C1', scopeDir);
-    expect(audienceVisible(scoped, undefined)).toBe(true);
-    expect(audienceVisible(scoped, null)).toBe(true);
+    for (const audience of [undefined, null, '', 'operator', 'Shared', ['shared']]) expect(audienceVisible(scoped, audience)).toBe(false);
     expect(audienceVisible(scoped, 'shared')).toBe(true);
   });
 
