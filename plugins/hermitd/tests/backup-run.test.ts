@@ -478,6 +478,20 @@ exec '${real}' "$@"
     expect(trackedFiles(f.root)).not.toContain(LOCAL_FILES[0]);
   });
 
+  test('a tracked worktree file with a non-UTF-8 name stops being tracked', async () => {
+    const f = fixture();
+    write(f.root, '.claude/worktrees/leftover/note.md', 'x\n');
+    const dir = path.join(f.root, '.claude/worktrees/leftover');
+    fs.writeFileSync(Buffer.concat([Buffer.from(`${dir}/`), Buffer.from([0xff])]), 'x\n');
+    git(f.root, 'add', '-f', '.claude/worktrees');
+    git(f.root, 'commit', '-q', '-m', 'earlier backup');
+
+    await run(f);
+
+    expect(status(f).last_result).toBe('committed');
+    expect(git(f.root, 'ls-files', '--', '.claude')).toBe('');
+  });
+
   test('a symlinked .gitignore is left alone', async () => {
     const f = fixture();
     const shared = path.join(freshDir(), 'gitignore');
@@ -509,4 +523,43 @@ test('mirror mode drops earlier settings when .claude has become its own reposit
 
   expect(status(f).last_result).toBe('committed');
   expect(trackedFiles(repo)).not.toContain(LOCAL_FILES[0]);
+});
+
+for (const [mode, target] of [['workspace', 'shared'], ['mirror', '.hermit/shared']] as const) {
+  test(`${mode} mode follows a .claude link to a folder inside the project`, async () => {
+    const f = fixture({ mode });
+    await run(f);
+    const repo = mode === 'workspace' ? f.root : mirrorRepo(f);
+    const local = [`${target}/settings.local.json`, `${target}/worktrees/leftover/note.md`];
+    for (const rel of local) { write(f.root, rel, MADE_UP); write(repo, rel, MADE_UP); }
+    git(repo, 'add', '-f', ...local);
+    git(repo, 'commit', '-q', '-m', 'earlier backup');
+    write(f.root, `${target}/settings.json`, '{}\n');
+    fs.symlinkSync(target, path.join(f.root, '.claude'));
+
+    await run(f);
+
+    expect(status(f)).toMatchObject({ last_result: 'committed', push: 'ok' });
+    const files = trackedFiles(repo);
+    for (const rel of local) {
+      expect(files).not.toContain(rel);
+      expect(fs.existsSync(path.join(f.root, rel))).toBe(true);
+    }
+    expect(files).toContain(`${target}/settings.json`);
+  });
+}
+
+test('a project file that a settings link points to stays tracked', async () => {
+  const f = fixture();
+  write(f.root, 'config/dev.json', '{}\n');
+  git(f.root, 'add', 'config/dev.json');
+  git(f.root, 'commit', '-q', '-m', 'product file');
+  fs.mkdirSync(path.join(f.root, '.claude'));
+  fs.symlinkSync('../config/dev.json', path.join(f.root, LOCAL_FILES[0]));
+
+  await run(f);
+
+  expect(status(f).last_result).toBe('committed');
+  expect(trackedFiles(f.root)).toContain('config/dev.json');
+  expect(trackedFiles(f.root)).not.toContain(LOCAL_FILES[0]);
 });

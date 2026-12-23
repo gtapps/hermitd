@@ -62,6 +62,23 @@ const WORKTREES = '.claude/worktrees';
 export const LOCAL_ONLY = [...LOCAL_SETTINGS, WORKTREES];
 const LOCAL_ONLY_IGNORES = [...LOCAL_SETTINGS, `${WORKTREES}/`];
 
+/**
+ * LOCAL_ONLY plus the names git sees when `.claude` or `.hermit` links to another folder
+ * inside the project. Only the folder is resolved: a settings file that is itself a link
+ * may point at an ordinary project file, which stays tracked.
+ */
+function localOnlyPaths(root: string): string[] {
+  const out = new Set(LOCAL_ONLY);
+  for (const rel of LOCAL_ONLY) {
+    try {
+      const dir = fs.realpathSync(path.join(root, path.dirname(rel)));
+      const real = path.relative(fs.realpathSync(root), path.join(dir, path.basename(rel)));
+      if (!real.startsWith('../')) out.add(real.split(path.sep).join('/'));
+    } catch { /* folder absent */ }
+  }
+  return [...out];
+}
+
 // The operator's verbatim DM log. docs/security.md states it is never committed;
 // backup honors that in every mode regardless of the gitignore.
 const DREAM_RUN_RE = /(?:^|\/)\.hermit\/state\/dream(?:\/|$)/;
@@ -86,15 +103,17 @@ export interface RefusedPath { path: string; reason: string; }
 /** Refusal screen over candidate paths (repo-root-relative, POSIX separators). */
 export function scanRefusedPaths(root: string, relPaths: string[]): RefusedPath[] {
   const out: RefusedPath[] = [];
-  let worktrees = false;
+  const localOnly = localOnlyPaths(root);
+  const worktrees = new Set<string>();
   for (const rel of relPaths) {
-    if (LOCAL_SETTINGS.includes(rel)) { out.push({ path: rel, reason: 'local-settings' }); continue; }
-    if (rel.startsWith(`${WORKTREES}/`)) {
+    const local = localOnly.find(p => rel === p || rel.startsWith(`${p}/`));
+    if (local && path.posix.basename(local) === path.posix.basename(WORKTREES)) {
       // One entry for the whole folder: each refusal becomes a git argument.
-      if (!worktrees) out.push({ path: WORKTREES, reason: 'worktree' });
-      worktrees = true;
+      if (!worktrees.has(local)) out.push({ path: local, reason: 'worktree' });
+      worktrees.add(local);
       continue;
     }
+    if (local) { out.push({ path: rel, reason: 'local-settings' }); continue; }
     const segments = rel.split('/');
     const base = segments[segments.length - 1] ?? '';
     if (segments.includes('.claude.local')) { out.push({ path: rel, reason: 'secret-filename' }); continue; }
@@ -223,13 +242,14 @@ export function git(repoDir: string, args: string[], opts: { env?: NodeJS.Proces
 }
 
 /**
- * Drop local-only paths from the index and leave the files on disk. Not `git rm
- * --cached`: that silently skips entries outside a sparse checkout.
+ * Drop `root`'s local-only paths from the index and leave the files on disk. Not
+ * `git rm --cached`: that silently skips entries outside a sparse checkout. Names travel
+ * in git's quoted form, because decoding raw ones would corrupt any that is not UTF-8.
  */
-export function untrackLocalOnly(repo: string): GitResult {
-  const tracked = git(repo, ['ls-files', '-z', '--', ...LOCAL_ONLY]);
+export function untrackLocalOnly(repo: string, root: string): GitResult {
+  const tracked = git(repo, ['-c', 'core.quotePath=true', '--literal-pathspecs', 'ls-files', '--', ...localOnlyPaths(root)]);
   if (!tracked.ok || !tracked.stdout) return tracked;
-  return git(repo, ['update-index', '--force-remove', '-z', '--stdin'], { input: tracked.stdout });
+  return git(repo, ['update-index', '--force-remove', '--stdin'], { input: tracked.stdout });
 }
 
 export function identityArgs(agentName: string): string[] {

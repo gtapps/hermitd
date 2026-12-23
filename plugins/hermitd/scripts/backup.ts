@@ -191,7 +191,7 @@ function doRun(hermitDir: string, root: string, configDir: string, quiet = false
 
     // After the add, so it also drops a file written since the scan and a tracked copy
     // that an exclude above kept.
-    const untracked = untrackLocalOnly(repo);
+    const untracked = untrackLocalOnly(repo, root);
     if (!untracked.ok) return fail(status, 'error', safe(untracked.stderr).slice(0, 200) || 'untracking local files failed');
 
     const agent = agentNameFromConfig(config);
