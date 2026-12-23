@@ -1230,6 +1230,61 @@ describe('launch whose session has not begun', () => {
     expect((await ticks(h)).sent).toEqual([expect.stringContaining("can't ask over chat")]);
   }));
 
+  test('a question notice left by the previous session does not mute that alert', withHermit(async (h) => {
+    launched(h, 700);
+    writeState(h, 'watchdog-state.json', { stall_question_notified: true });
+    await ticks(h);
+    waitOnDialog(h);
+    expect((await ticks(h)).sent).toEqual([expect.stringContaining("can't ask over chat")]);
+  }));
+
+  test('an expired token starts no sign-in relay until the session has begun', withHermit(async (h) => {
+    launched(h, 700, { session_pid: null, env_auth: false });
+    const env = { CLAUDE_CONFIG_DIR: writeSetupToken(h, -1) };
+    await watchdog(h, 'run', { env });
+    expect(events(h)).toContain('startup-stalled');
+    expect(events(h)).not.toContain('reauth-relay');
+    patchRuntime(h, { session_pid: process.pid });
+    await watchdog(h, 'run', { env });
+    expect(events(h)).toContain('reauth-relay');
+  }));
+
+  test('an expired token past 24 hours gets the relay again', withHermit(async (h) => {
+    launched(h, 25 * HOUR, { session_pid: null, env_auth: false });
+    await watchdog(h, 'run', { env: { CLAUDE_CONFIG_DIR: writeSetupToken(h, -1) } });
+    expect(events(h)).toContain('reauth-relay');
+  }));
+
+  // Everything here is due by the previous session's record, so only the null pid holds it.
+  for (const begun of [false, true]) {
+    test(`resumed launch, session ${begun ? 'begun → maintenance runs' : 'not begun → nothing queued, still alerts'}`, withHermit(async (h) => {
+      writeContextCompactConfig(h);
+      const file = path.join(h.dir, '.hermit', 'config.json');
+      const cfg = readJson(file);
+      fs.writeFileSync(file, JSON.stringify({ ...cfg, watchdog: { ...cfg.watchdog, enabled: true } }));
+      writeAlwaysOnRuntime(h);
+      writeCostLog(h, [{ session_id: SESSION_ID, input_tokens: 50000, cache_write_tokens: 0, cache_read_tokens: 200000 }]);
+      writeState(h, 'last-operator-action.json', { at: isoAgo(1) });
+      writeFakeTmux(h, 0, 'static pane content');
+      writeFakePgrep(h, 1);
+      patchRuntime(h, { session_pid: begun ? process.pid : null });
+      writeBootMarker(h, 'boot-1', 12);
+      await watchdog(h, 'run');
+      if (begun) expect(queueLog(h)).toContain('/compact');
+      else {
+        expect(queueLog(h)).toBe('');
+        expect(events(h)).toContain('startup-stalled');
+      }
+    }));
+
+    test(`paused resumed launch, session ${begun ? 'begun → turn aborted' : 'not begun → no abort queued'}`, withHermit(async (h) => {
+      launched(h, 700, { session_pid: begun ? process.pid : null });
+      writeState(h, 'execution.json', { state: 'in_flight', cc_session_id: 'resident-boundary', at: isoAgo(1) });
+      writeState(h, 'operator-pause.json', { paused: true, reason: 'operator', ts: isoAgo(1) });
+      expect((await ticks(h)).queue).toBe(begun ? 'pause' : '');
+    }));
+  }
+
   test('after 24 hours recovery resumes', withHermit(async (h) => {
     launched(h, 25 * HOUR);
     const r = await ticks(h);

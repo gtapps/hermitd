@@ -238,6 +238,7 @@ const keepaliveSkips: Record<string, (f: ReturnType<typeof keepaliveWorld>) => v
   'lifecycle:transition': f => f.runtime({ transition: 'archiving' }),
   'lifecycle:shutdown-stamp': f => f.runtime({ shutdown_requested_at: f.iso(f.now) }),
   'lifecycle:no-tmux': f => { f.signals.alive = false; },
+  'lifecycle:not-started': f => f.runtime({ session_pid: null }),
   'lifecycle:operator-recent': f => f.put('state/last-operator-action.json', { at: f.iso(f.now - MINUTE) }),
   'pending-question': f => {
     f.world.registry.resident = () => ({

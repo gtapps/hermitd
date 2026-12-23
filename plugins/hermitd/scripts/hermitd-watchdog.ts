@@ -1642,13 +1642,13 @@ export function maybeStandaloneClear(config: Json, world: World = REAL_WORLD): s
 
 /** Discriminated result for passesLifecycleGuards — the reason string feeds
  *  last_hygiene_eval so a starved hygiene tier is diagnosable from state alone. */
-export type GuardReason = 'paused' | 'interactive' | 'transition' | 'shutdown-stamp' | 'no-tmux' | 'operator-recent' | 'mod-not-loaded';
+export type GuardReason = 'paused' | 'interactive' | 'transition' | 'shutdown-stamp' | 'no-tmux' | 'not-started' | 'operator-recent' | 'mod-not-loaded';
 export type GuardResult = { ok: true; sessionName: string } | { ok: false; reason: GuardReason };
 
 /**
  * Common lifecycle gates for the two auto-compaction mechanisms: not paused
  * (PROP-015), always-on only, no in-flight transition, no shutdown in progress,
- * a live tmux session, and operator
+ * a live tmux session that has begun, and operator
  * silence ≥10 min. Returns the live session name when every gate passes, or
  * a reason string when the caller should bail.
  */
@@ -1661,6 +1661,7 @@ export function passesLifecycleGuards(runtime: Json, world: World = REAL_WORLD):
 
   const sessionName: string = runtime.tmux_session ?? '';
   if (!sessionName || !world.tmux.alive(sessionName)) return { ok: false, reason: 'no-tmux' };
+  if (runtime.session_pid === null) return { ok: false, reason: 'not-started' }; // the idle state on disk is the previous session's
 
   const opAge = getOperatorLastActionAgeSecs(world);
   if (opAge !== null && opAge < 10 * 60) return { ok: false, reason: 'operator-recent' }; // operator-recency backoff
@@ -2089,7 +2090,7 @@ function maybeAbortPausedTurn(timezone: string, world: World = REAL_WORLD): void
   if (runtime.runtime_mode === 'interactive') return; // never auto-manage an attended session
   if (runtime.transition) return; // archiving/cleaning recovery mid-flight
   if (runtime.shutdown_requested_at || runtime.shutdown_completed_at) return;
-  if (readExecution(world.paths.hermitRoot).state === 'idle') return; // nothing in flight
+  if (runtime.session_pid === null || readExecution(world.paths.hermitRoot).state === 'idle') return; // nothing in flight
 
   const sessionName: string = runtime.tmux_session ?? '';
   if (!sessionName || !world.tmux.alive(sessionName)) return;
@@ -2382,17 +2383,21 @@ function startupStalled({ world, timezone, snap }: RecoveryContext): DecisionRes
   // A question Claude Code asks while starting (an unapproved API key, the bypass warning)
   // blocks before it writes a registry entry or fires a hook, so the `waiting` check below
   // never sees it. The missing SessionStart is the signal: it depends on no dialog text.
-  // Notify only, once per boot, under its own marker so a question inside the session that
+  // Ends the tick from the first run: until the session begins, every step below would judge
+  // it by the previous session's record, and a restart would only bring the question back.
+  // Notifies once per boot, under its own marker so a question inside the session that
   // follows still alerts.
-  if (!snap.starting || !bootGraceElapsed(world)) return 'continue';
+  if (!snap.starting) return 'continue';
+  if (!bootGraceElapsed(world)) return 'stop';
   const watchdogState = readWatchdogState(world);
   const bootId = readBootId(world.paths.hermitRoot);
-  if (watchdogState.startup_stalled_boot_id === bootId) return 'continue';
+  if (watchdogState.startup_stalled_boot_id === bootId) return 'stop';
   world.notify.operator(composeStartupStalledMessage(timezone));
   appendEvent('startup-stalled', 'session not begun, tmux alive', world);
   watchdogState.startup_stalled_boot_id = bootId;
+  watchdogState.stall_question_notified = false; // the previous session's dialog went with it
   writeWatchdogState(watchdogState, world);
-  return 'continue';
+  return 'stop';
 }
 
 function stallQuestion({ world, config, timezone, snap }: RecoveryContext): DecisionResult {
@@ -2535,9 +2540,8 @@ function pendingQuestionStop({ snap }: RecoveryContext): DecisionResult {
   // notified above (once per episode). Stop here: the wedge nudge (step 4) and the
   // monitor re-arm (step 5) would only queue work behind the dialog, and the
   // pane-frozen restart path would kill the session outright — auto-deciding what is
-  // always the operator's to make. A session that has not begun may be behind such a prompt
-  // too, and a restart would only bring the same one back.
-  if (snap.pendingQuestion || snap.starting) return 'stop';
+  // always the operator's to make.
+  if (snap.pendingQuestion) return 'stop';
 
   return 'continue';
 }
@@ -2636,8 +2640,8 @@ async function heartbeatWedge({ world, config, timezone, snap }: RecoveryContext
 
 const RECOVERY: Decision<RecoveryContext>[] = [
   { id: 'dead-session', run: deadSession },
-  { id: 'auth', run: auth },
   { id: 'startup-stalled', run: startupStalled },
+  { id: 'auth', run: auth },
   { id: 'stall-question', run: stallQuestion },
   { id: 'queue-wedge', run: queueWedge },
   { id: 'api-failure', run: apiFailure },
