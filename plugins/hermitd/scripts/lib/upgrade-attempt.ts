@@ -278,8 +278,16 @@ function prune(dir: string, id: string, now: number): void {
   }
 }
 
-export function mint(dir: string, options: MintOptions): Attempt {
-  const id = options.id ?? makeId();
+export function mint(dir: string, options: MintOptions, createId = makeId): Attempt {
+  // The lease and nested receipt write must agree on the candidate ID.
+  for (let i = 0; i < 10; i++) {
+    const attempt = mintOnce(dir, options, options.id ?? createId());
+    if (attempt) return attempt;
+  }
+  throw new Error('upgrade_attempt_id_exhausted');
+}
+
+function mintOnce(dir: string, options: MintOptions, id: string): Attempt | null {
   const actor = options.requested_by ?? { kind: 'cli', id: null };
   return withLock(dir, 'mint', () => {
     const stamp = stamps();
@@ -289,7 +297,11 @@ export function mint(dir: string, options: MintOptions): Attempt {
       state, stage: state, stages: {}, created_at: stamp, updated_at: stamp, installed: {},
       runner_end: null, claim: null, runner_agent_id: null, restart_requested_boot_id: null, deploy_pending: false,
     };
-    fs.mkdirSync(attemptDir(dir, id), { mode: 0o700 });
+    try { fs.mkdirSync(attemptDir(dir, id), { mode: 0o700 }); }
+    catch (error) {
+      if (options.id === undefined && (error as NodeJS.ErrnoException).code === 'EEXIST') return null;
+      throw error;
+    }
     // An update becomes current only once confirmed, so a declined one never displaces an open attempt.
     save(dir, attempt, options.source !== 'update');
     appendEvent(dir, id, 'attempt_started', {
