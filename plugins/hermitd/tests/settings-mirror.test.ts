@@ -41,6 +41,38 @@ describe('mirrorSettings', () => {
     expect(permissions([rule]).copied.permissions.allow).toEqual([]);
   });
 
+  test.each([
+    'Requests send Authorization: Bearer abcD1234efGH5678 to staging.',
+    'Calls with Basic bWU6bWFkZXVw are fine.',
+    'Fetching https://example.com/x?key=short1 is fine.',
+    'The key is aB3/dE5fG7hI9/jK1lM3nO5pQ7/rS9tU1vW3x for staging.',
+  ])('drops the approval sentence %p', (sentence) => {
+    const { copied, left_out } = mirrorSettings({ autoMode: { allow: ['$defaults', sentence] } });
+    expect(copied.autoMode).toEqual({ allow: ['$defaults'] });
+    expect(left_out.keys).toEqual(['autoMode']);
+  });
+
+  test('a list that is malformed or loses every entry is not copied as an empty one', () => {
+    // An empty hard_deny would replace Claude Code's built-in hard block.
+    for (const hard_deny of ['wrong', ['Never send Bearer abcD1234efGH5678 anywhere.']]) {
+      const { copied, left_out } = mirrorSettings({ autoMode: { hard_deny } });
+      expect(copied.autoMode).toEqual({});
+      expect(left_out.keys).toEqual(['autoMode']);
+    }
+  });
+
+  test('long ordinary names stay on the list, and a name that looks like a token is counted', () => {
+    const { left_out } = mirrorSettings({
+      extraKnownMarketplaces: {}, alwaysThinkingEnabled: true, Zq81madeUPvalue00Zq81: 1,
+      env: { CLAUDE_CODE_DISABLE_1M_CONTEXT: '1', X_Zq81madeUPvalue00Zq81: '1' },
+    });
+    expect(left_out).toEqual({
+      keys: ['extraKnownMarketplaces', 'alwaysThinkingEnabled', 'env'],
+      env: ['CLAUDE_CODE_DISABLE_1M_CONTEXT'],
+      unnamed: 2,
+    });
+  });
+
   test('names every setting it leaves out or cuts, without values', () => {
     const { copied, left_out } = mirrorSettings({
       env: { DEPLOY_HOST: 'made-up' },

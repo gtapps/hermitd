@@ -30,7 +30,21 @@ function tokenish(s: string): boolean {
   return (s.match(/[A-Za-z0-9_+=-]{20,}/g) ?? []).some(run => /[0-9]/.test(run) || (/[a-z]/.test(run) && /[A-Z]/.test(run)));
 }
 
+// An authentication header, or a value in a URL query.
+const AUTH_RES = [/authorization\s*:/i, /\bbearer\s+\S{8,}/i, /\b[Bb]asic\s+(?=\S*[A-Z0-9=])[A-Za-z0-9+/=]{8,}/, /[?&][^=\s&]+=\S/];
+
+/** An approval sentence is free text, so it gets more checks than a name or a path. */
+function sentenceOk(s: Json): boolean {
+  if (typeof s !== 'string' || tokenish(s) || AUTH_RES.some(re => re.test(s))) return false;
+  // Base64 text can hold slashes, which split it into runs too short for tokenish.
+  return !(s.match(/[A-Za-z0-9_+/=-]{32,}/g) ?? []).some(run => /[0-9]/.test(run) && /[a-z]/.test(run) && /[A-Z]/.test(run));
+}
+
 const nameOk = (s: Json): boolean => typeof s === 'string' && /^[A-Za-z0-9_.@:-]{1,100}$/.test(s) && !tokenish(s);
+
+/** Names of settings and variables, which are often long: only an unbroken run counts. */
+const labelOk = (s: string): boolean => /^[A-Za-z_][A-Za-z0-9_]{0,99}$/.test(s) && !scanCredentials(s)
+  && !(s.match(/[A-Za-z0-9]{20,}/g) ?? []).some(run => /[0-9]/.test(run));
 
 function ruleOk(rule: Json): boolean {
   if (typeof rule !== 'string' || scanCredentials(rule) || SECRET_WORD_RE.test(rule)) return false;
@@ -48,11 +62,17 @@ export function mirrorSettings(settings: Json): { copied: Json; left_out: Json }
   const keys = new Set<string>();
   const left_out: Json = { keys: [] };
 
-  const list = (value: Json, key: string, ok: (s: Json) => boolean): string[] => {
-    if (!Array.isArray(value)) { keys.add(key); return []; }
-    const kept = value.filter(ok);
-    if (kept.length < value.length) keys.add(key);
-    return kept;
+  // A list that is malformed or loses every entry is not copied at all: an empty
+  // `hard_deny` would replace Claude Code's built-in one.
+  const copyList = (to: Json, name: string, value: Json, key: string, ok: (s: Json) => boolean): void => {
+    const kept = Array.isArray(value) ? value.filter(ok) : [];
+    if (!Array.isArray(value) || kept.length < value.length) keys.add(key);
+    if (kept.length || (Array.isArray(value) && !value.length)) to[name] = kept;
+  };
+  const nameLeftOut = (label: string): boolean => {
+    if (labelOk(label)) return true;
+    left_out.unnamed = (left_out.unnamed ?? 0) + 1;
+    return false;
   };
 
   for (const [key, value] of Object.entries<Json>(settings)) {
@@ -62,13 +82,13 @@ export function mirrorSettings(settings: Json): { copied: Json; left_out: Json }
       copied[key] = Object.fromEntries(kept);
       if (kept.length < entries.length) keys.add(key);
     } else if (key === 'enabledMcpjsonServers' || key === 'disabledMcpjsonServers') {
-      copied[key] = list(value, key, nameOk);
+      copyList(copied, key, value, key, nameOk);
     } else if (key === 'enableAllProjectMcpServers' && typeof value === 'boolean') {
       copied[key] = value;
     } else if (key === 'autoMode' && isDict(value)) {
       copied[key] = {};
       for (const [name, sentences] of Object.entries<Json>(value)) {
-        if (LISTS.some(l => l === name)) copied[key][name] = list(sentences, key, s => typeof s === 'string' && !tokenish(s));
+        if (LISTS.some(l => l === name)) copyList(copied[key], name, sentences, key, sentenceOk);
         else keys.add(key);
       }
     } else if (key === 'permissions' && isDict(value)) {
@@ -80,14 +100,17 @@ export function mirrorSettings(settings: Json): { copied: Json; left_out: Json }
         left_out.rules[name] = rules.length - copied[key][name].length;
       }
     } else {
-      if (nameOk(key)) keys.add(key);
-      if (key === 'env' && isDict(value)) {
-        left_out.env = Object.keys(value).filter(k => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && nameOk(k));
-      }
+      if (nameLeftOut(key)) keys.add(key);
+      if (key === 'env' && isDict(value)) left_out.env = Object.keys(value).filter(nameLeftOut);
     }
   }
   left_out.keys = [...keys];
   return { copied, left_out };
+}
+
+/** True when `dir` resolves to a folder outside `root`. Throws when either is absent. */
+function linkedOutside(root: string, dir: string): boolean {
+  return path.relative(fs.realpathSync(root), fs.realpathSync(dir)).split(path.sep)[0] === '..';
 }
 
 /** The mirror entry for one settings file, or null when the file is absent. */
@@ -96,8 +119,7 @@ function mirrorFile(root: string, rel: string): Json {
   let settings: Json;
   try {
     // A link, or a folder linked from outside the project, is not this project's to push.
-    const outside = path.relative(fs.realpathSync(root), fs.realpathSync(path.dirname(file))).split(path.sep)[0] === '..';
-    if (outside || !fs.lstatSync(file).isFile()) return { status: 'skipped', reason: 'not_a_project_file' };
+    if (linkedOutside(root, path.dirname(file)) || !fs.lstatSync(file).isFile()) return { status: 'skipped', reason: 'not_a_project_file' };
     settings = JSON.parse(fs.readFileSync(file, 'utf-8'));
   } catch (e: any) {
     return e?.code === 'ENOENT' ? null : { status: 'skipped', reason: 'unreadable' };
@@ -108,8 +130,12 @@ function mirrorFile(root: string, rel: string): Json {
 /**
  * Write the safe copy into `destDir`: the workspace's hermit dir in workspace mode, the
  * mirror repo's in mirror mode. Never throws, since a backup without it still counts.
+ * Does nothing when `destDir` is linked from outside: that folder is not the backup's.
  */
 export function syncSettingsMirror(destDir: string, root: string): void {
+  try {
+    if (linkedOutside(path.dirname(destDir), destDir)) return;
+  } catch { return; }
   const dest = path.join(destDir, SETTINGS_MIRROR);
   try {
     const files: Json = {};

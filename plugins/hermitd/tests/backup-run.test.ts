@@ -646,7 +646,7 @@ for (const mode of ['workspace', 'mirror']) describe(`settings copy, ${mode} mod
     extraKnownMarketplaces: { team: { source: { source: 'url', url: `https://me:${PLAIN}@example.com/${secret}` } } },
     enabledPlugins: { [`${secret}@team`]: true, 'hermitd@hermitd': true, 'odd@team': [PLAIN] },
     enabledMcpjsonServers: [secret, 'github'],
-    autoMode: { allow: ['$defaults', `Deploying with ${secret} is fine.`, `Cloning https://me:${PLAIN}@example.com is fine.`], notes: [PLAIN] },
+    autoMode: { allow: ['$defaults', `Deploying with ${secret} is fine.`, `Cloning https://me:${PLAIN}@example.com is fine.`, `Sending Authorization: Bearer ${PLAIN} is fine.`], notes: [PLAIN] },
     permissions: {
       defaultMode: PLAIN,
       allow: [`Bash(deploy ${secret})`, `Bash(deploy -p ${PLAIN})`, `Read(/x/${secret})`, `WebFetch(domain:${secret})`, `mcp__team__${secret}`, 'Read(docs/**)'],
@@ -665,7 +665,8 @@ for (const mode of ['workspace', 'mirror']) describe(`settings copy, ${mode} mod
 
     expect(status(f)).toMatchObject({ last_result: 'committed', push: 'ok' });
     const history = git(repoOf(f), 'log', '--all', '-p');
-    for (const text of [history, first.stdout, second.stdout]) {
+    const statusText = JSON.stringify(status(f));
+    for (const text of [history, statusText, first.stdout, first.stderr, second.stdout, second.stderr]) {
       expect(text).not.toContain(secret);
       expect(text).not.toContain(PLAIN);
     }
@@ -714,6 +715,20 @@ for (const mode of ['workspace', 'mirror']) describe(`settings copy, ${mode} mod
     fs.symlinkSync(outside, path.join(f.root, '.claude'));
     await run(f);
     expect(copyIn(f)[LOCAL_FILES[0]]).toEqual({ status: 'skipped', reason: 'not_a_project_file' });
+  });
+
+  test('nothing is written or deleted through a .hermit folder linked from outside', async () => {
+    const f = fixture({ mode });
+    const outside = path.join(freshDir(), 'state');
+    fs.renameSync(f.hermit, outside);
+    fs.symlinkSync(outside, f.hermit);
+    write(f.root, LOCAL_FILES[0], MADE_UP);
+    await run(f);
+    expect(fs.existsSync(path.join(outside, 'settings-mirror.json'))).toBe(false);
+    write(outside, 'settings-mirror.json', 'mine');
+    fs.rmSync(path.join(f.root, LOCAL_FILES[0]));
+    await run(f);
+    expect(fs.readFileSync(path.join(outside, 'settings-mirror.json'), 'utf-8')).toBe('mine');
   });
 
   test('the copy goes away once both settings files are gone', async () => {
