@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promptHash, REREGISTER_AGE_MS } from '../scripts/lib/routines/registry';
-import { runScript } from './helpers/run';
+import { runPinnedScript, runScript } from './helpers/run';
 
 const pluginRoot = path.resolve(import.meta.dir, '..');
 const tmpdirs: string[] = [];
@@ -63,7 +63,7 @@ function fixture(options: { scheduled?: boolean; heartbeat?: boolean } = {}) {
 
 async function arm(hermit: string, args: string[], env: Record<string, string> = {}) {
   const [subverb, ...flags] = args;
-  return runScript('routines.ts', { args: ['arm', subverb, hermit, pluginRoot, ...flags], env });
+  return runPinnedScript('routines.ts', hermit, ['arm', subverb, hermit, pluginRoot, ...flags], { env });
 }
 
 const out = (result: { stdout: string }) => JSON.parse(result.stdout);
@@ -389,7 +389,7 @@ test('begin plans the heartbeat leg with the same plan start-check would print',
   staleHeartbeat(g);
 
   const begun = out(await arm(f.hermit, ['begin']));
-  const { status, reason, activate, ...expected } = out(await runScript('heartbeat.ts', { args: ['start-check', g.hermit] }));
+  const { status, reason, activate, ...expected } = out(await runPinnedScript('heartbeat.ts', g.hermit, ['start-check', g.hermit]));
   expect({ status, reason, activate }).toEqual({ status: 'rearm', reason: 'interval_drift', activate: '/hermitd:monitor-activate' });
   expect(expected).toEqual({ interval: 1800 });
   expect(begun.heartbeat).toEqual(expected);
@@ -451,12 +451,12 @@ test('a symlinked plugin root writes the same heartbeat command as start-commit'
   const pluginLink = path.join(f.root, 'plugin-link');
   fs.symlinkSync(pluginRoot, pluginLink);
   staleHeartbeat(f);
-  await runScript('routines.ts', { args: ['arm', 'begin', f.hermit, pluginLink] });
+  await runPinnedScript('routines.ts', f.hermit, ['arm', 'begin', f.hermit, pluginLink]);
   fs.writeFileSync(path.join(f.state, 'routine-monitor-liveness.json'), JSON.stringify({ last_peek_at: iso() }));
   fs.writeFileSync(path.join(f.state, 'heartbeat-liveness.json'), JSON.stringify({ last_peek_at: iso(Date.now() + 1000) }));
 
-  await runScript('routines.ts', { args: ['arm', 'commit', f.hermit, pluginLink, 'native', '--heartbeat', 'native'] });
-  const checked = await runScript('heartbeat.ts', { args: ['start-check', f.hermit] });
+  await runPinnedScript('routines.ts', f.hermit, ['arm', 'commit', f.hermit, pluginLink, 'native', '--heartbeat', 'native']);
+  const checked = await runPinnedScript('heartbeat.ts', f.hermit, ['start-check', f.hermit]);
   expect(out(checked)).toEqual({ status: 'fresh', interval: 1800 });
 });
 

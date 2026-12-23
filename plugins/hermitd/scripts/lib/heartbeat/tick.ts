@@ -7,6 +7,7 @@ import { runPrecheck, credentialVerdict } from './precheck';
 import { pendingQueue, type QueueNotice } from './queue';
 export { acknowledgeQueue } from './queue';
 import { sweepBrowserLease } from '../browser-lease';
+import { pinStateDirOrExit } from '../cc-compat';
 import { readSettledConfig } from '../config-read';
 import { readMergedAlerts } from '../alert-state';
 import { isPaused } from '../pause';
@@ -95,7 +96,7 @@ async function composeBudgetAlerts(hermitDir: string, config: Json, out: Notific
 }
 
 export async function run(args: string[]): Promise<void> {
-  const hermitDir = args[0];
+  const hermitDir = pinStateDirOrExit(args[0]);
   // Settled once, shared by the model and effort fields and the bookkeeping below.
   // Settling preserves an explicit `heartbeat.model: null` (the skill reads it as
   // "inherit the session model") or `heartbeat.effort: null` ("use the subagent's
