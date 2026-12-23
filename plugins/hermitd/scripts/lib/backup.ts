@@ -508,8 +508,9 @@ export function hasWorkspaceMarker(root: string): boolean {
 
 /**
  * Add the local-only lines to a .gitignore an earlier setup wrote. Append-only: a
- * full rewrite would undo ignore lines the operator added since. A symlinked file is
- * left alone, since writing it would replace the link; the screen still refuses the paths.
+ * full rewrite would undo ignore lines the operator added since, and decoding the file
+ * would corrupt any that is not UTF-8. A symlinked file is left alone, since it may be
+ * shared with other projects; the screen still refuses the paths.
  */
 export function ignoreLocalOnly(root: string): void {
   const target = path.join(root, '.gitignore');
@@ -517,7 +518,7 @@ export function ignoreLocalOnly(root: string): void {
   const text = fs.readFileSync(target, 'utf-8');
   const present = new Set(text.split('\n').map(l => l.trim()));
   const missing = LOCAL_ONLY_IGNORES.filter(l => !present.has(l));
-  if (missing.length) writeFileAtomic(target, `${text.replace(/\n*$/, '\n')}${missing.join('\n')}\n`);
+  if (missing.length) fs.appendFileSync(target, `${!text || text.endsWith('\n') ? '' : '\n'}${missing.join('\n')}\n`);
 }
 
 /**

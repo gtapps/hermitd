@@ -430,6 +430,20 @@ describe('local settings, workspace mode only', () => {
     expect(status(f).last_result).toBe('nothing-to-commit');
   });
 
+  test('adding the lines keeps every byte of the operator\'s .gitignore', async () => {
+    const f = fixture();
+    const before = Buffer.concat([Buffer.from(`${MARKER}\nprivate-`), Buffer.from([0xff])]);
+    fs.writeFileSync(path.join(f.root, '.gitignore'), before);
+    fs.writeFileSync(Buffer.concat([Buffer.from(`${f.root}/private-`), Buffer.from([0xff])]), 'x\n');
+
+    await run(f);
+
+    expect(status(f).last_result).toBe('committed');
+    const added = Buffer.from(`\n${[...LOCAL_FILES, '.claude/worktrees/'].join('\n')}\n`);
+    expect(fs.readFileSync(path.join(f.root, '.gitignore')).equals(Buffer.concat([before, added]))).toBe(true);
+    expect(git(f.root, 'ls-files')).not.toContain('private-');
+  });
+
   test('staged work stops the run before anything is untracked', async () => {
     const f = fixture();
     write(f.root, LOCAL_FILES[0], MADE_UP);
@@ -562,4 +576,38 @@ test('a project file that a settings link points to stays tracked', async () => 
   expect(status(f).last_result).toBe('committed');
   expect(trackedFiles(f.root)).toContain('config/dev.json');
   expect(trackedFiles(f.root)).not.toContain(LOCAL_FILES[0]);
+});
+
+describe('backup setup, linked settings file', () => {
+  const setup = (f: Fixture, mode: string) =>
+    run(f, 'setup', ['--mode', mode, '--schedule', '0 3 * * *', '--remote', f.bare, '--yes']);
+  const link = (f: Fixture, target: string) => {
+    fs.mkdirSync(path.join(f.root, '.claude'));
+    fs.symlinkSync(target, path.join(f.root, LOCAL_FILES[0]));
+  };
+
+  test('names the env vars of a project file it points to, never the values', async () => {
+    const f = fixture({ enabled: false });
+    write(f.root, 'config/dev.json', MADE_UP);
+    link(f, '../config/dev.json');
+
+    const res = await setup(f, 'workspace');
+
+    expect(res.stdout).toContain('config/dev.json will be committed and it defines env vars: EXAMPLE_PASSWORD.');
+    expect(res.stdout).not.toContain('made-up-value');
+    expect(trackedFiles(f.root)).toContain('config/dev.json');
+  });
+
+  test('stays quiet when the file it points to is not backed up', async () => {
+    const outside = fixture({ enabled: false });
+    const shared = freshDir();
+    write(shared, 'dev.json', MADE_UP);
+    link(outside, path.join(shared, 'dev.json'));
+    expect((await setup(outside, 'workspace')).stdout).not.toContain('EXAMPLE_PASSWORD');
+
+    const mirror = fixture({ enabled: false });
+    write(mirror.root, 'config/dev.json', MADE_UP);
+    link(mirror, '../config/dev.json');
+    expect((await setup(mirror, 'mirror')).stdout).not.toContain('EXAMPLE_PASSWORD');
+  });
 });

@@ -432,9 +432,13 @@ async function doSetup(hermitDir: string, root: string, configDir: string, argv:
       process.stdout.write(`.gitignore: stopped ignoring ${counts.removed} hermit path(s), added ${counts.added} guard line(s).\n`);
     }
 
-    const envKeys = Object.keys(readConfigOrNull(hermitDir)?.env ?? {});
-    if (envKeys.length) {
-      process.stdout.write(`\nconfig.json will be committed and it defines env vars: ${envKeys.join(', ')}.\n`);
+    const envFiles = [
+      { file: 'config.json', keys: Object.keys(readConfigOrNull(hermitDir)?.env ?? {}) },
+      linkedSettingsEnv(root, mode),
+    ].filter(e => e.keys.length);
+    if (envFiles.length) {
+      process.stdout.write('\n');
+      for (const e of envFiles) process.stdout.write(`${e.file} will be committed and it defines env vars: ${e.keys.join(', ')}.\n`);
       process.stdout.write('Credentials belong in .env (refused by the backup), not in config.env.\n');
       if (!yes && tty) {
         const go = await ask('Continue? (y/n)', 'y');
@@ -474,6 +478,22 @@ async function doSetup(hermitDir: string, root: string, configDir: string, argv:
   } finally {
     rl?.close();
   }
+}
+
+/**
+ * The backup refuses settings.local.json by name. When that file is a link, the project
+ * file it points to is still backed up under its own name, so setup names its env keys.
+ */
+function linkedSettingsEnv(root: string, mode: string): { file: string; keys: string[] } {
+  const none = { file: '', keys: [] };
+  try {
+    const link = path.join(root, '.claude', 'settings.local.json');
+    if (!fs.lstatSync(link).isSymbolicLink()) return none;
+    const file = path.relative(fs.realpathSync(root), fs.realpathSync(link)).split(path.sep).join('/');
+    const covered = mode === 'mirror' ? BACKUP_MANIFEST.some(e => file === e || file.startsWith(`${e}/`)) : !file.startsWith('../');
+    if (!covered || scanRefusedPaths(root, [file]).length) return none;
+    return { file, keys: Object.keys(JSON.parse(fs.readFileSync(link, 'utf-8'))?.env ?? {}) };
+  } catch { return none; } // absent is normal
 }
 
 // ---------------------------------------------------------------------------
