@@ -158,7 +158,7 @@ describe('doctor peer-inbox', () => {
     expect(r.status).toBe('ok');
   });
 
-  // Typing into the pane is a working fallback for every warn above, so no
+  // Every warn above has a way forward (a queued heartbeat, or attaching), so no
   // condition here may escalate the whole doctor report to red.
   test.serial('never fails', async () => {
     for (const r of [

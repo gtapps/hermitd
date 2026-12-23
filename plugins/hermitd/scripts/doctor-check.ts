@@ -2371,9 +2371,10 @@ async function checkConnector(p: DoctorPaths = PATHS, socket = connectorSocket(p
  * Connect-only, never a post: a post starts a turn, and a diagnostic must not
  * bill the operator for a full-context wake.
  *
- * Never `fail`, by design. Typing into the pane remains a working fallback for
- * every warn below, so a red line here would overstate a degraded-but-recovering
- * path — the check reports that the wake will type, not that the hermit is broken.
+ * Never `fail`, by design. Queuing the heartbeat skill for the core mod remains a
+ * working fallback for the warns below, so a red line here would overstate a
+ * degraded-but-recovering path. The exception is a session that has not begun: the
+ * watchdog queues nothing then, and a person has to attach.
  */
 async function checkPeerInbox(p: DoctorPaths = PATHS) {
   const { stateDir } = p;
