@@ -19,6 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { currentHHMM, todayYMD, parseDuration } from '../time';
 import { readSettledConfig } from '../config-read';
+import { pinStateDirOrExit } from '../cc-compat';
 import { readAlertState, defaultAlertState, quarantineAlertState, writeAlertState, readMergedAlerts } from '../alert-state';
 import { pendingDecisions, deliveryDue } from '../decisions';
 import { isProposalScanItem, isCredentialExpiryItem, normalizeItemKey, parseChecklistItems } from '../heartbeat-items';
@@ -253,7 +254,9 @@ export function runPrecheck(stateDir: string, peek: boolean): string {
 /** CLI wrapper for `heartbeat.ts precheck` — the only writer of stdout here. */
 export function main(): void {
   const peek = process.argv[2] === '--peek';
-  const stateDir = peek ? process.argv[3] : process.argv[2];
+  const dirArg = peek ? process.argv[3] : process.argv[2];
+  // `--peek` only reads, and the monitor script calls it from whatever cwd it was started in.
+  const stateDir = peek || !dirArg ? dirArg : pinStateDirOrExit(dirArg);
   process.stdout.write(runPrecheck(stateDir, peek) + '\n');
   process.exit(0);
 }

@@ -43,11 +43,13 @@ const CALLS: [string, (dir: string) => string[]][] = [
   ['messages reset', dir => ['messages.ts', 'reset', dir, '--all']],
   ['later list', dir => ['later.ts', 'list', dir]],
   ['later due', dir => ['later.ts', 'due', dir]],
+  ['heartbeat precheck', dir => ['heartbeat.ts', 'precheck', dir]],
   ['heartbeat tick', dir => ['heartbeat.ts', 'tick', dir]],
   ['heartbeat start-check', dir => ['heartbeat.ts', 'start-check', dir]],
   ['heartbeat stop', dir => ['heartbeat.ts', 'stop', dir]],
   ['routines arm', dir => ['routines.ts', 'arm', 'check', dir, PLUGIN_ROOT]],
   ['routines health', dir => ['routines.ts', 'health', dir]],
+  ['routines resume', dir => ['routines.ts', 'resume', dir, 'missing']],
 ];
 
 describe('state dir pin', () => {
