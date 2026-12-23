@@ -50,11 +50,16 @@ export function classifyStdout(command: string, text: string): 'ok' | 'failed' {
   return success ? 'ok' : 'failed';
 }
 
-async function bridge($: EngineInterface, verb: string, payload = ''): Promise<Decision> {
+// These two can run a script review (`script_review.timeout_s`, 240 s at most) before they report;
+// Claude Code's own limit is 30 s, and it kills the call with the report unsent.
+const REVIEW_VERBS = new Set(['mod-review', 'command-run']);
+const REVIEW_TIMEOUT_MS = 300_000;
+
+export async function bridge($: EngineInterface, verb: string, payload = ''): Promise<Decision> {
   const [id, cwd] = await Promise.all([$.session.id(), $.session.root()]);
   const result = await $.process.run([
     'bash', `${$.plugin.root}/scripts/hermitd-exec.sh`, 'harness-mod', verb, id, payload,
-  ], { cwd });
+  ], { cwd, ...(REVIEW_VERBS.has(verb) ? { timeoutMs: REVIEW_TIMEOUT_MS } : {}) });
   if (result.exitCode !== 0 || !result.stdout.trim()) throw new Error(`Harness bridge ${verb} failed`);
   return JSON.parse(result.stdout);
 }

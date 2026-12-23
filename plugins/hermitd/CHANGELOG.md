@@ -9,6 +9,7 @@
 ### Fixed
 
 - Upgrade notes reach the operator at the next start when script steps finish while the agent is stopped.
+- Notices about a changed mod, and replies from a chat command whose script changed, arrive when the review takes longer than 30 seconds.
 
 ## [1.4.67] - 2026-12-22
 
