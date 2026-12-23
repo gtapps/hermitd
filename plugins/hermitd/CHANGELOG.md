@@ -17,6 +17,7 @@
 
 ### Fixed
 
+- An upgrade could fail with `EEXIST` if it picked the same ID as another upgrade started in the same second.
 - An agent stopped at a question Claude Code asks while starting sends one alert that says to run `hermitd attach`, instead of staying silent or being restarted into the same question every few minutes.
 - Upgrade notes reach the operator at the next start when script steps finish while the agent is stopped.
 - Nightly dream files a routine that has its own `chat` under that chat instead of `shared`, and never adds an `audience` label to an unlabelled page.
