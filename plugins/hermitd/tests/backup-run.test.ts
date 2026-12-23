@@ -15,7 +15,9 @@ import { freshDirFactory } from './helpers/workdir';
 const { freshDir, cleanup } = freshDirFactory('hermit-backup-run-');
 afterAll(cleanup);
 
-const gitEnv = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_COUNT: '0', GIT_CONFIG_PARAMETERS: '' };
+// XDG_CONFIG_HOME: git reads its per-user ignore file from there, and a developer's own
+// may already ignore the paths asserted on here.
+const gitEnv = { XDG_CONFIG_HOME: '/dev/null', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_COUNT: '0', GIT_CONFIG_PARAMETERS: '' };
 const IDENT = ['-c', 'user.name=test', '-c', 'user.email=test@test', '-c', 'commit.gpgsign=false'];
 
 function git(cwd: string, ...args: string[]): string {
@@ -73,11 +75,11 @@ function fixture(over: any = {}): Fixture {
   return { root, hermit, bare, configDir, key };
 }
 
-async function run(f: Fixture, verb = 'run', args: string[] = []) {
+async function run(f: Fixture, verb = 'run', args: string[] = [], env: Record<string, string> = {}) {
   return runScript('backup.ts', {
     args: [verb, ...args],
     cwd: f.root,
-    env: { ...gitEnv, CLAUDE_CONFIG_DIR: f.configDir, HERMIT_BACKUP_TOKEN: '' },
+    env: { ...gitEnv, CLAUDE_CONFIG_DIR: f.configDir, HERMIT_BACKUP_TOKEN: '', ...env },
   });
 }
 
@@ -445,4 +447,66 @@ describe('local settings, workspace mode only', () => {
     expect(trackedFiles(f.root)).toContain(LOCAL_FILES[0]);
     expect(fs.readFileSync(path.join(f.root, '.gitignore'), 'utf-8')).toBe(`${MARKER}\n`);
   });
+
+  test('settings outside a sparse checkout stop being tracked', async () => {
+    const f = fixture();
+    write(f.root, LOCAL_FILES[0], MADE_UP);
+    git(f.root, 'add', '-f', LOCAL_FILES[0]);
+    git(f.root, 'commit', '-q', '-m', 'earlier backup');
+    git(f.root, 'sparse-checkout', 'set', '--cone', '.hermit');
+
+    await run(f);
+
+    expect(status(f).last_result).toBe('committed');
+    expect(trackedFiles(f.root)).not.toContain(LOCAL_FILES[0]);
+    expect(git(f.root, 'status', '--porcelain')).not.toContain('settings.local.json');
+  });
+
+  test('settings written while the backup is staging are not committed', async () => {
+    const f = fixture();
+    const bin = freshDir();
+    const real = Bun.which('git')!;
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh
+case " $* " in *" add -A "*) mkdir -p '${f.root}/.claude'; echo '${MADE_UP}' > '${f.root}/${LOCAL_FILES[0]}';; esac
+exec '${real}' "$@"
+`, { mode: 0o755 });
+
+    await run(f, 'run', [], { PATH: `${bin}:${process.env.PATH}` });
+
+    expect(status(f).last_result).toBe('committed');
+    expect(fs.existsSync(path.join(f.root, LOCAL_FILES[0]))).toBe(true);
+    expect(trackedFiles(f.root)).not.toContain(LOCAL_FILES[0]);
+  });
+
+  test('a symlinked .gitignore is left alone', async () => {
+    const f = fixture();
+    const shared = path.join(freshDir(), 'gitignore');
+    fs.writeFileSync(shared, `${MARKER}\n`);
+    fs.rmSync(path.join(f.root, '.gitignore'));
+    fs.symlinkSync(shared, path.join(f.root, '.gitignore'));
+    write(f.root, LOCAL_FILES[0], MADE_UP);
+
+    await run(f);
+
+    expect(status(f).last_result).toBe('committed');
+    expect(fs.readlinkSync(path.join(f.root, '.gitignore'))).toBe(shared);
+    expect(fs.readFileSync(shared, 'utf-8')).toBe(`${MARKER}\n`);
+    expect(trackedFiles(f.root)).not.toContain(LOCAL_FILES[0]);
+  });
+});
+
+test('mirror mode drops earlier settings when .claude has become its own repository', async () => {
+  const f = fixture({ mode: 'mirror' });
+  await run(f);
+  const repo = mirrorRepo(f);
+  write(repo, LOCAL_FILES[0], MADE_UP);
+  git(repo, 'add', '-f', LOCAL_FILES[0]);
+  git(repo, 'commit', '-q', '-m', 'earlier backup');
+  write(f.root, LOCAL_FILES[0], MADE_UP);
+  git(path.join(f.root, '.claude'), 'init', '-q');
+
+  await run(f);
+
+  expect(status(f).last_result).toBe('committed');
+  expect(trackedFiles(repo)).not.toContain(LOCAL_FILES[0]);
 });

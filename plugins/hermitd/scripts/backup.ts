@@ -57,6 +57,7 @@ import {
   syncMemoryMirror,
   syncMirror,
   toPushUrl,
+  untrackLocalOnly,
   writeBackupSchedule,
   writeBackupStatus,
 } from './lib/backup';
@@ -153,14 +154,7 @@ function doRun(hermitDir: string, root: string, configDir: string, quiet = false
       return fail(status, 'dirty-index', 'index has staged changes; commit or unstage them first');
     }
 
-    if (!mirror) {
-      // Earlier backups may have tracked these. Untrack before listing candidates: a
-      // refused path that stays tracked would keep its last committed version. The
-      // mirror needs no such step, since its sync drops the copies.
-      const untracked = git(repo, ['rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', ...LOCAL_ONLY]);
-      if (!untracked.ok) return fail(status, 'error', safe(untracked.stderr).slice(0, 200) || 'git rm failed');
-      if (hasWorkspaceMarker(root)) ignoreLocalOnly(root);
-    }
+    if (!mirror && hasWorkspaceMarker(root)) ignoreLocalOnly(root);
 
     const include = Array.isArray(backup.include) ? backup.include : [];
     if (!mirror) syncMemoryMirror(path.join(root, HERMIT_DIR), configDir, root, include);
@@ -189,12 +183,19 @@ function doRun(hermitDir: string, root: string, configDir: string, quiet = false
     // `git add -A` only stages a deletion the pathspec still reaches.
     const excludes = refused.map(r => `:(exclude,literal)${r.path}`);
     const added = git(repo, ['add', '-A', '--ignore-errors', '--', '.', ...excludes]);
+    // An add that staged nothing *and* failed is a silent no-backup: reporting
+    // it as nothing-to-commit would stamp last_success_at and keep doctor green.
+    if (!added.ok && git(repo, ['diff', '--cached', '--quiet']).ok) {
+      return fail(status, 'error', safe(added.stderr).slice(0, 200) || 'git add failed');
+    }
+
+    // After the add, so it also drops a file written since the scan and a tracked copy
+    // that an exclude above kept.
+    const untracked = untrackLocalOnly(repo);
+    if (!untracked.ok) return fail(status, 'error', safe(untracked.stderr).slice(0, 200) || 'untracking local files failed');
 
     const agent = agentNameFromConfig(config);
     if (git(repo, ['diff', '--cached', '--quiet']).ok) {
-      // An add that staged nothing *and* failed is a silent no-backup: reporting
-      // it as nothing-to-commit would stamp last_success_at and keep doctor green.
-      if (!added.ok) return fail(status, 'error', safe(added.stderr).slice(0, 200) || 'git add failed');
       status.last_result = 'nothing-to-commit';
     } else {
       const subject = `hermit backup ${nowStamp().slice(0, 16)}Z`;

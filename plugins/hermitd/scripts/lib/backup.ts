@@ -208,17 +208,28 @@ export function hostRepoRemotes(root: string, mode: string): Set<string> {
 export interface GitResult { ok: boolean; stdout: string; stderr: string; }
 
 /** Never throws. safe.directory covers the Docker bind-mount uid mismatch. */
-export function git(repoDir: string, args: string[], opts: { env?: NodeJS.ProcessEnv; timeoutMs?: number } = {}): GitResult {
+export function git(repoDir: string, args: string[], opts: { env?: NodeJS.ProcessEnv; timeoutMs?: number; input?: string } = {}): GitResult {
   try {
     const res = spawnSync('git', ['-C', repoDir, '-c', `safe.directory=${repoDir}`, ...args], {
       encoding: 'utf-8',
       timeout: opts.timeoutMs ?? 60_000,
       env: opts.env,
+      input: opts.input,
     });
     return { ok: res.status === 0, stdout: res.stdout ?? '', stderr: res.stderr ?? '' };
   } catch (e: any) {
     return { ok: false, stdout: '', stderr: String(e?.message ?? e) };
   }
+}
+
+/**
+ * Drop local-only paths from the index and leave the files on disk. Not `git rm
+ * --cached`: that silently skips entries outside a sparse checkout.
+ */
+export function untrackLocalOnly(repo: string): GitResult {
+  const tracked = git(repo, ['ls-files', '-z', '--', ...LOCAL_ONLY]);
+  if (!tracked.ok || !tracked.stdout) return tracked;
+  return git(repo, ['update-index', '--force-remove', '-z', '--stdin'], { input: tracked.stdout });
 }
 
 export function identityArgs(agentName: string): string[] {
@@ -477,10 +488,12 @@ export function hasWorkspaceMarker(root: string): boolean {
 
 /**
  * Add the local-only lines to a .gitignore an earlier setup wrote. Append-only: a
- * full rewrite would undo ignore lines the operator added since.
+ * full rewrite would undo ignore lines the operator added since. A symlinked file is
+ * left alone, since writing it would replace the link; the screen still refuses the paths.
  */
 export function ignoreLocalOnly(root: string): void {
   const target = path.join(root, '.gitignore');
+  if (fs.lstatSync(target).isSymbolicLink()) return;
   const text = fs.readFileSync(target, 'utf-8');
   const present = new Set(text.split('\n').map(l => l.trim()));
   const missing = LOCAL_ONLY_IGNORES.filter(l => !present.has(l));
