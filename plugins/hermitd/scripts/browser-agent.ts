@@ -240,14 +240,9 @@ async function changeLogin(
     if (save) {
       // A terminal on stdin alone gets the hidden prompts, even with stdout redirected.
       if (process.stdin.isTTY) {
-        const ask = (label: string) => {
-          // readHidden prints its prompt before it turns echo off, so fast input could show.
-          process.stdin.setRawMode(true);
-          return readHidden(`${label} for ${name} (not shown): `);
-        };
         for (;;) {
-          password = await ask('Password');
-          if (!password || await ask('Repeat password') === password) break;
+          password = await readHidden(`Password for ${name} (not shown): `);
+          if (!password || await readHidden(`Repeat password for ${name} (not shown): `) === password) break;
           process.stderr.write('Passwords do not match. Nothing was saved. Enter both again.\n');
         }
       } else {

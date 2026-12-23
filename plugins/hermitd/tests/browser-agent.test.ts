@@ -8,6 +8,7 @@ import { mutateTask } from '../scripts/lib/tasks';
 import { browserUserAgent } from '../scripts/lib/browser-runtime';
 import { freshDirFactory, writeConfig } from './helpers/workdir';
 import { PLUGIN_ROOT } from './helpers/run';
+import { runTyped } from './helpers/terminal';
 
 const DOCKER_WEBGL = ['--enable-unsafe-swiftshader', '--use-gl=angle', '--use-angle=swiftshader-webgl'];
 const { freshDir, cleanup } = freshDirFactory('browser-agent-');
@@ -64,21 +65,9 @@ process.exit(Number((argv[3] === 'save' ? env.TEST_SAVE_EXIT : argv[0] === 'set'
     const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
     return { code, stdout, stderr, data: JSON.parse(stdout) };
   };
-  // Types each entry at a real terminal once the next hidden prompt is on screen.
-  const runTyped = async (argv: string[], entries: string[]) => {
-    let screen = '';
-    let answered = 0;
-    const child = Bun.spawn([process.execPath, '-e', agentScript(argv)], {
-      cwd: root, env: { ...process.env, HOME: root, AGENT_DIR: dir, HERMIT_PLUGIN_ROOT: PLUGIN_ROOT }, timeout: 5000,
-      terminal: { data(terminal, bytes) {
-        screen += Buffer.from(bytes).toString();
-        while (answered < entries.length && screen.split('(not shown): ').length - 1 > answered) terminal.write(entries[answered++]);
-      } },
-    });
-    const code = await child.exited;
-    child.terminal?.close();
-    return { code, lines: screen.trimEnd().split('\r\n') };
-  };
+  const typeLogin = (entries: string[]) => runTyped(['-e', agentScript(saveLogin)], entries, {
+    cwd: root, env: { ...process.env, HOME: root, AGENT_DIR: dir, HERMIT_PLUGIN_ROOT: PLUGIN_ROOT },
+  });
   const runToFile = async (argv: string[]) => {
     const file = path.join(root, 'shared-output');
     fs.writeFileSync(file, 'before\n');
@@ -91,7 +80,7 @@ process.exit(Number((argv[3] === 'save' ? env.TEST_SAVE_EXIT : argv[0] === 'set'
   };
   const calls = (): { argv: string[]; stdin: string; env: Record<string, string> }[] =>
     fs.existsSync(callsFile) ? fs.readFileSync(callsFile, 'utf8').trimEnd().split('\n').map(line => JSON.parse(line)) : [];
-  return { dir, root, binary, browserData, socket, run, runCaptured, runTyped, runToFile, calls };
+  return { dir, root, binary, browserData, socket, run, runCaptured, typeLogin, runToFile, calls };
 }
 
 test('concurrent first calls and later calls use one private vault key instead of the ambient key', async () => {
@@ -206,8 +195,8 @@ test('a typed password is asked for twice, never shown, and saved once both entr
       [passwordPrompt, repeatPrompt, mismatch, passwordPrompt, repeatPrompt, saved]],
   ];
   for (const [entries, lines] of cases) {
-    const { calls, runTyped } = fixture();
-    expect(await runTyped(saveLogin, entries)).toEqual({ code: 0, lines });
+    const { calls, typeLogin } = fixture();
+    expect(await typeLogin(entries)).toEqual({ code: 0, lines });
     expect(calls().map(child => child.argv.slice(2))).toEqual([['auth', 'list', '--json'], savedCommand, ['close']]);
     expect(calls().map(child => child.stdin)).toEqual(['', 'fixture pässword ', '']);
   }
@@ -219,8 +208,8 @@ test('cancelling at the repeat prompt or typing an empty password saves nothing'
     [['\r'], { code: 0, lines: [passwordPrompt, '{"status":"refused","reason":"empty_password"}'] }],
   ];
   for (const [entries, expected] of cases) {
-    const { calls, runTyped } = fixture();
-    expect(await runTyped(saveLogin, entries)).toEqual(expected);
+    const { calls, typeLogin } = fixture();
+    expect(await typeLogin(entries)).toEqual(expected);
     expect(calls()).toEqual([]);
   }
 });

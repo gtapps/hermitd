@@ -13,6 +13,7 @@
 ### Fixed
 
 - Upgrade notes reach the operator at the next start when script steps finish while the agent is stopped.
+- Input typed or pasted the moment a hidden prompt appears no longer shows on screen in `hermitd run browser-agent save-login`, `hermitd run channel-token` and `hermitd credproxy set`.
 
 ## [1.4.67] - 2026-12-22
 
