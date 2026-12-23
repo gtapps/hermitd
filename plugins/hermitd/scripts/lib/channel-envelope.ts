@@ -5,7 +5,7 @@
 // A single copy so the attribute regex and body-extraction rule can't drift
 // out of sync between callers.
 //
-// Fields except `ts` are returned raw (unclamped, unsanitized) — callers that display
+// Fields except `ts` are returned raw (unclamped, unsanitized): callers that display
 // them (e.g. in an LLM-facing reminder) are responsible for their own
 // sanitize/length-clamp; callers that only compare or log them (auth gates,
 // episodic capture) use them as-is, matching pre-extraction behavior.
