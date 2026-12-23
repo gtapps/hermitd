@@ -264,7 +264,7 @@ describe('HOLD: finish, resume and surfacing', () => {
     setup(dir);
     gate(dir, 'HOLD mail_token');
     await due(dir);
-    const report = JSON.parse((await runScript('routines.ts', { args: ['health', hermit(dir)] })).stdout);
+    const report = JSON.parse((await runScript('routines.ts', { args: ['health', hermit(dir)], cwd: dir })).stdout);
     const row = report.routines.find((r: any) => r.id === 'gated');
     expect(row.paused).toBeNull();
     expect(row.held).toMatchObject({ code: 'mail_token' });
