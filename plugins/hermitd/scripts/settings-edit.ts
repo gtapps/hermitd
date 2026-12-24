@@ -4,7 +4,9 @@
  * Usage: settings-edit <config-file> <op> [args...]. The operations and their syntax are
  * USAGE below, printed by `--help` and with every usage refusal.
  *
- * Output: a write prints `OK`, or `{"warnings":[...]}` when validation warned;
+ * Output: a write prints `OK`, or `{"warnings":[...]}` when validation warned, or
+ * `{"status":"saved","note":...}` when it changed the `allowed_users` of a channel whose
+ * plugin keeps access rules hermitd cannot read;
  * `get`, `show`, `describe`, `apply-known`, `history` and `record-file` print one JSON
  * object; a failure prints `{"error":"<token>[:detail]"}` with exit 1. With no config file,
  * `get`, `show`, `describe` and every write verb print `{"status":"none","reason":"no_config"}`.
@@ -845,6 +847,17 @@ if (import.meta.main) {
       if ('stop' in outcome) emitJson(outcome.stop);
       outcome.afterPersist?.();
       if (outcome.reply && Object.keys(outcome.reply).length) emitJson({ ...outcome.reply, ...(warnings.length ? { warnings } : {}) });
+      const listed = /^channels\.([^.]+)\.allowed_users(?:\.|$)/.exec(rest[0] ?? '')?.[1];
+      if (listed) {
+        const entry = readTargetJson(targetFile).channels?.[listed];
+        // An empty list shuts everyone out whatever the plugin allows.
+        if (entry && entry.allowed_users?.length !== 0) {
+          // Loaded here only: the settings gate imports this module on every tool call.
+          const { pluginAccessNote } = await import('./channel-access');
+          const unmanaged = pluginAccessNote(stateDir, listed, entry);
+          if (unmanaged) emitJson({ status: 'saved', ...unmanaged, ...(warnings.length ? { warnings } : {}) });
+        }
+      }
       done(warnings);
     }
   }

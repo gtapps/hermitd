@@ -34,3 +34,17 @@ Connect a hermitd agent to my chats by following https://github.com/gtapps/hermi
 Or follow the [setup guide](docs/setup.md). `bun <plugin folder>/status.ts` checks every feeder.
 
 **After an OpenClaw upgrade**, run `status.ts` again. If the self-check fails, the relay alerts you once ([details](docs/setup.md#4-check-it)).
+
+## Let someone write
+
+Asking the agent in chat changes only the agent's own list. The relay checks its own list first, so also:
+
+1. **OpenClaw:** allow the person in the channel's access settings, and check that the chat is in the plugin's `conversations`.
+2. **Relay:** add their platform user ID to `allowed_users` in `config.json`, in the relay state folder (`.claude.local/channels/relay/` in the agent's project unless the channel sets `state_dir`). If the feeder whose `prefixes` match the chat has its own `allowed_users`, add it there: that list replaces the top-level one.
+3. **Restart the agent.** The relay reads `config.json` only when it starts.
+
+To remove someone, take the ID out of the same list and restart.
+
+On an ACP feeder every sender has the ID `acp`, so there is no one to add here: the front end decides who can write.
+
+Being on the list does not let anyone answer permission prompts by itself. Prompts are answered only in the chats listed in `permission_chats`, and everyone on the list who can write in one of those chats can approve tool use there.

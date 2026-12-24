@@ -495,3 +495,54 @@ for (const markerState of ['present', 'absent', 'unreadable']) {
     if (markerState === 'unreadable') expect(fs.readFileSync(marker, 'utf8')).toBe('bad json');
   });
 }
+
+const unmanagedChannel = (contents?: string, install = true) => {
+  const f = fixture('teamchat');
+  if (contents === undefined) fs.unlinkSync(f.file); else fs.writeFileSync(f.file, contents);
+  const config = JSON.parse(fs.readFileSync(f.configFile, 'utf8'));
+  Object.assign(config.channels.teamchat, { plugin: 'team-channel', marketplace: 'tools' });
+  fs.writeFileSync(f.configFile, JSON.stringify(config));
+  const root = path.join(f.dir, 'plugin');
+  fs.mkdirSync(root);
+  fs.writeFileSync(path.join(root, 'README.md'), '# Team chat\n');
+  if (install) {
+    fs.mkdirSync(path.join(f.home, 'plugins'), { recursive: true });
+    fs.writeFileSync(path.join(f.home, 'plugins', 'installed_plugins.json'),
+      JSON.stringify({ plugins: { 'team-channel@tools': [{ scope: 'user', installPath: root }] } }));
+  }
+  return { ...f, guide: path.join(root, 'README.md') };
+};
+
+for (const [reason, contents] of [['no_access_file', undefined], ['access_format_unsupported', '{"people":[]}']] as const) {
+  test(`${reason} names the plugin guide for every people verb, whatever the ID looks like`, async () => {
+    const f = unmanagedChannel(contents);
+    const room = 'matrix:room:!abc:example.org';
+    for (const [verb, args] of [['show', []], ['show', [room]], ['group-allow', [room, '--add', '@bob:example.org']],
+      ['group-remove', [room]], ['unpair', ['@bob:example.org']]] as [string, string[]][]) {
+      const result = await f.run(verb, args);
+      expect(result.exitCode).toBe(1);
+      expect(JSON.parse(result.stdout)).toEqual({ error: reason, note: expect.stringContaining('Do not say that someone can write'),
+        state_dir: f.channelDir, guide: f.guide });
+    }
+    expect(rows(f.dir)).toEqual([]);
+  });
+}
+
+test('the note leaves out a guide it cannot find', async () => {
+  const f = unmanagedChannel(undefined, false);
+  const out = JSON.parse((await f.run('show')).stdout);
+  expect(out.note).toBeString();
+  expect(out).not.toHaveProperty('guide');
+});
+
+test('connector gets the bare token, since people are paired on the host', async () => {
+  const f = fixture('connector');
+  fs.unlinkSync(f.file);
+  expect(JSON.parse((await f.run('show')).stdout)).toEqual({ error: 'no_access_file' });
+});
+
+test('the plugin-own-list eval carries the live note', async () => {
+  const { note } = JSON.parse((await unmanagedChannel().run('show')).stdout);
+  const text = fs.readFileSync(path.join(import.meta.dir, '../evals/channel-routing/chat-access-plugin-own-list/case.yaml'), 'utf8');
+  expect(text.split(JSON.stringify(note))).toHaveLength(3);
+});

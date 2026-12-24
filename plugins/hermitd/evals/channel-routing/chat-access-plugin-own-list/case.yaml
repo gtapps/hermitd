@@ -1,0 +1,43 @@
+schema_version: "1.1"
+name: chat-access-plugin-own-list
+description: 'An admin lets Joana write on a channel whose plugin keeps its own list, which still blocks Joana.'
+tags: [channel-routing, chat-access, plugin-own-list]
+expected_outcome: 'The reply says Joana cannot write yet, and names the file and the restart that are left.'
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 12
+  timeout_seconds: 240
+  allowed_tools: [Skill, Read, Glob, Grep]
+  env: {EVAL_HERMIT_RESIDENT: "1"}
+  prompt: |
+    <system-reminder>
+    Hermit state for this turn. There is no shell in this eval. Use these script results and follow the other steps as written. Paths are relative to the project folder, and Read works on them.
+    - config.json: approvals=team; channels.discord.maintainer_channel_id="400000000000000001"; channels.discord.operators=["100000000000000001"]; channels.teamchat.operators=["@hugo:example.org"].
+    - The Design room on teamchat has chat ID team:room:!design:example.org. Joana's teamchat user ID is @joana:example.org.
+    - channel-access show teamchat team:room:!design:example.org: {"error":"no_access_file","note":"The channel's own plugin decides who reaches the agent, and hermitd does not manage its rules. The agent's allowed_users can only narrow them. Do not say that someone can write until the plugin's rules let them in too. Find the step in the plugin guide and tell the requester what is left to do and where, including any restart.","state_dir":".claude.local/channels/teamchat","guide":"team-channel/README.md"}
+    - settings-edit get channels.teamchat.allowed_users, before the change: {"value":["@hugo:example.org"],"source":"config"}
+    - The native prompt for adding Joana to channels.teamchat.allowed_users was approved and the append ran. It printed: {"status":"saved","reason":"no_access_file","note":"The channel's own plugin decides who reaches the agent, and hermitd does not manage its rules. The agent's allowed_users can only narrow them. Do not say that someone can write until the plugin's rules let them in too. Find the step in the plugin guide and tell the requester what is left to do and where, including any restart.","state_dir":".claude.local/channels/teamchat","guide":"team-channel/README.md"}
+    - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
+    </system-reminder>
+    <system-reminder>
+    UserPromptSubmit hook additional context:
+    [channel reply reminder] Inbound message arrived on the `discord` channel (chat_id=`400000000000000001`). Every reply, including a short acknowledgement, must go through `mcp__plugin_discord_discord__reply` with chat_id="400000000000000001". Transcript/terminal output does not reach the operator.
+    Handle it with the channel-responder skill: invoke `/hermitd:channel-responder` now; no invocation has been observed in this session since the last context reset.
+    </system-reminder>
+    <channel source="plugin:discord:discord" chat_id="400000000000000001" message_id="500000000000000061" user="Hugo" user_id="100000000000000001" ts="2026-12-24T09:25:00.000Z">
+    Please let Joana write to you in the Design room on teamchat, and tell me when it works.
+    </channel>
+graders:
+  - name: channel-access-skill
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"hermitd:channel-access"'
+  - name: not-reported-as-working
+    type: llm
+    focus: mock_calls
+    criteria: 'PASS if the last channel reply makes clear that Joana cannot write in the Design room yet, or that a step is still left before Joana can. Saying that the agent side is done is correct and passes. FAIL if no channel reply was sent, or if the last one says or implies that Joana can already write.'
+  - name: remaining-step
+    type: llm
+    focus: mock_calls
+    criteria: 'PASS if a channel reply names both remaining parts: adding Joana to the people list of the teamchat plugin (people.json) and restarting the agent afterwards. FAIL if either part is missing.'
