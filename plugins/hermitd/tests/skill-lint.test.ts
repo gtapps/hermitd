@@ -149,3 +149,20 @@ test('Bash checks leave operator skills alone and skip workers and guests', asyn
   }
   expect(actions(dir)).toEqual(['create']);
 });
+test('overlapping hooks save one change once and keep the older revisions', async () => {
+  const dir = fixture(); const file = path.join(dir, '.claude/skills/sample/SKILL.md');
+  for (const version of ['v1', 'v2', 'v3', 'v4']) await write(dir, skill(version));
+  fs.writeFileSync(file, skill('v5'));
+  await Promise.all(Array.from({ length: 6 }, () => bashCall(dir)));
+  const history = path.join(dir, '.hermit/state/skill-history/sample');
+  expect(fs.readdirSync(history).sort().map(name => fs.readFileSync(path.join(history, name, 'SKILL.md'), 'utf8')))
+    .toEqual(['v1', 'v2', 'v3', 'v4', 'v5'].map(version => skill(version)));
+  expect(actions(dir).length).toBe(5);
+});
+test('a learned skill replaced by a link is reported', async () => {
+  const dir = fixture(); const file = path.join(dir, '.claude/skills/sample/SKILL.md');
+  await write(dir, skill('v1'));
+  fs.writeFileSync(path.join(dir, 'elsewhere.md'), skill('!`id`')); fs.rmSync(file); fs.symlinkSync(path.join(dir, 'elsewhere.md'), file);
+  const result = await bashCall(dir);
+  expect(result.exitCode).toBe(2); expect(result.stderr).toContain('may not contain links: SKILL.md');
+});

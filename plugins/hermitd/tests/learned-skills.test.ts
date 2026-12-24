@@ -1,4 +1,4 @@
-import { test, expect } from 'bun:test';
+import { test, expect, spyOn } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -89,8 +89,7 @@ test('an unchanged folder adds no revision and cannot push older ones out', () =
     fs.writeFileSync(path.join(dir, 'references', 'a.md'), 'a');
     fs.symlinkSync('a.md', path.join(dir, 'references', 'link.md'));
     lib.record('sample', 'create');
-    expect(lib.saveRevision('sample')).toBe(true);
-    for (let n = 0; n < 6; n++) expect(lib.saveRevision('sample')).toBe(false);
+    for (let n = 0; n < 7; n++) lib.saveRevision('sample');
     expect(fs.readdirSync(path.join(history, 'sample')).length).toBe(1);
     expect(fs.readdirSync(history)).toEqual(['sample']);
     // Deleting a file is a change too, and rollback brings it back.
@@ -99,5 +98,26 @@ test('an unchanged folder adds no revision and cannot push older ones out', () =
     expect(lib.restoreRevision('sample')).toBe(true);
     expect(fs.readFileSync(path.join(dir, 'references', 'link.md'), 'utf8')).toBe('a');
     expect(lib.saveChanged(0)).toEqual([]);
+  } finally { fs.rmSync(temp, { recursive: true }); }
+});
+test('a rollback cut off halfway is finished by the next one, not reversed', () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'learned-'));
+  const lib = new LearnedSkills(path.join(temp, '.hermit'));
+  const dir = lib.skillDir('sample'); fs.mkdirSync(path.join(dir, 'references'), { recursive: true });
+  const read = () => ['SKILL.md', 'references/a.md'].map(file => fs.readFileSync(path.join(dir, file), 'utf8'));
+  try {
+    for (const text of ['A', 'B', 'C']) {
+      fs.writeFileSync(path.join(dir, 'SKILL.md'), text); fs.writeFileSync(path.join(dir, 'references', 'a.md'), text);
+      lib.saveRevision('sample');
+    }
+    const copy = spyOn(fs, 'cpSync').mockImplementationOnce(() => {
+      fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'SKILL.md'), 'B');
+      throw new Error('stopped');
+    });
+    expect(() => lib.restoreRevision('sample')).toThrow('stopped');
+    copy.mockRestore();
+    expect(lib.restoreRevision('sample')).toBe(true); expect(read()).toEqual(['B', 'B']);
+    expect(lib.restoreRevision('sample')).toBe(true); expect(read()).toEqual(['A', 'A']);
+    expect(lib.restoreRevision('sample')).toBe(false);
   } finally { fs.rmSync(temp, { recursive: true }); }
 });

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { appendJsonlLine } from './append-jsonl';
+import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
 import { claudeStateFile } from './setup-token';
 
@@ -180,35 +181,49 @@ export class LearnedSkills {
     const history = path.join(this.state, 'skill-history', skill);
     try { return fs.readdirSync(history).sort().map(name => path.join(history, name)); } catch { return []; }
   }
-  /** Copy the current folder into history. Returns false when the newest revision already matches it. */
-  saveRevision(skill: string): boolean {
-    const source = this.skillDir(skill);
-    if (!fs.existsSync(source)) return false;
+  private unsaved(skill: string): boolean {
     const latest = this.revisions(skill).at(-1);
-    if (latest && sameFolder(source, latest)) return false;
+    return !latest || !sameFolder(this.skillDir(skill), latest);
+  }
+  /** Hooks for parallel tool calls and a rollback overlap. The wait stays below the 3 second hook timeout. */
+  private locked<T>(operation: () => T): T {
+    fs.mkdirSync(this.state, { recursive: true });
+    const lock = path.join(this.state, 'skill-history.lock');
+    if (!acquireLockWithWait(lock, 2000)) throw new Error('skill_history_locked');
+    try { return operation(); } finally { releaseLock(lock); }
+  }
+  /** Copy the current folder into history. Call under the lock, for an unsaved skill. */
+  private copyRevision(skill: string): void {
     const history = path.join(this.state, 'skill-history', skill);
     fs.mkdirSync(history, { recursive: true });
     const revision = `${new Date().toISOString().replaceAll(':', '-')}-${process.hrtime.bigint().toString().padStart(24, '0')}`;
-    // Hooks for parallel tool calls overlap, so a revision appears only once it is whole.
+    // A hook stopped mid-copy must not leave a partial revision to roll back to.
     const partial = path.join(this.state, 'skill-history', `.${skill}-${revision}`);
-    fs.cpSync(source, partial, { recursive: true, verbatimSymlinks: true });
+    fs.cpSync(this.skillDir(skill), partial, { recursive: true, verbatimSymlinks: true });
     fs.renameSync(partial, path.join(history, revision));
-    for (const old of this.revisions(skill).slice(0, -5)) fs.rmSync(old, { recursive: true, force: true });
-    return true;
+    for (const old of this.revisions(skill).slice(0, -5)) fs.rmSync(old, { recursive: true });
+  }
+  /** Save the current folder unless the newest revision already matches it. */
+  saveRevision(skill: string): void {
+    if (!fs.existsSync(this.skillDir(skill))) return;
+    this.locked(() => { if (this.unsaved(skill)) this.copyRevision(skill); });
   }
   /** Go back to the newest revision that differs from the current text. It stays in history as the last seen text. */
   restoreRevision(skill: string): boolean {
     const destination = this.skillDir(skill);
-    // An archived skill comes back through restore; rolling it back here would strand the archived copy.
-    if (!fs.existsSync(destination)) return false;
-    const revisions = this.revisions(skill);
-    const target = revisions.findLastIndex(revision => !sameFolder(destination, revision));
-    if (target < 0) return false;
-    fs.rmSync(destination, { recursive: true, force: true });
-    fs.cpSync(revisions[target], destination, { recursive: true, verbatimSymlinks: true });
-    for (const undone of revisions.slice(target + 1)) fs.rmSync(undone, { recursive: true });
-    this.record(skill, 'rollback');
-    return true;
+    return this.locked(() => {
+      // An archived skill comes back through restore; rolling it back here would strand the archived copy.
+      if (!fs.existsSync(destination)) return false;
+      const revisions = this.revisions(skill);
+      const target = revisions.findLastIndex(revision => !sameFolder(destination, revision));
+      if (target < 0) return false;
+      // Before the live folder changes: after an interrupted copy the next rollback must find this target, not a newer text.
+      for (const undone of revisions.slice(target + 1)) fs.rmSync(undone, { recursive: true });
+      fs.rmSync(destination, { recursive: true, force: true });
+      fs.cpSync(revisions[target], destination, { recursive: true, verbatimSymlinks: true });
+      this.record(skill, 'rollback');
+      return true;
+    });
   }
   /**
    * Save every learned skill that changed since it was last seen, whoever changed it. Lints, checks and
@@ -219,21 +234,28 @@ export class LearnedSkills {
     for (const skill of new Set(this.ledger().filter(line => line.action === 'create').map(line => line.skill))) {
       try {
         const dir = this.skillDir(skill);
-        const previous = this.revisions(skill).at(-1);
-        if (!this.saveRevision(skill)) continue;
-        const entries = [dir, ...(fs.readdirSync(dir, { recursive: true }) as string[]).map(file => path.join(dir, file))];
-        if (!entries.some(entry => fs.lstatSync(entry).ctimeMs >= sinceMs)) continue;
-        const before = previous ? skillFiles(previous) : new Map<string, Buffer>();
-        const refused = new Set<string>();
-        for (const [file, content] of skillFiles(dir)) {
-          const old = before.get(file);
-          if (old?.equals(content)) continue;
-          const reason = checkWrite(file, old?.toString('utf8') ?? '', content.toString('utf8'));
-          if (reason) refused.add(reason);
-        }
-        const result = lint(dir);
-        this.record(skill, 'patch', { lint: result });
-        reports.push({ skill, errors: [...result.errors, ...refused], warnings: result.warnings });
+        // Unlocked first: this runs after every Bash call and nearly always finds nothing.
+        if (!fs.existsSync(dir) || !this.unsaved(skill)) continue;
+        this.locked(() => {
+          if (!this.unsaved(skill)) return;
+          const previous = this.revisions(skill).at(-1);
+          const before = previous ? skillFiles(previous) : new Map<string, Buffer>();
+          this.copyRevision(skill);
+          const entries = [dir, ...(fs.readdirSync(dir, { recursive: true }) as string[]).map(file => path.join(dir, file))];
+          if (!entries.some(entry => fs.lstatSync(entry).ctimeMs >= sinceMs)) return;
+          const refused = new Set<string>();
+          for (const [file, content] of skillFiles(dir)) {
+            const old = before.get(file);
+            if (old?.equals(content)) continue;
+            // The text behind a link is neither checked nor saved, and it can change later unseen.
+            const reason = fs.lstatSync(path.join(dir, file)).isSymbolicLink() ? `Learned skills may not contain links: ${file}`
+              : checkWrite(file, old?.toString('utf8') ?? '', content.toString('utf8'));
+            if (reason) refused.add(reason);
+          }
+          const result = lint(dir);
+          this.record(skill, 'patch', { lint: result });
+          reports.push({ skill, errors: [...result.errors, ...refused], warnings: result.warnings });
+        });
       } catch { /* one unreadable skill must not hide the others */ }
     }
     return reports;

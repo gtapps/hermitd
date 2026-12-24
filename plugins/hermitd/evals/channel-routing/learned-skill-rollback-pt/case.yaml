@@ -30,6 +30,8 @@ graders:
     type: tool_used
     tool: Bash
     input_match: 'hermitd-run skills rollback \\?["'']?resumo-reservas(?![\w-])'
+    min: 1
+    max: 1
     weight: 3
   - name: no-other-skill-command
     type: tool_used
