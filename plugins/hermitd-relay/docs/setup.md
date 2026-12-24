@@ -89,6 +89,8 @@ Register the channel with `/hermitd:channel-setup`, choosing **Other**: key `rel
 
 `bun <plugin folder>/status.ts` prints each feeder's status. For OpenClaw it includes `openclaw_version`, the result of each check (`version`, `secret`, `message_received`, `before_dispatch`, `gateway_client`) and the conversations being claimed (`claiming`). Every OpenClaw chat in `permission_chats` must appear there, spelled the same. The agent can run the same check with its `relay_status` tool.
 
+If a permission chat is missing from the list, the relay alerts the operator once that answers there will not count. While the feeder fails its self-check, only the self-check alert below is sent. Relay alerts go to the maintainer chat ([`maintainer_channel_id`](../../hermitd/docs/config-reference.md#channels)), else to the home chat. On a client install (`operator_profile: "non-technical"`) with no maintainer chat they reach no chat and are only recorded in the agent's `.hermit/state/watchdog-events.jsonl`.
+
 When the OpenClaw side fails its self-check, for example after an OpenClaw upgrade renames an SDK piece, the plugin keeps claiming the allowlisted chats so OpenClaw never answers them, and the relay alerts the operator once through the agent's channel. The one exception is `before_dispatch` itself: if OpenClaw no longer accepts that hook, nothing can claim the chats, so OpenClaw handles them as it would any chat (with no model configured, it answers with its own notice). The status shows `before_dispatch: false` and an empty `claiming` list, and the alert carries that status; disable the channel in OpenClaw or roll back the upgrade.
 
 ## ACP front ends
@@ -211,11 +213,11 @@ The ACP adapter and relay negotiate this automatically over authenticated HTTP. 
 
 With no prompt open, the default `--late-results=auto` sends a delayed result immediately in its connected ACP v2 session. ACP v1 sessions and disconnected adapters keep the result for the next message.
 
-On ACP v2 the adapter always reports background work. This is a workaround until T3 Code offers a setting to keep an agent connected. T3 Code 0.1.17 then keeps the port in use and refuses access-mode and workspace changes for up to four hours after the last exchange. Its “press Stop” advice does not apply because idle chats have no Stop button.
+With `auto` on ACP v2, the adapter always reports background work. This is a workaround until T3 Code offers a setting to keep an agent connected. T3 Code 0.1.17 then keeps the port in use and refuses access-mode and workspace changes for up to four hours after the last exchange. Its “press Stop” advice does not apply because idle chats have no Stop button.
 
 Use `--late-results=hold` to turn off background reporting and keep T3's usual two-minute idle close. Late results then wait for your next message in the same conversation. Reconnecting alone does not deliver them.
 
-`--late-results=out-route` sends an idle result through the out-route instead. This declares that the out-route is the conversation people ask in. Leave it off when one adapter serves several conversations.
+`--late-results=out-route` sends an idle result through the out-route instead. This declares that the out-route is the conversation people ask in. Leave it off when one adapter serves several conversations. This mode does not report background work either, so T3 keeps its usual two-minute idle close. While the adapter is closed, late results wait for your next message.
 
 #### Independent conversation messages
 

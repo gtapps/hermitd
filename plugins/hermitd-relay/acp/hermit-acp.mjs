@@ -66,9 +66,9 @@ let v2 = false;
 const sessions = new Map();
 function update(sessionId, update, callback) {
   // Workaround: T3 Code closes an idle session after two minutes unless the agent reports
-  // background work, and late results then wait. Remove once T3 has a keep-connected setting.
+  // background work, and late results then wait. Only auto delivers them in the session. Remove once T3 has a keep-connected setting.
   // ACP requires the list on every state update once an agent reports it.
-  if (v2 && LATE_RESULTS !== "hold" && update.sessionUpdate === "state_update")
+  if (v2 && LATE_RESULTS === "auto" && update.sessionUpdate === "state_update")
     update.background = [{ type: "_agent" }];
   out({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update } }, callback);
 }
