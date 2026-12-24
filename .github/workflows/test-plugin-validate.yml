@@ -10,13 +10,13 @@ on:
     paths:
       - 'plugins/**'
       - '.claude-plugin/marketplace.json'
-      - 'scripts/plugin-validate.sh'
+      - 'scripts/plugin-validate*.sh'
       - '.github/workflows/test-plugin-validate.yml'
   pull_request:
     paths:
       - 'plugins/**'
       - '.claude-plugin/marketplace.json'
-      - 'scripts/plugin-validate.sh'
+      - 'scripts/plugin-validate*.sh'
       - '.github/workflows/test-plugin-validate.yml'
 
 concurrency:
@@ -47,6 +47,8 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/cfg"
           CLAUDE_CONFIG_DIR="$RUNNER_TEMP/cfg" bash scripts/plugin-validate.sh
+      - name: Test validation gate
+        run: bash scripts/plugin-validate.test.sh
       - name: Test core mod
         run: |
           mkdir -p "$RUNNER_TEMP/cfg"
