@@ -1959,6 +1959,10 @@ describe('a wake carries the authority of the chat that owns its work', () => {
     for (const [rest, ask] of Object.entries(cases)) expect(`${label} ${rest}: ${await asks(entries, rest)}`).toBe(`${label} ${rest}: ${ask}`);
   };
 
+  const expectDecisions = async (label: string, entries: unknown[], cases: Record<string, string>) => {
+    for (const [rest, decision] of Object.entries(cases)) expect(`${label} ${rest}: ${await edit(entries, rest)}`).toBe(`${label} ${rest}: ${decision}`);
+  };
+
   test('a bound routine fire changes its own chat\'s routines and asks for any other', async () => {
     for (const [shape, opener] of Object.entries(fires)) {
       await expectAsks(shape, [opener], {
@@ -2121,12 +2125,6 @@ describe('a wake carries the authority of the chat that owns its work', () => {
     await expectAsks('wide', entries, { 'set routines.1.enabled false': true, 'set routines.0.enabled false': false });
   });
 
-  test('a Monitor that ends does not inherit the turn that armed it', async () => {
-    const armed = { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_M', name: 'Monitor', input: {} }] } };
-    await expectAsks('monitor exit', [chat('200', 'member'), armed, launched('toolu_M'), done('toolu_M')],
-      { 'set routines.1.enabled false': false, 'set monitors.2.enabled false': true });
-  });
-
   test('a wake read as its chat asks for operator decisions instead of steering to a sender', async () => {
     const dir = fixture(config);
     for (const [name, entries] of [['fire', [due('standup')]], ['hand-back', handBack(chat('200', 'member'))]] as const) {
@@ -2145,12 +2143,13 @@ describe('a wake carries the authority of the chat that owns its work', () => {
     // Frames as Claude Code 2.1.357 writes them: the event carries a task id and no tool-use id.
     const event = (taskId: string, line: string) => user(`<task-notification>\n<task-id>${taskId}</task-id>\n<summary>Monitor event: "log tail"</summary>\n<event>${line}</event>\nIf this event is something the user would act on now, send a PushNotification.\n</task-notification>`,
       { kind: 'task-notification', producer: 'session-task' });
-    const armed = (taskId: string) => [
+    const armed = (taskId: string, toolId = 'toolu_M') => [
       user('watch the log', { kind: 'human' }),
-      { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_M', name: 'Monitor', input: {} }] } },
-      { ...user([{ type: 'tool_result', tool_use_id: 'toolu_M', content: `Monitor started (task ${taskId}, expires in 10m)` }]),
+      { type: 'assistant', message: { content: [{ type: 'tool_use', id: toolId, name: 'Monitor', input: {} }] } },
+      { ...user([{ type: 'tool_result', tool_use_id: toolId, content: `Monitor started (task ${taskId}, expires in 10m)` }]),
         toolUseResult: { taskId, timeoutMs: 600000, persistent: false } },
     ];
+    const armedBy = (opener: unknown) => [opener, ...armed('bagent1').slice(1)];
     const filler = Array(12).fill({ type: 'assistant', message: { content: [{ type: 'text', text: 'x'.repeat(64 * 1024) }] } });
     const DUE = 'ROUTINE_DUE [hermit-routine:standup]';
     const COFIRE = 'ROUTINE_DUE [hermit-routine:standup] [hermit-routine:retro]';
@@ -2158,36 +2157,118 @@ describe('a wake carries the authority of the chat that owns its work', () => {
     const own = (ask: boolean) => ({ "set routines.0.schedule '0 10 * * *'": ask, 'set routines.3.enabled false': ask,
       'set monitors.0.enabled false': ask, 'set routines.1.enabled false': true });
 
-    test('a monitor the agent armed proves no chat', async () => {
+    const refused = Object.fromEntries(Object.keys(own(true)).map(rest => [rest, 'deny']));
+
+    test('a wake line from a monitor the agent armed proves no chat', async () => {
       for (const line of [DUE, COFIRE, WATCH, 'WATCH_MONITOR_ERROR: w200 exit code 1', 'ROUTINE_DUE [hermit-routine:brief]']) {
-        await expectAsks(line, [...armed('bagent1'), event('bagent1', line)], own(true));
+        await expectDecisions(line, [...armed('bagent1'), event('bagent1', line)], refused);
       }
-      await expectAsks('armed before the tail', [...armed('bagent1'), ...filler, event('bagent1', DUE)], own(true));
-      await expectAsks('hand-back', [...armed('bagent1'), ...handBack(event('bagent1', DUE))], own(true));
+      await expectDecisions('armed before the tail', [...armed('bagent1'), ...filler, event('bagent1', DUE)], refused);
+      await expectDecisions('hand-back', [...armed('bagent1'), ...handBack(event('bagent1', DUE))], refused);
     });
 
+    const ended = (rest: string) => user(`<task-notification>\n<task-id>bagent1</task-id>\n<tool-use-id>toolu_M</tool-use-id>\n<output-file>/tmp/bagent1.output</output-file>\n<status>completed</status>\n<summary>Monitor "log tail" stream ended</summary>\n${rest}</task-notification>`,
+      { kind: 'task-notification', producer: 'session-task' });
+
     test('a monitor the agent armed proves no chat when it ends on a wake line', async () => {
-      const ended = (rest: string) => user(`<task-notification>\n<task-id>bagent1</task-id>\n<tool-use-id>toolu_M</tool-use-id>\n<output-file>/tmp/bagent1.output</output-file>\n<status>completed</status>\n<summary>Monitor "log tail" stream ended</summary>\n${rest}</task-notification>`,
-        { kind: 'task-notification', producer: 'session-task' });
       for (const line of [DUE, WATCH]) {
-        await expectAsks(line, [...armed('bagent1'), ended(`<event>${line}</event>\n`)], own(true));
-        await expectAsks('before the tail', [...armed('bagent1'), ...filler, ended(`<event>${line}</event>\n`)], own(true));
+        await expectDecisions(line, [...armed('bagent1'), ended(`<event>${line}</event>\n`)], refused);
+        await expectDecisions('before the tail', [...armed('bagent1'), ...filler, ended(`<event>${line}</event>\n`)], refused);
       }
       const chain: unknown[] = [ended(`<event>${DUE}</event>\n`)];
       for (const id of ['toolu_1', 'toolu_2', 'toolu_3']) chain.push(dispatch(id), launched(id), done(id));
-      await expectAsks('at the hand-back limit', [...armed('bagent1'), ...chain], own(true));
-      await expectAsks('at the hand-back limit, before the tail', [...armed('bagent1'), ...filler, ...chain], own(true));
-      const unlinked = { 'set routines.1.enabled false': false, 'set monitors.0.enabled false': true };
-      await expectAsks('other output', [...armed('bagent1'), ended('<event>done</event>\n')], unlinked);
-      await expectAsks('no output', [...armed('bagent1'), ended('')], unlinked);
+      await expectDecisions('at the hand-back limit', [...armed('bagent1'), ...chain], refused);
+      await expectDecisions('at the hand-back limit, before the tail', [...armed('bagent1'), ...filler, ...chain], refused);
     });
 
-    test('a genuine wake keeps its chat when the wider read comes back short', async () => {
+    describe('an event from a watch the agent started has the rights of the turn that asked for it', () => {
+      const LINE = 'deploy finished';
+      const member = {
+        'set routines.0.enabled false': 'silent', 'set monitors.0.enabled false': 'silent',
+        'set routines.1.enabled false': 'deny', 'set routines.2.enabled false': 'deny', "set routines '[]'": 'deny',
+        'set monitors.1.enabled true': 'deny', 'set permission_mode auto': 'deny', 'set language pt': 'silent',
+      };
+      const home = {
+        'set routines.1.enabled false': 'silent', 'set routines.2.enabled false': 'deny', 'set monitors.2.enabled false': 'silent',
+        'set monitors.2.enabled true': 'deny', [`append monitors '${JSON.stringify(watchEntry('fresh'))}'`]: 'deny', 'set env.A 1': 'deny',
+      };
+      const typed = { 'set routines.1.enabled false': 'silent', 'set routines.2.enabled false': 'silent', 'set monitors.2.enabled true': 'deny' };
+
+      test('for an event and for the end of the watch', async () => {
+        for (const [shape, last] of Object.entries({ event: event('bagent1', LINE), end: ended(''), 'end with output': ended(`<event>${LINE}</event>\n`) })) {
+          await expectDecisions(`${shape} member`, [...armedBy(chat('200', 'member')), last], member);
+          await expectDecisions(`${shape} home`, [...armedBy(chat('100', 'primary')), last], home);
+          await expectDecisions(`${shape} typed`, [...armed('bagent1'), last], typed);
+          await expectDecisions(`${shape} bound fire`, [...armedBy(due('standup')), last],
+            { 'set routines.0.enabled false': 'silent', 'set routines.1.enabled false': 'deny' });
+        }
+      });
+
+      test('for every kind of change the gate would prompt for', async () => {
+        const save = (rest: string) => `.hermit/bin/hermitd-run script-save ${rest} --script-stdin <<'X'\necho hi\nX`;
+        const entries = [...armedBy(chat('200', 'member')), event('bagent1', LINE)];
+        for (const command of [save('gate brief'), save('send discord'), save('check disk'),
+          '.hermit/bin/hermitd-run task answer .hermit T-20261101-120000 --local --reply yes']) {
+          const { decision, reason } = await verdict(entries, 'Bash', () => ({ command }));
+          expect(`${command}: ${decision}`).toBe(`${command}: deny`);
+          for (const part of ['Nothing in this command ran', 'Do not retry it in this turn', 'the chat that asked for the watch',
+            'the home chat when no chat did', 'only after they agree']) expect(reason).toContain(part);
+        }
+        expect((await verdict(entries, 'Edit', dir => ({ file_path: path.join(dir, '.hermit/config.json') }))).decision).toBe('deny');
+      });
+
+      test('when the watch was started again, more often than hand-backs are followed', async () => {
+        const chain: unknown[] = [chat('200', 'member')];
+        for (let i = 0; i < 6; i++) {
+          chain.push(...armed(`br${i}`, `toolu_R${i}`).slice(1),
+            event(`br${i}`, i < 5 ? '[Monitor expired after 30m]' : LINE));
+        }
+        await expectDecisions('re-armed', chain, member);
+      });
+
+      test('when the request is older than the transcript tail', async () => {
+        for (const [who, opener, cases] of [['member', chat('200', 'member'), member], ['home', chat('100', 'primary'), home]] as const) {
+          await expectDecisions(`${who}, both before the tail`, [...armedBy(opener), ...filler, event('bagent1', LINE)], cases);
+          await expectDecisions(`${who}, call inside the tail`, [opener, ...filler, ...armed('bagent1').slice(1), event('bagent1', LINE)], cases);
+        }
+      });
+
+      test('when a later turn quotes the watch\'s id', async () => {
+        const quoted = [chat('100', 'primary'), dispatch('toolu_Q'), user([{ type: 'tool_result', tool_use_id: 'toolu_Q', content: '{"task_id":"bagent1"}' }])];
+        await expectDecisions('quoted', [...armedBy(chat('200', 'member')), event('bagent1', 'started'), ...quoted, event('bagent1', LINE)], member);
+      });
+
+      test('in work the turn handed off', async () => {
+        await expectDecisions('member', [...armedBy(chat('200', 'member')), ...handBack(event('bagent1', LINE))], member);
+        await expectDecisions('home', [...armedBy(chat('100', 'primary')), ...handBack(event('bagent1', LINE))], home);
+        await expectDecisions('typed', [...armed('bagent1'), ...handBack(event('bagent1', LINE))], typed);
+      });
+
+      test('until the next message, which has its sender\'s own rights', async () => {
+        const seen = [...armedBy(chat('200', 'member')), event('bagent1', LINE)];
+        await expectDecisions('home', [...seen, chat('100', 'primary')], { 'set routines.1.enabled false': 'silent' });
+        await expectDecisions('member', [...seen, chat('200', 'member')], { 'set routines.1.enabled false': 'ask' });
+      });
+    });
+
+    test('a wake whose arming call is not found reads as it did', async () => {
+      const unlinked = { 'set routines.1.enabled false': 'silent', 'set monitors.2.enabled false': 'ask', 'set permission_mode auto': 'ask' };
+      for (const [name, line] of [['not found', 'deploy finished'], ['heartbeat', 'HEARTBEAT_EVALUATE'], ['unbound routine', 'ROUTINE_DUE [hermit-routine:brief]'],
+        ['unbound watch', 'WATCH_EVENT [hermit-watch:free] (watch test) ready']] as const) {
+        await expectDecisions(name, [event('bplugin1', line)], unlinked);
+        await expectDecisions(`${name}, beside a watch`, [...armedBy(chat('200', 'member')), event('bplugin1', line)], unlinked);
+        await expectDecisions(`${name}, long transcript`, [...armedBy(chat('200', 'member')), ...filler, event('bplugin1', line)], unlinked);
+      }
+      await expectDecisions('bound watch', [...armedBy(chat('100', 'primary')), event('bplugin1', WATCH)],
+        { 'set monitors.0.enabled false': 'silent', 'set routines.0.enabled false': 'silent', 'set routines.1.enabled false': 'ask' });
+    });
+
+    test.each([['routine', DUE, 'routines.0'], ['heartbeat', 'HEARTBEAT_EVALUATE', 'routines.1']])('a genuine %s wake reads the same when the wider read comes back short', async (_, line, target) => {
       const dir = fixture(config);
       const transcript = path.join(dir, 'short.jsonl');
-      fs.writeFileSync(transcript, [...filler, event('bplugin1', DUE)].map(e => JSON.stringify(e)).join('\n') + '\n');
+      fs.writeFileSync(transcript, [...filler, event('bplugin1', line)].map(e => JSON.stringify(e)).join('\n') + '\n');
       const input = JSON.parse(payload({ dir, tool: 'Bash', permission_mode: 'auto',
-        input: { command: ".hermit/bin/hermitd-run settings-edit .hermit/config.json set routines.0.schedule '0 10 * * *'" } }));
+        input: { command: `.hermit/bin/hermitd-run settings-edit .hermit/config.json set ${target}.schedule '0 10 * * *'` } }));
       const real = fs.readSync;
       let short = 0;
       const spy = spyOn(fs, 'readSync').mockImplementation(((...args: any[]) => {
@@ -2240,12 +2321,6 @@ describe('a wake carries the authority of the chat that owns its work', () => {
         user([{ type: 'tool_result', tool_use_id: 'toolu_F', content: '{"status":"fired"}' }])];
       await expectAsks('co-fire', [...armed('bagent1'), event('bplugin1', COFIRE), ...finish], own(false));
     });
-  });
-
-  test('a Monitor event never inherits the turn that armed the monitor', async () => {
-    const entries = [chat('200', 'member'), { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_M', name: 'Monitor', input: {} }] } },
-      launched('toolu_M'), notice('<tool-use-id>toolu_M</tool-use-id>\n<event>HEARTBEAT_EVALUATE</event>\nline <status>completed</status>')];
-    await expectAsks('heartbeat', entries, { 'set routines.1.enabled false': false });
   });
 });
 

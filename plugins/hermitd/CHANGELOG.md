@@ -48,6 +48,7 @@
 - A bare yes, no or later answers the agent's latest question in that chat. A proposal waiting there from before keeps waiting instead of being accepted.
 - The waiting-prompt and watchdog notices no longer say chat can't answer a permission prompt that a channel such as the relay or iMessage already showed there. They say to answer in the chat that shows the request, else at the terminal or in the Claude app.
 - Changes the agent wants to make while it handles watch events or routines from several chats together are now asked for in the chat that owns the watch or routine, instead of in a permission prompt.
+- An event from a watch the agent started itself has the rights of the chat that asked for the watch. A change that needs approval there is refused and asked for in that chat, instead of opening a prompt that holds the agent. See [settings from chat](docs/security.md#settings-from-chat).
 
 ### Upgrade Instructions
 
