@@ -1,7 +1,7 @@
 // Policy cases call decideSettingsGate in-process and render the hook's stdout
 // from its verdict. spawnGate keeps the hook contract (stdin parsing, oversize,
 // exit code, the printed JSON) on real subprocesses (tests/helpers/run.ts).
-import { describe, test, expect, afterAll } from 'bun:test';
+import { describe, test, expect, afterAll, spyOn } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { runScript } from './helpers/run';
@@ -2077,6 +2077,38 @@ describe('a wake carries the authority of the chat that owns its work', () => {
       }
       await expectAsks('armed before the tail', [...armed('bagent1'), ...filler, event('bagent1', DUE)], own(true));
       await expectAsks('hand-back', [...armed('bagent1'), ...handBack(event('bagent1', DUE))], own(true));
+    });
+
+    test('a monitor the agent armed proves no chat when it ends on a wake line', async () => {
+      const ended = (rest: string) => user(`<task-notification>\n<task-id>bagent1</task-id>\n<tool-use-id>toolu_M</tool-use-id>\n<output-file>/tmp/bagent1.output</output-file>\n<status>completed</status>\n<summary>Monitor "log tail" stream ended</summary>\n${rest}</task-notification>`,
+        { kind: 'task-notification', producer: 'session-task' });
+      for (const line of [DUE, WATCH]) {
+        await expectAsks(line, [...armed('bagent1'), ended(`<event>${line}</event>\n`)], own(true));
+        await expectAsks('before the tail', [...armed('bagent1'), ...filler, ended(`<event>${line}</event>\n`)], own(true));
+      }
+      const unlinked = { 'set routines.1.enabled false': false, 'set monitors.0.enabled false': true };
+      await expectAsks('other output', [...armed('bagent1'), ended('<event>done</event>\n')], unlinked);
+      await expectAsks('no output', [...armed('bagent1'), ended('')], unlinked);
+    });
+
+    test('a genuine wake keeps its chat when the wider read comes back short', async () => {
+      const dir = fixture(config);
+      const transcript = path.join(dir, 'short.jsonl');
+      fs.writeFileSync(transcript, [...filler, event('bplugin1', DUE)].map(e => JSON.stringify(e)).join('\n') + '\n');
+      const input = JSON.parse(payload({ dir, tool: 'Bash', permission_mode: 'auto',
+        input: { command: ".hermit/bin/hermitd-run settings-edit .hermit/config.json set routines.0.schedule '0 10 * * *'" } }));
+      const real = fs.readSync;
+      let short = 0;
+      const spy = spyOn(fs, 'readSync').mockImplementation(((...args: any[]) => {
+        const n = (real as any)(...args);
+        if (n <= 600 * 1024) return n;
+        short++;
+        return n - 300;
+      }) as any);
+      try {
+        expect((await runGate(JSON.stringify({ ...input, transcript_path: transcript }), dir)).stdout).toBe('');
+      } finally { spy.mockRestore(); }
+      expect(short).toBe(1);
     });
 
     test('a genuine wake keeps its chat', async () => {

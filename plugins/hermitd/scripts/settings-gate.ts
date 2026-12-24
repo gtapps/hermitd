@@ -261,7 +261,11 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
   // the monitor too, but the turn that armed the monitor did not ask for this wake.
   if (hops === 0 || notificationKind(prompt.text) !== 'completion') return UNLINKED;
   // A Monitor that ends reports with a status as well; the turn that armed it did not ask for this one either.
-  if (dispatchTool(lines, prompt) === 'Monitor') return UNLINKED;
+  // Its last output rides along after the status, and a wake there is no more a fire than one sent alone.
+  if (dispatchTool(lines, prompt) === 'Monitor') {
+    const output = prompt.text.indexOf('<event>');
+    return output >= 0 && wakeOwners(`<task-notification>${prompt.text.slice(output)}`) ? { kind: 'unknown' } : UNLINKED;
+  }
   const at = dispatchIndex(lines, prompt);
   const earlier = at === null ? null : turnPromptText(lines, at);
   if (!earlier?.boundaryFound) return null;
@@ -291,6 +295,8 @@ export function turnConversation(payload: Json): RoutineOrigin {
     // So is the call that armed a wake's monitor; a failed second look leaves the wake its chat.
     try {
       const wide = readWideTurn(tPath);
+      // A read that came back short can end on another turn.
+      if (origin && wide.lines[wide.prompt.index] !== lines[prompt.index]) return origin;
       return originAt(wide.lines, wide.prompt, config, DISPATCH_HOPS) ?? origin ?? UNLINKED;
     } catch (error) {
       if (origin) return origin;
