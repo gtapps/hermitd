@@ -47,9 +47,10 @@ function alnumSlug(text: string, maxLen: number): string {
     .slice(0, maxLen);
 }
 
-// A checklist line without its bullet, checkbox and trailing trust token, lowercased.
+// A checklist line without its bullet, checkbox and trailing trust token, lowercased. A bullet needs
+// its space, so a leading minus stays part of the condition.
 function itemBody(itemText: string): string {
-  return itemText.trim().replace(/^[-*+]\s*(\[.\]\s*)?/, '')
+  return itemText.trim().replace(/^[-*+]\s+(\[.\]\s*)?/, '')
     .replace(/\s*\[(ask|act|note)\]\s*$/i, '')
     .trim().toLowerCase().replace(/\s+/g, ' ');
 }
@@ -76,13 +77,15 @@ export function normalizeCustomKey(text: string): string | null {
   return n ? `custom:${n}` : null;
 }
 
-// A line without the formatting an echo tends to lose or restyle: backticks, bold marks, quotes, emoji
-// variation selectors, and the style of a dash or arrow. Everything that can change what the line checks
-// (operators, signs, decimal points, letters of any script) stays.
+// What a slightly altered echo still shares with its line: everything but backticks and arrow style.
+// Good enough to share an alert key, never to grant trust (see `verbatimLine`).
 export function echoForm(itemText: string): string {
-  return itemBody(itemText).normalize('NFC')
-    .replace(/`|\*\*|["'\p{Pi}\p{Pf}]|\p{Variation_Selector}/gu, '')
-    .replace(/\p{Pd}/gu, '-').replace(/→/g, '->');
+  return itemBody(itemText).replace(/`/g, '').replace(/→/g, '->');
+}
+
+// The line as written, bullet aside. Only an echo equal to it takes the line's trust token.
+export function verbatimLine(itemText: string): string {
+  return itemText.trim().replace(/^[-*+]\s+/, '');
 }
 
 export function parseChecklistItems(content: string): string[] {
@@ -100,16 +103,16 @@ function itemTrust(itemText: string): ItemTrust {
   return token ? token[1].toLowerCase() as ItemTrust : 'ask';
 }
 
-export type ChecklistLines = Map<string, { trust: ItemTrust; echo: string }>;
+export type ChecklistLines = Map<string, { trust: ItemTrust; text: string; echo: string }>;
 
-/** Each checklist key in `<stateDir>/HEARTBEAT.md` with its trust token and echo form. `null` on any read failure. */
+/** Each checklist key in `<stateDir>/HEARTBEAT.md` with its trust token, text and echo form. `null` on any read failure. */
 export function checklistLines(stateDir: string): ChecklistLines | null {
   try {
     const content = fs.readFileSync(path.join(stateDir, 'HEARTBEAT.md'), 'utf-8');
     const lines: ChecklistLines = new Map();
     for (const item of parseChecklistItems(content)) {
       const key = normalizeItemKey(item);
-      if (key) lines.set(key, { trust: itemTrust(item), echo: echoForm(item) });
+      if (key) lines.set(key, { trust: itemTrust(item), text: verbatimLine(item), echo: echoForm(item) });
     }
     return lines;
   } catch {

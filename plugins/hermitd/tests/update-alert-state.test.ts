@@ -413,6 +413,10 @@ describe('update-alert-state', () => {
       ['温度 > 零 [act]', '温度 < 零'],
       ['Disk above 8.5% [act]', 'Disk above 85%'],
       ['Freezer above -15 [act]', 'Freezer above 15'],
+      ["状态 = '停用' [act]", '状态 = 停用'],
+      ["status = 'off' [act]", 'status = off'],
+      ['15度以下 [act]', '-15度以下'],
+      ['15 degrees or below [act]', '-15 degrees or below'],
       ['Check the backup of the database on server 2 [act]', 'Check the backup of the database on server 3'],
       ['Проверить резервные копии базы данных на сервере 2 [act]', 'Проверить резервные копии базы данных на сервере 3'],
     ]) {
@@ -426,16 +430,35 @@ describe('update-alert-state', () => {
     }
   }));
 
-  test('update-alert-state (a non-Latin echo that lost its backticks keeps its own line)', withDir(async (dir) => {
-    seedState(dir);
-    const lines = ['- Проверить `сервер` 2 [act]', '- Оплатить `счёт` 2', '- Проверить `копии` [note]'];
+  test('update-alert-state (an altered echo shares its line key but takes no trust token)', withDir(async (dir) => {
+    const lines = ['- Проверить `сервер` 2 [act]', '- Оплатить `счёт` 2 → 3 [note]', '- Check `backup` [act]', '- Copy a → b [note]'];
     writeHeartbeat(dir, `# Heartbeat Checklist\n${lines.join('\n')}\n`);
-    const { stdout } = await updateAlertState(dir, firingPayload(lines.map((line, i) => ({ item: line.replace(/`/g, ''), text: `t${i}` }))));
-    expect(stdout.new).toEqual([
-      { key: normalizeItemKey(lines[0]), text: 't0', trust: 'act' },
-      { key: normalizeItemKey(lines[1]), text: 't1', trust: 'ask' },
-      { key: normalizeItemKey(lines[2]), text: 't2', trust: 'note' },
-    ]);
+    const fire = async (items: string[]) => {
+      seedState(dir);
+      return (await updateAlertState(dir, firingPayload(items.map(item => ({ item, text: 'finding' }))))).stdout.new;
+    };
+    const keys = lines.map(normalizeItemKey);
+    const altered = lines.map(line => line.replace(/`/g, '').replace('→', '->'));
+    expect(await fire(altered)).toEqual(keys.map(key => ({ key, text: 'finding', trust: 'ask' })));
+    expect(await fire(lines)).toEqual(keys.map((key, i) => ({ key, text: 'finding', trust: ['act', 'note', 'act', 'note'][i] })));
+    // The altered copy is the one sent, so the exact copy after it lends no token.
+    expect(await fire([altered[0], lines[0]])).toEqual([{ key: keys[0], text: 'finding', trust: 'ask' }]);
+  }));
+
+  test('update-alert-state (a copy without its bullet is exact; one without its period is still sent, and asks)', withDir(async (dir) => {
+    for (const [line, item] of [
+      ['- **Проверить** сервер 2 [act]', '**Проверить** сервер 2 [act]'], ['- **Check** server 2 [act]', '**Check** server 2 [act]'],
+    ]) {
+      seedState(dir);
+      writeHeartbeat(dir, `# Heartbeat Checklist\n${line}\n`);
+      const { stdout } = await updateAlertState(dir, firingPayload([{ item, text: 'finding' }]));
+      expect(stdout.new).toEqual([{ key: normalizeItemKey(line), text: 'finding', trust: 'act' }]);
+    }
+    seedState(dir);
+    writeHeartbeat(dir, '# Heartbeat Checklist\n- Check backup. [act]\n- Проверить копии. [act]\n');
+    const { stdout } = await updateAlertState(dir, firingPayload([{ item: 'Check backup', text: 'a' }, { item: 'Проверить копии', text: 'b' }]));
+    expect(stdout.notifications).toEqual(['a', 'b']);
+    expect(stdout.new.map((e: { trust: string }) => e.trust)).toEqual(['ask', 'ask']);
   }));
 
   test('update-alert-state (saved alerts: Latin and checklist ones stay quiet, a shared non-Latin one is sent once more)', withDir(async (dir) => {

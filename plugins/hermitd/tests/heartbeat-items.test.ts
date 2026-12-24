@@ -74,13 +74,19 @@ test('fallback keys separate non-Latin text and keep every saved Latin key', () 
   expect(normalizeItemKey('- Проверить сервер 2')).toBe('checklist:2-c73bde83');
 });
 
-test('the echo form drops formatting and nothing that changes the check', () => {
-  expect(echoForm('- [ ] **Проверить** `сервер` “2” → 3 [act]')).toBe(echoForm('Проверить сервер 2 -> 3'));
-  expect(echoForm('- ⚠\uFE0F Backup \u2013 daily')).toBe(echoForm('⚠ Backup - daily'));
-  expect(echoForm('Verificar cópias'.normalize('NFD'))).toBe(echoForm('Verificar cópias'));
-  for (const [a, b] of [['温度 > 零', '温度 < 零'], ['Disk above 8.5%', 'Disk above 85%'], ['Freezer above -15', 'Freezer above 15'], ['फ़ाइल', 'फ़इल']]) {
+test('the echo form ignores backticks and arrow style only', () => {
+  expect(echoForm('- [ ] Проверить `сервер` 2 → 3 [act]')).toBe(echoForm('Проверить сервер 2 -> 3'));
+  for (const [a, b] of [['温度 > 零', '温度 < 零'], ["status = 'off'", 'status = off'], ['Disk above 8.5%', 'Disk above 85%'], ['Check backup.', 'Check backup']]) {
     expect(echoForm(a)).not.toBe(echoForm(b));
   }
+});
+
+test('a leading minus is not a bullet', () => {
+  for (const line of ['15度以下', '15 degrees or below']) {
+    expect(normalizeItemKey(`-${line}`)).not.toBe(normalizeItemKey(`- ${line}`));
+    expect(normalizeItemKey(line)).toBe(normalizeItemKey(`- ${line}`));
+  }
+  expect(normalizeItemKey('- 15度以下')).toBe('checklist:15-a9aed1a4');
 });
 
 test('heartbeat item verbs address a line written in Cyrillic', withDir(async dir => {

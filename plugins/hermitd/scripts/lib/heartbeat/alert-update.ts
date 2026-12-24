@@ -29,7 +29,7 @@ import {
 import { pendingDecisions } from '../decisions';
 import { currentHHMM, todayYMD, resolveHermitNowMs } from '../time';
 import { readSettledConfig } from '../config-read';
-import { checklistLines, echoForm, normalizeItemKey, normalizeCustomKey, type ChecklistLines } from '../heartbeat-items';
+import { checklistLines, echoForm, normalizeItemKey, normalizeCustomKey, verbatimLine, type ChecklistLines, type ItemTrust } from '../heartbeat-items';
 
 type Json = any;
 
@@ -71,8 +71,7 @@ function resolveEntryKey(entry: RawFiring, canonical: ChecklistLines): string | 
     const derived = normalizeItemKey(entry.item);
     if (derived && canonical.has(derived)) return derived;
     // A near-verbatim echo (dropped backticks, swapped arrow) misses the hash: snap it when
-    // exactly one checklist line differs from it in formatting only, so an unlisted finding
-    // never takes a listed line's key and trust.
+    // exactly one checklist line differs from it in those alone. It shares the key, not the trust.
     const echo = echoForm(entry.item);
     const matches = echo ? [...canonical].filter(([, line]) => line.echo === echo) : [];
     if (matches.length === 1) return matches[0][0];
@@ -84,7 +83,8 @@ function resolveEntryKey(entry: RawFiring, canonical: ChecklistLines): string | 
   return normalizeCustomKey(entry.item || entry.key || entry.text || '');
 }
 
-function resolveFiring(entries: RawFiring[], canonical: ChecklistLines | null): FiringItem[] | null {
+// `trust` collects the checklist token of each key whose kept entry is a verbatim copy of its line.
+function resolveFiring(entries: RawFiring[], canonical: ChecklistLines | null, trust: Map<string, ItemTrust>): FiringItem[] | null {
   if (canonical === null) {
     if (entries.some(e => !e.key)) return null;
   }
@@ -95,6 +95,8 @@ function resolveFiring(entries: RawFiring[], canonical: ChecklistLines | null): 
     if (!key) continue;
     if (seen.has(key)) continue;
     seen.add(key);
+    const line = canonical?.get(key);
+    if (line && entry.item && verbatimLine(entry.item) === line.text) trust.set(key, line.trust);
     out.push({ key, text: entry.text });
   }
   return out;
@@ -129,7 +131,8 @@ function apply(payloadJson: string): void {
   const validated = validateFiring(payload.firing);
   if (validated === null) indeterminate('missing_or_malformed_firing'); // malformed firing shape: reject the tick, no write
   const canonical = checklistLines(stateDir);
-  const resolved = resolveFiring(validated, canonical);
+  const trust = new Map<string, ItemTrust>();
+  const resolved = resolveFiring(validated, canonical, trust);
   if (resolved === null) indeterminate('unresolvable_firing');
   const modelFiring = resolved.filter(f => !isReservedKey(f.key));
 
@@ -257,8 +260,8 @@ function apply(payloadJson: string): void {
 
   emitJson({
     notifications: result.notifications,
-    // Only a checklist line grants trust: a finding with no line of its own asks.
-    new: result.newKeys.map(entry => ({ ...entry, trust: canonical?.get(entry.key)?.trust ?? 'ask' })),
+    // Only a verbatim copy of a checklist line takes its token; every other finding asks.
+    new: result.newKeys.map(entry => ({ ...entry, trust: trust.get(entry.key) ?? 'ask' })),
     resolved: result.resolvedKeys,
     duty_records: config.tasks.duties_open_records,
     self_eval_proposals: selfEvalProposals,
