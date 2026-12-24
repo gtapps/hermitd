@@ -1149,6 +1149,8 @@ describe('migrate maintenance-routine', () => {
     ['held by its own precheck', [REPORT], pausedAs(REPORT, { kind: 'held', code: 'other', failures: 0 }), true],
     ['renamed, with a slash and arguments', [{ ...REPORT, id: 'monday-news', skill: '/hermitd:weekly-review --routine monday-news' }], null, true],
     ['a skill that only starts with the same name', [{ ...REPORT, skill: 'hermitd:weekly-review-extra' }], null, false],
+    ['no schedule', [{ ...REPORT, schedule: undefined }], null, false],
+    ['a schedule that never parses', [{ ...REPORT, schedule: 'sundays' }], null, false],
     ['two, one still on', [{ ...REPORT, enabled: false }, { ...REPORT, id: 'team-week' }], null, true],
   ];
 
@@ -1165,7 +1167,7 @@ describe('migrate maintenance-routine', () => {
     expect(first.exitCode).toBe(0);
     const after = readConfig(file).routines;
     // Every existing row is untouched, and the new one matches the template apart from its switch.
-    expect(after.slice(0, -1)).toEqual(routines ?? []);
+    expect(after.slice(0, -1)).toEqual(JSON.parse(JSON.stringify(routines ?? [])));
     const template = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, 'state-templates', 'config.json.template'), 'utf8'));
     expect(after.at(-1)).toEqual({ ...template.routines.find((r: any) => r.id === 'hermitd:maintenance'), enabled });
 

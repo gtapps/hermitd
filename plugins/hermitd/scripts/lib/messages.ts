@@ -166,7 +166,7 @@ export const EN = {
   // Held routine (lib/routines/hold-notice.ts)
   routine_held: "{routine} is on hold: {why} It starts again by itself once that's fixed.",
   routine_held_generic: 'its check found something it needs fixed first.',
-  routine_held_maintenance: 'part of the scheduled cleanup failed. The rest was done, and the failed part is tried again at the next scheduled run. Ask the agent what failed.',
+  routine_held_maintenance: 'the scheduled cleanup could not do everything. It tries again at its next scheduled run. Ask the agent what failed.',
   routine_held_script_blocked: 'its check script {path} changed and the review did not approve the new version. Ask the agent to restore the last approved version, or to approve this one, which asks the operator.',
   routine_held_script_unreviewed: 'its check script {path} changed and has not been reviewed. A review is tried again within the hour while reviews are on. Ask the agent to restore the last approved version, or to approve this one, which asks the operator.',
 

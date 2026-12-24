@@ -26,9 +26,10 @@ export function composeHoldNotice(hermitDir: string, config: Json, routine: Json
   }
   if (code === MAINTENANCE_FAILED && precheck === BUILTIN_MAINTENANCE) {
     const state = readMaintenance(hermitDir);
+    const failed = state ? failedSteps(state) : [];
     return {
       client: m.t('routine_held', { routine: routine.id, why: m.t('routine_held_maintenance') }),
-      maintainer: `Routine ${routine.id}: ${state ? failedSteps(state).join(', ') : 'a step'} failed. Details in .hermit/state/maintenance.json`,
+      maintainer: `Routine ${routine.id}: ${failed.length ? `${failed.join(', ')} failed` : 'the run did not finish'}. Details in .hermit/state/maintenance.json`,
     };
   }
   const note = clip(declaredHoldNote(routine, code)?.trim() ?? '', HOLD_NOTE_MAX);

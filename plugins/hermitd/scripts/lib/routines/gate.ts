@@ -18,7 +18,7 @@
 //                    fire's run (checks + ledger writes happen once, not twice).
 //   "maintenance"  : runs maintenance.ts --gate, the scheduled cleanup: the gate run
 //                    IS the fire's run. SKIP when every step worked, HOLD when one
-//                    failed, so a failure sends one notice and is retried.
+//                    failed or the run was cut off, for one notice and a retry.
 //   "<path>"       — a project-relative executable the operator owns. Verdict-only:
 //                    the first stdout line must be SKIP, WAKE or HOLD <code>. Nothing
 //                    it prints reaches the wake prompt; gate output is untrusted text,
@@ -87,7 +87,7 @@ export const BUILTIN_LATER = 'later';
 export const BUILTIN_DREAM = 'dream';
 export const BUILTIN_MAINTENANCE = 'maintenance';
 export const BUILTINS: ReadonlySet<string> = new Set([BUILTIN_REFLECT, BUILTIN_DOCTOR, BUILTIN_LATER, BUILTIN_DREAM, BUILTIN_MAINTENANCE]);
-/** Hold code for a scheduled cleanup with a failed step (lib/routines/hold-notice.ts words it). */
+/** Hold code for a scheduled cleanup that failed or did not finish (lib/routines/hold-notice.ts words it). */
 export const MAINTENANCE_FAILED = 'maintenance_failed';
 export const DEFAULT_GATE_TIMEOUT_S = 30;
 export const MAX_GATE_TIMEOUT_S = 300;
@@ -426,9 +426,12 @@ function runDoctorGate(hermitDir: string, timeoutMs: number): GateVerdict {
   return skipWakeVerdict(spawnBuiltinScript(hermitDir, 'doctor-check.ts', [path.resolve(hermitDir), '--gate'], timeoutMs));
 }
 
-function runMaintenanceGate(hermitDir: string, timeoutMs: number): GateVerdict {
+function runMaintenanceGate(routine: Json, hermitDir: string, timeoutMs: number): GateVerdict {
+  // The fallback scheduler can still fire a routine that was just turned off; this gate deletes, so off wins here.
+  if (routine.enabled !== true) return { verdict: 'skip' };
   const run = spawnBuiltinScript(hermitDir, 'maintenance.ts', [path.resolve(hermitDir), '--gate'], timeoutMs);
-  return run.ok && run.firstLine === 'HOLD' ? { verdict: 'hold', code: MAINTENANCE_FAILED } : skipWakeVerdict(run);
+  // A crash or timeout is a failed cleanup too: one notice and a retry, never a wake.
+  return run.ok && run.firstLine === 'SKIP' ? { verdict: 'skip' } : { verdict: 'hold', code: MAINTENANCE_FAILED };
 }
 
 /**
@@ -449,7 +452,7 @@ export function runGate(routine: Json, hermitDir: string, mark: string): GateVer
     if (resolved.name === BUILTIN_DOCTOR) return runDoctorGate(hermitDir, timeoutMs);
     if (resolved.name === BUILTIN_LATER) return runLaterGate(hermitDir, timeoutMs);
     if (resolved.name === BUILTIN_DREAM) return skipWakeVerdict(spawnBuiltinScript(hermitDir, 'dream.ts', ['gate', path.resolve(hermitDir)], timeoutMs));
-    if (resolved.name === BUILTIN_MAINTENANCE) return runMaintenanceGate(hermitDir, timeoutMs);
+    if (resolved.name === BUILTIN_MAINTENANCE) return runMaintenanceGate(routine, hermitDir, timeoutMs);
     return { verdict: 'error', detail: 'unknown-builtin' };
   }
 

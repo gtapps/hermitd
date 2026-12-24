@@ -3,13 +3,16 @@
 // Usage: bun run test hermitd -- tests/maintenance.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
 import { checkMaintenance, resolvePaths } from '../scripts/doctor-check';
 import { logMessage, searchLog } from '../scripts/lib/channel-log';
+import { acquireLock, releaseLock } from '../scripts/lib/lockfile';
 import { entryHash } from '../scripts/lib/routines/failure-pause';
 import { daysAgo as dateAgo } from './helpers/fixture-dates';
+import { composeHoldNotice } from '../scripts/lib/routines/hold-notice';
 import { PLUGIN_ROOT, runPinnedScript, runScript } from './helpers/run';
 import { pinFixtureScript } from './helpers/script-pins';
 import { hermit, readJson, withDir, writeConfig } from './helpers/workdir';
@@ -92,6 +95,39 @@ describe('scheduled cleanup', () => {
     expect(chatRows(dir)).toEqual(['new']);
     expect(has(dir, 'compiled/.archive/note-3.md')).toBe(true);
     expect(has(dir, 'raw/snapshot-old.md')).toBe(true);
+  }));
+
+  test('a file it could not delete or move is a failed step', withDir(async dir => {
+    seed(dir, { knowledge: { archive_retention_days: 30 } });
+    // A folder named like a document cannot be deleted, and a read-only archive takes no moves.
+    fs.mkdirSync(hermit(dir, 'raw/.archive/snapshot-2020-01-01.md'), { recursive: true });
+    fs.mkdirSync(hermit(dir, 'compiled/.archive'), { recursive: true });
+    fs.chmodSync(hermit(dir, 'compiled/.archive'), 0o500);
+    try {
+      const out = await clean(dir);
+      expect(out.steps.raw_files).toMatchObject({ status: 'failed', archived: 1, purged: 1 });
+      // Root ignores the folder's mode.
+      if (process.getuid?.() !== 0) expect(out.steps.documents_per_type).toMatchObject({ status: 'failed', archived: 0 });
+      expect(chatRows(dir)).toEqual(['new']);
+    } finally { fs.chmodSync(hermit(dir, 'compiled/.archive'), 0o700); }
+  }));
+
+  test('a fraction of a day never deletes archived files', withDir(async dir => {
+    seed(dir, { knowledge: { archive_retention_days: 0.001 } });
+    expect((await clean(dir)).steps.raw_files).toMatchObject({ archived: 1, purged: 0 });
+    expect(has(dir, 'raw/.archive/snapshot-old.md')).toBe(true);
+  }));
+
+  test('a second run while one is cleaning changes nothing', withDir(async dir => {
+    seed(dir);
+    const lock = hermit(dir, 'state/maintenance.lock');
+    expect(acquireLock(lock)).toBe(true);
+    expect(await clean(dir)).toEqual({ error: 'already_running' });
+    expect(await clean(dir, '--gate')).toBe('SKIP');
+    expect(chatRows(dir)).toEqual(['new', 'old']);
+    releaseLock(lock);
+    expect((await clean(dir)).status).toBe('ok');
+    expect(fs.existsSync(lock)).toBe(false);
   }));
 
   test.each([null, 0, -5, '90', 1.5])('a retention of %p deletes no chat message and says so', value => withDir(async dir => {
@@ -205,12 +241,31 @@ describe('as a routine precheck', () => {
     expect(has(dir, 'state/maintenance.json')).toBe(false);
   }));
 
+  test('turned off, a leftover scheduler job changes nothing either', withDir(async dir => {
+    prime(dir, { routines: [{ ...HOURLY, enabled: false }, REPORT] });
+    const r = await runPinnedScript('routines.ts', hermit(dir), ['precheck', HOURLY.id, '--delivery', 'cron-create'], { cwd: dir });
+    expect(JSON.parse(r.stdout)).toEqual({ status: 'skip', reason: 'gate_skip' });
+    expect(chatRows(dir)).toEqual(['new', 'old']);
+    expect(has(dir, 'raw/snapshot-old.md')).toBe(true);
+  }));
+
+  test('a run cut off by its timeout is held, not handed to the model', withDir(async dir => {
+    prime(dir, { routines: [{ ...HOURLY, precheck_timeout_s: 1 }, REPORT] });
+    // Reading a FIFO with no writer blocks the usage step.
+    fs.rmSync(hermit(dir, 'state/usage-metrics.jsonl'));
+    execFileSync('mkfifo', [hermit(dir, 'state/usage-metrics.jsonl')]);
+    expect(await poll(dir, 9)).toBe('');
+    expect(hold(dir)).toMatchObject({ kind: 'held', code: 'maintenance_failed' });
+    expect(record(dir).finished_at).toBeNull();
+    expect(composeHoldNotice(hermit(dir), {}, HOURLY, 'maintenance_failed').maintainer).toContain('the run did not finish');
+  }));
+
   test('a failure sends one notice, is retried each run, and lifts by itself once fixed', withDir(async dir => {
     const broken = { timezone: 'UTC', routines: [HOURLY, REPORT], channels: SEND_SCRIPT, knowledge: { channel_log_retention_days: null } };
     prime(dir, broken);
     expect(await poll(dir, 9)).toBe('');
     expect(hold(dir)).toMatchObject({ kind: 'held', code: 'maintenance_failed', notice: 'sent' });
-    expect(sent(dir)).toContain('part of the scheduled cleanup failed');
+    expect(sent(dir)).toContain('the scheduled cleanup could not do everything');
     const before = sent(dir);
     expect(await poll(dir, 10)).toBe('');
     expect(record(dir).started_at).toStartWith('2026-07-15T10:00:30');

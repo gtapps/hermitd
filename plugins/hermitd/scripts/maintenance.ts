@@ -4,6 +4,7 @@
 // Output: `{"status":"ok"|"failed","steps":{"<step>":{"status":"ok"|"failed","error"?,...counts}}}`.
 //   --gate: the `maintenance` routine precheck. Prints SKIP when every step worked,
 //           HOLD when one failed, which sends one notice and retries at the next run.
+//           SKIP too while another run is cleaning.
 //
 // Each step runs even when an earlier one failed. The outcome is saved in
 // state/maintenance.json as it goes, so a run that was cut off shows as unfinished.
@@ -16,6 +17,7 @@ import { readConfigRaw, settleConfig } from './lib/config-read';
 import { prune } from './lib/channel-log';
 import { archiveUnusedDocs, compactUsageLedger, type UnusedDoc } from './lib/usage-archive';
 import { failedSteps, maintenancePath, readMaintenance, weeklyReportOn, type MaintenanceState } from './lib/maintenance';
+import { acquireLock, releaseLock } from './lib/lockfile';
 import { writeFileAtomic } from './lib/md-write';
 import { resolveHermitNowMs } from './lib/time';
 import { lint as knowledgeLint } from './knowledge-lint';
@@ -36,6 +38,13 @@ const hermitDir = pinStateDirOrExit(args[0]);
 const raw = readConfigRaw(hermitDir);
 if (!raw || typeof raw !== 'object') exitError('config_unreadable');
 const config = settleConfig(raw);
+// Two runs at once would overwrite each other's record of what was put away.
+const lock = path.join(hermitDir, 'state', 'maintenance.lock');
+if (!acquireLock(lock)) {
+  if (args[1] === '--gate') emit('SKIP');
+  exitError('already_running');
+}
+process.on('exit', () => releaseLock(lock));
 const nowMs = resolveHermitNowMs();
 const stamp = () => new Date(resolveHermitNowMs()).toISOString();
 
@@ -82,10 +91,13 @@ step('unused_documents', () => {
 step('usage_ledger', () => ({ removed: compactUsageLedger(hermitDir, nowMs) }));
 step('raw_files', () => {
   const { archived, purged, skipped } = archiveScript('archive-raw.ts');
-  const failed = skipped.filter((row: Json) => String(row.reason).startsWith('move_failed')).length;
-  return { archived, purged, ...(failed ? { error: `${failed} could not be moved` } : {}) };
+  const failed = skipped.filter((row: Json) => /^(?:move|purge)_failed/.test(row.reason)).length;
+  return { archived, purged, ...(failed ? { error: `${failed} could not be moved or deleted` } : {}) };
 });
-step('documents_per_type', () => ({ archived: archiveScript('archive-compiled.ts').archived }));
+step('documents_per_type', () => {
+  const { archived, failed } = archiveScript('archive-compiled.ts');
+  return { archived, ...(failed ? { error: `${failed} could not be moved` } : {}) };
+});
 step('knowledge_check', () => ({ findings: knowledgeLint(hermitDir).findings.length }));
 
 state.finished_at = stamp();

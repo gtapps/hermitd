@@ -5,6 +5,7 @@
 import path from 'node:path';
 import { readJson } from './cli';
 import { isHold, pauseFor, readPauses } from './routines/failure-pause';
+import { validateCronSchedule } from '../validate-config';
 
 type Json = any;
 
@@ -42,14 +43,15 @@ export const isWeeklyReport = (routine: Json): boolean => typeof routine?.skill 
   && routine.skill.trim().split(/\s+/)[0].replace(/^\//, '') === 'hermitd:weekly-review';
 
 /**
- * Whether the weekly report is on: an enabled routine runs it
- * and is not paused after failed runs. A hold set by its own precheck lifts by itself,
- * so it still counts as on.
+ * Whether the weekly report is on: an enabled routine the scheduler can fire runs it and
+ * is not paused after failed runs. A hold set by its own precheck lifts by itself, so it
+ * still counts as on.
  */
 export function weeklyReportOn(hermitDir: string, routines: unknown): boolean {
   const pauses = readPauses(hermitDir);
   return Array.isArray(routines) && routines.some((routine: Json) => {
-    if (routine?.enabled !== true || !isWeeklyReport(routine)) return false;
+    if (routine?.enabled !== true || !routine.id || !isWeeklyReport(routine)) return false;
+    if (validateCronSchedule(String(routine.schedule ?? ''))) return false;
     const pause = pauseFor(pauses, routine);
     return !pause || isHold(pause);
   });

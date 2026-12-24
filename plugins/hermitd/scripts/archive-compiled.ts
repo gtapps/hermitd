@@ -3,7 +3,7 @@
 // Zero npm dependencies. Node stdlib only.
 // Usage: bun archive-compiled.ts <hermit-state-dir>
 //   hermit-state-dir: path to .hermit/ in the target project (default: .hermit)
-// Output: `{"archived":N,"retained":N,"skipped":N}`.
+// Output: `{"archived":N,"retained":N,"skipped":N,"failed":N}`; `failed` could not be moved.
 //
 // Retention: keeps the newest `knowledge.compiled_keep_per_type` artifacts per type
 // (default 2, null keeps them all); foundational-tagged
@@ -26,13 +26,14 @@ const compiledDir = path.join(hermitDir, 'compiled');
 const archiveDir = path.join(compiledDir, '.archive');
 
 const fullPaths = globDir(compiledDir, /^[^.].*\.md$/);
-if (fullPaths.length === 0) emitJson({ archived: 0, retained: 0, skipped: 0 });
+if (fullPaths.length === 0) emitJson({ archived: 0, retained: 0, skipped: 0, failed: 0 });
 
 fs.mkdirSync(archiveDir, { recursive: true });
 
 let archived = 0;
 let retained = 0;
 let skipped = 0;
+let failed = 0;
 
 const artifacts: Json[] = [];
 for (const filePath of fullPaths) {
@@ -87,9 +88,9 @@ for (const [, group] of byType) {
       fs.renameSync(group[i].filePath, dest);
       archived++;
     } catch {
-      skipped++;
+      failed++;
     }
   }
 }
 
-emitJson({ archived, retained, skipped });
+emitJson({ archived, retained, skipped, failed });

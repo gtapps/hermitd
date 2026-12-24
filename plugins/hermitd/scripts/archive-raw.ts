@@ -29,8 +29,8 @@ try {
       retentionDays = config.knowledge.raw_retention_days;
     }
     const arc = config.knowledge.archive_retention_days;
-    // Guard against a hand-edited 0/negative, which would purge the whole archive.
-    if (typeof arc === 'number' && arc > 0) archiveRetentionDays = arc;
+    // Guard against a hand-edited 0, negative or fraction, which would purge the whole archive.
+    if (Number.isInteger(arc) && arc > 0) archiveRetentionDays = arc;
   }
 } catch {}
 
@@ -151,6 +151,7 @@ if (archiveRetentionDays !== null) {
           purged++;
           process.stderr.write(`archive-raw: purged ${filename} (${created.toISOString().slice(0, 10)})\n`);
         } catch (err: any) {
+          skippedFiles.push({ file: filename, reason: `purge_failed:${err.message}` });
           process.stderr.write(`archive-raw: purge failed ${filename} — ${err.message}\n`);
         }
       }
