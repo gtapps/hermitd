@@ -2,7 +2,8 @@
 import fs from 'node:fs';
 import { readConfigRaw, readSettledConfig } from './lib/config-read';
 import { homeChatKey } from './lib/home-chat';
-import { isKey } from './lib/conversation-key';
+import { conversationKey, isKey } from './lib/conversation-key';
+import { ownedTarget } from './resolve-outbound-channel';
 import path from 'node:path';
 import { emit, emitJson, exitError, readStdin } from './lib/cli';
 import { pinStateDirOrExit, memoryDirFor } from './lib/cc-compat';
@@ -46,17 +47,29 @@ export function parseStringArray(raw: string | null): string[] | null {
 // Only a `Resume:` procedure listed in `tasks.chat_decided_proposals` qualifies, and only the home or
 // maintainer chat decides: any other chat rebinds to the home chat. Otherwise the admin consents,
 // with a warning naming why.
-function chatDecider(stateDir: string, raw: string | null, resume: string | null, warnings: string[]): string | null {
+// Nobody asked for an `auto-detected` offer, so the chat it names is not the asker's: it belongs to the
+// routine's own `chat` (`Routine: <id>`) when that chat may decide, else the home chat.
+function chatDecider(stateDir: string, header: string, source: string, resume: string | null, warnings: string[]): string | null {
+  let raw = grabHeader(header, 'Decided-In');
   if (!raw) return null;
   const config = readSettledConfig(stateDir);
   const listed = config.tasks?.chat_decided_proposals;
   if (!resume || !Array.isArray(listed) || !listed.includes(resume)) { warnings.push('decided_in_not_listed'); return null; }
+  const home = homeChatKey(config.channels);
+  if (source === 'auto-detected') {
+    const bound = ownedTarget(config.routines, grabHeader(header, 'Routine') ?? undefined);
+    const boundKey = bound && conversationKey(bound.id, bound.chat_id);
+    const own = boundKey && chatDecidable(config, resume, boundKey) ? boundKey : home;
+    if (own) {
+      if ((raw === 'home' ? home : raw) !== own) warnings.push('decided_in_unasked');
+      raw = own;
+    }
+  }
   if (raw !== 'home') {
     if (!isKey(raw)) { warnings.push('decided_in_invalid'); return null; }
     if (chatDecidable(config, resume, raw)) return raw;
     warnings.push('decided_in_rebound_home');
   }
-  const home = homeChatKey(config.channels);
   if (home && chatDecidable(config, resume, home)) return home;
   warnings.push('decided_in_no_home_chat');
   return null;
@@ -81,7 +94,7 @@ export function verbCreate(stateDir: string, stdin: string): Verdict {
   const resume = grabHeader(header, 'Resume');
   const dedupeKey = grabHeader(header, 'Dedupe-Key');
   const warnings: string[] = [];
-  const decidedIn = chatDecider(stateDir, grabHeader(header, 'Decided-In'), resume, warnings);
+  const decidedIn = chatDecider(stateDir, header, source, resume, warnings);
   let receipt: { id: string; handle: string; created: boolean };
   try {
     receipt = mutateTask(stateDir, 'open', undefined, {
