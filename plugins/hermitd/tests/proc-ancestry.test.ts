@@ -1,11 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { parsePsRow, procfsReader, residentAncestorPid } from '../scripts/lib/proc-ancestry';
-import { PLUGIN_ROOT, SCRIPTS_DIR } from './helpers/run';
+import { SCRIPTS_DIR } from './helpers/run';
 
 function fixture(): string {
-  return fs.mkdtempSync(path.join(PLUGIN_ROOT, '.monitor-test-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-test-'));
 }
 
 describe('proc-ancestry', () => {
