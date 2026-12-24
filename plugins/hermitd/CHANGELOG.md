@@ -82,7 +82,7 @@
 - To the shell you start from: hermitd's own switches, `HERMIT_ASK_GATE`, `HERMIT_CACHE_GUARD`, `HERMIT_DENY_NOTIFY`, `HERMIT_FORCE_BOOT`, `HERMIT_BACKUP_SCRIPT`, `HERMIT_BROWSER_VIEWER_BIND`, `HERMIT_CREDPROXY_DIR`, `HERMIT_MCP_ROOTS`, `HERMIT_DISCORD_API_URL`, `HERMIT_TELEGRAM_API_URL`, `HERMIT_DOCTOR_*`, `HERMIT_DUE_*` and `HERMIT_*_MS`.
 - Remove or rename, because the system, Claude Code or hermitd sets them: `UID`, `EUID`, `PPID`, `SHELLOPTS`, `BASHOPTS`, `BASH_VERSINFO`, `BASH_ARGC`, `BASH_ARGV`, `BASH_LINENO`, `BASH_SOURCE`, `FUNCNAME`, `GROUPS`, `HISTCMD`, `LINENO`, `OPTIND`, `RANDOM`, `SRANDOM`, `SECONDS`, `TMUX`, `container`, `CLAUDE_CODE_REMOTE`, `AGENT_DIR`, `CLAUDE_PLUGIN_ROOT`, `EVAL_HERMIT_RESIDENT`, `HERMIT_RESIDENT`, `HERMIT_MANAGED`, `HERMIT_DIR`, `HERMIT_PLUGIN_ROOT`, `HERMIT_NOW`, `HERMIT_CRON_TZ_SHIFT_NOW`, `HERMIT_HOST_REMEDY`, `HERMIT_RENDERER_WARNED`, `HERMIT_APPROVE_SUMMARY`, `HERMIT_CONNECTOR_SOCKET` and `HERMIT_UPGRADE_*`.
 
-**Operator action required:** Only if you put `AGENT_HOOK_PROFILE` or another hook setting in the project `.env` for sessions you open yourself with `claude`: set it in the shell that runs `claude` instead. An agent started with hermitd needs no change.
+**Operator action required:** Only if you put `AGENT_HOOK_PROFILE`, a channel's `*_STATE_DIR` or another setting a hook uses in the project `.env` for sessions you open yourself with `claude`: set it in the shell that runs `claude` instead. An agent started with hermitd needs no change.
 
 ## [1.4.67] - 2026-12-22
 

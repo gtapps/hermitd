@@ -39,10 +39,10 @@ test('form contract: all hook entries are exec-form or bash -c', () => {
             // refuses a hook script that carries a bun shebang.
             const args = h.args as string[];
             const prefix = '${CLAUDE_PLUGIN_ROOT}/';
-            if (cmd === 'bun') {
+            if (path.basename(cmd) === 'bun' || args.some((arg) => arg.endsWith('.ts'))) {
               const script = args.at(-1) ?? '';
-              if (JSON.stringify(args) !== JSON.stringify(hookArgs(script)) || !script.startsWith(prefix)) {
-                problems.push(`${file} ${event}: bun hook args must be ${JSON.stringify(hookArgs(prefix + '<file>'))}: ${JSON.stringify(args)}`);
+              if (cmd !== 'bun' || JSON.stringify(args) !== JSON.stringify(hookArgs(script)) || !script.startsWith(prefix)) {
+                problems.push(`${file} ${event}: bun hook must be command "bun" with args ${JSON.stringify(hookArgs(prefix + '<file>'))}: ${JSON.stringify([cmd, ...args])}`);
               } else {
                 const target = path.join(path.dirname(path.dirname(file)), script.slice(prefix.length));
                 if (!fs.existsSync(target)) {
