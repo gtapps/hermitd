@@ -52,6 +52,7 @@ Some paths are never committed:
 | `worktree` | `.claude/worktrees/`, the checkouts of helper sessions |
 | `report-attachment` | `.hermit/helper-reports/<id>.files/`, the copies of files a helper attached with a `FILE` line or `task report --file`, which may come from anywhere on the host |
 | `channel-log` | `state/channel-log.sqlite` and its journal files — your verbatim Discord/Telegram messages, documented as local-only in [security.md](security.md) |
+| `watch-events` | `state/watch-events/`, the raw text of recent [watch events](always-on-ops.md) |
 | `credential-marker` | A file whose text contains a recognizable credential shape (Anthropic, AWS, GitHub, Slack), checked for files under 512 KiB |
 | `too-large` | Anything over 95 MB, which most git remotes reject outright |
 | `nested-repo` | A directory that is its own git repository |

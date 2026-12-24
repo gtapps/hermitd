@@ -400,14 +400,17 @@ function writeBootId(): void {
  * or idle subscription of the previous process, which died with it, so a leftover
  * entry is stale. A `/clear` never runs hermitd-start, so its surviving
  * monitors keep their entries. Config-watch duties and the watch poller's process
- * list are reset for the new session as well. Missing files stay missing.
+ * list are reset for the new session as well; the poller's record of each watch's chat
+ * stays, because it decides whether saved event files are kept. Missing files stay missing.
  * Ad-hoc and removed config watch-poll state files are deleted at launch.
  */
 function clearWatchRegistry(): void {
+  let chats: Json;
+  try { chats = JSON.parse(fs.readFileSync(path.join(STATE_DIR, 'watch-monitor.runtime.json'), 'utf-8')).chats; } catch {}
   for (const [name, empty] of [
     ['monitors.runtime.json', { monitors: [], last_cleared: new Date().toISOString() }],
     ['watch-duties.json', { watches: {} }],
-    ['watch-monitor.runtime.json', { watches: [], updated_at: new Date().toISOString() }],
+    ['watch-monitor.runtime.json', { watches: [], chats, updated_at: new Date().toISOString() }],
   ] as const) {
     const file = path.join(STATE_DIR, name);
     if (!fs.existsSync(file)) continue;
