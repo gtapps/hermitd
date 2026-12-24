@@ -12,6 +12,7 @@ import { logMessage, searchLog } from '../scripts/lib/channel-log';
 import { acquireLock, releaseLock } from '../scripts/lib/lockfile';
 import { entryHash } from '../scripts/lib/routines/failure-pause';
 import { daysAgo as dateAgo } from './helpers/fixture-dates';
+import { runGate } from '../scripts/lib/routines/gate';
 import { composeHoldNotice } from '../scripts/lib/routines/hold-notice';
 import { PLUGIN_ROOT, runPinnedScript, runScript } from './helpers/run';
 import { pinFixtureScript } from './helpers/script-pins';
@@ -209,8 +210,32 @@ describe('notice about tidied documents', () => {
   }));
 
   test('a notice that could not be sent keeps the names for the next report', withDir(async dir => {
-    seed(dir, { routines: [CLEANUP], channels: {} });
+    seed(dir, { routines: [CLEANUP] });
+    fs.writeFileSync(path.join(dir, 'tools/send.sh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    pinFixtureScript(dir, 'tools/send.sh', 'send');
     await clean(dir);
+    expect(record(dir).tidied).toMatchObject([{ stem: 'unused-plan' }]);
+  }));
+
+  test('with no report and no script that can send, documents stay until one of them exists', withDir(async dir => {
+    const relayOnly = { custom: { enabled: true, default_chat_id: 'C1' } };
+    seed(dir, { routines: [CLEANUP], channels: relayOnly });
+    const out = await clean(dir);
+    expect(out.status).toBe('ok');
+    expect(out.steps.unused_documents).toMatchObject({ archived: 0, waiting: 'no way to tell the operator' });
+    expect(has(dir, 'compiled/unused-plan.md')).toBe(true);
+    expect(chatRows(dir)).toEqual(['new']);
+
+    writeConfig(dir, { timezone: 'UTC', routines: [CLEANUP], channels: SEND_SCRIPT });
+    await clean(dir);
+    expect(has(dir, 'compiled/unused-plan.md')).toBe(false);
+    expect(sent(dir)).toContain('unused-plan');
+  }));
+
+  test('with the report on, documents move on a channel no script can reach', withDir(async dir => {
+    seed(dir, { channels: { custom: { enabled: true, default_chat_id: 'C1' } } });
+    await clean(dir);
+    expect(has(dir, 'compiled/unused-plan.md')).toBe(false);
     expect(record(dir).tidied).toMatchObject([{ stem: 'unused-plan' }]);
   }));
 });
@@ -231,7 +256,7 @@ describe('as a routine precheck', () => {
   test('--gate answers SKIP, or HOLD when a step failed', withDir(async dir => {
     seed(dir);
     expect(await clean(dir, '--gate')).toBe('SKIP');
-    put(dir, 'config.json', JSON.stringify({ knowledge: { channel_log_retention_days: null } }));
+    put(dir, 'config.json', JSON.stringify({ routines: [CLEANUP], knowledge: { channel_log_retention_days: null } }));
     expect(await clean(dir, '--gate')).toBe('HOLD');
   }));
 
@@ -267,6 +292,15 @@ describe('as a routine precheck', () => {
     expect(JSON.parse(r.stdout)).toEqual({ status: 'skip', reason: 'gate_skip' });
     expect(chatRows(dir)).toEqual(['new', 'old']);
     expect(has(dir, 'raw/snapshot-old.md')).toBe(true);
+  }));
+
+  test('turned off after the scheduler listed it, it changes nothing', withDir(async dir => {
+    prime(dir, { routines: [{ ...HOURLY, enabled: false }, REPORT] });
+    // The scheduler's copy of the routine still says on.
+    expect(runGate(HOURLY, hermit(dir), '2026-07-15T09:00:00.000Z')).toEqual({ verdict: 'skip' });
+    expect(chatRows(dir)).toEqual(['new', 'old']);
+    expect(has(dir, 'raw/snapshot-old.md')).toBe(true);
+    expect(has(dir, 'state/maintenance.json')).toBe(false);
   }));
 
   test('a run cut off by its timeout is held, not handed to the model', withDir(async dir => {

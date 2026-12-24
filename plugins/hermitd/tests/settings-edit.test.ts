@@ -1152,6 +1152,7 @@ describe('migrate maintenance-routine', () => {
     ['no schedule', [{ ...REPORT, schedule: undefined }], null, false],
     ['a schedule that never parses', [{ ...REPORT, schedule: 'sundays' }], null, false],
     ['a date that never comes', [{ ...REPORT, schedule: '0 23 31 2 *' }], null, false],
+    ['an id the scheduler rejects', [{ ...REPORT, id: 'Sunday report' }], null, false],
     ['two, one still on', [{ ...REPORT, enabled: false }, { ...REPORT, id: 'team-week' }], null, true],
   ];
 

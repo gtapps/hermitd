@@ -4,7 +4,7 @@
 // Output: `{"status":"ok"|"failed","steps":{"<step>":{"status":"ok"|"failed","error"?,...counts}}}`.
 //   --gate: the `hermitd:maintenance` routine precheck. Prints SKIP when every step worked,
 //           HOLD when one failed, which sends one notice and retries at the next run.
-//           SKIP too while another run is cleaning.
+//           SKIP too when cleanup is off or another run is cleaning.
 //
 // Each step runs even when an earlier one failed. The outcome is saved in
 // state/maintenance.json as it goes, so a run that was cut off shows as unfinished.
@@ -24,7 +24,8 @@ import { lint as knowledgeLint } from './knowledge-lint';
 import { audienceVisible, briefVisibility } from './lib/channel-auth';
 import { homeChatKey } from './lib/home-chat';
 import { loadMessages } from './lib/messages';
-import { sendOperatorNotice } from './lib/channel-send';
+import { noticeHasDirectPath, sendOperatorNotice } from './lib/channel-send';
+import { BUILTIN_MAINTENANCE } from './lib/routines/gate';
 
 type Json = any;
 
@@ -38,6 +39,10 @@ const hermitDir = pinStateDirOrExit(args[0]);
 const raw = readConfigRaw(hermitDir);
 if (!raw || typeof raw !== 'object') exitError('config_unreadable');
 const config = settleConfig(raw);
+// Read now, not when the scheduler listed its routines: cleanup turned off since then stays off.
+const on = Array.isArray(config.routines)
+  && config.routines.some((r: Json) => r?.enabled === true && String(r.precheck ?? '').trim() === BUILTIN_MAINTENANCE);
+if (args[1] === '--gate' && !on) emit('SKIP');
 // Two runs at once would overwrite each other's record of what was put away.
 const lock = path.join(hermitDir, 'state', 'maintenance.lock');
 if (!acquireLock(lock)) {
@@ -83,6 +88,8 @@ step('channel_log', () => {
   return { deleted: result.deleted, ...(result.ok ? {} : { error: result.error ?? 'prune failed' }) };
 });
 step('unused_documents', () => {
+  // Nothing could tell the operator: the documents stay until a script can send the notice or the report is on.
+  if (!weeklyReportOn(hermitDir, config.routines) && !noticeHasDirectPath(hermitDir, '')) return { archived: 0, waiting: 'no way to tell the operator' };
   const result = archiveUnusedDocs(hermitDir, config.knowledge, nowMs);
   moved = result.moved;
   state.tidied.push(...moved.map(doc => ({ stem: doc.stem, audience: doc.audience, at: state.started_at })));

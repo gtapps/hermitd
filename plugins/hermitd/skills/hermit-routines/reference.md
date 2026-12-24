@@ -50,7 +50,7 @@ A routine its own precheck held (`HOLD <code>`, see § Precheck gates) lifts its
 
 ## Scheduled cleanup
 
-`hermitd:maintenance` (its precheck has the same name) deletes chat messages past `knowledge.channel_log_retention_days`, archives old working files and documents, puts unused documents away and counts knowledge findings. The precheck does all of it, so a scheduled run never wakes the session and its `skill` does not run. Its on/off switch is separate from the weekly report's. When a step fails the other steps still run. That, a crash or a timeout holds the routine with one notice, and the next scheduled run tries again. `state/maintenance.json` and the doctor's `maintenance` check say what the last run did.
+`hermitd:maintenance` (its precheck has the same name) deletes chat messages past `knowledge.channel_log_retention_days`, archives old working files and documents, puts unused documents away and counts knowledge findings. The precheck does all of it, so a scheduled run never wakes the session and its `skill` does not run. Its on/off switch is separate from the weekly report's. When a step fails the other steps still run. That, a crash or a timeout holds the routine with one notice, and the next scheduled run tries again. With no weekly report on and no script able to reach the home chat, unused documents stay in place (`waiting` on that step). `state/maintenance.json` and the doctor's `maintenance` check say what the last run did.
 
 To clean up now, run `.hermit/bin/hermitd-run maintenance .hermit`, not `run hermitd:maintenance`. It works while the routine is off, so run it only when someone allowed to change settings asks, and relay the counts in plain words.
 

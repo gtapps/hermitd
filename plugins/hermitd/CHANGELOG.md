@@ -18,7 +18,7 @@
 ### Changed
 
 - The weekly review and the daily reflection no longer delete or archive anything. Pausing cleanup now stops all of it, including the archiving reflection used to do. Running the review twice in a week lists the same tidied documents and moves none.
-- With no weekly review on, one short notice names the unused documents cleanup put away.
+- With no weekly review on, one short notice names the unused documents cleanup put away. Where no script can send it, the documents stay in place.
 - Doctor `raw-size` warns about size only; the `maintenance` check covers late cleanup.
 - A compiled page with a missing `audience` label counts as `operator` instead of `shared`: searches from chats with limited recall skip it until you label it. Session start, terminal search, the maintainer chat and a technical install's home chat and dashboard still show it.
 - On a chat turn the agent runs the search limited to that chat before it opens a compiled page, for plain fact questions too, and answers only from the pages it returns. This is an instruction to the agent, not a hard block.

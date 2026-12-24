@@ -5,7 +5,7 @@
 import path from 'node:path';
 import { readJson } from './cli';
 import { isHold, pauseFor, readPauses } from './routines/failure-pause';
-import { neverFires, validateCronSchedule } from '../validate-config';
+import { neverFires, ROUTINE_ID_RE, validateCronSchedule } from '../validate-config';
 
 type Json = any;
 
@@ -50,7 +50,7 @@ export const isWeeklyReport = (routine: Json): boolean => typeof routine?.skill 
 export function weeklyReportOn(hermitDir: string, routines: unknown): boolean {
   const pauses = readPauses(hermitDir);
   return Array.isArray(routines) && routines.some((routine: Json) => {
-    if (routine?.enabled !== true || !routine.id || !isWeeklyReport(routine)) return false;
+    if (routine?.enabled !== true || !ROUTINE_ID_RE.test(String(routine.id ?? '')) || !isWeeklyReport(routine)) return false;
     const schedule = String(routine.schedule ?? '');
     if (validateCronSchedule(schedule) || neverFires(schedule)) return false;
     const pause = pauseFor(pauses, routine);

@@ -427,9 +427,7 @@ function runDoctorGate(hermitDir: string, timeoutMs: number): GateVerdict {
   return skipWakeVerdict(spawnBuiltinScript(hermitDir, 'doctor-check.ts', [path.resolve(hermitDir), '--gate'], timeoutMs));
 }
 
-function runMaintenanceGate(routine: Json, hermitDir: string, timeoutMs: number): GateVerdict {
-  // The fallback scheduler can still fire a routine that was just turned off; this gate deletes, so off wins here.
-  if (routine.enabled !== true) return { verdict: 'skip' };
+function runMaintenanceGate(hermitDir: string, timeoutMs: number): GateVerdict {
   const run = spawnBuiltinScript(hermitDir, 'maintenance.ts', [path.resolve(hermitDir), '--gate'], timeoutMs);
   // A crash or timeout is a failed cleanup too: one notice and a retry, never a wake.
   return run.ok && run.firstLine === 'SKIP' ? { verdict: 'skip' } : { verdict: 'hold', code: MAINTENANCE_FAILED };
@@ -453,7 +451,7 @@ export function runGate(routine: Json, hermitDir: string, mark: string): GateVer
     if (resolved.name === BUILTIN_DOCTOR) return runDoctorGate(hermitDir, timeoutMs);
     if (resolved.name === BUILTIN_LATER) return runLaterGate(hermitDir, timeoutMs);
     if (resolved.name === BUILTIN_DREAM) return skipWakeVerdict(spawnBuiltinScript(hermitDir, 'dream.ts', ['gate', path.resolve(hermitDir)], timeoutMs));
-    if (resolved.name === BUILTIN_MAINTENANCE) return runMaintenanceGate(routine, hermitDir, timeoutMs);
+    if (resolved.name === BUILTIN_MAINTENANCE) return runMaintenanceGate(hermitDir, timeoutMs);
     return { verdict: 'error', detail: 'unknown-builtin' };
   }
 
