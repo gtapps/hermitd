@@ -157,6 +157,34 @@ test('configured mapped reply learns the inbound chat and logs outbound text', w
   } finally { db.close(); }
 }));
 
+// A channel's `send_message` answers no prompt, so it is logged once per delivery and changes nothing else.
+test('send_message is logged once per delivery, never when refused or from another MCP server', withDir(async (dir) => {
+  const config = JSON.stringify({ channels: { custom: { plugin: 'custom-chat', attributes: { chat_id: 'room' } }, telegram: {} } });
+  fs.writeFileSync(hermit(dir, 'config.json'), config);
+  const send = async (tool_name: string, delivery_id: string, status: string, text = delivery_id) => {
+    const r = await runScript('channel-hook.ts', { cwd: dir, env: { AGENT_DIR: hermit(dir) }, stdin: JSON.stringify({
+      tool_name, tool_input: { room: 'C1', chat_id: 'C1', delivery_id, text }, tool_response: [{ type: 'text', text: JSON.stringify({ status }) }],
+    }) });
+    expect(r.exitCode).toBe(0);
+  };
+  const tool = 'mcp__plugin_custom-chat_custom__send_message';
+  await send(tool, 'held', 'pending');
+  await send(tool, 'held', 'sent');
+  await send(tool, 'second', 'uncertain');
+  await send(tool, 'no', 'refused');
+  await send(tool, 'gone', 'withdrawn');
+  await send('mcp__claude_ai_Telegram__send_message', 'personal', 'sent');
+  await send('mcp__plugin_other_other__send_message', 'unconfigured', 'sent');
+  await send('mcp__plugin_other_my_custom__send_message', 'another plugin', 'sent');
+  const db = new Database(hermit(dir, 'state', 'channel-log.sqlite'), { readonly: true });
+  try {
+    expect(db.query('SELECT source, chat_id, direction, sender, text FROM messages ORDER BY id').all()).toEqual(
+      ['held', 'second'].map(text => ({ source: 'custom', chat_id: 'C1', direction: 'out', sender: null, text })));
+  } finally { db.close(); }
+  expect(fs.readFileSync(hermit(dir, 'config.json'), 'utf8')).toBe(config);
+  expect(fs.existsSync(hermit(dir, 'state', 'channel-activity.json'))).toBe(false);
+}));
+
 for (const home of ['', 'HOME']) test(`hook home=${home} eligibility and audit`, withDir(async (dir) => {
   const configPath = hermit(dir, 'config.json');
   const config = JSON.stringify({ channels: { discord: { default_chat_id: home } } });
