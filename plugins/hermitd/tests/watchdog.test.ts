@@ -630,7 +630,7 @@ describe('restart subcommand', () => {
       const r = await watchdog(h, 'restart', { env: { ...transcriptEnv, HERMIT_TELEGRAM_API_URL: stub.url } });
       expect(r.exitCode).toBe(0);
       expect(await waitForStartMarker(h)).toBe(true);
-      expect(fs.readFileSync(path.join(h.dir, 'hermit-start-args'), 'utf8').trim()).toBe(`--resume ${CC_SESSION_ID}`);
+      expect(fs.readFileSync(path.join(h.dir, 'hermit-start-args'), 'utf8').trim()).toBe(`--resume ${CC_SESSION_ID} --from-watchdog`);
       const event = JSON.parse(fs.readFileSync(eventsFile(h), 'utf-8').trim().split('\n').pop()!);
       expect(event.reason).toContain(`resume ${CC_SESSION_ID}`);
       expect(event.requested).toBe(true);
