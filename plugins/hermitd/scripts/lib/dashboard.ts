@@ -1,5 +1,5 @@
 import { readTaskReports, type TaskReport } from './task-report';
-import { taskStandup, type PersonTasks } from './tasks';
+import { readTasks, taskStandup, type PersonTasks } from './tasks';
 import { readExecution } from './turn-state';
 // Deterministic renderer for the Hermit Dashboard artifact — the render itself is
 // script-authored, not model-authored, so a publish costs a render (pennies) instead
@@ -16,7 +16,10 @@ import { readExecution } from './turn-state';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readFileWithFrontmatter, readFrontmatter, globDir } from './frontmatter';
-import { audienceVisible } from './channel-auth';
+import { audienceVisible, operatorPage, recallScope } from './channel-auth';
+import { cachedChat } from './channel-chats';
+import { baseChat, conversationKey, parseKey } from './conversation-key';
+import { homeChatKey } from './home-chat';
 import { formatTokens } from './format';
 import { sha256 } from './hash';
 import { readMergedAlerts } from './alert-state';
@@ -89,7 +92,9 @@ export interface DashboardState {
   by_person: PersonTasks[];
   agent_name: string;
   execution_state: string;
+  /** On a client-facing install, only the tasks its home chat may see; `open_tasks` counts them all. */
   tasks: TaskReport[];
+  open_tasks: number;
   alive_now: boolean;
   today_cost_usd: number;
   today_tokens: number;
@@ -145,31 +150,53 @@ export function proposalDetails(body: string): string {
 }
 
 /** A client-facing install: spend figures, raw alert text and proposal detail stay out
- *  of view (docs/security.md § Tiered disclosure), leaving the counts. */
+ *  of view (docs/security.md § Tiered disclosure), leaving the counts. So does anything
+ *  labelled for the operator or another chat. */
 function clientFacing(operatorProfile: string): boolean {
   return operatorProfile === 'non-technical';
 }
 
-/** `withDetails` is false on a client-facing install, so proposal text never enters the
- *  state handed to custom renderers either. */
-export function loadWaiting(hermitDir: string, withDetails = true): DashboardState['waiting'] {
+/** What the home chat may see, as its brief would show it. A Discord public thread of the
+ *  home chat counts once its metadata is cached; until then its records stay hidden. */
+function homeChatVisible(hermitDir: string): (audience: string) => boolean {
+  const config = readSettledConfig(hermitDir);
+  const key = homeChatKey(config.channels);
+  if (key === null) return audience => audienceVisible({}, audience);
+  const { source, chat } = parseKey(key);
+  const scope = recallScope(config, source, chat, hermitDir);
+  return audience => {
+    if (audienceVisible(scope, audience) || baseChat(audience) === conversationKey(source, chat)) return true;
+    const child = parseKey(audience);
+    if (source !== 'discord' || child.source !== source) return false;
+    const thread = cachedChat(hermitDir, child.chat);
+    return thread !== null && [10, 11].includes(thread.type) && thread.parent_id === chat;
+  };
+}
+
+/** On a client-facing install: no proposal text and no question from another chat. */
+export function loadWaiting(hermitDir: string, client = false): DashboardState['waiting'] {
   const inventory = pendingDecisions(hermitDir);
   if (!inventory.ok) throw new Error('decision_inventory_unreadable');
-  return inventory.records.map(({ task, decision }) => {
-    const details = withDetails && task.kind === 'proposal' ? proposalDetails(task.body) : '';
+  const visible = client ? homeChatVisible(hermitDir) : () => true;
+  return inventory.records.filter(({ task, decision }) =>
+    (task.conversation === null && decision.authority === 'admin') || visible(task.audience),
+  ).map(({ task, decision }) => {
+    const details = !client && task.kind === 'proposal' ? proposalDetails(task.body) : '';
     return { id: task.id, title: task.title, authority: decision.authority, purpose: decision.purpose, generation: decision.generation,
       options: decision.options, since: task.waiting_since, details_html: details ? mdToHtml(details) : '' };
   });
 }
 
-function loadWeekly(hermitDir: string): WeeklyState | null {
+/** A client-facing page shows the week only when its review is labelled `shared`. */
+function loadWeekly(hermitDir: string, client: boolean): WeeklyState | null {
   const compiledDir = path.join(hermitDir, 'compiled');
   const files = globDir(compiledDir, /^review-weekly-.*\.md$/); // YYYY-Wnn sorts chronologically by name
   if (files.length === 0) return null;
 
   const latest = readFileWithFrontmatter(files[files.length - 1]);
-  if (!latest || !latest.fm) return null;
-  const prior = files.length > 1 ? readFileWithFrontmatter(files[files.length - 2]) : null;
+  if (!latest || !latest.fm || (client && latest.fm.audience !== 'shared')) return null;
+  const previous = files.length > 1 ? readFileWithFrontmatter(files[files.length - 2]) : null;
+  const prior = client && previous?.fm?.audience !== 'shared' ? null : previous;
 
   const num = (v: unknown): number | null => {
     const n = typeof v === 'string' ? parseFloat(v) : (typeof v === 'number' ? v : NaN);
@@ -208,9 +235,9 @@ function statMtimeMs(file: string): number {
 // Newest-first (by mtime) before the cap, so on a hermit with more compiled docs than
 // the cap the discovery surface shows the most recently compiled ones rather than an
 // arbitrary alphabetical slice that could hide a just-written doc. A page scoped to one
-// chat (`audience: <key>:<chat_id>`) is left out: the dashboard reader has no chat, so
-// it passes audienceVisible an empty scope, which admits only unscoped and `shared` pages.
-function loadCompiledIndex(hermitDir: string): { docs: CompiledDocRow[]; omitted: number } {
+// chat (`audience: <key>:<chat_id>`) is left out, because the dashboard reader has no chat.
+// A client reads only `shared` pages.
+function loadCompiledIndex(hermitDir: string, client: boolean): { docs: CompiledDocRow[]; omitted: number } {
   const compiledDir = path.join(hermitDir, 'compiled');
   const text = (v: unknown): string | null => typeof v === 'string' && v.trim() ? v.trim() : null;
   const visible: CompiledDocRow[] = globDir(compiledDir, /\.md$/)
@@ -220,7 +247,7 @@ function loadCompiledIndex(hermitDir: string): { docs: CompiledDocRow[]; omitted
     .flatMap(({ f }) => {
       const name = path.basename(f);
       const fm = readFrontmatter(f) ?? {};
-      if (!audienceVisible({}, fm.audience)) return [];
+      if (client ? fm.audience !== 'shared' : !operatorPage(fm.audience)) return [];
       const day = (v: unknown) => /^\d{4}-\d{2}-\d{2}/.exec(text(v) ?? '')?.[0] ?? null;
       return [{
         name, title: text(fm.title) ?? name, type: text(fm.type), summary: text(fm.summary),
@@ -279,23 +306,36 @@ export function loadDashboardState(hermitDir: string): DashboardState {
     });
   }
 
+  const client = clientFacing(config.operator_profile);
   let by_person: PersonTasks[] = [];
   try { by_person = taskStandup(hermitDir).by_person; } catch { /* malformed task record: render the rest */ }
+  let tasks = readTaskReports(hermitDir);
+  const open_tasks = tasks.filter(task => task.outcome === 'open' || task.outcome === 'unconfirmed').length;
+  const waiting = loadWaiting(hermitDir, client);
+  if (client) {
+    const visible = homeChatVisible(hermitDir);
+    const ids = new Set([...waiting.map(row => row.id), ...readTasks(hermitDir).filter(task => visible(task.audience)).map(task => task.id)]);
+    const shown = (row: { id: string }) => ids.has(row.id);
+    tasks = tasks.filter(task => ids.has(path.basename(task.source_path, '.md')));
+    by_person = by_person.map(person => ({ ...person, promised: person.promised.filter(shown), late: person.late.filter(shown), waiting: person.waiting.filter(shown) }))
+      .filter(person => person.promised.length || person.waiting.length);
+  }
 
   return {
     by_person,
     agent_name: agentNameFromConfig(config),
     execution_state: readExecution(hermitDir).state,
-    tasks: readTaskReports(hermitDir),
+    tasks,
+    open_tasks,
     alive_now,
     today_cost_usd: today.cost_usd,
     today_tokens: today.tokens,
     operator_profile: config.operator_profile,
     alerts,
-    waiting: loadWaiting(hermitDir, !clientFacing(config.operator_profile)),
-    weekly: loadWeekly(hermitDir),
+    waiting,
+    weekly: loadWeekly(hermitDir, client),
     last_brief: loadLastBrief(hermitDir),
-    compiled_index: loadCompiledIndex(hermitDir),
+    compiled_index: loadCompiledIndex(hermitDir, client),
     strings,
   };
 }
@@ -451,7 +491,7 @@ function renderStatus(state: DashboardState): string {
   const execution = executionDisplay(state);
   const tiles = [
     statTile(s.status_execution, execution.label, execution.tone),
-    statTile(s.status_open_tasks, String(state.tasks.filter(task => task.outcome === 'open' || task.outcome === 'unconfirmed').length)),
+    statTile(s.status_open_tasks, String(state.open_tasks)),
     ...(technical(state) ? [
       statTile(s.status_today, `$${state.today_cost_usd.toFixed(2)}`),
       statTile(s.status_tokens, escapeHtml(formatTokens(state.today_tokens))),

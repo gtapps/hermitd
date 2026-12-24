@@ -1,4 +1,5 @@
 import { hintFor } from './lib/channel-format';
+import { operatorPage } from './lib/channel-auth';
 import { getEnabledChannels } from './lib/channel-config';
 import { readTaskReports } from './lib/task-report';
 import { handBackWorkerTasks, startupTasks } from './lib/tasks';
@@ -471,7 +472,7 @@ function emitFullContext(source: string | null) {
           .map(f => {
             const r = readFileWithFrontmatter(f);
             return r && r.fm && r.fm.created
-              && (r.fm.audience == null || r.fm.audience === 'shared')
+              && operatorPage(r.fm.audience)
               ? { file: f, fm: r.fm, body: r.body, basename: path.basename(f, '.md') }
               : null;
           })
@@ -507,7 +508,7 @@ function emitFullContext(source: string | null) {
 
           // Catalog: pointers, not bodies — depth on demand via /recall or Read.
           if (rest.length > 0) {
-            const intro = 'Catalog — Read compiled/<file>.md for full content:';
+            const intro = 'Catalog. Read compiled/<file>.md for full content; on a chat turn, only after the channel-responder §1b search returned it:';
             const catLines: string[] = [];
             let used = intro.length + 1;
             for (const a of rest) {

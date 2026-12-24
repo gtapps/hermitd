@@ -95,6 +95,18 @@ describe('weekly-review task records', () => {
     expect(body).toContain('### By person');
     expect(body).toContain('### Duties');
   }));
+  test('the review names every chat, so it is labelled for the operator', withHermitDir(async dir => {
+    expect((await runScript('weekly-review.ts', { args: [dir] })).exitCode).toBe(0);
+    expect(readReview(dir).fm.audience).toBe('operator');
+  }));
+  test('an unknown routine is refused before anything is written', withHermitDir(async dir => {
+    for (const args of [['--routine', 'nope'], ['--routine']]) {
+      const result = await runScript('weekly-review.ts', { args: [dir, ...args] });
+      expect(result.exitCode).toBe(1);
+      expect(JSON.parse(result.stdout)).toEqual({ error: 'unknown_routine' });
+    }
+    expect(fs.readdirSync(path.join(dir, 'compiled'))).toEqual([]);
+  }));
   test('frozen reports do not count as delivered work', withHermitDir(async dir => {
     fs.writeFileSync(path.join(dir, 'sessions/S-001-REPORT.md'), '---\nid: S-001\nstatus: completed\n---\nOld work');
     expect((await runScript('weekly-review.ts', { args: [dir] })).exitCode).toBe(0);

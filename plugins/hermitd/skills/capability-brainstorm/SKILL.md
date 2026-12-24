@@ -116,6 +116,7 @@ title: Capability brainstorm — <ISO timestamp>
 type: capability-brainstorm
 created: <ISO timestamp with timezone>
 tags: [capability-brainstorm, ideation]
+audience: operator
 source: <interactive when the operator asked; routine when the capability-brainstorm routine fired>
 proposals_created: [T-..., ...]
 ---

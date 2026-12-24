@@ -237,7 +237,7 @@ describe('answering and delivering', () => {
     const wd = setup({}, { timezone: 'UTC' });
     try {
       const { id } = verbCreate(wd.hermit, proposal(OFFER, 'home'));
-      expect(loadWaiting(wd.hermit, false)).toMatchObject([{ id, authority: 'chat', purpose: 'consent' }]);
+      expect(loadWaiting(wd.hermit, true)).toMatchObject([{ id, authority: 'chat', purpose: 'consent' }]);
       const brief = await briefDigest(wd.hermit, 'daily', new Date(), { chat: HOME });
       expect(brief.decisions_pending).toMatchObject([{ id, authority: 'chat', purpose: 'consent' }]);
     } finally { wd.cleanup(); }

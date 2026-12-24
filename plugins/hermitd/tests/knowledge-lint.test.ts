@@ -77,7 +77,7 @@ describe('knowledge-lint', () => {
       // Pin the budget below the 1500-char fixtures (see findings suite above).
       write(hermit(dir, 'config.json'), '{"knowledge":{"compiled_budget_chars":1000}}');
       write(hermit(dir, 'compiled', 'context-stubbed.md'),
-        `---\ntitle: stubbed\ntype: context\ncreated: 2026-06-01T00:00:00+00:00\ntags: [foundational]\ninjection_stub: House profile stub\n---\n${'x'.repeat(1500)}`);
+        `---\ntitle: stubbed\ntype: context\ncreated: 2026-06-01T00:00:00+00:00\ntags: [foundational]\naudience: shared\ninjection_stub: House profile stub\n---\n${'x'.repeat(1500)}`);
       write(hermit(dir, 'compiled', 'briefing-big.md'),
         `---\ntitle: big\ntype: briefing\ncreated: 2026-06-01T00:00:00+00:00\n---\n${'x'.repeat(1500)}`);
       const r = await runLint(dir);
@@ -104,7 +104,7 @@ describe('knowledge-lint', () => {
       write(hermit(dir, 'config.json'), '{}');
       // Old created but fresh updated — must NOT be stale
       write(hermit(dir, 'compiled', 'topic-fresh.md'),
-        `---\ntitle: Fresh topic\ntype: topic\ncreated: ${isoSec(daysAgo(90))}\nupdated: ${isoSec(daysAgo(5))}\n---\nbody`);
+        `---\ntitle: Fresh topic\ntype: topic\naudience: shared\ncreated: ${isoSec(daysAgo(90))}\nupdated: ${isoSec(daysAgo(5))}\n---\nbody`);
       // Stale by updated; second stale topic proves the per-type collapse is gone
       write(hermit(dir, 'compiled', 'topic-stale-a.md'),
         `---\ntitle: Stale A\ntype: topic\ncreated: ${isoSec(daysAgo(200))}\nupdated: ${isoSec(daysAgo(90))}\n---\nbody`);
@@ -142,8 +142,29 @@ describe('knowledge-lint', () => {
     write(hermit(dir, 'raw', 'fresh-snap.md'),
       `---\ntitle: fresh\ntype: source\ncreated: ${isoSec(daysAgo(5))}\n---\ndata`);
     write(hermit(dir, 'compiled', 'summary.md'),
-      `---\ntitle: summary\ntype: briefing\ncreated: ${isoSec(daysAgo(5))}\n---\nBased on fresh-snap.md data`);
+      `---\ntitle: summary\ntype: briefing\naudience: shared\ncreated: ${isoSec(daysAgo(5))}\n---\nBased on fresh-snap.md data`);
     expect(await lintFindings(dir)).toEqual({});
+  }));
+
+  test('knowledge-lint (one line for every page without a valid audience label)', withDir(async (dir) => {
+    fs.mkdirSync(hermit(dir, 'compiled'), { recursive: true });
+    write(hermit(dir, 'config.json'), '{}');
+    const page = (name: string, audience: string) => write(hermit(dir, 'compiled', name),
+      `---\ntitle: ${name}\ntype: note\ncreated: ${isoSec(daysAgo(1))}\n${audience}---\nbody`);
+    page('a.md', '');
+    page('b.md', 'audience: Shared\n');
+    page('c.md', 'audience: discord\n');
+    write(hermit(dir, 'compiled', 'd.md'), 'No frontmatter');
+    page('ok-shared.md', 'audience: shared\n');
+    page('ok-operator.md', 'audience: operator\n');
+    page('ok-chat.md', 'audience: discord:123\n');
+    page('review-weekly-2026-W01.md', '');
+    write(hermit(dir, 'compiled', 'topic-moved.md'), 'MOVED TO [[a]]');
+    const { audience_missing } = await lintFindings(dir);
+    expect(audience_missing).toHaveLength(1);
+    expect(audience_missing[0].file).toBe('compiled/');
+    expect(audience_missing[0].detail).toStartWith('4 page(s)');
+    expect(audience_missing[0].detail).toContain('a.md, b.md, c.md and 1 more');
   }));
 
   // 6a. Schema-empty finding — template-style schema (all bullets commented)
@@ -202,7 +223,7 @@ describe('knowledge-lint', () => {
     test.serial('knowledge-lint (schema: declared type is clean)', async () => {
       // Matching type: schema has 'briefing', file has type: briefing
       write(hermit(wd.dir, 'compiled', 'unknown.md'),
-        `---\ntitle: summary\ntype: briefing\ncreated: ${isoSec(daysAgo(5))}\n---\ndata`);
+        `---\ntitle: summary\ntype: briefing\naudience: shared\ncreated: ${isoSec(daysAgo(5))}\n---\ndata`);
       expect(await lintFindings(wd.dir)).toEqual({});
     });
   });
@@ -217,7 +238,7 @@ describe('knowledge-lint', () => {
     write(hermit(dir, 'raw', 'fresh-snap.md'),
       `---\ntitle: fresh\ntype: source\ncreated: ${isoSec(daysAgo(5))}\n---\ndata`);
     write(hermit(dir, 'compiled', 'summary.md'),
-      `---\ntitle: summary\ntype: briefing\ncreated: ${isoSec(daysAgo(5))}\n---\nBased on fresh-snap.md data`);
+      `---\ntitle: summary\ntype: briefing\naudience: shared\ncreated: ${isoSec(daysAgo(5))}\n---\nBased on fresh-snap.md data`);
     expect(await lintFindings(dir)).toEqual({});
   }));
 });

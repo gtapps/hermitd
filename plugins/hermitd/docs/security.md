@@ -558,6 +558,8 @@ Beyond the always-on baseline above, `/hermitd:docker-security` is an opt-in adv
 
 ### Known limitations
 
+- **A page's `audience` limits what is retrieved, not what the agent knows.** One agent shares its context, memory and session-start pages across all its chats. Labels are checked by recall, the client dashboard and the weekly summary's lists. They do not stop the agent from repeating something it has already read, no script checks the label an agent gives a page it writes, and messages or pages already sent are not recalled. People who must not see each other's work need separate agents.
+
 - **The connector's trusted server is a boundary only on Docker.** On a tmux install it runs as the same user as the agent. Its public address also serves the links to files the agent sends. Its pairing is not a verified Claude account, replies reach every paired person, and the words it delivers are written by Claude in each person's app. See [connector limits](connector.md#limits).
 
 - The managed Docker deny floor protects the running container's policy file. The agent can still write image build inputs and the `claude` binary to stage changes for a later rebuild or start; organization server-managed settings can also supersede local drop-ins.

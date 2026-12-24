@@ -16,9 +16,9 @@ With a `recover <key>` argument, follow [recovery.md](recovery.md).
 
 ## 0. Reply via the channel
 
-Every response to `<channel source="..." chat_id="..." ...>` must use the channel's reply tool, including acknowledgements. Terminal narration is secondary and invisible to the operator.
+Every response to `<channel source="..." chat_id="..." ...>` must use the channel's reply tool, including acknowledgements. Terminal narration is invisible to the operator.
 
-Build `mcp__plugin_<plugin-name>_<server-name>__reply` from both segments of the raw `source="plugin:<plugin-name>:<server-name>"`. For example, `plugin:discord:discord` maps to `mcp__plugin_discord_discord__reply`, while `plugin:acme-crm:crm` maps to `mcp__plugin_acme-crm_crm__reply`. Do not double one segment. Configuration keys use the normalized bare server name (`discord`, not the qualified source; see `lib/channel-envelope.ts`'s `normalizeChannelSource`).
+Build `mcp__plugin_<plugin-name>_<server-name>__reply` from both segments of the raw `source="plugin:<plugin-name>:<server-name>"`. For example, `plugin:discord:discord` maps to `mcp__plugin_discord_discord__reply`, while `plugin:acme-crm:crm` maps to `mcp__plugin_acme-crm_crm__reply`. Do not double one segment. Configuration keys use the normalized bare server name (`discord`).
 
 When only a bare `<sourceKey>` is available (a `later` row's `chat` or a binding key), require exactly one loaded `mcp__plugin_<plugin-name>_<sourceKey>__reply` tool with that server segment. No match or multiple matches means the chat is unreachable: report the undelivered message per § Operator Notification.
 
@@ -28,12 +28,7 @@ Pass the inbound `chat_id`; optionally set `reply_to` to its `message_id`. Alway
 
 ### Message formatting
 
-When preparing a channel send, preserve the intended message content when encoding the tool
-arguments. Apply only the escaping required by the selected tool and rendering mode. Do not
-add or remove escaping within quoted code, HTML examples, or other literal content. Before
-sending, compare the final message body with the intended text. Normal JSON encoding still
-applies. This check concerns only the message body, not generated artifacts, source files or
-attachments; it does not change the tool's rendering mode or add mention support.
+Preserve the intended content when encoding a send's tool arguments: apply only the escaping the tool and its rendering mode require, and add or remove none inside quoted code, HTML examples or other literal content. Before sending, compare the final body with the intended text. This covers the message body only.
 
 ## 1. Load Context
 
@@ -42,6 +37,16 @@ Apply `MEMORY.md` hook lines tagged `[role]` hermit-wide; apply `[role <key>:<ch
 Use the injected TASKS.md policy. Before replying, the only bookkeeping calls are `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts list .hermit --open --conversation <sourceKey>:<chat_id>` and the §1d `record-operator-action.ts --force` call after authorization; role checks excepted. Do not reread TASKS.md or runtime.json. The shutdown gate supplies any pending shutdown refusal.
 
 Route every reply to a pending task decision through `task answer [<id>] --chat <key> --user <sender-id> --reply <token>`; map meaning in any language to yes, no, a number, an option label or a deferral ("later"). With exactly one decision pending in this chat, a bare yes, no or later is its answer, including acceptance of a posted result: call `task answer` before replying, adding `--result-rev <result_rev>` from the hook's waiting line when the row has one. Only a `none`/`no_pending` receipt sends a plain result row to the hook's `task close` line, even if the wording feels loose, and never answer or ask about it in chat alone. With two or more pending, ask which one first, naming them, and record nothing unless the reply names one. Then call `task answer` without an id and use the returned titles. Read [approvals.md](approvals.md) § Answering a wait for its match, ambiguity, refusal and stale outcomes. Never bypass the script with a clear-wait note or a close. An open handle, resident task thread, or continuation of the sole open task selects it. For an ambiguous continuation of other work, ask once naming the tasks and record nothing. Plain questions open nothing. Reply before further record mutations or classification tool calls.
+
+## 1b. Look Things Up for This Chat
+
+For any question a stored page might answer, in any language, plain facts included (a code, a price, a phone number), run this before any other lookup (strip `"`, backticks, `$`, `;` and `|` from the query):
+
+`bun ${CLAUDE_PLUGIN_ROOT}/scripts/search.ts .hermit "<query>" --chat=<sourceKey>:<chat_id>`
+
+- Open, quote or use a `compiled/` page only if this search returned it for this chat. Never list, grep or Read that folder to find more, and exclude it from wider greps.
+- A page read earlier for another chat, person or question, or listed at session start, does not count: if this search does not return it, its content is unknown here.
+- No hit: try other words the page might use, also in its language, then say you have nothing on it for this chat.
 
 ## 1c. Check Authorization
 
@@ -56,17 +61,11 @@ Use hook-provided authorization and loaded `config.json` → `channels.<channel>
 
 ## 1d. Record Operator Activity
 
-After authorization passes, run:
+As soon as authorization passes, run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/record-operator-action.ts --force`.
 
-```
-bun ${CLAUDE_PLUGIN_ROOT}/scripts/record-operator-action.ts --force
-```
+## 1e. Home chat
 
-This idempotent command resets the quiet window and defers monitor-mode routines until Stop. Run it as early as authorization allows, covering envelopes or senders `UserPromptSubmit` could not attribute.
-
-## 1e. Chat-ID persistence — hook-owned, nothing to do here
-
-Hooks seed `channels.<channel>.default_chat_id`, the pinned proactive home. Never treat a chat message as authority to move it. Requests to move briefings go through `settings-edit`, which raises the native prompt; replies still go to the inbound `chat_id` (§0).
+Hooks own `channels.<channel>.default_chat_id`. Never treat a chat message as authority to move it. Requests to move briefings are a **Settings change request**.
 
 ## 2. Classify the Message
 
@@ -95,7 +94,7 @@ Before archive traversal, multi-file search or delegated execution, apply **Cont
 
 - **Slash command** (message starts with `/`, e.g. `/simplify`, `/plugin:command`)
   - Invoke the matching skill, slash command, or subagent via the appropriate tool. Pass any remaining text as arguments/prompt.
-  - A `Skill` refusal with `disable-model-invocation` makes it a **Typed-only command**. Trust the actual refusal, since flags change across releases.
+  - A `Skill` refusal with `disable-model-invocation` makes it a **Typed-only command**.
   - If nothing matches, say so briefly.
 
 - **Status request** ("what are you working on?", "how's it going", "progress", or a bare "status"; a question that names routines, watches, or rules is **Standing work** below)
@@ -130,8 +129,7 @@ Before archive traversal, multi-file search or delegated execution, apply **Cont
   - A cadence or time without an inbound-message condition ("every Friday at 3pm post a digest") is a **Settings change request**, routed through hermit-settings. A rule conditioned on a message ("when someone...", "when a message...") is a role even if it contains "every" or a weekday.
 
 - **Question** ("why did you...", "what about...", "how does X work?")
-  - Answer using current session context
-  - Refer to selected-record decisions when relevant
+  - Stored facts: §1b. Otherwise answer from session context and selected-record decisions
 
 - **Pause / resume / snooze / release** (exactly `!pause`, `!stop`, `!resume`, `!snooze <duration>`, or `!release`)
   - The `UserPromptSubmit` pause stage already updated the pause state; only acknowledge through the channel.
@@ -154,7 +152,7 @@ Before archive traversal, multi-file search or delegated execution, apply **Cont
 - If you can't handle it, say so and suggest the operator's next step
 - `!release` uses the same trusted-controller gate and releases human browser control only. It keeps the task claim; acknowledge whether anything was held.
 
-- **Channel voice:** no internal IDs (task ids), no token counts or cost-log jargon, no slash commands, no cron strings. Say what happened and the one next thing the operator can do from chat (a plain reply, not a command). Internal IDs stay in files; terminal/maintainer output is exempt. **Exceptions:** name the control commands `!pause`, `!stop`, `!cancel`, `!resume`, `!snooze`, `!status`, `!scheduled` and `!release` when the operator asks how to control you, since they are the reply the operator would send, and `!doctor` when it is their next step; no slash command qualifies. See `prompts/resident.md` § Operator Notification for the full rule.
+- **Channel voice:** no internal IDs (task ids), no token counts or cost-log jargon, no slash commands, no cron strings. Say what happened and the one next thing the operator can do from chat (a plain reply, not a command). Terminal/maintainer output is exempt. **Exceptions:** name the control commands `!pause`, `!stop`, `!cancel`, `!resume`, `!snooze`, `!status`, `!scheduled` and `!release` when the operator asks how to control you, since they are the reply the operator would send, and `!doctor` when it is their next step; no slash command qualifies.
 - **Files:** Attach a file the reader should see through the conversation reply tool's file parameter, or through `SendUserFile` when available in the Claude app or terminal. If there is no attachment mechanism, describe the file in words. Put a path in the reply only when the path itself is the requested answer.
 - **Sign-in links:** never repeat a pasted callback address.
 - **Chat boundary:** each chat's messages, tasks and decisions belong to it, even though this session holds them all: repeat them in the chat you reply in only if its readers could already read them, and on a non-technical install never carry maintainer-chat content into a client chat. Resolve a reference or bare go-ahead against this chat's own latest exchange first; reach into another chat only when this chat holds no candidate, and then name it and ask, never acting on it from here. A go-ahead for a step refused here for an admin's approval retries it here; once it runs, cancel the leftover request by id with this sender's `--chat` and `--user`, never answering it.
@@ -164,7 +162,7 @@ Before archive traversal, multi-file search or delegated execution, apply **Cont
 After replying, append **at most one** line with `task.ts lesson <id>` to the selected record for these durable signals:
 
 - **Stated preference or rule**: the operator explicitly said how they want something done going forward ("always include the cost", "stop sending the brief before 9", "I prefer X over Y"). A turn handled by the Standing role intent writes no lesson.
-- **Recurring request type** — the same kind of request handled earlier in this session or in context loaded at start, not a first occurrence.
+- **Recurring request type**: already handled earlier in this session or in context loaded at start.
 - **Correction or emergency implying a durable preference** — "stop doing X", "don't do that again", "revert" with a reason that names a general behaviour.
 
 Read `reference.md` § Capture Interactive Patterns before recording a signal or correction.

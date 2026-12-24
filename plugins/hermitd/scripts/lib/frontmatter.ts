@@ -98,6 +98,11 @@ function readFileWithFrontmatter(filePath: string): { fm: Json | null; body: str
   }
 }
 
+/** The one line nightly dream leaves in a topic page it merged away. */
+function isRetiredStub(content: string): boolean {
+  return /^MOVED TO \[\[[^\]]+\]\]\s*$/.test(content);
+}
+
 /**
  * Returns true when a session-report frontmatter represents an empty auto-archive:
  * `closed_via: auto`. The operator-turn counter this used to pair with was always
@@ -193,4 +198,4 @@ function resolveArtifactPath(baseDir: string, pathEntry: string): string[] {
   return globDir(dir, re);
 }
 
-export { parseFrontmatter, readFrontmatter, readFileWithFrontmatter, isEmptyAutoArchive, newestByType, globDir, globDirRecursive, resolveArtifactPath, listProposalFiles };
+export { isRetiredStub, parseFrontmatter, readFrontmatter, readFileWithFrontmatter, isEmptyAutoArchive, newestByType, globDir, globDirRecursive, resolveArtifactPath, listProposalFiles };

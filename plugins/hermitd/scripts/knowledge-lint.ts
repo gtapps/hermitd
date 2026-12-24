@@ -6,7 +6,7 @@
 // Usage as lib:   import { lint } from './knowledge-lint' — lint(hermitDir) => { findings, counts }
 //
 // findings: array of { type, file, age?, detail }
-//   type: 'unreferenced' | 'stale' | 'missing_type' | 'oversized' | 'working_set' | 'stale_compiled' | 'line_limit' | 'tag_variant' | 'undeclared_type' | 'unused_declaration' | 'topic_missing_updated' | 'schema_missing' | 'schema_empty'
+//   type: 'unreferenced' | 'stale' | 'missing_type' | 'oversized' | 'working_set' | 'stale_compiled' | 'line_limit' | 'tag_variant' | 'undeclared_type' | 'unused_declaration' | 'topic_missing_updated' | 'schema_missing' | 'schema_empty' | 'audience_missing'
 //   age: whole days since the file's created/updated date, omitted where it does not apply
 // counts: { raw, compiled, archived }
 // options: { verbose: false } — unused_declaration findings only included when verbose=true
@@ -18,9 +18,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { readFrontmatter, readFileWithFrontmatter, newestByType, globDirRecursive } from './lib/frontmatter';
+import { isRetiredStub, readFrontmatter, readFileWithFrontmatter, newestByType, globDirRecursive } from './lib/frontmatter';
 import { readSettledConfig } from './lib/config-read';
 import { emitJson } from './lib/cli';
+import { isKey } from './lib/conversation-key';
 
 type Json = any;
 
@@ -82,11 +83,16 @@ function lint(hermitDir: string, options: Json = {}): { findings: Json[]; counts
   // --- Load compiled artifacts (shared across checks) ---
   let compiledArtifacts: Json[] = [];
   const compiledBodies = new Map<string, string>(); // filename -> body text
+  const unlabelled: string[] = [];
   try {
     const files = fs.readdirSync(compiledDir).filter(f => f.endsWith('.md') && !f.startsWith('.'));
     compiledArtifacts = files.map(f => {
       try {
         const result = readFileWithFrontmatter(path.join(compiledDir, f));
+        const audience = result?.fm?.audience;
+        // A generated weekly review is the operator's own report, and a dream stub holds no content.
+        if (result && !f.startsWith('review-weekly-') && !isRetiredStub(result.content)
+          && audience !== 'shared' && audience !== 'operator' && !isKey(audience)) unlabelled.push(f);
         if (!result || !result.fm) return null;
         const lineCount = result.content.split('\n').length;
         const bodyChars = result.body.length;
@@ -95,6 +101,16 @@ function lint(hermitDir: string, options: Json = {}): { findings: Json[]; counts
       } catch { return null; }
     }).filter(Boolean);
   } catch {}
+
+  // One line for all of them: every install that predates labels has many.
+  if (unlabelled.length > 0) {
+    const rest = unlabelled.length - 3;
+    findings.push({
+      type: 'audience_missing',
+      file: 'compiled/',
+      detail: `${unlabelled.length} page(s) with no valid \`audience\` label, so limited chats cannot find them: ${unlabelled.sort().slice(0, 3).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}. The operator can say in chat who may see each one.`
+    });
+  }
 
   // --- Raw checks (active files only, not archive) ---
   let rawFiles: Json[] = [];

@@ -24,7 +24,7 @@ This means: anything that changes between refreshes must be **computed by the re
 Don't ask the operator what they want yet — most of the answer is already on disk. Read enough to know what this hermit accumulates and what its work is about:
 
 - `.hermit/knowledge-schema.md` — the per-hermit contract for what it produces and when. The single most useful file here.
-- `.hermit/compiled/` — durable outputs (listing + frontmatter of the interesting ones). These are display-ready markdown and make excellent dashboard sections.
+- `.hermit/compiled/` — durable outputs (listing + frontmatter of the interesting ones). These are display-ready markdown and make excellent dashboard sections. Each page's `audience` says who may read it. List pages from `state.compiled_index`, which is already filtered for the page's reader, as are the questions and tasks in `state`, and on a client-facing install (`operator_profile: "non-technical"`) render a page's body only when its `audience` is `shared`.
 - `.hermit/state/` and fixed-name files in `.hermit/raw/` — machine state: baselines, snapshots, digests. Rich, but usually JSON that needs shaping.
 - `.hermit/OPERATOR.md` — what the operator cares about, in their words.
 - `.hermit/config.json` — identity, language, what routines run (so you know what will be fresh and what won't).

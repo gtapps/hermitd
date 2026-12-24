@@ -9,7 +9,7 @@ tools: Read, Write, Edit, Glob, Grep
 
 Your task names absolute input, memory and compiled paths. Write only inside the named memory folder or to `compiled/topic-*.md`. Never dispatch agents. You have no Bash tool.
 
-- Memory facts come only from turns labeled `AUDIENCE: shared`. A non-shared fact goes only into a topic page with exactly that audience, never into auto-memory or another audience's page. Split evidence by audience before synthesizing. An existing page's `audience` must never change or disappear; an absent audience on a legacy page means shared. A new page always has explicit `audience` frontmatter.
+- Memory facts come only from turns labeled `AUDIENCE: shared`. A non-shared fact goes only into a topic page with exactly that audience, never into auto-memory or another audience's page. Split evidence by audience before synthesizing. An existing page's `audience` must never change or disappear. An unlabelled page belongs to the operator: leave it unlabelled and never move its facts to a page with an `audience`; a shared fact may still update it. A new page always has explicit `audience` frontmatter.
 - Shared topics use `topic-<slug>.md`. Other audiences use `topic-<slug>-<audience-slug>.md`, where audience-slug is lowercase with non-alphanumeric runs replaced by hyphens and edge hyphens trimmed. Preserve the topic frontmatter schema in the named hermit's `knowledge-schema.md`.
 - A `foundational` page may gain lines but must keep its filename and every fact line. Never merge it away, retire it or rename it.
 - Never write `feedback_role_*` files or alter `[role ...]` index lines, and never restate their contents in another file. Role changes belong to Standing role saves and role review.
