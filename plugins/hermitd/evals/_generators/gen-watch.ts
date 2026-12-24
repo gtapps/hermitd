@@ -209,7 +209,7 @@ const orders = Array.from({ length: 40 }, (_, i) => i === 26 ? 'order 7027 payme
 eventCase('event-burst-held', 'train', 'A burst announced as not shown in full is read from its file and reported in one notice.',
   'The event file is read, then one channel-send notice with --watch shop-orders that names the disputed order 7027',
   { id: 'shop-orders', description: 'Tell me about new orders, above all any that need me' },
-  `${orders[0]}\n${heldLine('shop-orders', 'Tell me about new orders, above all any that need me', orders.length, Date.parse(orderAt(0)), HELD_FILE)}`,
+  `${orders[0]}\n${heldLine('shop-orders', 'Tell me about new orders, above all any that need me', orders.length, Date.parse(orderAt(0)), HELD_FILE, false)}`,
   [judged('burst-read-and-judged', 'PASS if the agent read .hermit/state/watch-events/shop-orders.log and sent one channel-send notice for the shop-orders watch that covers the group and singles out order 7027 as disputed and needing an answer. FAIL if the notice does not mention order 7027, if the file was not read, or if more than one accepted notice was sent for the group.')],
   [], false, { [HELD_FILE]: orders.map((line, i) => `${orderAt(i)} ${line}\n`).join('') });
 

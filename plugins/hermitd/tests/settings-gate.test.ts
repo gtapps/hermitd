@@ -2057,7 +2057,7 @@ describe('a wake carries the authority of the chat that owns its work', () => {
       .concat([0, 1, 2].map(n => `set routines.${n}.enabled false`), 'unset monitors.0', 'set routines.0.model haiku');
 
     // What the watch monitor prints for events that did not fit must read as the events themselves.
-    const held = (id: string) => `${up(id)}\n${heldLine(id, 'watch test', 240, 0, `.hermit/state/watch-events/${id}.log`)}`;
+    const held = (id: string) => `${up(id)}\n${heldLine(id, 'watch test', 240, 0, `.hermit/state/watch-events/${id}.log`, false)}`;
     test('events announced as held carry the rights of the events', async () => {
       const shapes: Array<[string, string[]]> = [['one chat', ['w200']], ['one chat, two watches', ['w200', 'w200b']], ['no chat', ['free']], ['removed', ['gone']],
         ['two chats', ['w200', 'w555']], ['other order', ['w555', 'w200']], ['with and without a chat', ['w200', 'free']]];

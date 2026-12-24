@@ -155,7 +155,11 @@ const laterMarks = eligible.some(r => r.id === 'hermitd:later-check')
     .map(row => Math.ceil(new Date(row.due).getTime() / MINUTE_MS) * MINUTE_MS)
   : [];
 
-for (const routine of eligible) {
+// Deferred routines go first, longest waiting first, so a full line cannot keep the same ones out.
+const waitingSince = (r: Json): string => schedule[r.id]?.held_at ? String(schedule[r.id].last_consumed_mark) : '~';
+const ordered = [...eligible].sort((a, b) => waitingSince(a) < waitingSince(b) ? -1 : waitingSince(a) > waitingSince(b) ? 1 : 0);
+
+for (const routine of ordered) {
   const id: string = routine.id;
   if (!ROUTINE_ID_RE.test(id)) {
     process.stderr.write(`routine-due: skipping routine with invalid id "${id}"\n`);

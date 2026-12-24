@@ -176,6 +176,18 @@ describe('routine-due', () => {
     expect(readMetricsRows(dir).filter(r => r.event === 'dispatched').map(r => r.routine_id)).toEqual(ids);
   }));
 
+  test('routines due every minute do not keep one that did not fit from running', withDir(async (dir) => {
+    const ids = Array.from({ length: 30 }, (_, i) => `every-minute-${i}`);
+    writeConfig(dir, [...ids.map(id => ROUTINE({ id, schedule: '* * * * *' })), ROUTINE({ id: 'daily' })]);
+    writeSchedule(dir, Object.fromEntries([...ids, 'daily'].map(id => [id, { last_consumed_mark: '2026-07-15T08:59:00.000Z' }])));
+    const fired = new Set<string>();
+    for (const minute of [0, 1, 2, 3, 4]) {
+      const line = (await run(dir, `2026-07-15T09:0${minute}:00Z`)).stdout;
+      for (const m of line.matchAll(/\[hermit-routine:([^\]]+)\]/g)) fired.add(m[1]);
+    }
+    expect([...fired].sort()).toEqual([...ids, 'daily'].sort());
+  }));
+
   test('stale marker (> 60-min TTL) → emits (orphaned-marker backstop)', withDir(async (dir) => {
     writeConfig(dir, [ROUTINE()]);
     writeSchedule(dir, { 'test-routine': { last_consumed_mark: '2026-07-15T08:00:00.000Z' } });

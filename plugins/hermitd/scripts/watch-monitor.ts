@@ -7,7 +7,7 @@ import { writeFileAtomic } from './lib/md-write';
 import { collectTree } from './lib/proc';
 import { createWatchEvents } from './lib/watch-events';
 
-interface WatchConfig { id: string; description: string; command: string; enabled: boolean }
+interface WatchConfig { id: string; description: string; command: string; enabled: boolean; chat?: unknown }
 interface Watch {
   config: WatchConfig;
   child: ChildProcess | null;
@@ -40,6 +40,7 @@ const events = createWatchEvents(hermitDir, {
   settle: timing('SETTLE', 200), gap: timing('GAP', 5000), maxGap: timing('MAX_GAP', 300000),
 });
 const watches = new Map<string, Watch>();
+const chats = new Map<string, unknown>();
 const runtimePath = path.join(hermitDir, 'state/watch-monitor.runtime.json');
 let stopping = false;
 let configMtime: number | null | undefined;
@@ -148,19 +149,25 @@ async function reconcile(): Promise<void> {
   // monitor and orphan the other watches' children.
   const enabled = new Map(entries
     .filter(w => w?.enabled === true && typeof w.id === 'string' && typeof w.command === 'string')
-    .map(w => [w.id, w]));
+    .map(w => [w.id, { ...w, description: typeof w.description === 'string' ? w.description : '' }]));
+  // Another chat must not get the events the previous one was owed, so a moved watch starts over.
+  const moved = new Set(entries.filter(w => chats.has(w?.id) && chats.get(w.id) !== w.chat).map(w => w.id));
+  if (config) {
+    chats.clear();
+    for (const w of entries) if (typeof w?.id === 'string') chats.set(w.id, w.chat);
+  }
   for (const [id, w] of watches) {
     const next = enabled.get(id);
-    if (!next || next.command !== w.config.command) {
+    if (!next || moved.has(id) || next.command !== w.config.command) {
       await stop(w);
       watches.delete(id);
-      if (!next) events.forget(id);
+      if (!next || moved.has(id)) events.forget(id);
       saveRuntime();
     } else {
       w.config = next;
     }
   }
-  if (config) events.prune(entries.flatMap(w => typeof w?.id === 'string' ? [w.id] : []));
+  if (config) events.prune([...chats.keys()].filter(id => !moved.has(id)));
   for (const [id, config] of enabled) {
     if (stopping) return;
     if (watches.has(id)) continue;

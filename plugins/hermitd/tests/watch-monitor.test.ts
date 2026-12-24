@@ -279,6 +279,44 @@ test('a watch that keeps flooding waits longer while a quiet one is not held up'
   expect(notices.length).toBeLessThanOrEqual(6);
 }, { WATCH_MONITOR_GAP_MS: '100', WATCH_MONITOR_MAX_GAP_MS: '60000' }));
 
+test('a watch moved to another chat does not bring the previous chat\'s events along', () => fixture(async f => {
+  const file = path.join(eventsDir(f.dir), 'm.log');
+  configureAll(f.dir, [watch('m', 'echo old secret', { chat: 'discord:1' })]);
+  await until(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('old secret') ? true : undefined);
+  configureAll(f.dir, [watch('m', 'echo new', { chat: 'discord:2' })]);
+  await until(() => f.lines.length ? true : undefined);
+  expect(f.lines).toEqual(['WATCH_EVENT [hermit-watch:m] (Watch m) new']);
+  expect(readEvents(f.dir, 'm.log')).toHaveLength(1);
+}, { WATCH_MONITOR_SETTLE_MS: '1500' }));
+
+test('a notice says when not every event is still in the files', () => fixture(async f => {
+  configureAll(f.dir, [
+    watch('many', "yes $(printf '%01000d' 0) | head -n 2500"),
+    watch('huge', "head -c 300000 /dev/zero | tr '\\0' x; echo"),
+    watch('large', "head -c 70000 /dev/zero | tr '\\0' x; echo END"),
+  ]);
+  const notice = (id: string) => f.lines.find(l => l.startsWith(`WATCH_EVENT [hermit-watch:${id}]`) && l.includes('event(s) since'));
+  await until(() => ['many', 'huge', 'large'].every(notice) ? true : undefined);
+  for (const id of ['many', 'huge']) expect(notice(id)).toContain('not all saved. Read what is left in .hermit/state/watch-events/');
+  expect(notice('large')!.endsWith('Read them in .hermit/state/watch-events/large.log')).toBe(true);
+  expect(readEvents(f.dir, 'large.log')[0].endsWith('xEND')).toBe(true);
+}, { WATCH_MONITOR_SETTLE_MS: '2500' }));
+
+test('a live entry without a description does not stop the monitor', () => fixture(async f => {
+  configureAll(f.dir, [watch('bare', 'echo one', { description: undefined }), watch('other', 'echo two')]);
+  await until(() => f.lines.length >= 2 ? true : undefined);
+  expect([...f.lines].sort()).toEqual(['WATCH_EVENT [hermit-watch:bare] () one', 'WATCH_EVENT [hermit-watch:other] (Watch other) two']);
+}));
+
+test('a notice stays within one line for long and non-Latin ids', () => fixture(async f => {
+  const ids = ['w'.repeat(200), '\u76e3'.repeat(100)];
+  configureAll(f.dir, ids.map(id => watch(id, BURST, { description: 'd'.repeat(200) })));
+  const notices = () => f.lines.filter(l => l.includes('event(s) since'));
+  await until(() => notices().length === 2 ? true : undefined);
+  for (const line of f.lines) expect(line.length).toBeLessThanOrEqual(500);
+  for (const line of notices()) expect(fs.existsSync(path.join(f.project, line.split('Read them in ')[1]))).toBe(true);
+}, { WATCH_MONITOR_SETTLE_MS: '1500' }));
+
 test('watches that do not fit in one print follow in the next', () => fixture(async f => {
   const ids = Array.from({ length: 8 }, (_, i) => `w${i}`);
   configureAll(f.dir, ids.map(id => watch(id, `echo ${'z'.repeat(300)}`)));

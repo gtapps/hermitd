@@ -4,6 +4,7 @@
 // paced and kept small. Events that do not fit are announced under their own watch id, because the
 // settings gate reads a wake's chat from that line (lib/trigger-source.ts).
 
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { clip } from './sanitize';
@@ -11,7 +12,7 @@ import { clip } from './sanitize';
 const LINE_MAX = 500;
 const PRINT_MAX = 2000;
 const FILE_MAX = 1024 * 1024;
-const STORED_LINE_MAX = 64 * 1024;
+const STORED_LINE_MAX = FILE_MAX / 4;
 
 export interface EventTiming { settle: number; gap: number; maxGap: number }
 interface Pending {
@@ -23,19 +24,23 @@ interface Pending {
   first: string;
   count: number;
   since: number;
-  unsaved: boolean;
+  /** Some of these events are not in the files, or only in part. */
+  partial: boolean;
 }
 interface Queue { pending: Pending | null; next: number; gap: number }
 
 const cut = (text: string, max: number) => text.length <= max ? text : `${clip(text, max - 1)}…`;
-/** An id is free text in config, so it is encoded before it names a file. */
-const fileName = (id: string) => `${encodeURIComponent(id.toWellFormed())}.log`;
+/** An id is free text in config, so it is encoded before it names a file, and a long one is shortened. */
+function fileName(id: string): string {
+  const name = encodeURIComponent(id.toWellFormed());
+  return `${name.length <= 60 ? name : `${name.slice(0, 40)}-${createHash('sha256').update(id).digest('hex').slice(0, 12)}`}.log`;
+}
 
-export function heldLine(id: string, description: string, count: number, since: number, file: string | null): string {
-  const from = new Date(since).toISOString();
-  return `WATCH_EVENT [hermit-watch:${id}] (${cut(description, 80)}) `
-    + `${count} event(s) since ${from}, not shown in full here`
-    + (file ? `. Read them in ${file}` : ' and not all saved. Check the source.');
+export function heldLine(id: string, description: string, count: number, since: number, file: string, partial: boolean): string {
+  const rest = `${count} event(s) since ${new Date(since).toISOString()}, not shown in full here`
+    + (partial ? ` and not all saved. Read what is left in ${file}, or check the source.` : `. Read them in ${file}`);
+  const line = (shown: string) => `WATCH_EVENT [hermit-watch:${id}] (${shown}) ${rest}`;
+  return line(cut(description, Math.max(1, Math.min(80, LINE_MAX - line('').length))));
 }
 
 export function createWatchEvents(hermitDir: string, timing: EventTiming) {
@@ -45,20 +50,26 @@ export function createWatchEvents(hermitDir: string, timing: EventTiming) {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let lastPrint = 0;
 
-  function save(id: string, at: number, text: string): boolean {
+  /** False when this event, or one from `since` on, is not in the files in full. */
+  function save(id: string, at: number, text: string, since: number): boolean {
     const file = fileOf(id);
+    let whole = text.length <= STORED_LINE_MAX;
     try {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-      if ((fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0) >= FILE_MAX) fs.renameSync(file, `${file}.1`);
+      if ((fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0) >= FILE_MAX) {
+        // The file replaced here goes for good; its last write tells whether it held a pending event.
+        if ((fs.statSync(`${file}.1`, { throwIfNoEntry: false })?.mtimeMs ?? -Infinity) >= since) whole = false;
+        fs.renameSync(file, `${file}.1`);
+      }
       fs.appendFileSync(file, `${new Date(at).toISOString()} ${cut(text, STORED_LINE_MAX)}\n`, { mode: 0o600 });
-      return true;
+      return whole;
     } catch { return false; }
   }
 
   function where(id: string): string {
     const file = fileOf(id);
     const shown = path.relative(path.dirname(hermitDir), file);
-    return fs.existsSync(`${file}.1`) ? `${shown} (older ones in ${shown}.1)` : shown;
+    return fs.existsSync(`${file}.1`) ? `${shown} (older ones: same name plus .1)` : shown;
   }
 
   function schedule(): void {
@@ -75,7 +86,7 @@ export function createWatchEvents(hermitDir: string, timing: EventTiming) {
     let used = 0;
     for (const [id, q] of due) {
       const p = q.pending!;
-      const short = `${p.first}\n${heldLine(id, p.description, p.count, p.since, p.unsaved ? null : where(id))}`;
+      const short = `${p.first}\n${heldLine(id, p.description, p.count, p.since, where(id), p.partial)}`;
       const whole = p.size <= PRINT_MAX && p.texts.every(t => t.length <= LINE_MAX);
       const text = whole ? p.texts.join('\n') : short;
       if (used && used + text.length > PRINT_MAX) continue;
@@ -101,15 +112,15 @@ export function createWatchEvents(hermitDir: string, timing: EventTiming) {
     add(id: string, description: string, render: (description: string) => string, line: string): void {
       const now = Date.now();
       const text = render(description);
-      const saved = save(id, now, line);
       let q = queues.get(id);
+      const saved = save(id, now, line, q?.pending?.since ?? now);
       if (!q) queues.set(id, q = { pending: null, next: 0, gap: timing.gap });
       const fresh = !q.pending;
       if (fresh && now >= q.next + q.gap) q.gap = timing.gap;
-      const p = q.pending ??= { description, texts: [], size: 0, count: 0, since: now, unsaved: false,
+      const p = q.pending ??= { description, texts: [], size: 0, count: 0, since: now, partial: false,
         first: text.length <= LINE_MAX ? text : cut(render(cut(description, 80)), LINE_MAX) };
       p.count++;
-      p.unsaved ||= !saved;
+      p.partial ||= !saved;
       if (p.size <= PRINT_MAX) {
         p.texts.push(text);
         p.size += text.length + 1;
@@ -121,7 +132,7 @@ export function createWatchEvents(hermitDir: string, timing: EventTiming) {
       queues.delete(id);
       schedule();
     },
-    /** Deletes the files of watches that are no longer in config. */
+    /** Deletes every event file except those of these watches. */
     prune(ids: string[]): void {
       const kept = new Set(ids.flatMap(id => [fileName(id), `${fileName(id)}.1`]));
       let names: string[] = [];
