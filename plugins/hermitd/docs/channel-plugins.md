@@ -126,4 +126,26 @@ Use the plugin's documented marketplace source and the [recommended plugin schem
 
 At boot, channel keys whose uppercase `<KEY>_STATE_DIR` matches `^[A-Z_][A-Z0-9_]*$` receive a state directory environment variable. Keys containing hyphens do not. Set `state_dir` for the channel's documented location. Other non-secret variables belong in `config.env`. Store tokens in the plugin's documented ignored credential files. A send wrapper must explicitly load the credentials it needs.
 
-Core manages access for any configured channel plugin that uses the official `access.json` file. It recognizes a JSON object containing at least one of `dmPolicy` (string), `allowFrom` (array of string IDs), `pending` (object), or `groups` (chat IDs mapped to objects with optional boolean `requireMention` and string-array `allowFrom`). Every present field in that list must have the expected type. For other formats, follow the plugin's own access and pairing procedures. State in the plugin's `README.md` how to let someone write, which file or place holds the list and whether a restart is needed: when someone asks for access in chat, the agent reads that file and passes the step on. Permission relay and live access reload depend on the plugin. See the [access model](access-model.md).
+Core manages access for any configured channel plugin that uses the official `access.json` file. It recognizes a JSON object containing at least one of `dmPolicy` (string), `allowFrom` (array of string IDs), `pending` (object), or `groups` (chat IDs mapped to objects with optional boolean `requireMention` and string-array `allowFrom`). Every present field in that list must have the expected type. For another format, the plugin can ship an [access script](#access-script); without one, follow the plugin's own access and pairing procedures. State in the plugin's `README.md` how to let someone write, which file or place holds the list and whether a restart is needed: when someone asks for access in chat, the agent reads that file and passes the step on. Permission relay and live access reload depend on the plugin. See the [access model](access-model.md).
+
+## Access script
+
+A plugin that keeps its own list of who may write can let the agent change that list from chat. Declare a script in the plugin's `.claude-plugin/hermit-meta.json`, as a path inside the plugin:
+
+```json
+{ "channel": { "access_script": "access.ts" } }
+```
+
+`/hermitd:channel-access` then uses the script for `show`, `--add` and `--remove` on every channel configured with that plugin. Core checks who asks ([the exact conditions](security.md#auto-mode-classifier)), refuses to remove a named admin or the last person, adds people to an existing `allowed_users` list, records the change and reports the result. The script only reads and writes the plugin's list.
+
+Core runs `<script> show|add|remove <chat_id> [user_id...]` from the project root, without a shell, the same way as a [`plugin:` send script](#threads-and-notices). IDs arrive exactly as the channel sent them. The environment holds only `PATH`, `HERMIT_DIR` and `CHANNEL_STATE_DIR`. After 20 seconds the script is stopped and the change counts as unconfirmed. Print one JSON object and exit 0:
+
+| Field | Meaning |
+|-------|---------|
+| `allowed` | User IDs that may write in that chat, read back after the change |
+| `reach` | What being on the list opens: `chat`, `connection` (every chat on it) or `connections` (several share the list) |
+| `can_approve` | `true` when someone on the list can answer a tool permission prompt from chat |
+| `restart` | `true` when a change applies only after the agent restarts |
+| `note` | Optional: one more thing to tell the requester, such as another place that also decides |
+
+When the plugin cannot make the change, print `{ "status": "refused", "reason": "<snake_case>", "detail": "<what to tell the requester>" }` and exit 0. On a failure, print `{ "error": "<token>" }` and exit with another code. Core reports a person as added or removed only when `allowed` shows it.

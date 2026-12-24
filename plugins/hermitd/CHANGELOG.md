@@ -7,6 +7,7 @@
 - Watchdog hint for open questions with [steps to prevent the Fable credits prompt](docs/troubleshooting.md#agent-waiting-on-a-question-about-fable-credits).
 - `audience: operator` label for compiled pages only the operator may find. Weekly reviews and capability brainstorm reports carry it. See [frontmatter fields](docs/frontmatter-contract.md)
 - One Knowledge Health line in the weekly review that counts compiled pages with no valid `audience` label. Tell the agent in chat who may see each one.
+- Channel plugins that keep their own list of who may write can ship an [access script](docs/channel-plugins.md#access-script). A named admin then adds or removes people by asking in the home or maintainer chat, with no prompt; anyone else is refused, and the agent asks the admin. `enroll_chats: "prompt"` restores the prompt.
 
 ### Changed
 
@@ -18,7 +19,7 @@
 
 ### Fixed
 
-- The agent no longer says a person can write on a channel whose plugin keeps its own access list, such as the relay, while that list still blocks them. It says what is left to do and where. `settings-edit` and `channel-access` return that note.
+- The agent no longer says a person can write on a channel whose plugin keeps its own access list while that list still blocks them. It says what is left to do and where. `settings-edit` and `channel-access` return that note.
 - An upgrade could fail with `EEXIST` if it picked the same ID as another upgrade started in the same second.
 - An agent stopped at a question Claude Code asks while starting sends one alert that says to run `hermitd attach`, instead of staying silent or being restarted into the same question every few minutes.
 - Upgrade notes reach the operator at the next start when script steps finish while the agent is stopped.

@@ -24,8 +24,8 @@ export interface Feeder {
   secretPath: string;
   turnEnd: boolean;
   nativePermissionUser?: string;
-  /** Effective sender list. An explicit empty override denies everyone. */
-  allowedUsers: ReadonlySet<string>;
+  /** Effective sender list, as the file has it now. An explicit empty override denies everyone. */
+  readonly allowedUsers: ReadonlySet<string>;
 }
 
 export interface RelayConfig {
@@ -36,9 +36,39 @@ export interface RelayConfig {
 
 export const stateDir = () => process.env.RELAY_STATE_DIR || path.join(os.homedir(), '.claude', 'channels', 'relay');
 
-/** Reads and validates the config. Returns null when there is no config file; throws on a broken one. */
 const strings = (v: unknown) => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : []);
+const bareUrl = (url: unknown) => (typeof url === 'string' ? url.replace(/\/+$/, '') : undefined);
 
+/** The entry whose `allowed_users` applies to a feeder: its own, else the top level. */
+export const listHolder = (feeder: any, raw: any) => (feeder.allowed_users == null ? raw : feeder);
+
+/** The feeder's sender list in the file now. Throws unless the file still names that feeder and holds a readable list. */
+function sendersNow(file: string, index: number, url: string): Set<string> {
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const same = raw.feeders.filter((f: any) => bareUrl(f?.url) === url);
+  const feeder = bareUrl(raw.feeders[index]?.url) === url ? raw.feeders[index] : same.length === 1 ? same[0] : null;
+  if (!feeder) throw new Error('config_invalid:feeders');
+  const list = listHolder(feeder, raw).allowed_users ?? [];
+  if (!Array.isArray(list)) throw new Error('config_invalid:allowed_users');
+  return new Set(strings(list));
+}
+
+/** Follows the file, so a sender change needs no restart. While the file is broken the last good list applies. */
+function liveSenders(file: string, index: number, url: string, last: ReadonlySet<string>): () => ReadonlySet<string> {
+  let broken = false;
+  return () => {
+    try {
+      last = sendersNow(file, index, url);
+      broken = false;
+    } catch (e) {
+      if (!broken) console.error(`hermitd-relay: feeders[${index}] keeps its last sender list: ${String((e as Error)?.message ?? e)}`);
+      broken = true;
+    }
+    return last;
+  };
+}
+
+/** Reads and validates the config. Returns null when there is no config file; throws on a broken one. */
 export function loadConfig(dir = stateDir()): RelayConfig | null {
   const file = path.join(dir, 'config.json');
   if (!fs.existsSync(file)) return null;
@@ -51,12 +81,13 @@ export function loadConfig(dir = stateDir()): RelayConfig | null {
     const secret = fs.readFileSync(secretPath, 'utf8').trim();
     if (!secret) throw new Error(`config_invalid:feeders[${i}].secret_file`);
     const prefixes = Array.isArray(f.prefixes) ? f.prefixes.filter((p: unknown) => typeof p === 'string') : [];
-    const allowedUsers = Array.isArray(f.allowed_users) ? new Set(strings(f.allowed_users)) : defaults;
+    const url = bareUrl(f.url)!;
+    const senders = liveSenders(file, i, url, Array.isArray(f.allowed_users) ? new Set(strings(f.allowed_users)) : defaults);
     const nativePermissionUser = f.native_permission_user;
     if (nativePermissionUser !== undefined && (typeof nativePermissionUser !== 'string' || !nativePermissionUser.trim())) {
       throw new Error(`config_invalid:feeders[${i}].native_permission_user`);
     }
-    return { prefixes, nativePermissionUser, url: f.url.replace(/\/+$/, ''), secret, secretPath: fs.realpathSync(secretPath), turnEnd: f.turn_end === true, allowedUsers };
+    return { prefixes, nativePermissionUser, url, secret, secretPath: fs.realpathSync(secretPath), turnEnd: f.turn_end === true, get allowedUsers() { return senders(); } };
   });
   const words = (v: unknown, fallback: string[]) => { const w = strings(v).map((s) => s.trim().toLowerCase()).filter(Boolean); return w.length ? w : fallback; };
   return {

@@ -10,12 +10,14 @@ import { auditConfigChange } from './lib/config-audit';
 import { readConfigOrNull } from './lib/config-read';
 import { persistConfig } from './lib/config-write';
 import { writeFileAtomic } from './lib/md-write';
-import { pluginInstallRoot } from './lib/plugin-install';
+import { type AccessList, accessScript, channelPluginRoot, runAccessScript } from './lib/plugin-access';
 import { failJson, printJson } from './lib/cli';
 
 export const CODE_RE = /^[A-Za-z0-9]{6}$/;
 // Dot segments cannot name an approval file or a Discord API path.
 export const GROUP_ID_RE = /^(?!\.+$)[\w.~+@;=-]{1,128}$/;
+// For an access script the plugin owns the ID format; a comma separates IDs here.
+const SCRIPT_ID_RE = /^[^\s\p{C},]{1,256}$/u;
 
 interface GroupEntry {
   requireMention: boolean;
@@ -109,6 +111,10 @@ const PLUGIN_ACCESS_NOTE = "The channel's own plugin decides who reaches the age
   + "The agent's allowed_users can only narrow them. Do not say that someone can write until the plugin's rules let them in too. "
   + 'Find the step in the plugin guide and tell the requester what is left to do and where, including any restart.';
 
+const ACCESS_SCRIPT_NOTE = "The channel's own plugin keeps the list of who may write, and the agent's allowed_users can only narrow it. "
+  + 'Read the list with `channel-access <dir> show <channel> <chat>` and change it with `group-allow <channel> <chat> --add|--remove <ids>`. '
+  + 'Do not say that someone can write until the list names them.';
+
 /**
  * What to add to a result when hermitd cannot read the channel's access rules, or null when it can.
  * `connector` people are paired on the host by core's own `hermitd connector`, so it gets none.
@@ -116,13 +122,14 @@ const PLUGIN_ACCESS_NOTE = "The channel's own plugin decides who reaches the age
 export function pluginAccessNote(dir: string, channel: string, entry: any): { reason: string; note: string; state_dir: string; guide?: string } | null {
   if (channel === 'connector') return null;
   const stateDir = path.resolve(channelStateDir(dir, channel, entry));
+  if (accessScript(dir, channel, entry)) return { reason: 'plugin_access_script', note: ACCESS_SCRIPT_NOTE, state_dir: stateDir };
   try {
     readAccess(path.join(stateDir, 'access.json'));
     return null;
   } catch (error) {
     const message = (error as Error).message;
     const reason = ['no_access_file', 'access_format_unsupported'].includes(message) ? message : 'access_file_unreadable';
-    const root = pluginInstallRoot(dir, `${entry?.plugin ?? channel}@${entry?.marketplace ?? 'claude-plugins-official'}`);
+    const root = channelPluginRoot(dir, channel, entry);
     const guide = root && path.join(root, 'README.md');
     return { reason, note: PLUGIN_ACCESS_NOTE, state_dir: stateDir, ...(guide && fs.existsSync(guide) ? { guide } : {}) };
   }
@@ -144,6 +151,74 @@ function configuredIds(value: unknown): string[] {
   return isStringArray(value) ? value : [];
 }
 
+/** `show` and `group-allow` on a channel whose plugin keeps the list and ships a script for it. */
+function scriptedAccess(dir: string, config: any, channel: string, script: { root: string; file: string }, verb: string, chat: string | undefined, args: string[]): void {
+  if (!chat) throw new Error('chat_required');
+  if (!SCRIPT_ID_RE.test(chat)) throw new Error('invalid_id');
+  const entry = config.channels[channel];
+  const run = (action: 'show' | 'add' | 'remove', ids: string[] = []) => runAccessScript(dir, channel, entry, script, action, chat, ids);
+  const [option, list] = args;
+  const adding = option === '--add';
+  if (verb === 'show' ? args.length : args.length !== 2 || !(adding || option === '--remove')) throw new Error('invalid_options');
+  const ids = verb === 'show' ? [] : [...new Set(list.split(','))];
+  if (ids.some(id => !SCRIPT_ID_RE.test(id))) throw new Error('invalid_id');
+  const before = run('show');
+  if ('status' in before) {
+    printJson(before);
+    return;
+  }
+  const facts = ({ allowed, ...rest }: AccessList) => ({ allowFrom: allowed, ...rest });
+  if (verb === 'show') {
+    printJson({ channel, chat_id: chat, ...facts(before) });
+    return;
+  }
+  // The agent checks its own list too, so a person missing there could not write.
+  const unlisted = (channelConfig: any) => adding && Array.isArray(channelConfig?.allowed_users)
+    ? ids.filter(id => !channelConfig.allowed_users.includes(id)) : [];
+  if (adding) {
+    if (Array.isArray(entry.allowed_users) && !entry.allowed_users.length) throw new Error('agent_list_empty');
+  } else {
+    // No chat id: only a listed operator (or first allowed user) counts, never a home or maintainer chat.
+    if (ids.some(id => senderRole(config, channel, id, null) === 'operator')) throw new Error('named_admin');
+    if (before.allowed.length && before.allowed.every(id => ids.includes(id))) throw new Error('last_sender');
+  }
+
+  let after = before;
+  const wanted = ids.filter(id => before.allowed.includes(id) !== adding);
+  if (wanted.length) {
+    const result = run(adding ? 'add' : 'remove', wanted);
+    if ('status' in result) {
+      printJson(result);
+      return;
+    }
+    after = result;
+    auditConfigChange(dir, { allowFrom: before.allowed }, { allowFrom: after.allowed }, 'channel-access', `${channel}/access_script`);
+    if (wanted.some(id => after.allowed.includes(id) !== adding)) throw new Error('access_not_applied');
+  }
+  const listed = unlisted(entry);
+  if (listed.length) {
+    try {
+      persistGroupConfig(dir, (config) => {
+        const nextChannel = config?.channels?.[channel];
+        if (!isDict(nextChannel)) throw new Error('no_channel_config');
+        const missing = unlisted(nextChannel);
+        if (missing.length) nextChannel.allowed_users = [...nextChannel.allowed_users as string[], ...missing];
+        return { after: config };
+      });
+    } catch {
+      console.error('re-run the same command');
+      throw new Error('partial_access_written');
+    }
+  }
+  const added = [...new Set([...after.allowed.filter(id => !before.allowed.includes(id)), ...listed])];
+  const removed = before.allowed.filter(id => !after.allowed.includes(id));
+  if (!added.length && !removed.length) {
+    printJson({ changed: false, allowFrom: after.allowed });
+    return;
+  }
+  printJson({ changed: true, channel, chat_id: chat, added, removed, ...facts(after) });
+}
+
 async function main(): Promise<void> {
   const [argvDir, verb, channel, input, ...args] = process.argv.slice(2);
   let value = input;
@@ -157,6 +232,11 @@ async function main(): Promise<void> {
 
   const homeFile = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'channels', channel, 'access.json');
 
+  const script = ['show', 'group-allow'].includes(verb) && args[0] !== '--open' && accessScript(dir, channel, config.channels[channel]);
+  if (script) {
+    scriptedAccess(dir, config, channel, script, verb, value, args);
+    return;
+  }
   // Before any ID check: a plugin with its own access rules may use IDs this script refuses.
   if (['show', 'group-allow', 'group-remove', 'unpair'].includes(verb)) {
     const unmanaged = pluginAccessNote(dir, channel, config.channels[channel]);
