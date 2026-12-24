@@ -187,7 +187,7 @@
         ]
       },
       {
-        "matcher": ".*reply$",
+        "matcher": "(reply|__send_message)$",
         "hooks": [
           {
             "type": "command",

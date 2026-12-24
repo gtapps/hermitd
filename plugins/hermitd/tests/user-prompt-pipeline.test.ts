@@ -838,7 +838,7 @@ describe('task thread admission', () => {
       expect(result.stdout).not.toContain('owner=resident');
     } else {
       expect(result.stdout).toContain('[task thread discord:thread: owner=resident');
-      expect(result.stdout).toContain('agent questions waiting in this thread: 1');
+      expect(result.stdout).toContain('agent questions waiting in this thread: 1 (asked in this chat: "Question" at ');
     }
   });
 
@@ -1271,15 +1271,34 @@ test('a primary sender sees the count of admin decisions including unscoped ones
   mutateTask(dir, 'open', undefined, { requester: 'agent', kind: 'proposal', title: 'Unscoped proposal', done: 'Done' }, '');
   admin('discord:dm');
   admin('discord:other');
+  const asked = readTasks(dir).find(task => task.conversation === 'discord:dm')!.waiting_since;
+  const here = ` (asked in this chat: "Question" at ${asked})`;
   const context = async (user: string, channel: object = {}) => {
     const prompt = `<channel source="discord" chat_id="dm" user="${user}">hello</channel>`;
     return (await conversationStage({ dir, prompt, envelope: parseChannelEnvelope(prompt), transcriptPath: null,
       config: () => ({ channels: { discord: { operators: ['u1'], allowed_users: ['u1', 'u2'], ...channel } } }), runtime: () => ({}) } as any))?.context ?? '';
   };
-  expect(await context('u1')).toContain('[admin decisions waiting on you: 2; answer with .hermit/bin/hermitd-run task answer .hermit --chat discord:dm --user u1 --reply <token>]');
+  expect(await context('u1')).toContain(`[admin decisions waiting on you: 2${here}; answer with .hermit/bin/hermitd-run task answer .hermit --chat discord:dm --user u1 --reply <token>]`);
   expect(await context('u2')).not.toContain('admin decisions waiting');
   // The home chat is the admin route, so it also counts the admin decision waiting in another chat.
-  expect(await context('u1', { default_chat_id: 'dm' })).toContain('[admin decisions waiting on you: 3;');
+  expect(await context('u1', { default_chat_id: 'dm' })).toContain(`[admin decisions waiting on you: 3${here};`);
+});
+
+test('a waiting proposal is named with its time, only in the chat that was asked', async () => {
+  const wd = trackedWorkdir();
+  const dir = hermit(wd.dir);
+  fs.writeFileSync(hermit(wd.dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: { dm: { type: 1 } } } }));
+  for (const [title, conversation] of [['Arquivar relatórios', 'discord:dm'], ['Private to another chat', 'discord:other']]) {
+    mutateTask(dir, 'open', undefined, { requester: 'agent', kind: 'proposal', title, done: 'Done', conversation }, '');
+  }
+  const asked = readTasks(dir).find(task => task.conversation === 'discord:dm')!.waiting_since;
+  for (const user of ['u1', 'u2']) {
+    const prompt = `<channel source="discord" chat_id="dm" user="${user}">sim</channel>`;
+    const context = (await conversationStage({ dir, prompt, envelope: parseChannelEnvelope(prompt), transcriptPath: null,
+      config: () => ({ channels: { discord: { operators: ['u1'], allowed_users: ['u1', 'u2'], default_chat_id: 'dm' } } }), runtime: () => ({}) } as any))?.context ?? '';
+    expect(context).toContain(` (asked in this chat: "Arquivar relatórios" at ${asked}); answer with`);
+    expect(context).not.toContain('Private to another chat');
+  }
 });
 
 
