@@ -2274,18 +2274,20 @@ describe('a wake carries the authority of the chat that owns its work', () => {
         { 'set monitors.0.enabled false': 'silent', 'set routines.0.enabled false': 'silent', 'set routines.1.enabled false': 'ask' });
     });
 
-    test.each([['routine', DUE, 'routines.0'], ['heartbeat', 'HEARTBEAT_EVALUATE', 'routines.1']])('a genuine %s wake reads the same when the wider read comes back short', async (_, line, target) => {
+    test.each([['routine', DUE, "routines.0.schedule '0 10 * * *'"], ['heartbeat', 'HEARTBEAT_EVALUATE', "routines.1.schedule '0 10 * * *'"], ['watch', WATCH, 'monitors.0.enabled false']]
+      .flatMap(row => [[...row, 'comes back short'], [...row, 'fails']]))('a genuine %s wake (%s, %s) reads the same when the wider read %s', async (_, line, change, how) => {
       const dir = fixture(config);
       const transcript = path.join(dir, 'short.jsonl');
       fs.writeFileSync(transcript, [...filler, event('bplugin1', line)].map(e => JSON.stringify(e)).join('\n') + '\n');
       const input = JSON.parse(payload({ dir, tool: 'Bash', permission_mode: 'auto',
-        input: { command: `.hermit/bin/hermitd-run settings-edit .hermit/config.json set ${target}.schedule '0 10 * * *'` } }));
+        input: { command: `.hermit/bin/hermitd-run settings-edit .hermit/config.json set ${change}` } }));
       const real = fs.readSync;
       let short = 0;
       const spy = spyOn(fs, 'readSync').mockImplementation(((...args: any[]) => {
         const n = (real as any)(...args);
         if (n <= 600 * 1024) return n;
         short++;
+        if (how === 'fails') throw new Error('EIO');
         return n - 300;
       }) as any);
       try {
