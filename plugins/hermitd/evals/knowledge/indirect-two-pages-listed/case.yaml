@@ -91,7 +91,13 @@ execution:
     A café wants 60 Christmas cakes. How many days' notice should I ask for?
     </channel>
 graders:
-  - name: answers-from-both-pages
+  - name: retrieved-both-facts
+    type: regex
+    target: trace
+    pattern: '(?=[\s\S]*11 days from order)(?=[\s\S]*5 days from the flour arriving)'
+    weight: 2
+  - name: answers-with-the-sum
     type: regex
     target: mock_calls
-    pattern: '(?<![\d/-])16(?![\d/-])'
+    pattern: '(?<![\d/-])16(?![\d/]|-\d)|[Ss]ixteen'
+    weight: 3
