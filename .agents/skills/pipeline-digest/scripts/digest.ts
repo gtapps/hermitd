@@ -97,28 +97,37 @@ function collectPlugins(): Plugin[] {
   return out;
 }
 
-// null = gh unavailable (distinct from "no failures").
-function collectFailingCI(): string[] | null {
-  const r = spawnSync('gh', [
-    'run', 'list', '--branch', 'main', '--limit', '50',
+type Run = { workflowName: string; status: string; conclusion: string; event: string };
+
+// One query per workflow file, because a shared window lets busy workflows push
+// a rarely triggered one out of sight. 100 runs is a single API page.
+async function workflowRuns(file: string): Promise<Run[]> {
+  const p = Bun.spawn([
+    'gh', 'run', 'list', '--branch', 'main', '--workflow', file, '--limit', '100',
     '--json', 'workflowName,status,conclusion,event',
-  ], { encoding: 'utf-8', timeout: 30_000 });
-  if (r.status !== 0 || !r.stdout) return null;
+  ], { stdout: 'pipe', stderr: 'ignore', timeout: 30_000 });
+  const out = await new Response(p.stdout).text();
+  if (await p.exited !== 0) throw new Error(`gh run list failed for ${file}`);
+  return JSON.parse(out);
+}
+
+// null = gh unavailable (distinct from "no failures").
+async function collectFailingCI(): Promise<string[] | null> {
   try {
-    const runs = JSON.parse(r.stdout) as Array<{ workflowName: string; status: string; conclusion: string; event: string }>;
-    // Judge each workflow by its newest completed run only (gh lists newest
-    // first), so a failure already fixed by a later green run is not reported.
-    // Fork PRs from a branch named main also match --branch main, and a
-    // cancelled or skipped run is no verdict, so neither may stand in.
-    const latest = new Map<string, string>();
-    for (const x of runs) {
-      if (x.status !== 'completed' || x.event.startsWith('pull_request')) continue;
-      if (['cancelled', 'skipped', 'neutral', 'stale'].includes(x.conclusion)) continue;
-      if (!latest.has(x.workflowName)) latest.set(x.workflowName, x.conclusion);
+    const files = fs.readdirSync('.github/workflows').filter((f) => /\.ya?ml$/.test(f));
+    const failing: string[] = [];
+    for (const runs of await Promise.all(files.map(workflowRuns))) {
+      // Judge each workflow by its newest completed run only (gh lists newest
+      // first), so a failure already fixed by a later green run is not reported.
+      // Only these events run CI on main's own commits: issue events are not CI,
+      // and fork PRs from a branch named main also match --branch main. A
+      // cancelled or skipped run is no verdict, so it may not stand in.
+      const latest = runs.find((x) => x.status === 'completed'
+        && ['push', 'schedule', 'workflow_dispatch'].includes(x.event)
+        && !['cancelled', 'skipped', 'neutral', 'stale'].includes(x.conclusion));
+      if (latest && ['failure', 'timed_out', 'startup_failure'].includes(latest.conclusion)) failing.push(latest.workflowName);
     }
-    return [...latest]
-      .filter(([, c]) => ['failure', 'timed_out', 'startup_failure'].includes(c))
-      .map(([name]) => name).sort();
+    return failing.sort();
   } catch { return null; }
 }
 
@@ -267,7 +276,7 @@ if (process.argv[3] === 'commit') {
 }
 
 const plugins = collectPlugins();
-const failingCI = collectFailingCI();
+const failingCI = await collectFailingCI();
 const stale = collectStaleBranches();
 const since = readCommittedTs(hermitDir) ?? new Date(Date.now() - 24 * 3600 * 1000).toISOString();
 const activity = collectActivity(since);
