@@ -242,8 +242,8 @@ exec sleep 120
 
     describe('while the foreground session runs', () => {
       let person: ReturnType<typeof atTerminal>;
-      // Records its process id as a real session does when it begins.
-      const waitsFor = (name: string) => `bun -e 'const fs = require("fs"), f = "${file('.hermit/state/runtime.json')}"; fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f)), session_pid: '$$' }))'; touch '${file(`open-${name}`)}'; while [ ! -f '${file(`quit-${name}`)}' ]; do sleep 0.1; done`;
+      // Runs the real session-start hook, so the record holds what a foreground session leaves in it.
+      const waitsFor = (name: string) => `echo '{"session_id":"${name}","source":"startup"}' | AGENT_DIR='${file('.hermit')}' bun '${path.join(PLUGIN, 'scripts/startup-context.ts')}' > '${file(`hook-${name}`)}' 2>&1; touch '${file(`open-${name}`)}'; while [ ! -f '${file(`quit-${name}`)}' ]; do sleep 0.1; done`;
       const opened = async (name: string) => {
         await until(() => fs.existsSync(file(`open-${name}`)));
         expect(fs.existsSync(file(`open-${name}`))).toBe(true);
@@ -263,6 +263,7 @@ exec sleep 120
         tmux('kill-session', '-t', `=${session}`);
         person = atTerminal(null);
         await opened('first');
+        expect(fs.existsSync(file('.hermit/state/session-start.json'))).toBe(true); // the hook saw the agent, not a guest
       });
 
       test('the watchdog starts no second agent, and takes over once it ends', async () => {

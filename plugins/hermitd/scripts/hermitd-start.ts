@@ -20,7 +20,7 @@ import { startConnector } from './lib/connector';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawn, spawnSync, type SpawnOptions } from 'node:child_process';
-import { acquireLock, acquireLockWithWait, pidAlive, releaseLock } from './lib/lockfile';
+import { acquireLock, acquireLockWithWait, releaseLock } from './lib/lockfile';
 import { readConfigOrNull, readConfigRaw, settleConfig } from './lib/config-read';
 import { readJson } from './lib/cli';
 import { auditConfigChange } from './lib/config-audit';
@@ -1782,7 +1782,7 @@ async function main(): Promise<void> {
   const runtimeMode = isContainer() ? 'docker' : 'tmux';
   // Create or update runtime.json as the single source of lifecycle truth
   const existing = readRuntimeJson();
-  const earlierForegroundPid = existing?.runtime_mode === 'interactive' ? existing.session_pid : null;
+  const foregroundBefore = existing?.runtime_mode === 'interactive';
   if (existing === null) {
     writeRuntimeJson({
       version: 1,
@@ -1897,14 +1897,13 @@ async function main(): Promise<void> {
     delete process.env.HERMIT_MANAGED;
     process.env.HERMIT_RESIDENT = '1';
     // The watchdog leaves the foreground session alone while it runs. Once it ends, hand the
-    // agent back, unless another start took over, an earlier foreground session is still open,
+    // agent back, unless another start took over, an earlier foreground session may still be open,
     // or `hermitd stop` turned the agent off. A start in progress decides first who has it.
     const bootId = () => fs.readFileSync(path.join(STATE_DIR, '.boot-id'), 'utf8');
     const boot = bootId();
     process.on('exit', () => {
       if (!acquireLockWithWait(LIFECYCLE_LOCK, 60_000)) return;
-      const earlierOpen = Number.isInteger(earlierForegroundPid) && pidAlive(earlierForegroundPid);
-      if (!earlierOpen && bootId() === boot && readRuntimeJson()?.runtime_mode === 'interactive' && readConfigRaw(path.dirname(CONFIG_PATH))?.always_on === true) {
+      if (!foregroundBefore && bootId() === boot && readRuntimeJson()?.runtime_mode === 'interactive' && readConfigRaw(path.dirname(CONFIG_PATH))?.always_on === true) {
         updateRuntimeField({ runtime_mode: runtimeMode, tmux_session: sessionName, session_pid: null });
       }
       releaseLock(LIFECYCLE_LOCK);
