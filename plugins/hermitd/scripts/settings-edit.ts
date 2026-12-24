@@ -5,7 +5,7 @@
  * USAGE below, printed by `--help` and with every usage refusal.
  *
  * Output: a write prints `OK`, or `{"warnings":[...]}` when validation warned, or
- * `{"status":"saved","note":...}` when it changed the `allowed_users` of a channel whose
+ * `{"status":"saved","note":...}` when it wrote the `allowed_users` of a channel whose
  * plugin keeps access rules hermitd cannot read;
  * `get`, `show`, `describe`, `apply-known`, `history` and `record-file` print one JSON
  * object; a failure prints `{"error":"<token>[:detail]"}` with exit 1. With no config file,
@@ -854,7 +854,7 @@ if (import.meta.main) {
       if (outcome.reply && Object.keys(outcome.reply).length) emitJson({ ...outcome.reply, ...(warnings.length ? { warnings } : {}) });
       // An empty list shuts everyone out whatever the plugin allows.
       const relisted = Object.entries<Json>(after?.channels ?? {}).filter(([name, entry]) => isPlainObject(entry)
-        && entry.allowed_users?.length !== 0 && JSON.stringify(entry.allowed_users) !== listsBefore[name]);
+        && entry.allowed_users?.length !== 0 && (JSON.stringify(entry.allowed_users) !== listsBefore[name] || rest[0]?.startsWith(`channels.${name}.allowed_users`)));
       if (relisted.length) {
         // Loaded here only: the settings gate imports this module on every tool call.
         const { pluginAccessNote } = await import('./channel-access');

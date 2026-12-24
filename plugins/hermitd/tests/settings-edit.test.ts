@@ -1671,7 +1671,7 @@ describe('allowed_users receipt', () => {
   test('says the plugin still decides when hermitd cannot read its access rules', async () => {
     const { dir, file, edit } = setup('teamchat');
     for (const args of [['append', 'channels.teamchat.allowed_users', '"@bob:example.org"'],
-      ['set', 'channels.teamchat.allowed_users', '["1"]'], ['unset', 'channels.teamchat.allowed_users']]) {
+      ['set', 'channels.teamchat.allowed_users', '["1"]'], ['set', 'channels.teamchat.allowed_users', '["1"]'], ['unset', 'channels.teamchat.allowed_users']]) {
       expect(JSON.parse(await edit(...args))).toMatchObject({ status: 'saved', reason: 'no_access_file',
         note: expect.stringContaining('Do not say that someone can write'), state_dir: path.join(dir, 'chan') });
     }
