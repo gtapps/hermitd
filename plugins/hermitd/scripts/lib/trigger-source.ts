@@ -173,12 +173,13 @@ function wakeOwners(triggerText: string, opener?: Json): { routines: string[]; w
   const recovery = recoveryRoutineId(t, opener);
   if (recovery) return { routines: [recovery], watches: [] };
   const line = sentinelLine(t);
-  const watch = line.match(WATCH_EVENT) ?? line.match(WATCH_ERROR);
-  if (watch) return { routines: [], watches: [watch[1]] };
+  // Claude Code delivers lines a monitor prints within 200 ms as one event, so each line names its own watch.
+  const watches = line.split('\n').map((l) => (l.match(WATCH_EVENT) ?? l.match(WATCH_ERROR))?.[1]);
+  if (watches[0]) return { routines: [], watches: [...new Set(watches.filter((id) => id !== undefined))] };
   const due = line.match(ROUTINE_DUE);
   if (due) return { routines: [...new Set([...due[1].matchAll(ROUTINE_ID)].map((m) => m[1]))], watches: [] };
   const cron = line.match(CRON_ROUTINE);
   return cron ? { routines: [cron[1]], watches: [] } : null;
 }
 
-export { classifySource, wakeOwners, notificationKind };
+export { classifySource, wakeOwners, notificationKind, isPeerFrame };

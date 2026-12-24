@@ -4,6 +4,7 @@ import path from 'node:path';
 import { browserDisplaySession, ensureDisplay, reserveDisplay, maybeStartBrowserDisplay, stopBrowserDisplay, idleCloseStep } from '../scripts/browser-display';
 import { browserLease } from '../scripts/lib/browser-lease';
 import { browserSocketDir } from '../scripts/lib/browser-runtime';
+import { isContainer } from '../scripts/lib/container';
 import { freshDirFactory } from './helpers/workdir';
 import { PLUGIN_ROOT } from './helpers/run';
 const { freshDir, cleanup } = freshDirFactory('browser-display-');
@@ -64,11 +65,17 @@ test('a wedged lease still ends the display and never throws into hermitd-stop',
 });
 
 test('the tmux display is bound to its own hermit, not the tmux server environment', () => {
-  const dir = freshDir(); let args: string[] = [];
-  const spawn = ((_: string, argv: string[]) => { args = argv; return { status: 0 }; }) as any;
+  const root = freshDir(), dir = path.join(root, '.hermit'); let args: string[] = [], client: NodeJS.ProcessEnv = {};
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(root, '.env'), 'KEY_1803=made-up\n');
+  const spawn = ((_: string, argv: string[], options: any) => { args = argv; client = options.env; return { status: 0 }; }) as any;
   const { browserHostPlatform } = require('../scripts/lib/browser-runtime');
-  maybeStartBrowserDisplay('tmux', dir, spawn, true, () => false);
-  if (browserHostPlatform() === 'linux') expect(args).toContain(`AGENT_DIR=${dir}`);
+  process.env.KEY_1803 = 'made-up';
+  try { maybeStartBrowserDisplay('tmux', dir, spawn, true, () => false); } finally { delete process.env.KEY_1803; }
+  if (browserHostPlatform() !== 'linux') return;
+  expect(args).toContain(`AGENT_DIR=${dir}`);
+  expect(client.PATH).toBe(process.env.PATH);
+  if (!isContainer()) expect(client.KEY_1803).toBeUndefined();
 });
 
 test.if(process.platform === 'linux')('a running display starts the viewer once setup saves its port, and SIGHUP cleans up', async () => {
@@ -186,8 +193,10 @@ test('status and stop verbs are bounded and report readiness', async () => {
   const dir = freshDir(), socket = path.join(dir, 'vnc.sock');
   const options = { deployment: 'container' as const, platform: 'linux' as const };
   expect(browserDisplayStatus(dir, options)).toEqual({ display: 'down', viewer: 'off' });
-  fs.writeFileSync(path.join(dir, 'config.json'), '{"browser":{"port":6090}}');
-  expect(browserDisplayStatus(dir, options)).toEqual({ display: 'down', viewer: 'down' });
+  for (const browser of [{ temporary_links: true }, { link_url: 'https://agent.example.test' }, { port: 6090 }]) {
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ browser }));
+    expect(browserDisplayStatus(dir, options)).toEqual({ display: 'down', viewer: 'down' });
+  }
   fs.mkdirSync(path.join(dir, 'state'));
   fs.writeFileSync(socket, '');
   fs.writeFileSync(path.join(dir, 'state/browser-display.json'), JSON.stringify({ pid: process.pid, display: ':14', vncSocket: socket, viewer: 'up' }));

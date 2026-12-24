@@ -73,6 +73,16 @@ if [ -f "$SCRIPT_DIR/$NAME.ts" ]; then
     echo "[hermit] Install: curl -fsSL https://bun.sh/install | bash" >&2
     exit 127
   }
+  # On a host these two read the project's .env files themselves (lib/project-env.ts): Bun
+  # loading them first would hide which values the launcher set. They also skip the project's
+  # bunfig.toml, which can preload code. A container keeps Bun's own loading.
+  case "$NAME" in
+    hermitd-start|hermitd-watchdog)
+      if [ ! -e /.dockerenv ] && [ ! -e /run/.containerenv ] && [ "${container:-}" != docker ]; then
+        exec "$BUN_BIN" --config=/dev/null --no-env-file "$SCRIPT_DIR/$NAME.ts" "$@"
+      fi
+      ;;
+  esac
   exec "$BUN_BIN" "$SCRIPT_DIR/$NAME.ts" "$@"
 elif [ -f "$SCRIPT_DIR/$NAME.sh" ]; then
   exec bash "$SCRIPT_DIR/$NAME.sh" "$@"

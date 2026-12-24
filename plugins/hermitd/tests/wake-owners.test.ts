@@ -19,6 +19,17 @@ describe('wakeOwners', () => {
     expect(wakeOwners('<task-notification><event>WATCH_MONITOR_ERROR: w exited</event></task-notification>')).toEqual({ routines: [], watches: ['w'] });
   });
 
+  test('reads every watch line of a batch and nothing else', () => {
+    const watches = (...lines: string[]) => wakeOwners(`<task-notification>\n<event>${lines.join('\n')}</event>\n</task-notification>`)?.watches;
+    const up = (id: string) => `WATCH_EVENT [hermit-watch:${id}] (d) up`;
+    expect(watches(up('a'), up('b'), up('a'))).toEqual(['a', 'b']);
+    expect(watches(up('a'), 'WATCH_MONITOR_ERROR: b exit code 1')).toEqual(['a', 'b']);
+    expect(watches('WATCH_MONITOR_ERROR: b exit code 1', up('a'))).toEqual(['b', 'a']);
+    // Claude Code ends a batch it cut short with a line of its own.
+    expect(watches(up('a'), up('a'), '...(truncated)')).toEqual(['a']);
+    expect(watches('hello', up('a'))).toBeUndefined();
+  });
+
   test('ignores what proves no fire', () => {
     expect(wakeOwners('<task-notification><event>HEARTBEAT_EVALUATE</event></task-notification>')).toBeNull();
     expect(wakeOwners(command('run a --retry m'), { type: 'user', origin: { kind: 'human' } })).toBeNull();

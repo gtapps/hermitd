@@ -58,6 +58,9 @@
     the permission prompt. A duplicate id is only a warning, so check the id against the listed ones before
     writing; an invalid cron is refused by the script — relay its error rather than retrying.
 - **Edit:** select by number, then `set routines.<index>.<field> <value>` (one call per changed field; siblings are preserved).
+- **Who may use what a routine learns:** the nightly dream keeps it for the operator. When the operator says every chat may use
+  it, `set routines.<index>.audience shared`; `unset` that field takes it back for later nights. It has no effect on a routine
+  with a `chat`, whose learning stays with that chat: say so. One bound to the home chat can drop `chat`, since it posts there anyway.
 - **Remove:** select by number, then `unset routines.<index>` — one call, and the remaining entries close the gap.
 - **Enable/disable:** select by number, `set routines.<index>.enabled true|false`.
 - Loop until operator says "done".

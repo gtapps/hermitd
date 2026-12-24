@@ -30,6 +30,7 @@ import { spawnSync } from 'node:child_process';
 
 import { configExists, isPlainObject, readConfigRaw } from './lib/config-read';
 import { sha256 } from './lib/hash';
+import { readProjectEnv, withoutProjectEnv } from './lib/project-env';
 import { defaultConfigDir, envAuthPresent, TOKEN_ENV_VAR, tokenFilePath } from './lib/setup-token';
 
 type Json = Record<string, unknown>;
@@ -49,8 +50,8 @@ const CAPACITY_RE = /Capacity[:\s]+(\d+)\s*\/\s*(\d+)/i;
 const READY_RE = /\bReady\b/;
 const LOGIN_RE = /must be logged in|claude\.ai subscription|please run \/login/i;
 
-function sh(cmd: string, args: string[]): { status: number; stdout: string } {
-  const r = spawnSync(cmd, args, { encoding: 'utf-8', timeout: 5000 });
+function sh(cmd: string, args: string[], env = process.env): { status: number; stdout: string } {
+  const r = spawnSync(cmd, args, { encoding: 'utf-8', timeout: 5000, env });
   return { status: r.error ? -1 : r.status ?? -1, stdout: r.stdout ?? '' };
 }
 
@@ -174,7 +175,8 @@ function start(): Json {
   if (!env) return { status: 'refused', reason: 'login_required' };
   const r = sh('tmux', ['new-session', '-d', '-P', '-F', '#{session_id}', '-s', SESSION, '-c', root,
     '/usr/bin/env', '-i', 'TERM=screen-256color', ...Object.entries(env).map(([k, v]) => k + '=' + v),
-    'claude', 'remote-control', '--spawn', 'worktree', '--no-create-session-in-dir', '--settings', SETTINGS_FILE]);
+    'claude', 'remote-control', '--spawn', 'worktree', '--no-create-session-in-dir', '--settings', SETTINGS_FILE],
+    withoutProjectEnv(process.env, readProjectEnv(PROJECT)));
   const id = r.stdout.trim();
   if (r.status !== 0 || !/^\$\d+$/.test(id)) return { error: 'tmux_failed' };
   if (sh('tmux', ['set-option', '-t', id, SETTINGS_OPTION, settings]).status !== 0) {

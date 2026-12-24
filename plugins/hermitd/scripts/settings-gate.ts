@@ -35,6 +35,8 @@ import { hermitDir as resolveHermitDir, resolveProjection, readTurn, readWideTur
 import { notificationKind, wakeOwners } from './lib/trigger-source';
 import { channelStateDirs } from './lib/channel-config';
 import { accessScript } from './lib/plugin-access';
+import { isContainer } from './lib/container';
+import { PROJECT_ENV_FILES } from './lib/project-env';
 import { clip, safeForLLM } from './lib/sanitize';
 
 type Json = any;
@@ -196,7 +198,9 @@ function currentTurn(tPath: string): ReturnType<typeof readTurn> {
   return turnRead.turn;
 }
 
-type RoutineOrigin = { kind: 'terminal'; proven: boolean } | { kind: 'unknown' }
+type RoutineOrigin = { kind: 'terminal'; proven: boolean }
+  /** `mixed`: a wake for work of more than one chat, or of a chat and of none. */
+  | { kind: 'unknown'; mixed?: true }
   | { kind: 'channel'; key: string; primary: boolean; controller: boolean; proven: boolean; requester?: string; user: string | null;
     /** Read from a wake (a fire, a watch event, a hand-back), not from a message a sender wrote in this turn. */
     wake?: true };
@@ -209,7 +213,7 @@ const DISPATCH_HOPS = 3;
 /**
  * A wake runs as the chat its routines or watches are bound to: a turn from that chat by
  * a member, with no sender present. Unbound work keeps the unlinked reading, and a wake
- * whose ids name more than one chat, or bound and unbound work together, is unknown.
+ * whose ids name more than one chat, or bound and unbound work together, is unknown and `mixed`.
  */
 function wakeOrigin(owners: { routines: string[]; watches: string[] }, config: Json, joined: boolean): RoutineOrigin {
   const find = (list: unknown, id: string) => (Array.isArray(list) ? list : []).find((item: Json) => item?.id === id);
@@ -220,8 +224,9 @@ function wakeOrigin(owners: { routines: string[]; watches: string[] }, config: J
     ...owners.routines.map(id => chatOf(config?.routines, id)),
     ...owners.watches.map(id => chatOf(config?.monitors, id)),
   ]);
+  // A removed one's chat is not known, so it does not count as another chat.
+  if (chats.size > (chats.has(undefined) ? 2 : 1)) return { kind: 'unknown', mixed: true };
   if (chats.has(undefined)) return { kind: 'unknown' };
-  if (chats.size !== 1) return { kind: 'unknown' };
   const [key] = chats;
   if (key === null) return UNLINKED;
   return isKey(key) ? { kind: 'channel', key, primary: false, controller: false, user: null, proven: !joined, wake: true } : { kind: 'unknown' };
@@ -749,6 +754,11 @@ function displayFor(dotted: string, value: string): string {
   return keys.map((k) => `${dotted}.${k}=${presenceOf(String(parsed[k] ?? ''))}`).join(', ');
 }
 
+/** Why a change in a `mixed` turn is refused: a prompt would hold the agent, and the owning chat can decide in a reply. */
+const MIXED_WAKE = 'Refused: this turn handles work from more than one chat, so the change needs a person\'s message first. Nothing in this command ran. '
+  + 'Do not retry it in this turn, reword it or leave it for a later run. Say what you want to change and why in the chat that owns the watch or routine '
+  + '(the home chat for one without a chat), and ask there. Do not mention other chats or their events. Make the change only after they agree, in the turn their reply starts.';
+
 function ask(reason: string): void {
   call.decision ??= { decision: 'ask', reason };
 }
@@ -906,16 +916,16 @@ const SHELL_COMMAND_PARTS = /(?:'[^']*'|"[^"]*"|\\[\s\S]|[^;&|\n])+/g;
 
 const CHANNEL_FILE_BYPASS_DENIAL = 'Channel access and .env file changes from chat are refused in bypass mode; use a normal session or edit from the terminal.';
 
-/** Writes into a channel state folder or onto the project `.env`, which Docker reads at container creation. */
+/** Writes into a channel state folder or onto the project `.env` files the next start reads; Docker reads only `.env`, at container creation. */
 function channelFileLabels(targets: string[], cwd: string, origin: () => RoutineOrigin, shell = true): string[] {
   // Edit/Write paths are literal; only a shell target can still expand.
   const literalTargets = targets.filter(target => target && !(shell && SHELL_EXPANDS.test(target)));
   if (!literalTargets.length) return [];
   const dir = hermitDir();
   const paths = literalTargets.map(target => resolvedTarget(target, cwd));
-  const projectEnv = resolvedTarget(path.join(path.dirname(dir), '.env'), cwd);
+  const projectEnv = (isContainer() ? ['.env'] : PROJECT_ENV_FILES).map(file => resolvedTarget(path.join(path.dirname(dir), file), cwd));
   const channels = [...channelStateDirs(dir, readConfigOrNull(dir))];
-  const labels = paths.includes(projectEnv) ? ['project .env'] : [];
+  const labels = paths.some(target => projectEnv.includes(target)) ? ['project .env'] : [];
   labels.push(...channels.flatMap(([name, folder]) => {
     const root = resolvedTarget(folder, cwd);
     const prefix = root.endsWith(path.sep) ? root : root + path.sep;
@@ -1536,6 +1546,10 @@ export function decideSettingsGate(payload: Json, opts: { dir?: string; pluginRo
   turnRead = undefined;
   try {
     main(payload);
+    if (call.decision?.decision === 'ask') {
+      const origin = turnConversation(payload);
+      if (origin.kind === 'unknown' && origin.mixed) return { decision: 'deny', reason: MIXED_WAKE };
+    }
     return call.decision;
   } finally {
     call = { decision: null };

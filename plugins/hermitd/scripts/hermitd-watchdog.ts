@@ -23,6 +23,7 @@
  *        (invoked by .hermit/bin/hermitd-watchdog run)
  */
 
+import './lib/project-env-load';
 import { cmdInstall, cmdUninstall } from './hermitd-watchdog-install';
 import crypto from 'node:crypto';
 import fs from 'node:fs';

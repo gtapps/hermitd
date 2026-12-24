@@ -2,6 +2,7 @@
 // security overlay renderer and doctor so the rendered list and the health
 // check agree on what an enabled channel or transcription needs.
 
+import { linkRoute } from './browser-link';
 import { getEnabledChannels } from './channel-config';
 
 type Json = any;
@@ -17,13 +18,18 @@ const TRANSCRIPTION_DOMAINS = [
   'huggingface.co', 'hf.co', 'api.groq.com', 'api.openai.com',
 ];
 
+/** What a temporary Take over link needs to reach Cloudflare. */
+const BROWSER_LINK_DOMAINS = ['trycloudflare.com', 'argotunnel.com'];
+
 /** Every host a built-in feature can add, enabled or not. */
-export const BUILTIN_FEATURE_HOSTS: readonly string[] = [...Object.values(CHANNEL_DOMAINS).flat(), ...TRANSCRIPTION_DOMAINS];
+export const BUILTIN_FEATURE_HOSTS: readonly string[] = [...Object.values(CHANNEL_DOMAINS).flat(), ...TRANSCRIPTION_DOMAINS, ...BROWSER_LINK_DOMAINS];
 
 /** Allowlist domains the settled config's enabled features need, by group. */
-export function featureDomains(config: Json): { channels: string[]; transcription: string[] } {
+export function featureDomains(config: Json): { channels: string[]; transcription: string[]; browser: string[] } {
   return {
     channels: getEnabledChannels(config).flatMap((c) => CHANNEL_DOMAINS[c] ?? []),
     transcription: config.transcription?.enabled !== false ? TRANSCRIPTION_DOMAINS : [],
+    // A fixed address needs no way out of the container, so it adds none.
+    browser: config.browser?.enabled !== false && linkRoute(config.browser ?? {}) === 'temporary' ? BROWSER_LINK_DOMAINS : [],
   };
 }
