@@ -16,6 +16,7 @@ For setup that would send someone to a console to create or change something on 
 - `browser-delete-login`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-agent.ts delete-login <name>`
 - `browser-list-logins`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-agent.ts --task <task-id> auth list --json`
 - `browser-use-login`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-agent.ts --task <task-id> auth login <name> --no-navigate`
+- `browser-link`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser.ts link <task-id> < <message>`, or `link <task-id> --here` with no message
 
 For a request to save or delete a login, follow [saved-logins.md](saved-logins.md).
 

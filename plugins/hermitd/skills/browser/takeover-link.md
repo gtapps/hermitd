@@ -5,15 +5,9 @@ One admin gets a private link that opens the signed-in browser on any phone or c
 ## Send the link
 
 1. Choose the person from `browser.admins` and block the task on that login, as in the sign-in flow of `SKILL.md`. For a secret handoff, wait for `armed` first.
-2. Send the link. Write the message in the language that person uses, say what to do there (tap Take over, sign in, then Hand back), that the link is for them alone, and that it stops working after ten minutes if they do not use it. Put `{link}` once where the link belongs. Opening an address can take a few minutes, so set the Bash timeout to 300000.
+2. Send the link. Write the message in the language that person uses, say what to do there (tap Take over, sign in, then Hand back), that the link is for them alone, and that it stops working after ten minutes if they do not use it. Put `{link}` once where the link belongs. Pass it to `browser-link` (Commands) on stdin, with a heredoc whose delimiter is quoted. Opening an address can take a few minutes, so set the Bash timeout to 300000.
 
-   ```bash
-   bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser.ts link <task-id> <<'MESSAGE'
-   <message with {link}>
-   MESSAGE
-   ```
-
-   On Discord and Telegram the script sends the message to that person's private chat itself, and the link never appears in the result. In a one-to-one conversation in the terminal, an app or another channel, run it with `--here` and no message: `open` returns `link`, which goes in your reply to that person and nowhere else. A room with more than one reader never gets a link, whoever asks.
+   On Discord and Telegram the script sends the message to that person's private chat itself, and the link never appears in the result. In a one-to-one conversation in the terminal, an app or another channel, use its `--here` form: `open` returns `link`, which goes in your reply to that person and nowhere else. A room with more than one reader never gets a link, whoever asks.
 3. In the conversation the task came from, say that the link went to that person privately. Then wait for the `browser-handback` event.
 
 A person who asks for a new link gets one the same way; it replaces the earlier one. When a link ends unused, stay quiet: the task keeps waiting, and the next message about it can offer a new link. An `expired` or `released` event is handled as in `SKILL.md`. A link works only in the browser that first tapped Take over. If the person cannot return to that browser, a trusted controller sends `!release`, then you send a new link.
