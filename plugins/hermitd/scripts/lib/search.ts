@@ -72,8 +72,9 @@ let words: Intl.Segmenter | undefined;
  * A chunk whose letters are all a-z only loses its punctuation (hyphens and underscores
  * stay). In any other chunk, Latin runs stay whole ("T-42", "relatório-final") and the
  * rest is split into words by Unicode rules, because some scripts put no space between
- * words. An accented Latin word also searches its unaccented form. A single character
- * counts only when the query has nothing longer.
+ * words. Saved text can hold an accent composed or as a separate mark, so both spellings
+ * are searched, and an accented Latin word also searches its unaccented form. A single
+ * character counts only when the query has nothing longer.
  */
 function tokenize(text: string): string[] {
   const terms: string[] = [];
@@ -95,7 +96,9 @@ function tokenize(text: string): string[] {
           continue;
         }
         terms.push(part);
-        const plain = part.normalize('NFD').replace(/\p{Mn}/gu, '');
+        const decomposed = part.normalize('NFD');
+        if (decomposed !== part) terms.push(decomposed);
+        const plain = decomposed.replace(/\p{Mn}/gu, '');
         if (plain !== part && /^[a-z0-9_-]{2,}$/.test(plain)) terms.push(plain);
       }
     }

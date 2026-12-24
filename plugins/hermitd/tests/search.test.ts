@@ -241,6 +241,16 @@ describe('search', () => {
       expect(found(dir, 'café')).toEqual(['channel', 'file']);
     }));
 
+    test('composed and decomposed spellings find each other', withDir(async (dir) => {
+      for (const [text, query] of [['明日のガラス工場', 'ガラス'], ['A reunião de hoje', 'reunião'], ['내일 회의에서', '회의']]) {
+        for (const stored of ['NFC', 'NFD']) {
+          fs.rmSync(hermit(dir, 'state'), { recursive: true, force: true });
+          source(dir, text.normalize(stored));
+          for (const typed of ['NFC', 'NFD']) expect([query, stored, typed, found(dir, query.normalize(typed))]).toEqual([query, stored, typed, ['channel', 'file']]);
+        }
+      }
+    }));
+
     test('a mixed query keeps its Latin term whole', withDir(async (dir) => {
       source(dir, 'invoice 42 paid');
       expect(found(dir, 'T-42の件')).toEqual([]);
