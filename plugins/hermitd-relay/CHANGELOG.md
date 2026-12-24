@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Text permission answers count only in a chat listed in `permission_chats`, with the exact same id. Elsewhere they are ordinary messages. Everyone allowed to write in a permission chat can approve. See [setup](docs/setup.md#3-configure-the-relay-channel)
+
+### Upgrade Instructions
+
+**Operator action required:** each id in `permission_chats` must equal the chat's inbound id exactly, and someone in `allowed_users` must be able to write there. Otherwise prompts can only be answered at the terminal or in the Claude app. Compare with `claiming` in `relay_status`. See [setup](docs/setup.md#3-configure-the-relay-channel)
+
+No `config.json` changes required.
+
 ## [0.0.8] - 2026-12-21
 
 ### Added
