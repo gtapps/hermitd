@@ -99,7 +99,7 @@ Before archive traversal, multi-file search or delegated execution, apply **Cont
 
 - **Status request** ("what are you working on?", "progress", "standup", or a bare "status"; a question that names routines, watches, or rules is **Standing work** below)
   - Summarize the selected open records, their progress, waiting_on and execution observation.
-  - For workers, a standup or all open work, invoke `/hermitd:task` before listing tasks.
+  - For workers, standup or all open work, invoke `/hermitd:task` before listing tasks.
 
 - **Standing work** (inspection or change of what you do on your own: "what are you keeping an eye on", "anything I need to deal with", "why are you on this model", "what can you access", "pause the evening check", "disable the Friday digest", "stop watching the deploy log")
   - The inventories are routines, watches, and the `[role` lines in this turn's context. `Read` `reference.md` § Standing work beside this file: it names the bounded reads and the owner each change routes to.
