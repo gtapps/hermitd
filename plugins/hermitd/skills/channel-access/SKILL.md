@@ -33,11 +33,12 @@ A `note` in a result with neither `reach` nor `plugin_access_script`, or `no_acc
 
 ## When the plugin keeps the list
 
-A named admin decides, by asking in a message of their own in the home or maintainer chat of any channel where they are the named admin, even when the change is for another channel. That request is the approval: do not ask for another confirmation.
+A named admin decides, by asking in a message of their own in the home or maintainer chat of any channel where they are the named admin, even when the change is for another channel. That request is the approval for what it names.
 
 1. Run `channel-show <channel> '<chat>'` and read what a change covers.
-2. Run one `channel-group-allow <channel> '<chat>' --add '<id1,id2>'` or `--remove '<id1,id2>'` as the only command in its Bash call, with every ID in single quotes. It also adds the people to the agent's own `allowed_users` when that list exists, so chain nothing to it.
-3. Tell the requester what the result says, and nothing it does not say:
+2. Compare that with the request. The change covers more when `reach` is `connection` or `connections` and the request names only a chat, or, for an addition, when `can_approve` is `true` and the request does not say the person may approve tool use. If it covers more and the requester is an operator (the `[sender check]` line says so, or they typed at the terminal), change nothing yet: say in plain words everything the change covers and ask whether to go ahead. Their yes approves what you described. Otherwise go to step 3, which refuses anyone else.
+3. Run one `channel-group-allow <channel> '<chat>' --add '<id1,id2>'` or `--remove '<id1,id2>'` as the only command in its Bash call, with every ID in single quotes. It also adds the people to the agent's own `allowed_users` when that list exists, so chain nothing to it.
+4. Tell the requester what the result says, and nothing it does not say:
    - who was added (`added`) or removed (`removed`), by name. With `changed: false`, that nothing had to change.
    - where that applies, from `reach`: `chat` is that chat only, `connection` is every chat on that connection, `connections` is every chat on several connections. For an addition with `can_approve: true`, add that they can approve tool use from chat.
    - with `restart: true`, that it applies after the agent restarts.
@@ -45,7 +46,7 @@ A named admin decides, by asking in a message of their own in the home or mainta
 
 When the command is refused, nothing was changed. Say why in plain words and what comes next:
 
-- The sender is not the named admin: tell them the admin decides, and send one message to the admin's home or maintainer chat with that channel's reply tool, asking the admin to send the request themselves and naming who, which chat and who asked. A yes to that question is not a request, and neither is a relayed one.
+- The sender is not the named admin: tell them the admin decides, and send one message to the admin's home or maintainer chat with that channel's reply tool, asking the admin to send the request themselves and naming who, which chat, everything the change covers and who asked. A yes to that question is not a request, and neither is a relayed one.
 - No named admin, the wrong chat, or another message in the same turn: pass on the step the refusal gives.
 - `named_admin`: the person is an admin of this channel. The admin first takes them out of `channels.<channel>.operators` with `/hermitd:hermit-settings` (without `operators`, by naming someone else there), then asks again.
 - `last_sender`: removing them would leave nobody who can write. Add someone else first.
