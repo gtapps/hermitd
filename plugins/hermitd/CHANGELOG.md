@@ -10,7 +10,8 @@
 
 ### Changed
 
-- A compiled page with a missing `audience` label counts as `operator` instead of `shared`: chats with limited recall no longer find it until you label it. Session start, terminal search, the maintainer chat and a technical install's home chat and dashboard still show it.
+- A compiled page with a missing `audience` label counts as `operator` instead of `shared`: searches from chats with limited recall skip it until you label it. Session start, terminal search, the maintainer chat and a technical install's home chat and dashboard still show it.
+- On a chat turn the agent runs the search limited to that chat before it opens a compiled page, for plain fact questions too, and answers only from the pages it returns. This is an instruction to the agent, not a hard block.
 - The dashboard of an `operator_profile: "non-technical"` install lists only `shared` pages, shows the weekly section only when that review is labelled `shared`, and leaves out questions from chats its home chat cannot see. A custom renderer on such an install gets only the tasks that chat may see.
 - `weekly-review.ts` accepts `--routine <id>` and prints a `client` object with the delivered titles and tidied page names the receiving chat may see. The weekly summary uses those lists and puts topic page findings in the maintainer part.
 - `hermitd run browser-agent save-login` asks for a typed password twice and saves it only when both entries match.
@@ -31,7 +32,7 @@
 
 ### Upgrade Instructions
 
-1. Run `.hermit/bin/hermitd-run knowledge-lint .hermit` and read `findings.audience_missing`. If it is there, tell the operator in their language how many pages have no audience label, with the page names it gives, that chats with limited recall no longer find those pages, and that they can say in chat who may see each one: everyone, one chat or only the operator. In a chat notice the page names go in the maintainer part. Label no page yourself.
+1. Run `.hermit/bin/hermitd-run knowledge-lint .hermit` and read `findings.audience_missing`. If it is there, tell the operator in their language how many pages have no audience label, with the page names it gives, that searches from chats with limited recall now skip those pages, and that they can say in chat who may see each one: everyone, one chat or only the operator. In a chat notice the page names go in the maintainer part. Label no page yourself.
 2. In `.hermit/knowledge-schema.md`, if the `- topic:` bullet still contains the exact text ``optional audience (`shared` or `<key>:<chat_id>`)``, replace that text with ``audience (`shared`, `<key>:<chat_id>` or `operator`; a page without one is the operator's only)``. Leave any other wording and the rest of the file unchanged.
    touches: .hermit/knowledge-schema.md
 **Operator action required:** If backups were ever on for this agent, earlier ones may have saved passwords, tokens or keys from `.claude/settings.local.json`, `.hermit/claude-settings.json` or the generated `.hermit/state/claude-settings.overlay.json`, which also holds the agent's `env` settings. Replace any that these files held, especially if the backup was pushed to a remote. Updating does not remove them from earlier commits. A restore does not bring back approval sentences (`autoMode`), command rules, hooks or `env` values from the first two files, so keep your own private copy of both. Backups keep their plugins and other permission rules in `.hermit/settings-mirror.json`.

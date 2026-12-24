@@ -508,7 +508,7 @@ function emitFullContext(source: string | null) {
 
           // Catalog: pointers, not bodies — depth on demand via /recall or Read.
           if (rest.length > 0) {
-            const intro = 'Catalog — Read compiled/<file>.md for full content:';
+            const intro = 'Catalog. Read compiled/<file>.md for full content; on a chat turn, only after the channel-responder §1b search returned it:';
             const catLines: string[] = [];
             let used = intro.length + 1;
             for (const a of rest) {

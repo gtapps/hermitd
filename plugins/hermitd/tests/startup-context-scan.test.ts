@@ -182,6 +182,17 @@ describe('startup-context.ts — injection-time threat scan', () => {
     }
   });
 
+  it('sends chat turns through the scoped search before a catalogued page', async () => {
+    const wd = setupWorkdir();
+    try {
+      writeCompiled(wd.dir, 'tagged.md', TAGGED);
+      const res = await runStartupContext(wd.dir);
+      expect(res.stdout).toContain('on a chat turn, only after the channel-responder §1b search returned it:\n- tagged');
+    } finally {
+      wd.cleanup();
+    }
+  });
+
   it('defuses a context-marker tag without blocking the entry', async () => {
     const wd = setupWorkdir();
     try {
