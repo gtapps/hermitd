@@ -166,8 +166,8 @@ export async function transcribe(argv: string[], options: Options = {}): Promise
         if (!ffmpeg && !installed?.ffmpeg && (options.container ?? isContainer())) localReason = 'image_has_no_ffmpeg';
         else if (binary && !ffmpeg && !installed?.ffmpeg && missingFlags.length > 0) localReason = 'ffmpeg_missing';
         else if (refresh || (!binary && !installed) || (platform === 'linux' && !ffmpeg && !installed?.ffmpeg)) {
-          // Leave time for the working local engine if the update stalls.
-          if (refresh && !args.prepare && (ffmpeg || installed?.ffmpeg)) engineOptions.deadline = Math.min(deadline, Date.now() + 60_000);
+          // Leave time for the working engine or cloud fallback if the update stalls. macOS never downloads FFmpeg.
+          if (refresh && !args.prepare && (platform === 'darwin' || ffmpeg || installed?.ffmpeg)) engineOptions.deadline = Math.min(deadline, Date.now() + 60_000);
           const result = await (options.install ?? installEngine)(engineOptions).catch(error => {
             // Even writing the install error can fail on a read-only cache.
             if (!refresh) throw error;
