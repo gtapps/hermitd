@@ -2086,6 +2086,9 @@ describe('a wake carries the authority of the chat that owns its work', () => {
         await expectAsks(line, [...armed('bagent1'), ended(`<event>${line}</event>\n`)], own(true));
         await expectAsks('before the tail', [...armed('bagent1'), ...filler, ended(`<event>${line}</event>\n`)], own(true));
       }
+      const chain: unknown[] = [ended(`<event>${DUE}</event>\n`)];
+      for (const id of ['toolu_1', 'toolu_2', 'toolu_3']) chain.push(dispatch(id), launched(id), done(id));
+      await expectAsks('at the hand-back limit', [...armed('bagent1'), ...chain], own(true));
       const unlinked = { 'set routines.1.enabled false': false, 'set monitors.0.enabled false': true };
       await expectAsks('other output', [...armed('bagent1'), ended('<event>done</event>\n')], unlinked);
       await expectAsks('no output', [...armed('bagent1'), ended('')], unlinked);
@@ -2109,6 +2112,28 @@ describe('a wake carries the authority of the chat that owns its work', () => {
         expect((await runGate(JSON.stringify({ ...input, transcript_path: transcript }), dir)).stdout).toBe('');
       } finally { spy.mockRestore(); }
       expect(short).toBe(1);
+    });
+
+    test('a transcript that grows between the two reads is judged on the same turn', async () => {
+      for (const [id, ask] of [['bagent1', true], ['bplugin1', false]] as const) {
+        const dir = fixture(config);
+        const transcript = path.join(dir, 'grown.jsonl');
+        fs.writeFileSync(transcript, [...armed('bagent1'), ...filler, event(id, DUE)].map(e => JSON.stringify(e)).join('\n') + '\n');
+        const input = JSON.parse(payload({ dir, tool: 'Bash', permission_mode: 'auto',
+          input: { command: ".hermit/bin/hermitd-run settings-edit .hermit/config.json set routines.0.schedule '0 10 * * *'" } }));
+        const real = fs.closeSync;
+        let grown = false;
+        const spy = spyOn(fs, 'closeSync').mockImplementation((fd: number) => {
+          real(fd);
+          if (grown) return;
+          grown = true;
+          fs.appendFileSync(transcript, JSON.stringify(event('bplugin2', 'ROUTINE_DUE [hermit-routine:other]')) + '\n');
+        });
+        try {
+          expect((await runGate(JSON.stringify({ ...input, transcript_path: transcript }), dir)).stdout !== '').toBe(ask);
+        } finally { spy.mockRestore(); }
+        expect(grown).toBe(true);
+      }
     });
 
     test('a genuine wake keeps its chat', async () => {
