@@ -26,6 +26,8 @@ interface Pending {
   since: number;
   /** Some of these events are not in the files, or only in part. */
   partial: boolean;
+  /** The older file holds some of these events, so the next rotation loses them. */
+  rotated: boolean;
 }
 interface Queue { pending: Pending | null; next: number; gap: number }
 
@@ -43,27 +45,26 @@ export function heldLine(id: string, description: string, count: number, since: 
   return line(cut(description, Math.max(1, Math.min(80, LINE_MAX - line('').length))));
 }
 
-export function createWatchEvents(hermitDir: string, timing: EventTiming) {
+/** `reader` is called before each print; the function it returns says whether a watch may still print what it holds. */
+export function createWatchEvents(hermitDir: string, timing: EventTiming, reader: () => (id: string) => boolean) {
   const dir = path.join(hermitDir, 'state/watch-events');
   const fileOf = (id: string) => path.join(dir, fileName(id));
   const queues = new Map<string, Queue>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let lastPrint = 0;
 
-  /** False when this event, or one from `since` on, is not in the files in full. */
-  function save(id: string, at: number, text: string, since: number): boolean {
+  function save(id: string, at: number, text: string, p: Pending): void {
     const file = fileOf(id);
-    let whole = text.length <= STORED_LINE_MAX;
+    if (text.length > STORED_LINE_MAX) p.partial = true;
     try {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       if ((fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0) >= FILE_MAX) {
-        // The file replaced here goes for good; its last write tells whether it held a pending event.
-        if ((fs.statSync(`${file}.1`, { throwIfNoEntry: false })?.mtimeMs ?? -Infinity) >= since) whole = false;
         fs.renameSync(file, `${file}.1`);
+        p.partial ||= p.rotated;
+        p.rotated = p.count > 0;
       }
       fs.appendFileSync(file, `${new Date(at).toISOString()} ${cut(text, STORED_LINE_MAX)}\n`, { mode: 0o600 });
-      return whole;
-    } catch { return false; }
+    } catch { p.partial = true; }
   }
 
   function where(id: string): string {
@@ -81,6 +82,8 @@ export function createWatchEvents(hermitDir: string, timing: EventTiming) {
 
   function flush(): void {
     const now = Date.now();
+    const allowed = reader();
+    for (const [id, q] of queues) if (q.pending && !allowed(id)) queues.delete(id);
     const due = [...queues].filter(([, q]) => q.pending && q.next <= now);
     const out: string[] = [];
     let used = 0;
@@ -113,14 +116,13 @@ export function createWatchEvents(hermitDir: string, timing: EventTiming) {
       const now = Date.now();
       const text = render(description);
       let q = queues.get(id);
-      const saved = save(id, now, line, q?.pending?.since ?? now);
       if (!q) queues.set(id, q = { pending: null, next: 0, gap: timing.gap });
       const fresh = !q.pending;
       if (fresh && now >= q.next + q.gap) q.gap = timing.gap;
-      const p = q.pending ??= { description, texts: [], size: 0, count: 0, since: now, partial: false,
+      const p = q.pending ??= { description, texts: [], size: 0, count: 0, since: now, partial: false, rotated: false,
         first: text.length <= LINE_MAX ? text : cut(render(cut(description, 80)), LINE_MAX) };
+      save(id, now, line, p);
       p.count++;
-      p.partial ||= !saved;
       if (p.size <= PRINT_MAX) {
         p.texts.push(text);
         p.size += text.length + 1;

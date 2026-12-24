@@ -289,6 +289,25 @@ test('a watch moved to another chat does not bring the previous chat\'s events a
   expect(readEvents(f.dir, 'm.log')).toHaveLength(1);
 }, { WATCH_MONITOR_SETTLE_MS: '1500' }));
 
+test('an event held when the chat changes is not printed before the monitor sees the edit', () => fixture(async f => {
+  const file = path.join(eventsDir(f.dir), 'm.log');
+  configureAll(f.dir, [watch('m', 'echo old secret', { chat: 'discord:1' })]);
+  await until(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('old secret') ? true : undefined);
+  configureAll(f.dir, [watch('m', 'echo new', { chat: 'discord:2' })]);
+  await until(() => f.lines.length ? true : undefined);
+  expect(f.lines).toEqual(['WATCH_EVENT [hermit-watch:m] (Watch m) new']);
+}, { WATCH_MONITOR_SETTLE_MS: '400', WATCH_MONITOR_POLL_MS: '1500' }));
+
+test('a second rotation inside one group is announced', () => fixture(async f => {
+  fs.mkdirSync(eventsDir(f.dir), { recursive: true });
+  fs.writeFileSync(path.join(eventsDir(f.dir), 'edge.log'), `${'o'.repeat(1024 * 1024 - 100)}\n`);
+  configureAll(f.dir, [watch('edge', "printf 'first %0600d\\n' 0; for i in 1 2 3 4 5; do head -c 262144 /dev/zero | tr '\\0' x; echo; done")]);
+  await until(() => f.lines.length >= 2 ? true : undefined);
+  expect(f.lines[1]).toContain('6 event(s) since ');
+  expect(f.lines[1]).toContain('not all saved');
+  expect(['edge.log', 'edge.log.1'].some(name => readEvents(f.dir, name).some(l => l.includes('Z first ')))).toBe(false);
+}, { WATCH_MONITOR_SETTLE_MS: '1500' }));
+
 test('a notice says when not every event is still in the files', () => fixture(async f => {
   configureAll(f.dir, [
     watch('many', "yes $(printf '%01000d' 0) | head -n 2500"),

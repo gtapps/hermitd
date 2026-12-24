@@ -36,11 +36,16 @@ const pollMs = timing('POLL', 1000);
 const initialBackoff = timing('BACKOFF', 5000);
 const maxBackoff = timing('MAX_BACKOFF', 300000);
 const healthyMs = timing('HEALTHY', 600000);
-const events = createWatchEvents(hermitDir, {
-  settle: timing('SETTLE', 200), gap: timing('GAP', 5000), maxGap: timing('MAX_GAP', 300000),
-});
 const watches = new Map<string, Watch>();
 const chats = new Map<string, unknown>();
+const events = createWatchEvents(hermitDir, {
+  settle: timing('SETTLE', 200), gap: timing('GAP', 5000), maxGap: timing('MAX_GAP', 300000),
+}, () => {
+  // The settings gate reads the owner from config, so an edit not reconciled yet counts here too.
+  const monitors = readConfigOrNull(hermitDir)?.monitors;
+  const now = new Map(Array.isArray(monitors) ? monitors.map((w: any) => [w?.id, w?.chat]) : chats);
+  return id => now.get(id) === chats.get(id);
+});
 const runtimePath = path.join(hermitDir, 'state/watch-monitor.runtime.json');
 let stopping = false;
 let configMtime: number | null | undefined;
@@ -156,12 +161,17 @@ async function reconcile(): Promise<void> {
     chats.clear();
     for (const w of entries) if (typeof w?.id === 'string') chats.set(w.id, w.chat);
   }
+  // Silence these first: stopping the others takes time in which they could still print.
+  for (const [id, w] of watches) {
+    if (enabled.has(id) && !moved.has(id)) continue;
+    w.stopping = true;
+    events.forget(id);
+  }
   for (const [id, w] of watches) {
     const next = enabled.get(id);
     if (!next || moved.has(id) || next.command !== w.config.command) {
       await stop(w);
       watches.delete(id);
-      if (!next || moved.has(id)) events.forget(id);
       saveRuntime();
     } else {
       w.config = next;
