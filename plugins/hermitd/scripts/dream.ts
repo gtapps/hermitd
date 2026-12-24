@@ -6,7 +6,7 @@ import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { sha256 as hash } from './lib/hash';
 import { entryText, isTurnBoundary, isToolResult, toolUseNames, transcriptDirFor, resolvedMemoryDir, pinStateDirOrExit } from './lib/cc-compat';
-import { classifySource, isPeerFrame, wakeOwners } from './lib/trigger-source';
+import { classifySource, isPeerFrame, notificationKind, wakeOwners } from './lib/trigger-source';
 import { parseChannelEnvelope } from './lib/channel-envelope';
 import { rowAudience } from './lib/channel-auth';
 import { ownedTarget } from './resolve-outbound-channel';
@@ -31,11 +31,12 @@ const REMINDER_CHECK = /^(?:\/hermitd:later\s+|(?:<command-message>[^<]*<\/comma
  * audiences in one turn, a reminder check and another session's report are the operator's too.
  */
 function wakeAudience(config: Json, prompt: string, entry: Json): string {
+  const opener = prompt.trim();
+  const origin = (entry.attachment ?? entry).origin?.kind;
+  if (origin ? origin === 'peer' : isPeerFrame(opener)) return 'operator';
   const owners = wakeOwners(prompt, entry);
-  if (!owners) {
-    const opener = prompt.trim();
-    return isPeerFrame(opener) || REMINDER_CHECK.test(opener) ? 'operator' : 'shared';
-  }
+  // A monitor event whose watch id the wake grammar cannot read is still a watch's.
+  if (!owners) return notificationKind(opener) === 'event' || REMINDER_CHECK.test(opener) ? 'operator' : 'shared';
   const owned = (entries: Json, id: string): string | null => {
     const chat = ownedTarget(entries, id);
     return chat && rowAudience(config, chat.id, chat.chat_id);

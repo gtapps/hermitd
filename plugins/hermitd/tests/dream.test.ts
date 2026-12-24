@@ -81,9 +81,9 @@ describe('dream export', () => {
       'shared', 'discord:7', 'operator', 'discord:7', 'operator']);
     // A recovery run is that routine's turn; a typed copy or a quoted marker is not.
     expect(audiences('two')).toEqual(['discord:7', 'shared', 'shared']);
-    f.lines('three.jsonl', ['inbox', 'disk', 'gone'].map((id, i) =>
+    f.lines('three.jsonl', ['inbox', 'disk', 'gone', 'team:inbox'].map((id, i) =>
       user(`<task-notification>\n<task-id>m</task-id>\n<event>WATCH_EVENT [hermit-watch:${id}] x</event>\n</task-notification>`, 20 + i)));
-    expect(audiences('three')).toEqual(['discord:7', 'operator', 'operator']);
+    expect(audiences('three')).toEqual(['discord:7', 'operator', 'operator', 'operator']);
   });
   test('reminder checks and reports from other sessions are the operator\'s; typed and headless prompts stay shared', () => {
     const f = fixture();
@@ -93,11 +93,13 @@ describe('dream export', () => {
       user('/hermitd:later check L-1'), user(command('check L-1'), 1), user(command('run'), 2),
       user('Another Claude session sent a message:\n<cross-session-message from="x">report</cross-session-message>', 3),
       user('Message from @helper:\n[hermit-routine:open] report', 3),
+      { ...user('A report with no frame', 3), origin: { kind: 'peer', from: 'helper' } },
+      { ...user('Message from @Sam needs translation', 4), ...human },
       { ...user('From the terminal or the Claude app', 4), ...human }, user('From a headless run', 5),
       { ...user(command('list'), 6), ...human }, user('Why did /hermitd:later check L-1 fail?', 7),
     ]);
     const rows = f.execute(() => eligibleEntries(f.dir, at(-1), new Date(now).toISOString())).entries;
-    expect(rows.map((row: any) => row.audience)).toEqual([...Array(5).fill('operator'), ...Array(4).fill('shared')]);
+    expect(rows.map((row: any) => row.audience)).toEqual([...Array(6).fill('operator'), ...Array(5).fill('shared')]);
   });
   test('a handed-back report takes the launching turn audience and a dream worker\'s is dropped', () => {
     const f = fixture();
