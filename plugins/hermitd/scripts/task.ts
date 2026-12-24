@@ -1,11 +1,12 @@
 import { noticeStoredReport, submitHelperReport } from './lib/helper-reports';
 import { parseDecideArgs } from './lib/task-decide-args';
 import { pinStateDirOrExit } from './lib/cc-compat';
+import { briefVisibility, isAllowedSender } from './lib/channel-auth';
 import { classifyChat, needsThread, threadParent } from './lib/channel-chats';
 import { isKey, parseKey } from './lib/conversation-key';
 import { readSettledConfig } from './lib/config-read';
 import { emitJson, isHelp, printUsage } from './lib/cli';
-import { claimReportReceipt, eligibleHelper, listTasks, migrateWaitingOn, mutateTask, reportTaskError, taskStandup, TASK_ID, type TaskFlags } from './lib/tasks';
+import { claimReportReceipt, eligibleHelper, listTasks, migrateWaitingOn, mutateTask, readTasks, reportTaskError, taskStandup, TASK_ID, type Task, type TaskFlags } from './lib/tasks';
 
 import { armAnswer } from './lib/elicitation-store';
 import type { ElicitationContent } from './lib/elicitation-form';
@@ -22,7 +23,7 @@ const allowed: Record<string, string[]> = {
   block: ['decision', 'option', 'waiting-on', 'waiting-label', 'result-stdin', 'status-line', 'next'],
   close: ['local', 'chat', 'user', 'by', 'actor', 'result-rev', 'reason', 'reason-stdin', 'claim'], cancel: ['chat', 'user', 'actor', 'reason', 'reason-stdin'], dismiss: ['reason-stdin'],
   'helper-eligible': ['conversation', 'folder'], receipt: ['report'], 'migrate-waiting': [],
-  list: ['open', 'all', 'conversation', 'requester', 'handle', 'id', 'dedupe-key', 'dedupe-prefix', 'json', 'owner', 'with-check', 'with-decisions', 'limit'], standup: ['json', 'days'],
+  list: ['open', 'all', 'conversation', 'requester', 'handle', 'id', 'dedupe-key', 'dedupe-prefix', 'json', 'owner', 'with-check', 'with-decisions', 'limit', 'chat', 'user'], standup: ['json', 'days', 'chat', 'user'],
 };
 const ID_VERBS = ['note', 'block', 'close', 'cancel', 'dismiss', 'lesson', 'check-snapshot', 'receipt'];
 const OPTIONAL_ID_VERBS = ['answer', 'report'];
@@ -72,6 +73,20 @@ export function parseTaskFlags(verb: string, args: string[]): TaskFlags {
   return flags;
 }
 
+/**
+ * The records a listing for `--chat` may show: what a brief to that chat shows, whoever asks, since
+ * everyone in the chat can read the answer. A sender the channel does not admit gets none. Without
+ * `--chat` every record. `candidates` bounds the thread lookups.
+ */
+async function askingChatRecords(dir: string, flags: TaskFlags, candidates: (record: Task) => boolean): Promise<Task[]> {
+  const records = readTasks(dir);
+  if (!('chat' in flags) && !('user' in flags)) return records;
+  if (!isKey(flags.chat)) throw new Error('invalid_chat');
+  const config = readSettledConfig(dir);
+  if (!isAllowedSender(config, parseKey(flags.chat).source, typeof flags.user === 'string' ? flags.user : null)) return [];
+  return (await briefVisibility(dir, config, flags.chat, records.filter(candidates))).visible;
+}
+
 async function main(): Promise<void> {
   const [verb, dirArg, ...args] = process.argv.slice(2);
   // A help token anywhere but a value-taking flag's value is a help request, so `--title -h` stays a title. It reads no state.
@@ -106,11 +121,13 @@ async function main(): Promise<void> {
     result = eligibleHelper(dir, typeof flags.conversation === 'string' ? flags.conversation : null, flags.folder);
   } else if (verb === 'receipt') result = claimReportReceipt(dir, id!, typeof flags.report === 'string' ? flags.report : undefined);
   else if (verb === 'migrate-waiting') result = migrateWaitingOn(dir);
-  else if (verb === 'list') result = listTasks(dir, flags);
+  else if (verb === 'list') result = listTasks(dir, flags, await askingChatRecords(dir, flags, record => !!flags.all || record.status === 'open'));
   else if (verb === 'standup') {
     const days = flags.days === undefined ? 7 : Number(flags.days);
     if (!Number.isFinite(days) || days <= 0) throw new Error('invalid_days');
-    result = taskStandup(dir, days);
+    // Two spare days cover the window's first local day.
+    const since = Date.now() - (days + 2) * 86400000;
+    result = taskStandup(dir, days, await askingChatRecords(dir, flags, record => record.status === 'open' || Date.parse(record.closed_at ?? '') >= since));
   } else {
     // A check closure takes its reason from its evidence, and `--reason` carries it inline, so neither needs a pipe:
     // one plain command matches the seeded allow rule, which a piped one does not.

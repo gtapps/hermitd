@@ -36,6 +36,7 @@
 - A mention in a thread of a passive chat brings the earlier messages of that thread, no longer those of other threads in the chat.
 - Messages a channel plugin sends with `send_message`, such as background results in T3 chats, are saved in the chat log.
 - A bare yes, no or later answers the agent's latest question in that chat. A proposal waiting there from before keeps waiting instead of being accepted.
+- Worker status and standup answers in a chat follow what that chat may see. The maintainer chat and a technical install's home chat still list everything.
 
 ### Upgrade Instructions
 
