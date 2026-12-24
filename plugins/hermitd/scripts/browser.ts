@@ -7,7 +7,7 @@ import { hermitDir } from './lib/cc-compat';
 import { acquireLockWithWait, releaseLock } from './lib/lockfile';
 import { writeFileAtomic } from './lib/md-write';
 import { sendTakeoverLink } from './lib/browser-link-send';
-import { emitJson, failJson, readStdin } from './lib/cli';
+import { emitJson, failJson, isHelp, printUsage, readStdin } from './lib/cli';
 
 /** Print before advancing: interrupted delivery may replay, but can never skip a wake. */
 export async function deliverBrowserEvents(dir: string, emit: (event: BrowserEvent) => Promise<void> = async event => {
@@ -51,7 +51,17 @@ async function events(): Promise<void> {
   }
 }
 
+const USAGE = [
+  'browser status   who holds the browser',
+  'browser claim <task>   take the browser for a task',
+  'browser release [<task>]',
+  'browser human-release   hand back the browser a person took over',
+  'browser link <task> [--here]   send a take-over link; the message, with {link}, on stdin unless --here',
+  'browser events   print hand-back events until stopped',
+];
+
 if (import.meta.main) {
+  if (process.argv.slice(2).some(isHelp)) { printUsage(USAGE); process.exit(0); }
   const [action, task, ...extra] = process.argv.slice(2);
   try {
     if (action === 'events' && task === undefined) { await events(); }

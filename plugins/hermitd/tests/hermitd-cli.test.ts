@@ -5,6 +5,7 @@ import path from 'node:path';
 import { statusCost } from '../scripts/lib/hermit-status';
 import { costIndexPath, rebuildCostIndex } from '../scripts/lib/cost-log';
 import { costLogPath } from '../scripts/lib/cc-compat';
+import { COMMANDS } from '../scripts/lib/cli-help';
 import { approveProject } from '../scripts/lib/approval';
 import { appendEvent, current, listAttempts, mint, readReceipt } from '../scripts/lib/upgrade-attempt';
 
@@ -690,7 +691,8 @@ test('help flags print usage and dispatch nothing', async () => {
   for (const flag of ['--help', '-h']) {
     const top = await f.run([flag]);
     expect(top.exitCode).toBe(0);
-    expect(top.stdout).toContain('Usage: hermitd list|status');
+    expect(top.stdout).toMatch(/^  stop +\S/m);
+    expect(top.stdout).not.toMatch(/^  (install|register) /m);
     expect(top.stdout).toContain('up = start, down = stop');
     expect(await f.run(['up', flag])).toEqual(await f.run(['start', flag]));
     expect(await f.run(['down', flag])).toEqual(await f.run(['stop', flag]));
@@ -706,6 +708,35 @@ test('help flags print usage and dispatch nothing', async () => {
   expect(f.calls()).toBe('');
   expect((await f.run(['run', 'demo', 'backup', '--help'])).exitCode).toBe(0);
   expect(f.calls()).toBe(`run|${f.p}|backup --help\n`);
+});
+
+test('every command and subcommand has its own help, with or without an agent name and outside any project', async () => {
+  const f = fixture();
+  const code = `import { main } from ${JSON.stringify(cli)};
+    let failed = 0;
+    for (const args of JSON.parse(process.argv[1])) { console.log('@@' + JSON.stringify(args)); failed += await main(args, '/', process.argv[2]); }
+    process.exitCode = failed;`;
+  const calls: string[][] = [];
+  for (const flag of ['--help', '-h']) for (const [verb, command] of Object.entries(COMMANDS)) {
+    calls.push([verb, flag]);
+    for (const sub of Object.keys(command.subs ?? {})) calls.push([verb, sub, flag], [verb, 'some-agent', sub, flag]);
+  }
+  const child = Bun.spawn([process.execPath, '-e', code, JSON.stringify(calls), f.core], { cwd: f.root, env: { ...process.env, ...f.env }, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
+  const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+  expect(stderr).toBe('');
+  expect(exitCode).toBe(0);
+  const pages = stdout.split('@@').slice(1);
+  expect(pages).toHaveLength(calls.length);
+  for (const [i, args] of calls.entries()) {
+    const command = COMMANDS[args[0]];
+    const sub = args.length > 2 ? args.at(-2)! : undefined;
+    const [, usageLine, , summary] = pages[i].split('\n');
+    expect(usageLine).toStartWith(`Usage: hermitd ${args[0]}`);
+    if (sub) expect(usageLine).toContain(` ${sub}`);
+    expect(summary).toBe(sub ? command.subs![sub].summary : command.summary);
+    expect(summary).not.toBe('');
+  }
+  expect(f.calls()).toBe('');
 });
 
 test('connector runs the installed script from outside the project, on tmux projects too', async () => {

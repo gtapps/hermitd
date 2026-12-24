@@ -1,6 +1,11 @@
 import { pinStateDirOrExit } from './lib/cc-compat';
-import { failJson, printJson } from './lib/cli';
+import { failJson, isHelp, printJson, printUsage } from './lib/cli';
 import { briefDigest, briefContext, type BriefSelector } from './lib/brief-digest';
+
+if (process.argv.slice(2).some(isHelp)) {
+  printUsage(['brief-digest <hermit-dir> morning|evening|daily|context --agent | --routine <routine-id> | --chat <key>']);
+  process.exit(0);
+}
 
 try {
   const [dirArg, mode, ...extra] = process.argv.slice(2);

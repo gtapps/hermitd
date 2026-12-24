@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { readFrontmatter } from './lib/frontmatter';
 import { isDict } from './lib/channel-config';
-import { emitJson, exitError, failJson } from './lib/cli';
+import { emitJson, exitError, failJson, isHelp, printUsage } from './lib/cli';
 import { ClaudeStateError, markWorkspaceTrusted, readClaudeState, updateClaudeState, writeJsonKeepingMode } from './lib/claude-state';
 import { clip } from './lib/sanitize';
 
@@ -222,6 +222,11 @@ function approveMcp(root: string, names: string[], settings: Record<string, unkn
 }
 
 if (import.meta.main) {
+  if (process.argv.slice(2).some(isHelp)) {
+    printUsage(['trust-workspace check <hermit-dir> <repository>   show what trusting it would turn on',
+      'trust-workspace apply <hermit-dir> <repository>   trust it for helpers']);
+    process.exit(0);
+  }
   const [verb, state, dir, ...extra] = process.argv.slice(2);
   if ((verb !== 'check' && verb !== 'apply') || !state || !dir || extra.length) exitError('usage');
   const stateDir = pinStateDirOrExit(state);

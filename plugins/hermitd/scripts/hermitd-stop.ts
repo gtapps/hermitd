@@ -15,6 +15,7 @@ import { stopBrowserDisplay } from './browser-display';
 import { stopConnector } from './lib/connector';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { isHelp, printUsage } from './lib/cli';
 import { gracefulShutdown } from './lib/shutdown';
 import { acquireLock, releaseLock } from './lib/lockfile';
 import { settleConfig, readConfigRaw } from './lib/config-read';
@@ -234,5 +235,10 @@ async function main(): Promise<void> {
 }
 
 if (import.meta.main) {
+  // Help returns before the lifecycle lock and any signal.
+  if (process.argv.slice(2).some(isHelp)) {
+    printUsage(['hermitd-stop [--force]   stop the agent; --force skips the graceful close']);
+    process.exit(0);
+  }
   await main();
 }

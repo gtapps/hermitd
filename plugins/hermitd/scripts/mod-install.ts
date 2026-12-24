@@ -17,7 +17,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { hermitDir as resolveHermitDir } from './lib/cc-compat';
-import { exitError, printJson, readStdinIfFlagged } from './lib/cli';
+import { exitError, isHelp, printJson, printUsage, readStdinIfFlagged } from './lib/cli';
 import { readSettledConfig } from './lib/config-read';
 import { persistConfig } from './lib/config-write';
 import { enqueue } from './lib/harness-mod';
@@ -326,7 +326,14 @@ function pinExisting(dir: string): void {
   });
 }
 
+const USAGE = [
+  'mod-install <name> --bundle-stdin [--chat-command]   save, install and load a mod; its files on stdin',
+  'mod-install review-commit <name> --bundle-stdin   used by the automatic review',
+  'mod-install pin-existing   accept the installed mods as they are',
+];
+
 async function main(argv: string[]) {
+  if (argv.some(isHelp)) return printUsage(USAGE);
   const dir = resolveHermitDir();
   const [sub, ...rest] = argv;
   if (sub !== 'pin-existing') adoptConfiguredScripts(dir, () => readSettledConfig(dir));

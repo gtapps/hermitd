@@ -22,7 +22,7 @@ import { randomUUID } from 'node:crypto';
 import { spawn, spawnSync, type SpawnOptions } from 'node:child_process';
 import { acquireLock, acquireLockWithWait, releaseLock } from './lib/lockfile';
 import { readConfigOrNull, readConfigRaw, settleConfig } from './lib/config-read';
-import { readJson } from './lib/cli';
+import { isHelp, printUsage, readJson } from './lib/cli';
 import { auditConfigChange } from './lib/config-audit';
 import { writeRuntimeJson, readRuntimeJson, readRuntimeState, refuseProjectionRoot, STATE_DIR, RUNTIME_JSON, RUNTIME_TMP, LIFECYCLE_LOCK, updateRuntimeField } from './lib/runtime';
 import { localISOStamp } from './lib/time';
@@ -1994,5 +1994,11 @@ export {
 };
 
 if (import.meta.main) {
+  // Help returns before anything is read, locked or booted.
+  if (process.argv.slice(2).some(isHelp)) {
+    printUsage(['hermitd-start [--resume [<session-id>]]   start the agent in tmux; --resume continues the last conversation',
+      'hermitd-start --no-tmux   run it in this terminal']);
+    process.exit(0);
+  }
   await main();
 }

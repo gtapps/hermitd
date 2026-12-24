@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { hermitDir as resolveHermitDir } from './lib/cc-compat';
-import { exitError, printJson } from './lib/cli';
+import { exitError, isHelp, printJson, printUsage } from './lib/cli';
 import { persistConfig } from './lib/config-write';
 import { marketplaceFile, MOD_NAME, modKey, readMarketplace } from './lib/mod-bundle';
 import { writeFileAtomic } from './lib/md-write';
@@ -20,6 +20,7 @@ import { claude, modScope, projectRoot, queueReload } from './mod-install';
 type Json = any;
 
 function main(argv: string[]) {
+  if (argv.some(isHelp)) return printUsage(['mod-remove <name>   uninstall a mod and keep its folder']);
   const name = argv[0];
   if (typeof name !== 'string' || !MOD_NAME.test(name)) return exitError('invalid_name');
   const dir = resolveHermitDir();

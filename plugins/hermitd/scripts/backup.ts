@@ -25,7 +25,7 @@ import { spawnSync } from 'node:child_process';
 import { acquireLock, releaseLock } from './lib/lockfile';
 import { readConfigOrNull, readSettledConfig, agentNameFromConfig } from './lib/config-read';
 import { readRuntimeJson } from './lib/runtime';
-import { flagValue, printJson, exitError } from './lib/cli';
+import { flagValue, isHelp, printJson, printUsage, exitError } from './lib/cli';
 import { defaultConfigDir } from './lib/setup-token';
 import { safe } from './lib/sanitize';
 import { utcISOStamp } from './lib/time';
@@ -503,7 +503,14 @@ function linkedSettingsEnv(root: string, mode: string): { file: string; keys: st
 
 // ---------------------------------------------------------------------------
 
+const USAGE = [
+  'backup [run]   commit the agent state, and push it when a remote is set',
+  "backup setup [--mode workspace|mirror] [--schedule '<cron>'] [--remote '<url>'] [--yes]",
+  'backup status   the last backup',
+];
+
 async function main(): Promise<void> {
+  if (process.argv.slice(2).some(isHelp)) { printUsage(USAGE); return; }
   const verb = process.argv[2] ?? 'run';
   const { hermitDir, root } = resolveRoot();
   const configDir = adoptConfigDir();
