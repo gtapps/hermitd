@@ -365,6 +365,29 @@ describe('rewriteGitignoreForWorkspace', () => {
     expect(fs.readFileSync(path.join(dir, '.gitignore'), 'utf-8')).toBe(after);
   });
 
+  test('a second run leaves non-UTF-8 rules and a non-ASCII nested repo byte-identical', () => {
+    const dir = freshDir();
+    const target = path.join(dir, '.gitignore');
+    const rule = Buffer.from([0x61, 0xff, 0x0a]);
+    fs.writeFileSync(target, rule);
+    fs.mkdirSync(path.join(dir, 'pasta-à', '.git'), { recursive: true });
+
+    rewriteGitignoreForWorkspace(dir, TEMPLATE);
+    const after = fs.readFileSync(target);
+    expect(after.subarray(0, rule.length).equals(rule)).toBe(true);
+    expect(after.includes(Buffer.from('\npasta-à/\n'))).toBe(true);
+
+    expect(rewriteGitignoreForWorkspace(dir, TEMPLATE)).toEqual({ removed: 0, added: 0 });
+    expect(fs.readFileSync(target).equals(after)).toBe(true);
+  });
+
+  test('recognizes the marker after a byte order mark', () => {
+    const dir = freshDir();
+    fs.writeFileSync(path.join(dir, '.gitignore'), `\uFEFF${WORKSPACE_MARKER}\r\nnode_modules/\r\n`);
+    rewriteGitignoreForWorkspace(dir, TEMPLATE);
+    expect(fs.readFileSync(path.join(dir, '.gitignore'), 'utf-8').split(WORKSPACE_MARKER)).toHaveLength(2);
+  });
+
   test('creates a gitignore when the project has none', () => {
     const dir = freshDir();
     rewriteGitignoreForWorkspace(dir, TEMPLATE);
