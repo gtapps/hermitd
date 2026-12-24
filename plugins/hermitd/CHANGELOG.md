@@ -7,6 +7,9 @@
 - Watchdog hint for open questions with [steps to prevent the Fable credits prompt](docs/troubleshooting.md#agent-waiting-on-a-question-about-fable-credits).
 - `audience: operator` label for compiled pages only the operator may find. Weekly reviews and capability brainstorm reports carry it. See [frontmatter fields](docs/frontmatter-contract.md)
 - One Knowledge Health line in the weekly review that counts compiled pages with no valid `audience` label. Tell the agent in chat who may see each one.
+- Take over links (research preview): the agent sends a browser admin a private link that opens its browser on any phone or computer, with nothing to install, through a temporary Cloudflare address (`browser.temporary_links`) or your own public address (`browser.link_url`). Off by default because a link puts the signed-in browser behind a public address. Ask for `/hermitd:browser` setup in chat to turn it on. Tailscale takeover works as before. See [Take over links](docs/how-to-use.md#take-over-links).
+- `browser-link` row in `/hermitd:hermit-doctor` that checks the setup behind Take over links and whether your own address reaches the agent.
+- `hermitd run browser-host tailscale` sets up the Tailscale address on an agent that already uses Take over links.
 
 ### Changed
 
@@ -14,6 +17,7 @@
 - On a chat turn the agent runs the search limited to that chat before it opens a compiled page, for plain fact questions too, and answers only from the pages it returns. This is an instruction to the agent, not a hard block.
 - The dashboard of an `operator_profile: "non-technical"` install lists only `shared` pages, shows the weekly section only when that review is labelled `shared`, and leaves out questions from chats its home chat cannot see. A custom renderer on such an install gets only the tasks that chat may see.
 - `weekly-review.ts` accepts `--routine <id>` and prints a `client` object with the delivered titles and tidied page names the receiving chat may see. The weekly summary uses those lists and puts topic page findings in the maintainer part.
+- Nightly dream files what it learns from a routine or watch without a `chat`, a reminder check, another session's report or a background task it cannot link to a chat for the operator instead of for every chat. Set `"audience": "shared"` on a routine, or tell the agent in chat, when every chat may use what it learns. Existing pages keep their labels; ask the agent to review the `shared` topic pages if some should be narrower. See [who can find what a routine learns](docs/routine-authoring.md#who-can-find-what-a-routine-learns).
 - `hermitd run browser-agent save-login` asks for a typed password twice and saves it only when both entries match.
 
 ### Fixed
@@ -23,6 +27,7 @@
 - An agent stopped at a question Claude Code asks while starting sends one alert that says to run `hermitd attach`, instead of staying silent or being restarted into the same question every few minutes.
 - Upgrade notes reach the operator at the next start when script steps finish while the agent is stopped.
 - Nightly dream files a routine that has its own `chat` under that chat instead of `shared`, and never adds an `audience` label to an unlabelled page.
+- Nightly dream files a watch that has its own `chat` under that chat, keeps a chat's work under that chat after a compaction, and files a subagent's report under the chat whose work started it.
 - Backups in both modes leave out `.claude/settings.local.json`, `.hermit/claude-settings.json`, the launch overlay and `.claude/worktrees/`. The next backup stops tracking copies saved earlier and keeps the files on disk. A new `.hermit/settings-mirror.json` in the backup keeps plugins, MCP server choices and permission rules other than command rules, and [names or counts what a restore must fill in](docs/backup.md#the-settings-copy). Approval sentences and command rules are only counted.
 - Messages from channels that send a non-standard time are no longer hidden from recall and recovery or deleted early from the chat log. Saved rows with an unreadable time get an estimated one, so very old ones may be deleted at the next cleanup. See [message time](docs/channel-plugins.md#plugin-contract).
 - `settings-edit`, `messages` and `later`, the heartbeat check, tick, start and stop commands, and the routine arm, health and resume commands refuse a state folder or config file that belongs to another project.

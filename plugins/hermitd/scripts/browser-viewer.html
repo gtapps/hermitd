@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#11161c">
-<title>Hermit browser</title>
+<title>Agent browser</title>
 <style>
   :root { --bg: #0a0d11; --bar: #11161c; --line: #232b35; --text: #eef1f5; --muted: #98a3b1; --live: #ef5350; --live-soft: rgba(239, 83, 80, .16); }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -80,7 +80,10 @@ const byId = id => document.querySelector('#' + id);
 const tools = byId('tools'), menu = byId('menu'), phone = byId('phone'), desktop = byId('desktop');
 const minus = byId('minus'), reset = byId('fit'), plus = byId('plus');
 let DISPLAY = sizes.phone, zoom = 1, center = true;
-const MESSAGES = { browser_switch_failed: 'Could not switch displays. Try again.', browser_lost: 'The browser stopped. Ask your agent to reopen the page.', browser_closing: 'The browser is closing after being idle. Ask your agent to reopen the page.' };
+// Empty on the Tailscale address; the link's own path on a takeover link.
+const BASE = location.pathname.replace(/\/$/, '');
+const ENDED = 'This link has ended. Ask your agent for a new one.';
+const MESSAGES = { link_ended: ENDED, in_use: 'This link is already open in another browser. If that was not you, tell your agent now.', browser_switch_failed: 'Could not switch displays. Try again.', browser_lost: 'The browser stopped. Ask your agent to reopen the page.', browser_closing: 'The browser is closing after being idle. Ask your agent to reopen the page.' };
 let rfb, generation, holding = false, tapY, lastWidth, baseline, frame;
 let unzoomedTop = 0;
 function fit() {
@@ -164,9 +167,9 @@ function setControl(mine, label = 'Agent has control') {
   }
 }
 async function post(path, values) {
-  const response = await fetch(path + '?' + new URLSearchParams(values), { method: 'POST', cache: 'no-store' });
-  const result = await response.json();
-  if (!response.ok) throw new Error(MESSAGES[result.error] || result.error || 'Connection failed');
+  const response = await fetch(BASE + path + '?' + new URLSearchParams(values), { method: 'POST', cache: 'no-store' });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(MESSAGES[result.error] || result.error || (BASE ? ENDED : 'Connection failed'));
   return result;
 }
 function placeMenu() {
@@ -275,7 +278,7 @@ async function takeOver() {
   byId('update').hidden = state.switchable;
   magnify(1);
   showMenu(false);
-  const session = rfb = new RFB(screen, `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/socket?generation=${generation}`, { wsProtocols: ['binary'] });
+  const session = rfb = new RFB(screen, `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}${BASE}/socket?generation=${generation}`, { wsProtocols: ['binary'] });
   session.scaleViewport = true; session.resizeSession = false; session.focusOnClick = false;
   // noVNC updates the canvas backing size on every framebuffer resize, including partial switches.
   const canvas = screen.querySelector('canvas');
@@ -340,6 +343,10 @@ keyboard.addEventListener('keydown', event => {
   const keysym = { Enter: 0xff0d, Backspace: 0xff08, Tab: 0xff09 }[event.key];
   if (keysym) { rfb?.sendKey(keysym); event.preventDefault(); }
 });
-fetch('/status', { cache: 'no-store' }).then(response => response.json()).then(state => { if (state.human && !holding) setControl(false, 'A person has control'); }, () => {});
+fetch(BASE + '/status', { cache: 'no-store' }).then(response => response.json()).then(state => {
+  if (holding) return;
+  if (state.human) setControl(false, 'A person has control');
+  if (state.in_use) { setControl(false, 'Already in use'); main.hidden = true; say(MESSAGES.in_use); }
+}, () => {});
 </script>
 </html>

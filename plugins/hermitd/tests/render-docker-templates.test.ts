@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { runScript, PLUGIN_ROOT } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
-import { renderSources } from '../scripts/render-docker-templates';
+import { render as renderFiles, renderSources } from '../scripts/render-docker-templates';
 import { deriveRenderInputs } from '../scripts/lib/derive-render-inputs';
 import { BROWSER_PINS, CFT_BINARY, CHROME_BINARY } from '../scripts/lib/browser-pins';
 import { mint, readReceipt } from '../scripts/lib/upgrade-attempt';
@@ -440,6 +440,21 @@ test('viewer port has one bridge publish site, survives derivation, and binds di
     expect(dockerfile(dir)).toContain('novnc-1.7.0.tgz');
     expect(dockerfile(dir)).toContain('32689f18d6abe96bc6530828a6bd0b9ae33bda07c083a6575ed255b5a8f2e903');
   }
+});
+
+test('the link address publishes its own loopback port, only while an address is set', () => {
+  const dir = freshDir(), configPath = path.join(dir, 'config.json');
+  const derive = (browser: object, docker: object = {}) => { fs.writeFileSync(configPath, JSON.stringify({ channels: {}, browser, docker })); return deriveRenderInputs(configPath); };
+  const link = { link_url: 'https://agent.example.test', link_port: 6180 };
+  expect(derive(link)?.linkPort).toBe(6180);
+  expect(derive({ link_port: 6180 })?.linkPort).toBeUndefined();
+  expect(derive({ temporary_links: true })?.linkPort).toBeUndefined();
+  expect(derive(link, { security: { network: { enabled: true } } })?.linkPort).toBeUndefined();
+  expect(derive({ ...link, link_port: '6180' })).toBeNull();
+  const ports = (inputs: object) => (Bun.YAML.parse(renderFiles({ gitIdentityMount: false, networkMode: 'bridge', ...inputs }).compose) as any).services.hermit.ports;
+  expect(ports({ linkPort: 6180 })).toEqual(['127.0.0.1:6180:6180']);
+  expect(ports({ linkPort: 6180, browserPort: 6090 })).toEqual(['127.0.0.1:6090:6080', '127.0.0.1:6180:6180']);
+  expect(ports({ linkPort: 6180, networkMode: 'host' })).toBeUndefined();
 });
 
 test('convert, current and older headers render without overwriting an existing entrypoint', async () => {

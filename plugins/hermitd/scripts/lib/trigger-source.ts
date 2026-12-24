@@ -182,4 +182,4 @@ function wakeOwners(triggerText: string, opener?: Json): { routines: string[]; w
   return cron ? { routines: [cron[1]], watches: [] } : null;
 }
 
-export { classifySource, wakeOwners, notificationKind };
+export { classifySource, wakeOwners, notificationKind, isPeerFrame };

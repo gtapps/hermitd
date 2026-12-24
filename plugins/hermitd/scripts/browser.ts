@@ -6,7 +6,8 @@ import { browserDisplayStatus } from './browser-display';
 import { hermitDir } from './lib/cc-compat';
 import { acquireLockWithWait, releaseLock } from './lib/lockfile';
 import { writeFileAtomic } from './lib/md-write';
-import { emitJson, failJson } from './lib/cli';
+import { sendTakeoverLink } from './lib/browser-link-send';
+import { emitJson, failJson, readStdin } from './lib/cli';
 
 /** Print before advancing: interrupted delivery may replay, but can never skip a wake. */
 export async function deliverBrowserEvents(dir: string, emit: (event: BrowserEvent) => Promise<void> = async event => {
@@ -54,9 +55,13 @@ if (import.meta.main) {
   const [action, task, ...extra] = process.argv.slice(2);
   try {
     if (action === 'events' && task === undefined) { await events(); }
+    else if (action === 'link' && task && (!extra.length || (extra.length === 1 && extra[0] === '--here'))) {
+      const here = extra.length === 1;
+      emitJson(await sendTakeoverLink(hermitDir(), task, here ? '' : await readStdin(), { here }));
+    }
     else {
       if (!['claim', 'release', 'status', 'human-release', 'teardown'].includes(action) || extra.length || (['status', 'human-release'].includes(action) && task !== undefined)) {
-        throw new Error('usage: browser claim <task> | release [task] | status | human-release | events');
+        throw new Error('usage: browser claim <task> | release [task] | status | human-release | events | link <task> [--here] < message');
       }
       const lease = browserLease(action as 'teardown' | 'claim' | 'release' | 'status' | 'human-release', task);
       emitJson(action === 'status' ? { ...lease, ...browserDisplayStatus() } : lease);
