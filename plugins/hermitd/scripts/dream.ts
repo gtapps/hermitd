@@ -6,7 +6,7 @@ import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { sha256 as hash } from './lib/hash';
 import { entryText, isTurnBoundary, isToolResult, toolUseNames, transcriptDirFor, resolvedMemoryDir, pinStateDirOrExit } from './lib/cc-compat';
-import { classifySource, wakeOwners } from './lib/trigger-source';
+import { classifySource, isPeerFrame, wakeOwners } from './lib/trigger-source';
 import { parseChannelEnvelope } from './lib/channel-envelope';
 import { rowAudience } from './lib/channel-auth';
 import { ownedTarget } from './resolve-outbound-channel';
@@ -23,13 +23,30 @@ interface State { window_start: string; running: { run_dir: string; started_at: 
 interface Evidence { entry: Json; session: string; agent: string | null; audience: string; prompt?: string }
 interface Manifest { memory_dir: string; compiled_dir: string; files: Record<string, string> }
 const HOUR = 3_600_000;
-/** A routine with its own `chat` carries that chat's audience; two such chats in one turn leave it to the operator. */
-function routineAudience(config: Json, ids: string[]): string {
-  const owned = new Set(ids.flatMap(id => {
-    const chat = ownedTarget(config.routines, id);
-    return chat ? [rowAudience(config, chat.id, chat.chat_id)] : [];
-  }).filter(audience => audience !== 'shared'));
-  return owned.size > 1 ? 'operator' : [...owned][0] ?? 'shared';
+// A reminder check retells what some chat asked for, whether its one-shot cron or a person starts it.
+const REMINDER_CHECK = /^(?:\/hermitd:later\s+|(?:<command-message>[^<]*<\/command-message>\s*)?<command-name>\/?hermitd:later<\/command-name>\s*<command-args>\s*)(?:check|run)\b/;
+/**
+ * The audience of a turn no chat message opened. A routine or watch with its own `chat` carries that
+ * chat's; one without is the operator's, unless the routine declares `audience: "shared"`. Several
+ * audiences in one turn, a reminder check, another session's report and a background notice no
+ * launching turn claims are the operator's too.
+ */
+function wakeAudience(config: Json, prompt: string, entry: Json): string {
+  const opener = prompt.trim();
+  const origin = (entry.attachment ?? entry).origin?.kind;
+  if (origin ? origin === 'peer' : isPeerFrame(opener)) return 'operator';
+  const owners = wakeOwners(prompt, entry);
+  if (!owners) return opener.startsWith('<task-notification') || REMINDER_CHECK.test(opener) ? 'operator' : 'shared';
+  const owned = (entries: Json, id: string): string | null => {
+    const chat = ownedTarget(entries, id);
+    return chat && rowAudience(config, chat.id, chat.chat_id);
+  };
+  const declared = (id: string) => config.routines.find((r: Json) => r?.id === id)?.audience === 'shared' ? 'shared' : 'operator';
+  const found = new Set([
+    ...owners.routines.map(id => owned(config.routines, id) ?? declared(id)),
+    ...owners.watches.map(id => owned(config.monitors, id) ?? 'operator'),
+  ].filter(audience => audience !== 'shared'));
+  return found.size > 1 ? 'operator' : [...found][0] ?? 'shared';
 }
 // Byte bounds and bytes/4 token accounting are estimates, not model token limits.
 export const INPUT_MAX_BYTES = 300_000;
@@ -135,15 +152,19 @@ export function eligibleEntries(dir: string, windowStart: string, runStart: stri
     for (const file of files) {
       let turn: Turn | undefined;
       eachJsonLine(file.file, (entry, line) => {
+        // A compaction summary retells every chat, and its turns are exported on their own; the turn it interrupts goes on.
+        if (entry.isCompactSummary) return;
         const queued = entry.attachment?.type === 'queued_command' ? entry.attachment.prompt : undefined;
         const prompt = typeof queued === 'string' ? queued : isTurnBoundary(entry) ? entryText(entry) : undefined;
         if (prompt !== undefined) {
           const source = classifySource(prompt);
           const ids = [...prompt.matchAll(/\[hermit-routine:([A-Za-z0-9._:-]+)\]/g)].map(m => m[1]);
           const envelope = parseChannelEnvelope(prompt, config);
-          const audience = envelope ? rowAudience(config, envelope.sourceKey, envelope.chatId) : routineAudience(config, wakeOwners(prompt, entry)?.routines ?? []);
-          // A background agent's completion notice opens a turn with no envelope; it belongs to the launching turn.
-          const notice = /^<task-notification>\s*<task-id>([^<\s]+)<\/task-id>/.exec(prompt)?.[1];
+          // Another session can post text shaped like a chat message, so the recorded sender decides first.
+          const audience = envelope && (entry.attachment ?? entry).origin?.kind !== 'peer' ? rowAudience(config, envelope.sourceKey, envelope.chatId) : wakeAudience(config, prompt, entry);
+          // A background agent's completion notice or handed-back report opens a turn with no envelope; it belongs to the launching turn.
+          const notice = /^<task-notification>\s*<task-id>([^<\s]+)<\/task-id>/.exec(prompt)?.[1]
+            ?? (entry.attachment ?? entry).origin?.senderTaskId;
           turn = { agent: file.agent, entries: [], sizes: [], audience, dropped: source === 'heartbeat' || (source.startsWith('routine:') && ids.includes('hermitd:dream')), launches: [], notice };
           turns.push(turn);
         }
