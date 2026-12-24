@@ -148,6 +148,7 @@ export async function transcribe(argv: string[], options: Options = {}): Promise
     return wav;
   };
   let ffmpeg: string | null = null;
+  let installed: ReturnType<typeof installedEngine> = null;
   try {
     try {
       remaining(deadline);
@@ -157,7 +158,7 @@ export async function transcribe(argv: string[], options: Options = {}): Promise
       if (!binary && missingFlags.length > 0) {
         localReason = `unsupported_cpu:${unsupportedCpuReason(missingFlags)}`;
       } else if (!binary || !ffmpeg) {
-        let installed = installedEngine(engineOptions.projectRoot, platform, arch);
+        installed = installedEngine(engineOptions.projectRoot, platform, arch);
         // Retry failed refreshes at preparation, not on every voice note.
         const refresh = !binary && installed && installed.version.localeCompare(TRANSCRIPTION_PINS.version, undefined, { numeric: true }) < 0
           && (args.prepare || !fs.existsSync(path.join(transcriptionDir(engineOptions.projectRoot), 'install-error.json')));
@@ -166,7 +167,7 @@ export async function transcribe(argv: string[], options: Options = {}): Promise
         else if (binary && !ffmpeg && !installed?.ffmpeg && missingFlags.length > 0) localReason = 'ffmpeg_missing';
         else if (refresh || (!binary && !installed) || (platform === 'linux' && !ffmpeg && !installed?.ffmpeg)) {
           // Leave time for the working local engine if the update stalls.
-          if (refresh && !args.prepare) engineOptions.deadline = Math.min(deadline, Date.now() + 60_000);
+          if (refresh && !args.prepare && (ffmpeg || installed?.ffmpeg)) engineOptions.deadline = Math.min(deadline, Date.now() + 60_000);
           const result = await (options.install ?? installEngine)(engineOptions).catch(error => {
             // Even writing the install error can fail on a read-only cache.
             if (!refresh) throw error;
@@ -191,6 +192,10 @@ export async function transcribe(argv: string[], options: Options = {}): Promise
         // A long pull leaves the cloud fallback its own 60-second window.
         await (options.models ?? ensureModels)(binary, argv => run(argv, Math.max(1_000, deadline - Date.now() - 60_000)));
         const audio = convert(ffmpeg);
+        // A concurrent preparation may have replaced the managed engine.
+        if (binary === installed?.binary && !fs.existsSync(binary)) {
+          binary = installedEngine(engineOptions.projectRoot, platform, arch)?.binary ?? binary;
+        }
         const duration = wavDurationSeconds(audio);
         const streaming = duration !== undefined && duration > STREAM_THRESHOLD_SECONDS
           ? ['--stream', '--asr.streaming.rnnt_right_context', '-1']
@@ -207,6 +212,10 @@ export async function transcribe(argv: string[], options: Options = {}): Promise
     } catch (error) {
       localReason = error instanceof Error ? error.message : String(error);
       if (args.prepare) return finish({ status: 'unavailable', reason: localReason, path: '' });
+      // A concurrent install can also remove the model loader or bundled FFmpeg mid-note.
+      if (installed && installedEngine(engineOptions.projectRoot, platform, arch)?.dir !== installed.dir) {
+        return finish({ status: 'unavailable', reason: localReason, path: file });
+      }
     }
     if (transcript === undefined) {
       try {
