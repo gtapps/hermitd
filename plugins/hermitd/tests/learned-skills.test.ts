@@ -121,11 +121,58 @@ test('a rollback cut off halfway is finished by the next one, not reversed', () 
     deleting.mockRestore();
     const copy = spyOn(fs, 'cpSync').mockImplementationOnce(() => { throw new Error('stopped'); });
     expect(() => lib.restoreRevision('sample')).toThrow('stopped');
-    copy.mockImplementationOnce(() => { fs.writeFileSync(path.join(dir, 'SKILL.md'), 'B'); throw new Error('stopped'); });
-    expect(() => lib.restoreRevision('sample')).toThrow('stopped');
     copy.mockRestore();
+    expect(read()).toEqual(['C', 'C']);
+    // Stopped inside the swap, with the live folder already moved out.
+    const move = fs.renameSync;
+    const swap = spyOn(fs, 'renameSync').mockImplementation((from, to) => { if (String(to) === dir) throw new Error('stopped'); move(from, to); });
+    expect(() => lib.restoreRevision('sample')).toThrow('stopped');
+    swap.mockRestore();
+    expect(lib.saveChanged(0)).toEqual([]);
     expect(lib.restoreRevision('sample')).toBe(true); expect(read()).toEqual(['B', 'B']);
     expect(lib.restoreRevision('sample')).toBe(true); expect(read()).toEqual(['A', 'A']);
     expect(lib.restoreRevision('sample')).toBe(false);
+  } finally { fs.rmSync(temp, { recursive: true }); }
+});
+test('revisions sort in save order within a millisecond and after the clock moves back', () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'learned-'));
+  const lib = new LearnedSkills(path.join(temp, '.hermit'));
+  const dir = lib.skillDir('sample'); fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'SKILL.md'); const history = path.join(lib.state, 'skill-history', 'sample');
+  // A revision an older version named: its number comes from another process's clock.
+  const old = path.join(history, `2026-01-01T00-00-00.000Z-${'987654321'.padStart(24, '0')}`);
+  fs.mkdirSync(old, { recursive: true }); fs.writeFileSync(path.join(old, 'SKILL.md'), 'A');
+  try {
+    for (const [text, time] of [['B', '2026-01-01T00:00:00.000Z'], ['C', '2025-12-31T23:00:00.000Z'], ['D', '2026-01-01T00:00:00.001Z']]) {
+      fs.writeFileSync(file, text);
+      const clock = spyOn(Date.prototype, 'toISOString').mockReturnValue(time);
+      lib.saveRevision('sample'); clock.mockRestore();
+    }
+    expect(fs.readdirSync(history).sort().map(name => fs.readFileSync(path.join(history, name, 'SKILL.md'), 'utf8'))).toEqual(['A', 'B', 'C', 'D']);
+  } finally { fs.rmSync(temp, { recursive: true }); }
+});
+test('rollback brings back a deleted skill but never an archived one', () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'learned-'));
+  const lib = new LearnedSkills(path.join(temp, '.hermit'));
+  const dir = lib.skillDir('sample'); fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'SKILL.md');
+  try {
+    lib.record('sample', 'create');
+    for (const text of ['A', 'B']) { fs.writeFileSync(file, text); lib.saveRevision('sample'); }
+    fs.rmSync(dir, { recursive: true });
+    expect(lib.restoreRevision('sample')).toBe(true); expect(fs.readFileSync(file, 'utf8')).toBe('B');
+    expect(lib.archive('sample')).toBe(true); expect(lib.restoreRevision('sample')).toBe(false);
+  } finally { fs.rmSync(temp, { recursive: true }); }
+});
+test('a file holding a link target is not mistaken for the link', () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'learned-'));
+  const lib = new LearnedSkills(path.join(temp, '.hermit'));
+  const dir = lib.skillDir('sample'); const file = path.join(dir, 'references', 'a.md');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  try {
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), draft()); fs.writeFileSync(file, '../SKILL.md');
+    lib.record('sample', 'create'); lib.saveRevision('sample');
+    fs.rmSync(file); fs.symlinkSync('../SKILL.md', file);
+    expect(lib.saveChanged(0)[0]?.errors.join()).toContain('may not contain links');
   } finally { fs.rmSync(temp, { recursive: true }); }
 });

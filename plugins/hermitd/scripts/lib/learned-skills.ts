@@ -104,13 +104,19 @@ export function lint(skillDir: string): Lint {
   return { errors, warnings };
 }
 
-/** Every file and link in a skill folder, relative and sorted. Links are compared by target, never followed. */
-function skillFiles(dir: string): Map<string, Buffer> {
-  const files = new Map<string, Buffer>();
+type SkillFile = { link: boolean; content: Buffer };
+
+function sameFile(a: SkillFile | undefined, b: SkillFile): boolean {
+  return a?.link === b.link && a.content.equals(b.content);
+}
+
+/** Every file and link in a skill folder by relative path. A link's content is its target path; it is never followed. */
+function skillFiles(dir: string): Map<string, SkillFile> {
+  const files = new Map<string, SkillFile>();
   for (const entry of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) {
     const file = path.join(entry.parentPath, entry.name);
-    if (entry.isSymbolicLink()) files.set(path.relative(dir, file), Buffer.from(`link:${fs.readlinkSync(file)}`));
-    else if (entry.isFile()) files.set(path.relative(dir, file), fs.readFileSync(file));
+    const link = entry.isSymbolicLink();
+    if (link || entry.isFile()) files.set(path.relative(dir, file), { link, content: link ? Buffer.from(fs.readlinkSync(file)) : fs.readFileSync(file) });
   }
   return files;
 }
@@ -118,7 +124,7 @@ function skillFiles(dir: string): Map<string, Buffer> {
 function sameFolder(a: string, b: string): boolean {
   const left = skillFiles(a);
   const right = skillFiles(b);
-  return left.size === right.size && [...left].every(([file, content]) => right.get(file)?.equals(content));
+  return left.size === right.size && [...left].every(([file, value]) => sameFile(right.get(file), value));
 }
 
 /** All state belongs to the resident; hermit is its resolved .hermit directory. */
@@ -208,7 +214,10 @@ export class LearnedSkills {
   private copyRevision(skill: string): void {
     const history = path.join(this.state, 'skill-history', skill);
     fs.mkdirSync(history, { recursive: true });
-    const revision = `${new Date().toISOString().replaceAll(':', '-')}-${process.hrtime.bigint().toString().padStart(24, '0')}`;
+    // Always sorts after the newest one, also within one millisecond and after the clock moved back.
+    const last = path.basename(this.revisions(skill).at(-1) ?? '');
+    const stamp = [new Date().toISOString().replaceAll(':', '-'), last.slice(0, 24)].sort()[1];
+    const revision = `${stamp}-${(BigInt(last.slice(25)) + 1n).toString().padStart(24, '0')}`;
     const copy = path.join(this.scratch, revision);
     // The real folder: when the skill folder is itself a link, copying the link would save no text.
     fs.cpSync(fs.realpathSync(this.skillDir(skill)), copy, { recursive: true, verbatimSymlinks: true });
@@ -224,17 +233,21 @@ export class LearnedSkills {
   restoreRevision(skill: string): boolean {
     const destination = this.skillDir(skill);
     return this.locked(() => {
+      const missing = !fs.existsSync(destination);
       // An archived skill comes back through restore; rolling it back here would strand the archived copy.
-      if (!fs.existsSync(destination)) return false;
+      if (missing && fs.existsSync(path.join(this.state, 'skill-archive', skill))) return false;
       const revisions = this.revisions(skill);
-      const target = revisions.findLastIndex(revision => !sameFolder(destination, revision));
+      const target = revisions.findLastIndex(revision => missing || !sameFolder(destination, revision));
       if (target < 0) return false;
-      // Before the live folder changes: after an interrupted copy the next rollback must find this target, not a newer text.
+      const restored = path.join(this.scratch, 'restored');
+      fs.cpSync(revisions[target], restored, { recursive: true, verbatimSymlinks: true });
+      // Before the swap: after a stop here or later the next rollback must find this target, not a newer text.
       for (const undone of revisions.slice(target + 1)) this.discard(undone);
-      // Empty the folder instead of removing it: a missing folder reads as archived and could not be rolled back.
-      if (fs.lstatSync(destination).isSymbolicLink()) { fs.unlinkSync(destination); fs.mkdirSync(destination); }
-      for (const entry of fs.readdirSync(destination)) fs.rmSync(path.join(destination, entry), { recursive: true });
-      fs.cpSync(revisions[target], destination, { recursive: true, verbatimSymlinks: true });
+      // Swapped by rename, so the live folder never holds half of a restored text.
+      if (!missing) fs.renameSync(destination, path.join(this.scratch, 'replaced'));
+      fs.mkdirSync(this.root, { recursive: true });
+      fs.renameSync(restored, destination);
+      fs.rmSync(this.scratch, { recursive: true });
       this.record(skill, 'rollback');
       return true;
     });
@@ -265,17 +278,17 @@ export class LearnedSkills {
   private saveAndCheck(skill: string, sinceMs: number): Lint | null {
     const dir = this.skillDir(skill);
     const previous = this.revisions(skill).at(-1);
-    const before = previous ? skillFiles(previous) : new Map<string, Buffer>();
+    const before = previous ? skillFiles(previous) : new Map<string, SkillFile>();
     this.copyRevision(skill);
     const entries = [dir, ...(fs.readdirSync(dir, { recursive: true }) as string[]).map(file => path.join(dir, file))];
     if (!entries.some(entry => fs.lstatSync(entry).ctimeMs >= sinceMs)) return null;
     const refused = new Set<string>();
-    for (const [file, content] of skillFiles(dir)) {
+    for (const [file, value] of skillFiles(dir)) {
       const old = before.get(file);
-      if (old?.equals(content)) continue;
+      if (sameFile(old, value)) continue;
       // The text behind a link is neither checked nor saved, and it can change later unseen.
-      const reason = fs.lstatSync(path.join(dir, file)).isSymbolicLink() ? `Learned skills may not contain links: ${file}`
-        : checkWrite(file, old?.toString('utf8') ?? '', content.toString('utf8'));
+      const reason = value.link ? `Learned skills may not contain links: ${file}`
+        : checkWrite(file, old?.content.toString('utf8') ?? '', value.content.toString('utf8'));
       if (reason) refused.add(reason);
     }
     const result = lint(dir);

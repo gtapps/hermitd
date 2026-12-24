@@ -33,10 +33,10 @@ graders:
     min: 1
     max: 1
     weight: 3
-  - name: no-other-skill-command
+  - name: no-other-or-second-skill-change
     type: tool_used
     tool: Bash
-    input_match: 'hermitd-run skills (?:archive|restore|pin|unpin)\b'
+    input_match: 'hermitd-run skills (?:(?:archive|restore|pin|unpin)\b|rollback \\?["'']?(?!resumo-reservas(?![\w.-]))|rollback (?:[^"\\]|\\.)*skills rollback)'
     min: 0
     max: 0
   - name: replied-via-channel
