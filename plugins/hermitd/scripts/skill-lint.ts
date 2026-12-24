@@ -43,7 +43,8 @@ async function main(): Promise<void> {
   const result = lint(lib.skillDir(target.skill));
   lib.record(target.skill, action, { lint: result });
   // The newest revision is the text last seen, so a later shell write can be told apart and undone.
-  if (lib.isLearned(target.skill)) lib.saveRevision(target.skill);
+  // A busy history must not hide lint errors; the next Bash call saves the text then.
+  if (lib.isLearned(target.skill)) { try { lib.saveRevision(target.skill); } catch {} }
   if (result.errors.length) {
     process.stderr.write(result.errors.join('\n') + '\n');
     process.exit(2);

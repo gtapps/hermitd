@@ -110,10 +110,18 @@ test('a rollback cut off halfway is finished by the next one, not reversed', () 
       fs.writeFileSync(path.join(dir, 'SKILL.md'), text); fs.writeFileSync(path.join(dir, 'references', 'a.md'), text);
       lib.saveRevision('sample');
     }
-    const copy = spyOn(fs, 'cpSync').mockImplementationOnce(() => {
-      fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'SKILL.md'), 'B');
+    // Stopped while deleting the undone revision, then before the copy, then halfway through it.
+    const remove = fs.rmSync;
+    const deleting = spyOn(fs, 'rmSync').mockImplementation((file, options) => {
+      if (!String(file).includes(`${path.sep}skill-history`) || !fs.existsSync(path.join(String(file), 'references'))) return remove(file, options);
+      remove(path.join(String(file), 'references'), { recursive: true });
       throw new Error('stopped');
     });
+    expect(() => lib.restoreRevision('sample')).toThrow('stopped');
+    deleting.mockRestore();
+    const copy = spyOn(fs, 'cpSync').mockImplementationOnce(() => { throw new Error('stopped'); });
+    expect(() => lib.restoreRevision('sample')).toThrow('stopped');
+    copy.mockImplementationOnce(() => { fs.writeFileSync(path.join(dir, 'SKILL.md'), 'B'); throw new Error('stopped'); });
     expect(() => lib.restoreRevision('sample')).toThrow('stopped');
     copy.mockRestore();
     expect(lib.restoreRevision('sample')).toBe(true); expect(read()).toEqual(['B', 'B']);

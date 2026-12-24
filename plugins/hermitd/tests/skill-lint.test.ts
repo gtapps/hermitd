@@ -131,6 +131,8 @@ test('a change outside the command window is saved without a report', async () =
   fs.writeFileSync(path.join(lib.skillDir('sample'), 'SKILL.md'), skill('!`id`'));
   expect(lib.saveChanged(Date.now() + 60_000)).toEqual([]);
   expect(actions(dir)).toEqual(['create']);
+  const history = path.join(lib.state, 'skill-history/sample');
+  expect(fs.readFileSync(path.join(history, fs.readdirSync(history).sort().at(-1)!, 'SKILL.md'), 'utf8')).toBe(skill('!`id`'));
   expect(lib.restoreRevision('sample')).toBe(true);
   expect(fs.readFileSync(path.join(lib.skillDir('sample'), 'SKILL.md'), 'utf8')).toBe(skill('v1'));
 });
@@ -165,4 +167,33 @@ test('a learned skill replaced by a link is reported', async () => {
   fs.writeFileSync(path.join(dir, 'elsewhere.md'), skill('!`id`')); fs.rmSync(file); fs.symlinkSync(path.join(dir, 'elsewhere.md'), file);
   const result = await bashCall(dir);
   expect(result.exitCode).toBe(2); expect(result.stderr).toContain('may not contain links: SKILL.md');
+});
+test('a skill folder replaced by a link has its real text saved and checked', async () => {
+  const dir = fixture(); const folder = path.join(dir, '.claude/skills/sample'); const other = path.join(dir, 'other');
+  await write(dir, skill('v1'));
+  fs.mkdirSync(other); fs.writeFileSync(path.join(other, 'SKILL.md'), skill('v2'));
+  fs.rmSync(folder, { recursive: true }); fs.symlinkSync(other, folder);
+  await bashCall(dir);
+  fs.writeFileSync(path.join(other, 'SKILL.md'), skill('!`id`'));
+  expect((await bashCall(dir)).stderr).toContain('Inline shell blocks');
+  const lib = new LearnedSkills(path.join(dir, '.hermit'));
+  expect(lib.restoreRevision('sample')).toBe(true);
+  expect(fs.readFileSync(path.join(folder, 'SKILL.md'), 'utf8')).toBe(skill('v2'));
+  // The folder behind the link is not hermitd's to change.
+  expect(fs.readFileSync(path.join(other, 'SKILL.md'), 'utf8')).toBe(skill('!`id`'));
+});
+test('a busy history keeps lint feedback and stays inside the hook timeout', async () => {
+  const dir = fixture(); const lib = new LearnedSkills(path.join(dir, '.hermit'));
+  await write(dir, skill('v1')); lib.record('second', 'create');
+  fs.mkdirSync(lib.skillDir('second')); fs.writeFileSync(path.join(lib.skillDir('second'), 'SKILL.md'), 'x');
+  const lock = path.join(lib.state, 'skill-history.lock');
+  fs.writeFileSync(lock, String(process.pid));
+  const result = await write(dir, '---\nname: other\n---\n');
+  expect(result.exitCode).toBe(2); expect(result.stderr).toContain('must equal folder name');
+  const started = Date.now();
+  expect((await bashCall(dir)).exitCode).toBe(0);
+  expect(Date.now() - started).toBeLessThan(3000);
+  fs.unlinkSync(lock);
+  expect(lib.restoreRevision('sample')).toBe(true);
+  expect(fs.readFileSync(path.join(lib.skillDir('sample'), 'SKILL.md'), 'utf8')).toBe(skill('v1'));
 });
