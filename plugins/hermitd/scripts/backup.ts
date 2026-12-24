@@ -33,6 +33,7 @@ import { validateCronSchedule } from './validate-config';
 import {
   BACKUP_MANIFEST,
   CRED_HELPER_ARGS,
+  LOCAL_ONLY,
   type Json,
   type RefusedPath,
   childRepoDirs,
@@ -44,6 +45,7 @@ import {
   hasWorkspaceMarker,
   hostRepoRemotes,
   identityArgs,
+  ignoreLocalOnly,
   lockPath,
   mirrorDir,
   normalizeRemote,
@@ -55,9 +57,11 @@ import {
   syncMemoryMirror,
   syncMirror,
   toPushUrl,
+  untrackLocalOnly,
   writeBackupSchedule,
   writeBackupStatus,
 } from './lib/backup';
+import { SETTINGS_MIRROR, syncSettingsMirror } from './lib/settings-mirror';
 
 const HERMIT_DIR = '.hermit';
 // A first push of a repo carrying raw/ binaries can run for many minutes; the lock
@@ -151,8 +155,13 @@ function doRun(hermitDir: string, root: string, configDir: string, quiet = false
       return fail(status, 'dirty-index', 'index has staged changes; commit or unstage them first');
     }
 
+    if (!mirror && hasWorkspaceMarker(root)) ignoreLocalOnly(root);
+
     const include = Array.isArray(backup.include) ? backup.include : [];
-    if (!mirror) syncMemoryMirror(path.join(root, HERMIT_DIR), configDir, root, include);
+    if (!mirror) {
+      syncMemoryMirror(path.join(root, HERMIT_DIR), configDir, root, include);
+      syncSettingsMirror(path.join(root, HERMIT_DIR), root);
+    }
 
     const candidates = mirror ? walkManifest(root) : porcelainCandidates(repo);
     const refused: RefusedPath[] = scanRefusedPaths(root, candidates);
@@ -161,16 +170,17 @@ function doRun(hermitDir: string, root: string, configDir: string, quiet = false
     }
 
     // Mirror mode copies the manifest first (it replaces the mirror's copy of the
-    // hermit dir wholesale), then lays the memory mirror inside it — the reverse
-    // order would wipe the memory copy on the way in.
+    // hermit dir wholesale), then lays the memory and settings mirrors inside it, since
+    // the reverse order would wipe them on the way in.
     if (mirror) {
       syncMirror(root, repo, refused);
       syncMemoryMirror(path.join(repo, HERMIT_DIR), configDir, root, include);
+      syncSettingsMirror(path.join(repo, HERMIT_DIR), root);
       // The memory mirror lands inside the mirror repo, after the scan above could
       // see it — workspace mode catches it in `git status`, mirror mode only here.
       // docs/backup.md promises the same refusal table in both modes, and an
       // over-95MB transcript committed once breaks every later push permanently.
-      refused.push(...scanRefusedPaths(repo, walkManifest(repo, [`${HERMIT_DIR}/memory-mirror`])));
+      refused.push(...scanRefusedPaths(repo, walkManifest(repo, [`${HERMIT_DIR}/memory-mirror`, `${HERMIT_DIR}/${SETTINGS_MIRROR}`])));
     }
 
     // `.` in both modes: filtering to entries that still exist would leave a
@@ -178,12 +188,19 @@ function doRun(hermitDir: string, root: string, configDir: string, quiet = false
     // `git add -A` only stages a deletion the pathspec still reaches.
     const excludes = refused.map(r => `:(exclude,literal)${r.path}`);
     const added = git(repo, ['add', '-A', '--ignore-errors', '--', '.', ...excludes]);
+    // An add that staged nothing *and* failed is a silent no-backup: reporting
+    // it as nothing-to-commit would stamp last_success_at and keep doctor green.
+    if (!added.ok && git(repo, ['diff', '--cached', '--quiet']).ok) {
+      return fail(status, 'error', safe(added.stderr).slice(0, 200) || 'git add failed');
+    }
+
+    // After the add, so it also drops a file written since the scan and a tracked copy
+    // that an exclude above kept.
+    const untracked = untrackLocalOnly(repo, root);
+    if (!untracked.ok) return fail(status, 'error', safe(untracked.stderr).slice(0, 200) || 'untracking local files failed');
 
     const agent = agentNameFromConfig(config);
     if (git(repo, ['diff', '--cached', '--quiet']).ok) {
-      // An add that staged nothing *and* failed is a silent no-backup: reporting
-      // it as nothing-to-commit would stamp last_success_at and keep doctor green.
-      if (!added.ok) return fail(status, 'error', safe(added.stderr).slice(0, 200) || 'git add failed');
       status.last_result = 'nothing-to-commit';
     } else {
       const subject = `hermit backup ${nowStamp().slice(0, 16)}Z`;
@@ -243,8 +260,8 @@ function walkManifest(root: string, entries: string[] = BACKUP_MANIFEST): string
     let children: fs.Dirent[];
     try { children = fs.readdirSync(abs, { withFileTypes: true }); } catch { return; }
     for (const e of children) {
-      if (e.name === '.git') continue;
       const childRel = `${rel}/${e.name}`;
+      if (e.name === '.git' || LOCAL_ONLY.includes(childRel)) continue;
       if (e.isDirectory()) walk(childRel);
       else if (e.isFile()) out.push(childRel);
     }
@@ -420,9 +437,13 @@ async function doSetup(hermitDir: string, root: string, configDir: string, argv:
       process.stdout.write(`.gitignore: stopped ignoring ${counts.removed} hermit path(s), added ${counts.added} guard line(s).\n`);
     }
 
-    const envKeys = collectEnvKeys(hermitDir, root);
-    if (envKeys.length) {
-      process.stdout.write(`\nThese config files will be committed and they define env vars: ${envKeys.join(', ')}.\n`);
+    const envFiles = [
+      { file: 'config.json', fate: 'will be committed', keys: Object.keys(readConfigOrNull(hermitDir)?.env ?? {}) },
+      { fate: 'may be committed, unless git ignores it or it is in a nested repository,', ...linkedSettingsEnv(root, mode) },
+    ].filter(e => e.keys.length);
+    if (envFiles.length) {
+      process.stdout.write('\n');
+      for (const e of envFiles) process.stdout.write(`${e.file} ${e.fate} and it defines env vars: ${e.keys.join(', ')}.\n`);
       process.stdout.write('Credentials belong in .env (refused by the backup), not in config.env.\n');
       if (!yes && tty) {
         const go = await ask('Continue? (y/n)', 'y');
@@ -464,16 +485,20 @@ async function doSetup(hermitDir: string, root: string, configDir: string, argv:
   }
 }
 
-function collectEnvKeys(hermitDir: string, root: string): string[] {
-  const keys = new Set<string>();
-  const add = (obj: Json) => {
-    if (obj && typeof obj === 'object') for (const k of Object.keys(obj)) keys.add(k);
-  };
-  add(readConfigOrNull(hermitDir)?.env);
+/**
+ * The backup refuses settings.local.json by name. When that file is a link, the project
+ * file it points to can still be backed up under its own name, so setup names its env keys.
+ */
+function linkedSettingsEnv(root: string, mode: string): { file: string; keys: string[] } {
+  const none = { file: '', keys: [] };
   try {
-    add(JSON.parse(fs.readFileSync(path.join(root, '.claude', 'settings.local.json'), 'utf-8'))?.env);
-  } catch { /* absent is normal */ }
-  return [...keys];
+    const link = path.join(root, '.claude', 'settings.local.json');
+    if (!fs.lstatSync(link).isSymbolicLink()) return none;
+    const file = path.relative(fs.realpathSync(root), fs.realpathSync(link)).split(path.sep).join('/');
+    const covered = mode === 'mirror' ? BACKUP_MANIFEST.some(e => file === e || file.startsWith(`${e}/`)) : !file.startsWith('../');
+    if (!covered || scanRefusedPaths(root, [file]).length) return none;
+    return { file, keys: Object.keys(JSON.parse(fs.readFileSync(link, 'utf-8'))?.env ?? {}) };
+  } catch { return none; } // absent is normal
 }
 
 // ---------------------------------------------------------------------------

@@ -30,6 +30,17 @@ Everything in scope for the mode, including files you would not think to ask for
 
 Auto-memory is copied in before each commit. Claude Code keeps it at `<config dir>/projects/<project key>/memory/`, outside every workspace, so a repo-only backup would miss the most valuable thing the hermit knows. It lands at `.hermit/memory-mirror/memory/`. Transcripts are excluded by default; add `"include": ["transcripts"]` to `config.backup` if you want them (they are large and grow fast).
 
+### The settings copy
+
+`.claude/settings.local.json` and `.hermit/claude-settings.json` are refused because they can hold secrets, but they also hold your plugins, permission rules and approval sentences (`autoMode`). Each run writes the safe part of both to `.hermit/settings-mirror.json` in the backup:
+
+- **Copied:** `enabledPlugins`, the lists of approved and refused MCP servers, and permission rules that name a tool, path, domain, skill or agent.
+- **Never copied:** approval sentences, command rules such as `Bash(...)`, `env` values, hooks, and every other setting. An entry of a copied kind is also dropped if it looks like it holds a token, a login or a password.
+
+`left_out` lists what to put back by hand: setting names under `keys` (all or part of that setting was left out), variable names under `env`, the number of approval sentences per list under `autoMode`, the number of dropped permission rules per list under `rules`, and under `unnamed` how many setting or variable names were withheld because they look like a token. It never holds a value. A settings file that is missing has no entry. One that is a link, sits in a folder linked from outside the project, or is not valid JSON is marked `skipped`. There is no copy at all when `.hermit` itself is linked from outside the project.
+
+**Approval sentences and command rules are not restored.** They are free text, and no check can find every password in it. Keep a private copy of both settings files outside the backup if you want them back.
+
 ### What gets refused
 
 Some paths are never committed:
@@ -37,6 +48,8 @@ Some paths are never committed:
 | Reason | What it covers |
 |---|---|
 | `secret-filename` | `.env` and every suffixed variant of it (timestamped backups, per-environment copies, samples), `*.pem`, `*.key`, `id_rsa*`, `.credentials.json`, anything under `.claude.local/` |
+| `local-settings` | `.claude/settings.local.json`, `.hermit/claude-settings.json` and the launch overlay `.hermit/state/claude-settings.overlay.json`, which can hold `env` values |
+| `worktree` | `.claude/worktrees/`, the checkouts of helper sessions |
 | `report-attachment` | `.hermit/helper-reports/<id>.files/`, the copies of files a helper attached with a `FILE` line or `task report --file`, which may come from anywhere on the host |
 | `channel-log` | `state/channel-log.sqlite` and its journal files — your verbatim Discord/Telegram messages, documented as local-only in [security.md](security.md) |
 | `credential-marker` | A file whose text contains a recognizable credential shape (Anthropic, AWS, GitHub, Slack), checked for files under 512 KiB |
@@ -44,9 +57,9 @@ Some paths are never committed:
 | `nested-repo` | A directory that is its own git repository |
 | `transient` | Lock files, and the backup's own status and cursor files |
 
-**This is a screen, not a boundary.** It catches the obvious shapes and nothing else. A credential in a file with an ordinary name, in a format the patterns don't know, or past the size cap, will be committed. It is also not retroactive: a refused path that is *already tracked* stays at its last committed version rather than being deleted from your tree, and anything already in history stays in history.
+**This is a screen, not a boundary.** It catches the obvious shapes and nothing else. A credential in a file with an ordinary name, in a format the patterns don't know, or past the size cap, will be committed. It is also not retroactive: a refused path that is *already tracked* stays at its last committed version rather than being deleted from your tree, and anything already in history stays in history. For `local-settings` and `worktree` paths, the next backup stops tracking them and leaves the files on disk, but earlier commits still contain them.
 
-So before you enable this, look at what is already in the workspace. In particular `config.env` (and the resident launch overlay it produces) is free-form and will be committed — setup prints the key names and asks. Credentials belong in `.env`, which is refused.
+So before you enable this, look at what is already in the workspace. In particular `config.env` is free-form and will be committed — setup prints the key names and asks. Credentials belong in `.env`, which is refused.
 
 The destination must be a private repository. This is the one part of the hermit that ships its whole footprint outward, and unlike telemetry — which builds an allowlisted bundle of named numbers — a backup is denylist-shaped by necessity. You cannot restore from an allowlist.
 
@@ -95,7 +108,11 @@ Restore by hand. Work in a separate directory, confirm the snapshot and destinat
 2. **Workspace mode:** copy the clone's contents over a freshly hatched project directory. **Mirror mode:** copy `.hermit/`, `.claude/`, `CLAUDE.md` and `CLAUDE.local.md` back into the project.
 3. Copy `.hermit/memory-mirror/memory/` to the directory `hermitd run memory-dir` prints for the restored project. The path is keyed off the project's absolute path, so **restoring to a different path means a different directory** — run the verb from the new location rather than reusing the old path.
 4. In the stopped, restored copy only, set aside stale files under `.hermit/state/` matching `*.lock`, `runtime.json`, `.heartbeat` or `*-liveness.json`.
-5. Restore the secrets the backup refused: `.env`, `.claude.local/`, and anything else you keep outside the repo.
+5. Restore the files the backup refused: `.env`, `.claude.local/`, and anything else you keep outside the repo. The launch overlay regenerates at the next start. Rebuild `.claude/settings.local.json` and `.hermit/claude-settings.json` from `.hermit/settings-mirror.json`. If that file is missing or an entry is marked `skipped`, use your own private copy instead:
+   1. Re-run `/hermitd:hatch` to add the hermitd rules back.
+   2. For each file under `files`, read the entries under `copied` and add the ones you still want to the real file. Do not copy `settings-mirror.json` over it.
+   3. Install the plugins that `enabledPlugins` sets to `true` again. If `extraKnownMarketplaces` is under `keys`, add that marketplace first.
+   4. Put back your approval sentences and command rules from your private copy. The backup only counts them. Then set what else `left_out` names. A `deny` or `ask` count above zero can include a command rule you wrote yourself, so add those before starting the agent.
 6. Run `/hermitd:hermit-evolve` to reconcile the plugin version, then `/hermitd:hermit-doctor`. Check the restored backup destination and schedule before starting the agent. Verify a known task or memory and test the intended communication path.
 
 ## Configuration
