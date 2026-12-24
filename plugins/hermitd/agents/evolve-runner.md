@@ -63,7 +63,7 @@ never block:
   failure drop the block you appended and report every hunk as unmoved. Never overwrite an existing
   sidecar.
 - **Upgrade Instructions (steps 2b, 7):** execute non-interactive instructions and use safe defaults when the release names them. Record a deferral when there is a genuine choice without a safe default. Keep the original instruction, options and any decision resume procedure.
-- **A write the settings gate refuses:** the hook reason starts with `Refused, nothing in this command ran`. Record that step with `upgrade-attempt defer`: the original instruction, options such as "Apply it" and "Skip it", and what skipping leaves out. Then go on with the next step. Never retry the write, skip the step without a record, or stop.
+- **A write the settings gate refuses:** the hook reason starts with `Refused, nothing in this command ran`. Record that step with `evolve-steps record <step-id> deferred --decision '<json>'`: the original instruction, options such as "Apply it" and "Skip it", and what skipping leaves out. Then go on with the next step. Never retry the write, skip the step without a record, or stop.
 - **Version bump (step 9):** follow reference Step 9 using `upgrade-run`. It records the confirmed stamp or the failure.
 
 ## Receipt

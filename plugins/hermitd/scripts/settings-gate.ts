@@ -771,8 +771,9 @@ const ADMIN_DECISION = 'Admin decision:';
 const WAKE_STAMPS = ['task-notification', 'peer', 'plugin'];
 
 /**
- * Did something other than a person open this turn? Only proof counts: an opener with no
- * stamp, or one this hook cannot read, may be a person and keeps the native prompt.
+ * Did something other than a person open this turn? Only proof counts: an opener with an
+ * unknown stamp or none, or one this hook cannot read, may be a person and keeps the native
+ * prompt. A routine's own line is proof without a stamp, since a cron prompt has none.
  */
 function openedByNobody(payload: Json): boolean {
   try {
@@ -780,10 +781,18 @@ function openedByNobody(payload: Json): boolean {
     if (!prompt.boundaryFound) return false;
     const opener = JSON.parse(lines[prompt.index]);
     const stamp = opener.origin?.kind;
-    if (stamp === 'channel') return false;
-    if (stamp !== 'human') return WAKE_STAMPS.includes(stamp) || wakeOwners(prompt.text, opener) !== null;
+    if (stamp === undefined) return !!wakeOwners(prompt.text, opener)?.routines.length;
+    if (stamp !== 'human') return WAKE_STAMPS.includes(stamp);
     const runtime = JSON.parse(fs.readFileSync(path.join(hermitDir(), 'state/runtime.json'), 'utf8'));
-    return isLaunchPrompt(prompt.text, runtime.launch_prompt);
+    if (!isLaunchPrompt(prompt.text, runtime.launch_prompt)) return false;
+    // The same text again after the first prompt since the launch is a person typing it.
+    const launchedAt = Date.parse(runtime.launched_at);
+    return !lines.slice(0, prompt.index).some(line => {
+      try {
+        const entry = JSON.parse(line);
+        return entry.type === 'user' && !entry.isMeta && Date.parse(entry.timestamp) >= launchedAt;
+      } catch { return false; }
+    });
   } catch {
     return false;
   }
@@ -816,6 +825,10 @@ function unattendedRefusal(payload: Json, reason: string): string {
   const dir = hermitDir();
   const config = readConfigOrNull(dir);
   const key = questionKey(reason, config);
+  const turn = turnConversation(payload);
+  // A turn something else joined may be doing that work, which can belong to another chat.
+  const several = turn.kind === 'unknown' || (turn.kind === 'channel' && !turn.proven);
+  const own = turn.kind === 'channel' && turn.proven && !operatorChat(turn.key) ? turn.key : null;
   let earlier = '';
   try {
     const { readTasks } = require('./lib/tasks') as typeof import('./lib/tasks');
@@ -823,16 +836,14 @@ function unattendedRefusal(payload: Json, reason: string): string {
     const open = asked.find(task => task.status === 'open');
     const declined = asked.findLast(task => task.closed_reason === 'Answered: no');
     const found = open ?? declined;
-    const title = found && JSON.stringify(clip(safeForLLM(found.title), 200));
-    if (open) earlier = `Already asked and still open: ${title} (${open.id}). For that same change, stop here and do not ask again. For a different one, use a dedupe key of its own. `;
-    else if (declined) earlier = `An admin already said no to ${title}. For that same change, stop here and do not ask again. Otherwise: `;
+    // Its title may tell of another chat's work.
+    const name = found && ((found.conversation ?? null) === own ? `${JSON.stringify(clip(safeForLLM(found.title), 200))} (${found.id})` : found.id);
+    if (open) earlier = `Already asked and still open: ${name}. For that same change, stop here and do not ask again. For a different one, use a dedupe key of its own. `;
+    else if (declined) earlier = `An admin already said no to ${name}. For that same change, stop here and do not ask again. Otherwise: `;
   } catch { /* an unreadable record costs only this hint; opening the question reports it */ }
 
-  const turn = turnConversation(payload);
-  const own = turn.kind === 'channel' && !operatorChat(turn.key) ? turn.key : null;
   const admin = resolveMaintainerTarget(config?.channels) ?? resolveOutboundChannel(config?.channels);
-  const several = turn.kind === 'unknown' ? 'Do not mention other chats or their events. ' : '';
-  const decision = '{"purpose":"input","authority":"admin","generation":1,"closes_on":["no"],"resume":"<the exact change to make>"}';
+  const decision = '{"purpose":"input","authority":"admin","generation":1,"closes_on":["no"],"resume":"<the exact change to make, in words, not as a command>"}';
   const open = `Save one question for an admin: \`.hermit/bin/hermitd-run task open .hermit --title '<the change and why, as a yes or no question>' --done 'Answered, and the change made or dropped' --requester agent${own ? ` --conversation '${own}'` : ''} --waiting-on admin --dedupe-key '${key}' --decision '${decision}'\`. `;
   const notice = '`.hermit/bin/hermitd-run channel-send .hermit --notice';
   const send = own
@@ -840,7 +851,7 @@ function unattendedRefusal(payload: Json, reason: string): string {
     : admin
       ? `Only if it prints "created":true, ask once in ${conversationKey(admin.id, admin.chat_id)} with ${notice}\` and {"client":"<the question>","decision":{"task":"<id>","generation":1}} on stdin. `
       : 'No chat is set up: say in your reply what waits, and that the operator answers by typing /hermitd:task-decide <id> yes or no in a terminal or the Claude app. ';
-  return refused + earlier + open + send + several + 'Make the change only in the turn where an admin\'s yes is recorded.';
+  return refused + earlier + open + send + (several ? 'Do not mention other chats or their events. ' : '') + 'Make the change only in the turn where an admin\'s yes is recorded.';
 }
 
 function ask(reason: string): void {

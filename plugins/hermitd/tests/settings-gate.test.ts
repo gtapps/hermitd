@@ -2399,7 +2399,7 @@ describe('a change that needs approval in a turn nobody started', () => {
   type Opts = { change?: string; config?: object; env?: Record<string, string>; payload?: object; dir?: string };
   function gate(entries: object[], opts: Opts = {}) {
     const dir = opts.dir ?? fixture(opts.config ?? config);
-    fs.writeFileSync(path.join(dir, '.hermit/state/runtime.json'), JSON.stringify({ launch_prompt: LAUNCH }));
+    fs.writeFileSync(path.join(dir, '.hermit/state/runtime.json'), JSON.stringify({ launch_prompt: LAUNCH, launched_at: '2026-12-01T10:00:00.000Z' }));
     const input = JSON.parse(payload({ dir, tool: 'Bash', permission_mode: 'auto',
       input: { command: `.hermit/bin/hermitd-run settings-edit .hermit/config.json ${opts.change ?? CHANGE}` } }));
     fs.writeFileSync(input.transcript_path, entries.map(e => JSON.stringify(e)).join('\n') + '\n');
@@ -2425,7 +2425,8 @@ describe('a change that needs approval in a turn nobody started', () => {
     ['a background command whose start is gone', [notice('<tool-use-id>toolu_gone</tool-use-id>\n<status>completed</status>')]],
     ['another session', [user('please change it', 'peer')]],
     ['a plugin prompt', [user('please change it', 'plugin')]],
-    ['the start turn', [user(LAUNCH, 'human')]],
+    ['the start turn', [user(LAUNCH, 'human', { timestamp: '2026-12-01T10:00:05.000Z' })]],
+    ['the start turn of a resumed session', [user('hello', 'human', { timestamp: '2026-11-30T10:00:00.000Z' }), user(LAUNCH, 'human', { timestamp: '2026-12-01T10:00:05.000Z' })]],
   ];
 
   test.each(nobody)('%s: refused, with one admin question to save', (_, entries) => {
@@ -2457,6 +2458,9 @@ describe('a change that needs approval in a turn nobody started', () => {
       ['a member', [from('200', 'member')]],
       ['a message with no stamp', [user('change it')]],
       ['an unknown stamp', [user('change it', 'something-new')]],
+      ['an unknown stamp quoting a routine', [user('[hermit-routine:standup] Run: now', 'something-new')]],
+      ['a watch line with no stamp', [user('WATCH_EVENT [hermit-watch:w1] (d) up')]],
+      ['the start text typed again', [user('hello', 'human', { timestamp: '2026-12-01T10:00:05.000Z' }), user(LAUNCH, 'human', { timestamp: '2026-12-01T11:00:00.000Z' })]],
     ];
     for (const [name, entries] of people) {
       for (const env of [{ HERMIT_MANAGED: '1' }, { CLAUDE_JOB_DIR: '/tmp/job' }, {}] as Record<string, string>[]) {
@@ -2490,6 +2494,10 @@ describe('a change that needs approval in a turn nobody started', () => {
     const several = reason([due('standup', 'other')]);
     expect(several).toContain('Do not mention other chats');
     expect(several).not.toMatch(/discord:(200|555)/);
+    // A wake of another chat that joins may be the one asking.
+    const both = reason([due('standup'), joined('task-notification', due('other').message.content as string)]);
+    expect(both).toContain('Do not mention other chats');
+    expect(both).not.toMatch(/discord:(200|555)/);
     const none = reason([heartbeat], { config: { routines: config.routines } });
     expect(none).toContain('/hermitd:task-decide <id> yes or no');
     expect(none).not.toContain('channel-send');
@@ -2540,9 +2548,13 @@ describe('a change that needs approval in a turn nobody started', () => {
     const opened = JSON.parse((await run(args)).stdout);
     expect(opened.created).toBe(true);
     expect(JSON.parse((await run(args)).stdout)).toMatchObject({ id: opened.id, created: false });
-    const waiting = gate([heartbeat], { dir })!.reason;
+    const waiting = gate([due('standup')], { dir })!.reason;
     expect(waiting).toContain(`Already asked and still open: "<the change and why, as a yes or no question>" (${opened.id})`);
     expect(waiting).toContain('do not ask again');
+    // A turn of another chat, or of none, gets the id without the title.
+    for (const entries of [[heartbeat], [due('other')]]) {
+      expect(gate(entries, { dir })!.reason).toContain(`Already asked and still open: ${opened.id}.`);
+    }
     // Another change is not held back by it.
     expect(gate([heartbeat], { dir, change: 'set permission_mode default' })!.reason).not.toContain('Already asked');
 

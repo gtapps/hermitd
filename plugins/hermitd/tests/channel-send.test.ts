@@ -894,9 +894,11 @@ describe('channel-send --notice --task', () => {
       expect((await send(wd, { client: 'Approve?', maintainer: 'Approve? DETAIL', fallback: 'primary' }, stub, id)).exitCode).toBe(0);
       expect(stub.requests.map(q => q.body.chat_id).sort()).toEqual(['-100777', '12345']);
       expect(delivered(wd)).toEqual([1]);
-      // Detail that may end in Findings is no question to the admin.
-      expect((await send(wd, { client: 'Approve?', maintainer: 'DETAIL', fallback: 'findings' }, stub, id)).exitCode).toBe(0);
-      expect(delivered(wd)).toEqual([1]);
+      // Detail that may end in Findings, or that comes alone, is no question.
+      for (const notice of [{ client: 'Approve?', maintainer: 'Approve? DETAIL', fallback: 'findings' }, { maintainer: 'Approve? DETAIL', fallback: 'primary' }]) {
+        expect((await send(wd, notice, stub, id)).exitCode).toBe(0);
+        expect(delivered(wd)).toEqual([1]);
+      }
     } finally {
       stub.stop();
       wd.cleanup();

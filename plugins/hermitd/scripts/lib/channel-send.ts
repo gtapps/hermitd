@@ -683,8 +683,8 @@ async function sendTaskNotice(hermitDir: string, id: string, notice: OperatorNot
   }
   // Only a notice that put the question to its decider can count.
   const asks = toAdmin || (!!notice.client && (decision?.authority === 'admin') === !task.conversation);
-  // `fallback: 'primary'` says the maintainer part carries an admin question too: the admin route counts beside the task's own chat.
-  const landed = toAdmin || (adminDecides && notice.maintainer?.fallback === 'primary')
+  // Told in the task's chat and, with `fallback: 'primary'`, asked on the admin route: the admin leg is the one that counts.
+  const landed = toAdmin || (adminDecides && !!notice.client && notice.maintainer?.fallback === 'primary')
     ? result.maintainer?.delivered && result.maintainer.route !== 'findings'
     : result.client?.ok && !result.relay && asks;
   // A send that reached no chat counts only when no relay is pending and the question went nowhere.
