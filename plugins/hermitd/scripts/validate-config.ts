@@ -308,6 +308,11 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
       if (r.thread != null && r.thread !== 'per-run') {
         errors.push(`routines[${i}]: thread must be "per-run" (omit to post flat in the routine's chat)`);
       }
+      if (r.audience != null && r.audience !== 'shared') {
+        errors.push(`routines[${i}]: audience must be "shared" (omit to keep what the nightly dream learns from it with the operator)`);
+      } else if (r.audience != null && r.chat != null) {
+        warnings.push(`routines[${i}]: audience has no effect with "chat"; what the nightly dream learns stays with that chat`);
+      }
       if (r.precheck !== undefined && r.precheck !== null) {
         const preErr = validatePrecheckValue(r.precheck);
         if (preErr) {

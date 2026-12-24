@@ -62,22 +62,65 @@ describe('dream export', () => {
     expect(fs.statSync(out.inputs[0]).mode & 0o777).toBe(0o600);
     expect(f.run()).toEqual({ status: 'skipped', reason: 'run_in_progress' });
   });
-  test('a routine with its own chat is exported with that chat as its audience', () => {
+  test('a wake is exported for its chat, else the operator, else every chat when its routine says so', () => {
     const f = fixture();
     const config = JSON.parse(fs.readFileSync(path.join(f.dir, 'config.json'), 'utf8'));
     fs.writeFileSync(path.join(f.dir, 'config.json'), JSON.stringify({ ...config, routines: [
       { id: 'hr', skill: 'x', chat: 'discord:7' }, { id: 'sales', skill: 'x', chat: 'discord:8' },
       { id: 'news', skill: 'x', chat: 'discord:42' }, { id: 'plain', skill: 'x' },
-    ] }));
-    const fires = [['hr'], ['news'], ['plain'], ['hr', 'plain'], ['hr', 'sales']];
+      { id: 'open', skill: 'x', audience: 'shared' }, { id: 'both', skill: 'x', chat: 'discord:7', audience: 'shared' },
+    ], monitors: [{ id: 'inbox', chat: 'discord:7' }, { id: 'disk' }] }));
+    const fires = [['hr'], ['news'], ['plain'], ['hr', 'plain'], ['hr', 'sales'],
+      ['open'], ['open', 'hr'], ['open', 'plain'], ['both'], ['deleted']];
     f.lines('one.jsonl', fires.map((ids, i) => user(`ROUTINE_DUE ${ids.map(id => `[hermit-routine:${id}]`).join(' ')} fire${i}`, i)));
     const retry = (origin: object, n: number) => ({ ...user('<command-message>hermitd:hermit-routines</command-message>\n<command-name>/hermitd:hermit-routines</command-name>\n<command-args>run hr --retry</command-args>', n), ...origin });
     f.lines('two.jsonl', [retry({ origin: { kind: 'plugin', name: 'hermitd' } }, 10), retry({}, 11), user('Why did [hermit-routine:hr] fail?', 12)]);
     const audiences = (session: string) => f.execute(() => eligibleEntries(f.dir, at(-1), new Date(now).toISOString())).entries
       .filter((row: any) => row.session === session).map((row: any) => row.audience);
-    expect(audiences('one')).toEqual(['discord:7', 'shared', 'shared', 'discord:7', 'operator']);
+    expect(audiences('one')).toEqual(['discord:7', 'shared', 'operator', 'operator', 'operator',
+      'shared', 'discord:7', 'operator', 'discord:7', 'operator']);
     // A recovery run is that routine's turn; a typed copy or a quoted marker is not.
     expect(audiences('two')).toEqual(['discord:7', 'shared', 'shared']);
+    f.lines('three.jsonl', ['inbox', 'disk', 'gone'].map((id, i) =>
+      user(`<task-notification>\n<task-id>m</task-id>\n<event>WATCH_EVENT [hermit-watch:${id}] x</event>\n</task-notification>`, 20 + i)));
+    expect(audiences('three')).toEqual(['discord:7', 'operator', 'operator']);
+  });
+  test('reminder checks and reports from other sessions are the operator\'s; typed and headless prompts stay shared', () => {
+    const f = fixture();
+    const human = { origin: { kind: 'human' } };
+    const command = (args: string) => `<command-message>hermitd:later</command-message>\n<command-name>/hermitd:later</command-name>\n<command-args>${args}</command-args>`;
+    f.lines('one.jsonl', [
+      user('/hermitd:later check L-1'), user(command('check L-1'), 1), user(command('run'), 2),
+      user('Another Claude session sent a message:\n<cross-session-message from="x">report</cross-session-message>', 3),
+      user('Message from @helper:\n[hermit-routine:open] report', 3),
+      { ...user('From the terminal or the Claude app', 4), ...human }, user('From a headless run', 5),
+      { ...user(command('list'), 6), ...human }, user('Why did /hermitd:later check L-1 fail?', 7),
+    ]);
+    const rows = f.execute(() => eligibleEntries(f.dir, at(-1), new Date(now).toISOString())).entries;
+    expect(rows.map((row: any) => row.audience)).toEqual([...Array(5).fill('operator'), ...Array(4).fill('shared')]);
+  });
+  test('a handed-back report takes the launching turn audience and a dream worker\'s is dropped', () => {
+    const f = fixture();
+    const launch = (id: string, n: number) => ({ ...agent('launch', n), toolUseResult: { status: 'async_launched', agentId: id } });
+    const text = (id: string) => `Another Claude session sent a message:\n<agent-message from="${id}">report-${id}</agent-message>`;
+    const origin = (id: string) => ({ kind: 'peer', from: id, senderTaskId: id, handback: true });
+    f.lines('one.jsonl', [user('<channel source="discord" chat_id="99">private</channel>'), launch('p', 1),
+      user('[hermit-routine:hermitd:dream] Run dream', 2), launch('d', 3),
+      { ...user(text('p'), 4), origin: origin('p') },
+      { type: 'attachment', timestamp: at(5), attachment: { type: 'queued_command', prompt: text('p'), origin: origin('p') } },
+      { ...user(text('d'), 6), origin: origin('d') }, agent('dream-status', 7)]);
+    const out = f.text(f.run());
+    expect(out.match(/AUDIENCE: discord:99\nUSER: Another/g)).toHaveLength(2);
+    expect(out).not.toContain('AUDIENCE: shared'); expect(out).not.toContain('report-d'); expect(out).not.toContain('dream-status');
+  });
+  test('a compaction summary is not exported and the turn it interrupts keeps its audience', () => {
+    const f = fixture();
+    f.lines('one.jsonl', [user('<channel source="discord" chat_id="99">ask</channel>'), agent('before', 1),
+      { ...user('This session is being continued. Summary: retold', 2), isCompactSummary: true },
+      agent('after', 3), user('typed', 4)]);
+    const text = f.text(f.run());
+    expect(text).not.toContain('retold');
+    expect(text).toContain('AUDIENCE: discord:99\nAGENT: after'); expect(text).toContain('AUDIENCE: shared\nUSER: typed');
   });
   test('abandoned lock closes without restoring and undo can still revert it', () => {
     const f = fixture(); fs.writeFileSync(path.join(f.memory, 'fact.md'), 'before');
