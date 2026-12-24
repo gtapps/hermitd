@@ -4,7 +4,8 @@ import { composeFiles } from './lib/compose-files';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isContainer } from './lib/container';
-import { isHelp } from './lib/cli';
+import { linkHost, linkReach, linkRoute } from './lib/browser-link';
+import { isHelp, readJson } from './lib/cli';
 import { readSettledConfig } from './lib/config-read';
 import { GOOGLE_CHROME_KEY_URL, GOOGLE_CHROME_KEYRING, GOOGLE_CHROME_LIST, googleChromeAptLine } from './lib/browser-pins';
 import { APPARMOR_PROFILE_FILE, BROWSER_PACKAGE_COMMANDS, appArmorProfileMissing, expectedAppArmorProfile, systemChromePath, browserDataDir, browserDeployment, browserHostPlatform, browserImageProbe, browserRuntimeMode, installedBrowser } from './lib/browser-runtime';
@@ -32,6 +33,8 @@ interface HostOptions {
   /** Asks the operator at the terminal: true or false, or null when nobody can answer. */
   ask?: (question: string) => boolean | null;
   arch?: string;
+  /** Set up Tailscale too when takeover links are already on. */
+  tailscale?: boolean;
 }
 
 const onPath = (name: string) => Bun.which(name, { PATH: process.env.PATH });
@@ -226,6 +229,111 @@ export async function setupBrowserHost(project = process.cwd(), options: HostOpt
     log(NO_ADMINS);
     return { status: 'ready' };
   }
+  const script = (name: string) => path.join(import.meta.dir, name + '.ts');
+  const set = (key: string, value: unknown) => required([process.execPath, script('settings-edit'), path.join(dir, 'config.json'), 'set', key, JSON.stringify(value)]);
+  const refuseNewerSnapshot = () => {
+    const newer = newerSnapshot(project);
+    if (newer) throw new Error(behindMessage(newer, project));
+  };
+  const freePort = (from: number, used: (candidate: number) => unknown = () => false) => {
+    for (let candidate = from; candidate <= 65535; candidate++) {
+      if (used(candidate)) continue;
+      try {
+        const listener = Bun.listen({ hostname: '127.0.0.1', port: candidate, socket: { data() {} } });
+        listener.stop(true); return candidate;
+      } catch (error: any) { if (error.code !== 'EADDRINUSE') throw error; }
+    }
+    throw new Error('No free loopback viewer port.');
+  };
+  const registerHandback = async () => {
+    // Re-read the file: the settled snapshot predates the recreate and settles a malformed array to [].
+    const monitors = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')).monitors ?? [];
+    if (!Array.isArray(monitors)) throw new Error('monitors in .hermit/config.json is not an array; fix it, then rerun hermitd run browser-host.');
+    const index = monitors.findIndex((entry: any) => entry?.id === HANDBACK_MONITOR.id);
+    const entry = { ...monitors[index], ...HANDBACK_MONITOR };
+    if (index >= 0 && Bun.deepEquals(monitors[index], entry)) return;
+    await set('monitors', index >= 0 ? monitors.map((current: any, i: number) => i === index ? entry : current) : [...monitors, entry]);
+  };
+  /** Publishes one container port on the host's loopback and recreates the container. */
+  const publish = async (target: number, published: number) => {
+    const security = config.docker.security;
+    if (security?.network?.enabled === true) {
+      const ports = security.network.publish_ports ?? [];
+      const mapping = { target, published: String(published), host_ip: '127.0.0.1', protocol: 'tcp' };
+      if (!ports.some((entry: any) => Number(entry.target) === target && String(entry.published) === String(published) && entry.host_ip === '127.0.0.1' && (entry.protocol ?? 'tcp') === 'tcp')) ports.push(mapping);
+      await set('docker.security.network.publish_ports', ports);
+      security.network.publish_ports = ports;
+      await required([process.execPath, script('render-security-overlay'), 'render', project]);
+    } else {
+      const rendered = JSON.parse(await required([process.execPath, script('render-docker-templates'), project]));
+      if (rendered.status === 'skipped') throw new Error(rendered.reason === 'not_converted'
+        ? 'The image still builds from the project folder. Run hermitd setup docker-customize, then ask for Convert.'
+        : 'Docker files use a newer renderer; update the host plugin.');
+    }
+    log('Recreating the hermit container to enable the viewer; the image will not be rebuilt.');
+    const recreate = ['bash', path.join(import.meta.dir, 'hermitd-docker.sh'), 'up', '--force-recreate', '--no-build'];
+    const status = await (options.interactive?.(recreate) ?? Bun.spawn(recreate, {
+      cwd: project, stdin: 'inherit', stdout: 'inherit', stderr: 'inherit',
+    }).exited);
+    if (status !== 0) throw new Error(`hermitd-docker up failed (exit ${status})`);
+  };
+  /** Opens the port behind browser.link_url and says where to point the address. It never opens the address itself. */
+  async function setupLinkAddress(): Promise<void> {
+    const host = linkHost(config.browser.link_url);
+    if (!host) throw new Error('browser.link_url must be https://<name> with no path.');
+    let route = '';
+    if (host.endsWith('.ts.net') || host.includes('.ts.net:')) route = await funnelCommand(host);
+    const docker = deployment === 'docker_host';
+    const port: number = config.browser.link_port ?? freePort(6180, candidate => candidate === config.browser.port);
+    const local = `http://127.0.0.1:${port}`;
+    const probe = () => readJson(path.join(dir, 'state/browser-display.json'))?.linkProbe;
+    const ready = async (waitMs: number) => {
+      const deadline = Date.now() + waitMs;
+      while (true) {
+        if (probe() && await linkReach(local, probe(), options.fetch) === 'ready') return true;
+        if (Date.now() >= deadline) return false;
+        await Bun.sleep(1000);
+      }
+    };
+    if (config.browser.link_port !== port) {
+      if (docker) refuseNewerSnapshot();
+      await set('browser.link_port', port);
+      config.browser.link_port = port;
+    }
+    if (!docker) startDisplay();
+    if (docker && !await ready(0)) {
+      refuseNewerSnapshot();
+      await publish(port, port);
+      await ensureDockerDisplay();
+    }
+    if (!await ready(options.verifyWaitMs ?? 180_000)) throw new Error(`The takeover link port ${port} does not answer on this host.`);
+    if (await linkReach(`https://${host}`, probe(), options.fetch) === 'ready') { log(`Takeover link address ready: https://${host} reaches this agent.`); return; }
+    log(`Takeover link port ready. Point https://${host} at ${local}, keeping the original Host header and WebSockets, then check it with hermitd doctor.`);
+    if (route) log(`To open it with Tailscale Funnel, run: ${route} ${local}`);
+  }
+  /** The Funnel command for this machine's own name, refusing a port that already serves something else. */
+  async function funnelCommand(host: string): Promise<string> {
+    const cli = tailscaleCLI();
+    const { hostname, port } = new URL(`https://${host}`);
+    const own = serveHost(JSON.parse(await required([cli, 'status', '--json'])));
+    if (own !== hostname) throw new Error(`browser.link_url names ${hostname}, but this host is ${own ?? 'not connected to Tailscale'}.`);
+    const publicPort = port || '443';
+    if (!['443', '8443', '10000'].includes(publicPort)) throw new Error('Tailscale Funnel offers only ports 443, 8443 and 10000.');
+    const routes = JSON.parse(await required([cli, 'serve', 'status', '--json']));
+    const target = routes.Web?.[`${hostname}:${publicPort}`]?.Handlers?.['/']?.Proxy;
+    if ((target || routes.TCP?.[publicPort]) && target !== `http://127.0.0.1:${config.browser.link_port}`) {
+      throw new Error(`Tailscale port ${publicPort} already has another route; it was left unchanged. Use another Funnel port (443, 8443 or 10000) in browser.link_url.`);
+    }
+    return `tailscale funnel --bg --https=${publicPort}`;
+  }
+  const links = linkRoute(config.browser);
+  if (links === 'address') await setupLinkAddress();
+  if (links && !config.browser.port && !options.tailscale) {
+    if (deployment === 'docker_host') await ensureDockerDisplay(); else startDisplay();
+    await registerHandback();
+    log('Takeover links are on and the handback monitor is registered. Tailscale was not set up; add it with hermitd run browser-host tailscale.');
+    return { status: 'ready' };
+  }
   const tailscale = tailscaleCLI();
   const status = JSON.parse(await required([tailscale, 'status', '--json']));
   const host = serveHost(status);
@@ -233,16 +341,7 @@ export async function setupBrowserHost(project = process.cwd(), options: HostOpt
   const routes = JSON.parse(await required([tailscale, 'serve', 'status', '--json']));
   let port = config.browser.port ?? undefined;
   const usedRoute = (candidate: number) => routes.Web?.[`${host}:${candidate}`] || routes.TCP?.[String(candidate)];
-  if (port === undefined) {
-    for (let candidate = 6080; candidate <= 65535; candidate++) {
-      if (usedRoute(candidate)) continue;
-      try {
-        const listener = Bun.listen({ hostname: '127.0.0.1', port: candidate, socket: { data() {} } });
-        listener.stop(true); port = candidate; break;
-      } catch (error: any) { if (error.code !== 'EADDRINUSE') throw error; }
-    }
-    if (port === undefined) throw new Error('No free loopback viewer port.');
-  }
+  if (port === undefined) port = freePort(6080, usedRoute);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid browser.port.');
   const target = `http://127.0.0.1:${port}`;
   const configured = serveRouteConfigured(routes, host, port);
@@ -264,22 +363,8 @@ export async function setupBrowserHost(project = process.cwd(), options: HostOpt
       ? 'Viewer loopback route failed. Docker Desktop host networking with loopback binding is unverified; setup is not verified.'
       : 'Viewer loopback route failed: expected browser_identity_refused without a Tailscale login header.');
   };
-  const script = (name: string) => path.join(import.meta.dir, name + '.ts');
-  const set = (key: string, value: unknown) => required([process.execPath, script('settings-edit'), path.join(dir, 'config.json'), 'set', key, JSON.stringify(value)]);
-  const registerHandback = async () => {
-    // Re-read the file: the settled snapshot predates the recreate and settles a malformed array to [].
-    const monitors = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')).monitors ?? [];
-    if (!Array.isArray(monitors)) throw new Error('monitors in .hermit/config.json is not an array; fix it, then rerun hermitd run browser-host.');
-    const index = monitors.findIndex((entry: any) => entry?.id === HANDBACK_MONITOR.id);
-    const entry = { ...monitors[index], ...HANDBACK_MONITOR };
-    if (index >= 0 && Bun.deepEquals(monitors[index], entry)) return;
-    await set('monitors', index >= 0 ? monitors.map((current: any, i: number) => i === index ? entry : current) : [...monitors, entry]);
-  };
   const ready = `Browser viewer ready: https://${host}:${port}/ (handback monitor registered)`;
-  if (deployment === 'docker_host' && (!configured || config.browser.port !== port)) {
-    const newer = newerSnapshot(project);
-    if (newer) throw new Error(behindMessage(newer, project));
-  }
+  if (deployment === 'docker_host' && (!configured || config.browser.port !== port)) refuseNewerSnapshot();
   if (config.browser.port !== port) await set('browser.port', port);
   if (config.browser.host !== host) await set('browser.host', host);
   if (configured && config.browser.port === port) {
@@ -290,28 +375,8 @@ export async function setupBrowserHost(project = process.cwd(), options: HostOpt
     log(ready);
     return { status: 'ready', host, port };
   }
-  if (deployment === 'docker_host') {
-    const security = config.docker.security;
-    if (security?.network?.enabled === true) {
-      const ports = security.network.publish_ports ?? [];
-      const mapping = { target: 6080, published: String(port), host_ip: '127.0.0.1', protocol: 'tcp' };
-      if (!ports.some((entry: any) => Number(entry.target) === 6080 && String(entry.published) === String(port) && entry.host_ip === '127.0.0.1' && (entry.protocol ?? 'tcp') === 'tcp')) ports.push(mapping);
-      await set('docker.security.network.publish_ports', ports);
-      security.network.publish_ports = ports;
-      await required([process.execPath, script('render-security-overlay'), 'render', project]);
-    } else {
-      const rendered = JSON.parse(await required([process.execPath, script('render-docker-templates'), project]));
-      if (rendered.status === 'skipped') throw new Error(rendered.reason === 'not_converted'
-        ? 'The image still builds from the project folder. Run hermitd setup docker-customize, then ask for Convert.'
-        : 'Docker files use a newer renderer; update the host plugin.');
-    }
-    log('Recreating the hermit container to enable the viewer; the image will not be rebuilt.');
-    const recreate = ['bash', path.join(import.meta.dir, 'hermitd-docker.sh'), 'up', '--force-recreate', '--no-build'];
-    const status = await (options.interactive?.(recreate) ?? Bun.spawn(recreate, {
-      cwd: project, stdin: 'inherit', stdout: 'inherit', stderr: 'inherit',
-    }).exited);
-    if (status !== 0) throw new Error(`hermitd-docker up failed (exit ${status})`);
-  } else startDisplay();
+  if (deployment === 'docker_host') await publish(6080, port);
+  else startDisplay();
   if (!configured) {
     const serveArgs = ['serve', '--bg', '--https', String(port), target];
     const serve = await run([tailscale, ...serveArgs]);
@@ -328,7 +393,7 @@ export async function setupBrowserHost(project = process.cwd(), options: HostOpt
   return { status: 'ready', host, port };
 }
 
-const USAGE = 'Usage: hermitd run browser-host\n  Host terminal, as the operator. Takes no arguments. Installs the host browser prerequisites, starts the display,\n  serves the viewer over Tailscale and registers the browser-handback monitor. Rerun it after changing browser.admins.';
+const USAGE = 'Usage: hermitd run browser-host [tailscale]\n  Host terminal, as the operator. Installs the host browser prerequisites, starts the display, sets up phone sign-in\n  and registers the browser-handback monitor. With takeover links on, it opens the port behind browser.link_url and\n  sets up Tailscale only when that is already in use or named. Rerun it after changing browser.admins or browser.link_url.';
 
 if (import.meta.main) {
   // Help returns before any install, Tailscale or container step.
@@ -338,7 +403,9 @@ if (import.meta.main) {
   }
   try {
     if (process.getuid?.() === 0) throw new Error('Run as the operator; only package and AppArmor commands use sudo.');
-    await setupBrowserHost();
+    const args = process.argv.slice(2);
+    if (args.length && (args.length > 1 || args[0] !== 'tailscale')) throw new Error(USAGE);
+    await setupBrowserHost(process.cwd(), { tailscale: args[0] === 'tailscale' });
   }
   catch (error) { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; }
 }

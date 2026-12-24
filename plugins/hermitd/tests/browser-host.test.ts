@@ -182,6 +182,76 @@ test.serial('an unconverted install is left untouched and is not recreated', asy
   } finally { f.stop(); }
 });
 
+/** The gate behind the link port answers its check path; the public address answers only once \`open\`. */
+function linkGate(f: ReturnType<typeof fixture>, open = false) {
+  fs.mkdirSync(path.join(f.dir, 'state'), { recursive: true });
+  fs.writeFileSync(path.join(f.dir, 'state/browser-display.json'), JSON.stringify({ linkProbe: 'made-up-probe' }));
+  const recreated = () => fs.existsSync(f.logFile) && fs.readFileSync(f.logFile, 'utf8').includes('--force-recreate');
+  return async (url: string) => {
+    if (!url.endsWith('/made-up-probe')) return Response.json({ error: 'browser_identity_refused' }, { status: 403 });
+    if (url.startsWith('https://') ? !open : !recreated()) throw new Error('refused');
+    return Response.json({ status: 'browser_link_ready' });
+  };
+}
+const configOf = (f: ReturnType<typeof fixture>) => JSON.parse(fs.readFileSync(path.join(f.dir, 'config.json'), 'utf8'));
+const withBrowser = (f: ReturnType<typeof fixture>, browser: object) => fs.writeFileSync(path.join(f.dir, 'config.json'), JSON.stringify({ ...f.config, browser: { ...f.config.browser, ...browser } }));
+
+test.serial('temporary links need no Tailscale, port or recreate, and Tailscale can be added later', async () => {
+  const f = fixture(); try {
+    withBrowser(f, { temporary_links: true });
+    expect(await setupBrowserHost(f.project, f.opts)).toEqual({ status: 'ready' });
+    const calls = fs.readFileSync(f.logFile, 'utf8');
+    expect(calls).not.toContain('serve');
+    expect(calls).not.toContain('--force-recreate');
+    expect(configOf(f).monitors).toEqual([HANDBACK]);
+    expect(configOf(f).browser.port).toBeUndefined();
+    const added = await setupBrowserHost(f.project, { ...f.opts, tailscale: true });
+    expect(configOf(f).browser.port).toBe(added.port);
+    // Once Tailscale is in use, a plain rerun keeps checking it.
+    expect((await setupBrowserHost(f.project, f.opts)).port).toBe(added.port);
+  } finally { f.stop(); }
+});
+
+for (const lan of [false, true]) test.serial(`a link address gets its own loopback port and nothing is opened for the operator (LAN ${lan})`, async () => {
+  const f = fixture(lan); try {
+    withBrowser(f, { link_url: 'https://agent.example.test' });
+    await setupBrowserHost(f.project, { ...f.opts, fetch: linkGate(f) });
+    const config = configOf(f), port = config.browser.link_port;
+    expect(port).toBeGreaterThanOrEqual(6180);
+    expect(config.browser.port).toBeUndefined();
+    const mapping = lan ? { target: port, published: String(port), host_ip: '127.0.0.1', protocol: 'tcp' } : `127.0.0.1:${port}:${port}`;
+    const file: any = Bun.YAML.parse(fs.readFileSync(path.join(f.project, lan ? 'docker-compose.security.yml' : 'docker-compose.hermit.yml'), 'utf8'));
+    if (lan) expect(config.docker.security.network.publish_ports).toContainEqual(mapping);
+    else expect(file.services.hermit.ports).toEqual([mapping]);
+    expect(fs.readFileSync(f.logFile, 'utf8')).not.toMatch(/funnel|serve/);
+    expect(f.messages.join('\n')).toContain(`Point https://agent.example.test at http://127.0.0.1:${port}`);
+    const before = JSON.stringify(configOf(f));
+    await setupBrowserHost(f.project, { ...f.opts, fetch: linkGate(f, true) });
+    expect(JSON.stringify(configOf(f))).toBe(before);
+    expect(fs.readFileSync(f.logFile, 'utf8').match(/--force-recreate/g)).toHaveLength(1);
+    expect(f.messages.join('\n')).toContain('https://agent.example.test reaches this agent');
+  } finally { f.stop(); }
+});
+
+test.serial('a Funnel address prints its command and leaves a used port alone', async () => {
+  const f = fixture(); try {
+    withBrowser(f, { link_url: 'https://hermit.tail.test.ts.net' });
+    await expect(setupBrowserHost(f.project, f.opts)).rejects.toThrow('this host is hermit.tail.test');
+    const tailscale = path.join(f.bin, 'tailscale');
+    fs.writeFileSync(tailscale, fs.readFileSync(tailscale, 'utf8').replace("'hermit.tail.test.'", "'hermit.tail.ts.net.'"));
+    withBrowser(f, { link_url: 'https://hermit.tail.ts.net:9443' });
+    await expect(setupBrowserHost(f.project, f.opts)).rejects.toThrow('443, 8443 and 10000');
+    fs.writeFileSync(f.routesFile, JSON.stringify({ TCP: { 443: { HTTPS: true } }, Web: { 'hermit.tail.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:9999' } } } } }));
+    withBrowser(f, { link_url: 'https://hermit.tail.ts.net' });
+    await expect(setupBrowserHost(f.project, f.opts)).rejects.toThrow('already has another route');
+    expect(configOf(f).browser.link_port).toBeUndefined();
+    withBrowser(f, { link_url: 'https://hermit.tail.ts.net:8443' });
+    await setupBrowserHost(f.project, { ...f.opts, fetch: linkGate(f) });
+    expect(f.messages.join('\n')).toContain(`tailscale funnel --bg --https=8443 http://127.0.0.1:${configOf(f).browser.link_port}`);
+    expect(fs.readFileSync(f.logFile, 'utf8')).not.toContain('funnel');
+  } finally { f.stop(); }
+});
+
 test.serial('missing CLI reports clearly and Windows interop is the final PATH choice', () => {
   const f = fixture(); const oldPath = process.env.PATH; try {
     fs.renameSync(path.join(f.bin, 'tailscale'), path.join(f.bin, 'tailscale.exe'));
