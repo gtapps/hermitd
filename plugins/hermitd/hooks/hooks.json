@@ -8,7 +8,7 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/elicitation-gate.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/elicitation-gate.ts"],
             "timeout": 20
           }
         ]
@@ -21,7 +21,7 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/elicitation-gate.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/elicitation-gate.ts"],
             "timeout": 5
           }
         ]
@@ -34,7 +34,7 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/elicitation-gate.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/elicitation-gate.ts"],
             "timeout": 5
           }
         ]
@@ -47,7 +47,7 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/model-switch-gate.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/model-switch-gate.ts"],
             "timeout": 5
           }
         ]
@@ -60,7 +60,7 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/permission-gate.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/permission-gate.ts"],
             "timeout": 70
           }
         ]
@@ -73,7 +73,7 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/evolve-handback-gate.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/evolve-handback-gate.ts"],
             "timeout": 3
           }
         ]
@@ -84,7 +84,7 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/elicitation-gate.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/elicitation-gate.ts"],
             "timeout": 5
           }
         ]
@@ -97,6 +97,8 @@
             "command": "bun",
             "args": [
               "--no-install",
+              "--no-env-file",
+              "--config=/dev/null",
               "${CLAUDE_PLUGIN_ROOT}/scripts/mcp-auth-gate.ts"
             ],
             "timeout": 3
@@ -109,19 +111,19 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/cache-edit-guard.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/cache-edit-guard.ts"],
             "timeout": 3
           },
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/skill-guard.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/skill-guard.ts"],
             "timeout": 3
           },
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/dream-fence.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/dream-fence.ts"],
             "timeout": 3
           }
         ]
@@ -132,7 +134,7 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/settings-gate.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/settings-gate.ts"],
             "timeout": 3
           }
         ]
@@ -143,7 +145,7 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/artifact-backend-guard.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/artifact-backend-guard.ts"],
             "timeout": 3
           }
         ]
@@ -156,7 +158,7 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/elicitation-gate.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/elicitation-gate.ts"],
             "timeout": 5
           }
         ]
@@ -169,6 +171,8 @@
             "command": "bun",
             "args": [
               "--no-install",
+              "--no-env-file",
+              "--config=/dev/null",
               "${CLAUDE_PLUGIN_ROOT}/scripts/mcp-auth-gate.ts"
             ],
             "timeout": 3
@@ -181,7 +185,7 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/channel-responder-invoked.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/channel-responder-invoked.ts"],
             "timeout": 3
           }
         ]
@@ -192,7 +196,7 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/channel-hook.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/channel-hook.ts"],
             "timeout": 5
           }
         ]
@@ -203,7 +207,7 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/validate-config.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/validate-config.ts"],
             "timeout": 5
           }
         ]
@@ -214,7 +218,7 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/skill-lint.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/skill-lint.ts"],
             "timeout": 3
           }
         ]
@@ -225,7 +229,7 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/generate-summary.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/generate-summary.ts"],
             "timeout": 5
           }
         ]
@@ -236,7 +240,7 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/usage-track.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/usage-track.ts"],
             "timeout": 3
           }
         ]
@@ -249,7 +253,7 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/user-prompt-pipeline.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/user-prompt-pipeline.ts"],
             "timeout": 15
           }
         ]
@@ -262,7 +266,7 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/startup-context.ts"]
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/startup-context.ts"]
           }
         ]
       }
@@ -274,7 +278,7 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/stop-pipeline.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/stop-pipeline.ts"],
             "timeout": 15
           }
         ]
@@ -287,7 +291,7 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/stop-failure-stamp.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/stop-failure-stamp.ts"],
             "timeout": 10
           }
         ]
@@ -300,13 +304,13 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/subagent-cost.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/subagent-cost.ts"],
             "timeout": 10
           },
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/subagent-handback.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/subagent-handback.ts"],
             "timeout": 10
           }
         ]
@@ -319,7 +323,7 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/precompact-stamp.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/precompact-stamp.ts"],
             "timeout": 5
           }
         ]
