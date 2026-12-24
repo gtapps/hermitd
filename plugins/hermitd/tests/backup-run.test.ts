@@ -457,6 +457,47 @@ describe('local settings, workspace mode only', () => {
     expect(git(f.root, 'ls-files')).not.toContain('private-');
   });
 
+  const SETUP = ['--mode', 'workspace', '--schedule', '0 3 * * *', '--remote', '', '--yes'];
+
+  test.each(['setup', 'repair'])('%s keeps a rule that is not UTF-8', async (kind) => {
+    const f = fixture();
+    const rule = Buffer.concat([Buffer.from('private-'), Buffer.from([0xff])]);
+    const head = kind === 'repair' ? `${MARKER}\n` : '';
+    fs.writeFileSync(path.join(f.root, '.gitignore'), Buffer.concat([Buffer.from(`${head}.hermit/state/\n`), rule]));
+    if (RAW_NAMES) writeRawName(`${f.root}/private-`);
+
+    if (kind === 'setup') await run(f, 'setup', SETUP);
+    else await run(f);
+
+    expect(status(f).last_result).toBe('committed');
+    expect(status(f).note).toBe(kind === 'repair' ? 'gitignore-repaired' : undefined);
+    const line = Buffer.concat([rule, Buffer.from('\n')]);
+    expect(fs.readFileSync(path.join(f.root, '.gitignore')).includes(line)).toBe(true);
+    expect(git(f.root, 'ls-files')).not.toContain('private-');
+  });
+
+  // Root reads the file whatever its mode.
+  test.skipIf(process.getuid?.() === 0)('an unreadable .gitignore stops setup and run, and is left untouched', async () => {
+    const f = fixture();
+    const target = path.join(f.root, '.gitignore');
+    const before = `${MARKER}\nprivate.txt\n`;
+    fs.writeFileSync(target, before);
+    write(f.root, 'private.txt', 'x\n');
+    const head = git(f.root, 'rev-parse', 'HEAD');
+    fs.chmodSync(target, 0o000);
+
+    await run(f);
+    expect(status(f)).toMatchObject({ last_result: 'error', last_error: expect.stringContaining('.gitignore') });
+
+    const res = await run(f, 'setup', SETUP);
+    expect(res.exitCode).toBe(1);
+    expect(res.stderr).toContain('.gitignore');
+
+    fs.chmodSync(target, 0o644);
+    expect(fs.readFileSync(target, 'utf-8')).toBe(before);
+    expect(git(f.root, 'rev-parse', 'HEAD')).toBe(head);
+  });
+
   test('staged work stops the run before anything is untracked', async () => {
     const f = fixture();
     write(f.root, LOCAL_FILES[0], MADE_UP);

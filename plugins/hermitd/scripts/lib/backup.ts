@@ -503,12 +503,21 @@ const GITIGNORE_ALWAYS = [
   '.hermit/state/upgrade/attempts/*/violations/',
 ];
 
-export function hasWorkspaceMarker(root: string): boolean {
+/**
+ * Only a missing file counts as empty. Git treats one it cannot read as having no rules,
+ * so going on would commit what it ignores.
+ */
+function readGitignore(root: string, encoding: 'utf-8' | 'latin1'): string {
   try {
-    return fs.readFileSync(path.join(root, '.gitignore'), 'utf-8').includes(WORKSPACE_MARKER);
-  } catch {
-    return false;
+    return fs.readFileSync(path.join(root, '.gitignore'), encoding);
+  } catch (e: any) {
+    if (e?.code === 'ENOENT') return '';
+    throw e;
   }
+}
+
+export function hasWorkspaceMarker(root: string): boolean {
+  return readGitignore(root, 'utf-8').includes(WORKSPACE_MARKER);
 }
 
 /**
@@ -539,14 +548,16 @@ export function rewriteGitignoreForWorkspace(root: string, templateText: string)
       .filter(l => l && !l.startsWith('#') && !GITIGNORE_KEEP.has(l)),
   );
 
-  const target = path.join(root, '.gitignore');
-  let lines: string[] = [];
-  try { lines = fs.readFileSync(target, 'utf-8').split('\n'); } catch { lines = []; }
+  // latin1 maps each byte to one character, so a kept rule is written back byte for byte.
+  // Lines are decoded as UTF-8 only to compare them.
+  const ruleOf = (line: string) => Buffer.from(line, 'latin1').toString('utf-8').trim();
+  const text = readGitignore(root, 'latin1');
+  const lines = text ? text.split('\n') : [];
 
   let removed = 0;
   const kept: string[] = [];
   for (const line of lines) {
-    const t = line.trim();
+    const t = ruleOf(line);
     if (remove.has(t)) { removed += 1; continue; }
     if (t === '# hermitd') { kept.push(WORKSPACE_MARKER); continue; }
     kept.push(line);
@@ -556,17 +567,17 @@ export function rewriteGitignoreForWorkspace(root: string, templateText: string)
     kept.push(WORKSPACE_MARKER);
   }
 
-  const present = new Set(kept.map(l => l.trim()));
+  const present = new Set(kept.map(ruleOf));
   let added = 0;
   for (const want of [...GITIGNORE_ALWAYS, ...childRepoDirs(root).map(d => `${d}/`)]) {
     if (present.has(want)) continue;
-    kept.push(want);
+    kept.push(Buffer.from(want).toString('latin1'));
     present.add(want);
     added += 1;
   }
 
   const out = kept.join('\n').replace(/\n{3,}/g, '\n\n').replace(/\n*$/, '\n');
-  writeFileAtomic(target, out);
+  writeFileAtomic(path.join(root, '.gitignore'), Buffer.from(out, 'latin1'));
   return { removed, added };
 }
 
