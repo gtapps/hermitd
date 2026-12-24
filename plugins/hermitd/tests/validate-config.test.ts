@@ -176,6 +176,16 @@ test('thread accepts only per-run', () => {
   for (const value of ['always', true, 1]) expect(errs(value)).toHaveLength(1);
 });
 
+test('audience accepts only shared and warns beside a chat', () => {
+  const routine = { id: 'r', skill: 'test:run', schedule: '0 9 * * *', enabled: true };
+  const check = (extra: object) => validate({ channels: { discord: { enabled: true } }, routines: [{ ...routine, ...extra }] });
+  const about = (list: string[]) => list.filter(e => e.includes('audience'));
+  for (const audience of ['shared', undefined, null]) expect(about(check({ audience }).errors)).toEqual([]);
+  for (const audience of ['operator', 'discord:7', true]) expect(about(check({ audience }).errors)).toHaveLength(1);
+  expect(about(check({ audience: 'shared' }).warnings)).toEqual([]);
+  expect(about(check({ audience: 'shared', chat: 'discord:7' }).warnings)).toHaveLength(1);
+});
+
 test('hold_notes maps snake_case codes to short notes and needs a script precheck', () => {
   const routine = { id: 'r', skill: 'test:run', schedule: '0 9 * * *', enabled: true, precheck: 'tools/gate.sh' };
   const check = (extra: any) => validate({ routines: [{ ...routine, ...extra }] });
