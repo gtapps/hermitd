@@ -193,7 +193,7 @@ function scriptedAccess(dir: string, config: any, channel: string, script: { roo
     }
     after = result;
     auditConfigChange(dir, { allowFrom: before.allowed }, { allowFrom: after.allowed }, 'channel-access', `${channel}/access_script`);
-    if (wanted.some(id => after.allowed.includes(id) !== adding)) throw new Error('access_not_applied');
+    if (ids.some(id => after.allowed.includes(id) !== adding)) throw new Error('access_not_applied');
   }
   const listed = unlisted(entry);
   if (listed.length) {

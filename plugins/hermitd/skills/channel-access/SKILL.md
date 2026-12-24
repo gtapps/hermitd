@@ -1,6 +1,6 @@
 ---
 name: channel-access
-description: Manage chat access. Let someone talk in a chat, remove them, see who can talk here, open a chat to everyone, turn a chat off, or remove someone who is no longer an approver. Also for chat requests, even queued mid-turn. A check of who asks gates every write, so a channel plugin's access rule does not cover it.
+description: Manage chat access. Let someone talk in a chat, remove them, see who can talk here, open a chat to everyone, turn a chat off, or remove someone who is no longer an approver. Also for chat requests, even queued mid-turn. Writes are gated, so a channel plugin's access rule does not cover it.
 ---
 
 # Channel access
@@ -39,7 +39,7 @@ The channel's named admin decides, by asking for it in a message of their own in
 2. Run one `channel-group-allow <channel> '<chat>' --add '<id1,id2>'` or `--remove '<id1,id2>'` as the only command in its Bash call, with every ID in single quotes. It also adds the people to the agent's own `allowed_users` when that list exists, so chain nothing to it.
 3. Tell the requester what the result says, and nothing it does not say:
    - who was added (`added`) or removed (`removed`), by name. With `changed: false`, that nothing had to change.
-   - for an addition, where the person can write: `chat` is that chat only, `connection` is every chat on that connection, `connections` is every chat on several connections. With `can_approve: true`, add that they can approve tool use from chat.
+   - where that applies, from `reach`: `chat` is that chat only, `connection` is every chat on that connection, `connections` is every chat on several connections. For an addition with `can_approve: true`, add that they can approve tool use from chat.
    - with `restart: true`, that it applies after the agent restarts.
    - what `note` adds.
 

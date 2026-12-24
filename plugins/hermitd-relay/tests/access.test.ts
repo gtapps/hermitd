@@ -66,9 +66,11 @@ describe('access script', () => {
 
   test('a front end that hides who writes is refused, and so is an add it cannot check', async () => {
     const r = relay({ allowed_users: ['acp', '1'], feeders: [
-      { prefixes: ['acp:'], url: feeder({ ok: true, senders: 'front_end' }) }, { prefixes: ['down:'], url: 'http://127.0.0.1:1' }] });
-    for (const verb of ['show', 'add', 'remove']) {
-      expect((await r.run(verb, 'acp:1', ...(verb === 'show' ? [] : ['1']))).out).toMatchObject({ status: 'refused', reason: 'front_end_decides' });
+      { prefixes: ['acp:'], url: feeder({ ok: true, senders: 'front_end' }) }, { prefixes: ['old:'], url: feeder({ ok: true, kind: 'acp' }) }, { prefixes: ['down:'], url: 'http://127.0.0.1:1' }] });
+    for (const chat of ['acp:1', 'old:1']) {
+      for (const verb of ['show', 'add', 'remove']) {
+        expect((await r.run(verb, chat, ...(verb === 'show' ? [] : ['1']))).out).toMatchObject({ status: 'refused', reason: 'front_end_decides' });
+      }
     }
     expect((await r.run('add', 'down:1', '2')).out).toMatchObject({ status: 'refused', reason: 'feeder_unreachable' });
     expect((await r.run('add', 'other:1', '2')).out).toMatchObject({ status: 'refused', reason: 'no_feeder' });
@@ -85,8 +87,14 @@ describe('access script', () => {
   });
 
   test('a call or config it cannot read fails without a write', async () => {
-    const r = relay({ allowed_users: 'everyone', feeders: [{ prefixes: ['chat:'], url: feeder() }] });
-    expect(await r.run('add', 'chat:1', '1')).toEqual({ code: 1, out: { error: 'config_invalid:allowed_users' } });
+    const r = relay({ feeders: [{ prefixes: ['chat:'], url: feeder() }] });
+    for (const allowed_users of ['everyone', [12, 34]]) {
+      const bad = { ...r.full, allowed_users };
+      r.write(bad);
+      expect(await r.run('add', 'chat:1', '1')).toEqual({ code: 1, out: { error: 'config_invalid:allowed_users' } });
+      expect(r.saved()).toEqual(bad);
+    }
+    r.write(r.full);
     expect(await r.run('add', 'chat:1')).toEqual({ code: 1, out: { error: 'usage' } });
     expect(r.saved()).toEqual(r.full);
     fs.rmSync(r.file);
@@ -110,7 +118,8 @@ describe('sender lists while the relay runs', () => {
     expect(now()).toEqual([['a'], ['d']]);
     expect(warn).not.toHaveBeenCalled();
     for (const broken of ['{"feeders":[', '{}', 'null', JSON.stringify({ ...r.full, feeders: [] }),
-      JSON.stringify({ ...r.full, allowed_users: 'x', feeders: [first, { ...second, allowed_users: 'x' }] })]) {
+      JSON.stringify({ ...r.full, allowed_users: 'x', feeders: [first, { ...second, allowed_users: 'x' }] }),
+      JSON.stringify({ ...r.full, allowed_users: [12], feeders: [first, { ...second, allowed_users: ['b', 34] }] })]) {
       fs.writeFileSync(r.file, broken);
       expect(now()).toEqual([['a'], ['d']]);
     }

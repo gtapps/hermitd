@@ -565,7 +565,8 @@ fs.appendFileSync(process.env.CHANNEL_STATE_DIR + '/calls.log', JSON.stringify({
 if (state.mode === 'crash' && verb !== 'show') { console.log('{"error":"disk_full"}'); process.exit(1); }
 if (state.mode === 'garbage') { console.log('ok'); process.exit(0); }
 if (state.mode === 'refuse' && verb !== 'show') { console.log(JSON.stringify({ status: 'refused', reason: 'managed_elsewhere', detail: 'Ask the team owner.' })); process.exit(0); }
-if (state.mode !== 'ignore') state.people = verb === 'add' ? [...state.people, ...ids] : verb === 'remove' ? state.people.filter(id => !ids.includes(id)) : state.people;
+if (state.mode === 'drop' && verb === 'add') state.people = ids;
+else if (state.mode !== 'ignore') state.people = verb === 'add' ? [...state.people, ...ids] : verb === 'remove' ? state.people.filter(id => !ids.includes(id)) : state.people;
 fs.writeFileSync(file, JSON.stringify(state));
 console.log(JSON.stringify({ allowed: state.people, reach: 'connection', can_approve: true, restart: false, note: 'The guild has a list too.' }));
 `;
@@ -653,6 +654,12 @@ console.log(JSON.stringify({ allowed: state.people, reach: 'connection', can_app
       expect(rows(f.dir)).toEqual([]);
     });
   }
+
+  test('an add that loses another requested person is not reported as done', async () => {
+    const f = scripted({ allowed_users: ['@alice:example.org'] }, 'drop');
+    expect(await f.ask('group-allow', room, '--add', '@bob:example.org,@carol:example.org')).toEqual({ error: 'access_not_applied' });
+    expect(f.allowed()).toEqual(['@alice:example.org']);
+  });
 
   test('a failed agent list write says so, and a repeat finishes it', async () => {
     const f = scripted();

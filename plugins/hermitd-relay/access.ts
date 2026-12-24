@@ -5,7 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { feederByPrefix, feederStatus, listHolder, loadConfig, stateDir } from './lib';
+import { feederByPrefix, feederStatus, listHolder, loadConfig, readableList, stateDir } from './lib';
 
 const refuse = (reason: string, detail: string) => ({ status: 'refused', reason, detail });
 
@@ -18,7 +18,9 @@ async function main([verb, chat, ...ids]: string[]) {
   if (!feeder) return refuse('no_feeder', 'No connection of this relay serves that chat.');
 
   const status = await feederStatus(feeder);
-  if ((status.detail as any)?.senders === 'front_end') {
+  const detail = status.detail as any;
+  // An ACP adapter from before `senders` still says its kind.
+  if (detail?.senders === 'front_end' || detail?.kind === 'acp') {
     return refuse('front_end_decides', 'This front end does not say which person is writing, so the relay cannot let in or keep out one person. Who can write is decided in the front end itself.');
   }
   if (verb === 'add' && !status.reachable) {
@@ -28,7 +30,7 @@ async function main([verb, chat, ...ids]: string[]) {
   const file = fs.realpathSync(path.join(dir, 'config.json'));
   const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
   const own = raw.feeders[config.feeders.indexOf(feeder)];
-  if (![own, raw].every((o) => o.allowed_users == null || Array.isArray(o.allowed_users))) throw new Error('config_invalid:allowed_users');
+  if (![own, raw].every((o) => readableList(o.allowed_users))) throw new Error('config_invalid:allowed_users');
   const holder = listHolder(own, raw);
   const affected = holder === own ? [feeder] : config.feeders.filter((_, i) => listHolder(raw.feeders[i], raw) === raw);
 

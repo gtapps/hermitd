@@ -42,14 +42,17 @@ const bareUrl = (url: unknown) => (typeof url === 'string' ? url.replace(/\/+$/,
 /** The entry whose `allowed_users` applies to a feeder: its own, else the top level. */
 export const listHolder = (feeder: any, raw: any) => (feeder.allowed_users == null ? raw : feeder);
 
+/** Is this a sender list the relay can apply? An absent one is empty. */
+export const readableList = (list: unknown): boolean => list == null || (Array.isArray(list) && list.every((id) => typeof id === 'string'));
+
 /** The feeder's sender list in the file now. Throws unless the file still names that feeder and holds a readable list. */
 function sendersNow(file: string, index: number, url: string): Set<string> {
   const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
   const same = raw.feeders.filter((f: any) => bareUrl(f?.url) === url);
   const feeder = bareUrl(raw.feeders[index]?.url) === url ? raw.feeders[index] : same.length === 1 ? same[0] : null;
   if (!feeder) throw new Error('config_invalid:feeders');
-  const list = listHolder(feeder, raw).allowed_users ?? [];
-  if (!Array.isArray(list)) throw new Error('config_invalid:allowed_users');
+  const list = listHolder(feeder, raw).allowed_users;
+  if (!readableList(list)) throw new Error('config_invalid:allowed_users');
   return new Set(strings(list));
 }
 
