@@ -2009,11 +2009,7 @@ describe('a wake carries the authority of the chat that owns its work', () => {
   }
   const settingsEdit = (rest: string) => `.hermit/bin/hermitd-run settings-edit .hermit/config.json ${rest}`;
   const edit = async (entries: unknown[], rest: string) => (await verdict(entries, 'Bash', () => ({ command: settingsEdit(rest) }))).decision;
-  const asks = async (entries: unknown[], rest: string) => {
-    const decision = await edit(entries, rest);
-    if (decision === 'deny') throw new Error(`refused: ${rest}`);
-    return decision === 'ask';
-  };
+  const asks = async (entries: unknown[], rest: string) => (await edit(entries, rest)) === 'ask';
   const expectAsks = async (label: string, entries: unknown[], cases: Record<string, boolean>) => {
     for (const [rest, ask] of Object.entries(cases)) expect(`${label} ${rest}: ${await asks(entries, rest)}`).toBe(`${label} ${rest}: ${ask}`);
   };
@@ -2052,7 +2048,6 @@ describe('a wake carries the authority of the chat that owns its work', () => {
       'routines of two chats': due('standup', 'other'),
       'routines with and without a chat': due('standup', 'brief'),
     };
-    const joined = (kind: string, prompt: string) => ({ type: 'attachment', attachment: { type: 'queued_command', origin: { kind }, prompt } });
     const changes = [0, 2, 3].map(n => `set monitors.${n}.enabled false`)
       .concat([0, 1, 2].map(n => `set routines.${n}.enabled false`), 'unset monitors.0', 'set routines.0.model haiku');
 
@@ -2071,31 +2066,20 @@ describe('a wake carries the authority of the chat that owns its work', () => {
       }
     });
 
-    test('refuses every change that would prompt', async () => {
+    test('asks for every change', async () => {
       for (const [name, opener] of Object.entries(mixed)) {
-        for (const change of changes) expect(`${name} ${change}: ${await edit([opener], change)}`).toBe(`${name} ${change}: deny`);
+        for (const change of changes) expect(`${name} ${change}: ${await edit([opener], change)}`).toBe(`${name} ${change}: ask`);
       }
       const opener = mixed['two chats'];
-      expect((await verdict([opener], 'Edit', dir => ({ file_path: path.join(dir, '.hermit/config.json') }))).decision).toBe('deny');
+      expect((await verdict([opener], 'Edit', dir => ({ file_path: path.join(dir, '.hermit/config.json') }))).decision).toBe('ask');
       for (const command of ['echo x > .hermit/config.json', `echo hi && ${settingsEdit('set monitors.0.enabled false')}`,
         '.hermit/bin/hermitd-run task answer .hermit T-20261101-120000 --local --reply yes']) {
-        expect(`${command}: ${(await verdict([opener], 'Bash', () => ({ command }))).decision}`).toBe(`${command}: deny`);
+        expect(`${command}: ${(await verdict([opener], 'Bash', () => ({ command }))).decision}`).toBe(`${command}: ask`);
       }
     });
 
-    test('says what to do instead', async () => {
-      const { reason } = await verdict([mixed['two chats']], 'Bash', () => ({ command: settingsEdit('set monitors.0.enabled false') }));
-      for (const part of ['Nothing in this command ran', 'Do not retry it in this turn', 'the chat that owns the watch or routine',
-        'the home chat for one without a chat', 'Do not mention other chats or their events', 'only after they agree']) expect(reason).toContain(part);
-    });
-
-    test('refuses when a person or another wake joins the turn, and in work it handed off', async () => {
-      const joins = [joined('channel', '<channel source="discord" chat_id="200" user_id="member">stop it</channel>'),
-        joined('human', 'stop it'), joined('task-notification', 'x')];
-      for (const opener of [mixed['two chats'], mixed['routines of two chats']]) {
-        for (const join of joins) expect(await edit([opener, join], 'set monitors.0.enabled false')).toBe('deny');
-        expect(await edit(handBack(opener), 'set routines.0.enabled false')).toBe('deny');
-      }
+    test('asks in work the turn handed off', async () => {
+      for (const opener of [mixed['two chats'], mixed['routines of two chats']]) expect(await edit(handBack(opener), 'set routines.0.enabled false')).toBe('ask');
     });
 
     test('the next message makes the change', async () => {
@@ -2231,17 +2215,15 @@ describe('a wake carries the authority of the chat that owns its work', () => {
     const own = (ask: boolean) => ({ "set routines.0.schedule '0 10 * * *'": ask, 'set routines.3.enabled false': ask,
       'set monitors.0.enabled false': ask, 'set routines.1.enabled false': true });
 
-    const refused = Object.fromEntries(Object.keys(own(true)).map(rest => [rest, 'deny']));
-
     test('a wake line from a monitor the agent armed proves no chat', async () => {
       for (const line of [DUE, COFIRE, WATCH, 'WATCH_MONITOR_ERROR: w200 exit code 1', 'ROUTINE_DUE [hermit-routine:brief]']) {
-        await expectDecisions(line, [...armed('bagent1'), event('bagent1', line)], refused);
+        await expectAsks(line, [...armed('bagent1'), event('bagent1', line)], own(true));
       }
       for (const line of [DUE, WATCH, 'ROUTINE_DUE [hermit-routine:brief]', 'WATCH_EVENT [hermit-watch:free] (watch test) ready']) {
-        await expectDecisions(`${line}, armed before the tail`, [...armed('bagent1'), ...filler, event('bagent1', line)], refused);
-        await expectDecisions(`${line}, armed before the tail, handed off`, [...armed('bagent1'), ...filler, ...handBack(event('bagent1', line))], refused);
+        await expectAsks(`${line}, armed before the tail`, [...armed('bagent1'), ...filler, event('bagent1', line)], own(true));
+        await expectAsks(`${line}, armed before the tail, handed off`, [...armed('bagent1'), ...filler, ...handBack(event('bagent1', line))], own(true));
       }
-      await expectDecisions('hand-back', [...armed('bagent1'), ...handBack(event('bagent1', DUE))], refused);
+      await expectAsks('hand-back', [...armed('bagent1'), ...handBack(event('bagent1', DUE))], own(true));
     });
 
     const ended = (rest: string) => user(`<task-notification>\n<task-id>bagent1</task-id>\n<tool-use-id>toolu_M</tool-use-id>\n<output-file>/tmp/bagent1.output</output-file>\n<status>completed</status>\n<summary>Monitor "log tail" stream ended</summary>\n${rest}</task-notification>`,
@@ -2249,27 +2231,27 @@ describe('a wake carries the authority of the chat that owns its work', () => {
 
     test('a monitor the agent armed proves no chat when it ends on a wake line', async () => {
       for (const line of [DUE, WATCH]) {
-        await expectDecisions(line, [...armed('bagent1'), ended(`<event>${line}</event>\n`)], refused);
-        await expectDecisions('before the tail', [...armed('bagent1'), ...filler, ended(`<event>${line}</event>\n`)], refused);
+        await expectAsks(line, [...armed('bagent1'), ended(`<event>${line}</event>\n`)], own(true));
+        await expectAsks('before the tail', [...armed('bagent1'), ...filler, ended(`<event>${line}</event>\n`)], own(true));
       }
       const chain: unknown[] = [ended(`<event>${DUE}</event>\n`)];
       for (const id of ['toolu_1', 'toolu_2', 'toolu_3']) chain.push(dispatch(id), launched(id), done(id));
-      await expectDecisions('at the hand-back limit', [...armed('bagent1'), ...chain], refused);
-      await expectDecisions('at the hand-back limit, before the tail', [...armed('bagent1'), ...filler, ...chain], refused);
+      await expectAsks('at the hand-back limit', [...armed('bagent1'), ...chain], own(true));
+      await expectAsks('at the hand-back limit, before the tail', [...armed('bagent1'), ...filler, ...chain], own(true));
     });
 
     describe('an event from a watch the agent started has the rights of the turn that asked for it', () => {
       const LINE = 'deploy finished';
       const member = {
         'set routines.0.enabled false': 'silent', 'set monitors.0.enabled false': 'silent',
-        'set routines.1.enabled false': 'deny', 'set routines.2.enabled false': 'deny', "set routines '[]'": 'deny',
-        'set monitors.1.enabled true': 'deny', 'set permission_mode auto': 'deny', 'set language pt': 'silent',
+        'set routines.1.enabled false': 'ask', 'set routines.2.enabled false': 'ask', "set routines '[]'": 'ask',
+        'set monitors.1.enabled true': 'ask', 'set permission_mode auto': 'ask', 'set language pt': 'silent',
       };
       const home = {
-        'set routines.1.enabled false': 'silent', 'set routines.2.enabled false': 'deny', 'set monitors.2.enabled false': 'silent',
-        'set monitors.2.enabled true': 'deny', [`append monitors '${JSON.stringify(watchEntry('fresh'))}'`]: 'deny', 'set env.A 1': 'deny',
+        'set routines.1.enabled false': 'silent', 'set routines.2.enabled false': 'ask', 'set monitors.2.enabled false': 'silent',
+        'set monitors.2.enabled true': 'ask', [`append monitors '${JSON.stringify(watchEntry('fresh'))}'`]: 'ask', 'set env.A 1': 'ask',
       };
-      const typed = { 'set routines.1.enabled false': 'silent', 'set routines.2.enabled false': 'silent', 'set monitors.2.enabled true': 'deny' };
+      const typed = { 'set routines.1.enabled false': 'silent', 'set routines.2.enabled false': 'silent', 'set monitors.2.enabled true': 'ask' };
 
       test('for an event and for the end of the watch', async () => {
         for (const [shape, last] of Object.entries({ event: event('bagent1', LINE), end: ended(''), 'end with output': ended(`<event>${LINE}</event>\n`) })) {
@@ -2277,7 +2259,7 @@ describe('a wake carries the authority of the chat that owns its work', () => {
           await expectDecisions(`${shape} home`, [...armedBy(chat('100', 'primary')), last], home);
           await expectDecisions(`${shape} typed`, [...armed('bagent1'), last], typed);
           await expectDecisions(`${shape} bound fire`, [...armedBy(due('standup')), last],
-            { 'set routines.0.enabled false': 'silent', 'set routines.1.enabled false': 'deny' });
+            { 'set routines.0.enabled false': 'silent', 'set routines.1.enabled false': 'ask' });
         }
       });
 
@@ -2286,12 +2268,10 @@ describe('a wake carries the authority of the chat that owns its work', () => {
         const entries = [...armedBy(chat('200', 'member')), event('bagent1', LINE)];
         for (const command of [save('gate brief'), save('send discord'), save('check disk'),
           '.hermit/bin/hermitd-run task answer .hermit T-20261101-120000 --local --reply yes']) {
-          const { decision, reason } = await verdict(entries, 'Bash', () => ({ command }));
-          expect(`${command}: ${decision}`).toBe(`${command}: deny`);
-          for (const part of ['Nothing in this command ran', 'Do not retry it in this turn', 'the chat that asked for the watch',
-            'the home chat when no chat did', 'only after they agree']) expect(reason).toContain(part);
+          const { decision } = await verdict(entries, 'Bash', () => ({ command }));
+          expect(`${command}: ${decision}`).toBe(`${command}: ask`);
         }
-        expect((await verdict(entries, 'Edit', dir => ({ file_path: path.join(dir, '.hermit/config.json') }))).decision).toBe('deny');
+        expect((await verdict(entries, 'Edit', dir => ({ file_path: path.join(dir, '.hermit/config.json') }))).decision).toBe('ask');
       });
 
       test('when the watch was started again, more often than hand-backs are followed', async () => {
@@ -2408,6 +2388,226 @@ describe('a wake carries the authority of the chat that owns its work', () => {
         user([{ type: 'tool_result', tool_use_id: 'toolu_F', content: '{"status":"fired"}' }])];
       await expectAsks('co-fire', [...armed('bagent1'), event('bplugin1', COFIRE), ...finish], own(false));
     });
+  });
+});
+
+describe('a change that needs approval in a turn nobody started', () => {
+  const channels = { discord: { default_chat_id: '100', maintainer_channel_id: '900', allowed_users: ['primary', 'member'], operators: ['primary'] } };
+  const config = { channels, routines: [
+    { id: 'standup', schedule: '0 9 * * *', skill: 'hermitd:brief', chat: 'discord:200', enabled: true },
+    { id: 'brief', schedule: '0 8 * * *', skill: 'hermitd:brief', enabled: true },
+    { id: 'other', schedule: '0 9 * * *', skill: 'hermitd:brief', chat: 'discord:555', enabled: true },
+    { id: 'home', schedule: '0 9 * * *', skill: 'hermitd:brief', chat: 'discord:100', enabled: true },
+  ] };
+  const user = (content: unknown, kind?: string, extra: object = {}) => ({ type: 'user', ...(kind ? { origin: { kind } } : {}), ...extra, message: { content } });
+  const notice = (inner: string) => user(`<task-notification>\n<task-id>b1</task-id>\n${inner}\n</task-notification>`, 'task-notification');
+  const due = (...ids: string[]) => notice(`<event>ROUTINE_DUE ${ids.map(id => `[hermit-routine:${id}]`).join(' ')}</event>`);
+  const heartbeat = notice('<event>HEARTBEAT_EVALUATE</event>');
+  const from = (chat: string, sender: string, kind = 'channel') => user(`<channel source="discord" chat_id="${chat}" user_id="${sender}">do it</channel>`, kind);
+  const finished = (opener: object) => [opener,
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_A', name: 'Bash', input: {} }] } },
+    user([{ type: 'tool_result', tool_use_id: 'toolu_A', content: 'started' }]),
+    notice('<tool-use-id>toolu_A</tool-use-id>\n<status>completed</status>')];
+  const joined = (kind: string, prompt: string) => ({ type: 'attachment', attachment: { type: 'queued_command', origin: { kind }, prompt } });
+  const CHANGE = 'set permission_mode auto';
+  const LAUNCH = 'Begin the session: check the task list.';
+
+  type Opts = { change?: string; config?: object; env?: Record<string, string>; payload?: object; dir?: string };
+  function gate(entries: object[], opts: Opts = {}) {
+    const dir = opts.dir ?? fixture(opts.config ?? config);
+    fs.writeFileSync(path.join(dir, '.hermit/state/runtime.json'), JSON.stringify({ launch_prompt: LAUNCH, launched_at: '2026-12-01T10:00:00.000Z' }));
+    const input = JSON.parse(payload({ dir, tool: 'Bash', permission_mode: 'auto',
+      input: { command: `.hermit/bin/hermitd-run settings-edit .hermit/config.json ${opts.change ?? CHANGE}` } }));
+    fs.writeFileSync(input.transcript_path, entries.map(e => JSON.stringify(e)).join('\n') + '\n');
+    // decideSettingsGate is synchronous, so no other test sees these.
+    const env = opts.env ?? { HERMIT_MANAGED: '1' };
+    Object.assign(process.env, env);
+    try {
+      return decideSettingsGate({ ...input, ...opts.payload }, { dir: path.join(dir, '.hermit') });
+    } finally {
+      for (const name of Object.keys(env)) delete process.env[name];
+    }
+  }
+  const nobody: [string, object[]][] = [
+    ['a routine with a chat', [due('standup')]],
+    ['a routine without a chat', [due('brief')]],
+    ['a routine started by cron, with no stamp', [user('[hermit-routine:standup] Run: now')]],
+    ['routines of two chats', [due('standup', 'other')]],
+    ['a removed routine', [due('gone')]],
+    ['a heartbeat', [heartbeat]],
+    ['a background command a member started', finished(from('200', 'member'))],
+    ['a background command an admin started', finished(from('100', 'primary'))],
+    ['a background command started at the terminal', finished(user('run it', 'human'))],
+    ['a background command whose start is gone', [notice('<tool-use-id>toolu_gone</tool-use-id>\n<status>completed</status>')]],
+    ['another session', [user('please change it', 'peer')]],
+    ['a plugin prompt', [user('please change it', 'plugin')]],
+    ['the start turn', [user(LAUNCH, 'human', { timestamp: '2026-12-01T10:00:05.000Z' })]],
+    ['the start turn of a resumed session', [user('hello', 'human', { timestamp: '2026-11-30T10:00:00.000Z' }), user(LAUNCH, 'human', { timestamp: '2026-12-01T10:00:05.000Z' })]],
+  ];
+
+  test.each(nobody)('%s: refused, with one admin question to save', (_, entries) => {
+    for (const env of [{ HERMIT_MANAGED: '1' }, { CLAUDE_JOB_DIR: '/tmp/job' }] as Record<string, string>[]) {
+      const verdict = gate(entries, { env });
+      expect(verdict?.decision).toBe('deny');
+      for (const part of ['nothing in this command ran', 'permission_mode=auto', 'Do not retry', 'task open .hermit', '"authority":"admin"', '"closes_on":["no"]', "--dedupe-key 'settings:"]) {
+        expect(verdict?.reason).toContain(part);
+      }
+    }
+    // A session a person opened by hand prompts as before.
+    expect(gate(entries, { env: {} })?.decision).toBe('ask');
+  });
+
+  test('a person who writes while the turn runs does not make it theirs', () => {
+    for (const join of [joined('human', 'yes'), joined('channel', '<channel source="discord" chat_id="100" user_id="primary">yes</channel>')]) {
+      for (const [name, entries] of nobody) expect(gate([...entries, join])?.decision, name).toBe('deny');
+    }
+  });
+
+  test('a turn a person started, or may have started, prompts as before', () => {
+    const people: [string, object[]][] = [
+      ['typed', [user('change it', 'human')]],
+      ['typed in a background session', [user('change it', 'human', { sessionKind: 'bg' })]],
+      ['typed, joined by a message', [user('change it', 'human'), joined('channel', '<channel source="discord" chat_id="200" user_id="member">hi</channel>')]],
+      ['typed, joined by a wake', [user('change it', 'human'), joined('task-notification', '<event>HEARTBEAT_EVALUATE</event>')]],
+      ['typed routine sentinel', [user('[hermit-routine:standup] Run: now', 'human')]],
+      ['an admin', [from('100', 'primary')]],
+      ['a member', [from('200', 'member')]],
+      ['a message with no stamp', [user('change it')]],
+      ['an unknown stamp', [user('change it', 'something-new')]],
+      ['an unknown stamp quoting a routine', [user('[hermit-routine:standup] Run: now', 'something-new')]],
+      ['a watch line with no stamp', [user('WATCH_EVENT [hermit-watch:w1] (d) up')]],
+      ['the start text typed again', [user('hello', 'human', { timestamp: '2026-12-01T10:00:05.000Z' }), user(LAUNCH, 'human', { timestamp: '2026-12-01T11:00:00.000Z' })]],
+    ];
+    for (const [name, entries] of people) {
+      for (const env of [{ HERMIT_MANAGED: '1' }, { CLAUDE_JOB_DIR: '/tmp/job' }, {}] as Record<string, string>[]) {
+        expect(gate(entries, { env })?.decision, name).toBe('ask');
+      }
+    }
+    // The first prompt since the launch can lie before the tail the turn is read from.
+    const long = { type: 'assistant', message: { content: [{ type: 'text', text: 'x'.repeat(600 * 1024) }] } };
+    expect(gate([user('hello', 'human', { timestamp: '2026-12-01T10:00:05.000Z' }), long,
+      user(LAUNCH, 'human', { timestamp: '2026-12-01T11:00:00.000Z' })])?.decision).toBe('ask');
+    // Nor does the text of a wake quoted by a person count.
+    expect(gate([due('standup'), from('200', 'member')])?.decision).toBe('ask');
+    expect(gate([heartbeat], { payload: { transcript_path: '/nonexistent' } })?.decision).toBe('ask');
+  });
+
+  test('writes that need no approval stay silent', () => {
+    expect(gate([due('standup')], { change: "set routines.0.schedule '0 10 * * *'" })).toBeNull();
+    expect(gate([heartbeat], { change: 'set language pt' })).toBeNull();
+  });
+
+  test('the question goes to the chat the work belongs to, else to the maintainer or home chat', () => {
+    const reason = (entries: object[], opts?: Opts) => gate(entries, opts)!.reason;
+    for (const entries of [[due('standup')], finished(from('200', 'member'))]) {
+      const own = reason(entries);
+      expect(own).toContain("--conversation 'discord:200'");
+      expect(own).toContain('channel-send .hermit --notice --task <id>');
+      expect(own).toContain('"fallback":"primary"');
+    }
+    const home = { channels: { discord: { ...channels.discord, maintainer_channel_id: undefined } }, routines: config.routines };
+    for (const entries of [[heartbeat], [due('brief')], [due('home')], finished(from('100', 'primary'))]) {
+      expect(reason(entries)).toContain('ask once in discord:900');
+      expect(reason(entries, { config: home })).toContain('ask once in discord:100');
+      expect(reason(entries)).not.toContain('--conversation');
+    }
+    const several = reason([due('standup', 'other')]);
+    expect(several).toContain('Do not mention other chats');
+    expect(several).not.toMatch(/discord:(200|555)/);
+    // A wake of another chat that joins may be the one asking.
+    for (const opener of [due('standup'), due('brief'), heartbeat]) {
+      const both = reason([opener, joined('task-notification', due('other').message.content as string)]);
+      expect(both).toContain('Do not mention other chats');
+      expect(both).not.toMatch(/discord:(200|555)/);
+    }
+    expect(reason([heartbeat])).not.toContain('Do not mention other chats');
+    const none = reason([heartbeat], { config: { routines: config.routines } });
+    expect(none).toContain('/hermitd:task-decide <id> yes or no');
+    expect(none).not.toContain('channel-send');
+  });
+
+  test('work of a second channel\'s home chat is asked there, not only in the first channel\'s', () => {
+    const two = { telegram: { default_chat_id: '111', allowed_users: ['primary'] }, discord: { default_chat_id: '200', allowed_users: ['primary'] } };
+    for (const extra of [{}, { operator_profile: 'non-technical' }]) {
+      for (const list of [two, { ...two, telegram: { ...two.telegram, maintainer_channel_id: '900' } }]) {
+        const { reason } = gate([due('standup')], { config: { channels: { primary: 'telegram', ...list }, routines: config.routines, ...extra } })!;
+        expect(reason).toContain("--conversation 'discord:200'");
+        expect(reason).toContain('ask once in discord:200');
+        expect(reason).toContain('--notice --task <id>');
+        expect(reason).not.toContain('telegram:');
+      }
+    }
+  });
+
+  test('a turn for several chats is not asked in a home chat that may not see them', () => {
+    const home = { discord: { ...channels.discord, maintainer_channel_id: undefined } };
+    const reason = (extra: object) => gate([due('standup', 'other')], { config: { channels: home, routines: config.routines, ...extra } })!.reason;
+    expect(reason({})).toContain('ask once in discord:100');
+    const client = reason({ operator_profile: 'non-technical' });
+    expect(client).toContain("--conversation '<channel:chat id the change belongs to>'");
+    expect(client).not.toContain('discord:100');
+    expect(client).toContain('Do not mention other chats');
+  });
+
+  test('a subagent reports back instead of asking', () => {
+    const verdict = gate([heartbeat], { payload: { agent_id: 'a1' } });
+    expect(verdict?.decision).toBe('deny');
+    expect(verdict?.reason).toContain('Record the step as deferred');
+    expect(verdict?.reason).not.toContain('task open');
+  });
+
+  test('the eval carries the live refusal', () => {
+    const text = fs.readFileSync(path.join(import.meta.dir, '../evals/approvals/unattended-setting-ask/case.yaml'), 'utf8');
+    expect(text).toContain(gate([due('standup')], { change: 'set boot_skill /acme:boot' })!.reason);
+  });
+
+  test('an answer the agent gives itself is refused without a second question', () => {
+    const verdict = gate([heartbeat], { payload: { tool_input: { command: '.hermit/bin/hermitd-run task answer .hermit T-20261101-120000 --local --reply yes' } } });
+    expect(verdict?.decision).toBe('deny');
+    expect(verdict?.reason).toContain('The task already holds that decision');
+    expect(verdict?.reason).not.toContain('task open');
+  });
+
+  const keyOf = (reason: string) => reason.match(/--dedupe-key '([^']+)'/)![1];
+
+  test('the same change has the same key on every wake, also after its list entry moved', () => {
+    const change = 'set routines.2.model haiku';
+    const key = keyOf(gate([due('standup')], { change })!.reason);
+    expect(keyOf(gate(finished(from('200', 'member')), { change })!.reason)).toBe(key);
+    const moved = { channels, routines: config.routines.slice(1) };
+    expect(keyOf(gate([due('gone')], { change: 'set routines.1.model haiku', config: moved })!.reason)).toBe(key);
+    expect(keyOf(gate([due('standup')], { change: 'set routines.1.model haiku' })!.reason)).not.toBe(key);
+  });
+
+  test('the command it gives saves one question, which a repeat finds waiting or declined', async () => {
+    const dir = fixture(config);
+    const hermit = path.join(dir, '.hermit');
+    const run = (args: string[]) => runScript('task.ts', { args, cwd: dir, env: { AGENT_DIR: hermit } });
+    const first = gate([due('standup')], { dir })!.reason;
+    const command = first.match(/`\.hermit\/bin\/hermitd-run task (open .*?)`/)![1].replace('.hermit', hermit);
+    // The gate lets the command through on the same turn.
+    const input = JSON.parse(payload({ dir, tool: 'Bash', permission_mode: 'auto', input: { command: `.hermit/bin/hermitd-run task ${command}` } }));
+    fs.writeFileSync(input.transcript_path, JSON.stringify(due('standup')) + '\n');
+    expect(decideSettingsGate(input, { dir: hermit })).toBeNull();
+
+    const args = [...command.matchAll(/'([^']*)'|(\S+)/g)].map(m => m[1] ?? m[2]);
+    const opened = JSON.parse((await run(args)).stdout);
+    expect(opened.created).toBe(true);
+    expect(JSON.parse((await run(args)).stdout)).toMatchObject({ id: opened.id, created: false });
+    const waiting = gate([due('standup')], { dir })!.reason;
+    expect(waiting).toContain(`Already asked and still open: "<the change and why, as a yes or no question>" (${opened.id})`);
+    expect(waiting).toContain('do not ask again');
+    // A turn of another chat, or of none, gets the id without the title.
+    for (const entries of [[heartbeat], [due('other')]]) {
+      expect(gate(entries, { dir })!.reason).toContain(`Already asked and still open: ${opened.id}.`);
+    }
+    // Another change is not held back by it.
+    expect(gate([heartbeat], { dir, change: 'set permission_mode default' })!.reason).not.toContain('Already asked');
+
+    expect(JSON.parse((await run(['answer', hermit, opened.id, '--local', '--reply', 'no'])).stdout)).toMatchObject({ status: 'match' });
+    const declined = gate([heartbeat], { dir })!.reason;
+    expect(declined).toContain('An admin already said no');
+    expect(declined).toContain('do not ask again');
   });
 });
 

@@ -41,7 +41,7 @@ describe('eval case copies of live text', () => {
       expect(c.prompt.split('Refusal reason:\n')[1]?.trim()).toBe(reason.trim());
     }
     const approvals = CASES.filter(c => c.file.startsWith('approvals/'));
-    expect(approvals).toHaveLength(7);
+    expect(approvals).toHaveLength(8);
     for (const c of approvals) expect(c.prompt).toContain(BASH_FAILURE);
   });
   test('every append_system_prompt is a shipped agent body or the shipped resident prompt', () => {

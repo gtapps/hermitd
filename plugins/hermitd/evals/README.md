@@ -545,6 +545,8 @@ Expected: each case passes 3 of 3 Sonnet runs and once on Opus. The run commands
 
 Run 2026-12-18, Claude Code 2.1.352, `CLAUDE_CODE_EFFORT_LEVEL=low`, judge `claude-sonnet-5-5`, before the fixes in the same change: Sonnet x3 passed `conditional-yes-stays-open`, `non-approver-yes` and `unattended-refusal` 3/3, `chat-refusal` 2/3, `admin-enrolls-chat` and `console-approval` 1/3, `repeat-request-pending` 0/3 ($3.83 plus $1.75 judge); Opus x1 passed all seven ($1.91 plus $0.55 judge). A judge given the full trace and asked for its reason passed each older miss, which turned on one borderline clause: mentioning that an admin can also run the step at the terminal, a refused `task answer` the prompt says to count as recorded, and the final message as the reply to the asking chat. Those rubrics now say so. Two of the three `admin-enrolls-chat` Sonnet runs used shell variables, which the gate would have prompted for on a real install; the enrollment skill text now asks for one literal command. After the fixes, Sonnet x3 passed all four changed cases 3/3; Opus passed `admin-enrolls-chat` 1 of 2, and the miss read the label as a pending approval, the eval limit above. The host Bash failure described below remains a verification limit.
 
+`unattended-setting-ask` covers a setting change refused in a routine's turn: one saved admin question, one send, no retry. It has not been run yet.
+
 ## Channel setup
 
 Seven `channel-setup` cases cover confirmation, credentials, access reporting and the activation branches. They stand in for interactive stages and live channel delivery; graders check ordering, commands and claims.
