@@ -1890,11 +1890,15 @@ async function main(): Promise<void> {
     delete process.env.HERMIT_MANAGED;
     process.env.HERMIT_RESIDENT = '1';
     // The watchdog leaves the foreground session alone while it runs. Once it ends, hand the
-    // agent back, unless another start has taken over the record.
+    // agent back, unless another start took over or `hermitd stop` turned the agent off.
+    const bootId = () => fs.readFileSync(path.join(STATE_DIR, '.boot-id'), 'utf8');
+    const boot = bootId();
     process.on('exit', () => {
-      const ended = readRuntimeJson();
-      if (ended?.runtime_mode !== 'interactive') return;
-      writeRuntimeJson({ ...ended, runtime_mode: runtimeMode, tmux_session: sessionName, session_pid: null });
+      if (!acquireLock(LIFECYCLE_LOCK)) return;
+      if (bootId() === boot && readRuntimeJson()?.runtime_mode === 'interactive' && readConfigRaw(path.dirname(CONFIG_PATH))?.always_on === true) {
+        updateRuntimeField({ runtime_mode: runtimeMode, tmux_session: sessionName, session_pid: null });
+      }
+      releaseLock(LIFECYCLE_LOCK);
     });
     execvp(cmd);
   }

@@ -77,6 +77,16 @@ test('a held lifecycle lock backs off before touching anything', () => inFixture
   }
 }));
 
+test('an agent that moved to a terminal after the tick read its record is left alone', () => inFixture(async (f) => {
+  const seen = { ...readState(f, 'runtime.json'), runtime_mode: 'tmux' };
+  const now = { ...seen, runtime_mode: 'interactive', tmux_session: null };
+  f.put('state/runtime.json', now);
+  await doRestart(f.world, 'resident', 'dead-process', seen, 'UTC');
+  expect(f.steps).toEqual([]);
+  expect(readState(f, 'runtime.json')).toEqual(now);
+  expect(fs.existsSync(stateFile(f, '.lifecycle.lock'))).toBe(false);
+}));
+
 test('a missing start binary still records the restart but announces nothing', () => inFixture(async (f) => {
   f.effects.startPresent = false;
   await doRestart(f.world, 'resident', 'dead-process', readState(f, 'runtime.json'), 'UTC');

@@ -949,6 +949,9 @@ export async function doRestart(world: World, sessionName: string, reason: strin
 
   const planned = reason === 'upgrade' || reason === 'rules' || requested;
   try {
+    // A start at a terminal can have moved the agent to the foreground since this tick read
+    // the record. Restarting from the old record would put a second agent beside it.
+    if (runtime.runtime_mode !== 'interactive' && readRuntimeJson(world.paths.stateDir)?.runtime_mode === 'interactive') return;
     // Mark runtime before killing so resident-start recovery sees the reason
     if (planned) {
       runtime.planned_restart_at = new Date().toISOString();

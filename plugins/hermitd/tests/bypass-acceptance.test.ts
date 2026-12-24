@@ -240,23 +240,57 @@ exec sleep 120
       expect(running()).toBe(true);
     });
 
-    test('while the foreground session runs, the watchdog starts no second agent', async () => {
-      breakClaude();
-      breakClaude(`touch '${file('open')}'; while [ ! -f '${file('quit')}' ]; do sleep 0.1; done`, 'foreground');
-      tmux('kill-session', '-t', `=${session}`);
-      const person = atTerminal(null);
-      await until(() => fs.existsSync(file('open')));
-      expect(fs.existsSync(file('open'))).toBe(true);
-      const before = launches().length;
-      for (let i = 0; i < 2; i++) await run(exec('hermitd-watchdog', 'run'));
-      expect(events()).not.toContain('"restart"');
-      expect(runtime().runtime_mode).toBe('interactive');
-      fs.writeFileSync(file('quit'), '');
-      await person;
-      expect(launches()).toHaveLength(before);
-      fs.rmSync(file('die-managed'));
-      await crash();
-      expect(running()).toBe(true);
+    describe('while the foreground session runs', () => {
+      let person: ReturnType<typeof atTerminal>;
+      const waitsFor = (name: string) => `touch '${file(`open-${name}`)}'; while [ ! -f '${file(`quit-${name}`)}' ]; do sleep 0.1; done`;
+      const opened = async (name: string) => {
+        await until(() => fs.existsSync(file(`open-${name}`)));
+        expect(fs.existsSync(file(`open-${name}`))).toBe(true);
+      };
+      const quit = (name: string) => fs.writeFileSync(file(`quit-${name}`), '');
+      const tickStartsNothing = async () => {
+        const before = launches().length;
+        await run(exec('hermitd-watchdog', 'run'));
+        expect(events()).not.toContain('"restart"');
+        expect(runtime().runtime_mode).toBe('interactive');
+        expect(launches()).toHaveLength(before);
+      };
+
+      beforeEach(async () => {
+        breakClaude();
+        breakClaude(waitsFor('first'), 'foreground');
+        tmux('kill-session', '-t', `=${session}`);
+        person = atTerminal(null);
+        await opened('first');
+      });
+
+      test('the watchdog starts no second agent, and takes over once it ends', async () => {
+        await tickStartsNothing();
+        quit('first');
+        await person;
+        fs.rmSync(file('die-managed'));
+        await crash();
+        expect(running()).toBe(true);
+      });
+
+      test('another foreground start keeps the agent when the first one ends', async () => {
+        fs.rmSync(file('die-foreground'));
+        breakClaude(waitsFor('second'), 'foreground');
+        const second = run([...exec('hermitd-start'), '--no-tmux']);
+        await opened('second');
+        quit('first');
+        await person;
+        await tickStartsNothing();
+        quit('second');
+        await second;
+      });
+
+      test('hermitd stop keeps the agent off after it ends', async () => {
+        expect((await run(exec('hermitd-stop'))).code).toBe(0);
+        quit('first');
+        await person;
+        await tickStartsNothing();
+      });
     });
   });
 });
