@@ -2,7 +2,7 @@ import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { PLUGIN_ROOT, SCRIPTS_DIR, runBash } from './helpers/run';
+import { SCRIPTS_DIR, runBash } from './helpers/run';
 import { readJson } from './helpers/workdir';
 import { runMonitorUntil } from './helpers/run-monitor';
 
@@ -11,7 +11,7 @@ describe('heartbeat-monitor', () => {
 
   for (const mode of ['auto', 'forced', 'stopped']) {
     test(`heartbeat-monitor control ${mode} with disabled config`, async () => {
-      const dir = fs.mkdtempSync(path.join(PLUGIN_ROOT, '.heartbeat-control-test-'));
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-control-test-'));
       try {
         fs.mkdirSync(path.join(dir, 'state'));
         fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ heartbeat: { enabled: false } }));
@@ -46,7 +46,7 @@ console.log('EVALUATE');
   }
 
   test('heartbeat-monitor observes stopped during a long sliced sleep', async () => {
-    const dir = fs.mkdtempSync(path.join(PLUGIN_ROOT, '.heartbeat-stop-test-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-stop-test-'));
     try {
       fs.mkdirSync(path.join(dir, 'state'));
       const stub = path.join(dir, 'precheck.ts');
