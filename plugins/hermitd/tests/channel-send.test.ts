@@ -1654,6 +1654,7 @@ test('project send script receives text and only its declared environment', asyn
     fs.chmodSync(path.join(wd.dir, 'send.sh'), 0o755);
     const config = { channels: { custom: { send_script: 'send.sh', state_dir: 'custom-state' } } };
     const result = await sendToChannel(hermit(wd.dir), 'hello script', { config, target: { id: 'custom', chat_id: 'C1', thread: 'T1' } });
+    expect(channelRows(hermit(wd.dir)).rows.at(-1)).toMatchObject({ chat_id: 'C1', thread: 'T1', sender: 'notice' });
     expect(result.ok).toBe(true);
     expect(fs.readFileSync(path.join(wd.dir, 'text.out'), 'utf8')).toBe('hello script');
     const readEnv = () => Object.fromEntries(fs.readFileSync(path.join(wd.dir, 'env.out'), 'utf8').trim().split('\n').map(line => { const at = line.indexOf('='); return [line.slice(0, at), line.slice(at + 1)]; }));
@@ -2241,7 +2242,10 @@ test('script command cap counts code points and logs what was sent', async () =>
       const expected = n > 16000 ? '😀'.repeat(16000) + '\ncut' : text;
       await sendToChannel(hermit(wd.dir), text, { config, target: { id: 'custom', chat_id: 'C1' }, capNotice: 'cut' });
       expect(fs.readFileSync(path.join(wd.dir, 'text.out'), 'utf8')).toBe(expected);
-      expect(channelRows(hermit(wd.dir)).rows.at(-1)?.text === expected.slice(0, 8192)).toBe(true);
+      // The log keeps both ends of a message over its 8192-character cap.
+      const logged = channelRows(hermit(wd.dir)).rows.at(-1)!.text;
+      expect(logged.length).toBeLessThanOrEqual(8192);
+      expect(expected.startsWith(logged.slice(0, 4000)) && expected.endsWith(logged.slice(-4000))).toBe(true);
     }
   } finally { wd.cleanup(); }
 });

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { homeSeedBlock, replyToolChannel } from './lib/channel-config';
+import { homeSeedBlock, messageToolChannel, replyToolChannel } from './lib/channel-config';
 import { safe } from './lib/sanitize';
 import { hermitDir, transcriptPath, readTurn } from './lib/cc-compat';
 import { readConfigRaw } from './lib/config-read';
@@ -20,6 +20,7 @@ type Json = any;
  * - Episodic capture of the outbound reply text (PROP-010, best-effort — see
  *   scripts/lib/channel-log.ts). Runs before the "channel configured" gate
  *   below so replies on not-yet-configured channels are still captured.
+ *   A plugin's `send_message` gets this step only.
  * - Seeding default_chat_id from chat_id in tool input (config.json) — but
  *   ONLY when the reply was sent during a turn that a matching inbound
  *   envelope actually opened (see isEligibleInboundReply). A proactive send
@@ -136,6 +137,11 @@ export function isEligibleInboundReply(event: Json, channelKey: string, chatId: 
   }
 }
 
+// A `send_message` receipt is one JSON text block. Any other shape counts as delivered.
+function notDelivered(response: Json): boolean {
+  try { return ['refused', 'withdrawn'].includes(JSON.parse(response[0].text).status); } catch { return false; }
+}
+
 function main() {
   let raw = '';
   process.stdin.setEncoding('utf8');
@@ -150,8 +156,9 @@ function main() {
       const input = event.tool_input || {};
 
       const config = readConfig();
-      const channelKey = replyToolChannel(toolName, config);
-      if (!channelKey) return;
+      const messageChannel = messageToolChannel(toolName, config);
+      const channelKey = messageChannel ?? replyToolChannel(toolName, config);
+      if (!channelKey || (messageChannel && notDelivered(event.tool_response))) return;
 
       const chatId = input[config?.channels?.[channelKey]?.attributes?.chat_id ?? 'chat_id'];
 
@@ -168,6 +175,7 @@ function main() {
             chat_id: chatId != null ? String(chatId) : '',
             direction: 'out',
             thread: thread == null ? null : String(thread),
+            message_id: messageChannel && typeof input.delivery_id === 'string' ? input.delivery_id : null,
             text,
           });
           if (!result.ok) {
@@ -178,7 +186,7 @@ function main() {
         process.stderr.write(`[channel-log] outbound capture failed: ${e?.message || e}\n`);
       }
 
-      if (!config || !config.channels || !config.channels[channelKey]) return;
+      if (messageChannel || !config || !config.channels || !config.channels[channelKey]) return;
 
       const home = config.channels[channelKey].default_chat_id;
       if (home == null || home === '') seedHome(event, toolName, input);
