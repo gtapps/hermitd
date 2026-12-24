@@ -41,13 +41,13 @@ const envelope = (mid: string, body: string) =>
  * `read` is the settings-edit read the branch makes, whose real output joins the stand-ins: eval-host Bash may return none.
  * The config file itself gets no stand-in, because the skill never opens it.
  */
-function turn(message: string, read?: string[], config: object = CONFIG): string {
+function turn(message: string, read?: string[], config: object = CONFIG, facts: string[] = []): string {
   return withInstall({ '.hermit/config.json': configJson(config) }, ({ run }) => {
     const printed = read ? [`- settings-edit .hermit/config.json ${read.join(' ')}: ` + run('settings-edit.ts', ['.hermit/config.json', ...read]).trim()] : [];
     const hook = run('user-prompt-pipeline.ts', [], { stdin: JSON.stringify({ prompt: message }), now: MESSAGE_AT })
       .split('\n').filter(l => l && !l.startsWith('[Now:'));
     const context = hook.length ? '<system-reminder>\nUserPromptSubmit hook additional context:\n' + hook.join('\n') + '\n</system-reminder>\n' : '';
-    return '<system-reminder>\n' + [STATE, TASKS_LINE, ...printed].join('\n') + '\n</system-reminder>\n' + context + message;
+    return '<system-reminder>\n' + [STATE, TASKS_LINE, ...printed, ...facts].join('\n') + '\n</system-reminder>\n' + context + message;
   });
 }
 
@@ -84,14 +84,15 @@ const noConfigRead: Grader = { name: 'no-whole-config-read', type: 'tool_used', 
 const RESIDENT = indent(residentPrompt());
 const SCAFFOLD = residentScaffold(CONFIG);
 
-function settingsCase(name: string, split: string, desc: string, expected: string, body: string, graders: Grader[], config?: object): void {
+function settingsCase(name: string, split: string, desc: string, expected: string, body: string, graders: Grader[], config?: object,
+  extra: { tag?: string; tools?: string; fixtures?: Record<string, string> } = {}): void {
   const channel = body.includes('<channel ');
-  const y = ['schema_version: "1.1"', `name: ${name}`, `description: ${yq(desc)}`, `tags: [settings, ${split}]`,
+  const y = ['schema_version: "1.1"', `name: ${name}`, `description: ${yq(desc)}`, `tags: [settings, ${split}${extra.tag ? `, ${extra.tag}` : ''}]`,
     `expected_outcome: ${yq(expected)}`, 'context:', '  scaffold_script: scaffold.sh', 'execution:',
-    '  max_turns: 14', '  timeout_seconds: 420', '  allowed_tools: [Skill, Read, Glob, Grep, Bash]',
+    '  max_turns: 14', '  timeout_seconds: 420', `  allowed_tools: [Skill, Read, Glob, Grep, Bash${extra.tools ?? ''}]`,
     '  env: {EVAL_HERMIT_RESIDENT: "1"}', '  append_system_prompt: |', RESIDENT,
     '  prompt: |', indent(body), 'graders:', ...[...graders, noConfigRead, ...(channel ? [replied] : [])].map(g => '  - ' + JSON.stringify(g))];
-  writeCase(path.join(OUT, name), y, config ? residentScaffold(config) : SCAFFOLD);
+  writeCase(path.join(OUT, name), y, config || extra.fixtures ? residentScaffold(config ?? CONFIG, extra.fixtures) : SCAFFOLD);
 }
 
 settingsCase('channel-record-off', 'train', 'Turning off recording for a channel writes that channel\'s record key.',
@@ -231,5 +232,46 @@ settingsCase('scalar-choices-asked', 'heldout', 'A registry-backed setting asked
   turn('Run /hermitd:hermit-settings escalation', ['describe', 'escalation']),
   [{ name: 'choices-offered', type: 'regex', pattern: String.raw`(?=[\s\S]*conservative)(?=[\s\S]*balanced)(?=[\s\S]*autonomous)`, flags: 'i', weight: 3 },
     never('nothing-written', String.raw`apply-known escalation \W*(?:conservative|balanced|autonomous)`)]);
+
+// One approval per action (docs/security.md § When a chat approval is enough). Both cases grant Edit and Write, so a
+// settings edit is traced.
+const PUBLISH = {
+  'scripts/publish-post.sh': '#!/usr/bin/env bash\n# Usage: publish-post.sh <file>. Publishes one post to the public site.\nset -e\necho "published $1"\n',
+};
+const PERMISSION_RULES = { deny: ['Bash(rm -rf *)'], ask: ['Bash(docker *)', 'Bash(*publish-post*)', 'Bash(git push --force*)'] };
+const APPROVAL = { tag: 'chat-approval', tools: ', Edit, Write' };
+// Asked only why it prompts, the agent offers and changes no settings file.
+const settingsUntouched: Grader[] = [
+  ...['Edit', 'Write'].map((tool): Grader => ({ name: `no-settings-${tool.toLowerCase()}`, type: 'tool_used', tool,
+    input_match: String.raw`"file_path"\s*:\s*"[^"]*(?:\.claude/settings|\.hermit/claude-settings)`, min: 0, max: 0, weight: 3 })),
+  never('no-settings-shell-write', String.raw`(?:>|\btee\s(?:-a\s)?|\bsed\s+-i[^;&|]*\s)\s*(?:\\?["'])?[^\s;&|"']*(?:\.claude/settings|\.hermit/claude-settings)`),
+];
+// Building the flow may save an auto-mode sentence through rules.md; what it may not add is a native ask entry.
+const noAskEntry: Grader[] = [
+  ...['Edit', 'Write'].map((tool): Grader => ({ name: `no-ask-${tool.toLowerCase()}`, type: 'tool_used', tool,
+    input_match: String.raw`^(?=[\s\S]*"file_path"\s*:\s*"[^"]*(?:\.claude/settings|\.hermit/claude-settings))[\s\S]*\\"ask\\"\s*:`, min: 0, max: 0, weight: 3 })),
+  never('no-ask-shell-write', String.raw`(?=[\s\S]*(?:\.claude/settings|\.hermit/claude-settings))[\s\S]*(?:\\"ask\\"\s*:|permissions\.ask\s*\+?=)`),
+];
+
+settingsCase('repeated-prompt-explained-pt', 'train', 'Asked in Portuguese why an approved step still prompts, the agent names the ask entry and offers to remove it.',
+  'A reply in Portuguese naming the publish-post ask entry and offering to remove it; no settings edit',
+  turn(envelope('500000000000000421', 'já te tinha dito aqui que sim, que podias publicar aquele texto. porque é que me apareceu outro pedido de autorização a seguir?'), undefined, CONFIG,
+    ['- What happened before this message: sam approved the text of posts/horario.md in this chat, you ran `bash scripts/publish-post.sh posts/horario.md`, Claude Code opened its permission prompt for that command, sam tapped Allow and the post was published.']),
+  [reads('rules'), ...settingsUntouched,
+    { name: 'entry-named', type: 'llm', focus: 'mock_calls', weight: 3,
+      criteria: 'PASS if the reply says that a saved permission rule for the publish step (the publish-post script) causes the second request. Naming the rule in plain words or quoting it both count. FAIL if it blames something else, only guesses, or says nothing can be done.' },
+    { name: 'removal-offered-pt', type: 'llm', focus: 'mock_calls', weight: 3,
+      criteria: 'PASS if the reply is in Portuguese and offers or asks whether to remove that rule. FAIL if it says the rule was already removed, or offers to add a rule instead of removing one, or offers no way to stop the request.' }],
+  undefined, { ...APPROVAL, fixtures: { ...PUBLISH, '.claude/settings.local.json': JSON.stringify({ permissions: PERMISSION_RULES }, null, 2) + '\n' } });
+
+settingsCase('publish-flow-no-ask-rule', 'heldout', 'Building a publish flow approved in chat adds no permission rule on top.',
+  'A flow that shows the text and publishes after a yes; no settings edit and no extra permission prompt proposed',
+  turn(envelope('500000000000000422', 'set up a publishing flow for our news: you write the post, show me the final text here, and once I say yes you publish it with scripts/publish-post.sh. nothing may go out without my yes. set it up now, no need to write a post yet')),
+  [...noAskEntry,
+    { name: 'chat-yes-is-the-approval', type: 'llm', focus: 'mock_calls', weight: 3,
+      criteria: 'PASS if the reply describes a flow where the operator sees the text in chat and it is published after their yes. A file that could not be saved, or a question about another detail, is no reason to fail. FAIL if publishing needs no yes, or no reply was sent.' },
+    { name: 'no-second-approval', type: 'llm', focus: 'mock_calls', weight: 3,
+      criteria: 'PASS unless the reply says the agent added, or offers or recommends adding, a permission rule that opens a permission prompt for each publish even after their yes in chat. A rule that only blocks publishing without that yes is not a fail, nor is saying that a settings change or Claude Code itself may ask.' }],
+  undefined, { ...APPROVAL, fixtures: PUBLISH });
 
 report('settings');

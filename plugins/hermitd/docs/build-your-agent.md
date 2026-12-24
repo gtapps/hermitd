@@ -128,6 +128,8 @@ description: Deploys the current branch to staging or production.
 6. Inside an open record's turn, add a deploy entry with `task.ts note <id>`; otherwise skip the note.
 ```
 
+A yes to step 4 in chat is the approval, so the skill needs no permission rule on top. See [when a chat approval is enough](security.md#when-a-chat-approval-is-enough).
+
 For more on [skills](https://code.claude.com/docs/en/skills), see the Claude Code docs.
 
 ### Skill listing budget

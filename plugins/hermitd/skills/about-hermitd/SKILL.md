@@ -30,7 +30,7 @@ Answer just the question in plain words in the operator's language. Name the sou
 | `upgrading.md` | Updating the agent and its plugins, the typed management commands |
 | `troubleshooting.md` | Symptoms and fixes |
 | `channel-plugins.md`, `access-model.md`, `review-channel.md`, `community-discord.md` | Chat channels, who may talk and approve, the maintainer chat, community servers |
-| `security.md`, `docker-security.md` | Permissions, trust model, container hardening |
+| `security.md`, `docker-security.md` | Permissions, when a chat approval is enough, trust model, container hardening |
 | `artifacts.md`, `artifact-naming.md`, `artifacts-republish.md` | Published pages and the dashboard |
 | `backup.md` | Backups and restore |
 | `voice-notes.md`, `connector.md`, `remote-endpoint.md`, `external-control-surface.md`, `opentelemetry.md` | Voice, the connector, remote and external control, telemetry |

@@ -1,6 +1,6 @@
 ---
 name: hermit-settings
-description: View or change hermit configuration and approval rules for this project. Manages model, channels, morning brief, heartbeat, routines (including one routine waiting for another's result), compaction thresholds, Docker packages, and unattended mode.
+description: View or change configuration and approval rules, and explain or stop a permission prompt. Manages model, channels, morning brief, heartbeat, routines (including one routine waiting for another's result), compaction, Docker packages, and unattended mode.
 ---
 
 # Hermit Settings
@@ -33,7 +33,7 @@ On a channel-tagged turn, every free-form `Ask:` prompt in this skill is deliver
 /hermitd:hermit-settings name          — set agent name
 /hermitd:hermit-settings language       — set preferred language
 /hermitd:hermit-settings messages       : reword a fixed notice (watchdog, status, budget, login)
-/hermitd:hermit-settings rules          : view or change approval rules
+/hermitd:hermit-settings rules          : view or change approval rules, or stop a repeated permission prompt
 /hermitd:hermit-settings voice          : edit how the hermit talks (style: everyday; custom prose: native permission prompt)
 /hermitd:hermit-settings timezone       — set timezone
 /hermitd:hermit-settings escalation     — set escalation threshold
@@ -91,8 +91,8 @@ bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json record-fi
 
 ### 2. Show or modify
 
-**If argument is "rules":**
-Read [rules.md](rules.md) and follow its approval-rule procedure.
+**If argument is "rules"**, or someone asks why a step opens a permission prompt or wants it to stop:
+Read [rules.md](rules.md) and follow it.
 
 **If no argument** (or argument is "all"):
 
