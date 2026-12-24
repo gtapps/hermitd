@@ -13,7 +13,7 @@ In the walk-through, let the operator sign in or clear CAPTCHAs. Then use up to 
 
 Stop inspecting the page before the secret step. The operator creates and copies the secret. Resume page reads only after the operator says the secret is no longer shown.
 
-If the calling wizard established that the agent is running and config has the browser on with phone sign-in set up (`browser.port`, `browser.host` and at least one browser admin), add one line telling the operator they can ask the agent to create and store the credential, then return here.
+If the calling wizard established that the agent is running and config has the browser on with phone sign-in set up (at least one browser admin, and `browser.link_url`, `browser.temporary_links: true`, or both `browser.port` and `browser.host`), add one line telling the operator they can ask the agent to create and store the credential, then return here.
 
 Token env var names: `discord` → `DISCORD_BOT_TOKEN`, `telegram` → `TELEGRAM_BOT_TOKEN`.
 

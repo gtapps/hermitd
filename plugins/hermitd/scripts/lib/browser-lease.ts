@@ -186,7 +186,7 @@ export function browserLease(action: LeaseAction, task?: string, dir = hermitDir
     }
     if (action === 'hand-back' || action === 'human-release') {
       if (!lease.human) return { status: 'nothing_held' };
-      if (action === 'hand-back' && options.generation !== lease.human.generation) return { status: 'stale_generation' };
+      if ((action === 'hand-back' || options.generation !== undefined) && options.generation !== lease.human.generation) return { status: 'stale_generation' };
       clearHuman(action === 'hand-back' ? 'hand_back' : 'released');
       return { status: 'released' };
     }
