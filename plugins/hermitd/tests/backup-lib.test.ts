@@ -307,13 +307,16 @@ describe('rewriteGitignoreForWorkspace', () => {
     '.bashrc', '.gitconfig', '',
   ].join('\n');
 
-  test('dream run material is refused and always ignored in workspace backups', () => {
+  test('dream run and watch event material is refused and always ignored in workspace backups', () => {
     const root = freshDir(); hermitAt(root);
     fs.writeFileSync(path.join(root, '.gitignore'), '.hermit/\n');
     const rel = '.hermit/state/dream/run/inputs/one.txt';
     expect(scanRefusedPaths(root, [rel])).toEqual([{ path: rel, reason: 'dream-run' }]);
+    const events = '.hermit/state/watch-events/tickets.log';
+    expect(scanRefusedPaths(root, [events])).toEqual([{ path: events, reason: 'watch-events' }]);
     rewriteGitignoreForWorkspace(root, TEMPLATE);
     expect(fs.readFileSync(path.join(root, '.gitignore'), 'utf8')).toContain('.hermit/state/dream/');
+    expect(fs.readFileSync(path.join(root, '.gitignore'), 'utf8')).toContain('.hermit/state/watch-events/');
   });
 
   test('stops ignoring hermit state, keeps the secret-bearing lines, and is idempotent', () => {

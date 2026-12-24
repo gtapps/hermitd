@@ -172,6 +172,7 @@ your-project/
 │   │   ├── state-summary.md          # Auto-generated health snapshot (generate-summary.ts)
 │   │   ├── monitors.runtime.json     # Ad-hoc/session watch registry, emptied by hermitd-start at each launch
 │   │   ├── watch-monitor.runtime.json # Config watch processes (watch poller-owned; emptied by hermitd-start at launch)
+│   │   ├── watch-events/*.log        # Events of each config watch (watch poller-owned; deleted with the watch)
 │   │   ├── watch-duties.json         # Config watch duty records (duties.ts; emptied by hermitd-start at launch)
 │   │   ├── operator-pause.json       # Operator/watchdog pause (pause stage/watchdog-owned)
 │   │   ├── cancelled.json            # One-shot do-not-resume note after `!cancel` (harness-mod-owned)
@@ -221,6 +222,7 @@ Task mutations and imports share `state/tasks.lock`. Every writer of `state/deci
 | `state/state-summary.md`       | generate-summary.ts only                            | humans                                                        |
 | `state/monitors.runtime.json`  | watch skill; hermitd-start empties it at each launch | resident-start and watch lifecycle      |
 | `state/watch-monitor.runtime.json` | watch poller (`watch-monitor.ts`); `hermitd-start` empties it at launch | watch status and start |
+| `state/watch-events/<id>.log`, `<id>.log.1` | watch poller (`lib/watch-events.ts`), 0600, one older file kept after 1 MB; deleted when the watch leaves `config.json` | the agent, for events that did not fit in a wake |
 | `state/watch-duties.json` | `duties.ts`; `hermitd-start` empties it at launch | duty listings |
 | `state/heartbeat-monitor.runtime.json` | `lib/heartbeat/start.ts` only — reached by `heartbeat start` and by `hermit-routines load` (`arm commit --heartbeat`) | heartbeat health and status, routine arming, watchdog recovery |
 | `state/heartbeat-liveness.json` | heartbeat-monitor.sh (every poll iteration)         | doctor-check.ts (heartbeat liveness check), heartbeat status, hermitd-watchdog.ts (`last_wake_at` in the wedge tier)  |

@@ -82,6 +82,8 @@ function localOnlyPaths(root: string): string[] {
 // The operator's verbatim DM log. docs/security.md states it is never committed;
 // backup honors that in every mode regardless of the gitignore.
 const DREAM_RUN_RE = /(?:^|\/)\.hermit\/state\/dream(?:\/|$)/;
+// Raw text from the sources a watch follows; the files only serve the running agent.
+const WATCH_EVENTS_RE = /(?:^|\/)\.hermit\/state\/watch-events(?:\/|$)/;
 const CHANNEL_LOG_RE = /^channel-log\.sqlite(-wal|-shm)?$/;
 
 // Transient or self-referential, and excluded for the same reason: committing
@@ -120,6 +122,7 @@ export function scanRefusedPaths(root: string, relPaths: string[]): RefusedPath[
     if (segments.includes('.claude.local')) { out.push({ path: rel, reason: 'secret-filename' }); continue; }
     if (REPORT_COPY_RE.test(rel)) { out.push({ path: rel, reason: 'report-attachment' }); continue; }
     if (DREAM_RUN_RE.test(rel)) { out.push({ path: rel, reason: 'dream-run' }); continue; }
+    if (WATCH_EVENTS_RE.test(rel)) { out.push({ path: rel, reason: 'watch-events' }); continue; }
     if (UPGRADE_COPY_RE.test(rel)) { out.push({ path: rel, reason: 'upgrade-copy' }); continue; }
     if (CHANNEL_LOG_RE.test(base)) { out.push({ path: rel, reason: 'channel-log' }); continue; }
     if (TRANSIENT_RE.test(base) || segments.some(s => QUEUE_DIR_RE.test(s))) { out.push({ path: rel, reason: 'transient' }); continue; }
@@ -494,6 +497,7 @@ const GITIGNORE_ALWAYS = [
   ...LOCAL_ONLY_IGNORES,
   '.hermit/state/channel-log.sqlite*',
   '.hermit/state/dream/',
+  '.hermit/state/watch-events/',
   '.hermit/state/upgrade/attempts/*/before/',
   '.hermit/state/upgrade/attempts/*/last/',
   '.hermit/state/upgrade/attempts/*/violations/',

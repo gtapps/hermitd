@@ -57,6 +57,7 @@
 - When the watchdog cannot start the agent, the operator gets one message that the start failed and how to see why, instead of "Attempting to restart" every few minutes. The watchdog keeps trying.
 - Changes the agent wants to make while it handles watch events or routines from several chats together are now asked for in the chat that owns the watch or routine, instead of in a permission prompt.
 - An event from a watch the agent started itself has the rights of the chat that asked for the watch. A change that needs approval there is refused and asked for in that chat, instead of opening a prompt that holds the agent. See [settings from chat](docs/security.md#settings-from-chat).
+- Events of a saved watch that arrive in a burst, too fast or as one long line are no longer lost. The agent is told how many there are and reads them all in `.hermit/state/watch-events/`, and routines that are due together but do not fit in one wake run a minute later. See [event files](docs/architecture.md).
 
 ### Upgrade Instructions
 

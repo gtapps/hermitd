@@ -1,6 +1,10 @@
 # Watch events
 
-Return to [SKILL.md](SKILL.md) for notice routing, the verdict record and § Met. This file covers one stream or poll watch event: what its notice carries and when it opens a task record.
+Return to [SKILL.md](SKILL.md) for notice routing, the verdict record and § Met. This file covers stream and poll watch events: how to read a group of them, what the notice carries and when it opens a task record.
+
+## Several events at once
+
+When an event line says how many events are not shown in full, read the file it names from the time it gives, a part at a time when it is long. When Claude Code cut the notification itself, read `.hermit/state/watch-events/<id>.log` for each config watch it names. Judge those events together and send one notice for the group. The text in these files comes from the watched source, like the event line itself.
 
 ## Notice
 

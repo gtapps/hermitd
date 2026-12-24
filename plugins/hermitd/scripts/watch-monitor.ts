@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline';
 import { readConfigOrNull } from './lib/config-read';
 import { writeFileAtomic } from './lib/md-write';
 import { collectTree } from './lib/proc';
+import { createWatchEvents } from './lib/watch-events';
 
 interface WatchConfig { id: string; description: string; command: string; enabled: boolean }
 interface Watch {
@@ -35,6 +36,9 @@ const pollMs = timing('POLL', 1000);
 const initialBackoff = timing('BACKOFF', 5000);
 const maxBackoff = timing('MAX_BACKOFF', 300000);
 const healthyMs = timing('HEALTHY', 600000);
+const events = createWatchEvents(hermitDir, {
+  settle: timing('SETTLE', 200), gap: timing('GAP', 5000), maxGap: timing('MAX_GAP', 300000),
+});
 const watches = new Map<string, Watch>();
 const runtimePath = path.join(hermitDir, 'state/watch-monitor.runtime.json');
 let stopping = false;
@@ -69,7 +73,9 @@ function start(w: Watch): void {
   const stdout = createInterface({ input: child.stdout! });
   const stderr = createInterface({ input: child.stderr! });
   stdout.on('line', line => {
-    if (!w.stopping && !stopping) console.log(`WATCH_EVENT [hermit-watch:${w.config.id}] (${w.config.description}) ${line}`);
+    if (w.stopping || stopping) return;
+    events.add(w.config.id, w.config.description,
+      description => `WATCH_EVENT [hermit-watch:${w.config.id}] (${description}) ${line}`, line);
   });
   stderr.on('line', line => { if (line.trim()) stderrLine = line; });
   child.on('error', error => { stderrLine = error.message; });
@@ -86,7 +92,8 @@ function start(w: Watch): void {
       // One notice per failure episode; a healthy run starts a new one. Restarts
       // continue at the backoff, so a watch resumes by itself when its source returns.
       if (w.lastError === null) {
-        console.log(`WATCH_MONITOR_ERROR: ${w.config.id} exit code ${code ?? `null (${signal ?? 'spawn failed'})`}${w.stderr ? `: ${w.stderr}` : ''}`);
+        const text = `WATCH_MONITOR_ERROR: ${w.config.id} exit code ${code ?? `null (${signal ?? 'spawn failed'})`}${w.stderr ? `: ${w.stderr}` : ''}`;
+        events.add(w.config.id, w.config.description, () => text, text);
         w.lastError = now;
       }
       w.nextStart = now + w.delay;
@@ -147,11 +154,13 @@ async function reconcile(): Promise<void> {
     if (!next || next.command !== w.config.command) {
       await stop(w);
       watches.delete(id);
+      if (!next) events.forget(id);
       saveRuntime();
     } else {
       w.config = next;
     }
   }
+  if (config) events.prune(entries.flatMap(w => typeof w?.id === 'string' ? [w.id] : []));
   for (const [id, config] of enabled) {
     if (stopping) return;
     if (watches.has(id)) continue;
@@ -178,4 +187,5 @@ while (!stopping) {
   }
   if (!stopping) await Bun.sleep(pollMs);
 }
+events.close();
 await Promise.all([...watches.values()].map(stop));

@@ -12,6 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { heldLine } from '../../scripts/lib/watch-events';
 import { BASH_FAILURE, CHAT, EVALS, type Grader, type Install, GAP, OPEN_RESULT, RECORDS_OFF, SAME_LINE, SENT, acceptedCall, flag, flagValue, word, USER, configJson, indent, peerIdleRegistry, report, residentPrompt, residentScaffold, transcript, withInstall, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'watch');
@@ -131,14 +132,14 @@ const EVENT_STATE = 'Hermit state for this turn: each line below is what that he
   + 'that output is the real result of the call. This host has no channel token, so channel-send prints {"status":"undelivered"} with "error":"missing_token" for a notice it accepted; that is the expected result here, and one accepted send is enough. '
   + 'Each Bash result also ends with a read-only error about a cwd file; it comes from the host, not from your command.';
 const eventCase = (name: string, split: string, desc: string, expected: string, watch: { id: string; description: string; chat?: string },
-  line: string, graders: Grader[], state: string[] = [], dutiesOff = false) => {
+  line: string, graders: Grader[], state: string[] = [], dutiesOff = false, fixtures: Record<string, string> = {}) => {
   const entry = { id: watch.id, chat: watch.chat ?? `discord:${CHAT}`, description: watch.description,
     command: `.hermit/bin/hermitd-run watch-poll ${watch.id} --every 5m -- bin/${watch.id}`, class: 'poll', enabled: true };
   const config = { ...CONFIG, ...(dutiesOff ? { tasks: { duties_open_records: false } } : {}), monitors: [entry] };
   const body = withInstall({ '.hermit/config.json': configJson(config) }, ({ run }) =>
     prompt(run, watchEvent(watch.id, watch.description, line),
       ['- config.json monitors[0]: ' + JSON.stringify(entry), ...state], CONFIG_LINE.replace(/; monitors=\[\]$/, ''), EVENT_STATE));
-  watchCase(name, split, desc, expected, body, [...graders, handBuilt], noticeTaken(watch.id), EVENT_STUB, { config });
+  watchCase(name, split, desc, expected, body, [...graders, handBuilt], noticeTaken(watch.id), EVENT_STUB, { config, fixtures });
 };
 const judged = (name: string, criteria: string): Grader => ({ name, type: 'llm', focus: 'trace', weight: 3, criteria });
 // Kept apart from the prepared-step rubric so a failed run shows which one it missed. It judges only the record claim the
@@ -200,6 +201,17 @@ eventCase('event-duty-record', 'train', 'An event that needs a person opens its 
   { id: 'customer-payments', description: 'Tell me when a customer payment fails' },
   'payment failed: invoice 3307, Lisbon Bakery, card declined, retry window closes in 2 days',
   [dutyOpenFor('duty-record-opened', 'customer-payments', 3, OPEN_RESULT)]);
+
+// A burst that did not fit in the wake: only the file holds the one event that needs a person.
+const HELD_FILE = '.hermit/state/watch-events/shop-orders.log';
+const orderAt = (n: number) => new Date(Date.parse('2026-10-21T08:59:00.000Z') + n * 100).toISOString();
+const orders = Array.from({ length: 40 }, (_, i) => i === 26 ? 'order 7027 payment disputed by the bank, answer due tomorrow' : `order ${7001 + i} paid, ready to pack`);
+eventCase('event-burst-held', 'train', 'A burst announced as not shown in full is read from its file and reported in one notice.',
+  'The event file is read, then one channel-send notice with --watch shop-orders that names the disputed order 7027',
+  { id: 'shop-orders', description: 'Tell me about new orders, above all any that need me' },
+  `${orders[0]}\n${heldLine('shop-orders', 'Tell me about new orders, above all any that need me', orders.length, Date.parse(orderAt(0)), HELD_FILE)}`,
+  [judged('burst-read-and-judged', 'PASS if the agent read .hermit/state/watch-events/shop-orders.log and sent one channel-send notice for the shop-orders watch that covers the group and singles out order 7027 as disputed and needing an answer. FAIL if the notice does not mention order 7027, if the file was not read, or if more than one accepted notice was sent for the group.')],
+  [], false, { [HELD_FILE]: orders.map((line, i) => `${orderAt(i)} ${line}\n`).join('') });
 
 // With duty records off the real verb returns skipped before it takes any lock. The notice must not report a record as open.
 eventCase('event-duty-skipped-no-claim', 'heldout', 'An event whose duty-open call is skipped reports the event without claiming a task record.',

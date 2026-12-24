@@ -162,6 +162,20 @@ describe('routine-due', () => {
     expect(readSchedule(dir)['test-routine'].last_consumed_mark).toBe('2026-07-15T08:00:00.000Z'); // untouched
   }));
 
+  test('more due routines than one line holds → the rest wait for the next poll', withDir(async (dir) => {
+    const ids = Array.from({ length: 20 }, (_, i) => `daily-report-${i}`);
+    writeConfig(dir, ids.map(id => ROUTINE({ id })));
+    writeSchedule(dir, Object.fromEntries(ids.map(id => [id, { last_consumed_mark: '2026-07-15T08:00:00.000Z' }])));
+    const fired: string[] = [];
+    for (const now of ['2026-07-15T09:00:00Z', '2026-07-15T09:01:00Z', '2026-07-15T09:02:00Z']) {
+      const line = (await run(dir, now)).stdout.trim();
+      expect(line.length).toBeLessThanOrEqual(450);
+      fired.push(...[...line.matchAll(/\[hermit-routine:([^\]]+)\]/g)].map(m => m[1]));
+    }
+    expect(fired).toEqual(ids);
+    expect(readMetricsRows(dir).filter(r => r.event === 'dispatched').map(r => r.routine_id)).toEqual(ids);
+  }));
+
   test('stale marker (> 60-min TTL) → emits (orphaned-marker backstop)', withDir(async (dir) => {
     writeConfig(dir, [ROUTINE()]);
     writeSchedule(dir, { 'test-routine': { last_consumed_mark: '2026-07-15T08:00:00.000Z' } });
