@@ -61,7 +61,7 @@ for target in "${targets[@]}"; do
   if ! findings="$({ claude plugin validate --json "$source_dir" || true; } | jq -rn --arg label "$label" --arg source "$source_dir/" --arg target "$target/" --argjson module_dirs "$module_dirs" '
       input
       | (.manifest, .contents[])
-      | (.file | ltrimstr($source)) as $file
+      | (.file | if type == "string" then ltrimstr($source) else error("invalid report file") end) as $file
       | ($target + $file) as $abs
       | .errors[], (.warnings[] | select(.message | startswith("CLAUDE.md at the plugin root") | not)
           | select((.message | startswith("error TS") | not) or any($module_dirs[]; . as $dir | $abs | startswith($dir))))

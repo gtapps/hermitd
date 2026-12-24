@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Exercise the CI gate with the installed Claude Code and a disposable core.
 set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 root="$(mktemp -d)"
 trap 'rm -r "$root"' EXIT
@@ -45,4 +46,6 @@ chmod +x "$root/bin/claude"
 export REPORT='{"manifest":{"file":"plugin.json","errors":[],"warnings":[{"path":"name","message":"unexpected warning"}]},"contents":[]}'
 expect_failure 'unexpected warning'
 export REPORT='{}'
+expect_failure 'validator report unreadable'
+export REPORT='{"manifest":{"errors":[],"warnings":[{"path":"line 1","message":"error TS2322"}]},"contents":[]}'
 expect_failure 'validator report unreadable'
