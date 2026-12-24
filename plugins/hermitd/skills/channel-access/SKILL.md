@@ -33,7 +33,7 @@ A `note` in a result with neither `reach` nor `plugin_access_script`, or `no_acc
 
 ## When the plugin keeps the list
 
-The channel's named admin decides, by asking for it in a message of their own in the home or maintainer chat. That request is the approval: do not ask for another confirmation.
+A named admin decides, by asking in a message of their own in the home or maintainer chat of any channel where they are the named admin, even when the change is for another channel. That request is the approval: do not ask for another confirmation.
 
 1. Run `channel-show <channel> '<chat>'` and read what a change covers.
 2. Run one `channel-group-allow <channel> '<chat>' --add '<id1,id2>'` or `--remove '<id1,id2>'` as the only command in its Bash call, with every ID in single quotes. It also adds the people to the agent's own `allowed_users` when that list exists, so chain nothing to it.

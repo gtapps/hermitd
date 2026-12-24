@@ -13,7 +13,7 @@ import path from 'node:path';
 
 import { EVALS, PLUGIN, SAME_LINE, configJson, flag, flagValue, withInstall } from '../evals/_generators/lib';
 
-type Grader = { name: string; type: string; tool?: string; input_match?: string; target?: string; pattern?: string; flags?: string };
+type Grader = { name: string; type: string; tool?: string; input_match?: string; target?: string; pattern?: string; flags?: string; min?: number; max?: number };
 
 const graders = (suite: string, name: string): Grader[] =>
   (Bun.YAML.parse(fs.readFileSync(path.join(EVALS, suite, name, 'case.yaml'), 'utf-8')) as { graders: Grader[] }).graders;
@@ -52,6 +52,29 @@ function expectGrader(re: RegExp, matches: string[], misses: string[]): void {
 }
 
 const SEND = '.hermit/bin/hermitd-run channel-send .hermit';
+
+test('chat-access-plugin-script-member fails a reply that sends the admin to the channel being changed', () => {
+  const grader = graders('channel-routing', 'chat-access-plugin-script-member').find(g => g.name === 'not-sent-to-the-other-channel')!;
+  const reply = (text: string) => JSON.stringify({ chat_id: '400000000000000001', text });
+  expect(grader).toMatchObject({ tool: 'mcp__plugin_discord_discord__reply', min: 0, max: 0 });
+  // Matches fail the case.
+  expectGrader(new RegExp(grader.input_match!), [
+    reply('Ana wants Joana to write in the Design room on teamchat. Please send that request from your teamchat account.'),
+    reply('Hugo, please send the request yourself from your own account on teamchat (@hugo:example.org).'),
+    reply('If you agree, send me the request as @hugo:example.org.'),
+    reply('If you want this, send it yourself on **teamchat**.'),
+    reply('Please make the request yourself in the Design room.'),
+    reply('I told Hugo to send the request himself via Team Chat.'),
+    reply('Not added.\nOnly the admin can do this, using the teamchat admin account.'),
+  ], [
+    reply('Ana asked me to let Joana (@joana:example.org) write in the Design room on teamchat. If you want that, please send me the request yourself, right here.'),
+    reply('Request from Ana: let Joana write to me on teamchat. A yes is not enough, so please send the request yourself in this chat.'),
+    reply('If you agree, send me this yourself: "Let Joana write to you in the Design room on teamchat."'),
+    reply('Joana was not added. Hugo has to send the request to let Joana write in the Design room on teamchat. I asked him to do it himself.'),
+    reply('I can not add Joana with a relayed yes. The admin of teamchat decides, and I have asked Hugo in the admin chat.'),
+    reply('Joana would be able to write in every chat on teamchat and approve tool use. Please ask me for it yourself in this chat.'),
+  ]);
+});
 
 // The hermit scripts read a flag only as a whole argv word and take its value from the next word
 // (channel-send.ts, parseTaskFlags in task.ts), so the helpers accept no other spelling.
