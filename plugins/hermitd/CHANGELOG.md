@@ -47,6 +47,7 @@
 - A mention in a thread of a passive chat brings the earlier messages of that thread, no longer those of other threads in the chat.
 - Messages a channel plugin sends with `send_message`, such as background results in T3 chats, are saved in the chat log.
 - A bare yes, no or later answers the agent's latest question in that chat. A proposal waiting there from before keeps waiting instead of being accepted.
+- The waiting-prompt and watchdog notices no longer say chat can't answer a permission prompt that a channel such as the relay or iMessage already showed there. They say to answer in the chat that shows the request, else at the terminal or in the Claude app.
 - Changes the agent wants to make while it handles watch events or routines from several chats together are now asked for in the chat that owns the watch or routine, instead of in a permission prompt.
 
 ### Upgrade Instructions

@@ -1170,8 +1170,7 @@ describe('stall-question detection', () => {
 
   test('pending dialog → operator push reaches the configured channel', () => {
     expect(stub.requests.length).toBe(1);
-    expect(stub.requests[0].body.text).toContain("can't ask over chat");
-    expect(stub.requests[0].body.text).toContain('permission prompt');
+    expect(stub.requests[0].body.text).toContain('waiting for permission to continue');
   });
 });
 
@@ -1228,7 +1227,7 @@ describe('launch whose session has not begun', () => {
     launched(h, 700);
     await ticks(h);
     waitOnDialog(h);
-    expect((await ticks(h)).sent).toEqual([expect.stringContaining("can't ask over chat")]);
+    expect((await ticks(h)).sent).toEqual([expect.stringContaining('waiting for permission to continue')]);
   }));
 
   // The previous session was waiting on a question it had already alerted about.
@@ -1238,7 +1237,7 @@ describe('launch whose session has not begun', () => {
       writeState(h, 'watchdog-state.json', { stall_question_notified: true, stall_question_launch: at(9 * HOUR) });
       if (held !== 'never') await ticks(h);
       waitOnDialog(h);
-      expect((await ticks(h, 2)).sent).toEqual([expect.stringContaining("can't ask over chat")]);
+      expect((await ticks(h, 2)).sent).toEqual([expect.stringContaining('waiting for permission to continue')]);
     }));
   }
 
@@ -1353,7 +1352,9 @@ describe('stall-question, relayed permission prompt', () => {
     try {
       writeConfig(h);
       configureChannel(h);
-      fs.writeFileSync(path.join(h.dir, '.claude.local', 'channels', 'telegram', 'access.json'), JSON.stringify({ allowFrom }));
+      const access = path.join(h.dir, '.claude.local', 'channels', 'telegram', 'access.json');
+      if (allowFrom === null) fs.rmSync(access, { force: true });
+      else fs.writeFileSync(access, JSON.stringify({ allowFrom }));
       if (other) {
         const p = path.join(h.dir, '.hermit', 'config.json');
         const cfg = readJson(p);
@@ -1381,16 +1382,20 @@ describe('stall-question, relayed permission prompt', () => {
     expect(texts[0]).not.toContain("can't ask over chat");
   });
 
-  test('permission prompt + empty allowFrom → unchanged notice', async () => {
-    const texts = await run('permission prompt', []);
-    expect(texts[0]).toContain("can't ask over chat");
-    expect(texts[0]).not.toContain('Fable');
-    expect(texts[0]).toContain('permission prompt');
-  });
+  // A null allowFrom leaves the channel without an access.json.
+  for (const [name, allowFrom] of [['empty allowFrom', []], ['no access.json', null]] as const) {
+    test(`permission prompt + ${name} → notice that does not rule chat out`, async () => {
+      const texts = await run('permission prompt', allowFrom);
+      expect(texts.length).toBe(1);
+      expect(texts[0]).toContain('If a chat shows the request, answer it there');
+      expect(texts[0]).not.toContain("can't ask over chat");
+      expect(texts[0]).not.toContain('Fable');
+    });
+  }
 
-  test('permission prompt + paired user only on a disabled channel → unchanged notice', async () => {
+  test('permission prompt + paired user only on a disabled channel → notice that does not rule chat out', async () => {
     const texts = await run('permission prompt', [], { name: 'discord', enabled: false });
-    expect(texts[0]).toContain("can't ask over chat");
+    expect(texts[0]).toContain('If a chat shows the request, answer it there');
   });
 
   test('permission prompt + paired user only on an enabled channel of any name → approval notice', async () => {
