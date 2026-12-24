@@ -1,22 +1,36 @@
 #!/usr/bin/env bun
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ServerWebSocket, Socket } from 'bun';
+import type { Server, ServerWebSocket, Socket } from 'bun';
 import { hermitDir } from './lib/cc-compat';
 import { browserLease, humanGeneration, persistentChromeAlive } from './lib/browser-lease';
+import { cookieValue, linkHost, linkRoute, newSecret, recordLink, sameSecret, LINK_DISCONNECTED_MS, LINK_MAX_MS, LINK_UNCLAIMED_MS, type Link } from './lib/browser-link';
 import { displayDriver, type DisplayDriver, type Mode } from './lib/browser-size';
+import { linkDir, startTunnel, stopStaleTunnel, type TunnelStart } from './lib/browser-tunnel';
 import { isContainer } from './lib/container';
 import { browserSocketDir, browserViewerPaths, phoneViewport, viewportOverrideMarker } from './lib/browser-runtime';
 import { readSettledConfig } from './lib/config-read';
+import { readJson } from './lib/cli';
+import { writeFileAtomic } from './lib/md-write';
 
-interface ViewerSocket { generation: number; login: string; bridge?: Socket; closed: boolean }
+interface ViewerSocket { generation: number; login: string; link?: Link; bridge?: Socket; closed: boolean }
 interface ViewerOptions {
   display?: DisplayDriver | null;
   dir?: string; port?: number; hostname?: string; novncRoot?: string; vncSocket?: string;
   chromeAlive?: () => boolean;
   container?: () => boolean;
   resetViewport?: (dir: string) => Promise<number>;
+  now?: () => number;
+  tunnel?: TunnelStart;
+  /** Fixed address listener, or null when there is none. */
+  address?: { hostname: string; port: number } | null;
+  /** Path that proves a public address reaches this gate. It opens nothing. */
+  probe?: string;
 }
+/** Who one admitted request acts as, and what every reply to it carries. */
+interface Caller { login: string; path: string; headers: Record<string, string>; link?: Link; visitor?: string }
+type Handler = (req: Request, server: Server<ViewerSocket>) => Promise<Response | undefined>;
+export type LinkResult = { status: 'open'; url: string } | { status: 'refused'; reason: string };
 
 // A child process keeps the wrapper's output off the viewer's readiness pipe.
 async function resetViewport(dir: string): Promise<number> {
@@ -25,10 +39,17 @@ async function resetViewport(dir: string): Promise<number> {
   return child.exited;
 }
 
+/** The viewer with its Tailscale listener. Links open through their own listeners, never this one. */
 export function startBrowserViewer(options: ViewerOptions = {}) {
-  const dir = options.dir ?? hermitDir();
   const bind = process.env.HERMIT_BROWSER_VIEWER_BIND;
   if (!(options.container ?? isContainer)() && !bind) throw new Error('browser_viewer_bind_required');
+  const { serveTailnet, ...viewer } = createBrowserViewer(options);
+  return { ...viewer, server: serveTailnet({ port: options.port ?? (bind ? Number(bind.split(':')[1]) : 6080), hostname: options.hostname ?? bind?.split(':')[0] ?? '0.0.0.0' }) };
+}
+
+export function createBrowserViewer(options: ViewerOptions = {}) {
+  const dir = options.dir ?? hermitDir();
+  const now = options.now ?? Date.now;
   const chromeAlive = options.chromeAlive ?? (() => persistentChromeAlive(dir));
   const novncRoot = options.novncRoot ?? '/opt/novnc';
   const display = options.display === undefined ? (Bun.which('xrandr') ? displayDriver(dir) : null) : options.display;
@@ -36,13 +57,48 @@ export function startBrowserViewer(options: ViewerOptions = {}) {
   const socket = options.vncSocket ?? path.join(browserSocketDir(dir), 'vnc.sock');
   const clients = new Set<ServerWebSocket<ViewerSocket>>();
   const lease = (action: Parameters<typeof browserLease>[0], task?: string, extra = {}) =>
-    browserLease(action, task, dir, Date.now(), { chromeAlive, ...extra });
+    browserLease(action, task, dir, now(), { chromeAlive, ...extra });
+  const claimFile = path.join(linkDir(dir), 'claim.json');
+  const release = (generation: number) => lease('human-release', undefined, { generation });
+  // A killed viewer leaves its tunnel running and its link holder with no way back in.
+  stopStaleTunnel(dir);
+  const orphaned = readJson(claimFile)?.generation;
+  if (Number.isInteger(orphaned)) release(orphaned);
+  fs.rmSync(claimFile, { force: true });
   lease('restart');
   const admins = (): string[] => readSettledConfig(dir).browser.admins.map((admin: { login: string } | null) => admin?.login);
   const isAdmin = (login: string | null): login is string => !!login && admins().includes(login);
+  let active: Link | undefined;
+  /** Ends a link once. The gate refuses it at once; the tunnel stays up a moment so a hand back gets its answer. */
+  function endLink(link: Link, reason: string, wait = 1500) {
+    if (active !== link) return;
+    active = undefined;
+    recordLink(dir, link, 'ended', now(), reason);
+    try {
+      if (link.generation !== null) release(link.generation);
+      fs.rmSync(claimFile, { force: true });
+      closeStale();
+    } finally {
+      for (const ws of clients) if (ws.data.link === link) ws.close(1000, 'Link ended');
+      if (link.close) { if (wait) setTimeout(link.close, wait); else link.close(); }
+    }
+  }
+  function sweepLink() {
+    const link = active;
+    if (!link) return;
+    const age = now() - link.created;
+    const browser = readSettledConfig(dir).browser;
+    const human = lease('inspect').human;
+    if (!isAdmin(link.login)) endLink(link, 'recipient_removed');
+    else if (linkRoute(browser) !== link.route || (link.route === 'address' && linkHost(browser.link_url) !== link.host)) endLink(link, 'turned_off');
+    else if (age >= LINK_MAX_MS) endLink(link, 'max_time');
+    else if (link.generation === null) { if (age >= LINK_UNCLAIMED_MS) endLink(link, 'not_used'); }
+    else if (human?.generation !== link.generation) endLink(link, 'control_ended');
+    else if (human.disconnected_at !== null && now() - human.disconnected_at >= LINK_DISCONNECTED_MS) endLink(link, 'disconnected');
+  }
   const closeStale = () => {
     const current = lease('inspect');
-    for (const ws of clients) if (current.human?.generation !== ws.data.generation || !isAdmin(ws.data.login)) ws.close(1000, 'Control changed');
+    for (const ws of clients) if (current.human?.generation !== ws.data.generation || !isAdmin(ws.data.login) || (ws.data.link && ws.data.link !== active)) ws.close(1000, 'Control changed');
     return current;
   };
   // The viewer serializes display work. No ownership transaction waits for RandR or Chrome.
@@ -62,126 +118,238 @@ export function startBrowserViewer(options: ViewerOptions = {}) {
     tail = change.then(() => {}, () => {});
     return change;
   }
-  const server = Bun.serve<ViewerSocket>({
-    port: options.port ?? (bind ? Number(bind.split(':')[1]) : 6080), hostname: options.hostname ?? bind?.split(':')[0] ?? '0.0.0.0',
-    async fetch(req, server) {
-      const login = req.headers.get('Tailscale-User-Login');
-      const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
-      const reply = (body: unknown, status = 200) => Response.json(body, { status, headers });
-      if (!isAdmin(login)) return reply({ error: 'browser_identity_refused' }, 403);
-      const browser = readSettledConfig(dir).browser;
-      if (!browser.host || req.headers.get('host') !== `${browser.host}:${browser.port}`) return reply({ error: 'browser_host_refused' }, 403);
-      const url = new URL(req.url);
-      const upgrade = req.headers.get('upgrade')?.toLowerCase() === 'websocket';
-      if (req.method === 'POST' || upgrade) {
-        let origin: URL;
-        try { origin = new URL(req.headers.get('origin') ?? ''); } catch { return reply({ error: 'origin_refused' }, 403); }
-        if (!['https:', 'http:'].includes(origin.protocol) || origin.host !== req.headers.get('host')) return reply({ error: 'origin_refused' }, 403);
+  const base = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+  const tailnetFetch: Handler = async (req, server) => {
+    const login = req.headers.get('Tailscale-User-Login');
+    const refuse = (error: string) => Response.json({ error }, { status: 403, headers: base });
+    if (!isAdmin(login)) return refuse('browser_identity_refused');
+    const browser = readSettledConfig(dir).browser;
+    if (!browser.host || req.headers.get('host') !== `${browser.host}:${browser.port}`) return refuse('browser_host_refused');
+    return handle(req, server, { login, path: new URL(req.url).pathname, headers: base });
+  };
+  // The public door. The link itself is the only credential here: no identity header is read, and
+  // every request that does not carry it gets the same answer.
+  const linkFetch: Handler = async (req, server) => {
+    // no-referrer would make some browsers send `Origin: null`, which the origin check refuses.
+    const headers: Record<string, string> = { ...base, 'Referrer-Policy': 'same-origin', 'X-Robots-Tag': 'noindex', 'Content-Security-Policy': "frame-ancestors 'none'" };
+    const [, given = '', ...rest] = new URL(req.url).pathname.split('/');
+    if (options.probe && !rest.length && sameSecret(given, options.probe)) return Response.json({ status: 'browser_link_ready' }, { headers });
+    const link = active;
+    if (!link || !sameSecret(given, link.secret) || req.headers.get('host') !== link.host || !isAdmin(link.login)) {
+      if (link) link.refused++;
+      return new Response('This link does not work or has ended. Ask the agent for a new one.\n', { status: 404, headers });
+    }
+    if (!rest.length) return new Response(null, { status: 308, headers: { ...headers, Location: `/${link.secret}/` } });
+    // Each browser gets its cookie with the page, so a lost answer to the first Take over locks nobody out.
+    let visitor = cookieValue(req.headers.get('cookie'), 'visitor');
+    if (!visitor || !link.visitors.has(visitor)) {
+      visitor = undefined;
+      const claims = link.holder === null && req.method === 'POST' && rest.join('/') === 'takeover';
+      if (claims || (req.method === 'GET' && rest[0] === '' && link.visitors.size < 100)) {
+        link.visitors.add(visitor = newSecret());
+        headers['Set-Cookie'] = `visitor=${visitor}; Path=/${link.secret}/; Max-Age=${LINK_MAX_MS / 1000}; HttpOnly; Secure; SameSite=Strict`;
       }
-      if (upgrade && url.pathname === '/socket') {
-        const current = closeStale();
-        const generation = Number(url.searchParams.get('generation'));
-        if (!current.human || current.human.login !== login || current.human.generation !== generation) return reply({ error: 'stale_generation' }, 409);
-        if (!req.headers.get('sec-websocket-protocol')?.split(',').map(value => value.trim()).includes('binary')) return reply({ error: 'binary_required' }, 400);
-        if (server.upgrade(req, { data: { generation, login, closed: false }, headers: { ...headers, 'Sec-WebSocket-Protocol': 'binary' } })) return;
-        return reply({ error: 'upgrade_failed' }, 400);
+    }
+    return handle(req, server, { login: link.login, path: `/${rest.join('/')}`, headers, link, visitor });
+  };
+  const holds = ({ link, visitor }: Caller) => !!link && sameSecret(visitor, link.holder);
+  const handle = async (req: Request, server: Server<ViewerSocket>, caller: Caller): Promise<Response | undefined> => {
+    const { login, headers, link } = caller;
+    const reply = (body: unknown, status = 200) => Response.json(body, { status, headers });
+    const url = new URL(req.url);
+    url.pathname = caller.path;
+    const upgrade = req.headers.get('upgrade')?.toLowerCase() === 'websocket';
+    if (req.method === 'POST' || upgrade) {
+      let origin: URL;
+      try { origin = new URL(req.headers.get('origin') ?? ''); } catch { return reply({ error: 'origin_refused' }, 403); }
+      const protocols = link ? ['https:'] : ['https:', 'http:'];
+      if (!protocols.includes(origin.protocol) || origin.host !== req.headers.get('host')) return reply({ error: 'origin_refused' }, 403);
+      // No await between this check and the write: of several first taps, exactly one wins.
+      if (link && link.holder === null && !upgrade && url.pathname === '/takeover') {
+        link.holder = caller.visitor!;
+        recordLink(dir, link, 'claimed', now());
       }
-      if (req.method === 'POST' && ['/display', '/reconnect'].includes(url.pathname)) {
-        const generation = Number(url.searchParams.get('generation'));
-        const current = lease('inspect');
-        if (!current.human || current.human.login !== login || current.human.generation !== generation) return reply({ error: 'stale_generation' }, 409);
-        if (url.pathname === '/reconnect') return reply({ generation, switchable });
-        const mode = url.searchParams.get('mode');
-        if (mode !== 'phone' && mode !== 'desktop') return reply({ error: 'invalid_display' }, 400);
-        if (!display) return reply({ error: 'display_unavailable' }, 409);
-        const actual = await resize(generation, mode, login).catch(() => undefined);
-        if (humanGeneration(dir) !== generation || !isAdmin(login)) return reply({ error: 'stale_generation' }, 409);
-        if (actual !== mode) return reply({ error: 'browser_switch_failed' }, 503);
-        return reply({ mode: actual });
-      }
-      if (req.method === 'POST' && url.pathname === '/takeover') {
-        const task = url.searchParams.get('task') ?? undefined;
-        if (!chromeAlive()) {
-          // The refused attempt records the loss, so a task waiting on this link still wakes.
-          if (task) lease('takeover', task, { login, admins: admins() });
-          closeStale();
-          return reply({ status: 'recovery', error: 'browser_lost' }, 409);
-        }
-        // The person sees a phone-width window, so a wider layout left by the agent would be cut off.
-        // Cleared first: an agent widening the page during the reset marks it again.
-        const marker = viewportOverrideMarker(dir);
-        if (fs.existsSync(marker)) {
-          fs.rmSync(marker, { force: true });
-          if (await (options.resetViewport ?? resetViewport)(dir) !== 0) fs.writeFileSync(marker, '');
-        }
-        const result = lease('takeover', task, { login, admins: admins() });
-        if (result.status === 'closing') return reply({ status: 'closing', error: 'browser_closing' }, 409);
-        // A lost HTTP response must also start the no-viewer expiry clock.
-        lease('disconnect', undefined, { generation: result.epoch });
+      if (link && !holds(caller)) { link.refused++; return reply({ error: 'in_use' }, 409); }
+    }
+    if (upgrade && url.pathname === '/socket') {
+      const current = closeStale();
+      const generation = Number(url.searchParams.get('generation'));
+      if (!current.human || current.human.login !== login || current.human.generation !== generation) return reply({ error: 'stale_generation' }, 409);
+      if (!req.headers.get('sec-websocket-protocol')?.split(',').map(value => value.trim()).includes('binary')) return reply({ error: 'binary_required' }, 400);
+      if (server.upgrade(req, { data: { generation, login, link, closed: false }, headers: { ...headers, 'Sec-WebSocket-Protocol': 'binary' } })) return;
+      return reply({ error: 'upgrade_failed' }, 400);
+    }
+    if (req.method === 'POST' && ['/display', '/reconnect'].includes(url.pathname)) {
+      const generation = Number(url.searchParams.get('generation'));
+      const current = lease('inspect');
+      if (!current.human || current.human.login !== login || current.human.generation !== generation) return reply({ error: 'stale_generation' }, 409);
+      if (url.pathname === '/reconnect') return reply({ generation, switchable });
+      const mode = url.searchParams.get('mode');
+      if (mode !== 'phone' && mode !== 'desktop') return reply({ error: 'invalid_display' }, 400);
+      if (!display) return reply({ error: 'display_unavailable' }, 409);
+      const actual = await resize(generation, mode, login).catch(() => undefined);
+      if (humanGeneration(dir) !== generation || !isAdmin(login)) return reply({ error: 'stale_generation' }, 409);
+      if (actual !== mode) return reply({ error: 'browser_switch_failed' }, 503);
+      return reply({ mode: actual });
+    }
+    if (req.method === 'POST' && url.pathname === '/takeover') {
+      const task = link?.task ?? url.searchParams.get('task') ?? undefined;
+      if (!chromeAlive()) {
+        // The refused attempt records the loss, so a task waiting on this link still wakes.
+        if (task) lease('takeover', task, { login, admins: admins() });
         closeStale();
-        await resize(result.epoch!, 'phone').catch(() => {});
-        return reply({ ...result, switchable });
+        if (link) endLink(link, 'browser_lost');
+        return reply({ status: 'recovery', error: 'browser_lost' }, 409);
       }
-      if (req.method === 'POST' && url.pathname === '/hand-back') {
-        const current = lease('inspect');
-        const generation = Number(url.searchParams.get('generation'));
-        if (!current.human || current.human.login !== login || current.human.generation !== generation) return reply({ error: 'stale_generation' }, 409);
-        const result = lease('hand-back', undefined, { generation });
-        setTimeout(sweep, 0);
-        return reply(result);
+      // The person sees a phone-width window, so a wider layout left by the agent would be cut off.
+      // Cleared first: an agent widening the page during the reset marks it again.
+      const marker = viewportOverrideMarker(dir);
+      if (fs.existsSync(marker)) {
+        fs.rmSync(marker, { force: true });
+        if (await (options.resetViewport ?? resetViewport)(dir) !== 0) fs.writeFileSync(marker, '');
       }
-      if (req.method !== 'GET') return reply({ error: 'not_found' }, 404);
-      if (url.pathname === '/status') return reply(closeStale());
-      if (url.pathname === '/') return new Response(Bun.file(path.join(import.meta.dir, 'browser-viewer.html')), { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } });
-      // Decode before resolving; both the resolved path and its real target stay in one allowed tree.
-      let pathname: string;
-      try { pathname = decodeURIComponent(url.pathname); } catch { return reply({ error: 'not_found' }, 404); }
-      for (const tree of ['core', 'vendor']) {
-        const root = path.resolve(novncRoot, tree);
-        const target = path.resolve(novncRoot, '.' + pathname);
-        if (!target.startsWith(root + path.sep)) continue;
-        try {
-          if (!fs.realpathSync(target).startsWith(fs.realpathSync(root) + path.sep) || !fs.statSync(target).isFile()) continue;
-          return new Response(Bun.file(target), { headers });
-        } catch {}
+      // The link can end while the page resizes; control must not start after that.
+      if (link && link !== active) return reply({ error: 'link_ended' }, 409);
+      const result = lease('takeover', task, { login, admins: admins() });
+      if (result.status === 'closing') return reply({ status: 'closing', error: 'browser_closing' }, 409);
+      if (link) {
+        link.generation = result.epoch!;
+        writeFileAtomic(claimFile, JSON.stringify({ generation: result.epoch }) + '\n', 0o600);
       }
-      return reply({ error: 'not_found' }, 404);
+      // A lost HTTP response must also start the no-viewer expiry clock.
+      lease('disconnect', undefined, { generation: result.epoch });
+      closeStale();
+      await resize(result.epoch!, 'phone').catch(() => {});
+      return reply(link ? { generation: result.epoch, switchable } : { ...result, switchable });
+    }
+    if (req.method === 'POST' && url.pathname === '/hand-back') {
+      const current = lease('inspect');
+      const generation = Number(url.searchParams.get('generation'));
+      if (!current.human || current.human.login !== login || current.human.generation !== generation) return reply({ error: 'stale_generation' }, 409);
+      const result = lease('hand-back', undefined, { generation });
+      setTimeout(sweep, 0);
+      return reply(result);
+    }
+    if (req.method !== 'GET') return reply({ error: 'not_found' }, 404);
+    if (url.pathname === '/status') {
+      const state = closeStale();
+      // A visitor with a link learns only whether it is taken, not who or which task.
+      return reply(link ? { in_use: link.holder !== null && !holds(caller) } : state);
+    }
+    if (url.pathname === '/') return new Response(Bun.file(path.join(import.meta.dir, 'browser-viewer.html')), { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } });
+    // Decode before resolving; both the resolved path and its real target stay in one allowed tree.
+    let pathname: string;
+    try { pathname = decodeURIComponent(url.pathname); } catch { return reply({ error: 'not_found' }, 404); }
+    for (const tree of ['core', 'vendor']) {
+      const root = path.resolve(novncRoot, tree);
+      const target = path.resolve(novncRoot, '.' + pathname);
+      if (!target.startsWith(root + path.sep)) continue;
+      try {
+        if (!fs.realpathSync(target).startsWith(fs.realpathSync(root) + path.sep) || !fs.statSync(target).isFile()) continue;
+        return new Response(Bun.file(target), { headers });
+      } catch {}
+    }
+    return reply({ error: 'not_found' }, 404);
+  };
+  const websocket: Bun.WebSocketHandler<ViewerSocket> = {
+    async open(ws) {
+      clients.add(ws);
+      if (closeStale().human?.generation !== ws.data.generation) return;
+      lease('connect', undefined, { generation: ws.data.generation });
+      try {
+        const bridge = await Bun.connect({
+          unix: socket,
+          socket: {
+            data(_socket, data) { if (!ws.data.closed) ws.sendBinary(data); },
+            close() { ws.close(1000, 'Display disconnected'); },
+            error() { ws.close(1011, 'Display connection failed'); },
+          },
+        });
+        if (ws.data.closed || closeStale().human?.generation !== ws.data.generation) { bridge.end(); return; }
+        ws.data.bridge = bridge;
+      } catch { ws.close(1011, 'Display connection failed'); }
     },
-    websocket: {
-      async open(ws) {
-        clients.add(ws);
-        if (closeStale().human?.generation !== ws.data.generation) return;
-        lease('connect', undefined, { generation: ws.data.generation });
-        try {
-          const bridge = await Bun.connect({
-            unix: socket,
-            socket: {
-              data(_socket, data) { if (!ws.data.closed) ws.sendBinary(data); },
-              close() { ws.close(1000, 'Display disconnected'); },
-              error() { ws.close(1011, 'Display connection failed'); },
-            },
-          });
-          if (ws.data.closed || closeStale().human?.generation !== ws.data.generation) { bridge.end(); return; }
-          ws.data.bridge = bridge;
-        } catch { ws.close(1011, 'Display connection failed'); }
-      },
-      message(ws, message) {
-        // Runs on every input frame; the timer below owns expiry, browser loss and revoked admins.
-        if (humanGeneration(dir) !== ws.data.generation || typeof message === 'string') { ws.close(1008, 'Control refused'); return; }
-        ws.data.bridge?.write(message);
-      },
-      close(ws) {
-        ws.data.closed = true;
-        ws.data.bridge?.end();
-        clients.delete(ws);
-        if (![...clients].some(client => client.data.generation === ws.data.generation)) lease('disconnect', undefined, { generation: ws.data.generation });
-      },
+    message(ws, message) {
+      // Runs on every input frame; the timer below owns expiry, browser loss and revoked admins.
+      if (humanGeneration(dir) !== ws.data.generation || typeof message === 'string') { ws.close(1008, 'Control refused'); return; }
+      ws.data.bridge?.write(message);
     },
-  });
+    close(ws) {
+      ws.data.closed = true;
+      ws.data.bridge?.end();
+      clients.delete(ws);
+      if (![...clients].some(client => client.data.generation === ws.data.generation)) lease('disconnect', undefined, { generation: ws.data.generation });
+    },
+  };
   // A contended lock retries on the next tick; an uncaught throw would drop every socket.
-  function sweep() { try { if (!closeStale().human && display) void resize(null, 'phone'); } catch {} }
+  function sweep() { try { sweepLink(); if (!closeStale().human && display) void resize(null, 'phone'); } catch {} }
   const timer = setInterval(sweep, 2000);
-  return { server, stop() { clearInterval(timer); for (const client of clients) client.close(); server.stop(true); } };
+  const servers: Server<ViewerSocket>[] = [];
+  const serveLink = { fetch: linkFetch, websocket, maxRequestBodySize: 1024, idleTimeout: 60 };
+  let addressServer: Server<ViewerSocket> | undefined;
+  // A taken port must not stop the Tailscale viewer that shares this process.
+  if (options.address) try { servers.push(addressServer = Bun.serve<ViewerSocket>({ ...options.address, ...serveLink })); }
+  catch (error) { console.error(`[hermit] Browser link port: ${error instanceof Error ? error.message : error}`); }
+  const stopping = new AbortController();
+  let opening = false;
+  /** Opens the agent's one link for the person a task waits on. The secret leaves here only in \`url\`. */
+  async function openLink(task: string, login: string): Promise<LinkResult> {
+    const refuse = (reason: string): LinkResult => ({ status: 'refused', reason });
+    const route = linkRoute(readSettledConfig(dir).browser);
+    const blocked = () => {
+      const browser = readSettledConfig(dir).browser;
+      return stopping.signal.aborted || !route || linkRoute(browser) !== route ? 'links_off'
+        : !isAdmin(login) ? 'not_an_admin' : lease('inspect').human ? 'human_has_control' : null;
+    };
+    const reason = blocked();
+    if (reason || !route) return refuse(reason ?? 'links_off');
+    if (opening) return refuse('link_opening');
+    opening = true;
+    try {
+      fs.mkdirSync(linkDir(dir), { recursive: true, mode: 0o700 });
+      fs.chmodSync(linkDir(dir), 0o700);
+      if (active) endLink(active, 'replaced');
+      let host: string, close: (() => void) | undefined, exited: Promise<unknown> | undefined;
+      if (route === 'address') {
+        const address = linkHost(readSettledConfig(dir).browser.link_url);
+        if (!address || !addressServer) return refuse('address_not_ready');
+        host = address;
+      } else {
+        const socket = path.join(linkDir(dir), `${newSecret().slice(0, 16)}.sock`);
+        const server = Bun.serve<ViewerSocket>({ unix: socket, ...serveLink });
+        close = () => { void server.stop(true); fs.rmSync(socket, { force: true }); };
+        try {
+          const tunnel = await (options.tunnel ?? startTunnel)(dir, socket, { signal: stopping.signal });
+          const closeServer = close;
+          close = () => { tunnel.stop(); closeServer(); };
+          ({ host, exited } = tunnel);
+        } catch (error) { close(); return refuse(error instanceof Error && /^[a-z]+(_[a-z]+)+$/.test(error.message) ? error.message : 'cloudflare_unavailable'); }
+        const late = blocked();
+        if (late) { close(); return refuse(late); }
+      }
+      const link: Link = active = { secret: newSecret(), host, route, login, task, created: now(), visitors: new Set(), holder: null, generation: null, refused: 0, close };
+      void exited?.then(() => endLink(link, 'tunnel_lost', 0));
+      recordLink(dir, link, 'created', now());
+      return { status: 'open', url: `https://${host}/${link.secret}/` };
+    } finally { opening = false; }
+  }
+  return {
+    openLink, addressServer,
+    closeLink(reason: string) { if (active) endLink(active, reason, 0); },
+    sweep,
+    serveTailnet(listen: { hostname: string; port: number }) {
+      const server = Bun.serve<ViewerSocket>({ ...listen, fetch: tailnetFetch, websocket });
+      servers.push(server);
+      return server;
+    },
+    stop() {
+      stopping.abort();
+      clearInterval(timer);
+      if (active) endLink(active, 'stopped', 0);
+      for (const client of clients) client.close();
+      for (const server of servers) void server.stop(true);
+    },
+  };
 }
 
 if (import.meta.main) {
