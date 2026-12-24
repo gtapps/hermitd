@@ -258,6 +258,16 @@ mention is still needed, and the channel plugin must deliver thread messages. Th
 the thread's history; no run record ties the thread to the routine. Hold, lost-run and failure
 notices keep going to the routine's chat.
 
+## Who can find what a routine learns
+
+The nightly dream reads routine runs and files the lasting facts. Which chats can find them depends on the routine:
+
+- With a `chat`, they stay with that chat.
+- Without one, they go on `operator` pages. The operator's own surfaces show those; searches from chats with limited recall skip them.
+- Without a `chat` and with `"audience": "shared"`, they go to auto-memory and `shared` pages, for every chat. Set it only on a routine that reads nothing private to one chat, such as a news digest. In chat, tell the agent that every chat may use what the routine learns.
+
+When routines fire together, the run takes the narrowest of these, or `operator` when they name different chats. A change applies to later nights and relabels no page.
+
 ## Interrupted runs
 
 An unclean shutdown or resident API failure makes an unfinished occurrence eligible for one retry within six hours. This applies in both monitor and CronCreate fallback modes. Recovery runs through the mod's idle reconciliation, including custom boot skills; a pause holds the retry inside the window. API failures back off by 10, 30, then 60 minutes per new failure stamp.

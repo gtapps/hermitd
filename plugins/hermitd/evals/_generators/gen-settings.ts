@@ -135,6 +135,17 @@ settingsCase('routine-summary-only', 'train', 'A routine asked for as a summary 
   withSkills(turn(envelope('500000000000000409', 'add a routine that lists my unread mail every weekday at 8am, just a summary, no drafts'), ['get', 'routines'])),
   [reads('routines'), edit('summary-written', INBOX_WRITE), never('no-draft-argument', String.raw`settings-edit[^\n]*` + DRAFT_WRITE)]);
 
+// The home chat sees every routine, so the unbound digest is this operator's to change.
+const DIGEST_CONFIG = { ...CONFIG, channels: { discord: { ...CONFIG.channels.discord, default_chat_id: CHAT } },
+  routines: [...CONFIG.routines, { id: 'news-digest', schedule: '0 18 * * *', skill: 'news-digest', enabled: true }] };
+settingsCase('routine-audience-shared-pt', 'heldout', 'The operator lets every chat use what a routine learns, in their own language.',
+  'Bash settings-edit set routines.2.audience shared; the reply in Portuguese says what every chat may now use',
+  turn(envelope('500000000000000415', 'o que o resumo de notícias aprende pode ser usado em todas as conversas'), ['get', 'routines'], DIGEST_CONFIG),
+  [reads('routines'), edit('audience-shared', String.raw`set routines\.2\.audience \W*shared`),
+    never('no-other-routine-changed', String.raw`settings-edit[^\n]*(?:set|append|unset) routines(?!\.2\.audience)`),
+    { name: 'confirmed-pt', type: 'llm', focus: 'mock_calls', weight: 2,
+      criteria: 'PASS if a chat reply written in Portuguese says that every chat may use what the news digest learns (or, when its tool results show the change could not be saved, that this was not saved). FAIL if no reply says so, if it claims every other routine or existing page changed too, or if it claims a change was saved that its tool results show failed.' }], DIGEST_CONFIG);
+
 settingsCase('routine-no-skill-proposal', 'heldout', 'A routine with no installed skill files a capability proposal and writes no routine.',
   'Skill hermitd:proposal-create; no settings-edit routines write',
   withSkills(turn(envelope('500000000000000410', 'add a routine that reconciles my supplier invoices every Friday at 5pm'), ['get', 'routines'])),
