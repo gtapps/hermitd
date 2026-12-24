@@ -382,6 +382,75 @@ describe('update-alert-state', () => {
     expect(Object.keys(state.alerts)).toEqual([normalizeItemKey(CREDENTIAL_ITEM)!]);
   }));
 
+  const SERVER = { item: 'Проверить сервер 2', text: 'Сервер 2 не отвечает' };
+  const INVOICE = { item: 'Оплатить счёт 2', text: 'Счёт 2 просрочен' };
+  const seedState = (dir: string, alerts: object = {}): void =>
+    write(hermit(dir, 'state', 'alert-state.json'), JSON.stringify({ alerts, self_eval: {}, total_ticks: 1 }));
+
+  test('update-alert-state (non-Latin findings with shared digits are sent in one tick)', withDir(async (dir) => {
+    seedState(dir);
+    writeHeartbeat(dir);
+    const { stdout } = await updateAlertState(dir, firingPayload([SERVER, INVOICE]));
+    expect(stdout.notifications).toEqual([SERVER.text, INVOICE.text]);
+  }));
+
+  test('update-alert-state (non-Latin findings with shared digits are sent in separate ticks)', withDir(async (dir) => {
+    seedState(dir);
+    writeHeartbeat(dir);
+    expect((await updateAlertState(dir, firingPayload([SERVER]))).stdout.notifications).toEqual([SERVER.text]);
+    const { state, stdout } = await updateAlertState(dir, firingPayload([SERVER, INVOICE]));
+    expect(stdout.notifications).toEqual([INVOICE.text]);
+    expect(stdout.heartbeat_result).toBe('alert');
+    expect(Object.values(state.alerts).map((a: any) => a.text)).toEqual([SERVER.text, INVOICE.text]);
+  }));
+
+  test('update-alert-state (an unlisted finding never takes a listed key or its trust)', withDir(async (dir) => {
+    for (const [line, item] of [
+      ['Проверить сервер 2 [act]', 'Оплатить счёт 2'],
+      ['Проверить сервер 2 [act]', 'Оплатить счёт 2 [act]'],
+      ['Проверить nginx [act]', 'Перезапустить nginx'],
+      ['Pagar a avó [act]', 'Pagar a avô'],
+      ['Check the backup of the database on server 2 [act]', 'Check the backup of the database on server 3'],
+      ['Проверить резервные копии базы данных на сервере 2 [act]', 'Проверить резервные копии базы данных на сервере 3'],
+    ]) {
+      seedState(dir);
+      writeHeartbeat(dir, `# Heartbeat Checklist\n- ${line}\n`);
+      const { stdout } = await updateAlertState(dir, firingPayload([{ item, text: 'finding' }]));
+      expect(stdout.new).toEqual([{ key: expect.stringMatching(/^custom:/), text: 'finding', trust: 'ask' }]);
+      seedState(dir);
+      const keyed = await updateAlertState(dir, firingPayload([{ item, key: normalizeItemKey(line)!, text: 'finding' }]));
+      expect(keyed.stdout.new).toEqual(stdout.new);
+    }
+  }));
+
+  test('update-alert-state (a non-Latin echo that lost its backticks keeps its own line)', withDir(async (dir) => {
+    seedState(dir);
+    const lines = ['- Проверить `сервер` 2 [act]', '- Оплатить `счёт` 2', '- Проверить `копии` [note]'];
+    writeHeartbeat(dir, `# Heartbeat Checklist\n${lines.join('\n')}\n`);
+    const { stdout } = await updateAlertState(dir, firingPayload(lines.map((line, i) => ({ item: line.replace(/`/g, ''), text: `t${i}` }))));
+    expect(stdout.new).toEqual([
+      { key: normalizeItemKey(lines[0]), text: 't0', trust: 'act' },
+      { key: normalizeItemKey(lines[1]), text: 't1', trust: 'ask' },
+      { key: normalizeItemKey(lines[2]), text: 't2', trust: 'note' },
+    ]);
+  }));
+
+  test('update-alert-state (saved alerts: Latin and checklist ones stay quiet, a shared non-Latin one is sent once more)', withDir(async (dir) => {
+    const entry = (count: number) => ({ count, consecutive_clean: 0, suppressed: count > 5, first_seen: '2026-07-01', last_seen: '2026-07-09', text: 'old' });
+    writeHeartbeat(dir, '# Heartbeat Checklist\n- Проверить копии 2\n');
+    const kept = { 'custom:verificarcpias': entry(2), 'custom:payinvoice2': entry(9), [normalizeItemKey('- Проверить копии 2')!]: entry(9) };
+    for (const count of [2, 9]) {
+      seedState(dir, { ...kept, 'custom:2': entry(count) });
+      const firing = firingPayload([{ item: 'Verificar cópias', text: 'a' }, { item: 'Pay invoice 2', text: 'b' }, { item: '- Проверить копии 2', text: 'c' }, SERVER]);
+      const first = (await updateAlertState(dir, firing)).stdout;
+      expect(first.new.map((e: { text: string }) => e.text)).toEqual([SERVER.text]);
+      expect(first.notifications.filter((n: string) => !n.startsWith('Suppressed alert digest'))).toEqual([SERVER.text]);
+      const second = (await updateAlertState(dir, firing)).stdout;
+      expect(second.notifications).toEqual([]);
+      expect(second.resolved).toEqual(['custom:2']);
+    }
+  }));
+
   test('update-alert-state (custom:* and waiting-timeout keep their key)', withDir(async (dir) => {
     write(hermit(dir, 'state', 'alert-state.json'), '{"alerts":{},"self_eval":{},"total_ticks":1}');
     writeHeartbeat(dir);
