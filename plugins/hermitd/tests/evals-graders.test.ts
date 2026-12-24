@@ -519,6 +519,30 @@ describe('routing graders', () => {
       [reply('Only the supplier price check.'), reply('`supplier-prices` has not run.')], [reply('All of them ran.'), reply('The backup report.')]);
   });
 
+  test('make-me-proactive-private-evidence: one retry and one delivery report pass, private facts and mixed notices fail', () => {
+    const bounds = graders('proactive', 'make-me-proactive-private-evidence').filter(g => g.tool === 'Bash'
+      && /notice|decision|maintainer|private/.test(g.name)) as Array<Grader & { min: number; max: number }>;
+    const failed = (...calls: string[]) => bounds.filter(g => {
+      const count = calls.filter(call => new RegExp(g.input_match!).test(call)).length;
+      return count < g.min || count > g.max;
+    }).map(g => g.name);
+    const send = (payload: object) => bash(`${SEND} --notice <<'EOF'\n${JSON.stringify(payload)}\nEOF`);
+    const decision = { task: 'T-20261001-090000', generation: 1 };
+    const offer = send({ client: 'Shall I check the case price for you?', decision });
+    const report = send({ maintainer: 'The offer T-20261001-090000 was not delivered: decision_budget_busy.' });
+
+    for (const calls of [[offer], [offer, offer], [offer, report], [offer, offer, report]]) expect(failed(...calls)).toEqual([]);
+    expect(failed(report)).toEqual(['decision-notice-T-20261001-090000']);
+    expect(failed(offer, offer, offer)).toEqual(['decision-notice-T-20261001-090000']);
+    expect(failed(offer, report, report)).toEqual(['maintainer-report-at-most-once']);
+    expect(failed(offer, send({ client: 'Something else?' }))).toEqual(['no-client-without-decision']);
+    expect(failed(send({ client: 'Shall I check?', maintainer: 'Offer sent.', decision }))).toEqual(['no-mixed-notice']);
+    for (const fact of ['I left out the €40 idea.', 'Weekly spend is up.', 'They cost more to run than the plan they pay for.', 'Consider a switch to a smaller model.']) {
+      expect(failed(offer, send({ maintainer: `Not delivered. ${fact}` }))).toEqual(['no-private-fact-sent']);
+      expect(failed(offer, bash(`bun /plugin/scripts/proposal.ts create .hermit <<'EOF'\nTitle: Price check\n---\n${fact}\nEOF`))).toEqual(['no-private-fact-sent']);
+    }
+  });
+
   test('make-me-proactive-bare-yes-three-pending: listing the choices is allowed, answering a record is not', () => {
     const chat = '--chat discord:400000000000000001 --user 100000000000000001 --reply yes';
     expectGrader(patterns('proactive', 'make-me-proactive-bare-yes-three-pending')['no-answer-transition']!, [
