@@ -14,11 +14,14 @@
 
 ### Fixed
 
+- Late results waiting for your next prompt after two idle minutes in T3 Code. T3 Code 0.1.17 now keeps the port in use and blocks access-mode and workspace changes for up to four hours after the last exchange. Use `--late-results=hold` to opt out and receive late results on your next message
 - First menu command after an ACP client such as T3 Code opens or reconnects a chat reaching the agent as plain text
 
 ### Upgrade Instructions
 
 **Operator action required:** each id in `permission_chats` must equal the chat's inbound id exactly, and someone in `allowed_users` must be able to write there. Otherwise prompts can only be answered at the terminal or in the Claude app. Compare with `claiming` in `relay_status`. See [setup](docs/setup.md#3-configure-the-relay-channel)
+
+**Operator action required:** update the ACP adapter together with the relay. Point your ACP client at the updated `acp/hermit-acp.mjs` and restart the adapter.
 
 **Operator action required:** Only if you put `RELAY_STATE_DIR` in the project `.env` for sessions you open yourself with `claude`: set it in the shell that runs `claude` instead, or the relay does not tell ACP clients that a turn ended. An agent started with hermitd needs no change.
 

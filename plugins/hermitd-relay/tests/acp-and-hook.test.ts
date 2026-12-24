@@ -229,6 +229,7 @@ describe('ACP adapter', () => {
     expect(a.lines.some((m) => m.id === 2)).toBe(false);
     expect(await (await a.api('POST', '/idle', {})).json() as any).toEqual({ ok: true, ended: 1 });
     expect((await a.next((m) => m.id === 2)).result).toEqual({ stopReason: 'end_turn' });
+    for (const m of a.lines) if (m.params?.update) expect(m.params.update).not.toHaveProperty('background');
   });
 
   test('/idle leaves a turn open until the agent has replied in it', async () => {
@@ -285,8 +286,8 @@ describe('ACP adapter', () => {
     await a.next(m => m.params?.update?.messageId === `result-${first}`);
     await call(3, 'session/list');
     expect(updates().slice(3)).toMatchObject([
-      { state: 'idle' }, { state: 'running' }, { sessionUpdate: 'agent_message_chunk', content: { text: 'done\n\n' } },
-      { state: 'idle', stopReason: 'end_turn' },
+      { state: 'idle', background: [{ type: '_agent' }] }, { state: 'running', background: [{ type: '_agent' }] }, { sessionUpdate: 'agent_message_chunk', content: { text: 'done\n\n' } },
+      { state: 'idle', background: [{ type: '_agent' }], stopReason: 'end_turn' },
     ]);
     const second = (await call(4, 'session/prompt')).result.messageId;
     await poll();
@@ -330,7 +331,7 @@ describe('ACP adapter', () => {
     await a.next(m => m.id === 2);
     expect(a.lines.slice(-3)).toMatchObject([
       { params: { update: { sessionUpdate: 'replay_complete' } } },
-      { params: { update: { state: 'idle' } } }, { id: 2 },
+      { params: { update: { state: 'idle', background: [{ type: '_agent' }] } } }, { id: 2 },
     ]);
     await a.api('POST', '/describe', { chat_id: `acp:${sessionId}`, commands: [{ name: 'status', description: 'Status' }] });
     const invalid = [{ type: 'resource_link', name: 'missing URI' }];
@@ -438,6 +439,14 @@ describe('ACP adapter', () => {
     await a.next(m => m.params?.sessionId === sessionId && m.params.update.state === 'idle');
     expect(a.lines.filter(m => m.params?.update?.sessionUpdate === 'agent_message_chunk').map(m => m.params))
       .toMatchObject(['one', 'two'].map(id => ({ sessionId: a.sid, update: { messageId: `result-${id}` } })));
+    await a.close();
+  });
+
+  test('v2 hold leaves an idle session free to close', async () => {
+    const a = await adapter(['--late-results=hold'], 2);
+    a.write({ jsonrpc: '2.0', id: 2, method: 'session/resume', params: { sessionId: a.sid, cwd: dir } });
+    const idle = await a.next(m => m.params?.update?.state === 'idle');
+    expect(idle.params.update).not.toHaveProperty('background');
     await a.close();
   });
 
@@ -573,6 +582,7 @@ describe('native ACP permissions', () => {
     await a.close();
     expect(a.lines.some(m => m.method === '$/cancel_request')).toBe(false);
     expect(a.lines.flatMap(m => m.params?.update?.state ?? [])).toEqual(['running', 'requires_action', 'running']);
+    for (const m of a.lines) if (m.params?.update?.state) expect(m.params.update.background).toEqual([{ type: '_agent' }]);
   });
 
   test('v2 withdraws unanswered permission requests before idle and ignores late decisions', async () => {
