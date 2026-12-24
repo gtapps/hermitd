@@ -166,6 +166,9 @@ describe('relay channel', () => {
       { url: blocked.url, prefixes: ['blocked:'], native_permission_user: '@alice:x', allowed_users: [] },
       { url: text.url, prefixes: ['chat:'] },
     ]);
+    // native:a is listed too, so only native mode keeps its typed answer out.
+    const cfg = JSON.parse(fs.readFileSync(path.join(state, 'config.json'), 'utf8'));
+    fs.writeFileSync(path.join(state, 'config.json'), JSON.stringify({ ...cfg, permission_chats: ['chat:room:perm', 'native:a'] }));
     const warnings = Bun.file(path.join(state, 'warnings.log'));
     const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project }, warnings);
     await c.init();
