@@ -1656,3 +1656,49 @@ describe('migrate doctor-maintainer-flag', () => {
     expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
   });
 });
+
+describe('allowed_users receipt', () => {
+  const setup = (channel: string, access?: object) => {
+    const dir = freshDir();
+    const file = seedConfig(dir, { channels: { [channel]: { enabled: true, state_dir: 'chan', allowed_users: ['1', '2'] } } });
+    fs.mkdirSync(path.join(dir, 'chan'));
+    if (access) fs.writeFileSync(path.join(dir, 'chan', 'access.json'), JSON.stringify(access));
+    const edit = async (...args: string[]) => (await runEdit({ args: [file, ...args],
+      env: { CLAUDE_CONFIG_DIR: path.join(dir, 'home'), DISCORD_STATE_DIR: '' } })).stdout.trim();
+    return { dir, file, edit };
+  };
+
+  test('says the plugin still decides when hermitd cannot read its access rules', async () => {
+    const { dir, file, edit } = setup('teamchat');
+    for (const args of [['append', 'channels.teamchat.allowed_users', '"@bob:example.org"'],
+      ['set', 'channels.teamchat.allowed_users', '["1"]'], ['set', 'channels.teamchat.allowed_users', '["1"]'], ['unset', 'channels.teamchat.allowed_users']]) {
+      expect(JSON.parse(await edit(...args))).toMatchObject({ status: 'saved', reason: 'no_access_file',
+        note: expect.stringContaining('Do not say that someone can write'), state_dir: path.join(dir, 'chan') });
+    }
+    expect(readConfig(file).channels.teamchat).not.toHaveProperty('allowed_users');
+  });
+
+  test('covers a list written with the whole channel, not a channel written without one', async () => {
+    const { edit } = setup('teamchat');
+    expect(JSON.parse(await edit('set', 'channels.teamchat', '{"enabled":true,"state_dir":"chan","allowed_users":["1","@bob:example.org"]}')))
+      .toMatchObject({ status: 'saved', reason: 'no_access_file' });
+    expect(JSON.parse(await edit('set', 'channels', '{"teamchat":{"enabled":true,"state_dir":"chan","allowed_users":["1"]}}')))
+      .toMatchObject({ status: 'saved', reason: 'no_access_file' });
+    expect(await edit('set', 'channels.other', '{"enabled":true}')).toBe('OK');
+  });
+
+  test('says so when the access file cannot be read', async () => {
+    const { dir, edit } = setup('teamchat');
+    fs.mkdirSync(path.join(dir, 'chan', 'access.json'));
+    expect(JSON.parse(await edit('append', 'channels.teamchat.allowed_users', '"3"')))
+      .toMatchObject({ status: 'saved', reason: 'access_file_unreadable' });
+  });
+
+  test('stays OK with a readable access file, on connector, for a lockdown and for other keys', async () => {
+    expect(await setup('discord', { allowFrom: ['1'] }).edit('append', 'channels.discord.allowed_users', '"3"')).toBe('OK');
+    expect(await setup('connector').edit('append', 'channels.connector.allowed_users', '"3"')).toBe('OK');
+    const teamchat = setup('teamchat');
+    expect(await teamchat.edit('set', 'channels.teamchat.allowed_users', '[]')).toBe('OK');
+    expect(await teamchat.edit('set', 'channels.teamchat.enabled', 'false')).toBe('OK');
+  });
+});

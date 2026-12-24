@@ -10,6 +10,7 @@ import { auditConfigChange } from './lib/config-audit';
 import { readConfigOrNull } from './lib/config-read';
 import { persistConfig } from './lib/config-write';
 import { writeFileAtomic } from './lib/md-write';
+import { pluginInstallRoot } from './lib/plugin-install';
 import { failJson, printJson } from './lib/cli';
 
 export const CODE_RE = /^[A-Za-z0-9]{6}$/;
@@ -104,6 +105,29 @@ export function readAccess(file: string): Access {
   return access;
 }
 
+const PLUGIN_ACCESS_NOTE = "The channel's own plugin decides who reaches the agent, and hermitd cannot read its rules. "
+  + "The agent's allowed_users can only narrow them. Do not say that someone can write until the plugin's rules let them in too. "
+  + 'Find the step in the plugin guide and tell the requester what is left to do and where, including any restart.';
+
+/**
+ * What to add to a result when hermitd cannot read the channel's access rules, or null when it can.
+ * `connector` people are paired on the host by core's own `hermitd connector`, so it gets none.
+ */
+export function pluginAccessNote(dir: string, channel: string, entry: any): { reason: string; note: string; state_dir: string; guide?: string } | null {
+  if (channel === 'connector') return null;
+  const stateDir = path.resolve(channelStateDir(dir, channel, entry));
+  try {
+    readAccess(path.join(stateDir, 'access.json'));
+    return null;
+  } catch (error) {
+    const message = (error as Error).message;
+    const reason = ['no_access_file', 'access_format_unsupported'].includes(message) ? message : 'access_file_unreadable';
+    const root = pluginInstallRoot(dir, `${entry?.plugin ?? channel}@${entry?.marketplace ?? 'claude-plugins-official'}`);
+    const guide = root && path.join(root, 'README.md');
+    return { reason, note: PLUGIN_ACCESS_NOTE, state_dir: stateDir, ...(guide && fs.existsSync(guide) ? { guide } : {}) };
+  }
+}
+
 function writeAccess(dir: string, channel: string, file: string, before: Access, after: Access): void {
   if (JSON.stringify(before) === JSON.stringify(after)) return;
   writeFileAtomic(file, JSON.stringify(after, null, 2) + '\n', 0o600);
@@ -132,6 +156,17 @@ async function main(): Promise<void> {
   const file = path.join(channelStateDir(dir, channel, config.channels?.[channel]), 'access.json');
 
   const homeFile = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'channels', channel, 'access.json');
+
+  // Before any ID check: a plugin with its own access rules may use IDs this script refuses.
+  if (['show', 'group-allow', 'group-remove', 'unpair'].includes(verb)) {
+    const unmanaged = pluginAccessNote(dir, channel, config.channels[channel]);
+    if (unmanaged) {
+      const { reason, ...rest } = unmanaged;
+      printJson({ error: reason, ...rest });
+      process.exitCode = 1;
+      return;
+    }
+  }
 
   if (verb === 'pair') {
     if (!value || !CODE_RE.test(value) || args.length > 0) throw new Error('invalid_code');

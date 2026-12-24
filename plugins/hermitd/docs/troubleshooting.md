@@ -246,7 +246,7 @@ Usually a UID mismatch between the host and the container user. The generated Do
 
 ## Channel Messages Not Arriving
 
-- **One person gets no answer, others do:** check that their ID is in `channels.<name>.allowed_users`. When that list is set, the agent ignores everyone else without telling them.
+- **One person gets no answer, others do:** check that their ID is in `channels.<name>.allowed_users`. When that list is set, the agent ignores everyone else without telling them. The channel plugin can have its own list too, so check its README ([relay](../../hermitd-relay/README.md#let-someone-write)).
 
 For a third-party plugin, run `/hermitd:channel-setup` and select its entry or **Add another channel → Other**. Setup follows its guide and uses the gated `channel-register` verb. Re-check [Claude Code approval](https://code.claude.com/docs/en/channels#enterprise-controls) first if conversational proof gets no answer; inspect the plugin's startup error and guide before naming a cause. For Docker, the wizard asks you to run the `--build` start or restart in your own terminal.
 
