@@ -257,7 +257,7 @@ hermitd run browser-agent delete-login <name>
 
 Use these two commands for vault writes. With team approvals, an admin runs them at the host terminal.
 
-At login, `/hermitd:browser` can set up phone takeover: collect admins and channel mentions, then run the host command, which also declares the handback monitor. An admin opens the chat link, taps Take over, signs in and taps Hand back. On desktop, click a field in the picture to open the keyboard strip, then type or paste with Ctrl+V. On a phone, tap the keyboard button to open the strip and long-press it to paste. The keyboard button closes the strip. Shortcuts, arrow keys and Escape do not reach the remote page through the strip. The task continues on the same page. A missed turn can wait until someone speaks up. Setup and links use `browser.admins`, `browser.host` and `browser.port`, never a knowledge-file address. Reopen the task URL after a browser restart; a hard kill just after login can lose a fresh sign-in.
+At login, `/hermitd:browser` can set up phone takeover, through [Take over links](#take-over-links) or a Tailscale address. The Tailscale setup collects admins and channel mentions, then runs the host command, which also declares the handback monitor. An admin opens the link, taps Take over, signs in and taps Hand back. On desktop, click a field in the picture to open the keyboard strip, then type or paste with Ctrl+V. On a phone, tap the keyboard button to open the strip and long-press it to paste. The keyboard button closes the strip. Shortcuts, arrow keys and Escape do not reach the remote page through the strip. The task continues on the same page. A missed turn can wait until someone speaks up. Setup and links use `browser.admins`, `browser.host` and `browser.port`, never a knowledge-file address. Reopen the task URL after a browser restart; a hard kill just after login can lose a fresh sign-in.
 
 Open **⋯** during takeover to switch the remote display from Phone (500 × 1082) to Desktop (1440 × 900). The page reflows in place. Reconnecting keeps the size until control ends. **Picture zoom** magnifies your view up to 5×. Use the scrollbars with a mouse or drag with one finger to pan. Tap **Fit** to reset, or pinch to zoom the remote page.
 
@@ -270,6 +270,51 @@ Docker images grow by about 1.4 GB; full parallel use needs 4 GiB. The agent's b
 With netguard enforce mode, browser DNS follows the allowlist, but a public IP can still be fetched directly. Metadata URL refusal and the resolver guard are not containment. Docker Chrome still uses `--no-sandbox`; host Chrome keeps its sandbox. Avoid shared hosts: local users can reach Chrome’s debugging port and forge the viewer’s loopback identity header, and Xvnc runs without `-auth`. See [security limitations](security.md#known-limitations).
 
 The Linux phone test is a manual pre-merge gate. macOS host browsing and WSL2 takeover remain unverified by a live run.
+
+## Take over links
+
+Research preview. When a page needs a person (a sign-in, a code, a CAPTCHA), the agent can send one of its browser admins a private link. It opens the agent's browser on any phone or computer, with nothing to install. The person taps Take over, does the step and taps Hand back, and the agent continues on the same page. No password goes through the chat.
+
+To set it up, send this to the agent in its chat, or to a coding assistant opened in the agent's folder:
+
+```text
+Set up Take over links for this agent's browser. Use the hermitd browser skill's setup guide.
+
+First ask me:
+1. Who may take over the browser, and their Discord user id, numeric Telegram id or other chat handle.
+2. Whether to use temporary Cloudflare links, which need nothing installed, or my own public https address.
+
+Then save the admins and my choice through the settings command and declare the browser-handback monitor if it is missing. Tell me if I need to run a command on the host. Remind each admin to send the agent a direct message once. Finish by checking the browser-link row of hermitd doctor.
+```
+
+By hand:
+
+1. Ask for `/hermitd:browser` setup in chat and name the admins.
+2. Choose a route:
+   - **Temporary link:** `/hermitd:hermit-settings browser-temporary-links`. On Docker with the network guard on, run `hermitd restart` on the host once.
+   - **Your own address:** `/hermitd:hermit-settings browser-link-url` with an address such as `https://browser.example.com`, then `hermitd run browser-host` on the host. It prints the local address to point yours at. With a Tailscale name (`https://<machine>.<tailnet>.ts.net`, port 443, 8443 or 10000) it also prints the Funnel command. A named Cloudflare tunnel or a proxy must keep the original Host header and pass WebSockets.
+3. Check the `browser-link` row of `hermitd doctor`.
+
+When both are set, the agent uses your own address: it has no link limit. Your Tailscale address keeps working beside either one.
+
+Which route to choose:
+
+- **You run agents for other people:** your own domain on a [permanent Cloudflare tunnel](https://developers.cloudflare.com/tunnel/get-started/). They install nothing and see a domain they know. Give each agent its own hostname, [all on one tunnel](https://developers.cloudflare.com/tunnel/concepts/routing/) if you like, pointed at the address that agent's `hermitd run browser-host` prints. Use names one level below your domain, such as `https://client1-browser.example.com`: Cloudflare's free certificate normally [covers no deeper](https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/limitations/).
+- **Traffic must not pass through Cloudflare:** your own proxy, such as [Caddy](https://caddyserver.com/docs/quick-starts/reverse-proxy), or [Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel).
+- **Demos and occasional use:** a temporary link.
+- **You and your own team:** Tailscale, since every person needs the app.
+
+With a temporary link or a Cloudflare tunnel, the whole session passes through Cloudflare, including what the person types. Run your own tunnel or proxy on the host itself, because the printed address answers only there.
+
+What to expect:
+
+- The link goes to one admin's private chat on Discord or Telegram, never to a group. If the agent cannot write to that person, it asks them to send it a direct message. In a one-to-one conversation in the terminal, the Claude app or another channel, the link comes in the reply.
+- The first browser that taps Take over is the only one the link works in.
+- The link ends at Hand back, ten minutes after it was sent if nobody taps, ten minutes after the person disconnects, or after one hour. An unused link ends quietly; ask the agent for another.
+- Cloudflare offers temporary addresses [for testing, without an uptime guarantee](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/), and may refuse one. The agent then says so and stops. If you rely on takeovers, use your own address.
+- The first temporary link downloads the pinned, checksum-verified `cloudflared` into the agent's browser data folder.
+
+To turn links off, clear both settings. A link that is open closes too. See [what a link protects against](access-model.md#take-over-links) and [known limitations](security.md#known-limitations).
 
 ## Common Workflows
 

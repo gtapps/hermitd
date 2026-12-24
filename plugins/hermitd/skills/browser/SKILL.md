@@ -16,6 +16,8 @@ For setup that would send someone to a console to create or change something on 
 - `browser-delete-login`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-agent.ts delete-login <name>`
 - `browser-list-logins`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-agent.ts --task <task-id> auth list --json`
 - `browser-use-login`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-agent.ts --task <task-id> auth login <name> --no-navigate`
+- `browser-link`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser.ts link <task-id>`
+- `browser-link-here`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser.ts link <task-id> --here`
 
 For a request to save or delete a login, follow [saved-logins.md](saved-logins.md).
 
@@ -23,7 +25,7 @@ Read the top-level `browser` object in config. `browser.enabled` defaults to tru
 
 At a login in an anonymous `--session`, claim the shared profile first, then reopen the URL with `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-agent.ts --task <task-id> open '<url>'`. Then follow the sign-in flow below, so Take over shows the correct page if needed. Respect `busy` and `human` before reopening. On macOS, takeover is unsupported: use configured Claude in Chrome for the operator’s account or report the blocker. Never request a login to an invisible anonymous page.
 
-At a login in the persistent profile, leave the login page open. Never ask for a password in the conversation. If `browser.saved_logins` is on (the default), follow [saved-logins.md](saved-logins.md) before requesting sign-in. If it is off, go straight to Take over. When no login matches and phone sign-in is unavailable, present both routes in the same conversation, with the saved-login terminal command and phone sign-in setup. Use [setup.md](setup.md) for phone sign-in when `browser.port` is unset. Use only a verified viewer link and stay with the current browser. If a site still refuses the sign-in after a person completed its check in Take over, do not retry it: report the refusal and that the browser build can matter, naming `browser.chrome` and `browser.executable_path`, which the operator changes with `/hermitd:hermit-settings`.
+At a login in the persistent profile, leave the login page open. Never ask for a password in the conversation. If `browser.saved_logins` is on (the default), follow [saved-logins.md](saved-logins.md) before requesting sign-in. If it is off, go straight to Take over. When no login matches and phone sign-in is unavailable, present both routes in the same conversation: the saved-login terminal command, and an offer to set up phone sign-in, described as a private link that opens this page in any browser with nothing to install. Phone sign-in is set up when `browser.admins` has someone and one of `browser.link_url`, `browser.temporary_links: true` or `browser.port` is set; otherwise offer it with [setup.md](setup.md). Stay with the current browser. If a site still refuses the sign-in after a person completed its check in Take over, do not retry it: report the refusal and that the browser build can matter, naming `browser.chrome` and `browser.executable_path`, which the operator changes with `/hermitd:hermit-settings`.
 
 When set up, choose an admin from `browser.admins` who has a mention for the current channel. Use that channel's stored mention verbatim, with no platform-specific wording. If none is available, ask the operator to complete setup in this conversation. Block the task before sending the link:
 
@@ -31,7 +33,7 @@ When set up, choose an admin from `browser.admins` who has a mention for the cur
 bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts block .hermit <task-id> --waiting-on admin --waiting-label <admin-login> --status-line 'Waiting for browser sign-in' --next 'Take over, sign in, then Hand back'
 ```
 
-Post in the same conversation, mentioning that admin, with `https://<host>:<browser.port>/?task=<task-id>`. Read `<host>` from `browser.host` in config, saved by the verified host setup command; never use a knowledge-file address. If `browser.host` is null, finish setup first. Ask them to tap Take over, sign in, then Hand back. The link names the task even if its claim expires while the admin is away. Do not poll the page or retry a `human_has_control` refusal: wait for the declared monitor's event. A task with no sign-in request of its own claims the profile instead and follows the result. Anonymous named sessions may continue independently.
+With `browser.link_url` set or `browser.temporary_links` true, send the link with [takeover-link.md](takeover-link.md). Otherwise post in the same conversation, mentioning that admin, with `https://<host>:<browser.port>/?task=<task-id>`. Read `<host>` from `browser.host` in config, saved by the verified host setup command; never use a knowledge-file address. If `browser.host` is null, finish setup first. Ask them to tap Take over, sign in, then Hand back. The link names the task even if its claim expires while the admin is away. Do not poll the page or retry a `human_has_control` refusal: wait for the declared monitor's event. A task with no sign-in request of its own claims the profile instead and follows the result. Anonymous named sessions may continue independently.
 
 For a `browser-handback` event, ignore a null `task`. For a non-null task and `waiting_since`, clear only that exact wait before taking any other action:
 
@@ -41,7 +43,7 @@ bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts note .hermit <event-task> --clear-wait
 
 On a `stale_wait` or `not_open` refusal, take no action, including no page read or reply; replay and an event for an older wait are harmless. On a successful clear, claim the profile for that task again if its claim expired. Respect `busy` by queuing; never touch another holder's page. For `hand_back`, confirm through the wrapper (`--task <event-task>`) that the page has left sign-in and shows the expected account before resuming the task once. Hand back leaves Chrome and its page running; do not restart it. For `released`, `expired` or `browser_lost`, clear with the same conditional command, never report login success, and re-check the page through the wrapper (`--task <event-task>`) before asking for sign-in again. Browser loss may leave a blank page; reopen the task URL with `bun ${CLAUDE_PLUGIN_ROOT}/scripts/browser-agent.ts --task <event-task> open '<url>'` and verify it.
 
-For opt-in phone sign-in setup, follow [setup.md](setup.md): collect admins in chat, use `settings-edit` behind its native prompt, print one host command once, which also registers the `browser-handback` monitor, and verify it.
+For opt-in phone sign-in setup, follow [setup.md](setup.md).
 
 Before signed-in work, claim the shared profile with:
 
