@@ -242,12 +242,20 @@ describe('search', () => {
     }));
 
     test('composed and decomposed spellings find each other', withDir(async (dir) => {
-      for (const [text, query] of [['明日のガラス工場', 'ガラス'], ['A reunião de hoje', 'reunião'], ['내일 회의에서', '회의'], ['明日のガ', 'ガ']]) {
+      for (const [text, query] of [['明日のガラス工場', 'ガラス'], ['A reunião de hoje', 'reunião'], ['내일 회의에서', '회의'], ['明日のガ', 'ガ'], ['мой дом', 'мой']]) {
         for (const stored of ['NFC', 'NFD']) {
           fs.rmSync(hermit(dir, 'state'), { recursive: true, force: true });
           source(dir, text.normalize(stored));
           for (const typed of ['NFC', 'NFD']) expect([query, stored, typed, found(dir, query.normalize(typed))]).toEqual([query, stored, typed, ['channel', 'file']]);
         }
+      }
+    }));
+
+    test('a different letter without the accent mark does not match', withDir(async (dir) => {
+      for (const [query, text] of [['ガ', 'カ'], ['ガラス', 'カ ラス'], ['ガス', 'カ ス'], ['й', 'и'], ['й', 'и он'], ['мой', 'мои']]) {
+        fs.rmSync(hermit(dir, 'state'), { recursive: true, force: true });
+        source(dir, text);
+        expect([query, text, found(dir, query)]).toEqual([query, text, []]);
       }
     }));
 

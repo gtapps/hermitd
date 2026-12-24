@@ -289,7 +289,9 @@ function searchLog(hermitDir: string, terms: string[], opts?: Json): ChannelRow[
   try {
     const db = openDb(hermitDir, { readonly: true });
     try {
-      const matchExpr = buildMatchExpr(terms);
+      // The index ignores or splits off separate accent marks, so a decomposed "й" would
+      // match "и". Those spellings are left to the scan below.
+      const matchExpr = buildMatchExpr(terms.filter((t) => t === t.normalize('NFC')));
       const limit = typeof o.limit === 'number' ? o.limit : DEFAULT_CANDIDATE_LIMIT;
       // Filter `since` in SQL, before LIMIT — filtering after the rank-ordered
       // limit would drop in-window rows ranked past the candidate cap on a busy
