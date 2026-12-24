@@ -474,6 +474,21 @@ describe('sendOperatorNotice tiering', () => {
     }
   });
 
+  test('sensitive maintainer text sent to the home chat writes no channel-log row', async () => {
+    const stub = startHttpStub();
+    const wd = setupChannelWorkdir({});
+    try {
+      const res = await withApi(stub.url, () =>
+        sendOperatorNotice(hermit(wd.dir), { maintainer: { text: 'SENSITIVE', fallback: 'client', sensitive: true } }));
+      expect(res.maintainer).toMatchObject({ ok: true, route: 'client' });
+      expect(stub.requests.length).toBe(1);
+      expect(dbExists(hermit(wd.dir))).toBe(false); // no episodic-log row
+    } finally {
+      stub.stop();
+      wd.cleanup();
+    }
+  });
+
   test('maintainer send failure does not record platform health', async () => {
     const stub = startHttpStub();
     stub.setStatus(500);

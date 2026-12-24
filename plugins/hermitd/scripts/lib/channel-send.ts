@@ -571,7 +571,8 @@ async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, 
     } else {
       // fallback 'client' on a technical profile, or explicit 'primary' on any
       // profile, with no maintainer channel: send to the primary chat.
-      const r = await sendMaintainer(clientTarget, {});
+      // A merged client text stays in the channel log; sensitive text on its own does not enter it.
+      const r = await sendMaintainer(clientTarget, { sensitive: m.sensitive && !notice.client });
       out.maintainer = { ...r, route: 'client', delivered: r.ok };
     }
   }
