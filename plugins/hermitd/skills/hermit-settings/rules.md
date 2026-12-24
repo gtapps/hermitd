@@ -1,10 +1,10 @@
 # Approval rules
 
-Manage standing classifier rules for this hermit, not a single chat. Use the channel reply tool for channel turns and ordinary conversation in the terminal.
+Manage standing classifier rules for this hermit, not a single chat. Use the channel reply tool for channel turns and ordinary conversation in the terminal. When someone asks why a step opens a permission prompt, or wants it to stop, follow [Stop a prompt](#stop-a-prompt) instead of the numbered steps.
 
 1. **Authority.** Only the agent's primary operator may request a standing change or removal; a terminal turn may do so too. For a channel turn, use the incoming envelope's actual sender `user_id` (not the display name) and normalized channel name. Primary means `channels.<name>.operators` when set (from `get channels.<name>`), otherwise the first `allowed_users` entry, otherwise the maintainer chat or the home chat on a technical profile. Empty lists name nobody. If the sender is missing, ambiguous, or not primary, say an admin needs to set this and stop.
 2. **Passing remarks.** A one-off instruction such as "don't push until I review" stays conversational; do not save it as a standing rule. If persistence is unclear, ask.
-3. **Choose a list.** `environment` describes trusted context; `allow` permits classifier-reviewed actions; `soft_deny` blocks absent direct operator intent; `hard_deny` blocks unconditionally. Discuss scope or consequences when the intent does not select one.
+3. **Choose a list.** `environment` describes trusted context; `allow` permits classifier-reviewed actions; `soft_deny` blocks absent direct operator intent; `hard_deny` blocks unconditionally. Discuss scope or consequences when the intent does not select one. Wanting to approve a result in chat before it goes out needs no `permissions.ask` entry: their yes there is the approval. Add an ask entry only when the operator asks for a prompt before every use of a tool.
 4. **Compose.** Write one narrow sentence naming the action, its target, and the reason. Avoid broad unintended exceptions.
 5. **Critique.** Run `.hermit/bin/hermitd-run operator-auto-mode critique --list <list> --text '<sentence>'`, shell-quoting the exact sentence. Treat the critique as wording advice, not enforcement. If you revise it, critique the revised sentence again or explicitly label it unchecked. On `unchecked`, tell the operator it could not be checked.
 6. **Show.** Present the exact proposed sentence and its list before the Edit. For `allow`, explain that it cannot lift native ask or deny rules; inspect `permissions.ask` in the project's `.claude/settings.json` and `.claude/settings.local.json`, and name any seeded ask rule the action hits.
@@ -13,3 +13,13 @@ Manage standing classifier rules for this hermit, not a single chat. Use the cha
 9. **List.** When asked to list rules, distinguish saved operator rules in `.hermit/claude-settings.json` from currently running rules in `.hermit/state/claude-settings.overlay.json`. The overlay includes generated entries and reflects the last launch, not an unswitched edit.
 10. **Remove.** Identify the one named saved sentence, ask which if ambiguous, and delete only that entry using the same primary-operator check and native prompt. Preserve `"$defaults"` and all other entries.
 11. **Hardened.** If the Edit or Write is denied by the install, report "locked on this install". Do not retry or use another path.
+
+## Stop a prompt
+
+Anyone admitted may ask why a step prompts. Removing an entry takes the primary operator (step 1) or an approver writing in the maintainer chat.
+
+1. **Find the source.** The settings gate prompts for the changes it protects ([Settings from chat](../../docs/security.md#settings-from-chat)), with a reason that starts `Hermit setting:`, `Admin decision:` or `Restore operator files`; everyday settings do not prompt there. A connector tool can prompt through its organization's policy. For those, say so and offer no removal, even when an ask entry also matches.
+2. **Find the entry.** Otherwise look for every `permissions.ask` entry that matches the step, since one step can match several and each one left still prompts. Check the project's `.claude/settings.json` and `.claude/settings.local.json`, then `.hermit/claude-settings.json`, then the user's `~/.claude/settings.json`.
+3. **Name and offer.** Say which rule or rules ask, and that they ask on every use, whatever was agreed in chat. Offer to remove them: that stops the prompt for everyone, and auto mode still checks the step. An `allow` sentence does not lift an ask entry, so do not offer one in its place.
+4. **Remove.** On a yes, or when the request already was to remove it, delete only the entries you named with Edit. The native prompt decides, and step 11 applies. A change in `.hermit/claude-settings.json` takes effect at the next start, one in the other files at once. The user's file covers every project on the machine, so say that before editing it.
+5. **No entry matches.** Say you found no rule for it. When auto mode keeps blocking a routine step, save an `allow` sentence through the numbered steps above.

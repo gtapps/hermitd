@@ -220,6 +220,17 @@ remove `projects["<key>"]` from Claude Code's `.claude.json` state file and run
 
 Existing installs that hatched Hardened (or the older hardened extras) keep those five git/npm/`--no-verify` strings in `permissions.deny` until the operator edits `permissions.deny` by hand. `deny standard` is purely additive and never removes an existing deny, so no seeding path (hatch, docker-setup, evolve) can demote a Hardened install. Deny outranks ask, so that is stricter than the new default, never wider without consent.
 
+### When a chat approval is enough
+
+Approving a result and gating a tool are two different things, and one action needs only one of them.
+
+- **Approve a result.** The agent shows what it is about to do, such as the final text of a post, and someone allowed to approve says yes in chat. One clear yes to a named action and target covers that action, and auto mode checks the rest. Put the approved content and target in the command itself, because auto mode [does not see the agent's own messages](https://www.anthropic.com/engineering/claude-code-auto-mode). When the answer may come later, keep the question on a task so the sender is checked.
+- **Ask before every use of a tool.** A `permissions.ask` rule opens the native prompt each time, whatever was agreed in chat, and an `autoMode.allow` rule cannot lift it. The operator chooses this. The agent adds such a rule only when the operator asks for one, never on its own to be safe.
+
+The rules seeded at setup stay as they are, and for those steps the native prompt is the approval, so the agent does not ask for a separate yes first. A yes in chat covers one action and never grants a permission.
+
+To stop being asked about a routine step, tell the agent. It finds the ask entries behind the prompt and offers to remove them, or saves an approval rule through `/hermitd:hermit-settings rules` when auto mode is what blocks the step.
+
 ### Managed deny floor in Docker
 
 Docker images carry a deny floor the agent cannot edit from inside the running container: root-owned, mode 644 `/etc/claude-code/managed-settings.d/hermitd-security.json`. It holds the never-allowed seed `permissions.deny` array on every hatch tier, separate from the conditional `hermitd-channels.json` approval drop-in. It also sets `permissions.disableBypassPermissionsMode: "disable"` unless config opts into `permission_mode: bypassPermissions`.
