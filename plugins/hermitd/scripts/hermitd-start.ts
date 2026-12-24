@@ -1782,6 +1782,7 @@ async function main(): Promise<void> {
   const runtimeMode = isContainer() ? 'docker' : 'tmux';
   // Create or update runtime.json as the single source of lifecycle truth
   const existing = readRuntimeJson();
+  const earlierForegroundPid = existing?.runtime_mode === 'interactive' ? existing.session_pid : null;
   if (existing === null) {
     writeRuntimeJson({
       version: 1,
@@ -1898,12 +1899,11 @@ async function main(): Promise<void> {
     // The watchdog leaves the foreground session alone while it runs. Once it ends, hand the
     // agent back, unless another start took over, an earlier foreground session is still open,
     // or `hermitd stop` turned the agent off. A start in progress decides first who has it.
-    const earlier = runtimeBeforeLaunch === null ? null : JSON.parse(runtimeBeforeLaunch);
     const bootId = () => fs.readFileSync(path.join(STATE_DIR, '.boot-id'), 'utf8');
     const boot = bootId();
     process.on('exit', () => {
       if (!acquireLockWithWait(LIFECYCLE_LOCK, 60_000)) return;
-      const earlierOpen = earlier?.runtime_mode === 'interactive' && Number.isInteger(earlier.session_pid) && pidAlive(earlier.session_pid);
+      const earlierOpen = Number.isInteger(earlierForegroundPid) && pidAlive(earlierForegroundPid);
       if (!earlierOpen && bootId() === boot && readRuntimeJson()?.runtime_mode === 'interactive' && readConfigRaw(path.dirname(CONFIG_PATH))?.always_on === true) {
         updateRuntimeField({ runtime_mode: runtimeMode, tmux_session: sessionName, session_pid: null });
       }
