@@ -207,7 +207,16 @@ function releaseHeld(sid) {
   clearTimeout(turn.menuTimer);
   const ev = turn.held;
   turn.held = undefined;
+  turn.textReply = turn.replied = false;
   push({ ...ev, text: menuText(sid, ev.text) });
+}
+
+// Runs once the relay is polling, since it can take seconds to reconnect to a new adapter.
+function limitHeld(sid) {
+  const turn = turns.get(sid);
+  if (!turn?.held) return;
+  if (canDescribe) turn.menuTimer ??= setTimeout(() => releaseHeld(sid), MENU_WAIT_MS);
+  else releaseHeld(sid);
 }
 
 function promptToEvent(sessionId, blocks) {
@@ -363,7 +372,9 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
       }
       const held = blocks.length === 1 && SLASH.test(ev.text) && !menus.has(p.sessionId) ? ev : undefined;
       turns.set(p.sessionId, { id: m.id, messageId: ev.message_id, held, timer: server.listening ? turnTimer(p.sessionId) : undefined });
-      return held ? undefined : push(ev);
+      if (!held) push(ev);
+      else if (waiters.length) limitHeld(p.sessionId);
+      return;
     }
     case "session/cancel":
       if (cancelWake(p.sessionId) && !v2) return;
@@ -426,12 +437,7 @@ const routes = {
     res.on("close", () => { gone = true; });
     canDescribe = res.req.headers["x-relay-describe"] === "1";
     flushDescribe();
-    // The wait starts at a poll: the relay can take seconds to reconnect to a new adapter.
-    for (const [sid, turn] of turns) {
-      if (!turn.held) continue;
-      if (canDescribe) turn.menuTimer ??= setTimeout(() => releaseHeld(sid), MENU_WAIT_MS);
-      else releaseHeld(sid);
-    }
+    for (const sid of turns.keys()) limitHeld(sid);
     const lifecycle = res.req.headers["x-relay-lifecycle"] === "1";
     if (lifecycle) {
       for (const id of (res.req.headers["x-relay-closed"] ?? "").split(",")) closures.get(decodeURIComponent(id))?.confirm();
@@ -522,7 +528,8 @@ const routes = {
   },
   // The Stop hook fires after every agent turn, including turns that served another chat, so
   // only turns that got a reply end here; an unanswered one waits for --turn-timeout-s.
-  "POST /idle": async () => { const done = [...turns].filter(([, t]) => t.replied).map(([sid]) => sid); for (const sid of done) endTurn(sid, "end_turn"); return { ok: true, ended: done.length }; },
+  // The agent has not seen a held prompt, so nothing has answered it yet.
+  "POST /idle": async () => { const done = [...turns].filter(([, t]) => t.replied && !t.held).map(([sid]) => sid); for (const sid of done) endTurn(sid, "end_turn"); return { ok: true, ended: done.length }; },
   "POST /edit": async () => ({ ok: false, error: "edit_not_supported_over_acp" }),
   "POST /react": async () => ({ ok: false, error: "react_not_supported_over_acp" }),
   "GET /attachment": async (url, b, res) => {

@@ -851,6 +851,28 @@ describe('a /name sent before the menu', () => {
     await a.close();
   });
 
+  test('reaches a poll that was already open', async () => {
+    for (const headers of [{}, { 'X-Relay-Describe': '1' }] as Record<string, string>[]) {
+      const a = await start('hello', 2, '300');
+      expect(await a.poll(0, headers)).toContain('hello');
+      const open = a.poll(3, headers);
+      await Bun.sleep(200);
+      a.prompt('/issues');
+      expect(await open).toEqual(['/issues']);
+      await a.close();
+    }
+  });
+
+  test('survives an unrelated message and the end of another turn', async () => {
+    const a = await start('/issues');
+    expect(await a.poll()).toEqual(['describe']);
+    expect(await (await a.api('POST', '/send', { chat_id: `acp:${a.sid}`, text: 'notice' })).json()).toMatchObject({ ok: true });
+    expect(await (await a.api('POST', '/idle', {})).json()).toEqual({ ok: true, ended: 0 });
+    await a.describeMenu(menu);
+    expect(await a.poll()).toEqual(['!issues']);
+    await a.close();
+  });
+
   test('is never delivered once cancelled, replaced or closed', async () => {
     for (const end of ['session/cancel', 'session/close', 'replace']) {
       const a = await start('/issues', 2, '300');
