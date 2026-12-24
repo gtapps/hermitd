@@ -36,6 +36,7 @@
 - A mention in a thread of a passive chat brings the earlier messages of that thread, no longer those of other threads in the chat.
 - Messages a channel plugin sends with `send_message`, such as background results in T3 chats, are saved in the chat log.
 - A bare yes, no or later answers the agent's latest question in that chat. A proposal waiting there from before keeps waiting instead of being accepted.
+- `/recall` finds text in any script, including Chinese, Japanese and Thai, and words with accents such as "reunião". Messages already in the chat log are covered.
 
 ### Upgrade Instructions
 

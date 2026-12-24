@@ -210,6 +210,64 @@ describe('search', () => {
     }
   });
 
+  describe('queries in any script', () => {
+    const source = (dir: string, text: string) => {
+      fs.mkdirSync(hermit(dir, 'compiled'), { recursive: true });
+      write(hermit(dir, 'config.json'), '{}');
+      write(hermit(dir, 'compiled', 'note.md'), `---\ntitle: note\n---\n${text}\n`);
+      expect(logMessage(hermit(dir), { source: 'discord', chat_id: 'C1', direction: 'in', text }).ok).toBe(true);
+    };
+    const found = (dir: string, query: string) => search(hermit(dir), query).map((h: any) => h.source).sort();
+
+    const cases: [string, string, string[]][] = [
+      ['Cyrillic', 'Завтра Встреча в офисе по бюджету', ['встреча', 'ВСТРЕЧА', 'встреч', 'бюджет']],
+      ['Arabic', 'سنناقش الاجتماع القادم غدا', ['الاجتماع', 'اجتماع']],
+      ['Chinese', '我们明天在东京开会讨论预算', ['东京', '预算', '东京预算']],
+      ['Japanese', '明日の東京の会議は中止です', ['会議', '東京会議', '東京の会議はいつ', '東']],
+      ['Thai', 'พรุ่งนี้เราจะประชุมที่สำนักงาน', ['ประชุม', 'ประชุมสำนักงาน']],
+      ['Korean', '내일 회의에서 예산을 논의', ['회의', '예산']],
+      ['accented Latin', 'A Reunião sobre o orçamento', ['reunião', 'REUNIÃO', 'orçamento']],
+      ['mixed', '明日 iPhone修理 は T-42 で確認', ['iPhone修理', '修理', 'T-42の件']],
+    ];
+    for (const [name, text, queries] of cases) {
+      test(`${name}: found in files and in the channel log`, withDir(async (dir) => {
+        source(dir, text);
+        for (const query of queries) expect([query, found(dir, query)]).toEqual([query, ['channel', 'file']]);
+      }));
+    }
+
+    test('an accented query also finds the unaccented word', withDir(async (dir) => {
+      source(dir, 'meet at the cafe');
+      expect(found(dir, 'café')).toEqual(['channel', 'file']);
+    }));
+
+    test('a mixed query keeps its Latin term whole', withDir(async (dir) => {
+      source(dir, 'invoice 42 paid');
+      expect(found(dir, 'T-42の件')).toEqual([]);
+    }));
+
+    test('a single character does not widen a longer query', withDir(async (dir) => {
+      source(dir, 'в офисе');
+      expect(found(dir, 'встреча в')).toEqual([]);
+      expect(found(dir, 'в')).toEqual(['channel', 'file']);
+    }));
+
+    // Every row here is reachable only by the scan, never by the index.
+    test('scanned messages stay within the asking chat and --since', withDir(async (dir) => {
+      write(hermit(dir, 'config.json'), '{"channels":{"discord":{},"telegram":{}}}');
+      for (const [source, chat_id, ts] of [
+        ['discord', 'C1', '2026-06-01T00:00:00.000Z'], ['discord', 'C1', '2026-01-01T00:00:00.000Z'],
+        ['discord', 'C2', '2026-06-01T00:00:00.000Z'], ['telegram', 'C1', '2026-06-01T00:00:00.000Z'],
+      ]) logMessage(hermit(dir), { source, chat_id, direction: 'in', text: '明日の東京の会議は中止です', ts });
+      const titles = (opts: object) => search(hermit(dir), '東京', opts).map((h: any) => `${h.title} ${h.date}`);
+      expect(titles({})).toHaveLength(4);
+      expect(titles({ chat: 'discord:C1' })).toEqual(['from discord (C1) 2026-06-01', 'from discord (C1) 2026-01-01']);
+      expect(titles({ chat: 'discord:C1', since: '2026-05-01' })).toEqual(['from discord (C1) 2026-06-01']);
+      expect(titles({ chat: 'discord:C3' })).toEqual([]);
+      expect(titles({ chat: 'discord:' })).toEqual([]);
+    }));
+  });
+
   // search: channel log as a fourth source (PROP-010)
   describe('channel log fourth source (PROP-010)', () => {
     test('search (no channel-log.sqlite: file search unaffected, no crash)', withDir(async (dir) => {

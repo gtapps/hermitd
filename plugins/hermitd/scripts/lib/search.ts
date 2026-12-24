@@ -64,16 +64,43 @@ function recencyBoost(dateStr: string | null): number {
   return Math.pow(0.5, daysSince / RECENCY_HALF_LIFE_DAYS);
 }
 
+// Built on first use: a plain a-z query never needs it.
+let words: Intl.Segmenter | undefined;
+
 /**
- * Tokenize a string into lowercase terms of length >= 2.
- * Strips non-alphanumeric chars except hyphens and underscores.
+ * Tokenize a query into lowercase terms of length >= 2.
+ * A chunk whose letters are all a-z only loses its punctuation (hyphens and underscores
+ * stay). In any other chunk, Latin runs stay whole ("T-42", "relatório-final") and the
+ * rest is split into words by Unicode rules, because some scripts put no space between
+ * words. An accented Latin word also searches its unaccented form. A single character
+ * counts only when the query has nothing longer.
  */
 function tokenize(text: string): string[] {
-  return (text || '')
-    .toLowerCase()
-    .split(/\s+/)
-    .map(t => t.replace(/[^a-z0-9_-]/g, ''))
-    .filter(t => t.length >= 2);
+  const terms: string[] = [];
+  const singles: string[] = [];
+  for (const chunk of (text || '').normalize('NFC').toLowerCase().split(/\s+/)) {
+    if (!/(?![a-z0-9])[\p{L}\p{N}]/u.test(chunk)) {
+      const term = chunk.replace(/[^a-z0-9_-]/g, '');
+      if (term.length >= 2) terms.push(term);
+      continue;
+    }
+    words ??= new Intl.Segmenter(undefined, { granularity: 'word' });
+    for (const [run, latin] of chunk.matchAll(/([\p{Script=Latin}\p{Mn}0-9_-]+)|[^\p{Script=Latin}0-9_-]+/gu)) {
+      const parts = latin
+        ? [latin.replace(/^[_-]+|[_-]+$/g, '')]
+        : [...words.segment(run)].filter(w => w.isWordLike).map(w => w.segment);
+      for (const part of parts) {
+        if (part.length < 2) {
+          if (part) singles.push(part);
+          continue;
+        }
+        terms.push(part);
+        const plain = part.normalize('NFD').replace(/\p{Mn}/gu, '');
+        if (plain !== part && /^[a-z0-9_-]{2,}$/.test(plain)) terms.push(plain);
+      }
+    }
+  }
+  return terms.length ? terms : singles;
 }
 
 /**
