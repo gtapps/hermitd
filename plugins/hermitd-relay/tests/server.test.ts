@@ -357,6 +357,20 @@ describe('relay channel', () => {
     expect(count()).toBe(3);
   });
 
+  test('a failing self-check holds back the permission chat alert until it passes', async () => {
+    const f = fakeFeeder();
+    f.status.body = { ok: false, claiming: [] };
+    const { state, project, alerts } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+    const log = () => (fs.existsSync(alerts) ? fs.readFileSync(alerts, 'utf8') : '');
+    await channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project, RELAY_STATUS_INTERVAL_MS: '100' }).init();
+    await statusChecked(f);
+    expect(log()).toContain('failed its self-check');
+    expect(log()).not.toContain('will not count');
+    f.status.body = { ok: true, claiming: [] };
+    await statusChecked(f);
+    expect(log().match(/in the chat chat:room:perm will not count/g)).toHaveLength(1);
+  });
+
   test('a permission chat raises no alert without proof that answers are lost', async () => {
     const start = async (claiming: unknown, extra: object = {}, url?: string) => {
       const f = fakeFeeder();

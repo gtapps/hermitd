@@ -87,7 +87,9 @@ Register the channel with `/hermitd:channel-setup`, choosing **Other**: key `rel
 
 ## 4. Check it
 
-`bun <plugin folder>/status.ts` prints each feeder's status. For OpenClaw it includes `openclaw_version`, the result of each check (`version`, `secret`, `message_received`, `before_dispatch`, `gateway_client`) and the conversations being claimed (`claiming`). Every OpenClaw chat in `permission_chats` must appear there, spelled the same. If one does not, the relay alerts the operator once that answers there will not count. The agent can run the same check with its `relay_status` tool.
+`bun <plugin folder>/status.ts` prints each feeder's status. For OpenClaw it includes `openclaw_version`, the result of each check (`version`, `secret`, `message_received`, `before_dispatch`, `gateway_client`) and the conversations being claimed (`claiming`). Every OpenClaw chat in `permission_chats` must appear there, spelled the same. The agent can run the same check with its `relay_status` tool.
+
+If a permission chat is missing from the list, the relay alerts the operator once that answers there will not count. While the feeder fails its self-check, only the self-check alert below is sent. Relay alerts go to the maintainer chat ([`maintainer_channel_id`](../../hermitd/docs/config-reference.md#channels)), else to the home chat. On a client install (`operator_profile: "non-technical"`) with no maintainer chat they reach no chat and are only recorded in the agent's `.hermit/state/watchdog-events.jsonl`.
 
 When the OpenClaw side fails its self-check, for example after an OpenClaw upgrade renames an SDK piece, the plugin keeps claiming the allowlisted chats so OpenClaw never answers them, and the relay alerts the operator once through the agent's channel. The one exception is `before_dispatch` itself: if OpenClaw no longer accepts that hook, nothing can claim the chats, so OpenClaw handles them as it would any chat (with no model configured, it answers with its own notice). The status shows `before_dispatch: false` and an empty `claiming` list, and the alert carries that status; disable the channel in OpenClaw or roll back the upgrade.
 

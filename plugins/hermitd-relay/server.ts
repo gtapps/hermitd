@@ -367,9 +367,10 @@ async function watchStatus() {
         : `Relay feeder ${f.url} passes its self-check again.`);
       if (told) failing.set(f.url, bad);
     }
-    // Without a `claiming` list there is no proof either way, so say nothing.
+    // A failing self-check has its own alert and can empty the list, so this one would name the
+    // wrong cause. Without a `claiming` list there is no proof either way.
     const claiming = (s.detail as any)?.claiming;
-    if (f.nativePermissionUser || !Array.isArray(claiming)) continue;
+    if (bad || f.nativePermissionUser || !Array.isArray(claiming)) continue;
     for (const chat of config.permissionChats) {
       if (feederFor(chat) !== f) continue;
       if (claiming.includes(chat)) unclaimed.delete(chat);
