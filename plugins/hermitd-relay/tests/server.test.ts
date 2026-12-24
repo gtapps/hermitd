@@ -202,6 +202,32 @@ describe('relay channel', () => {
     expect(c.lines.filter((m) => m.method === 'notifications/claude/channel/permission')).toHaveLength(1);
   });
 
+  test('a permission answer counts only in a permission chat, threads included', async () => {
+    const f = fakeFeeder();
+    const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+    const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+    await c.init();
+    f.push({ chat_id: 'chat:home', message_id: 'e1', user_id: '@alice:x', text: 'yes abcde' });
+    f.push({ chat_id: 'chat:room:perm', thread_id: 't1', message_id: 'e2', user_id: '@alice:x', text: 'no abcde' });
+    const p = await c.next((m) => m.method === 'notifications/claude/channel/permission');
+    expect(p.params).toEqual({ request_id: 'abcde', behavior: 'deny' });
+    const chat = c.lines.filter((m) => m.method === 'notifications/claude/channel');
+    expect(chat.map((m) => [m.params.meta.message_id, m.params.content])).toEqual([['e1', 'yes abcde']]);
+  });
+
+  test('without a permission chat no text is a permission answer', async () => {
+    const f = fakeFeeder();
+    const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+    const cfg = JSON.parse(fs.readFileSync(path.join(state, 'config.json'), 'utf8'));
+    delete cfg.permission_chats;
+    fs.writeFileSync(path.join(state, 'config.json'), JSON.stringify(cfg));
+    const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+    await c.init();
+    f.push({ chat_id: 'chat:home', message_id: 'e1', user_id: '@alice:x', text: 'yes abcde' });
+    await c.next((m) => m.params?.content === 'yes abcde');
+    expect(c.lines.some((m) => m.method === 'notifications/claude/channel/permission')).toBe(false);
+  });
+
   test('tools route by chat_id prefix and pass the secret', async () => {
     const a = fakeFeeder();
     const b = fakeFeeder();
@@ -315,6 +341,9 @@ test('one reply tool holds a closed result across restart and flushes only on au
   let wait = true;
   const f = fakeFeeder(undefined, () => Response.json(wait ? { ok: false, error: 'wait' } : { ok: true }));
   const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+  // chat:A is a permission chat: an answer there must not count as contact.
+  const cfg = JSON.parse(fs.readFileSync(path.join(state, 'config.json'), 'utf8'));
+  fs.writeFileSync(path.join(state, 'config.json'), JSON.stringify({ ...cfg, permission_chats: ['chat:A'] }));
   const env = { RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project };
   const c = channel(env);
   await c.init();

@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Text permission answers count only in a chat listed in `permission_chats`, with the exact same id. Elsewhere they are ordinary messages. Everyone allowed to write in a permission chat can approve. See [setup](docs/setup.md#3-configure-the-relay-channel)
+
+### Upgrade Instructions
+
+1. Check that every permission chat can still answer. Read `permission_chats` and `feeders` in `config.json` in the relay's state folder (the channel's `state_dir`, else `.claude.local/channels/relay/`). Get each feeder's status with the `relay_status` tool, or by running `status.ts` from the installed plugin with `RELAY_STATE_DIR` set to that folder. For each permission chat on a feeder whose status has a `claiming` list, look for the identical id in that list. Tell the operator, in their language, about each one that is missing: prompts sent there can no longer be answered there, and until it is fixed they answer at the terminal or in the Claude app. Give the matching id from `claiming` if the difference is only spelling. If the room is bound to an ACP session, point to [native ACP permissions](docs/setup.md#native-acp-permissions) or a chat that is not bound. If `permission_chats` is empty, say that no chat can answer text prompts. If a feeder cannot be reached, say that its chats were not checked. Do not edit the relay's `config.json`.
+
 ## [0.0.8] - 2026-12-21
 
 ### Added
