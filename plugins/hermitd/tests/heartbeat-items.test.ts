@@ -75,8 +75,8 @@ test('fallback keys separate non-Latin text and keep every saved Latin key', () 
 });
 
 test('the echo form ignores backticks and arrow style only', () => {
-  expect(echoForm('- [ ] Проверить `сервер` 2 → 3 [act]')).toBe(echoForm('Проверить сервер 2 -> 3'));
-  for (const [a, b] of [['温度 > 零', '温度 < 零'], ["status = 'off'", 'status = off'], ['Disk above 8.5%', 'Disk above 85%'], ['Check backup.', 'Check backup']]) {
+  expect(echoForm('- [ ] Проверить `сервер` 2 → 3 [act]')).toBe(echoForm('[ ] Проверить сервер 2 -> 3 [act]'));
+  for (const [a, b] of [['Проверить Файл', 'Проверить файл'], ['- [ ] Check disk', '- Check disk'], ['Check disk [act]', 'Check disk'], ['温度 > 零', '温度 < 零'], ["status = 'off'", 'status = off'], ['Disk above 8.5%', 'Disk above 85%'], ['Check backup.', 'Check backup']]) {
     expect(echoForm(a)).not.toBe(echoForm(b));
   }
 });

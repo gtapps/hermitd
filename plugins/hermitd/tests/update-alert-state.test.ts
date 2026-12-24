@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { runScript } from './helpers/run';
 import { freshDirFactory, withDir, hermit, write, readJson } from './helpers/workdir';
-import { normalizeItemKey } from '../scripts/lib/heartbeat-items';
+import { normalizeCustomKey, normalizeItemKey } from '../scripts/lib/heartbeat-items';
 
 const { freshDir: freshCredRoot, cleanup: cleanupCredRoots } = freshDirFactory('hermit-credroot-');
 afterAll(cleanupCredRoots);
@@ -459,6 +459,26 @@ describe('update-alert-state', () => {
     const { stdout } = await updateAlertState(dir, firingPayload([{ item: 'Check backup', text: 'a' }, { item: 'Проверить копии', text: 'b' }]));
     expect(stdout.notifications).toEqual(['a', 'b']);
     expect(stdout.new.map((e: { trust: string }) => e.trust)).toEqual(['ask', 'ask']);
+  }));
+
+  test('update-alert-state (a finding that differs in more than backticks does not hide the listed one)', withDir(async (dir) => {
+    for (const [line, item] of [['- Проверить `Файл` [act]', 'Проверить файл [act]'], ['- Check `Foo` [act]', 'Check foo [act]']]) {
+      seedState(dir);
+      writeHeartbeat(dir, `# Heartbeat Checklist\n${line}\n`);
+      const { stdout } = await updateAlertState(dir, firingPayload([{ item, text: 'other' }, { item: line, text: 'listed' }]));
+      expect(stdout.new).toEqual([
+        { key: normalizeCustomKey(item), text: 'other', trust: 'ask' }, { key: normalizeItemKey(line), text: 'listed', trust: 'act' },
+      ]);
+    }
+  }));
+
+  test('update-alert-state (a checkbox line copied without its bullet keeps its key and token)', withDir(async (dir) => {
+    for (const line of ['- [ ] Check backup [note]', '- [ ] Проверить копии 2 [note]']) {
+      seedState(dir);
+      writeHeartbeat(dir, `# Heartbeat Checklist\n${line}\n`);
+      const { stdout } = await updateAlertState(dir, firingPayload([{ item: line.slice(2), text: 'finding' }]));
+      expect(stdout.new).toEqual([{ key: normalizeItemKey(line), text: 'finding', trust: 'note' }]);
+    }
   }));
 
   test('update-alert-state (saved alerts: Latin and checklist ones stay quiet, a shared non-Latin one is sent once more)', withDir(async (dir) => {

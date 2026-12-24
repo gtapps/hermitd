@@ -80,7 +80,7 @@ export function normalizeCustomKey(text: string): string | null {
 // What a slightly altered echo still shares with its line: everything but backticks and arrow style.
 // Good enough to share an alert key, never to grant trust (see `verbatimLine`).
 export function echoForm(itemText: string): string {
-  return itemBody(itemText).replace(/`/g, '').replace(/→/g, '->');
+  return verbatimLine(itemText).replace(/`/g, '').replace(/→/g, '->');
 }
 
 // The line as written, bullet aside. Only an echo equal to it takes the line's trust token.
