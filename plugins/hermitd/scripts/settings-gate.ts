@@ -787,10 +787,12 @@ function openedByNobody(payload: Json): boolean {
     if (!isLaunchPrompt(prompt.text, runtime.launch_prompt)) return false;
     // The same text again after the first prompt since the launch is a person typing it.
     const launchedAt = Date.parse(runtime.launched_at);
-    return !lines.slice(0, prompt.index).some(line => {
+    const openedAt = Date.parse(opener.timestamp);
+    return !readWideTurn(transcriptPath(payload)!).lines.some(line => {
       try {
         const entry = JSON.parse(line);
-        return entry.type === 'user' && !entry.isMeta && Date.parse(entry.timestamp) >= launchedAt;
+        const at = Date.parse(entry.timestamp);
+        return entry.type === 'user' && !entry.isMeta && at >= launchedAt && at < openedAt;
       } catch { return false; }
     });
   } catch {
@@ -827,7 +829,7 @@ function unattendedRefusal(payload: Json, reason: string): string {
   const key = questionKey(reason, config);
   const turn = turnConversation(payload);
   // A turn something else joined may be doing that work, which can belong to another chat.
-  const several = turn.kind === 'unknown' || (turn.kind === 'channel' && !turn.proven);
+  const several = turn.kind === 'unknown' || (turn.kind === 'channel' && !turn.proven) || currentTurn(transcriptPath(payload)!).prompt.joined;
   const own = turn.kind === 'channel' && turn.proven && !operatorChat(turn.key) ? turn.key : null;
   let earlier = '';
   try {

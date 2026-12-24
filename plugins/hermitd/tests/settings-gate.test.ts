@@ -2467,6 +2467,10 @@ describe('a change that needs approval in a turn nobody started', () => {
         expect(gate(entries, { env })?.decision, name).toBe('ask');
       }
     }
+    // The first prompt since the launch can lie before the tail the turn is read from.
+    const long = { type: 'assistant', message: { content: [{ type: 'text', text: 'x'.repeat(600 * 1024) }] } };
+    expect(gate([user('hello', 'human', { timestamp: '2026-12-01T10:00:05.000Z' }), long,
+      user(LAUNCH, 'human', { timestamp: '2026-12-01T11:00:00.000Z' })])?.decision).toBe('ask');
     // Nor does the text of a wake quoted by a person count.
     expect(gate([due('standup'), from('200', 'member')])?.decision).toBe('ask');
     expect(gate([heartbeat], { payload: { transcript_path: '/nonexistent' } })?.decision).toBe('ask');
@@ -2495,9 +2499,12 @@ describe('a change that needs approval in a turn nobody started', () => {
     expect(several).toContain('Do not mention other chats');
     expect(several).not.toMatch(/discord:(200|555)/);
     // A wake of another chat that joins may be the one asking.
-    const both = reason([due('standup'), joined('task-notification', due('other').message.content as string)]);
-    expect(both).toContain('Do not mention other chats');
-    expect(both).not.toMatch(/discord:(200|555)/);
+    for (const opener of [due('standup'), due('brief'), heartbeat]) {
+      const both = reason([opener, joined('task-notification', due('other').message.content as string)]);
+      expect(both).toContain('Do not mention other chats');
+      expect(both).not.toMatch(/discord:(200|555)/);
+    }
+    expect(reason([heartbeat])).not.toContain('Do not mention other chats');
     const none = reason([heartbeat], { config: { routines: config.routines } });
     expect(none).toContain('/hermitd:task-decide <id> yes or no');
     expect(none).not.toContain('channel-send');
