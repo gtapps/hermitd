@@ -2089,6 +2089,7 @@ describe('a wake carries the authority of the chat that owns its work', () => {
       const chain: unknown[] = [ended(`<event>${DUE}</event>\n`)];
       for (const id of ['toolu_1', 'toolu_2', 'toolu_3']) chain.push(dispatch(id), launched(id), done(id));
       await expectAsks('at the hand-back limit', [...armed('bagent1'), ...chain], own(true));
+      await expectAsks('at the hand-back limit, before the tail', [...armed('bagent1'), ...filler, ...chain], own(true));
       const unlinked = { 'set routines.1.enabled false': false, 'set monitors.0.enabled false': true };
       await expectAsks('other output', [...armed('bagent1'), ended('<event>done</event>\n')], unlinked);
       await expectAsks('no output', [...armed('bagent1'), ended('')], unlinked);

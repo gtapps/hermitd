@@ -262,11 +262,13 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
   if (notificationKind(prompt.text) !== 'completion') return UNLINKED;
   // A Monitor that ends reports with a status as well; the turn that armed it did not ask for this one either.
   // Its last output rides along after the status, and a wake there is no more a fire than one sent alone.
-  if (dispatchTool(lines, prompt) === 'Monitor') {
+  const tool = dispatchTool(lines, prompt);
+  if (tool === 'Monitor') {
     const output = prompt.text.indexOf('<event>');
     return output >= 0 && wakeOwners(`<task-notification>${prompt.text.slice(output)}`) ? { kind: 'unknown' } : UNLINKED;
   }
-  if (hops === 0) return UNLINKED;
+  // A starting call not in `lines` may be that Monitor's, so the wider read looks before the limit applies.
+  if (hops === 0) return tool === null ? null : UNLINKED;
   const at = dispatchIndex(lines, prompt);
   const earlier = at === null ? null : turnPromptText(lines, at);
   if (!earlier?.boundaryFound) return null;
