@@ -273,7 +273,8 @@ function buildMatchExpr(terms: string[]): string {
 }
 
 /**
- * Full-text search over the channel log. Returns [] (not an error) when the
+ * Full-text search over the channel log, up to `limit` index matches plus, for terms
+ * beyond ASCII, up to `limit` scanned ones. Returns [] (not an error) when the
  * DB doesn't exist yet — this is the feature-detect path search.ts relies on.
  * @param {object} [opts] - { since?: ISO date string, type?: string, limit?: number, scope?: { own: {source, chat_id}, channel?: string, shared: {source, chat_id}[] } }
  */
@@ -288,7 +289,9 @@ function searchLog(hermitDir: string, terms: string[], opts?: Json): ChannelRow[
   try {
     const db = openDb(hermitDir, { readonly: true });
     try {
-      const matchExpr = buildMatchExpr(terms);
+      // The index drops accent and vowel marks saved as separate characters, or splits the
+      // word there, so "दिन" would match "दान". Words with such marks are left to the scan below.
+      const matchExpr = buildMatchExpr(terms.filter((t) => !/\p{M}/u.test(t)));
       const limit = typeof o.limit === 'number' ? o.limit : DEFAULT_CANDIDATE_LIMIT;
       // Filter `since` in SQL, before LIMIT — filtering after the rank-ordered
       // limit would drop in-window rows ranked past the candidate cap on a busy
@@ -314,14 +317,36 @@ function searchLog(hermitDir: string, terms: string[], opts?: Json): ChannelRow[
       }
       params.push(limit);
 
-      return db
+      const columns = 'm.id, m.ts, m.source, m.chat_id, m.direction, m.sender, m.message_id, m.text';
+      const filters = `${sinceIso ? ' AND m.ts >= ?' : ''}${scopeSql}`;
+      const found = matchExpr === '' ? [] : db
         .query(
-          `SELECT m.id, m.ts, m.source, m.chat_id, m.direction, m.sender, m.message_id, m.text
+          `SELECT ${columns}
            FROM messages_fts f JOIN messages m ON m.id = f.rowid
-           WHERE messages_fts MATCH ?${sinceIso ? ' AND m.ts >= ?' : ''}${scopeSql}
+           WHERE messages_fts MATCH ?${filters}
            ORDER BY rank LIMIT ?`
         )
         .all(...params) as ChannelRow[];
+
+      // The index holds only whole space-separated words, so it misses words inside
+      // Chinese, Japanese or Thai text and words with attached particles. Terms beyond
+      // ASCII also scan the saved text, by the substring rule the file search uses.
+      const scanTerms = terms.filter((t) => /[^\x00-\x7f]/.test(t));
+      if (scanTerms.length === 0) return found;
+      const seen = new Set(found.map((row) => row.id));
+      const scan = db
+        .query(`SELECT ${columns} FROM messages m WHERE 1${filters} ORDER BY m.id DESC`)
+        .iterate(...params.slice(1, -1)) as Iterable<ChannelRow>;
+      let scanned = 0;
+      for (const row of scan) {
+        if (scanned >= limit) break;
+        if (seen.has(row.id)) continue;
+        const lower = row.text.toLowerCase();
+        if (!scanTerms.some((t) => lower.includes(t))) continue;
+        found.push(row);
+        scanned++;
+      }
+      return found;
     } finally {
       db.close();
     }
