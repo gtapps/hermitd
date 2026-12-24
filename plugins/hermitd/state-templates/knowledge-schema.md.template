@@ -38,7 +38,7 @@
 
 ## Conventions
 <!-- Cross-linking and frontmatter style for compiled/ pages. -->
-- audience: who may find the page. `shared` is every chat, `<key>:<chat_id>` is that one chat, `operator` is the operator only, and a page without a label counts as that. Use the narrowest label among its sources (`shared` with one chat is that chat), `operator` when they name different chats or come from the operator's own chat or terminal. Only the operator widens it.
+- audience: who may find the page. `shared` is every chat, `<key>:<chat_id>` is that one chat, `operator` is only the terminal, the Claude app, the maintainer chat and a technical install's home chat ([who finds them](https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/access-model.md#who-finds-operator-pages)), and a page without a label counts as that. Use the narrowest label among its sources (`shared` with one chat is that chat), `operator` when they name different chats or come from the operator's own chat or terminal. Only the operator widens it.
 - Wikilinks: compiled pages cross-reference each other with `[[name]]` (the target's filename stem). Pages may also link auto-memory entries the same way. Dangling links are fine — they mark pages worth writing.
 - summary: a plain one-line string. Don't wrap it in `[...]` (parses as an array) and avoid ` # ` (parses as an inline comment).
 

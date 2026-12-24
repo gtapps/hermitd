@@ -54,7 +54,7 @@ describe('dream export', () => {
     fs.writeFileSync(path.join(f.dir, 'compiled/other.md'), 'Other');
     f.write('one.jsonl', JSON.stringify(user('hello')) + '\n' + JSON.stringify(agent('answer')) + '\n' + JSON.stringify(user('partial')));
     const out = f.run(); expect(out.status).toBe('ready');
-    expect(f.text(out)).toContain('AUDIENCE: shared\nUSER: hello');
+    expect(f.text(out)).toContain('AUDIENCE: operator\nUSER: hello');
     expect(f.text(out)).not.toContain('partial');
     const manifest = JSON.parse(fs.readFileSync(path.join(out.run_dir, 'manifest.json'), 'utf8'));
     expect(manifest.files['memory/MEMORY.md']).toBe(createHash('sha256').update('Original').digest('hex'));
@@ -80,12 +80,12 @@ describe('dream export', () => {
     expect(audiences('one')).toEqual(['discord:7', 'shared', 'operator', 'operator', 'operator',
       'shared', 'discord:7', 'operator', 'discord:7', 'operator']);
     // A recovery run is that routine's turn; a typed copy or a quoted marker is not.
-    expect(audiences('two')).toEqual(['discord:7', 'shared', 'shared']);
+    expect(audiences('two')).toEqual(['discord:7', 'operator', 'operator']);
     f.lines('three.jsonl', ['inbox', 'disk', 'gone', 'team:inbox'].map((id, i) =>
       user(`<task-notification>\n<task-id>m</task-id>\n<event>WATCH_EVENT [hermit-watch:${id}] x</event>\n</task-notification>`, 20 + i)));
     expect(audiences('three')).toEqual(['discord:7', 'operator', 'operator', 'operator']);
   });
-  test('reminder checks and reports from other sessions are the operator\'s; typed and headless prompts stay shared', () => {
+  test('reminder checks and reports from other sessions are the operator\'s; typed and headless prompts are too once a channel is enabled', () => {
     const f = fixture();
     const human = { origin: { kind: 'human' } };
     const command = (args: string) => `<command-message>hermitd:later</command-message>\n<command-name>/hermitd:later</command-name>\n<command-args>${args}</command-args>`;
@@ -97,12 +97,17 @@ describe('dream export', () => {
       { ...user('Message from @Sam needs translation', 4), ...human },
       { ...user('From the terminal or the Claude app', 4), ...human }, user('From a headless run', 5),
       { ...user(command('list'), 6), ...human }, user('Why did /hermitd:later check L-1 fail?', 7),
+      user('<channel source="discord">no chat id</channel>', 8),
     ]);
-    const rows = f.execute(() => eligibleEntries(f.dir, at(-1), new Date(now).toISOString())).entries;
-    expect(rows.map((row: any) => row.audience)).toEqual([...Array(6).fill('operator'), ...Array(5).fill('shared')]);
+    for (const [discord, typed] of [[{}, 'operator'], [{ members_only: true }, 'operator'], [undefined, 'shared'], [{ enabled: false }, 'shared']] as const) {
+      fs.writeFileSync(path.join(f.dir, 'config.json'), JSON.stringify({ channels: { discord } }));
+      const rows = f.execute(() => eligibleEntries(f.dir, at(-1), new Date(now).toISOString())).entries;
+      expect(rows.map((row: any) => row.audience)).toEqual([...Array(6).fill('operator'), ...Array(6).fill(typed)]);
+    }
   });
   test('a background notice stays shared only when a shared turn launched it', () => {
     const f = fixture();
+    fs.writeFileSync(path.join(f.dir, 'config.json'), JSON.stringify({ channels: {} }));
     const notice = (id: string, n: number) => user(`<task-notification>\n<task-id>${id}</task-id>\n<status>completed</status>\n<result>done</result>\n</task-notification>`, n);
     f.lines('one.jsonl', [user('typed'), { ...agent('launch', 1), toolUseResult: { status: 'async_launched', agentId: 'p' } },
       notice('p', 2), notice('unlinked', 3), agent('relayed', 4)]);
@@ -140,7 +145,7 @@ describe('dream export', () => {
       agent('after', 3), user('typed', 4)]);
     const text = f.text(f.run());
     expect(text).not.toContain('retold');
-    expect(text).toContain('AUDIENCE: discord:99\nAGENT: after'); expect(text).toContain('AUDIENCE: shared\nUSER: typed');
+    expect(text).toContain('AUDIENCE: discord:99\nAGENT: after'); expect(text).toContain('AUDIENCE: operator\nUSER: typed');
   });
   test('abandoned lock closes without restoring and undo can still revert it', () => {
     const f = fixture(); fs.writeFileSync(path.join(f.memory, 'fact.md'), 'before');
@@ -230,7 +235,7 @@ describe('dream export', () => {
     expect(out.pending).toBe(true);
     const g = fixture(); g.lines('one.jsonl', [user('z'.repeat(NIGHT_BYTES + 10), 3)]);
     const big = g.run(); expect(big.pending).toBe(false); expect(big.inputs.length).toBeGreaterThan(1);
-    for (const file of big.inputs) expect(fs.readFileSync(file, 'utf8')).toMatch(/^SESSION one\nAUDIENCE: shared\n/);
+    for (const file of big.inputs) expect(fs.readFileSync(file, 'utf8')).toMatch(/^SESSION one\nAUDIENCE: operator\n/);
   });
   test('sessions last written well before the window are skipped unless a subagent file is recent', () => {
     const f = fixture(); const old = new Date(now - 72 * 3_600_000);

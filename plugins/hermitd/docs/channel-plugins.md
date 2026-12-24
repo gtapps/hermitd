@@ -136,7 +136,7 @@ A plugin that keeps its own list of who may write can let the agent change that 
 { "channel": { "access_script": "access.ts" } }
 ```
 
-`/hermitd:channel-access` then uses the script for `show`, `--add` and `--remove` on every channel configured with that plugin. Core checks who asks ([the exact conditions](security.md#auto-mode-classifier)), refuses to remove a named admin or the last person, adds people to an existing `allowed_users` list, records the change and reports the result. The script only reads and writes the plugin's list.
+`/hermitd:channel-access` then uses the script for `show`, `--add` and `--remove` on every channel configured with that plugin. Core checks who asks ([the exact conditions](security.md#auto-mode-classifier)), refuses to remove a named admin or the last person, adds people to an existing `allowed_users` list, records the change and reports the result. Before a change that covers more than the request names, going by `reach` and `can_approve`, the agent asks the admin first. The script only reads and writes the plugin's list.
 
 Core runs `<script> show|add|remove <chat_id> [user_id...]` from the project root, without a shell, the same way as a [`plugin:` send script](#threads-and-notices). IDs arrive exactly as the channel sent them. The environment holds only `PATH`, `HERMIT_DIR` and `CHANNEL_STATE_DIR`. After 20 seconds the script is stopped and the change counts as unconfirmed. Print one JSON object and exit 0:
 

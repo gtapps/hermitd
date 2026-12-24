@@ -9,6 +9,7 @@ import { entryText, isTurnBoundary, isToolResult, toolUseNames, transcriptDirFor
 import { classifySource, isPeerFrame, wakeOwners } from './lib/trigger-source';
 import { parseChannelEnvelope } from './lib/channel-envelope';
 import { rowAudience } from './lib/channel-auth';
+import { getEnabledChannels } from './lib/channel-config';
 import { ownedTarget } from './resolve-outbound-channel';
 import { writeFileAtomic } from './lib/md-write';
 import { appendJsonlLine } from './lib/append-jsonl';
@@ -29,14 +30,15 @@ const REMINDER_CHECK = /^(?:\/hermitd:later\s+|(?:<command-message>[^<]*<\/comma
  * The audience of a turn no chat message opened. A routine or watch with its own `chat` carries that
  * chat's; one without is the operator's, unless the routine declares `audience: "shared"`. Several
  * audiences in one turn, a reminder check, another session's report and a background notice no
- * launching turn claims are the operator's too.
+ * launching turn claims are the operator's too. A turn with nothing behind it (terminal, Claude app,
+ * headless) is the operator's once a channel is enabled, else shared.
  */
 function wakeAudience(config: Json, prompt: string, entry: Json): string {
   const opener = prompt.trim();
   const origin = (entry.attachment ?? entry).origin?.kind;
   if (origin ? origin === 'peer' : isPeerFrame(opener)) return 'operator';
   const owners = wakeOwners(prompt, entry);
-  if (!owners) return opener.startsWith('<task-notification') || REMINDER_CHECK.test(opener) ? 'operator' : 'shared';
+  if (!owners) return opener.startsWith('<task-notification') || REMINDER_CHECK.test(opener) || getEnabledChannels(config).length ? 'operator' : 'shared';
   const owned = (entries: Json, id: string): string | null => {
     const chat = ownedTarget(entries, id);
     return chat && rowAudience(config, chat.id, chat.chat_id);

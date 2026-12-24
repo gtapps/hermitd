@@ -22,9 +22,9 @@ const BLOCKED = new RegExp(`^(${[
   'E?UID|PPID|SHELLOPTS|BASHOPTS|BASH_VERSINFO|OPTIND',
   'GROUPS|FUNCNAME|BASH_(ARGC|ARGV|LINENO|SOURCE)',
   'HISTCMD|LINENO|S?RANDOM|SECONDS',
-  // Claude Code's start and permission checks, which it does not take from a project's settings either:
+  // Claude Code's start and permission checks, part of what it ignores in a project's settings:
   // https://code.claude.com/docs/en/settings-reference#variables-claude-code-ignores-in-env
-  // Its sign-in, CLAUDE_CONFIG_DIR and telemetry names are on that list too and are taken here on purpose.
+  // The rest of that list, such as sign-in, folders and telemetry, is taken here on purpose.
   'CLAUDE_CODE_(PROCESS_WRAPPER|SYNC_SKILLS|SYNC_PLUGINS|PLUGIN_CACHE_DIR|PLUGIN_SEED_DIR|EXPERIMENTAL_CODE_MODE|RESTRICTED|REMOTE)',
   'CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS|CLAUDE_CODE_DISABLE_(POWERSHELL_CMD_RM_DENY|DANGEROUS_RM_TIMEOUT)',
   'CLAUDE_CODE_DISABLE_((SUBSTITUTION|INLINE_SHELL|MOUNTED_DRIVE)_RM_PROMPT|ULTRAREVIEW_TRUST_CHECK|UNCHECKED_ACTIONS_ERROR)',

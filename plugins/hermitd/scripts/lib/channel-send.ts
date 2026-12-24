@@ -30,7 +30,7 @@ import { recordChannelHealth } from './channel-health';
 import { appendJsonlLine } from './append-jsonl';
 import { readJson } from './cli';
 import { isKey, parseKey } from './conversation-key';
-import { adminRouteSees } from './channel-auth';
+import { adminRouteSees, rowAudience } from './channel-auth';
 import { getEnabledChannels, isDict, pluginScriptPath } from './channel-config';
 import { pluginFileArgv, pluginInstallRoot } from './plugin-install';
 import { logRoutineEvent } from './routines/event';
@@ -560,8 +560,16 @@ async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, 
       if (merged) mergedResult = r;
       return r;
     };
+    // With no client text, a chat without a send path is the caller's to relay to, as for any client leg.
+    const relayTo = (chat: typeof target, r: SendResult) => chat && notice.relay && !notice.client && r.error === 'no_send_path'
+      ? { client: { ok: false, error: r.error }, relay: { channel: chat.id, chat_id: String(chat.chat_id) } } : null;
     if (maintainerTarget) {
       const r = await sendMaintainer(maintainerTarget, { sensitive: m.sensitive, recordHealth: false });
+      // A relayed reply enters the channel log, so sensitive text is not relayed to a chat other chats may search.
+      const searchable = channels[maintainerTarget.id].isolate_chats === false
+        || rowAudience(config, maintainerTarget.id, maintainerTarget.chat_id) === 'shared';
+      const relayed = m.sensitive && searchable ? null : relayTo(maintainerTarget, r);
+      if (relayed) return relayed;
       // Configured but unreachable → Findings. Configured routing intent wins
       // over the fallback: a bad chat id must never spill technical/spend
       // detail into the client chat.
@@ -571,7 +579,11 @@ async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, 
     } else {
       // fallback 'client' on a technical profile, or explicit 'primary' on any
       // profile, with no maintainer channel: send to the primary chat.
-      const r = await sendMaintainer(clientTarget, {});
+      // A merged client text stays in the channel log.
+      const merged = !!notice.client && sameChat(clientTarget, target);
+      const r = await sendMaintainer(clientTarget, { sensitive: m.sensitive && !merged });
+      const relayed = relayTo(clientTarget, r);
+      if (relayed) return relayed;
       out.maintainer = { ...r, route: 'client', delivered: r.ok };
     }
   }
@@ -667,7 +679,9 @@ async function sendTaskNotice(hermitDir: string, id: string, notice: OperatorNot
   const inventory = readTaskInventory(hermitDir);
   if (!inventory.ok) {
     // The task's chat is unknown: the maintainer leg keeps its home route and the client text is saved, not sent.
-    const out: OperatorNoticeResult = notice.maintainer ? await deliverOperatorNotice(hermitDir, { ...notice, client: undefined }) : {};
+    // No relay beside a client text: the caller would send that text to the maintainer and lose the detail.
+    const out: OperatorNoticeResult = notice.maintainer
+      ? await deliverOperatorNotice(hermitDir, { ...notice, client: undefined, relay: notice.relay && !notice.client }) : {};
     if (notice.client) {
       const error = appendMaintainerFindings(hermitDir, notice.client, 'undelivered-client-notice');
       out.client = { ok: false, error: 'task_inventory_unavailable', undelivered_saved: error === null, ...(error !== null && { persistence_error: error }) };
@@ -681,14 +695,9 @@ async function sendTaskNotice(hermitDir: string, id: string, notice: OperatorNot
   const kept = keptInItsChat(hermitDir, task);
   if (kept && notice.maintainer) notice = { ...notice, maintainer: { ...notice.maintainer, fallback: 'findings' } };
   const toAdmin = adminDecides && !!task.conversation && !!notice.client && !notice.maintainer && !kept;
-  let result = toAdmin
-    ? await deliverOperatorNotice(hermitDir, { ...notice, client: undefined, relay: false, maintainer: { text: notice.client!, fallback: 'primary' } })
+  const result = toAdmin
+    ? await deliverOperatorNotice(hermitDir, { ...notice, client: undefined, maintainer: { text: notice.client!, fallback: 'primary' } })
     : await deliverOperatorNotice(hermitDir, notice, task.conversation);
-  // A home chat with no send path is the caller's to relay to, as for any client leg.
-  if (toAdmin && notice.relay && result.maintainer?.route === 'client' && result.maintainer.error === 'no_send_path') {
-    const home = resolveOutboundChannel(readSettledConfig(hermitDir).channels);
-    if (home) result = { client: { ok: false, error: 'no_send_path' }, relay: { channel: home.id, chat_id: String(home.chat_id) } };
-  }
   // Only a notice that put the question to its decider can count.
   const asks = toAdmin || (!!notice.client && (kept || (decision?.authority === 'admin') === !task.conversation));
   // Told in the task's chat and, with `fallback: 'primary'`, asked on the admin route: the admin leg is the one that counts.

@@ -4,7 +4,7 @@ Run only when the operator wants phone takeover. Takeover is inactive until setu
 
 ## Choose the route
 
-Offer the routes in plain words and let the operator pick one. A temporary link is the one to recommend: it needs no installation.
+Offer the routes in plain words and let the operator pick one. Recommend by use: their own public address when they run agents for other people or rely on takeovers, a temporary link for a demo or occasional use, and Tailscale when only they and their own team take over.
 
 - **Temporary link.** The agent sends an admin a private link that opens in any browser. The link runs through Cloudflare, puts the signed-in browser behind a public address while it is open, and ends when they hand back. Cloudflare offers these addresses for testing and may refuse one. Research preview.
 - **Their own public address.** The same private link on an address the operator runs: Tailscale Funnel, a named Cloudflare tunnel or a proxy. It has no link limit. Research preview.
