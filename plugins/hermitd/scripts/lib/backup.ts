@@ -463,7 +463,7 @@ export function syncMirror(root: string, mirror: string, refused: RefusedPath[])
       dereference: false,
       filter: (from) => {
         const relative = path.relative(root, from).split(path.sep).join('/');
-        if (refusedAbs.has(from) || LOCAL_ONLY.includes(relative) || DREAM_RUN_RE.test(relative) || UPGRADE_COPY_RE.test(relative)) return false;
+        if (refusedAbs.has(from) || LOCAL_ONLY.includes(relative) || DREAM_RUN_RE.test(relative) || WATCH_EVENTS_RE.test(relative) || UPGRADE_COPY_RE.test(relative)) return false;
         const base = path.basename(from);
         if (base === '.git' || CHANNEL_LOG_RE.test(base) || TRANSIENT_RE.test(base) || QUEUE_DIR_RE.test(base)) return false;
         try { if (fs.statSync(from).isDirectory() && fs.existsSync(path.join(from, '.git'))) return false; } catch { /* ignore */ }
