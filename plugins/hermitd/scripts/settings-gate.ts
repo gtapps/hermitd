@@ -34,6 +34,8 @@ import { parseChannelEnvelope } from './lib/channel-envelope';
 import { hermitDir as resolveHermitDir, resolveProjection, readTurn, readWideTurn, transcriptPath, dispatchIndex, dispatchTool, turnPromptText } from './lib/cc-compat';
 import { notificationKind, wakeOwners } from './lib/trigger-source';
 import { channelStateDirs } from './lib/channel-config';
+import { isContainer } from './lib/container';
+import { PROJECT_ENV_FILES } from './lib/project-env';
 import { clip, safeForLLM } from './lib/sanitize';
 
 type Json = any;
@@ -913,16 +915,16 @@ const SHELL_COMMAND_PARTS = /(?:'[^']*'|"[^"]*"|\\[\s\S]|[^;&|\n])+/g;
 
 const CHANNEL_FILE_BYPASS_DENIAL = 'Channel access and .env file changes from chat are refused in bypass mode; use a normal session or edit from the terminal.';
 
-/** Writes into a channel state folder or onto the project `.env`, which Docker reads at container creation. */
+/** Writes into a channel state folder or onto the project `.env` files the next start reads; Docker reads only `.env`, at container creation. */
 function channelFileLabels(targets: string[], cwd: string, origin: () => RoutineOrigin, shell = true): string[] {
   // Edit/Write paths are literal; only a shell target can still expand.
   const literalTargets = targets.filter(target => target && !(shell && SHELL_EXPANDS.test(target)));
   if (!literalTargets.length) return [];
   const dir = hermitDir();
   const paths = literalTargets.map(target => resolvedTarget(target, cwd));
-  const projectEnv = resolvedTarget(path.join(path.dirname(dir), '.env'), cwd);
+  const projectEnv = (isContainer() ? ['.env'] : PROJECT_ENV_FILES).map(file => resolvedTarget(path.join(path.dirname(dir), file), cwd));
   const channels = [...channelStateDirs(dir, readConfigOrNull(dir))];
-  const labels = paths.includes(projectEnv) ? ['project .env'] : [];
+  const labels = paths.some(target => projectEnv.includes(target)) ? ['project .env'] : [];
   labels.push(...channels.flatMap(([name, folder]) => {
     const root = resolvedTarget(folder, cwd);
     const prefix = root.endsWith(path.sep) ? root : root + path.sep;

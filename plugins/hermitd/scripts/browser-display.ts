@@ -10,6 +10,7 @@ import { browserDataDir, browserDeployment, browserRuntimeMode, browserEnabled, 
 import { acquireLock, acquireLockWithWait, releaseLock, pidAlive } from './lib/lockfile';
 import { linkRoute } from './lib/browser-link';
 import { writeFileAtomic } from './lib/md-write';
+import { readProjectEnv, withoutProjectEnv } from './lib/project-env';
 import { getSessionName, tmuxSessionAlive } from './lib/tmux';
 import { browserLease, persistentChromeAlive, IDLE_CLOSE_HOLDER } from './lib/browser-lease';
 
@@ -19,7 +20,8 @@ function spawnDisplaySession(dir: string, session: string, spawn: typeof spawnSy
   const inherited = ['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_PLUGIN_CACHE_DIR', 'HERMIT_BROWSER_VIEWER_BIND']
     .flatMap(name => process.env[name] ? [`${name}=${process.env[name]}`] : []);
   return spawn('tmux', ['new-session', '-d', '-s', session, '-c', path.dirname(dir),
-    'env', `AGENT_DIR=${dir}`, ...inherited, process.execPath, path.join(import.meta.dir, 'browser-display.ts'), 'run'], { stdio: 'ignore' });
+    'env', `AGENT_DIR=${dir}`, ...inherited, process.execPath, path.join(import.meta.dir, 'browser-display.ts'), 'run'],
+    { stdio: 'ignore', env: withoutProjectEnv(process.env, readProjectEnv(path.dirname(dir))) });
 }
 function hostDisplayAvailable(which = Bun.which): boolean {
   return !!(which('Xvnc') && which('openbox'));

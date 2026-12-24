@@ -424,6 +424,7 @@ describe('watchdog scheduler auto-install', () => {
     expect(calls[0][0]).toBe(process.execPath);
     expect(calls[0].some((a) => a.endsWith('hermitd-watchdog.ts'))).toBe(true);
     expect(calls[0].at(-1)).toBe('install');
+    expect(calls[0]).toEqual(expect.arrayContaining(['--config=/dev/null', '--no-env-file']));
   });
 
   test('docker mode skips', () => {
@@ -2857,8 +2858,9 @@ describe('tmux client environment and launch file', () => {
   test('main takes the client environment before it adds anything and hands it to both tmux sessions', () => {
     const src = fs.readFileSync(path.join(import.meta.dir, '..', 'scripts', 'hermitd-start.ts'), 'utf-8');
     const main = src.slice(src.indexOf('async function main()'));
-    expect(main.indexOf('tmuxClientEnv(process.env, authMode, configKeys)')).toBeLessThan(main.indexOf('hydrateSetupTokenEnv(authMode)'));
-    expect(main.indexOf('tmuxClientEnv(process.env, authMode, configKeys)')).toBeLessThan(main.indexOf('writeSettingsEnv(config'));
+    const at = (text: string) => { expect(main).toContain(text); return main.indexOf(text); };
+    expect(at('tmuxClientEnv(clientEnv, authMode, ')).toBeLessThan(at('hydrateSetupTokenEnv(authMode)'));
+    expect(main).toContain('withoutProjectEnv(launcherEnv, project)');
     expect(main).toContain('startConnector(process.cwd(), sessionName, { container: isContainer(), env: tmuxEnv })');
     expect(main).toMatch(/spawnSync\('tmux', \['new-session', '-d', '-s', sessionName, shellCmd\], \{\s*encoding: 'utf-8',\s*env: tmuxEnv,/);
   });
