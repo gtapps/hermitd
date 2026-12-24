@@ -8,6 +8,7 @@
 
 ### Changed
 
+- Hooks use the environment of the session they run in and no longer read the project's `.env` files or `bunfig.toml` themselves
 - `allowed_users` changes apply without a restart, for the top-level list and each feeder's own. A broken `config.json` keeps the last good list
 - Text permission answers count only in a chat listed in `permission_chats`, with the exact same id. Elsewhere they are ordinary messages. Everyone allowed to write in a permission chat can approve. See [setup](docs/setup.md#3-configure-the-relay-channel)
 

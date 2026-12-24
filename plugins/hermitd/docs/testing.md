@@ -93,6 +93,7 @@ All hooks follow this contract:
 | ------------------ | -------------------------------------------------------------------------------------------------------------------- |
 | **Stdin**          | Stop hooks receive JSON. SessionStart hooks receive no stdin.                                                        |
 | **Exit code**      | Always 0 on error. Non-zero only for genuine assertion failures.                                                     |
+| **Launch**         | `bun` with `--no-install --no-env-file --config=/dev/null` and the script, so a hook uses its session's environment and reads no project `.env` or `bunfig.toml`. The same flags go on any Bun process a hook starts (`scripts/lib/isolated-bun.ts`). |
 | **Profile gating** | Check `AGENT_HOOK_PROFILE` internally. Valid profiles: `minimal`, `standard`, `strict`. |
 | **File paths**     | Resolved relative to cwd (the target project root).                                                                  |
 

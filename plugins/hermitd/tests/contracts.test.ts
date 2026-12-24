@@ -17,6 +17,7 @@
 // Usage: bun run test hermitd -- tests/contracts.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
+import { hookArgs } from '../scripts/lib/isolated-bun';
 import { settleConfig } from '../scripts/lib/config-read';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -3777,7 +3778,7 @@ test('responder invocation evidence has one resident Skill hook writer', () => {
   expect(entries).toHaveLength(1);
   expect(entries[0].hooks).toEqual([{
     type: 'command', command: 'bun',
-    args: ['--no-install', '${CLAUDE_PLUGIN_ROOT}/scripts/channel-responder-invoked.ts'], timeout: 3,
+    args: hookArgs('${CLAUDE_PLUGIN_ROOT}/scripts/channel-responder-invoked.ts'), timeout: 3,
   }]);
   const architecture = read(path.join(PLUGIN_ROOT, 'docs/architecture.md'));
   expect(architecture).toContain('state/channel-responder-invoked.json');

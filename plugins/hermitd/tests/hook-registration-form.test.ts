@@ -9,6 +9,7 @@ import { test, expect } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { hookArgs } from '../scripts/lib/isolated-bun';
 import { MONOREPO_ROOT } from './helpers/run';
 
 test('form contract: all hook entries are exec-form or bash -c', () => {
@@ -33,19 +34,21 @@ test('form contract: all hook entries are exec-form or bash -c', () => {
             if (cmd.includes(' ') || cmd.includes('$')) {
               problems.push(`${file} ${event}: exec-form command has shell chars: ${JSON.stringify(cmd)}`);
             }
-            // Bun auto-installs missing imports unless told not to; the plugin directory
-            // accepts only this exact form and refuses a script that carries a bun shebang.
+            // One launch form for every plugin: no auto-install of missing imports, and no .env or
+            // bunfig.toml from the working directory (lib/isolated-bun.ts). The plugin directory
+            // refuses a hook script that carries a bun shebang.
             const args = h.args as string[];
             const prefix = '${CLAUDE_PLUGIN_ROOT}/';
             if (cmd === 'bun') {
-              if (args.length !== 2 || args[0] !== '--no-install' || !args[1].startsWith(prefix)) {
-                problems.push(`${file} ${event}: bun hook args must be ["--no-install", "\${CLAUDE_PLUGIN_ROOT}/<file>"]: ${JSON.stringify(args)}`);
+              const script = args.at(-1) ?? '';
+              if (JSON.stringify(args) !== JSON.stringify(hookArgs(script)) || !script.startsWith(prefix)) {
+                problems.push(`${file} ${event}: bun hook args must be ${JSON.stringify(hookArgs(prefix + '<file>'))}: ${JSON.stringify(args)}`);
               } else {
-                const script = path.join(path.dirname(path.dirname(file)), args[1].slice(prefix.length));
-                if (!fs.existsSync(script)) {
-                  problems.push(`${file} ${event}: hook script missing: ${script}`);
-                } else if (fs.readFileSync(script, 'utf-8').startsWith('#!')) {
-                  problems.push(`${file} ${event}: hook script has a shebang: ${script}`);
+                const target = path.join(path.dirname(path.dirname(file)), script.slice(prefix.length));
+                if (!fs.existsSync(target)) {
+                  problems.push(`${file} ${event}: hook script missing: ${target}`);
+                } else if (fs.readFileSync(target, 'utf-8').startsWith('#!')) {
+                  problems.push(`${file} ${event}: hook script has a shebang: ${target}`);
                 }
               }
             }

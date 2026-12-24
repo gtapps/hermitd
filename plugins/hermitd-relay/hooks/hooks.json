@@ -7,7 +7,7 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/hooks/turn-end.ts"],
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/hooks/turn-end.ts"],
             "timeout": 5
           }
         ]
