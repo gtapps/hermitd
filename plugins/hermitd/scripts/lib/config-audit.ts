@@ -23,7 +23,7 @@ import { clip } from './sanitize';
 
 type Json = any;
 
-export type AuditTarget = 'config.json' | '.claude/settings.json' | '.claude/settings.local.json' | `${string}/access.json` | 'HEARTBEAT.md';
+export type AuditTarget = 'config.json' | '.claude/settings.json' | '.claude/settings.local.json' | `${string}/access.json` | `${string}/access_script` | 'HEARTBEAT.md';
 
 export interface AuditRow {
   ts: string;

@@ -7,6 +7,7 @@
 - Watchdog hint for open questions with [steps to prevent the Fable credits prompt](docs/troubleshooting.md#agent-waiting-on-a-question-about-fable-credits).
 - `audience: operator` label for compiled pages only the operator may find. Weekly reviews and capability brainstorm reports carry it. See [frontmatter fields](docs/frontmatter-contract.md)
 - One Knowledge Health line in the weekly review that counts compiled pages with no valid `audience` label. Tell the agent in chat who may see each one.
+- Channel plugins that keep their own list of who may write can ship an [access script](docs/channel-plugins.md#access-script). A named admin then adds or removes people by asking in the home or maintainer chat, with no prompt; anyone else is refused, and the agent asks the admin. `enroll_chats: "prompt"` restores the prompt.
 - Take over links (research preview): the agent sends a browser admin a private link that opens its browser on any phone or computer, with nothing to install, through a temporary Cloudflare address (`browser.temporary_links`) or your own public address (`browser.link_url`). Off by default because a link puts the signed-in browser behind a public address. Ask for `/hermitd:browser` setup in chat to turn it on. Tailscale takeover works as before. See [Take over links](docs/how-to-use.md#take-over-links).
 - `browser-link` row in `/hermitd:hermit-doctor` that checks the setup behind Take over links and whether your own address reaches the agent.
 - `hermitd run browser-host tailscale` sets up the Tailscale address on an agent that already uses Take over links.
@@ -19,10 +20,14 @@
 - `weekly-review.ts` accepts `--routine <id>` and prints a `client` object with the delivered titles and tidied page names the receiving chat may see. The weekly summary uses those lists and puts topic page findings in the maintainer part.
 - Nightly dream files what it learns from a routine or watch without a `chat`, a reminder check, another session's report or a background task it cannot link to a chat for the operator instead of for every chat. Set `"audience": "shared"` on a routine, or tell the agent in chat, when every chat may use what it learns. Existing pages keep their labels; ask the agent to review the `shared` topic pages if some should be narrower. See [who can find what a routine learns](docs/routine-authoring.md#who-can-find-what-a-routine-learns).
 - `hermitd run browser-agent save-login` asks for a typed password twice and saves it only when both entries match.
+- On a host, values in the project `.env` win over the shell the agent starts from, except `ANTHROPIC_*`, `CLAUDE_*`, `*_STATE_DIR` and `AGENT_HOOK_PROFILE`, where the shell still wins. `$NAME` inside a value is not expanded.
+- On a host, names that change how the agent starts or loosen Claude Code's permission checks are no longer taken from the project `.env`. The start prints the ones it left out, and the upgrade notes list them. See [values from the project `.env`](docs/config-reference.md#values-from-the-project-env).
+- On a host, the start and the watchdog ignore the project's `bunfig.toml`.
+- On a host, a write to `.env.local` or a mode file such as `.env.production` from chat asks first, as for `.env`.
 
 ### Fixed
 
-- The agent no longer says a person can write on a channel whose plugin keeps its own access list, such as the relay, while that list still blocks them. It says what is left to do and where. `settings-edit` and `channel-access` return that note.
+- The agent no longer says a person can write on a channel whose plugin keeps its own access list while that list still blocks them. It says what is left to do and where. `settings-edit` and `channel-access` return that note.
 - An upgrade could fail with `EEXIST` if it picked the same ID as another upgrade started in the same second.
 - An agent stopped at a question Claude Code asks while starting sends one alert that says to run `hermitd attach`, instead of staying silent or being restarted into the same question every few minutes.
 - Upgrade notes reach the operator at the next start when script steps finish while the agent is stopped.
@@ -35,6 +40,7 @@
 - Notices about a changed mod, and replies from a chat command whose script changed, arrive when the review takes longer than 30 seconds.
 - Input typed or pasted the moment a hidden prompt appears no longer shows on screen in `hermitd run browser-agent save-login`, `hermitd run channel-token` and `hermitd credproxy set`.
 - The agent is told that a non-technical client in their home chat may control it with chat commands, instead of describing them as a plain member.
+- Agents that share a host user no longer receive each other's project `.env` values through tmux. Each agent gets its own `.env`, `.env.local` and mode files at every start, so an edited or removed value takes effect at the next restart (for `ANTHROPIC_*` and `CLAUDE_*`, one from a terminal or the watchdog). A start also removes the agent's own values from a tmux server that already holds them, except login names such as `XDG_*`, which go when that tmux server stops. Docker is unchanged.
 - Rolling back a learned skill after a shell command changed it restores the text from just before that change instead of an older one. Shell changes to learned skills are now saved, linted and checked like Write and Edit ones, but only reported, never blocked or restored. See [known limitations](docs/security.md#known-limitations).
 - A routine or watch wake carries its chat's rights only when it did not come from a monitor the agent armed itself; otherwise its routine and watch changes ask first.
 - A reply after the agent's context was reset now reaches it with the latest messages of that chat or thread, however old they are. A reminder, alert or command reply posted since then no longer hides them, threads of one chat stay separate, and a long answer keeps its last lines.
@@ -42,6 +48,10 @@
 - Messages a channel plugin sends with `send_message`, such as background results in T3 chats, are saved in the chat log.
 - A bare yes, no or later answers the agent's latest question in that chat. A proposal waiting there from before keeps waiting instead of being accepted.
 - `/recall` finds text in any script, including Chinese, Japanese and Thai, and words with accents such as "reunião". Messages already in the chat log are covered.
+- Offers from the scheduled `make-me-proactive` routine could be asked in the maintainer chat. They now go to the home chat, or to the routine's own chat when that is a channel's home or maintainer chat, and an offer that depends on facts the deciding chat may not see is dropped. A custom skill that opens `Source: auto-detected` offers in the maintainer chat binds its routine to that chat and passes [`Routine:`](docs/extension-contract.md).
+- When the agent withholds something from a chat, it says it isn't available there instead of pointing to the chat that has it.
+- The waiting-prompt and watchdog notices no longer say chat can't answer a permission prompt that a channel such as the relay or iMessage already showed there. They say to answer in the chat that shows the request, else at the terminal or in the Claude app.
+- Changes the agent wants to make while it handles watch events or routines from several chats together are now asked for in the chat that owns the watch or routine, instead of in a permission prompt.
 
 ### Upgrade Instructions
 
@@ -55,6 +65,14 @@
    - `permission_chats` is empty and no feeder has `native_permission_user`: no chat can answer.
    With any of these, add that prompts can always be answered at the terminal or in the Claude app, and that someone allowed must be able to write in a permission chat. Do not edit the relay's `config.json`.
 **Operator action required:** If backups were ever on for this agent, earlier ones may have saved passwords, tokens or keys from `.claude/settings.local.json`, `.hermit/claude-settings.json` or the generated `.hermit/state/claude-settings.overlay.json`, which also holds the agent's `env` settings. Replace any that these files held, especially if the backup was pushed to a remote. Updating does not remove them from earlier commits. A restore does not bring back approval sentences (`autoMode`), command rules, hooks or `env` values from the first two files, so keep your own private copy of both. Backups keep their plugins and other permission rules in `.hermit/settings-mirror.json`.
+
+**Operator action required:** If several agents run under one user on a host, restart each one once more after all of them are updated. An agent that restarted earlier may still hold values another agent put in tmux. To clear older values too, stop them all, then start them. If you set an `ANTHROPIC_*` or `CLAUDE_*` value in the shell to win over the one in `.env`, start the agent from that shell once after the update.
+
+**Operator action required:** On a host, these names no longer reach the agent from the project `.env`, `.env.local` or mode files. If you set one there on purpose, move it. Docker is unchanged.
+- To `config.env`, with `/hermitd:hermit-settings env`: `LD_*` such as `LD_LIBRARY_PATH`, `DYLD_*`, `BASH_ENV`, `BUN_OPTIONS`, `BUN_INSTALL`, `BUN_ENV`, `CLAUDE_CODE_SYNC_SKILLS`, `CLAUDE_CODE_SYNC_PLUGINS`, `CLAUDE_CODE_PLUGIN_CACHE_DIR`, `CLAUDE_CODE_PLUGIN_SEED_DIR`, `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`, `CLAUDE_CODE_RESTRICTED`, `CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS`, `CLAUDE_CODE_DISABLE_POWERSHELL_CMD_RM_DENY`, `CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT`, `CLAUDE_CODE_DISABLE_SUBSTITUTION_RM_PROMPT`, `CLAUDE_CODE_DISABLE_INLINE_SHELL_RM_PROMPT`, `CLAUDE_CODE_DISABLE_MOUNTED_DRIVE_RM_PROMPT`, `CLAUDE_CODE_DISABLE_ULTRAREVIEW_TRUST_CHECK` and `CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR`.
+- To `env` in the user `settings.json` of Claude Code: `CLAUDE_CODE_PROCESS_WRAPPER`.
+- To the shell you start from: hermitd's own switches, `HERMIT_ASK_GATE`, `HERMIT_CACHE_GUARD`, `HERMIT_DENY_NOTIFY`, `HERMIT_FORCE_BOOT`, `HERMIT_BACKUP_SCRIPT`, `HERMIT_BROWSER_VIEWER_BIND`, `HERMIT_CREDPROXY_DIR`, `HERMIT_MCP_ROOTS`, `HERMIT_DISCORD_API_URL`, `HERMIT_TELEGRAM_API_URL`, `HERMIT_DOCTOR_*`, `HERMIT_DUE_*` and `HERMIT_*_MS`.
+- Remove or rename, because the system, Claude Code or hermitd sets them: `UID`, `EUID`, `PPID`, `SHELLOPTS`, `BASHOPTS`, `BASH_VERSINFO`, `BASH_ARGC`, `BASH_ARGV`, `BASH_LINENO`, `BASH_SOURCE`, `FUNCNAME`, `GROUPS`, `HISTCMD`, `LINENO`, `OPTIND`, `RANDOM`, `SRANDOM`, `SECONDS`, `TMUX`, `container`, `CLAUDE_CODE_REMOTE`, `AGENT_DIR`, `CLAUDE_PLUGIN_ROOT`, `EVAL_HERMIT_RESIDENT`, `HERMIT_RESIDENT`, `HERMIT_MANAGED`, `HERMIT_DIR`, `HERMIT_PLUGIN_ROOT`, `HERMIT_NOW`, `HERMIT_CRON_TZ_SHIFT_NOW`, `HERMIT_HOST_REMEDY`, `HERMIT_RENDERER_WARNED`, `HERMIT_APPROVE_SUMMARY`, `HERMIT_CONNECTOR_SOCKET` and `HERMIT_UPGRADE_*`.
 
 ## [1.4.67] - 2026-12-22
 

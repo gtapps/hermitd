@@ -2,8 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- Letting someone write, or removing them, by asking the agent in chat. A named admin asks in the home or maintainer chat, and the agent says who was added and where they can write. Needs a core version with access scripts. See [Let someone write](README.md#let-someone-write)
+
 ### Changed
 
+- `allowed_users` changes apply without a restart, for the top-level list and each feeder's own. A broken `config.json` keeps the last good list
 - Text permission answers count only in a chat listed in `permission_chats`, with the exact same id. Elsewhere they are ordinary messages. Everyone allowed to write in a permission chat can approve. See [setup](docs/setup.md#3-configure-the-relay-channel)
 
 ### Fixed

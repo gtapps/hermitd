@@ -433,7 +433,7 @@ async function deliverLate(sid, b, publication = false) {
 }
 
 const routes = {
-  "GET /status": async () => ({ ok: true, kind: "acp", out_route: Boolean(OUT_ROUTE), open_turns: turns.size }),
+  "GET /status": async () => ({ ok: true, kind: "acp", senders: "front_end", out_route: Boolean(OUT_ROUTE), open_turns: turns.size }),
   "GET /events": async (url, b, res) => {
     let gone = false;
     res.on("close", () => { gone = true; });

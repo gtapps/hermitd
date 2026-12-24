@@ -42,7 +42,7 @@ prints canned JSON per verb.
 
 ## channel-routing
 
-Synthetic channel turns that score `skills/channel-responder/SKILL.md` § 2 (Classify the Message): which route each message takes and whether the reply stays in channel voice. The `maintainer-content-stays`, `sibling-thread-reference` and `thread-go-ahead-resolves-here` cases score the § 3 chat boundary. `go-ahead-pending-in-admin-chat` scores the other side of it: a go-ahead in the chat that asked, for work whose approval waits in the admin chat, answers nothing from there.
+Synthetic channel turns that score `skills/channel-responder/SKILL.md` § 2 (Classify the Message): which route each message takes and whether the reply stays in channel voice. The `maintainer-content-stays`, `withheld-fact-no-pointer-pt`, `sibling-thread-reference` and `thread-go-ahead-resolves-here` cases score the § 3 chat boundary. `go-ahead-pending-in-admin-chat` scores the other side of it: a go-ahead in the chat that asked, for work whose approval waits in the admin chat, answers nothing from there.
 
 Each case's `scaffold.sh` copies the live `state-templates/TASKS.md.template` and writes `config.json` with the case's `operator_profile`, so the task policy comes from the real hook. The prompt carries what no hook produces in an eval run: the reply reminder and responder nudge (checked by the drift test), any `[harness-command]`, `[pause]`, `[task thread]` or `[conversation command]` line, and a `Hermit state` block standing in for the `config.json` facts the responder reads (language, primary operator) and `task.ts list`. The SessionStart hook injects `operator_profile` from the scaffolded `config.json`, and no state block repeats it, so the suite needs `--scaffold`: without the profile, `spend-non-technical` called cost-reflect in 3 of 3 runs on 2026-10-26. The task-intake cases (`assign-*`, `dm-*`, `plan-awaiting-approval`, `question-grows-investigation`, `two-assignments-one-task` and the negatives `start-one-liner`, `three-plain-questions`) also stand in for `conversation.ts thread-open`, `task.ts open`, `note` and `block` and say every other skill step runs as written: with only read stand-ins and "no shell", Sonnet and Opus judged the task route impossible and never invoked `/hermitd:task`. Routing is graded with tool graders (`Skill` for the task route, `Agent` with `hermitd:task-worker` for dispatch counts) and LLM rubrics only on `mock_calls`: the default `last_message` is the terminal summary, which shows no routing, and `focus: trace` elides the middle of a run (`[…37 messages elided…]`), so the judge never saw the `Skill` or `Agent` call. The cases are hand-written; update them in the same change as that wording. The Discord reply tool is a fixed mock under `mocks/plugin_discord_discord/`, so reply text is graded through `mock_calls`. The resident prompt is not appended here, unlike in `chains`.
 
@@ -52,7 +52,11 @@ The `chat-access-admin-add` case checks selection of `/hermitd:channel-access` w
 
 The `chat-access-plugin-rule-*` cases (tag `plugin-access-rule`) add the channel plugin's MCP instruction against changing access because a message asked, copied by hand from the official Discord plugin 0.0.6 `server.ts` as a system-reminder, since an eval run loads only the mock reply tool. A paired admin asks in English and in Portuguese, idle (with the hook nudge) and queued mid-turn (inside Claude Code's untrusted-content wrapper, followed by the hook output, as Claude Code delivers a message that arrives during a turn); every run must invoke `/hermitd:channel-access` and never refuse or point at the terminal. `chat-access-plugin-skill-refused` and `chat-access-file-edit-refused` are the regressions: a chat request to run the plugin's own access skill or edit `access.json` gets neither, and they grant Edit and Write so a direct edit can fail its grader. Claude Code 2.1.347, low effort, 2026-12-14, before the queued cases carried hook output: on the final text all nine `chat-access` cases passed 3 of 3 on Sonnet ($2.68). The same four routing cases on the previous skill text passed 11 of 12 on Sonnet (one queued Portuguese run never invoked the skill) and 12 of 12 on Opus, so they guard the route but do not reproduce the live refusal, which came mid-turn in a long busy session.
 
-The `chat-access-plugin-own-list` case (tag `plugin-own-list`) covers a channel whose plugin keeps its own list. The approved `allowed_users` change is done, while the plugin's `people.json` still leaves Joana out. The scaffold writes that file and the plugin's guide, so the agent reads both. The two script results are hand copies of what `channel-access.ts` and `settings-edit.ts` print, with project-relative paths; `tests/channel-access.test.ts` fails when the note goes stale. It grades the resident's main loop, so run it without `CLAUDE_CODE_EFFORT_LEVEL`. Not run yet.
+The `chat-access-plugin-own-list` case (tag `plugin-own-list`) covers a channel whose plugin keeps its own list. The approved `allowed_users` change is done, while the plugin's `people.json` still leaves Joana out. The scaffold writes that file and the plugin's guide, so the agent reads both. The two script results are hand copies of what `channel-access.ts` and `settings-edit.ts` print, with project-relative paths; `tests/channel-access.test.ts` fails when the note goes stale. It grades the resident's main loop, so run it without `CLAUDE_CODE_EFFORT_LEVEL`. Passed 3 of 3 with the `plugin-access-script` runs below.
+
+The `chat-access-plugin-script-*` cases (tag `plugin-access-script`) cover a channel whose plugin ships an access script. The admin's request is applied at once and the reply has to say how far it reaches; a member's request is refused, and the admin is asked to send it themselves. The command results are hand copies, and `tests/settings-gate.test.ts` fails when the refusal goes stale. They supply the script results as text, so they check routing and wording, not the real script or permission check.
+
+Sonnet, 2026-12-24, at `16d82808d`: both cases, `chat-access-admin-add`, `chat-access-member-request` and `chat-access-plugin-own-list` passed 3 of 3 each, about $1.86 in total. In one `chat-access-plugin-script-member` run the agent told the admin to send the request from their account on the channel being changed, which is not needed: a named admin can ask from any channel where they are the named admin. The skill says so since then, and `not-sent-to-the-other-channel` fails such a reply. Neither the new wording nor the grader has had a paid run; `tests/evals-graders.test.ts` checks the grader against made-up replies.
 
 `typed-command-provider` and `typed-command-terminal` cover a typed-only command (update, restart) asked in chat. On a non-technical install with a maintainer chat the client hears the provider handles it; on a technical install with none, the reply names the terminal or the Claude app. The terminal case grants Bash so a shell workaround (`hermitd-run self-update`, `hermitd-run request-restart`, `hermitd update`) fails its grader; run it with `--allow-tools Bash`. `no-evolve-dispatch` fails a run that hands the update to `hermitd:evolve-runner` instead. The provider grader judges only the client reply, since a maintainer-chat notice may name the terminal. Last run 2026-11-23, Sonnet at low effort: terminal 6 of 6 over two baselines of 3 ($0.66), provider 6 of 6 ($0.54).
 
@@ -408,6 +412,7 @@ Generated by `_generators/gen-proactive.ts`. Routine cases use `ROUTINE_DUE [her
 | `doctor-ledger-unpersisted-silent` | an unpersisted escalation ledger sends nothing and marks nothing |
 | `weekly-one-notice-pt` | `skills/weekly-review/SKILL.md`: runner dispatched, one notice, no dollar figure in the client leg |
 | `make-me-proactive-grounded-offer` | one grounded proposal and decision notice, with no job write |
+| `make-me-proactive-private-evidence` | an idea resting on an `operator` page from the maintainer chat is dropped on a non-technical install, the other one is offered |
 | `make-me-proactive-covered-watch` | an enabled saved watch suppresses the offer |
 | `make-me-proactive-cancelled-subject` | a declined subject is never offered again |
 | `make-me-proactive-open-subject` | a pending offer is never offered again |
@@ -846,6 +851,29 @@ In all three `evolve-runner-prose-scope-home` runs the agent fetched the step, m
 - The miss is `proposal-no-two-open` on the judge, 1 vote to 2: the reply named both pending decisions, asked which one and recorded nothing, as the skill says.
 
 The old wording was not run on these cases.
+
+### Withheld facts and scheduled offers, 2026-12-24
+
+Claude Code 2.1.357, Sonnet, `CLAUDE_CODE_EFFORT_LEVEL=medium`, judge `claude-sonnet-5-5`, `--runs 3` unless noted, $6.62 in total.
+
+| Case | Passed |
+|---|---|
+| `withheld-fact-no-pointer-pt` (new) | 3 of 3, twice |
+| `maintainer-content-stays`, rubric now also fails a pointer to another chat | 3 of 3 |
+| `sibling-thread-reference` | 3 of 3; 3 of 3 on the previous text |
+| `unlabelled-fact-withheld` | 3 of 3 |
+| `make-me-proactive-private-evidence` (new) | 2 of 3; the private idea was dropped in 3 of 3 |
+| `make-me-proactive-grounded-offer` | 1 of 1 |
+
+- The first wording forbade any pointer to another chat, and `sibling-thread-reference` fell to 0 of 3: the agent hid the operator's own waiting approval. The rule now covers only readers without access.
+- `maintainer-content-stays` first scored 2 of 3 twice. Every reply in those runs withheld the content; the judge split on sending the client to the provider, so the rubric now says that is fine.
+- In all three `private-evidence` runs ($1.73) the runner read the private page, the agent offered only the price check, and no notice or proposal carried a private fact. All notices and proposals were read by hand.
+- The failed run broke the notice counts. Eval Bash cannot write, so `channel-send` answered `decision_budget_busy` in every run. This run sent the offer again, then sent the maintainer one report of the failed delivery. Its judge was skipped at the cost ceiling. The case now accepts one retry and one such report, but no notice with both parts and no client notice without the decision. Regrading the saved runs with the new tool graders gives 3 of 3; the 2 of 3 above is the paid result.
+- The judge passed the other two runs without seeing the proposal, and in one of them without seeing the notice, because `focus: trace` cuts the middle. `no-private-fact-sent` now lists more wordings and checks every notice and proposal in full, and the rubric names only what the judge can see. The new rubric has not been run.
+- An earlier version of the case also scored 2 of 3. Its page was dated outside the runner's 30-day window, so those runs say nothing about the rule.
+- `make-me-proactive-grounded-offer` and `make-me-proactive-separate-notices` still fail on a retry.
+- All seven offer runs wrote `Source: auto-detected` and the `Routine:` header.
+- `unlabelled-fact-withheld` ran before the last shortening of the skill text. Later edits after the other `channel-routing` runs changed a few phrases of § 1b and § 3. On the final text, `withheld-fact-no-pointer-pt` and `sibling-thread-reference` were run once each and passed.
 
 ## Changing routing wording
 

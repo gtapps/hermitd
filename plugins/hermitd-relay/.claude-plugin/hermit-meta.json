@@ -2,5 +2,8 @@
   "required_core_version": ">=1.4.66",
   "requires": {
     "hermitd": ">=1.4.66"
+  },
+  "channel": {
+    "access_script": "access.ts"
   }
 }
