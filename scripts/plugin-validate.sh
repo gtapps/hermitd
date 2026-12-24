@@ -6,15 +6,15 @@
 # A plugin that declares a hooks module gets its .ts files type-checked against
 # the hooks-module globals only, so its Bun scripts report missing Bun and Node
 # types. TypeScript diagnostics count only inside a declared module's folder;
-# `bun check` checks the scripts with Bun's types. The validator lists at most 400
-# .ts files per plugin and only files with diagnostics, so a clean parent report
+# `bun check` checks the scripts with Bun's types. The validator reports only
+# files with diagnostics, so a clean parent report
 # cannot show its module was checked. Plugins nested one level down (a module's
 # own test wrapper) are validated too, and the gate fails a module folder that is
 # not itself a validated plugin or that holds more than 400 .ts files.
 # Usage: bash scripts/plugin-validate.sh [root]   (default root: the repo root)
 set -uo pipefail
 
-ROOT="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+ROOT="$(cd "${1:-$(dirname "${BASH_SOURCE[0]}")/..}" && pwd)" || exit 1
 rc=0
 
 targets=("$ROOT"/plugins/*/)
@@ -43,15 +43,26 @@ for target in "${targets[@]}"; do
       fi
     done < <(jq -r '.[]' <<<"$module_dirs")
   fi
+  # Claude Code includes tests/ and its imports in the mod type check. Core's
+  # Bun suite exceeds that budget. Keep the native mod/tests/ and validate the
+  # wrapper separately in place. Only core has this layout.
+  source_dir="$target"
+  if [ "$label" = plugins/hermitd ] && [ -d "$target/tests" ]; then
+    scratch="$(mktemp -d)" || exit 1
+    trap 'rm -r "$scratch"' EXIT
+    source_dir="$scratch/hermitd"
+    mkdir "$source_dir" || exit 1
+    tar -C "$target" --exclude='./tests' -cf - . | tar -C "$source_dir" -xf - || exit 1
+  fi
   # The validator exits 1 on errors, so its code is ignored and the report decides.
   # Empty output or a missing errors/warnings array makes jq fail, so a
   # report-shape change goes red too.
   # A TypeScript diagnostic's path is only "line N, column M", so the file is printed too.
-  if ! findings="$({ claude plugin validate --json "$target" || true; } | jq -rn --arg label "$label" --arg target "$target/" --argjson module_dirs "$module_dirs" '
+  if ! findings="$({ claude plugin validate --json "$source_dir" || true; } | jq -rn --arg label "$label" --arg source "$source_dir/" --arg target "$target/" --argjson module_dirs "$module_dirs" '
       input
       | (.manifest, .contents[])
-      | .file as $abs
-      | ($abs | ltrimstr($target)) as $file
+      | (.file | ltrimstr($source)) as $file
+      | ($target + $file) as $abs
       | .errors[], (.warnings[] | select(.message | startswith("CLAUDE.md at the plugin root") | not)
           | select((.message | startswith("error TS") | not) or any($module_dirs[]; . as $dir | $abs | startswith($dir))))
       | "\($label): \($file): \(.path): \(.message)"')"; then
