@@ -195,7 +195,9 @@ function currentTurn(tPath: string): ReturnType<typeof readTurn> {
   return turnRead.turn;
 }
 
-type RoutineOrigin = { kind: 'terminal'; proven: boolean } | { kind: 'unknown' }
+type RoutineOrigin = { kind: 'terminal'; proven: boolean }
+  /** `mixed`: a wake for work of more than one chat, or of a chat and of none. */
+  | { kind: 'unknown'; mixed?: true }
   | { kind: 'channel'; key: string; primary: boolean; controller: boolean; proven: boolean; requester?: string; user: string | null;
     /** Read from a wake (a fire, a watch event, a hand-back), not from a message a sender wrote in this turn. */
     wake?: true };
@@ -208,7 +210,7 @@ const DISPATCH_HOPS = 3;
 /**
  * A wake runs as the chat its routines or watches are bound to: a turn from that chat by
  * a member, with no sender present. Unbound work keeps the unlinked reading, and a wake
- * whose ids name more than one chat, or bound and unbound work together, is unknown.
+ * whose ids name more than one chat, or bound and unbound work together, is unknown and `mixed`.
  */
 function wakeOrigin(owners: { routines: string[]; watches: string[] }, config: Json, joined: boolean): RoutineOrigin {
   const find = (list: unknown, id: string) => (Array.isArray(list) ? list : []).find((item: Json) => item?.id === id);
@@ -219,8 +221,9 @@ function wakeOrigin(owners: { routines: string[]; watches: string[] }, config: J
     ...owners.routines.map(id => chatOf(config?.routines, id)),
     ...owners.watches.map(id => chatOf(config?.monitors, id)),
   ]);
+  // A removed one's chat is not known, so it does not count as another chat.
+  if (chats.size > (chats.has(undefined) ? 2 : 1)) return { kind: 'unknown', mixed: true };
   if (chats.has(undefined)) return { kind: 'unknown' };
-  if (chats.size !== 1) return { kind: 'unknown' };
   const [key] = chats;
   if (key === null) return UNLINKED;
   return isKey(key) ? { kind: 'channel', key, primary: false, controller: false, user: null, proven: !joined, wake: true } : { kind: 'unknown' };
@@ -747,6 +750,11 @@ function displayFor(dotted: string, value: string): string {
   if (keys.length === 0) return `${dotted}=[cleared]`;
   return keys.map((k) => `${dotted}.${k}=${presenceOf(String(parsed[k] ?? ''))}`).join(', ');
 }
+
+/** Why a change in a `mixed` turn is refused: a prompt would hold the agent, and the owning chat can decide in a reply. */
+const MIXED_WAKE = 'Refused: this turn handles work from more than one chat, so the change needs a person\'s message first. Nothing in this command ran. '
+  + 'Do not retry it in this turn, reword it or leave it for a later run. Say what you want to change and why in the chat that owns the watch or routine '
+  + '(the home chat for one without a chat), and ask there. Do not mention other chats or their events. Make the change only after they agree, in the turn their reply starts.';
 
 function ask(reason: string): void {
   call.decision ??= { decision: 'ask', reason };
@@ -1488,6 +1496,10 @@ export function decideSettingsGate(payload: Json, opts: { dir?: string; pluginRo
   turnRead = undefined;
   try {
     main(payload);
+    if (call.decision?.decision === 'ask') {
+      const origin = turnConversation(payload);
+      if (origin.kind === 'unknown' && origin.mixed) return { decision: 'deny', reason: MIXED_WAKE };
+    }
     return call.decision;
   } finally {
     call = { decision: null };

@@ -43,6 +43,7 @@
 - A bare yes, no or later answers the agent's latest question in that chat. A proposal waiting there from before keeps waiting instead of being accepted.
 - Offers from the scheduled `make-me-proactive` routine could be asked in the maintainer chat. They now go to the home chat, or to the routine's own chat when that is a channel's home or maintainer chat, and an offer that depends on facts the deciding chat may not see is dropped. A custom skill that opens `Source: auto-detected` offers in the maintainer chat binds its routine to that chat and passes [`Routine:`](docs/extension-contract.md).
 - When the agent withholds something from a chat, it says it isn't available there instead of pointing to the chat that has it.
+- Changes the agent wants to make while it handles watch events or routines from several chats together are now asked for in the chat that owns the watch or routine, instead of in a permission prompt.
 
 ### Upgrade Instructions
 
