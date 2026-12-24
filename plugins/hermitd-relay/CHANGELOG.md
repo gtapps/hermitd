@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- First menu command after an ACP client such as T3 Code opens or reconnects a chat reaching the agent as plain text
+
+### Upgrade Instructions
+
+**Operator action required:** point your ACP client at the updated `acp/hermit-acp.mjs` and restart the adapter.
+
+No `config.json` changes required.
+
 ## [0.0.8] - 2026-12-21
 
 ### Added

@@ -55,6 +55,8 @@ const MAX_FILES = 100;
 const WAKE_TIMEOUT_MS = Number(arg("wake-timeout-s", "10")) * 1000;
 if (!Number.isFinite(WAKE_TIMEOUT_MS) || WAKE_TIMEOUT_MS <= 0 || WAKE_TIMEOUT_MS > 2147483647)
   throw new Error("Invalid --wake-timeout-s");
+// Just past the relay's own 10 s limit on each menu lookup.
+const MENU_WAIT_MS = Number(process.env.HERMITD_RELAY_TEST_MENU_WAIT_MS ?? 12000);
 const TURN_TIMEOUT_MS = Number(arg("turn-timeout-s", "1800")) * 1000;
 
 const out = (m, callback) => process.stdout.write(JSON.stringify(m) + "\n", callback);
@@ -135,6 +137,7 @@ function endTurn(sid, stopReason) {
   const t = turns.get(sid);
   if (!t) return;
   clearTimeout(t.timer);
+  clearTimeout(t.menuTimer);
   const wasWaiting = v2 && awaitingPermission(t);
   turns.delete(sid);
   for (const pending of permissions.values()) if (pending.turn === t) pending.cancel();
@@ -193,14 +196,27 @@ function commandText(blocks, text) {
   return /\s[a-km-z]{5}$/iu.test(request) ? text : request;
 }
 
+const SLASH = /^\/([a-z0-9_-]+)(?: [^\r\n\u2028\u2029]*)?$/;
+const menuText = (sid, text) => menus.get(sid)?.has(SLASH.exec(text)[1]) ? "!" + text.slice(1) : text;
+
+// A /name sent right after a session opens can beat the menu that says whether it is a
+// command. Its turn holds it until the menu arrives, so ending the turn also drops it.
+function releaseHeld(sid) {
+  const turn = turns.get(sid);
+  if (!turn?.held) return;
+  clearTimeout(turn.menuTimer);
+  const ev = turn.held;
+  turn.held = undefined;
+  push({ ...ev, text: menuText(sid, ev.text) });
+}
+
 function promptToEvent(sessionId, blocks) {
   const raw = blocks.flatMap(b => {
     if (b?.type === "text") return [b.text];
     // A link is data, even when its URI looks like a chat command.
     return v2 && b?.type === "resource_link" ? [`<${b.uri}>`] : [];
   }).join("\n");
-  const slash = blocks.length === 1 && /^\/([a-z0-9_-]+)(?: [^\r\n\u2028\u2029]*)?$/.exec(raw);
-  const text = slash && menus.get(sessionId)?.has(slash[1]) ? "!" + raw.slice(1) : commandText(blocks, raw);
+  const text = blocks.length === 1 && SLASH.test(raw) ? menuText(sessionId, raw) : commandText(blocks, raw);
   const attachments = [];
   for (const b of blocks) {
     if (b?.type !== "image" || !b.data) continue;
@@ -345,8 +361,9 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
         wakes.set(p.sessionId, { id: m.id, token: wake[1], timer });
         return;
       }
-      turns.set(p.sessionId, { id: m.id, messageId: ev.message_id, timer: server.listening ? turnTimer(p.sessionId) : undefined });
-      return push(ev);
+      const held = blocks.length === 1 && SLASH.test(ev.text) && !menus.has(p.sessionId) ? ev : undefined;
+      turns.set(p.sessionId, { id: m.id, messageId: ev.message_id, held, timer: server.listening ? turnTimer(p.sessionId) : undefined });
+      return held ? undefined : push(ev);
     }
     case "session/cancel":
       if (cancelWake(p.sessionId) && !v2) return;
@@ -409,6 +426,12 @@ const routes = {
     res.on("close", () => { gone = true; });
     canDescribe = res.req.headers["x-relay-describe"] === "1";
     flushDescribe();
+    // The wait starts at a poll: the relay can take seconds to reconnect to a new adapter.
+    for (const [sid, turn] of turns) {
+      if (!turn.held) continue;
+      if (canDescribe) turn.menuTimer ??= setTimeout(() => releaseHeld(sid), MENU_WAIT_MS);
+      else releaseHeld(sid);
+    }
     const lifecycle = res.req.headers["x-relay-lifecycle"] === "1";
     if (lifecycle) {
       for (const id of (res.req.headers["x-relay-closed"] ?? "").split(",")) closures.get(decodeURIComponent(id))?.confirm();
@@ -443,6 +466,7 @@ const routes = {
     menus.set(sessionId, new Set(body.commands.filter(c => c.kind !== "skill").map(c => c.name)));
     const availableCommands = body.commands.map(c => ({ name: c.name, description: c.description }));
     update(sessionId, { sessionUpdate: "available_commands_update", availableCommands });
+    releaseHeld(sessionId);
     return { ok: true };
   },
   "POST /permission": (url, body, res) => requestPermission(body, res),
