@@ -10,6 +10,7 @@ import { enrichInbound } from './lib/channel-log';
 import { sendToChannel } from './lib/channel-send';
 import { loadMessages } from './lib/messages';
 import { isContainer } from './lib/container';
+import { TRANSCRIPTION_PINS } from './lib/transcription-pins';
 import { ensureModels, installedEngine, installEngine, missingCpuFlags, processFailureDetail, remaining, transcriptionDir, TRANSCRIPTION_MODEL, unsupportedCpuReason, type EngineOptions } from './lib/transcription';
 
 const STREAM_THRESHOLD_SECONDS = 30;
@@ -157,11 +158,20 @@ export async function transcribe(argv: string[], options: Options = {}): Promise
         localReason = `unsupported_cpu:${unsupportedCpuReason(missingFlags)}`;
       } else if (!binary || !ffmpeg) {
         let installed = installedEngine(engineOptions.projectRoot, platform, arch);
+        // Retry failed refreshes at preparation, not on every voice note.
+        const refresh = !binary && installed && installed.version.localeCompare(TRANSCRIPTION_PINS.version, undefined, { numeric: true }) < 0
+          && (args.prepare || !fs.existsSync(path.join(transcriptionDir(engineOptions.projectRoot), 'install-error.json')));
         // A container gets ffmpeg from its image; the bundled download is for hosts only.
         if (!ffmpeg && !installed?.ffmpeg && (options.container ?? isContainer())) localReason = 'image_has_no_ffmpeg';
         else if (binary && !ffmpeg && !installed?.ffmpeg && missingFlags.length > 0) localReason = 'ffmpeg_missing';
-        else if ((!binary && !installed) || (platform === 'linux' && !ffmpeg && !installed?.ffmpeg)) {
-          const result = await (options.install ?? installEngine)(engineOptions);
+        else if (refresh || (!binary && !installed) || (platform === 'linux' && !ffmpeg && !installed?.ffmpeg)) {
+          // Leave time for the working local engine if the update stalls.
+          if (refresh && !args.prepare) engineOptions.deadline = Math.min(deadline, Date.now() + 60_000);
+          const result = await (options.install ?? installEngine)(engineOptions).catch(error => {
+            // Even writing the install error can fail on a read-only cache.
+            if (!refresh) throw error;
+            return { error: String(error) };
+          });
           if ('error' in result) localReason = result.error;
           installed = installedEngine(engineOptions.projectRoot, platform, arch);
         }
