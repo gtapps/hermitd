@@ -36,7 +36,7 @@ import { validate, ROUTINE_ID_RE } from './validate-config';
 import { foreignArtifactBackend, specAt, settleConfig, isWrittenPath, dropDefaults, isPlainObject } from './lib/config-read';
 import { flagValue, flagEq, emit, emitJson, exitError, failJson, readJson, isHelp, printUsage } from './lib/cli';
 import { safeForLLM } from './lib/sanitize';
-import { resolveGate, projectRootOf } from './lib/routines/gate';
+import { BUILTIN_MAINTENANCE, resolveGate, projectRootOf } from './lib/routines/gate';
 import { renameCursors } from './lib/routines/schedule';
 import { weeklyReportOn } from './lib/maintenance';
 import { chromeAuthNote } from './lib/credential-probe';
@@ -279,7 +279,7 @@ const migrations: Record<string, Migration> = {
       const enabled = weeklyReportOn(ctx.hermitDir, routines);
       config.routines = [...routines, {
         id: 'hermitd:maintenance', schedule: '45 22 * * 0', skill: 'hermitd:hermit-doctor', model: 'haiku', effort: 'medium',
-        enabled, precheck: 'maintenance', precheck_timeout_s: 120,
+        enabled, precheck: BUILTIN_MAINTENANCE, precheck_timeout_s: 120,
       }];
       return { added: 'hermitd:maintenance', enabled };
     },

@@ -16,7 +16,7 @@
 //   "doctor"       — runs doctor-check.ts --gate: SKIP when escalation.new is empty
 //                    and the ledger is healthy, WAKE otherwise. The gate run IS the
 //                    fire's run (checks + ledger writes happen once, not twice).
-//   "maintenance"  : runs maintenance.ts --gate, the scheduled cleanup: the gate run
+//   "hermitd:maintenance": runs maintenance.ts --gate, the scheduled cleanup: the gate run
 //                    IS the fire's run. SKIP when every step worked, HOLD when one
 //                    failed or the run was cut off, for one notice and a retry.
 //   "<path>"       — a project-relative executable the operator owns. Verdict-only:
@@ -85,7 +85,8 @@ export const BUILTIN_REFLECT = 'reflect';
 export const BUILTIN_DOCTOR = 'doctor';
 export const BUILTIN_LATER = 'later';
 export const BUILTIN_DREAM = 'dream';
-export const BUILTIN_MAINTENANCE = 'maintenance';
+// Prefixed because it deletes: a bare name would take over an operator's script of the same name.
+export const BUILTIN_MAINTENANCE = 'hermitd:maintenance';
 export const BUILTINS: ReadonlySet<string> = new Set([BUILTIN_REFLECT, BUILTIN_DOCTOR, BUILTIN_LATER, BUILTIN_DREAM, BUILTIN_MAINTENANCE]);
 /** Hold code for a scheduled cleanup that failed or did not finish (lib/routines/hold-notice.ts words it). */
 export const MAINTENANCE_FAILED = 'maintenance_failed';
@@ -101,7 +102,7 @@ const MAX_GATE_STDOUT = 4096;
  * root is not necessarily known.
  */
 export function validatePrecheckValue(value: unknown): string | null {
-  if (typeof value !== 'string') return 'must be a string ("reflect", "doctor", "later", "dream", "maintenance", or a project-relative script path)';
+  if (typeof value !== 'string') return 'must be a string ("reflect", "doctor", "later", "dream", "hermitd:maintenance", or a project-relative script path)';
   const raw = value.trim();
   if (!raw) return 'must not be empty';
   if (BUILTINS.has(raw)) return null;

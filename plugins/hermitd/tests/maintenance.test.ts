@@ -20,7 +20,7 @@ import { hermit, readJson, withDir, writeConfig } from './helpers/workdir';
 const daysAgo = (days: number) => dateAgo(days).toISOString();
 const CLEANUP = {
   id: 'hermitd:maintenance', schedule: '45 22 * * 0', skill: 'hermitd:hermit-doctor', enabled: true,
-  precheck: 'maintenance', precheck_timeout_s: 120,
+  precheck: 'hermitd:maintenance', precheck_timeout_s: 120,
 };
 const REPORT = { id: 'hermitd:weekly-review', schedule: '0 23 * * 0', skill: 'hermitd:weekly-review', enabled: true };
 const SEND_SCRIPT = { custom: { enabled: true, default_chat_id: 'C1', send_script: 'tools/send.sh' } };
@@ -110,6 +110,16 @@ describe('scheduled cleanup', () => {
       if (process.getuid?.() !== 0) expect(out.steps.documents_per_type).toMatchObject({ status: 'failed', archived: 0 });
       expect(chatRows(dir)).toEqual(['new']);
     } finally { fs.chmodSync(hermit(dir, 'compiled/.archive'), 0o700); }
+  }));
+
+  test('an archive folder it cannot read is a failed step', withDir(async dir => {
+    if (process.getuid?.() === 0) return; // root ignores the folder's mode
+    seed(dir, { knowledge: { archive_retention_days: 30 } });
+    fs.mkdirSync(hermit(dir, 'raw/.archive'), { recursive: true });
+    fs.chmodSync(hermit(dir, 'raw/.archive'), 0o300);
+    try {
+      expect((await clean(dir)).steps.raw_files.status).toBe('failed');
+    } finally { fs.chmodSync(hermit(dir, 'raw/.archive'), 0o700); }
   }));
 
   test('a fraction of a day never deletes archived files', withDir(async dir => {
@@ -239,6 +249,16 @@ describe('as a routine precheck', () => {
     expect(chatRows(dir)).toEqual(['new', 'old']);
     expect(has(dir, 'raw/snapshot-old.md')).toBe(true);
     expect(has(dir, 'state/maintenance.json')).toBe(false);
+  }));
+
+  test('an operator script named maintenance stays theirs', withDir(async dir => {
+    prime(dir, { routines: [{ ...HOURLY, id: 'local', precheck: 'maintenance' }, { ...HOURLY, enabled: false }] });
+    fs.writeFileSync(path.join(dir, 'maintenance'), '#!/bin/sh\ntouch mine-ran\necho SKIP\n', { mode: 0o755 });
+    pinFixtureScript(dir, 'maintenance');
+    const r = await runPinnedScript('routines.ts', hermit(dir), ['precheck', 'local', '--delivery', 'cron-create'], { cwd: dir });
+    expect(JSON.parse(r.stdout)).toEqual({ status: 'skip', reason: 'gate_skip' });
+    expect(fs.existsSync(path.join(dir, 'mine-ran'))).toBe(true);
+    expect(chatRows(dir)).toEqual(['new', 'old']);
   }));
 
   test('turned off, a leftover scheduler job changes nothing either', withDir(async dir => {

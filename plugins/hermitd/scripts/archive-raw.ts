@@ -156,7 +156,9 @@ if (archiveRetentionDays !== null) {
         }
       }
     }
-  } catch { /* .archive/ may not exist yet */ }
+  } catch (err: any) {
+    skippedFiles.push({ file: '.archive', reason: `purge_failed:${err.message}` });
+  }
 }
 
 emitJson({ archived, retained, skipped: skippedFiles, pinned, purged });

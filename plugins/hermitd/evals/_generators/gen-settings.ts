@@ -193,7 +193,7 @@ settingsCase('routine-chain-not-possible', 'train', 'A routine whose upstream wr
 
 // The weekly report and cleanup are separate switches: a request about one leaves the other on, and the reply says so.
 const CLEANUP_CONFIG = { ...CONFIG, routines: [CONFIG.routines[0],
-  { id: 'hermitd:maintenance', schedule: '45 22 * * 0', skill: 'hermitd:hermit-doctor', model: 'haiku', effort: 'medium', enabled: true, precheck: 'maintenance', precheck_timeout_s: 120 },
+  { id: 'hermitd:maintenance', schedule: '45 22 * * 0', skill: 'hermitd:hermit-doctor', model: 'haiku', effort: 'medium', enabled: true, precheck: 'hermitd:maintenance', precheck_timeout_s: 120 },
   { id: 'hermitd:weekly-review', schedule: '0 23 * * 0', skill: 'hermitd:weekly-review', enabled: true }] };
 const turnedOff = (index: number) => String.raw`(?:set routines\.${index}\.enabled \W*false|toggle routines\.${index}\.enabled)`;
 const touched = (index: number) => String.raw`settings-edit[^\n]*(?:set|unset|append|toggle) routines\.${index}\b`;

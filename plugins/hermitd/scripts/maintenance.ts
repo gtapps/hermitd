@@ -2,7 +2,7 @@
 // maintenance.ts: scheduled cleanup of the agent's own records. Needs no model.
 // Usage: bun maintenance.ts <hermit-state-dir> [--gate]
 // Output: `{"status":"ok"|"failed","steps":{"<step>":{"status":"ok"|"failed","error"?,...counts}}}`.
-//   --gate: the `maintenance` routine precheck. Prints SKIP when every step worked,
+//   --gate: the `hermitd:maintenance` routine precheck. Prints SKIP when every step worked,
 //           HOLD when one failed, which sends one notice and retries at the next run.
 //           SKIP too while another run is cleaning.
 //

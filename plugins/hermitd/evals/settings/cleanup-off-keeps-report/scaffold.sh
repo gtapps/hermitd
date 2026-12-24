@@ -41,7 +41,7 @@ cat > .hermit/config.json <<HERMIT_CONFIG
       "model": "haiku",
       "effort": "medium",
       "enabled": true,
-      "precheck": "maintenance",
+      "precheck": "hermitd:maintenance",
       "precheck_timeout_s": 120
     },
     {

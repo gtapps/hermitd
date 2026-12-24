@@ -1151,6 +1151,7 @@ describe('migrate maintenance-routine', () => {
     ['a skill that only starts with the same name', [{ ...REPORT, skill: 'hermitd:weekly-review-extra' }], null, false],
     ['no schedule', [{ ...REPORT, schedule: undefined }], null, false],
     ['a schedule that never parses', [{ ...REPORT, schedule: 'sundays' }], null, false],
+    ['a date that never comes', [{ ...REPORT, schedule: '0 23 31 2 *' }], null, false],
     ['two, one still on', [{ ...REPORT, enabled: false }, { ...REPORT, id: 'team-week' }], null, true],
   ];
 
@@ -1177,7 +1178,7 @@ describe('migrate maintenance-routine', () => {
   });
 
   test('an existing cleanup routine keeps the switch and schedule the operator gave it', async () => {
-    const mine = { id: 'hermitd:maintenance', schedule: '0 4 1 * *', skill: 'hermitd:hermit-doctor', enabled: false, precheck: 'maintenance' };
+    const mine = { id: 'hermitd:maintenance', schedule: '0 4 1 * *', skill: 'hermitd:hermit-doctor', enabled: false, precheck: 'hermitd:maintenance' };
     const file = seedConfig(freshDir(), validConfig({ routines: [REPORT, mine] }));
     expect((await runEdit({ args: [file, 'migrate', 'maintenance-routine'] })).exitCode).toBe(0);
     expect(readConfig(file).routines).toEqual([REPORT, mine]);
