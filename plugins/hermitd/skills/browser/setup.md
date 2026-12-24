@@ -10,6 +10,8 @@ Offer the routes in plain words and let the operator pick one. A temporary link 
 - **Their own public address.** The same private link on an address the operator runs: Tailscale Funnel, a named Cloudflare tunnel or a proxy. It has no link limit. Research preview.
 - **Tailscale.** The address opens only on devices in the operator's tailnet, and each admin installs Tailscale.
 
+For an operator who runs agents for other people, see "Which route to choose" in [Take over links](../../docs/how-to-use.md#take-over-links).
+
 A choice made once stays in config, so do not ask again.
 
 ## Set up links

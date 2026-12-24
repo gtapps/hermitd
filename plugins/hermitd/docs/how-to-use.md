@@ -297,6 +297,15 @@ By hand:
 
 When both are set, the agent uses your own address: it has no link limit. Your Tailscale address keeps working beside either one.
 
+Which route to choose:
+
+- **You run agents for other people:** your own domain on a [permanent Cloudflare tunnel](https://developers.cloudflare.com/tunnel/get-started/). They install nothing and see a domain they know. Give each agent its own hostname, [all on one tunnel](https://developers.cloudflare.com/tunnel/concepts/routing/) if you like, pointed at the address that agent's `hermitd run browser-host` prints. Use names one level below your domain, such as `https://client1-browser.example.com`: Cloudflare's free certificate normally [covers no deeper](https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/limitations/).
+- **Traffic must not pass through Cloudflare:** your own proxy, such as [Caddy](https://caddyserver.com/docs/quick-starts/reverse-proxy), or [Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel).
+- **Demos and occasional use:** a temporary link.
+- **You and your own team:** Tailscale, since every person needs the app.
+
+With a temporary link or a Cloudflare tunnel, the whole session passes through Cloudflare, including what the person types. Run your own tunnel or proxy on the host itself, because the printed address answers only there.
+
 What to expect:
 
 - The link goes to one admin's private chat on Discord or Telegram, never to a group. If the agent cannot write to that person, it asks them to send it a direct message. In a one-to-one conversation in the terminal, the Claude app or another channel, the link comes in the reply.
