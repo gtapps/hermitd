@@ -4,9 +4,9 @@ import path from 'node:path';
 import type { Server, ServerWebSocket, Socket } from 'bun';
 import { hermitDir } from './lib/cc-compat';
 import { browserLease, humanGeneration, persistentChromeAlive } from './lib/browser-lease';
-import { cookieValue, linkHost, linkRoute, newSecret, recordLink, sameSecret, LINK_DISCONNECTED_MS, LINK_MAX_MS, LINK_UNCLAIMED_MS, type Link } from './lib/browser-link';
+import { cookieValue, linkHost, linkListener, linkRoute, newSecret, recordLink, sameSecret, LINK_DISCONNECTED_MS, LINK_MAX_MS, LINK_UNCLAIMED_MS, type Link } from './lib/browser-link';
 import { displayDriver, type DisplayDriver, type Mode } from './lib/browser-size';
-import { linkDir, startTunnel, stopStaleTunnel, type TunnelStart } from './lib/browser-tunnel';
+import { linkControlSocket, linkDir, startTunnel, stopStaleTunnel, type TunnelStart } from './lib/browser-tunnel';
 import { isContainer } from './lib/container';
 import { browserSocketDir, browserViewerPaths, phoneViewport, viewportOverrideMarker } from './lib/browser-runtime';
 import { readSettledConfig } from './lib/config-read';
@@ -352,11 +352,34 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
   };
 }
 
+/** The agent's side of the door: a socket only this user can reach, in the folder that holds the display's own. */
+function serveLinkControl(viewer: Pick<ReturnType<typeof createBrowserViewer>, 'openLink' | 'closeLink'>, dir: string) {
+  const socket = linkControlSocket(dir);
+  fs.mkdirSync(path.dirname(socket), { recursive: true, mode: 0o700 });
+  fs.chmodSync(path.dirname(socket), 0o700);
+  fs.rmSync(socket, { force: true });
+  // Opening waits for Cloudflare, so the request may stay silent for over a minute.
+  return Bun.serve({ unix: socket, idleTimeout: 0, async fetch(req) {
+    const { action, task, login } = await req.json() as { action: string; task: string; login: string };
+    if (action === 'open') return Response.json(await viewer.openLink(task, login));
+    viewer.closeLink('not_delivered');
+    return Response.json({ status: 'closed' });
+  } });
+}
+
 if (import.meta.main) {
+  const dir = hermitDir();
   const bind = process.env.HERMIT_BROWSER_VIEWER_BIND;
-  const viewer = startBrowserViewer({ ...browserViewerPaths(), ...(bind ? { hostname: bind.split(':')[0], port: Number(bind.split(':')[1]) } : {}) });
+  const config = readSettledConfig(dir);
+  const options = { ...browserViewerPaths(), ...(bind ? { hostname: bind.split(':')[0], port: Number(bind.split(':')[1]) } : {}),
+    address: linkListener(config, isContainer()), probe: process.env.HERMIT_BROWSER_LINK_PROBE };
+  const viewer = config.browser.port ? startBrowserViewer(options) : createBrowserViewer(options);
+  try { serveLinkControl(viewer, dir); } catch (error) { console.error(`[hermit] Browser links: ${error instanceof Error ? error.message : error}`); }
   console.log(JSON.stringify({ status: 'viewer_ready' }));
   const stop = () => { viewer.stop(); process.exit(0); };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
+  // Setup can add a listener while this runs; the display starts the viewer again with it.
+  const listeners = ({ browser }: typeof config) => JSON.stringify([!!browser.port, browser.link_url, browser.link_port]);
+  setInterval(() => { try { if (listeners(readSettledConfig(dir)) !== listeners(config) && humanGeneration(dir) === null) stop(); } catch {} }, 2000);
 }

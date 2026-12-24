@@ -25,6 +25,26 @@ export function linkRoute(browser: LinkSettings): LinkRoute | null {
   return browser.link_url ? 'address' : browser.temporary_links === true ? 'temporary' : null;
 }
 
+/** Without this watch nothing tells the agent that a person handed the browser back. */
+export function handbackWatched(config: { monitors?: unknown }): boolean {
+  return Array.isArray(config.monitors) && config.monitors.some(entry => entry?.enabled !== false && typeof entry?.command === 'string' && entry.command.endsWith('hermitd-run browser events'));
+}
+
+/** Where the fixed address is answered. A container publishes the port on the host's loopback only. */
+export function linkListener(config: { browser: LinkSettings & { link_port?: unknown }; docker?: { network_mode?: unknown } }, container: boolean): { hostname: string; port: number } | null {
+  const port = config.browser.link_port;
+  if (!linkHost(config.browser.link_url) || typeof port !== 'number') return null;
+  return { hostname: container && config.docker?.network_mode !== 'host' ? '0.0.0.0' : '127.0.0.1', port };
+}
+
+/** Asks a gate for its check path: does this address reach this agent, something else, or nothing? */
+export async function linkReach(origin: string, probe: string, fetcher: (url: string, init: RequestInit) => Promise<Response> = fetch): Promise<'ready' | 'other' | 'unreachable'> {
+  let response: Response;
+  try { response = await fetcher(`${origin}/${probe}`, { signal: AbortSignal.timeout(5000), redirect: 'manual' }); } catch { return 'unreachable'; }
+  const body = await response.json().catch(() => null) as { status?: unknown } | null;
+  return response.ok && body?.status === 'browser_link_ready' ? 'ready' : 'other';
+}
+
 export interface Link {
   secret: string; host: string; route: LinkRoute; login: string; task: string; created: number;
   /** Cookies handed out with the page. */

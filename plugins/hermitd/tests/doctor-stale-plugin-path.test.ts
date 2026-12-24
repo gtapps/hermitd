@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { checkStalePluginPath, hostDriftRow, resolvePaths } from '../scripts/doctor-check';
+import { checkStalePluginPath, hostDriftRow, resolvePaths, checkBrowserLink } from '../scripts/doctor-check';
 import { browserHostDrift } from '../scripts/browser-host';
 
 const PLUGIN_ROOT = path.resolve(import.meta.dir, '..');
@@ -106,5 +106,34 @@ describe('phone sign-in host drift', () => {
       id: 'browser', status: 'warn',
       detail: 'phone sign-in links point at old.tail.test, but this host is new.tail.test; run hermitd run browser-host on the host the agent runs on',
     });
+  });
+});
+
+describe('takeover links', () => {
+  const monitors = [{ id: 'browser-handback', enabled: true, command: '.hermit/bin/hermitd-run browser events' }];
+  const admins = [{ login: 'op', mentions: {} }];
+  const address = { admins, link_url: 'https://agent.example.test', link_port: 6180 };
+  const row = async (config: object, reach: 'ready' | 'other' | 'unreachable' = 'ready', container = false, probe = true) => {
+    const { p } = project(config);
+    fs.mkdirSync(p.stateDir, { recursive: true });
+    if (probe) fs.writeFileSync(path.join(p.stateDir, 'browser-display.json'), JSON.stringify({ linkProbe: 'made-up-probe' }));
+    return checkBrowserLink(p, async (origin, path_) => { expect([origin, path_]).toEqual(['https://agent.example.test', 'made-up-probe']); return reach; }, container);
+  };
+
+  test('says what stops a link, and what the public address answers', async () => {
+    expect(await row({ browser: { admins } })).toMatchObject({ status: 'ok', detail: 'takeover links are off' });
+    expect(await row({ browser: { temporary_links: true, admins }, monitors })).toMatchObject({ status: 'ok' });
+    for (const [config, detail] of [
+      [{ browser: { temporary_links: true }, monitors }, 'browser.admins is empty'],
+      [{ browser: { temporary_links: true, admins } }, 'browser-handback monitor is missing'],
+      [{ browser: { ...address, link_url: 'https://agent.example.test/x' }, monitors }, 'not a plain https address'],
+      [{ browser: { ...address, link_port: null }, monitors }, 'has no local port'],
+    ] as const) expect(await row(config)).toMatchObject({ status: 'warn', detail: expect.stringContaining(detail) });
+    expect(await row({ browser: address, monitors }, 'ready', false, false)).toMatchObject({ status: 'warn', detail: expect.stringContaining('viewer is not running') });
+    expect(await row({ browser: address, monitors })).toMatchObject({ status: 'ok', detail: 'https://agent.example.test reaches this agent' });
+    expect(await row({ browser: address, monitors }, 'other')).toMatchObject({ status: 'warn', detail: expect.stringContaining('not from this agent') });
+    expect(await row({ browser: address, monitors }, 'unreachable')).toMatchObject({ status: 'warn', detail: expect.stringContaining('cannot be reached from here') });
+    const guarded = { browser: address, monitors, docker: { security: { network: { enabled: true } } } };
+    expect(await row(guarded, 'unreachable', true)).toMatchObject({ status: 'ok', detail: expect.stringContaining('not checked') });
   });
 });

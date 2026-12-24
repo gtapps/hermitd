@@ -11,6 +11,7 @@ import { writeFileAtomic } from './md-write';
 export function linkDir(dir: string): string {
   return path.join(browserSocketDir(dir), 'link');
 }
+export const linkControlSocket = (dir: string): string => path.join(linkDir(dir), 'control.sock');
 export interface Tunnel { host: string; stop: () => void; exited: Promise<unknown> }
 export interface TunnelOptions {
   binary?: string; signal?: AbortSignal; waitMs?: number;
