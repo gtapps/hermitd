@@ -69,6 +69,7 @@ import {
 import { sendToChannel } from './lib/channel-send';
 import { inboundSince } from './lib/channel-log';
 import { tmuxSessionAlive } from './lib/tmux';
+import { projectPane } from './lib/project-env';
 import { readSettledConfig } from './lib/config-read';
 import { resolve as resolveOutboundChannel } from './resolve-outbound-channel';
 import { LOCKED, loadMessages, friendlyDate } from './lib/messages';
@@ -80,6 +81,7 @@ import { requestRestart } from './lib/request-restart';
 const HERMIT_DIR = process.env.HERMIT_DIR || '.hermit';
 const MINT_SESSION = mintSessionName();
 const CAPTURE_FILE = mintCaptureFilePath();
+const PANE_ENV_FILE = `${CAPTURE_FILE}.env`;
 const MARKER_FILE = path.join(HERMIT_DIR, 'state', 'reauth-relay.json');
 /** Where a relayed claude.ai sign-in lands until the watchdog commits it. */
 const LOGIN_STAGING_DIR = path.join(defaultConfigDir(), '.hermit-login-staging');
@@ -184,8 +186,8 @@ export function findCode(rows: { text: string }[]): string | null {
 
 // ---------- tmux mint session ----------
 
-function tmux(args: string[]): { status: number; stdout: string } {
-  const r = spawnSync('tmux', args, { encoding: 'utf-8', timeout: 10_000 });
+function tmux(args: string[], env = process.env): { status: number; stdout: string } {
+  const r = spawnSync('tmux', args, { encoding: 'utf-8', timeout: 10_000, env });
   return { status: r.status ?? 1, stdout: typeof r.stdout === 'string' ? r.stdout : '' };
 }
 
@@ -302,14 +304,18 @@ function startMint(mode: string): void {
   createCaptureFile();
   if (AUTH_TARGET === 'login') resetLoginStaging();
 
+  const pane = projectPane(process.cwd(), PANE_ENV_FILE);
   // Linger briefly after the CLI exits so the token stays streamable even if the
   // poller is between ticks when the process ends.
   const r = tmux([
     'new-session', '-d', '-s', MINT_SESSION,
     '-x', String(MINT_COLS), '-y', String(MINT_ROWS),
-    mintCommand(AUTH_TARGET, LOGIN_STAGING_DIR),
-  ]);
-  if (r.status !== 0) throw new Error('failed to start mint session');
+    pane.prefix + mintCommand(AUTH_TARGET, LOGIN_STAGING_DIR),
+  ], pane.env);
+  if (r.status !== 0) {
+    fs.rmSync(PANE_ENV_FILE, { force: true });
+    throw new Error('failed to start mint session');
+  }
   tmux(['pipe-pane', '-o', '-t', MINT_SESSION, `cat >> ${shQuote(CAPTURE_FILE)}`]);
   writeMarker('started', mode);
 }
@@ -334,9 +340,11 @@ function submitCode(code: string): void {
  */
 export function killMintPane(): void {
   tmux(['kill-session', '-t', MINT_SESSION]);
-  try {
-    fs.unlinkSync(CAPTURE_FILE);
-  } catch {}
+  for (const file of [CAPTURE_FILE, PANE_ENV_FILE]) {
+    try {
+      fs.unlinkSync(file);
+    } catch {}
+  }
 }
 
 /**

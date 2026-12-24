@@ -759,9 +759,21 @@ config.json "env"  ->  hermitd-start.ts  ->  launch overlay "env"  ->  Claude Co
 
 - **Shell env only, as far as the hermit is concerned:** `CLAUDE_CONFIG_DIR`, `ANTHROPIC_API_KEY` (OAuth credentials live in `.credentials.json`, written by `claude /login`). In Docker, keep `ANTHROPIC_API_KEY` in `.env`: a key exported only in the host shell is not forwarded to the container. Claude Code stopped reading `CLAUDE_CONFIG_DIR` from *project* settings in 2.1.251, which is the scope `settings.local.json` occupies, so shell env is the only carrier `hermitd-start` has for it.
   - **But Claude Code also honors it from your own user or managed settings' `env` block**, and a value set there re-points `.credentials.json`, sessions, plugins and hooks without ever passing through the launcher's environment. `hermitd-start` cannot see it, so nothing outside the session can infer it. That is why the `SessionStart` hook stamps the resolved value into `state/runtime.json` as `config_dir` — the watchdog, which runs from a systemd unit or cron entry carrying only `PATH`, adopts the stamp instead of guessing from its own environment.
+- **Project `.env` on a host:** see [Values from the project `.env`](#values-from-the-project-env). In Docker, Compose's `env_file` delivers it instead.
 - **Launch overlay and process env:** all `config.env` keys except `AGENT_HOOK_PROFILE`, including `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES`.
 - **Process env only (never persisted):** `AGENT_HOOK_PROFILE`: resolved per launch and delivered via the tmux env file (a Docker hermit launches through tmux too), and stripped from `settings.local.json` so an interactive `claude` in the same project never inherits the managed session's profile. Independent [spawn gate sessions](remote-endpoint.md#operator-only-spawn-gate) do not inherit that profile either.
 - **Derived at boot:** `DISCORD_STATE_DIR`, `TELEGRAM_STATE_DIR` — injected into shell env (tmux forward) and the launch overlay by `hermitd-start`, from `channels.<name>.state_dir` or, on a bare-host boot when that key is absent, `.claude.local/channels/<name>`
+
+### Values from the project `.env`
+
+On a host, `hermitd-start` reads `.env`, `.env.<mode>`, `.env.local` and `.env.<mode>.local` from the project folder at every start, later files winning. The mode is `development` unless `BUN_ENV` or `NODE_ENV` says `production` or `test`; `test` skips `.env.local`. The values go to this agent's own session through its launch file, which only your user can read and which is removed as the session starts. They are not handed to the tmux server, so another agent on it does not get them. An edit or a removed line takes effect at the next start.
+
+- **Order:** `.env` wins over the shell you start from, and both win over `config.env`. Values are taken as written: `$NAME` inside one is not expanded.
+- **Settings are the exception:** `.env` can supply `ANTHROPIC_*`, `CLAUDE_*`, `*_STATE_DIR`, `AGENT_HOOK_PROFILE` and names with an empty value, but a value from the shell you start from wins over it. The agent can write `.env`, so it cannot use the file to override those.
+- **Login session names win too:** `.env` fills in `PATH`, `HOME`, `USER`, the locale, `TERM`, `TMPDIR`, `TMUX_TMPDIR`, `DISPLAY`, `XDG_*` and the SSH and D-Bus sockets only when the start has none.
+- **Never taken from `.env`:** names that change how the shell, the loader, tmux or Bun run (`ENV`, `BASH_ENV`, `SHELL`, `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `BUN_*`, `TMUX`), names the shell owns (`UID`, `GID`, `PPID` and similar, which would stop the start), `container`, and hermitd's own switches such as `HERMIT_RESIDENT` and `HERMIT_ASK_GATE`. The start prints the names it left out, never their values, and continues. Set `NODE_OPTIONS` or a library path in `config.env` instead.
+
+Agents that run under one OS user can still read each other's files, `.env` included, and an agent can read its own. See [Secrets in `.env`](security.md#secrets-in-env).
 
 ---
 

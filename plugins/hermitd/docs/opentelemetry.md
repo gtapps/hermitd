@@ -46,7 +46,7 @@ Span names and attributes are under [Traces (beta)](https://code.claude.com/docs
 
 ### Where the values have to live
 
-`hermitd-start` starts Claude Code inside tmux, and that shell does not inherit the parent environment. It forwards the names listed in `config.env`. A variable set only on the Docker Compose `environment` list, or only in the project `.env`, never reaches the resident.
+`hermitd-start` starts Claude Code inside tmux and gives it the names listed in `config.env`. The project `.env` reaches it too: on a host [through the same launch file](config-reference.md#values-from-the-project-env), in Docker as the container's environment. A variable exported in a host shell and named in neither is not reliable: a restart by the watchdog does not have that shell.
 
 When the same name is already set in the environment that runs `hermitd-start`, that value wins over `config.json`. Use that for the collector credential. Put the name in `config.env` and the secret in the project `.env` (Docker applies `env_file: .env` to the container) or in the shell you use to run `hermitd start`.
 

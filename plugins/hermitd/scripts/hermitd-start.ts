@@ -13,6 +13,7 @@ import { composeFiles } from './lib/compose-files';
  *     bun scripts/hermitd-start.ts --no-tmux    # run in current terminal
  */
 
+import './lib/project-env-guard';
 import fs from 'node:fs';
 import { ensureDisplay } from './browser-display';
 import { startConnector } from './lib/connector';
@@ -32,6 +33,7 @@ import { residentLiveness, bootOwner, REAL_LIVENESS_DEPS } from './lib/resident-
 import { isContainer, MANAGED_SECURITY_SETTINGS } from './lib/container';
 import { chromeAuthNote } from './lib/credential-probe';
 import { pyTruthy, isDict, iterChannelConfigs, getEnabledChannels, channelStateDirKey, SHELL_NAME_RE } from './lib/channel-config';
+import { applyProjectEnv, clearLeakedProjectEnv, projectExports, readProjectEnv, withoutProjectEnv } from './lib/project-env';
 import { cmpSemver } from './lib/semver';
 import { sanitizeLanguage } from './lib/operator-language';
 import { outputStyleFor } from './lib/voice';
@@ -1520,9 +1522,13 @@ async function main(): Promise<void> {
   // Config first: which credential to hydrate is a config question now, and the
   // answer decides whether a token file is read at all.
   const config = loadConfig();
+  const project = readProjectEnv(process.cwd());
+  const clientEnv = withoutProjectEnv(process.env, project);
+  const projectDefaults = applyProjectEnv(process.env, project);
   const authMode = resolveAuthMode(config, defaultConfigDir());
   const configKeys = Object.keys(resolveHermitEnv(config));
-  const tmuxEnv = tmuxClientEnv(process.env, authMode, configKeys);
+  const envKeysSeen = readRuntimeJson()?.env_keys_seen;
+  const tmuxEnv = tmuxClientEnv(clientEnv, authMode, [...configKeys, ...(Array.isArray(envKeysSeen) ? envKeysSeen : [])]);
   hydrateSetupTokenEnv(authMode);
   acquireLifecycleLock();
   checkForUpgrade(config);
@@ -1614,6 +1620,9 @@ async function main(): Promise<void> {
   if (skippedKeys.length) {
     console.log(`[hermit] WARNING: skipped config.env keys that are not valid variable names: ${skippedKeys.map(key => JSON.stringify(key)).join(', ')}. Rename or remove them with /hermitd:hermit-settings env.`);
   }
+  if (project.ignored.length) {
+    console.log(`[hermit] WARNING: the agent starts without these .env names, which change how the shell, Bun or hermitd run or are not valid variable names: ${project.ignored.map(name => JSON.stringify(name)).join(', ')}`);
+  }
   const hookProfile = writeSettingsEnv(config, bootMode);
   // Named at launch because it decides which deny patterns enforce, and a hermit
   // that silently resolved a weaker profile than the operator expected is
@@ -1681,13 +1690,19 @@ async function main(): Promise<void> {
   // Auth vars must be in shell env before claude launches.
   // *_STATE_DIR vars must be OS env because MCP servers (channel plugins)
   // inherit shell env but don't read settings.local.json.
-  const forwardVars = ['CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', TOKEN_ENV_VAR, 'AGENT_HOOK_PROFILE', 'HERMIT_CONNECTOR_SOCKET', ...configKeys];
+  const forwardVars = ['CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', TOKEN_ENV_VAR, 'AGENT_HOOK_PROFILE', 'HERMIT_CONNECTOR_SOCKET', ...configKeys,
+    // A setting the operator's shell holds against the file.
+    ...Object.keys(project.defaults).filter(name => !(name in projectDefaults))];
+  const projectKeys = Object.keys(project.values);
   // Started from inside the agent (a helper, its own shell), this environment is the
   // agent's own launch environment, stale keys included, so it cannot vouch for any of them.
   const ambient = process.env.HERMIT_RESIDENT ? [] : Object.keys(process.env);
-  const envKeys = reconcileEnvKeys(readRuntimeJson()?.env_keys_seen, configKeys, forwardVars, ambient);
+  const envKeys = reconcileEnvKeys(envKeysSeen, [...configKeys, ...projectKeys], [...forwardVars, ...projectKeys], ambient);
   const envFile = path.join('/tmp', `.hermit-env-${sessionName}`);
-  const envContent = buildLaunchEnv(envKeys.stale, forwardVars, process.env, authMode);
+  for (const name of forwardVars) delete projectDefaults[name];
+  // The last line succeeds, so one refused name cannot stop the launch.
+  const envContent = buildLaunchEnv(envKeys.stale, forwardVars, process.env, authMode)
+    + projectExports({ values: project.values, defaults: projectDefaults }) + 'true\n';
   // Unlink-then-create-0600 rather than write-then-chmod: this file now carries
   // the long-lived setup-token alongside any API key, it sits on a predictable
   // path in a world-writable tmpdir, and write-then-chmod leaves it briefly
@@ -1741,6 +1756,7 @@ async function main(): Promise<void> {
     writeRuntimeJson(existing);
   }
 
+  clearLeakedProjectEnv(project, tmuxEnv);
   const result = spawnSync('tmux', ['new-session', '-d', '-s', sessionName, shellCmd], {
     encoding: 'utf-8',
     env: tmuxEnv,

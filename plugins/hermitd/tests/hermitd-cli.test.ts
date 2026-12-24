@@ -303,9 +303,12 @@ test('tmux launcher passes project dotenv values and removes Bun isolation for w
   const f = fixture();
   const run = await launcher(f);
   const marker = path.join(f.root, 'wrapper-env');
-  write(path.join(f.p, '.env'), 'TMUX_DOTENV=from-project\n');
+  write(path.join(f.p, '.env'), 'TMUX_DOTENV=from-project\nNODE_OPTIONS=--made-up\nHERMIT_ASK_GATE=off\n');
+  write(path.join(f.p, '.hermit/bin/hermitd-start'), `#!/bin/sh
+printf '%s|%s|%s|%s\\n' "\${BUN_OPTIONS-unset}" "\${TMUX_DOTENV-unset}" "\${NODE_OPTIONS-unset}" "\${HERMIT_ASK_GATE-unset}" > "$RECORD_ENV"
+`);
   expect(await run(['start'], { RECORD_ENV: marker })).toMatchObject({ exitCode: 0 });
-  expect(fs.readFileSync(marker, 'utf8')).toBe('unset|from-project\n');
+  expect(fs.readFileSync(marker, 'utf8')).toBe('unset|from-project|unset|unset\n');
 });
 test('the launcher reads the plugin list without Bun options', async () => {
   const f = fixture();

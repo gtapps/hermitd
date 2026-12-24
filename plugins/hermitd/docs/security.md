@@ -454,6 +454,13 @@ To lock these settings for every Claude Code session on the machine, use a [mana
 
 ---
 
+## Secrets in `.env`
+
+On a host, each agent gets the values in its own project's `.env` and no other agent's through the shared tmux server ([how they are delivered](config-reference.md#values-from-the-project-env)). That keeps identities apart. It is not a wall:
+
+- Agents under one OS user can read each other's files, `.env` included. Give an agent its own OS user or use Docker when that matters.
+- An agent can read every value in its own `.env`. To keep a credential out of its reach, use the [credential proxy](docker-security.md#credential-proxy) in Docker, or Claude Code's [Mask credentials](https://code.claude.com/docs/en/sandboxing#mask-credentials) on a host.
+
 ## Helper accounts
 
 `/hermitd:spawn-session --account <name>` runs a helper under another Claude Code config folder that its owner signed in to. Only an explicit name selects an account; nothing picks one from usage, limits, errors or cost, and a usage limit is reported as it is.

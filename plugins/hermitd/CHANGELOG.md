@@ -15,6 +15,8 @@
 - The dashboard of an `operator_profile: "non-technical"` install lists only `shared` pages, shows the weekly section only when that review is labelled `shared`, and leaves out questions from chats its home chat cannot see. A custom renderer on such an install gets only the tasks that chat may see.
 - `weekly-review.ts` accepts `--routine <id>` and prints a `client` object with the delivered titles and tidied page names the receiving chat may see. The weekly summary uses those lists and puts topic page findings in the maintainer part.
 - `hermitd run browser-agent save-login` asks for a typed password twice and saves it only when both entries match.
+- On a host, values in the project `.env` win over the shell the agent starts from, except `ANTHROPIC_*`, `CLAUDE_*`, `*_STATE_DIR` and `AGENT_HOOK_PROFILE`, where the shell still wins. `$NAME` inside a value is not expanded.
+- On a host, names that change how the shell, tmux, Bun or hermitd run are no longer taken from the project `.env`, for example `NODE_OPTIONS`, `LD_LIBRARY_PATH`, `ENV`, `SHELL`, `UID`, `GID` and `HERMIT_ASK_GATE`. The start names the ones it left out. See [values from the project `.env`](docs/config-reference.md#values-from-the-project-env).
 
 ### Fixed
 
@@ -29,6 +31,7 @@
 - Notices about a changed mod, and replies from a chat command whose script changed, arrive when the review takes longer than 30 seconds.
 - Input typed or pasted the moment a hidden prompt appears no longer shows on screen in `hermitd run browser-agent save-login`, `hermitd run channel-token` and `hermitd credproxy set`.
 - The agent is told that a non-technical client in their home chat may control it with chat commands, instead of describing them as a plain member.
+- Agents that share a host user no longer receive each other's project `.env` values through tmux. Each agent gets its own `.env`, `.env.local` and mode files at every start, so an edited or removed value takes effect at the next restart. A start also removes the agent's own values from a tmux server that already holds them. Docker is unchanged.
 
 ### Upgrade Instructions
 
@@ -36,6 +39,8 @@
 2. In `.hermit/knowledge-schema.md`, if the `- topic:` bullet still contains the exact text ``optional audience (`shared` or `<key>:<chat_id>`)``, replace that text with ``audience (`shared`, `<key>:<chat_id>` or `operator`; a page without one is the operator's only)``. Leave any other wording and the rest of the file unchanged.
    touches: .hermit/knowledge-schema.md
 **Operator action required:** If backups were ever on for this agent, earlier ones may have saved passwords, tokens or keys from `.claude/settings.local.json`, `.hermit/claude-settings.json` or the generated `.hermit/state/claude-settings.overlay.json`, which also holds the agent's `env` settings. Replace any that these files held, especially if the backup was pushed to a remote. Updating does not remove them from earlier commits. A restore does not bring back approval sentences (`autoMode`), command rules, hooks or `env` values from the first two files, so keep your own private copy of both. Backups keep their plugins and other permission rules in `.hermit/settings-mirror.json`.
+
+**Operator action required:** If several agents run under one user on a host, restart each one once more after all of them are updated. An agent that restarted earlier may still hold values another agent put in tmux. To clear older values too, stop them all, then start them. If a project `.env` sets `NODE_OPTIONS` or `LD_LIBRARY_PATH` on purpose, move it to `config.env` with `/hermitd:hermit-settings env`.
 
 ## [1.4.67] - 2026-12-22
 
