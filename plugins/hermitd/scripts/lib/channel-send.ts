@@ -31,7 +31,7 @@ import { appendJsonlLine } from './append-jsonl';
 import { readJson } from './cli';
 import { isKey, parseKey } from './conversation-key';
 import { getEnabledChannels, isDict, pluginScriptPath } from './channel-config';
-import { pluginInstallRoot } from './plugin-install';
+import { pluginFileArgv, pluginInstallRoot } from './plugin-install';
 import { logRoutineEvent } from './routines/event';
 import { cachedChat, lookupChat, isGuildChannelType } from './channel-chats';
 import { loadMessages } from './messages';
@@ -206,29 +206,12 @@ function approvedSendScript(hermitDir: string, configured: string, abs: string):
   return { abs: copy, temporary: true };
 }
 
-/**
- * A `plugin:<file>` send_script, found in the channel plugin's install for this project at
- * send time. Plugin code is trusted at install, so it is not pinned; it must stay inside the
- * plugin. A `.ts` file runs with this Bun, without the project's Bun config or `.env`.
- */
+/** A `plugin:<file>` send_script, found in the channel plugin's install for this project at send time. */
 function pluginSendScript(hermitDir: string, channelId: string, channel: Json, file: string): { argv: string[] } | { error: string } {
   const marketplace = channel.marketplace;
   if (typeof marketplace !== 'string' || !marketplace) return { error: 'plugin-not-installed' };
   const installed = pluginInstallRoot(hermitDir, `${channel.plugin ?? channelId}@${marketplace}`);
-  if (!installed) return { error: 'plugin-not-installed' };
-  let real: string;
-  try {
-    const root = fs.realpathSync(installed);
-    real = fs.realpathSync(path.resolve(root, file));
-    if (real !== root && !real.startsWith(root + path.sep)) return { error: 'outside-plugin' };
-    if (!fs.statSync(real).isFile()) return { error: 'not-a-file' };
-  } catch {
-    return { error: 'not-a-file' };
-  }
-  // Isolated from the project's .env and bunfig.toml, which Bun reads from the working directory.
-  if (real.endsWith('.ts')) return { argv: [process.execPath, '--no-install', '--no-env-file', '--config=/dev/null', real] };
-  try { fs.accessSync(real, fs.constants.X_OK); } catch { return { error: 'not-executable' }; }
-  return { argv: [real] };
+  return installed ? pluginFileArgv(installed, file) : { error: 'plugin-not-installed' };
 }
 
 async function sendScript(

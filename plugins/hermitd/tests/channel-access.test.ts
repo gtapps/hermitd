@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from 'bun:test';
+import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mergeGroupEntry } from '../scripts/channel-access';
@@ -552,4 +552,156 @@ test('the plugin-own-list eval carries the live note', async () => {
   const { note } = JSON.parse((await unmanagedChannel().run('show')).stdout);
   const text = fs.readFileSync(path.join(import.meta.dir, '../evals/channel-routing/chat-access-plugin-own-list/case.yaml'), 'utf8');
   expect(text.split(JSON.stringify(note))).toHaveLength(3);
+});
+
+describe('a plugin that ships an access script', () => {
+  const room = 'matrix:room:!abc:example.org';
+  // Reads its answer from `list.json` in the channel's state folder; `mode` makes it misbehave.
+  const SCRIPT = `import fs from 'node:fs';
+const [verb, chat, ...ids] = process.argv.slice(2);
+const file = process.env.CHANNEL_STATE_DIR + '/list.json';
+const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+fs.appendFileSync(process.env.CHANNEL_STATE_DIR + '/calls.log', JSON.stringify({ verb, chat, ids, cwd: process.cwd(), env: Object.keys(process.env) }) + '\\n');
+if (state.mode === 'crash' && verb !== 'show') { console.log('{"error":"disk_full"}'); process.exit(1); }
+if (state.mode === 'garbage') { console.log('ok'); process.exit(0); }
+if (state.mode === 'refuse' && verb !== 'show') { console.log(JSON.stringify({ status: 'refused', reason: 'managed_elsewhere', detail: 'Ask the team owner.' })); process.exit(0); }
+if (state.mode === 'drop' && verb === 'add') state.people = ids;
+else if (state.mode !== 'ignore') state.people = verb === 'add' ? [...state.people, ...ids] : verb === 'remove' ? state.people.filter(id => !ids.includes(id)) : state.people;
+fs.writeFileSync(file, JSON.stringify(state));
+console.log(JSON.stringify({ allowed: state.people, reach: 'connection', can_approve: true, restart: false, note: 'The guild has a list too.' }));
+`;
+  function scripted(channelConfig: object = {}, mode?: string, accessScript: unknown = 'bin/access.ts') {
+    const f = unmanagedChannel();
+    const root = path.dirname(f.guide);
+    for (const folder of ['.claude-plugin', 'bin']) fs.mkdirSync(path.join(root, folder));
+    fs.writeFileSync(path.join(root, '.claude-plugin', 'hermit-meta.json'), JSON.stringify({ channel: { access_script: accessScript } }));
+    fs.writeFileSync(path.join(root, 'bin', 'access.ts'), SCRIPT);
+    fs.writeFileSync(path.join(f.channelDir, 'list.json'), JSON.stringify({ mode, people: ['@alice:example.org', '@carol:example.org'] }));
+    const config = JSON.parse(fs.readFileSync(f.configFile, 'utf8'));
+    Object.assign(config.channels.teamchat, { operators: ['@alice:example.org'], allowed_users: ['@alice:example.org', '@carol:example.org'] }, channelConfig);
+    fs.writeFileSync(f.configFile, JSON.stringify(config));
+    const people = () => JSON.parse(fs.readFileSync(path.join(f.channelDir, 'list.json'), 'utf8')).people;
+    const allowed = () => JSON.parse(fs.readFileSync(f.configFile, 'utf8')).channels.teamchat.allowed_users;
+    const log = path.join(f.channelDir, 'calls.log');
+    const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []);
+    const ask = async (...args: string[]) => JSON.parse((await f.run(args[0], args.slice(1))).stdout);
+    return { ...f, root, people, allowed, calls, ask };
+  }
+  const facts = { reach: 'connection', can_approve: true, restart: false, note: 'The guild has a list too.' };
+
+  test('show reads the list for one chat', async () => {
+    const f = scripted();
+    expect(await f.ask('show', room)).toEqual({ channel: 'teamchat', chat_id: room,
+      allowFrom: ['@alice:example.org', '@carol:example.org'], ...facts });
+    expect(f.calls()).toEqual([{ verb: 'show', chat: room, ids: [], cwd: path.dirname(f.dir), env: expect.any(Array) }]);
+    expect(f.calls()[0].env).not.toContain('AGENT_DIR');
+    expect(await f.ask('show')).toEqual({ error: 'chat_required' });
+  });
+
+  test('add lets a person in on both lists, and a repeat changes nothing', async () => {
+    const f = scripted();
+    const args = ['group-allow', room, '--add', '@bob:example.org,@carol:example.org'];
+    expect(await f.ask(...args)).toEqual({ changed: true, channel: 'teamchat', chat_id: room, added: ['@bob:example.org'], removed: [],
+      allowFrom: ['@alice:example.org', '@carol:example.org', '@bob:example.org'], ...facts });
+    expect(f.allowed()).toEqual(['@alice:example.org', '@carol:example.org', '@bob:example.org']);
+    expect(rows(f.dir).map(row => [row.actor, row.target])).toEqual([
+      ['channel-access', 'teamchat/access_script'], ['channel-access', 'config.json']]);
+    expect(await f.ask(...args)).toMatchObject({ changed: false });
+  });
+
+  test('add names a person only the agent list was missing, and creates no agent list', async () => {
+    const f = scripted({ allowed_users: ['@alice:example.org'] });
+    expect(await f.ask('group-allow', room, '--add', '@carol:example.org')).toMatchObject({ changed: true, added: ['@carol:example.org'] });
+    expect(f.calls().map(call => call.verb)).toEqual(['show']);
+    const open = scripted({ allowed_users: undefined });
+    expect(await open.ask('group-allow', room, '--add', '@bob:example.org')).toMatchObject({ changed: true });
+    expect(open.allowed()).toBeUndefined();
+  });
+
+  test('remove changes only the plugin list', async () => {
+    const f = scripted();
+    expect(await f.ask('group-allow', room, '--remove', '@carol:example.org')).toMatchObject({ changed: true, added: [],
+      removed: ['@carol:example.org'], allowFrom: ['@alice:example.org'] });
+    expect(f.allowed()).toContain('@carol:example.org');
+    expect(await f.ask('group-allow', room, '--remove', '@carol:example.org')).toMatchObject({ changed: false });
+  });
+
+  test('a named admin, the last person and an empty agent list are refused before any change', async () => {
+    const f = scripted();
+    expect(await f.ask('group-allow', room, '--remove', '@alice:example.org')).toEqual({ error: 'named_admin' });
+    const first = scripted({ operators: undefined });
+    expect(await first.ask('group-allow', room, '--remove', '@alice:example.org')).toEqual({ error: 'named_admin' });
+    const unnamed = scripted({ operators: [] });
+    expect(await unnamed.ask('group-allow', room, '--remove', '@alice:example.org,@carol:example.org')).toEqual({ error: 'last_sender' });
+    const closed = scripted({ allowed_users: [] });
+    expect(await closed.ask('group-allow', room, '--add', '@bob:example.org')).toEqual({ error: 'agent_list_empty' });
+    for (const g of [f, first, unnamed, closed]) {
+      expect(g.people()).toEqual(['@alice:example.org', '@carol:example.org']);
+      expect(rows(g.dir)).toEqual([]);
+    }
+  });
+
+  test('the last person on both lists stays when the lists differ', async () => {
+    const f = scripted({ allowed_users: ['@alice:example.org', '@carol:example.org'] });
+    fs.writeFileSync(path.join(f.channelDir, 'list.json'), JSON.stringify({ people: ['@carol:example.org', '@dave:example.org'] }));
+    expect(await f.ask('group-allow', room, '--remove', '@carol:example.org')).toEqual({ error: 'last_sender' });
+    expect(f.people()).toEqual(['@carol:example.org', '@dave:example.org']);
+    expect(await f.ask('group-allow', room, '--remove', '@dave:example.org')).toMatchObject({ changed: true, removed: ['@dave:example.org'] });
+  });
+
+  for (const [mode, answer] of [
+    ['refuse', { status: 'refused', reason: 'managed_elsewhere', detail: 'Ask the team owner.' }],
+    ['crash', { error: 'access_script_failed:disk_full' }],
+    ['garbage', { error: 'access_script_invalid' }],
+    ['ignore', { error: 'access_not_applied' }],
+  ] as const) {
+    test(`a script that answers with ${mode} never reads as done`, async () => {
+      const f = scripted({}, mode);
+      expect(await f.ask('group-allow', room, '--add', '@bob:example.org')).toEqual(answer);
+      expect(f.allowed()).not.toContain('@bob:example.org');
+      expect(rows(f.dir)).toEqual([]);
+    });
+  }
+
+  test('an add that loses another requested person is not reported as done', async () => {
+    const f = scripted({ allowed_users: ['@alice:example.org'] }, 'drop');
+    expect(await f.ask('group-allow', room, '--add', '@bob:example.org,@carol:example.org')).toEqual({ error: 'access_not_applied' });
+    expect(f.allowed()).toEqual(['@alice:example.org']);
+  });
+
+  test('a failed agent list write says so, and a repeat finishes it', async () => {
+    const f = scripted();
+    const result = await f.run('group-allow', [room, '--add', '@bob:example.org'], blockConfigWrite(f.configFile));
+    expect(JSON.parse(result.stdout)).toEqual({ error: 'partial_access_written' });
+    expect(f.people()).toContain('@bob:example.org');
+    expect(await f.ask('group-allow', room, '--add', '@bob:example.org')).toMatchObject({ changed: true, added: ['@bob:example.org'] });
+    expect(f.allowed()).toContain('@bob:example.org');
+  });
+
+  test('a script outside the plugin does not run', async () => {
+    const f = scripted({}, undefined, '../outside.ts');
+    fs.writeFileSync(path.join(path.dirname(f.root), 'outside.ts'), SCRIPT);
+    expect(await f.ask('show', room)).toEqual({ error: 'access_script_unusable:outside-plugin' });
+    expect(f.calls()).toEqual([]);
+  });
+
+  test('IDs the command line cannot carry are refused', async () => {
+    const f = scripted();
+    for (const id of ['', '@bob:example.org,', 'two words', 'new\nline', 'x'.repeat(257)]) {
+      expect(await f.ask('group-allow', room, '--add', id)).toEqual({ error: 'invalid_id' });
+    }
+    for (const args of [['--add'], ['--mention', 'yes'], []]) {
+      expect(await f.ask('group-allow', room, ...args)).toEqual({ error: 'invalid_options' });
+    }
+    expect(f.calls()).toEqual([]);
+  });
+
+  test('the other verbs point at the ones the script serves', async () => {
+    const f = scripted();
+    for (const args of [['group-remove', room], ['unpair', '@carol:example.org'], ['group-allow', room, '--open']]) {
+      expect(await f.ask(...args)).toEqual({ error: 'plugin_access_script', note: expect.stringContaining('group-allow <channel> <chat> --add|--remove'),
+        state_dir: f.channelDir });
+    }
+    expect(f.calls()).toEqual([]);
+  });
 });

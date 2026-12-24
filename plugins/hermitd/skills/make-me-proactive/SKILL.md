@@ -68,6 +68,8 @@ Treat malformed output as zero ideas. Accept at most `slots` ideas. Skip ideas w
 
 ## 3. Triage and create
 
+Write every offer for the readers of the chat that will decide it: the asking home or maintainer chat, the routine's own chat when that is a channel's home or maintainer chat, else the agent's home chat. On a non-technical install, maintainer-chat content and `compiled/` pages not labelled `shared` or for that chat must not reach a client chat. Drop an idea that needs such facts to make sense, without mentioning it, and leave them out of the rest.
+
 If ideas remain, dispatch `hermitd:proposal-triage` once for the batch. Start with `Anchor: root=<root> memory_dir=<memory_dir>`. Give each idea's title, `Evidence Source: make-me-proactive`, and a summary of the cited evidence and what the operator would miss or need to do by hand.
 
 For each returned verdict, invoke `/hermitd:proposal-create --no-artifacts` with the matched `Triage-Verdict:` line and these headers:
@@ -80,6 +82,7 @@ Category: improvement
 Tags: ["make-me-proactive"]
 Dedupe-Key: proactive:<subject_key>
 Resume: /hermitd:make-me-proactive apply
+Routine: <this routine's id on the routine; omit on demand>
 Decided-In: <the asking chat's <sourceKey>:<chat_id> on demand from a chat, home on the routine; omit from the terminal>
 ```
 

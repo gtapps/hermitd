@@ -34,6 +34,9 @@ import { parseChannelEnvelope } from './lib/channel-envelope';
 import { hermitDir as resolveHermitDir, resolveProjection, readTurn, readWideTurn, transcriptPath, dispatchIndex, dispatchTool, turnPromptText } from './lib/cc-compat';
 import { notificationKind, wakeOwners } from './lib/trigger-source';
 import { channelStateDirs } from './lib/channel-config';
+import { accessScript } from './lib/plugin-access';
+import { isContainer } from './lib/container';
+import { PROJECT_ENV_FILES } from './lib/project-env';
 import { clip, safeForLLM } from './lib/sanitize';
 
 type Json = any;
@@ -195,7 +198,9 @@ function currentTurn(tPath: string): ReturnType<typeof readTurn> {
   return turnRead.turn;
 }
 
-type RoutineOrigin = { kind: 'terminal'; proven: boolean } | { kind: 'unknown' }
+type RoutineOrigin = { kind: 'terminal'; proven: boolean }
+  /** `mixed`: a wake for work of more than one chat, or of a chat and of none. */
+  | { kind: 'unknown'; mixed?: true }
   | { kind: 'channel'; key: string; primary: boolean; controller: boolean; proven: boolean; requester?: string; user: string | null;
     /** Read from a wake (a fire, a watch event, a hand-back), not from a message a sender wrote in this turn. */
     wake?: true };
@@ -208,7 +213,7 @@ const DISPATCH_HOPS = 3;
 /**
  * A wake runs as the chat its routines or watches are bound to: a turn from that chat by
  * a member, with no sender present. Unbound work keeps the unlinked reading, and a wake
- * whose ids name more than one chat, or bound and unbound work together, is unknown.
+ * whose ids name more than one chat, or bound and unbound work together, is unknown and `mixed`.
  */
 function wakeOrigin(owners: { routines: string[]; watches: string[] }, config: Json, joined: boolean): RoutineOrigin {
   const find = (list: unknown, id: string) => (Array.isArray(list) ? list : []).find((item: Json) => item?.id === id);
@@ -219,8 +224,9 @@ function wakeOrigin(owners: { routines: string[]; watches: string[] }, config: J
     ...owners.routines.map(id => chatOf(config?.routines, id)),
     ...owners.watches.map(id => chatOf(config?.monitors, id)),
   ]);
+  // A removed one's chat is not known, so it does not count as another chat.
+  if (chats.size > (chats.has(undefined) ? 2 : 1)) return { kind: 'unknown', mixed: true };
   if (chats.has(undefined)) return { kind: 'unknown' };
-  if (chats.size !== 1) return { kind: 'unknown' };
   const [key] = chats;
   if (key === null) return UNLINKED;
   return isKey(key) ? { kind: 'channel', key, primary: false, controller: false, user: null, proven: !joined, wake: true } : { kind: 'unknown' };
@@ -748,6 +754,11 @@ function displayFor(dotted: string, value: string): string {
   return keys.map((k) => `${dotted}.${k}=${presenceOf(String(parsed[k] ?? ''))}`).join(', ');
 }
 
+/** Why a change in a `mixed` turn is refused: a prompt would hold the agent, and the owning chat can decide in a reply. */
+const MIXED_WAKE = 'Refused: this turn handles work from more than one chat, so the change needs a person\'s message first. Nothing in this command ran. '
+  + 'Do not retry it in this turn, reword it or leave it for a later run. Say what you want to change and why in the chat that owns the watch or routine '
+  + '(the home chat for one without a chat), and ask there. Do not mention other chats or their events. Make the change only after they agree, in the turn their reply starts.';
+
 function ask(reason: string): void {
   call.decision ??= { decision: 'ask', reason };
 }
@@ -905,16 +916,16 @@ const SHELL_COMMAND_PARTS = /(?:'[^']*'|"[^"]*"|\\[\s\S]|[^;&|\n])+/g;
 
 const CHANNEL_FILE_BYPASS_DENIAL = 'Channel access and .env file changes from chat are refused in bypass mode; use a normal session or edit from the terminal.';
 
-/** Writes into a channel state folder or onto the project `.env`, which Docker reads at container creation. */
+/** Writes into a channel state folder or onto the project `.env` files the next start reads; Docker reads only `.env`, at container creation. */
 function channelFileLabels(targets: string[], cwd: string, origin: () => RoutineOrigin, shell = true): string[] {
   // Edit/Write paths are literal; only a shell target can still expand.
   const literalTargets = targets.filter(target => target && !(shell && SHELL_EXPANDS.test(target)));
   if (!literalTargets.length) return [];
   const dir = hermitDir();
   const paths = literalTargets.map(target => resolvedTarget(target, cwd));
-  const projectEnv = resolvedTarget(path.join(path.dirname(dir), '.env'), cwd);
+  const projectEnv = (isContainer() ? ['.env'] : PROJECT_ENV_FILES).map(file => resolvedTarget(path.join(path.dirname(dir), file), cwd));
   const channels = [...channelStateDirs(dir, readConfigOrNull(dir))];
-  const labels = paths.includes(projectEnv) ? ['project .env'] : [];
+  const labels = paths.some(target => projectEnv.includes(target)) ? ['project .env'] : [];
   labels.push(...channels.flatMap(([name, folder]) => {
     const root = resolvedTarget(folder, cwd);
     const prefix = root.endsWith(path.sep) ? root : root + path.sep;
@@ -931,9 +942,49 @@ function channelFileLabels(targets: string[], cwd: string, origin: () => Routine
 
 const CHANNEL_ACCESS_WRITES = new Set(['pair', 'policy', 'unpair', 'group-remove', 'group-allow', 'group-add']);
 
-/** Label recognized channel writes; shell expansions remain opaque. */
-function channelAccessAsks(command: string, settingsText: string, mode: string, origin: () => RoutineOrigin): string[] {
-  if (!/channel-access(?:\.ts)?\b/.test(command)) return [];
+/**
+ * Why this turn may not change a list the channel's plugin keeps, or null when it may. Being on that
+ * list can open every chat on a connection, so only the channel's named admin decides, by a message
+ * of their own, alone in the turn, in its home or maintainer chat. The terminal keeps its prompt.
+ */
+function pluginListRefusal(payload: Json, turn: RoutineOrigin): string | null {
+  if (turn.kind === 'terminal' && turn.proven) return null;
+  const refused = (why: string) => `Changing who may write on this channel is refused: ${why}`;
+  let delivered = false;
+  try {
+    const { lines, prompt } = currentTurn(transcriptPath(payload)!);
+    delivered = JSON.parse(lines[prompt.index]).origin?.kind === 'channel';
+  } catch { /* not a delivery */ }
+  if (turn.kind !== 'channel' || turn.wake || !delivered) {
+    return refused('it needs a chat message from the channel\'s named admin. Nothing was changed.');
+  }
+  const { source } = parseKey(turn.key);
+  const config = readConfigOrNull(hermitDir());
+  if (senderRole(config, source, turn.user, null) !== 'operator') {
+    const ch = config?.channels?.[source];
+    if (ch?.members_only === true) {
+      return refused(`${source} is members-only, so nobody is an admin there. The admin must ask from the home or maintainer chat of another channel.`);
+    }
+    const named = (ch?.operators ?? ch?.allowed_users ?? []).length > 0;
+    return refused(named
+      ? 'the sender is not the named admin. Ask the admin in their chat to send this request themselves; a relayed yes does not count.'
+      : `${source} has no named admin. Tell the sender that the operator must first set channels.${source}.operators.`);
+  }
+  if (!operatorChat(turn.key)) return refused('the admin must send this request in the home or maintainer chat.');
+  if (!turn.proven) return refused('another message joined this turn. Ask the admin to send the request again on its own.');
+  return null;
+}
+
+/** Does the plugin of this configured channel keep the list `group-allow` changes? */
+function pluginKeepsList(channel: string): boolean {
+  const entry = readConfigOrNull(hermitDir())?.channels?.[channel];
+  return isPlainObject(entry) && accessScript(hermitDir(), channel, entry) !== null;
+}
+
+/** Label recognized channel writes; shell expansions remain opaque. `pluginList` says one changes a list a plugin keeps. */
+function channelAccessAsks(command: string, settingsText: string, mode: string, origin: () => RoutineOrigin): { labels: string[]; pluginList: boolean } {
+  let pluginList = false;
+  if (!/channel-access(?:\.ts)?\b/.test(command)) return { labels: [], pluginList };
   // Match a whole literal invocation before the more permissive label parser strips quoting.
   if (mode === 'auto' && !/[\n\r$`\\]/.test(command)) {
     const words = command.trim().match(/'[^']*'|"[^"]*"|[^ \t]+/g) ?? [];
@@ -953,7 +1004,7 @@ function channelAccessAsks(command: string, settingsText: string, mode: string, 
       const turn = origin();
       if (turn.kind === 'channel' && turn.primary && turn.proven && !turn.wake) {
         const config = readConfigOrNull(hermitDir());
-        if (config && config.enroll_chats !== 'prompt') return [];
+        if (config && config.enroll_chats !== 'prompt') return { labels: [], pluginList: senders && pluginKeepsList(channel) };
       }
     }
   }
@@ -966,6 +1017,8 @@ function channelAccessAsks(command: string, settingsText: string, mode: string, 
     if (!call || !settingsText.startsWith(call[1], index + call.index)) continue;
     const verb = call[2].replace(/['"\\]/g, '');
     if (verb === 'show' || verb === 'ensure-defaults') continue;
+    // Read before the expansion check, so a variable elsewhere does not turn a refusal into a prompt.
+    if (verb === 'group-allow') pluginList ||= pluginKeepsList((call[3] ?? '').replace(/['"\\]/g, '').split(/\s/)[0]);
     // Single-quoted text is literal, so a nickname regex's `$` anchor stays readable.
     if (SHELL_EXPANDS.test(part.replace(/'[^']*'/g, ''))) {
       labels.push('channel-access');
@@ -995,7 +1048,7 @@ function channelAccessAsks(command: string, settingsText: string, mode: string, 
         + (/--ack-off(?:\s|$)/.test(flags) ? ' + seen-emoji off (channel-wide)' : ''));
     }
   }
-  return labels;
+  return { labels, pluginList };
 }
 
 /**
@@ -1081,7 +1134,7 @@ export function protectedMutation(
   listen?: string[], inspectedWrites?: { targets: string[]; channelFiles: string[] },
   settingsText = settingsScriptText(command),
 ): string[] | null {
-  listen ??= channelAccessAsks(command, settingsText, mode, origin);
+  listen ??= channelAccessAsks(command, settingsText, mode, origin).labels;
   const turn = () => { const value = origin(); return value.kind === 'channel' ? value.key : null; };
   // A member alone in the turn manages the routines of the chat they are in; anything wider asks.
   // `lone` says no earlier write in the command can shift the index judged against the file.
@@ -1429,9 +1482,14 @@ function main(payload: any): void {
         if (parsed) decideHint = `${parsed.id} ${parsed.token}`;
       }
     }
-    const channelAccess = channelAccessAsks(command, settingsText, payload.permission_mode, origin);
+    const { labels: channelAccess, pluginList } = channelAccessAsks(command, settingsText, payload.permission_mode, origin);
     if (payload.permission_mode === 'bypassPermissions' && channelAccess.length) {
       deny('Channel access changes are refused in bypass mode; use a normal session.');
+      return;
+    }
+    const refusal = pluginList && readConfigOrNull(hermitDir())?.enroll_chats !== 'prompt' ? pluginListRefusal(payload, origin()) : null;
+    if (refusal) {
+      deny(refusal);
       return;
     }
     let inspectedWrites: { targets: string[]; channelFiles: string[] } | undefined;
@@ -1488,6 +1546,10 @@ export function decideSettingsGate(payload: Json, opts: { dir?: string; pluginRo
   turnRead = undefined;
   try {
     main(payload);
+    if (call.decision?.decision === 'ask') {
+      const origin = turnConversation(payload);
+      if (origin.kind === 'unknown' && origin.mixed) return { decision: 'deny', reason: MIXED_WAKE };
+    }
     return call.decision;
   } finally {
     call = { decision: null };

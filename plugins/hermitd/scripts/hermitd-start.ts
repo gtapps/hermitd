@@ -13,6 +13,7 @@ import { composeFiles } from './lib/compose-files';
  *     bun scripts/hermitd-start.ts --no-tmux    # run in current terminal
  */
 
+import { launcherEnv, project, projectDefaults } from './lib/project-env-load';
 import fs from 'node:fs';
 import { ensureDisplay } from './browser-display';
 import { startConnector } from './lib/connector';
@@ -32,6 +33,7 @@ import { residentLiveness, bootOwner, REAL_LIVENESS_DEPS } from './lib/resident-
 import { isContainer, MANAGED_SECURITY_SETTINGS } from './lib/container';
 import { chromeAuthNote } from './lib/credential-probe';
 import { pyTruthy, isDict, iterChannelConfigs, getEnabledChannels, channelStateDirKey, SHELL_NAME_RE } from './lib/channel-config';
+import { clearLeakedProjectEnv, projectExports, withoutProjectEnv } from './lib/project-env';
 import { cmpSemver } from './lib/semver';
 import { sanitizeLanguage } from './lib/operator-language';
 import { outputStyleFor } from './lib/voice';
@@ -1403,7 +1405,7 @@ export function maybeInstallWatchdogScheduler(
   if (!shouldInstallWatchdogScheduler(runtimeMode, schedulerEnabled)) return;
   spawn(
     process.execPath,
-    [path.join(import.meta.dir, 'hermitd-watchdog.ts'), 'install'],
+    ['--config=/dev/null', '--no-env-file', path.join(import.meta.dir, 'hermitd-watchdog.ts'), 'install'],
     { stdio: 'inherit' },
   );
 }
@@ -1520,9 +1522,22 @@ async function main(): Promise<void> {
   // Config first: which credential to hydrate is a config question now, and the
   // answer decides whether a token file is read at all.
   const config = loadConfig();
+  const clientEnv = withoutProjectEnv(launcherEnv, project);
+  // A setting the operator's shell holds against the file stays with the server, so a restart
+  // without that shell keeps it. Inside the agent the launcher is the agent's own session.
+  const shellSettings = Object.keys(project.defaults).filter(name => !(name in projectDefaults));
+  if (!launcherEnv.HERMIT_RESIDENT) for (const name of shellSettings) clientEnv[name] = launcherEnv[name];
   const authMode = resolveAuthMode(config, defaultConfigDir());
   const configKeys = Object.keys(resolveHermitEnv(config));
-  const tmuxEnv = tmuxClientEnv(process.env, authMode, configKeys);
+  const priorRuntime = readRuntimeJson();
+  const envKeysSeen = priorRuntime?.env_keys_seen;
+  // Names only. The server may hold a setting another agent's shell gave it, so this agent's own
+  // file yields to the server only for a name its operator once set in the shell.
+  const shellNames: string[] = [...new Set<string>([
+    ...(Array.isArray(priorRuntime?.shell_names_seen) ? priorRuntime.shell_names_seen : []),
+    ...(launcherEnv.HERMIT_RESIDENT ? [] : shellSettings),
+  ])];
+  const tmuxEnv = tmuxClientEnv(clientEnv, authMode, [...configKeys, ...(Array.isArray(envKeysSeen) ? envKeysSeen : [])]);
   hydrateSetupTokenEnv(authMode);
   acquireLifecycleLock();
   checkForUpgrade(config);
@@ -1614,6 +1629,10 @@ async function main(): Promise<void> {
   if (skippedKeys.length) {
     console.log(`[hermit] WARNING: skipped config.env keys that are not valid variable names: ${skippedKeys.map(key => JSON.stringify(key)).join(', ')}. Rename or remove them with /hermitd:hermit-settings env.`);
   }
+  const ignoredNames = Object.keys(project.ignored);
+  if (ignoredNames.length) {
+    console.log(`[hermit] WARNING: the agent starts without these .env names, which change how the shell, Bun, Claude Code or hermitd run or are not valid variable names: ${ignoredNames.map(name => JSON.stringify(name)).join(', ')}`);
+  }
   const hookProfile = writeSettingsEnv(config, bootMode);
   // Named at launch because it decides which deny patterns enforce, and a hermit
   // that silently resolved a weaker profile than the operator expected is
@@ -1681,13 +1700,23 @@ async function main(): Promise<void> {
   // Auth vars must be in shell env before claude launches.
   // *_STATE_DIR vars must be OS env because MCP servers (channel plugins)
   // inherit shell env but don't read settings.local.json.
-  const forwardVars = ['CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', TOKEN_ENV_VAR, 'AGENT_HOOK_PROFILE', 'HERMIT_CONNECTOR_SOCKET', ...configKeys];
+  const forwardVars = ['CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', TOKEN_ENV_VAR, 'AGENT_HOOK_PROFILE', 'HERMIT_CONNECTOR_SOCKET', ...configKeys, ...shellSettings];
+  const projectKeys = Object.keys(project.values);
   // Started from inside the agent (a helper, its own shell), this environment is the
   // agent's own launch environment, stale keys included, so it cannot vouch for any of them.
   const ambient = process.env.HERMIT_RESIDENT ? [] : Object.keys(process.env);
-  const envKeys = reconcileEnvKeys(readRuntimeJson()?.env_keys_seen, configKeys, forwardVars, ambient);
+  const envKeys = reconcileEnvKeys(envKeysSeen, [...configKeys, ...projectKeys], [...forwardVars, ...projectKeys], ambient);
   const envFile = path.join('/tmp', `.hermit-env-${sessionName}`);
-  const envContent = buildLaunchEnv(envKeys.stale, forwardVars, process.env, authMode);
+  for (const name of forwardVars) delete projectDefaults[name];
+  const ownValues = { ...project.values };
+  for (const [name, value] of Object.entries(projectDefaults)) {
+    if (value === '' || shellNames.includes(name)) continue;
+    ownValues[name] = value;
+    delete projectDefaults[name];
+  }
+  // The last line succeeds, so one refused name cannot stop the launch.
+  const envContent = buildLaunchEnv(envKeys.stale, forwardVars, process.env, authMode)
+    + projectExports({ values: ownValues, defaults: projectDefaults }) + 'true\n';
   // Unlink-then-create-0600 rather than write-then-chmod: this file now carries
   // the long-lived setup-token alongside any API key, it sits on a predictable
   // path in a world-writable tmpdir, and write-then-chmod leaves it briefly
@@ -1696,7 +1725,10 @@ async function main(): Promise<void> {
   fs.writeFileSync(envFile, envContent, { flag: 'wx', mode: 0o600 });
   fs.chmodSync(envFile, 0o600);
 
-  const shellCmd = `. ${shlexQuote(envFile)} && rm -f ${shlexQuote(envFile)} && ${shlexJoin(cmd)}`;
+  const launch = `. ${shlexQuote(envFile)} && rm -f ${shlexQuote(envFile)} && ${shlexJoin(cmd)}`;
+  // The pane's own shell may be zsh or fish, where a name such as `path` or `status` is special.
+  // bash and not sh: a POSIX shell stops at a name it refuses, which config.env can hold.
+  const shellCmd = isContainer() ? launch : `exec bash -c ${shlexQuote(launch)}`;
   // Stamp provenance before Claude can consume its argv prompt. Keep the old
   // lifecycle record byte-for-byte if tmux refuses to create the session.
   const runtimeFile = path.join(STATE_DIR, 'runtime.json');
@@ -1723,12 +1755,14 @@ async function main(): Promise<void> {
       last_error: null,
       last_shell_snapshot_at: null,
       env_keys_seen: envKeys.seen,
+      shell_names_seen: shellNames,
     });
   } else {
     // Preserve lifecycle fields for resident-start recovery.
     existing.version = 1;
     existing.runtime_mode = runtimeMode;
     existing.env_keys_seen = envKeys.seen;
+    existing.shell_names_seen = shellNames;
     existing.launch_prompt = willBootstrap ? bootstrap : null;
     existing.tmux_session = sessionName;
     existing.peer_name = peerName(config);
@@ -1741,6 +1775,7 @@ async function main(): Promise<void> {
     writeRuntimeJson(existing);
   }
 
+  clearLeakedProjectEnv(project, tmuxEnv);
   const result = spawnSync('tmux', ['new-session', '-d', '-s', sessionName, shellCmd], {
     encoding: 'utf-8',
     env: tmuxEnv,
