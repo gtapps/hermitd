@@ -304,6 +304,11 @@ export function composeRestartMessage(reason: string, resumed: boolean, timezone
   return m.t(resumed ? 'watchdog_restart_resumed' : 'watchdog_restart_fresh', { time: nowHHMM(timezone), cause });
 }
 
+/** Operator-language notice for a restart whose start never launched the agent. */
+export function composeStartFailedMessage(timezone: string, m: Messages = OPERATOR_MESSAGES): string {
+  return m.t('watchdog_start_failed', { time: nowHHMM(timezone), command: LOCKED.host_start });
+}
+
 /** Operator-language message for a wedge episode after a failed wake. */
 export function composeWedgeMessage(timezone: string, m: Messages = OPERATOR_MESSAGES): string {
   return m.t('watchdog_wedge', { time: nowHHMM(timezone) });
@@ -1003,6 +1008,13 @@ export async function doRestart(world: World, sessionName: string, reason: strin
     const initialSkip = typeof id !== 'string' || !id.trim() ? 'no-session-id' : accountChanged ? 'account-changed' : loopSkip;
     if (planned) ws.planned_restarts = [...recentPlanned, worldStamp(world)];
     else ws.last_restart_at = worldStamp(world);
+    // A start stamps `launched_at` only once it launches, so the same stamp at the next dead
+    // session means the start announced last time failed. Say that once, then stay quiet.
+    const launch = runtime.launched_at ?? null;
+    const startFailed = reason === 'dead-process' && !requested && ws.restart_notified_launch === launch;
+    const failureTold = startFailed && ws.start_failed_told === true;
+    ws.restart_notified_launch = launch;
+    ws.start_failed_told = startFailed;
     writeWatchdogState(ws, world);
     const target = initialSkip ? { skip: initialSkip } : resolveResumeTarget(runtime, path.resolve(world.paths.hermitRoot, '..'), runtime.config_dir);
     const resumed = 'id' in target;
@@ -1014,7 +1026,9 @@ export async function doRestart(world: World, sessionName: string, reason: strin
     process.stderr.write(`[watchdog] attempting restart of "${sessionName}", reason: ${reason}\n`);
     // Only announce a restart attempt when the start binary is actually present.
     // The lock is already released above, so a slow send never holds it.
-    if (startPresent) world.notify.operator(composeRestartMessage(requested ? 'requested' : reason, resumed, timezone));
+    if (startPresent && !failureTold) {
+      world.notify.operator(startFailed ? composeStartFailedMessage(timezone) : composeRestartMessage(requested ? 'requested' : reason, resumed, timezone));
+    }
   } catch (e) {
     process.stderr.write(`[watchdog] restart failed: ${e}\n`);
   } finally {

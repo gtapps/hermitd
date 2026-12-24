@@ -85,6 +85,32 @@ test('a missing start binary still records the restart but announces nothing', (
   expect(events(f)).toContain('dead-process, tree-verified');
 }));
 
+test('a start that keeps failing is announced once, said to have failed once, and announced again after a launch', () => inFixture(async (f) => {
+  const launchedAt = (at: string | undefined) => fs.writeFileSync(stateFile(f, 'runtime.json'), JSON.stringify({ ...readState(f, 'runtime.json'), launched_at: at }));
+  const restart = (requested = false) => doRestart(f.world, 'resident', requested ? 'manual' : 'dead-process', readState(f, 'runtime.json'), 'UTC', requested);
+  const drain = () => f.notices.splice(0);
+  for (const [i, first] of [undefined, '2026-12-24T03:00:00.000Z'].entries()) {
+    launchedAt(first);
+    if (i === 0) await restart();
+    else await restart(true); // a requested restart that took a healthy agent down counts as the announcement
+    expect(drain()).toEqual([expect.stringContaining('Attempting to restart')]);
+    await restart();
+    expect(drain()).toEqual([expect.stringContaining('could not be started')]);
+    await restart();
+    await restart();
+    expect(drain()).toEqual([]);
+    // Every attempt still runs and is recorded.
+    expect(f.effects.startArgs).toHaveLength(4 * (i + 1));
+    // Somebody asking again always gets an answer.
+    await restart(true);
+    expect(drain()).toEqual([expect.stringContaining('a restart was requested')]);
+    f.effects.startArgs.pop();
+  }
+  launchedAt('2026-12-24T04:00:00.000Z');
+  await restart();
+  expect(drain()).toEqual([expect.stringContaining('Attempting to restart')]);
+}));
+
 // Watchdog-detected restarts (a dead session on a tick) and planned ones (requested,
 // upgrade, rules) both resume. Detected ones obey the hourly loop guard; planned ones
 // neither read nor set it and are capped on their own.

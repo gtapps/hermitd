@@ -96,6 +96,7 @@ const PT_TEXT: Record<MessageKey, string> = {
   watchdog_paused_until_date: 'O seu agente está em pausa ({label}) até {boundary}.',
   watchdog_stall_question: 'O seu agente está à espera de uma pergunta que não pode fazer pelo chat — abra o terminal ou a app Claude para responder ({time}).',
   watchdog_stall_fable: 'Se a pergunta for sobre créditos do Fable, mudar de modelo não custa nada e a página de resolução de problemas explica como evitar a pergunta.',
+  watchdog_start_failed: 'Não foi possível voltar a iniciar o seu agente ({time}). Continua a tentar, mas não receberá outra mensagem sobre isto até ele arrancar. Para ver porquê, corra {command} num terminal do computador onde ele funciona.',
   start_bypass_unaccepted: 'O seu agente está a funcionar em modo automático, não em modo bypass: ainda ninguém aceitou o modo bypass para ele nesta máquina. Para usar o modo bypass, corra {command} num terminal dessa máquina e aceite.',
   watchdog_startup_stalled: 'O seu agente arrancou mas ainda não está pronto ({time}). O Claude Code pode estar à espera de uma resposta: corra {command} num terminal e responda ao que está no ecrã.',
   watchdog_stall_permission: 'O agente pediu autorização para continuar e está à espera de resposta ({time}). Retoma onde parou assim que alguém aprovar.',

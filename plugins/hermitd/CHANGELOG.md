@@ -49,6 +49,7 @@
 - A bare yes, no or later answers the agent's latest question in that chat. A proposal waiting there from before keeps waiting instead of being accepted.
 - The waiting-prompt and watchdog notices no longer say chat can't answer a permission prompt that a channel such as the relay or iMessage already showed there. They say to answer in the chat that shows the request, else at the terminal or in the Claude app.
 - An agent in bypass mode on a host comes back after a crash, an update or a restart asked for in chat, instead of staying down at a question nobody could answer. If nobody has accepted bypass mode for it yet, it comes back in auto mode and says once how to accept it.
+- When the watchdog cannot start the agent, the operator gets one message that the start failed and how to see why, instead of "Attempting to restart" every few minutes. The watchdog keeps trying.
 - Changes the agent wants to make while it handles watch events or routines from several chats together are now asked for in the chat that owns the watch or routine, instead of in a permission prompt.
 
 ### Upgrade Instructions

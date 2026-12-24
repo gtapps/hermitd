@@ -117,6 +117,7 @@ export const EN = {
   // Watchdog lifecycle pushes (hermitd-watchdog.ts)
   watchdog_restart_resumed: 'Attempting to restart your agent at {time}: {cause}. Its conversation is restored where possible, but work in flight since the last save may not have carried over, so it will re-check its work before continuing.',
   watchdog_restart_fresh: 'Attempting to restart your agent at {time}: {cause}. It starts a fresh conversation, so work in flight since the last save is lost and it picks up from its saved work.',
+  watchdog_start_failed: 'Your agent could not be started again ({time}). It keeps trying, but you will not get another message about this until it starts. To see why, run {command} in a terminal on the computer where it runs.',
   watchdog_cause_not_running: "it wasn't running",
   watchdog_cause_frozen: 'it had frozen',
   watchdog_cause_upgrade: 'it needs to finish an upgrade',
