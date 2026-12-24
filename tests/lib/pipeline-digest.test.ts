@@ -12,11 +12,12 @@ type Run = [event: string, conclusion: string, status?: string];
 
 // Runs the digest in a throwaway folder against a fake gh that serves each
 // workflow's own history. A workflow mapped to null makes its query fail.
-function ciLine(script: string, workflows: Record<string, Run[] | null>): string | undefined {
+// `triggers` overrides a workflow's default push trigger.
+function ciLine(script: string, workflows: Record<string, Run[] | null>, triggers: Record<string, string> = {}): string | undefined {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pipeline-digest-')); roots.push(root);
   for (const dir of ['plugins', 'bin', 'runs', '.github/workflows']) fs.mkdirSync(path.join(root, dir), { recursive: true });
   for (const [name, runs] of Object.entries(workflows)) {
-    fs.writeFileSync(path.join(root, '.github/workflows', `${name}.yml`), '');
+    fs.writeFileSync(path.join(root, '.github/workflows', `${name}.yml`), `on:\n  ${triggers[name] ?? 'push'}:\n`);
     if (runs) fs.writeFileSync(path.join(root, 'runs', `${name}.yml`), JSON.stringify(runs.map(([event, conclusion, status = 'completed']) => ({ workflowName: name, event, conclusion, status }))));
   }
   fs.writeFileSync(path.join(root, 'bin/gh'), `#!/bin/sh
@@ -34,11 +35,18 @@ for (const script of copies) {
 
   test(`${label}: a rarely run workflow's failure is reported whatever else ran since`, () => {
     expect(ciLine(script, {
-      labels: Array.from({ length: 100 }, (): Run => ['issues', 'failure']),
       busy: Array.from({ length: 100 }, (): Run => ['push', 'success']),
       rare: [['push', 'failure']],
       weekly: [['schedule', 'timed_out'], ['push', 'success']],
     })).toBe('CI on main: FAILING — rare, weekly');
+  });
+
+  test(`${label}: workflows no commit triggers are not CI`, () => {
+    expect(ciLine(script, {
+      ok: [['push', 'success']],
+      labels: [['issues', 'failure']],
+      stats: [['schedule', 'failure']],
+    }, { labels: 'issues', stats: 'schedule' })).toBe('CI on main: green');
   });
 
   test(`${label}: only the newest completed verdict on main counts`, () => {

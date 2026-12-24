@@ -114,14 +114,17 @@ async function workflowRuns(file: string): Promise<Run[]> {
 // null = gh unavailable (distinct from "no failures").
 async function collectFailingCI(): Promise<string[] | null> {
   try {
-    const files = fs.readdirSync('.github/workflows').filter((f) => /\.ya?ml$/.test(f));
+    // CI is a workflow triggered by commits; issue labelling and scheduled
+    // stats jobs are not.
+    const files = fs.readdirSync('.github/workflows').filter((f) => /\.ya?ml$/.test(f)
+      && /^(on:.*| +)\b(push|pull_request)\b/m.test(fs.readFileSync(path.join('.github/workflows', f), 'utf-8')));
     const failing: string[] = [];
     for (const runs of await Promise.all(files.map(workflowRuns))) {
       // Judge each workflow by its newest completed run only (gh lists newest
       // first), so a failure already fixed by a later green run is not reported.
-      // Only these events run CI on main's own commits: issue events are not CI,
-      // and fork PRs from a branch named main also match --branch main. A
-      // cancelled or skipped run is no verdict, so it may not stand in.
+      // Only these events run on main's own commits: fork PRs from a branch
+      // named main also match --branch main. A cancelled or skipped run is no
+      // verdict, so it may not stand in.
       const latest = runs.find((x) => x.status === 'completed'
         && ['push', 'schedule', 'workflow_dispatch'].includes(x.event)
         && !['cancelled', 'skipped', 'neutral', 'stale'].includes(x.conclusion));
