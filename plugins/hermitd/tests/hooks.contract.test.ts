@@ -8,6 +8,7 @@
 //
 // Usage: bun run test hermitd -- tests/hooks.contract.test.ts   (from the repo root)
 
+import { hookArgs } from '../scripts/lib/isolated-bun';
 import { heartbeatCommand, heartbeatInterval } from '../scripts/lib/heartbeat/monitor-cmd';
 import { routineCommand } from '../scripts/lib/routines/arm';
 import { describe, test, expect } from 'bun:test';
@@ -1522,7 +1523,7 @@ describe('doctor-check', () => {
     test(`hooks: ${event} runs ${script} with its decision timeout`, () => {
       const manifest = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, 'hooks/hooks.json'), 'utf8'));
       expect(manifest.hooks[event]).toEqual([{ matcher: '', hooks: [{
-        type: 'command', command: 'bun', args: ['--no-install', '${CLAUDE_PLUGIN_ROOT}/scripts/' + script], timeout,
+        type: 'command', command: 'bun', args: hookArgs('${CLAUDE_PLUGIN_ROOT}/scripts/' + script), timeout,
       }] }]);
     });
   }
@@ -1542,7 +1543,7 @@ describe('doctor-check', () => {
       expect(entries).toEqual([{
         ...(event === 'Elicitation' ? {} : { matcher: '^mcp__' }),
         hooks: [{
-          type: 'command', command: 'bun', args: ['--no-install', '${CLAUDE_PLUGIN_ROOT}/scripts/elicitation-gate.ts'],
+          type: 'command', command: 'bun', args: hookArgs('${CLAUDE_PLUGIN_ROOT}/scripts/elicitation-gate.ts'),
           timeout: event === 'Elicitation' ? 20 : 5,
         }],
       }]);

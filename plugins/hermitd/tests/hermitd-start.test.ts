@@ -61,6 +61,7 @@ import {
   buildLaunchEnv,
   resolveHermitEnv,
 } from '../scripts/hermitd-start';
+import { hookArgs } from '../scripts/lib/isolated-bun';
 import { transcriptDirFor } from '../scripts/lib/cc-compat';
 import { readRuntimeState } from '../scripts/lib/runtime';
 import { SETTLED_KEYS, settleConfig } from '../scripts/lib/config-read';
@@ -1815,7 +1816,7 @@ describe('renderLaunchOverlay', () => {
       const entry = hooks[event].find((entry: any) => entry.matcher === matcher);
       expect(entry.hooks).toEqual([{
         type: 'command', command: 'bun',
-        args: ['--no-install', path.join(PLUGIN_ROOT, 'scripts', script)], timeout,
+        args: hookArgs(path.join(PLUGIN_ROOT, 'scripts', script)), timeout,
       }]);
       // Claude Code warns about and ignores anything outside {matcher, hooks} here.
       expect(Object.keys(entry).sort()).toEqual(['hooks', 'matcher']);

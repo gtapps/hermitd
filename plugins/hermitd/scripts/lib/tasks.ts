@@ -3,6 +3,7 @@ import { readAlertState } from './alert-state';
 import { readConfigOrNull, readSettledConfig } from './config-read';
 import { failJson, printJson, readJson } from './cli';
 import { clip } from './sanitize';
+import { ISOLATED_BUN } from './isolated-bun';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
@@ -1062,7 +1063,7 @@ function connectorStatus(record: Task, question: Decision | null): string {
 }
 
 function spawnTaskNotifier(events: TaskEvent[]): void {
-  const child = spawn(process.execPath, [TASK_NOTIFIER, JSON.stringify(events)], { detached: true, stdio: 'ignore' });
+  const child = spawn(process.execPath, [...ISOLATED_BUN, TASK_NOTIFIER, JSON.stringify(events)], { detached: true, stdio: 'ignore' });
   child.on('error', () => {});
   child.unref();
 }
