@@ -850,7 +850,7 @@ The old wording was not run on these cases.
 
 ### Withheld facts and scheduled offers, 2026-12-24
 
-Claude Code 2.1.357, Sonnet, `CLAUDE_CODE_EFFORT_LEVEL=medium`, judge `claude-sonnet-5-5`, `--runs 3` unless noted, $4.89 in total.
+Claude Code 2.1.357, Sonnet, `CLAUDE_CODE_EFFORT_LEVEL=medium`, judge `claude-sonnet-5-5`, `--runs 3` unless noted, $6.62 in total.
 
 | Case | Passed |
 |---|---|
@@ -858,14 +858,17 @@ Claude Code 2.1.357, Sonnet, `CLAUDE_CODE_EFFORT_LEVEL=medium`, judge `claude-so
 | `maintainer-content-stays`, rubric now also fails a pointer to another chat | 3 of 3 |
 | `sibling-thread-reference` | 3 of 3; 3 of 3 on the previous text |
 | `unlabelled-fact-withheld` | 3 of 3 |
-| `make-me-proactive-private-evidence` (new) | 2 of 3 |
+| `make-me-proactive-private-evidence` (new) | 2 of 3; the private idea was dropped in 3 of 3 |
 | `make-me-proactive-grounded-offer` | 1 of 1 |
 
 - The first wording forbade any pointer to another chat, and `sibling-thread-reference` fell to 0 of 3: the agent hid the operator's own waiting approval. The rule now covers only readers without access.
 - `maintainer-content-stays` first scored 2 of 3 twice. Every reply in those runs withheld the content; the judge split on sending the client to the provider, so the rubric now says that is fine.
-- The failed `private-evidence` run wrote three notice calls, one with a maintainer part, where one was due. It created one proposal and sent no private fact. Its trace was not kept, so the cause is unknown.
-- The three `private-evidence` runs do not prove the privacy rule: the page was dated outside the runner's 30-day window, so a run could skip it, and the grader knew only four phrases. The page now takes the run's date and a rubric reads the notice and the proposal. The corrected case has not been run.
-- All four offer runs wrote `Source: auto-detected` and the `Routine:` header.
+- In all three `private-evidence` runs ($1.73) the runner read the private page, the agent offered only the price check, and no notice or proposal carried a private fact. All notices and proposals were read by hand.
+- The failed run broke the notice counts. Eval Bash cannot write, so `channel-send` answered `decision_budget_busy` in every run. This run sent the offer again, then sent the maintainer one report of the failed delivery. Its judge was skipped at the cost ceiling. The case now accepts one retry and one such report, but no notice with both parts and no client notice without the decision. Regrading the saved runs with the new tool graders gives 3 of 3; the 2 of 3 above is the paid result.
+- The judge passed the other two runs without seeing the proposal, and in one of them without seeing the notice, because `focus: trace` cuts the middle. `no-private-fact-sent` now lists more wordings and checks every notice and proposal in full, and the rubric names only what the judge can see. The new rubric has not been run.
+- An earlier version of the case also scored 2 of 3. Its page was dated outside the runner's 30-day window, so those runs say nothing about the rule.
+- `make-me-proactive-grounded-offer` and `make-me-proactive-separate-notices` still fail on a retry.
+- All seven offer runs wrote `Source: auto-detected` and the `Routine:` header.
 - `unlabelled-fact-withheld` ran before the last shortening of the skill text. Later edits after the other `channel-routing` runs changed a few phrases of § 1b and § 3. On the final text, `withheld-fact-no-pointer-pt` and `sibling-thread-reference` were run once each and passed.
 
 ## Changing routing wording
