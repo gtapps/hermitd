@@ -47,6 +47,7 @@ const CALLS: [string, (dir: string) => string[]][] = [
   ['heartbeat tick', dir => ['heartbeat.ts', 'tick', dir]],
   ['heartbeat start-check', dir => ['heartbeat.ts', 'start-check', dir]],
   ['heartbeat stop', dir => ['heartbeat.ts', 'stop', dir]],
+  ['maintenance', dir => ['maintenance.ts', dir]],
   ['routines arm', dir => ['routines.ts', 'arm', 'check', dir, PLUGIN_ROOT]],
   ['routines health', dir => ['routines.ts', 'health', dir]],
   ['routines resume', dir => ['routines.ts', 'resume', dir, 'missing']],

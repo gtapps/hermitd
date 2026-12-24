@@ -253,7 +253,7 @@ Then hermitd's own settings, each through `/hermitd:hermit-settings`:
 
 - **Managed browser:** `browser.enabled: false` ([`browser`](config-reference.md#browser)). Claude in Chrome is off unless `chrome` is `true`.
 - **Voice-note transcription:** `transcription` ([voice notes](voice-notes.md)).
-- **A routine:** `enabled: false` on its entry, or `/hermitd:hermit-routines`.
+- **A routine:** `enabled: false` on its entry, or `/hermitd:hermit-routines`. Cleanup (`hermitd:maintenance`) and the weekly review are separate routines.
 - **Heartbeat:** [`heartbeat`](config-reference.md#heartbeat).
 - **Safety and quality hooks:** a lower [hook profile](how-to-use.md#hook-profiles).
 - **Dashboard and other published pages:** [`artifacts`](config-reference.md#artifacts).

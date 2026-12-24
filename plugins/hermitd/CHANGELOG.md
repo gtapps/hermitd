@@ -4,6 +4,9 @@
 
 ### Added
 
+- `hermitd:maintenance` routine (Sundays at 22:45, no model): cleanup by age of old chat messages, working files and documents runs on its own schedule with its own on/off switch, whether or not the weekly review is on, paused or failing. A failed step holds the routine with one notice and is retried at the next run. `hermitd run maintenance .hermit` runs it now.
+- `knowledge.compiled_keep_per_type`: how many of the newest reports and documents of each type stay in `compiled/` before cleanup archives older ones. Default `2`, as before; `null` keeps them all. See [`knowledge`](docs/config-reference.md#knowledge).
+- Doctor `maintenance` check: warns when the last cleanup failed, did not finish or missed two scheduled runs.
 - Watchdog hint for open questions with [steps to prevent the Fable credits prompt](docs/troubleshooting.md#agent-waiting-on-a-question-about-fable-credits).
 - `audience: operator` label for compiled pages only the operator may find. Weekly reviews and capability brainstorm reports carry it. See [frontmatter fields](docs/frontmatter-contract.md)
 - One Knowledge Health line in the weekly review that counts compiled pages with no valid `audience` label. Tell the agent in chat who may see each one.
@@ -14,6 +17,9 @@
 
 ### Changed
 
+- The weekly review and the daily reflection no longer delete or archive anything. Pausing cleanup now stops all of it, including the archiving reflection used to do. Running the review twice in a week lists the same tidied documents and moves none.
+- With no weekly review on, one short notice names the unused documents cleanup put away.
+- Doctor `raw-size` warns about size only; the `maintenance` check covers late cleanup.
 - A compiled page with a missing `audience` label counts as `operator` instead of `shared`: searches from chats with limited recall skip it until you label it. Session start, terminal search, the maintainer chat and a technical install's home chat and dashboard still show it.
 - On a chat turn the agent runs the search limited to that chat before it opens a compiled page, for plain fact questions too, and answers only from the pages it returns. This is an instruction to the agent, not a hard block.
 - The dashboard of an `operator_profile: "non-technical"` install lists only `shared` pages, shows the weekly section only when that review is labelled `shared`, and leaves out questions from chats its home chat cannot see. A custom renderer on such an install gets only the tasks that chat may see.
@@ -69,6 +75,16 @@
    - The feeder has no `claiming` list, cannot be reached, or lists the same chat under more than one spelling: not checked. Ask them to compare the id with the `chat_id` of a message from that chat.
    - `permission_chats` is empty and no feeder has `native_permission_user`: no chat can answer.
    With any of these, add that prompts can always be answered at the terminal or in the Claude app, and that someone allowed must be able to write in a permission chat. Do not edit the relay's `config.json`.
+4. [script] Add the `hermitd:maintenance` cleanup routine. It is on only when a weekly review routine is on; when every one is off, paused after failed runs or missing, it is added off. An existing `hermitd:maintenance` routine stays as it is.
+   run: settings-edit .hermit/config.json migrate maintenance-routine
+   verify: settings-edit .hermit/config.json migrate maintenance-routine
+5. Run `.hermit/bin/hermitd-run settings-edit .hermit/config.json get routines` and find `hermitd:maintenance`. If it is missing, record failed.
+   - `enabled` is `true`: add one operator note, in their language, that cleanup of old chat messages and files now runs on its own schedule, so turning the weekly review off no longer stops it, and that they can turn it off by asking the agent. Record done.
+   - Otherwise change nothing and defer one question in the operator's language, with the options `Turn cleanup on` and `Keep it off`. Get `knowledge.channel_log_retention_days` (default 90) and `knowledge.archive_retention_days` with the same command. Say: the weekly review was off (or paused after failures, or not scheduled), so cleanup was left off too; while it is off, chat messages older than that many days are kept, and old working files are no longer archived. If `archive_retention_days` is a number, add that deleting archived files after that many days had still been running and has now stopped. Never turn it on without the answer.
+   - `Turn cleanup on`: find the routine's current index with `get routines`, run `.hermit/bin/hermitd-run settings-edit .hermit/config.json set routines.<index>.enabled true`, then `/hermitd:hermit-routines load`. The first cleanup is the next Sunday at 22:45.
+   - `Keep it off`: change nothing.
+   touches: `.hermit/config.json`
+
 **Operator action required:** If backups were ever on for this agent, earlier ones may have saved passwords, tokens or keys from `.claude/settings.local.json`, `.hermit/claude-settings.json` or the generated `.hermit/state/claude-settings.overlay.json`, which also holds the agent's `env` settings. Replace any that these files held, especially if the backup was pushed to a remote. Updating does not remove them from earlier commits. A restore does not bring back approval sentences (`autoMode`), command rules, hooks or `env` values from the first two files, so keep your own private copy of both. Backups keep their plugins and other permission rules in `.hermit/settings-mirror.json`.
 
 **Operator action required:** If several agents run under one user on a host, restart each one once more after all of them are updated. An agent that restarted earlier may still hold values another agent put in tmux. To clear older values too, stop them all, then start them. If you set an `ANTHROPIC_*` or `CLAUDE_*` value in the shell to win over the one in `.env`, start the agent from that shell once after the update.

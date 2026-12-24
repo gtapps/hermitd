@@ -6,6 +6,8 @@ import path from 'node:path';
 import { runPinnedScript, PLUGIN_ROOT, type RunOptions } from './helpers/run';
 import { getPath, setPath, unsetPath, togglePath, showData, applyKnown, applyEdit } from '../scripts/settings-edit';
 import { SETTINGS, byArg, tableSettings } from '../scripts/lib/settings/registry';
+import { scriptDisposition } from '../scripts/evolve-steps';
+import { entryHash } from '../scripts/lib/routines/failure-pause';
 import { freshDirFactory } from './helpers/workdir';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-settings-edit-');
@@ -1131,6 +1133,52 @@ describe('migrate dream-budget-default', () => {
     const custom = seedConfig(freshDir(), validConfig({ knowledge: { dream_max_budget_usd: 7 } }));
     expect((await migrate(custom)).exitCode).toBe(0);
     expect(readConfig(custom).knowledge.dream_max_budget_usd).toBe(7);
+  });
+});
+
+describe('migrate maintenance-routine', () => {
+  const REPORT = { id: 'hermitd:weekly-review', schedule: '0 23 * * 0', skill: 'hermitd:weekly-review', enabled: true };
+  const pausedAs = (routine: any, extra: object = {}) => ({ [routine.id]: { paused_at: '2026-12-01T00:00:00Z', failures: 3, entry_hash: entryHash(routine), ...extra } });
+  const cases: [string, any[] | undefined, object | null, boolean][] = [
+    ['report on', [REPORT], null, true],
+    ['report off', [{ ...REPORT, enabled: false }], null, false],
+    ['no routines key', undefined, null, false],
+    ['no report routine', [{ ...REPORT, id: 'other', skill: 'hermitd:brief' }], null, false],
+    ['paused after failed runs', [REPORT], pausedAs(REPORT), false],
+    ['a pause for an older version of the entry', [{ ...REPORT, schedule: '0 8 * * 1' }], pausedAs(REPORT), true],
+    ['held by its own precheck', [REPORT], pausedAs(REPORT, { kind: 'held', code: 'other', failures: 0 }), true],
+    ['renamed, with a slash and arguments', [{ ...REPORT, id: 'monday-news', skill: '/hermitd:weekly-review --routine monday-news' }], null, true],
+    ['a skill that only starts with the same name', [{ ...REPORT, skill: 'hermitd:weekly-review-extra' }], null, false],
+    ['two, one still on', [{ ...REPORT, enabled: false }, { ...REPORT, id: 'team-week' }], null, true],
+  ];
+
+  test.each(cases)('%s', async (_name, routines, pauses, enabled) => {
+    const file = seedConfig(freshDir(), validConfig({ routines }));
+    if (pauses) {
+      fs.mkdirSync(path.join(path.dirname(file), 'state'), { recursive: true });
+      fs.writeFileSync(path.join(path.dirname(file), 'state', 'routine-paused.json'), JSON.stringify(pauses));
+    }
+    // The upgrade runs this as a plain script; as a guided step a model would decide.
+    const run = 'settings-edit .hermit/config.json migrate maintenance-routine';
+    expect(scriptDisposition(path.dirname(path.dirname(file)), { kind: 'script', run, verify: run } as any)).toBe('script');
+    const first = await runEdit({ args: [file, 'migrate', 'maintenance-routine'] });
+    expect(first.exitCode).toBe(0);
+    const after = readConfig(file).routines;
+    // Every existing row is untouched, and the new one matches the template apart from its switch.
+    expect(after.slice(0, -1)).toEqual(routines ?? []);
+    const template = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, 'state-templates', 'config.json.template'), 'utf8'));
+    expect(after.at(-1)).toEqual({ ...template.routines.find((r: any) => r.id === 'hermitd:maintenance'), enabled });
+
+    const bytes = fs.readFileSync(file, 'utf8');
+    expect((await runEdit({ args: [file, 'migrate', 'maintenance-routine'] })).exitCode).toBe(0);
+    expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
+  });
+
+  test('an existing cleanup routine keeps the switch and schedule the operator gave it', async () => {
+    const mine = { id: 'hermitd:maintenance', schedule: '0 4 1 * *', skill: 'hermitd:hermit-doctor', enabled: false, precheck: 'maintenance' };
+    const file = seedConfig(freshDir(), validConfig({ routines: [REPORT, mine] }));
+    expect((await runEdit({ args: [file, 'migrate', 'maintenance-routine'] })).exitCode).toBe(0);
+    expect(readConfig(file).routines).toEqual([REPORT, mine]);
   });
 });
 

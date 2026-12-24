@@ -15,6 +15,7 @@ const RAW_READERS: Record<string, string> = {
   'scripts/hermitd-start.ts': 'patches always_on and the doctor schedule onto the raw file; needs the parse-failure signal',
   'scripts/channel-hook.ts': 'seeds a channel home onto the raw file',
   'scripts/channel-bot-id.ts': 'records a bot id onto the raw file',
+  'scripts/maintenance.ts': 'an unreadable config or an invalid retention must not clean up on the default limits',
   'scripts/proposal.ts': 'upserts a routine onto the raw file',
   'scripts/hermitd-watchdog-install.ts': 'pins a missing watchdog key through settings-edit',
   'scripts/lib/routines/finish.ts': 'a missing or malformed routines list must not read as a removed contract',

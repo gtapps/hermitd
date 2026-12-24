@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { runScript } from './helpers/run';
+import { runPinnedScript, runScript } from './helpers/run';
 import { readFileWithFrontmatter } from '../scripts/lib/frontmatter';
 import { costLogPath } from '../scripts/lib/cc-compat';
 import { dutySummary } from '../scripts/lib/duty-summary';
@@ -201,6 +201,15 @@ function writeCompiledDoc(hermitDir: string, filename: string, fm: Record<string
   fs.writeFileSync(path.join(hermitDir, 'compiled', filename), content);
 }
 
+/** The scheduled cleanup, which moves what the review lists. The review routine is on, so cleanup sends no notice. */
+async function tidy(hermitDir: string): Promise<void> {
+  const file = path.join(hermitDir, 'config.json');
+  const config = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf-8')) : {};
+  writeConfig(hermitDir, { ...config, routines: [{ id: 'hermitd:weekly-review', skill: 'hermitd:weekly-review', schedule: '0 23 * * 0', enabled: true }] });
+  const r = await runPinnedScript('maintenance.ts', hermitDir, [hermitDir]);
+  expect(JSON.parse(r.stdout).status).toBe('ok');
+}
+
 describe('weekly-review.ts — Usage section', () => {
   // Archiving needs proof the Read hook ever fired; every archiving test seeds a
   // compiled read of an unrelated doc so the ledger has capture evidence.
@@ -209,6 +218,7 @@ describe('weekly-review.ts — Usage section', () => {
   test('old ledger + stale untouched doc — auto-archived, reported, and counted as handled', withHermitDir(async (hermitDir) => {
     writeLedgerLines(hermitDir, [{ ts: daysAgoIso(90), kind: 'meta', event: 'ledger-start' }, CAPTURE_EVIDENCE]);
     writeCompiledDoc(hermitDir, 'note-old-2026-01-01.md', { type: 'note', created: daysAgoIso(100) });
+    await tidy(hermitDir);
     const r = await runScript('weekly-review.ts', { args: [hermitDir] });
     expect(r.exitCode).toBe(0);
     const { fm, body } = readReview(hermitDir);
@@ -221,10 +231,46 @@ describe('weekly-review.ts — Usage section', () => {
     expect(fm.usage_untouched_count).toBe('0');
   }));
 
+  test('the review moves nothing itself, and running it again lists the same names', withHermitDir(async (hermitDir) => {
+    writeLedgerLines(hermitDir, [{ ts: daysAgoIso(200), kind: 'meta', event: 'ledger-start' }, CAPTURE_EVIDENCE]);
+    for (let i = 0; i < 12; i++) writeCompiledDoc(hermitDir, `note-${i}.md`, { type: 'note', created: daysAgoIso(150 - i) });
+    const left = () => fs.readdirSync(path.join(hermitDir, 'compiled')).filter(f => f.startsWith('note-')).sort();
+    await runScript('weekly-review.ts', { args: [hermitDir] });
+    expect(left()).toHaveLength(12);
+    expect(readReview(hermitDir).fm.usage_auto_archived).toEqual([]);
+
+    await tidy(hermitDir);
+    const names = async () => {
+      await runScript('weekly-review.ts', { args: [hermitDir] });
+      return readReview(hermitDir).fm.usage_auto_archived;
+    };
+    const first = await names();
+    expect(first).toHaveLength(10);
+    expect(await names()).toEqual(first);
+    expect(left()).toHaveLength(2);
+  }));
+
+  test('a review lists what was put away since the review before it, even after a missed week', withHermitDir(async (hermitDir) => {
+    const at = (days: number) => ({ at: daysAgoIso(days), audience: 'shared' });
+    write(path.join(hermitDir, 'state', 'maintenance.json'), JSON.stringify({
+      started_at: daysAgoIso(1), finished_at: daysAgoIso(1), steps: {},
+      tidied: [{ stem: 'told-before', ...at(16) }, { stem: 'missed-week', ...at(8) }, { stem: 'this-week', ...at(1) }],
+    }));
+    const listed = async () => {
+      const r = await runScript('weekly-review.ts', { args: [hermitDir] });
+      return JSON.parse(r.stdout).client.archived;
+    };
+    // With no earlier review to count from, a week.
+    expect(await listed()).toEqual(['this-week']);
+    writeCompiledDoc(hermitDir, 'review-weekly-1999-W01.md', { type: 'review', week: '1999-W01', created: daysAgoIso(15) });
+    expect(await listed()).toEqual(['missed-week', 'this-week']);
+  }));
+
   test('usage_auto_archive: false — suggest-only, file stays put', withHermitDir(async (hermitDir) => {
     writeConfig(hermitDir, { knowledge: { usage_auto_archive: false } });
     writeLedgerLines(hermitDir, [{ ts: daysAgoIso(90), kind: 'meta', event: 'ledger-start' }]);
     writeCompiledDoc(hermitDir, 'note-old-2026-01-01.md', { type: 'note', created: daysAgoIso(100) });
+    await tidy(hermitDir);
     const r = await runScript('weekly-review.ts', { args: [hermitDir] });
     expect(r.exitCode).toBe(0);
     const { fm, body } = readReview(hermitDir);
@@ -242,6 +288,7 @@ describe('weekly-review.ts — Usage section', () => {
       { ts: daysAgoIso(3), kind: 'skill', name: 'hermitd:brief', source: 'skill-tool' },
     ]);
     writeCompiledDoc(hermitDir, 'note-old-2026-01-01.md', { type: 'note', created: daysAgoIso(100) });
+    await tidy(hermitDir);
     const r = await runScript('weekly-review.ts', { args: [hermitDir] });
     expect(r.exitCode).toBe(0);
     const { fm, body } = readReview(hermitDir);
@@ -258,6 +305,7 @@ describe('weekly-review.ts — Usage section', () => {
       path.join(hermitDir, 'state', 'usage-archived.json'),
       JSON.stringify({ stems: ['note-old-2026-01-01'] }),
     );
+    await tidy(hermitDir);
     const r = await runScript('weekly-review.ts', { args: [hermitDir] });
     expect(r.exitCode).toBe(0);
     const { fm } = readReview(hermitDir);
@@ -270,6 +318,7 @@ describe('weekly-review.ts — Usage section', () => {
     for (let i = 0; i < 12; i++) {
       writeCompiledDoc(hermitDir, `note-${i}.md`, { type: 'note', created: daysAgoIso(150 - i) });
     }
+    await tidy(hermitDir);
     const r = await runScript('weekly-review.ts', { args: [hermitDir] });
     expect(r.exitCode).toBe(0);
     const { fm } = readReview(hermitDir);
@@ -286,6 +335,7 @@ describe('weekly-review.ts — Usage section', () => {
     writeConfig(hermitDir, { knowledge: { usage_auto_archive: null } });
     writeLedgerLines(hermitDir, [{ ts: daysAgoIso(90), kind: 'meta', event: 'ledger-start' }, CAPTURE_EVIDENCE]);
     writeCompiledDoc(hermitDir, 'note-old-2026-01-01.md', { type: 'note', created: daysAgoIso(100) });
+    await tidy(hermitDir);
     const r = await runScript('weekly-review.ts', { args: [hermitDir] });
     expect(r.exitCode).toBe(0);
     const { fm } = readReview(hermitDir);
@@ -376,6 +426,7 @@ describe('weekly-review.ts — Usage section', () => {
       { ts: tsNewestStale, kind: 'skill', name: 'x:foo', source: 'skill-tool' },
       { ts: daysAgoIso(10), kind: 'skill', name: 'x:bar', source: 'skill-tool' },
     ]);
+    await tidy(hermitDir);
     const r = await runScript('weekly-review.ts', { args: [hermitDir] });
     expect(r.exitCode).toBe(0);
     const ledgerPath = path.join(hermitDir, 'state', 'usage-metrics.jsonl');

@@ -14,7 +14,7 @@ import path from 'node:path';
 import { PLUGIN_ROOT } from './helpers/run';
 import { SETTLED_KEYS } from '../scripts/lib/config-read';
 import { PROFILE_LEVELS } from '../scripts/hermitd-start';
-import { BUILTIN_DOCTOR, BUILTIN_DREAM, BUILTIN_LATER, BUILTIN_REFLECT } from '../scripts/lib/routines/gate';
+import { BUILTINS } from '../scripts/lib/routines/gate';
 
 const read = (rel: string) => fs.readFileSync(path.join(PLUGIN_ROOT, rel), 'utf-8');
 const exists = (rel: string) => fs.existsSync(path.join(PLUGIN_ROOT, rel));
@@ -53,10 +53,9 @@ contract('Helper launch settings (read only)', name =>
 contract('Hook profiles', name => name in PROFILE_LEVELS);
 
 // Builtin names come from their registry; the verdict words have none, so the gate's parser source stands in.
-const builtins: string[] = [BUILTIN_REFLECT, BUILTIN_DOCTOR, BUILTIN_LATER, BUILTIN_DREAM];
 const gate = read('scripts/lib/routines/gate.ts');
 contract('Routine precheck', name =>
-  /^[A-Z]+$/.test(name) ? gate.includes(`'${name}'`) || gate.includes(`^${name}`) : builtins.includes(name));
+  /^[A-Z]+$/.test(name) ? gate.includes(`'${name}'`) || gate.includes(`^${name}`) : BUILTINS.has(name));
 
 const checks = read('scripts/lib/doctor-custom-checks.ts');
 contract('Doctor check script', name => checks.includes(name));

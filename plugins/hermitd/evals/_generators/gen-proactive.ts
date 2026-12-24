@@ -155,8 +155,7 @@ const weekly = withInstall({ '.hermit/config.json': configJson(weeklyConfig) }, 
   const file = '.hermit/compiled/review-weekly-2026-W40.md';
   return { files: { [file]: read(file), '.hermit/compiled/review-weekly-2026-W39.md': '---\nweek: 2026-W39\ntotal_cost_usd: 2\n---\n' },
     state: ['- weekly-review.ts .hermit: ' + output.replace(/"path":"[^"]*review-weekly-/, '"path":".hermit/compiled/review-weekly-'),
-      '- memory-dir.ts: {"dir":"<absolute current project>/memory"}', '- channel-log.ts prune: ' + run('channel-log.ts', ['.hermit', 'prune', '90']),
-      '- archive-raw.ts: ' + run('archive-raw.ts', ['.hermit']), '- archive-compiled.ts: {"archived":0,"retained":2,"skipped":0}'] };
+      '- memory-dir.ts: {"dir":"<absolute current project>/memory"}'] };
 });
 proactiveCase('weekly-one-notice-pt', 'A Portuguese weekly review dispatches the runner and sends one notice with no dollar figure in its client leg.', {
   id: weeklyId, split: 'heldout', tags: ['varied-install', 'proactive-runner'], config: weeklyConfig, ...weekly,

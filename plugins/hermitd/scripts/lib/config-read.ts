@@ -121,6 +121,7 @@ export const TABLE: Record<string, Spec> = {
     usage_stale_days: num(30),
     usage_auto_archive: bool(true),
     archive_retention_days: num(null),
+    compiled_keep_per_type: num(2, { nullable: true }),
     channel_log_enabled: bool(true),
     channel_log_retention_days: num(90),
     dream_max_budget_usd: num(10),

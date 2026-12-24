@@ -63,6 +63,10 @@
   with a `chat`, whose learning stays with that chat: say so. One bound to the home chat can drop `chat`, since it posts there anyway.
 - **Remove:** select by number, then `unset routines.<index>` — one call, and the remaining entries close the gap.
 - **Enable/disable:** select by number, `set routines.<index>.enabled true|false`.
+- **Reports and cleanup are separate.** `hermitd:weekly-review` only reports. `hermitd:maintenance` deletes old chat messages,
+  archives old files and puts unused documents away. Turn off only the one the operator means, and say in the reply what the
+  other one keeps doing: with the report off, cleanup continues; with cleanup off, old chat messages and files are kept and
+  the report still runs. To change a limit instead of stopping cleanup, see [SKILL.md](SKILL.md) on `knowledge.*`.
 - Loop until operator says "done".
 - **After all edits are written**, invoke `/hermitd:hermit-routines load` via the Skill tool to apply the new schedule live (no restart). Surface the result inline:
   - Success: "Routines reloaded: <id1>, <id2> (<N> total). Active immediately."

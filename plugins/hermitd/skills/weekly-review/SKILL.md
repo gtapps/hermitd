@@ -22,7 +22,7 @@ Generates the weekly review for the current ISO week.
    ```
    When told `This is routine <id>.`, append `--routine <id>`. The printed `client` lists hold only what the receiving chat may see; the review itself names tasks and pages from every chat.
 
-2. Report the review's `path`. When `knowledge_findings` is non-zero, summarize the review's **Knowledge Health** section to the operator; when `usage_docs` is, relay its **Usage** section: the script has already auto-archived the docs with no tracked use in the window (move-only, into `compiled/.archive/` — restoring one is moving the file back, and a restored doc is never archived again). Don't archive anything further yourself, and never on judgment alone: semantic changes (merging or rewriting topic pages, reclassifying a compiled conclusion as raw, tagging `foundational`) always wait for explicit operator approval. Knowledge Health may count pages with no valid `audience` label. That line waits for the operator's answer. When they say who may see a page, set its `audience` (`shared`, `<key>:<chat_id>` or `operator`); never pick one for them. Tracked use for this section is compiled/ Reads including subagent reads; startup injection isn't tracked.
+2. Report the review's `path`. When `knowledge_findings` is non-zero, summarize the review's **Knowledge Health** section to the operator; when `usage_docs` is, relay its **Usage** section: it names the docs scheduled cleanup put away since the last review (move-only, into `compiled/.archive/`; restoring one is moving the file back, and a restored doc is never archived again) and the ones that look unused. Don't archive anything yourself on judgment alone: semantic changes (merging or rewriting topic pages, reclassifying a compiled conclusion as raw, tagging `foundational`) always wait for explicit operator approval. Knowledge Health may count pages with no valid `audience` label. That line waits for the operator's answer. When they say who may see a page, set its `audience` (`shared`, `<key>:<chat_id>` or `operator`); never pick one for them. Tracked use for this section is compiled/ Reads including subagent reads; startup injection isn't tracked.
 
 3. **Dispatch the week's topic semantic check** to `hermitd:skill-eval-runner` once, passing no `model` parameter so it inherits the session model. Point it only at `${CLAUDE_PLUGIN_ROOT}/skills/weekly-review/reference.md`, which reads topic pages for contradictions, stale claims and broken wikilinks, capped at three findings. Copy the Commands entries verbatim into the dispatch prompt. Run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/memory-dir.ts` and name the returned absolute `dir` for resolving memory links, plus the current ISO week from step 1. The check only reports; semantic rewrites from its findings still require operator approval.
 
@@ -38,19 +38,13 @@ Generates the weekly review for the current ISO week.
 
    **Failure policy:** on null or malformed JSON carry `topic_findings: []` and continue. Show `Topic pages:` in the maintainer part only when findings are non-empty.
 
-4. Prune channel-log rows by age, independently of the nightly transcript maintenance:
-   ```
-   bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-log.ts .hermit prune <knowledge.channel_log_retention_days from config.json, default 90>
-   ```
-   A genuine DB failure is fail-open: report it and continue with the review.
-
-5. Read the frontmatter needed for the channel summary from the freshly-written review file:
+4. Read the frontmatter needed for the channel summary from the freshly-written review file:
    - Read `.hermit/compiled/review-weekly-<current-week>.md` frontmatter (just written in step 1) — do not read the body; every other value the channel message needs lives in frontmatter (`proposals_accepted`, `proposals_resolved`, `open_loops_count`, `total_cost_usd`, `usage_untouched_count`, `skills_new`, `skills_often_patched`).
    - Also read the prior week's `compiled/review-weekly-*.md` frontmatter (sort by `week` descending, take the second file) for the Spend delta.
    - If no prior week file exists: omit the "vs prior week" comparison and show this week's spend only.
-   - If the current-week file is missing (script failed): skip step 6 entirely and fall back to a plain note ("Weekly review didn't generate this week — nothing to send.").
+   - If the current-week file is missing (script failed): skip step 5 entirely and fall back to a plain note ("Weekly review didn't generate this week, nothing to send.").
 
-6. **Channel voice rule:** the message below is for the person who owns this hermit, not a developer. Never emit task ids (`T-...`), raw token counts, cron strings, or file paths. Speak in plain outcomes and counts.
+5. **Channel voice rule:** the message below is for the person who owns this hermit, not a developer. Never emit task ids (`T-...`), raw token counts, cron strings, or file paths. Speak in plain outcomes and counts.
 
    Channel-send the combined weekly summary:
    - Refresh the dashboard per `${CLAUDE_PLUGIN_ROOT}/docs/artifacts.md`; if it returns a URL, note it for the message below.
@@ -77,24 +71,11 @@ Generates the weekly review for the current ISO week.
      enabled) rather than a bespoke branch here.
    - To set a preferred channel, add `"primary": "<channel-name>"` inside `channels` in `config.json`.
 
-7. Archive expired raw artifacts:
-   ```
-   bun ${CLAUDE_PLUGIN_ROOT}/scripts/archive-raw.ts .hermit
-   ```
-   Report how many were archived, retained, and skipped.
-
-8. Archive superseded compiled artifacts:
-   ```
-   bun ${CLAUDE_PLUGIN_ROOT}/scripts/archive-compiled.ts .hermit
-   ```
-   Report how many were archived, retained, and skipped.
-
 ## Notes
 
 - Safe to run manually at any time — re-runs overwrite the current week's review.
-- `archive-raw.ts` only moves files — it never deletes. Archived files land in `raw/.archive/` and can be restored manually.
-- `archive-compiled.ts` only moves files — it never deletes. Keeps the newest 2 artifacts per type; `foundational`-tagged artifacts and `topic` pages are always retained (living pages compact by merging, not archival). Archived files land in `compiled/.archive/` and can be restored manually.
+- This report cleans up nothing. The `hermitd:maintenance` routine deletes and archives by age, puts unused documents away and records them in `state/maintenance.json`, where the script reads the Tidied names.
 - Usage tracking (`state/usage-metrics.jsonl`, fed by `usage-track.ts` on `Read`) sees compiled/ Reads, including subagent reads. Startup injection isn't tracked, which is why `foundational` and `topic` artifacts are exempt.
-- Auto-archival is usage-evidence-based and move-only: docs with no tracked read in `knowledge.usage_stale_days` (default 30) go to `compiled/.archive/`. It is gated three ways — the ledger must itself be that old, it must hold at least one recorded compiled read (no reads at all reads as a tracking gap, not as disuse), and at most 10 docs move per run. Restoring one is moving the file back; `state/usage-archived.json` remembers every stem already archived, so a restored doc is never taken again. Set `knowledge.usage_auto_archive: false` for suggest-only, and semantic changes stay operator-approved.
+- Scheduled cleanup puts docs away on usage evidence only, and only moves them: docs with no tracked read in `knowledge.usage_stale_days` (default 30) go to `compiled/.archive/`. It is gated three ways: the ledger must itself be that old, it must hold at least one recorded compiled read (no reads at all reads as a tracking gap, not as disuse), and at most 10 docs move per run. Restoring one is moving the file back; `state/usage-archived.json` remembers every stem already archived, so a restored doc is never taken again. Set `knowledge.usage_auto_archive: false` for suggest-only, and semantic changes stay operator-approved.
 
 Learned skills are never archived automatically. Relay the script's Skills line. Maintainer path: `hermitd skills <agent> archive|restore <skill>`; in client chat, offer to archive or bring back a named skill in plain language.

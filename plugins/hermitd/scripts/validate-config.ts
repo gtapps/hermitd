@@ -8,7 +8,7 @@ import path from 'node:path';
 import { safeForLLM } from './lib/sanitize';
 import * as ENUM from './lib/settings/enums';
 import { validateExpectArtifact } from './lib/routines/run-record';
-import { validatePrecheckValue, validatePrecheckTimeout, BUILTIN_REFLECT, BUILTIN_DOCTOR, BUILTIN_LATER, BUILTIN_DREAM, HOLD_NOTE_MAX } from './lib/routines/gate';
+import { validatePrecheckValue, validatePrecheckTimeout, BUILTINS, HOLD_NOTE_MAX } from './lib/routines/gate';
 import { ENV_VAR_RE, SHELL_NAME_RE, DIRECT_SEND_CHANNELS, isDict, pluginScriptPath } from './lib/channel-config';
 import { isKey } from './lib/conversation-key';
 import { toPushUrl } from './lib/backup';
@@ -343,7 +343,7 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
             }
           }
           const pre = typeof r.precheck === 'string' ? r.precheck.trim() : '';
-          if (!pre || [BUILTIN_REFLECT, BUILTIN_DOCTOR, BUILTIN_LATER, BUILTIN_DREAM].includes(pre)) {
+          if (!pre || BUILTINS.has(pre)) {
             warnings.push(`routines[${i}]: hold_notes has no effect without a script "precheck"`);
           }
         }
@@ -455,7 +455,7 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
         } else if (typeof ch.marketplace !== 'string' || !ch.marketplace) errors.push(`channels.${name}.send_script: a plugin: script needs the channel's marketplace`);
       } else if (ch.send_script !== undefined) {
         const error = validatePrecheckValue(ch.send_script);
-        if (error || [BUILTIN_REFLECT, BUILTIN_DOCTOR, BUILTIN_LATER, BUILTIN_DREAM].includes(String(ch.send_script).trim())) {
+        if (error || BUILTINS.has(String(ch.send_script).trim())) {
           errors.push(`channels.${name}.send_script: ${error || 'must be a project-relative script, not a builtin'}`);
         }
       }
@@ -631,8 +631,7 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
         } else {
           ids.add(c.id);
         }
-        const builtins = [BUILTIN_REFLECT, BUILTIN_DOCTOR, BUILTIN_LATER, BUILTIN_DREAM];
-        const scriptErr = typeof c.script !== 'string' || builtins.includes(c.script.trim())
+        const scriptErr = typeof c.script !== 'string' || BUILTINS.has(c.script.trim())
           ? 'must be a project-relative script path'
           : validatePrecheckValue(c.script);
         if (scriptErr) errors.push(`${at}: script ${scriptErr}`);
@@ -863,6 +862,11 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
       if (k.archive_retention_days !== undefined) {
         if (k.archive_retention_days !== null && (!Number.isInteger(k.archive_retention_days) || k.archive_retention_days <= 0)) {
           errors.push('knowledge.archive_retention_days: must be a positive integer or null');
+        }
+      }
+      if (k.compiled_keep_per_type !== undefined) {
+        if (k.compiled_keep_per_type !== null && (!Number.isInteger(k.compiled_keep_per_type) || k.compiled_keep_per_type <= 0)) {
+          errors.push('knowledge.compiled_keep_per_type: must be a positive integer or null');
         }
       }
       if (k.channel_log_enabled !== undefined) {

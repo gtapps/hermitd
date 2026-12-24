@@ -16,6 +16,9 @@
 //   "doctor"       — runs doctor-check.ts --gate: SKIP when escalation.new is empty
 //                    and the ledger is healthy, WAKE otherwise. The gate run IS the
 //                    fire's run (checks + ledger writes happen once, not twice).
+//   "maintenance"  : runs maintenance.ts --gate, the scheduled cleanup: the gate run
+//                    IS the fire's run. SKIP when every step worked, HOLD when one
+//                    failed, so a failure sends one notice and is retried.
 //   "<path>"       — a project-relative executable the operator owns. Verdict-only:
 //                    the first stdout line must be SKIP, WAKE or HOLD <code>. Nothing
 //                    it prints reaches the wake prompt; gate output is untrusted text,
@@ -82,7 +85,10 @@ export const BUILTIN_REFLECT = 'reflect';
 export const BUILTIN_DOCTOR = 'doctor';
 export const BUILTIN_LATER = 'later';
 export const BUILTIN_DREAM = 'dream';
-const BUILTINS = new Set([BUILTIN_REFLECT, BUILTIN_DOCTOR, BUILTIN_LATER, BUILTIN_DREAM]);
+export const BUILTIN_MAINTENANCE = 'maintenance';
+export const BUILTINS: ReadonlySet<string> = new Set([BUILTIN_REFLECT, BUILTIN_DOCTOR, BUILTIN_LATER, BUILTIN_DREAM, BUILTIN_MAINTENANCE]);
+/** Hold code for a scheduled cleanup with a failed step (lib/routines/hold-notice.ts words it). */
+export const MAINTENANCE_FAILED = 'maintenance_failed';
 export const DEFAULT_GATE_TIMEOUT_S = 30;
 export const MAX_GATE_TIMEOUT_S = 300;
 /** Verdict is one short line; anything past this is a misbehaving gate, not a payload. */
@@ -95,7 +101,7 @@ const MAX_GATE_STDOUT = 4096;
  * root is not necessarily known.
  */
 export function validatePrecheckValue(value: unknown): string | null {
-  if (typeof value !== 'string') return 'must be a string ("reflect", "doctor", "later", "dream", or a project-relative script path)';
+  if (typeof value !== 'string') return 'must be a string ("reflect", "doctor", "later", "dream", "maintenance", or a project-relative script path)';
   const raw = value.trim();
   if (!raw) return 'must not be empty';
   if (BUILTINS.has(raw)) return null;
@@ -420,6 +426,11 @@ function runDoctorGate(hermitDir: string, timeoutMs: number): GateVerdict {
   return skipWakeVerdict(spawnBuiltinScript(hermitDir, 'doctor-check.ts', [path.resolve(hermitDir), '--gate'], timeoutMs));
 }
 
+function runMaintenanceGate(hermitDir: string, timeoutMs: number): GateVerdict {
+  const run = spawnBuiltinScript(hermitDir, 'maintenance.ts', [path.resolve(hermitDir), '--gate'], timeoutMs);
+  return run.ok && run.firstLine === 'HOLD' ? { verdict: 'hold', code: MAINTENANCE_FAILED } : skipWakeVerdict(run);
+}
+
 /**
  * The gate decision for one due routine.
  *
@@ -438,6 +449,7 @@ export function runGate(routine: Json, hermitDir: string, mark: string): GateVer
     if (resolved.name === BUILTIN_DOCTOR) return runDoctorGate(hermitDir, timeoutMs);
     if (resolved.name === BUILTIN_LATER) return runLaterGate(hermitDir, timeoutMs);
     if (resolved.name === BUILTIN_DREAM) return skipWakeVerdict(spawnBuiltinScript(hermitDir, 'dream.ts', ['gate', path.resolve(hermitDir)], timeoutMs));
+    if (resolved.name === BUILTIN_MAINTENANCE) return runMaintenanceGate(hermitDir, timeoutMs);
     return { verdict: 'error', detail: 'unknown-builtin' };
   }
 

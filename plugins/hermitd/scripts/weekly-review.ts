@@ -19,9 +19,10 @@ import { costLogPath, hermitDir as resolveHermitRoot } from './lib/cc-compat';
 import { readSettledConfig } from './lib/config-read';
 import { readRoutineHistory } from './lib/routines/history';
 import { formatTokens } from './lib/format';
-import { writeFileAtomic } from './lib/md-write';
 import { shortPropId } from './lib/dashboard';
 import { lint as knowledgeLint } from './knowledge-lint';
+import { unusedDocs } from './lib/usage-archive';
+import { isWeeklyReport, readMaintenance } from './lib/maintenance';
 import { LearnedSkills, SKILL_NAME } from './lib/learned-skills';
 import { exitError, flagValue, printJson } from './lib/cli';
 import { audienceVisible, briefVisibility } from './lib/channel-auth';
@@ -267,135 +268,17 @@ try {
   }
 } catch {}
 
-// --- Usage (usage-metrics.jsonl → auto-archive of untouched compiled/ docs) ---
-// Subagent reads do reach the ledger (PostToolUse fires for sidechain calls,
-// probed on CC 2.1.239), so "no tracked use" is real evidence — docs with none
-// in the window are archived move-only, with the digest as the operator's veto.
-// Startup injection stays untracked, which is why foundational/topic/review
-// artifacts are exempt below. A young or missing ledger never reads as unused.
-let usageStaleDays = 30;
-let usageAutoArchive = true;
-try {
-  // Already settled: `knowledge` is always an object and both keys are coerced
-  // to their declared types. Only the >0 floor does work — a hand-edited 0 or
-  // negative would make every doc instantly stale.
-  const knowledgeCfg = readSettledConfig(hermitDir).knowledge;
-  if (knowledgeCfg.usage_stale_days > 0) usageStaleDays = knowledgeCfg.usage_stale_days;
-  // `!== true` rather than `=== false`: an explicit null is preserved by
-  // settleValue as a deliberate operator value with disable semantics
-  // (lib/config-read.ts), so it has to turn archiving off like `false` does.
-  if (knowledgeCfg.usage_auto_archive !== true) usageAutoArchive = false;
-} catch {}
-const usageStaleMs = usageStaleDays * 86400000;
+// --- Usage: compiled/ docs nobody used. maintenance.ts moves them; this only lists. ---
+const { docs: untouchedDocs, staleDays: usageStaleDays, autoArchive: usageAutoArchive, evidence: compiledEvidence } =
+  unusedDocs(hermitDir, settled.knowledge, now.getTime());
 const compiledDir = path.join(hermitDir, 'compiled');
-const usageLedgerPath = path.join(hermitDir, 'state', 'usage-metrics.jsonl');
 
-let ledgerStartMs: number | null = null;
-let compiledEvidence = false;
-const lastCompiledReadMs = new Map<string, number>(); // key: compiled/ doc stem
-try {
-  const usageLines = fs.readFileSync(usageLedgerPath, 'utf-8').split('\n');
-  for (const line of usageLines) {
-    if (!line.trim()) continue;
-    try {
-      const e = JSON.parse(line);
-      const tsMs = Date.parse(e.ts);
-      if (!Number.isFinite(tsMs)) continue;
-      if (ledgerStartMs === null || tsMs < ledgerStartMs) ledgerStartMs = tsMs;
-      if (e.kind === 'compiled' && typeof e.name === 'string') {
-        compiledEvidence = true;
-        const prev = lastCompiledReadMs.get(e.name);
-        if (prev === undefined || tsMs > prev) lastCompiledReadMs.set(e.name, tsMs);
-      }
-    } catch {}
-  }
-} catch {}
-
-let untouchedDocs: { stem: string; lastRead: number | null; date: Date; audience: unknown }[] = [];
-
-// Guard: a ledger younger than the staleness window (or missing entirely)
-// would make every doc look unused — say nothing rather than mislead.
-if (ledgerStartMs !== null && (now.getTime() - ledgerStartMs) >= usageStaleMs) {
-  const cutoffMs = now.getTime() - usageStaleMs;
-
-  try {
-    for (const docPath of globDir(compiledDir, /^[^.].*\.md$/)) {
-      const fm = readFrontmatter(docPath);
-      if (!fm || !fm.type) continue;
-      // Same exemptions as archive-compiled.ts: foundational + topic pages are
-      // living documents; also skip weekly-review's own generated output.
-      if ((fm.tags || []).includes('foundational') || fm.type === 'topic' || fm.type === 'review' || fm.generated) continue;
-      const dateStr = fm.updated || fm.created;
-      if (!dateStr) continue;
-      const date = new Date(dateStr);
-      if (isNaN(date.getTime()) || (now.getTime() - date.getTime()) < usageStaleMs) continue;
-      const stem = path.basename(docPath, '.md');
-      const lastRead = lastCompiledReadMs.get(stem) ?? null;
-      if (lastRead !== null && lastRead >= cutoffMs) continue; // read recently — not stale
-      untouchedDocs.push({ stem, lastRead, date, audience: fm.audience });
-    }
-  } catch {}
-  untouchedDocs.sort((a, b) => a.date.getTime() - b.date.getTime());
-}
-
-// Archive the untouched docs: move-only into compiled/.archive/, reported in
-// the digest so the operator can veto by moving one back. A failed move drops
-// the doc back to a suggestion rather than losing it silently.
-//
-// Three limits beyond the ledger-age guard, all of them about evidence:
-//  - The ledger must hold at least one compiled read. A hook that never fired
-//    (not installed, silently failing, dropping reads at the old stdin cap)
-//    produces exactly the same "nothing was used" ledger as a genuinely idle
-//    week, and the first post-upgrade run is where the two are least
-//    distinguishable. Without capture evidence the docs stay suggestions.
-//  - A stem archived once is never archived again. Moving the file back is the
-//    documented restore, and a move leaves no read event and no marker — the
-//    operator's veto would otherwise lose again every week.
-//  - At most RUN_CAP moves per run. A backlogged hermit's first run would
-//    otherwise empty compiled/ in one go and emit an unbounded digest; the
-//    remainder carries over to the following weeks as suggestions.
-const RUN_CAP = 10;
-const archivedOncePath = path.join(hermitDir, 'state', 'usage-archived.json');
-const archivedOnce = new Set<string>();
-try {
-  const prior = JSON.parse(fs.readFileSync(archivedOncePath, 'utf-8'));
-  if (Array.isArray(prior?.stems)) for (const s of prior.stems) if (typeof s === 'string') archivedOnce.add(s);
-} catch {}
-
-const autoArchived: string[] = [];
-const archivedAudience = new Map<string, unknown>();
-if (usageAutoArchive && compiledEvidence && untouchedDocs.length > 0) {
-  const usageArchiveDir = path.join(compiledDir, '.archive');
-  const stillUntouched: typeof untouchedDocs = [];
-  let archiveDirReady = false;
-  try {
-    fs.mkdirSync(usageArchiveDir, { recursive: true });
-    archiveDirReady = true;
-  } catch {}
-  for (const doc of untouchedDocs) {
-    if (archivedOnce.has(doc.stem)) continue; // operator moved it back — theirs to keep
-    if (!archiveDirReady || autoArchived.length >= RUN_CAP) {
-      stillUntouched.push(doc);
-      continue;
-    }
-    let dest = path.join(usageArchiveDir, `${doc.stem}.md`);
-    if (fs.existsSync(dest)) dest = path.join(usageArchiveDir, `${doc.stem}-${Date.now()}.md`);
-    try {
-      fs.renameSync(path.join(compiledDir, `${doc.stem}.md`), dest);
-      autoArchived.push(doc.stem);
-      archivedAudience.set(doc.stem, doc.audience);
-    } catch {
-      stillUntouched.push(doc);
-    }
-  }
-  untouchedDocs = stillUntouched;
-  if (autoArchived.length > 0) {
-    for (const stem of autoArchived) archivedOnce.add(stem);
-    try {
-      writeFileAtomic(archivedOncePath, JSON.stringify({ stems: [...archivedOnce] }, null, 2));
-    } catch {}
-  }
-}
+// What was put away since the last review of an earlier week, so running this one again lists the same names.
+const previousReviews = globDir(compiledDir, /^review-weekly-.*\.md$/).map(file => readFrontmatter(file))
+  .filter(fm => fm && fm.week !== weekKey).map(fm => Date.parse(fm!.created)).filter(Number.isFinite);
+const tidiedSince = previousReviews.length ? Math.max(...previousReviews) : now.getTime() - 7 * 86400000;
+const tidied = (readMaintenance(hermitDir)?.tidied ?? []).filter(doc => Date.parse(doc.at) >= tidiedSince);
+const autoArchived = tidied.map(doc => doc.stem);
 
 const learned = new LearnedSkills(hermitDir);
 const skillLedger = learned.ledger();
@@ -481,7 +364,7 @@ for (const person of taskStandup(hermitDir).by_person) {
   body += `- ${person.name ?? person.identity}: ${person.promised.length} open, ${person.late.length} late, ${person.waiting.length} waiting\n`;
 }
 const reviewRoutinePrefixes = readSettledConfig(hermitDir).routines
-  .filter((routine: any) => routine.skill === 'hermitd:weekly-review')
+  .filter(isWeeklyReport)
   .map((routine: any) => `routine:${routine.id}: requested `);
 body += '\n### Duties\n' + dutySummary(hermitDir).map(line => {
   // Only a start stamped this week is this review; an older dangling `started` is a stuck fire.
@@ -583,44 +466,6 @@ const { scope, visible } = await briefVisibility(hermitDir, settled, destination
 const client = {
   delivered_count: visible.length,
   delivered: visible.slice(0, 5).map(record => record.title),
-  archived: autoArchived.filter(stem => audienceVisible(scope, archivedAudience.get(stem))),
+  archived: tidied.filter(doc => audienceVisible(scope, doc.audience)).map(doc => doc.stem),
 };
 printJson({ path: reviewPath, client, knowledge_findings: knowledgeFindings, usage_docs: autoArchived.length + untouchedDocs.length, dream });
-
-// --- Compact the usage ledger: keep events <180d, plus the single newest
-// event per stale kind:name pair (preserves last-used forever), plus the
-// ledger-start meta line. Same tmp+rename pattern as prune-observations.ts.
-try {
-  const USAGE_RETENTION_DAYS = 180;
-  const cutoffMs = now.getTime() - USAGE_RETENTION_DAYS * 86400000;
-  const rawLedger = fs.readFileSync(usageLedgerPath, 'utf-8');
-  const ledgerLines = rawLedger.split('\n').filter(l => l.trim());
-
-  let metaLine: string | null = null;
-  const recent: string[] = [];
-  const staleLatest = new Map<string, { ts: number; line: string }>();
-
-  for (const line of ledgerLines) {
-    let e: Json;
-    try { e = JSON.parse(line); } catch { recent.push(line); continue; }
-    if (e.kind === 'meta' && e.event === 'ledger-start') {
-      if (!metaLine) metaLine = line;
-      continue;
-    }
-    const tsMs = Date.parse(e.ts);
-    if (!Number.isFinite(tsMs) || tsMs >= cutoffMs) { recent.push(line); continue; }
-    const key = `${e.kind}:${e.name}`;
-    const prev = staleLatest.get(key);
-    if (!prev || tsMs > prev.ts) staleLatest.set(key, { ts: tsMs, line });
-  }
-
-  const kept = [
-    ...(metaLine ? [metaLine] : []),
-    ...[...staleLatest.values()].map(v => v.line),
-    ...recent,
-  ];
-
-  if (kept.length < ledgerLines.length) {
-    writeFileAtomic(usageLedgerPath, kept.join('\n') + (kept.length ? '\n' : ''), undefined, { temporary: `${usageLedgerPath}.tmp` });
-  }
-} catch { /* fail-open — no ledger yet, or unreadable */ }

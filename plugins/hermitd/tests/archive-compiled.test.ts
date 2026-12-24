@@ -198,6 +198,27 @@ describe('mixed rotation with topics', () => {
 });
 
 // -------------------------------------------------------
+// knowledge.compiled_keep_per_type
+// -------------------------------------------------------
+describe('compiled_keep_per_type', () => {
+  test.each([
+    ['unset keeps 2', undefined, 2],
+    ['a number keeps that many', 3, 3],
+    ['null keeps all', null, 5],
+    ['a hand-edited 0 falls back to 2', 0, 2],
+    ['a hand-edited string falls back to 2', 'all', 2],
+  ])('%s', async (_name, value, kept) => {
+    const h = makeHermit();
+    try {
+      fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'), JSON.stringify({ knowledge: { compiled_keep_per_type: value } }));
+      for (let i = 1; i <= 5; i++) writeArtifact(h.compiled, `note-${i}.md`, 'note', `2025-01-0${i}T00:00:00.000Z`);
+      expect(JSON.parse(await runArchive(h))).toMatchObject({ archived: 5 - kept, retained: kept });
+      expect(fs.readdirSync(h.compiled).filter(f => f.endsWith('.md')).sort()).toEqual([1, 2, 3, 4, 5].slice(5 - kept).map(i => `note-${i}.md`));
+    } finally { h.cleanup(); }
+  });
+});
+
+// -------------------------------------------------------
 // 6. Fail-open: no state dir → exit 0
 // -------------------------------------------------------
 test('fail-open: exit 0 with no state dir', async () => {

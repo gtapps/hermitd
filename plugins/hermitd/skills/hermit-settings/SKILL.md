@@ -138,6 +138,8 @@ The remaining arguments each do more than write one leaf, so each has its own pr
 - `remote-environments`, `accounts`: Read [helpers.md](helpers.md) and follow the section for the argument.
 - `quality-gate`, `artifact-authorization`: Read [decisions.md](decisions.md) and follow the section for the argument.
 
+**How long things are kept** (chat messages, working files, archived files, how many reports of each type) has no argument name. Read the `knowledge` table in [config-reference.md](../../docs/config-reference.md#knowledge), then `get knowledge.<key>` and `set knowledge.<key> <value>`; `none` means keep everything where the table allows `null`. Say what the change will delete or archive at the next cleanup before you lower a limit.
+
 **If argument is "history":**
 Run `settings-edit ... history [dotted.path] [--limit N]` (the operator may name a setting: "history heartbeat"). Relay the rows in the operator's language, naming who made each change — `settings-edit` is an operator edit, `hermit-evolve` a change an upgrade made, `evolve-finalize` an upgrade's version stamp alone, `channel-hook` a channel the hermit learned, `hermitd-start`/`hermitd-stop` a boot flip, `heartbeat-edit` a checklist edit made from chat (hash and line count, never the text). In a channel reply, drop the dotted paths and script names for plain language ("the heartbeat interval went from 2h to 30m on the 18th"). An empty ledger means nothing has changed since the audit trail started, not that the setting is unset.
 

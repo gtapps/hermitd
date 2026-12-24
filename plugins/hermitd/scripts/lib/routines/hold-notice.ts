@@ -5,11 +5,12 @@
 // model and the ledger. A code with no note (including `other`) gets the generic
 // line. The maintainer part names the routine, code and precheck for whoever
 // fixes it. A script-pin code (gate.ts SCRIPT_HOLD_MESSAGES) has its own catalog line,
-// since the operator's notes cannot know about it.
+// since the operator's notes cannot know about it, and so does a failed cleanup.
 
 import { loadMessages } from '../messages';
 import { clip } from '../sanitize';
-import { declaredHoldNote, HOLD_NOTE_MAX, SCRIPT_HOLD_MESSAGES } from './gate';
+import { failedSteps, readMaintenance } from '../maintenance';
+import { BUILTIN_MAINTENANCE, declaredHoldNote, HOLD_NOTE_MAX, MAINTENANCE_FAILED, SCRIPT_HOLD_MESSAGES } from './gate';
 
 type Json = any;
 
@@ -21,6 +22,13 @@ export function composeHoldNotice(hermitDir: string, config: Json, routine: Json
     return {
       client: m.t('routine_held', { routine: routine.id, why: m.t(key, { path: precheck }) }),
       maintainer: `Routine ${routine.id} held: its precheck ${precheck} changed and has no approved text to run (${code})`,
+    };
+  }
+  if (code === MAINTENANCE_FAILED && precheck === BUILTIN_MAINTENANCE) {
+    const state = readMaintenance(hermitDir);
+    return {
+      client: m.t('routine_held', { routine: routine.id, why: m.t('routine_held_maintenance') }),
+      maintainer: `Routine ${routine.id}: ${state ? failedSteps(state).join(', ') : 'a step'} failed. Details in .hermit/state/maintenance.json`,
     };
   }
   const note = clip(declaredHoldNote(routine, code)?.trim() ?? '', HOLD_NOTE_MAX);

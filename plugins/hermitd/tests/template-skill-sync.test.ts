@@ -234,7 +234,7 @@ describe('routine model defaults', () => {
   });
 
   test('no other default routine carries a model field', () => {
-    const ALLOWED_WITH_MODEL = new Set(['daily-auto-close', 'hermitd:doctor', 'hermitd:dream']);
+    const ALLOWED_WITH_MODEL = new Set(['daily-auto-close', 'hermitd:doctor', 'hermitd:dream', 'hermitd:maintenance']);
     const withModel = routines.filter((r: any) => !ALLOWED_WITH_MODEL.has(r.id) && r.model !== undefined);
     expect(withModel).toEqual([]);
   });

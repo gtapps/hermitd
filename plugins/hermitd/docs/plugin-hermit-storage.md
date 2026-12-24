@@ -9,7 +9,7 @@ Everything else is infra managed by the base hermit (`state/`, `sessions/`, `pro
 
 ## Why these two and nothing else
 
-The `compiled/` directory is scanned at session start to inject foundational context. `scripts/archive-raw.ts` and the weekly review run retention against `raw/`, covering both dated `.md` and `.json` artifacts. Fixed-name `-latest.*` aliases are never archived. Anything outside these two paths is invisible to both mechanisms — your audits won't surface at session start, and your snapshots will never be archived.
+The `compiled/` directory is scanned at session start to inject foundational context. The `hermitd:maintenance` routine runs `scripts/archive-raw.ts` for retention against `raw/`, covering both dated `.md` and `.json` artifacts. Fixed-name `-latest.*` aliases are never archived. Anything outside these two paths is invisible to both mechanisms: your audits won't surface at session start, and your snapshots will never be archived.
 
 ## Intentional plugin-owned dirs (`storage_drift.ignore`)
 
@@ -58,7 +58,7 @@ compiled/briefing-home-2026-04-17.md
 
 A domain plugin puts its own domain in `<slug>` (`compiled/brief-ha-morning-2026-04-17.md`), so its files cannot overwrite another plugin's files of the same type on one hermit.
 
-**No subdirectories inside `raw/` or `compiled/`.** The `type` field in frontmatter is the discriminator — never a folder. The only exception is `raw/.archive/`, which is managed automatically by the weekly review.
+**No subdirectories inside `raw/` or `compiled/`.** The `type` field in frontmatter is the discriminator, never a folder. The only exception is `raw/.archive/`, which is managed automatically by scheduled cleanup.
 
 ## Required frontmatter
 

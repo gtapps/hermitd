@@ -214,10 +214,11 @@ Task mutations and imports share `state/tasks.lock`. Every writer of `state/deci
 | `state/script-pins.json`, `state/script-pins/`, `state/script-review-ticket.json` | `script-save` only (`lib/script-pins.ts`, under the pins file lock); `channel-send` pins a never-pinned send script on first use, and the review runner (`lib/script-review.ts`) writes the ticket | routine gate (`lib/routines/gate.ts`), `channel-send`, the send-script review in `routines.ts due`, doctor `script-pins` |
 | `state/recovery-pending` | Channel and routine recovery producers through `lib/recovery-marker.ts` under its marker lock; removed only when both stores are empty | Mod idle reconciliation |
 | `state/routine-recovery-since` | `hermitd-start` at boot, retaining the preceding `.boot-id` timestamp | `routines.ts recover --report`, bounded recent recovery facts |
-| `state/channel-log.sqlite`     | channel-reply-reminder stage + channel-hook.ts (append, via `lib/channel-log.ts`); weekly-review prunes by age | search.ts (recall, fourth source) |
+| `state/channel-log.sqlite`     | channel-reply-reminder stage + channel-hook.ts (append, via `lib/channel-log.ts`); maintenance.ts prunes by age | search.ts (recall, fourth source) |
 | `state/observations.jsonl`     | reflect-precheck (`cost-spike`, `startup-drift`) + transcript-digest `--record-observation` (`behavior-digest`) + reflect (`quick-deferral`, `reflect-noticed`); append only | reflect (step 3b graduation), `proposal.ts gate --gate ledger` (graduation check) |
 | `state/proposal-metrics.jsonl` | task-backed creation and decision answers (append only)        | generate-summary.ts, proposal.ts metrics, reflect-precheck.ts (`proposal_metrics`) (read-only) |
-| `state/usage-metrics.jsonl`    | usage-track.ts (Read PostToolUse, append only; compacted >180d by weekly-review) | weekly-review (untouched-knowledge suggestions) |
+| `state/usage-metrics.jsonl`    | usage-track.ts (Read PostToolUse, append only; compacted >180d by maintenance.ts) | maintenance.ts (puts untouched docs away), weekly-review (lists them) |
+| `state/maintenance.json`       | maintenance.ts only (the `hermitd:maintenance` routine's precheck) | weekly-review (Tidied names), doctor `maintenance` check, hold notice |
 | `state/state-summary.md`       | generate-summary.ts only                            | humans                                                        |
 | `state/monitors.runtime.json`  | watch skill; hermitd-start empties it at each launch | resident-start and watch lifecycle      |
 | `state/watch-monitor.runtime.json` | watch poller (`watch-monitor.ts`); `hermitd-start` empties it at launch | watch status and start |

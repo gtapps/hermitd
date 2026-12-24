@@ -66,7 +66,8 @@ import { handbackWatched, linkHost, linkReach, linkRoute } from './lib/browser-l
 import { heartbeatHealth } from './lib/heartbeat/monitor-cmd';
 import { effectiveHeartbeatMode } from './lib/heartbeat/control';
 import { readBootId } from './lib/routines/registry';
-import { resolveGate } from './lib/routines/gate';
+import { BUILTIN_MAINTENANCE, resolveGate } from './lib/routines/gate';
+import { failedSteps, readMaintenance } from './lib/maintenance';
 import { probeDeclaredCredentials, strayTokenNote, chromeAuthNote } from './lib/credential-probe';
 import { CONTAINER_SOCKET, isEnabled as connectorEnabled, socketPath as connectorSocketPath, socketStatus, storeDir as connectorStore } from './lib/connector';
 
@@ -1738,8 +1739,43 @@ function checkStalePluginPath(p: DoctorPaths = PATHS) {
   }
 }
 
+/** The scheduled cleanup (maintenance.ts): did it run, finish, and do every step? */
+function checkMaintenance(p: DoctorPaths = PATHS) {
+  const id = 'maintenance';
+  try {
+    const read = readConfigOrCovered(id, p);
+    if ('covered' in read) return read.covered;
+    const config = read.config;
+    const routine = (Array.isArray(config.routines) ? config.routines : [])
+      .find((r: Json) => r?.enabled === true && String(r.precheck ?? '').trim() === BUILTIN_MAINTENANCE);
+    const state = readMaintenance(p.hermitDir);
+    const last = state ? `last run ${state.started_at.slice(0, 10)}` : 'no run yet';
+    if (!routine) return { id, status: 'ok', detail: `maintenance: scheduled cleanup is off (${last}); old chat messages and working files are kept` };
+    const rerun = 'Run .hermit/bin/hermitd-run maintenance .hermit';
+    if (!state) {
+      const entry = readRoutineHistory(path.join(p.stateDir, 'routine-metrics.jsonl'), 30).routines.find(r => r.id === routine.id);
+      return entry?.skips
+        ? { id, status: 'warn', detail: `maintenance: cleanup has never run and ${entry.skips} scheduled run(s) were skipped. ${rerun}` }
+        : { id, status: 'ok', detail: 'maintenance: first scheduled cleanup pending' };
+    }
+    const startedMs = Date.parse(state.started_at);
+    if (state.finished_at === null) {
+      return Date.now() - startedMs < 10 * 60000
+        ? { id, status: 'ok', detail: 'maintenance: cleanup is running' }
+        : { id, status: 'warn', detail: `maintenance: the cleanup of ${state.started_at.slice(0, 10)} did not finish. ${rerun}` };
+    }
+    const failed = failedSteps(state);
+    if (failed.length) return { id, status: 'warn', detail: `maintenance: ${last}, failed: ${failed.join(', ')}. ${rerun}` };
+    const due = secondMostRecentMatch(String(routine.schedule ?? ''), typeof config.timezone === 'string' ? config.timezone : null, new Date(), 63 * 1440);
+    if (due && startedMs < due.getTime()) return { id, status: 'warn', detail: `maintenance: two scheduled cleanups missed, ${last}. ${rerun}` };
+    return { id, status: 'ok', detail: `maintenance: ${last}, all steps done` };
+  } catch (e: any) {
+    return { id, status: 'fail', detail: `check failed: ${e.message}` };
+  }
+}
+
 function checkRawSize(p: DoctorPaths = PATHS) {
-  const { hermitDir, stateDir } = p;
+  const { hermitDir } = p;
   try {
     const rawDir = path.join(hermitDir, 'raw');
     if (!fs.existsSync(rawDir)) {
@@ -1747,10 +1783,8 @@ function checkRawSize(p: DoctorPaths = PATHS) {
     }
 
     let bytes = 0;
-    let rawFileCount = 0;
     for (const entry of fs.readdirSync(rawDir, { withFileTypes: true })) {
       if (entry.isFile()) {
-        if (/^[^.].*\.(md|json)$/.test(entry.name)) rawFileCount++;
         try { bytes += fs.statSync(path.join(rawDir, entry.name)).size; } catch {}
       }
     }
@@ -1766,26 +1800,10 @@ function checkRawSize(p: DoctorPaths = PATHS) {
     const mb = bytes / (1024 * 1024);
     const WARN_MB = 50;
 
-    let lastRawArchive: string | null = null;
-    try {
-      const rt = JSON.parse(fs.readFileSync(path.join(stateDir, 'runtime.json'), 'utf8'));
-      lastRawArchive = rt.last_raw_archive_at ?? null;
-    } catch {}
-    const archiveDays = daysSince(lastRawArchive);
-    const sizeWarn = mb > WARN_MB;
-    const staleWarn = rawFileCount > 0 && (archiveDays === null || archiveDays > 14);
-
-    if (sizeWarn || staleWarn) {
-      const parts: string[] = [];
-      if (sizeWarn) parts.push(`${mb.toFixed(1)} MB (>${WARN_MB} MB threshold)`);
-      if (staleWarn) parts.push(archiveDays === null ? 'archive-raw has never run' : `archive-raw last ran ${archiveDays.toFixed(0)}d ago`);
-      return { id: 'raw-size', status: 'warn', detail: `raw/: ${parts.join('; ')}. Run .hermit/bin/hermitd-run archive-raw .hermit` };
+    if (mb > WARN_MB) {
+      return { id: 'raw-size', status: 'warn', detail: `raw/: ${mb.toFixed(1)} MB (>${WARN_MB} MB threshold). Run .hermit/bin/hermitd-run archive-raw .hermit` };
     }
-
-    return {
-      id: 'raw-size', status: 'ok',
-      detail: `raw/ ${mb.toFixed(1)} MB, archive-raw ${archiveDays !== null ? `${archiveDays.toFixed(0)}d ago` : 'never run'}`,
-    };
+    return { id: 'raw-size', status: 'ok', detail: `raw/ ${mb.toFixed(1)} MB` };
   } catch (e: any) {
     return { id: 'raw-size', status: 'fail', detail: `check failed: ${e.message}` };
   }
@@ -2809,6 +2827,7 @@ async function runAllChecks(p: DoctorPaths = PATHS, repair = true, outbound = tr
     checkScriptPins(p),
     checkStalePluginPath(p),
     checkRawSize(p),
+    checkMaintenance(p),
     ...(outbound ? [checkCredentialExpiry(p)] : []),
     checkChromeAuth(p),
     checkBrowser(p),
@@ -3035,7 +3054,7 @@ export {
   checkCost, checkProposals, checkDependencies, checkVersionCurrency,
   checkDockerSecurity, checkDockerApproval, checkReflectLoop, checkScheduler,
   checkWatchdog, checkLinger, checkTmux, checkContextAge, checkRoutineCost, checkKeepalive, checkHeartbeat, checkRoutineMonitor,
-  checkRoutinePrecheck, checkScriptPins, checkStalePluginPath, checkRawSize, hostDriftRow,
+  checkRoutinePrecheck, checkScriptPins, checkStalePluginPath, checkRawSize, checkMaintenance, hostDriftRow,
   checkCredentialExpiry, checkChromeAuth, checkBrowser, checkBrowserLink, checkTranscription, checkModelPricingKnown, checkMemorySize, checkContextScan, checkVoiceCarrier, checkMessageCatalog, checkOverlayHooks, checkHarnessMod, upgradeStalled, checkClassifierDenials, checkChannelLiveness, checkPeerInbox, checkConnector, checkBackup,
   satisfiesRange, cidrOverlap,
   // Tests build their own paths for a scratch dir; the CLI runs on the argv-derived default.

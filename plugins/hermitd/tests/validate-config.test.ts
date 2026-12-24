@@ -32,6 +32,12 @@ test('doctor.checks entries are validated field by field', () => {
   expect(run(many).warnings.some(w => w.startsWith('doctor.checks: only the first 10'))).toBe(true);
 });
 
+test('knowledge.compiled_keep_per_type takes a positive integer, or null to keep all', () => {
+  const errors = (value: unknown) => validate({ knowledge: { compiled_keep_per_type: value } }).errors.filter(e => e.includes('compiled_keep_per_type'));
+  for (const good of [1, 2, 50, null]) expect(errors(good)).toEqual([]);
+  for (const bad of [0, -1, 1.5, '3', true]) expect(errors(bad)).not.toEqual([]);
+});
+
 test('knowledge.dream_max_budget_usd takes a positive number', () => {
   const errors = (value: unknown) => validate({ knowledge: { dream_max_budget_usd: value } }).errors.filter(e => e.includes('dream_max_budget_usd'));
   expect(errors(20)).toEqual([]); expect(errors(0.5)).toEqual([]);

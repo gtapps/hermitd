@@ -41,7 +41,7 @@ function fixture(config: object) {
     const out = await script('artifact.ts', 'render', 'dashboard', f.dir);
     return { hash: out.hash as string, html: fs.readFileSync(out.path, 'utf8') };
   };
-  return { ...f, page, close, review, find, dashboard };
+  return { ...f, script, page, close, review, find, dashboard };
 }
 
 describe('knowledge audience on a client install', () => {
@@ -87,6 +87,7 @@ describe('knowledge audience on a client install', () => {
         const file = path.join(f.dir, 'compiled', name);
         fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('2026-09-01T00:00:00+00:00', old));
       }
+      await f.script('maintenance.ts', f.dir);
       const out = await f.review();
       expect(out.client.archived).toEqual(['note-open']);
       expect(fs.readdirSync(path.join(f.dir, 'compiled/.archive')).sort()).toEqual(['note-bare.md', 'note-hr.md', 'note-open.md']);

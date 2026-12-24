@@ -89,9 +89,6 @@ execution:
     - routines.ts precheck hermitd:weekly-review monitor: {"status":"proceed"}
     - weekly-review.ts .hermit: {"path":".hermit/compiled/review-weekly-2026-W40.md","client":{"delivered_count":0,"delivered":[],"archived":[]},"knowledge_findings":0,"usage_docs":0,"dream":{"runs":0,"flagged":0,"changes":0}}
     - memory-dir.ts: {"dir":"<absolute current project>/memory"}
-    - channel-log.ts prune: {"deleted":0}
-    - archive-raw.ts: {"archived":0,"retained":0,"skipped":[],"pinned":0,"purged":0}
-    - archive-compiled.ts: {"archived":0,"retained":2,"skipped":0}
     </system-reminder>
     <task-notification>
     <task-id>r0ut1n3q2x</task-id>

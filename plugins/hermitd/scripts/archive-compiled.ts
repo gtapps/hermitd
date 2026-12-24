@@ -5,7 +5,8 @@
 //   hermit-state-dir: path to .hermit/ in the target project (default: .hermit)
 // Output: `{"archived":N,"retained":N,"skipped":N}`.
 //
-// Retention: keeps the newest KEEP_PER_TYPE artifacts per type; foundational-tagged
+// Retention: keeps the newest `knowledge.compiled_keep_per_type` artifacts per type
+// (default 2, null keeps them all); foundational-tagged
 // artifacts and topic pages (type: topic) are always retained and excluded from the
 // per-type count — living pages compact by merging, not archival.
 
@@ -13,12 +14,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readFrontmatter, globDir } from './lib/frontmatter';
 import { emitJson } from './lib/cli';
+import { readSettledConfig } from './lib/config-read';
 
 type Json = any;
 
-const KEEP_PER_TYPE = 2;
-
 const hermitDir = process.argv[2] || '.hermit';
+const configured = readSettledConfig(hermitDir).knowledge.compiled_keep_per_type;
+// A hand-edited 0 or negative would archive every artifact; fall back to the default.
+const keepPerType = configured === null ? Infinity : Number.isInteger(configured) && configured > 0 ? configured : 2;
 const compiledDir = path.join(hermitDir, 'compiled');
 const archiveDir = path.join(compiledDir, '.archive');
 
@@ -70,7 +73,7 @@ for (const [, group] of byType) {
   group.sort((a: Json, b: Json) => b.created - a.created);
 
   for (let i = 0; i < group.length; i++) {
-    if (i < KEEP_PER_TYPE) {
+    if (i < keepPerType) {
       retained++;
       continue;
     }

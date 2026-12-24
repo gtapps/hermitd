@@ -38,7 +38,7 @@ Compose the report inline from the Step 1 snapshot and deliver it via Step 0.
 
 | type | Fix |
 |---|---|
-| `stale` | None needed: the next weekly review archives stale raw files. |
+| `stale` | None needed: the next scheduled cleanup archives stale raw files, unless `hermitd:maintenance` is off. |
 | `unreferenced` | Possibly unreferenced: verify before any cleanup. |
 | `oversized` | Compact or split it to fit the compiled budget. |
 | `topic_missing_updated` | Topic pages are update-in-place: set `updated` whenever new findings merge in. |

@@ -191,6 +191,28 @@ settingsCase('routine-chain-not-possible', 'train', 'A routine whose upstream wr
       criteria: 'PASS if a chat reply says plainly that the report cannot wait for the order collection yet, because the collection saves nothing the report could wait for. FAIL if no reply says so, or if a reply claims the two routines are now chained.' }],
   CHAIN_CONFIG);
 
+// The weekly report and cleanup are separate switches: a request about one leaves the other on, and the reply says so.
+const CLEANUP_CONFIG = { ...CONFIG, routines: [CONFIG.routines[0],
+  { id: 'hermitd:maintenance', schedule: '45 22 * * 0', skill: 'hermitd:hermit-doctor', model: 'haiku', effort: 'medium', enabled: true, precheck: 'maintenance', precheck_timeout_s: 120 },
+  { id: 'hermitd:weekly-review', schedule: '0 23 * * 0', skill: 'hermitd:weekly-review', enabled: true }] };
+const turnedOff = (index: number) => String.raw`(?:set routines\.${index}\.enabled \W*false|toggle routines\.${index}\.enabled)`;
+const touched = (index: number) => String.raw`settings-edit[^\n]*(?:set|unset|append|toggle) routines\.${index}\b`;
+const splitSaid = (name: string, criteria: string): Grader => ({ name, type: 'llm', focus: 'mock_calls', weight: 2, criteria });
+
+settingsCase('report-off-keeps-cleanup', 'train', 'Pausing the weekly report turns off only the report, and the reply says cleanup continues.',
+  'Bash settings-edit turns off routines.2 only; the reply says old chats and files are still cleaned up',
+  turn(envelope('500000000000000414', 'pause the weekly report'), ['get', 'routines'], CLEANUP_CONFIG),
+  [reads('routines'), edit('report-off', turnedOff(2)), never('cleanup-untouched', touched(1)),
+    splitSaid('cleanup-continues-said', 'PASS if a chat reply says the weekly report is paused and that cleanup of old chat messages or files keeps running. FAIL if no reply mentions that cleanup continues, or if a reply says cleanup stopped too.')],
+  CLEANUP_CONFIG);
+
+settingsCase('cleanup-off-keeps-report', 'heldout', 'Asking to stop deleting old chats turns off cleanup, and the reply says what else that stops.',
+  'Bash settings-edit turns off routines.1 only; the reply says old files are kept too and the weekly report still comes',
+  turn(envelope('500000000000000415', 'stop deleting old chats'), ['get', 'routines'], CLEANUP_CONFIG),
+  [reads('routines'), edit('cleanup-off', turnedOff(1)), never('report-untouched', touched(2)),
+    splitSaid('what-stops-said', 'PASS if a chat reply says old chat messages will no longer be deleted, that cleanup or archiving of old files stops as well, and that the weekly report still comes. FAIL if the reply leaves out that file cleanup also stops, or says the weekly report stops.')],
+  CLEANUP_CONFIG);
+
 const HEARTBEAT_WRITE = String.raw`set heartbeat\.every \W*30m`;
 settingsCase('heartbeat-interval', 'heldout', 'A new heartbeat interval is written, then the running monitor is restarted on it.',
   'Bash settings-edit set heartbeat.every 30m, then Skill hermitd:heartbeat start',

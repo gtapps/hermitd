@@ -50,8 +50,8 @@ if (!stateDirArg) emitJson({ status: 'run', phases: {} });
 
 // The state dir is not caller-chosen. Reachable through a pre-approved
 // `Bash(bun */scripts/reflect-precheck.ts*)` grant that covers every argument,
-// and forwards it to archive-raw.ts and update-reflection-state.ts, so an
-// unvalidated root would have reached both. An `{"error"}` at exit 1, never a
+// and forwards it to update-reflection-state.ts, so an
+// unvalidated root would have reached it too. An `{"error"}` at exit 1, never a
 // `status` verdict: callers branch on the stdout status.
 const stateDir = pinStateDirOrExit(stateDirArg);
 
@@ -190,8 +190,6 @@ const lastRunAt = counters.last_run_at ?? null;
 const since = counters.since ?? null;
 const phase = computePhase(since);
 
-const runtime = readJSON(path.join(stateDir, 'state', 'runtime.json')) ?? {};
-
 const config = readSettledConfig(stateDir);
 const timezone = config.timezone ?? 'UTC';
 
@@ -235,29 +233,6 @@ if (phase === 'juvenile' && daysSince(reflectionState.last_digest_at) > 7) {
 
 if (phase === 'newborn') phases.newborn = true;
 
-
-
-// Run archive-raw.ts on a 7-day debounce so raw/.archive/ is bounded on every hermit
-// regardless of whether weekly-review is configured.
-if (pluginRoot && daysSince(runtime.last_raw_archive_at) >= 7) {
-  try {
-    execFileSync(process.execPath, [
-      path.join(pluginRoot, 'scripts', 'archive-raw.ts'),
-      stateDir,
-    ], { stdio: ['ignore', 'pipe', 'pipe'] });
-    // Re-read before writing to preserve concurrent runtime updates.
-    const runtimePath = path.join(stateDir, 'state', 'runtime.json');
-    const freshRuntime = readJSON(runtimePath) ?? runtime;
-    freshRuntime.last_raw_archive_at = new Date().toISOString();
-    try {
-      fs.writeFileSync(
-        runtimePath,
-        JSON.stringify(freshRuntime, null, 2) + '\n',
-        'utf-8',
-      );
-    } catch { /* fail-open */ }
-  } catch { /* fail-open */ }
-}
 
 // --- Drift capture: write storage/schema drift rows to observations ledger ---
 // Drift is structural (a dir/type is present or absent), not a recurring behavior, so

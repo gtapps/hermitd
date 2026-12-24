@@ -38,6 +38,7 @@ import { flagValue, flagEq, emit, emitJson, exitError, failJson, readJson, isHel
 import { safeForLLM } from './lib/sanitize';
 import { resolveGate, projectRootOf } from './lib/routines/gate';
 import { renameCursors } from './lib/routines/schedule';
+import { weeklyReportOn } from './lib/maintenance';
 import { chromeAuthNote } from './lib/credential-probe';
 import { isUsableTimeZone } from './lib/time';
 import { dockerfileHasOwnBrowser } from './lib/browser-runtime';
@@ -268,6 +269,21 @@ const migrations: Record<string, Migration> = {
     config.browser.options = { ...options, capture: ['flow'] };
     return { changed: 'browser.options.capture', note: 'Routines that read the same page now save and reuse a browser flow. To turn that off, set `"capture": []` in `browser.options`.' };
   }),
+  // Cleanup used to run inside the weekly report. It gets its own routine, on only where the
+  // report was on: an operator who had the report off never agreed to deletion coming back.
+  'maintenance-routine': {
+    run: (config, ctx) => {
+      if (config.routines !== undefined && !Array.isArray(config.routines)) throw new Error('invalid_routines');
+      const routines: Json[] = config.routines ?? [];
+      if (routines.some(routine => routine?.id === 'hermitd:maintenance')) return;
+      const enabled = weeklyReportOn(ctx.hermitDir, routines);
+      config.routines = [...routines, {
+        id: 'hermitd:maintenance', schedule: '45 22 * * 0', skill: 'hermitd:hermit-doctor', model: 'haiku', effort: 'medium',
+        enabled, precheck: 'maintenance', precheck_timeout_s: 120,
+      }];
+      return { added: 'hermitd:maintenance', enabled };
+    },
+  },
   // The file keeps only what the operator changed: strip tunables still at their default.
   'drop-defaults': noArgs(config => {
     const removed = dropDefaults(config);

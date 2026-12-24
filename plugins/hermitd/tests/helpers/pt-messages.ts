@@ -125,6 +125,8 @@ const PT_TEXT: Record<MessageKey, string> = {
   owned_chat_unreachable_task: 'Uma tarefa não consegue publicar no seu chat, por isso as mensagens vêm para aqui.',
   routine_held: '{routine} está em espera: {why} Volta a correr sozinha quando isso estiver resolvido.',
   routine_held_generic: 'a verificação encontrou algo que precisa de ser resolvido primeiro.',
+  routine_held_maintenance: 'parte da limpeza programada falhou. O resto foi feito, e a parte que falhou é tentada de novo na próxima execução. Pergunte ao agente o que falhou.',
+  documents_tidied: 'Documentos que ninguém usou ultimamente foram arrumados ({count}): {names}. Nada foi apagado. Para recuperar um, peça ao agente pelo nome.',
   routine_held_script_blocked: 'o script de verificação {path} mudou e a revisão não aprovou a nova versão. Peça ao agente para repor a última versão aprovada, ou para aprovar esta, o que pede autorização ao operador.',
   routine_held_script_unreviewed: 'o script de verificação {path} mudou e não foi revisto. Uma revisão é tentada de novo dentro de uma hora enquanto as revisões estiverem ativas. Peça ao agente para repor a última versão aprovada, ou para aprovar esta, o que pede ao operador.',
   script_reviewed: 'O script {path} mudou. Uma revisão considerou-o seguro, por isso o agente passa a usar a nova versão. Para desfazer, peça ao agente para o repor.',

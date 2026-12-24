@@ -166,8 +166,12 @@ export const EN = {
   // Held routine (lib/routines/hold-notice.ts)
   routine_held: "{routine} is on hold: {why} It starts again by itself once that's fixed.",
   routine_held_generic: 'its check found something it needs fixed first.',
+  routine_held_maintenance: 'part of the scheduled cleanup failed. The rest was done, and the failed part is tried again at the next scheduled run. Ask the agent what failed.',
   routine_held_script_blocked: 'its check script {path} changed and the review did not approve the new version. Ask the agent to restore the last approved version, or to approve this one, which asks the operator.',
   routine_held_script_unreviewed: 'its check script {path} changed and has not been reviewed. A review is tried again within the hour while reviews are on. Ask the agent to restore the last approved version, or to approve this one, which asks the operator.',
+
+  // Scheduled cleanup with no weekly report to say it in (maintenance.ts)
+  documents_tidied: 'Documents nobody used lately were put away ({count}): {names}. Nothing was deleted. To get one back, ask the agent by name.',
 
   // Script review (lib/script-review.ts)
   script_reviewed: 'The script {path} changed. A review found it safe, so the agent runs the new version from now on. To undo, ask the agent to restore it.',
@@ -231,6 +235,8 @@ export const NOTES: Partial<Record<MessageKey, string>> = {
   owned_chat_unreachable: '{owner} is the id of a routine or watch; do not translate it.',
   routine_held: '{routine} is the routine id; do not translate it. {why} is the operator\'s own note, or routine_held_generic.',
   routine_held_generic: 'Fills {why} in routine_held when the operator wrote no note for this reason.',
+  routine_held_maintenance: 'Fills {why} in routine_held.',
+  documents_tidied: '{names} is a list of file names; do not translate it.',
   routine_held_script_blocked: 'Fills {why} in routine_held. {path} is a file path; do not translate it.',
   routine_held_script_unreviewed: 'Fills {why} in routine_held. {path} is a file path; do not translate it.',
   script_reviewed: '{path} is a file path; do not translate it.',
