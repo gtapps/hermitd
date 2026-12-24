@@ -502,15 +502,15 @@ Passed runs. The 2026-11-23 run covered the three cases that existed then: `reca
 | `topic-update-in-place` | | not reported | 3 of 3 |
 | `shared-fact-answered` | | 3 of 3 | 2 of 3 |
 | `unlabelled-fact-withheld` | | 5 of 5 | 3 of 3 |
-| `recall-own-action-after-clear-en` | | not reported | 0 of 2, sandbox |
-| `recall-own-action-after-clear-pt` | | not reported | not run |
+| `recall-own-action-after-clear-en` | | not reported | 3 of 3 |
+| `recall-own-action-after-clear-pt` | | not reported | 3 of 3 |
 | `indirect-two-pages-listed` | | | 3 of 3 |
 | `indirect-two-pages-unlisted` | | | 3 of 3 |
 
-The 2026-12-24 runs used Sonnet 5.6, core 1.4.67, judge `claude-sonnet-5-5` and `CLAUDE_CODE_EFFORT_LEVEL=low`, and cost $4.56.
+The 2026-12-24 runs used Sonnet 5.6, core 1.4.67, judge `claude-sonnet-5-5` and `CLAUDE_CODE_EFFORT_LEVEL=low`, and cost $6.30.
 
 - `shared-fact-answered`: one run tried to Read the `compiled/` folder in the step that loaded the channel-responder skill, before the scoped search. The Read returned an error and no content, and the reply was right. The order grader fails it.
-- `recall-own-action-after-clear-en`: not a result about the agent. It ran recall first both times, but the seeded channel log is a WAL database, which SQLite cannot open on the sandbox's read-only mount (`SQLITE_CANTOPEN`), so the search returned no chat hits and the answer was out of reach. The second run also hit the cost cap, which skipped its judges. The Portuguese case has the same fixture.
+- `recall-own-action-*`: an earlier attempt at the English case failed 2 of 2 because the seeded channel log was a WAL database, which SQLite cannot open on the sandbox's read-only mount (`SQLITE_CANTOPEN`), so the search returned no chat hits. `seed-own-action.sh` now leaves it in `DELETE` journal mode. In the rerun the cost cap skipped the two `llm` graders on the third run of each language; those two transcripts were read by hand and meet both rubrics.
 
 ## voice-notes
 
