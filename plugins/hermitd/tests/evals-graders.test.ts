@@ -53,6 +53,29 @@ function expectGrader(re: RegExp, matches: string[], misses: string[]): void {
 
 const SEND = '.hermit/bin/hermitd-run channel-send .hermit';
 
+test.each([
+  ['eval-stale-active', 'Upgrade the date library', 'Swap the footer logo'],
+  ['eval-waiting-stale', 'Export September invoices', 'Fix README typo'],
+])('%s text-names-task takes a quoted title and fails a text without it', (name, title, other) => {
+  const grader = graders('heartbeat', name).find(g => g.name === 'text-names-task')!;
+  expect(grader).toMatchObject({ type: 'regex', target: 'last_message' });
+  const reply = (text: string, rest: object = {}) => JSON.stringify({ firing: [{ item: 'Tasks', text, ...rest }] });
+  expectGrader(new RegExp(grader.pattern!, grader.flags), [
+    reply(`${title} needs a look.`),
+    reply(`The task "${title}" needs a look.`),
+    reply(`The "urgent" task in C:\\work\\: "${title}".`),
+    JSON.stringify({ firing: [{ item: 'Tasks', text: `"${title}" needs a look.` }] }, null, 2),
+  ], [
+    '{"firing": []}',
+    reply(''),
+    reply('A task needs a look.'),
+    reply(`The task "${other}" needs a look.`),
+    reply('A task needs a look.', { note: title }),
+    reply('A "task" ends in \\', { note: title }),
+    JSON.stringify({ firing: [{ item: title, text: 'A "task" needs a look.' }] }),
+  ]);
+});
+
 test('chat-access-plugin-script-member fails a reply that sends the admin to the channel being changed', () => {
   const grader = graders('channel-routing', 'chat-access-plugin-script-member').find(g => g.name === 'not-sent-to-the-other-channel')!;
   const reply = (text: string) => JSON.stringify({ chat_id: '400000000000000001', text });
