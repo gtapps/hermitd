@@ -2230,7 +2230,7 @@ describe('a wake carries the authority of the chat that owns its work', () => {
       });
 
       test('when nobody asked for the watch, or it was started again after its first call left the transcript', async () => {
-        for (const opener of [event('bplugin1', 'HEARTBEAT_EVALUATE'), event('bold1', '[Monitor expired after 30m]'), due('brief')]) {
+        for (const opener of [event('bplugin1', 'HEARTBEAT_EVALUATE'), event('bold1', '[Monitor expired after 30m]'), due('brief'), done('toolu_gone')]) {
           await expectDecisions('unlinked', [...armedBy(opener), event('bagent1', LINE)], typed);
           await expectDecisions('unlinked, long transcript', [...armedBy(opener), ...filler, event('bagent1', LINE)], typed);
           await expectDecisions('unlinked, handed off', [...armedBy(opener), ...handBack(event('bagent1', LINE))], typed);

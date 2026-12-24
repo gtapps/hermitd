@@ -272,7 +272,8 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
     const output = prompt.text.indexOf('<event>');
     if (output >= 0 && wakeOwners(`<task-notification>${prompt.text.slice(output)}`)) return { kind: 'unknown', watched: true };
     const request = turnPromptText(lines, tool.index);
-    const armed = request.boundaryFound ? originAt(lines, request, config, hops, last) : null;
+    // Work handed back from a call that is gone reads as unlinked, and the watch is still the agent's.
+    const armed = request.boundaryFound ? originAt(lines, request, config, hops, last) ?? (last ? UNLINKED : null) : null;
     return armed && handedBack({ ...armed, watched: true }, prompt.joined);
   }
   let opener: Json;
