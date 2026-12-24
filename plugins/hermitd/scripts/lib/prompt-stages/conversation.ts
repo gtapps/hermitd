@@ -21,6 +21,13 @@ export function taskThreadLine(key: string, record: Task): string {
   return `[task thread ${safeForLLM(key)}: owner=${owner}, muted=${record.muted}, waiting=${record.waiting_on !== null}]`;
 }
 
+/** What waits in this chat and since when, so a bare yes can be told from an answer to a newer question. */
+function askedHere(waiting: Task[]): string {
+  const rows = waiting.filter(task => task.waiting_since !== null).sort((a, b) => b.waiting_since!.localeCompare(a.waiting_since!)).slice(0, 3)
+    .map(task => `${JSON.stringify(safeForLLM(task.title).slice(0, 80))} at ${task.waiting_since}`);
+  return rows.length ? ` (asked in this chat: ${rows.join(', ')})` : '';
+}
+
 export async function run(ctx: StageContext): Promise<StageResult | void> {
   const env = ctx.envelope;
   if (!env || !isAllowedSender(ctx.config(), env.source, env.userId)) return;
@@ -92,22 +99,22 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
           : `[conversation command: restart needs a handle: ${inChat.map(task => task.handle).join(' ')}]` };
       }
       const people = inChat.filter(row => row.kind !== 'proposal');
-      const proposalCount = inChat.length - people.length;
+      const proposals = inChat.filter(row => row.kind === 'proposal');
       const answerHint = `answer with .hermit/bin/hermitd-run task answer .hermit --chat ${safeForLLM(key)} --user ${safeForLLM(env.userId ?? '<user>')} --reply <token>`;
       // A primary sender also decides admin questions with no chat, and on the admin route those of every chat,
       // counted as `!status` counts them.
       if (senderRole(ctx.config(), env.source, env.userId, env.chatId) === 'operator') {
         const adminRoute = isAdminRoute(ctx.config(), env.source, env.chatId);
-        let admin = 0;
+        let admin: Task[] = [];
         try {
           admin = readTasks(ctx.dir).filter(task => task.status === 'open' && task.waiting_on !== null && task.decision !== null
-            && (task.conversation === key || task.conversation === null || adminRoute) && decodeDecision(task.decision).authority === 'admin').length;
+            && (task.conversation === key || task.conversation === null || adminRoute) && decodeDecision(task.decision).authority === 'admin');
         } catch { /* an unreadable record costs only this count */ }
-        if (admin) lines.push(`[admin decisions waiting on you: ${admin}; ${answerHint}]`);
+        if (admin.length) lines.push(`[admin decisions waiting on you: ${admin.length}${askedHere(admin.filter(task => task.conversation === key))}; ${answerHint}]`);
         // A proposal this chat decides is not an admin decision, so the count above misses it.
-        const chatDecided = inChat.filter(row => row.kind === 'proposal' && row.waiting_on === 'chat').length;
-        if (chatDecided) lines.push(`[agent proposal waits in this chat: ${chatDecided}; ${answerHint}]`);
-      } else if (proposalCount) lines.push(`[agent proposal waits in this chat: ${proposalCount}; ${answerHint}]`);
+        const chatDecided = inChat.filter(row => row.kind === 'proposal' && row.waiting_on === 'chat');
+        if (chatDecided.length) lines.push(`[agent proposal waits in this chat: ${chatDecided.length}${askedHere(chatDecided)}; ${answerHint}]`);
+      } else if (proposals.length) lines.push(`[agent proposal waits in this chat: ${proposals.length}${askedHere(proposals)}; ${answerHint}]`);
       const rows = people.slice(0, 5);
       if (people.length) {
         ctx.openTasksInChat = true;
@@ -138,8 +145,8 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   ctx.conversation = { key, task_id: record.id, owner: record.owner };
   const owner = record.owner === 'resident' ? 'resident' : record.owner.startsWith('helper:') ? 'helper' : 'worker';
   let context = taskThreadLine(key, record);
-  if (questions.length > (work.length ? 0 : 1)) context += `\n[agent questions waiting in this thread: ${questions.length}; answer with .hermit/bin/hermitd-run task answer .hermit --chat ${safeForLLM(key)} --user ${safeForLLM(env.userId ?? '<user>')} --reply <token>]`;
-  if (record.kind === 'proposal') context += `\n[agent proposal waits: 1; answer with .hermit/bin/hermitd-run task answer .hermit --chat ${safeForLLM(key)} --user ${safeForLLM(env.userId ?? '<user>')} --reply <token>]`;
+  if (questions.length > (work.length ? 0 : 1)) context += `\n[agent questions waiting in this thread: ${questions.length}${askedHere(questions.filter(task => task !== record))}; answer with .hermit/bin/hermitd-run task answer .hermit --chat ${safeForLLM(key)} --user ${safeForLLM(env.userId ?? '<user>')} --reply <token>]`;
+  if (record.kind === 'proposal') context += `\n[agent proposal waits: 1${askedHere([record])}; answer with .hermit/bin/hermitd-run task answer .hermit --chat ${safeForLLM(key)} --user ${safeForLLM(env.userId ?? '<user>')} --reply <token>]`;
   if (record.kind !== 'proposal' && owner !== 'worker' && record.waiting_on !== null) {
     // `note --done` clears result/result_at without clearing waiting_on, so a
     // record can be waiting with neither a stall nor a result to quote.
