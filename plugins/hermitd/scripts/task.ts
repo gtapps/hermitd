@@ -4,7 +4,7 @@ import { pinStateDirOrExit } from './lib/cc-compat';
 import { briefVisibility, isAllowedSender } from './lib/channel-auth';
 import { classifyChat, needsThread, threadParent } from './lib/channel-chats';
 import { isKey, parseKey } from './lib/conversation-key';
-import { readSettledConfig } from './lib/config-read';
+import { readConfigOrNull, readSettledConfig } from './lib/config-read';
 import { emitJson, isHelp, printUsage } from './lib/cli';
 import { claimReportReceipt, eligibleHelper, listTasks, migrateWaitingOn, mutateTask, readTasks, reportTaskError, taskStandup, TASK_ID, type Task, type TaskFlags } from './lib/tasks';
 
@@ -82,7 +82,9 @@ async function askingChatRecords(dir: string, flags: TaskFlags, candidates: (rec
   const records = readTasks(dir);
   if (!('chat' in flags) && !('user' in flags)) return records;
   if (!isKey(flags.chat)) throw new Error('invalid_chat');
-  const config = readSettledConfig(dir);
+  // Defaults carry no `allowed_users`, so an unreadable config would admit everyone.
+  const config = readConfigOrNull(dir);
+  if (!config) throw new Error('config_read_failed');
   if (!isAllowedSender(config, parseKey(flags.chat).source, typeof flags.user === 'string' ? flags.user : null)) return [];
   return (await briefVisibility(dir, config, flags.chat, records.filter(candidates))).visible;
 }

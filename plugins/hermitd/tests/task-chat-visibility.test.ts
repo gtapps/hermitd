@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test';
+import fs from 'node:fs';
+import path from 'node:path';
 import { seedTask, taskFixture } from './helpers/tasks';
 
 const EVERY = ['HOME', 'THREAD', 'PRIVATE', 'CLIENT', 'OTHER', 'topic', 'elsewhere', 'unbound'];
@@ -83,6 +85,15 @@ test('a sender without a readable chat is refused instead of listing every recor
     for (const verb of ['list', 'standup']) for (const flags of [['--user', 'u1'], from('no-key')]) {
       expect((await run(verb, flags)).stdout).toContain('invalid_chat');
     }
+  } finally { cleanup(); }
+});
+
+test('an unreadable config refuses a chat listing and leaves the plain one alone', async () => {
+  const { dir, run, ok, cleanup } = agent();
+  try {
+    fs.writeFileSync(path.join(dir, 'config.json'), '{');
+    for (const verb of ['list', 'standup']) expect((await run(verb, from('discord:HOME'))).stdout).toContain('config_read_failed');
+    expect((await ok('list', ['--open'])).total).toBe(EVERY.length);
   } finally { cleanup(); }
 });
 

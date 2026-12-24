@@ -77,7 +77,7 @@ All conversation script arguments are shell-quoted values. `history` includes ad
 
 ## Worker status
 
-  - Read `task.ts list .hermit --open --owner 'worker:*' --json` and summarize what each worker is carrying. On a channel turn, add `--chat <key> --user <user_id>`, with this chat's `<sourceKey>:<chat_id>` key (`~<thread>` appended when it has one): the rows are then all this chat may see, whoever asks. Answer from them alone. Run no unfiltered list, read no other chat's `history`, and do not mention work the rows leave out. This is the model-composed status reply; the deterministic `!status` hook keeps its existing behavior.
+  - Read `task.ts list .hermit --open --owner 'worker:*' --json` and summarize what each worker is carrying. In chat, add `--chat <sourceKey>:<chat_id>[~<thread>] --user <user_id>` here and to `standup`: rows are all this chat may see, whoever asks. Answer from them alone: no unfiltered list, no other chat's `history`, no mention of work left out.
 
 ## Progress and results
 Pipe one progress line into `note <id>`, pairing it with milestone card edits. Metadata flags include `--due`, `--card`, `--clear-waiting`, `--decision`, and `--approval "<actor>: <what>"`. When the operator or the work changes direction on an open record (scope dropped, date moved, approach swapped), pipe `<what changed>, <why>` into `note <id> --decision`. Ordinary progress stays a plain note. A changed definition uses `note <id> --done ... --actor <human identity>`: it increments result_rev and clears the old result and check.
@@ -95,7 +95,7 @@ Use `close <id> --by confirmed --actor <sourceKey>:<user_id> --result-rev <curre
 Use `close <id> --by check --actor hermit --claim <linked claim>` only when the later claim is held. A resolved duty uses its matching `duty:<name>` actor and dedupe key. Free-text proof alone cannot close a task. Use `cancel <id> --actor <human identity> --reason-stdin` with a nonempty reason to cancel.
 
 ## Standup and duties
-On a channel turn, `standup` takes the flags and limits of § Worker status. Before reading `standup --json` output or acting on a duty, Read [branches.md](branches.md) § Standup and duties.
+Before reading `standup --json` output or acting on a duty, Read [branches.md](branches.md) § Standup and duties.
 
 ## Lessons and executable checks
 Before closing, pipe any lesson into `task.ts lesson .hermit <id>`. Omit this operation when there is no lesson. When a lesson recorded earlier on the record turned out wrong, add a lesson that names the correction.
