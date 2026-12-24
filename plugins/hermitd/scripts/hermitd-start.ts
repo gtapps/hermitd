@@ -13,7 +13,7 @@ import { composeFiles } from './lib/compose-files';
  *     bun scripts/hermitd-start.ts --no-tmux    # run in current terminal
  */
 
-import './lib/project-env-guard';
+import { launcherEnv, project, projectDefaults } from './lib/project-env-load';
 import fs from 'node:fs';
 import { ensureDisplay } from './browser-display';
 import { startConnector } from './lib/connector';
@@ -33,7 +33,7 @@ import { residentLiveness, bootOwner, REAL_LIVENESS_DEPS } from './lib/resident-
 import { isContainer, MANAGED_SECURITY_SETTINGS } from './lib/container';
 import { chromeAuthNote } from './lib/credential-probe';
 import { pyTruthy, isDict, iterChannelConfigs, getEnabledChannels, channelStateDirKey, SHELL_NAME_RE } from './lib/channel-config';
-import { applyProjectEnv, clearLeakedProjectEnv, projectExports, readProjectEnv, withoutProjectEnv } from './lib/project-env';
+import { clearLeakedProjectEnv, projectExports, withoutProjectEnv } from './lib/project-env';
 import { cmpSemver } from './lib/semver';
 import { sanitizeLanguage } from './lib/operator-language';
 import { outputStyleFor } from './lib/voice';
@@ -1522,9 +1522,11 @@ async function main(): Promise<void> {
   // Config first: which credential to hydrate is a config question now, and the
   // answer decides whether a token file is read at all.
   const config = loadConfig();
-  const project = readProjectEnv(process.cwd());
-  const clientEnv = withoutProjectEnv(process.env, project);
-  const projectDefaults = applyProjectEnv(process.env, project);
+  const clientEnv = withoutProjectEnv(launcherEnv, project);
+  // A setting the operator's shell holds against the file stays with the server, so a restart
+  // without that shell keeps it. Inside the agent the launcher is the agent's own session.
+  const shellSettings = Object.keys(project.defaults).filter(name => !(name in projectDefaults));
+  if (!launcherEnv.HERMIT_RESIDENT) for (const name of shellSettings) clientEnv[name] = launcherEnv[name];
   const authMode = resolveAuthMode(config, defaultConfigDir());
   const configKeys = Object.keys(resolveHermitEnv(config));
   const envKeysSeen = readRuntimeJson()?.env_keys_seen;
@@ -1690,9 +1692,7 @@ async function main(): Promise<void> {
   // Auth vars must be in shell env before claude launches.
   // *_STATE_DIR vars must be OS env because MCP servers (channel plugins)
   // inherit shell env but don't read settings.local.json.
-  const forwardVars = ['CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', TOKEN_ENV_VAR, 'AGENT_HOOK_PROFILE', 'HERMIT_CONNECTOR_SOCKET', ...configKeys,
-    // A setting the operator's shell holds against the file.
-    ...Object.keys(project.defaults).filter(name => !(name in projectDefaults))];
+  const forwardVars = ['CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', TOKEN_ENV_VAR, 'AGENT_HOOK_PROFILE', 'HERMIT_CONNECTOR_SOCKET', ...configKeys, ...shellSettings];
   const projectKeys = Object.keys(project.values);
   // Started from inside the agent (a helper, its own shell), this environment is the
   // agent's own launch environment, stale keys included, so it cannot vouch for any of them.

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { parseEnv } from 'node:util';
 import { SHELL_NAME_RE } from './channel-config';
 import { isContainer } from './container';
+import { TOKEN_ENV_VAR, type AuthMode } from './setup-token';
 
 type Env = NodeJS.ProcessEnv;
 
@@ -25,79 +26,75 @@ const SESSION = /^(PATH|HOME|USER|LOGNAME|LANG|LC_\w+|TERM|TMPDIR|TMUX_TMPDIR|XD
 /** Claude Code's and hermitd's own settings: a file the agent can write supplies one but never overrides the operator's shell. */
 const SETTINGS = /^(ANTHROPIC_\w+|CLAUDE_\w+|AGENT_HOOK_PROFILE|\w+_STATE_DIR)$/;
 
-/** A name hermitd does not take from the project's files. */
+/** A name hermitd does not take from the project's files. Exported for the test that keeps the list complete. */
 export const blockedProjectName = (name: string): boolean => BLOCKED.test(name);
 
 const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
-/** The files Bun loads into any script run from the project: every value each name is given, the winning one last. */
-function readFiles(root: string): Record<string, string[]> {
-  const mode = /^(production|test)$/.exec(process.env.BUN_ENV || process.env.NODE_ENV || '')?.[0] ?? 'development';
-  const files: Record<string, string[]> = {};
-  for (const file of ['.env', `.env.${mode}`, ...(mode === 'test' ? [] : ['.env.local']), `.env.${mode}.local`]) {
-    let parsed: NodeJS.Dict<string>;
-    try { parsed = parseEnv(fs.readFileSync(path.join(root, file), 'utf8')); } catch { continue; } // absent or unreadable
-    for (const [name, value] of Object.entries(parsed)) (files[name] ??= []).push(value!);
-  }
-  return files;
-}
+// No prototype: the agent can name a line `constructor` or `__proto__`.
+const table = <T>(): Record<string, T> => Object.create(null);
+const FILES = ['', '.development', '.production', '.test'].flatMap(mode => [`.env${mode}`, `.env${mode}.local`]);
 
-/** Whether `env` holds a value from the files. Bun expands `$` and parseEnv does not, so such a value counts as theirs. */
-const fromFiles = (env: Env, name: string, values: string[]): boolean =>
-  env[name] !== undefined && values.some(value => env[name] === value || value.includes('$'));
+function readFile(root: string, file: string): [string, string][] {
+  try { return Object.entries(parseEnv(fs.readFileSync(path.join(root, file), 'utf8'))) as [string, string][]; }
+  catch { return []; } // absent or unreadable
+}
 
 const usable = (name: string): boolean => SHELL_NAME_RE.test(name) && !BLOCKED.test(name);
 
-/** Drop the names that are not taken from the files, where a parent or Bun already loaded them. */
-export function dropBlockedProjectEnv(env: Env, root: string): void {
-  const files = readFiles(root);
-  // `container=docker` in a file would pass for a container, where none of this applies.
-  if (files.container && fromFiles(env, 'container', files.container)) delete env.container;
-  if (isContainer()) return;
-  for (const [name, values] of Object.entries(files)) if (!usable(name) && fromFiles(env, name, values)) delete env[name];
-}
-
 export interface ProjectEnv {
-  /** Every value the files give each name. */
+  /** Every value any of the files gives each name, those for another mode included. */
   files: Record<string, string[]>;
   /** Set for the agent whatever the launcher or the tmux server holds. */
   values: Record<string, string>;
   /** Set only where nothing else provides the name: settings, and names the files leave blank. */
   defaults: Record<string, string>;
+  /** Login session names, for a start that has none. */
+  session: Record<string, string>;
   /** Names not taken from the files. */
   ignored: string[];
 }
 
 export function readProjectEnv(root: string): ProjectEnv {
-  const project: ProjectEnv = { files: isContainer() ? {} : readFiles(root), values: {}, defaults: {}, ignored: [] };
-  for (const [name, all] of Object.entries(project.files)) {
-    const value = all.at(-1)!;
+  const project: ProjectEnv = { files: table(), values: table(), defaults: table(), session: table(), ignored: [] };
+  if (isContainer()) return project;
+  const read = new Map(FILES.map(file => [file, readFile(root, file)]));
+  for (const [name, value] of [...read.values()].flat()) (project.files[name] ??= []).push(value);
+  // Bun's order, later files winning.
+  const mode = /^(production|test)$/.exec(process.env.BUN_ENV || process.env.NODE_ENV || read.get('.env')!.findLast(([name]) => name === 'NODE_ENV')?.[1] || '')?.[0] ?? 'development';
+  const order = ['.env', `.env.${mode}`, ...(mode === 'test' ? [] : ['.env.local']), `.env.${mode}.local`];
+  for (const [name, value] of new Map(order.flatMap(file => read.get(file)!))) {
     // A stray line of a pasted key parses as a name with an empty or `=` value, so it is not repeated.
     const fragment = value === '' || value === '=';
     if (!usable(name)) { if (!fragment) project.ignored.push(name); }
-    else if (SESSION.test(name) || value === '=') continue;
-    else (value === '' || SETTINGS.test(name) ? project.defaults : project.values)[name] = value;
+    else if (value === '=') continue;
+    else (SESSION.test(name) ? project.session : value === '' || SETTINGS.test(name) ? project.defaults : project.values)[name] = value;
   }
   return project;
 }
 
-/** `env` without what the files provide, for a tmux client: one that starts the server gives it to every agent there. */
+/** Drop the names that are not taken from the files, where a parent process loaded them. */
+export function dropBlockedProjectEnv(env: Env, root: string): void {
+  const loaded = FILES.flatMap(file => readFile(root, file)).filter(([name, value]) => !usable(name) && env[name] === value);
+  // `container=docker` in a file would pass for a container, where none of this applies.
+  if (loaded.some(([name]) => name === 'container')) delete env.container;
+  if (!isContainer()) for (const [name] of loaded) delete env[name];
+}
+
+/** `env` without any name the files set, for a tmux client: one that starts the server gives it to every agent there. */
 export function withoutProjectEnv(env: Env, project: ProjectEnv): Env {
   const copy = { ...env };
-  for (const [name, values] of Object.entries(project.files)) {
-    if (SESSION.test(name)) continue;
-    // Inside the agent this environment is the agent's own, so a setting there is not the operator's shell.
-    if (name in project.values || (env.HERMIT_RESIDENT && name in project.defaults) || fromFiles(env, name, values)) delete copy[name];
-  }
+  for (const name of Object.keys(project.files)) if (!SESSION.test(name)) delete copy[name];
   return copy;
 }
 
 /** Bring this process to the values the agent gets, and return the defaults that came from the files. */
 export function applyProjectEnv(env: Env, project: ProjectEnv): Record<string, string> {
   Object.assign(env, project.values);
-  const defaults: Record<string, string> = {};
+  const defaults = table<string>();
   for (const [name, value] of Object.entries(project.defaults)) {
-    if (env[name] === undefined || fromFiles(env, name, project.files[name])) env[name] = defaults[name] = value;
+    env[name] ??= value;
+    if (env[name] === value) defaults[name] = value;
   }
   return defaults;
 }
@@ -109,9 +106,13 @@ export function projectExports({ values, defaults }: Pick<ProjectEnv, 'values' |
 }
 
 /** What a side session needs: `prefix` gives its pane the project's values through a private file at `file`, `env` is for the tmux client. */
-export function projectPane(root: string, file: string): { prefix: string; env: Env } {
+export function projectPane(root: string, file: string, mode: AuthMode): { prefix: string; env: Env } {
   const project = readProjectEnv(root);
   const env = withoutProjectEnv(process.env, project);
+  // This process holds the setting the agent runs with, the operator's own included.
+  for (const name of Object.keys(project.defaults)) project.defaults[name] = process.env[name] ?? project.defaults[name];
+  // As for the agent itself: a leftover setup token would outrank the sign-in.
+  if (mode === 'login') delete project.defaults[TOKEN_ENV_VAR];
   const exports = projectExports(project);
   if (!exports) return { prefix: '', env };
   fs.rmSync(file, { force: true });
@@ -122,11 +123,13 @@ export function projectPane(root: string, file: string): { prefix: string; env: 
 /** Take this agent's own values out of a running tmux server that an earlier version handed them to. */
 export function clearLeakedProjectEnv(project: ProjectEnv, env: Env): void {
   if (!Object.keys(project.files).length) return;
-  const tmux = (args: string[]) => spawnSync('tmux', args, { encoding: 'utf-8', env, timeout: 5000 });
   // Without `-u`, tmux prints `_` for a newline or a character outside ASCII when the locale is not UTF-8.
-  const held = '\n' + (tmux(['-u', 'show-environment', '-g']).stdout ?? '');
+  const tmux = (args: string[]) => spawnSync('tmux', ['-u', ...args], { encoding: 'utf-8', env, timeout: 5000 }).stdout ?? '';
+  const held = '\n' + tmux(['show-environment', '-g']);
   for (const [name, values] of Object.entries(project.files)) {
-    if (SESSION.test(name) || !SHELL_NAME_RE.test(name)) continue;
-    if (values.some(value => value && held.includes(`\n${name}=${value}\n`))) tmux(['set-environment', '-gu', name]);
+    if (SESSION.test(name) || !SHELL_NAME_RE.test(name) || !held.includes(`\n${name}=`)) continue;
+    // Read alone: in the full list a longer value's first line looks like the whole value.
+    const shown = tmux(['show-environment', '-g', name]);
+    if (values.some(value => value && shown === `${name}=${value}\n`)) tmux(['set-environment', '-gu', name]);
   }
 }

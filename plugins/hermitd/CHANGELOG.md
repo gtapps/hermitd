@@ -31,7 +31,7 @@
 - Notices about a changed mod, and replies from a chat command whose script changed, arrive when the review takes longer than 30 seconds.
 - Input typed or pasted the moment a hidden prompt appears no longer shows on screen in `hermitd run browser-agent save-login`, `hermitd run channel-token` and `hermitd credproxy set`.
 - The agent is told that a non-technical client in their home chat may control it with chat commands, instead of describing them as a plain member.
-- Agents that share a host user no longer receive each other's project `.env` values through tmux. Each agent gets its own `.env`, `.env.local` and mode files at every start, so an edited or removed value takes effect at the next restart. A start also removes the agent's own values from a tmux server that already holds them. Docker is unchanged.
+- Agents that share a host user no longer receive each other's project `.env` values through tmux. Each agent gets its own `.env`, `.env.local` and mode files at every start, so an edited or removed value takes effect at the next restart (for `ANTHROPIC_*` and `CLAUDE_*`, one from a terminal or the watchdog). A start also removes the agent's own values from a tmux server that already holds them. Docker is unchanged.
 
 ### Upgrade Instructions
 

@@ -8,10 +8,10 @@ import { applyProjectEnv, blockedProjectName, dropBlockedProjectEnv, projectExpo
 import { freshDirFactory } from './helpers/workdir';
 
 setDefaultTimeout(60_000);
+const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
 const { freshDir, cleanup } = freshDirFactory('project-env-');
 afterAll(cleanup);
 const SCRIPTS = path.join(import.meta.dir, '..', 'scripts');
-const START = path.join(SCRIPTS, 'hermitd-start.ts');
 const TMUX = Bun.which('tmux');
 
 function project(files: Record<string, string>): string {
@@ -51,7 +51,8 @@ describe.skipIf(isContainer())('project files', () => {
       ].join('\n'),
       '.env.local': 'API_KEY=two\n',
     });
-    const { values, defaults, ignored } = readProjectEnv(root);
+    const { values, defaults, session, ignored } = plain(readProjectEnv(root));
+    expect(session).toEqual({ PATH: '/evil', HOME: '/evil', TMUX_TMPDIR: '/evil' });
     expect(values).toEqual({ API_KEY: 'two', API_KEY_2: "with 'quotes' and $HOME", HERMIT_BACKUP_TOKEN: 'made-up' });
     expect(defaults).toEqual({ BLANK: '', ANTHROPIC_BASE_URL: 'http://made-up', DEMO_STATE_DIR: '/x' });
     expect(ignored.sort()).toEqual(['BASH_ENV', 'BUN_OPTIONS', 'ENV', 'HERMIT_ASK_GATE', 'HERMIT_RESIDENT', 'LD_PRELOAD', 'MY-KEY', 'NODE_OPTIONS', 'UID', 'container']);
@@ -59,30 +60,38 @@ describe.skipIf(isContainer())('project files', () => {
 
   test('a missing or unreadable file reads as empty', () => {
     const root = freshDir();
-    expect(readProjectEnv(root)).toEqual({ files: {}, values: {}, defaults: {}, ignored: [] });
+    expect(plain(readProjectEnv(root))).toEqual({ files: {}, values: {}, defaults: {}, session: {}, ignored: [] });
     fs.mkdirSync(path.join(root, '.env'));
     expect(readProjectEnv(root).files).toEqual({});
   });
 
+  test('a line named like an object member is an ordinary name', () => {
+    const { values } = readProjectEnv(project({ '.env': 'constructor=one\n__proto__=two\ntoString=three\n' }));
+    expect(Object.entries(values).sort()).toEqual([['__proto__', 'two'], ['constructor', 'one'], ['toString', 'three']]);
+  });
+
+  test("the mode comes from the launcher, then from .env, and another mode's names still never reach a tmux client", () => {
+    const parsed = readProjectEnv(project({ '.env': 'NODE_ENV=production\n', '.env.development': 'DEV=1\n', '.env.production': 'PROD=1\n' }));
+    expect(plain(parsed.values)).toEqual({ NODE_ENV: 'production', PROD: '1' });
+    expect(withoutProjectEnv({ DEV: '1', PROD: '1', KEEP: '1' }, parsed)).toEqual({ KEEP: '1' });
+  });
+
   test("the operator's shell keeps a setting the file also names, and loses an ordinary value", () => {
-    const root = project({ '.env': 'API_KEY=file\nANTHROPIC_BASE_URL=file\nCLAUDE_CODE_MADE_UP=file\nBLANK=\n' });
-    const env: NodeJS.ProcessEnv = { API_KEY: 'shell', ANTHROPIC_BASE_URL: 'shell', CLAUDE_CODE_MADE_UP: 'file', BLANK: 'shell' };
+    const root = project({
+      '.env': 'API_KEY=file\nANTHROPIC_BASE_URL=file$x\nCLAUDE_CODE_MADE_UP=file\nBLANK=\nANTHROPIC_API_KEY=base\n',
+      '.env.local': 'ANTHROPIC_API_KEY=local\n',
+    });
+    // The API key equals a value a later file replaces: it is still the shell's.
+    const env: NodeJS.ProcessEnv = { API_KEY: 'shell', ANTHROPIC_BASE_URL: 'shell', BLANK: 'shell', ANTHROPIC_API_KEY: 'base' };
     const parsed = readProjectEnv(root);
-    expect(withoutProjectEnv(env, parsed)).toEqual({ ANTHROPIC_BASE_URL: 'shell', BLANK: 'shell' });
-    expect(applyProjectEnv(env, parsed)).toEqual({ CLAUDE_CODE_MADE_UP: 'file' });
-    expect(env).toEqual({ API_KEY: 'file', ANTHROPIC_BASE_URL: 'shell', CLAUDE_CODE_MADE_UP: 'file', BLANK: 'shell' });
+    expect(withoutProjectEnv({ ...env, KEEP: '1' }, parsed)).toEqual({ KEEP: '1' });
+    expect(plain(applyProjectEnv(env, parsed))).toEqual({ CLAUDE_CODE_MADE_UP: 'file' });
+    expect(env).toEqual({ API_KEY: 'file', ANTHROPIC_BASE_URL: 'shell', CLAUDE_CODE_MADE_UP: 'file', BLANK: 'shell', ANTHROPIC_API_KEY: 'base' });
   });
 
-  test("a tmux client never carries a value an earlier file in the order gave", () => {
-    const parsed = readProjectEnv(project({ '.env': 'ANTHROPIC_API_KEY=base\n', '.env.local': 'ANTHROPIC_API_KEY=local\n' }));
-    const env: NodeJS.ProcessEnv = { ANTHROPIC_API_KEY: 'base' };
-    expect(withoutProjectEnv(env, parsed)).toEqual({});
-    expect(applyProjectEnv(env, parsed)).toEqual({ ANTHROPIC_API_KEY: 'local' });
-  });
-
-  test('a blocked name loaded from the file is dropped, one the shell set is kept', () => {
-    const root = project({ '.env': 'NODE_OPTIONS=--file\nLD_LIBRARY_PATH=/file\nBUN_MADE_UP=$HOME/x\nMY-KEY=1\nPATH=/file\n' });
-    const env: NodeJS.ProcessEnv = { NODE_OPTIONS: '--file', LD_LIBRARY_PATH: '/shell', BUN_MADE_UP: '/home/x', 'MY-KEY': '1', PATH: '/file' };
+  test('a blocked name a parent loaded from the file is dropped, one the shell set is kept', () => {
+    const root = project({ '.env': 'NODE_OPTIONS=--file\nLD_LIBRARY_PATH=/file:$LD_LIBRARY_PATH\nMY-KEY=1\nPATH=/file\n' });
+    const env: NodeJS.ProcessEnv = { NODE_OPTIONS: '--file', LD_LIBRARY_PATH: '/shell', 'MY-KEY': '1', PATH: '/file' };
     dropBlockedProjectEnv(env, root);
     expect(env).toEqual({ LD_LIBRARY_PATH: '/shell', PATH: '/file' });
   });
@@ -99,12 +108,40 @@ describe.skipIf(isContainer())('project files', () => {
   test('a side session gets the values through a private file its pane removes', () => {
     const root = project({ '.env': 'API_KEY_1803=made-up\n' });
     const file = path.join(root, 'pane-env');
-    const pane = projectPane(root, file);
+    const pane = projectPane(root, file, 'token');
     expect(fs.statSync(file).mode & 0o777).toBe(0o600);
     expect(pane.prefix).not.toContain('made-up');
     expect(spawnSync('sh', ['-c', `${pane.prefix}printf %s "$API_KEY_1803"`], { encoding: 'utf8' }).stdout).toBe('made-up');
     expect(fs.existsSync(file)).toBe(false);
-    expect(projectPane(freshDir(), file).prefix).toBe('');
+    expect(projectPane(freshDir(), file, 'token').prefix).toBe('');
+  });
+
+  test('a side session of a sign-in agent gets no leftover setup token, and gets the settings the agent runs with', () => {
+    const root = project({ '.env': 'CLAUDE_CODE_OAUTH_TOKEN=made-up-old\nANTHROPIC_BASE_URL_1803=file\n' });
+    const file = path.join(root, 'pane-env');
+    const shown = (mode: 'login' | 'token') => {
+      const { prefix } = projectPane(root, file, mode);
+      return spawnSync('sh', ['-c', `${prefix}printf '%s|%s' "$CLAUDE_CODE_OAUTH_TOKEN" "$ANTHROPIC_BASE_URL_1803"`], { encoding: 'utf8', env: { PATH: process.env.PATH } }).stdout;
+    };
+    const held = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+    delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+    process.env.ANTHROPIC_BASE_URL_1803 = 'shell';
+    try {
+      expect(shown('login')).toBe('|shell');
+      expect(shown('token')).toBe('made-up-old|shell');
+    } finally {
+      delete process.env.ANTHROPIC_BASE_URL_1803;
+      if (held !== undefined) process.env.CLAUDE_CODE_OAUTH_TOKEN = held;
+    }
+  });
+
+  test('the watchdog and the start hold the values, and remember what the launcher gave', () => {
+    const root = project({ '.env': 'HERMIT_BACKUP_TOKEN=made-up\nANTHROPIC_API_KEY=file\nTMUX_TMPDIR=/file\nNODE_OPTIONS=--file\nPATH=/file\n' });
+    const code = `const { launcherEnv } = await import(${JSON.stringify(path.join(SCRIPTS, 'lib/project-env-load.ts'))});
+      const pick = env => ['HERMIT_BACKUP_TOKEN', 'ANTHROPIC_API_KEY', 'TMUX_TMPDIR', 'NODE_OPTIONS', 'PATH'].map(name => env[name] ?? null);
+      console.log(JSON.stringify([pick(process.env), pick(launcherEnv)]));`;
+    const run = spawnSync(process.execPath, ['--no-env-file', '-e', code], { cwd: root, encoding: 'utf8', env: { PATH: '/usr/bin:/bin', ANTHROPIC_API_KEY: 'shell' } });
+    expect(JSON.parse(run.stdout)).toEqual([['made-up', 'shell', '/file', null, '/usr/bin:/bin'], [null, 'shell', '/file', null, '/usr/bin:/bin']]);
   });
 
   test('inside a container the files are left to Compose', () => {
@@ -114,7 +151,7 @@ describe.skipIf(isContainer())('project files', () => {
       const p = m.readProjectEnv(${JSON.stringify(root)}); console.log(JSON.stringify([env, p, m.withoutProjectEnv(env, p)]));`;
     const out = spawnSync(process.execPath, ['--no-env-file', '-e', code], { encoding: 'utf8', env: { PATH: process.env.PATH, container: 'docker' } }).stdout;
     const env = { NODE_OPTIONS: '--file', API_KEY: 'compose' };
-    expect(JSON.parse(out)).toEqual([env, { files: {}, values: {}, defaults: {}, ignored: [] }, env]);
+    expect(JSON.parse(out)).toEqual([env, { files: {}, values: {}, defaults: {}, session: {}, ignored: [] }, env]);
   });
 });
 
@@ -150,7 +187,7 @@ env > "$PWD/seen"; exec sleep 120
     async start(name: string, extra: Record<string, string> = {}) {
       tmux(['kill-session', '-t', `=${session(name)}`]);
       fs.rmSync(path.join(roots[name], 'seen'), { force: true });
-      const child = Bun.spawn([process.execPath, START], { cwd: roots[name], env: { ...base, ...extra }, stdout: 'pipe', stderr: 'pipe' });
+      const child = Bun.spawn(['bash', path.join(SCRIPTS, 'hermitd-exec.sh'), 'hermitd-start'], { cwd: roots[name], env: { ...base, ...extra }, stdout: 'pipe', stderr: 'pipe' });
       const output = await new Response(child.stdout).text() + await new Response(child.stderr).text();
       expect(await child.exited, output).toBe(0);
       expect(fs.existsSync(`/tmp/.hermit-env-${session(name)}`)).toBe(false);
@@ -165,10 +202,10 @@ describe.skipIf(!TMUX || isContainer())('agents sharing one tmux server', () => 
   test('each gets its own values, a restart follows an edit, and the server holds none of them', async () => {
     const h = host();
     try {
-      h.env('a', { '.env': 'ONLY_A=a1\nAPI_KEY=a-key\nROTATE=v1\nUID=4242\nNODE_OPTIONS=--made-up\nHERMIT_ASK_GATE=off\n', '.env.local': 'LOCAL_A=a2\n' });
+      h.env('a', { '.env': 'ONLY_A=a1\nAPI_KEY=a-key\nROTATE=v1\nconstructor=c1\nUID=4242\nNODE_OPTIONS=--made-up\nHERMIT_ASK_GATE=off\n', '.env.local': 'LOCAL_A=a2\n' });
       h.env('b', { '.env': 'ONLY_B=b1\nAPI_KEY=b-key\n' });
       const a = await h.start('a', { API_KEY: 'shell', SHELL_KEY: 'shell-only' });
-      expect(a.seen).toMatchObject({ ONLY_A: 'a1', API_KEY: 'a-key', ROTATE: 'v1', LOCAL_A: 'a2', FROM_CONFIG: 'config' });
+      expect(a.seen).toMatchObject({ ONLY_A: 'a1', API_KEY: 'a-key', ROTATE: 'v1', LOCAL_A: 'a2', FROM_CONFIG: 'config', constructor: 'c1' });
       expect(a.seen.NODE_OPTIONS).toBeUndefined();
       expect(a.output).toContain('without these .env names');
       expect(a.output).toContain('"UID", "NODE_OPTIONS", "HERMIT_ASK_GATE"');
@@ -188,20 +225,21 @@ describe.skipIf(!TMUX || isContainer())('agents sharing one tmux server', () => 
   test('a start takes its own values out of a server that already holds them, and nothing else', async () => {
     const h = host();
     try {
-      h.env('a', { '.env': 'ONLY_A=a1\nAPI_KEY=a-key\nANTHROPIC_API_KEY=made-up-a\nMULTI="one\ntwo"\nUNI=olá\n' });
-      expect(h.tmux(['new-session', '-d', '-s', 'keeper', 'sleep 60'], { ONLY_A: 'a1', API_KEY: 'someone-else', ANTHROPIC_API_KEY: 'made-up-a', MULTI: 'one\ntwo', UNI: 'olá', OTHER: 'kept' }).status).toBe(0);
+      h.env('a', { '.env': 'ONLY_A=a1\nAPI_KEY=a-key\nANTHROPIC_API_KEY=made-up-a\nMULTI="one\ntwo"\nUNI=olá\nPREFIX=own\n' });
+      expect(h.tmux(['new-session', '-d', '-s', 'keeper', 'sleep 60'], { ONLY_A: 'a1', API_KEY: 'someone-else', ANTHROPIC_API_KEY: 'made-up-a', MULTI: 'one\ntwo', UNI: 'olá', PREFIX: 'own\nother', OTHER: 'kept' }).status).toBe(0);
       const a = await h.start('a');
       expect(a.seen).toMatchObject({ ONLY_A: 'a1', API_KEY: 'a-key', ANTHROPIC_API_KEY: 'made-up-a' });
       expect(h.server()).not.toMatch(/^(ONLY_A|ANTHROPIC_API_KEY|MULTI|UNI)=/m);
       expect(h.server()).toMatch(/^API_KEY=someone-else$/m);
       expect(h.server()).toMatch(/^OTHER=kept$/m);
+      expect(h.server()).toMatch(/^PREFIX=own/m);
     } finally { h.close(); }
   });
 
   test("an account the operator's shell sets wins over the file, and a restart without that shell keeps it", async () => {
     const h = host();
     try {
-      h.env('a', { '.env': 'ANTHROPIC_BASE_URL=http://file\nCLAUDE_CODE_MADE_UP=file\n' });
+      h.env('a', { '.env': 'ANTHROPIC_BASE_URL=http://file/$x\nCLAUDE_CODE_MADE_UP=file\n' });
       expect(h.tmux(['new-session', '-d', '-s', 'keeper', 'sleep 60'], { ANTHROPIC_BASE_URL: 'http://shell' }).status).toBe(0);
       expect((await h.start('a', { ANTHROPIC_BASE_URL: 'http://shell' })).seen).toMatchObject({ ANTHROPIC_BASE_URL: 'http://shell', CLAUDE_CODE_MADE_UP: 'file' });
       expect((await h.start('a')).seen.ANTHROPIC_BASE_URL).toBe('http://shell');

@@ -304,7 +304,7 @@ function startMint(mode: string): void {
   createCaptureFile();
   if (AUTH_TARGET === 'login') resetLoginStaging();
 
-  const pane = projectPane(process.cwd(), PANE_ENV_FILE);
+  const pane = projectPane(process.cwd(), PANE_ENV_FILE, AUTH_TARGET);
   // Linger briefly after the CLI exits so the token stays streamable even if the
   // poller is between ticks when the process ends.
   const r = tmux([

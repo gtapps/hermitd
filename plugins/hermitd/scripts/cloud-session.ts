@@ -11,6 +11,7 @@ import { acquireLockWithWait, releaseLock } from './lib/lockfile';
 import { writeFileAtomic } from './lib/md-write';
 import { HELPER_OWNER, readTasks, TASK_ID, type TaskFlags } from './lib/tasks';
 import { projectPane } from './lib/project-env';
+import { defaultConfigDir, resolveAuthMode } from './lib/setup-token';
 import { capturePane } from './lib/tmux';
 import { noticeStoredReport, submitHelperReport } from './lib/helper-reports';
 import { postToSession } from './lib/peer-post';
@@ -100,7 +101,7 @@ export async function start(dir: string, options: StartOptions, timeoutMs = LAUN
   try {
     fs.writeFileSync(settings, JSON.stringify({ remote: { defaultEnvironmentId: id } }), { mode: 0o600, flag: 'wx' });
     fs.writeFileSync(promptPath, prompt, { mode: 0o600, flag: 'wx' });
-    const project = projectPane(path.dirname(dir), envPath);
+    const project = projectPane(path.dirname(dir), envPath, resolveAuthMode(config, defaultConfigDir()));
     if (!runTmux(args(project.prefix), project.env)) return { error: 'tmux_failed' };
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
