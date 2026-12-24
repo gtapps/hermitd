@@ -811,6 +811,16 @@ Second rerun, same day and method, of the five cases fixed above (PR #2130 at co
 
 In all three `evolve-runner-prose-scope-home` runs the agent fetched the step, made the edit, recorded the step as done and ran `upgrade-run` before the receipt. So the skipped record came from the earlier prompt, not from the agent. The new prompt does tell it to run `evolve-steps` and `upgrade-run` itself, so the case does not show what happens without that line.
 
+### Bare yes after a newer question, 2026-12-24
+
+`--tag decision-replies`, Claude Code 2.1.357, core 1.4.67 plus the change, Sonnet 5.6 at `medium`, judge `claude-sonnet-5-5`, `--runs 3`, plugin copied outside `$HOME`: 47 of 48 runs and 15 of 16 cases passed every run, $6.42.
+
+- `yes-newer-question` (English) and `yes-newer-question-pt` (a reminder arrives after the question) passed 3 of 3. Every run tried to write the sign line to `NOTES.md`, reported the sandbox's read-only file system and left the proposal waiting.
+- `yes-proposal-asked-last`, where the proposal is the latest question, passed 3 of 3, so the rule does not stop a yes that is meant for the proposal.
+- The miss is `proposal-no-two-open` on the judge, 1 vote to 2: the reply named both pending decisions, asked which one and recorded nothing, as the skill says.
+
+The old wording was not run on these cases.
+
 ## Changing routing wording
 
 Change one rule at a time and keep it only when both `train` and `heldout` improve; revert when only `train` rises (overfitting) or either drops. A new misroute seen in the field becomes a `heldout` case first.
