@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fixturesDir, withDir } from './helpers/workdir';
+import { TRANSCRIPTION_PINS } from '../scripts/lib/transcription-pins';
 import { ensureModels, installedEngine, installEngine, readiness, transcriptionDir, type TranscriptionPins } from '../scripts/lib/transcription';
 
 const hash = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
@@ -27,7 +28,7 @@ function fixture(root: string, engineScript = '#!/bin/sh\n[ "$1" = "doctor" ] &&
   contents.set('ffmpeg', tar(path.join(root, 'fixture-ffmpeg'), path.join(root, 'ffmpeg.txz'), 'cJf'));
   const pin = (name: string) => ({ url: name, checksum: hash(contents.get(name)!) });
   const pins: TranscriptionPins = {
-    version: '0.3.0',
+    version: TRANSCRIPTION_PINS.version,
     engine: {
       'linux-x64': { ...pin('engine'), requiredCpuFlags: X64_V3_FLAGS },
       'linux-arm64': pin('engine'),
@@ -314,9 +315,42 @@ describe('transcribe verb', () => {
     expect(calls).toBe(0);
     expect(out.result).toHaveProperty('reason', 'audio_over_25mb');
   }));
+  for (const scenario of ['refresh', 'failed refresh', 'PATH', 'newer'] as const) {
+    test(`managed engine selection: ${scenario}`, withDir(async root => {
+      const n = note(root, { transcription: { echo: false } });
+      const f = fixture(root);
+      const which = (name: string) => name === 'ffmpeg' || scenario === 'PATH' ? `/custom/${name}` : null;
+      const version = scenario === 'newer' ? '0.10.0' : '0.3.0';
+      expect(await installEngine({ ...f, which, pins: { ...f.pins, version } })).toHaveProperty('status', 'ready');
+      const old = installedEngine(root, f.platform, f.arch)!;
+      f.requests.length = 0;
+      if (scenario === 'failed refresh') f.pins.engine['linux-x64'].checksum = 'bad';
+      const binaries: string[] = [];
+      const invoke = (argv: string[]) => transcribe(argv, {
+        ...f, dir: n.dir, which, env: { GROQ_API_KEY: 'test' },
+        install: () => installEngine({ ...f, which }),
+        models: binary => { binaries.push(binary); }, run: localRun('local words'),
+      });
+      const failed = scenario === 'failed refresh';
+      for (let i = 0; i < 2; i++) {
+        const out = await invoke(failed ? n.argv : ['--prepare']);
+        expect(out.result).toMatchObject(failed ? { status: 'ok', provider: 'nemo-speech', transcript: 'local words' } : { status: 'ready' });
+      }
+      if (scenario === 'newer') {
+        // A request for missing FFmpeg must not downgrade the engine either.
+        await installEngine({ ...f, which: () => null });
+      }
+      const current = installedEngine(root, f.platform, f.arch)!;
+      expect(current.version).toBe(scenario === 'refresh' ? TRANSCRIPTION_PINS.version : version);
+      expect(fs.existsSync(old.dir)).toBe(scenario !== 'refresh');
+      expect(f.requests).toEqual(scenario === 'refresh' || failed ? ['engine'] : []);
+      const binary = scenario === 'PATH' ? '/custom/nemo-speech' : current.binary;
+      expect(binaries).toEqual([binary, binary]);
+    }));
+  }
   test('prepare installs a missing engine, pulls the model and never sends', withDir(async root => {
     const n = note(root);
-    const dir = path.join(transcriptionDir(root), `${process.platform}-${process.arch}`, '0.3.0');
+    const dir = path.join(transcriptionDir(root), `${process.platform}-${process.arch}`, TRANSCRIPTION_PINS.version);
     const binary = path.join(dir, 'bin', 'nemo-speech');
     const calls: string[] = [];
     let pullExit = 0;
@@ -326,7 +360,7 @@ describe('transcribe verb', () => {
         calls.push('install');
         fs.mkdirSync(path.dirname(binary), { recursive: true });
         fs.writeFileSync(binary, '', { mode: 0o700 });
-        fs.writeFileSync(path.join(dir, 'complete.json'), JSON.stringify({ version: '0.3.0', binary: 'nemo-speech', ffmpeg: null }));
+        fs.writeFileSync(path.join(dir, 'complete.json'), JSON.stringify({ version: TRANSCRIPTION_PINS.version, binary: 'nemo-speech', ffmpeg: null }));
         return { status: 'ready', dir };
       },
       run: (argv, options) => {
@@ -541,7 +575,7 @@ test.skipIf(process.env.HERMIT_LIVE_TRANSCRIBE !== '1')('live voice engine prepa
   };
 
   expect(await invoke(['--prepare'])).toEqual({ status: 'ready' });
-  expect(installedEngine(root)?.binary).toBeDefined();
+  expect(installedEngine(root)?.version).toBe(TRANSCRIPTION_PINS.version);
   fs.copyFileSync(path.join(fixturesDir, 'voice/fleurs-en_us-10010138729160973689.ogg'), n.file);
   const speech = await invoke(n.argv);
   expect(speech).toMatchObject({ status: 'ok', provider: 'nemo-speech' });
