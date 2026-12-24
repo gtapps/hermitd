@@ -2,9 +2,10 @@
 // overlay. Claude Code fires it a few seconds after a permission prompt opens and nobody
 // has answered. A prompt holds the whole turn, and a chat message sent meanwhile is not
 // seen until the prompt closes, so an operator who only watches chat would otherwise see
-// silence. When no chat can answer the prompt, this sends one notice naming what waits
-// and where to answer it; when the permission relay reaches a paired user, that user
-// already has the prompt in chat and nothing is sent.
+// silence. This sends one notice naming what waits and where to answer it. It claims
+// nothing about chat, since a channel plugin can relay the prompt without core knowing.
+// When the permission relay is known to reach a paired user, that user already has the
+// prompt in chat and nothing is sent.
 //
 // Notify only: it never answers or dismisses the prompt. Fail-open: every path exits 0
 // with no stdout. An operator who wants other wording sets `notices.prompt_waiting: false`

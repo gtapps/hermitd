@@ -2426,9 +2426,10 @@ function stallQuestion({ world, config, timezone, snap }: RecoveryContext): Deci
     if (!watchdogState.stall_question_notified || (watchdogState.stall_question_launch ?? null) !== launch) {
       const waitingFor = typeof resident?.waitingFor === 'string' && resident.waitingFor ? resident.waitingFor : undefined;
       world.notify.operator(
-        waitingFor === 'permission prompt' && permissionRelayReachesAnyone(world.paths.hermitRoot, config, (file) => world.files.readJson(file))
-          ? composeStallPermissionMessage(timezone, OPERATOR_MESSAGES)
-          : composeStallQuestionMessage(timezone, OPERATOR_MESSAGES, waitingFor));
+        waitingFor !== 'permission prompt' ? composeStallQuestionMessage(timezone, OPERATOR_MESSAGES, waitingFor)
+          : permissionRelayReachesAnyone(world.paths.hermitRoot, config, (file) => world.files.readJson(file))
+            ? composeStallPermissionMessage(timezone, OPERATOR_MESSAGES)
+            : OPERATOR_MESSAGES.t('prompt_waiting_terminal'));
       appendEvent('stall-question-detected', `pending dialog, session alive${waitingFor ? `: ${waitingFor}` : ''}`, world);
       watchdogState.stall_question_notified = true;
       watchdogState.stall_question_launch = launch;

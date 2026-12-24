@@ -73,7 +73,8 @@ describe('prompt-waiting-notify', () => {
       expect(r.stdout).toBe('');
       expect(stub.requests).toHaveLength(1);
       const text = stub.requests[0].body.text;
-      expect(text).toContain("chat can't answer");
+      expect(text).toContain('If a chat shows the request, answer it there');
+      expect(text).not.toContain("can't answer");
       expect(text).toContain('Bash: Build upload zips');
       expect(text).not.toContain('secret.zip');
     } finally {
@@ -88,6 +89,21 @@ describe('prompt-waiting-notify', () => {
     try {
       await run(PAYLOAD, wd.dir, stub.url);
       expect(stub.requests).toHaveLength(0);
+    } finally {
+      stub.stop();
+      wd.cleanup();
+    }
+  });
+
+  test('a channel without an access.json gets a notice that does not rule chat out', async () => {
+    const stub = startHttpStub();
+    const wd = setupChannelWorkdir();
+    try {
+      fs.rmSync(path.join(wd.dir, '.claude.local', 'channels', 'telegram', 'access.json'));
+      await run(PAYLOAD, wd.dir, stub.url);
+      expect(stub.requests).toHaveLength(1);
+      expect(stub.requests[0].body.text).toContain('If a chat shows the request, answer it there');
+      expect(stub.requests[0].body.text).not.toContain("can't answer");
     } finally {
       stub.stop();
       wd.cleanup();
