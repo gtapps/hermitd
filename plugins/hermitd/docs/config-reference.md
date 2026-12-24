@@ -464,7 +464,7 @@ Built-in notices the agent sends to the maintainer chat, else the primary chat, 
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `prompt_waiting` | boolean | `true` | When a permission prompt has waited a few seconds unanswered and the permission relay reaches no paired user, sends one notice saying what step waits and that it is answered at the terminal or in the Claude app, at most once a minute. With a paired user the relay's Allow / Deny is the only message. A chat message sent while a prompt is open is not seen until the prompt closes. Replace it with your own `Notification` hook by setting `false`; put that hook in the project's `.claude/settings.json`, since the agent's generated hooks replace the `hooks` key of `.hermit/claude-settings.json`. |
+| `prompt_waiting` | boolean | `true` | When a permission prompt has waited a few seconds unanswered and no enabled channel's `access.json` lists a paired user, sends one notice saying what step waits and to answer it in the chat that shows the request, else at the terminal or in the Claude app, at most once a minute. A channel plugin that keeps its own access list may have relayed the prompt already. With a paired user this notice is not sent, since the relay already shows Allow / Deny. A chat message sent while a prompt is open is not seen until the prompt closes. Replace it with your own `Notification` hook by setting `false`; put that hook in the project's `.claude/settings.json`, since the agent's generated hooks replace the `hooks` key of `.hermit/claude-settings.json`. |
 
 ## `context_hygiene`
 
