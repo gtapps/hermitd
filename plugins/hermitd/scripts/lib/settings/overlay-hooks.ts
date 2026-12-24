@@ -1,68 +1,24 @@
 import path from 'node:path';
+import { hookArgs } from '../isolated-bun';
 
 export function overlayHooks(pluginRoot: string) {
+  const entry = (matcher: string, script: string, timeout: number) => ({
+    matcher,
+    hooks: [{
+      type: 'command',
+      command: 'bun',
+      args: hookArgs(path.resolve(pluginRoot, 'scripts', script)),
+      timeout,
+    }],
+  });
   return {
     PreToolUse: [
-      {
-        matcher: '*',
-        hooks: [{
-          type: 'command',
-          command: 'bun',
-          args: ['--no-install', path.resolve(pluginRoot, 'scripts', 'pause-gate.ts')],
-          timeout: 3,
-        }],
-      },
-      {
-        matcher: 'AskUserQuestion',
-        hooks: [{
-          type: 'command',
-          command: 'bun',
-          args: ['--no-install', path.resolve(pluginRoot, 'scripts', 'ask-gate.ts')],
-          timeout: 3,
-        }],
-      },
-      {
-        matcher: 'EnterWorktree',
-        hooks: [{
-          type: 'command',
-          command: 'bun',
-          args: ['--no-install', path.resolve(pluginRoot, 'scripts', 'worktree-gate.ts')],
-          timeout: 3,
-        }],
-      },
+      entry('*', 'pause-gate.ts', 3),
+      entry('AskUserQuestion', 'ask-gate.ts', 3),
+      entry('EnterWorktree', 'worktree-gate.ts', 3),
     ],
-    PermissionDenied: [
-      {
-        matcher: '*',
-        hooks: [{
-          type: 'command',
-          command: 'bun',
-          args: ['--no-install', path.resolve(pluginRoot, 'scripts', 'permission-denied-notify.ts')],
-          timeout: 12,
-        }],
-      },
-    ],
-    Notification: [
-      {
-        matcher: 'permission_prompt',
-        hooks: [{
-          type: 'command',
-          command: 'bun',
-          args: ['--no-install', path.resolve(pluginRoot, 'scripts', 'prompt-waiting-notify.ts')],
-          timeout: 15,
-        }],
-      },
-    ],
-    PostToolUse: [
-      {
-        matcher: 'Edit|Write',
-        hooks: [{
-          type: 'command',
-          command: 'bun',
-          args: ['--no-install', path.resolve(pluginRoot, 'scripts', 'component-privacy.ts')],
-          timeout: 5,
-        }],
-      },
-    ],
+    PermissionDenied: [entry('*', 'permission-denied-notify.ts', 12)],
+    Notification: [entry('permission_prompt', 'prompt-waiting-notify.ts', 15)],
+    PostToolUse: [entry('Edit|Write', 'component-privacy.ts', 5)],
   };
 }

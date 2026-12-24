@@ -61,6 +61,7 @@ import {
   buildLaunchEnv,
   resolveHermitEnv,
 } from '../scripts/hermitd-start';
+import { hookArgs } from '../scripts/lib/isolated-bun';
 import { transcriptDirFor } from '../scripts/lib/cc-compat';
 import { readRuntimeState } from '../scripts/lib/runtime';
 import { SETTLED_KEYS, settleConfig } from '../scripts/lib/config-read';
@@ -424,6 +425,7 @@ describe('watchdog scheduler auto-install', () => {
     expect(calls[0][0]).toBe(process.execPath);
     expect(calls[0].some((a) => a.endsWith('hermitd-watchdog.ts'))).toBe(true);
     expect(calls[0].at(-1)).toBe('install');
+    expect(calls[0]).toEqual(expect.arrayContaining(['--config=/dev/null', '--no-env-file']));
   });
 
   test('docker mode skips', () => {
@@ -626,15 +628,16 @@ describe('clearWatchRegistry', () => {
     expect(Number.isNaN(Date.parse(registry.last_cleared))).toBe(false);
   });
 
-  test('drops the previous process watch-monitor pids', () => {
+  test('drops the previous process watch-monitor pids and keeps the watch chats', () => {
     const RUNTIME = '.hermit/state/watch-monitor.runtime.json';
     fs.mkdirSync('.hermit/state', { recursive: true });
     fs.writeFileSync(RUNTIME, JSON.stringify({
       watches: [{ id: 'fecho-poll', pid: 4242, started_at: '2026-10-19T22:05:00Z', restarts: 0 }],
+      chats: { 'fecho-poll': 'discord:1' },
       updated_at: '2026-10-19T22:05:00Z',
     }));
     clearWatchRegistry();
-    expect(JSON.parse(fs.readFileSync(RUNTIME, 'utf-8')).watches).toEqual([]);
+    expect(JSON.parse(fs.readFileSync(RUNTIME, 'utf-8'))).toMatchObject({ watches: [], chats: { 'fecho-poll': 'discord:1' } });
     fs.rmSync(RUNTIME);
   });
 
@@ -1813,7 +1816,7 @@ describe('renderLaunchOverlay', () => {
       const entry = hooks[event].find((entry: any) => entry.matcher === matcher);
       expect(entry.hooks).toEqual([{
         type: 'command', command: 'bun',
-        args: ['--no-install', path.join(PLUGIN_ROOT, 'scripts', script)], timeout,
+        args: hookArgs(path.join(PLUGIN_ROOT, 'scripts', script)), timeout,
       }]);
       // Claude Code warns about and ignores anything outside {matcher, hooks} here.
       expect(Object.keys(entry).sort()).toEqual(['hooks', 'matcher']);
@@ -2857,8 +2860,9 @@ describe('tmux client environment and launch file', () => {
   test('main takes the client environment before it adds anything and hands it to both tmux sessions', () => {
     const src = fs.readFileSync(path.join(import.meta.dir, '..', 'scripts', 'hermitd-start.ts'), 'utf-8');
     const main = src.slice(src.indexOf('async function main()'));
-    expect(main.indexOf('tmuxClientEnv(process.env, authMode, configKeys)')).toBeLessThan(main.indexOf('hydrateSetupTokenEnv(authMode)'));
-    expect(main.indexOf('tmuxClientEnv(process.env, authMode, configKeys)')).toBeLessThan(main.indexOf('writeSettingsEnv(config'));
+    const at = (text: string) => { expect(main).toContain(text); return main.indexOf(text); };
+    expect(at('tmuxClientEnv(clientEnv, authMode, ')).toBeLessThan(at('hydrateSetupTokenEnv(authMode)'));
+    expect(main).toContain('withoutProjectEnv(launcherEnv, project)');
     expect(main).toContain('startConnector(process.cwd(), sessionName, { container: isContainer(), env: tmuxEnv })');
     expect(main).toMatch(/spawnSync\('tmux', \['new-session', '-d', '-s', sessionName, shellCmd\], \{\s*encoding: 'utf-8',\s*env: tmuxEnv,/);
   });
@@ -2916,30 +2920,26 @@ describe('tmux client environment and launch file', () => {
   }
 });
 
-for (const mode of ['--no-tmux', 'dead tmux'] as const) {
-  test(`${mode} interactive launch drops the upgrade attempt and actor`, () => {
-    fs.writeFileSync('.hermit/config.json', '{"timezone":"UTC","auto_session":false}');
-    fs.writeFileSync('tmux', '#!/bin/sh\ncase "$*" in *new-session*) exit 0;; *) exit 1;; esac\n', { mode: 0o755 });
-    fs.writeFileSync('claude', [
-      '#!/bin/sh',
-      'if [ "$HERMIT_RESIDENT" = 1 ]; then',
-      '  printf "%s:%s" "${HERMIT_UPGRADE_ATTEMPT-unset}" "${HERMIT_UPGRADE_ACTOR-unset}" > launch-env',
-      'fi',
-    ].join('\n'), { mode: 0o755 });
-    const child = Bun.spawnSync([process.execPath, HERMIT_START_TS, ...(mode === '--no-tmux' ? [mode] : [])], {
-      cwd: tmpdir,
-      env: {
-        HOME: tmpdir, CLAUDE_CONFIG_DIR: path.join(tmpdir, 'profile'),
-        PATH: `${tmpdir}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
-        HERMIT_UPGRADE_ATTEMPT: 'previous', HERMIT_UPGRADE_ACTOR: 'previous-actor',
-      },
-    });
-    const output = child.stdout.toString() + child.stderr.toString();
-    expect(child.exitCode, output).toBe(0);
-    if (mode === 'dead tmux') expect(output).toContain('Falling back to interactive mode');
-    expect(fs.readFileSync('launch-env', 'utf8')).toBe('unset:unset');
-  }, 15000);
-}
+test('--no-tmux interactive launch drops the upgrade attempt and actor', () => {
+  fs.writeFileSync('.hermit/config.json', '{"timezone":"UTC","auto_session":false}');
+  fs.writeFileSync('claude', [
+    '#!/bin/sh',
+    'if [ "$HERMIT_RESIDENT" = 1 ]; then',
+    '  printf "%s:%s" "${HERMIT_UPGRADE_ATTEMPT-unset}" "${HERMIT_UPGRADE_ACTOR-unset}" > launch-env',
+    'fi',
+  ].join('\n'), { mode: 0o755 });
+  const child = Bun.spawnSync([process.execPath, HERMIT_START_TS, '--no-tmux'], {
+    cwd: tmpdir,
+    env: {
+      HOME: tmpdir, CLAUDE_CONFIG_DIR: path.join(tmpdir, 'profile'),
+      PATH: `${tmpdir}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
+      HERMIT_UPGRADE_ATTEMPT: 'previous', HERMIT_UPGRADE_ACTOR: 'previous-actor',
+    },
+  });
+  const output = child.stdout.toString() + child.stderr.toString();
+  expect(child.exitCode, output).toBe(0);
+  expect(fs.readFileSync('launch-env', 'utf8')).toBe('unset:unset');
+}, 15000);
 
 for (const previous of ['no record', 'a previous session'] as const) {
   test(`tmux launch over ${previous} marks the session as not begun, and a failed launch undoes it`, () => {

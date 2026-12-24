@@ -504,7 +504,7 @@ describe('ACP adapter', () => {
     const r = await (await a.api('POST', '/send', { chat_id, text: 'done later', files: [{ name: 'a.png', data_b64: 'AA==' }] })).json() as any;
     expect(r).toMatchObject({ ok: true, message_id: '$via-gateway', via: 'gateway_send' });
     expect(bridgeCalls.at(-1)).toMatchObject({ route: '/send', body: { chat_id: 'matrix:room:!bound', text: 'done later' } });
-    expect(await (await a.api('GET', '/status')).json() as any).toMatchObject({ ok: true, kind: 'acp', out_route: true });
+    expect(await (await a.api('GET', '/status')).json() as any).toMatchObject({ ok: true, kind: 'acp', senders: 'front_end', out_route: true });
   });
 
   test('refuses calls without the secret', async () => {

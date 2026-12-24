@@ -9,6 +9,7 @@ import { normalizeChannelSource, envelopeAttr, type ChannelEnvelope } from './ch
 import { cachedChat, cachedGuildRoles, lookupChat, lookupGuildRoles, threadParent, type ThreadParent } from './channel-chats';
 import { escapeRegExp } from './md-write';
 import { baseChat, isKey, parseKey } from './conversation-key';
+import { resolve as resolveHome, resolveMaintainerTarget } from '../resolve-outbound-channel';
 
 type Json = any;
 
@@ -190,6 +191,13 @@ export function audienceVisible(scope: Json | null | undefined, audience: unknow
     }
   }
   return false;
+}
+
+/** Whether the chat an admin question goes to may see work of the chat `key`: a maintainer chat sees all, a home chat what it may recall. */
+export function adminRouteSees(config: Json, key: string, hermitDir: string): boolean {
+  if (resolveMaintainerTarget(config?.channels)) return true;
+  const home = resolveHome(config?.channels);
+  return !home || audienceVisible(recallScope(config, home.id, String(home.chat_id), hermitDir), key);
 }
 
 /** A page for the operator's own surfaces (session start, a technical dashboard): any but one chat's. */

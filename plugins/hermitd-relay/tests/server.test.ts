@@ -205,6 +205,31 @@ describe('relay channel', () => {
     expect(c.lines.filter((m) => m.method === 'notifications/claude/channel/permission')).toHaveLength(1);
   });
 
+  test('a sender the access script adds or removes counts without a restart', async () => {
+    const f = fakeFeeder();
+    const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+    const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+    await c.init();
+    const access = async (...args: string[]) => {
+      const proc = Bun.spawn([process.execPath, path.join(path.dirname(SERVER), 'access.ts'), ...args],
+        { env: { PATH: process.env.PATH ?? '', CHANNEL_STATE_DIR: state }, stdout: 'ignore', stderr: 'ignore' });
+      expect(await proc.exited).toBe(0);
+    };
+    const say = (user_id: string, text: string) => f.push({ chat_id: 'chat:home', message_id: text, user_id, text });
+    const heard = (text: string) => c.next((m) => m.params?.content === text);
+    say('@bob:x', 'too early');
+    say('@alice:x', 'first');
+    await heard('first');
+    await access('add', 'chat:home', '@bob:x');
+    say('@bob:x', 'let in');
+    await heard('let in');
+    await access('remove', 'chat:home', '@bob:x');
+    say('@bob:x', 'too late');
+    say('@alice:x', 'last');
+    await heard('last');
+    expect(c.lines.flatMap((m) => m.params?.content ?? [])).toEqual(['first', 'let in', 'last']);
+  });
+
   test('a permission answer counts only in a permission chat, threads included', async () => {
     const f = fakeFeeder();
     const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);

@@ -1,5 +1,6 @@
 // Launch and resolve task-bound helpers on enrolled Remote Control environments.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -9,6 +10,8 @@ import { readConfigOrNull } from './lib/config-read';
 import { acquireLockWithWait, releaseLock } from './lib/lockfile';
 import { writeFileAtomic } from './lib/md-write';
 import { HELPER_OWNER, readTasks, TASK_ID, type TaskFlags } from './lib/tasks';
+import { projectPane } from './lib/project-env';
+import { defaultConfigDir, resolveAuthMode } from './lib/setup-token';
 import { capturePane } from './lib/tmux';
 import { noticeStoredReport, submitHelperReport } from './lib/helper-reports';
 import { postToSession } from './lib/peer-post';
@@ -33,8 +36,8 @@ type StartOptions = {
   promptFile: string;
 };
 
-function runTmux(args: string[]): boolean {
-  return spawnSync('tmux', args, { stdio: 'ignore', timeout: 5000 }).status === 0;
+function runTmux(args: string[], env = process.env): boolean {
+  return spawnSync('tmux', args, { stdio: 'ignore', timeout: 5000, env }).status === 0;
 }
 
 function saveCloudBindings(dir: string, entries: Binding[]): void {
@@ -86,20 +89,20 @@ export async function start(dir: string, options: StartOptions, timeoutMs = LAUN
   const pane = 'hermit-cloud-' + randomUUID();
   const settings = path.join(state, pane + '.json');
   const promptPath = path.join(state, pane + '.prompt');
+  const envPath = path.join(os.tmpdir(), '.' + pane + '-env');
   // tmux refuses a command over about 16 KB, so the prompt travels in a file. The
   // trailing sleep keeps the pane readable after `claude --cloud` prints and exits.
-  const args = ['new-session', '-d', '-s', pane, '-c', path.dirname(dir), '--',
-    'sh', '-c', 'prompt=$(cat "$1") || exit 1; shift; claude "$@" "$prompt"; sleep 120', 'sh', promptPath,
-    '--settings', settings, '-n', options.helper];
-  if (options.model) args.push('--model', options.model);
-  if (options.effort) args.push('--effort', options.effort);
-  args.push('--cloud');
+  const args = (prefix: string) => ['new-session', '-d', '-s', pane, '-c', path.dirname(dir), '--',
+    'sh', '-c', prefix + 'prompt=$(cat "$1") || exit 1; shift; claude "$@" "$prompt"; sleep 120', 'sh', promptPath,
+    '--settings', settings, '-n', options.helper, ...(options.model ? ['--model', options.model] : []),
+    ...(options.effort ? ['--effort', options.effort] : []), '--cloud'];
 
   let sessionId: string | undefined;
   try {
     fs.writeFileSync(settings, JSON.stringify({ remote: { defaultEnvironmentId: id } }), { mode: 0o600, flag: 'wx' });
     fs.writeFileSync(promptPath, prompt, { mode: 0o600, flag: 'wx' });
-    if (!runTmux(args)) return { error: 'tmux_failed' };
+    const project = projectPane(path.dirname(dir), envPath, resolveAuthMode(config, defaultConfigDir()));
+    if (!runTmux(args(project.prefix), project.env)) return { error: 'tmux_failed' };
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       const paneText = capturePane(pane);
@@ -118,6 +121,7 @@ export async function start(dir: string, options: StartOptions, timeoutMs = LAUN
     runTmux(['kill-session', '-t', pane]);
     fs.rmSync(settings, { force: true });
     fs.rmSync(promptPath, { force: true });
+    fs.rmSync(envPath, { force: true });
   }
 
   const binding: Binding = {

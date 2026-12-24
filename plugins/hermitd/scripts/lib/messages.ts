@@ -111,9 +111,13 @@ export const EN = {
   mint_signed_in_undated: "You're signed back in. Nothing else to do — I'll ask you again when the next renewal is due.",
   mint_date_unknown: 'in about a year',
 
+  // Start notice (hermitd-start.ts)
+  start_bypass_unaccepted: 'Your agent is running in auto mode, not bypass mode: nobody has accepted bypass mode for it on this machine yet. To use bypass mode, run {command} in a terminal there and accept it.',
+
   // Watchdog lifecycle pushes (hermitd-watchdog.ts)
   watchdog_restart_resumed: 'Attempting to restart your agent at {time}: {cause}. Its conversation is restored where possible, but work in flight since the last save may not have carried over, so it will re-check its work before continuing.',
   watchdog_restart_fresh: 'Attempting to restart your agent at {time}: {cause}. It starts a fresh conversation, so work in flight since the last save is lost and it picks up from its saved work.',
+  watchdog_start_failed: 'Your agent could not be started again ({time}). It keeps trying, but you will not get another message about this until it starts. To see why, run {command} in a terminal on the computer where it runs.',
   watchdog_cause_not_running: "it wasn't running",
   watchdog_cause_frozen: 'it had frozen',
   watchdog_cause_upgrade: 'it needs to finish an upgrade',
@@ -127,7 +131,7 @@ export const EN = {
   watchdog_stall_fable: 'If it’s about Fable credits, switching models doesn’t cost anything and the troubleshooting page explains how to prevent the prompt.',
   watchdog_startup_stalled: "Your agent has started but isn't ready yet ({time}). Claude Code may be waiting for an answer: run {command} in a terminal and answer what's on screen.",
   watchdog_stall_permission: 'The agent asked for permission to continue and is waiting for an answer ({time}). It will pick up where it left off once someone approves.',
-  prompt_waiting_terminal: "The agent is waiting on a permission prompt that chat can't answer. Answer it at the agent's terminal or in the Claude app, where the stop button also ends it.",
+  prompt_waiting_terminal: "The agent is waiting for permission to continue. If a chat shows the request, answer it there. If not, answer at the agent's terminal or in the Claude app, where the stop button also ends it.",
   cancel_done: 'Cancelled. The agent stopped what it was doing and will not resume it unless you ask.',
   cancel_idle: 'Nothing was running, so there was nothing to cancel.',
   cancel_failed: 'The cancel did not go through. Try again, or use the stop button in the Claude app.',
@@ -255,6 +259,7 @@ export const LOCKED = {
   host_login: '`/login`',
   host_stop: '`hermitd stop`',
   host_start: '`hermitd start`',
+  host_restart: '`hermitd restart`',
   host_attach: '`hermitd attach`',
   host_approve: '`hermitd approve`',
   status_url: 'https://status.claude.com',

@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Hooks use the environment of the session they run in and no longer read the project's `.env` files or `bunfig.toml` themselves. `git-push-guard` takes `AGENT_HOOK_PROFILE` from that session.
+
+### Upgrade Instructions
+
+**Operator action required:** Only if you put `AGENT_HOOK_PROFILE` or another hook setting in the project `.env` for sessions you open yourself with `claude`: set it in the shell that runs `claude` instead. An agent started with hermitd needs no change.
+
 ## [0.4.29] - 2026-12-04
 
 ### Fixed

@@ -96,6 +96,21 @@ export async function lookupChat(hermitDir: string, config: Json, chatId: string
   return await lookup(hermitDir, config, 'chats', chatId, retryError, cacheResult) as Chat | null;
 }
 
+/** The private chat between this agent's bot and one person, or null when Discord will not open it. */
+export async function openDiscordDm(hermitDir: string, config: Json, userId: string): Promise<string | null> {
+  try {
+    const token = readChannelToken(hermitDir, 'discord', config?.channels?.discord);
+    if (!token) return null;
+    const base = process.env.HERMIT_DISCORD_API_URL || 'https://discord.com/api/v10';
+    const response = await fetch(`${base}/users/@me/channels`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bot ${token}` },
+      body: JSON.stringify({ recipient_id: userId }), signal: AbortSignal.timeout(10_000),
+    });
+    const chat = response.ok ? await response.json() as Json : null;
+    return chat?.type === 1 && typeof chat.id === 'string' ? chat.id : null;
+  } catch { return null; }
+}
+
 export type ThreadParent = { status: 'none' } | { status: 'public'; parent: string } | { status: 'unresolved' };
 
 export async function threadParent(hermitDir: string, config: Json, source: string, chatId: string, retryError: boolean | number = true): Promise<ThreadParent> {

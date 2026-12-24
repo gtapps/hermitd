@@ -22,7 +22,7 @@ export function watchdogWorld() {
   const root = path.join(dir, '.hermit');
   const stateDir = path.join(root, 'state');
   fs.mkdirSync(stateDir, { recursive: true });
-  const signals = { alive: true, age: null as number | null, pane: 'stable pane', checks: [] as boolean[] };
+  const signals = { alive: true, age: null as number | null, pane: 'stable pane', checks: [] as boolean[], sendFails: false };
   const notices: string[] = [];
   const restarts: string[] = [];
   const keys: string[] = [];
@@ -47,7 +47,7 @@ export function watchdogWorld() {
     liveness: { ageSecs: () => signals.age },
     registry: { resident: () => null },
     notify: {
-      operator: text => { step('notify'); notices.push(text); },
+      operator: text => { step('notify'); if (signals.sendFails) return false; notices.push(text); return true; },
       maintainer: text => { notices.push(text); },
     },
     actions: {

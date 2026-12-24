@@ -77,12 +77,68 @@ test('a held lifecycle lock backs off before touching anything', () => inFixture
   }
 }));
 
+test('an agent that moved to a terminal after the tick read its record is left alone', () => inFixture(async (f) => {
+  const seen = { ...readState(f, 'runtime.json'), runtime_mode: 'tmux' };
+  const now = { ...seen, runtime_mode: 'interactive', tmux_session: null };
+  f.put('state/runtime.json', now);
+  await doRestart(f.world, 'resident', 'dead-process', seen, 'UTC');
+  expect(f.steps).toEqual([]);
+  expect(readState(f, 'runtime.json')).toEqual(now);
+  expect(fs.existsSync(stateFile(f, '.lifecycle.lock'))).toBe(false);
+}));
+
 test('a missing start binary still records the restart but announces nothing', () => inFixture(async (f) => {
   f.effects.startPresent = false;
   await doRestart(f.world, 'resident', 'dead-process', readState(f, 'runtime.json'), 'UTC');
   expect(f.steps.at(-1)).toBe('start');
   expect(f.notices).toEqual([]);
   expect(events(f)).toContain('dead-process, tree-verified');
+}));
+
+test('a start that keeps failing is announced once, said to have failed once, and announced again after a launch', () => inFixture(async (f) => {
+  const launchedAt = (at: string | undefined) => fs.writeFileSync(stateFile(f, 'runtime.json'), JSON.stringify({ ...readState(f, 'runtime.json'), launched_at: at }));
+  const restart = (requested = false) => doRestart(f.world, 'resident', requested ? 'manual' : 'dead-process', readState(f, 'runtime.json'), 'UTC', requested);
+  const drain = () => f.notices.splice(0);
+  for (const [i, first] of [undefined, '2026-12-24T03:00:00.000Z'].entries()) {
+    launchedAt(first);
+    if (i === 0) await restart();
+    else await restart(true); // a requested restart that took a healthy agent down counts as the announcement
+    expect(drain()).toEqual([expect.stringContaining('Attempting to restart')]);
+    f.signals.sendFails = true;
+    await restart();
+    f.signals.sendFails = false;
+    expect(drain()).toEqual([]);
+    await restart(); // the notice that could not be sent is tried again
+    expect(drain()).toEqual([expect.stringContaining('could not be started')]);
+    await restart();
+    await restart();
+    expect(drain()).toEqual([]);
+    // Every attempt still runs and is recorded.
+    expect(f.effects.startArgs).toHaveLength(5 * (i + 1));
+    // Somebody asking again always gets an answer.
+    await restart(true);
+    expect(drain()).toEqual([expect.stringContaining('a restart was requested')]);
+    f.effects.startArgs.pop();
+  }
+  launchedAt('2026-12-24T04:00:00.000Z');
+  await restart();
+  expect(drain()).toEqual([expect.stringContaining('Attempting to restart')]);
+}));
+
+test('a launch that dies before its session begins is a failed start, not a recovery', () => inFixture(async (f) => {
+  const crash = async (minute: number, session_pid: number | null) => {
+    fs.writeFileSync(stateFile(f, 'runtime.json'), JSON.stringify({ ...readState(f, 'runtime.json'), launched_at: `2026-12-24T03:0${minute}:00.000Z`, session_pid }));
+    await doRestart(f.world, 'resident', 'dead-process', readState(f, 'runtime.json'), 'UTC');
+    return f.notices.splice(0);
+  };
+  const attempting = [expect.stringContaining('Attempting to restart')];
+  expect(await crash(0, 4242)).toEqual(attempting);
+  expect(await crash(1, null)).toEqual([expect.stringContaining('could not be started')]);
+  expect(await crash(2, null)).toEqual([]);
+  expect(await crash(3, null)).toEqual([]);
+  expect(f.effects.startArgs).toHaveLength(4);
+  // A session began, so its crash is a new episode.
+  expect(await crash(4, 4243)).toEqual(attempting);
 }));
 
 // Watchdog-detected restarts (a dead session on a tick) and planned ones (requested,
@@ -141,7 +197,7 @@ for (const [scenario, { expected, planned }] of Object.entries(scenarios)) {
     }
 
     const resumes = expected === 'resume';
-    expect(f.effects.startArgs).toEqual([resumes ? ['--resume', RESIDENT] : []]);
+    expect(f.effects.startArgs).toEqual([[...(resumes ? ['--resume', RESIDENT] : []), '--from-watchdog']]);
     expect(events(f)).toContain(resumes ? `resume ${RESIDENT}` : expected);
     // Every restart stamps its own guard without clobbering what the caller wrote.
     const ws = readState(f, 'watchdog-state.json');

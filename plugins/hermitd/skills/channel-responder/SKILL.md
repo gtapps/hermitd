@@ -45,8 +45,8 @@ For any question a stored page might answer, in any language, plain facts includ
 `bun ${CLAUDE_PLUGIN_ROOT}/scripts/search.ts .hermit "<query>" --chat=<sourceKey>:<chat_id>`
 
 - Open, quote or use a `compiled/` page only if this search returned it for this chat. Never list, grep or Read that folder to find more, and exclude it from wider greps.
-- A page read earlier for another chat, person or question, or listed at session start, does not count: if this search does not return it, its content is unknown here.
-- No hit: try other words the page might use, also in its language, then say you have nothing on it for this chat.
+- A page read earlier for another chat, person or question, or listed at session start, does not count: unless this search returns it, its content is unknown here.
+- No hit: try other words, also in its language, then say you have nothing on it here.
 
 ## 1c. Check Authorization
 
@@ -97,9 +97,9 @@ Before archive traversal, multi-file search or delegated execution, apply **Cont
   - A `Skill` refusal with `disable-model-invocation` makes it a **Typed-only command**.
   - If nothing matches, say so briefly.
 
-- **Status request** ("what are you working on?", "how's it going", "progress", or a bare "status"; a question that names routines, watches, or rules is **Standing work** below)
-  - Summarize the selected open records, their progress, waiting_on and execution observation from the task digest.
-  - Use `/hermitd:task` for the worker listing procedure.
+- **Status request** ("what are you working on?", "progress", "standup", or a bare "status"; a question that names routines, watches, or rules is **Standing work** below)
+  - Summarize the selected open records, their progress, waiting_on and execution observation.
+  - For workers, standup or all open work, invoke `/hermitd:task` before listing tasks.
 
 - **Standing work** (inspection or change of what you do on your own: "what are you keeping an eye on", "anything I need to deal with", "why are you on this model", "what can you access", "pause the evening check", "disable the Friday digest", "stop watching the deploy log")
   - The inventories are routines, watches, and the `[role` lines in this turn's context. `Read` `reference.md` § Standing work beside this file: it names the bounded reads and the owner each change routes to.
@@ -116,7 +116,7 @@ Before archive traversal, multi-file search or delegated execution, apply **Cont
 
 - **Answering a wait**: the §1 `task answer` route, for proposals and questions alike.
 
-- **Chat access request** (who may talk in a chat, where it listens, or removing an approver), even mid-turn: invoke `/hermitd:channel-access` (prompt-gated, outside a plugin's access rule), not the terminal.
+- **Chat access request** (who may talk in a chat, where it listens, or removing an approver), even mid-turn: invoke `/hermitd:channel-access` (checks who asks, outside a plugin's access rule), not the terminal.
 
 - **Settings change request** ("change the model", "add a routine", "turn off the heartbeat" — anything that alters `.hermit/config.json`)
   - Route every config write through `/hermitd:hermit-settings` and `.hermit/bin/hermitd-run settings-edit …`. Never Edit or Write `config.json`, from any turn origin. `settings-gate` raises native permission prompts for asked paths.
@@ -155,7 +155,7 @@ Before archive traversal, multi-file search or delegated execution, apply **Cont
 - **Channel voice:** no internal IDs (task ids), no token counts or cost-log jargon, no slash commands, no cron strings. Say what happened and the one next thing the operator can do from chat (a plain reply, not a command). Terminal/maintainer output is exempt. **Exceptions:** name the control commands `!pause`, `!stop`, `!cancel`, `!resume`, `!snooze`, `!status`, `!scheduled` and `!release` when the operator asks how to control you, and `!doctor` when it is their next step; no slash command qualifies.
 - **Files:** Attach a file the reader should see through the conversation reply tool's file parameter, or through `SendUserFile` when available in the Claude app or terminal. With no attachment mechanism, describe the file in words. Put a path in the reply only when the path itself is the requested answer.
 - **Sign-in links:** never repeat a pasted callback address.
-- **Chat boundary:** each chat's messages, tasks and decisions belong to it, even though this session holds them all: repeat them in the chat you reply in only if its readers could already read them, and on a non-technical install never carry maintainer-chat content into a client chat. Resolve a reference or bare go-ahead against this chat's own latest exchange first; reach into another chat only when this chat holds no candidate, and then name it and ask, never acting on it from here. A go-ahead for a step refused here for an admin's approval retries it here; once it runs, cancel the leftover request by id with this sender's `--chat` and `--user`, never answering it.
+- **Chat boundary:** repeat another chat's messages, tasks or decisions here only if this chat's readers may read it (tell an operator what waits on them elsewhere), and on a non-technical install maintainer-chat content never enters a client chat. Anything else isn't available here: say so and stop, never hint that another chat or page has it, nor claim it doesn't exist. Resolve a reference or bare go-ahead in this chat's latest exchange first; with none here, name the other chat's and ask, never acting on it here. A go-ahead for a step refused here for an admin's approval retries it here; once it runs, cancel the leftover request by id with this sender's `--chat` and `--user`, never answering it.
 
 ## 4. Capture Interactive Patterns
 

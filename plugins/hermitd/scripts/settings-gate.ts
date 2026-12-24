@@ -27,13 +27,19 @@ import { askPathRegex } from './lib/settings/protected-paths';
 import { runHook } from './lib/hook-input';
 import { isSecretPath } from './lib/config-audit';
 import { approvalConsole, isApprover } from './lib/approvers';
-import { senderRole, atLeast } from './lib/channel-auth';
+import { resolve as resolveOutboundChannel, resolveMaintainerTarget } from './resolve-outbound-channel';
+import { adminRouteSees, senderRole, atLeast } from './lib/channel-auth';
 import { cachedChat, isThreadChannelType } from './lib/channel-chats';
+import { sha256 } from './lib/hash';
 import { conversationKey, coversChat, isKey, parseKey } from './lib/conversation-key';
 import { parseChannelEnvelope } from './lib/channel-envelope';
-import { hermitDir as resolveHermitDir, resolveProjection, readTurn, readWideTurn, transcriptPath, dispatchIndex, dispatchTool, turnPromptText } from './lib/cc-compat';
+import { agentId, hermitDir as resolveHermitDir, resolveProjection, readTurn, readWideTurn, transcriptPath, dispatchIndex, dispatchTool, turnPromptText } from './lib/cc-compat';
 import { notificationKind, wakeOwners } from './lib/trigger-source';
 import { channelStateDirs } from './lib/channel-config';
+import { BYPASS_KEY } from './lib/bypass-acceptance';
+import { accessScript } from './lib/plugin-access';
+import { isContainer } from './lib/container';
+import { PROJECT_ENV_FILES } from './lib/project-env';
 import { clip, safeForLLM } from './lib/sanitize';
 
 type Json = any;
@@ -195,10 +201,13 @@ function currentTurn(tPath: string): ReturnType<typeof readTurn> {
   return turnRead.turn;
 }
 
-type RoutineOrigin = { kind: 'terminal'; proven: boolean } | { kind: 'unknown' }
+type RoutineOrigin = { kind: 'terminal'; proven: boolean }
+  | { kind: 'unknown' }
   | { kind: 'channel'; key: string; primary: boolean; controller: boolean; proven: boolean; requester?: string; user: string | null;
     /** Read from a wake (a fire, a watch event, a hand-back), not from a message a sender wrote in this turn. */
-    wake?: true };
+    wake?: true;
+    /** Opened by a Monitor the agent armed, or by work such a turn handed off. */
+    watched?: true };
 
 type TurnPrompt = ReturnType<typeof readTurn>['prompt'];
 const UNLINKED: RoutineOrigin = { kind: 'terminal', proven: false };
@@ -219,21 +228,28 @@ function wakeOrigin(owners: { routines: string[]; watches: string[] }, config: J
     ...owners.routines.map(id => chatOf(config?.routines, id)),
     ...owners.watches.map(id => chatOf(config?.monitors, id)),
   ]);
-  if (chats.has(undefined)) return { kind: 'unknown' };
-  if (chats.size !== 1) return { kind: 'unknown' };
+  if (chats.size > 1 || chats.has(undefined)) return { kind: 'unknown' };
   const [key] = chats;
   if (key === null) return UNLINKED;
   return isKey(key) ? { kind: 'channel', key, primary: false, controller: false, user: null, proven: !joined, wake: true } : { kind: 'unknown' };
 }
 
+/** An earlier turn's origin as read from a later one: not the typed turn itself, and a prompt that joined unproves a chat. */
+function handedBack(origin: RoutineOrigin, joined: boolean): RoutineOrigin {
+  if (origin.kind === 'terminal') return UNLINKED;
+  return origin.kind === 'channel' ? { ...origin, proven: origin.proven && !joined, wake: true } : origin;
+}
+
 /**
  * The origin of the turn `prompt` opened. A channel envelope is its sender; a typed prompt
  * is the terminal; a wake is its routine's or watch's chat, unless the agent armed the
- * monitor it came from; a completion notification is the turn that dispatched the agent,
+ * monitor it came from; an event or the end of a monitor the agent armed is the turn that
+ * armed it; a completion notification is the turn that dispatched the agent,
  * followed back up to `hops` times, so work a chat started keeps that chat's authority. Anything else is an unlinked wake: terminal, unproven.
- * Null when a dispatch is not in `lines`, so the caller can look again in a wider read.
+ * Null when a dispatch is not in `lines`, so the caller can look again in a wider read. On the
+ * `last` look an event with no arming call found is one of the plugin's own: a fire, or an unlinked wake like a heartbeat.
  */
-function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: number): RoutineOrigin | null {
+function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: number, last = false): RoutineOrigin | null {
   if (!prompt.boundaryFound) return { kind: 'unknown' };
   const env = parseChannelEnvelope(prompt.text, config);
   if (env) {
@@ -248,35 +264,33 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
       proven: !prompt.joined };
   }
   if (prompt.typed) return { kind: 'terminal', proven: !prompt.joined };
+  const notice = notificationKind(prompt.text);
+  const tool = notice && dispatchTool(lines, prompt);
+  // A monitor the agent armed, when it reports or ends, may change what the turn that armed it may. Arming it again is not a hop.
+  // Only a found arming call counts: a missing one leaves the wake its chat.
+  if (tool?.name === 'Monitor') {
+    // Claude Code starts the plugin's monitors itself, so a wake line from this one, or in the output it ends on, is no fire.
+    const output = prompt.text.indexOf('<event>');
+    if (output >= 0 && wakeOwners(`<task-notification>${prompt.text.slice(output)}`)) return { kind: 'unknown' };
+    const request = turnPromptText(lines, tool.index);
+    // Work handed back from a call that is gone reads as unlinked.
+    const armed = request.boundaryFound ? originAt(lines, request, config, hops, last) ?? (last ? UNLINKED : null) : null;
+    return armed && handedBack(armed.kind === 'channel' ? { ...armed, watched: true } : armed, prompt.joined);
+  }
   let opener: Json;
   try { opener = JSON.parse(lines[prompt.index]); } catch {}
   const owners = wakeOwners(prompt.text, opener);
-  if (owners) {
-    // Claude Code starts the plugin's monitors itself, so an event from one the agent armed is no fire.
-    // Only a found arming call counts: a missing one leaves the wake its chat.
-    if (notificationKind(prompt.text) === 'event' && dispatchTool(lines, prompt) === 'Monitor') return { kind: 'unknown' };
-    return wakeOrigin(owners, config, prompt.joined);
-  }
-  // Only a completion hands work back. A Monitor event (a heartbeat) carries the task id of
-  // the monitor too, but the turn that armed the monitor did not ask for this wake.
-  if (notificationKind(prompt.text) !== 'completion') return UNLINKED;
-  // A Monitor that ends reports with a status as well; the turn that armed it did not ask for this one either.
-  // Its last output rides along after the status, and a wake there is no more a fire than one sent alone.
-  const tool = dispatchTool(lines, prompt);
-  if (tool === 'Monitor') {
-    const output = prompt.text.indexOf('<event>');
-    return output >= 0 && wakeOwners(`<task-notification>${prompt.text.slice(output)}`) ? { kind: 'unknown' } : UNLINKED;
-  }
+  // An event is from one of the plugin's own monitors only when the wider read finds no call that armed it either.
+  if (notice === 'event' && !last) return null;
+  if (owners) return wakeOrigin(owners, config, prompt.joined);
+  if (notice !== 'completion') return UNLINKED;
   // A starting call not in `lines` may be that Monitor's, so the wider read looks before the limit applies.
   if (hops === 0) return tool === null ? null : UNLINKED;
   const at = dispatchIndex(lines, prompt);
   const earlier = at === null ? null : turnPromptText(lines, at);
   if (!earlier?.boundaryFound) return null;
-  const origin = originAt(lines, earlier, config, hops - 1);
-  if (!origin) return null;
-  // A hand-back is not the typed turn itself, and a prompt that joined it unproves a chat.
-  if (origin.kind === 'terminal') return UNLINKED;
-  return origin.kind === 'channel' ? { ...origin, proven: origin.proven && !prompt.joined, wake: true } : origin;
+  const origin = originAt(lines, earlier, config, hops - 1, last);
+  return origin && handedBack(origin, prompt.joined);
 }
 
 /**
@@ -295,15 +309,17 @@ export function turnConversation(payload: Json): RoutineOrigin {
     // A dispatch older than the tail is looked for once more at the cap, as readTurn does for a boundary.
     const origin = originAt(lines, prompt, config, DISPATCH_HOPS);
     if (origin && !(origin.kind === 'channel' && origin.wake)) return origin;
-    // So is the call that armed a wake's monitor; a failed second look leaves the wake its chat.
+    // So is the call that armed a wake's monitor; a failed second look keeps the first one's reading.
+    const kept = () => origin ?? originAt(lines, prompt, config, DISPATCH_HOPS, true);
     try {
       const wide = readWideTurn(tPath);
       // The same turn, found by its opener: the file can have grown since, or the read come back short.
       const index = wide.lines.lastIndexOf(lines[prompt.index]);
-      if (index < 0) return origin ?? { kind: 'unknown' };
-      return originAt(wide.lines, { ...prompt, index }, config, DISPATCH_HOPS) ?? origin ?? UNLINKED;
+      if (index < 0) return kept() ?? { kind: 'unknown' };
+      return originAt(wide.lines, { ...prompt, index }, config, DISPATCH_HOPS, true) ?? origin ?? UNLINKED;
     } catch (error) {
-      if (origin) return origin;
+      const first = kept();
+      if (first) return first;
       throw error;
     }
   } catch {
@@ -671,7 +687,7 @@ function silentWatchWrite(
   const config = readConfigOrNull(hermitDir());
   if (!config || (config.monitors !== undefined && !Array.isArray(config.monitors))) return false;
   const monitors: Json[] = config.monitors ?? [];
-  const isPrimary = origin.kind === 'terminal' || origin.primary;
+  const isPrimary = origin.kind === 'terminal' || (origin.primary && !origin.watched);
   const inChat = (chat: unknown) => origin.kind === 'channel' && ownsChat(chat, origin.key);
   const owning = (entry: Json) => entry.chat == null
     ? origin.kind === 'terminal' || operatorChat(origin.key)
@@ -746,6 +762,102 @@ function displayFor(dotted: string, value: string): string {
   const keys = Object.keys(parsed);
   if (keys.length === 0) return `${dotted}=[cleared]`;
   return keys.map((k) => `${dotted}.${k}=${presenceOf(String(parsed[k] ?? ''))}`).join(', ');
+}
+
+/** Opens the reason for answering, closing or dismissing a task as the operator. */
+const ADMIN_DECISION = 'Admin decision:';
+
+/** What opens a turn with no person behind it, as Claude Code stamps it. */
+const WAKE_STAMPS = ['task-notification', 'peer', 'plugin'];
+
+/**
+ * Did something other than a person open this turn? Only proof counts: an opener with an
+ * unknown stamp or none, or one this hook cannot read, may be a person and keeps the native
+ * prompt. A routine's own line is proof without a stamp, since a cron prompt has none.
+ */
+function openedByNobody(payload: Json): boolean {
+  try {
+    const { lines, prompt } = currentTurn(transcriptPath(payload)!);
+    if (!prompt.boundaryFound) return false;
+    const opener = JSON.parse(lines[prompt.index]);
+    const stamp = opener.origin?.kind;
+    if (stamp === undefined) return !!wakeOwners(prompt.text, opener)?.routines.length;
+    if (stamp !== 'human') return WAKE_STAMPS.includes(stamp);
+    const runtime = JSON.parse(fs.readFileSync(path.join(hermitDir(), 'state/runtime.json'), 'utf8'));
+    if (!isLaunchPrompt(prompt.text, runtime.launch_prompt)) return false;
+    // The same text again after the first prompt since the launch is a person typing it.
+    const launchedAt = Date.parse(runtime.launched_at);
+    const openedAt = Date.parse(opener.timestamp);
+    return !readWideTurn(transcriptPath(payload)!).lines.some(line => {
+      try {
+        const entry = JSON.parse(line);
+        const at = Date.parse(entry.timestamp);
+        return entry.type === 'user' && !entry.isMeta && at >= launchedAt && at < openedAt;
+      } catch { return false; }
+    });
+  } catch {
+    return false;
+  }
+}
+
+/** The always-on agent's own session, or a background one. In a session a person opened by hand, they can answer a prompt. */
+const unattendedSession = (): boolean => process.env.HERMIT_MANAGED === '1' || !!process.env.CLAUDE_JOB_DIR;
+
+/** The same change gives the same key on every wake: list entries go by id, since their index moves. */
+function questionKey(reason: string, config: Json): string {
+  const stable = reason.replace(/\b(routines|monitors)\.(\d+)/g, (path, list, n) => {
+    const id = config?.[list]?.[Number(n)]?.id;
+    return id ? `${list}.${id}` : path;
+  });
+  return `settings:${sha256(stable).slice(0, 12)}`;
+}
+
+/**
+ * Why a change that needs approval is refused in a turn nobody started, and how to ask for it:
+ * a prompt would hold the whole agent until someone answers. The question is one admin decision
+ * on a task record, so `task answer` checks who replies and a later wake finds it already asked.
+ */
+function unattendedRefusal(payload: Json, reason: string): string {
+  const refused = `Refused, nothing in this command ran: ${reason}. No person started this turn, so nobody can approve it here, not even someone who writes while it runs. Do not retry or reword it. `;
+  if (agentId(payload) != null) {
+    return refused + 'You are a subagent: do not ask anyone. Record the step as deferred when your instructions have a way to, otherwise report the exact change and why it is needed.';
+  }
+  // The decision has a record already; a question about answering it would be a second one.
+  if (reason.startsWith(ADMIN_DECISION)) return refused + 'The task already holds that decision: leave it as it is and open no other question about it.';
+  const dir = hermitDir();
+  const config = readConfigOrNull(dir);
+  const key = questionKey(reason, config);
+  const turn = turnConversation(payload);
+  // A turn something else joined may be doing that work, which can belong to another chat.
+  const several = turn.kind === 'unknown' || (turn.kind === 'channel' && !turn.proven) || currentTurn(transcriptPath(payload)!).prompt.joined;
+  const admin = resolveMaintainerTarget(config?.channels) ?? resolveOutboundChannel(config?.channels);
+  // Only that channel's home or maintainer chat is asked in the admin chat alone: another channel's home is a chat of its own.
+  const atAdmin = (chat: string) => operatorChat(chat) && (!admin || parseKey(chat).source === admin.id) && adminRouteSees(config, chat, dir);
+  // Where the admin chat may not see every chat's work, a turn for several names the chat instead.
+  const own = turn.kind === 'channel' && !several ? (atAdmin(turn.key) ? null : turn.key)
+    : several && admin && !adminRouteSees(config, '', dir) ? '<channel:chat id the change belongs to>' : null;
+  let earlier = '';
+  try {
+    const { readTasks } = require('./lib/tasks') as typeof import('./lib/tasks');
+    const asked = readTasks(dir).filter(task => task.dedupe_key === key);
+    const open = asked.find(task => task.status === 'open');
+    const declined = asked.findLast(task => task.closed_reason === 'Answered: no');
+    const found = open ?? declined;
+    // Its title may tell of another chat's work.
+    const name = found && ((found.conversation ?? null) === own ? `${JSON.stringify(clip(safeForLLM(found.title), 200))} (${found.id})` : found.id);
+    if (open) earlier = `Already asked and still open: ${name}. For that same change, stop here and do not ask again. For a different one, add a suffix of its own to the dedupe key. `;
+    else if (declined) earlier = `An admin already said no to ${name}. For that same change, stop here and do not ask again. Otherwise: `;
+  } catch { /* an unreadable record costs only this hint; opening the question reports it */ }
+
+  const decision = '{"purpose":"input","authority":"admin","generation":1,"closes_on":["no"],"resume":"<the exact change to make, in words, not as a command>"}';
+  const open = `Save one question for an admin: \`.hermit/bin/hermitd-run task open .hermit --title '<the change and why, as a yes or no question>' --done 'Answered, and the change made or dropped' --requester agent${own ? ` --conversation '${own}'` : ''} --waiting-on admin --dedupe-key '${key}' --decision '${decision}'\`. `;
+  const notice = '`.hermit/bin/hermitd-run channel-send .hermit --notice';
+  const send = own
+    ? `Only if it prints "created":true, ask once in ${own} with ${notice} --task <id>\` and {"client":"<the question, and that an admin has to answer>","maintainer":"<the question with the details>","fallback":"primary"} on stdin; an admin may answer there or in the chat admin questions go to. `
+    : admin
+      ? `Only if it prints "created":true, ask once in ${conversationKey(admin.id, admin.chat_id)} with ${notice}\` and {"client":"<the question>","decision":{"task":"<id>","generation":1}} on stdin. `
+      : 'No chat is set up: say in your reply what waits, and that the operator answers by typing /hermitd:task-decide <id> yes or no in a terminal or the Claude app. ';
+  return refused + earlier + open + send + (several ? 'Do not mention other chats or their events. ' : '') + 'Make the change only in the turn where an admin\'s yes is recorded.';
 }
 
 function ask(reason: string): void {
@@ -903,18 +1015,49 @@ const SHELL_EXPANDS = /[$`]/;
 // Split commands without treating separators inside quotes as shell syntax.
 const SHELL_COMMAND_PARTS = /(?:'[^']*'|"[^"]*"|\\[\s\S]|[^;&|\n])+/g;
 
+const BYPASS_ACCEPT_DENIAL = 'Only a person at a terminal on the host can accept bypass mode: ask the operator to run `hermitd restart` there and accept it. Do not write this key another way.';
+const NATIVE_SETTINGS_FILE = /(?:^|\/)\.claude\/settings(?:\.local)?\.json$/i;
+
+const ACCEPTANCE_FILE = /(?:^|\/)(?:\.claude\/settings(?:\.local)?|\.hermit\/claude-settings)\.json$|^\$.*\/claude-settings\.json$/i;
+
+/** A shell command that names the acceptance key and writes a settings file Claude Code reads it from.
+ *  This refuses, so it goes by the exact files written, not by CONFIG_FILE_WRITE's looser match for asking. */
+function shellAcceptsBypass(command: string): boolean {
+  if (!command.replace(/['"\\]/g, '').includes(BYPASS_KEY)) return false;
+  // `mv a b 2>/dev/null`: the 2 is no file.
+  const plain = command.replace(/\s\d+(?=>)/g, '');
+  // Also with `"$DIR"/file` joined, and with quoted or heredoc text opened when a shell may run it (`bash -c "..."`).
+  const forms = [plain, plain.replace(/(["'])([^\s"'\\]*)\1/g, '$2')];
+  if (RUNS_SHELL_TEXT.test(plain)) forms.push(plain.replace(/['"\\]|<</g, ''));
+  return forms.flatMap(shellWriteTargets).some(target => ACCEPTANCE_FILE.test(target.replace(/[)`}]+$/, '')));
+}
+
+/** An Edit or Write whose result accepts bypass mode where the file did not before. */
+function editAcceptsBypass(file: string, input: Json): boolean {
+  const accepts = (text: string) => {
+    try { return JSON.parse(text)?.[BYPASS_KEY] === true; } catch { return text.includes(BYPASS_KEY); }
+  };
+  let before = '';
+  try { before = fs.readFileSync(file, 'utf8'); } catch { /* a new file */ }
+  const { content, old_string: from, new_string: to } = input;
+  const after = typeof content === 'string' ? content
+    : typeof from !== 'string' || typeof to !== 'string' ? ''
+      : input.replace_all ? before.replaceAll(from, () => to) : before.replace(from, () => to);
+  return accepts(after) && !accepts(before);
+}
+
 const CHANNEL_FILE_BYPASS_DENIAL = 'Channel access and .env file changes from chat are refused in bypass mode; use a normal session or edit from the terminal.';
 
-/** Writes into a channel state folder or onto the project `.env`, which Docker reads at container creation. */
+/** Writes into a channel state folder or onto the project `.env` files the next start reads; Docker reads only `.env`, at container creation. */
 function channelFileLabels(targets: string[], cwd: string, origin: () => RoutineOrigin, shell = true): string[] {
   // Edit/Write paths are literal; only a shell target can still expand.
   const literalTargets = targets.filter(target => target && !(shell && SHELL_EXPANDS.test(target)));
   if (!literalTargets.length) return [];
   const dir = hermitDir();
   const paths = literalTargets.map(target => resolvedTarget(target, cwd));
-  const projectEnv = resolvedTarget(path.join(path.dirname(dir), '.env'), cwd);
+  const projectEnv = (isContainer() ? ['.env'] : PROJECT_ENV_FILES).map(file => resolvedTarget(path.join(path.dirname(dir), file), cwd));
   const channels = [...channelStateDirs(dir, readConfigOrNull(dir))];
-  const labels = paths.includes(projectEnv) ? ['project .env'] : [];
+  const labels = paths.some(target => projectEnv.includes(target)) ? ['project .env'] : [];
   labels.push(...channels.flatMap(([name, folder]) => {
     const root = resolvedTarget(folder, cwd);
     const prefix = root.endsWith(path.sep) ? root : root + path.sep;
@@ -931,9 +1074,49 @@ function channelFileLabels(targets: string[], cwd: string, origin: () => Routine
 
 const CHANNEL_ACCESS_WRITES = new Set(['pair', 'policy', 'unpair', 'group-remove', 'group-allow', 'group-add']);
 
-/** Label recognized channel writes; shell expansions remain opaque. */
-function channelAccessAsks(command: string, settingsText: string, mode: string, origin: () => RoutineOrigin): string[] {
-  if (!/channel-access(?:\.ts)?\b/.test(command)) return [];
+/**
+ * Why this turn may not change a list the channel's plugin keeps, or null when it may. Being on that
+ * list can open every chat on a connection, so only the channel's named admin decides, by a message
+ * of their own, alone in the turn, in its home or maintainer chat. The terminal keeps its prompt.
+ */
+function pluginListRefusal(payload: Json, turn: RoutineOrigin): string | null {
+  if (turn.kind === 'terminal' && turn.proven) return null;
+  const refused = (why: string) => `Changing who may write on this channel is refused: ${why}`;
+  let delivered = false;
+  try {
+    const { lines, prompt } = currentTurn(transcriptPath(payload)!);
+    delivered = JSON.parse(lines[prompt.index]).origin?.kind === 'channel';
+  } catch { /* not a delivery */ }
+  if (turn.kind !== 'channel' || turn.wake || !delivered) {
+    return refused('it needs a chat message from the channel\'s named admin. Nothing was changed.');
+  }
+  const { source } = parseKey(turn.key);
+  const config = readConfigOrNull(hermitDir());
+  if (senderRole(config, source, turn.user, null) !== 'operator') {
+    const ch = config?.channels?.[source];
+    if (ch?.members_only === true) {
+      return refused(`${source} is members-only, so nobody is an admin there. The admin must ask from the home or maintainer chat of another channel.`);
+    }
+    const named = (ch?.operators ?? ch?.allowed_users ?? []).length > 0;
+    return refused(named
+      ? 'the sender is not the named admin. Ask the admin in their chat to send this request themselves; a relayed yes does not count.'
+      : `${source} has no named admin. Tell the sender that the operator must first set channels.${source}.operators.`);
+  }
+  if (!operatorChat(turn.key)) return refused('the admin must send this request in the home or maintainer chat.');
+  if (!turn.proven) return refused('another message joined this turn. Ask the admin to send the request again on its own.');
+  return null;
+}
+
+/** Does the plugin of this configured channel keep the list `group-allow` changes? */
+function pluginKeepsList(channel: string): boolean {
+  const entry = readConfigOrNull(hermitDir())?.channels?.[channel];
+  return isPlainObject(entry) && accessScript(hermitDir(), channel, entry) !== null;
+}
+
+/** Label recognized channel writes; shell expansions remain opaque. `pluginList` says one changes a list a plugin keeps. */
+function channelAccessAsks(command: string, settingsText: string, mode: string, origin: () => RoutineOrigin): { labels: string[]; pluginList: boolean } {
+  let pluginList = false;
+  if (!/channel-access(?:\.ts)?\b/.test(command)) return { labels: [], pluginList };
   // Match a whole literal invocation before the more permissive label parser strips quoting.
   if (mode === 'auto' && !/[\n\r$`\\]/.test(command)) {
     const words = command.trim().match(/'[^']*'|"[^"]*"|[^ \t]+/g) ?? [];
@@ -953,7 +1136,7 @@ function channelAccessAsks(command: string, settingsText: string, mode: string, 
       const turn = origin();
       if (turn.kind === 'channel' && turn.primary && turn.proven && !turn.wake) {
         const config = readConfigOrNull(hermitDir());
-        if (config && config.enroll_chats !== 'prompt') return [];
+        if (config && config.enroll_chats !== 'prompt') return { labels: [], pluginList: senders && pluginKeepsList(channel) };
       }
     }
   }
@@ -966,6 +1149,8 @@ function channelAccessAsks(command: string, settingsText: string, mode: string, 
     if (!call || !settingsText.startsWith(call[1], index + call.index)) continue;
     const verb = call[2].replace(/['"\\]/g, '');
     if (verb === 'show' || verb === 'ensure-defaults') continue;
+    // Read before the expansion check, so a variable elsewhere does not turn a refusal into a prompt.
+    if (verb === 'group-allow') pluginList ||= pluginKeepsList((call[3] ?? '').replace(/['"\\]/g, '').split(/\s/)[0]);
     // Single-quoted text is literal, so a nickname regex's `$` anchor stays readable.
     if (SHELL_EXPANDS.test(part.replace(/'[^']*'/g, ''))) {
       labels.push('channel-access');
@@ -995,7 +1180,7 @@ function channelAccessAsks(command: string, settingsText: string, mode: string, 
         + (/--ack-off(?:\s|$)/.test(flags) ? ' + seen-emoji off (channel-wide)' : ''));
     }
   }
-  return labels;
+  return { labels, pluginList };
 }
 
 /**
@@ -1081,7 +1266,7 @@ export function protectedMutation(
   listen?: string[], inspectedWrites?: { targets: string[]; channelFiles: string[] },
   settingsText = settingsScriptText(command),
 ): string[] | null {
-  listen ??= channelAccessAsks(command, settingsText, mode, origin);
+  listen ??= channelAccessAsks(command, settingsText, mode, origin).labels;
   const turn = () => { const value = origin(); return value.kind === 'channel' ? value.key : null; };
   // A member alone in the turn manages the routines of the chat they are in; anything wider asks.
   // `lone` says no earlier write in the command can shift the index judged against the file.
@@ -1313,6 +1498,10 @@ function main(payload: any): void {
       ask('Restore operator files from the upgrade snapshot');
       return;
     }
+    if (shellAcceptsBypass(command)) {
+      deny(BYPASS_ACCEPT_DENIAL);
+      return;
+    }
     // A surviving Bash grant is not operator intent. Leave internal routine verbs separate.
     if (command.includes('rc-server')) {
       const runs = literalShellText(command).replace(/['"\\]/g, '').matchAll(RC_RUN);
@@ -1429,9 +1618,14 @@ function main(payload: any): void {
         if (parsed) decideHint = `${parsed.id} ${parsed.token}`;
       }
     }
-    const channelAccess = channelAccessAsks(command, settingsText, payload.permission_mode, origin);
+    const { labels: channelAccess, pluginList } = channelAccessAsks(command, settingsText, payload.permission_mode, origin);
     if (payload.permission_mode === 'bypassPermissions' && channelAccess.length) {
       deny('Channel access changes are refused in bypass mode; use a normal session.');
+      return;
+    }
+    const refusal = pluginList && readConfigOrNull(hermitDir())?.enroll_chats !== 'prompt' ? pluginListRefusal(payload, origin()) : null;
+    if (refusal) {
+      deny(refusal);
       return;
     }
     let inspectedWrites: { targets: string[]; channelFiles: string[] } | undefined;
@@ -1452,7 +1646,11 @@ function main(payload: any): void {
   } else {
     const fp = typeof input.file_path === 'string' ? input.file_path : '';
     const match = targetsConfigFile(fp);
-    const nativePermissions = /(?:^|\/)\.claude\/settings(?:\.local)?\.json$/i.test(fp.replace(/\\/g, '/'));
+    const nativePermissions = NATIVE_SETTINGS_FILE.test(fp.replace(/\\/g, '/'));
+    if ((match === 'claude-settings.json' || nativePermissions) && editAcceptsBypass(path.resolve(cwd, fp), input)) {
+      deny(BYPASS_ACCEPT_DENIAL);
+      return;
+    }
     const channelFiles = channelFileLabels([fp], cwd, origin, false);
     // Only a proven terminal turn is the operator; a wake, a joined sender or an unreadable turn is not.
     const notOperator = () => { const value = origin(); return !(value.kind === 'terminal' && value.proven); };
@@ -1472,7 +1670,7 @@ function main(payload: any): void {
   }
 
   if (localAnswers.length) {
-    ask(`Admin decision: ${localAnswers.join(', ')}${asked ? '; Hermit setting: ' + asked.join(', ') : ''}. Or the operator types /hermitd:task-decide ${decideHint}`);
+    ask(`${ADMIN_DECISION} ${localAnswers.join(', ')}${asked ? '; Hermit setting: ' + asked.join(', ') : ''}. Or the operator types /hermitd:task-decide ${decideHint}`);
     return;
   }
   if (!asked) return;
@@ -1488,6 +1686,9 @@ export function decideSettingsGate(payload: Json, opts: { dir?: string; pluginRo
   turnRead = undefined;
   try {
     main(payload);
+    if (call.decision?.decision === 'ask' && unattendedSession() && openedByNobody(payload)) {
+      return { decision: 'deny', reason: unattendedRefusal(payload, call.decision.reason) };
+    }
     return call.decision;
   } finally {
     call = { decision: null };

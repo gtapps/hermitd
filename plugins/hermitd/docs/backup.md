@@ -52,10 +52,11 @@ Some paths are never committed:
 | `worktree` | `.claude/worktrees/`, the checkouts of helper sessions |
 | `report-attachment` | `.hermit/helper-reports/<id>.files/`, the copies of files a helper attached with a `FILE` line or `task report --file`, which may come from anywhere on the host |
 | `channel-log` | `state/channel-log.sqlite` and its journal files — your verbatim Discord/Telegram messages, documented as local-only in [security.md](security.md) |
+| `watch-events` | `state/watch-events/`, the raw text of recent [watch events](always-on-ops.md) |
 | `credential-marker` | A file whose text contains a recognizable credential shape (Anthropic, AWS, GitHub, Slack), checked for files under 512 KiB |
 | `too-large` | Anything over 95 MB, which most git remotes reject outright |
 | `nested-repo` | A directory that is its own git repository |
-| `transient` | Lock files, and the backup's own status and cursor files |
+| `transient` | Lock files, the backup's own status and cursor files, and the marker that this machine's [bypass mode notice](security.md#bypass-mode-on-a-host) was sent |
 
 **This is a screen, not a boundary.** It catches the obvious shapes and nothing else. A credential in a file with an ordinary name, in a format the patterns don't know, or past the size cap, will be committed. It is also not retroactive: a refused path that is *already tracked* stays at its last committed version rather than being deleted from your tree, and anything already in history stays in history. For `local-settings` and `worktree` paths, the next backup stops tracking them and leaves the files on disk, but earlier commits still contain them.
 

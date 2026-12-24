@@ -12,13 +12,13 @@
 // isRoutinePrompt() drops this line; tests/heartbeat-monitor-emissions.test.ts drift guard syncs it.
 //
 // State model (state/routine-schedule.json): { "<id>": { "last_consumed_mark": "<ISO minute>", "held_at"?: "<ISO minute>" } }
-// `held_at` is the last poll at which an occurrence was deferred for an open operator
-// turn; lateness is measured from it instead of the occurrence, so time spent deferred
+// `held_at` is the last poll at which an occurrence was deferred, for an open operator
+// turn or because the line was full; lateness is measured from it instead of the occurrence, so time spent deferred
 // does not count while a gap the monitor did not observe (downtime) still does. It is
 // re-stamped on every held poll and dropped by any consume, which rewrites the entry.
 // A routine is due when a cron-matching minute mark exists in (last_consumed_mark, now],
 // lower-bounded at now-24h. Gate order per due routine: paused → auto-paused
-// (failure-pause.ts; consume, no emit) → lateness (consume, no emit when expired) → operator-turn-open (defer, no consume) →
+// (failure-pause.ts; consume, no emit) → lateness (consume, no emit when expired) → operator-turn-open or full line (defer, no consume) →
 // precheck (consume, no emit on SKIP or HOLD) → emit
 // (consume). A held routine (failure-pause.ts `kind: "held"`) still reaches the
 // precheck: HOLD again keeps it held, SKIP or WAKE lifts it, a runtime error keeps
@@ -108,6 +108,8 @@ function finish(lines: string[]): never {
   process.exit(0);
 }
 
+const dueLine = (ids: string[]) => `ROUTINE_DUE ${ids.map(id => `[hermit-routine:${id}]`).join(' ')}`;
+
 const nowDate = now();
 const nowMinute = floorToMinute(nowDate);
 const windowFloor = new Date(nowMinute.getTime() - WINDOW_MS);
@@ -153,7 +155,11 @@ const laterMarks = eligible.some(r => r.id === 'hermitd:later-check')
     .map(row => Math.ceil(new Date(row.due).getTime() / MINUTE_MS) * MINUTE_MS)
   : [];
 
-for (const routine of eligible) {
+// Deferred routines go first, longest waiting first, so a full line cannot keep the same ones out.
+const waitingSince = (r: Json): string => schedule[r.id]?.held_at ? String(schedule[r.id].last_consumed_mark) : '~';
+const ordered = [...eligible].sort((a, b) => waitingSince(a) < waitingSince(b) ? -1 : waitingSince(a) > waitingSince(b) ? 1 : 0);
+
+for (const routine of ordered) {
   const id: string = routine.id;
   if (!ROUTINE_ID_RE.test(id)) {
     process.stderr.write(`routine-due: skipping routine with invalid id "${id}"\n`);
@@ -226,8 +232,10 @@ for (const routine of eligible) {
     pendingStamps.push([id, 'skipped-late']);
     continue;
   }
-  if (turnOpen) {
-    // Defer: live operator exchange — do NOT consume; next poll re-derives from
+  // Claude Code cuts a monitor line at about 500 characters, so ids that do not fit wait for the next poll.
+  const lineFull = dueLine([...dueIds, ...pendingNotices.map(n => n.routine.id), id]).length > 450;
+  if (turnOpen || lineFull) {
+    // Defer: live operator exchange or a full line. Do NOT consume; next poll re-derives from
     // the untouched cursor and fires at the first post-turn poll.
     schedule[id] = { ...entry, held_at: nowMinute.toISOString() };
     scheduleChanged = true;
@@ -332,4 +340,4 @@ for (const id of dueIds) {
   });
 }
 
-finish(dueIds.length ? [`ROUTINE_DUE ${dueIds.map(id => `[hermit-routine:${id}]`).join(' ')}`] : []);
+finish(dueIds.length ? [dueLine(dueIds)] : []);

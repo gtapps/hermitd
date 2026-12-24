@@ -12,6 +12,7 @@ export { hostInstall } from './lib/host-install';
 import { isDockerProject, marketplace, readRegistry, registerProject, prune } from './lib/host-registry';
 import { dockerTransport, tmuxTransport, readRuntime, projectStatus, renderStatus, inspect } from './lib/hermit-status';
 import { deploymentState, HOST_BEHIND, newerSnapshot, rendererCheck } from './lib/approval';
+import { readProjectEnv } from './lib/project-env';
 import { cmpSemver } from './lib/semver';
 import { checkDockerApproval, resolvePaths, hostDriftRow, verdictLine } from './doctor-check';
 import { browserEnabled } from './lib/browser-runtime';
@@ -29,6 +30,11 @@ const coreRoot = path.resolve(import.meta.dir, '..');
 const bunIsolation = '--config=/dev/null --no-env-file';
 function restoreTmuxEnvironment(project: string): void {
   delete process.env.BUN_OPTIONS;
+  if (!isContainer()) {
+    const { session, defaults, values } = readProjectEnv(project);
+    for (const [key, value] of Object.entries({ ...session, ...defaults, ...values })) process.env[key] ??= value;
+    return;
+  }
   let contents: string;
   try { contents = fs.readFileSync(path.join(project, '.env'), 'utf8'); }
   catch (error) {

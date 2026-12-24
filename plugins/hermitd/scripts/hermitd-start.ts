@@ -13,25 +13,29 @@ import { composeFiles } from './lib/compose-files';
  *     bun scripts/hermitd-start.ts --no-tmux    # run in current terminal
  */
 
+import { launcherEnv, project, projectDefaults } from './lib/project-env-load';
 import fs from 'node:fs';
 import { ensureDisplay } from './browser-display';
 import { startConnector } from './lib/connector';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawn, spawnSync, type SpawnOptions } from 'node:child_process';
-import { acquireLock, releaseLock } from './lib/lockfile';
+import { acquireLock, acquireLockWithWait, releaseLock } from './lib/lockfile';
 import { readConfigOrNull, readConfigRaw, settleConfig } from './lib/config-read';
 import { readJson } from './lib/cli';
 import { auditConfigChange } from './lib/config-audit';
-import { writeRuntimeJson, readRuntimeJson, readRuntimeState, refuseProjectionRoot, STATE_DIR, RUNTIME_JSON, RUNTIME_TMP, LIFECYCLE_LOCK } from './lib/runtime';
+import { writeRuntimeJson, readRuntimeJson, readRuntimeState, refuseProjectionRoot, STATE_DIR, RUNTIME_JSON, RUNTIME_TMP, LIFECYCLE_LOCK, updateRuntimeField } from './lib/runtime';
 import { localISOStamp } from './lib/time';
 import { tmuxSessionAlive, getSessionName } from './lib/tmux';
 import { AuthMode, defaultConfigDir, readTokenValue, resolveAuthMode, TOKEN_ENV_VAR } from './lib/setup-token';
 import { markWorkspaceTrusted, updateClaudeState } from './lib/claude-state';
 import { residentLiveness, bootOwner, REAL_LIVENESS_DEPS } from './lib/resident-liveness';
 import { isContainer, MANAGED_SECURITY_SETTINGS } from './lib/container';
+import { acceptBypass, bypassAccepted } from './lib/bypass-acceptance';
+import { LOCKED, loadMessages } from './lib/messages';
 import { chromeAuthNote } from './lib/credential-probe';
 import { pyTruthy, isDict, iterChannelConfigs, getEnabledChannels, channelStateDirKey, SHELL_NAME_RE } from './lib/channel-config';
+import { clearLeakedProjectEnv, projectExports, withoutProjectEnv } from './lib/project-env';
 import { cmpSemver } from './lib/semver';
 import { sanitizeLanguage } from './lib/operator-language';
 import { outputStyleFor } from './lib/voice';
@@ -396,14 +400,17 @@ function writeBootId(): void {
  * or idle subscription of the previous process, which died with it, so a leftover
  * entry is stale. A `/clear` never runs hermitd-start, so its surviving
  * monitors keep their entries. Config-watch duties and the watch poller's process
- * list are reset for the new session as well. Missing files stay missing.
+ * list are reset for the new session as well; the poller's record of each watch's chat
+ * stays, because it decides whether saved event files are kept. Missing files stay missing.
  * Ad-hoc and removed config watch-poll state files are deleted at launch.
  */
 function clearWatchRegistry(): void {
+  let chats: Json;
+  try { chats = JSON.parse(fs.readFileSync(path.join(STATE_DIR, 'watch-monitor.runtime.json'), 'utf-8')).chats; } catch {}
   for (const [name, empty] of [
     ['monitors.runtime.json', { monitors: [], last_cleared: new Date().toISOString() }],
     ['watch-duties.json', { watches: {} }],
-    ['watch-monitor.runtime.json', { watches: [], updated_at: new Date().toISOString() }],
+    ['watch-monitor.runtime.json', { watches: [], chats, updated_at: new Date().toISOString() }],
   ] as const) {
     const file = path.join(STATE_DIR, name);
     if (!fs.existsSync(file)) continue;
@@ -626,6 +633,46 @@ function writeHelperSettings(config: Json): void {
   writeFileAtomic(path.resolve(STATE_DIR, 'helper-settings.json'), `${JSON.stringify({ enabledPlugins }, null, 2)}\n`);
 }
 
+function bypassUnaccepted(config: Json): boolean {
+  return config.permission_mode === 'bypassPermissions' && !isContainer() && !bypassAccepted(path.dirname(CONFIG_PATH));
+}
+
+/** Whether a person runs this start at a terminal. The agent's own shells carry HERMIT_RESIDENT,
+ *  and a container's terminal has nobody at it. */
+function atTerminal(): boolean {
+  return process.stdin.isTTY && process.stdout.isTTY && !launcherEnv.HERMIT_RESIDENT && !isContainer();
+}
+
+/** Ask for bypass mode once, only when a person is at the terminal. */
+function askBypassOnce(config: Json): void {
+  if (!bypassUnaccepted(config) || !atTerminal()) return;
+  console.log('[hermit] WARNING: in bypass mode the agent runs commands on this machine without asking first.');
+  console.log('[hermit] It is intended for containers and VMs only, and you accept responsibility for what the agent does.');
+  console.log("[hermit] Your answer is saved for this agent and also covers Claude Code's own bypass mode warning.");
+  if (inputLine('[hermit] Accept bypass mode for this agent? [y/N] ').trim().toLowerCase() !== 'y') {
+    console.log('[hermit] Aborted. Change permission_mode in config.json or use a container.');
+    process.exit(1);
+  }
+  if (!acceptBypass(path.dirname(CONFIG_PATH))) {
+    console.log('[hermit] Aborted: .hermit/claude-settings.json is not a valid JSON object. Fix or delete it, then start again.');
+    process.exit(1);
+  }
+}
+
+/** Tell the operator once that the agent runs in auto mode because bypass mode was never accepted.
+ *  The marker is written only after a send that worked, and goes away once the reason does. */
+function notifyBypassUnaccepted(config: Json): void {
+  const marker = path.join(STATE_DIR, 'bypass-unaccepted-notified');
+  if (!bypassUnaccepted(config)) return fs.rmSync(marker, { force: true });
+  if (fs.existsSync(marker)) return;
+  const hermitDir = path.resolve(path.dirname(CONFIG_PATH));
+  const text = loadMessages(hermitDir, config.language).t('start_bypass_unaccepted', { command: LOCKED.host_restart });
+  const sent = spawnSync(process.execPath, ['--config=/dev/null', '--no-env-file', path.join(import.meta.dir, 'channel-send.ts'), hermitDir, '--tier', 'maintainer', '-'], {
+    input: text, timeout: 12_000, stdio: ['pipe', 'ignore', 'ignore'],
+  });
+  if (sent.status === 0) fs.writeFileSync(marker, '');
+}
+
 /** Build the claude launch command from config. */
 function buildClaudeCommand(config: Json, tools: Json, opts?: { resume?: string; managedSettingsPath?: string }): string[] {
   // Claude Code watches new skills live only when this directory exists at launch.
@@ -767,16 +814,11 @@ function buildClaudeCommand(config: Json, tools: Json, opts?: { resume?: string;
     console.log('[hermit] WARNING: the image locks bypass mode; starting in auto mode. hermitd restart --build applies the config change.');
     mode = 'auto';
   }
+  if (bypassUnaccepted(config)) {
+    console.log('[hermit] WARNING: nobody has accepted bypass mode for this agent on this machine; starting in auto mode. Run `hermitd restart` in a terminal to accept it.');
+    mode = 'auto';
+  }
   if (mode === 'bypassPermissions') {
-    if (!isContainer()) {
-      console.log('[hermit] WARNING: bypassPermissions is intended for containers/VMs only.');
-      console.log('[hermit] You appear to be running on a host machine.');
-      const answer = inputLine('[hermit] Continue anyway? [y/N] ').trim().toLowerCase();
-      if (answer !== 'y') {
-        console.log('[hermit] Aborted. Change permission_mode in config.json or use a container.');
-        process.exit(1);
-      }
-    }
     cmd.push('--dangerously-skip-permissions');
   } else if (['acceptEdits', 'plan', 'dontAsk', 'auto'].includes(mode)) {
     cmd.push('--permission-mode', mode);
@@ -1403,7 +1445,7 @@ export function maybeInstallWatchdogScheduler(
   if (!shouldInstallWatchdogScheduler(runtimeMode, schedulerEnabled)) return;
   spawn(
     process.execPath,
-    [path.join(import.meta.dir, 'hermitd-watchdog.ts'), 'install'],
+    ['--config=/dev/null', '--no-env-file', path.join(import.meta.dir, 'hermitd-watchdog.ts'), 'install'],
     { stdio: 'inherit' },
   );
 }
@@ -1520,11 +1562,30 @@ async function main(): Promise<void> {
   // Config first: which credential to hydrate is a config question now, and the
   // answer decides whether a token file is read at all.
   const config = loadConfig();
+  const clientEnv = withoutProjectEnv(launcherEnv, project);
+  // A setting the operator's shell holds against the file stays with the server, so a restart
+  // without that shell keeps it. Inside the agent the launcher is the agent's own session.
+  const shellSettings = Object.keys(project.defaults).filter(name => !(name in projectDefaults));
+  if (!launcherEnv.HERMIT_RESIDENT) for (const name of shellSettings) clientEnv[name] = launcherEnv[name];
   const authMode = resolveAuthMode(config, defaultConfigDir());
   const configKeys = Object.keys(resolveHermitEnv(config));
-  const tmuxEnv = tmuxClientEnv(process.env, authMode, configKeys);
+  const priorRuntime = readRuntimeJson();
+  const envKeysSeen = priorRuntime?.env_keys_seen;
+  // Names only. The server may hold a setting another agent's shell gave it, so this agent's own
+  // file yields to the server only for a name its operator once set in the shell.
+  const shellNames: string[] = [...new Set<string>([
+    ...(Array.isArray(priorRuntime?.shell_names_seen) ? priorRuntime.shell_names_seen : []),
+    ...(launcherEnv.HERMIT_RESIDENT ? [] : shellSettings),
+  ])];
+  const tmuxEnv = tmuxClientEnv(clientEnv, authMode, [...configKeys, ...(Array.isArray(envKeysSeen) ? envKeysSeen : [])]);
   hydrateSetupTokenEnv(authMode);
   acquireLifecycleLock();
+  // The watchdog let go of the lock before this start took it. A start at a terminal may have
+  // moved the agent to the foreground in between.
+  if (process.argv.includes('--from-watchdog') && readRuntimeJson()?.runtime_mode === 'interactive') {
+    console.log('[hermit] The agent moved to a terminal. Nothing to restart.');
+    process.exit(1);
+  }
   checkForUpgrade(config);
   const tools = checkPrerequisites();
 
@@ -1583,6 +1644,7 @@ async function main(): Promise<void> {
   const isAlwaysOn = !noTmuxFlag && pyTruthy(tools.tmux);
   const willBootstrap = bootstrap !== null && !setupMode && isAlwaysOn;
   const resume = willBootstrap ? resumeId : undefined;
+  askBypassOnce(config);
   const cmd = buildClaudeCommand(config, tools, { resume });
   if (willBootstrap) cmd.push(bootstrap);
 
@@ -1608,11 +1670,16 @@ async function main(): Promise<void> {
   console.log(`[hermit] Channels: ${getEnabledChannels(config).join(', ') || 'none'}`);
   console.log(`[hermit] Remote: ${pyTruthy(config.remote) ? 'enabled' : 'disabled'}`);
   console.log(`[hermit] Chrome: ${cmd.includes('--chrome') ? 'enabled' : 'disabled'}`);
-  console.log(`[hermit] Permissions: ${config.permission_mode || 'auto'}`);
+  const bypassRefused = config.permission_mode === 'bypassPermissions' && !cmd.includes('--dangerously-skip-permissions');
+  console.log(`[hermit] Permissions: ${bypassRefused ? 'auto' : config.permission_mode || 'auto'}`);
 
   const skippedKeys = isDict(config.env) ? Object.keys(config.env).filter(key => !SHELL_NAME_RE.test(key)) : [];
   if (skippedKeys.length) {
     console.log(`[hermit] WARNING: skipped config.env keys that are not valid variable names: ${skippedKeys.map(key => JSON.stringify(key)).join(', ')}. Rename or remove them with /hermitd:hermit-settings env.`);
+  }
+  const ignoredNames = Object.keys(project.ignored);
+  if (ignoredNames.length) {
+    console.log(`[hermit] WARNING: the agent starts without these .env names, which change how the shell, Bun, Claude Code or hermitd run or are not valid variable names: ${ignoredNames.map(name => JSON.stringify(name)).join(', ')}`);
   }
   const hookProfile = writeSettingsEnv(config, bootMode);
   // Named at launch because it decides which deny patterns enforce, and a hermit
@@ -1670,6 +1737,7 @@ async function main(): Promise<void> {
     }
     console.log(`[hermit] Running: ${shlexJoin(cmd)}`);
     writeRuntimeJson({ ...(readRuntimeJson() ?? {}), last_start_error: null, last_start_error_notified: null });
+    notifyBypassUnaccepted(config);
     delete process.env.HERMIT_MANAGED;
     process.env.HERMIT_RESIDENT = '1';
     execvp(cmd);
@@ -1681,13 +1749,23 @@ async function main(): Promise<void> {
   // Auth vars must be in shell env before claude launches.
   // *_STATE_DIR vars must be OS env because MCP servers (channel plugins)
   // inherit shell env but don't read settings.local.json.
-  const forwardVars = ['CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', TOKEN_ENV_VAR, 'AGENT_HOOK_PROFILE', 'HERMIT_CONNECTOR_SOCKET', ...configKeys];
+  const forwardVars = ['CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', TOKEN_ENV_VAR, 'AGENT_HOOK_PROFILE', 'HERMIT_CONNECTOR_SOCKET', ...configKeys, ...shellSettings];
+  const projectKeys = Object.keys(project.values);
   // Started from inside the agent (a helper, its own shell), this environment is the
   // agent's own launch environment, stale keys included, so it cannot vouch for any of them.
   const ambient = process.env.HERMIT_RESIDENT ? [] : Object.keys(process.env);
-  const envKeys = reconcileEnvKeys(readRuntimeJson()?.env_keys_seen, configKeys, forwardVars, ambient);
+  const envKeys = reconcileEnvKeys(envKeysSeen, [...configKeys, ...projectKeys], [...forwardVars, ...projectKeys], ambient);
   const envFile = path.join('/tmp', `.hermit-env-${sessionName}`);
-  const envContent = buildLaunchEnv(envKeys.stale, forwardVars, process.env, authMode);
+  for (const name of forwardVars) delete projectDefaults[name];
+  const ownValues = { ...project.values };
+  for (const [name, value] of Object.entries(projectDefaults)) {
+    if (value === '' || shellNames.includes(name)) continue;
+    ownValues[name] = value;
+    delete projectDefaults[name];
+  }
+  // The last line succeeds, so one refused name cannot stop the launch.
+  const envContent = buildLaunchEnv(envKeys.stale, forwardVars, process.env, authMode)
+    + projectExports({ values: ownValues, defaults: projectDefaults }) + 'true\n';
   // Unlink-then-create-0600 rather than write-then-chmod: this file now carries
   // the long-lived setup-token alongside any API key, it sits on a predictable
   // path in a world-writable tmpdir, and write-then-chmod leaves it briefly
@@ -1696,7 +1774,10 @@ async function main(): Promise<void> {
   fs.writeFileSync(envFile, envContent, { flag: 'wx', mode: 0o600 });
   fs.chmodSync(envFile, 0o600);
 
-  const shellCmd = `. ${shlexQuote(envFile)} && rm -f ${shlexQuote(envFile)} && ${shlexJoin(cmd)}`;
+  const launch = `. ${shlexQuote(envFile)} && rm -f ${shlexQuote(envFile)} && ${shlexJoin(cmd)}`;
+  // The pane's own shell may be zsh or fish, where a name such as `path` or `status` is special.
+  // bash and not sh: a POSIX shell stops at a name it refuses, which config.env can hold.
+  const shellCmd = isContainer() ? launch : `exec bash -c ${shlexQuote(launch)}`;
   // Stamp provenance before Claude can consume its argv prompt. Keep the old
   // lifecycle record byte-for-byte if tmux refuses to create the session.
   const runtimeFile = path.join(STATE_DIR, 'runtime.json');
@@ -1704,6 +1785,7 @@ async function main(): Promise<void> {
   const runtimeMode = isContainer() ? 'docker' : 'tmux';
   // Create or update runtime.json as the single source of lifecycle truth
   const existing = readRuntimeJson();
+  const foregroundBefore = existing?.runtime_mode === 'interactive';
   if (existing === null) {
     writeRuntimeJson({
       version: 1,
@@ -1723,12 +1805,14 @@ async function main(): Promise<void> {
       last_error: null,
       last_shell_snapshot_at: null,
       env_keys_seen: envKeys.seen,
+      shell_names_seen: shellNames,
     });
   } else {
     // Preserve lifecycle fields for resident-start recovery.
     existing.version = 1;
     existing.runtime_mode = runtimeMode;
     existing.env_keys_seen = envKeys.seen;
+    existing.shell_names_seen = shellNames;
     existing.launch_prompt = willBootstrap ? bootstrap : null;
     existing.tmux_session = sessionName;
     existing.peer_name = peerName(config);
@@ -1741,6 +1825,7 @@ async function main(): Promise<void> {
     writeRuntimeJson(existing);
   }
 
+  clearLeakedProjectEnv(project, tmuxEnv);
   const result = spawnSync('tmux', ['new-session', '-d', '-s', sessionName, shellCmd], {
     encoding: 'utf-8',
     env: tmuxEnv,
@@ -1794,12 +1879,18 @@ async function main(): Promise<void> {
     console.log('[hermit] The shell command inside tmux likely failed.');
     console.log('[hermit] Common causes: `claude` not in PATH, missing ANTHROPIC_API_KEY.');
     console.log('[hermit] To debug: tmux -u new-session -s hermit-debug then run `claude` manually.');
-    console.log('[hermit] Falling back to interactive mode...');
     // Same secret-hygiene reason as the spawn-failure branch above: tmux created
     // the session, but a shell that died before reaching `rm -f` (a non-POSIX
-    // default shell, a failed `.`) leaves the 0600 env file behind — and execvp
-    // below never returns to clean it up.
+    // default shell, a failed `.`) leaves the 0600 env file behind, and neither
+    // exit below comes back to clean it up.
     fs.rmSync(envFile, { force: true });
+    if (!atTerminal()) {
+      // Keep the tmux record so the watchdog tries again. A session that began and died this
+      // early still counts as a failed start, which the watchdog reads from the missing pid.
+      updateRuntimeField({ session_pid: null, last_error: 'session_died_on_boot' });
+      process.exit(1);
+    }
+    console.log('[hermit] Falling back to interactive mode...');
     const stale = readRuntimeJson();
     stale.runtime_mode = 'interactive';
     stale.tmux_session = null;
@@ -1808,8 +1899,22 @@ async function main(): Promise<void> {
     writeRuntimeJson({ ...(readRuntimeJson() ?? {}), last_start_error: null, last_start_error_notified: null });
     delete process.env.HERMIT_MANAGED;
     process.env.HERMIT_RESIDENT = '1';
+    // The watchdog leaves the foreground session alone while it runs. Once it ends, hand the
+    // agent back, unless another start took over, an earlier foreground session may still be open,
+    // or `hermitd stop` turned the agent off. A start in progress decides first who has it.
+    const bootId = () => fs.readFileSync(path.join(STATE_DIR, '.boot-id'), 'utf8');
+    const boot = bootId();
+    process.on('exit', () => {
+      if (!acquireLockWithWait(LIFECYCLE_LOCK, 60_000)) return;
+      if (!foregroundBefore && bootId() === boot && readRuntimeJson()?.runtime_mode === 'interactive' && readConfigRaw(path.dirname(CONFIG_PATH))?.always_on === true) {
+        updateRuntimeField({ runtime_mode: runtimeMode, tmux_session: sessionName, session_pid: null });
+      }
+      releaseLock(LIFECYCLE_LOCK);
+    });
     execvp(cmd);
   }
+
+  notifyBypassUnaccepted(config);
 
   const display = await ensureDisplay();
   if ('blocker' in display && display.blocker !== 'unsupported') {

@@ -128,7 +128,7 @@ The plugin manifest has 21 shared command-hook registrations across 20 scripts. 
 | Pause gate | PreToolUse `*` (launch overlay) | Binding pause/stop/resume gate: while `state/pause.json` says paused, denies every tool call except channel `reply` and PushNotification |
 | Ask gate | PreToolUse `AskUserQuestion` (launch overlay) | Denies AskUserQuestion on unattended sessions with a redirect to the channel reply tool and a task record holding an admin `input` decision, answered with `task answer` |
 | Worktree gate | PreToolUse `EnterWorktree` (launch overlay) | Denies EnterWorktree on the managed resident, including its subagents, and points the model at a `--worktree` helper or Agent worktree isolation, so the resident's working folder never leaves its launch folder. Helpers launch without the overlay and keep worktrees. Off with `worktree_gate: false` |
-| Prompt waiting notify | Notification `permission_prompt` (launch overlay) | When a permission prompt has waited unanswered, when no paired user gets it through the permission relay, one notice per minute naming the waiting step (tool and description, never the command) and saying to answer at the terminal or in the Claude app; maintainer chat, else primary chat, else `state/watchdog-events.jsonl`. Off with `notices.prompt_waiting: false` |
+| Prompt waiting notify | Notification `permission_prompt` (launch overlay) | When a permission prompt has waited unanswered, when no enabled channel's `access.json` lists a paired user, one notice per minute naming the waiting step (tool and description, never the command) and saying to answer in the chat that shows the request, else at the terminal or in the Claude app; maintainer chat, else primary chat, else `state/watchdog-events.jsonl`. Off with `notices.prompt_waiting: false` |
 | PermissionDenied notify | PermissionDenied `*` (launch overlay) | Maintainer diagnostic (tool + reason), one 30-min window per tool with a suppressed count; maintainer chat, else primary chat on a technical profile, else `state/watchdog-events.jsonl`; no client message |
 | Component privacy | PostToolUse `Edit\|Write` (launch overlay) | Keeps a hermit-created skill or agent private to this install when the operator chose gitignored hatch outputs |
 
@@ -171,7 +171,8 @@ your-project/
 │   │   ├── usage-metrics.jsonl       # Append-only compiled-read usage log (usage-track.ts)
 │   │   ├── state-summary.md          # Auto-generated health snapshot (generate-summary.ts)
 │   │   ├── monitors.runtime.json     # Ad-hoc/session watch registry, emptied by hermitd-start at each launch
-│   │   ├── watch-monitor.runtime.json # Config watch processes (watch poller-owned; emptied by hermitd-start at launch)
+│   │   ├── watch-monitor.runtime.json # Config watch processes and each watch's chat (watch poller-owned; hermitd-start empties the processes at launch)
+│   │   ├── watch-events/*.log        # Events of each config watch (watch poller-owned; deleted with the watch)
 │   │   ├── watch-duties.json         # Config watch duty records (duties.ts; emptied by hermitd-start at launch)
 │   │   ├── operator-pause.json       # Operator/watchdog pause (pause stage/watchdog-owned)
 │   │   ├── cancelled.json            # One-shot do-not-resume note after `!cancel` (harness-mod-owned)
@@ -220,7 +221,8 @@ Task mutations and imports share `state/tasks.lock`. Every writer of `state/deci
 | `state/usage-metrics.jsonl`    | usage-track.ts (Read PostToolUse, append only; compacted >180d by weekly-review) | weekly-review (untouched-knowledge suggestions) |
 | `state/state-summary.md`       | generate-summary.ts only                            | humans                                                        |
 | `state/monitors.runtime.json`  | watch skill; hermitd-start empties it at each launch | resident-start and watch lifecycle      |
-| `state/watch-monitor.runtime.json` | watch poller (`watch-monitor.ts`); `hermitd-start` empties it at launch | watch status and start |
+| `state/watch-monitor.runtime.json` | watch poller (`watch-monitor.ts`); `hermitd-start` empties the process list at launch and keeps `chats`, which tells the poller whose event files it holds | watch status and start |
+| `state/watch-events/<id>.log`, `<id>.log.1` | watch poller (`lib/watch-events.ts`), 0600, one older file kept after 1 MB; a long id is shortened in the name; deleted when the watch leaves `config.json` or moves to another chat | the agent, for events that did not fit in a wake |
 | `state/watch-duties.json` | `duties.ts`; `hermitd-start` empties it at launch | duty listings |
 | `state/heartbeat-monitor.runtime.json` | `lib/heartbeat/start.ts` only — reached by `heartbeat start` and by `hermit-routines load` (`arm commit --heartbeat`) | heartbeat health and status, routine arming, watchdog recovery |
 | `state/heartbeat-liveness.json` | heartbeat-monitor.sh (every poll iteration)         | doctor-check.ts (heartbeat liveness check), heartbeat status, hermitd-watchdog.ts (`last_wake_at` in the wedge tier)  |
@@ -234,6 +236,7 @@ Task mutations and imports share `state/tasks.lock`. Every writer of `state/deci
 | `state/harness-mod-loaded.json` | Resident bridge `loaded` verb | Queue and command hooks check the session ID and queue protocol. The permission gate reads the resident’s recorded `approvals` mode. |
 | `state/.heartbeat`             | heartbeat-touch.ts only                             | heartbeat (detect activity gaps)                              |
 | `state/.lifecycle.lock`        | hermitd-start.ts only                                | hermitd-stop.ts (cleanup)                                      |
+| `state/bypass-unaccepted-notified` | hermitd-start.ts only (set after the notice is sent, removed once bypass mode is accepted or off) | hermitd-start.ts (one notice per episode) |
 | `state/cost-index.json`        | cost-tracker.ts + subagent-cost.ts (each folds its own append; tmp+rename, offset-based) | cost-tracker.ts (getCumulativeCost fallback), doctor-check.ts |
 | `state/subagent-cost-seen.json` | subagent-cost.ts only, under `state/subagent-cost.lock` (per-agent token totals already logged; entries expire after 7 days) | subagent-cost.ts (logs only the increment on a repeat SubagentStop) |
 | `state/watchdog-state.json`    | hermitd-watchdog.ts only                             | doctor-check.ts (`last_run` liveness + `consecutive_stale` + `last_hygiene_eval` + `hygiene_eval_counts`) |

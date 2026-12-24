@@ -3,6 +3,7 @@
 // spawning the whole Stop hook.
 
 import { readRuntimeJson } from './runtime';
+import { ISOLATED_BUN } from './isolated-bun';
 import { capturePane, paneModeLine, tmuxSessionAlive } from './tmux';
 import { CHANNEL_SETTABLE_MODES, clearPendingCommand, normalizePermissionMode, readPendingCommand, renderCommand } from './harness-command';
 import type { PendingCommand } from './harness-command';
@@ -43,7 +44,7 @@ function deliverPermissionMode(hermitRoot: string, sessionName: string, pending:
   }
 
   const helper = path.join(import.meta.dir, '..', 'cycle-permission-mode.ts');
-  const child = Bun.spawn([process.execPath, helper, sessionName, target, hermitRoot], {
+  const child = Bun.spawn([process.execPath, ...ISOLATED_BUN, helper, sessionName, target, hermitRoot], {
     stdin: 'ignore',
     stdout: 'ignore',
     stderr: 'ignore',

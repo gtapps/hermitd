@@ -82,6 +82,8 @@ function localOnlyPaths(root: string): string[] {
 // The operator's verbatim DM log. docs/security.md states it is never committed;
 // backup honors that in every mode regardless of the gitignore.
 const DREAM_RUN_RE = /(?:^|\/)\.hermit\/state\/dream(?:\/|$)/;
+// Raw text from the sources a watch follows; the files only serve the running agent.
+const WATCH_EVENTS_RE = /(?:^|\/)\.hermit\/state\/watch-events(?:\/|$)/;
 const CHANNEL_LOG_RE = /^channel-log\.sqlite(-wal|-shm)?$/;
 
 // Transient or self-referential, and excluded for the same reason: committing
@@ -90,8 +92,9 @@ const CHANNEL_LOG_RE = /^channel-log\.sqlite(-wal|-shm)?$/;
 // `git add`; the backup's status and cursor are rewritten by the run itself.
 // Neither is needed to restore. Lock takeover markers and atomic-write temps are
 // suffixed, not prefixed (`.foo.lock.steal.<ino>.<mtime>`, `<file>.<pid>.tmp`),
-// so both shapes are matched on the tail rather than the head.
-const TRANSIENT_RE = /(\.lock$|\.lock\.|\.\d+\.tmp$|^backup-status\.json$|^backup-schedule\.json$)/;
+// so both shapes are matched on the tail rather than the head. The bypass notice marker is
+// about this machine: restored on another one, it would silence that machine's notice.
+const TRANSIENT_RE = /(\.lock$|\.lock\.|\.\d+\.tmp$|^backup-status\.json$|^backup-schedule\.json$|^bypass-unaccepted-notified$)/;
 // The harness command queue is moment-scoped and session-bound: a restored entry
 // would name a session that no longer exists.
 const QUEUE_DIR_RE = /^harness-(?:queue|inflight|outcomes)$/;
@@ -119,6 +122,7 @@ export function scanRefusedPaths(root: string, relPaths: string[]): RefusedPath[
     if (segments.includes('.claude.local')) { out.push({ path: rel, reason: 'secret-filename' }); continue; }
     if (REPORT_COPY_RE.test(rel)) { out.push({ path: rel, reason: 'report-attachment' }); continue; }
     if (DREAM_RUN_RE.test(rel)) { out.push({ path: rel, reason: 'dream-run' }); continue; }
+    if (WATCH_EVENTS_RE.test(rel)) { out.push({ path: rel, reason: 'watch-events' }); continue; }
     if (UPGRADE_COPY_RE.test(rel)) { out.push({ path: rel, reason: 'upgrade-copy' }); continue; }
     if (CHANNEL_LOG_RE.test(base)) { out.push({ path: rel, reason: 'channel-log' }); continue; }
     if (TRANSIENT_RE.test(base) || segments.some(s => QUEUE_DIR_RE.test(s))) { out.push({ path: rel, reason: 'transient' }); continue; }
@@ -459,7 +463,7 @@ export function syncMirror(root: string, mirror: string, refused: RefusedPath[])
       dereference: false,
       filter: (from) => {
         const relative = path.relative(root, from).split(path.sep).join('/');
-        if (refusedAbs.has(from) || LOCAL_ONLY.includes(relative) || DREAM_RUN_RE.test(relative) || UPGRADE_COPY_RE.test(relative)) return false;
+        if (refusedAbs.has(from) || LOCAL_ONLY.includes(relative) || DREAM_RUN_RE.test(relative) || WATCH_EVENTS_RE.test(relative) || UPGRADE_COPY_RE.test(relative)) return false;
         const base = path.basename(from);
         if (base === '.git' || CHANNEL_LOG_RE.test(base) || TRANSIENT_RE.test(base) || QUEUE_DIR_RE.test(base)) return false;
         try { if (fs.statSync(from).isDirectory() && fs.existsSync(path.join(from, '.git'))) return false; } catch { /* ignore */ }
@@ -493,6 +497,7 @@ const GITIGNORE_ALWAYS = [
   ...LOCAL_ONLY_IGNORES,
   '.hermit/state/channel-log.sqlite*',
   '.hermit/state/dream/',
+  '.hermit/state/watch-events/',
   '.hermit/state/upgrade/attempts/*/before/',
   '.hermit/state/upgrade/attempts/*/last/',
   '.hermit/state/upgrade/attempts/*/violations/',

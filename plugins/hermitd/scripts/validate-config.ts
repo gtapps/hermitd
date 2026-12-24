@@ -1,6 +1,7 @@
 import { isChatCommandAllow } from './lib/chat-commands';
 import fs from 'node:fs';
 import { CHANNEL_FORMATS } from './lib/channel-format';
+import { linkHost } from './lib/browser-link';
 import { TABLE, specAt, isPlainObject, type Spec } from './lib/config-read';
 import { parseDuration, isUsableTimeZone } from './lib/time';
 import path from 'node:path';
@@ -167,6 +168,7 @@ function validateTable(config: Json, rows: Record<string, Spec>, errors: string[
       if (spec.pattern === 'duration' && Number.isNaN(parseDuration(value, NaN))) errors.push(`${dotted}: must be a duration string (e.g. "30m")`);
       if (spec.pattern === 'time' && !TIME_RE.test(value)) errors.push(`${dotted}: invalid time "${value}"`);
       if (spec.pattern === 'viewport' && !/^[1-9]\d{2,3}x[1-9]\d{2,3}$/.test(value)) errors.push(`${dotted}: must be WIDTHxHEIGHT, such as "1280x900"`);
+      if (spec.pattern === 'https_origin' && !linkHost(value)) errors.push(`${dotted}: must be https://<name>, with no path, such as "https://agent.example.com"`);
     }
     if (spec.kind === 'number' && spec.range && (!Number.isFinite(value) || value < spec.range[0] || value > spec.range[1])) {
       errors.push(`${dotted}: must be in [${spec.range.join(', ')}]`);
@@ -177,6 +179,7 @@ function validateTable(config: Json, rows: Record<string, Spec>, errors: string[
 function validate(config: Json): { errors: string[]; warnings: string[] } {
   const errors: string[] = [];
   if (config?.browser?.port != null && (!Number.isInteger(config.browser.port) || config.browser.port < 1 || config.browser.port > 65535)) errors.push('browser.port must be an integer port (1-65535)');
+  if (config?.browser?.link_port != null && (!Number.isInteger(config.browser.link_port) || config.browser.link_port === config.browser.port)) errors.push('browser.link_port must be an integer port other than browser.port');
   if (config?.browser?.default === 'chrome' && config.chrome !== true) errors.push('browser.default: chrome requires chrome: true; enable chrome or set browser.default to agent-browser');
   const admins = config?.browser?.admins;
   if (admins !== undefined && (!Array.isArray(admins) || admins.some((admin: Json) => !isDict(admin)
@@ -307,6 +310,11 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
       validateChat(r.chat, `routines[${i}]`, 'routine');
       if (r.thread != null && r.thread !== 'per-run') {
         errors.push(`routines[${i}]: thread must be "per-run" (omit to post flat in the routine's chat)`);
+      }
+      if (r.audience != null && r.audience !== 'shared') {
+        errors.push(`routines[${i}]: audience must be "shared" (omit to keep what the nightly dream learns from it with the operator)`);
+      } else if (r.audience != null && r.chat != null) {
+        warnings.push(`routines[${i}]: audience has no effect with "chat"; what the nightly dream learns stays with that chat`);
       }
       if (r.precheck !== undefined && r.precheck !== null) {
         const preErr = validatePrecheckValue(r.precheck);

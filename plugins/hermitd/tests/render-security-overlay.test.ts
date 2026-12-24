@@ -258,6 +258,17 @@ describe('render subcommand: egress enforcement', () => {
     expect(allow).not.toContain('huggingface.co');
   });
 
+  test('Cloudflare hosts open only for temporary takeover links', async () => {
+    const link = { link_url: 'https://agent.example.test', link_port: 6180 };
+    for (const [browser, allowed] of [[{}, false], [{ temporary_links: true }, true], [{ temporary_links: true, enabled: false }, false], [{ temporary_links: true, ...link }, false]] as const) {
+      const dir = freshDir();
+      await renderOverlay(dir, LOG_ONLY, { browser });
+      const allow = fs.readFileSync(allowPath(dir), 'utf8');
+      for (const host of ['trycloudflare.com', 'argotunnel.com']) expect(allow.includes(`server=/${host}/`)).toBe(allowed);
+      expect(allow).not.toContain('agent.example.test');
+    }
+  });
+
   test('transcription hosts render when the block is absent (enabled by default)', async () => {
     const dir = freshDir();
     await renderOverlay(dir, LOG_ONLY);

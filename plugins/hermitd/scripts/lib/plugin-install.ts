@@ -6,6 +6,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { ISOLATED_BUN } from './isolated-bun';
 import { readRuntimeJson } from './runtime';
 import { defaultConfigDir } from './setup-token';
 
@@ -60,4 +61,24 @@ export function pluginInstallRoot(hermitDir: string, pluginId: string): string |
     && path.isAbsolute(entry.installPath) && isDirectory(entry.installPath)
     && (entry.scope === 'user' || (typeof entry.projectPath === 'string' && path.isAbsolute(entry.projectPath)));
   return effectivePin(installPins(hermitDir, known))?.installPath ?? null;
+}
+
+/**
+ * The command that runs `file` from an installed plugin. Plugin code is trusted at install, so it
+ * is not pinned; it must stay inside the plugin. A `.ts` file runs with this Bun, without the
+ * project's Bun config or `.env`, which Bun reads from the working directory.
+ */
+export function pluginFileArgv(root: string, file: string): { argv: string[] } | { error: string } {
+  let target: string;
+  try {
+    const base = fs.realpathSync(root);
+    target = fs.realpathSync(path.resolve(base, file));
+    if (target !== base && !target.startsWith(base + path.sep)) return { error: 'outside-plugin' };
+    if (!fs.statSync(target).isFile()) return { error: 'not-a-file' };
+  } catch {
+    return { error: 'not-a-file' };
+  }
+  if (target.endsWith('.ts')) return { argv: [process.execPath, ...ISOLATED_BUN, target] };
+  try { fs.accessSync(target, fs.constants.X_OK); } catch { return { error: 'not-executable' }; }
+  return { argv: [target] };
 }

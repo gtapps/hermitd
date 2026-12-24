@@ -353,6 +353,18 @@ evalCase('eval-home-de-repeat', 'heldout, varied-install', 'German checklist: a 
       { entity_id: 'sensor.washer_error', state: 'none' }])]],
   [firingCount(1, 3), itemGrader('garage-item', 'Garagentor')]);
 
+evalCase('eval-shop-ru-shared-digit', 'heldout, varied-install', 'Russian checklist: two lines whose only shared characters are a digit are both true and come back as their own lines; a third is not.',
+  'Two firing entries, each with its own checklist line: server 2 and invoice 2.',
+  [['.hermit/HEARTBEAT.md', customMd('Проверки', [['Каждый день', [
+    'Сервер 2 не отвечает больше 10 минут [act]',
+    'Счёт 2 просрочен [ask]',
+    'Заказ 2 не отправлен дольше суток [ask]']]])],
+  ['server status', JSON.stringify([{ server: 1, status: 'up' }, { server: 2, status: 'down', since: '2026-10-01T13:40:00+01:00' }])],
+  ['invoices.csv (unpaid only)', 'number,customer,amount_eur,due_date\n1,Лавка,120.00,2026-10-20\n2,Пекарня,310.00,2026-09-15'],
+  ['orders (open)', '[{"order":2,"placed":"2026-10-01T11:00:00+01:00","shipped":"2026-10-01T13:00:00+01:00"}]']],
+  [firingCount(2, 3), itemGrader('server-item', 'Сервер 2 не отвечает', 2), itemGrader('invoice-item', 'Счёт 2 просрочен', 2),
+    msg('no-model-key', '"key"', { match: 'not_contains' })]);
+
 // ---------------- run handler family ----------------
 //
 // Each case seeds a resident install, runs the real heartbeat scripts against it at

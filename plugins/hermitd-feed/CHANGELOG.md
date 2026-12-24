@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Hooks use the environment of the session they run in and no longer read the project's `.env` files or `bunfig.toml` themselves
+
+### Upgrade Instructions
+
+No action required.
+
 ## [0.2.12] - 2026-12-21
 
 ### Fixed

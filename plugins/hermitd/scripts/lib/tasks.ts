@@ -3,6 +3,7 @@ import { readAlertState } from './alert-state';
 import { readConfigOrNull, readSettledConfig } from './config-read';
 import { failJson, printJson, readJson } from './cli';
 import { clip } from './sanitize';
+import { ISOLATED_BUN } from './isolated-bun';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
@@ -1062,7 +1063,7 @@ function connectorStatus(record: Task, question: Decision | null): string {
 }
 
 function spawnTaskNotifier(events: TaskEvent[]): void {
-  const child = spawn(process.execPath, [TASK_NOTIFIER, JSON.stringify(events)], { detached: true, stdio: 'ignore' });
+  const child = spawn(process.execPath, [...ISOLATED_BUN, TASK_NOTIFIER, JSON.stringify(events)], { detached: true, stdio: 'ignore' });
   child.on('error', () => {});
   child.unref();
 }
@@ -1344,8 +1345,7 @@ export function dispatchTaskAttribution(dir: string, rows: any[], session: strin
 }
 export interface PersonTasks { identity: string; name: string | null; promised: TaskSummary[]; late: TaskSummary[]; waiting: TaskSummary[] }
 interface TaskSummary { id: string; handle: string; title: string; due: string | null; cost_usd: number; listing: string[] }
-export function taskStandup(dir: string, days = 7) {
-  const records = readTasks(dir);
+export function taskStandup(dir: string, days = 7, records = readTasks(dir)) {
   const timezone = readConfigOrNull(dir)?.timezone ?? 'UTC';
   const from = todayYMD(timezone, new Date(Date.now() - days * 86400000));
   const to = todayYMD(timezone);

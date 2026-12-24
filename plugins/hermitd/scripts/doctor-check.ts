@@ -35,6 +35,7 @@ import { current as currentUpgrade, stalled as upgradeAttemptStalled } from './l
 import { browserDeployment, browserEnabled, browserHostPlatform, browserHostPrerequisite, browserImageProbe, browserRuntimeMode, systemChrome, type BrowserPrerequisiteOptions } from './lib/browser-runtime';
 import { persistentChromeReplaced } from './lib/browser-lease';
 import { readiness, type ReadinessOptions } from './lib/transcription';
+import { bypassAccepted } from './lib/bypass-acceptance';
 import { isContainer, managedFloorApplies, MANAGED_SECURITY_SETTINGS } from './lib/container';
 import { readChannelToken, channelStateDir } from './lib/channel-token';
 import { CHANNEL_PROBES, extractBotIdentity } from './lib/channel-probe';
@@ -61,6 +62,7 @@ import { findResident, residentInOtherPidNamespace } from './lib/session-registr
 import { bootMismatch } from './lib/monitor-health';
 import { routineHealth } from './lib/routines/arm';
 import { browserHostDrift } from './browser-host';
+import { handbackWatched, linkHost, linkReach, linkRoute } from './lib/browser-link';
 import { heartbeatHealth } from './lib/heartbeat/monitor-cmd';
 import { effectiveHeartbeatMode } from './lib/heartbeat/control';
 import { readBootId } from './lib/routines/registry';
@@ -854,6 +856,10 @@ function checkPermissionRules(p: DoctorPaths = PATHS, options: { container?: boo
     })();
     if (mode !== 'bypassPermissions') {
       return managedWarning ?? { id, status: 'ok', detail: `permission_mode ${mode ? `"${mode}"` : 'unset'} enforces ask rules` };
+    }
+
+    if (!container && !bypassAccepted(p.hermitDir)) {
+      return { id, status: 'warn', detail: 'permission_mode is bypassPermissions but nobody accepted it on this host, so the agent starts in auto mode; run `hermitd restart` in a terminal and accept it' };
     }
 
     // Both project scopes, not the first that exists: Claude Code unions
@@ -1860,6 +1866,31 @@ function hostDriftRow(p: Pick<DoctorPaths, 'hermitDir'>, drift: typeof browserHo
   return what ? { id, status: 'warn', detail: `${what}; run hermitd run browser-host on the host the agent runs on` } : null;
 }
 
+/** Can a takeover link be sent, and does the fixed address still reach this agent? */
+async function checkBrowserLink(p: DoctorPaths = PATHS, reach = linkReach, container = isContainer()) {
+  const id = 'browser-link';
+  const warn = (detail: string) => ({ id, status: 'warn', detail });
+  const config = readConfigOrNull(p.hermitDir);
+  const browser = config?.browser ?? {};
+  const route = linkRoute(browser);
+  if (!route) return { id, status: 'ok', detail: 'takeover links are off' };
+  if (!browser.admins?.length) return warn('takeover links are on but browser.admins is empty; add an admin with /hermitd:browser setup');
+  if (!handbackWatched(config)) return warn('takeover links are on but the browser-handback monitor is missing; set it up with /hermitd:browser setup');
+  if (route === 'temporary') return { id, status: 'ok', detail: 'temporary takeover links on' };
+  const setup = 'run hermitd run browser-host on the host the agent runs on';
+  const host = linkHost(browser.link_url);
+  if (!host) return warn('browser.link_url is not a plain https address; correct it with /hermitd:hermit-settings browser-link-url');
+  if (!browser.link_port) return warn(`the takeover link address has no local port; ${setup}`);
+  const probe = readJson(path.join(p.stateDir, 'browser-display.json'))?.linkProbe;
+  if (!probe) return warn(`the browser viewer is not running, so https://${host} cannot answer; ${setup}`);
+  const result = await reach(`https://${host}`, probe);
+  if (result === 'ready') return { id, status: 'ok', detail: `https://${host} reaches this agent` };
+  // The network guard keeps a container from its own public address, which proves nothing about the address.
+  if (result === 'unreachable' && container && config?.docker?.security?.network?.enabled === true) return { id, status: 'ok', detail: `https://${host} not checked from inside the network guard; run hermitd doctor on the host` };
+  return warn(result === 'other' ? `https://${host} answers, but not from this agent; point it at http://127.0.0.1:${browser.link_port}`
+    : `https://${host} cannot be reached from here; check its tunnel or proxy, which should point at http://127.0.0.1:${browser.link_port}`);
+}
+
 function checkTranscription(p: DoctorPaths = PATHS, options: Partial<ReadinessOptions> = {}) {
   const id = 'transcription';
   try {
@@ -2490,7 +2521,8 @@ function checkOverlayHooks(p: DoctorPaths = PATHS) {
   for (const [event, entries] of Object.entries(overlayHooks(p.pluginRoot))) {
     for (const expected of entries) {
       const hook = expected.hooks[0];
-      const script = hook.args[1];
+      const script = hook.args.at(-1)!;
+      const flags = hook.args.slice(0, -1);
       // Script identity, not the absolute root: hermitd-start writes the overlay from the
       // root bin/hermitd-run resolved (the marketplace clone), while doctor may run from
       // the session's cache copy. The on-disk check below covers a dead root.
@@ -2499,8 +2531,8 @@ function checkOverlayHooks(p: DoctorPaths = PATHS) {
         .filter((entry: Json) => entry?.matcher === expected.matcher && Array.isArray(entry.hooks))
         .flatMap((entry: Json) => entry.hooks)
         .find((c: Json) => c?.type === hook.type && c.command === hook.command && c.timeout === hook.timeout
-          && Array.isArray(c.args) && c.args.length === 2 && c.args[0] === '--no-install' && typeof c.args[1] === 'string'
-          && path.isAbsolute(c.args[1]) && c.args[1].endsWith(suffix))?.args[1];
+          && Array.isArray(c.args) && c.args.length === hook.args.length && flags.every((flag, i) => c.args[i] === flag)
+          && typeof c.args.at(-1) === 'string' && path.isAbsolute(c.args.at(-1)) && c.args.at(-1).endsWith(suffix))?.args.at(-1);
       if (!found) {
         return result('warn', `${path.basename(script)} missing or wrong event, matcher, command, timeout or argv (expected ${event}, ${expected.matcher}).`);
       }
@@ -2797,7 +2829,7 @@ async function runAllChecks(p: DoctorPaths = PATHS, repair = true, outbound = tr
     // peer socket connect) and share no state, so they run concurrently rather
     // than adding both timeouts to every doctor run. Promise.all preserves
     // order, so the pinned check-id sequence is unchanged.
-    ...(outbound ? await Promise.all([checkChannelLiveness(p), checkPeerInbox(p), checkConnector(p)]) : []),
+    ...(outbound ? await Promise.all([checkChannelLiveness(p), checkPeerInbox(p), checkConnector(p), checkBrowserLink(p)]) : []),
     checkBackup(p),
   ].map(row => row.detail.startsWith('check failed:')
     ? { ...row, detail: row.detail + '. Run hermitd update on the host. Report it if it persists.' }
@@ -3005,7 +3037,7 @@ export {
   checkDockerSecurity, checkDockerApproval, checkReflectLoop, checkScheduler,
   checkWatchdog, checkLinger, checkTmux, checkContextAge, checkRoutineCost, checkKeepalive, checkHeartbeat, checkRoutineMonitor,
   checkRoutinePrecheck, checkScriptPins, checkStalePluginPath, checkRawSize, hostDriftRow,
-  checkCredentialExpiry, checkChromeAuth, checkBrowser, checkTranscription, checkModelPricingKnown, checkMemorySize, checkContextScan, checkVoiceCarrier, checkMessageCatalog, checkOverlayHooks, checkHarnessMod, upgradeStalled, checkClassifierDenials, checkChannelLiveness, checkPeerInbox, checkConnector, checkBackup,
+  checkCredentialExpiry, checkChromeAuth, checkBrowser, checkBrowserLink, checkTranscription, checkModelPricingKnown, checkMemorySize, checkContextScan, checkVoiceCarrier, checkMessageCatalog, checkOverlayHooks, checkHarnessMod, upgradeStalled, checkClassifierDenials, checkChannelLiveness, checkPeerInbox, checkConnector, checkBackup,
   satisfiesRange, cidrOverlap,
   // Tests build their own paths for a scratch dir; the CLI runs on the argv-derived default.
   resolvePaths,

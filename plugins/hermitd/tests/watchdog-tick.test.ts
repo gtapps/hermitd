@@ -98,7 +98,7 @@ for (const waitingFor of ['permission prompt', 'input needed', 'dialog open']) {
       f.put('state/heartbeat-monitor.runtime.json', { started_at: new Date(f.now - 24 * 3600000).toISOString() });
       await tick(f.world);
       expect(f.notices).toHaveLength(1);
-      expect(f.notices[0]).toContain(waitingFor);
+      expect(f.notices[0]).toContain(waitingFor === 'permission prompt' ? 'waiting for permission to continue' : waitingFor);
       expect(f.restarts).toEqual([]);
       expect(f.keys).toEqual([]);
     } finally { f.cleanup(); }

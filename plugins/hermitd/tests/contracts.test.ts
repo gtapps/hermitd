@@ -17,6 +17,7 @@
 // Usage: bun run test hermitd -- tests/contracts.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
+import { hookArgs } from '../scripts/lib/isolated-bun';
 import { settleConfig } from '../scripts/lib/config-read';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -2200,7 +2201,7 @@ const DOCTOR_CHECK_IDS = [
   'runtime', 'config', 'accounts', 'hooks', 'state', 'cost', 'keep-alive', 'proposals', 'dependencies', 'version-currency',
   'permission-rules', 'docker-security', 'docker-approval', 'reflect', 'scheduler', 'watchdog', 'linger', 'tmux', 'context-age',
   'routine-cost', 'heartbeat', 'routine-monitor', 'routine-precheck', 'script-pins', 'stale-plugin-path', 'raw-size', 'credential-expiry', 'chrome-auth', 'browser', 'transcription', 'model-pricing-known',
-  'memory-size', 'passive-chats', 'channel-send-path', 'maintainer-deciders', 'context-scan', 'voice-carrier', 'message-catalog', 'overlay-hooks', 'harness-mod', 'classifier-denials', 'channel-liveness', 'peer-inbox', 'connector',
+  'memory-size', 'passive-chats', 'channel-send-path', 'maintainer-deciders', 'context-scan', 'voice-carrier', 'message-catalog', 'overlay-hooks', 'harness-mod', 'classifier-denials', 'channel-liveness', 'peer-inbox', 'connector', 'browser-link',
   'backup',
 ];
 
@@ -3458,7 +3459,7 @@ describe('heartbeat eval-runner return contract', () => {
   ];
 
   test('reference.md Return Schema is exactly {firing}', () => {
-    expect(reference).toContain('{"firing": [{"item": "<HEARTBEAT.md line, verbatim>", "text": "<channel-voice one-liner>"} or {"key": "custom:<…>"|"waiting-timeout", "text": "<channel-voice one-liner>"}, ...]}');
+    expect(reference).toContain('{"firing": [{"item": "<HEARTBEAT.md line, verbatim, or the short name>", "text": "<channel-voice one-liner>"} or {"key": "waiting-timeout", "text": "<channel-voice one-liner>"}, ...]}');
     expect(reference).not.toContain('self_eval_updates');
   });
 
@@ -3777,7 +3778,7 @@ test('responder invocation evidence has one resident Skill hook writer', () => {
   expect(entries).toHaveLength(1);
   expect(entries[0].hooks).toEqual([{
     type: 'command', command: 'bun',
-    args: ['--no-install', '${CLAUDE_PLUGIN_ROOT}/scripts/channel-responder-invoked.ts'], timeout: 3,
+    args: hookArgs('${CLAUDE_PLUGIN_ROOT}/scripts/channel-responder-invoked.ts'), timeout: 3,
   }]);
   const architecture = read(path.join(PLUGIN_ROOT, 'docs/architecture.md'));
   expect(architecture).toContain('state/channel-responder-invoked.json');

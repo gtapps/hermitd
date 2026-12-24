@@ -8,7 +8,7 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/git-push-guard.ts"]
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/git-push-guard.ts"]
           }
         ]
       },
@@ -18,7 +18,7 @@
           {
             "type": "command",
             "command": "bun",
-            "args": ["--no-install", "${CLAUDE_PLUGIN_ROOT}/scripts/worktree-boundary-guard.ts"]
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/worktree-boundary-guard.ts"]
           }
         ]
       }

@@ -5,8 +5,9 @@ import { createInterface } from 'node:readline';
 import { readConfigOrNull } from './lib/config-read';
 import { writeFileAtomic } from './lib/md-write';
 import { collectTree } from './lib/proc';
+import { createWatchEvents } from './lib/watch-events';
 
-interface WatchConfig { id: string; description: string; command: string; enabled: boolean }
+interface WatchConfig { id: string; description: string; command: string; enabled: boolean; chat?: unknown }
 interface Watch {
   config: WatchConfig;
   child: ChildProcess | null;
@@ -36,9 +37,24 @@ const initialBackoff = timing('BACKOFF', 5000);
 const maxBackoff = timing('MAX_BACKOFF', 300000);
 const healthyMs = timing('HEALTHY', 600000);
 const watches = new Map<string, Watch>();
+/** Chat of each watch in config whose event files may exist, kept in the runtime file across restarts. */
+let chats = new Map<string, unknown>();
+const events = createWatchEvents(hermitDir, {
+  settle: timing('SETTLE', 200), gap: timing('GAP', 5000), maxGap: timing('MAX_GAP', 300000),
+}, () => {
+  // The settings gate reads the owner from config, so an edit not reconciled yet counts here too.
+  const config = readConfigOrNull(hermitDir);
+  if (!config) return () => true;
+  const now = chatsOf((Array.isArray(config.monitors) ? config.monitors : []).filter((w: any) => w?.enabled === true));
+  return id => now.has(id) && now.get(id) === chats.get(id);
+});
 const runtimePath = path.join(hermitDir, 'state/watch-monitor.runtime.json');
 let stopping = false;
 let configMtime: number | null | undefined;
+
+function chatsOf(entries: WatchConfig[]): Map<string, unknown> {
+  return new Map(entries.filter(w => typeof w?.id === 'string').map(w => [w.id, w.chat ?? null]));
+}
 
 function saveRuntime(): void {
   writeFileAtomic(runtimePath, JSON.stringify({
@@ -50,6 +66,7 @@ function saveRuntime(): void {
       last_exit_code: w.lastExit,
       last_stderr_line: w.stderr,
     })),
+    chats: Object.fromEntries(chats),
     updated_at: new Date().toISOString(),
   }) + '\n');
 }
@@ -69,7 +86,9 @@ function start(w: Watch): void {
   const stdout = createInterface({ input: child.stdout! });
   const stderr = createInterface({ input: child.stderr! });
   stdout.on('line', line => {
-    if (!w.stopping && !stopping) console.log(`WATCH_EVENT [hermit-watch:${w.config.id}] (${w.config.description}) ${line}`);
+    if (w.stopping || stopping) return;
+    events.add(w.config.id, w.config.description,
+      description => `WATCH_EVENT [hermit-watch:${w.config.id}] (${description}) ${line}`, line);
   });
   stderr.on('line', line => { if (line.trim()) stderrLine = line; });
   child.on('error', error => { stderrLine = error.message; });
@@ -86,7 +105,8 @@ function start(w: Watch): void {
       // One notice per failure episode; a healthy run starts a new one. Restarts
       // continue at the backoff, so a watch resumes by itself when its source returns.
       if (w.lastError === null) {
-        console.log(`WATCH_MONITOR_ERROR: ${w.config.id} exit code ${code ?? `null (${signal ?? 'spawn failed'})`}${w.stderr ? `: ${w.stderr}` : ''}`);
+        const text = `WATCH_MONITOR_ERROR: ${w.config.id} exit code ${code ?? `null (${signal ?? 'spawn failed'})`}${w.stderr ? `: ${w.stderr}` : ''}`;
+        events.add(w.config.id, w.config.description, () => text, text);
         w.lastError = now;
       }
       w.nextStart = now + w.delay;
@@ -141,16 +161,32 @@ async function reconcile(): Promise<void> {
   // monitor and orphan the other watches' children.
   const enabled = new Map(entries
     .filter(w => w?.enabled === true && typeof w.id === 'string' && typeof w.command === 'string')
-    .map(w => [w.id, w]));
+    .map(w => [w.id, { ...w, description: typeof w.description === 'string' ? w.description : '' }]));
+  // Another chat must not get the events the previous one was owed, so a moved watch starts over.
+  // One with no remembered chat counts as moved: whose text its files hold is unknown.
+  const nowChats = chatsOf(entries);
+  const moved = new Set([...nowChats].filter(([id, chat]) => !chats.has(id) || chats.get(id) !== chat).map(([id]) => id));
+  // Silence these first: stopping the others takes time in which they could still print.
+  for (const [id, w] of watches) {
+    if (enabled.has(id) && !moved.has(id)) continue;
+    w.stopping = true;
+    events.forget(id);
+  }
   for (const [id, w] of watches) {
     const next = enabled.get(id);
-    if (!next || next.command !== w.config.command) {
+    if (!next || moved.has(id) || next.command !== w.config.command) {
       await stop(w);
       watches.delete(id);
       saveRuntime();
     } else {
       w.config = next;
     }
+  }
+  if (config) {
+    // Files go before the new chat is remembered, so a crash in between cannot hand them over.
+    events.prune([...nowChats.keys()].filter(id => !moved.has(id)));
+    chats = nowChats;
+    saveRuntime();
   }
   for (const [id, config] of enabled) {
     if (stopping) return;
@@ -165,6 +201,7 @@ async function reconcile(): Promise<void> {
 }
 
 fs.mkdirSync(path.dirname(runtimePath), { recursive: true });
+try { chats = new Map(Object.entries(JSON.parse(fs.readFileSync(runtimePath, 'utf8')).chats)); } catch {}
 saveRuntime();
 for (const sig of ['SIGTERM', 'SIGHUP'] as const) process.on(sig, () => { stopping = true; });
 while (!stopping) {
@@ -178,4 +215,5 @@ while (!stopping) {
   }
   if (!stopping) await Bun.sleep(pollMs);
 }
+events.close();
 await Promise.all([...watches.values()].map(stop));
