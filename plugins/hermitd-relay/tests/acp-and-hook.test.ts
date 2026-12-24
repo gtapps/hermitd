@@ -442,12 +442,14 @@ describe('ACP adapter', () => {
     await a.close();
   });
 
-  test('v2 hold leaves an idle session free to close', async () => {
-    const a = await adapter(['--late-results=hold'], 2);
-    a.write({ jsonrpc: '2.0', id: 2, method: 'session/resume', params: { sessionId: a.sid, cwd: dir } });
-    const idle = await a.next(m => m.params?.update?.state === 'idle');
-    expect(idle.params.update).not.toHaveProperty('background');
-    await a.close();
+  test('v2 reports background work only in auto mode', async () => {
+    for (const mode of ['auto', 'hold', 'out-route']) {
+      const a = await adapter([`--late-results=${mode}`, '--out-route=matrix:bound'], 2);
+      a.write({ jsonrpc: '2.0', id: 2, method: 'session/resume', params: { sessionId: a.sid, cwd: dir } });
+      const idle = await a.next(m => m.params?.update?.state === 'idle');
+      expect(idle.params.update.background).toEqual(mode === 'auto' ? [{ type: '_agent' }] : undefined);
+      await a.close();
+    }
   });
 
   test('v2 respects explicit hold and out-route choices', async () => {

@@ -351,6 +351,8 @@ async function alertOperator(text: string): Promise<boolean> {
 // The state the operator was last told about, per feeder. A transition counts as told only
 // once its alert is delivered, so a failed delivery is retried on the next poll.
 const failing = new Map<string, boolean>();
+// Permission chats the operator was told are not claimed, by the same rule.
+const unclaimed = new Set<string>();
 async function watchStatus() {
   if (!config) return;
   for (const f of config.feeders) {
@@ -364,6 +366,17 @@ async function watchStatus() {
         ? `Relay feeder ${f.url} failed its self-check: ${detail}. Its status shows which checks failed and which chats it still holds.`
         : `Relay feeder ${f.url} passes its self-check again.`);
       if (told) failing.set(f.url, bad);
+    }
+    // Without a `claiming` list there is no proof either way, so say nothing.
+    const claiming = (s.detail as any)?.claiming;
+    if (f.nativePermissionUser || !Array.isArray(claiming)) continue;
+    for (const chat of config.permissionChats) {
+      if (feederFor(chat) !== f) continue;
+      if (claiming.includes(chat)) unclaimed.delete(chat);
+      else if (!unclaimed.has(chat) && await alertOperator(
+        `Answers to permission prompts in the chat ${chat} will not count: relay feeder ${f.url} does not take messages from a chat with exactly that id. `
+        + 'Check that the feeder is set to relay this chat, and that permission_chats in the relay\'s config.json has the id exactly as the feeder\'s status lists it under claiming. '
+        + 'Restart the agent after changing config.json. Until then, answer in another permission chat, at the terminal or in the Claude app.')) unclaimed.add(chat);
     }
   }
 }

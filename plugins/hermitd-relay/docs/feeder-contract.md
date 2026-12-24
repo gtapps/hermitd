@@ -56,6 +56,8 @@ The file bytes for an attachment id from an event, or `404`. Serve only ids you 
 
 A self-check: `{ "ok": true|false, "kind": "...", ... }`. Include no secrets: the relay passes the first 500 characters of it to the operator. The relay polls it every 5 minutes. When a reachable feeder answers `ok: false`, the relay alerts the operator once through the agent's own channel, and once more when it recovers. `404` counts as healthy.
 
+Add `"claiming": ["<chat_id>", ...]` when the feeder relays only a fixed set of chats: every `chat_id` it can send events for, spelled as in those events. The relay alerts the operator once about each chat in `permission_chats` routed to this feeder that is missing from the list, because answers there will not count. Leave the field out when the feeder cannot list its chats. The relay then does not check. Feeders with `native_permission_user` set are not checked either.
+
 Add `"senders": "front_end"` when the feeder does not say which person wrote, so all its events carry one shared `user_id`. The agent then refuses to add or remove a person for its chats and says that the front end decides.
 
 ### `POST /idle` (optional)

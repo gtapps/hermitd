@@ -4,17 +4,19 @@
 
 ### Added
 
-- Letting someone write, or removing them, by asking the agent in chat. A named admin asks in the home or maintainer chat, and the agent says who was added and where they can write. Needs a core version with access scripts. See [Let someone write](README.md#let-someone-write)
+- Letting someone write, or removing them, by asking the agent in chat. A named admin asks in the home or maintainer chat, and the agent says who was added and where they can write. See [Let someone write](README.md#let-someone-write)
+- Alert to the operator when a chat in `permission_chats` is missing from its feeder's `claiming` list, so answers there would not count. See [setup](docs/setup.md#4-check-it)
 
 ### Changed
 
 - Hooks use the environment of the session they run in and no longer read the project's `.env` files or `bunfig.toml` themselves
 - `allowed_users` changes apply without a restart, for the top-level list and each feeder's own. A broken `config.json` keeps the last good list
-- Text permission answers count only in a chat listed in `permission_chats`, with the exact same id. Elsewhere they are ordinary messages. Everyone allowed to write in a permission chat can approve. See [setup](docs/setup.md#3-configure-the-relay-channel)
+- Text permission answers count only in a chat listed in `permission_chats`, with the exact same id. Answers from any other chat stop counting and reach the agent as ordinary messages. Everyone allowed to write in a permission chat can approve. See [setup](docs/setup.md#3-configure-the-relay-channel)
+- T3 Code 0.1.17 keeps the ACP adapter's port in use and blocks access-mode and workspace changes for up to four hours after the last exchange, so late results can arrive. Use `--late-results=hold` to opt out and receive late results on your next message
 
 ### Fixed
 
-- Late results waiting for your next prompt after two idle minutes in T3 Code. T3 Code 0.1.17 now keeps the port in use and blocks access-mode and workspace changes for up to four hours after the last exchange. Use `--late-results=hold` to opt out and receive late results on your next message
+- Late results waiting for your next prompt after two idle minutes in T3 Code
 - First menu command after an ACP client such as T3 Code opens or reconnects a chat reaching the agent as plain text
 
 ### Upgrade Instructions
@@ -24,10 +26,6 @@
 **Operator action required:** update the ACP adapter together with the relay. Point your ACP client at the updated `acp/hermit-acp.mjs` and restart the adapter.
 
 **Operator action required:** Only if you put `RELAY_STATE_DIR` in the project `.env` for sessions you open yourself with `claude`: set it in the shell that runs `claude` instead, or the relay does not tell ACP clients that a turn ended. An agent started with hermitd needs no change.
-
-**Operator action required:** point your ACP client at the updated `acp/hermit-acp.mjs` and restart the adapter.
-
-No `config.json` changes required.
 
 ## [0.0.8] - 2026-12-21
 

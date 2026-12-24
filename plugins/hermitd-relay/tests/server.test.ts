@@ -326,6 +326,50 @@ describe('relay channel', () => {
     expect(status[0]).toMatchObject({ reachable: true, ok: false });
   });
 
+  test('a permission chat its feeder does not claim alerts once, and again only after it was claimed', async () => {
+    const f = fakeFeeder();
+    f.status.body = { ok: true, claiming: ['chat:room:PERM'] };
+    const { state, project, alerts } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+    const count = () => (fs.existsSync(alerts) ? fs.readFileSync(alerts, 'utf8') : '').match(/in the chat chat:room:perm will not count/g)?.length ?? 0;
+    const reach = async (n: number) => { for (let i = 0; i < 250 && count() < n; i++) await Bun.sleep(20); };
+    // The first delivery fails, so the next poll has to send the alert again.
+    const runner = path.join(project, '.hermit', 'bin', 'hermitd-run');
+    const failed = path.join(path.dirname(state), 'failed-once');
+    fs.appendFileSync(runner, `[ -e "${failed}" ] || { touch "${failed}"; exit 1; }\n`);
+    const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project, RELAY_STATUS_INTERVAL_MS: '100' });
+    await c.init();
+    await reach(2);
+    await Bun.sleep(400);
+    expect(count()).toBe(2);
+    f.status.body = { ok: true, claiming: ['chat:room:perm'] };
+    await Bun.sleep(400);
+    expect(count()).toBe(2);
+    f.status.body = { ok: true, claiming: [] };
+    await reach(3);
+    expect(count()).toBe(3);
+  });
+
+  test('a permission chat raises no alert without proof that answers are lost', async () => {
+    const start = async (claiming: unknown, extra: object = {}, url?: string) => {
+      const f = fakeFeeder();
+      f.status.body = { ok: true, claiming };
+      const { state, project, alerts } = setup([{ url: url ?? f.url, prefixes: ['chat:'], ...extra }]);
+      await channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project, RELAY_STATUS_INTERVAL_MS: '100' }).init();
+      return alerts;
+    };
+    const notServed = Bun.serve({ port: 0, fetch: () => new Response(null, { status: 404 }) });
+    cleanup.push(() => notServed.stop(true));
+    const alerts = await Promise.all([
+      start(['chat:room:perm']),
+      start(undefined),
+      start([], { native_permission_user: '@alice:x' }),
+      start([], {}, 'http://127.0.0.1:1'),
+      start([], {}, `http://127.0.0.1:${notServed.port}`),
+    ]);
+    await Bun.sleep(500);
+    expect(alerts.filter((a) => fs.existsSync(a))).toEqual([]);
+  });
+
   test('per-feeder senders, configured permission words, and feeder secrets never sent', async () => {
     const a = fakeFeeder();
     const b = fakeFeeder();
