@@ -2275,7 +2275,7 @@ describe('a wake carries the authority of the chat that owns its work', () => {
     });
 
     test.each([['routine', DUE, "routines.0.schedule '0 10 * * *'"], ['heartbeat', 'HEARTBEAT_EVALUATE', "routines.1.schedule '0 10 * * *'"], ['watch', WATCH, 'monitors.0.enabled false']]
-      .flatMap(row => [[...row, 'comes back short'], [...row, 'fails']]))('a genuine %s wake (%s, %s) reads the same when the wider read %s', async (_, line, change, how) => {
+      .flatMap(([kind, line, change]) => [[kind, line, change, 'comes back short'], [kind, line, change, 'fails']]))('a genuine %s wake (%s, %s) reads the same when the wider read %s', async (_, line, change, how) => {
       const dir = fixture(config);
       const transcript = path.join(dir, 'short.jsonl');
       fs.writeFileSync(transcript, [...filler, event('bplugin1', line)].map(e => JSON.stringify(e)).join('\n') + '\n');
