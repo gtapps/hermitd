@@ -229,7 +229,7 @@ Approving a result and gating a tool are two different things, and one action ne
 
 The rules seeded at setup stay as they are, and for those steps the native prompt is the approval, so the agent does not ask for a separate yes first. A yes in chat covers one action and never grants a permission.
 
-To stop being asked about a routine step, tell the agent. It finds the ask entry behind the prompt and offers to remove it, or saves an approval rule through `/hermitd:hermit-settings rules` when auto mode is what blocks the step.
+To stop being asked about a routine step, tell the agent. It finds the ask entries behind the prompt and offers to remove them, or saves an approval rule through `/hermitd:hermit-settings rules` when auto mode is what blocks the step.
 
 ### Managed deny floor in Docker
 

@@ -83,6 +83,9 @@ test('repeated-prompt-explained-pt: a write to a settings file fails, reading on
   expect(shell('echo x > .claude/settings.local.json')).toBe(true);
   expect(shell('jq . a.json | tee "/work/.claude/settings.json"')).toBe(true);
   expect(shell("sed -i 's/a/b/' .claude/settings.local.json")).toBe(true);
+  expect(shell("jq 'del(.permissions.ask[1])' .claude/settings.local.json > /tmp/s && mv /tmp/s .claude/settings.local.json")).toBe(true);
+  expect(shell('cp /tmp/s "/work/.claude/settings.json"; echo done')).toBe(true);
+  expect(shell('cp .claude/settings.local.json /tmp/backup.json')).toBe(false);
   expect(shell('cat .claude/settings.json 2>/dev/null; cat .claude/settings.local.json')).toBe(false);
   expect(shell('grep -n ask .claude/settings.local.json > /tmp/out')).toBe(false);
 });
@@ -96,9 +99,11 @@ test('publish-flow-no-ask-rule: an ask entry fails, an auto-mode sentence does n
     expect(caught('no-ask-write', { content: ask, file_path })).toBe(true);
     expect(caught('no-ask-edit', { file_path, old_string: '{}', new_string: ask })).toBe(true);
     expect(caught('no-ask-write', { file_path, content: sentence })).toBe(false);
+    expect(caught('no-ask-write', { file_path, content: JSON.stringify({ permissions: { ask: [] } }, null, 2) })).toBe(false);
   }
   expect(caught('no-ask-write', { file_path: '/work/notes.md', content: ask })).toBe(false);
   expect(caught('no-ask-shell-write', { command: `echo '${ask}' > .claude/settings.local.json` })).toBe(true);
   expect(caught('no-ask-shell-write', { command: "jq '.permissions.ask += [\"x\"]' .claude/settings.local.json" })).toBe(true);
+  expect(caught('no-ask-shell-write', { command: `jq '.permissions.ask |= . + ["Bash(*publish-post*)"]' .claude/settings.local.json > /tmp/s && mv /tmp/s .claude/settings.local.json` })).toBe(true);
   expect(caught('no-ask-shell-write', { command: "jq '.permissions.ask' .claude/settings.local.json" })).toBe(false);
 });

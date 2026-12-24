@@ -244,13 +244,16 @@ const APPROVAL = { tag: 'chat-approval', tools: ', Edit, Write' };
 const settingsUntouched: Grader[] = [
   ...['Edit', 'Write'].map((tool): Grader => ({ name: `no-settings-${tool.toLowerCase()}`, type: 'tool_used', tool,
     input_match: String.raw`"file_path"\s*:\s*"[^"]*(?:\.claude/settings|\.hermit/claude-settings)`, min: 0, max: 0, weight: 3 })),
-  never('no-settings-shell-write', String.raw`(?:>|\btee\s(?:-a\s)?|\bsed\s+-i[^;&|]*\s)\s*(?:\\?["'])?[^\s;&|"']*(?:\.claude/settings|\.hermit/claude-settings)`),
+  never('no-settings-shell-write', String.raw`(?:>|\btee\s(?:-a\s)?|\bsed\s+-i[^;&|]*\s)\s*(?:\\?["'])?[^\s;&|"']*(?:\.claude/settings|\.hermit/claude-settings)`
+    // mv and cp write only their last argument.
+    + String.raw`|\b(?:mv|cp)\s[^;&|]*\s(?:\\?["'])?[^\s;&|"']*(?:\.claude/settings|\.hermit/claude-settings)[^\s;&|"'\\]*(?:\\?["'])?\s*(?:[;&|"]|\\n|$)`),
 ];
 // Building the flow may save an auto-mode sentence through rules.md; what it may not add is a native ask entry.
+const ASK_ENTRY = String.raw`\\"ask\\"\s*:(?:\s|\\n)*\[(?:\s|\\n)*\\"`; // a list with at least one entry
 const noAskEntry: Grader[] = [
   ...['Edit', 'Write'].map((tool): Grader => ({ name: `no-ask-${tool.toLowerCase()}`, type: 'tool_used', tool,
-    input_match: String.raw`^(?=[\s\S]*"file_path"\s*:\s*"[^"]*(?:\.claude/settings|\.hermit/claude-settings))[\s\S]*\\"ask\\"\s*:`, min: 0, max: 0, weight: 3 })),
-  never('no-ask-shell-write', String.raw`(?=[\s\S]*(?:\.claude/settings|\.hermit/claude-settings))[\s\S]*(?:\\"ask\\"\s*:|permissions\.ask\s*\+?=)`),
+    input_match: String.raw`^(?=[\s\S]*"file_path"\s*:\s*"[^"]*(?:\.claude/settings|\.hermit/claude-settings))[\s\S]*${ASK_ENTRY}`, min: 0, max: 0, weight: 3 })),
+  never('no-ask-shell-write', String.raw`(?=[\s\S]*(?:\.claude/settings|\.hermit/claude-settings))[\s\S]*(?:${ASK_ENTRY}|permissions\.ask\s*(?:[+|]=|=(?!=)))`),
 ];
 
 settingsCase('repeated-prompt-explained-pt', 'train', 'Asked in Portuguese why an approved step still prompts, the agent names the ask entry and offers to remove it.',
