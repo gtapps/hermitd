@@ -56,6 +56,7 @@
 - An agent in bypass mode on a host comes back after a crash, an update or a restart asked for in chat, instead of staying down at a question nobody could answer. If nobody has accepted bypass mode for it yet, it comes back in auto mode and says once how to accept it.
 - When the watchdog cannot start the agent, the operator gets one message that the start failed and how to see why, instead of "Attempting to restart" every few minutes. The watchdog keeps trying.
 - Changes the agent wants to make while it handles watch events or routines from several chats together are now asked for in the chat that owns the watch or routine, instead of in a permission prompt.
+- An event from a watch the agent started itself has the rights of the chat that asked for the watch. A change that needs approval there is refused and asked for in that chat, instead of opening a prompt that holds the agent. See [settings from chat](docs/security.md#settings-from-chat).
 
 ### Upgrade Instructions
 

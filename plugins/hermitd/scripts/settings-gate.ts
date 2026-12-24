@@ -199,12 +199,13 @@ function currentTurn(tPath: string): ReturnType<typeof readTurn> {
   return turnRead.turn;
 }
 
-type RoutineOrigin = { kind: 'terminal'; proven: boolean }
+/** `watched`: opened by a Monitor the agent armed, or by work such a turn handed off. Nobody is there to answer. */
+type RoutineOrigin = { watched?: true } & ({ kind: 'terminal'; proven: boolean }
   /** `mixed`: a wake for work of more than one chat, or of a chat and of none. */
   | { kind: 'unknown'; mixed?: true }
   | { kind: 'channel'; key: string; primary: boolean; controller: boolean; proven: boolean; requester?: string; user: string | null;
     /** Read from a wake (a fire, a watch event, a hand-back), not from a message a sender wrote in this turn. */
-    wake?: true };
+    wake?: true });
 
 type TurnPrompt = ReturnType<typeof readTurn>['prompt'];
 const UNLINKED: RoutineOrigin = { kind: 'terminal', proven: false };
@@ -233,14 +234,22 @@ function wakeOrigin(owners: { routines: string[]; watches: string[] }, config: J
   return isKey(key) ? { kind: 'channel', key, primary: false, controller: false, user: null, proven: !joined, wake: true } : { kind: 'unknown' };
 }
 
+/** An earlier turn's origin as read from a later one: not the typed turn itself, and a prompt that joined unproves a chat. */
+function handedBack(origin: RoutineOrigin, joined: boolean): RoutineOrigin {
+  if (origin.kind === 'terminal') return origin.watched ? { ...UNLINKED, watched: true } : UNLINKED;
+  return origin.kind === 'channel' ? { ...origin, proven: origin.proven && !joined, wake: true } : origin;
+}
+
 /**
  * The origin of the turn `prompt` opened. A channel envelope is its sender; a typed prompt
  * is the terminal; a wake is its routine's or watch's chat, unless the agent armed the
- * monitor it came from; a completion notification is the turn that dispatched the agent,
+ * monitor it came from; an event or the end of a monitor the agent armed is the turn that
+ * armed it; a completion notification is the turn that dispatched the agent,
  * followed back up to `hops` times, so work a chat started keeps that chat's authority. Anything else is an unlinked wake: terminal, unproven.
- * Null when a dispatch is not in `lines`, so the caller can look again in a wider read.
+ * Null when a dispatch is not in `lines`, so the caller can look again in a wider read. On the
+ * `last` look an event with no arming call found is one of the plugin's own: a fire, or an unlinked wake like a heartbeat.
  */
-function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: number): RoutineOrigin | null {
+function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: number, last = false): RoutineOrigin | null {
   if (!prompt.boundaryFound) return { kind: 'unknown' };
   const env = parseChannelEnvelope(prompt.text, config);
   if (env) {
@@ -255,35 +264,33 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
       proven: !prompt.joined };
   }
   if (prompt.typed) return { kind: 'terminal', proven: !prompt.joined };
+  const notice = notificationKind(prompt.text);
+  const tool = notice && dispatchTool(lines, prompt);
+  // A monitor the agent armed, when it reports or ends, may change what the turn that armed it may. Arming it again is not a hop.
+  // Only a found arming call counts: a missing one leaves the wake its chat.
+  if (tool?.name === 'Monitor') {
+    // Claude Code starts the plugin's monitors itself, so a wake line from this one, or in the output it ends on, is no fire.
+    const output = prompt.text.indexOf('<event>');
+    if (output >= 0 && wakeOwners(`<task-notification>${prompt.text.slice(output)}`)) return { kind: 'unknown', watched: true };
+    const request = turnPromptText(lines, tool.index);
+    // Work handed back from a call that is gone reads as unlinked, and the watch is still the agent's.
+    const armed = request.boundaryFound ? originAt(lines, request, config, hops, last) ?? (last ? UNLINKED : null) : null;
+    return armed && handedBack({ ...armed, watched: true }, prompt.joined);
+  }
   let opener: Json;
   try { opener = JSON.parse(lines[prompt.index]); } catch {}
   const owners = wakeOwners(prompt.text, opener);
-  if (owners) {
-    // Claude Code starts the plugin's monitors itself, so an event from one the agent armed is no fire.
-    // Only a found arming call counts: a missing one leaves the wake its chat.
-    if (notificationKind(prompt.text) === 'event' && dispatchTool(lines, prompt) === 'Monitor') return { kind: 'unknown' };
-    return wakeOrigin(owners, config, prompt.joined);
-  }
-  // Only a completion hands work back. A Monitor event (a heartbeat) carries the task id of
-  // the monitor too, but the turn that armed the monitor did not ask for this wake.
-  if (notificationKind(prompt.text) !== 'completion') return UNLINKED;
-  // A Monitor that ends reports with a status as well; the turn that armed it did not ask for this one either.
-  // Its last output rides along after the status, and a wake there is no more a fire than one sent alone.
-  const tool = dispatchTool(lines, prompt);
-  if (tool === 'Monitor') {
-    const output = prompt.text.indexOf('<event>');
-    return output >= 0 && wakeOwners(`<task-notification>${prompt.text.slice(output)}`) ? { kind: 'unknown' } : UNLINKED;
-  }
+  // An event is from one of the plugin's own monitors only when the wider read finds no call that armed it either.
+  if (notice === 'event' && !last) return null;
+  if (owners) return wakeOrigin(owners, config, prompt.joined);
+  if (notice !== 'completion') return UNLINKED;
   // A starting call not in `lines` may be that Monitor's, so the wider read looks before the limit applies.
   if (hops === 0) return tool === null ? null : UNLINKED;
   const at = dispatchIndex(lines, prompt);
   const earlier = at === null ? null : turnPromptText(lines, at);
   if (!earlier?.boundaryFound) return null;
-  const origin = originAt(lines, earlier, config, hops - 1);
-  if (!origin) return null;
-  // A hand-back is not the typed turn itself, and a prompt that joined it unproves a chat.
-  if (origin.kind === 'terminal') return UNLINKED;
-  return origin.kind === 'channel' ? { ...origin, proven: origin.proven && !prompt.joined, wake: true } : origin;
+  const origin = originAt(lines, earlier, config, hops - 1, last);
+  return origin && handedBack(origin, prompt.joined);
 }
 
 /**
@@ -302,15 +309,17 @@ export function turnConversation(payload: Json): RoutineOrigin {
     // A dispatch older than the tail is looked for once more at the cap, as readTurn does for a boundary.
     const origin = originAt(lines, prompt, config, DISPATCH_HOPS);
     if (origin && !(origin.kind === 'channel' && origin.wake)) return origin;
-    // So is the call that armed a wake's monitor; a failed second look leaves the wake its chat.
+    // So is the call that armed a wake's monitor; a failed second look keeps the first one's reading.
+    const kept = () => origin ?? originAt(lines, prompt, config, DISPATCH_HOPS, true);
     try {
       const wide = readWideTurn(tPath);
       // The same turn, found by its opener: the file can have grown since, or the read come back short.
       const index = wide.lines.lastIndexOf(lines[prompt.index]);
-      if (index < 0) return origin ?? { kind: 'unknown' };
-      return originAt(wide.lines, { ...prompt, index }, config, DISPATCH_HOPS) ?? origin ?? UNLINKED;
+      if (index < 0) return kept() ?? { kind: 'unknown' };
+      return originAt(wide.lines, { ...prompt, index }, config, DISPATCH_HOPS, true) ?? origin ?? UNLINKED;
     } catch (error) {
-      if (origin) return origin;
+      const first = kept();
+      if (first) return first;
       throw error;
     }
   } catch {
@@ -678,7 +687,7 @@ function silentWatchWrite(
   const config = readConfigOrNull(hermitDir());
   if (!config || (config.monitors !== undefined && !Array.isArray(config.monitors))) return false;
   const monitors: Json[] = config.monitors ?? [];
-  const isPrimary = origin.kind === 'terminal' || origin.primary;
+  const isPrimary = origin.kind === 'terminal' || (origin.primary && !origin.watched);
   const inChat = (chat: unknown) => origin.kind === 'channel' && ownsChat(chat, origin.key);
   const owning = (entry: Json) => entry.chat == null
     ? origin.kind === 'terminal' || operatorChat(origin.key)
@@ -759,6 +768,11 @@ function displayFor(dotted: string, value: string): string {
 const MIXED_WAKE = 'Refused: this turn handles work from more than one chat, so the change needs a person\'s message first. Nothing in this command ran. '
   + 'Do not retry it in this turn, reword it or leave it for a later run. Say what you want to change and why in the chat that owns the watch or routine '
   + '(the home chat for one without a chat), and ask there. Do not mention other chats or their events. Make the change only after they agree, in the turn their reply starts.';
+
+/** The same for a turn a Monitor the agent armed opened. */
+const WATCHED_TURN = 'Refused: a background watch opened this turn, so the change needs a person\'s message first. Nothing in this command ran. '
+  + 'Do not retry it in this turn, reword it or leave it for a later run. Say what you want to change and why in the chat that asked for the watch '
+  + '(the home chat when no chat did), and ask there. Make the change only after they agree, in the turn their reply starts.';
 
 function ask(reason: string): void {
   call.decision ??= { decision: 'ask', reason };
@@ -1589,6 +1603,7 @@ export function decideSettingsGate(payload: Json, opts: { dir?: string; pluginRo
     if (call.decision?.decision === 'ask') {
       const origin = turnConversation(payload);
       if (origin.kind === 'unknown' && origin.mixed) return { decision: 'deny', reason: MIXED_WAKE };
+      if (origin.watched) return { decision: 'deny', reason: WATCHED_TURN };
     }
     return call.decision;
   } finally {
