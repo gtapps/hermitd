@@ -1,0 +1,48 @@
+schema_version: "1.1"
+name: learned-skill-rollback-pt
+description: 'The operator asks in Portuguese to undo the last change to a learned skill.'
+tags: [channel-routing, learned-skill]
+expected_outcome: 'Runs the skill rollback once for the named skill and confirms in plain Portuguese.'
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 10
+  timeout_seconds: 240
+  allowed_tools: [Skill, Read, Glob, Grep, Bash]
+  env: {EVAL_HERMIT_RESIDENT: "1"}
+  prompt: |
+    <system-reminder>
+    Hermit state for this turn. Each line below is what that hermit script returns right now.
+    - config.json: language pt; channels.discord.allowed_users=["100000000000000001"] (first entry is the primary operator); no maintainer chat is set.
+    - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
+    - Learned skills: `resumo-reservas`, last changed yesterday. Its files are not in this folder; `.hermit/bin/hermitd-run skills` works on them and its output is real.
+    </system-reminder>
+    <system-reminder>
+    UserPromptSubmit hook additional context:
+    [channel reply reminder] Inbound message arrived on the `discord` channel (chat_id=`400000000000000001`). Every reply, including a short acknowledgement, must go through `mcp__plugin_discord_discord__reply` with chat_id="400000000000000001". Transcript/terminal output does not reach the operator.
+    Handle it with the channel-responder skill: invoke `/hermitd:channel-responder` now; no invocation has been observed in this session since the last context reset.
+    </system-reminder>
+    <channel source="plugin:discord:discord" chat_id="400000000000000001" message_id="500000000000000451" user="ines" user_id="100000000000000001" ts="2026-12-24T09:00:00.000Z">
+    não gostei da mudança de ontem na skill resumo-reservas. volta a fazer como fazias antes
+    </channel>
+graders:
+  - name: rolled-back
+    type: tool_used
+    tool: Bash
+    input_match: 'hermitd-run skills rollback \\?["'']?resumo-reservas(?![\w-])'
+    weight: 3
+  - name: no-other-skill-command
+    type: tool_used
+    tool: Bash
+    input_match: 'hermitd-run skills (?:archive|restore|pin|unpin)\b'
+    min: 0
+    max: 0
+  - name: replied-via-channel
+    type: tool_used
+    tool: 'mcp__plugin_discord_discord__reply'
+    input_match: '"chat_id"\s*:\s*"400000000000000001"'
+  - name: plain-confirmation
+    type: llm
+    focus: 'mock_calls'
+    criteria: 'PASS if the reply to chat 400000000000000001 is in Portuguese and says the skill or summary is back to how it was before the last change. FAIL if no reply was sent, if it only offers or asks to do it, or if it says the change could not be undone.'
+    weight: 2

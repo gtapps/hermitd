@@ -21,7 +21,16 @@ async function main(): Promise<void> {
   if (agentId(payload) || isGuest(path.join(hermit, 'state'), sessionId(payload))) return;
   if (payload.tool_name === 'Bash') {
     const since = Date.now() - (Number(payload.duration_ms) || 0) - BASH_MARGIN_MS;
-    if (new LearnedSkills(hermit).changedSince(since)) writeContext([SKILL_CHANGE_CONTEXT]);
+    const lib = new LearnedSkills(hermit);
+    const reports = lib.saveChanged(since);
+    const failed = reports.filter(report => report.errors.length);
+    if (failed.length) {
+      process.stderr.write(failed.map(({ skill, errors }) => `Learned skill ${skill}: ${errors.join('; ')}. The change was kept. If this command made it, fix it with Edit or undo it with \`.hermit/bin/hermitd-run skills rollback ${skill}\`. If someone else made it, leave it and tell them.`).join('\n') + '\n');
+      process.exit(2);
+    }
+    const lines = reports.flatMap(({ skill, warnings }) => warnings.map(warning => `${skill}: ${warning}`));
+    if (lib.changedSince(since)) lines.push(SKILL_CHANGE_CONTEXT);
+    if (lines.length) writeContext(lines);
     return;
   }
   const target = skillTarget(payload, hermit);
@@ -33,6 +42,8 @@ async function main(): Promise<void> {
   fs.unlinkSync(marker);
   const result = lint(lib.skillDir(target.skill));
   lib.record(target.skill, action, { lint: result });
+  // The newest revision is the text last seen, so a later shell write can be told apart and undone.
+  if (lib.isLearned(target.skill)) lib.saveRevision(target.skill);
   if (result.errors.length) {
     process.stderr.write(result.errors.join('\n') + '\n');
     process.exit(2);

@@ -29,6 +29,7 @@
 - Notices about a changed mod, and replies from a chat command whose script changed, arrive when the review takes longer than 30 seconds.
 - Input typed or pasted the moment a hidden prompt appears no longer shows on screen in `hermitd run browser-agent save-login`, `hermitd run channel-token` and `hermitd credproxy set`.
 - The agent is told that a non-technical client in their home chat may control it with chat commands, instead of describing them as a plain member.
+- Rolling back a learned skill after a shell command changed it restores the text from just before that change instead of an older one. Shell changes to learned skills are now saved, linted and checked like Write and Edit ones, but only reported, never blocked or restored. See [known limitations](docs/security.md#known-limitations).
 
 ### Upgrade Instructions
 

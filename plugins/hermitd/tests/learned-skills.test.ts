@@ -79,3 +79,25 @@ test('changedSince finds recent skills and ignores missing or incomplete roots',
     expect(lib.changedSince(Date.now() + 60_000)).toBe(false);
   } finally { fs.rmSync(temp, { recursive: true }); }
 });
+test('an unchanged folder adds no revision and cannot push older ones out', () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'learned-'));
+  const lib = new LearnedSkills(path.join(temp, '.hermit'));
+  const dir = lib.skillDir('sample'); fs.mkdirSync(path.join(dir, 'references'), { recursive: true });
+  const history = path.join(lib.state, 'skill-history');
+  try {
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), draft());
+    fs.writeFileSync(path.join(dir, 'references', 'a.md'), 'a');
+    fs.symlinkSync('a.md', path.join(dir, 'references', 'link.md'));
+    lib.record('sample', 'create');
+    expect(lib.saveRevision('sample')).toBe(true);
+    for (let n = 0; n < 6; n++) expect(lib.saveRevision('sample')).toBe(false);
+    expect(fs.readdirSync(path.join(history, 'sample')).length).toBe(1);
+    expect(fs.readdirSync(history)).toEqual(['sample']);
+    // Deleting a file is a change too, and rollback brings it back.
+    fs.rmSync(path.join(dir, 'references', 'a.md'));
+    expect(lib.saveChanged(0).map(report => report.skill)).toEqual(['sample']);
+    expect(lib.restoreRevision('sample')).toBe(true);
+    expect(fs.readFileSync(path.join(dir, 'references', 'link.md'), 'utf8')).toBe('a');
+    expect(lib.saveChanged(0)).toEqual([]);
+  } finally { fs.rmSync(temp, { recursive: true }); }
+});

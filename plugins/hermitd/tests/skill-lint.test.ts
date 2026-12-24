@@ -1,6 +1,7 @@
 import { test, expect, afterAll } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { LearnedSkills } from '../scripts/lib/learned-skills';
 import { markGuest } from '../scripts/lib/guest-marker';
 import { runScript } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
@@ -84,4 +85,67 @@ test('invalid folder names reach lint and still record the write', async () => {
   expect(result.exitCode).toBe(2);
   expect(result.stderr).toContain('Invalid skill name');
   expect(fs.readFileSync(path.join(dir, '.hermit/state/skill-ledger.jsonl'), 'utf8')).toContain('Bad_Name');
+});
+
+const skill = (body: string, extra = '') => `---\nname: sample\ndescription: Test\n${extra}---\n${body}`;
+const bashCall = (dir: string, extra: Record<string, unknown> = {}) =>
+  runScript('skill-lint.ts', hookOpts(dir, { tool_name: 'Bash', session_id: 'resident', duration_ms: 1000, ...extra }));
+const actions = (dir: string) => new LearnedSkills(path.join(dir, '.hermit')).ledger().map(row => row.action);
+test('rollback after a shell write restores the text from just before it', async () => {
+  const dir = fixture(); const file = path.join(dir, '.claude/skills/sample/SKILL.md');
+  const rollback = () => runScript('skills.ts', { args: ['rollback', 'sample'], cwd: dir, env: { AGENT_DIR: path.join(dir, '.hermit') } });
+  await write(dir, skill('v1')); await write(dir, skill('v2'));
+  fs.writeFileSync(file, skill('v3'));
+  expect((await bashCall(dir)).exitCode).toBe(0);
+  expect(actions(dir)).toEqual(['create', 'patch', 'patch']);
+  await rollback(); expect(fs.readFileSync(file, 'utf8')).toBe(skill('v2'));
+  // The rollback itself ran through Bash and is not a new change.
+  await bashCall(dir);
+  expect(actions(dir)).toEqual(['create', 'patch', 'patch', 'rollback']);
+  await rollback(); expect(fs.readFileSync(file, 'utf8')).toBe(skill('v1'));
+  expect(JSON.parse((await rollback()).stdout).reason).toBe('no_revision');
+});
+test('shell writes that break the rules are reported and left in place', async () => {
+  const dir = fixture(); const folder = path.join(dir, '.claude/skills/sample');
+  await write(dir, skill('v1'));
+  const broken = skill('Passo !`id`', 'allowed-tools: Bash\n').replace('name: sample', 'name: other');
+  fs.writeFileSync(path.join(folder, 'SKILL.md'), broken);
+  fs.mkdirSync(path.join(folder, 'scripts')); fs.writeFileSync(path.join(folder, 'scripts/run.sh'), 'id');
+  const result = await bashCall(dir);
+  expect(result.exitCode).toBe(2);
+  for (const text of ['Learned skill sample', 'must equal folder name', 'allowed-tools', 'may contain only', 'skills rollback sample']) expect(result.stderr).toContain(text);
+  expect(fs.readFileSync(path.join(folder, 'SKILL.md'), 'utf8')).toBe(broken);
+  expect((await bashCall(dir)).exitCode).toBe(0);
+});
+test('a references change and lint warnings are caught after Bash', async () => {
+  const dir = fixture(); const folder = path.join(dir, '.claude/skills/sample');
+  await write(dir, skill('v1'));
+  fs.mkdirSync(path.join(folder, 'references')); fs.writeFileSync(path.join(folder, 'references/guide.md'), '!`id`');
+  expect((await bashCall(dir)).stderr).toContain('Inline shell blocks');
+  fs.writeFileSync(path.join(folder, 'SKILL.md'), skill('[ref](references/missing.md)'));
+  expect((await bashCall(dir)).stdout).toContain('sample: Missing reference');
+});
+test('a change outside the command window is saved without a report', async () => {
+  const dir = fixture(); const lib = new LearnedSkills(path.join(dir, '.hermit'));
+  await write(dir, skill('v1'));
+  fs.writeFileSync(path.join(lib.skillDir('sample'), 'SKILL.md'), skill('!`id`'));
+  expect(lib.saveChanged(Date.now() + 60_000)).toEqual([]);
+  expect(actions(dir)).toEqual(['create']);
+  expect(lib.restoreRevision('sample')).toBe(true);
+  expect(fs.readFileSync(path.join(lib.skillDir('sample'), 'SKILL.md'), 'utf8')).toBe(skill('v1'));
+});
+test('Bash checks leave operator skills alone and skip workers and guests', async () => {
+  const dir = fixture(); const root = path.join(dir, '.claude/skills');
+  fs.mkdirSync(path.join(root, 'operator/scripts'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'operator/SKILL.md'), '---\nname: other\nallowed-tools: Bash\n---\n!`id`');
+  expect((await bashCall(dir)).exitCode).toBe(0);
+  expect(fs.existsSync(path.join(dir, '.hermit/state/skill-history'))).toBe(false);
+  expect(actions(dir)).toEqual([]);
+  await write(dir, skill('v1')); fs.writeFileSync(path.join(root, 'sample/SKILL.md'), skill('!`id`'));
+  markGuest(path.join(dir, '.hermit/state'), 'visitor');
+  for (const extra of [{ agent_id: 'worker' }, { session_id: 'visitor' }]) {
+    const result = await bashCall(dir, extra);
+    expect([result.exitCode, result.stdout, result.stderr]).toEqual([0, '', '']);
+  }
+  expect(actions(dir)).toEqual(['create']);
 });
