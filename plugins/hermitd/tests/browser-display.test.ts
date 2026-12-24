@@ -186,8 +186,10 @@ test('status and stop verbs are bounded and report readiness', async () => {
   const dir = freshDir(), socket = path.join(dir, 'vnc.sock');
   const options = { deployment: 'container' as const, platform: 'linux' as const };
   expect(browserDisplayStatus(dir, options)).toEqual({ display: 'down', viewer: 'off' });
-  fs.writeFileSync(path.join(dir, 'config.json'), '{"browser":{"port":6090}}');
-  expect(browserDisplayStatus(dir, options)).toEqual({ display: 'down', viewer: 'down' });
+  for (const browser of [{ temporary_links: true }, { link_url: 'https://agent.example.test' }, { port: 6090 }]) {
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ browser }));
+    expect(browserDisplayStatus(dir, options)).toEqual({ display: 'down', viewer: 'down' });
+  }
   fs.mkdirSync(path.join(dir, 'state'));
   fs.writeFileSync(socket, '');
   fs.writeFileSync(path.join(dir, 'state/browser-display.json'), JSON.stringify({ pid: process.pid, display: ':14', vncSocket: socket, viewer: 'up' }));

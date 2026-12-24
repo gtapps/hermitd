@@ -1,12 +1,14 @@
 #!/usr/bin/env bun
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { hermitDir } from './lib/cc-compat';
 import { printJson, readJson, writeStdout } from './lib/cli';
 import { readSettledConfig } from './lib/config-read';
 import { browserDataDir, browserDeployment, browserRuntimeMode, browserEnabled, browserHostPlatform, browserProfile, browserSocketDir, type BrowserDeployment } from './lib/browser-runtime';
 import { acquireLock, acquireLockWithWait, releaseLock, pidAlive } from './lib/lockfile';
+import { linkRoute } from './lib/browser-link';
 import { writeFileAtomic } from './lib/md-write';
 import { getSessionName, tmuxSessionAlive } from './lib/tmux';
 import { browserLease, persistentChromeAlive, IDLE_CLOSE_HOLDER } from './lib/browser-lease';
@@ -41,12 +43,16 @@ function displayRecord(dir: string) {
   return record?.display && record?.vncSocket && pidAlive(record.pid)
     && (!record.xvncPid || pidAlive(record.xvncPid)) && fs.existsSync(record.vncSocket) ? record : null;
 }
+function viewerWanted(dir: string): boolean {
+  const { browser } = readSettledConfig(dir);
+  return !!browser.port || linkRoute(browser) !== null;
+}
 export function browserDisplayStatus(dir = hermitDir(), options: DisplayOptions = {}) {
   const deployment = options.deployment ?? browserDeployment(dir);
   const supported = (options.platform ?? browserHostPlatform()) === 'linux'
     && (deployment === 'container' || (deployment === 'host' && browserRuntimeMode(dir) === 'tmux'));
   const record = supported ? displayRecord(dir) : null;
-  const viewerOn = !!readSettledConfig(dir).browser.port;
+  const viewerOn = viewerWanted(dir);
   return { display: supported ? record ? 'up' : 'down' : 'unsupported',
     viewer: viewerOn ? record?.viewer === 'up' ? 'up' : 'down' : 'off' };
 }
@@ -173,8 +179,10 @@ export async function runBrowserDisplay(dir = hermitDir()): Promise<void> {
     while (!fs.existsSync(vncSocket) && xvnc.exitCode === null && Date.now() < deadline) await Bun.sleep(50);
     if (!fs.existsSync(vncSocket)) throw new Error('browser_display_start_failed');
     const display = owned.display;
-    const publish = (viewer: 'up' | 'down' | 'off') => writeFileAtomic(file, JSON.stringify({ viewer, pid: process.pid, xvncPid: xvnc.pid, display, vncSocket, profile }) + '\n', 0o600);
-    publish(readSettledConfig(dir).browser.port ? 'down' : 'off');
+    // Proves that a public address reaches this agent's gate. It opens nothing, so the state file may hold it.
+    const linkProbe = randomBytes(16).toString('hex');
+    const publish = (viewer: 'up' | 'down' | 'off') => writeFileAtomic(file, JSON.stringify({ viewer, pid: process.pid, xvncPid: xvnc.pid, display, vncSocket, profile, linkProbe }) + '\n', 0o600);
+    publish(viewerWanted(dir) ? 'down' : 'off');
     const env = { ...process.env, DISPLAY: owned.display, AGENT_DIR: dir };
     children.push(Bun.spawn(['openbox'], { env, stdin: 'ignore', stdout: 'ignore', stderr: 'inherit' }));
     // tmux kill-session delivers SIGHUP, the signal this display normally stops on.
@@ -182,10 +190,9 @@ export async function runBrowserDisplay(dir = hermitDir()): Promise<void> {
     const done = new Promise<void>(resolve => { finish = resolve; });
     const viewer = async () => {
       while (!stopping) {
-        // Takeover setup can save the port while this display is already running.
-        const { port } = readSettledConfig(dir).browser;
-        if (port) {
-          const child = Bun.spawn([process.execPath, path.join(import.meta.dir, 'browser-viewer.ts')], { env: { ...env, HERMIT_BROWSER_VIEWER_BIND: browserDisplaySettings(dir, deployment).viewerBind }, stdin: 'ignore', stdout: 'pipe', stderr: 'inherit' });
+        // Takeover setup can save a port or turn links on while this display is already running.
+        if (viewerWanted(dir)) {
+          const child = Bun.spawn([process.execPath, path.join(import.meta.dir, 'browser-viewer.ts')], { env: { ...env, HERMIT_BROWSER_VIEWER_BIND: browserDisplaySettings(dir, deployment).viewerBind, HERMIT_BROWSER_LINK_PROBE: linkProbe }, stdin: 'ignore', stdout: 'pipe', stderr: 'inherit' });
           children.push(child);
           // The child publishes readiness only after Bun.serve has bound its listener.
           for await (const chunk of child.stdout) {

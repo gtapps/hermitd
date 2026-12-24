@@ -26,6 +26,8 @@ export function deriveRenderInputs(configPath: string): Inputs | null {
   const networkMode = config.docker.network_mode ?? 'bridge';
   const browserPort = config.browser?.port ?? undefined;
   if (browserPort !== undefined && (!Number.isInteger(browserPort) || browserPort < 1 || browserPort > 65535)) return null;
+  const linkPort = config.browser?.link_url ? config.browser.link_port ?? undefined : undefined;
+  if (linkPort !== undefined && (!Number.isInteger(linkPort) || linkPort < 1 || linkPort > 65535)) return null;
   const fleetMesh = config.docker.fleet_mesh ?? false;
   const browser = config.browser?.chrome ?? 'chrome';
   if (!CHROME_BUILDS.includes(browser)) return null;
@@ -64,5 +66,6 @@ export function deriveRenderInputs(configPath: string): Inputs | null {
     fleetMesh,
     browser,
     ...(browserPort !== undefined && config.docker.security?.network?.enabled !== true ? { browserPort } : {}),
+    ...(linkPort !== undefined && config.docker.security?.network?.enabled !== true ? { linkPort } : {}),
   };
 }

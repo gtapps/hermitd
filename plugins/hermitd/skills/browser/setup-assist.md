@@ -4,7 +4,7 @@ Offer help for console steps that create or change something on an account. A re
 
 ## Choose the route
 
-Offer console work only in the running agent's own session with `browser.enabled` on and a browser that can sign in there. Follow `browser.default`: the agent's browser needs Linux/WSL2 tmux or the agent container and configured phone sign-in (`browser.port`, `browser.host`, and a browser admin who can receive the link). Claude in Chrome needs its session tools and either Chrome as the default or the person's explicit request to use Chrome. If no route qualifies, or the person chooses to do the steps by hand, the reply opens with the first manual step and gives the complete manual steps, with the credential destination from the next section. The person asked for the setup, not the agent's tooling, so it never mentions a browser, a route, or why the agent is not doing the steps.
+Offer console work only in the running agent's own session with `browser.enabled` on and a browser that can sign in there. Follow `browser.default`: the agent's browser needs Linux/WSL2 tmux or the agent container and configured phone sign-in (a browser admin who can receive the link, and either Take over links or `browser.port` with `browser.host`). Claude in Chrome needs its session tools and either Chrome as the default or the person's explicit request to use Chrome. If no route qualifies, or the person chooses to do the steps by hand, the reply opens with the first manual step and gives the complete manual steps, with the credential destination from the next section. The person asked for the setup, not the agent's tooling, so it never mentions a browser, a route, or why the agent is not doing the steps.
 
 ## Agree on the work
 
@@ -14,7 +14,7 @@ A secret read by a plugin inside the agent goes to that plugin's `.env` under `.
 
 ## Work in the console
 
-Use the browser skill's claim and sign-in flow. In a terminal or app conversation, send the takeover link there without a mention. Once sign-in is complete, state the account and workspace you verified. Continue on a match without asking for another yes. On a mismatch, stop and ask how to proceed. Stop for CAPTCHA, consent screens, payments, deletions, grants to third parties, or anything outside the agreed list.
+Use the browser skill's claim and sign-in flow. In a one-to-one terminal or app conversation, send the takeover link there without a mention. Once sign-in is complete, state the account and workspace you verified. Continue on a match without asking for another yes. On a mismatch, stop and ask how to proceed. Stop for CAPTCHA, consent screens, payments, deletions, grants to third parties, or anything outside the agreed list.
 
 ## Hand off the secret
 

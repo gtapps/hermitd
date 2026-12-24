@@ -314,12 +314,15 @@ describe('config reference coverage', () => {
 
 test('browser config settles defaults and validates admin entries and nullable integer ports', () => {
   const admins = [{ login: 'person@example.com', mentions: { custom: '@person' } }];
-  expect(settleConfig({}).browser).toEqual({ enabled: true, default: 'agent-browser', use_when_fetch_fails: true, admins: [], port: null, host: null, inactivity_timeout: 900, viewport: null, saved_logins: true, software_webgl: true, chrome_args: [], executable_path: null, chrome: 'chrome', engine: 'chrome', engine_path: null, default_args: true, unsafe: [], options: {} });
+  expect(settleConfig({}).browser).toEqual({ enabled: true, default: 'agent-browser', use_when_fetch_fails: true, admins: [], port: null, host: null, temporary_links: false, link_url: null, link_port: null, inactivity_timeout: 900, viewport: null, saved_logins: true, software_webgl: true, chrome_args: [], executable_path: null, chrome: 'chrome', engine: 'chrome', engine_path: null, default_args: true, unsafe: [], options: {} });
   expect(settleConfig({ browser: { saved_logins: false } }).browser.saved_logins).toBe(false);
   expect(validate({ ...template, browser: { saved_logins: 'false' } }).errors.join(' ')).toContain('browser.saved_logins');
   expect(settleConfig({ browser: { admins, port: 6081 } }).browser).toMatchObject({ admins, port: 6081 });
   expect(settleConfig({ browser: { admins: 'bad' } }).browser.admins).toEqual([]);
   for (const port of ['6080', 1.5, 0, 65536]) expect(validate({ ...template, browser: { port } }).errors.join(' ')).toContain('browser.port');
+  for (const link_port of ['6180', 1.5, 0, 65536, 6080]) expect(validate({ ...template, browser: { port: 6080, link_port } }).errors.join(' ')).toContain('browser.link_port');
+  for (const link_url of ['http://agent.example.test', 'https://agent.example.test/browser', 'https://a:b@agent.example.test', 'agent.example.test']) expect(validate({ ...template, browser: { link_url } }).errors.join(' ')).toContain('browser.link_url');
+  expect(validate({ ...template, browser: { port: 6080, link_port: 6180, link_url: 'https://agent.example.test:8443', temporary_links: true } }).errors).toEqual([]);
   for (const admins of [null, {}, [null], [{ login: '', mentions: {} }], [{ login: 'a' }], [{ login: 'a', mentions: { custom: 1 } }]]) expect(validate({ ...template, browser: { admins } }).errors.join(' ')).toContain('browser.admins');
   expect(validate({ ...template, browser: { admins, port: null } }).errors).toEqual([]);
   expect(validate({ ...template, browser: { default: 'chrome' } }).errors.join(' ')).toContain('chrome: true');
