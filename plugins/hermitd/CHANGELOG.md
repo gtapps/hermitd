@@ -29,6 +29,7 @@
 - Notices about a changed mod, and replies from a chat command whose script changed, arrive when the review takes longer than 30 seconds.
 - Input typed or pasted the moment a hidden prompt appears no longer shows on screen in `hermitd run browser-agent save-login`, `hermitd run channel-token` and `hermitd credproxy set`.
 - The agent is told that a non-technical client in their home chat may control it with chat commands, instead of describing them as a plain member.
+- A routine or watch wake carries its chat's rights only when it did not come from a monitor the agent armed itself; otherwise its routine and watch changes ask first.
 
 ### Upgrade Instructions
 
