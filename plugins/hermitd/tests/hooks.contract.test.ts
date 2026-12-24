@@ -688,9 +688,9 @@ BODY_MARKER this body must not be injected for non-foundational artifacts.
 
   test('startup-context (catalog: unused pinned budget rolls into catalog)', withDir(async (dir) => {
     fs.mkdirSync(hermit(dir, 'compiled'), { recursive: true });
-    // Budget 200: without rollover the catalog would get only 120 chars, and the
-    // ~150-char entry below would not fit. No foundational pages → full 200 available.
-    write(hermit(dir, 'config.json'), '{"knowledge":{"compiled_budget_chars":200}}');
+    // Budget 280: without rollover the catalog would get only 168 chars, and the intro
+    // plus the ~140-char entry below would not fit. No foundational pages → full 280 available.
+    write(hermit(dir, 'config.json'), '{"knowledge":{"compiled_budget_chars":280}}');
     write(hermit(dir, 'compiled', 'note-rollover-2026-06-01.md'),
       `---\ntitle: Rollover\ntype: note\ncreated: 2026-06-01\nsummary: ${'s'.repeat(90)}\n---\nBody.\n`);
     const r = await runScript('startup-context.ts', { cwd: dir, env: ENV });

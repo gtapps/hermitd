@@ -185,9 +185,9 @@ describe('startup-context.ts — injection-time threat scan', () => {
   it('sends chat turns through the scoped search before a catalogued page', async () => {
     const wd = setupWorkdir();
     try {
-      writeCompiled(wd.dir, 'tagged.md', TAGGED);
+      writeCompiled(wd.dir, 'topic-courier.md', '---\ntitle: Courier\ntype: topic\ncreated: 2026-06-01\n---\nBody.\n');
       const res = await runStartupContext(wd.dir);
-      expect(res.stdout).toContain('on a chat turn, only after the channel-responder §1b search returned it:\n- tagged');
+      expect(res.stdout).toContain('on a chat turn, only after the channel-responder §1b search returned it:\n- topic-courier');
     } finally {
       wd.cleanup();
     }
