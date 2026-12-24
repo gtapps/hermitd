@@ -36,6 +36,8 @@
 - A mention in a thread of a passive chat brings the earlier messages of that thread, no longer those of other threads in the chat.
 - Messages a channel plugin sends with `send_message`, such as background results in T3 chats, are saved in the chat log.
 - A bare yes, no or later answers the agent's latest question in that chat. A proposal waiting there from before keeps waiting instead of being accepted.
+- Offers from the scheduled `make-me-proactive` routine could be asked in the maintainer chat. They now go to the home chat, or to the routine's own chat when that is a channel's home or maintainer chat, and an offer that depends on facts the deciding chat may not see is dropped. A custom skill that opens `Source: auto-detected` offers in the maintainer chat binds its routine to that chat and passes [`Routine:`](docs/extension-contract.md).
+- When the agent withholds something from a chat, it says it isn't available there instead of pointing to the chat that has it.
 
 ### Upgrade Instructions
 

@@ -21,7 +21,7 @@ Make each recipe concrete enough for its owner to write the job, including what 
 
 ## Return value
 
-Return one JSON object with all fields present and no surrounding prose. For `evidence`, give the cited item names or paths and the supporting observations. Use `discarded` for short reasons and `inputs_scanned` for source names or paths. Empty lists are valid.
+Return one JSON object with all fields present and no surrounding prose. For `evidence`, give the cited item names or paths and the supporting observations, with a compiled page's `audience` label or that it has none. Use `discarded` for short reasons and `inputs_scanned` for source names or paths. Empty lists are valid.
 
 <!-- proactive-eval-schema:start -->
 ```json
