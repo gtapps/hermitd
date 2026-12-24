@@ -747,6 +747,12 @@ test('help resolves a registered agent name before a subcommand, and survives a 
   expect((await f.run(['connector', 'status', 'pair', '--help'])).stdout).toStartWith('Usage: hermitd connector [name] pair <code>');
   expect((await f.run(['connector', 'status', '--help'])).stdout).toContain('Subcommands:');
   expect((await f.run(['agents', 'status', '--help'])).stdout).toStartWith('Usage: hermitd agents');
+  for (const [agent_name, args, usage] of [['--help', ['prune', '--help'], 'prune'], ['serve', ['mcp', 'serve', '--help'], 'mcp serve [--roots']] as const) {
+    write(config, JSON.stringify({ ...JSON.parse(fs.readFileSync(config, 'utf8')), agent_name }));
+    f.register();
+    expect((await f.run([...args])).stdout).toStartWith(`Usage: hermitd ${usage}`);
+  }
+  expect((await f.run(['mcp', 'serve', '--help'])).stdout).not.toContain('Subcommands:');
   write(path.join(f.root, 'plugins/data/hermitd-mp/instances.json'), 'broken');
   expect(await f.run(['stop', 'status', '--help'])).toMatchObject({ exitCode: 0, stdout: expect.stringContaining('--force') });
   expect(f.calls()).toBe('');

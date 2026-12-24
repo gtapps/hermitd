@@ -88,7 +88,11 @@ const VALUE_FLAGS = ['--claim', '--cmd', '--due', '--origin', '--session', '--ti
 
 async function main() {
   // A help token as a flag's value is that value, not a help request.
-  if (process.argv.slice(2).some((arg, i, argv) => isHelp(arg) && !VALUE_FLAGS.includes(argv[i - 1]))) { printUsage(USAGE); return; }
+  const argv = process.argv.slice(2);
+  for (let i = 0; i < argv.length; i++) {
+    if (VALUE_FLAGS.includes(argv[i])) i++;
+    else if (isHelp(argv[i])) { printUsage(USAGE); return; }
+  }
   const [verb, dirArg, ...args] = process.argv.slice(2);
   if (!dirArg) exitError();
   const dir = pinStateDirOrExit(dirArg);

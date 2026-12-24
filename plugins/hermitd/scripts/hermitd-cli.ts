@@ -636,8 +636,9 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
   const verb = command === 'up' ? 'start' : command === 'down' ? 'stop' : command;
   // Help never resolves a project or runs a verb. `run` and `agents` pass later arguments on.
   if (isHelp(verb)) { console.log(help()); return 0; }
-  // A registered name wins over a subcommand of the same name, as in target().
-  const asked = args.some(isHelp) && isRegistered(args[0], root) ? args.slice(1) : args;
+  // A registered name wins over a subcommand of the same name, as in target(). `mcp` takes no
+  // name, and a help flag is always a help flag.
+  const asked = verb !== 'mcp' && args.some(isHelp) && !isHelp(args[0]) && isRegistered(args[0], root) ? args.slice(1) : args;
   if (verb === 'run' || verb === 'agents' ? isHelp(asked[0]) : asked.some(isHelp)) {
     console.log(help(verb, asked));
     return 0;

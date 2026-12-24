@@ -31,7 +31,7 @@ export const COMMANDS: Record<string, CommandHelp> = {
   status: { summary: 'Show whether an agent is running and what it is working on', args: '[name] [--json]' },
   start: {
     summary: 'Start an agent', args: '[name] [--resume [<session-id>]] [--no-tmux] [--build]',
-    notes: ['--resume    continue the last conversation, or the given one (no session id on Docker)', '--no-tmux   run it in this terminal (not for Docker)',
+    notes: ['--resume    continue the last conversation, or the given one (no session id on Docker)', '--no-tmux   run it in this terminal, always as a new conversation (not for Docker)',
       '--build     rebuild the image first (Docker only)'],
   },
   stop: { summary: 'Stop an agent after it closes its session', args: '[name] [--force]', notes: ['--force   stop now, without the graceful close'] },
