@@ -28,6 +28,7 @@
 
 ### Fixed
 
+- The agent updates older automatic voice-note installations to NeMo-Speech 0.4.0, whose installation check no longer loads backend libraries from the working directory.
 - The agent no longer says a person can write on a channel whose plugin keeps its own access list while that list still blocks them. It says what is left to do and where. `settings-edit` and `channel-access` return that note.
 - An upgrade could fail with `EEXIST` if it picked the same ID as another upgrade started in the same second.
 - An agent stopped at a question Claude Code asks while starting sends one alert that says to run `hermitd attach`, instead of staying silent or being restarted into the same question every few minutes.
