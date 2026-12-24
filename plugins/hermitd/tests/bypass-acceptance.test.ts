@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { acceptBypass, bypassAccepted } from '../scripts/lib/bypass-acceptance';
 import { isContainer } from '../scripts/lib/container';
+import { startHttpStub, type Stub } from './helpers/http-stub';
 import { freshDirFactory } from './helpers/workdir';
 
 // The starts share the fixture below, so the runner's --concurrent must not mix them.
@@ -43,8 +44,7 @@ describe('the saved acceptance', () => {
 });
 
 describe.skipIf(!TMUX || isContainer())('starts', () => {
-  let root = '', sockets = '', session = '', env: Record<string, string> = {}, api: ReturnType<typeof Bun.serve>;
-  let messages: string[] = [];
+  let root = '', sockets = '', session = '', env: Record<string, string> = {}, api: Stub;
   const settings = () => path.join(root, '.hermit/claude-settings.json');
   const launches = () => { try { return fs.readFileSync(path.join(root, 'launches'), 'utf8').trim().split('\n'); } catch { return []; } };
   const tmux = (...args: string[]) => spawnSync(TMUX!, ['-f', '/dev/null', ...args], { env, encoding: 'utf8', timeout: 10_000 });
@@ -85,11 +85,7 @@ describe.skipIf(!TMUX || isContainer())('starts', () => {
 
   beforeEach(() => {
     root = freshDir();
-    messages = [];
-    api = Bun.serve({ port: 0, async fetch(req) {
-      messages.push((await req.json() as any).text);
-      return Response.json({ ok: true, result: { message_id: messages.length } });
-    } });
+    api = startHttpStub();
     const bin = path.join(root, 'bin');
     fs.mkdirSync(bin);
     fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh
@@ -101,7 +97,7 @@ echo "$@" >> '${root}/launches'; exec sleep 120
     session = `h2163-${process.pid}-${path.basename(sockets)}`;
     env = {
       HOME: root, CLAUDE_CONFIG_DIR: path.join(root, 'profile'), SHELL: '/bin/sh', TERM: 'xterm', TMUX_TMPDIR: sockets, HERMIT_PLUGIN_ROOT: PLUGIN,
-      PATH: `${bin}:${path.dirname(process.execPath)}:${path.dirname(TMUX!)}:/usr/bin:/bin`, HERMIT_TELEGRAM_API_URL: `http://127.0.0.1:${api.port}`,
+      PATH: `${bin}:${path.dirname(process.execPath)}:${path.dirname(TMUX!)}:/usr/bin:/bin`, HERMIT_TELEGRAM_API_URL: api.url,
     };
     fs.mkdirSync(path.join(root, '.hermit/state'), { recursive: true });
     fs.cpSync(path.join(PLUGIN, 'state-templates/bin'), path.join(root, '.hermit/bin'), { recursive: true });
@@ -113,9 +109,9 @@ echo "$@" >> '${root}/launches'; exec sleep 120
       browser: { enabled: false }, transcription: { enabled: false }, heartbeat: { enabled: false }, watchdog: { enabled: true, scheduler_enabled: false },
     }));
   });
-  afterEach(() => { tmux('kill-server'); api.stop(true); fs.rmSync(sockets, { recursive: true, force: true }); });
+  afterEach(() => { tmux('kill-server'); api.stop(); fs.rmSync(sockets, { recursive: true, force: true }); });
 
-  const notices = () => messages.filter(text => text.includes('auto mode'));
+  const notices = () => api.requests.map(request => request.body.text as string).filter(text => text.includes('auto mode'));
 
   test('accepted once at a terminal, the agent keeps bypass mode through a crash and a requested restart', async () => {
     fs.writeFileSync(settings(), JSON.stringify({ env: { MADE_UP: '1' } }));
@@ -138,6 +134,7 @@ echo "$@" >> '${root}/launches'; exec sleep 120
     const start = await run(exec('hermitd-start'));
     expect(start.code, start.output).toBe(0);
     expect(start.output).toContain('starting in auto mode');
+    expect(start.output).toContain('Permissions: auto');
     await crash();
     expect(running()).toBe(true);
     expect(launches()).toHaveLength(2);

@@ -1656,7 +1656,8 @@ async function main(): Promise<void> {
   console.log(`[hermit] Channels: ${getEnabledChannels(config).join(', ') || 'none'}`);
   console.log(`[hermit] Remote: ${pyTruthy(config.remote) ? 'enabled' : 'disabled'}`);
   console.log(`[hermit] Chrome: ${cmd.includes('--chrome') ? 'enabled' : 'disabled'}`);
-  console.log(`[hermit] Permissions: ${config.permission_mode || 'auto'}`);
+  const bypassRefused = config.permission_mode === 'bypassPermissions' && !cmd.includes('--dangerously-skip-permissions');
+  console.log(`[hermit] Permissions: ${bypassRefused ? 'auto' : config.permission_mode || 'auto'}`);
 
   const skippedKeys = isDict(config.env) ? Object.keys(config.env).filter(key => !SHELL_NAME_RE.test(key)) : [];
   if (skippedKeys.length) {

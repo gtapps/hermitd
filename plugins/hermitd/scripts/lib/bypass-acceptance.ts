@@ -6,6 +6,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDict } from './channel-config';
 import { readJson } from './cli';
 import { writeFileAtomic } from './md-write';
 
@@ -22,7 +23,7 @@ export function acceptBypass(hermitDir: string): boolean {
   const file = settingsFile(hermitDir);
   const exists = fs.existsSync(file);
   const settings = exists ? readJson(file) : {};
-  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return false;
+  if (!isDict(settings)) return false;
   const mode = exists ? fs.statSync(file).mode & 0o777 : 0o600;
   writeFileAtomic(file, JSON.stringify({ ...settings, [BYPASS_KEY]: true }, null, 2) + '\n', mode);
   return true;

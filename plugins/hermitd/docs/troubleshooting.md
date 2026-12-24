@@ -76,9 +76,7 @@ Skills therefore use the braced `${CLAUDE_PLUGIN_ROOT}` form in their command te
 
 ## Agent Started but Not Ready
 
-Claude Code can ask a question before a session begins, for example to approve an `ANTHROPIC_API_KEY` it has not seen. Nobody can answer it from chat. When the session has not begun ten minutes after a start, the agent's watchdog sends one alert and leaves the agent alone for up to a day. Run `hermitd attach` in a terminal and answer what is on screen, then detach with `Ctrl+B, D`. If there is no question on screen, run `hermitd restart`.
-
-Claude Code remembers the API key answer.
+Claude Code can ask a question before a session begins, for example to approve an `ANTHROPIC_API_KEY` it has not seen (it remembers that answer). Nobody can answer it from chat. When the session has not begun ten minutes after a start, the agent's watchdog sends one alert and leaves the agent alone for up to a day. Run `hermitd attach` in a terminal and answer what is on screen, then detach with `Ctrl+B, D`. If there is no question on screen, run `hermitd restart`.
 
 ## Agent Runs in Auto Mode Instead of Bypass Mode
 

@@ -934,7 +934,7 @@ function editAcceptsBypass(file: string, input: Json): boolean {
   const { content, old_string: from, new_string: to } = input;
   const after = typeof content === 'string' ? content
     : typeof from !== 'string' || typeof to !== 'string' ? ''
-      : input.replace_all ? before.split(from).join(to) : before.replace(from, () => to);
+      : input.replace_all ? before.replaceAll(from, () => to) : before.replace(from, () => to);
   return accepts(after) && !accepts(before);
 }
 
