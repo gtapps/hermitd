@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- The agent no longer says a person can write on a channel whose plugin keeps its own access list, such as the relay, while that list still blocks them. It says what is left to do and where. `settings-edit` and `channel-access` return that note.
 - An upgrade could fail with `EEXIST` if it picked the same ID as another upgrade started in the same second.
 - An agent stopped at a question Claude Code asks while starting sends one alert that says to run `hermitd attach`, instead of staying silent or being restarted into the same question every few minutes.
 - Upgrade notes reach the operator at the next start when script steps finish while the agent is stopped.
@@ -32,12 +33,23 @@
 - Input typed or pasted the moment a hidden prompt appears no longer shows on screen in `hermitd run browser-agent save-login`, `hermitd run channel-token` and `hermitd credproxy set`.
 - The agent is told that a non-technical client in their home chat may control it with chat commands, instead of describing them as a plain member.
 - Agents that share a host user no longer receive each other's project `.env` values through tmux. Each agent gets its own `.env`, `.env.local` and mode files at every start, so an edited or removed value takes effect at the next restart (for `ANTHROPIC_*` and `CLAUDE_*`, one from a terminal or the watchdog). A start also removes the agent's own values from a tmux server that already holds them. Docker is unchanged.
+- A routine or watch wake carries its chat's rights only when it did not come from a monitor the agent armed itself; otherwise its routine and watch changes ask first.
+- A reply after the agent's context was reset now reaches it with the latest messages of that chat or thread, however old they are. A reminder, alert or command reply posted since then no longer hides them, threads of one chat stay separate, and a long answer keeps its last lines.
+- A mention in a thread of a passive chat brings the earlier messages of that thread, no longer those of other threads in the chat.
+- Messages a channel plugin sends with `send_message`, such as background results in T3 chats, are saved in the chat log.
+- A bare yes, no or later answers the agent's latest question in that chat. A proposal waiting there from before keeps waiting instead of being accepted.
 
 ### Upgrade Instructions
 
 1. Run `.hermit/bin/hermitd-run knowledge-lint .hermit` and read `findings.audience_missing`. If it is there, tell the operator in their language how many pages have no audience label, with the page names it gives, that searches from chats with limited recall now skip those pages, and that they can say in chat who may see each one: everyone, one chat or only the operator. In a chat notice the page names go in the maintainer part. Label no page yourself.
 2. In `.hermit/knowledge-schema.md`, if the `- topic:` bullet still contains the exact text ``optional audience (`shared` or `<key>:<chat_id>`)``, replace that text with ``audience (`shared`, `<key>:<chat_id>` or `operator`; a page without one is the operator's only)``. Leave any other wording and the rest of the file unchanged.
    touches: .hermit/knowledge-schema.md
+3. In `.hermit/config.json`, find the enabled channels whose `plugin` is `hermitd-relay`. If there are none, record done. For each, read `config.json` in its state folder (the channel's `state_dir`, else `.claude.local/channels/<channel key>/`): `permission_chats`, `feeders` and `allowed_users`. Current relay versions accept an answer only from the exact chat id listed in `permission_chats`. Leave out feeders with `native_permission_user`, then check each permission chat against its feeder (longest matching `prefixes` entry, else the only feeder). Get feeder status from the `relay_status` tool, or run the installed plugin's `status.ts` with `RELAY_STATE_DIR` set to that folder. Tell the operator, in their language, only about these:
+   - The feeder's status has a `claiming` list without the identical id: answers there will not count. Give the matching id if only the spelling differs. A room bound to an ACP session needs native ACP permissions or a chat that is not bound.
+   - The feeder's `allowed_users` (else the top-level list) is empty: nobody can answer there.
+   - The feeder has no `claiming` list, cannot be reached, or lists the same chat under more than one spelling: not checked. Ask them to compare the id with the `chat_id` of a message from that chat.
+   - `permission_chats` is empty and no feeder has `native_permission_user`: no chat can answer.
+   With any of these, add that prompts can always be answered at the terminal or in the Claude app, and that someone allowed must be able to write in a permission chat. Do not edit the relay's `config.json`.
 **Operator action required:** If backups were ever on for this agent, earlier ones may have saved passwords, tokens or keys from `.claude/settings.local.json`, `.hermit/claude-settings.json` or the generated `.hermit/state/claude-settings.overlay.json`, which also holds the agent's `env` settings. Replace any that these files held, especially if the backup was pushed to a remote. Updating does not remove them from earlier commits. A restore does not bring back approval sentences (`autoMode`), command rules, hooks or `env` values from the first two files, so keep your own private copy of both. Backups keep their plugins and other permission rules in `.hermit/settings-mirror.json`.
 
 **Operator action required:** If several agents run under one user on a host, restart each one once more after all of them are updated. An agent that restarted earlier may still hold values another agent put in tmux. To clear older values too, stop them all, then start them. If a project `.env` sets `NODE_OPTIONS` or `LD_LIBRARY_PATH` on purpose, move it to `config.env` with `/hermitd:hermit-settings env`.

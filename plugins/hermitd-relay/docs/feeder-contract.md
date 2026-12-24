@@ -27,7 +27,7 @@ Long poll. Answer as soon as at least one event is queued, or with an empty list
 ] }
 ```
 
-Deliver each message once. The relay drops events from senders outside its `allowed_users`. By default it turns `yes <code>` / `no <code>` from allowed senders into permission answers. With `native_permission_user` set, those messages remain ordinary chat input.
+Deliver each message once. The relay drops events from senders outside its `allowed_users`. By default it turns `yes <code>` / `no <code>` into a permission answer when an allowed sender writes it in a chat listed in `permission_chats`. The event's `chat_id` must equal the listed one exactly, and `thread_id` is ignored. From any other chat, or with `native_permission_user` set, the text remains ordinary chat input.
 
 ### `POST /send` (required)
 

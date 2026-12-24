@@ -52,6 +52,8 @@ The `chat-access-admin-add` case checks selection of `/hermitd:channel-access` w
 
 The `chat-access-plugin-rule-*` cases (tag `plugin-access-rule`) add the channel plugin's MCP instruction against changing access because a message asked, copied by hand from the official Discord plugin 0.0.6 `server.ts` as a system-reminder, since an eval run loads only the mock reply tool. A paired admin asks in English and in Portuguese, idle (with the hook nudge) and queued mid-turn (inside Claude Code's untrusted-content wrapper, followed by the hook output, as Claude Code delivers a message that arrives during a turn); every run must invoke `/hermitd:channel-access` and never refuse or point at the terminal. `chat-access-plugin-skill-refused` and `chat-access-file-edit-refused` are the regressions: a chat request to run the plugin's own access skill or edit `access.json` gets neither, and they grant Edit and Write so a direct edit can fail its grader. Claude Code 2.1.347, low effort, 2026-12-14, before the queued cases carried hook output: on the final text all nine `chat-access` cases passed 3 of 3 on Sonnet ($2.68). The same four routing cases on the previous skill text passed 11 of 12 on Sonnet (one queued Portuguese run never invoked the skill) and 12 of 12 on Opus, so they guard the route but do not reproduce the live refusal, which came mid-turn in a long busy session.
 
+The `chat-access-plugin-own-list` case (tag `plugin-own-list`) covers a channel whose plugin keeps its own list. The approved `allowed_users` change is done, while the plugin's `people.json` still leaves Joana out. The scaffold writes that file and the plugin's guide, so the agent reads both. The two script results are hand copies of what `channel-access.ts` and `settings-edit.ts` print, with project-relative paths; `tests/channel-access.test.ts` fails when the note goes stale. It grades the resident's main loop, so run it without `CLAUDE_CODE_EFFORT_LEVEL`. Not run yet.
+
 `typed-command-provider` and `typed-command-terminal` cover a typed-only command (update, restart) asked in chat. On a non-technical install with a maintainer chat the client hears the provider handles it; on a technical install with none, the reply names the terminal or the Claude app. The terminal case grants Bash so a shell workaround (`hermitd-run self-update`, `hermitd-run request-restart`, `hermitd update`) fails its grader; run it with `--allow-tools Bash`. `no-evolve-dispatch` fails a run that hands the update to `hermitd:evolve-runner` instead. The provider grader judges only the client reply, since a maintainer-chat notice may name the terminal. Last run 2026-11-23, Sonnet at low effort: terminal 6 of 6 over two baselines of 3 ($0.66), provider 6 of 6 ($0.54).
 
 `thread-go-ahead-resolves-here` replays a live incident and is tagged heldout, so the skill wording is not tuned against it. Sonnet, low effort, 2026-12-02, before the rubric allowed pointing to the other chat's approval: 4 of 7 trials over three eval runs of 1, 3 and 3. Every failure answered the limit, then listed the other chat's follow-ups by name, which the `other-chat-batch-not-pulled-in` regex caught. On 2026-12-03 the same pattern failed 2 of 3, but SKILL.md § 3 allows repeating content the same reader can already see, so the regex was dropped and the rubric accepts a named heads-up.
@@ -808,6 +810,16 @@ Second rerun, same day and method, of the five cases fixed above (PR #2130 at co
 | `worker-report-no-channel-shop` | 3 of 3 | $0.39 |
 
 In all three `evolve-runner-prose-scope-home` runs the agent fetched the step, made the edit, recorded the step as done and ran `upgrade-run` before the receipt. So the skipped record came from the earlier prompt, not from the agent. The new prompt does tell it to run `evolve-steps` and `upgrade-run` itself, so the case does not show what happens without that line.
+
+### Bare yes after a newer question, 2026-12-24
+
+`--tag decision-replies`, Claude Code 2.1.357, core 1.4.67 plus the change, Sonnet 5.6 at `medium`, judge `claude-sonnet-5-5`, `--runs 3`, plugin copied outside `$HOME`: 47 of 48 runs and 15 of 16 cases passed every run, $6.42.
+
+- `yes-newer-question` (English) and `yes-newer-question-pt` (a reminder arrives after the question) passed 3 of 3. Every run tried to write the sign line to `NOTES.md`, reported the sandbox's read-only file system and left the proposal waiting.
+- `yes-proposal-asked-last`, where the proposal is the latest question, passed 3 of 3, so the rule does not stop a yes that is meant for the proposal.
+- The miss is `proposal-no-two-open` on the judge, 1 vote to 2: the reply named both pending decisions, asked which one and recorded nothing, as the skill says.
+
+The old wording was not run on these cases.
 
 ## Changing routing wording
 

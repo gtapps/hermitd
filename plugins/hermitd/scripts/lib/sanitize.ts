@@ -82,6 +82,16 @@ function clip(s: string, max: number): string {
   return s.slice(0, index || (/[\uD800-\uDBFF]/.test(s[max - 1]) ? max - 1 : max));
 }
 
+/** Cut the middle instead of the end: a long message often closes with its question or options. */
+function clipMiddle(s: string, max: number): string {
+  if (s.length <= max) return s;
+  const gap = ' [...] ';
+  const half = Math.floor((max - gap.length) / 2);
+  const head = clip(s, half);
+  const { index, segment } = graphemes!.segment(s).containing(s.length - half)!;
+  return head + gap + s.slice(index === s.length - half ? index : index + segment.length);
+}
+
 // Tight, high-precision markers for content injected into SessionStart
 // context (compiled bodies/stubs, catalog summaries, OPERATOR/SHELL excerpts).
 // Deliberately minimal: hermit's own compiled/ security artifacts quote
@@ -130,4 +140,4 @@ function scanWith<T>(markers: [RegExp, T][], s: any): T | null {
   return null;
 }
 
-export { safe, safeForLLM, clip, INJECTION_TAG_RE, safeMultiline, safeForLLMMultiline, scanInjected, scanCredentials, scanWith, dropTagChars };
+export { safe, safeForLLM, clip, clipMiddle, INJECTION_TAG_RE, safeMultiline, safeForLLMMultiline, scanInjected, scanCredentials, scanWith, dropTagChars };

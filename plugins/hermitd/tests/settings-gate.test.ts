@@ -1,7 +1,7 @@
 // Policy cases call decideSettingsGate in-process and render the hook's stdout
 // from its verdict. spawnGate keeps the hook contract (stdin parsing, oversize,
 // exit code, the printed JSON) on real subprocesses (tests/helpers/run.ts).
-import { describe, test, expect, afterAll } from 'bun:test';
+import { describe, test, expect, afterAll, spyOn } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { runScript } from './helpers/run';
@@ -2052,6 +2052,107 @@ describe('a wake carries the authority of the chat that owns its work', () => {
         expect(`${name} ${command}: ${JSON.parse(r.stdout).hookSpecificOutput.permissionDecision}`).toBe(`${name} ${command}: ask`);
       }
     }
+  });
+
+  describe('a wake and the monitor it came from', () => {
+    // Frames as Claude Code 2.1.357 writes them: the event carries a task id and no tool-use id.
+    const event = (taskId: string, line: string) => user(`<task-notification>\n<task-id>${taskId}</task-id>\n<summary>Monitor event: "log tail"</summary>\n<event>${line}</event>\nIf this event is something the user would act on now, send a PushNotification.\n</task-notification>`,
+      { kind: 'task-notification', producer: 'session-task' });
+    const armed = (taskId: string) => [
+      user('watch the log', { kind: 'human' }),
+      { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_M', name: 'Monitor', input: {} }] } },
+      { ...user([{ type: 'tool_result', tool_use_id: 'toolu_M', content: `Monitor started (task ${taskId}, expires in 10m)` }]),
+        toolUseResult: { taskId, timeoutMs: 600000, persistent: false } },
+    ];
+    const filler = Array(12).fill({ type: 'assistant', message: { content: [{ type: 'text', text: 'x'.repeat(64 * 1024) }] } });
+    const DUE = 'ROUTINE_DUE [hermit-routine:standup]';
+    const COFIRE = 'ROUTINE_DUE [hermit-routine:standup] [hermit-routine:retro]';
+    const WATCH = 'WATCH_EVENT [hermit-watch:w200] (watch test) ready';
+    const own = (ask: boolean) => ({ "set routines.0.schedule '0 10 * * *'": ask, 'set routines.3.enabled false': ask,
+      'set monitors.0.enabled false': ask, 'set routines.1.enabled false': true });
+
+    test('a monitor the agent armed proves no chat', async () => {
+      for (const line of [DUE, COFIRE, WATCH, 'WATCH_MONITOR_ERROR: w200 exit code 1', 'ROUTINE_DUE [hermit-routine:brief]']) {
+        await expectAsks(line, [...armed('bagent1'), event('bagent1', line)], own(true));
+      }
+      await expectAsks('armed before the tail', [...armed('bagent1'), ...filler, event('bagent1', DUE)], own(true));
+      await expectAsks('hand-back', [...armed('bagent1'), ...handBack(event('bagent1', DUE))], own(true));
+    });
+
+    test('a monitor the agent armed proves no chat when it ends on a wake line', async () => {
+      const ended = (rest: string) => user(`<task-notification>\n<task-id>bagent1</task-id>\n<tool-use-id>toolu_M</tool-use-id>\n<output-file>/tmp/bagent1.output</output-file>\n<status>completed</status>\n<summary>Monitor "log tail" stream ended</summary>\n${rest}</task-notification>`,
+        { kind: 'task-notification', producer: 'session-task' });
+      for (const line of [DUE, WATCH]) {
+        await expectAsks(line, [...armed('bagent1'), ended(`<event>${line}</event>\n`)], own(true));
+        await expectAsks('before the tail', [...armed('bagent1'), ...filler, ended(`<event>${line}</event>\n`)], own(true));
+      }
+      const chain: unknown[] = [ended(`<event>${DUE}</event>\n`)];
+      for (const id of ['toolu_1', 'toolu_2', 'toolu_3']) chain.push(dispatch(id), launched(id), done(id));
+      await expectAsks('at the hand-back limit', [...armed('bagent1'), ...chain], own(true));
+      await expectAsks('at the hand-back limit, before the tail', [...armed('bagent1'), ...filler, ...chain], own(true));
+      const unlinked = { 'set routines.1.enabled false': false, 'set monitors.0.enabled false': true };
+      await expectAsks('other output', [...armed('bagent1'), ended('<event>done</event>\n')], unlinked);
+      await expectAsks('no output', [...armed('bagent1'), ended('')], unlinked);
+    });
+
+    test('a genuine wake keeps its chat when the wider read comes back short', async () => {
+      const dir = fixture(config);
+      const transcript = path.join(dir, 'short.jsonl');
+      fs.writeFileSync(transcript, [...filler, event('bplugin1', DUE)].map(e => JSON.stringify(e)).join('\n') + '\n');
+      const input = JSON.parse(payload({ dir, tool: 'Bash', permission_mode: 'auto',
+        input: { command: ".hermit/bin/hermitd-run settings-edit .hermit/config.json set routines.0.schedule '0 10 * * *'" } }));
+      const real = fs.readSync;
+      let short = 0;
+      const spy = spyOn(fs, 'readSync').mockImplementation(((...args: any[]) => {
+        const n = (real as any)(...args);
+        if (n <= 600 * 1024) return n;
+        short++;
+        return n - 300;
+      }) as any);
+      try {
+        expect((await runGate(JSON.stringify({ ...input, transcript_path: transcript }), dir)).stdout).toBe('');
+      } finally { spy.mockRestore(); }
+      expect(short).toBe(1);
+    });
+
+    test('a transcript that grows between the two reads is judged on the same turn', async () => {
+      for (const [id, ask] of [['bagent1', true], ['bplugin1', false]] as const) {
+        const dir = fixture(config);
+        const transcript = path.join(dir, 'grown.jsonl');
+        fs.writeFileSync(transcript, [...armed('bagent1'), ...filler, event(id, DUE)].map(e => JSON.stringify(e)).join('\n') + '\n');
+        const input = JSON.parse(payload({ dir, tool: 'Bash', permission_mode: 'auto',
+          input: { command: ".hermit/bin/hermitd-run settings-edit .hermit/config.json set routines.0.schedule '0 10 * * *'" } }));
+        const real = fs.closeSync;
+        let grown = false;
+        const spy = spyOn(fs, 'closeSync').mockImplementation((fd: number) => {
+          real(fd);
+          if (grown) return;
+          grown = true;
+          fs.appendFileSync(transcript, JSON.stringify(event('bplugin2', 'ROUTINE_DUE [hermit-routine:other]')) + '\n');
+        });
+        try {
+          expect((await runGate(JSON.stringify({ ...input, transcript_path: transcript }), dir)).stdout !== '').toBe(ask);
+        } finally { spy.mockRestore(); }
+        expect(grown).toBe(true);
+      }
+    });
+
+    test('a genuine wake keeps its chat', async () => {
+      // Another live monitor, or text quoting the wake's own id, is no arming call for it.
+      const quoted = { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_B', content: 'Monitor started (task bplugin1)' }] } };
+      for (const line of [DUE, COFIRE, WATCH]) {
+        await expectAsks('alone', [event('bplugin1', line)], own(false));
+        await expectAsks('beside', [...armed('bagent1'), quoted, event('bplugin1', line)], own(false));
+        await expectAsks('long transcript', [...armed('bagent1'), ...filler, event('bplugin1', line)], own(false));
+        await expectAsks('hand-back', [...armed('bagent1'), ...handBack(event('bplugin1', line))], own(false));
+      }
+    });
+
+    test('a co-fire keeps its chat after one of its routines finished', async () => {
+      const finish = [{ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_F', name: 'Bash', input: { command: 'routines.ts finish standup monitor' } }] } },
+        user([{ type: 'tool_result', tool_use_id: 'toolu_F', content: '{"status":"fired"}' }])];
+      await expectAsks('co-fire', [...armed('bagent1'), event('bplugin1', COFIRE), ...finish], own(false));
+    });
   });
 
   test('a Monitor event never inherits the turn that armed the monitor', async () => {
