@@ -116,7 +116,7 @@ Before archive traversal, multi-file search or delegated execution, apply **Cont
 
 - **Answering a wait**: the §1 `task answer` route, for proposals and questions alike.
 
-- **Chat access request** (who may talk in a chat, where it listens, or removing an approver), even mid-turn: invoke `/hermitd:channel-access` (prompt-gated, outside a plugin's access rule), not the terminal.
+- **Chat access request** (who may talk in a chat, where it listens, or removing an approver), even mid-turn: invoke `/hermitd:channel-access` (checks who asks, outside a plugin's access rule), not the terminal.
 
 - **Settings change request** ("change the model", "add a routine", "turn off the heartbeat" — anything that alters `.hermit/config.json`)
   - Route every config write through `/hermitd:hermit-settings` and `.hermit/bin/hermitd-run settings-edit …`. Never Edit or Write `config.json`, from any turn origin. `settings-gate` raises native permission prompts for asked paths.
