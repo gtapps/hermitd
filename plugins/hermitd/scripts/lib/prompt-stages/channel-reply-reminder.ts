@@ -8,8 +8,8 @@
 // secondary to the reminder: it runs after the reminder is composed, in its
 // own try/catch, and a logging failure never affects the reminder.
 
-import { clip, safeForLLM, safeForLLMMultiline } from '../sanitize';
-import { logMessage, isLoggingEnabled, unaddressedSince, conversationHistory } from '../channel-log';
+import { clip, clipMiddle, safeForLLM, safeForLLMMultiline } from '../sanitize';
+import { logMessage, isLoggingEnabled, unaddressedSince, historyBeforeReset } from '../channel-log';
 import path from 'node:path';
 import { readJson } from '../cli';
 import { isPaused } from '../pause';
@@ -160,19 +160,18 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   let resetHistory = false;
   if (!willBlock && isAllowedSender(ctx.config(), envelope.source, envelope.userId)
     && isLoggingEnabled(ctx.config(), envelope.source)) {
-    // The replayed reply is at most six hours old and predates the reset, so an
-    // older reset can never qualify and skips the log query.
     const resetAt = Date.parse(ctx.runtime()?.last_context_reset_at ?? '');
-    if (Number.isFinite(resetAt) && resetAt >= Date.now() - UNADDRESSED_MAX_AGE_MS) {
-      const rows = conversationHistory(ctx.dir, sourceKey, chatIdRaw, { limit: 8, senderIds: allowedUserIds(ctx.config(), envelope.source) })
-        .filter(row => Date.parse(row.ts) >= Date.now() - UNADDRESSED_MAX_AGE_MS);
-      const lastReply = rows.findLast(row => row.direction === 'out');
-      if (lastReply && Date.parse(lastReply.ts) < resetAt) {
+    if (Number.isFinite(resetAt)) {
+      const rows = historyBeforeReset(ctx.dir, sourceKey, chatIdRaw, {
+        thread: envelope.thread, resetAt: new Date(resetAt).toISOString(), senderIds: allowedUserIds(ctx.config(), envelope.source),
+      });
+      if (rows.length) {
         resetHistory = true;
         reminder += 'Recent messages in this chat (context was reset):\n';
         for (const row of rows) {
-          const sender = row.direction === 'out' ? 'you (hermit)' : row.sender ?? '';
-          reminder += `${safeForLLM(sender)} ${safeForLLM(row.ts)} ${clip(safeForLLM(row.text), UNADDRESSED_TEXT_CAP)}\n`;
+          const out = row.direction === 'out';
+          const text = clipMiddle(safeForLLM(row.text), UNADDRESSED_TEXT_CAP);
+          reminder += `${safeForLLM(out ? 'you (hermit)' : row.sender ?? '')} ${safeForLLM(row.ts)} ${text}\n`;
         }
       }
     }
@@ -184,6 +183,7 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
     const notBeforeIso = new Date(Date.now() - UNADDRESSED_MAX_AGE_MS).toISOString();
     const rows = unaddressedSince(ctx.dir, envelope.sourceKey, envelope.chatId, {
       notBeforeIso,
+      thread: envelope.thread,
       senderIds: allowedUserIds(ctx.config(), envelope.source),
     });
     if (rows.length) {

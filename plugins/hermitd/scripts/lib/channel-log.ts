@@ -25,12 +25,15 @@ import { Database } from 'bun:sqlite';
 import { readSettledConfig } from './config-read';
 import { channelEntry } from './channel-auth';
 import { canonicalTime } from './channel-envelope';
-import { clip } from './sanitize';
+import { clip, clipMiddle } from './sanitize';
 
 type Json = any;
 
 const MAX_TEXT_LEN = 8 * 1024;
 const DEFAULT_CANDIDATE_LIMIT = 200;
+
+/** `sender` of an outgoing row a script sent, which the model may never have seen. The model's own rows have none. */
+export const NOTICE_SENDER = 'notice';
 
 interface LogInput {
   source: string;
@@ -184,12 +187,13 @@ function repairTimes(db: Database): void {
 }
 
 // Shared by every write path so stored text keeps one redaction and size cap.
-function cleanText(text: string): string {
-  return clip(text.replace(/(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/\S*)?[?&](?:code|state)=\S*/gi, '[sign-in callback omitted]'), MAX_TEXT_LEN);
+function cleanText(text: string, cut = clip): string {
+  return cut(text.replace(/(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/\S*)?[?&](?:code|state)=\S*/gi, '[sign-in callback omitted]'), MAX_TEXT_LEN);
 }
 
 /**
  * Insert one message. Creates the DB/schema on first call for this hermit.
+ * An outgoing message with a `message_id` is stored once: the model may repeat a send to check its receipt.
  * Never throws — returns { ok:false, error } on any failure so fail-open
  * hooks can decide whether to surface a marker.
  */
@@ -201,13 +205,15 @@ function logMessage(hermitDir: string, input: LogInput): { ok: boolean; error?: 
     const db = openDb(hermitDir);
     try {
       ensureSchema(db);
-      const text = cleanText(String(input.text ?? ''));
+      const text = cleanText(String(input.text ?? ''), input.direction === 'out' ? clipMiddle : clip);
       if (!text) return { ok: false, error: 'empty text' };
 
       const ts = input.ts || new Date().toISOString();
       db.query(
         `INSERT INTO messages (ts, source, chat_id, direction, sender, sender_id, message_id, text, thread)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
+         WHERE ?4 <> 'out' OR NOT EXISTS (
+           SELECT 1 FROM messages WHERE direction = 'out' AND source = ?2 AND chat_id = ?3 AND message_id = ?7)`
       ).run(
         ts,
         String(input.source || ''),
@@ -383,7 +389,7 @@ function unaddressedSince(
   hermitDir: string,
   source: string,
   chatId: string,
-  opts: { notBeforeIso: string; senderIds: string[] | null; limit?: number },
+  opts: { notBeforeIso: string; senderIds: string[] | null; thread?: string | null; limit?: number },
 ): ChannelRow[] {
   if (!dbExists(hermitDir)) return [];
   if (opts.senderIds !== null && opts.senderIds.length === 0) return [];
@@ -391,7 +397,8 @@ function unaddressedSince(
     const db = openDb(hermitDir, { readonly: true });
     try {
       const limit = opts.limit ?? 8;
-      const params: (string | number)[] = [source, chatId, opts.notBeforeIso, source, chatId];
+      const thread = opts.thread ?? null;
+      const params: (string | number | null)[] = [source, chatId, thread, thread, opts.notBeforeIso, source, chatId, thread];
       let senderFilter = 'AND sender_id IS NOT NULL';
       if (opts.senderIds !== null) {
         senderFilter = `AND sender_id IN (${opts.senderIds.map(() => '?').join(',')})`;
@@ -404,9 +411,10 @@ function unaddressedSince(
            WHERE direction = 'in'
              AND source = ?
              AND chat_id = ?
+             AND (thread IS ? OR (thread IS NULL AND message_id = ?))
              AND ts > ?
              AND ts > COALESCE(
-               (SELECT MAX(ts) FROM messages WHERE direction = 'out' AND source = ? AND chat_id = ?),
+               (SELECT MAX(ts) FROM messages WHERE direction = 'out' AND source = ? AND chat_id = ? AND thread IS ?),
                ''
              )
              ${senderFilter}
@@ -487,6 +495,47 @@ function conversationHistory(
         else delete row.thread_unknown;
       }
       return rows.reverse();
+    } finally { db.close(); }
+  } catch { return []; }
+}
+
+/**
+ * What one chat or thread last said, for a message that arrives after the context was reset: the newest
+ * rows from people, from the model and from scripts, oldest first, at any age. Empty once the model has
+ * answered a message that arrived after `resetAt`. A script's row is no such answer: `!status` is
+ * received and answered without the model. Nor is a `send_message` row (it has a `message_id`), which
+ * answers no prompt. A thread also gets the top-level message that started it.
+ */
+export function historyBeforeReset(
+  hermitDir: string,
+  source: string,
+  chatId: string,
+  { thread, resetAt, senderIds }: { thread: string | null; resetAt: string; senderIds: string[] | null },
+): Pick<ChannelRow, 'ts' | 'direction' | 'sender' | 'text'>[] {
+  if (!dbExists(hermitDir)) return [];
+  try {
+    const db = openDb(hermitDir, { readonly: true });
+    try {
+      const people = senderIds ? `AND sender_id IN (${senderIds.map(() => '?').join(',')})` : '';
+      const ids = senderIds ?? [];
+      const answered = db.query(
+        `SELECT 1 FROM messages
+         WHERE source = ? AND chat_id = ? AND thread IS ? AND direction = 'out' AND sender IS NULL AND message_id IS NULL AND id > (
+           SELECT MIN(id) FROM messages
+           WHERE source = ? AND chat_id = ? AND thread IS ? AND direction = 'in' AND ts >= ? ${people})
+         LIMIT 1`
+      ).get(source, chatId, thread, source, chatId, thread, resetAt, ...ids);
+      if (answered) return [];
+      const rows = db.query(
+        `SELECT ts, direction, sender, text, thread FROM (
+           SELECT *, ROW_NUMBER() OVER (
+             PARTITION BY direction, thread, direction = 'out' AND sender IS NOT NULL ORDER BY ts DESC, id DESC) AS newest
+           FROM messages
+           WHERE source = ? AND chat_id = ? AND (direction = 'out' OR (direction = 'in' ${people}))
+             AND (thread IS ? OR (direction = 'in' AND thread IS NULL AND message_id = ?)))
+         WHERE newest <= 4 ORDER BY ts, id`
+      ).all(source, chatId, ...ids, thread, thread) as Pick<ChannelRow, 'ts' | 'direction' | 'sender' | 'text' | 'thread'>[];
+      return rows.some(row => row.direction === 'out' || row.thread !== thread) ? rows : [];
     } finally { db.close(); }
   } catch { return []; }
 }

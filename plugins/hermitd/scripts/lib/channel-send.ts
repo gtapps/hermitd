@@ -21,7 +21,7 @@ import { writeFileAtomic } from './md-write';
 
 import path from 'node:path';
 import { resolve as resolveOutboundChannel, resolveMaintainerTarget, ownedTarget } from '../resolve-outbound-channel';
-import { logMessage, isLoggingEnabled } from './channel-log';
+import { logMessage, isLoggingEnabled, NOTICE_SENDER } from './channel-log';
 import { settleConfig, readConfigOrNull, readSettledConfig } from './config-read';
 import { resolveProjectScript, projectRootOf } from './routines/gate';
 import { adoptConfiguredScripts, commitPin, pinKey, pinState, readScript, storedText } from './script-pins';
@@ -349,6 +349,8 @@ export async function sendToChannel(hermitDir: string, text: string, opts: SendO
         source: channelId,
         chat_id: chatId,
         direction: 'out',
+        sender: NOTICE_SENDER,
+        thread: target.thread ?? null,
         text,
       });
       if (!logResult.ok) {

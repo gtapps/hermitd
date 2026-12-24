@@ -604,7 +604,7 @@ describe('passive capture', () => {
 });
 
 describe('chat history after context reset', () => {
-  for (const scenario of ['reset', 'replied', 'logging off', 'no reset', 'no outbound', 'stale', 'stranger', 'passive', 'channel opt-in'] as const) {
+  for (const scenario of ['reset', 'replied', 'logging off', 'no reset', 'no outbound', 'stranger', 'passive', 'channel opt-in'] as const) {
     test(scenario, withDir(async dir => {
       const now = Date.now();
       const ts = (offset: number) => new Date(now + offset).toISOString();
@@ -612,7 +612,7 @@ describe('chat history after context reset', () => {
         write(hermit(dir, 'state', 'runtime.json'), JSON.stringify({ last_context_reset_at: ts(-2000) }));
       }
       if (scenario !== 'no outbound') {
-        logMessage(hermit(dir), { source: 'discord', chat_id: '1', direction: 'out', text: 'Which draft should I drop?', ts: ts(scenario === 'stale' ? -7 * 60 * 60 * 1000 : -3000) });
+        logMessage(hermit(dir), { source: 'discord', chat_id: '1', direction: 'out', text: 'Which draft should I drop?', ts: ts(-3000) });
       }
       logMessage(hermit(dir), { source: 'discord', chat_id: '1', direction: 'in', sender: 'Operator', sender_id: 'U1', text: 'The older draft', ts: ts(-1000) });
       if (scenario === 'replied') {
@@ -654,6 +654,112 @@ describe('chat history after context reset', () => {
     expect(r.stdout).not.toContain('Earlier messages in this chat since your last recorded reply');
   }, '{"channels":{"discord":{"allowed_users":["U1"],"passive_chats":["1"],"bot_user_id":"123"}}}'));
 });
+
+// Each channel shape hermitd supports: how the chat and thread are named on the wire and in the log.
+describe.each([
+  { shape: 'no threads', source: 'imessage', channel: {}, chat: 'iMessage;-;+351', thread: null,
+    tag: (chat: string) => `chat_id="${chat}" user="U1"` },
+  { shape: 'a thread with its own chat id', source: 'discord', channel: {}, chat: 'thread-1', thread: null, sibling: ['parent', null],
+    tag: (chat: string) => `chat_id="${chat}" user="U1"` },
+  { shape: 'a thread attribute', source: 'relay', channel: { attributes: { thread_id: 'thread_id' } }, chat: 'c', thread: 'one', sibling: ['c', 'two'],
+    tag: (chat: string, thread: string | null) => `chat_id="${chat}" user_id="U1"${thread ? ` thread_id="${thread}"` : ''}` },
+  { shape: 'mapped names', source: 'teamchat', chat: 'c', thread: 'one', sibling: ['c', null],
+    channel: { attributes: { chat_id: 'room', message_id: 'mid', user_id: 'author', user: 'nick', thread_id: 'topic' } },
+    tag: (chat: string, thread: string | null) => `room="${chat}" author="U1"${thread ? ` topic="${thread}"` : ''}` },
+])('history of a channel with $shape', ({ source, channel, chat, thread, sibling, tag }) => {
+  const H = 3600_000;
+  const ts = (hours: number) => new Date(Date.now() + hours * H).toISOString();
+  const config = JSON.stringify({ channels: { [source]: { ...channel, allowed_users: ['U1'] } } });
+  const row = (dir: string, direction: 'in' | 'out', text: string, hours: number, extra: object = {}) =>
+    logMessage(hermit(dir), { source, chat_id: chat, thread, direction, text, ts: ts(hours), ...(direction === 'in' ? { sender: 'U1', sender_id: 'U1' } : {}), ...extra });
+  const reset = (dir: string, hours: number) => write(hermit(dir, 'state', 'runtime.json'), JSON.stringify({ last_context_reset_at: ts(hours) }));
+  const say = async (dir: string, text = 'その件でお願いします') => {
+    const r = await run(`<channel source="${source}" ${tag(chat, thread)}>${text}</channel>`, dir);
+    expect(r.exitCode).toBe(0);
+    return r.stdout;
+  };
+  const question = (dir: string, hours: number) => { row(dir, 'in', 'write a sign', hours - 0.1); row(dir, 'out', 'SIGN. In the notes?', hours); };
+
+  test('an old exchange survives an old reset and later notices', withDir(async dir => {
+    question(dir, -30 * 24);
+    reset(dir, -20);
+    for (let i = 0; i < 6; i++) row(dir, 'out', `notice ${i}`, -10 + i, { sender: 'notice' });
+    const out = await say(dir);
+    expect(out).toContain('context was reset');
+    expect(out.indexOf('write a sign')).toBeLessThan(out.indexOf('SIGN. In the notes?'));
+    expect(out.indexOf('SIGN. In the notes?')).toBeLessThan(out.indexOf('notice 5'));
+    expect(out).not.toContain('notice 1');
+  }, config));
+
+  test('it stops once the model answered a message that arrived after the reset', withDir(async dir => {
+    question(dir, -8);
+    reset(dir, -7);
+    // Answered by a script, without the model.
+    row(dir, 'in', '!status', -2);
+    row(dir, 'out', 'All quiet', -1.9, { sender: 'notice' });
+    // A background update sent with `send_message` answers no prompt.
+    row(dir, 'out', 'Backup finished', -1.8, { message_id: 'delivery-1' });
+    expect(await say(dir, 'first')).toContain('SIGN. In the notes?');
+    row(dir, 'out', 'Added to the notes', 0);
+    expect(await say(dir, 'second')).not.toContain('context was reset');
+  }, config));
+
+  test('many messages since keep the last answer, and a long one keeps its last line', withDir(async dir => {
+    row(dir, 'out', `START ${'x'.repeat(10_000)} LAST OPTION`, -9);
+    for (let i = 0; i < 9; i++) row(dir, 'in', i === 8 ? `more 8 ${'y'.repeat(2000)} MY LAST WORD` : `more ${i}`, -8 + i / 10);
+    reset(dir, -7);
+    const out = await say(dir);
+    expect(out).toContain('START');
+    expect(out).toContain('LAST OPTION');
+    expect(out).toContain('more 8');
+    expect(out).toContain('MY LAST WORD');
+    expect(out).not.toContain('more 4');
+  }, config));
+
+  test('another chat or thread neither adds to it nor ends it', withDir(async dir => {
+    question(dir, -8);
+    reset(dir, -7);
+    const [otherChat, otherThread] = sibling ?? ['other', null];
+    const other = { chat_id: otherChat as string, thread: otherThread };
+    row(dir, 'out', 'ELSEWHERE before', -7.5, other);
+    row(dir, 'in', 'ELSEWHERE asked', -2, other);
+    row(dir, 'out', 'ELSEWHERE answered', -1, other);
+    const out = await say(dir);
+    expect(out).toContain('SIGN. In the notes?');
+    expect(out).not.toContain('ELSEWHERE');
+  }, config));
+});
+
+test('a mapped thread gets the top-level message that started it', withDir(async dir => {
+  const base = { source: 'relay', chat_id: 'c', sender: 'U1', sender_id: 'U1' };
+  logMessage(hermit(dir), { ...base, direction: 'in', message_id: 'm1', text: 'ROOT', ts: '2026-09-12T10:00:00.000Z' });
+  logMessage(hermit(dir), { ...base, direction: 'in', message_id: 'm2', text: 'UNRELATED', ts: '2026-09-12T10:01:00.000Z' });
+  logMessage(hermit(dir), { source: 'relay', chat_id: 'c', thread: 'm1', direction: 'out', text: 'ANSWER', ts: '2026-09-12T10:02:00.000Z' });
+  write(hermit(dir, 'state', 'runtime.json'), JSON.stringify({ last_context_reset_at: '2026-09-12T11:00:00.000Z' }));
+  const { stdout } = await run('<channel source="relay" chat_id="c" user_id="U1" thread_id="m1">ok</channel>', dir);
+  expect(stdout.indexOf('ROOT')).toBeGreaterThan(-1);
+  expect(stdout.indexOf('ROOT')).toBeLessThan(stdout.indexOf('ANSWER'));
+  expect(stdout).not.toContain('UNRELATED');
+  // A thread nobody answered yet has only that message, and a long thread does not push it out.
+  expect((await run('<channel source="relay" chat_id="c" user_id="U1" thread_id="m2">ok</channel>', dir)).stdout).toContain('UNRELATED');
+  for (let i = 0; i < 6; i++) logMessage(hermit(dir), { ...base, thread: 'm1', direction: 'in', text: `child ${i}`, ts: `2026-09-12T10:0${i + 3}:00.000Z` });
+  const long = (await run('<channel source="relay" chat_id="c" user_id="U1" thread_id="m1">ok</channel>', dir)).stdout;
+  expect(long).toContain('ROOT');
+  expect(long).toContain('child 5');
+}, '{"channels":{"relay":{"allowed_users":["U1"],"attributes":{"thread_id":"thread_id"}}}}'));
+
+test('a mention in a thread of a passive chat gets that thread and its first message, not a sibling', withDir(async dir => {
+  const base = { source: 'relay', chat_id: 'c', sender: 'U1', sender_id: 'U1', direction: 'in' as const };
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  logMessage(hermit(dir), { ...base, message_id: 'm1', text: 'ROOT', ts: ago(9) });
+  logMessage(hermit(dir), { ...base, thread: 'm1', text: 'CHILD', ts: ago(8) });
+  logMessage(hermit(dir), { ...base, thread: 'other', text: 'SIBLING', ts: ago(7) });
+  logMessage(hermit(dir), { source: 'relay', chat_id: 'c', thread: 'other', direction: 'out', text: 'SIBLING ANSWER', ts: ago(6) });
+  const { stdout } = await run('<channel source="relay" chat_id="c" user_id="U1" thread_id="m1">@bot look</channel>', dir);
+  expect(stdout).toContain('ROOT');
+  expect(stdout).toContain('CHILD');
+  expect(stdout).not.toContain('SIBLING');
+}, '{"channels":{"relay":{"allowed_users":["U1"],"passive_chats":["c"],"bot_username":"bot","attributes":{"thread_id":"thread_id"}}}}'));
 
 describe('protected chat instructions', () => {
   const config = (extra: Record<string, unknown> = {}, source = 'discord') => JSON.stringify({
