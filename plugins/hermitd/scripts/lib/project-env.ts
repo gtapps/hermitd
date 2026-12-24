@@ -60,11 +60,13 @@ export function readProjectEnv(root: string): ProjectEnv {
   if (isContainer()) return project;
   const read = new Map(FILES.map(file => [file, readFile(root, file)]));
   for (const [name, value] of [...read.values()].flat()) (project.files[name] ??= []).push(value);
-  // Bun's order, later files winning.
-  const mode = /^(production|test)$/.exec(process.env.BUN_ENV || process.env.NODE_ENV || read.get('.env')!.findLast(([name]) => name === 'NODE_ENV')?.[1] || '')?.[0] ?? 'development';
+  // Bun's order, later files winning. The files' own NODE_ENV comes before the launcher's, as for any
+  // other value, so a start the watchdog makes picks the same mode as the watchdog did.
+  const declared = [...read.get('.env')!, ...read.get('.env.local')!].findLast(([name]) => name === 'NODE_ENV')?.[1];
+  const mode = /^(production|test)$/.exec(process.env.BUN_ENV || declared || process.env.NODE_ENV || '')?.[0] ?? 'development';
   const order = ['.env', `.env.${mode}`, ...(mode === 'test' ? [] : ['.env.local']), `.env.${mode}.local`];
   for (const [name, value] of new Map(order.flatMap(file => read.get(file)!))) {
-    // A stray line of a pasted key parses as a name with an empty or `=` value, so it is not repeated.
+    // A stray line of a pasted key parses as a name with an empty or `=` value: neither print it nor record it.
     const fragment = value === '' || value === '=';
     if (!usable(name)) { if (!fragment) project.ignored.push(name); }
     else if (value === '=') continue;
@@ -75,16 +77,17 @@ export function readProjectEnv(root: string): ProjectEnv {
 
 /** Drop the names that are not taken from the files, where a parent process loaded them. */
 export function dropBlockedProjectEnv(env: Env, root: string): void {
-  const loaded = FILES.flatMap(file => readFile(root, file)).filter(([name, value]) => !usable(name) && env[name] === value);
-  // `container=docker` in a file would pass for a container, where none of this applies.
-  if (loaded.some(([name]) => name === 'container')) delete env.container;
-  if (!isContainer()) for (const [name] of loaded) delete env[name];
+  if (isContainer()) return;
+  for (const [name, value] of FILES.flatMap(file => readFile(root, file))) if (!usable(name) && env[name] === value) delete env[name];
 }
 
-/** `env` without any name the files set, for a tmux client: one that starts the server gives it to every agent there. */
+/** `env` without what the files provide, for a tmux client: one that starts the server gives it to every agent there. */
 export function withoutProjectEnv(env: Env, project: ProjectEnv): Env {
   const copy = { ...env };
-  for (const name of Object.keys(project.files)) if (!SESSION.test(name)) delete copy[name];
+  for (const [name, values] of Object.entries(project.files)) {
+    // A name the agent does not get from the files goes only when the value is theirs, so the shell's stays.
+    if (!SESSION.test(name) && (name in project.values || name in project.defaults || values.includes(copy[name]!))) delete copy[name];
+  }
   return copy;
 }
 
@@ -107,17 +110,29 @@ export function projectExports({ values, defaults }: Pick<ProjectEnv, 'values' |
 
 /** What a side session needs: `prefix` gives its pane the project's values through a private file at `file`, `env` is for the tmux client. */
 export function projectPane(root: string, file: string, mode: AuthMode): { prefix: string; env: Env } {
+  if (isContainer()) return { prefix: '', env: process.env };
   const project = readProjectEnv(root);
   const env = withoutProjectEnv(process.env, project);
-  // This process holds the setting the agent runs with, the operator's own included.
-  for (const name of Object.keys(project.defaults)) project.defaults[name] = process.env[name] ?? project.defaults[name];
-  // As for the agent itself: a leftover setup token would outrank the sign-in.
-  if (mode === 'login') delete project.defaults[TOKEN_ENV_VAR];
+  // This process holds the setting the agent runs with, the operator's own included. The server
+  // may hold another agent's, so only a blank one yields to it.
+  for (const name of Object.keys(project.defaults)) {
+    const value = process.env[name] ?? project.defaults[name];
+    if (value === '') continue;
+    project.values[name] = value;
+    delete project.defaults[name];
+  }
+  // As for the agent itself: a setup token, left in a file or on the server, would outrank the sign-in.
+  const unset = mode === 'login' ? `unset ${TOKEN_ENV_VAR}; ` : '';
+  if (unset) {
+    delete env[TOKEN_ENV_VAR];
+    delete project.values[TOKEN_ENV_VAR];
+    delete project.defaults[TOKEN_ENV_VAR];
+  }
   const exports = projectExports(project);
-  if (!exports) return { prefix: '', env };
+  if (!exports) return { prefix: unset, env };
   fs.rmSync(file, { force: true });
   fs.writeFileSync(file, `${exports}true\n`, { flag: 'wx', mode: 0o600 });
-  return { prefix: `. ${quote(file)}; rm -f ${quote(file)}; `, env };
+  return { prefix: `${unset}. ${quote(file)}; rm -f ${quote(file)}; `, env };
 }
 
 /** Take this agent's own values out of a running tmux server that an earlier version handed them to. */

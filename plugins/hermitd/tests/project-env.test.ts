@@ -70,10 +70,15 @@ describe.skipIf(isContainer())('project files', () => {
     expect(Object.entries(values).sort()).toEqual([['__proto__', 'two'], ['constructor', 'one'], ['toString', 'three']]);
   });
 
-  test("the mode comes from the launcher, then from .env, and another mode's names still never reach a tmux client", () => {
+  test("the mode comes from the files, then from the launcher, and another mode's values never reach a tmux client", () => {
+    process.env.NODE_ENV = 'test';
     const parsed = readProjectEnv(project({ '.env': 'NODE_ENV=production\n', '.env.development': 'DEV=1\n', '.env.production': 'PROD=1\n' }));
     expect(plain(parsed.values)).toEqual({ NODE_ENV: 'production', PROD: '1' });
     expect(withoutProjectEnv({ DEV: '1', PROD: '1', KEEP: '1' }, parsed)).toEqual({ KEEP: '1' });
+    // The agent does not get DEV from the files, so the shell's own is kept.
+    expect(withoutProjectEnv({ DEV: 'shell' }, parsed)).toEqual({ DEV: 'shell' });
+    process.env.NODE_ENV = 'production';
+    expect(plain(readProjectEnv(project({ '.env': 'A=1\n', '.env.production': 'PROD=1\n' })).values)).toEqual({ A: '1', PROD: '1' });
   });
 
   test("the operator's shell keeps a setting the file also names, and loses an ordinary value", () => {
@@ -121,7 +126,7 @@ describe.skipIf(isContainer())('project files', () => {
     const file = path.join(root, 'pane-env');
     const shown = (mode: 'login' | 'token') => {
       const { prefix } = projectPane(root, file, mode);
-      return spawnSync('sh', ['-c', `${prefix}printf '%s|%s' "$CLAUDE_CODE_OAUTH_TOKEN" "$ANTHROPIC_BASE_URL_1803"`], { encoding: 'utf8', env: { PATH: process.env.PATH } }).stdout;
+      return spawnSync('sh', ['-c', `${prefix}printf '%s|%s' "$CLAUDE_CODE_OAUTH_TOKEN" "$ANTHROPIC_BASE_URL_1803"`], { encoding: 'utf8', env: { PATH: process.env.PATH, CLAUDE_CODE_OAUTH_TOKEN: 'other-agent', ANTHROPIC_BASE_URL_1803: 'other-agent' } }).stdout;
     };
     const held = process.env.CLAUDE_CODE_OAUTH_TOKEN;
     delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
