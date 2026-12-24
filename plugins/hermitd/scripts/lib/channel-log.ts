@@ -289,9 +289,9 @@ function searchLog(hermitDir: string, terms: string[], opts?: Json): ChannelRow[
   try {
     const db = openDb(hermitDir, { readonly: true });
     try {
-      // The index ignores or splits off separate accent marks, so a decomposed "й" would
-      // match "и". Those spellings are left to the scan below.
-      const matchExpr = buildMatchExpr(terms.filter((t) => t === t.normalize('NFC')));
+      // The index drops accent and vowel marks saved as separate characters, or splits the
+      // word there, so "दिन" would match "दान". Words with such marks are left to the scan below.
+      const matchExpr = buildMatchExpr(terms.filter((t) => !/\p{M}/u.test(t)));
       const limit = typeof o.limit === 'number' ? o.limit : DEFAULT_CANDIDATE_LIMIT;
       // Filter `since` in SQL, before LIMIT — filtering after the rank-ordered
       // limit would drop in-window rows ranked past the candidate cap on a busy
@@ -319,7 +319,7 @@ function searchLog(hermitDir: string, terms: string[], opts?: Json): ChannelRow[
 
       const columns = 'm.id, m.ts, m.source, m.chat_id, m.direction, m.sender, m.message_id, m.text';
       const filters = `${sinceIso ? ' AND m.ts >= ?' : ''}${scopeSql}`;
-      const found = db
+      const found = matchExpr === '' ? [] : db
         .query(
           `SELECT ${columns}
            FROM messages_fts f JOIN messages m ON m.id = f.rowid

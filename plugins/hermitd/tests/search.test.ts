@@ -225,6 +225,9 @@ describe('search', () => {
       ['Chinese', '我们明天在东京开会讨论预算', ['东京', '预算', '东京预算']],
       ['Japanese', '明日の東京の会議は中止です', ['会議', '東京会議', '東京の会議はいつ', '東']],
       ['Thai', 'พรุ่งนี้เราจะประชุมที่สำนักงาน', ['ประชุม', 'ประชุมสำนักงาน']],
+      ['Hindi', 'कल बैठक होगी, दिन तय है', ['बैठक', 'दिन', 'कल']],
+      ['vowelled Arabic', 'قرأت كِتَاب جديد', ['كِتَاب']],
+      ['Greek capitals', 'ΜΑΪ́ΟΥ', ['ΜΑΪ́ΟΥ']],
       ['Korean', '내일 회의에서 예산을 논의', ['회의', '예산']],
       ['accented Latin', 'A Reunião sobre o orçamento', ['reunião', 'REUNIÃO', 'orçamento']],
       ['mixed', '明日 iPhone修理 は T-42 で確認', ['iPhone修理', '修理', 'T-42の件']],
@@ -251,8 +254,9 @@ describe('search', () => {
       }
     }));
 
-    test('a different letter without the accent mark does not match', withDir(async (dir) => {
-      for (const [query, text] of [['ガ', 'カ'], ['ガラス', 'カ ラス'], ['ガス', 'カ ス'], ['й', 'и'], ['й', 'и он'], ['мой', 'мои']]) {
+    test('a word that differs only in its marks does not match', withDir(async (dir) => {
+      for (const [query, text] of [['ガ', 'カ'], ['ガラス', 'カ ラス'], ['ガス', 'カ ス'], ['й', 'и'], ['й', 'и он'], ['мой', 'мои'],
+        ['दिन', 'दान की बात'], ['की', 'का'], ['बैठक', 'बिठक'], ['क़लम', 'क लम'], ['كِتَاب', 'كُتِاب']]) {
         fs.rmSync(hermit(dir, 'state'), { recursive: true, force: true });
         source(dir, text);
         expect([query, text, found(dir, query)]).toEqual([query, text, []]);
