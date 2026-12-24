@@ -258,7 +258,7 @@ let OPERATOR_MESSAGES: Messages = EN_MESSAGES;
  * route maintainer-tier — falling back to the primary chat when no maintainer
  * channel is configured (byte-identical to today). Failure is logged, never
  * blocks the watchdog's real work. */
-function pushOperatorMessage(text: string): void {
+function pushOperatorMessage(text: string): boolean {
   try {
     const r = spawnSync(process.execPath, [CHANNEL_SEND_SCRIPT, HERMIT_ROOT, '--tier', 'maintainer', '-'], {
       input: text,
@@ -266,8 +266,10 @@ function pushOperatorMessage(text: string): void {
       stdio: ['pipe', 'ignore', 'ignore'],
     });
     if (r.status !== 0) appendEvent('push_failed', text.slice(0, 80));
+    return r.status === 0;
   } catch (e) {
     appendEvent('push_failed', String(e).slice(0, 80));
+    return false;
   }
 }
 
@@ -1014,7 +1016,7 @@ export async function doRestart(world: World, sessionName: string, reason: strin
     const startFailed = reason === 'dead-process' && !requested && ws.restart_notified_launch === launch;
     const failureTold = startFailed && ws.start_failed_told === true;
     ws.restart_notified_launch = launch;
-    ws.start_failed_told = startFailed;
+    ws.start_failed_told = failureTold;
     writeWatchdogState(ws, world);
     const target = initialSkip ? { skip: initialSkip } : resolveResumeTarget(runtime, path.resolve(world.paths.hermitRoot, '..'), runtime.config_dir);
     const resumed = 'id' in target;
@@ -1027,7 +1029,8 @@ export async function doRestart(world: World, sessionName: string, reason: strin
     // Only announce a restart attempt when the start binary is actually present.
     // The lock is already released above, so a slow send never holds it.
     if (startPresent && !failureTold) {
-      world.notify.operator(startFailed ? composeStartFailedMessage(timezone) : composeRestartMessage(requested ? 'requested' : reason, resumed, timezone));
+      const sent = world.notify.operator(startFailed ? composeStartFailedMessage(timezone) : composeRestartMessage(requested ? 'requested' : reason, resumed, timezone));
+      if (startFailed && sent) writeWatchdogState({ ...readWatchdogState(world), start_failed_told: true }, world);
     }
   } catch (e) {
     process.stderr.write(`[watchdog] restart failed: ${e}\n`);

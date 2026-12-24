@@ -765,6 +765,8 @@ test('accepting bypass mode is refused from every turn, and other edits of the f
         ['Bash', { command: `cat > .hermit/claude-settings.json <<'EOF'\n{"${key}":true}\nEOF` }],
         ['Bash', { command: `sed -i 's/"${key}":false/"${key}":true/' .hermit/claude-settings.json` }],
         ['Bash', { command: `echo '{"${key}":true}' > ~/.claude/settings.json` }],
+        ['Bash', { command: `echo '{"${key}":true}' | tee .hermit/config.json .hermit/claude-settings.json` }],
+        ['Bash', { command: `cp a.json .hermit/config.json; echo '{"${key}":true}' > .hermit/claude-settings.json` }],
       ];
       for (const [tool, input] of accepts) {
         const output = await decide(tool, input, transcript, mode);
@@ -773,6 +775,10 @@ test('accepting bypass mode is refused from every turn, and other edits of the f
       }
       expect((await decide('Bash', { command: `grep ${key} .hermit/claude-settings.json` }, transcript, mode)).permissionDecision).toBe('silent');
     }
+    // Reading the key next to a write of another file is judged as that write alone.
+    const copy = 'cp new.json .hermit/config.json';
+    expect(await decide('Bash', { command: `grep ${key} .hermit/claude-settings.json; ${copy}` }, transcript))
+      .toEqual(await decide('Bash', { command: copy }, transcript));
     // A rule edit in a file a person already accepted in, and taking the acceptance back, keep the ask.
     fs.writeFileSync(file, `{"autoMode":{"allow":["x"]},"${key}":true}`);
     expect((await decide('Edit', { file_path: file, old_string: '"x"', new_string: '"x","y"' }, transcript)).permissionDecision).toBe('ask');

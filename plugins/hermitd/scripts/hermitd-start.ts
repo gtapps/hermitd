@@ -1723,6 +1723,7 @@ async function main(): Promise<void> {
     }
     console.log(`[hermit] Running: ${shlexJoin(cmd)}`);
     writeRuntimeJson({ ...(readRuntimeJson() ?? {}), last_start_error: null, last_start_error_notified: null });
+    notifyBypassUnaccepted(config);
     delete process.env.HERMIT_MANAGED;
     process.env.HERMIT_RESIDENT = '1';
     execvp(cmd);

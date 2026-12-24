@@ -147,6 +147,15 @@ echo "$@" >> '${root}/launches'; exec sleep 120
     expect(fs.existsSync(settings())).toBe(false);
   });
 
+  test('a start without tmux tells the operator too', async () => {
+    const child = Bun.spawn([...exec('hermitd-start'), '--no-tmux'], { cwd: root, env, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' });
+    for (let i = 0; i < 300 && !launches().length; i++) await Bun.sleep(100);
+    child.kill();
+    await child.exited;
+    expect(launches()[0]).toContain('--permission-mode auto');
+    expect(notices()).toHaveLength(1);
+  });
+
   test('a malformed settings file is not an acceptance', async () => {
     fs.writeFileSync(settings(), `{"${KEY}": true`);
     expect((await run(exec('hermitd-start'))).code).toBe(0);

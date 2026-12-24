@@ -917,11 +917,13 @@ const SHELL_COMMAND_PARTS = /(?:'[^']*'|"[^"]*"|\\[\s\S]|[^;&|\n])+/g;
 const BYPASS_ACCEPT_DENIAL = 'Only a person at a terminal on the host can accept bypass mode: ask the operator to run `hermitd restart` there and accept it. Do not write this key another way.';
 const NATIVE_SETTINGS_FILE = /(?:^|\/)\.claude\/settings(?:\.local)?\.json$/i;
 
-/** A shell command that names the acceptance key and writes a settings file Claude Code reads it from. */
+/** A shell command that names the acceptance key and writes a settings file Claude Code reads it from.
+ *  The file written is the last path in each match: a `cp` also names its source. */
 function shellAcceptsBypass(command: string): boolean {
   if (!command.replace(/['"\\]/g, '').includes(BYPASS_KEY)) return false;
-  return CONFIG_FILE_WRITE.test(literalShellText(command))
-    || shellWriteTargets(command).some(target => NATIVE_SETTINGS_FILE.test(target));
+  const writes = literalShellText(command).matchAll(new RegExp(CONFIG_FILE_WRITE, 'gm'));
+  return [...writes].some(([write]) => write.match(new RegExp(PROTECTED_FILE_ALT, 'g'))?.at(-1) === 'claude-settings.json')
+    || shellWriteTargets(command).some(target => NATIVE_SETTINGS_FILE.test(target) || targetsConfigFile(target) === 'claude-settings.json');
 }
 
 /** An Edit or Write whose result accepts bypass mode where the file did not before. */

@@ -5459,7 +5459,7 @@ function setupCascade(): Cascade {
   const world: World = {
     liveness: { ageSecs: () => null },
     registry: { resident: () => null },
-    notify: { operator: () => {}, maintainer: () => {} },
+    notify: { operator: () => true, maintainer: () => {} },
     actions: { restart: async () => {}, nudge: async () => {}, reauth: () => 'idle' },
     restart: noRestartEffects,
     proc: { heartbeatMonitorDead: () => true, agentAlive: () => false },

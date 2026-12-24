@@ -90,8 +90,9 @@ const CHANNEL_LOG_RE = /^channel-log\.sqlite(-wal|-shm)?$/;
 // `git add`; the backup's status and cursor are rewritten by the run itself.
 // Neither is needed to restore. Lock takeover markers and atomic-write temps are
 // suffixed, not prefixed (`.foo.lock.steal.<ino>.<mtime>`, `<file>.<pid>.tmp`),
-// so both shapes are matched on the tail rather than the head.
-const TRANSIENT_RE = /(\.lock$|\.lock\.|\.\d+\.tmp$|^backup-status\.json$|^backup-schedule\.json$)/;
+// so both shapes are matched on the tail rather than the head. The bypass notice marker is
+// about this machine: restored on another one, it would silence that machine's notice.
+const TRANSIENT_RE = /(\.lock$|\.lock\.|\.\d+\.tmp$|^backup-status\.json$|^backup-schedule\.json$|^bypass-unaccepted-notified$)/;
 // The harness command queue is moment-scoped and session-bound: a restored entry
 // would name a session that no longer exists.
 const QUEUE_DIR_RE = /^harness-(?:queue|inflight|outcomes)$/;

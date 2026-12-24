@@ -94,13 +94,17 @@ test('a start that keeps failing is announced once, said to have failed once, an
     if (i === 0) await restart();
     else await restart(true); // a requested restart that took a healthy agent down counts as the announcement
     expect(drain()).toEqual([expect.stringContaining('Attempting to restart')]);
+    f.signals.sendFails = true;
     await restart();
+    f.signals.sendFails = false;
+    expect(drain()).toEqual([]);
+    await restart(); // the notice that could not be sent is tried again
     expect(drain()).toEqual([expect.stringContaining('could not be started')]);
     await restart();
     await restart();
     expect(drain()).toEqual([]);
     // Every attempt still runs and is recorded.
-    expect(f.effects.startArgs).toHaveLength(4 * (i + 1));
+    expect(f.effects.startArgs).toHaveLength(5 * (i + 1));
     // Somebody asking again always gets an answer.
     await restart(true);
     expect(drain()).toEqual([expect.stringContaining('a restart was requested')]);
