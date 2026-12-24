@@ -41,6 +41,7 @@
 - A mention in a thread of a passive chat brings the earlier messages of that thread, no longer those of other threads in the chat.
 - Messages a channel plugin sends with `send_message`, such as background results in T3 chats, are saved in the chat log.
 - A bare yes, no or later answers the agent's latest question in that chat. A proposal waiting there from before keeps waiting instead of being accepted.
+- Changes the agent wants to make while it handles watch events or routines from several chats together are now asked for in the chat that owns the watch or routine, instead of in a permission prompt.
 
 ### Upgrade Instructions
 
