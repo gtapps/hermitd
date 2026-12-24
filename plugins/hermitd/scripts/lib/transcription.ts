@@ -89,7 +89,7 @@ export function installedEngine(projectRoot: string, platform = process.platform
         fs.accessSync(binary, fs.constants.X_OK);
         const ffmpeg = record.ffmpeg ? path.join(dir, 'ffmpeg') : null;
         if (ffmpeg) fs.accessSync(ffmpeg, fs.constants.X_OK);
-        return { dir, binary, ffmpeg };
+        return { dir, binary, ffmpeg, version };
       } catch {}
     }
   } catch {}
@@ -205,6 +205,10 @@ export async function installEngine(options: EngineOptions): Promise<{ status: '
     const target = path.join(parent, pins.version);
     const bundled = platform === 'linux' && !(options.which ?? (name => Bun.which(name)))('ffmpeg');
     const current = installedEngine(options.projectRoot, platform, arch);
+    // Recheck under the lock, including installs requested only for missing FFmpeg.
+    if (current && current.version.localeCompare(pins.version, undefined, { numeric: true }) > 0) {
+      return { status: 'ready', dir: current.dir };
+    }
     if (current?.dir === target && (current.ffmpeg || !bundled)) return { status: 'ready', dir: target };
     temp = fs.mkdtempSync(path.join(parent, '.install-'));
     const archive = path.join(temp, 'engine.tar.gz');
