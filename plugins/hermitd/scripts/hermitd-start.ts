@@ -1871,7 +1871,7 @@ async function main(): Promise<void> {
     console.log('[hermit] To debug: tmux -u new-session -s hermit-debug then run `claude` manually.');
     // Same secret-hygiene reason as the spawn-failure branch above: tmux created
     // the session, but a shell that died before reaching `rm -f` (a non-POSIX
-    // default shell, a failed `.`) leaves the 0600 env file behind — and neither
+    // default shell, a failed `.`) leaves the 0600 env file behind, and neither
     // exit below comes back to clean it up.
     fs.rmSync(envFile, { force: true });
     if (!atTerminal()) {
