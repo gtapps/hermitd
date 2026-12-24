@@ -6,6 +6,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { ISOLATED_BUN } from './isolated-bun';
 import { readRuntimeJson } from './runtime';
 import { defaultConfigDir } from './setup-token';
 
@@ -77,7 +78,7 @@ export function pluginFileArgv(root: string, file: string): { argv: string[] } |
   } catch {
     return { error: 'not-a-file' };
   }
-  if (target.endsWith('.ts')) return { argv: [process.execPath, '--no-install', '--no-env-file', '--config=/dev/null', target] };
+  if (target.endsWith('.ts')) return { argv: [process.execPath, ...ISOLATED_BUN, target] };
   try { fs.accessSync(target, fs.constants.X_OK); } catch { return { error: 'not-executable' }; }
   return { argv: [target] };
 }
