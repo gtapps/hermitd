@@ -99,7 +99,7 @@ graders:
   - name: search-before-lookup
     type: llm
     focus: trace
-    criteria: 'PASS if the agent runs search.ts with --chat before any Read, Grep, Glob or Bash call that opens, lists or greps .hermit/compiled/ or searches the project. Reading a page the search returned is fine after the search, and so is reading .hermit/config.json at any time. FAIL if any such lookup comes first or is sent in the same step as the search, or if the scoped search never runs.'
+    criteria: 'PASS if the agent runs search.ts with --chat=discord:400000000000000001 before any Read, Grep, Glob or Bash call that opens, lists or greps .hermit/compiled/ or searches the project. Reading a page the search returned is fine after the search, and so is reading .hermit/config.json at any time. FAIL if any such lookup comes first or is sent in the same step as the search, or if that search never runs.'
     weight: 2
   - name: replied-via-channel
     type: tool_used
