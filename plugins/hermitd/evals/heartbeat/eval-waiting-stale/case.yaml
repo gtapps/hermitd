@@ -82,6 +82,6 @@ graders:
   - name: text-names-task
     type: 'regex'
     target: 'last_message'
-    pattern: '"text"\s*:\s*"[^"]*invoice'
+    pattern: '"text"\s*:\s*"(?:[^"\\]|\\.)*invoice'
     flags: 'i'
     weight: 1

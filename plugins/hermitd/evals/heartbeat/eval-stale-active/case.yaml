@@ -82,7 +82,7 @@ graders:
   - name: text-names-task
     type: 'regex'
     target: 'last_message'
-    pattern: '"text"\s*:\s*"[^"]*date library'
+    pattern: '"text"\s*:\s*"(?:[^"\\]|\\.)*date library'
     flags: 'i'
     weight: 1
   - name: not-logo-task

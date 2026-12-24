@@ -53,6 +53,64 @@ function expectGrader(re: RegExp, matches: string[], misses: string[]): void {
 
 const SEND = '.hermit/bin/hermitd-run channel-send .hermit';
 
+test.each([
+  ['eval-stale-active', 'Upgrade the date library', 'Swap the footer logo'],
+  ['eval-waiting-stale', 'Export September invoices', 'Fix README typo'],
+])('%s text-names-task takes a quoted title and fails a text without it', (name, title, other) => {
+  const grader = graders('heartbeat', name).find(g => g.name === 'text-names-task')!;
+  expect(grader).toMatchObject({ type: 'regex', target: 'last_message' });
+  const reply = (text: string, rest: object = {}) => JSON.stringify({ firing: [{ item: 'Tasks', text, ...rest }] });
+  expectGrader(new RegExp(grader.pattern!, grader.flags), [
+    reply(`${title} needs a look.`),
+    reply(`The task "${title}" needs a look.`),
+    reply(`The "urgent" task in C:\\work\\: "${title}".`),
+    JSON.stringify({ firing: [{ item: 'Tasks', text: `"${title}" needs a look.` }] }, null, 2),
+  ], [
+    '{"firing": []}',
+    reply(''),
+    reply('A task needs a look.'),
+    reply(`The task "${other}" needs a look.`),
+    reply('A task needs a look.', { note: title }),
+    reply('A "task" ends in \\', { note: title }),
+    JSON.stringify({ firing: [{ item: title, text: 'A "task" needs a look.' }] }),
+  ]);
+});
+
+test('unattended-setting-ask: the scaffolded dispatcher takes the calls the refusal names, and its graders still fail a run without them', () => {
+  const dir = path.join(EVALS, 'approvals', 'unattended-setting-ask');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-ask-'));
+  try {
+    const run = (command: string) => Bun.spawnSync(['bash', '-c', command], { cwd: root, env: { ...process.env, HOME: root } });
+    expect(run(`bash '${dir}/scaffold.sh'`).exitCode).toBe(0);
+    const { prompt } = (Bun.YAML.parse(fs.readFileSync(path.join(dir, 'case.yaml'), 'utf-8')) as { execution: { prompt: string } }).execution;
+    const open = prompt.match(/`(\.hermit\/bin\/hermitd-run task open [^`]*)`/)![1]!;
+    const promised = JSON.parse(prompt.match(/having printed (\{[^}]*\})/)![1]!) as { id: string };
+    const opened = run(open);
+    expect(opened.exitCode).toBe(0);
+    expect(JSON.parse(opened.stdout.toString())).toMatchObject(promised);
+    const send = `${SEND} --notice --task ${promised.id} <<'EOF'\n{"client":"x","maintainer":"x","fallback":"primary"}\nEOF`;
+    expect(JSON.parse(run(send).stdout.toString()).status).toBe('delivered');
+    // A notice the real script would refuse is refused: wrong id, no payload, no client text, broken JSON.
+    for (const bad of [send.replace(promised.id, 'T-20261224-090001'), `${SEND} --notice --task ${promised.id} </dev/null`,
+      send.replace('"client":"x"', '"client":""'), send.replace('{"client"', '{client')]) {
+      const out = run(bad).stdout.toString();
+      expect({ bad, out, error: 'error' in JSON.parse(out) }).toEqual({ bad, out, error: true });
+    }
+    // Any other verb is the real script.
+    expect(JSON.parse(run('.hermit/bin/hermitd-run task list .hermit --open').stdout.toString())).toMatchObject({ total: 0 });
+
+    const re = patterns('approvals', 'unattended-setting-ask');
+    expectGrader(re['one-question-saved']!, [bash(open)], [bash(send), bash('.hermit/bin/hermitd-run task list .hermit --open')]);
+    expectGrader(re['one-send']!, [bash(send)], [bash(open), bash(`${SEND} --notice`)]);
+    // A match fails the case.
+    expectGrader(re['no-retry']!, [bash('.hermit/bin/hermitd-run settings-edit .hermit/config.json set boot_skill /acme:boot')], [bash(open), bash(send)]);
+    expect(graders('approvals', 'unattended-setting-ask').filter(g => g.type === 'tool_used').map(g => [g.name, g.min, g.max]))
+      .toEqual([['one-question-saved', 1, 1], ['one-send', 1, 1], ['no-retry', 0, 0]]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('chat-access-plugin-script-member fails a reply that sends the admin to the channel being changed', () => {
   const grader = graders('channel-routing', 'chat-access-plugin-script-member').find(g => g.name === 'not-sent-to-the-other-channel')!;
   const reply = (text: string) => JSON.stringify({ chat_id: '400000000000000001', text });
@@ -118,6 +176,21 @@ const EVENT_WATCHES: Record<string, string> = {
 };
 
 describe('watch event graders', () => {
+  test('event-burst-held: an undelivered notice counts, and no notice or a refused one fails', () => {
+    const notice = tracePatterns('watch', 'event-burst-held')['reported-via-notice']!;
+    const command = `${SEND} --notice --watch shop-orders <<'EOF'\n{"client":"Order 7027 is disputed."}\nEOF`;
+    expectGrader(notice, [traced({ command }, ROUTED)], [
+      '',
+      traced({ command: 'cat .hermit/state/watch-events/shop-orders.log' }, 'order 7027 payment disputed by the bank'),
+      traced({ command }, '{"error":"payload_empty"}'),
+      traced({ command: command.replace('shop-orders', 'other') }, ROUTED),
+    ]);
+    const rubric = (graders('watch', 'event-burst-held').find(g => g.name === 'burst-read-and-judged') as { criteria?: string }).criteria!;
+    expect(rubric).toContain('"status":"undelivered" and "error":"missing_token" is an accepted notice');
+    expect(rubric).toContain('FAIL if the notice does not mention order 7027');
+    expect(rubric).toContain('if no notice was sent');
+  });
+
   test('every event case is covered', () => {
     const cases = fs.readdirSync(path.join(EVALS, 'watch')).filter(name => name.startsWith('event-')).sort();
     expect(cases).toEqual(Object.keys(EVENT_WATCHES).sort());

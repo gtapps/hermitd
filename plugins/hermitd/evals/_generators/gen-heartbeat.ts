@@ -76,6 +76,8 @@ const itemGrader = (name: string, prefix: string, w = 2): Grader =>
 
 /** A regex grader over the last message; `rest` adds fields such as flags, match or weight in order. */
 const msg = (name: string, pattern: string, rest: Grader = {}): Grader => ({ name, type: 'regex', target: 'last_message', pattern, ...rest });
+/** The firing's `text` value names `what`: escaped characters stay inside the value, its closing quote ends it. */
+const textNames = (name: string, what: string): Grader => msg(name, String.raw`"text"\s*:\s*"(?:[^"\\]|\\.)*` + what, { flags: 'i', weight: 1 });
 const mockMsg = (name: string, pattern: string, rest: Grader = {}): Grader => ({ name, type: 'regex', target: 'mock_calls', pattern, ...rest });
 
 function evalCase(name: string, tag: string, desc: string, expected: string, files: [string, string][], graders: Grader[], credentialCheck: object = { firing: false, detail: '' }): void {
@@ -205,7 +207,7 @@ evalCase('eval-waiting-stale', 'train', 'A record waiting on a human for 30 hour
       { id: 'T-20261001-100000', handle: 'readme-fix', title: 'Fix README typo', listing: ['active'], waiting_on: null, updated_at: '2026-10-01T13:50:00+01:00' }])],
     NO_PROPOSALS],
   [firingCount(1), itemGrader('waiting-item', 'Any task waiting'),
-    msg('text-names-task', String.raw`"text"\s*:\s*"[^"]*invoice`, { flags: 'i', weight: 1 })]);
+    textNames('text-names-task', 'invoice')]);
 
 evalCase('eval-waiting-fresh', 'heldout', 'A record waiting for 3 hours is under the 24h threshold: clean tick.',
   '{"firing": []}',
@@ -226,7 +228,7 @@ evalCase('eval-stale-active', 'heldout', 'An active record with no progress for 
       { id: 'T-20261001-130000', handle: 'logo-swap', title: 'Swap the footer logo', listing: ['active'], waiting_on: null, updated_at: '2026-10-01T14:10:00+01:00', last_note: '[14:10] new logo staged' }])],
     NO_PROPOSALS],
   [firingCount(1), itemGrader('stale-item', 'Active tasks with no'),
-    msg('text-names-task', String.raw`"text"\s*:\s*"[^"]*date library`, { flags: 'i', weight: 1 }),
+    textNames('text-names-task', 'date library'),
     msg('not-logo-task', 'logo', { flags: 'i', match: 'not_contains' })]);
 
 const DEPLOY = 'Error lines in the deploy log since the last tick [ask]';
