@@ -12,7 +12,7 @@ For a knowledge file, combine the common fields below with the [per-type require
 | `created` | Yes | ISO 8601 with timezone offset: `2026-04-08T14:20:00+01:00`. No bare dates. |
 | `tags` | Yes | Array of lowercase strings. Reuse existing vocabulary; 1–2 per document. |
 | `type` | For `compiled/` and `raw/` | Discriminator — startup injection groups `compiled/` by `type`, newest wins. |
-| `audience` | For `compiled/` | `shared` (every chat), `<key>:<chat_id>` (that chat) or `operator`. Missing or invalid counts as `operator`: searches from limited chats and a client's dashboard skip the page. Read by `search.ts --chat`, startup injection, the dashboard and the weekly summary. |
+| `audience` | For `compiled/` | `shared` (every chat), `<key>:<chat_id>` (that chat) or `operator` ([who finds those](access-model.md#who-finds-operator-pages)). Missing or invalid counts as `operator`: searches from limited chats and a client's dashboard skip the page. Read by `search.ts --chat`, startup injection, the dashboard and the weekly summary. |
 | `source` | If applicable | `session` \| `interactive` \| `routine` \| `manual` |
 | `task` | Inside an open task record turn | `T-...` format; omit otherwise |
 

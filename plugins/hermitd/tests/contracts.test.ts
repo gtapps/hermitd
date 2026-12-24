@@ -1794,7 +1794,10 @@ describe('hermit-evolve delegation contract', () => {
     expect(skill).toContain('runner_agent_id');
     expect(skill).toContain('upgrade-attempt event <id> reported');
     expect(skill).toContain('request-restart --when-quiet --expect hermitd=<target-version>');
-    expect(skill).toContain('"fallback":"findings"');
+    expect(skill).toContain('`{"maintainer":"<message>"}`');
+    expect(skill).not.toContain('"fallback":"findings"');
+    expect(skill).toContain('--pending-notes 0');
+    expect(agent).toContain('maintainer_only: true');
     expect(skill).not.toContain('lost-report.md');
   });
 

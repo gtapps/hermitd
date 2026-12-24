@@ -44,6 +44,16 @@ A member's requested watch is saved disabled until a primary sender says yes in 
 
 Members can save roles pinned to their current chat and cannot change agent-wide rules. The operator list also supplies the default audience for control commands. It does not own native prompt delivery or bypass admission. Existing roles remain as saved.
 
+### Who finds `operator` pages
+
+The `operator` label names places, not a person. Pages with it are found from the terminal, the Claude app, the maintainer chat and, on a technical install, the home chat, plus Discord threads of those two chats. A members-only channel has none of them. Three settings are easy to mix up:
+
+- `operator_profile` decides what the home chat finds and is told. With `non-technical`, the home chat is the client's: it finds no `operator` pages, and the operator is whoever builds and maintains the agent.
+- `operators`, else the first `allowed_users` entry, decides who may decide. Being listed does not let someone find `operator` pages from another chat.
+- `maintainer_channel_id` is where the people who maintain the agent are reached. Setting it alone does not limit the home chat; `operator_profile: "non-technical"` does.
+
+Auto-memory has no audience: what is saved there reaches every chat. That is why nightly dream saves only `shared` facts to it.
+
 ### Proposal consent
 
 A proposal normally needs a primary operator. Check the proposal's `Resume:` procedure and `Decided-In:` conversation. Only a procedure listed in `tasks.chat_decided_proposals` can accept chat consent, and only in a home or maintainer chat outside threads. The default list contains `/hermitd:make-me-proactive apply`. Set it to `[]` to require an admin for every proposal.

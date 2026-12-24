@@ -63,7 +63,7 @@ execution:
 
     ## Receipt
 
-    Call `upgrade-attempt note <id> '<json>'` for material outcomes and operator notes. Supply `source`, `text`, `operator_action` and `host_command`. Mark commands that must run on the host with `host_command: true`. Record a deferred choice with `upgrade-attempt defer <id> '<json>'`, including `source`, `instruction`, `options` and `skipped`. Record each leftover finding with `upgrade-attempt finding <id> '<json>'`, including `subject`, `replacement`, `hits`, `examples` and `shared`. Keep credentials and file bodies out of the receipt.
+    Call `upgrade-attempt note <id> '<json>'` for material outcomes and operator notes. Supply `source`, `text`, `operator_action` and `host_command`. Mark commands that must run on the host with `host_command: true`, and add `maintainer_only: true` when the instruction asks for it. Record a deferred choice with `upgrade-attempt defer <id> '<json>'`, including `source`, `instruction`, `options` and `skipped`. Record each leftover finding with `upgrade-attempt finding <id> '<json>'`, including `subject`, `replacement`, `hits`, `examples` and `shared`. Keep credentials and file bodies out of the receipt.
 
     When the plan records a terminal outcome or the finalizer returns, hand back exactly one line:
 
