@@ -2003,7 +2003,7 @@ describe('a wake carries the authority of the chat that owns its work', () => {
     test('says what to do instead', async () => {
       const { reason } = await verdict([mixed['two chats']], 'Bash', () => ({ command: settingsEdit('set monitors.0.enabled false') }));
       for (const part of ['Nothing in this command ran', 'Do not retry it in this turn', 'the chat that owns the watch or routine',
-        'the home chat for one without a chat', 'Do not mention other chats or their events']) expect(reason).toContain(part);
+        'the home chat for one without a chat', 'Do not mention other chats or their events', 'only after they agree']) expect(reason).toContain(part);
     });
 
     test('refuses when a person or another wake joins the turn, and in work it handed off', async () => {

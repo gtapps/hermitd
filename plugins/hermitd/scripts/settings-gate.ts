@@ -754,7 +754,7 @@ function displayFor(dotted: string, value: string): string {
 /** Why a change in a `mixed` turn is refused: a prompt would hold the agent, and the owning chat can decide in a reply. */
 const MIXED_WAKE = 'Refused: this turn handles work from more than one chat, so the change needs a person\'s message first. Nothing in this command ran. '
   + 'Do not retry it in this turn, reword it or leave it for a later run. Say what you want to change and why in the chat that owns the watch or routine '
-  + '(the home chat for one without a chat), and ask there. Do not mention other chats or their events. Make the change in the turn their next message starts.';
+  + '(the home chat for one without a chat), and ask there. Do not mention other chats or their events. Make the change only after they agree, in the turn their reply starts.';
 
 function ask(reason: string): void {
   call.decision ??= { decision: 'ask', reason };
