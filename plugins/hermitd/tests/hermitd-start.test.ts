@@ -627,15 +627,16 @@ describe('clearWatchRegistry', () => {
     expect(Number.isNaN(Date.parse(registry.last_cleared))).toBe(false);
   });
 
-  test('drops the previous process watch-monitor pids', () => {
+  test('drops the previous process watch-monitor pids and keeps the watch chats', () => {
     const RUNTIME = '.hermit/state/watch-monitor.runtime.json';
     fs.mkdirSync('.hermit/state', { recursive: true });
     fs.writeFileSync(RUNTIME, JSON.stringify({
       watches: [{ id: 'fecho-poll', pid: 4242, started_at: '2026-10-19T22:05:00Z', restarts: 0 }],
+      chats: { 'fecho-poll': 'discord:1' },
       updated_at: '2026-10-19T22:05:00Z',
     }));
     clearWatchRegistry();
-    expect(JSON.parse(fs.readFileSync(RUNTIME, 'utf-8')).watches).toEqual([]);
+    expect(JSON.parse(fs.readFileSync(RUNTIME, 'utf-8'))).toMatchObject({ watches: [], chats: { 'fecho-poll': 'discord:1' } });
     fs.rmSync(RUNTIME);
   });
 

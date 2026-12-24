@@ -298,7 +298,47 @@ test('an event held when the chat changes is not printed before the monitor sees
   expect(f.lines).toEqual(['WATCH_EVENT [hermit-watch:m] (Watch m) new']);
 }, { WATCH_MONITOR_SETTLE_MS: '400', WATCH_MONITOR_POLL_MS: '1500' }));
 
+test('an event held when its watch is disabled or removed is not printed', () => fixture(async f => {
+  const saved = (id: string) => fs.existsSync(path.join(eventsDir(f.dir), `${id}.log`));
+  const [off, gone, kept] = ['off', 'gone', 'kept'].map(id => watch(id, 'echo held'));
+  configureAll(f.dir, [off!, gone!, kept!]);
+  await until(() => ['off', 'gone', 'kept'].every(saved) ? true : undefined);
+  configureAll(f.dir, [{ ...off, enabled: false }, kept!]);
+  await until(() => f.runtime()?.watches.length === 1 ? true : undefined);
+  expect(f.lines).toEqual(['WATCH_EVENT [hermit-watch:kept] (Watch kept) held']);
+}, { WATCH_MONITOR_SETTLE_MS: '400', WATCH_MONITOR_POLL_MS: '1500' }));
+
+for (const [state, change, survives] of [
+  ['with its record', () => {}, true],
+  ['without a record of chats', (file: string) => fs.writeFileSync(file, '{"watches":[]}'), false],
+  ['with an unreadable record', (file: string) => fs.writeFileSync(file, '{"chats":'), false],
+  ['with no state file', (file: string) => fs.rmSync(file), false],
+] as [string, (file: string) => void, boolean][]) {
+  test(`a restart ${state} keeps event files only for a watch known to have the same chat`, () => fixture(async f => {
+    const has = (id: string) => fs.existsSync(path.join(eventsDir(f.dir), `${id}.log`));
+    const ids = ['moved', 'same', 'unbound'];
+    const quiet = (id: string, chat?: string) => watch(id, 'true', { chat });
+    configureAll(f.dir, [watch('moved', 'echo old', { chat: 'discord:1' }), watch('same', 'echo old', { chat: 'discord:1' }), watch('unbound', 'echo old')]);
+    await until(() => ids.every(has) ? true : undefined);
+    await f.stop();
+    fs.writeFileSync(path.join(eventsDir(f.dir), 'moved.log.1'), 'older\n');
+    change(path.join(f.dir, 'state/watch-monitor.runtime.json'));
+    configureAll(f.dir, [quiet('moved', 'discord:2'), quiet('same', 'discord:1'), quiet('unbound')]);
+    const next = Bun.spawn(['bun', path.join(SCRIPTS_DIR, 'watch-monitor.ts'), f.dir], { env: TEST_ENV, stdout: 'ignore', stderr: 'ignore' });
+    try {
+      await until(() => f.runtime()?.watches.filter((w: any) => w.pid && w.pid !== next.pid && alive(w.pid)).length === 3 ? true : undefined);
+      expect([has('moved'), fs.existsSync(path.join(eventsDir(f.dir), 'moved.log.1'))]).toEqual([false, false]);
+      expect([has('same'), has('unbound')]).toEqual([survives, survives]);
+    } finally {
+      next.kill('SIGTERM');
+      await next.exited;
+    }
+  }));
+}
+
 test('a second rotation inside one group is announced', () => fixture(async f => {
+  configureAll(f.dir, [watch('edge', 'true')]);
+  await until(() => f.runtime()?.watches.length === 1 ? true : undefined);
   fs.mkdirSync(eventsDir(f.dir), { recursive: true });
   fs.writeFileSync(path.join(eventsDir(f.dir), 'edge.log'), `${'o'.repeat(1024 * 1024 - 100)}\n`);
   configureAll(f.dir, [watch('edge', "printf 'first %0600d\\n' 0; for i in 1 2 3 4 5; do head -c 262144 /dev/zero | tr '\\0' x; echo; done")]);
