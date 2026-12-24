@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { runScript } from './helpers/run';
 import { freshDirFactory, withDir, hermit, write, readJson } from './helpers/workdir';
-import { normalizeItemKey } from '../scripts/lib/heartbeat-items';
+import { normalizeCustomKey, normalizeItemKey } from '../scripts/lib/heartbeat-items';
 
 const { freshDir: freshCredRoot, cleanup: cleanupCredRoots } = freshDirFactory('hermit-credroot-');
 afterAll(cleanupCredRoots);
@@ -380,6 +380,121 @@ describe('update-alert-state', () => {
       { item: `  ${CREDENTIAL_ITEM.replace(/`/g, '')}`, text: 'claude-subscription needs re-auth' },
     ]));
     expect(Object.keys(state.alerts)).toEqual([normalizeItemKey(CREDENTIAL_ITEM)!]);
+  }));
+
+  const SERVER = { item: 'Проверить сервер 2', text: 'Сервер 2 не отвечает' };
+  const INVOICE = { item: 'Оплатить счёт 2', text: 'Счёт 2 просрочен' };
+  const seedState = (dir: string, alerts: object = {}): void =>
+    write(hermit(dir, 'state', 'alert-state.json'), JSON.stringify({ alerts, self_eval: {}, total_ticks: 1 }));
+
+  test('update-alert-state (non-Latin findings with shared digits are sent in one tick)', withDir(async (dir) => {
+    seedState(dir);
+    writeHeartbeat(dir);
+    const { stdout } = await updateAlertState(dir, firingPayload([SERVER, INVOICE]));
+    expect(stdout.notifications).toEqual([SERVER.text, INVOICE.text]);
+  }));
+
+  test('update-alert-state (non-Latin findings with shared digits are sent in separate ticks)', withDir(async (dir) => {
+    seedState(dir);
+    writeHeartbeat(dir);
+    expect((await updateAlertState(dir, firingPayload([SERVER]))).stdout.notifications).toEqual([SERVER.text]);
+    const { state, stdout } = await updateAlertState(dir, firingPayload([SERVER, INVOICE]));
+    expect(stdout.notifications).toEqual([INVOICE.text]);
+    expect(stdout.heartbeat_result).toBe('alert');
+    expect(Object.values(state.alerts).map((a: any) => a.text)).toEqual([SERVER.text, INVOICE.text]);
+  }));
+
+  test('update-alert-state (an unlisted finding never takes a listed key or its trust)', withDir(async (dir) => {
+    for (const [line, item] of [
+      ['Проверить сервер 2 [act]', 'Оплатить счёт 2'],
+      ['Проверить сервер 2 [act]', 'Оплатить счёт 2 [act]'],
+      ['Проверить nginx [act]', 'Перезапустить nginx'],
+      ['Pagar a avó [act]', 'Pagar a avô'],
+      ['温度 > 零 [act]', '温度 < 零'],
+      ['Disk above 8.5% [act]', 'Disk above 85%'],
+      ['Freezer above -15 [act]', 'Freezer above 15'],
+      ["状态 = '停用' [act]", '状态 = 停用'],
+      ["status = 'off' [act]", 'status = off'],
+      ['15度以下 [act]', '-15度以下'],
+      ['15 degrees or below [act]', '-15 degrees or below'],
+      ['Check the backup of the database on server 2 [act]', 'Check the backup of the database on server 3'],
+      ['Проверить резервные копии базы данных на сервере 2 [act]', 'Проверить резервные копии базы данных на сервере 3'],
+    ]) {
+      seedState(dir);
+      writeHeartbeat(dir, `# Heartbeat Checklist\n- ${line}\n`);
+      const { stdout } = await updateAlertState(dir, firingPayload([{ item, text: 'finding' }]));
+      expect(stdout.new).toEqual([{ key: expect.stringMatching(/^custom:/), text: 'finding', trust: 'ask' }]);
+      seedState(dir);
+      const keyed = await updateAlertState(dir, firingPayload([{ item, key: normalizeItemKey(line)!, text: 'finding' }]));
+      expect(keyed.stdout.new).toEqual(stdout.new);
+    }
+  }));
+
+  test('update-alert-state (an altered echo shares its line key but takes no trust token)', withDir(async (dir) => {
+    const lines = ['- Проверить `сервер` 2 [act]', '- Оплатить `счёт` 2 → 3 [note]', '- Check `backup` [act]', '- Copy a → b [note]'];
+    writeHeartbeat(dir, `# Heartbeat Checklist\n${lines.join('\n')}\n`);
+    const fire = async (items: string[]) => {
+      seedState(dir);
+      return (await updateAlertState(dir, firingPayload(items.map(item => ({ item, text: 'finding' }))))).stdout.new;
+    };
+    const keys = lines.map(normalizeItemKey);
+    const altered = lines.map(line => line.replace(/`/g, '').replace('→', '->'));
+    expect(await fire(altered)).toEqual(keys.map(key => ({ key, text: 'finding', trust: 'ask' })));
+    expect(await fire(lines)).toEqual(keys.map((key, i) => ({ key, text: 'finding', trust: ['act', 'note', 'act', 'note'][i] })));
+    // The altered copy is the one sent, so the exact copy after it lends no token.
+    expect(await fire([altered[0], lines[0]])).toEqual([{ key: keys[0], text: 'finding', trust: 'ask' }]);
+  }));
+
+  test('update-alert-state (a copy without its bullet is exact; one without its period is still sent, and asks)', withDir(async (dir) => {
+    for (const [line, item] of [
+      ['- **Проверить** сервер 2 [act]', '**Проверить** сервер 2 [act]'], ['- **Check** server 2 [act]', '**Check** server 2 [act]'],
+    ]) {
+      seedState(dir);
+      writeHeartbeat(dir, `# Heartbeat Checklist\n${line}\n`);
+      const { stdout } = await updateAlertState(dir, firingPayload([{ item, text: 'finding' }]));
+      expect(stdout.new).toEqual([{ key: normalizeItemKey(line), text: 'finding', trust: 'act' }]);
+    }
+    seedState(dir);
+    writeHeartbeat(dir, '# Heartbeat Checklist\n- Check backup. [act]\n- Проверить копии. [act]\n');
+    const { stdout } = await updateAlertState(dir, firingPayload([{ item: 'Check backup', text: 'a' }, { item: 'Проверить копии', text: 'b' }]));
+    expect(stdout.notifications).toEqual(['a', 'b']);
+    expect(stdout.new.map((e: { trust: string }) => e.trust)).toEqual(['ask', 'ask']);
+  }));
+
+  test('update-alert-state (a finding that differs in more than backticks does not hide the listed one)', withDir(async (dir) => {
+    for (const [line, item] of [['- Проверить `Файл` [act]', 'Проверить файл [act]'], ['- Check `Foo` [act]', 'Check foo [act]']]) {
+      seedState(dir);
+      writeHeartbeat(dir, `# Heartbeat Checklist\n${line}\n`);
+      const { stdout } = await updateAlertState(dir, firingPayload([{ item, text: 'other' }, { item: line, text: 'listed' }]));
+      expect(stdout.new).toEqual([
+        { key: normalizeCustomKey(item), text: 'other', trust: 'ask' }, { key: normalizeItemKey(line), text: 'listed', trust: 'act' },
+      ]);
+    }
+  }));
+
+  test('update-alert-state (a checkbox line copied without its bullet keeps its key and token)', withDir(async (dir) => {
+    for (const line of ['- [ ] Check backup [note]', '- [ ] Проверить копии 2 [note]']) {
+      seedState(dir);
+      writeHeartbeat(dir, `# Heartbeat Checklist\n${line}\n`);
+      const { stdout } = await updateAlertState(dir, firingPayload([{ item: line.slice(2), text: 'finding' }]));
+      expect(stdout.new).toEqual([{ key: normalizeItemKey(line), text: 'finding', trust: 'note' }]);
+    }
+  }));
+
+  test('update-alert-state (saved alerts: Latin and checklist ones stay quiet, a shared non-Latin one is sent once more)', withDir(async (dir) => {
+    const entry = (count: number) => ({ count, consecutive_clean: 0, suppressed: count > 5, first_seen: '2026-07-01', last_seen: '2026-07-09', text: 'old' });
+    writeHeartbeat(dir, '# Heartbeat Checklist\n- Проверить копии 2\n');
+    const kept = { 'custom:verificarcpias': entry(2), 'custom:payinvoice2': entry(9), [normalizeItemKey('- Проверить копии 2')!]: entry(9) };
+    for (const count of [2, 9]) {
+      seedState(dir, { ...kept, 'custom:2': entry(count) });
+      const firing = firingPayload([{ item: 'Verificar cópias', text: 'a' }, { item: 'Pay invoice 2', text: 'b' }, { item: '- Проверить копии 2', text: 'c' }, SERVER]);
+      const first = (await updateAlertState(dir, firing)).stdout;
+      expect(first.new.map((e: { text: string }) => e.text)).toEqual([SERVER.text]);
+      expect(first.notifications.filter((n: string) => !n.startsWith('Suppressed alert digest'))).toEqual([SERVER.text]);
+      const second = (await updateAlertState(dir, firing)).stdout;
+      expect(second.notifications).toEqual([]);
+      expect(second.resolved).toEqual(['custom:2']);
+    }
   }));
 
   test('update-alert-state (custom:* and waiting-timeout keep their key)', withDir(async (dir) => {

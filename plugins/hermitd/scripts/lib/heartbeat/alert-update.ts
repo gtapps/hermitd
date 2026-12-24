@@ -29,7 +29,7 @@ import {
 import { pendingDecisions } from '../decisions';
 import { currentHHMM, todayYMD, resolveHermitNowMs } from '../time';
 import { readSettledConfig } from '../config-read';
-import { checklistTrust, itemTrust, normalizeItemKey, normalizeCustomKey, type ItemTrust } from '../heartbeat-items';
+import { checklistLines, echoForm, normalizeItemKey, normalizeCustomKey, verbatimLine, type ChecklistLines, type ItemTrust } from '../heartbeat-items';
 
 type Json = any;
 
@@ -62,7 +62,7 @@ function validateFiring(raw: Json): RawFiring[] | null {
 // below still recognises and drops them, instead of minting a `custom:` key.
 const isReservedKey = (key: string): boolean => key.startsWith(DOCTOR_PREFIX);
 
-function resolveEntryKey(entry: RawFiring, canonical: Set<string>): string | null {
+function resolveEntryKey(entry: RawFiring, canonical: ChecklistLines): string | null {
   if (entry.key === 'waiting-timeout' || (entry.key && entry.key.startsWith('custom:'))) {
     return entry.key;
   }
@@ -70,15 +70,12 @@ function resolveEntryKey(entry: RawFiring, canonical: Set<string>): string | nul
   if (entry.item) {
     const derived = normalizeItemKey(entry.item);
     if (derived && canonical.has(derived)) return derived;
-    // A near-verbatim echo (dropped backticks, swapped arrow) misses the hash but
-    // keeps the slug: snap it when exactly one checklist item shares that slug.
-    const prefix = derived ? derived.slice(0, derived.lastIndexOf('-') + 1) : '';
-    if (prefix.length > 'checklist:-'.length) {
-      const matches = [...canonical].filter(k => k.startsWith(prefix));
-      if (matches.length === 1) return matches[0];
-    }
-  }
-  if (entry.key && canonical.has(entry.key)) return entry.key;
+    // A near-verbatim echo (dropped backticks, swapped arrow) misses the hash: snap it when
+    // exactly one checklist line differs from it in those alone. It shares the key, not the trust.
+    const echo = echoForm(entry.item);
+    const matches = echo ? [...canonical].filter(([, line]) => line.echo === echo) : [];
+    if (matches.length === 1) return matches[0][0];
+  } else if (entry.key && canonical.has(entry.key)) return entry.key;
   // `key` before `text`: text is a channel-voice one-liner the eval subagent
   // rewords tick to tick, so deriving the fallback from it would mint a fresh
   // key every tick — the entry would never age to suppression or resolution and
@@ -86,9 +83,8 @@ function resolveEntryKey(entry: RawFiring, canonical: Set<string>): string | nul
   return normalizeCustomKey(entry.item || entry.key || entry.text || '');
 }
 
-// `echoedTrust` collects the token on each entry's echoed line, for keys the
-// checklist map cannot name (an echoed line that matches no checklist line resolves to `custom:`).
-function resolveFiring(entries: RawFiring[], canonical: Set<string> | null, echoedTrust: Map<string, ItemTrust>): FiringItem[] | null {
+// `trust` collects the checklist token of each key whose kept entry is a verbatim copy of its line.
+function resolveFiring(entries: RawFiring[], canonical: ChecklistLines | null, trust: Map<string, ItemTrust>): FiringItem[] | null {
   if (canonical === null) {
     if (entries.some(e => !e.key)) return null;
   }
@@ -99,7 +95,8 @@ function resolveFiring(entries: RawFiring[], canonical: Set<string> | null, echo
     if (!key) continue;
     if (seen.has(key)) continue;
     seen.add(key);
-    if (entry.item) echoedTrust.set(key, itemTrust(entry.item));
+    const line = canonical?.get(key);
+    if (line && entry.item && verbatimLine(entry.item) === line.text) trust.set(key, line.trust);
     out.push({ key, text: entry.text });
   }
   return out;
@@ -133,10 +130,9 @@ function apply(payloadJson: string): void {
 
   const validated = validateFiring(payload.firing);
   if (validated === null) indeterminate('missing_or_malformed_firing'); // malformed firing shape: reject the tick, no write
-  const trust = checklistTrust(stateDir);
-  const canonical = trust && new Set(trust.keys());
-  const echoedTrust = new Map<string, ItemTrust>();
-  const resolved = resolveFiring(validated, canonical, echoedTrust);
+  const canonical = checklistLines(stateDir);
+  const trust = new Map<string, ItemTrust>();
+  const resolved = resolveFiring(validated, canonical, trust);
   if (resolved === null) indeterminate('unresolvable_firing');
   const modelFiring = resolved.filter(f => !isReservedKey(f.key));
 
@@ -264,8 +260,8 @@ function apply(payloadJson: string): void {
 
   emitJson({
     notifications: result.notifications,
-    // A key with no checklist line takes the echoed line's token, else the default.
-    new: result.newKeys.map(entry => ({ ...entry, trust: trust?.get(entry.key) ?? echoedTrust.get(entry.key) ?? 'ask' })),
+    // Only a verbatim copy of a checklist line takes its token; every other finding asks.
+    new: result.newKeys.map(entry => ({ ...entry, trust: trust.get(entry.key) ?? 'ask' })),
     resolved: result.resolvedKeys,
     duty_records: config.tasks.duties_open_records,
     self_eval_proposals: selfEvalProposals,

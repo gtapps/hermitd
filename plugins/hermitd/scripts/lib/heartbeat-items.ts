@@ -47,9 +47,10 @@ function alnumSlug(text: string, maxLen: number): string {
     .slice(0, maxLen);
 }
 
-// A checklist line without its bullet, checkbox and trailing trust token, lowercased.
+// A checklist line without its bullet, checkbox and trailing trust token, lowercased. A bullet needs
+// its space, so a leading minus stays part of the condition.
 function itemBody(itemText: string): string {
-  return itemText.trim().replace(/^[-*+]\s*(\[.\]\s*)?/, '')
+  return itemText.trim().replace(/^[-*+]\s+(\[.\]\s*)?/, '')
     .replace(/\s*\[(ask|act|note)\]\s*$/i, '')
     .trim().toLowerCase().replace(/\s+/g, ' ');
 }
@@ -64,14 +65,27 @@ export function normalizeItemKey(itemText: string): string | null {
 }
 
 // Fallback key for unresolvable / freeform firing entries.
-// Key format: 'custom:<first-100-chars-normalized>', or 'custom:-<first-8-hex-of-body-hash>'
-// when the slug would hold nothing but the trust token. The slug path stays on the raw text,
-// token included, so keys already in installed alert state keep matching.
+// Key format: 'custom:<first-100-chars-normalized>'. Text with a letter or digit of a non-Latin script
+// loses part of itself in that slug, so its key is 'custom:<slug>-<first-8-hex-of-body-hash>'. Characters
+// scripts share, such as 'µ', do not count. Every other slug stays on the raw text, trust token
+// included, so keys already in installed alert state keep matching.
 export function normalizeCustomKey(text: string): string | null {
   const body = itemBody(text);
-  if (body && !alnumSlug(text.replace(/\s*\[(ask|act|note)\]\s*$/i, ''), 100)) return `custom:-${sha256(body).slice(0, 8)}`;
+  const slug = alnumSlug(text.replace(/\s*\[(ask|act|note)\]\s*$/i, ''), 100);
+  if (body && (!slug || /(?![\p{Script=Latin}\p{Script=Common}])[\p{L}\p{N}]/u.test(body))) return `custom:${slug}-${sha256(body).slice(0, 8)}`;
   const n = alnumSlug(text, 100);
   return n ? `custom:${n}` : null;
+}
+
+// What a slightly altered echo still shares with its line: everything but backticks and arrow style.
+// Good enough to share an alert key, never to grant trust (see `verbatimLine`).
+export function echoForm(itemText: string): string {
+  return verbatimLine(itemText).replace(/`/g, '').replace(/→/g, '->');
+}
+
+// The line as written, bullet aside. Only an echo equal to it takes the line's trust token.
+export function verbatimLine(itemText: string): string {
+  return itemText.trim().replace(/^[-*+]\s+/, '');
 }
 
 export function parseChecklistItems(content: string): string[] {
@@ -84,21 +98,23 @@ export function parseChecklistItems(content: string): string[] {
 export type ItemTrust = 'ask' | 'act' | 'note';
 
 /** The trailing trust token of a checklist item; an item without one asks. */
-export function itemTrust(itemText: string): ItemTrust {
+function itemTrust(itemText: string): ItemTrust {
   const token = itemText.trim().match(/\[(ask|act|note)\]$/i);
   return token ? token[1].toLowerCase() as ItemTrust : 'ask';
 }
 
-/** Each checklist key in `<stateDir>/HEARTBEAT.md` with its trust token. `null` on any read failure. */
-export function checklistTrust(stateDir: string): Map<string, ItemTrust> | null {
+export type ChecklistLines = Map<string, { trust: ItemTrust; text: string; echo: string }>;
+
+/** Each checklist key in `<stateDir>/HEARTBEAT.md` with its trust token, text and echo form. `null` on any read failure. */
+export function checklistLines(stateDir: string): ChecklistLines | null {
   try {
     const content = fs.readFileSync(path.join(stateDir, 'HEARTBEAT.md'), 'utf-8');
-    const trust = new Map<string, ItemTrust>();
+    const lines: ChecklistLines = new Map();
     for (const item of parseChecklistItems(content)) {
       const key = normalizeItemKey(item);
-      if (key) trust.set(key, itemTrust(item));
+      if (key) lines.set(key, { trust: itemTrust(item), text: verbatimLine(item), echo: echoForm(item) });
     }
-    return trust;
+    return lines;
   } catch {
     return null;
   }
@@ -106,8 +122,8 @@ export function checklistTrust(stateDir: string): Map<string, ItemTrust> | null 
 
 /** Derived key set from `<stateDir>/HEARTBEAT.md`. `null` on any read failure. */
 export function canonicalChecklistKeys(stateDir: string): Set<string> | null {
-  const trust = checklistTrust(stateDir);
-  return trust && new Set(trust.keys());
+  const lines = checklistLines(stateDir);
+  return lines && new Set(lines.keys());
 }
 
 /** The lock every HEARTBEAT.md writer holds, so edits and the quarantine exclude each other. */

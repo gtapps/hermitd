@@ -3459,7 +3459,7 @@ describe('heartbeat eval-runner return contract', () => {
   ];
 
   test('reference.md Return Schema is exactly {firing}', () => {
-    expect(reference).toContain('{"firing": [{"item": "<HEARTBEAT.md line, verbatim>", "text": "<channel-voice one-liner>"} or {"key": "custom:<…>"|"waiting-timeout", "text": "<channel-voice one-liner>"}, ...]}');
+    expect(reference).toContain('{"firing": [{"item": "<HEARTBEAT.md line, verbatim, or the short name>", "text": "<channel-voice one-liner>"} or {"key": "waiting-timeout", "text": "<channel-voice one-liner>"}, ...]}');
     expect(reference).not.toContain('self_eval_updates');
   });
 
