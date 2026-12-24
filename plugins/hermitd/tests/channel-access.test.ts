@@ -528,6 +528,13 @@ for (const [reason, contents] of [['no_access_file', undefined], ['access_format
   });
 }
 
+test('an access file that cannot be read gives the note too', async () => {
+  const f = unmanagedChannel();
+  fs.mkdirSync(f.file);
+  expect(JSON.parse((await f.run('show', ['matrix:room:!abc:example.org'])).stdout))
+    .toMatchObject({ error: 'access_file_unreadable', note: expect.stringContaining('Do not say that someone can write') });
+});
+
 test('the note leaves out a guide it cannot find', async () => {
   const f = unmanagedChannel(undefined, false);
   const out = JSON.parse((await f.run('show')).stdout);

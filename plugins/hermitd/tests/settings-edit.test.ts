@@ -1678,6 +1678,22 @@ describe('allowed_users receipt', () => {
     expect(readConfig(file).channels.teamchat).not.toHaveProperty('allowed_users');
   });
 
+  test('covers a list written with the whole channel, not a channel written without one', async () => {
+    const { edit } = setup('teamchat');
+    expect(JSON.parse(await edit('set', 'channels.teamchat', '{"enabled":true,"state_dir":"chan","allowed_users":["1","@bob:example.org"]}')))
+      .toMatchObject({ status: 'saved', reason: 'no_access_file' });
+    expect(JSON.parse(await edit('set', 'channels', '{"teamchat":{"enabled":true,"state_dir":"chan","allowed_users":["1"]}}')))
+      .toMatchObject({ status: 'saved', reason: 'no_access_file' });
+    expect(await edit('set', 'channels.other', '{"enabled":true}')).toBe('OK');
+  });
+
+  test('says so when the access file cannot be read', async () => {
+    const { dir, edit } = setup('teamchat');
+    fs.mkdirSync(path.join(dir, 'chan', 'access.json'));
+    expect(JSON.parse(await edit('append', 'channels.teamchat.allowed_users', '"3"')))
+      .toMatchObject({ status: 'saved', reason: 'access_file_unreadable' });
+  });
+
   test('stays OK with a readable access file, on connector, for a lockdown and for other keys', async () => {
     expect(await setup('discord', { allowFrom: ['1'] }).edit('append', 'channels.discord.allowed_users', '"3"')).toBe('OK');
     expect(await setup('connector').edit('append', 'channels.connector.allowed_users', '"3"')).toBe('OK');

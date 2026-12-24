@@ -47,4 +47,4 @@ To remove someone, take the ID out of the same list and restart.
 
 On an ACP feeder every sender has the ID `acp`, so there is no one to add here: the front end decides who can write.
 
-Being on the list does not let anyone answer permission prompts by itself. Prompts are answered only in the chats listed in `permission_chats`, and everyone on the list who can write in one of those chats can approve tool use there.
+Being on the list does not by itself let anyone approve tool use. A text answer to a permission prompt counts only in the chats listed in `permission_chats`, and everyone on the list who can write in one of those chats can approve there. An ACP feeder with [native permissions](docs/setup.md#native-acp-permissions) answers in its front end instead.

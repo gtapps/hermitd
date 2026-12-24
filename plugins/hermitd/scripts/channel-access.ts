@@ -105,7 +105,7 @@ export function readAccess(file: string): Access {
   return access;
 }
 
-const PLUGIN_ACCESS_NOTE = "The channel's own plugin decides who reaches the agent, and hermitd does not manage its rules. "
+const PLUGIN_ACCESS_NOTE = "The channel's own plugin decides who reaches the agent, and hermitd cannot read its rules. "
   + "The agent's allowed_users can only narrow them. Do not say that someone can write until the plugin's rules let them in too. "
   + 'Find the step in the plugin guide and tell the requester what is left to do and where, including any restart.';
 
@@ -120,8 +120,8 @@ export function pluginAccessNote(dir: string, channel: string, entry: any): { re
     readAccess(path.join(stateDir, 'access.json'));
     return null;
   } catch (error) {
-    const reason = (error as Error).message;
-    if (reason !== 'no_access_file' && reason !== 'access_format_unsupported') return null;
+    const message = (error as Error).message;
+    const reason = ['no_access_file', 'access_format_unsupported'].includes(message) ? message : 'access_file_unreadable';
     const root = pluginInstallRoot(dir, `${entry?.plugin ?? channel}@${entry?.marketplace ?? 'claude-plugins-official'}`);
     const guide = root && path.join(root, 'README.md');
     return { reason, note: PLUGIN_ACCESS_NOTE, state_dir: stateDir, ...(guide && fs.existsSync(guide) ? { guide } : {}) };
