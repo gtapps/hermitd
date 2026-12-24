@@ -18,6 +18,7 @@
 
 - Late results waiting for your next prompt after two idle minutes in T3 Code
 - First menu command after an ACP client such as T3 Code opens or reconnects a chat reaching the agent as plain text
+- Relay stopping when an operator alert could not be started, and sending an alert twice when delivery was slow
 
 ### Upgrade Instructions
 

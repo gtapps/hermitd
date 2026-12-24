@@ -344,8 +344,12 @@ describe('relay channel', () => {
     const runner = path.join(project, '.hermit', 'bin', 'hermitd-run');
     const failed = path.join(path.dirname(state), 'failed-once');
     fs.appendFileSync(runner, `[ -e "${failed}" ] || { touch "${failed}"; exit 1; }\nsleep 0.3\n`);
+    // A runner that cannot start must not end the relay either.
+    fs.chmodSync(runner, 0o644);
     const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project, RELAY_STATUS_INTERVAL_MS: '100' });
     await c.init();
+    await statusChecked(f);
+    fs.chmodSync(runner, 0o755);
     await reach(2);
     await statusChecked(f);
     expect(count()).toBe(2);

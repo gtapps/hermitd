@@ -342,10 +342,12 @@ async function alertOperator(text: string): Promise<boolean> {
   log(text);
   const { project, runner } = coreRunner();
   if (!fs.existsSync(runner)) return true;
-  const proc = Bun.spawn([runner, 'channel-send', path.join(project, '.hermit'), '--tier', 'maintainer', '-'], { stdin: new TextEncoder().encode(text), stdout: 'pipe', stderr: 'ignore', timeout: 30000 });
-  const out = (await new Response(proc.stdout).text()).trim();
-  if ((await proc.exited) !== 0 || /"(error|reason)"/.test(out)) { log(`operator alert not delivered: ${out.slice(0, 300) || `exit ${proc.exitCode}`}`); return false; }
-  return true;
+  try {
+    const proc = Bun.spawn([runner, 'channel-send', path.join(project, '.hermit'), '--tier', 'maintainer', '-'], { stdin: new TextEncoder().encode(text), stdout: 'pipe', stderr: 'ignore', timeout: 30000 });
+    const out = (await new Response(proc.stdout).text()).trim();
+    if ((await proc.exited) !== 0 || /"(error|reason)"/.test(out)) { log(`operator alert not delivered: ${out.slice(0, 300) || `exit ${proc.exitCode}`}`); return false; }
+    return true;
+  } catch (e) { log(`operator alert not delivered: ${e}`); return false; }
 }
 
 // The state the operator was last told about, per feeder. A transition counts as told only
