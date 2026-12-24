@@ -399,8 +399,9 @@ function start() {
     }
     pullLoop(f);
   }
-  watchStatus();
-  setInterval(watchStatus, STATUS_INTERVAL_MS);
+  // The next poll waits for this one, so a slow alert delivery is never sent twice.
+  const poll = () => watchStatus().finally(() => setTimeout(poll, STATUS_INTERVAL_MS));
+  void poll();
 }
 
 let buf = '';

@@ -34,13 +34,13 @@ interface FakeFeeder {
   url: string;
   calls: { route: string; auth: string | null; body: any }[];
   push: (ev: object) => void;
-  status: { body: object };
+  status: { body: object; polls: number };
 }
 
 function fakeFeeder(permissionAnswer?: object, late?: () => Response | Promise<Response>, sendAnswer?: object): FakeFeeder {
   const pending: object[] = [];
   const calls: FakeFeeder['calls'] = [];
-  const status = { body: { ok: true, kind: 'fake' } as object };
+  const status = { body: { ok: true, kind: 'fake' } as object, polls: 0 };
   const server = Bun.serve({
     port: 0,
     async fetch(req) {
@@ -54,7 +54,7 @@ function fakeFeeder(permissionAnswer?: object, late?: () => Response | Promise<R
         for (let i = 0; i < 20 && !pending.length; i++) await Bun.sleep(25);
         return Response.json({ events: req.signal.aborted ? [] : pending.splice(0) });
       }
-      if (route === 'GET /status') return Response.json(status.body);
+      if (route === 'GET /status') { status.polls++; return Response.json(status.body); }
       if (route === 'POST /describe') return Response.json({ ok: true });
       if (route === 'POST /permission') return Response.json(permissionAnswer ?? {});
       if (((route === 'POST /send' && body.late) || route === 'POST /publish') && late) return late();
@@ -66,6 +66,13 @@ function fakeFeeder(permissionAnswer?: object, late?: () => Response | Promise<R
   });
   cleanup.push(() => server.stop(true));
   return { url: `http://127.0.0.1:${server.port}`, calls, push: (ev) => pending.push(ev), status };
+}
+
+/** Resolves once the relay has gone through its status checks at least twice more. */
+async function statusChecked(f: FakeFeeder) {
+  const target = f.status.polls + 3;
+  for (let i = 0; i < 500 && f.status.polls < target; i++) await Bun.sleep(20);
+  expect(f.status.polls).toBeGreaterThanOrEqual(target);
 }
 
 function setup(feeders: { url: string; prefixes: string[]; native_permission_user?: string; allowed_users?: string[] }[]) {
@@ -332,17 +339,18 @@ describe('relay channel', () => {
     const { state, project, alerts } = setup([{ url: f.url, prefixes: ['chat:'] }]);
     const count = () => (fs.existsSync(alerts) ? fs.readFileSync(alerts, 'utf8') : '').match(/in the chat chat:room:perm will not count/g)?.length ?? 0;
     const reach = async (n: number) => { for (let i = 0; i < 250 && count() < n; i++) await Bun.sleep(20); };
-    // The first delivery fails, so the next poll has to send the alert again.
+    // The first delivery fails, so the next poll has to send the alert again. The others take
+    // longer than the poll interval, which must not send a second one meanwhile.
     const runner = path.join(project, '.hermit', 'bin', 'hermitd-run');
     const failed = path.join(path.dirname(state), 'failed-once');
-    fs.appendFileSync(runner, `[ -e "${failed}" ] || { touch "${failed}"; exit 1; }\n`);
+    fs.appendFileSync(runner, `[ -e "${failed}" ] || { touch "${failed}"; exit 1; }\nsleep 0.3\n`);
     const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project, RELAY_STATUS_INTERVAL_MS: '100' });
     await c.init();
     await reach(2);
-    await Bun.sleep(400);
+    await statusChecked(f);
     expect(count()).toBe(2);
     f.status.body = { ok: true, claiming: ['chat:room:perm'] };
-    await Bun.sleep(400);
+    await statusChecked(f);
     expect(count()).toBe(2);
     f.status.body = { ok: true, claiming: [] };
     await reach(3);
@@ -353,8 +361,11 @@ describe('relay channel', () => {
     const start = async (claiming: unknown, extra: object = {}, url?: string) => {
       const f = fakeFeeder();
       f.status.body = { ok: true, claiming };
-      const { state, project, alerts } = setup([{ url: url ?? f.url, prefixes: ['chat:'], ...extra }]);
+      // Checked after the first feeder on every poll, so its count proves the first was checked.
+      const last = fakeFeeder();
+      const { state, project, alerts } = setup([{ url: url ?? f.url, prefixes: ['chat:'], ...extra }, { url: last.url, prefixes: ['other:'] }]);
       await channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project, RELAY_STATUS_INTERVAL_MS: '100' }).init();
+      await statusChecked(last);
       return alerts;
     };
     const notServed = Bun.serve({ port: 0, fetch: () => new Response(null, { status: 404 }) });
@@ -366,7 +377,6 @@ describe('relay channel', () => {
       start([], {}, 'http://127.0.0.1:1'),
       start([], {}, `http://127.0.0.1:${notServed.port}`),
     ]);
-    await Bun.sleep(500);
     expect(alerts.filter((a) => fs.existsSync(a))).toEqual([]);
   });
 
