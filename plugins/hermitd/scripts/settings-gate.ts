@@ -244,9 +244,10 @@ function handedBack(origin: RoutineOrigin, joined: boolean): RoutineOrigin {
  * monitor it came from; an event or the end of a monitor the agent armed is the turn that
  * armed it; a completion notification is the turn that dispatched the agent,
  * followed back up to `hops` times, so work a chat started keeps that chat's authority. Anything else is an unlinked wake: terminal, unproven.
- * Null when a dispatch is not in `lines`, so the caller can look again in a wider read.
+ * Null when a dispatch is not in `lines`, so the caller can look again in a wider read. On the
+ * `last` look an event with no arming call found, like a heartbeat, is an unlinked wake instead.
  */
-function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: number): RoutineOrigin | null {
+function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: number, last = false): RoutineOrigin | null {
   if (!prompt.boundaryFound) return { kind: 'unknown' };
   const env = parseChannelEnvelope(prompt.text, config);
   if (env) {
@@ -270,7 +271,7 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
     const output = prompt.text.indexOf('<event>');
     if (output >= 0 && wakeOwners(`<task-notification>${prompt.text.slice(output)}`)) return { kind: 'unknown', watched: true };
     const request = turnPromptText(lines, tool.index);
-    const armed = request.boundaryFound ? originAt(lines, request, config, hops) : null;
+    const armed = request.boundaryFound ? originAt(lines, request, config, hops, last) : null;
     return armed && handedBack({ ...armed, watched: true }, prompt.joined);
   }
   let opener: Json;
@@ -279,13 +280,13 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
   if (owners) return wakeOrigin(owners, config, prompt.joined);
   if (notice === null) return UNLINKED;
   // One of the plugin's own monitors (a heartbeat), unless the wider read finds the call that armed it.
-  if (notice === 'event') return null;
+  if (notice === 'event') return last ? UNLINKED : null;
   // A starting call not in `lines` may be that Monitor's, so the wider read looks before the limit applies.
   if (hops === 0) return tool === null ? null : UNLINKED;
   const at = dispatchIndex(lines, prompt);
   const earlier = at === null ? null : turnPromptText(lines, at);
   if (!earlier?.boundaryFound) return null;
-  const origin = originAt(lines, earlier, config, hops - 1);
+  const origin = originAt(lines, earlier, config, hops - 1, last);
   return origin && handedBack(origin, prompt.joined);
 }
 
@@ -304,18 +305,18 @@ export function turnConversation(payload: Json): RoutineOrigin {
     const config = readConfigOrNull(hermitDir());
     // A dispatch older than the tail is looked for once more at the cap, as readTurn does for a boundary.
     const origin = originAt(lines, prompt, config, DISPATCH_HOPS);
-    // An event with no arming call found, like a heartbeat, stays an unlinked wake when the second look fails.
-    const fallback = origin ?? (notificationKind(prompt.text) === 'event' ? UNLINKED : null);
     if (origin && !(origin.kind === 'channel' && origin.wake)) return origin;
-    // So is the call that armed a wake's monitor; a failed second look leaves the wake its chat.
+    // So is the call that armed a wake's monitor; a failed second look keeps the first one's reading.
+    const kept = () => origin ?? originAt(lines, prompt, config, DISPATCH_HOPS, true);
     try {
       const wide = readWideTurn(tPath);
       // The same turn, found by its opener: the file can have grown since, or the read come back short.
       const index = wide.lines.lastIndexOf(lines[prompt.index]);
-      if (index < 0) return fallback ?? { kind: 'unknown' };
-      return originAt(wide.lines, { ...prompt, index }, config, DISPATCH_HOPS) ?? origin ?? UNLINKED;
+      if (index < 0) return kept() ?? { kind: 'unknown' };
+      return originAt(wide.lines, { ...prompt, index }, config, DISPATCH_HOPS, true) ?? origin ?? UNLINKED;
     } catch (error) {
-      if (fallback) return fallback;
+      const first = kept();
+      if (first) return first;
       throw error;
     }
   } catch {

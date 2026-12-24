@@ -2226,6 +2226,14 @@ describe('a wake carries the authority of the chat that owns its work', () => {
         await expectDecisions('re-armed', chain, member);
       });
 
+      test('when nobody asked for the watch, or it was started again after its first call left the transcript', async () => {
+        for (const opener of [event('bplugin1', 'HEARTBEAT_EVALUATE'), event('bold1', '[Monitor expired after 30m]'), due('brief')]) {
+          await expectDecisions('unlinked', [...armedBy(opener), event('bagent1', LINE)], typed);
+          await expectDecisions('unlinked, long transcript', [...armedBy(opener), ...filler, event('bagent1', LINE)], typed);
+          await expectDecisions('unlinked, handed off', [...armedBy(opener), ...handBack(event('bagent1', LINE))], typed);
+        }
+      });
+
       test('when the request is older than the transcript tail', async () => {
         for (const [who, opener, cases] of [['member', chat('200', 'member'), member], ['home', chat('100', 'primary'), home]] as const) {
           await expectDecisions(`${who}, both before the tail`, [...armedBy(opener), ...filler, event('bagent1', LINE)], cases);
