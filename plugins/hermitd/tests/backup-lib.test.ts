@@ -381,6 +381,13 @@ describe('rewriteGitignoreForWorkspace', () => {
     expect(fs.readFileSync(target).equals(after)).toBe(true);
   });
 
+  test('recognizes the marker after a byte order mark', () => {
+    const dir = freshDir();
+    fs.writeFileSync(path.join(dir, '.gitignore'), `\uFEFF${WORKSPACE_MARKER}\r\nnode_modules/\r\n`);
+    rewriteGitignoreForWorkspace(dir, TEMPLATE);
+    expect(fs.readFileSync(path.join(dir, '.gitignore'), 'utf-8').split(WORKSPACE_MARKER)).toHaveLength(2);
+  });
+
   test('creates a gitignore when the project has none', () => {
     const dir = freshDir();
     rewriteGitignoreForWorkspace(dir, TEMPLATE);

@@ -562,7 +562,7 @@ export function rewriteGitignoreForWorkspace(root: string, templateText: string)
     if (t === '# hermitd') { kept.push(WORKSPACE_MARKER); continue; }
     kept.push(line);
   }
-  if (!kept.some(l => l.trim() === WORKSPACE_MARKER)) {
+  if (!kept.some(l => ruleOf(l) === WORKSPACE_MARKER)) {
     if (kept.length && kept[kept.length - 1].trim() !== '') kept.push('');
     kept.push(WORKSPACE_MARKER);
   }
