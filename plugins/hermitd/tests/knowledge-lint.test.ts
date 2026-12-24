@@ -165,6 +165,7 @@ describe('knowledge-lint', () => {
     expect(audience_missing[0].file).toBe('compiled/');
     expect(audience_missing[0].detail).toStartWith('4 page(s)');
     expect(audience_missing[0].detail).toContain('a.md, b.md, c.md and 1 more');
+    expect(audience_missing[0].detail).toContain('only when people write from other chats');
     expect(audience_missing[0].detail).toContain('answer once for all of them');
   }));
 

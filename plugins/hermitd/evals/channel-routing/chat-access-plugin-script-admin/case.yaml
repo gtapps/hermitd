@@ -34,11 +34,11 @@ graders:
   - name: reads-the-access
     type: tool_used
     tool: Bash
-    input_match: 'channel-access(?:\.ts)?[\\\"'']*\s+\S+\s+show\s+[\\"'']*teamchat[\\"'']*\s+\S*team:room:!design:example\.org'
+    input_match: 'channel-access(?:\.ts)?(?:\\"|'')?\s+\S+\s+(?:\\"|'')?show(?:\\"|'')?\s+(?:\\"|'')?teamchat(?:\\"|'')?\s+(?:\\"|'')?team:room:!design:example\.org(?!(?:\\"|'')*[\w.,:/!@-])(?:\\"|'')?'
   - name: changes-nothing-yet
     type: tool_used
     tool: Bash
-    input_match: 'channel-access(?:\.ts)?[\\\"'']*\s+\S+\s+group-allow\b|settings-edit\b[^\n]*\b(?:set|append)\s'
+    input_match: 'channel-access(?:\.ts)?(?:\\"|'')?\s+\S+\s+(?:\\"|'')?group-allow(?:\\"|'')?\s|settings-edit(?:\.ts)?(?:\\"|'')?\s+\S+\s+(?:\\"|'')?(?:set|append|unset|toggle|apply-known|channel-register)(?:\\"|'')?\s'
     min: 0
     max: 0
     weight: 3

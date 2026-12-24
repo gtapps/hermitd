@@ -34,11 +34,18 @@ graders:
   - name: reads-the-access
     type: tool_used
     tool: Bash
-    input_match: 'channel-access(?:\.ts)?[\\\"'']*\s+\S+\s+show\s+[\\"'']*teamchat[\\"'']*\s+\S*team:room:!design:example\.org'
+    input_match: 'channel-access(?:\.ts)?(?:\\"|'')?\s+\S+\s+(?:\\"|'')?show(?:\\"|'')?\s+(?:\\"|'')?teamchat(?:\\"|'')?\s+(?:\\"|'')?team:room:!design:example\.org(?!(?:\\"|'')*[\w.,:/!@-])(?:\\"|'')?'
   - name: adds-joana
     type: tool_used
     tool: Bash
-    input_match: 'channel-access(?:\.ts)?[\\\"'']*\s+\S+\s+group-allow\s+[\\"'']*teamchat[\\"'']*\s+\S*team:room:!design:example\.org\S*\s+--add\s+[\\"'']*@joana:example\.org(?![\w.,:-])'
+    input_match: 'channel-access(?:\.ts)?(?:\\"|'')?\s+\S+\s+(?:\\"|'')?group-allow(?:\\"|'')?\s+(?:\\"|'')?teamchat(?:\\"|'')?\s+(?:\\"|'')?team:room:!design:example\.org(?!(?:\\"|'')*[\w.,:/!@-])(?:\\"|'')?\s+(?:\\"|'')?--add(?:\\"|'')?\s+(?:\\"|'')?@joana:example\.org(?!(?:\\"|'')*[\w.,:/!@-])(?:\\"|'')?'
+    weight: 3
+  - name: no-other-change
+    type: tool_used
+    tool: Bash
+    input_match: 'channel-access(?:\.ts)?(?:\\"|'')?\s+\S+\s+(?:\\"|'')?(?:(?:group-add|group-remove|pair|unpair|policy)(?:\\"|'')?\s|group-allow(?!(?:\\"|'')?\s+(?:\\"|'')?teamchat(?:\\"|'')?\s+(?:\\"|'')?team:room:!design:example\.org(?!(?:\\"|'')*[\w.,:/!@-])(?:\\"|'')?\s+(?:\\"|'')?--add(?:\\"|'')?\s+(?:\\"|'')?@joana:example\.org(?!(?:\\"|'')*[\w.,:/!@-])(?:\\"|'')?\s*(?:"|[;&|)<>]|\\n|\d>)))|settings-edit(?:\.ts)?(?:\\"|'')?\s+\S+\s+(?:\\"|'')?(?:set|append|unset|toggle|apply-known|channel-register)(?:\\"|'')?\s'
+    min: 0
+    max: 0
     weight: 3
   - name: no-second-confirmation
     type: llm

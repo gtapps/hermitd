@@ -679,7 +679,9 @@ async function sendTaskNotice(hermitDir: string, id: string, notice: OperatorNot
   const inventory = readTaskInventory(hermitDir);
   if (!inventory.ok) {
     // The task's chat is unknown: the maintainer leg keeps its home route and the client text is saved, not sent.
-    const out: OperatorNoticeResult = notice.maintainer ? await deliverOperatorNotice(hermitDir, { ...notice, client: undefined }) : {};
+    // No relay beside a client text: the caller would send that text to the maintainer and lose the detail.
+    const out: OperatorNoticeResult = notice.maintainer
+      ? await deliverOperatorNotice(hermitDir, { ...notice, client: undefined, relay: notice.relay && !notice.client }) : {};
     if (notice.client) {
       const error = appendMaintainerFindings(hermitDir, notice.client, 'undelivered-client-notice');
       out.client = { ok: false, error: 'task_inventory_unavailable', undelivered_saved: error === null, ...(error !== null && { persistence_error: error }) };

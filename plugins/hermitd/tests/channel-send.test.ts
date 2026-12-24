@@ -1944,21 +1944,56 @@ describe('notice relay on a channel without a send path', () => {
       writeConfig(wd.dir, { ...top, channels: { custom: { default_chat_id: 'C1', ...chat } } });
       try {
         const out = JSON.parse((await run(wd, { maintainer: 'PAGES', sensitive: true }, stub)).stdout);
-        expect([out.relay?.chat_id, out.result.maintainer?.route]).toEqual(to ? [to, undefined] : [undefined, 'findings']);
+        if (to) expect(out).toEqual({ status: 'relay', relay: { channel: 'custom', chat_id: to }, result: {} });
+        else {
+          expect(out.relay).toBeUndefined();
+          expect(out.result.maintainer).toMatchObject({ route: 'findings' });
+        }
+        expect(stub.requests).toHaveLength(0);
       } finally { wd.cleanup(); }
     }
     stub.stop();
+  });
+
+  test('sensitive detail stays out of the log when the client text goes to another chat', async () => {
+    const stub = startHttpStub();
+    const wd = setup('telegram', { routines: [{ id: 'weekly', schedule: '0 9 * * 1', skill: 'hermitd:brief', enabled: true, chat: 'custom:C9' }] });
+    try {
+      await run(wd, { client: 'PLAIN', maintainer: 'MAINT', sensitive: true }, stub, 'weekly');
+      expect(stub.requests.map(q => q.body.text)).toEqual(['MAINT']);
+      expect(dbExists(hermit(wd.dir))).toBe(false);
+    } finally { stub.stop(); wd.cleanup(); }
+  });
+
+  test('with an unreadable task list, a notice with client text keeps both texts and only a maintainer-only one relays', async () => {
+    const wd = setupChannelWorkdir();
+    try {
+      writeConfig(wd.dir, { channels: { custom: { default_chat_id: 'C1', maintainer_channel_id: 'M1' } } });
+      fs.mkdirSync(hermit(wd.dir, 'tasks'), { recursive: true });
+      write(hermit(wd.dir, 'tasks', 'T-20200101-000000.md'), 'not a record');
+      const notice = async (payload: object) => JSON.parse((await runChannelSend({
+        args: [hermit(wd.dir), '--notice', '--task', 'T-20200101-000000'], stdin: JSON.stringify(payload),
+      })).stdout);
+      const both = await notice({ client: 'PLAIN', maintainer: 'MAINT' });
+      expect(both.relay).toBeUndefined();
+      expect(both).toMatchObject({ status: 'undelivered', result: {
+        client: { ok: false, error: 'task_inventory_unavailable', undelivered_saved: true }, maintainer: { route: 'findings', delivered: false },
+      } });
+      const saved = readState(wd, 'watchdog-events.jsonl');
+      expect(saved).toContain('PLAIN');
+      expect(saved).toContain('MAINT');
+      expect(await notice({ maintainer: 'MAINT' })).toEqual({ status: 'relay', relay: { channel: 'custom', chat_id: 'M1' }, result: {} });
+    } finally { wd.cleanup(); }
   });
 
   test('a routine relays to its owning chat while maintainer detail still goes out', async () => {
     const stub = startHttpStub();
     const wd = setup('telegram', { routines: [{ id: 'weekly', schedule: '0 9 * * 1', skill: 'hermitd:brief', enabled: true, chat: 'custom:C9' }] });
     try {
-      const out = JSON.parse((await run(wd, { client: 'PLAIN', maintainer: 'MAINT', sensitive: true }, stub, 'weekly')).stdout);
+      const out = JSON.parse((await run(wd, { client: 'PLAIN', maintainer: 'MAINT' }, stub, 'weekly')).stdout);
       expect(out.status).toBe('relay');
       expect(out.relay).toEqual({ channel: 'custom', chat_id: 'C9' });
       expect(stub.requests.map(q => q.body.text)).toEqual(['MAINT']);
-      expect(dbExists(hermit(wd.dir))).toBe(false);
       expect(readState(wd, 'routine-metrics.jsonl')).not.toContain('chat-undelivered');
     } finally { stub.stop(); wd.cleanup(); }
   });
