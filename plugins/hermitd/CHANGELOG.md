@@ -7,6 +7,9 @@
 - Watchdog hint for open questions with [steps to prevent the Fable credits prompt](docs/troubleshooting.md#agent-waiting-on-a-question-about-fable-credits).
 - `audience: operator` label for compiled pages only the operator may find. Weekly reviews and capability brainstorm reports carry it. See [frontmatter fields](docs/frontmatter-contract.md)
 - One Knowledge Health line in the weekly review that counts compiled pages with no valid `audience` label. Tell the agent in chat who may see each one.
+- Take over links (research preview): the agent sends a browser admin a private link that opens its browser on any phone or computer, with nothing to install, through a temporary Cloudflare address (`browser.temporary_links`) or your own public address (`browser.link_url`). Off by default because a link puts the signed-in browser behind a public address. Ask for `/hermitd:browser` setup in chat to turn it on. Tailscale takeover works as before. See [Take over links](docs/how-to-use.md#take-over-links).
+- `browser-link` row in `/hermitd:hermit-doctor` that checks the setup behind Take over links and whether your own address reaches the agent.
+- `hermitd run browser-host tailscale` sets up the Tailscale address on an agent that already uses Take over links.
 
 ### Changed
 
