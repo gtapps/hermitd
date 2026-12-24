@@ -216,11 +216,11 @@ describe('scanRefusedPaths', () => {
     const dir = freshDir();
     const rel = '.hermit/state';
     fs.mkdirSync(path.join(dir, rel), { recursive: true });
-    for (const f of ['.backup.lock', 'backup-status.json', 'backup-schedule.json']) {
+    for (const f of ['.backup.lock', 'backup-status.json', 'backup-schedule.json', 'bypass-unaccepted-notified']) {
       fs.writeFileSync(path.join(dir, rel, f), '{}');
     }
-    const refused = scanRefusedPaths(dir, [`${rel}/.backup.lock`, `${rel}/backup-status.json`, `${rel}/backup-schedule.json`]);
-    expect(refused.map(r => r.reason)).toEqual(['transient', 'transient', 'transient']);
+    const refused = scanRefusedPaths(dir, [`${rel}/.backup.lock`, `${rel}/backup-status.json`, `${rel}/backup-schedule.json`, `${rel}/bypass-unaccepted-notified`]);
+    expect(refused.map(r => r.reason)).toEqual(['transient', 'transient', 'transient', 'transient']);
   });
 
   test('refuses the harness command queue, in flight entries and outcomes', () => {

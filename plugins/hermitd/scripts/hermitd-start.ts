@@ -31,6 +31,8 @@ import { AuthMode, defaultConfigDir, readTokenValue, resolveAuthMode, TOKEN_ENV_
 import { markWorkspaceTrusted, updateClaudeState } from './lib/claude-state';
 import { residentLiveness, bootOwner, REAL_LIVENESS_DEPS } from './lib/resident-liveness';
 import { isContainer, MANAGED_SECURITY_SETTINGS } from './lib/container';
+import { acceptBypass, bypassAccepted } from './lib/bypass-acceptance';
+import { LOCKED, loadMessages } from './lib/messages';
 import { chromeAuthNote } from './lib/credential-probe';
 import { pyTruthy, isDict, iterChannelConfigs, getEnabledChannels, channelStateDirKey, SHELL_NAME_RE } from './lib/channel-config';
 import { clearLeakedProjectEnv, projectExports, withoutProjectEnv } from './lib/project-env';
@@ -628,6 +630,41 @@ function writeHelperSettings(config: Json): void {
   writeFileAtomic(path.resolve(STATE_DIR, 'helper-settings.json'), `${JSON.stringify({ enabledPlugins }, null, 2)}\n`);
 }
 
+function bypassUnaccepted(config: Json): boolean {
+  return config.permission_mode === 'bypassPermissions' && !isContainer() && !bypassAccepted(path.dirname(CONFIG_PATH));
+}
+
+/** Ask for bypass mode once, only when a person is at the terminal. The agent's own shells carry
+ *  HERMIT_RESIDENT, so a start from inside the agent is never asked. */
+function askBypassOnce(config: Json): void {
+  if (!bypassUnaccepted(config) || !process.stdin.isTTY || !process.stdout.isTTY || launcherEnv.HERMIT_RESIDENT) return;
+  console.log('[hermit] WARNING: in bypass mode the agent runs commands on this machine without asking first.');
+  console.log('[hermit] It is intended for containers and VMs only, and you accept responsibility for what the agent does.');
+  console.log("[hermit] Your answer is saved for this agent and also covers Claude Code's own bypass mode warning.");
+  if (inputLine('[hermit] Accept bypass mode for this agent? [y/N] ').trim().toLowerCase() !== 'y') {
+    console.log('[hermit] Aborted. Change permission_mode in config.json or use a container.');
+    process.exit(1);
+  }
+  if (!acceptBypass(path.dirname(CONFIG_PATH))) {
+    console.log('[hermit] Aborted: .hermit/claude-settings.json is not a valid JSON object. Fix or delete it, then start again.');
+    process.exit(1);
+  }
+}
+
+/** Tell the operator once that the agent runs in auto mode because bypass mode was never accepted.
+ *  The marker is written only after a send that worked, and goes away once the reason does. */
+function notifyBypassUnaccepted(config: Json): void {
+  const marker = path.join(STATE_DIR, 'bypass-unaccepted-notified');
+  if (!bypassUnaccepted(config)) return fs.rmSync(marker, { force: true });
+  if (fs.existsSync(marker)) return;
+  const hermitDir = path.resolve(path.dirname(CONFIG_PATH));
+  const text = loadMessages(hermitDir, config.language).t('start_bypass_unaccepted', { command: LOCKED.host_restart });
+  const sent = spawnSync(process.execPath, ['--config=/dev/null', '--no-env-file', path.join(import.meta.dir, 'channel-send.ts'), hermitDir, '--tier', 'maintainer', '-'], {
+    input: text, timeout: 12_000, stdio: ['pipe', 'ignore', 'ignore'],
+  });
+  if (sent.status === 0) fs.writeFileSync(marker, '');
+}
+
 /** Build the claude launch command from config. */
 function buildClaudeCommand(config: Json, tools: Json, opts?: { resume?: string; managedSettingsPath?: string }): string[] {
   // Claude Code watches new skills live only when this directory exists at launch.
@@ -769,16 +806,11 @@ function buildClaudeCommand(config: Json, tools: Json, opts?: { resume?: string;
     console.log('[hermit] WARNING: the image locks bypass mode; starting in auto mode. hermitd restart --build applies the config change.');
     mode = 'auto';
   }
+  if (bypassUnaccepted(config)) {
+    console.log('[hermit] WARNING: nobody has accepted bypass mode for this agent on this machine; starting in auto mode. Run `hermitd restart` in a terminal to accept it.');
+    mode = 'auto';
+  }
   if (mode === 'bypassPermissions') {
-    if (!isContainer()) {
-      console.log('[hermit] WARNING: bypassPermissions is intended for containers/VMs only.');
-      console.log('[hermit] You appear to be running on a host machine.');
-      const answer = inputLine('[hermit] Continue anyway? [y/N] ').trim().toLowerCase();
-      if (answer !== 'y') {
-        console.log('[hermit] Aborted. Change permission_mode in config.json or use a container.');
-        process.exit(1);
-      }
-    }
     cmd.push('--dangerously-skip-permissions');
   } else if (['acceptEdits', 'plan', 'dontAsk', 'auto'].includes(mode)) {
     cmd.push('--permission-mode', mode);
@@ -1598,6 +1630,7 @@ async function main(): Promise<void> {
   const isAlwaysOn = !noTmuxFlag && pyTruthy(tools.tmux);
   const willBootstrap = bootstrap !== null && !setupMode && isAlwaysOn;
   const resume = willBootstrap ? resumeId : undefined;
+  askBypassOnce(config);
   const cmd = buildClaudeCommand(config, tools, { resume });
   if (willBootstrap) cmd.push(bootstrap);
 
@@ -1623,7 +1656,8 @@ async function main(): Promise<void> {
   console.log(`[hermit] Channels: ${getEnabledChannels(config).join(', ') || 'none'}`);
   console.log(`[hermit] Remote: ${pyTruthy(config.remote) ? 'enabled' : 'disabled'}`);
   console.log(`[hermit] Chrome: ${cmd.includes('--chrome') ? 'enabled' : 'disabled'}`);
-  console.log(`[hermit] Permissions: ${config.permission_mode || 'auto'}`);
+  const bypassRefused = config.permission_mode === 'bypassPermissions' && !cmd.includes('--dangerously-skip-permissions');
+  console.log(`[hermit] Permissions: ${bypassRefused ? 'auto' : config.permission_mode || 'auto'}`);
 
   const skippedKeys = isDict(config.env) ? Object.keys(config.env).filter(key => !SHELL_NAME_RE.test(key)) : [];
   if (skippedKeys.length) {
@@ -1689,6 +1723,7 @@ async function main(): Promise<void> {
     }
     console.log(`[hermit] Running: ${shlexJoin(cmd)}`);
     writeRuntimeJson({ ...(readRuntimeJson() ?? {}), last_start_error: null, last_start_error_notified: null });
+    notifyBypassUnaccepted(config);
     delete process.env.HERMIT_MANAGED;
     process.env.HERMIT_RESIDENT = '1';
     execvp(cmd);
@@ -1845,6 +1880,8 @@ async function main(): Promise<void> {
     process.env.HERMIT_RESIDENT = '1';
     execvp(cmd);
   }
+
+  notifyBypassUnaccepted(config);
 
   const display = await ensureDisplay();
   if ('blocker' in display && display.blocker !== 'unsupported') {

@@ -258,7 +258,7 @@ let OPERATOR_MESSAGES: Messages = EN_MESSAGES;
  * route maintainer-tier — falling back to the primary chat when no maintainer
  * channel is configured (byte-identical to today). Failure is logged, never
  * blocks the watchdog's real work. */
-function pushOperatorMessage(text: string): void {
+function pushOperatorMessage(text: string): boolean {
   try {
     const r = spawnSync(process.execPath, [CHANNEL_SEND_SCRIPT, HERMIT_ROOT, '--tier', 'maintainer', '-'], {
       input: text,
@@ -266,8 +266,10 @@ function pushOperatorMessage(text: string): void {
       stdio: ['pipe', 'ignore', 'ignore'],
     });
     if (r.status !== 0) appendEvent('push_failed', text.slice(0, 80));
+    return r.status === 0;
   } catch (e) {
     appendEvent('push_failed', String(e).slice(0, 80));
+    return false;
   }
 }
 
@@ -302,6 +304,11 @@ export function composeRestartMessage(reason: string, resumed: boolean, timezone
           ? 'watchdog_cause_requested'
           : 'watchdog_cause_frozen');
   return m.t(resumed ? 'watchdog_restart_resumed' : 'watchdog_restart_fresh', { time: nowHHMM(timezone), cause });
+}
+
+/** Operator-language notice for a restart whose start never launched the agent. */
+export function composeStartFailedMessage(timezone: string, m: Messages = OPERATOR_MESSAGES): string {
+  return m.t('watchdog_start_failed', { time: nowHHMM(timezone), command: LOCKED.host_start });
 }
 
 /** Operator-language message for a wedge episode after a failed wake. */
@@ -1003,6 +1010,15 @@ export async function doRestart(world: World, sessionName: string, reason: strin
     const initialSkip = typeof id !== 'string' || !id.trim() ? 'no-session-id' : accountChanged ? 'account-changed' : loopSkip;
     if (planned) ws.planned_restarts = [...recentPlanned, worldStamp(world)];
     else ws.last_restart_at = worldStamp(world);
+    // A start stamps `launched_at` and clears `session_pid` once it launches, and the session
+    // stamps its pid when it begins. The same launch, or no pid, at the next dead session means
+    // the start announced last time failed. Say that once, then stay quiet.
+    const launch = runtime.launched_at ?? null;
+    const startFailed = reason === 'dead-process' && !requested && ws.restart_notified_launch !== undefined
+      && (ws.restart_notified_launch === launch || runtime.session_pid === null);
+    const failureTold = startFailed && ws.start_failed_told === true;
+    ws.restart_notified_launch = launch;
+    ws.start_failed_told = failureTold;
     writeWatchdogState(ws, world);
     const target = initialSkip ? { skip: initialSkip } : resolveResumeTarget(runtime, path.resolve(world.paths.hermitRoot, '..'), runtime.config_dir);
     const resumed = 'id' in target;
@@ -1014,7 +1030,10 @@ export async function doRestart(world: World, sessionName: string, reason: strin
     process.stderr.write(`[watchdog] attempting restart of "${sessionName}", reason: ${reason}\n`);
     // Only announce a restart attempt when the start binary is actually present.
     // The lock is already released above, so a slow send never holds it.
-    if (startPresent) world.notify.operator(composeRestartMessage(requested ? 'requested' : reason, resumed, timezone));
+    if (startPresent && !failureTold) {
+      const sent = world.notify.operator(startFailed ? composeStartFailedMessage(timezone) : composeRestartMessage(requested ? 'requested' : reason, resumed, timezone));
+      if (startFailed && sent) writeWatchdogState({ ...readWatchdogState(world), start_failed_told: true }, world);
+    }
   } catch (e) {
     process.stderr.write(`[watchdog] restart failed: ${e}\n`);
   } finally {

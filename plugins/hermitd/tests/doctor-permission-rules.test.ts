@@ -14,9 +14,9 @@ const SEEDED_ASK: string[] = JSON.parse(
   fs.readFileSync(path.join(PLUGIN_ROOT, 'state-templates', 'deny-patterns.json'), 'utf8'),
 ).ask;
 
-type Fixture = { mode?: string; local?: any; project?: any; target?: 'local' | 'committed' };
+type Fixture = { mode?: string; accepted?: boolean; local?: any; project?: any; target?: 'local' | 'committed' };
 
-function scenario({ mode, local, project, target }: Fixture) {
+function scenario({ mode, local, project, target, accepted = true }: Fixture) {
   const dir = freshDir();
   fs.mkdirSync(path.join(dir, '.hermit'), { recursive: true });
   if (target) {
@@ -28,6 +28,7 @@ function scenario({ mode, local, project, target }: Fixture) {
     path.join(dir, '.hermit', 'config.json'),
     JSON.stringify(mode === undefined ? {} : { permission_mode: mode }, null, 2),
   );
+  if (accepted) fs.writeFileSync(path.join(dir, '.hermit', 'claude-settings.json'), '{"skipDangerousModePermissionPrompt":true}');
   const writeSettings = (name: string, value: any) =>
     fs.writeFileSync(path.join(dir, '.claude', name), JSON.stringify(value, null, 2));
   if (local !== undefined) writeSettings('settings.local.json', local);
@@ -67,6 +68,13 @@ describe('doctor permission-rules check', () => {
     expect(result.detail).toContain(`${path.join(dir, '.claude', 'settings.json')} deny hardened`);
     expect(result.detail).not.toContain('settings.local.json deny hardened');
     expect(result.detail.match(/apply-settings\.ts/g)).toHaveLength(1);
+  });
+
+  test('bypassPermissions nobody accepted on this host → warn with the command that asks', () => {
+    const { result } = scenario({ mode: 'bypassPermissions', local: hardened, accepted: false });
+    expect(result.status).toBe('warn');
+    expect(result.detail).toContain('starts in auto mode');
+    expect(result.detail).toContain('hermitd restart');
   });
 
   test('bypassPermissions with the Hardened seed (asks in deny) → ok', () => {
@@ -113,6 +121,7 @@ describe('doctor permission-rules check', () => {
       path.join(dir, '.hermit', 'config.json'),
       JSON.stringify({ permission_mode: 'bypassPermissions' }),
     );
+    fs.writeFileSync(path.join(dir, '.hermit', 'claude-settings.json'), '{"skipDangerousModePermissionPrompt":true}');
     fs.writeFileSync(path.join(dir, '.claude', 'settings.local.json'), '{"permissions":');
     const result = checkPermissionRules(resolvePaths(path.join(dir, '.hermit'), PLUGIN_ROOT), { container: false });
     expect(result.status).toBe('warn');

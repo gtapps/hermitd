@@ -132,7 +132,7 @@ const ROWS: readonly SettingRow[] = [
     applies: 'next hermitd-start' },
   { arg: 'permissions', path: 'permission_mode', values: PERMISSION_MODE,
     group: 'Operational', label: 'Permission mode', hint: 'how much Claude Code asks before acting',
-    applies: 'next hermitd-start (Docker, to or from bypassPermissions: hermitd restart --build)' },
+    applies: 'next hermitd-start (Docker, to or from bypassPermissions: hermitd restart --build). On a host, bypassPermissions also needs a person to run `hermitd restart` once in a terminal there and accept it; until then the agent starts in auto mode' },
   { arg: 'push-notifications', path: 'push_notifications', group: 'Operational',
     label: 'Push notifications', hint: 'doorbell when no channel is reachable' },
   { arg: 'unattended-prompts', path: 'unattended_prompts', group: 'Operational',

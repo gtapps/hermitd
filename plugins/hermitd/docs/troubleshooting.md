@@ -76,9 +76,11 @@ Skills therefore use the braced `${CLAUDE_PLUGIN_ROOT}` form in their command te
 
 ## Agent Started but Not Ready
 
-Claude Code can ask a question before a session begins, for example to approve an `ANTHROPIC_API_KEY` it has not seen or to accept bypass mode. Nobody can answer it from chat. When the session has not begun ten minutes after a start, the agent's watchdog sends one alert and leaves the agent alone for up to a day. Run `hermitd attach` in a terminal and answer what is on screen, then detach with `Ctrl+B, D`. If there is no question on screen, run `hermitd restart`.
+Claude Code can ask a question before a session begins, for example to approve an `ANTHROPIC_API_KEY` it has not seen (it remembers that answer). Nobody can answer it from chat. When the session has not begun ten minutes after a start, the agent's watchdog sends one alert and leaves the agent alone for up to a day. Run `hermitd attach` in a terminal and answer what is on screen, then detach with `Ctrl+B, D`. If there is no question on screen, run `hermitd restart`.
 
-To skip the bypass mode warning on later starts, set `"skipDangerousModePermissionPrompt": true` in `.hermit/claude-settings.json` ([docs](https://code.claude.com/docs/en/settings-reference#skipdangerousmodepermissionprompt)). Setting it accepts the risk that warning describes. Claude Code remembers the API key answer.
+## Agent Runs in Auto Mode Instead of Bypass Mode
+
+On a host, `permission_mode: "bypassPermissions"` takes effect once a person has accepted it for that agent. Until then an unattended start, such as one by the watchdog, uses auto mode and sends one notice. Run `hermitd restart` in a terminal on the host and answer `y`. The answer is saved, so later restarts keep bypass mode, and it also covers Claude Code's own warning. See [Bypass mode on a host](security.md#bypass-mode-on-a-host).
 
 ## Agent Waiting on a Question About Fable Credits
 
