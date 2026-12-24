@@ -2510,6 +2510,29 @@ describe('a change that needs approval in a turn nobody started', () => {
     expect(none).not.toContain('channel-send');
   });
 
+  test('work of a second channel\'s home chat is asked there, not only in the first channel\'s', () => {
+    const two = { telegram: { default_chat_id: '111', allowed_users: ['primary'] }, discord: { default_chat_id: '200', allowed_users: ['primary'] } };
+    for (const extra of [{}, { operator_profile: 'non-technical' }]) {
+      for (const list of [two, { ...two, telegram: { ...two.telegram, maintainer_channel_id: '900' } }]) {
+        const { reason } = gate([due('standup')], { config: { channels: { primary: 'telegram', ...list }, routines: config.routines, ...extra } })!;
+        expect(reason).toContain("--conversation 'discord:200'");
+        expect(reason).toContain('ask once in discord:200');
+        expect(reason).toContain('--notice --task <id>');
+        expect(reason).not.toContain('telegram:');
+      }
+    }
+  });
+
+  test('a turn for several chats is not asked in a home chat that may not see them', () => {
+    const home = { discord: { ...channels.discord, maintainer_channel_id: undefined } };
+    const reason = (extra: object) => gate([due('standup', 'other')], { config: { channels: home, routines: config.routines, ...extra } })!.reason;
+    expect(reason({})).toContain('ask once in discord:100');
+    const client = reason({ operator_profile: 'non-technical' });
+    expect(client).toContain("--conversation '<channel:chat id the change belongs to>'");
+    expect(client).not.toContain('discord:100');
+    expect(client).toContain('Do not mention other chats');
+  });
+
   test('a subagent reports back instead of asking', () => {
     const verdict = gate([heartbeat], { payload: { agent_id: 'a1' } });
     expect(verdict?.decision).toBe('deny');

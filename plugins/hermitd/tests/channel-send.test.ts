@@ -905,6 +905,38 @@ describe('channel-send --notice --task', () => {
     }
   });
 
+  test('a settings question reaches the home chat only when that chat may see the work it is about', async () => {
+    const cases: [object, object, string[]][] = [
+      [{}, {}, ['-100777', '12345']],
+      [{}, { operator_profile: 'non-technical' }, ['-100777']],
+      [{ maintainer_channel_id: '99999' }, { operator_profile: 'non-technical' }, ['-100777', '99999']],
+      [{ shared_chats: ['-100777'] }, { operator_profile: 'non-technical' }, ['-100777', '12345']],
+    ];
+    for (const [telegram, top, chats] of cases) {
+      const stub = startHttpStub();
+      const wd = setupChannelWorkdir(telegram, top);
+      try {
+        const { id } = mutateTask(hermit(wd.dir), 'open', undefined, { requester: 'agent', title: 'Change it?', done: 'Answered', conversation: 'telegram:-100777',
+          'waiting-on': 'admin', 'dedupe-key': 'settings:abc', decision: '{"purpose":"input","authority":"admin","generation":1,"closes_on":["no"],"resume":"Change it"}' }, '') as { id: string };
+        expect((await send(wd, { client: 'Change it?', maintainer: 'Change it? DETAIL', fallback: 'primary' }, stub, id)).exitCode).toBe(0);
+        expect(stub.requests.map(q => q.body.chat_id).sort()).toEqual(chats);
+        expect(delivered(wd)).toEqual([1]);
+        // The later reminder follows the same rule.
+        stub.requests.length = 0;
+        expect((await decide(wd, { client: 'Change it?', decision: { task: id, generation: 1 } }, stub)).exitCode).toBe(0);
+        expect(stub.requests.map(q => q.body.chat_id)).toEqual([chats.length === 1 ? '-100777' : chats[1]]);
+        expect(delivered(wd)).toEqual([2]);
+        // So does a send that carries only the question.
+        stub.requests.length = 0;
+        await send(wd, { client: 'Change it?' }, stub, id);
+        expect(stub.requests.map(q => q.body.chat_id)).toEqual([chats.length === 1 ? '-100777' : chats[1]]);
+      } finally {
+        stub.stop();
+        wd.cleanup();
+      }
+    }
+  });
+
   // The conversation fallback keys on no_reachable_channel; that send counts, so the heartbeat stops waking for it.
   const decide = (wd: Workdir, payload: object, stub: { url: string }) =>
     runChannelSend({ args: [hermit(wd.dir), '--notice'], stdin: JSON.stringify(payload), env: { HERMIT_TELEGRAM_API_URL: stub.url } });

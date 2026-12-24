@@ -28,7 +28,7 @@ import { runHook } from './lib/hook-input';
 import { isSecretPath } from './lib/config-audit';
 import { approvalConsole, isApprover } from './lib/approvers';
 import { resolve as resolveOutboundChannel, resolveMaintainerTarget } from './resolve-outbound-channel';
-import { senderRole, atLeast } from './lib/channel-auth';
+import { adminRouteSees, senderRole, atLeast } from './lib/channel-auth';
 import { cachedChat, isThreadChannelType } from './lib/channel-chats';
 import { sha256 } from './lib/hash';
 import { conversationKey, coversChat, isKey, parseKey } from './lib/conversation-key';
@@ -830,7 +830,12 @@ function unattendedRefusal(payload: Json, reason: string): string {
   const turn = turnConversation(payload);
   // A turn something else joined may be doing that work, which can belong to another chat.
   const several = turn.kind === 'unknown' || (turn.kind === 'channel' && !turn.proven) || currentTurn(transcriptPath(payload)!).prompt.joined;
-  const own = turn.kind === 'channel' && turn.proven && !operatorChat(turn.key) ? turn.key : null;
+  const admin = resolveMaintainerTarget(config?.channels) ?? resolveOutboundChannel(config?.channels);
+  // Only that channel's home or maintainer chat is asked in the admin chat alone: another channel's home is a chat of its own.
+  const atAdmin = (chat: string) => operatorChat(chat) && (!admin || parseKey(chat).source === admin.id) && adminRouteSees(config, chat, dir);
+  // Where the admin chat may not see every chat's work, a turn for several names the chat instead.
+  const own = turn.kind === 'channel' && !several ? (atAdmin(turn.key) ? null : turn.key)
+    : several && admin && !adminRouteSees(config, '', dir) ? '<channel:chat id the change belongs to>' : null;
   let earlier = '';
   try {
     const { readTasks } = require('./lib/tasks') as typeof import('./lib/tasks');
@@ -840,16 +845,15 @@ function unattendedRefusal(payload: Json, reason: string): string {
     const found = open ?? declined;
     // Its title may tell of another chat's work.
     const name = found && ((found.conversation ?? null) === own ? `${JSON.stringify(clip(safeForLLM(found.title), 200))} (${found.id})` : found.id);
-    if (open) earlier = `Already asked and still open: ${name}. For that same change, stop here and do not ask again. For a different one, use a dedupe key of its own. `;
+    if (open) earlier = `Already asked and still open: ${name}. For that same change, stop here and do not ask again. For a different one, add a suffix of its own to the dedupe key. `;
     else if (declined) earlier = `An admin already said no to ${name}. For that same change, stop here and do not ask again. Otherwise: `;
   } catch { /* an unreadable record costs only this hint; opening the question reports it */ }
 
-  const admin = resolveMaintainerTarget(config?.channels) ?? resolveOutboundChannel(config?.channels);
   const decision = '{"purpose":"input","authority":"admin","generation":1,"closes_on":["no"],"resume":"<the exact change to make, in words, not as a command>"}';
   const open = `Save one question for an admin: \`.hermit/bin/hermitd-run task open .hermit --title '<the change and why, as a yes or no question>' --done 'Answered, and the change made or dropped' --requester agent${own ? ` --conversation '${own}'` : ''} --waiting-on admin --dedupe-key '${key}' --decision '${decision}'\`. `;
   const notice = '`.hermit/bin/hermitd-run channel-send .hermit --notice';
   const send = own
-    ? `Only if it prints "created":true, ask once in ${own} with ${notice} --task <id>\` and {"client":"<the question, and that an admin has to answer>","maintainer":"<the question with the details>","fallback":"primary"} on stdin; an admin may answer there or in the home or maintainer chat. `
+    ? `Only if it prints "created":true, ask once in ${own} with ${notice} --task <id>\` and {"client":"<the question, and that an admin has to answer>","maintainer":"<the question with the details>","fallback":"primary"} on stdin; an admin may answer there or in the chat admin questions go to. `
     : admin
       ? `Only if it prints "created":true, ask once in ${conversationKey(admin.id, admin.chat_id)} with ${notice}\` and {"client":"<the question>","decision":{"task":"<id>","generation":1}} on stdin. `
       : 'No chat is set up: say in your reply what waits, and that the operator answers by typing /hermitd:task-decide <id> yes or no in a terminal or the Claude app. ';
