@@ -464,7 +464,7 @@ Built-in notices the agent sends to the maintainer chat, else the primary chat, 
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `prompt_waiting` | boolean | `true` | When a permission prompt has waited a few seconds unanswered and the permission relay reaches no paired user, sends one notice saying what step waits and that it is answered at the terminal or in the Claude app, at most once a minute. With a paired user the relay's Allow / Deny is the only message. A chat message sent while a prompt is open is not seen until the prompt closes. Replace it with your own `Notification` hook by setting `false`; put that hook in the project's `.claude/settings.json`, since the agent's generated hooks replace the `hooks` key of `.hermit/claude-settings.json`. |
+| `prompt_waiting` | boolean | `true` | When a permission prompt has waited a few seconds unanswered and no enabled channel's `access.json` lists a paired user, sends one notice saying what step waits and to answer it in the chat that shows the request, else at the terminal or in the Claude app, at most once a minute. A channel plugin that keeps its own access list may have relayed the prompt already. With a paired user this notice is not sent, since the relay already shows Allow / Deny. A chat message sent while a prompt is open is not seen until the prompt closes. Replace it with your own `Notification` hook by setting `false`; put that hook in the project's `.claude/settings.json`, since the agent's generated hooks replace the `hooks` key of `.hermit/claude-settings.json`. |
 
 ## `context_hygiene`
 
@@ -762,9 +762,34 @@ config.json "env"  ->  hermitd-start.ts  ->  launch overlay "env"  ->  Claude Co
 
 - **Shell env only, as far as the hermit is concerned:** `CLAUDE_CONFIG_DIR`, `ANTHROPIC_API_KEY` (OAuth credentials live in `.credentials.json`, written by `claude /login`). In Docker, keep `ANTHROPIC_API_KEY` in `.env`: a key exported only in the host shell is not forwarded to the container. Claude Code stopped reading `CLAUDE_CONFIG_DIR` from *project* settings in 2.1.251, which is the scope `settings.local.json` occupies, so shell env is the only carrier `hermitd-start` has for it.
   - **But Claude Code also honors it from your own user or managed settings' `env` block**, and a value set there re-points `.credentials.json`, sessions, plugins and hooks without ever passing through the launcher's environment. `hermitd-start` cannot see it, so nothing outside the session can infer it. That is why the `SessionStart` hook stamps the resolved value into `state/runtime.json` as `config_dir` — the watchdog, which runs from a systemd unit or cron entry carrying only `PATH`, adopts the stamp instead of guessing from its own environment.
+- **Project `.env` on a host:** see [Values from the project `.env`](#values-from-the-project-env). In Docker, Compose's `env_file` delivers it instead.
 - **Launch overlay and process env:** all `config.env` keys except `AGENT_HOOK_PROFILE`, including `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES`.
 - **Process env only (never persisted):** `AGENT_HOOK_PROFILE`: resolved per launch and delivered via the tmux env file (a Docker hermit launches through tmux too), and stripped from `settings.local.json` so an interactive `claude` in the same project never inherits the managed session's profile. Independent [spawn gate sessions](remote-endpoint.md#operator-only-spawn-gate) do not inherit that profile either.
 - **Derived at boot:** `DISCORD_STATE_DIR`, `TELEGRAM_STATE_DIR` — injected into shell env (tmux forward) and the launch overlay by `hermitd-start`, from `channels.<name>.state_dir` or, on a bare-host boot when that key is absent, `.claude.local/channels/<name>`
+
+### Values from the project `.env`
+
+On a host, `hermitd-start` reads `.env`, `.env.<mode>`, `.env.local` and `.env.<mode>.local` from the project folder at every start, later files winning. The mode is `development` unless `NODE_ENV` in `.env` or `.env.local`, or else in the shell, says `production` or `test`; `test` skips `.env.local`. The values go to this agent's own session through its launch file, which only your user can read and which is removed as the session starts. They are not handed to the tmux server, so another agent on it does not get them. A variable exported in the shell that first starts tmux, and named in no `.env`, still reaches every agent on that server. An edit or a removed line takes effect at the next start.
+
+- **Order:** `.env` wins over the shell you start from, and both win over `config.env`. Values are taken as written: `$NAME` inside one is not expanded.
+- **Settings are the exception:** `.env` can supply `ANTHROPIC_*`, `CLAUDE_*`, `*_STATE_DIR`, `AGENT_HOOK_PROFILE` and names with an empty value, but a value from the shell you start from wins over it. The agent can write `.env`, so it cannot use the file to override those. A watchdog restart keeps the shell's value while the tmux server that has it runs, and only for a name this agent was once started with. After changing or removing one, restart from a terminal: a restart from inside the agent carries its current settings over.
+- **Login session names win too:** `.env` fills in the locale, `TMPDIR`, `DISPLAY`, `XDG_*` and the SSH and D-Bus sockets only when the start has none. The same goes for `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM` and `TMUX_TMPDIR`, which running tmux takes: a value the file fills in for these does reach the tmux server.
+- **Not taken from `.env`:** the names below. The start prints the ones it left out, never their values, and continues.
+
+  | Names | Why | Where to set them instead |
+  |---|---|---|
+  | `LD_*`, `DYLD_*`, `BASH_ENV`, `BUN_OPTIONS`, `BUN_INSTALL`, `BUN_ENV` | Change how the programs that start the agent run | `config.env` |
+  | `CLAUDE_CODE_SYNC_SKILLS`, `CLAUDE_CODE_SYNC_PLUGINS`, `CLAUDE_CODE_PLUGIN_CACHE_DIR`, `CLAUDE_CODE_PLUGIN_SEED_DIR`, `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`, `CLAUDE_CODE_RESTRICTED` | Change how Claude Code starts | `config.env` |
+  | `CLAUDE_CODE_PROCESS_WRAPPER` | Changes how Claude Code starts | `env` in the user `settings.json` of Claude Code |
+  | `CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS` and `CLAUDE_CODE_DISABLE_` with `POWERSHELL_CMD_RM_DENY`, `DANGEROUS_RM_TIMEOUT`, `SUBSTITUTION_RM_PROMPT`, `INLINE_SHELL_RM_PROMPT`, `MOUNTED_DRIVE_RM_PROMPT`, `ULTRAREVIEW_TRUST_CHECK` or `UNCHECKED_ACTIONS_ERROR` | Loosen Claude Code's permission checks | `config.env` |
+  | `UID`, `EUID`, `PPID`, `SHELLOPTS`, `BASHOPTS`, `BASH_VERSINFO`, `BASH_ARGC`, `BASH_ARGV`, `BASH_LINENO`, `BASH_SOURCE`, `FUNCNAME`, `GROUPS`, `HISTCMD`, `LINENO`, `OPTIND`, `RANDOM`, `SRANDOM`, `SECONDS`, `TMUX`, `container`, `CLAUDE_CODE_REMOTE` | Set by the shell, tmux, the container or Claude Code | Nowhere: use another name |
+  | `AGENT_DIR`, `CLAUDE_PLUGIN_ROOT`, `EVAL_HERMIT_RESIDENT` and hermitd's own switches: `HERMIT_` with `RESIDENT`, `MANAGED`, `DIR`, `PLUGIN_ROOT`, `FORCE_BOOT`, `ASK_GATE`, `CACHE_GUARD`, `DENY_NOTIFY`, `NOW`, `CRON_TZ_SHIFT_NOW`, `HOST_REMEDY`, `RENDERER_WARNED`, `APPROVE_SUMMARY`, `BACKUP_SCRIPT`, `CONNECTOR_SOCKET`, `CREDPROXY_DIR`, `MCP_ROOTS`, `BROWSER_VIEWER_BIND`, `BROWSER_LINK_PROBE`, `UPGRADE_*`, `DOCTOR_*`, `DUE_*`, `DISCORD_API_URL`, `TELEGRAM_API_URL` or `*_MS` | hermitd sets or obeys them | The shell you start from, for a switch meant for you |
+
+The Claude Code names follow [its own rule for a project's settings](https://code.claude.com/docs/en/settings-reference#variables-claude-code-ignores-in-env), with one difference on purpose. Claude Code also refuses its sign-in names (`CLAUDE_CODE_OAUTH_TOKEN` and similar), `CLAUDE_CONFIG_DIR` and the telemetry names (`CLAUDE_CODE_ENABLE_TELEMETRY`, `OTEL_*`) from a project. hermitd takes them from `.env`, because each agent can have its own account and its own collector.
+
+This list is a safeguard, not a boundary. It keeps a line in `.env` from changing how the agent starts. It does not contain an agent, which runs commands as your OS user.
+
+Agents that run under one OS user can still read each other's files, `.env` included, and an agent can read its own. See [Secrets in `.env`](security.md#secrets-in-env).
 
 ---
 

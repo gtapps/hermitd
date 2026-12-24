@@ -6,7 +6,10 @@ import { readJson as readJsonFile } from './cli';
 
 type Json = any;
 
-/** True when an enabled channel's access.json lists at least one paired user, the relay's audience. */
+/**
+ * True when an enabled channel's access.json lists at least one paired user. False means unknown,
+ * not nobody: a channel plugin can keep its own list or relay prompts to another chat.
+ */
 export function permissionRelayReachesAnyone(
   hermitRoot: string, config: Json, readJson: (file: string) => Json = readJsonFile,
 ): boolean {

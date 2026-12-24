@@ -127,7 +127,7 @@ export const EN = {
   watchdog_stall_fable: 'If it’s about Fable credits, switching models doesn’t cost anything and the troubleshooting page explains how to prevent the prompt.',
   watchdog_startup_stalled: "Your agent has started but isn't ready yet ({time}). Claude Code may be waiting for an answer: run {command} in a terminal and answer what's on screen.",
   watchdog_stall_permission: 'The agent asked for permission to continue and is waiting for an answer ({time}). It will pick up where it left off once someone approves.',
-  prompt_waiting_terminal: "The agent is waiting on a permission prompt that chat can't answer. Answer it at the agent's terminal or in the Claude app, where the stop button also ends it.",
+  prompt_waiting_terminal: "The agent is waiting for permission to continue. If a chat shows the request, answer it there. If not, answer at the agent's terminal or in the Claude app, where the stop button also ends it.",
   cancel_done: 'Cancelled. The agent stopped what it was doing and will not resume it unless you ask.',
   cancel_idle: 'Nothing was running, so there was nothing to cancel.',
   cancel_failed: 'The cancel did not go through. Try again, or use the stop button in the Claude app.',

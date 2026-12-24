@@ -5,6 +5,7 @@ import net from 'node:net';
 import { once } from 'node:events';
 import { start } from '../scripts/cloud-session';
 import { readCloudBindings } from '../scripts/lib/cloud-bindings';
+import { isContainer } from '../scripts/lib/container';
 import { mutateTask, readTasks, encodeTask } from '../scripts/lib/tasks';
 import { runPinnedScript } from './helpers/run';
 import { writeRegistryEntry } from './helpers/registry-fixture';
@@ -56,6 +57,22 @@ test('start refuses disabled remote control and unknown environments before tmux
   writeConfig(root, { remote: true });
   expect(JSON.parse((await f.run('start', f.startArgs)).stdout)).toEqual({ status: 'refused', reason: 'unknown_environment' });
   expect(fs.existsSync(f.log)).toBe(false);
+}));
+
+test.skipIf(isContainer())("the cloud pane sources the project's .env values from a private file, and the tmux client does not carry them", withDir(async root => {
+  const f = fixture(root);
+  fs.writeFileSync(path.join(root, '.env'), 'KEY_1803=made-up\n');
+  fs.writeFileSync(path.join(root, 'fakebin/tmux'), `#!/bin/sh
+case "$1" in
+  new-session) printf '%s\\n' "$@" > "$FAKE_LOG"; printf %s "\${KEY_1803-absent}" > "$FAKE_LOG.client"
+    sh -c "\${10%%prompt=*} printf %s \\"\\$KEY_1803\\"" > "$FAKE_LOG.pane" ;;
+  capture-pane) printf '%s\\n' "$FAKE_PANE" ;;
+esac
+`, { mode: 0o755 });
+  expect(JSON.parse((await f.run('start', f.startArgs, { KEY_1803: 'made-up' })).stdout).status).toBe('started');
+  expect(fs.readFileSync(f.log, 'utf8')).not.toContain('made-up');
+  expect(fs.readFileSync(f.log + '.client', 'utf8')).toBe('absent');
+  expect(fs.readFileSync(f.log + '.pane', 'utf8')).toBe('made-up');
 }));
 
 test('start uses argv settings and registers the helper; lookup skips a closed task but keeps its binding', withDir(async root => {
