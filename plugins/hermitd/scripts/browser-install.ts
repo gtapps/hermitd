@@ -24,6 +24,16 @@ interface InstallOptions {
   data?: string; fetch?: typeof fetch; platform?: NodeJS.Platform; arch?: string; musl?: boolean;
   pins?: typeof BROWSER_PINS;
 }
+/** Downloads one pinned file and refuses it when its checksum differs. */
+export async function downloadVerified(url: string, file: string, algorithm: string, digest: string, encoding: 'hex' | 'base64' = 'hex', fetcher: typeof fetch = fetch): Promise<void> {
+  const name = path.basename(file);
+  const response = await fetcher(url, { signal: AbortSignal.timeout(120_000) });
+  if (!response.ok) throw new Error(`download_failed:${name}:HTTP ${response.status}`);
+  await Bun.write(file, response);
+  const hash = createHash(algorithm);
+  for await (const chunk of Bun.file(file).stream()) hash.update(chunk);
+  if (hash.digest(encoding) !== digest) throw new Error(`checksum_mismatch:${name}`);
+}
 const activeInstalls = new Set<string>();
 export async function installBrowser(options: InstallOptions = {}) {
   const data = options.data ?? browserDataDir();
@@ -48,13 +58,8 @@ export async function installBrowser(options: InstallOptions = {}) {
       if (!count) throw new Error(`extract_failed:${path.basename(file)}:no matching entries`);
     };
     const download = async (url: string, name: string, algorithm: string, digest: string, encoding: 'hex' | 'base64' = 'hex') => {
-      const response = await (options.fetch ?? fetch)(url, { signal: AbortSignal.timeout(120_000) });
-      if (!response.ok) throw new Error(`download_failed:${name}:HTTP ${response.status}`);
       const file = path.join(temp!, name);
-      await Bun.write(file, response);
-      const hash = createHash(algorithm);
-      for await (const chunk of Bun.file(file).stream()) hash.update(chunk);
-      if (hash.digest(encoding) !== digest) throw new Error(`checksum_mismatch:${name}`);
+      await downloadVerified(url, file, algorithm, digest, encoding, options.fetch);
       return file;
     };
     const agent = await download(pins.agent.url, 'agent.tgz', 'sha512', pins.agent.integrity.slice('sha512-'.length), 'base64');

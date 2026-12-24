@@ -8,7 +8,7 @@ import os from 'node:os';
 import { runScript, walkFiles } from './helpers/run';
 import { pinFixtureScript } from './helpers/script-pins';
 
-const OUTBOUND = ['channel-liveness', 'peer-inbox', 'connector', 'credential-expiry'];
+const OUTBOUND = ['channel-liveness', 'peer-inbox', 'connector', 'browser-link', 'credential-expiry'];
 
 let dir: string;
 let hermit: string;
