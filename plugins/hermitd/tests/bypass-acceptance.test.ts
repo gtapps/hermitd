@@ -242,7 +242,8 @@ exec sleep 120
 
     describe('while the foreground session runs', () => {
       let person: ReturnType<typeof atTerminal>;
-      const waitsFor = (name: string) => `touch '${file(`open-${name}`)}'; while [ ! -f '${file(`quit-${name}`)}' ]; do sleep 0.1; done`;
+      // Records its process id as a real session does when it begins.
+      const waitsFor = (name: string) => `bun -e 'const fs = require("fs"), f = "${file('.hermit/state/runtime.json')}"; fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f)), session_pid: '$$' }))'; touch '${file(`open-${name}`)}'; while [ ! -f '${file(`quit-${name}`)}' ]; do sleep 0.1; done`;
       const opened = async (name: string) => {
         await until(() => fs.existsSync(file(`open-${name}`)));
         expect(fs.existsSync(file(`open-${name}`))).toBe(true);
@@ -283,6 +284,42 @@ exec sleep 120
         await tickStartsNothing();
         quit('second');
         await second;
+      });
+
+      test('a second fallback that ends first leaves the agent with the first one', async () => {
+        fs.writeFileSync(file('die-foreground'), '');
+        tmux('new-session', '-d', '-s', 'second', '-c', root, 'sh');
+        tmux('send-keys', '-t', 'second', '-l', `${exec('hermitd-start').map(a => `'${a}'`).join(' ')}; touch ended`);
+        tmux('send-keys', '-t', 'second', 'Enter');
+        await until(() => fs.existsSync(file('ended')));
+        expect(launches()).toHaveLength(5); // each of the three starts in tmux, and two in the foreground
+        await tickStartsNothing();
+        quit('first');
+        await person;
+      });
+
+      test('a start the watchdog launched just before gives way', async () => {
+        const before = launches().length;
+        const late = await run([...exec('hermitd-start'), '--from-watchdog']);
+        expect(late.code, late.output).toBe(1);
+        expect(launches()).toHaveLength(before);
+        expect(runtime().runtime_mode).toBe('interactive');
+        quit('first');
+        await person;
+      });
+
+      test('ending while another start fails still hands the agent back', async () => {
+        const lock = file('.hermit/state/.lifecycle.lock');
+        const holder = Bun.spawn(['sleep', '60']);
+        fs.writeFileSync(lock, String(holder.pid));
+        quit('first');
+        await Bun.sleep(1000);
+        expect(runtime().runtime_mode).toBe('interactive');
+        holder.kill();
+        await holder.exited;
+        fs.rmSync(lock, { force: true });
+        await person;
+        expect(runtime().runtime_mode).toBe('tmux');
       });
 
       test('hermitd stop keeps the agent off after it ends', async () => {

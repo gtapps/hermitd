@@ -197,7 +197,7 @@ for (const [scenario, { expected, planned }] of Object.entries(scenarios)) {
     }
 
     const resumes = expected === 'resume';
-    expect(f.effects.startArgs).toEqual([resumes ? ['--resume', RESIDENT] : []]);
+    expect(f.effects.startArgs).toEqual([[...(resumes ? ['--resume', RESIDENT] : []), '--from-watchdog']]);
     expect(events(f)).toContain(resumes ? `resume ${RESIDENT}` : expected);
     // Every restart stamps its own guard without clobbering what the caller wrote.
     const ws = readState(f, 'watchdog-state.json');

@@ -1027,7 +1027,7 @@ export async function doRestart(world: World, sessionName: string, reason: strin
     const resumed = 'id' in target;
     const resumeArgs = resumed ? ['--resume', target.id] : [];
     const resumeDetail = resumed ? `resume ${target.id}` : `fresh: ${target.skip}`;
-    const startPresent = fx.start(resumeArgs);
+    const startPresent = fx.start(runtime.runtime_mode === 'interactive' ? resumeArgs : [...resumeArgs, '--from-watchdog']);
     // doctor-check.ts checkWatchdog counts `upgrade,` and `rules,` reasons and `requested: true` as planned.
     appendEvent('restart', `${reason}, tree-verified, ${resumeDetail}`, world, requested ? { requested: true } : {});
     process.stderr.write(`[watchdog] attempting restart of "${sessionName}", reason: ${reason}\n`);

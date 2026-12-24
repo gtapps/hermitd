@@ -20,7 +20,7 @@ import { startConnector } from './lib/connector';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawn, spawnSync, type SpawnOptions } from 'node:child_process';
-import { acquireLock, releaseLock } from './lib/lockfile';
+import { acquireLock, acquireLockWithWait, pidAlive, releaseLock } from './lib/lockfile';
 import { readConfigOrNull, readConfigRaw, settleConfig } from './lib/config-read';
 import { readJson } from './lib/cli';
 import { auditConfigChange } from './lib/config-audit';
@@ -1577,6 +1577,12 @@ async function main(): Promise<void> {
   const tmuxEnv = tmuxClientEnv(clientEnv, authMode, [...configKeys, ...(Array.isArray(envKeysSeen) ? envKeysSeen : [])]);
   hydrateSetupTokenEnv(authMode);
   acquireLifecycleLock();
+  // The watchdog let go of the lock before this start took it. A start at a terminal may have
+  // moved the agent to the foreground in between.
+  if (process.argv.includes('--from-watchdog') && readRuntimeJson()?.runtime_mode === 'interactive') {
+    console.log('[hermit] The agent moved to a terminal. Nothing to restart.');
+    process.exit(1);
+  }
   checkForUpgrade(config);
   const tools = checkPrerequisites();
 
@@ -1890,12 +1896,15 @@ async function main(): Promise<void> {
     delete process.env.HERMIT_MANAGED;
     process.env.HERMIT_RESIDENT = '1';
     // The watchdog leaves the foreground session alone while it runs. Once it ends, hand the
-    // agent back, unless another start took over or `hermitd stop` turned the agent off.
+    // agent back, unless another start took over, an earlier foreground session is still open,
+    // or `hermitd stop` turned the agent off. A start in progress decides first who has it.
+    const earlier = runtimeBeforeLaunch === null ? null : JSON.parse(runtimeBeforeLaunch);
     const bootId = () => fs.readFileSync(path.join(STATE_DIR, '.boot-id'), 'utf8');
     const boot = bootId();
     process.on('exit', () => {
-      if (!acquireLock(LIFECYCLE_LOCK)) return;
-      if (bootId() === boot && readRuntimeJson()?.runtime_mode === 'interactive' && readConfigRaw(path.dirname(CONFIG_PATH))?.always_on === true) {
+      if (!acquireLockWithWait(LIFECYCLE_LOCK, 60_000)) return;
+      const earlierOpen = earlier?.runtime_mode === 'interactive' && Number.isInteger(earlier.session_pid) && pidAlive(earlier.session_pid);
+      if (!earlierOpen && bootId() === boot && readRuntimeJson()?.runtime_mode === 'interactive' && readConfigRaw(path.dirname(CONFIG_PATH))?.always_on === true) {
         updateRuntimeField({ runtime_mode: runtimeMode, tmux_session: sessionName, session_pid: null });
       }
       releaseLock(LIFECYCLE_LOCK);
