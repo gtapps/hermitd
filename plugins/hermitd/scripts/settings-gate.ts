@@ -245,7 +245,7 @@ function handedBack(origin: RoutineOrigin, joined: boolean): RoutineOrigin {
  * armed it; a completion notification is the turn that dispatched the agent,
  * followed back up to `hops` times, so work a chat started keeps that chat's authority. Anything else is an unlinked wake: terminal, unproven.
  * Null when a dispatch is not in `lines`, so the caller can look again in a wider read. On the
- * `last` look an event with no arming call found, like a heartbeat, is an unlinked wake instead.
+ * `last` look an event with no arming call found is one of the plugin's own: a fire, or an unlinked wake like a heartbeat.
  */
 function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: number, last = false): RoutineOrigin | null {
   if (!prompt.boundaryFound) return { kind: 'unknown' };
@@ -277,10 +277,10 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
   let opener: Json;
   try { opener = JSON.parse(lines[prompt.index]); } catch {}
   const owners = wakeOwners(prompt.text, opener);
+  // An event is from one of the plugin's own monitors only when the wider read finds no call that armed it either.
+  if (notice === 'event' && !last) return null;
   if (owners) return wakeOrigin(owners, config, prompt.joined);
-  if (notice === null) return UNLINKED;
-  // One of the plugin's own monitors (a heartbeat), unless the wider read finds the call that armed it.
-  if (notice === 'event') return last ? UNLINKED : null;
+  if (notice !== 'completion') return UNLINKED;
   // A starting call not in `lines` may be that Monitor's, so the wider read looks before the limit applies.
   if (hops === 0) return tool === null ? null : UNLINKED;
   const at = dispatchIndex(lines, prompt);

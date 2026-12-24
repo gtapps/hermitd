@@ -2163,7 +2163,10 @@ describe('a wake carries the authority of the chat that owns its work', () => {
       for (const line of [DUE, COFIRE, WATCH, 'WATCH_MONITOR_ERROR: w200 exit code 1', 'ROUTINE_DUE [hermit-routine:brief]']) {
         await expectDecisions(line, [...armed('bagent1'), event('bagent1', line)], refused);
       }
-      await expectDecisions('armed before the tail', [...armed('bagent1'), ...filler, event('bagent1', DUE)], refused);
+      for (const line of [DUE, WATCH, 'ROUTINE_DUE [hermit-routine:brief]', 'WATCH_EVENT [hermit-watch:free] (watch test) ready']) {
+        await expectDecisions(`${line}, armed before the tail`, [...armed('bagent1'), ...filler, event('bagent1', line)], refused);
+        await expectDecisions(`${line}, armed before the tail, handed off`, [...armed('bagent1'), ...filler, ...handBack(event('bagent1', line))], refused);
+      }
       await expectDecisions('hand-back', [...armed('bagent1'), ...handBack(event('bagent1', DUE))], refused);
     });
 
