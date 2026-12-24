@@ -646,7 +646,14 @@ for (const mode of ['workspace', 'mirror']) describe(`settings copy, ${mode} mod
     extraKnownMarketplaces: { team: { source: { source: 'url', url: `https://me:${PLAIN}@example.com/${secret}` } } },
     enabledPlugins: { [`${secret}@team`]: true, 'hermitd@hermitd': true, 'odd@team': [PLAIN] },
     enabledMcpjsonServers: [secret, 'github'],
-    autoMode: { allow: ['$defaults', `Deploying with ${secret} is fine.`, `Cloning https://me:${PLAIN}@example.com is fine.`, `Sending Authorization: Bearer ${PLAIN} is fine.`], notes: [PLAIN] },
+    autoMode: {
+      allow: ['$defaults', `Deploying with ${secret} is fine.`, `The staging password is ${PLAIN}.`],
+      soft_deny: [`Never print ${PLAIN}.`],
+      hard_deny: [`Never send ${secret}.`, null],
+      environment: [`The build host uses ${PLAIN}.`],
+      notes: PLAIN,
+      [`list_${secret}`]: [PLAIN],
+    },
     permissions: {
       defaultMode: PLAIN,
       allow: [`Bash(deploy ${secret})`, `Bash(deploy -p ${PLAIN})`, `Read(/x/${secret})`, `WebFetch(domain:${secret})`, `mcp__team__${secret}`, 'Read(docs/**)'],
@@ -675,17 +682,17 @@ for (const mode of ['workspace', 'mirror']) describe(`settings copy, ${mode} mod
       expect(entry.copied).toEqual({
         enabledPlugins: { 'hermitd@hermitd': true },
         enabledMcpjsonServers: ['github'],
-        autoMode: { allow: ['$defaults'] },
         permissions: { allow: ['Read(docs/**)'], deny: [], ask: [] },
       });
       expect(entry.left_out.rules).toEqual({ allow: 5, deny: 2, ask: 1 });
       expect(entry.left_out.env).toEqual(['DEPLOY_HOST', 'OTHER']);
+      expect(entry.left_out.autoMode).toEqual({ allow: 2, soft_deny: 1, hard_deny: 2, environment: 1 });
     }
   });
 
   test('is written only where that mode backs up, and unchanged settings add no commit', async () => {
     const f = fixture({ mode });
-    write(f.root, LOCAL_FILES[1], JSON.stringify({ autoMode: { allow: ['$defaults'] } }));
+    write(f.root, LOCAL_FILES[1], JSON.stringify({ permissions: { deny: ['Read(docs/**)'] } }));
     await run(f);
     expect(Object.keys(copyIn(f))).toEqual([LOCAL_FILES[1]]);
     expect(fs.existsSync(path.join(f.root, COPY))).toBe(mode === 'workspace');

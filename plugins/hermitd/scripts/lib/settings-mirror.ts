@@ -1,16 +1,16 @@
 // settings-mirror.ts: the part of the operator's local settings that is safe to back up.
 //
-// The backup refuses the settings files themselves because `env`, hooks and approved
-// commands are free text that can hold a secret in any form. This copies only settings
-// with a known plain shape and names the rest, so a restore can put rules and plugins
-// back. Command text is never copied: no check can recognize a password in it.
+// The backup refuses the settings files themselves because `env`, hooks, approved commands
+// and approval sentences are free text that can hold a secret in any form. This copies only
+// settings with a known plain shape and names or counts the rest, so a restore can put
+// plugins and rules back and show what is missing. No check can recognize every password in
+// free text, so none of it is copied.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDict } from './channel-config';
 import { writeFileAtomic } from './md-write';
 import { scanCredentials } from './sanitize';
-import { LISTS } from './settings/operator-auto-mode';
 
 type Json = any;
 
@@ -28,16 +28,6 @@ const SECRET_WORD_RE = /passw|secret|token|credential|api[_-]?key/i;
 function tokenish(s: string): boolean {
   if (scanCredentials(s) || /:\/\/[^/\s]*@/.test(s)) return true;
   return (s.match(/[A-Za-z0-9_+=-]{20,}/g) ?? []).some(run => /[0-9]/.test(run) || (/[a-z]/.test(run) && /[A-Z]/.test(run)));
-}
-
-// An authentication header, or a value in a URL query.
-const AUTH_RES = [/authorization\s*:/i, /\bbearer\s+\S{8,}/i, /\b[Bb]asic\s+(?=\S*[A-Z0-9=])[A-Za-z0-9+/=]{8,}/, /[?&][^=\s&]+=\S/];
-
-/** An approval sentence is free text, so it gets more checks than a name or a path. */
-function sentenceOk(s: Json): boolean {
-  if (typeof s !== 'string' || tokenish(s) || AUTH_RES.some(re => re.test(s))) return false;
-  // Base64 text can hold slashes, which split it into runs too short for tokenish.
-  return !(s.match(/[A-Za-z0-9_+/=-]{32,}/g) ?? []).some(run => /[0-9]/.test(run) && /[a-z]/.test(run) && /[A-Z]/.test(run));
 }
 
 const nameOk = (s: Json): boolean => typeof s === 'string' && /^[A-Za-z0-9_.@:-]{1,100}$/.test(s) && !tokenish(s);
@@ -62,13 +52,6 @@ export function mirrorSettings(settings: Json): { copied: Json; left_out: Json }
   const keys = new Set<string>();
   const left_out: Json = { keys: [] };
 
-  // A list that is malformed or loses every entry is not copied at all: an empty
-  // `hard_deny` would replace Claude Code's built-in one.
-  const copyList = (to: Json, name: string, value: Json, key: string, ok: (s: Json) => boolean): void => {
-    const kept = Array.isArray(value) ? value.filter(ok) : [];
-    if (!Array.isArray(value) || kept.length < value.length) keys.add(key);
-    if (kept.length || (Array.isArray(value) && !value.length)) to[name] = kept;
-  };
   const nameLeftOut = (label: string): boolean => {
     if (labelOk(label)) return true;
     left_out.unnamed = (left_out.unnamed ?? 0) + 1;
@@ -81,16 +64,11 @@ export function mirrorSettings(settings: Json): { copied: Json; left_out: Json }
       const kept = entries.filter(([id, on]) => nameOk(id) && typeof on === 'boolean');
       copied[key] = Object.fromEntries(kept);
       if (kept.length < entries.length) keys.add(key);
-    } else if (key === 'enabledMcpjsonServers' || key === 'disabledMcpjsonServers') {
-      copyList(copied, key, value, key, nameOk);
+    } else if ((key === 'enabledMcpjsonServers' || key === 'disabledMcpjsonServers') && Array.isArray(value)) {
+      copied[key] = value.filter(nameOk);
+      if (copied[key].length < value.length) keys.add(key);
     } else if (key === 'enableAllProjectMcpServers' && typeof value === 'boolean') {
       copied[key] = value;
-    } else if (key === 'autoMode' && isDict(value)) {
-      copied[key] = {};
-      for (const [name, sentences] of Object.entries<Json>(value)) {
-        if (LISTS.some(l => l === name)) copyList(copied[key], name, sentences, key, sentenceOk);
-        else keys.add(key);
-      }
     } else if (key === 'permissions' && isDict(value)) {
       copied[key] = {};
       left_out.rules = {};
@@ -102,6 +80,12 @@ export function mirrorSettings(settings: Json): { copied: Json; left_out: Json }
     } else {
       if (nameLeftOut(key)) keys.add(key);
       if (key === 'env' && isDict(value)) left_out.env = Object.keys(value).filter(nameLeftOut);
+      if (key === 'autoMode' && isDict(value)) {
+        left_out.autoMode = {};
+        for (const [name, sentences] of Object.entries<Json>(value)) {
+          if (nameLeftOut(name) && Array.isArray(sentences)) left_out.autoMode[name] = sentences.filter(x => x !== '$defaults').length;
+        }
+      }
     }
   }
   left_out.keys = [...keys];

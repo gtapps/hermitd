@@ -32,14 +32,14 @@ Auto-memory is copied in before each commit. Claude Code keeps it at `<config di
 
 ### The settings copy
 
-`.claude/settings.local.json` and `.hermit/claude-settings.json` are refused because they can hold secrets, but they also hold your permission rules, plugins and approval rules. Each run writes the safe part of both to `.hermit/settings-mirror.json` in the backup:
+`.claude/settings.local.json` and `.hermit/claude-settings.json` are refused because they can hold secrets, but they also hold your plugins, permission rules and approval sentences (`autoMode`). Each run writes the safe part of both to `.hermit/settings-mirror.json` in the backup:
 
-- **Copied:** `enabledPlugins`, the lists of approved and refused MCP servers, `autoMode` sentences, and permission rules that name a tool, path, domain, skill or agent.
-- **Never copied:** command rules such as `Bash(...)`, `env` values, hooks, and every other setting. An entry of a copied kind is also dropped if it looks like it holds a token, a login or a password.
+- **Copied:** `enabledPlugins`, the lists of approved and refused MCP servers, and permission rules that name a tool, path, domain, skill or agent.
+- **Never copied:** approval sentences, command rules such as `Bash(...)`, `env` values, hooks, and every other setting. An entry of a copied kind is also dropped if it looks like it holds a token, a login or a password.
 
-`left_out` lists what to put back by hand: setting names under `keys` (all or part of that setting was left out), variable names under `env`, the number of dropped rules per list under `rules`, and under `unnamed` how many setting or variable names were withheld because they look like a token. It never holds a value. A settings file that is missing has no entry. One that is a link, sits in a folder linked from outside the project, or is not valid JSON is marked `skipped`. There is no copy at all when `.hermit` itself is linked from outside the project.
+`left_out` lists what to put back by hand: setting names under `keys` (all or part of that setting was left out), variable names under `env`, the number of approval sentences per list under `autoMode`, the number of dropped permission rules per list under `rules`, and under `unnamed` how many setting or variable names were withheld because they look like a token. It never holds a value. A settings file that is missing has no entry. One that is a link, sits in a folder linked from outside the project, or is not valid JSON is marked `skipped`. There is no copy at all when `.hermit` itself is linked from outside the project.
 
-An approval sentence is ordinary text. Sentences with a login, an authentication header or a long key are dropped, but a short password written in one would be copied. Keep secrets out of approval rules.
+**Approval sentences and command rules are not restored.** They are free text, and no check can find every password in it. Keep a private copy of both settings files outside the backup if you want them back.
 
 ### What gets refused
 
@@ -112,7 +112,7 @@ Restore by hand. Work in a separate directory, confirm the snapshot and destinat
    1. Re-run `/hermitd:hatch` to add the hermitd rules back.
    2. For each file under `files`, read the entries under `copied` and add the ones you still want to the real file. Do not copy `settings-mirror.json` over it.
    3. Install the plugins that `enabledPlugins` sets to `true` again. If `extraKnownMarketplaces` is under `keys`, add that marketplace first.
-   4. Set what `left_out` names. A `deny` or `ask` count above zero can include a command rule you wrote yourself, so add those before starting the agent. Approved command rules are not restored. Add back the ones you still want.
+   4. Put back your approval sentences and command rules from your private copy. The backup only counts them. Then set what else `left_out` names. A `deny` or `ask` count above zero can include a command rule you wrote yourself, so add those before starting the agent.
 6. Run `/hermitd:hermit-evolve` to reconcile the plugin version, then `/hermitd:hermit-doctor`. Check the restored backup destination and schedule before starting the agent. Verify a known task or memory and test the intended communication path.
 
 ## Configuration

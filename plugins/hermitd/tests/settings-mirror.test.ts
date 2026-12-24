@@ -7,13 +7,12 @@ import { mirrorSettings } from '../scripts/lib/settings-mirror';
 const permissions = (allow: unknown[]) => mirrorSettings({ permissions: { allow } });
 
 describe('mirrorSettings', () => {
-  test('keeps plugins, MCP choices, approval rules and plain permission rules', () => {
+  test('keeps plugins, MCP choices and plain permission rules', () => {
     const settings = {
       enabledPlugins: { 'hermitd@hermitd': true, 'other@team': false },
       enabledMcpjsonServers: ['github'],
       disabledMcpjsonServers: ['old'],
       enableAllProjectMcpServers: false,
-      autoMode: { allow: ['$defaults', 'Pushing to staging is fine because it resets nightly.'], hard_deny: ['$defaults'] },
       permissions: {
         allow: ['Read(~/notes/**)', 'WebFetch(domain:example.com)', 'mcp__claude_ai_Context7__query-docs', 'Skill(hermitd:task)', 'WebSearch'],
         deny: ['Edit(*.hermit/tasks/**)'],
@@ -41,24 +40,12 @@ describe('mirrorSettings', () => {
     expect(permissions([rule]).copied.permissions.allow).toEqual([]);
   });
 
-  test.each([
-    'Requests send Authorization: Bearer abcD1234efGH5678 to staging.',
-    'Calls with Basic bWU6bWFkZXVw are fine.',
-    'Fetching https://example.com/x?key=short1 is fine.',
-    'The key is aB3/dE5fG7hI9/jK1lM3nO5pQ7/rS9tU1vW3x for staging.',
-  ])('drops the approval sentence %p', (sentence) => {
-    const { copied, left_out } = mirrorSettings({ autoMode: { allow: ['$defaults', sentence] } });
-    expect(copied.autoMode).toEqual({ allow: ['$defaults'] });
-    expect(left_out.keys).toEqual(['autoMode']);
-  });
-
-  test('a list that is malformed or loses every entry is not copied as an empty one', () => {
-    // An empty hard_deny would replace Claude Code's built-in hard block.
-    for (const hard_deny of ['wrong', ['Never send Bearer abcD1234efGH5678 anywhere.']]) {
-      const { copied, left_out } = mirrorSettings({ autoMode: { hard_deny } });
-      expect(copied.autoMode).toEqual({});
-      expect(left_out.keys).toEqual(['autoMode']);
-    }
+  test('counts approval sentences per list and copies none, malformed lists included', () => {
+    const { copied, left_out } = mirrorSettings({
+      autoMode: { allow: ['$defaults', 'Made-up one.', 'Made-up two.'], soft_deny: ['$defaults'], hard_deny: ['Made-up.', null], environment: 'made-up' },
+    });
+    expect(copied).toEqual({});
+    expect(left_out).toEqual({ keys: ['autoMode'], autoMode: { allow: 2, soft_deny: 0, hard_deny: 2 } });
   });
 
   test('long ordinary names stay on the list, and a name that looks like a token is counted', () => {
@@ -79,11 +66,10 @@ describe('mirrorSettings', () => {
       hooks: { Stop: [] },
       enabledPlugins: 'made-up',
       enabledMcpjsonServers: ['ok', 'not ok'],
-      autoMode: { other: ['made-up'], allow: 'made-up' },
       permissions: { defaultMode: 'made-up' },
     });
     expect(left_out).toEqual({
-      keys: ['env', 'hooks', 'enabledPlugins', 'enabledMcpjsonServers', 'autoMode', 'permissions'],
+      keys: ['env', 'hooks', 'enabledPlugins', 'enabledMcpjsonServers', 'permissions'],
       env: ['DEPLOY_HOST'],
       rules: {},
     });
