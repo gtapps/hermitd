@@ -870,6 +870,25 @@ describe('a /name sent before the menu', () => {
     expect(await (await a.api('POST', '/idle', {})).json()).toEqual({ ok: true, ended: 0 });
     await a.describeMenu(menu);
     expect(await a.poll()).toEqual(['!issues']);
+    // The command is with the agent now, but still has no answer of its own.
+    expect(await (await a.api('POST', '/idle', {})).json()).toEqual({ ok: true, ended: 0 });
+    await a.close();
+  });
+
+  test('ignores a poll whose relay has gone', async () => {
+    const a = await start('hello');
+    expect(await a.poll(0, {})).toEqual(['hello']);
+    const gone = new AbortController();
+    const dead = fetch(`http://127.0.0.1:${a.port}/events?wait=5`, { headers: { authorization: `Bearer ${SECRET}` }, signal: gone.signal }).catch(() => {});
+    await Bun.sleep(200);
+    gone.abort();
+    await dead;
+    await Bun.sleep(200);
+    a.prompt('/issues');
+    await a.settle();
+    expect(await a.poll()).toEqual(['describe']);
+    await a.describeMenu(menu);
+    expect(await a.poll()).toEqual(['!issues']);
     await a.close();
   });
 

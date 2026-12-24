@@ -123,10 +123,12 @@ const awaitingPermission = turn => [...permissions.values()].some(p => p.turn ==
 const files = new Map();
 function wakePollers() { while (waiters.length) waiters.shift()(); }
 const push = (ev) => { queue.push(ev); wakePollers(); };
-const waitForEvent = (ms) => new Promise((resolve) => {
+const waitForEvent = (ms, res) => new Promise((resolve) => {
   const done = () => { clearTimeout(timer); const i = waiters.indexOf(done); if (i >= 0) waiters.splice(i, 1); resolve(); };
   const timer = setTimeout(done, ms);
   waiters.push(done);
+  // A relay that hung up is no longer polling.
+  res.once("close", done);
 });
 
 function turnTimer(sid) {
@@ -442,7 +444,7 @@ const routes = {
     if (lifecycle) {
       for (const id of (res.req.headers["x-relay-closed"] ?? "").split(",")) closures.get(decodeURIComponent(id))?.confirm();
     }
-    if (!queue.length && !(lifecycle && closures.size)) await waitForEvent(Math.min(Number(url.searchParams.get("wait") ?? 25), 55) * 1000);
+    if (!queue.length && !(lifecycle && closures.size)) await waitForEvent(Math.min(Number(url.searchParams.get("wait") ?? 25), 55) * 1000, res);
     // A poller that left keeps nothing: its events stay queued for the next one.
     if (gone) return null;
     const events = queue.splice(0);
