@@ -10,7 +10,8 @@
  *
  * The server gates senders itself (allowed_users) before emitting anything, and relays
  * Claude Code permission prompts to permission_chats as "<allow word> <code>" / "<deny word> <code>"
- * (permission_words in the config, English by default).
+ * (permission_words in the config, English by default). Only those chats can answer; the same
+ * text from any other chat is ordinary input.
  */
 
 import { conversationMessage, closeOrigin, contact, deferredReply } from './delivery';
@@ -158,7 +159,7 @@ async function onEvent(f: Feeder, ev: any) {
     return;
   }
   chatFeeder.set(ev.chat_id, f);
-  const m = !f.nativePermissionUser && permissionReplyRe(config).exec(ev.text ?? '');
+  const m = !f.nativePermissionUser && config.permissionChats.includes(ev.chat_id) && permissionReplyRe(config).exec(ev.text ?? '');
   if (m) {
     const request_id = m[2].toLowerCase();
     pendingPermissions.get(request_id)?.abort();
