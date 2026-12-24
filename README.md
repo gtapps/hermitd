@@ -1,8 +1,14 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/gtapps/hermitd/main/plugins/hermitd/assets/logo-dark.svg" />
+    <img src="https://raw.githubusercontent.com/gtapps/hermitd/main/plugins/hermitd/assets/logo-light.svg" alt="hermitd" width="310" />
+  </picture>
+</p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
   <a href="https://code.claude.com/docs/en/plugins"><img src="https://img.shields.io/badge/Claude%20Code-plugin-orange.svg" alt="Claude Code Plugin" /></a>
-  <a href="plugins/hermitd/CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.4.66-green.svg" alt="Version 1.4.66" /></a>
+  <a href="plugins/hermitd/CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.4.67-green.svg" alt="Version 1.4.67" /></a>
   <img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/gtapps/hermitd/_gh_traffic_stats/.github/badges/clones.json" alt="Downloads" />
   <img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs Welcome" />
   <a href="https://discord.gg/54sJqAxhUh"><img src="https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white" alt="Join" /></a>
@@ -134,7 +140,7 @@ Moving from OpenClaw, Hermes, or any other agent? Run this in Claude Code from y
 
 - **Learning from experience.** The agent reviews evidence from its work and operation, saves useful lessons, and verifies proposed behavior changes before bringing them to you for approval.
 
-- **Control and visibility.** Track progress, pending decisions, and usage through the dashboard. Pause is enforced at the tool boundary, and optional usage caps can alert you or pause further work. From the host, `hermitd doctor` checks health and applies safe repairs with `--fix`, `hermitd audit` reports what to change without touching anything, and `hermitd update` upgrades the agent.
+- **Control and visibility.** Track progress, pending decisions, and usage through the dashboard. Pause is enforced at the tool boundary, and optional usage caps can alert you or pause further work. From the host, `hermitd doctor` checks health and can upgrade a shared Bun installation with `--fix`, `hermitd audit` reports what to change without touching anything, and `hermitd update` upgrades the agent.
 
 **Part of your team's channels.** Team members can assign work, receive results and manage the routines that belong to their chat. Each channel keeps its own instructions, [access controls and approval policies](plugins/hermitd/docs/access-model.md). On supported channels, passive mode captures group messages without model calls and wakes on mentions from people you allow. Fixed policies you set for a chat change only through an approval prompt, and an optional scheduled review proposes rule updates when the same correction keeps coming up.
 
@@ -343,7 +349,7 @@ You can run separate agents for different responsibilities, each with its own wo
 
 ## Maintenance
 
-- **Check the agent.** Run `hermitd status` for current work, `hermitd list` for other agents on the host, or `hermitd doctor` for health findings. Use `hermitd doctor --fix` to apply safe repairs. Run `hermitd audit` for a report of what to change, also over SSH. [Audit an agent](plugins/hermitd/docs/always-on-ops.md#9-audit-an-agent) [Troubleshooting](plugins/hermitd/docs/troubleshooting.md)
+- **Check the agent.** Run `hermitd status` for current work, `hermitd list` for other agents on the host, or `hermitd doctor` for health findings. In a host terminal, `hermitd doctor --fix` can upgrade Bun for all your agents and open a pending Docker review. You decide whether to approve the changes. Run `hermitd audit` for a report of what to change, also over SSH. [Audit an agent](plugins/hermitd/docs/always-on-ops.md#9-audit-an-agent) [Troubleshooting](plugins/hermitd/docs/troubleshooting.md)
 - **Manage it from the host.** Start, stop, restart, or attach with the `hermitd` CLI. Use `hermitd agents` to open Claude Code’s agent view and `hermitd skills --help` to see how to manage learned skills. Run `hermitd --help` for the full command list. [Host operations](plugins/hermitd/docs/always-on-ops.md)
 - **Renew sign-ins.** Use `/relogin` from your connected chat to renew the agent’s Claude sign-in. An admin reconnects tools and Claude connectors with `/mcp` in the agent’s terminal. The agent uses that account across chats and routines. [Login renewal](plugins/hermitd/docs/always-on-ops.md#6-login-renewal)
 - **Back up its state.** Optional scheduled backups save knowledge, session reports, settings, and Claude Code memory to Git, with an optional private remote copy. Backups use no model tokens. [Backup guide](plugins/hermitd/docs/backup.md)

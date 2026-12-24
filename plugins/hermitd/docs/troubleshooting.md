@@ -74,6 +74,16 @@ Skills therefore use the braced `${CLAUDE_PLUGIN_ROOT}` form in their command te
 - **Interrupted work:** inspect open task records and the execution observation with `/hermitd:task`. Restart through `hermitd-start` when process metadata needs recovery; do not delete records.
 - **Auth expired:** Check with `claude --version`. Run `claude /login` if needed.
 
+## Agent Started but Not Ready
+
+Claude Code can ask a question before a session begins, for example to approve an `ANTHROPIC_API_KEY` it has not seen or to accept bypass mode. Nobody can answer it from chat. When the session has not begun ten minutes after a start, the agent's watchdog sends one alert and leaves the agent alone for up to a day. Run `hermitd attach` in a terminal and answer what is on screen, then detach with `Ctrl+B, D`. If there is no question on screen, run `hermitd restart`.
+
+To skip the bypass mode warning on later starts, set `"skipDangerousModePermissionPrompt": true` in `.hermit/claude-settings.json` ([docs](https://code.claude.com/docs/en/settings-reference#skipdangerousmodepermissionprompt)). Setting it accepts the risk that warning describes. Claude Code remembers the API key answer.
+
+## Agent Waiting on a Question About Fable Credits
+
+Depending on the plan, Fable can bill to usage credits, and Claude Code can ask before using them. Open the terminal and choose to switch models: that doesn't cost anything. To stop it happening again, leave Fable out of `availableModels` in the agent's `.claude/settings.local.json`. See Anthropic's pages on [Fable and usage credits](https://code.claude.com/docs/en/model-config#fable-and-usage-credits) and [restricting models](https://code.claude.com/docs/en/model-config#restrict-model-selection).
+
 ## Costs Unexpectedly High
 
 - Check the auto-compact window with `/autocompact`. A `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` in `config.json` `env` replaces the window Claude Code tunes for the model; remove it with `/hermit-settings env`.
@@ -177,6 +187,10 @@ Common causes:
 - For a routine upgrade, check `claude plugin list` in the project and run `hermitd doctor` on the host for pending migrations. Follow the [update procedure](upgrading.md#one-command-recommended) for your deployment.
 - If the plugin was updated but the marketplace cache is stale: `claude plugin marketplace update hermitd` to refresh the catalog, then `claude plugin update hermitd@hermitd --scope <local|project|user>`. `hermitd-docker update` / `hermitd-update` refresh the catalog automatically before moving pins, so this manual step is mainly for driving `plugin update` by hand.
 
+## Docker approval fails
+
+A healthy container can have a host whose Bun is too old to display a Docker review. Run `hermitd doctor` on the host. Follow the `host-bun` instructions or run `hermitd doctor --fix` in a host terminal to upgrade a supported installation and review the change. If an older core only prints `approval_failed`, upgrade the host Bun manually first. After approval, rerun the interrupted update or run `hermitd restart --build`.
+
 ## Docker Container Keeps Restarting
 
 `hermitd start`, `restart` and `update` point here when the agent's container fails at startup. Run `hermitd doctor` on the host first. It reports the container's status and recent logs and checks the runtimes in its image. If the image is missing its runtime, run `hermitd doctor --fix` in a host terminal to rebuild and start the container. If Bun is below the startup core’s minimum, check the host renderer and any custom build hook. Update the host core if its template still pins an older Bun. Run `hermitd approve` to review the rendered inputs, then `hermitd start --build` to verify the rebuilt image before starting the agent.
@@ -231,6 +245,8 @@ Usually a UID mismatch between the host and the container user. The generated Do
 2. If the UID changed, rebuild from the host with `hermitd restart --build` for a running agent or `hermitd start --build` for a stopped one. Review any [Docker input changes](docker-security.md#host-trust-boundary) in the terminal.
 
 ## Channel Messages Not Arriving
+
+- **One person gets no answer, others do:** check that their ID is in `channels.<name>.allowed_users`. When that list is set, the agent ignores everyone else without telling them. The channel plugin can have its own list too, so check its README ([relay](../../hermitd-relay/README.md#let-someone-write)).
 
 For a third-party plugin, run `/hermitd:channel-setup` and select its entry or **Add another channel → Other**. Setup follows its guide and uses the gated `channel-register` verb. Re-check [Claude Code approval](https://code.claude.com/docs/en/channels#enterprise-controls) first if conversational proof gets no answer; inspect the plugin's startup error and guide before naming a cause. For Docker, the wizard asks you to run the `--build` start or restart in your own terminal.
 

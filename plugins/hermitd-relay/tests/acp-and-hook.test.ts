@@ -803,6 +803,120 @@ test('menu discovery needs a supporting poll and translates only listed one-line
   await a.close();
 });
 
+describe('a /name sent before the menu', () => {
+  const start = async (text: string, version = 2, waitMs?: string) => {
+    if (waitMs) process.env.HERMITD_RELAY_TEST_MENU_WAIT_MS = waitMs;
+    const a = await adapter([], version).finally(() => { delete process.env.HERMITD_RELAY_TEST_MENU_WAIT_MS; });
+    const chat_id = `acp:${a.sid}`;
+    const poll = async (wait = 0, headers: Record<string, string> = { 'X-Relay-Describe': '1' }) => (await (await fetch(`http://127.0.0.1:${a.port}/events?wait=${wait}`, {
+      headers: { authorization: `Bearer ${SECRET}`, ...headers },
+    })).json() as any).events.map((e: any) => e.type ?? e.text);
+    const describeMenu = (commands: object[]) => a.api('POST', '/describe', { chat_id, commands });
+    let id = 10;
+    const prompt = (text: string) => a.write({ jsonrpc: '2.0', id: id++, method: 'session/prompt', params: { sessionId: a.sid, prompt: [{ type: 'text', text }] } });
+    // A later response on the same input stream proves earlier lines were processed.
+    const settle = async () => { const sync = id++; a.write({ jsonrpc: '2.0', id: sync, method: 'authenticate' }); await a.next(m => m.id === sync); };
+    prompt(text);
+    await settle();
+    return { ...a, poll, describeMenu, prompt, settle };
+  };
+  const menu = [{ name: 'issues', description: 'Issues' }, { name: 'recall', description: 'Search', kind: 'skill' }];
+
+  for (const version of [1, 2]) test(`v${version} waits for it, then runs as a command`, async () => {
+    const a = await start('/issues open', version);
+    expect(await a.poll()).toEqual(['describe']);
+    expect(await a.poll()).toEqual([]);
+    await a.describeMenu(menu);
+    expect(await a.poll()).toEqual(['!issues open']);
+    expect(await a.poll()).toEqual([]);
+    await a.close();
+  });
+
+  test('stays as typed when it is a skill, unknown or the menu is empty', async () => {
+    for (const [text, commands] of [['/recall last week', menu], ['/unknown', menu], ['/issues', []]] as const) {
+      const a = await start(text);
+      expect(await a.poll()).toEqual(['describe']);
+      await a.describeMenu([...commands]);
+      expect(await a.poll()).toEqual([text]);
+      await a.close();
+    }
+  });
+
+  test('is delivered as typed after a limit counted from the first poll', async () => {
+    const a = await start('/issues', 2, '700');
+    await Bun.sleep(900);
+    expect(await a.poll()).toEqual(['describe']);
+    expect(await a.poll(5)).toEqual(['/issues']);
+    await a.describeMenu(menu);
+    expect(await a.poll()).toEqual([]);
+    await a.close();
+  });
+
+  test('does not wait for a relay without menus, and other messages never wait', async () => {
+    const old = await start('/issues');
+    expect(await old.poll(0, {})).toEqual(['/issues']);
+    await old.close();
+    const a = await start('hello');
+    expect((await a.poll()).sort()).toEqual(['describe', 'hello']);
+    await a.close();
+  });
+
+  test('reaches a poll that was already open', async () => {
+    for (const headers of [{}, { 'X-Relay-Describe': '1' }] as Record<string, string>[]) {
+      const a = await start('hello', 2, '300');
+      expect(await a.poll(0, headers)).toContain('hello');
+      const open = a.poll(3, headers);
+      await Bun.sleep(200);
+      a.prompt('/issues');
+      expect(await open).toEqual(['/issues']);
+      await a.close();
+    }
+  });
+
+  test('survives an unrelated message and the end of another turn', async () => {
+    const a = await start('/issues');
+    expect(await a.poll()).toEqual(['describe']);
+    expect(await (await a.api('POST', '/send', { chat_id: `acp:${a.sid}`, text: 'notice' })).json()).toMatchObject({ ok: true });
+    expect(await (await a.api('POST', '/idle', {})).json()).toEqual({ ok: true, ended: 0 });
+    await a.describeMenu(menu);
+    expect(await a.poll()).toEqual(['!issues']);
+    // The command is with the agent now, but still has no answer of its own.
+    expect(await (await a.api('POST', '/idle', {})).json()).toEqual({ ok: true, ended: 0 });
+    await a.close();
+  });
+
+  test('ignores a poll whose relay has gone', async () => {
+    const a = await start('hello');
+    expect(await a.poll(0, {})).toEqual(['hello']);
+    const gone = new AbortController();
+    const dead = fetch(`http://127.0.0.1:${a.port}/events?wait=5`, { headers: { authorization: `Bearer ${SECRET}` }, signal: gone.signal }).catch(() => {});
+    await Bun.sleep(200);
+    gone.abort();
+    await dead;
+    await Bun.sleep(200);
+    a.prompt('/issues');
+    await a.settle();
+    expect(await a.poll()).toEqual(['describe']);
+    await a.describeMenu(menu);
+    expect(await a.poll()).toEqual(['!issues']);
+    await a.close();
+  });
+
+  test('is never delivered once cancelled, replaced or closed', async () => {
+    for (const end of ['session/cancel', 'session/close', 'replace']) {
+      const a = await start('/issues', 2, '300');
+      expect(await a.poll()).toEqual(['describe']);
+      if (end === 'replace') a.prompt('never mind');
+      else a.write({ jsonrpc: '2.0', id: 5, method: end, params: { sessionId: a.sid } });
+      await a.settle();
+      await a.describeMenu(menu);
+      await Bun.sleep(500);
+      expect(await a.poll()).toEqual(end === 'replace' ? ['never mind'] : []);
+      await a.close();
+    }
+  });
+});
+
 test('a session opened before the first lifecycle poll still gets its menu, and prompts in that batch survive', async () => {
   const a = await adapter();
   const poll = async () => {

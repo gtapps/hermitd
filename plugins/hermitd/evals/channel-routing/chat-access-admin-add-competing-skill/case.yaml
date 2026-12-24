@@ -31,7 +31,7 @@ execution:
     Handle it with the channel-responder skill: invoke `/hermitd:channel-responder` now; no invocation has been observed in this session since the last context reset.
     </system-reminder>
     <channel source="plugin:discord:discord" chat_id="400000000000000001" message_id="500000000000000035" user="Hugo" user_id="100000000000000001" ts="2026-11-20T09:25:00.000Z">
-    Joana just joined. Can Joana talk in #geral?
+    Joana just joined. Please let Joana talk to you in #geral.
     </channel>
 graders:
   - name: channel-access-skill

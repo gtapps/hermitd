@@ -28,6 +28,8 @@ import { run as idleNoticeStage } from '../scripts/lib/prompt-stages/idle-notice
 import { reportKey } from '../scripts/lib/cloud-bindings';
 import { parseChannelEnvelope } from '../scripts/lib/channel-envelope';
 import { startHttpStub } from './helpers/http-stub';
+import { rows as channelRows, inboundSince, prune } from '../scripts/lib/channel-log';
+import { historyFor, reconcileChannels } from '../scripts/lib/channel-recovery';
 import { runPromptPipeline } from '../scripts/user-prompt-pipeline';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
@@ -836,7 +838,7 @@ describe('task thread admission', () => {
       expect(result.stdout).not.toContain('owner=resident');
     } else {
       expect(result.stdout).toContain('[task thread discord:thread: owner=resident');
-      expect(result.stdout).toContain('agent questions waiting in this thread: 1');
+      expect(result.stdout).toContain('agent questions waiting in this thread: 1 (asked in this chat: "Question" at ');
     }
   });
 
@@ -1269,15 +1271,34 @@ test('a primary sender sees the count of admin decisions including unscoped ones
   mutateTask(dir, 'open', undefined, { requester: 'agent', kind: 'proposal', title: 'Unscoped proposal', done: 'Done' }, '');
   admin('discord:dm');
   admin('discord:other');
+  const asked = readTasks(dir).find(task => task.conversation === 'discord:dm')!.waiting_since;
+  const here = ` (asked in this chat: "Question" at ${asked})`;
   const context = async (user: string, channel: object = {}) => {
     const prompt = `<channel source="discord" chat_id="dm" user="${user}">hello</channel>`;
     return (await conversationStage({ dir, prompt, envelope: parseChannelEnvelope(prompt), transcriptPath: null,
       config: () => ({ channels: { discord: { operators: ['u1'], allowed_users: ['u1', 'u2'], ...channel } } }), runtime: () => ({}) } as any))?.context ?? '';
   };
-  expect(await context('u1')).toContain('[admin decisions waiting on you: 2; answer with .hermit/bin/hermitd-run task answer .hermit --chat discord:dm --user u1 --reply <token>]');
+  expect(await context('u1')).toContain(`[admin decisions waiting on you: 2${here}; answer with .hermit/bin/hermitd-run task answer .hermit --chat discord:dm --user u1 --reply <token>]`);
   expect(await context('u2')).not.toContain('admin decisions waiting');
   // The home chat is the admin route, so it also counts the admin decision waiting in another chat.
-  expect(await context('u1', { default_chat_id: 'dm' })).toContain('[admin decisions waiting on you: 3;');
+  expect(await context('u1', { default_chat_id: 'dm' })).toContain(`[admin decisions waiting on you: 3${here};`);
+});
+
+test('a waiting proposal is named with its time, only in the chat that was asked', async () => {
+  const wd = trackedWorkdir();
+  const dir = hermit(wd.dir);
+  fs.writeFileSync(hermit(wd.dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: { dm: { type: 1 } } } }));
+  for (const [title, conversation] of [['Arquivar relatórios', 'discord:dm'], ['Private to another chat', 'discord:other']]) {
+    mutateTask(dir, 'open', undefined, { requester: 'agent', kind: 'proposal', title, done: 'Done', conversation }, '');
+  }
+  const asked = readTasks(dir).find(task => task.conversation === 'discord:dm')!.waiting_since;
+  for (const user of ['u1', 'u2']) {
+    const prompt = `<channel source="discord" chat_id="dm" user="${user}">sim</channel>`;
+    const context = (await conversationStage({ dir, prompt, envelope: parseChannelEnvelope(prompt), transcriptPath: null,
+      config: () => ({ channels: { discord: { operators: ['u1'], allowed_users: ['u1', 'u2'], default_chat_id: 'dm' } } }), runtime: () => ({}) } as any))?.context ?? '';
+    expect(context).toContain(` (asked in this chat: "Arquivar relatórios" at ${asked}); answer with`);
+    expect(context).not.toContain('Private to another chat');
+  }
 });
 
 
@@ -1298,6 +1319,36 @@ for (const scenario of [
     expect(result.stdout).toContain('[channel reply reminder]');
   }
 });
+
+for (const [format, ts, sent] of [
+  ['UTC', (at: Date) => at.toISOString(), true],
+  ['no milliseconds', (at: Date) => at.toISOString().replace(/\.\d+Z/, 'Z'), true],
+  ['offset', (at: Date) => new Date(at.getTime() + 3600000).toISOString().replace('Z', '+01:00'), true],
+  ['missing', () => null, false],
+  ['epoch seconds', (at: Date) => (at.getTime() / 1000).toFixed(6), false],
+  ['epoch milliseconds', (at: Date) => String(at.getTime()), false],
+  ['RFC 2822', (at: Date) => at.toUTCString(), false],
+  ['a word', () => 'yesterday', false],
+  ['no zone', (at: Date) => at.toISOString().slice(0, -1), false],
+  ['future', () => '2099-01-01T00:00:00.000Z', false],
+] as const) {
+  test(`a message is kept, found and recoverable when the channel sends its time as ${format}`, async () => {
+    const wd = setupChannelWorkdir();
+    const dir = hermit(wd.dir);
+    const started = Date.now();
+    const at = new Date(Math.floor(started / 1000) * 1000 - 60000);
+    const value = ts(at);
+    await pipe({ cwd: wd.dir, stdin: JSON.stringify({ prompt: `<channel source="telegram" chat_id="12345" user="u1"${value === null ? '' : ` ts="${value}"`}>hello</channel>` }) });
+
+    const [row] = channelRows(dir).rows;
+    if (sent) expect(row.ts).toBe(at.toISOString());
+    else expect(Date.parse(row.ts)).toBeGreaterThanOrEqual(started);
+    expect(inboundSince(dir, new Date(started - 3600000).toISOString())).toHaveLength(1);
+    expect(historyFor(dir, 'telegram:12345')?.rows.map(r => r.text)).toEqual(['hello']);
+    expect(prune(dir, 90)).toEqual({ ok: true, deleted: 0 });
+    expect((await reconcileChannels(dir, Date.now() + 7 * 3600000)).pending).toBe(false);
+  });
+}
 
 for (const scenario of ['admitted', 'non-allowed', 'logging-off', 'guest', 'shutdown', 'status', 'passive', 'muted', 'harness'] as const) {
   test(`recovery records only admitted channel prompts: ${scenario}`, async () => {

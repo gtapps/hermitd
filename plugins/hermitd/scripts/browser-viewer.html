@@ -10,7 +10,7 @@
   [hidden] { display: none !important; }
   html, body { position: fixed; inset: 0; margin: 0; overflow: hidden; background: var(--bar); color: var(--text); font: 15px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
   #app { position: fixed; top: 0; left: 0; right: 0; height: 100%; display: flex; flex-direction: column; }
-  header { display: flex; align-items: center; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 8px calc(10px + env(safe-area-inset-left)); background: var(--bar); border-bottom: 1px solid var(--line); }
+  header { transform-origin: top left; position: relative; z-index: 2; display: flex; align-items: center; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 8px calc(10px + env(safe-area-inset-left)); background: var(--bar); border-bottom: 1px solid var(--line); }
   #chip { display: inline-flex; align-items: center; gap: 7px; min-width: 0; margin-right: auto; padding: 6px 11px; border-radius: 999px; background: #1b222b; color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #chip::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
   #chip.mine { background: var(--live-soft); color: #ff8a87; }
@@ -24,18 +24,45 @@
   /* A ring above the canvas: it costs no layout, so the remote picture never rescales. */
   #stage::after { content: ''; position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 0 2px var(--live); opacity: 0; transition: opacity .2s; }
   #stage.live::after { opacity: 1; }
-  #view { height: 100%; overflow: hidden; } #screen { margin: 0 auto; touch-action: none; }
+  #view { display: flex; height: 100%; overflow: hidden; } #screen { margin: auto; flex: none; touch-action: none; }
+  @media (pointer: fine) { #stage.live #view.zoomed { overflow: auto; } }
   #notice { position: absolute; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: rgba(17, 22, 28, .92); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); color: var(--text); font-size: 14px; text-align: center; pointer-events: none; }
   /* 16px stops iOS zooming on focus; inside the pinned frame it never scrolls the page. */
   #keyboard { position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; font-size: 16px; }
   /* While open it is a visible strip, so a phone can long-press it to paste; pasted text is typed like keys. */
   #keyboard:focus { position: static; flex: none; width: 100%; height: 48px; padding: 13px 14px; border-top: 1px solid var(--line); outline: 0; resize: none; opacity: 1; background: #1b222b; color: var(--text); caret-color: #8fb8ff; }
+  /* Reserve the strip on desktop so opening it cannot move the second click of a double-click. */
+  @media (any-pointer: fine), (pointer: none) { #stage.live:has(+ #keyboard:not(:focus)) { margin-bottom: 48px; } }
   #keyboard::placeholder { color: var(--muted); }
+  #tools, #menu button { background: var(--line); color: var(--text); font-size: 14px; font-weight: 500; }
+  #tools { display: grid; place-items: center; width: 38px; flex: none; padding: 0; }
+  #tools[aria-expanded=true] { background: #8fb8ff; color: #0c1116; }
+  #menu { position: absolute; top: calc(100% + 8px); width: 244px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bar); font-size: 14px; max-width: calc(100% - 20px); overflow: auto; }
+  #menu div { display: flex; gap: 8px; margin-top: 8px; }
+  #menu .track { background: #1b222b; border-radius: 12px; padding: 2px; gap: 0; margin-bottom: 12px; }
+  #menu button { flex: 1; }
+  #menu .track button { background: transparent; color: var(--muted); font-weight: 400; }
+  #menu .track button[aria-pressed=true] { background: #8fb8ff; color: #0c1116; font-weight: 600; }
+  #menu div:last-child button:enabled { font-weight: 600; }
+  #minus, #plus { font-size: 15px; }
+  #menu button:disabled { opacity: 1; color: var(--muted); background: #1b222b; cursor: default; }
+  #menu span { float: right; width: 38px; text-align: right; color: var(--muted); font-size: 13px; font-weight: 500; }
+  #update { display: block; margin: 6px 0 12px; color: var(--muted); }
+  button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  button:enabled:hover { opacity: .9; }
 </style>
 <div id="app">
 <header>
   <span id="chip" role="status">Agent has control</span>
   <button id="type" aria-label="Keyboard" aria-pressed="false" hidden><svg width="22" height="16" viewBox="0 0 22 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="1" y="1" width="20" height="14" rx="2.5"/><path d="M5 5.5h.01M9 5.5h.01M13 5.5h.01M17 5.5h.01M5 8.5h.01M9 8.5h.01M13 8.5h.01M17 8.5h.01M7 11.5h8"/></svg></button>
+  <button id="tools" aria-label="Tools" aria-expanded="false" aria-controls="menu" hidden><svg width="20" height="8" fill="currentColor" aria-hidden="true"><circle cx="3" cy="4" r="2"/><circle cx="10" cy="4" r="2"/><circle cx="17" cy="4" r="2"/></svg></button>
+  <aside id="menu" hidden>
+    Remote display
+    <div class="track" id="sizes"><button id="phone" aria-pressed="true">Phone</button><button id="desktop" aria-pressed="false">Desktop</button></div>
+    <small id="update" hidden>Update browser prerequisites to switch.</small>
+    Picture zoom<span id="value" aria-live="polite"></span>
+    <div><button id="minus" aria-label="Zoom out" disabled>−</button><button id="fit" disabled>Fit</button><button id="plus" aria-label="Zoom in">+</button></div>
+  </aside>
   <button id="main">Take over</button>
 </header>
 <div id="stage"><div id="view"><div id="screen"></div></div><div id="notice">Take over to sign in, then Hand back.</div></div>
@@ -45,25 +72,36 @@
 import RFB from './core/rfb.js';
 const main = document.querySelector('#main'), type = document.querySelector('#type'), chip = document.querySelector('#chip');
 const notice = document.querySelector('#notice'), keyboard = document.querySelector('#keyboard');
+const header = document.querySelector('header');
 const app = document.querySelector('#app'), stage = document.querySelector('#stage'), view = document.querySelector('#view'), screen = document.querySelector('#screen');
-const DISPLAY = { width: 500, height: 1082 }, viewport = window.visualViewport;
-const MESSAGES = { browser_lost: 'The browser stopped. Ask your agent to reopen the page.', browser_closing: 'The browser is closing after being idle. Ask your agent to reopen the page.' };
+const sizes = { phone: { width: 500, height: 1082 }, desktop: { width: 1440, height: 900 } };
+const viewport = window.visualViewport;
+const byId = id => document.querySelector('#' + id);
+const tools = byId('tools'), menu = byId('menu'), phone = byId('phone'), desktop = byId('desktop');
+const minus = byId('minus'), reset = byId('fit'), plus = byId('plus');
+let DISPLAY = sizes.phone, zoom = 1, center = true;
+const MESSAGES = { browser_switch_failed: 'Could not switch displays. Try again.', browser_lost: 'The browser stopped. Ask your agent to reopen the page.', browser_closing: 'The browser is closing after being idle. Ask your agent to reopen the page.' };
 let rfb, generation, holding = false, tapY, lastWidth, baseline, frame;
 let unzoomedTop = 0;
 function fit() {
   frame = undefined;
   const layoutHeight = document.documentElement.clientHeight;
-  // A native pinch changes the visible rectangle. Leave magnification and panning to the browser.
+  // Keep the picture in layout coordinates while the browser zooms and pans.
   const visible = viewport.height * viewport.scale;
   if (!viewport.width || !Number.isFinite(visible) || visible <= 0 || !layoutHeight) return;
   if (Math.abs(viewport.scale - 1) < 0.01) {
     unzoomedTop = Math.max(0, viewport.offsetTop);
     window.scrollTo(0, 0);
   }
-  app.style.top = Math.min(unzoomedTop, Math.max(0, layoutHeight - visible)) + 'px';
+  const top = Math.min(unzoomedTop, Math.max(0, layoutHeight - visible));
+  app.style.top = top + 'px';
+  // Anchor the toolbar and its menu to the visual viewport without disabling native zoom.
+  header.style.transform = viewport.scale === 1 ? ''
+    : `translate(${viewport.offsetLeft}px, ${viewport.offsetTop - top}px) scale(${1 / viewport.scale})`;
   app.style.height = visible + 'px';
-  const width = view.clientWidth;
-  if (!width || !view.clientHeight) return;
+  // Measure the outer box so showing scrollbars cannot change the fit scale.
+  const width = view.offsetWidth;
+  if (!width || !view.offsetHeight) return;
   const focused = document.activeElement === keyboard;
   // A phone keyboard can shrink both viewports. A mouse-first laptop may also have a touchscreen.
   const canShrink = layoutHeight - visible >= 1 || matchMedia('(pointer: coarse)').matches;
@@ -77,12 +115,19 @@ function fit() {
   const typing = focused && canShrink && drop >= 140;
   app.classList.toggle('typing', typing);
   // Keep the picture at its pre-keyboard size even when the strip opened before the tap.
-  const viewHeight = view.clientHeight;
+  const viewHeight = view.offsetHeight;
   const height = viewHeight + (typing ? drop : 0);
-  const scale = Math.min(width / DISPLAY.width, height / DISPLAY.height);
+  const scale = Math.min(width / DISPLAY.width, height / DISPLAY.height) * zoom;
   screen.style.width = DISPLAY.width * scale + 'px';
   screen.style.height = DISPLAY.height * scale + 'px';
-  view.scrollTop = typing && tapY !== undefined ? Math.max(0, tapY * DISPLAY.height * scale - viewHeight / 3) : 0;
+  if (center || widthChanged || zoom === 1) {
+    view.scrollLeft = Math.max(0, (DISPLAY.width * scale - width) / 2);
+    view.scrollTop = Math.max(0, (DISPLAY.height * scale - height) / 2);
+    center = false;
+  }
+  if (typing && tapY !== undefined) view.scrollTop = Math.max(0, tapY * DISPLAY.height * scale - viewHeight / 3);
+  if (!menu.hidden) placeMenu();
+  menu.style.maxHeight = Math.max(0, visible - 74) + 'px';
 }
 function scheduleFit() {
   frame ??= requestAnimationFrame(fit);
@@ -101,6 +146,7 @@ view.addEventListener('pointerdown', event => {
   tapY = rect.height && x >= 0 && x <= rect.width && y >= 0 && y <= rect.height ? y / rect.height : undefined;
 }, true);
 const task = new URL(location.href).searchParams.get('task');
+const reconnectKey = 'takeover:' + (task ?? '');
 function say(text) { notice.textContent = text; notice.hidden = !text; }
 function setControl(mine, label = 'Agent has control') {
   holding = mine;
@@ -108,8 +154,10 @@ function setControl(mine, label = 'Agent has control') {
   chip.textContent = mine ? 'You have control' : label;
   chip.classList.toggle('mine', mine);
   stage.classList.toggle('live', mine);
-  type.hidden = !mine;
+  scheduleFit();
+  type.hidden = tools.hidden = !mine;
   if (!mine) {
+    if (!menu.hidden) showMenu(false);
     composing = false;
     keyboard.value = '';
     keyboard.blur();
@@ -121,14 +169,123 @@ async function post(path, values) {
   if (!response.ok) throw new Error(MESSAGES[result.error] || result.error || 'Connection failed');
   return result;
 }
+function placeMenu() {
+  menu.style.right = Math.max(10, Math.min(view.offsetWidth - menu.offsetWidth - 10, view.offsetWidth - tools.offsetLeft - tools.offsetWidth)) + 'px';
+}
+function showMenu(open) {
+  // The stage receives the dismissal click instead of the remote canvas.
+  view.inert = open;
+  menu.hidden = !open;
+  tools.setAttribute('aria-expanded', String(open));
+  if (open) {
+    placeMenu();
+    (byId('sizes').hidden ? plus : DISPLAY === sizes.desktop ? desktop : phone).focus();
+  }
+}
+tools.onclick = () => showMenu(menu.hidden);
+window.addEventListener('keydown', event => {
+  if (menu.hidden) return;
+  event.stopPropagation();
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    showMenu(false);
+    tools.focus();
+  }
+}, true);
+for (const name of ['click', 'focusin']) window.addEventListener(name, event => {
+  if (!menu.hidden && !menu.contains(event.target) && !tools.contains(event.target)) showMenu(false);
+}, true);
+
+function magnify(value) {
+  zoom = Math.max(1, Math.min(value, 5));
+  view.classList.toggle('zoomed', zoom > 1);
+  byId('value').textContent = zoom === 1 ? '' : zoom + '×';
+  minus.disabled = reset.disabled = zoom === 1;
+  plus.disabled = zoom === 5;
+  if (document.activeElement?.disabled) (zoom === 5 ? minus : plus).focus();
+  center = true;
+  scheduleFit();
+}
+minus.onclick = () => magnify(zoom - 1);
+reset.onclick = () => magnify(1);
+plus.onclick = () => magnify(zoom + 1);
+
+// noVNC scales and maps clicks, but its clipped viewport and scaling are mutually exclusive.
+// Keep its gesture classification (including pinch and two-finger scroll) and move the outer view.
+let drag;
+function begin(point) {
+  drag = { x: point.clientX, y: point.clientY, left: view.scrollLeft, top: view.scrollTop };
+}
+function pan(point) {
+  view.scrollLeft = drag.left + drag.x - point.clientX;
+  view.scrollTop = drag.top + drag.y - point.clientY;
+}
+for (const name of ['gesturestart', 'gesturemove', 'gestureend']) view.addEventListener(name, event => {
+  if (zoom === 1 || !['drag', 'longpress'].includes(event.detail.type)) return;
+  event.stopPropagation();
+  if (name === 'gesturestart') begin(event.detail);
+  else if (name === 'gestureend') drag = undefined;
+  else if (drag) pan(event.detail);
+}, true);
+
+function display(mode) {
+  DISPLAY = sizes[mode];
+  tapY = drag = undefined;
+  phone.setAttribute('aria-pressed', String(mode === 'phone'));
+  desktop.setAttribute('aria-pressed', String(mode === 'desktop'));
+  magnify(1);
+}
+async function change(mode) {
+  const owner = generation;
+  phone.disabled = desktop.disabled = true;
+  try {
+    await post('/display', { generation, mode });
+    if (holding && owner === generation) say('');
+  } catch (error) {
+    if (holding && owner === generation && error.message !== 'stale_generation') say(error.message);
+  } finally {
+    phone.disabled = desktop.disabled = false;
+    if (!menu.hidden) (DISPLAY === sizes.phone ? phone : desktop).focus();
+  }
+}
+phone.onclick = () => change('phone');
+desktop.onclick = () => change('desktop');
+function bindMouseKeyboard(canvas) {
+  // noVNC can capture the release on an overlay, so click may never reach the canvas.
+  // Its mouseup handler forwards the release before ours opens the strip.
+  let mouse = false;
+  canvas.addEventListener('pointerdown', event => {
+    mouse = holding && event.isPrimary && event.pointerType === 'mouse' && event.button === 0;
+  });
+  canvas.addEventListener('mouseup', event => {
+    if (mouse && holding && event.button === 0) keyboard.focus();
+    mouse = false;
+  });
+}
 async function takeOver() {
   rfb?.disconnect();
-  const result = await post('/takeover', task ? { task } : {});
-  generation = result.human.generation;
+  const previous = sessionStorage.getItem(reconnectKey);
+  const result = previous ? await post('/reconnect', { generation: previous }).catch(error => {
+    if (error.message !== 'stale_generation') throw error;
+  }) : null;
+  const state = result || await post('/takeover', task ? { task } : {});
+  generation = state.generation ?? state.human.generation;
+  sessionStorage.setItem(reconnectKey, generation);
+  byId('sizes').hidden = !state.switchable;
+  byId('update').hidden = state.switchable;
+  magnify(1);
+  showMenu(false);
   const session = rfb = new RFB(screen, `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/socket?generation=${generation}`, { wsProtocols: ['binary'] });
   session.scaleViewport = true; session.resizeSession = false; session.focusOnClick = false;
-  session.addEventListener('connect', () => { setControl(true); say('Two fingers scroll, pinch zooms the page.'); });
+  // noVNC updates the canvas backing size on every framebuffer resize, including partial switches.
+  const canvas = screen.querySelector('canvas');
+  bindMouseKeyboard(canvas);
+  const syncSize = () => display(canvas.width === sizes.desktop.width ? 'desktop' : 'phone');
+  const observer = new MutationObserver(syncSize);
+  observer.observe(canvas, { attributes: true, attributeFilter: ['width'] });
+  session.addEventListener('connect', () => { syncSize(); setControl(true); say('Two fingers scroll, pinch zooms the page.'); });
   session.addEventListener('disconnect', event => {
+    observer.disconnect();
     if (session !== rfb) return;
     setControl(false, 'Not connected');
     say(event.detail.clean ? 'Disconnected. Take over to reconnect.' : 'Connection lost. Take over to retry.');
@@ -136,6 +293,7 @@ async function takeOver() {
 }
 async function handBack() {
   await post('/hand-back', { generation });
+  sessionStorage.removeItem(reconnectKey);
   const session = rfb;
   rfb = undefined;
   session?.disconnect();

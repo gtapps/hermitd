@@ -31,7 +31,7 @@ import { senderRole, atLeast } from './lib/channel-auth';
 import { cachedChat, isThreadChannelType } from './lib/channel-chats';
 import { conversationKey, coversChat, isKey, parseKey } from './lib/conversation-key';
 import { parseChannelEnvelope } from './lib/channel-envelope';
-import { hermitDir as resolveHermitDir, readTurn, readWideTurn, transcriptPath, dispatchIndex, dispatchTool, turnPromptText } from './lib/cc-compat';
+import { hermitDir as resolveHermitDir, resolveProjection, readTurn, readWideTurn, transcriptPath, dispatchIndex, dispatchTool, turnPromptText } from './lib/cc-compat';
 import { notificationKind, wakeOwners } from './lib/trigger-source';
 import { channelStateDirs } from './lib/channel-config';
 import { clip, safeForLLM } from './lib/sanitize';
@@ -83,7 +83,9 @@ function opaqueValue(token: string): boolean {
  */
 function simulatedEdit(file: string, cwd: string, verb: string, args: string[]): { after: Json; changed: string[] } | null {
   try {
-    const target = path.resolve(cwd, file);
+    const named = path.resolve(cwd, file);
+    // settings-edit writes the main config when a worktree's projected copy is named.
+    const target = path.join(resolveProjection(path.dirname(named)), path.basename(named));
     let before: Json = {};
     try {
       const text = fs.readFileSync(target, 'utf8');
@@ -226,9 +228,9 @@ function wakeOrigin(owners: { routines: string[]; watches: string[] }, config: J
 
 /**
  * The origin of the turn `prompt` opened. A channel envelope is its sender; a typed prompt
- * is the terminal; a wake is its routine's or watch's chat; a completion notification is
- * the turn that dispatched the agent, followed back up to `hops` times, so work a chat
- * started keeps that chat's authority. Anything else is an unlinked wake: terminal, unproven.
+ * is the terminal; a wake is its routine's or watch's chat, unless the agent armed the
+ * monitor it came from; a completion notification is the turn that dispatched the agent,
+ * followed back up to `hops` times, so work a chat started keeps that chat's authority. Anything else is an unlinked wake: terminal, unproven.
  * Null when a dispatch is not in `lines`, so the caller can look again in a wider read.
  */
 function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: number): RoutineOrigin | null {
@@ -249,12 +251,24 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
   let opener: Json;
   try { opener = JSON.parse(lines[prompt.index]); } catch {}
   const owners = wakeOwners(prompt.text, opener);
-  if (owners) return wakeOrigin(owners, config, prompt.joined);
+  if (owners) {
+    // Claude Code starts the plugin's monitors itself, so an event from one the agent armed is no fire.
+    // Only a found arming call counts: a missing one leaves the wake its chat.
+    if (notificationKind(prompt.text) === 'event' && dispatchTool(lines, prompt) === 'Monitor') return { kind: 'unknown' };
+    return wakeOrigin(owners, config, prompt.joined);
+  }
   // Only a completion hands work back. A Monitor event (a heartbeat) carries the task id of
   // the monitor too, but the turn that armed the monitor did not ask for this wake.
-  if (hops === 0 || notificationKind(prompt.text) !== 'completion') return UNLINKED;
+  if (notificationKind(prompt.text) !== 'completion') return UNLINKED;
   // A Monitor that ends reports with a status as well; the turn that armed it did not ask for this one either.
-  if (dispatchTool(lines, prompt) === 'Monitor') return UNLINKED;
+  // Its last output rides along after the status, and a wake there is no more a fire than one sent alone.
+  const tool = dispatchTool(lines, prompt);
+  if (tool === 'Monitor') {
+    const output = prompt.text.indexOf('<event>');
+    return output >= 0 && wakeOwners(`<task-notification>${prompt.text.slice(output)}`) ? { kind: 'unknown' } : UNLINKED;
+  }
+  // A starting call not in `lines` may be that Monitor's, so the wider read looks before the limit applies.
+  if (hops === 0) return tool === null ? null : UNLINKED;
   const at = dispatchIndex(lines, prompt);
   const earlier = at === null ? null : turnPromptText(lines, at);
   if (!earlier?.boundaryFound) return null;
@@ -280,9 +294,18 @@ export function turnConversation(payload: Json): RoutineOrigin {
     const config = readConfigOrNull(hermitDir());
     // A dispatch older than the tail is looked for once more at the cap, as readTurn does for a boundary.
     const origin = originAt(lines, prompt, config, DISPATCH_HOPS);
-    if (origin) return origin;
-    const wide = readWideTurn(tPath);
-    return originAt(wide.lines, wide.prompt, config, DISPATCH_HOPS) ?? UNLINKED;
+    if (origin && !(origin.kind === 'channel' && origin.wake)) return origin;
+    // So is the call that armed a wake's monitor; a failed second look leaves the wake its chat.
+    try {
+      const wide = readWideTurn(tPath);
+      // The same turn, found by its opener: the file can have grown since, or the read come back short.
+      const index = wide.lines.lastIndexOf(lines[prompt.index]);
+      if (index < 0) return origin ?? { kind: 'unknown' };
+      return originAt(wide.lines, { ...prompt, index }, config, DISPATCH_HOPS) ?? origin ?? UNLINKED;
+    } catch (error) {
+      if (origin) return origin;
+      throw error;
+    }
   } catch {
     return { kind: 'unknown' };
   }

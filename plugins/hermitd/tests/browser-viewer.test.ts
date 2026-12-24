@@ -1,6 +1,8 @@
 import { afterAll, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { stopBrowserDisplay } from '../scripts/browser-display';
+import { mainPage, type DisplayDriver, type Mode } from '../scripts/lib/browser-size';
 import { startBrowserViewer } from '../scripts/browser-viewer';
 import { browserLease } from '../scripts/lib/browser-lease';
 import { viewportOverrideMarker } from '../scripts/lib/browser-runtime';
@@ -9,7 +11,7 @@ import { freshDirFactory } from './helpers/workdir';
 const { freshDir, cleanup } = freshDirFactory('browser-viewer-');
 afterAll(cleanup);
 
-function fixture(resetViewport?: (dir: string) => Promise<number>) {
+function fixture(resetViewport?: (dir: string) => Promise<number>, display: DisplayDriver | null = null) {
   const dir = freshDir();
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ browser: { admins: [{ login: 'admin' }, { login: 'other' }] } }));
   const novncRoot = path.join(dir, 'novnc');
@@ -22,7 +24,7 @@ function fixture(resetViewport?: (dir: string) => Promise<number>) {
   const vncSocket = path.join(dir, 'vnc.sock');
   const vnc = Bun.listen({ unix: vncSocket, socket: { data(socket, data) { socket.write(data); } } });
   let alive = true;
-  const viewer = startBrowserViewer({ dir, port: 0, hostname: '127.0.0.1', novncRoot, vncSocket, chromeAlive: () => alive, container: () => true, resetViewport });
+  const viewer = startBrowserViewer({ dir, port: 0, hostname: '127.0.0.1', novncRoot, vncSocket, chromeAlive: () => alive, container: () => true, resetViewport, display });
   const base = viewer.server.url.origin;
   const config = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
   config.browser.host = '127.0.0.1'; config.browser.port = viewer.server.port;
@@ -156,20 +158,25 @@ test('browser loss at a task link still wakes the waiting task', async () => {
 });
 
 test('Hand back after a viewer restart preserves the display and records one durable return event', async () => {
-  const f = fixture();
+  const display = driver(() => {});
+  const f = fixture(undefined, display);
   let restarted: ReturnType<typeof startBrowserViewer> | undefined;
   try {
     const take: any = await (await f.request('/takeover', { method: 'POST' })).json();
+    await f.request(`/display?generation=${take.epoch}&mode=desktop`, { method: 'POST' });
     const ws = openSocket(f, take.epoch); await opened(ws);
     const done = closed(ws);
     // Restart only the viewer, keeping the fake display and its Unix listener alive.
     f.viewer.stop(); await done;
-    restarted = startBrowserViewer({ dir: f.dir, port: 0, hostname: '127.0.0.1', novncRoot: f.novncRoot, vncSocket: f.vncSocket, chromeAlive: () => true, container: () => true });
+    restarted = startBrowserViewer({ display, dir: f.dir, port: 0, hostname: '127.0.0.1', novncRoot: f.novncRoot, vncSocket: f.vncSocket, chromeAlive: () => true, container: () => true });
     const base = restarted.server.url.origin;
     const config = JSON.parse(fs.readFileSync(path.join(f.dir, 'config.json'), 'utf8'));
     config.browser.port = restarted.server.port;
     fs.writeFileSync(path.join(f.dir, 'config.json'), JSON.stringify(config));
-    const response = await fetch(`${base}/hand-back?generation=${take.epoch}`, { method: 'POST', headers: { ...f.headers, Origin: base } });
+    const post = (action: string) => fetch(`${base}/${action}?generation=${take.epoch}`, { method: 'POST', headers: { ...f.headers, Origin: base } });
+    expect((await post('reconnect')).status).toBe(200);
+    expect(await display.read()).toBe('desktop');
+    const response = await post('hand-back');
     expect(response.status).toBe(200);
     const state = browserLease('inspect', undefined, f.dir);
     expect(state.pending).toHaveLength(1);
@@ -234,7 +241,7 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
   try {
     const html = await (await f.request('/')).text();
     const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)![1];
-    const viewport = Object.assign(new EventTarget(), { width: 390, height: 844, offsetTop: 0, scale: 1 });
+    const viewport = Object.assign(new EventTarget(), { width: 390, height: 844, offsetTop: 0, offsetLeft: 0, scale: 1 });
     const win = Object.assign(new EventTarget(), { visualViewport: viewport, scrollTo() {} });
     const primaryTouch = { matches: false };
     const frames: Array<() => void> = [];
@@ -245,7 +252,8 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
     let typing = false;
     const app = { style: { top: '', height: '' }, classList: { toggle(_: string, value: boolean) { typing = value; } } };
     const keyboard = new EventTarget();
-    const view = Object.assign(new EventTarget(), { clientWidth: 390, clientHeight: 789, scrollTop: 0 });
+    let zoomed = false;
+    const view = Object.assign(new EventTarget(), { classList: { toggle(_: string, value: boolean) { zoomed = value; } }, offsetWidth: 390, offsetHeight: 789, scrollTop: 0, inert: false });
     const screen = {
       style: { width: '', height: '' },
       getBoundingClientRect() {
@@ -253,7 +261,16 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
         return { width, height: parseFloat(this.style.height), left: (viewport.width - width) / 2, top: 55 - view.scrollTop };
       },
     };
-    const nodes: Record<string, unknown> = { '#type': { setAttribute() {} }, '#app': app, '#view': view, '#screen': screen, '#keyboard': keyboard };
+    let focused = '';
+    function button(name: string) {
+      return { focus() { focused = name; }, onclick() {}, setAttribute() {}, disabled: false, textContent: '',
+        offsetLeft: 242, offsetWidth: 38 };
+    }
+    const tools = button('tools'), plus = button('plus'), minus = button('minus'), reset = button('fit'), value = button('value');
+    const header = { style: { transform: '' } };
+    const menu = { style: { right: '' }, hidden: true, offsetWidth: 244 };
+    const nodes: Record<string, unknown> = { header, '#menu': menu, '#tools': tools, '#phone': button('phone'),
+      '#plus': plus, '#minus': minus, '#fit': reset, '#value': value, '#type': { setAttribute() {} }, '#app': app, '#view': view, '#screen': screen, '#keyboard': keyboard };
     const layout = { clientHeight: 844, clientWidth: 390 };
     const doc = { documentElement: layout, activeElement: null as EventTarget | null,
       querySelector: (selector: string) => nodes[selector] ?? {} };
@@ -261,10 +278,10 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
       win, doc, new URL(f.base), async () => ({ json: () => ({}) }), class {}, () => primaryTouch, (callback: () => void) => frames.push(callback),
     );
     function resize(width: number, height: number, visible = height, target: EventTarget = viewport) {
-      layout.clientWidth = viewport.width = view.clientWidth = width;
+      layout.clientWidth = viewport.width = view.offsetWidth = width;
       layout.clientHeight = height;
       viewport.height = visible;
-      view.clientHeight = visible - 55 - (doc.activeElement ? 48 : 0);
+      view.offsetHeight = visible - 55 - (doc.activeElement ? 48 : 0);
       target.dispatchEvent(new Event('resize'));
       flush();
     }
@@ -272,7 +289,7 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
       expect(typing).toBe(keyboardOpen);
       expect(parseFloat(screen.style.height)).toBeCloseTo(height);
       expect(parseFloat(screen.style.width)).toBeCloseTo(height * 500 / 1082);
-      expect(view.scrollTop).toBeCloseTo(panned ? height * 0.9 - view.clientHeight / 3 : 0);
+      expect(view.scrollTop).toBeCloseTo(panned ? height * 0.9 - view.offsetHeight / 3 : 0);
     }
     function tap() {
       view.dispatchEvent(Object.assign(new Event('pointerdown'), {
@@ -281,10 +298,36 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
     }
     function focus(on: boolean) {
       doc.activeElement = on ? keyboard : null;
-      view.clientHeight += on ? -48 : 48;
+      view.offsetHeight += on ? -48 : 48;
       keyboard.dispatchEvent(new Event(on ? 'focus' : 'blur'));
       flush();
     }
+    picture(789);
+    tools.onclick();
+    expect(focused).toBe('phone');
+    expect(view.inert).toBe(true);
+    expect(menu.hidden).toBe(false);
+    const escape = Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' });
+    win.dispatchEvent(escape);
+    expect(escape.defaultPrevented).toBe(true);
+    expect(menu.hidden).toBe(true);
+    expect(focused).toBe('tools');
+    expect(view.inert).toBe(false);
+    for (let i = 0; i < 6; i++) plus.onclick();
+    flush();
+    expect(parseFloat(screen.style.height)).toBeCloseTo(789 * 5);
+    expect(view.scrollTop).toBeCloseTo(789 * 2);
+    expect(zoomed).toBe(true);
+    expect(value.textContent).toBe('5×');
+    expect(plus.disabled).toBe(true);
+    minus.onclick();
+    flush();
+    expect(value.textContent).toBe('4×');
+    reset.onclick();
+    flush();
+    expect(zoomed).toBe(false);
+    expect(value.textContent).toBe('');
+    expect(reset.disabled && minus.disabled).toBe(true);
     picture(789);
     resize(844, 390);
     picture(335);
@@ -296,20 +339,25 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
     focus(true);
     picture(741);
     // Zooming and panning with the strip focused must leave the frame alone.
-    Object.assign(viewport, { width: 195, height: 422, scale: 2, offsetTop: 133 });
+    Object.assign(viewport, { width: 195, height: 422, scale: 2, offsetTop: 133, offsetLeft: 45 });
     viewport.dispatchEvent(new Event('resize'));
     viewport.dispatchEvent(new Event('scroll'));
     win.dispatchEvent(new Event('resize'));
     flush();
     expect(app.style).toMatchObject({ top: '0px', height: '844px' });
+    expect(header.style.transform).toBe('translate(45px, 133px) scale(0.5)');
+    tools.onclick();
+    expect(menu.style.right).toBe('110px');
+    tools.onclick();
     picture(741);
     viewport.height = 200;
-    view.clientHeight = 297;
+    view.offsetHeight = 297;
     viewport.dispatchEvent(new Event('resize'));
     flush();
     picture(741, true);
-    Object.assign(viewport, { scale: 1, offsetTop: 0 });
+    Object.assign(viewport, { scale: 1, offsetTop: 0, offsetLeft: 0 });
     resize(390, 844, 844 * 0.9);
+    expect(header.style.transform).toBe('');
     picture(844 * 0.9 - 103);
     resize(390, 844, 633);
     picture(741, true);
@@ -371,15 +419,34 @@ test('takeover keyboard sends only committed composition and leaves editing keys
   try {
     const html = await (await f.request('/')).text();
     const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)![1];
-    const keyboard = Object.assign(new EventTarget(), { value: '', blur() {} });
-    const node = Object.assign(new EventTarget(), { classList: { toggle() {} }, style: {} });
+    let focused = false;
+    const keyboard = Object.assign(new EventTarget(), { value: '', focus() { focused = true; }, blur() { focused = false; } });
+    const canvas = new EventTarget();
+    const node = Object.assign(new EventTarget(), { hidden: true, setAttribute() {}, classList: { toggle() {} }, style: {} });
     const doc = { documentElement: {}, querySelector: (selector: string) => selector === '#keyboard' ? keyboard : node };
     const win = Object.assign(new EventTarget(), { visualViewport: new EventTarget() });
     const sent: number[] = [];
-    const control = new Function('window', 'document', 'location', 'fetch', 'matchMedia', 'session',
-      script.replace("import RFB from './core/rfb.js';", '') + '\nrfb = session; return setControl;')(
-      win, doc, new URL(f.base), async () => ({ json: () => ({}) }), () => ({}), { sendKey: (key: number) => sent.push(key) },
+    const control = new Function('window', 'document', 'location', 'fetch', 'matchMedia', 'session', 'requestAnimationFrame', 'canvas',
+      script.replace("import RFB from './core/rfb.js';", '') + '\nrfb = session; bindMouseKeyboard(canvas); return setControl;')(
+      win, doc, new URL(f.base), async () => ({ json: () => ({}) }), () => ({}), { sendKey: (key: number) => sent.push(key) }, () => 1, canvas,
     );
+    function click(pointerType: string, button = 0) {
+      canvas.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType, button, isPrimary: true }));
+      expect(focused).toBe(false);
+      canvas.dispatchEvent(Object.assign(new Event('mouseup'), { button }));
+    }
+    click('mouse');
+    expect(focused).toBe(false);
+    control(true);
+    click('touch');
+    click('pen');
+    click('mouse', 2);
+    expect(focused).toBe(false);
+    click('mouse');
+    expect(focused).toBe(true);
+    control(false);
+    click('mouse');
+    expect(focused).toBe(false);
     control(true);
     function input(value: string, inputType = 'insertText', isComposing = false) {
       keyboard.value = value;
@@ -419,4 +486,191 @@ test('takeover keyboard sends only committed composition and leaves editing keys
     for (const key of ['Enter', 'Backspace', 'Tab']) expect(keydown(key)).toBe(false);
     expect(sent).toEqual([97, 233, 0x010003bb, 0xff0d, 0xff08, 0xff09]);
   } finally { f.stop(); }
+});
+
+function driver(change: (mode: Mode) => void | Promise<void>, initial: Mode = 'phone') {
+  let actual = initial;
+  return {
+    read: async () => actual,
+    async apply(mode: Mode) { await change(mode); actual = mode; },
+  };
+}
+
+test('older display without xrandr still offers takeover and picture zoom', async () => {
+  const f = fixture(undefined, null);
+  try {
+    const take = await f.request('/takeover', { method: 'POST' });
+    expect(await take.json()).toMatchObject({ switchable: false, status: 'human' });
+    expect((await f.request('/display?generation=1&mode=desktop', { method: 'POST' })).status).toBe(409);
+    expect(await (await f.request('/')).text()).toContain('Update browser prerequisites');
+  } finally { f.stop(); }
+});
+
+test('display switches require the current admin, origin, host, generation and named preset', async () => {
+  const calls: string[] = [];
+  const f = fixture(undefined, driver(mode => { calls.push(mode); }));
+  try {
+    const post = (route: string, headers = {}) => f.request(route, { method: 'POST', headers });
+    await post('/takeover');
+    const route = '/display?generation=1&mode=desktop';
+    for (const headers of [{ Origin: 'https://other.example' }, { Host: 'wrong' }, { 'Tailscale-User-Login': 'unknown' }]) {
+      expect((await post(route, headers)).status).toBe(403);
+    }
+    expect((await post(route, { 'Tailscale-User-Login': 'other' })).status).toBe(409);
+    expect((await post('/display?generation=1&mode=1440x900')).status).toBe(400);
+    expect(calls).toEqual([]);
+    await Promise.all([post(route), post(route)]);
+    expect(calls).toEqual(['desktop', 'desktop']);
+    expect(await (await post('/reconnect?generation=1')).json()).toMatchObject({ switchable: true });
+    await post('/takeover');
+    expect(calls).toEqual(['desktop', 'desktop', 'phone']);
+    expect((await post(route)).status).toBe(409);
+    expect(await (await post('/hand-back?generation=2')).json()).toMatchObject({ status: 'released' });
+    expect(browserLease('inspect', undefined, f.dir).pending).toHaveLength(1);
+  } finally { f.stop(); }
+});
+
+test('an open sign-in popup does not become the main window', () => {
+  const page = { type: 'page', targetId: 'original' };
+  const popup = { type: 'page', targetId: 'sign-in', openerId: page.targetId };
+  expect(mainPage([popup, page])).toBe(page);
+  expect(mainPage([popup])).toBe(popup);
+});
+
+for (const action of ['hand-back', 'human-release', 'expiry', 'replacement'] as const) {
+  test('failed Phone resize cannot change the ownership result on ' + action, async () => {
+    const restore = Promise.withResolvers<void>();
+    const f = fixture(undefined, driver(mode => {
+      if (mode === 'phone') {
+        restore.resolve();
+        throw new Error('offline');
+      }
+    }));
+    try {
+      const post = (route: string) => f.request(route, { method: 'POST' });
+      await post('/takeover');
+      expect((await post('/display?generation=1&mode=desktop')).status).toBe(200);
+      if (action === 'hand-back') {
+        expect(await (await post('/hand-back?generation=1')).json()).toEqual({ status: 'released' });
+      } else if (action === 'human-release') {
+        expect(browserLease('human-release', undefined, f.dir).status).toBe('released');
+      } else if (action === 'expiry') {
+        expect(browserLease('status', undefined, f.dir, Date.now() + 2_000_000, { chromeAlive: () => true }).status).toBe('available');
+      } else {
+        expect(await (await post('/takeover')).json()).toMatchObject({ epoch: 2 });
+        await post('/hand-back?generation=2');
+      }
+      const state: any = await (await f.request('/status')).json();
+      expect(state.human).toBeNull();
+      expect(state.pending.map((event: { reason: string }) => event.reason)).toEqual([
+        action === 'expiry' ? 'expired' : action === 'human-release' ? 'released' : 'hand_back',
+      ]);
+      await restore.promise;
+      expect(browserLease('claim', 'next', f.dir).status).toBe('claimed');
+    } finally { f.stop(); }
+  });
+}
+
+test('failed cleanup keeps Desktop visible and a later Phone tap retries', async () => {
+  let offline = true;
+  const screen = driver(mode => { if (offline && mode === 'phone') throw Error('offline'); });
+  const f = fixture(undefined, screen);
+  const post = (route: string) => f.request(route, { method: 'POST' });
+  try {
+    await post('/takeover');
+    await post('/display?generation=1&mode=desktop');
+    await post('/hand-back?generation=1');
+    expect(await (await post('/takeover')).json()).toMatchObject({ switchable: true });
+    expect(await screen.read()).toBe('desktop');
+    offline = false;
+    expect(await (await post('/display?generation=3&mode=phone')).json()).toMatchObject({ mode: 'phone' });
+  } finally { f.stop(); }
+});
+
+for (const action of ['!release', 'shutdown', 'hand-back']) test('slow switch cannot hold up ' + action, async () => {
+  const started = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  const screen = driver(async mode => {
+    if (mode === 'desktop') { started.resolve(); await finish.promise; }
+  });
+  const f = fixture(undefined, screen);
+  try {
+    await f.request('/takeover', { method: 'POST' });
+    const switching = f.request('/display?generation=1&mode=desktop', { method: 'POST' });
+    await Promise.race([started.promise, switching.then(() => { throw Error('switch ended early'); })]);
+    if (action === 'shutdown') {
+      const calls: string[] = [];
+      stopBrowserDisplay(f.dir, ((cmd: string, args: string[]) => {
+        calls.push(args.some(arg => arg.endsWith('/browser-agent.ts')) ? 'close' : cmd);
+        return { status: 0 };
+      }) as any, () => true);
+      expect(calls).toEqual(['close', 'tmux']);
+    } else if (action === '!release') {
+      expect(browserLease('human-release', undefined, f.dir).status).toBe('released');
+    } else {
+      expect(await (await f.request('/hand-back?generation=1', { method: 'POST' })).json()).toEqual({ status: 'released' });
+    }
+    finish.resolve();
+    expect((await switching).status).toBe(409);
+    expect(await screen.read()).toBe('phone');
+    expect(browserLease('inspect', undefined, f.dir).pending).toHaveLength(1);
+  } finally { finish.resolve(); f.stop(); }
+});
+
+test('late display errors cannot overwrite hand back or a new takeover', async () => {
+  const html = fs.readFileSync(path.join(import.meta.dir, '../scripts/browser-viewer.html'), 'utf8');
+  const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)![1];
+  const node = Object.assign(new EventTarget(), { hidden: true, setAttribute() {}, blur() {}, classList: { toggle() {} }, style: {} });
+  const notice = { textContent: '' };
+  const menu = { hidden: true };
+  const doc = { documentElement: {}, querySelector: (id: string) => id === '#notice' ? notice : id === '#menu' ? menu : node };
+  const win = Object.assign(new EventTarget(), { visualViewport: new EventTarget() });
+  let pending = Promise.withResolvers<Response>();
+  const viewer = new Function('window', 'document', 'location', 'fetch', 'sessionStorage', 'requestAnimationFrame',
+    script.replace("import RFB from './core/rfb.js';", '') +
+    '\nreturn { change, handBack, take(id) { generation = id; setControl(true); } };')(
+    win, doc, new URL('http://localhost'), async (url: string) => url.startsWith('/display') ? pending.promise : Response.json({}), { removeItem() {} }, () => 1,
+  );
+  viewer.take(1);
+  const switching = viewer.change('desktop');
+  await viewer.handBack();
+  pending.resolve(Response.json({ error: 'stale_generation' }, { status: 409 }));
+  await switching;
+  expect(notice.textContent).toStartWith('Handed back.');
+  viewer.take(2);
+  pending = Promise.withResolvers<Response>();
+  const replaced = viewer.change('desktop');
+  viewer.take(3);
+  notice.textContent = 'Connected';
+  pending.resolve(Response.json({ error: 'browser_switch_failed' }, { status: 503 }));
+  await replaced;
+  expect(notice.textContent).toBe('Connected');
+  pending = Promise.withResolvers<Response>();
+  pending.resolve(Response.json({ error: 'browser_switch_failed' }, { status: 503 }));
+  await viewer.change('desktop');
+  expect(notice.textContent).toContain('Try again');
+});
+
+test('Desktop attaches a registered mode after an interrupted first switch', () => {
+  const dir = freshDir();
+  fs.mkdirSync(path.join(dir, 'state'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'state/browser-display.json'), JSON.stringify({ display: ':276' }));
+  // Real Xvnc output between --newmode and --addmode. Stop before contacting Chrome.
+  fs.writeFileSync(path.join(dir, 'xrandr'), `#!/bin/sh
+case "$3" in
+  '') echo 'VNC-0 connected 500x1082+0+0 0mm x 0mm
+   500x1082      59.73*+
+  1440x900 (0x486) 106.500MHz -HSync +VSync' ;;
+  --addmode) echo "$4 $5" > attached ;;
+  --output) exit 1 ;;
+esac
+`, { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, 'attached'), '');
+  const driver = path.resolve(import.meta.dir, '../scripts/lib/browser-size.ts');
+  const result = Bun.spawnSync([process.execPath, '-e', `
+    import { displayDriver } from ${JSON.stringify(driver)};
+    try { await displayDriver(process.cwd()).apply('desktop'); }
+    catch (error) { console.log(error.message); }
+  `], { cwd: dir, env: { ...process.env, PATH: dir } });
+  expect(result.stdout.toString().trim()).toBe('browser_resize_failed');
+  expect(fs.readFileSync(path.join(dir, 'attached'), 'utf8').trim()).toBe('VNC-0 1440x900');
 });

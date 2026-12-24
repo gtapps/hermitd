@@ -622,13 +622,17 @@ function headerIds(text: string): string[] {
   return [RE_TOOL_USE_ID.exec(head)?.[1], RE_TASK_ID.exec(head)?.[1]].filter(Boolean) as string[];
 }
 
-/** The tool that started the task a notification reports on (`Agent`, `Bash`, `Monitor`), or null when not in `lines`. */
+/**
+ * The tool that started the task a notification reports on (`Agent`, `Bash`, `Monitor`), or null when not in `lines`.
+ * A Monitor event names only its task id, which the arming call's result carries as `taskId` (CC 2.1.357).
+ */
 function dispatchTool(lines: string[], prompt: { text: string; index: number }): string | null {
-  for (const id of headerIds(prompt.text)) {
+  for (let id of headerIds(prompt.text)) {
     for (let j = prompt.index - 1; j >= 0; j--) {
       if (!lines[j].includes(id)) continue;
       let e: Json;
       try { e = JSON.parse(lines[j]); } catch { continue; }
+      if (e.type === 'user' && e.toolUseResult?.taskId === id) id = e.message?.content?.[0]?.tool_use_id ?? id;
       const name = toolUseNames(e).find(t => t.id === id)?.name;
       if (name) return name;
     }

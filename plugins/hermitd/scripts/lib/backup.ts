@@ -48,6 +48,37 @@ export const SECRET_NAME_RES: RegExp[] = [
   /^\.credentials\.json$/,
 ];
 
+// Machine-local settings: each carries an `env` block or is rendered from one, so
+// its content is free-form and the credential patterns cannot be relied on.
+const LOCAL_SETTINGS = [
+  '.claude/settings.local.json',
+  '.hermit/claude-settings.json',
+  '.hermit/state/claude-settings.overlay.json',
+];
+// Helper checkouts, each with its own copy of local files. Their commits already
+// live in the repo.
+const WORKTREES = '.claude/worktrees';
+/** Never tracked by a backup, in either mode. */
+export const LOCAL_ONLY = [...LOCAL_SETTINGS, WORKTREES];
+const LOCAL_ONLY_IGNORES = [...LOCAL_SETTINGS, `${WORKTREES}/`];
+
+/**
+ * LOCAL_ONLY plus the names git sees when `.claude` or `.hermit` links to another folder
+ * inside the project. Only the folder is resolved: a settings file that is itself a link
+ * may point at an ordinary project file, which stays tracked.
+ */
+function localOnlyPaths(root: string): string[] {
+  const out = new Set(LOCAL_ONLY);
+  for (const rel of LOCAL_ONLY) {
+    try {
+      const dir = fs.realpathSync(path.join(root, path.dirname(rel)));
+      const real = path.relative(fs.realpathSync(root), path.join(dir, path.basename(rel)));
+      if (!real.startsWith('../')) out.add(real.split(path.sep).join('/'));
+    } catch { /* folder absent */ }
+  }
+  return [...out];
+}
+
 // The operator's verbatim DM log. docs/security.md states it is never committed;
 // backup honors that in every mode regardless of the gitignore.
 const DREAM_RUN_RE = /(?:^|\/)\.hermit\/state\/dream(?:\/|$)/;
@@ -72,7 +103,17 @@ export interface RefusedPath { path: string; reason: string; }
 /** Refusal screen over candidate paths (repo-root-relative, POSIX separators). */
 export function scanRefusedPaths(root: string, relPaths: string[]): RefusedPath[] {
   const out: RefusedPath[] = [];
+  const localOnly = localOnlyPaths(root);
+  const worktrees = new Set<string>();
   for (const rel of relPaths) {
+    const local = localOnly.find(p => rel === p || rel.startsWith(`${p}/`));
+    if (local && path.posix.basename(local) === path.posix.basename(WORKTREES)) {
+      // One entry for the whole folder: each refusal becomes a git argument.
+      if (!worktrees.has(local)) out.push({ path: local, reason: 'worktree' });
+      worktrees.add(local);
+      continue;
+    }
+    if (local) { out.push({ path: rel, reason: 'local-settings' }); continue; }
     const segments = rel.split('/');
     const base = segments[segments.length - 1] ?? '';
     if (segments.includes('.claude.local')) { out.push({ path: rel, reason: 'secret-filename' }); continue; }
@@ -186,17 +227,29 @@ export function hostRepoRemotes(root: string, mode: string): Set<string> {
 export interface GitResult { ok: boolean; stdout: string; stderr: string; }
 
 /** Never throws. safe.directory covers the Docker bind-mount uid mismatch. */
-export function git(repoDir: string, args: string[], opts: { env?: NodeJS.ProcessEnv; timeoutMs?: number } = {}): GitResult {
+export function git(repoDir: string, args: string[], opts: { env?: NodeJS.ProcessEnv; timeoutMs?: number; input?: string } = {}): GitResult {
   try {
     const res = spawnSync('git', ['-C', repoDir, '-c', `safe.directory=${repoDir}`, ...args], {
       encoding: 'utf-8',
       timeout: opts.timeoutMs ?? 60_000,
       env: opts.env,
+      input: opts.input,
     });
     return { ok: res.status === 0, stdout: res.stdout ?? '', stderr: res.stderr ?? '' };
   } catch (e: any) {
     return { ok: false, stdout: '', stderr: String(e?.message ?? e) };
   }
+}
+
+/**
+ * Drop `root`'s local-only paths from the index and leave the files on disk. Not
+ * `git rm --cached`: that silently skips entries outside a sparse checkout. Names travel
+ * in git's quoted form, because decoding raw ones would corrupt any that is not UTF-8.
+ */
+export function untrackLocalOnly(repo: string, root: string): GitResult {
+  const tracked = git(repo, ['-c', 'core.quotePath=true', '--literal-pathspecs', 'ls-files', '--', ...localOnlyPaths(root)]);
+  if (!tracked.ok || !tracked.stdout) return tracked;
+  return git(repo, ['update-index', '--force-remove', '--stdin'], { input: tracked.stdout });
 }
 
 export function identityArgs(agentName: string): string[] {
@@ -406,7 +459,7 @@ export function syncMirror(root: string, mirror: string, refused: RefusedPath[])
       dereference: false,
       filter: (from) => {
         const relative = path.relative(root, from).split(path.sep).join('/');
-        if (refusedAbs.has(from) || DREAM_RUN_RE.test(relative) || UPGRADE_COPY_RE.test(relative)) return false;
+        if (refusedAbs.has(from) || LOCAL_ONLY.includes(relative) || DREAM_RUN_RE.test(relative) || UPGRADE_COPY_RE.test(relative)) return false;
         const base = path.basename(from);
         if (base === '.git' || CHANNEL_LOG_RE.test(base) || TRANSIENT_RE.test(base) || QUEUE_DIR_RE.test(base)) return false;
         try { if (fs.statSync(from).isDirectory() && fs.existsSync(path.join(from, '.git'))) return false; } catch { /* ignore */ }
@@ -422,14 +475,14 @@ export function syncMirror(root: string, mirror: string, refused: RefusedPath[])
 
 /**
  * Lines the template ignores that workspace-mode backup must keep ignoring.
- * `claude-settings.json` is here for the same reason as `.claude.local/`: it
- * carries the operator's `env` block, so un-ignoring it would commit live
- * tokens into the backup repo on the next `git add -A`.
+ * The local settings files are here for the same reason as `.claude.local/`:
+ * they carry the operator's `env` values, so un-ignoring them would let any
+ * `git add -A` commit live tokens.
  */
 const GITIGNORE_KEEP = new Set([
   '.claude/scheduled_tasks.lock',
   '.claude.local/',
-  '.hermit/claude-settings.json',
+  ...LOCAL_ONLY_IGNORES,
 ]);
 
 const GITIGNORE_ALWAYS = [
@@ -437,6 +490,7 @@ const GITIGNORE_ALWAYS = [
   '.claude/scheduled_tasks.lock',
   '.env',
   '.env.*',
+  ...LOCAL_ONLY_IGNORES,
   '.hermit/state/channel-log.sqlite*',
   '.hermit/state/dream/',
   '.hermit/state/upgrade/attempts/*/before/',
@@ -450,6 +504,21 @@ export function hasWorkspaceMarker(root: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Add the local-only lines to a .gitignore an earlier setup wrote. Append-only: a
+ * full rewrite would undo ignore lines the operator added since, and decoding the file
+ * would corrupt any that is not UTF-8. A symlinked file is left alone, since it may be
+ * shared with other projects; the screen still refuses the paths.
+ */
+export function ignoreLocalOnly(root: string): void {
+  const target = path.join(root, '.gitignore');
+  if (fs.lstatSync(target).isSymbolicLink()) return;
+  const text = fs.readFileSync(target, 'utf-8');
+  const present = new Set(text.split('\n').map(l => l.trim()));
+  const missing = LOCAL_ONLY_IGNORES.filter(l => !present.has(l));
+  if (missing.length) fs.appendFileSync(target, `${!text || text.endsWith('\n') ? '' : '\n'}${missing.join('\n')}\n`);
 }
 
 /**

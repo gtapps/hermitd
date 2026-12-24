@@ -3,11 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { browserSocketDir } from '../scripts/browser-agent';
 import { ensureDisplay } from '../scripts/browser-display';
-import { browserLease } from '../scripts/lib/browser-lease';
+import { browserLease, chromeArguments } from '../scripts/lib/browser-lease';
 import { mutateTask } from '../scripts/lib/tasks';
 import { browserUserAgent } from '../scripts/lib/browser-runtime';
 import { freshDirFactory, writeConfig } from './helpers/workdir';
 import { PLUGIN_ROOT } from './helpers/run';
+import { runTyped } from './helpers/terminal';
 
 const DOCKER_WEBGL = ['--enable-unsafe-swiftshader', '--use-gl=angle', '--use-angle=swiftshader-webgl'];
 const { freshDir, cleanup } = freshDirFactory('browser-agent-');
@@ -50,12 +51,13 @@ if (env.TEST_STDERR) console.error(env.TEST_STDERR);
 process.exit(Number((argv[3] === 'save' ? env.TEST_SAVE_EXIT : argv[0] === 'set' ? env.TEST_SET_EXIT : undefined) ?? env.TEST_EXIT ?? 0));
 `, { mode: 0o755 });
   type RunOptions = { deployment?: 'host' | 'container'; data?: string; platform?: NodeJS.Platform; takeoverReset?: boolean; systemChrome?: string | null };
-  // With a file, a shell appends stdout and stderr to it the way the Bash tool collects output.
-  const spawnAgent = (argv: string[], env: Record<string, string>, options: RunOptions, stdin: string | undefined, file?: string) => Bun.spawn([...file ? ['sh', '-c', 'exec "$@" >>"$OUTPUT_FILE" 2>&1', 'sh'] : [], process.execPath, '-e', `import { runBrowserAgent } from ${JSON.stringify(path.join(PLUGIN_ROOT, 'scripts/browser-agent.ts'))}; process.exitCode = await runBrowserAgent(${JSON.stringify(argv)}, ${JSON.stringify(binary)}, () => true, { deployment: 'container', systemChrome: null, browserData: ${JSON.stringify(browserData)}, marker: ${JSON.stringify(path.join(root, 'marker'))}, ...${JSON.stringify(options)}, ensureDisplay: async () => {
+  const agentScript = (argv: string[], options: RunOptions = {}) => `import { runBrowserAgent } from ${JSON.stringify(path.join(PLUGIN_ROOT, 'scripts/browser-agent.ts'))}; process.exitCode = await runBrowserAgent(${JSON.stringify(argv)}, ${JSON.stringify(binary)}, () => true, { deployment: 'container', systemChrome: null, browserData: ${JSON.stringify(browserData)}, marker: ${JSON.stringify(path.join(root, 'marker'))}, ...${JSON.stringify(options)}, ensureDisplay: async () => {
       const fs = await import('node:fs');
       fs.appendFileSync(${JSON.stringify(path.join(root, 'display-calls'))}, 'ensure\\n');
       return process.env.TEST_BLOCKER ? { blocker: process.env.TEST_BLOCKER } : JSON.parse(fs.readFileSync(${JSON.stringify(path.join(dir, 'state/browser-display.json'))}, 'utf8'));
-    } });`], {
+    } });`;
+  // With a file, a shell appends stdout and stderr to it the way the Bash tool collects output.
+  const spawnAgent = (argv: string[], env: Record<string, string>, options: RunOptions, stdin: string | undefined, file?: string) => Bun.spawn([...file ? ['sh', '-c', 'exec "$@" >>"$OUTPUT_FILE" 2>&1', 'sh'] : [], process.execPath, '-e', agentScript(argv, options)], {
       cwd: root, env: { ...process.env, HOME: root, AGENT_DIR: dir, HERMIT_PLUGIN_ROOT: PLUGIN_ROOT, DISPLAY: ':99', AGENT_BROWSER_PROFILE: '/bad', AGENT_BROWSER_HEADED: '1', AGENT_BROWSER_IDLE_TIMEOUT_MS: '15', XDG_RUNTIME_DIR: '/run/shared', WAYLAND_DISPLAY: 'wayland-0', XDG_SESSION_TYPE: 'wayland', ...file ? { OUTPUT_FILE: file } : {}, ...env }, stdin: stdin === undefined ? 'ignore' : new Blob([stdin]), stdout: 'pipe', stderr: 'pipe',
     });
   const runCaptured = async (argv: string[], env: Record<string, string> = {}, options: RunOptions = {}, stdin?: string) => {
@@ -63,6 +65,9 @@ process.exit(Number((argv[3] === 'save' ? env.TEST_SAVE_EXIT : argv[0] === 'set'
     const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
     return { code, stdout, stderr, data: JSON.parse(stdout) };
   };
+  const typeLogin = (entries: string[]) => runTyped(['-e', agentScript(saveLogin)], entries, {
+    cwd: root, env: { ...process.env, HOME: root, AGENT_DIR: dir, HERMIT_PLUGIN_ROOT: PLUGIN_ROOT },
+  });
   const runToFile = async (argv: string[]) => {
     const file = path.join(root, 'shared-output');
     fs.writeFileSync(file, 'before\n');
@@ -75,7 +80,7 @@ process.exit(Number((argv[3] === 'save' ? env.TEST_SAVE_EXIT : argv[0] === 'set'
   };
   const calls = (): { argv: string[]; stdin: string; env: Record<string, string> }[] =>
     fs.existsSync(callsFile) ? fs.readFileSync(callsFile, 'utf8').trimEnd().split('\n').map(line => JSON.parse(line)) : [];
-  return { dir, root, binary, browserData, socket, run, runCaptured, runToFile, calls };
+  return { dir, root, binary, browserData, socket, run, runCaptured, typeLogin, runToFile, calls };
 }
 
 test('concurrent first calls and later calls use one private vault key instead of the ambient key', async () => {
@@ -176,6 +181,37 @@ test('personal save sends the password only on stdin in a private session withou
     expect(env.AGENT_BROWSER_ENCRYPTION_KEY).toBe(key);
   }
   expect(fs.existsSync(path.join(socket, 'admissions.json'))).toBe(false);
+});
+
+const passwordPrompt = 'Password for example (not shown): ';
+const repeatPrompt = 'Repeat password for example (not shown): ';
+
+test('a typed password is asked for twice, never shown, and saved once both entries match', async () => {
+  const saved = '{"status":"saved","login":"example"}';
+  const mismatch = 'Passwords do not match. Nothing was saved. Enter both again.';
+  const cases: [string[], string[]][] = [
+    [['fixture pässword \r', 'fixture pässword \r'], [passwordPrompt, repeatPrompt, saved]],
+    [['typo\r', 'other\r', 'fixture pässword \r', 'fixture pässword \r'],
+      [passwordPrompt, repeatPrompt, mismatch, passwordPrompt, repeatPrompt, saved]],
+  ];
+  for (const [entries, lines] of cases) {
+    const { calls, typeLogin } = fixture();
+    expect(await typeLogin(entries)).toEqual({ code: 0, lines });
+    expect(calls().map(child => child.argv.slice(2))).toEqual([['auth', 'list', '--json'], savedCommand, ['close']]);
+    expect(calls().map(child => child.stdin)).toEqual(['', 'fixture pässword ', '']);
+  }
+});
+
+test('cancelling at the repeat prompt or typing an empty password saves nothing', async () => {
+  const cases: [string[], { code: number; lines: string[] }][] = [
+    [['fixture secret\r', '\u0003'], { code: 1, lines: [passwordPrompt, repeatPrompt, '{"error":"login_failed:password"}'] }],
+    [['\r'], { code: 0, lines: [passwordPrompt, '{"status":"refused","reason":"empty_password"}'] }],
+  ];
+  for (const [entries, expected] of cases) {
+    const { calls, typeLogin } = fixture();
+    expect(await typeLogin(entries)).toEqual(expected);
+    expect(calls()).toEqual([]);
+  }
 });
 
 test('a failed save hides upstream output and closes the session', async () => {
@@ -293,7 +329,7 @@ test('a signed-in viewport override is marked until close, and the takeover rese
   browserLease('release', 'task', dir);
   const reset = await run(['set', 'viewport', '500', '935'], {}, { takeoverReset: true });
   expect(reset.code).toBe(0);
-  expect(reset.data.argv).toEqual(['set', 'viewport', '500', '935']);
+  expect(reset.data.argv).toEqual(['set', 'viewport', '0', '0']);
   expect(fs.existsSync(marker)).toBe(false);
 });
 
@@ -328,7 +364,7 @@ test('browser.viewport resizes the signed-in browser before the first command of
   expect(fs.existsSync(marker)).toBe(false);
   browserLease('release', 'task', dir);
   expect((await run(['set', 'viewport', '500', '935'], {}, { takeoverReset: true })).code).toBe(0);
-  expect(verbs().slice(10)).toEqual([['set', 'viewport', '500', '935']]);
+  expect(verbs().slice(10)).toEqual([['set', 'viewport', '500', '935'], ['set', 'viewport', '0', '0']]);
 });
 
 test('without browser.viewport no resize runs before a signed-in command', async () => {
@@ -999,4 +1035,22 @@ test('help on a host without the browser installed starts no install', async () 
   expect(code).toBe(0);
   expect(stdout).toContain('not installed yet');
   expect(fs.existsSync(data)).toBe(false);
+});
+
+test('a stale display after a crash cannot block signed-in work or clean close', async () => {
+  const { dir, socket, run, calls } = fixture();
+  browserLease('claim', 'task', dir);
+  browserLease('takeover', undefined, dir, Date.now(), { login: 'admin' });
+  fs.writeFileSync(path.join(socket, 'vnc.sock.desktop'), JSON.stringify({ generation: 1, switching: true }));
+  fs.writeFileSync(path.join(dir, 'state/browser-display.json'), JSON.stringify({ display: ':17', xvncPid: 999999 }));
+  expect(browserLease('human-release', undefined, dir).status).toBe('released');
+  expect((await run(['--task', 'task', 'snapshot'])).code).toBe(0);
+  browserLease('teardown', 'shutdown', dir);
+  expect((await run(['--task', 'shutdown', 'close'])).code).toBe(0);
+  expect(calls().map(call => call.argv)).toEqual([['snapshot'], ['close']]);
+});
+
+test('Chrome process titles keep the complete managed profile argument and child type', () => {
+  const args = ['chrome', '--user-data-dir=/my project/profile', '--type=renderer'];
+  for (const separator of [' ', '\0']) expect(chromeArguments(args.join(separator) + '\0').filter(Boolean)).toEqual(args);
 });

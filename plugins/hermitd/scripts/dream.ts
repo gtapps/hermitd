@@ -6,12 +6,13 @@ import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { sha256 as hash } from './lib/hash';
 import { entryText, isTurnBoundary, isToolResult, toolUseNames, transcriptDirFor, resolvedMemoryDir, pinStateDirOrExit } from './lib/cc-compat';
-import { classifySource } from './lib/trigger-source';
+import { classifySource, wakeOwners } from './lib/trigger-source';
 import { parseChannelEnvelope } from './lib/channel-envelope';
 import { rowAudience } from './lib/channel-auth';
+import { ownedTarget } from './resolve-outbound-channel';
 import { writeFileAtomic } from './lib/md-write';
 import { appendJsonlLine } from './lib/append-jsonl';
-import { parseFrontmatter } from './lib/frontmatter';
+import { isRetiredStub, parseFrontmatter } from './lib/frontmatter';
 import { sendOperatorNotice } from './lib/channel-send';
 import { loadMessages } from './lib/messages';
 import { readSettledConfig, specAt } from './lib/config-read';
@@ -22,6 +23,14 @@ interface State { window_start: string; running: { run_dir: string; started_at: 
 interface Evidence { entry: Json; session: string; agent: string | null; audience: string; prompt?: string }
 interface Manifest { memory_dir: string; compiled_dir: string; files: Record<string, string> }
 const HOUR = 3_600_000;
+/** A routine with its own `chat` carries that chat's audience; two such chats in one turn leave it to the operator. */
+function routineAudience(config: Json, ids: string[]): string {
+  const owned = new Set(ids.flatMap(id => {
+    const chat = ownedTarget(config.routines, id);
+    return chat ? [rowAudience(config, chat.id, chat.chat_id)] : [];
+  }).filter(audience => audience !== 'shared'));
+  return owned.size > 1 ? 'operator' : [...owned][0] ?? 'shared';
+}
 // Byte bounds and bytes/4 token accounting are estimates, not model token limits.
 export const INPUT_MAX_BYTES = 300_000;
 // Cost model before any finished run has measured one, from the 2026-12-01 run priced per
@@ -132,7 +141,7 @@ export function eligibleEntries(dir: string, windowStart: string, runStart: stri
           const source = classifySource(prompt);
           const ids = [...prompt.matchAll(/\[hermit-routine:([A-Za-z0-9._:-]+)\]/g)].map(m => m[1]);
           const envelope = parseChannelEnvelope(prompt, config);
-          const audience = envelope ? rowAudience(config, envelope.sourceKey, envelope.chatId) : 'shared';
+          const audience = envelope ? rowAudience(config, envelope.sourceKey, envelope.chatId) : routineAudience(config, wakeOwners(prompt, entry)?.routines ?? []);
           // A background agent's completion notice opens a turn with no envelope; it belongs to the launching turn.
           const notice = /^<task-notification>\s*<task-id>([^<\s]+)<\/task-id>/.exec(prompt)?.[1];
           turn = { agent: file.agent, entries: [], sizes: [], audience, dropped: source === 'heartbeat' || (source.startsWith('routine:') && ids.includes('hermitd:dream')), launches: [], notice };
@@ -289,9 +298,10 @@ function validation(run: string, manifest: Manifest, changes: Change[]): string[
     const fm = parseFrontmatter(text);
     const after = current.get(key);
     const afterFm = after === undefined ? null : parseFrontmatter(after);
-    // A retired stub is exactly `MOVED TO [[slug]]` with no frontmatter; absent audience means shared.
-    const retired = after !== undefined && /^MOVED TO \[\[[^\]]+\]\]\s*$/.test(after);
-    if (!retired && (fm?.audience ?? 'shared') !== (afterFm?.audience ?? 'shared')) failures.push('audience');
+    // A retired stub is exactly `MOVED TO [[slug]]` with no frontmatter. An unlabelled page is the
+    // operator's until the operator labels it, so gaining a label is a change too.
+    const retired = after !== undefined && isRetiredStub(after);
+    if (!retired && (fm?.audience ?? null) !== (afterFm?.audience ?? null)) failures.push('audience');
     const tags = fm?.tags;
     if (Array.isArray(tags) && tags.includes('foundational')) {
       const kept = new Set(facts(after ?? ''));

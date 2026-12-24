@@ -11,6 +11,8 @@ Use saved logins for accounts that belong to the agent, in the signed-in profile
 hermitd run browser-agent save-login <name> --url '<login-url>' --username '<user>'
 ```
 
+At a terminal, the command asks for the password twice without showing it and saves only when both entries match.
+
 Use only `save-login` and `delete-login` for vault writes. For deletion at the host terminal, use `hermitd run browser-agent delete-login <name>`. With `approvals: "team"`, direct an admin to the terminal. In personal mode, if the operator chose to paste a password, pass it to `browser-save-login` (Commands) on stdin and keep it out of arguments and replies. Follow the browser skill's result table for refusals.
 
 Record the login name and verified account in the task result. Omit the password.

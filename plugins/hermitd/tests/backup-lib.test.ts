@@ -329,6 +329,9 @@ describe('rewriteGitignoreForWorkspace', () => {
     expect(after).not.toContain('.hermit/config.json');
     expect(after).toContain('.claude.local/');
     expect(after).toContain('.claude/scheduled_tasks.lock');
+    expect(after).toContain('.claude/settings.local.json');
+    expect(after).toContain('.hermit/state/claude-settings.overlay.json');
+    expect(after).toContain('.claude/worktrees/');
     expect(after).toContain('.bashrc');
     expect(after).toContain('.env');
     expect(after).toContain('.hermit/state/channel-log.sqlite*');

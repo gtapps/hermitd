@@ -1,8 +1,37 @@
+import { spawnSync } from 'node:child_process';
+import { resolvePlugin, isResolveError } from './domain-hatch/resolve';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { registryDir, registerInMarketplace } from './host-registry';
 import { writeFileAtomic } from './md-write';
+
+export function hostPlugins(project: string): any[] {
+  const result = spawnSync('claude', ['plugin', 'list', '--json'], { cwd: project, encoding: 'utf8', timeout: 10000 });
+  if (result.error || result.status !== 0) throw new Error('Could not read claude plugin list --json');
+  const list = JSON.parse(result.stdout);
+  if (!Array.isArray(list)) throw new Error('Invalid claude plugin list --json');
+  return list;
+}
+
+export function hostInstall(project: string, list = hostPlugins(project)) {
+  // `project` is a realpath; compare Claude Code's projectPath the same way (macOS /var -> /private/var, symlinked folders).
+  const canonical = (p: unknown) => { if (typeof p !== 'string') return p; try { return fs.realpathSync(p); } catch { return p; } };
+  const resolved = resolvePlugin(list.map(p => ({ ...p, projectPath: canonical(p?.projectPath) })), 'hermitd', project);
+  if (isResolveError(resolved)) throw new Error(resolved.message);
+  const ranks = ['local', 'project', 'user'];
+  const entry = list.filter(p => p.enabled === true && p.id?.startsWith('hermitd@') && p.installPath === resolved.installPath
+    && (p.scope === 'user' || canonical(p.projectPath) === project)).sort((a, b) => ranks.indexOf(a.scope) - ranks.indexOf(b.scope))[0];
+  if (!entry) throw new Error('Core installation binding is unavailable');
+  return { id: entry.id as string, scope: entry.scope as string, projectPath: entry.projectPath as string | undefined, installPath: resolved.installPath };
+}
+export type Host = ReturnType<typeof hostInstall>;
+
+export function hostRemedy(host: Host): string {
+  // Third-party catalogs are cached: without a refresh, both commands resolve to the old version.
+  return `claude plugin marketplace update ${host.id.split('@')[1]} && ` + (host.scope === 'user'
+    ? `claude plugin install ${host.id} --scope local` : `claude plugin update ${host.id} --scope ${host.scope}`);
+}
 
 export const HOST_MARKER = '# hermitd: managed host CLI';
 interface Binding { id: string; scope: string; projectPath?: string }

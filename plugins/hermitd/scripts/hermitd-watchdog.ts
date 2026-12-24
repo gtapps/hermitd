@@ -316,9 +316,16 @@ export function composeWedgeRecoveredMessage(timezone: string, m: Messages = OPE
 /** Operator-language message for an un-redirectable stalled question (PROP-024's fail-loud half).
  *  `waitingFor` is the session's own account of what it waits on (the registry's `waitingFor`). */
 export function composeStallQuestionMessage(timezone: string, m: Messages = OPERATOR_MESSAGES, waitingFor?: string): string {
-  const sentence = m.t('watchdog_stall_question', { time: nowHHMM(timezone) });
+  let sentence = m.t('watchdog_stall_question', { time: nowHHMM(timezone) });
+  if (!waitingFor || waitingFor === 'dialog open') sentence += ' ' + m.t('watchdog_stall_fable');
   if (!waitingFor) return sentence;
   return `${sentence}\n\n${waitingFor}`;
+}
+
+/** Operator-language notice for a launch whose session has not begun. The Claude app is not
+ *  named: Remote Control connects only once the session exists. */
+export function composeStartupStalledMessage(timezone: string, m: Messages = OPERATOR_MESSAGES): string {
+  return m.t('watchdog_startup_stalled', { time: nowHHMM(timezone), command: LOCKED.host_attach });
 }
 
 /** Operator-language notice for a native permission prompt the channel relay delivered to approvers. */
@@ -1635,13 +1642,13 @@ export function maybeStandaloneClear(config: Json, world: World = REAL_WORLD): s
 
 /** Discriminated result for passesLifecycleGuards — the reason string feeds
  *  last_hygiene_eval so a starved hygiene tier is diagnosable from state alone. */
-export type GuardReason = 'paused' | 'interactive' | 'transition' | 'shutdown-stamp' | 'no-tmux' | 'operator-recent' | 'mod-not-loaded';
+export type GuardReason = 'paused' | 'interactive' | 'transition' | 'shutdown-stamp' | 'no-tmux' | 'not-started' | 'operator-recent' | 'mod-not-loaded';
 export type GuardResult = { ok: true; sessionName: string } | { ok: false; reason: GuardReason };
 
 /**
  * Common lifecycle gates for the two auto-compaction mechanisms: not paused
  * (PROP-015), always-on only, no in-flight transition, no shutdown in progress,
- * a live tmux session, and operator
+ * a live tmux session that has begun, and operator
  * silence ≥10 min. Returns the live session name when every gate passes, or
  * a reason string when the caller should bail.
  */
@@ -1654,6 +1661,7 @@ export function passesLifecycleGuards(runtime: Json, world: World = REAL_WORLD):
 
   const sessionName: string = runtime.tmux_session ?? '';
   if (!sessionName || !world.tmux.alive(sessionName)) return { ok: false, reason: 'no-tmux' };
+  if (runtime.session_pid === null) return { ok: false, reason: 'not-started' }; // the idle state on disk is the previous session's
 
   const opAge = getOperatorLastActionAgeSecs(world);
   if (opAge !== null && opAge < 10 * 60) return { ok: false, reason: 'operator-recent' }; // operator-recency backoff
@@ -2082,7 +2090,7 @@ function maybeAbortPausedTurn(timezone: string, world: World = REAL_WORLD): void
   if (runtime.runtime_mode === 'interactive') return; // never auto-manage an attended session
   if (runtime.transition) return; // archiving/cleaning recovery mid-flight
   if (runtime.shutdown_requested_at || runtime.shutdown_completed_at) return;
-  if (readExecution(world.paths.hermitRoot).state === 'idle') return; // nothing in flight
+  if (runtime.session_pid === null || readExecution(world.paths.hermitRoot).state === 'idle') return; // nothing in flight
 
   const sessionName: string = runtime.tmux_session ?? '';
   if (!sessionName || !world.tmux.alive(sessionName)) return;
@@ -2125,6 +2133,8 @@ type Snapshot = {
   envAuthFailing: boolean;
   registryWaiting: boolean;
   pendingQuestion: boolean;
+  launchAgeMs: number;
+  starting: boolean;
   watchdogCfg: Json;
   staleFactor: number;
   escalateAfter: number;
@@ -2168,9 +2178,16 @@ function buildSnapshot({ world, config }: TickContext): Snapshot | null {
   // for a day lets the pane-frozen restart reclaim the session.
   const registryWaiting = resident?.status === 'waiting' && world.clock.nowMs() - resident.statusUpdatedAt < 24 * 3600 * 1000;
   const pendingQuestion = registryWaiting;
+  // hermitd-start nulls `session_pid` at launch and the SessionStart hook stamps it, so an
+  // explicit null means the session has not begun. `launched_at` comes from that same write;
+  // `.boot-id` is refreshed later and would date a launch by the previous boot. A record
+  // without either field is an older version's and proves nothing (NaN never compares).
+  // Bounded like a pending dialog.
+  const launchAgeMs = world.clock.nowMs() - Date.parse(runtime.launched_at ?? '');
+  const starting = liveness.state === 'alive' && runtime.session_pid === null && launchAgeMs < 24 * 3600 * 1000;
   return {
     runtime, sessionName, liveness, resident, sessionEnvAuth, authFailed,
-    authLapsed, envAuthFailing, registryWaiting, pendingQuestion, watchdogCfg,
+    authLapsed, envAuthFailing, registryWaiting, pendingQuestion, launchAgeMs, starting, watchdogCfg,
     staleFactor: watchdogCfg.stale_factor ?? 2,
     escalateAfter: watchdogCfg.escalate_after ?? 3,
     operatorGraceSecs: parseDuration(watchdogCfg.operator_grace ?? '15m'),
@@ -2365,6 +2382,25 @@ async function auth({ world, config, timezone, snap }: RecoveryContext): Promise
   return 'continue';
 }
 
+function startupStalled({ world, timezone, snap }: RecoveryContext): DecisionResult {
+  // A question Claude Code asks while starting (an unapproved API key, the bypass warning)
+  // blocks before it writes a registry entry or fires a hook, so the `waiting` check below
+  // never sees it. The missing SessionStart is the signal: it depends on no dialog text.
+  // Ends the tick from the first run: until the session begins, every step below would judge
+  // it by the previous session's record, and a restart would only bring the question back.
+  // Notifies once per launch, under its own marker so a question inside the session that
+  // follows still alerts.
+  if (!snap.starting) return 'continue';
+  if (snap.launchAgeMs < BOOT_GATE_GRACE_SECS * 1000) return 'stop';
+  const watchdogState = readWatchdogState(world);
+  if (watchdogState.startup_stalled_launch === snap.runtime.launched_at) return 'stop';
+  world.notify.operator(composeStartupStalledMessage(timezone));
+  appendEvent('startup-stalled', 'session not begun, tmux alive', world);
+  watchdogState.startup_stalled_launch = snap.runtime.launched_at;
+  writeWatchdogState(watchdogState, world);
+  return 'stop';
+}
+
 function stallQuestion({ world, config, timezone, snap }: RecoveryContext): DecisionResult {
   const { resident, pendingQuestion } = snap;
   // 3b. Stall-question detection (PROP-024) — catches the un-redirectable remainder
@@ -2383,8 +2419,11 @@ function stallQuestion({ world, config, timezone, snap }: RecoveryContext): Deci
   // `statusUpdatedAt` dates the current state, so it is the dialog's own age: honour
   // it for a day, then let that tier reclaim the session.
   const watchdogState = readWatchdogState(world);
+  // The flag counts only for the launch it was set in: a restart can replace a waiting
+  // session before any tick clears it. An older version's record and flag name no launch.
+  const launch = snap.runtime.launched_at ?? null;
   if (pendingQuestion) {
-    if (!watchdogState.stall_question_notified) {
+    if (!watchdogState.stall_question_notified || (watchdogState.stall_question_launch ?? null) !== launch) {
       const waitingFor = typeof resident?.waitingFor === 'string' && resident.waitingFor ? resident.waitingFor : undefined;
       world.notify.operator(
         waitingFor === 'permission prompt' && permissionRelayReachesAnyone(world.paths.hermitRoot, config, (file) => world.files.readJson(file))
@@ -2392,6 +2431,7 @@ function stallQuestion({ world, config, timezone, snap }: RecoveryContext): Deci
           : composeStallQuestionMessage(timezone, OPERATOR_MESSAGES, waitingFor));
       appendEvent('stall-question-detected', `pending dialog, session alive${waitingFor ? `: ${waitingFor}` : ''}`, world);
       watchdogState.stall_question_notified = true;
+      watchdogState.stall_question_launch = launch;
       writeWatchdogState(watchdogState, world);
     }
   } else if (watchdogState.stall_question_notified) {
@@ -2605,6 +2645,7 @@ async function heartbeatWedge({ world, config, timezone, snap }: RecoveryContext
 
 const RECOVERY: Decision<RecoveryContext>[] = [
   { id: 'dead-session', run: deadSession },
+  { id: 'startup-stalled', run: startupStalled },
   { id: 'auth', run: auth },
   { id: 'stall-question', run: stallQuestion },
   { id: 'queue-wedge', run: queueWedge },

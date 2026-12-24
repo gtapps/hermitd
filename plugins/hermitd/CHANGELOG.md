@@ -1,5 +1,95 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Watchdog hint for open questions with [steps to prevent the Fable credits prompt](docs/troubleshooting.md#agent-waiting-on-a-question-about-fable-credits).
+- `audience: operator` label for compiled pages only the operator may find. Weekly reviews and capability brainstorm reports carry it. See [frontmatter fields](docs/frontmatter-contract.md)
+- One Knowledge Health line in the weekly review that counts compiled pages with no valid `audience` label. Tell the agent in chat who may see each one.
+
+### Changed
+
+- A compiled page with a missing `audience` label counts as `operator` instead of `shared`: searches from chats with limited recall skip it until you label it. Session start, terminal search, the maintainer chat and a technical install's home chat and dashboard still show it.
+- On a chat turn the agent runs the search limited to that chat before it opens a compiled page, for plain fact questions too, and answers only from the pages it returns. This is an instruction to the agent, not a hard block.
+- The dashboard of an `operator_profile: "non-technical"` install lists only `shared` pages, shows the weekly section only when that review is labelled `shared`, and leaves out questions from chats its home chat cannot see. A custom renderer on such an install gets only the tasks that chat may see.
+- `weekly-review.ts` accepts `--routine <id>` and prints a `client` object with the delivered titles and tidied page names the receiving chat may see. The weekly summary uses those lists and puts topic page findings in the maintainer part.
+- `hermitd run browser-agent save-login` asks for a typed password twice and saves it only when both entries match.
+
+### Fixed
+
+- The agent no longer says a person can write on a channel whose plugin keeps its own access list, such as the relay, while that list still blocks them. It says what is left to do and where. `settings-edit` and `channel-access` return that note.
+- An upgrade could fail with `EEXIST` if it picked the same ID as another upgrade started in the same second.
+- An agent stopped at a question Claude Code asks while starting sends one alert that says to run `hermitd attach`, instead of staying silent or being restarted into the same question every few minutes.
+- Upgrade notes reach the operator at the next start when script steps finish while the agent is stopped.
+- Nightly dream files a routine that has its own `chat` under that chat instead of `shared`, and never adds an `audience` label to an unlabelled page.
+- Backups in both modes leave out `.claude/settings.local.json`, `.hermit/claude-settings.json`, the launch overlay and `.claude/worktrees/`. The next backup stops tracking copies saved earlier and keeps the files on disk. A new `.hermit/settings-mirror.json` in the backup keeps plugins, MCP server choices and permission rules other than command rules, and [names or counts what a restore must fill in](docs/backup.md#the-settings-copy). Approval sentences and command rules are only counted.
+- Messages from channels that send a non-standard time are no longer hidden from recall and recovery or deleted early from the chat log. Saved rows with an unreadable time get an estimated one, so very old ones may be deleted at the next cleanup. See [message time](docs/channel-plugins.md#plugin-contract).
+- `settings-edit`, `messages` and `later`, the heartbeat check, tick, start and stop commands, and the routine arm, health and resume commands refuse a state folder or config file that belongs to another project.
+- Settings changed from a worktree inside the project are saved to the agent's main config instead of the worktree's copy.
+- Notices about a changed mod, and replies from a chat command whose script changed, arrive when the review takes longer than 30 seconds.
+- Input typed or pasted the moment a hidden prompt appears no longer shows on screen in `hermitd run browser-agent save-login`, `hermitd run channel-token` and `hermitd credproxy set`.
+- The agent is told that a non-technical client in their home chat may control it with chat commands, instead of describing them as a plain member.
+- Rolling back a learned skill after a shell command changed it restores the text from just before that change instead of an older one. Shell changes to learned skills are now saved, linted and checked like Write and Edit ones, but only reported, never blocked or restored. See [known limitations](docs/security.md#known-limitations).
+- A routine or watch wake carries its chat's rights only when it did not come from a monitor the agent armed itself; otherwise its routine and watch changes ask first.
+- A reply after the agent's context was reset now reaches it with the latest messages of that chat or thread, however old they are. A reminder, alert or command reply posted since then no longer hides them, threads of one chat stay separate, and a long answer keeps its last lines.
+- A mention in a thread of a passive chat brings the earlier messages of that thread, no longer those of other threads in the chat.
+- Messages a channel plugin sends with `send_message`, such as background results in T3 chats, are saved in the chat log.
+- A bare yes, no or later answers the agent's latest question in that chat. A proposal waiting there from before keeps waiting instead of being accepted.
+
+### Upgrade Instructions
+
+1. Run `.hermit/bin/hermitd-run knowledge-lint .hermit` and read `findings.audience_missing`. If it is there, tell the operator in their language how many pages have no audience label, with the page names it gives, that searches from chats with limited recall now skip those pages, and that they can say in chat who may see each one: everyone, one chat or only the operator. In a chat notice the page names go in the maintainer part. Label no page yourself.
+2. In `.hermit/knowledge-schema.md`, if the `- topic:` bullet still contains the exact text ``optional audience (`shared` or `<key>:<chat_id>`)``, replace that text with ``audience (`shared`, `<key>:<chat_id>` or `operator`; a page without one is the operator's only)``. Leave any other wording and the rest of the file unchanged.
+   touches: .hermit/knowledge-schema.md
+3. In `.hermit/config.json`, find the enabled channels whose `plugin` is `hermitd-relay`. If there are none, record done. For each, read `config.json` in its state folder (the channel's `state_dir`, else `.claude.local/channels/<channel key>/`): `permission_chats`, `feeders` and `allowed_users`. Current relay versions accept an answer only from the exact chat id listed in `permission_chats`. Leave out feeders with `native_permission_user`, then check each permission chat against its feeder (longest matching `prefixes` entry, else the only feeder). Get feeder status from the `relay_status` tool, or run the installed plugin's `status.ts` with `RELAY_STATE_DIR` set to that folder. Tell the operator, in their language, only about these:
+   - The feeder's status has a `claiming` list without the identical id: answers there will not count. Give the matching id if only the spelling differs. A room bound to an ACP session needs native ACP permissions or a chat that is not bound.
+   - The feeder's `allowed_users` (else the top-level list) is empty: nobody can answer there.
+   - The feeder has no `claiming` list, cannot be reached, or lists the same chat under more than one spelling: not checked. Ask them to compare the id with the `chat_id` of a message from that chat.
+   - `permission_chats` is empty and no feeder has `native_permission_user`: no chat can answer.
+   With any of these, add that prompts can always be answered at the terminal or in the Claude app, and that someone allowed must be able to write in a permission chat. Do not edit the relay's `config.json`.
+**Operator action required:** If backups were ever on for this agent, earlier ones may have saved passwords, tokens or keys from `.claude/settings.local.json`, `.hermit/claude-settings.json` or the generated `.hermit/state/claude-settings.overlay.json`, which also holds the agent's `env` settings. Replace any that these files held, especially if the backup was pushed to a remote. Updating does not remove them from earlier commits. A restore does not bring back approval sentences (`autoMode`), command rules, hooks or `env` values from the first two files, so keep your own private copy of both. Backups keep their plugins and other permission rules in `.hermit/settings-mirror.json`.
+
+## [1.4.67] - 2026-12-22
+
+### Added
+
+- `hermitd up` and `hermitd down` aliases for `hermitd start` and `hermitd stop` on Docker and tmux projects.
+- Browser takeover has a **⋯** menu for Phone and Desktop layouts and picture zoom up to 5×.
+- `hermitd connector pair` says when `channels.connector.allowed_users` leaves out the person you just paired, and gives the command to add them.
+
+### Changed
+
+- Pixel Night shift mascot from hermitd.dev in the plugin directory.
+- `hermitd doctor --fix` in a host terminal upgrades outdated default bun.sh and Homebrew installations shared by your agents, opens pending Docker reviews for your decision and lists remaining steps.
+- Doctor warns about missing tmux after a host launch and systemd watchdog timers that stop at logout.
+
+### Fixed
+
+- Repeated Docker approval requests for generated version changes when the host core is older than the agent. `hermitd start` and `restart` stop before changing containers when a newer renderer changed the recipe. When the host core is behind, `hermitd update` updates a local or project installation before Docker review. It stops for a shared user installation or with `--cc-only`. Handwritten Compose files alongside generated Dockerfiles are preserved and reviewed. Interrupted reviews now report cancellation.
+- Desktop clicks on the browser picture during takeover now open the keyboard strip for typing and pasting. Shortcuts, arrow keys and Escape do not reach the remote page through the strip.
+- Chat messages that arrive while the agent is working carry the same authority as idle ones: the agent is told whether each sender is an operator, an admitted member or not admitted, and is no longer prompted to reply to a sender who is not admitted.
+- The agent no longer answers someone a channel lets in who is missing from its `channels.<name>.allowed_users` list. The upgrade asks once whether to keep, extend or remove existing lists.
+- Browser takeover and idle close recognize a running Chrome 159.
+- A Discord role mention is no longer dropped after an earlier failed chat lookup.
+- Docker agents report outdated host Bun and core versions. Approval and update errors show the cause and the next step.
+
+### Upgrade Instructions
+
+Run `/hermitd:hermit-evolve`. The evolve skill handles:
+
+1. Read `.hermit/bin/hermitd-run settings-edit .hermit/config.json get channels`. If no channel (skip `enabled: false`) has a non-empty `allowed_users`, record done. Else defer one question for all, in the operator's language: name each channel and its IDs, say anyone else now gets no answer, and offer `Keep`, `Add people` and `Remove`. Never guess who is missing. For `connector`, `hermitd connector <agent-name> list` on the host shows paired IDs. Write nothing until they answer.
+   - Keep: change nothing.
+   - Add people: get IDs and channel. Unless `members_only: true`, an ID already in `operators` becomes an operator: get a yes to that first. Per ID, run the same command with `append channels.<name>.allowed_users '"<id>"'`.
+   - Remove: with several lists, ask which. Everyone let in is then answered; operators stay the same. Run `.hermit/bin/hermitd-run settings-edit .hermit/config.json set channels.<name>.operators '<JSON array>' && .hermit/bin/hermitd-run settings-edit .hermit/config.json unset channels.<name>.allowed_users`. The array: `operators` IDs also listed or, without that key, the first listed ID. `members_only: true`: only `unset`.
+   touches: `.hermit/config.json`
+
+**Operator action required:** To switch Phone and Desktop layouts during browser takeover, run `hermitd update` on the Docker host or `hermitd run browser-host` on native Linux and restart the viewer. Picture zoom works without it.
+
+**Operator action required:** If the host core is older than the agent, run `claude plugin marketplace update hermitd && claude plugin update hermitd@hermitd --scope local` in the project on the host (`--scope project` for project installs). For user installs, run `claude plugin marketplace update hermitd && claude plugin install hermitd@hermitd --scope local` instead.
+
+**Operator action required:** A host below Bun 1.5.0 with a Docker change waiting needs one manual upgrade: run `~/.bun/bin/bun upgrade` for the default bun.sh installation or use your package manager.
+
 ## [1.4.66] - 2026-12-21
 
 ### Changed

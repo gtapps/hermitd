@@ -17,6 +17,7 @@ Report at most five Nits per review.
 
 ## Do not report
 
+- A limit the [threat model](plugins/hermitd/docs/security.md#threat-model) accepts, unless the change makes it worse. Check every security finding against that section first. When the change edits that section, use the version from before the change.
 - Lockfiles (`bun.lock`), anything under `graphify-out/`, and test fixtures (any `fixtures/` or `_fixtures/` folder).
 - What CI already enforces: `bun check` type errors and test failures.
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { newerSnapshot, behindMessage } from './lib/approval';
 import { composeFiles } from './lib/compose-files';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -113,6 +114,14 @@ export async function installHostPrerequisites(project: string, options: HostOpt
     } else if (which('dnf')) await privileged(['dnf', 'install', '-y', 'tigervnc-server', 'openbox']);
     else if (which('pacman')) await privileged(['pacman', '-S', '--needed', '--noconfirm', 'tigervnc', 'openbox']);
     else throw new Error('package_manager_unsupported: install Xvnc and openbox, then rerun hermitd run browser-host');
+  }
+  if (platform === 'linux' && !which('xrandr')) {
+    const install = which('apt-get') ? ['apt-get', 'install', '-y', 'x11-xserver-utils']
+      : which('dnf') ? ['dnf', 'install', '-y', '/usr/bin/xrandr']
+      : which('pacman') ? ['pacman', '-S', '--needed', '--noconfirm', 'xorg-xrandr'] : null;
+    try {
+      if (!install || !which('sudo') || await interactive(['sudo', ...install])) throw new Error();
+    } catch { log('For display switching, install xrandr' + (install ? ' with sudo ' + install.join(' ') : ' using your package manager') + '.'); }
   }
   const dir = path.join(project, '.hermit');
   const config = readSettledConfig(dir);
@@ -267,6 +276,10 @@ export async function setupBrowserHost(project = process.cwd(), options: HostOpt
     await set('monitors', index >= 0 ? monitors.map((current: any, i: number) => i === index ? entry : current) : [...monitors, entry]);
   };
   const ready = `Browser viewer ready: https://${host}:${port}/ (handback monitor registered)`;
+  if (deployment === 'docker_host' && (!configured || config.browser.port !== port)) {
+    const newer = newerSnapshot(project);
+    if (newer) throw new Error(behindMessage(newer, project));
+  }
   if (config.browser.port !== port) await set('browser.port', port);
   if (config.browser.host !== host) await set('browser.host', host);
   if (configured && config.browser.port === port) {

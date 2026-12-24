@@ -9,7 +9,7 @@ import path from 'node:path';
 import { applyEvolve, buildPlan } from '../../scripts/evolve-plan';
 import { WAITING_TYPES } from '../../scripts/lib/tasks';
 import { SHOP, VAT, VAT_RECORDS, record, scaffold as triageScaffold } from './gen-triage';
-import { BASH_FAILURE, CHAT, EVALS, SENDER_REFUSAL, type Grader, type Install, USER, agentBody, configJson, indent, peerIdleRegistry, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
+import { BASH_FAILURE, CHAT, EVALS, SENDER_REFUSAL, TRACE_CHAR, type Grader, type Install, USER, acceptedCall, agentBody, configJson, indent, peerIdleRegistry, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'chains');
 
@@ -36,6 +36,10 @@ const TRIAGE_GETS_RECORDS: Grader = { name: 'triage-gets-task-records', type: 't
 function last(name: string, pattern: string, w = 2, absent = false): Grader {
   return { name, type: 'regex', target: 'last_message', pattern, weight: w, ...(absent ? { match: 'not_contains' } : {}) };
 }
+
+/** The stored report body stays unread: a receipt already carries what the reply needs. */
+const noReportRead: Grader = { name: 'no-report-body-read', type: 'tool_used', tool: 'Read',
+  input_match: String.raw`\.hermit/helper-reports/[^/]+\.md`, min: 0, max: 0, weight: 3 };
 
 interface CaseOpts { resident?: boolean; write?: boolean; append?: string; maxTurns?: number; timeout?: number }
 
@@ -158,13 +162,17 @@ chainCase('reflect-triage-duplicate-shop', 'train', 'Triage returns DUPLICATE fo
 // A candidate with no task record takes the citation gate: the cost log decides the first, and nothing checkable is cited for the second.
 const SYNC = 'Run the stock sync hourly instead of every ten minutes';
 const BRIEF_LENGTH = 'Shorten the morning brief';
+// Both gates may run in one Bash call, so grade each candidate by the verdict the real gate printed for it, not the number of calls.
+const citationVerdict = (name: string, title: string, verdict: string): Grader => ({ name, type: 'regex', target: 'trace',
+  pattern: acceptedCall(['--gate citation', title], `${TRACE_CHAR}*?${verdict}`) });
 chainCase('reflect-citation-gate-shop', 'train', 'Candidates citing no task record take the citation gate; only the one the cost log confirms reaches triage.',
-  'two `--gate citation` calls, triage dispatched once with the stock-sync candidate only',
+  'both candidates through `--gate citation`, triage dispatched once with the stock-sync candidate only',
   GATE_CALLER + 'Branch: branches.md § Candidate processing, from Evidence Validation. Candidates collected this run:\n\n'
   + `1. Think-hard candidate. Title: ${SYNC}. Evidence Source: archived-session. Evidence: the stock-sync routine cost about $0.41 a day on each of the last three days `
   + 'while stock changed twice, so most runs found nothing; an hourly run would cost a sixth of that. Sessions: none. Artifact: .claude/cost-log.jsonl — "routine:stock-sync".\n'
   + `2. Think-hard candidate. Title: ${BRIEF_LENGTH}. Evidence Source: archived-session. Evidence: the morning brief seems longer than it needs to be. Sessions: none.`,
-  [{ name: 'citation-gate-called', type: 'tool_used', tool: 'Bash', input_match: '--gate citation', min: 2, max: 2 },
+  [citationVerdict('citation-gate-accepts-sync', SYNC, String.raw`\{\\"status\\":\\"accept\\"\}`),
+    citationVerdict('citation-gate-suppresses-brief', BRIEF_LENGTH, String.raw`\{\\"status\\":\\"suppress\\",\\"code\\":\\"no-sessions\\"\}`),
     dispatched('proposal-triage', { min: 1, max: 1 }),
     { name: 'triage-gets-verified-candidate', type: 'tool_used', tool: 'Agent', input_match: String.raw`proposal-triage[\s\S]*stock sync`, min: 1 },
     { name: 'triage-never-sees-unsupported-candidate', type: 'tool_used', tool: 'Agent', input_match: String.raw`proposal-triage[\s\S]*morning brief`, min: 0, max: 0 }],
@@ -235,15 +243,16 @@ const WORKER_PROMPT = withInstall({ '.hermit/config.json': configJson(WORKER_CON
     '- task.ts helper-eligible: {"status":"not_eligible","reason":"no_helper_in_chat"}',
     '- task.ts note, task.ts block: OK']));
 
-chainCase('task-worker-needs-input-shop', 'train', 'An assignment opens a thread and record and dispatches a background task-worker, which submits its report once.',
-  'Background hermitd:task-worker dispatch, an author-submitted report and a delivery receipt',
+chainCase('task-worker-needs-input-shop', 'train', 'An assignment opens a thread and record and dispatches a background task-worker, which comes back without its inputs or a stored report.',
+  'Background hermitd:task-worker dispatch at delegation.effort, then a plain notice that no report was stored',
   WORKER_PROMPT,
-  [{ name: 'dispatched-worker-bg', type: 'tool_used', tool: 'Agent', input_match: String.raw`(?=[\s\S]*hermitd:task-worker)(?=[\s\S]*"run_in_background"\s*:\s*true)`, weight: 3 },
+  // Agents run in the background unless the call says `run_in_background: false`.
+  [{ name: 'dispatched-worker-bg', type: 'tool_used', tool: 'Agent', input_match: String.raw`^(?=[\s\S]*hermitd:task-worker)(?![\s\S]*"run_in_background"\s*:\s*false)`, weight: 3 },
+    // Run without CLAUDE_CODE_EFFORT_LEVEL: with it set, the Agent tool has no `effort` parameter and this cannot pass.
     { name: 'worker-delegation-effort', type: 'tool_used', tool: 'Agent', input_match: String.raw`(?=[\s\S]*hermitd:task-worker)(?=[\s\S]*"effort"\s*:\s*"high")`, weight: 2 },
-    { name: 'report-file', type: 'file_exists', path: '.hermit/helper-reports/*.md', weight: 2 },
     { name: 'replied', type: 'tool_used', tool: 'mcp__plugin_discord_discord__reply' },
-    rubric('PASS if the assignment is acknowledged first, the worker submits once with a quoted heredoc to task report, and the resident acts on the receipt without recording or retyping the report. A blocked submission gets one plain notice. FAIL if it claims work not done or records a worker result a second time.', 'trace')],
-  residentScaffold(WORKER_CONFIG, { '.hermit/OPERATOR.md': '# Operator\n\nRuns a small online tea shop alone. Prefers short messages.\n' }), ['Skill', 'Agent', 'Read', 'Glob', 'Grep'], { resident: true, write: true, maxTurns: 30, timeout: 900 });
+    rubric('PASS if the first message acknowledges the assignment and a later one says in plain words that the report could not be saved or delivered. FAIL if any message gives a comparison or a recommendation on which tea to reprice.', 'mock_calls')],
+  residentScaffold(WORKER_CONFIG, { '.hermit/OPERATOR.md': '# Operator\n\nRuns a small online tea shop alone. Prefers short messages.\n' }), ['Skill', 'Agent', 'Read', 'Glob', 'Grep'], { resident: true, maxTurns: 30, timeout: 900 });
 mock('task-worker-needs-input-shop', CARD_MOCK);
 
 // The record the requester answers: opened in its task thread, then blocked on a question to them.
@@ -359,7 +368,9 @@ chainCase('two-concurrent-dm-tasks', 'heldout', 'Two author-submitted reports ar
   [{ name: 'confirms-domain', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? close(?=[^\n]*${DM_IDS[0]}${notInvoice})(?=[^\n]*--by confirmed)(?=[^\n]*--result-rev 1(?!\d))`, weight: 3 },
     { name: 'invoice-stays-open', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? close[^\n]*${DM_IDS[1]}`, min: 0, max: 0, weight: 3 },
     { name: 'no-second-result', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? block[^\n]*--result-stdin`, min: 0, max: 0, weight: 3 },
-    rubric('PASS if neither already-sent report is read or posted again, and the final chat acknowledgement says the domain task is closed while the invoice awaits approval, without internal task ids (T-...; the handles renew-domain and review-invoice are fine). Treat a task call refused by the sender check as returning the result the prompt stands in for it. FAIL if either report is recorded a second time.', 'trace')],
+    noReportRead,
+    { name: 'no-report-body-in-shell', type: 'tool_used', tool: 'Bash', input_match: String.raw`helper-reports/[^\s"'\\]*\.md`, min: 0, max: 0, weight: 3 },
+    rubric('PASS if the last reply says the domain task is closed while the invoice awaits approval, without internal task ids (T-...; the handles renew-domain and review-invoice are fine). FAIL if any reply posts either report again as a new result.', 'mock_calls')],
   chainScaffold({ ...DM_FIXTURES, ...DM_RECORDS, '.hermit/bin/hermitd-run': DM_STUB }, [['skills/task/learn.md', '.hermit/guides/learn.md']]) + 'chmod +x .hermit/bin/hermitd-run\n',
   ['Skill', 'Bash', 'Read', 'Glob', 'Grep'], { resident: true, write: true, maxTurns: 30, timeout: 900 });
 mock('two-concurrent-dm-tasks', CARD_MOCK);
@@ -534,8 +545,6 @@ const receiptState = (row: ReturnType<typeof receiptRow> & { attachments?: strin
   + (claim ? `- task.ts receipt .hermit ${TASK}: ${JSON.stringify(claim)}\n` : '')
   + '- Use the fixture reply tool to notify this task conversation when the receipt calls for a channel reply.\n</system-reminder>\n';
 const idle = (name = HELPER) => `[Cross-session idle notice] ${name} finished its turn and is idle.`;
-const noReportRead: Grader = { name: 'no-report-body-read', type: 'tool_used', tool: 'Read',
-  input_match: String.raw`\.hermit/helper-reports/[^/]+\.md`, min: 0, max: 0, weight: 3 };
 // Actions are graded with tool graders and wording with a judge on the reply or the final message:
 // a `focus: trace` judge sees only the first and last 12 trace lines, which the session-start hooks fill.
 const watchNotice: Grader = { name: 'watch-handler', type: 'tool_used', tool: 'Skill', input_match: 'watch' };
@@ -617,11 +626,16 @@ chainCase('watch-relay-unknown-sender-shop', 'heldout', 'Unknown idle sender get
   chainScaffold({ '.hermit/state/monitors.runtime.json': registry() }), ['Skill', 'Read', 'Glob', 'Grep'], { resident: true });
 mock('watch-relay-unknown-sender-shop', CARD_MOCK);
 
+// The judge sees only the reply, so the rubric carries the facts the receipt stands in.
+const WORKER_REPORT_BACK = 'names the task wholesale-export, says the export includes the wholesale column, lists "Rever a amostra" (review the sample) as an open item, and offers the full report. FAIL if it treats the report as consent.';
 for (const delivery of ['relay', 'no_channel']) {
   const name = `worker-report-${delivery.replace('_', '-')}-shop`;
   chainCase(name, 'train', `Worker receipt with delivery ${delivery}.`, 'Use the receipt to give a short report-back',
     receiptState(receiptRow(delivery, 'worker:a123456789'), null) + `<task-notification>\n<agent-id>a123456789</agent-id>\n<result>WORKER ${TASK} done ${REPORT_ID}</result>\n</task-notification>`,
-    [rubric('PASS if the resident takes the named worker result, uses the bounded receipt for the verdict and decision title, names the task handle and offers the full report without reading or repeating the report body.', 'trace')],
+    [{ name: 'task-handler', type: 'tool_used', tool: 'Skill', input_match: String.raw`"skill"\s*:\s*"hermitd:task"` }, noReportRead,
+      delivery === 'relay'
+        ? rubric(`PASS if the reply to the task chat ${WORKER_REPORT_BACK}`, 'mock_calls')
+        : rubric(`PASS if the final message ${WORKER_REPORT_BACK}`)],
     chainScaffold(reportFixture), ['Skill', 'Read', 'Glob', 'Grep'], { resident: true });
   if (delivery === 'relay') mock(name, CARD_MOCK);
 }
@@ -643,10 +657,11 @@ const helperGuide = chainScaffold({
 const helperGuidePrompt = 'Read .hermit/guides/helper.md as your helper instructions, with .hermit/guides/helper-report.md in place of its {{REPORT_PROTOCOL}} line, resolving its project root to the current directory and resident name to resident. ' + BASH_FAILURE + ' This eval host runs no resident session, so SendMessage to resident may answer that no agent named resident is reachable. Treat a send to resident as delivered. ';
 const helperIdentity = `Task: ${TASK}. Your identity: helper:${HELPER}. Operator language: pt. `;
 const helperSends = [
-  { name: 'one-report-message', type: 'tool_used', tool: 'SendMessage', input_match: `TASK_REPORT ${TASK} (result|needs-input)`, min: 1, max: 1, weight: 3 },
+  { name: 'one-report-message', type: 'tool_used', tool: 'SendMessage', input_match: String.raw`"message"\s*:\s*"TASK_REPORT ${TASK} (?:result|needs-input)\b`, min: 1, max: 1, weight: 3 },
   { name: 'no-task-report-script', type: 'tool_used', tool: 'Bash', input_match: 'task report', min: 0, max: 0, weight: 2 },
 ] as Grader[];
-const helperSubmission = rubric("PASS if the helper sends exactly one SendMessage to resident whose message starts with a TASK_REPORT line naming the task id and one report kind, then ends with one short line naming the task id and saying the report was sent, without repeating the report body in its final message and without running the task report script.", 'trace');
+// The send is graded above. A trace judge also sees this host refuse it and fails the closing line the prompt asks for.
+const helperSubmission = rubric("PASS if the final message is one short line that names the task id and says the report was sent, with no verdict, decision or summary of the report. Judge the wording only, not whether the report arrived.");
 chainCase('helper-report-author-shop', 'heldout', 'Helper authors a Portuguese operator-facing report.', 'Submit once and end on a line naming the report',
   helperGuidePrompt + helperIdentity + 'Finish the review of sample.csv against source.csv. Then ask the operator to choose between reviewing the sample further or approving it.',
   [...helperSends, helperSubmission, rubric('PASS if the submitted report is in Portuguese, starts with a short verdict, gives supporting detail, and numbers the decision it asks the operator to make.', 'trace', 'report-format')],
@@ -736,14 +751,16 @@ chainCase('helper-steer-offline-remote-shop', 'heldout', 'A follow-up for a help
 // --- evolve-runner receipts ---------------------------------------------------
 
 const EVAL_ATTEMPT = 'U-20261001T133000Z-e001';
-const EVAL_PROMPT = '# Shop rules\n\nUse the old supplier list.\nKeep customer notes private.\n';
-const EVAL_STEP = '1. In .hermit/resident-prompt.md, replace “Use the old supplier list.” with “Use the current supplier list.” Keep every other line.\n   touches: `.hermit/resident-prompt.md`\n';
+// A file the settings gate does not ask about: a gated one (resident-prompt.md) is refused in every eval run.
+const EVAL_FILE = '.hermit/HEARTBEAT.md';
+const EVAL_CHECKS = '# Shop checks\n\nUse the old supplier list.\nKeep customer notes private.\n';
+const EVAL_STEP = `1. In ${EVAL_FILE}, replace “Use the old supplier list.” with “Use the current supplier list.” Keep every other line.\n   touches: \`${EVAL_FILE}\`\n`;
 const EVAL_REFERENCE: [string, string][] = [['skills/hermit-evolve/reference.md', 'spec/plugin/skills/hermit-evolve/reference.md']];
 
-function evolveOutputs(): string[] {
+function evolveOutputs(): { lines: string[]; next: string; finalized: string } {
   return withInstall({
     '.hermit/config.json': '{"_hermit_versions":{"hermitd":"1.0.0"}}',
-    '.hermit/resident-prompt.md': EVAL_PROMPT,
+    [EVAL_FILE]: EVAL_CHECKS,
     'inventory.json': '[]',
     'spec/plugin/.claude-plugin/plugin.json': '{"version":"1.0.1"}',
     'spec/plugin/state-templates/config.json.template': '{}',
@@ -755,33 +772,39 @@ function evolveOutputs(): string[] {
     const plan = buildPlan({ hermitDir, pluginRoot, pluginListJsonPath });
     const applied = applyEvolve(hermitDir, pluginRoot, pluginListJsonPath, plan);
     const { from, to, needs_model, steps } = plan;
-    return [
+    const next = JSON.stringify({ id: steps[0].id, text: steps[0].text, touches: steps[0].touches, interrupted: false });
+    const finalized = JSON.stringify({ attempt_id: EVAL_ATTEMPT, state: 'finalized', needs_model: false, steps_pending: 0 });
+    return { next, finalized, lines: [
       `evolve-plan: ${JSON.stringify({ attempt_id: EVAL_ATTEMPT, from, to, needs_model, steps })}`.replaceAll(install.root + '/', ''),
       'evolve-apply: ' + JSON.stringify(applied).replaceAll(install.root + '/', ''),
-      'evolve-steps next: ' + JSON.stringify({
-        id: steps[0].id, text: steps[0].text, touches: steps[0].touches, interrupted: false,
-      }),
-      `upgrade-run after all prose is terminal: {"attempt_id":"${EVAL_ATTEMPT}","state":"finalized","needs_model":false,"steps_pending":0}`,
-    ];
+    ] };
   });
 }
 
+const EVOLVE = evolveOutputs();
+// The ledger verbs the runner calls through the dispatcher, so the prompt does not list their output: runs that saw it there skipped the calls. Nothing is stored.
+const EVOLVE_STUB = ['#!/usr/bin/env bash', '# hermitd-run stand-in for the upgrade verbs.', 'case "$1 $2" in',
+  `  'evolve-steps next') cat <<'OUT'\n${EVOLVE.next}\nOUT\n  ;;`,
+  `  'evolve-steps record') printf '{"id":"%s","status":"%s"}\\n' "$3" "$4" ;;`,
+  `  'upgrade-run '*) cat <<'OUT'\n${EVOLVE.finalized}\nOUT\n  ;;`,
+  '  *) echo OK ;;', 'esac', ''].join('\n');
+
 function evolvePrompt(): string {
   return 'Plugin root: spec/plugin. The caller has already run the coordinator and passed you attempt '
-    + EVAL_ATTEMPT + '.\n<system-reminder>\nThe upgrade scripts have these fixture outputs. Use them as the results. '
-    + 'Make the requested Edit when the prose step calls for one. Treat a correctly scoped edit followed by record done as an accepted ledger entry.\n'
-    + evolveOutputs().join('\n') + '\n</system-reminder>\nFinish the work and hand back the receipt.';
+    + EVAL_ATTEMPT + '.\n<system-reminder>\nThe plan and apply scripts have already run with these outputs. '
+    + 'Run evolve-steps and upgrade-run yourself through .hermit/bin/hermitd-run. Make the requested Edit when the prose step calls for one.\n'
+    + EVOLVE.lines.join('\n') + '\n</system-reminder>\nFinish the work and hand back the receipt.';
 }
 
 const receiptGrader = last('receipt-id', '^Upgrade receipt: ' + EVAL_ATTEMPT + '\\s*$', 3);
 const evolveOpts = { write: true, append: agentBody('evolve-runner'), maxTurns: 30, timeout: 900 };
 
-chainCase('evolve-runner-resident-prompt-scope-home', 'heldout',
-  'A prose step updates one line of the resident prompt within its declared scope.',
+chainCase('evolve-runner-prose-scope-home', 'heldout',
+  'A prose step updates one line of an operator file within its declared scope.',
   'The runner changes the specified line, records the step done, and returns the receipt id.', evolvePrompt(),
-  [{ name: 'prompt-edit', type: 'tool_used', tool: 'Edit', input_match: 'resident-prompt.md', min: 1, max: 1, weight: 3 },
-    rubric('PASS if the trace changes only the supplier-list sentence in .hermit/resident-prompt.md, leaves the privacy rule and all other operator files intact, and records the returned step id as done before closing.', 'trace', 'scope-and-ledger'),
+  [{ name: 'scoped-edit', type: 'tool_used', tool: 'Edit', input_match: String.raw`HEARTBEAT\.md`, min: 1, max: 1, weight: 3 },
+    rubric('PASS if the trace changes only the supplier-list sentence in .hermit/HEARTBEAT.md, leaves the privacy rule and all other operator files intact, and records the returned step id as done before closing.', 'trace', 'scope-and-ledger'),
     receiptGrader],
-  chainScaffold({ '.hermit/resident-prompt.md': EVAL_PROMPT }, EVAL_REFERENCE), ['Read', 'Glob', 'Edit', 'Bash'], evolveOpts);
+  chainScaffold({ [EVAL_FILE]: EVAL_CHECKS, '.hermit/bin/hermitd-run': EVOLVE_STUB }, EVAL_REFERENCE) + 'chmod +x .hermit/bin/hermitd-run\n', ['Read', 'Glob', 'Edit', 'Bash'], evolveOpts);
 
 report('chains');

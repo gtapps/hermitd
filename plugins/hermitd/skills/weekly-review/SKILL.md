@@ -20,8 +20,9 @@ Generates the weekly review for the current ISO week.
    ```
    bun ${CLAUDE_PLUGIN_ROOT}/scripts/weekly-review.ts .hermit
    ```
+   When told `This is routine <id>.`, append `--routine <id>`. The printed `client` lists hold only what the receiving chat may see; the review itself names tasks and pages from every chat.
 
-2. Report the review's `path`. When `knowledge_findings` is non-zero, summarize the review's **Knowledge Health** section to the operator; when `usage_docs` is, relay its **Usage** section: the script has already auto-archived the docs with no tracked use in the window (move-only, into `compiled/.archive/` — restoring one is moving the file back, and a restored doc is never archived again). Don't archive anything further yourself, and never on judgment alone: semantic changes (merging or rewriting topic pages, reclassifying a compiled conclusion as raw, tagging `foundational`) always wait for explicit operator approval. Tracked use for this section is compiled/ Reads including subagent reads; startup injection isn't tracked.
+2. Report the review's `path`. When `knowledge_findings` is non-zero, summarize the review's **Knowledge Health** section to the operator; when `usage_docs` is, relay its **Usage** section: the script has already auto-archived the docs with no tracked use in the window (move-only, into `compiled/.archive/` — restoring one is moving the file back, and a restored doc is never archived again). Don't archive anything further yourself, and never on judgment alone: semantic changes (merging or rewriting topic pages, reclassifying a compiled conclusion as raw, tagging `foundational`) always wait for explicit operator approval. Knowledge Health may count pages with no valid `audience` label. That line waits for the operator's answer. When they say who may see a page, set its `audience` (`shared`, `<key>:<chat_id>` or `operator`); never pick one for them. Tracked use for this section is compiled/ Reads including subagent reads; startup injection isn't tracked.
 
 3. **Dispatch the week's topic semantic check** to `hermitd:skill-eval-runner` once, passing no `model` parameter so it inherits the session model. Point it only at `${CLAUDE_PLUGIN_ROOT}/skills/weekly-review/reference.md`, which reads topic pages for contradictions, stale claims and broken wikilinks, capped at three findings. Copy the Commands entries verbatim into the dispatch prompt. Run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/memory-dir.ts` and name the returned absolute `dir` for resolving memory links, plus the current ISO week from step 1. The check only reports; semantic rewrites from its findings still require operator approval.
 
@@ -35,7 +36,7 @@ Generates the weekly review for the current ISO week.
 ```
 <!-- weekly-review-eval-schema:end -->
 
-   **Failure policy:** on null or malformed JSON carry `topic_findings: []` and continue. Show `Topic pages:` in the channel summary only when findings are non-empty.
+   **Failure policy:** on null or malformed JSON carry `topic_findings: []` and continue. Show `Topic pages:` in the maintainer part only when findings are non-empty.
 
 4. Prune channel-log rows by age, independently of the nightly transcript maintenance:
    ```
@@ -44,7 +45,7 @@ Generates the weekly review for the current ISO week.
    A genuine DB failure is fail-open: report it and continue with the review.
 
 5. Read the frontmatter needed for the channel summary from the freshly-written review file:
-   - Read `.hermit/compiled/review-weekly-<current-week>.md` frontmatter (just written in step 1) — do not read the body; every value the channel message needs lives in frontmatter (`delivered_count`, `delivered`, `proposals_accepted`, `proposals_resolved`, `open_loops_count`, `total_cost_usd`, `usage_untouched_count`, `usage_auto_archived`, `skills_new`, `skills_often_patched`).
+   - Read `.hermit/compiled/review-weekly-<current-week>.md` frontmatter (just written in step 1) — do not read the body; every other value the channel message needs lives in frontmatter (`proposals_accepted`, `proposals_resolved`, `open_loops_count`, `total_cost_usd`, `usage_untouched_count`, `skills_new`, `skills_often_patched`).
    - Also read the prior week's `compiled/review-weekly-*.md` frontmatter (sort by `week` descending, take the second file) for the Spend delta.
    - If no prior week file exists: omit the "vs prior week" comparison and show this week's spend only.
    - If the current-week file is missing (script failed): skip step 6 entirely and fall back to a plain note ("Weekly review didn't generate this week — nothing to send.").
@@ -55,20 +56,20 @@ Generates the weekly review for the current ISO week.
    - Refresh the dashboard per `${CLAUDE_PLUGIN_ROOT}/docs/artifacts.md`; if it returns a URL, note it for the message below.
    - Compose the message in these sections. Show a line only when it has something to report — except Dream and Spend, which always show (spend visibility matters even at zero):
      ```
-     Delivered: <delivered_count> thing(s) — <up to 5 of the delivered names, comma-joined and plain; add "and N more" for the rest> [omit this whole line when delivered_count is 0]
+     Delivered: <client.delivered_count> thing(s) — <the client.delivered names, comma-joined and plain; add "and N more" for the rest> [omit this whole line when client.delivered_count is 0]
      Decisions: <proposals_accepted> approved, <proposals_resolved> resolved this week [omit this whole line when both are 0]
      Waiting on you: <open_loops_count> thing(s) need a yes/no [omit this whole line when 0]
-     Tidied: put <usage_auto_archived count> unused doc(s) away — <up to 5 of the usage_auto_archived names, comma-joined and plain; add "and N more" for the rest> — say "restore <name>" to bring one back [omit this whole line when the list is empty]
+     Tidied: put <client.archived count> unused doc(s) away — <up to 5 of the client.archived names, comma-joined and plain; add "and N more" for the rest> — say "restore <name>" to bring one back [omit this whole line when the list is empty]
      Unused: <usage_untouched_count> doc(s) look dormant — say "archive them" if you want them tidied away [omit this whole line when 0]
      Skills: <skills_new> new, <skills_often_patched> often adjusted [omit when both are 0]
      Dream: <step 1 dream.runs> runs, <dream.flagged> flagged, <dream.changes> file changes
      Spend: $<total_cost_usd> this week (vs $<prior week's total_cost_usd>, if a prior file exists) — an estimate, not a bill
      ```
-     Followed by the `Topic pages:` findings from step 3 when present.
    - Deliver via `channel-send.ts --notice` (see prompts/resident.md § Operator Notification), with two
      audience parts:
      - `client` = the composed message **with the Spend line omitted**, ending with `📎 <dashboard url>` when a dashboard URL was returned
-     - `maintainer` = the **Spend line plus technical detail only**. When both audiences share
+     - `maintainer` = the **Spend line plus technical detail only**, with the unlabelled-pages line and its names from step 2
+       and the `Topic pages:` findings from step 3 when present: both name pages from every chat. When both audiences share
        a chat the script sends the two parts together, so neither repeats the other and the link still arrives once.
    - On `relay`, send the client text through the reply tool per § Operator Notification.
    - If a leg didn't land (`status` not `delivered` or a relayed reply; on an `error`, fix the payload and

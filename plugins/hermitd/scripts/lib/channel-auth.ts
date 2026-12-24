@@ -8,7 +8,7 @@ import { iterChannelConfigs } from './channel-config';
 import { normalizeChannelSource, envelopeAttr, type ChannelEnvelope } from './channel-envelope';
 import { cachedChat, cachedGuildRoles, lookupChat, lookupGuildRoles, threadParent, type ThreadParent } from './channel-chats';
 import { escapeRegExp } from './md-write';
-import { baseChat, parseKey } from './conversation-key';
+import { baseChat, isKey, parseKey } from './conversation-key';
 
 type Json = any;
 
@@ -121,6 +121,22 @@ export function senderRole(config: Json, source: string, userId: string | null, 
   return !!ch?.default_chat_id && String(ch.default_chat_id) === String(chatId) ? 'controller' : 'member';
 }
 
+/**
+ * `senderRole` for an inbound message, where a public Discord thread also speaks for its parent chat, as it does
+ * for `task answer`. Only the home or maintainer chat can make a sender an operator, so a sender neither would
+ * raise costs no lookup. Null when Discord could not say what the chat is (bounded by the lookup timeout).
+ */
+export async function inboundSenderRole(hermitDir: string, config: Json, sourceKey: string, userId: string | null, chatId: string): Promise<SenderRole | null> {
+  const role = senderRole(config, sourceKey, userId, chatId);
+  const isOperator = (chat: string | null) => senderRole(config, sourceKey, userId, chat) === 'operator';
+  const entry = channelEntry(config, sourceKey);
+  if (sourceKey !== 'discord' || role === 'operator'
+    || ![entry?.default_chat_id, entry?.maintainer_channel_id].some(isOperator)) return role;
+  const parent = await threadParent(hermitDir, config, sourceKey, chatId, performance.timeOrigin);
+  if (parent.status === 'unresolved') return null;
+  return parent.status === 'public' && isOperator(parent.parent) ? 'operator' : role;
+}
+
 /** The home or maintainer chat, where admin decisions are asked; a `members_only` channel has neither. */
 export function isAdminRoute(config: Json, source: string, chatId: string | null): boolean {
   const ch = channelEntry(config, source);
@@ -155,19 +171,17 @@ export function recallScope(config: Json, key: string, chatId: string, hermitDir
 
 /**
  * Whether a compiled page's `audience` is visible to a recallScope result.
- * Absent / `shared` / an unscoped reader (null) are always visible. A tagged
- * page is visible only when the pair matches `scope.own`, the key equals
+ * An unscoped reader (null) sees every page and every reader sees `shared`. A
+ * chat's page is visible only when the pair matches `scope.own`, the key equals
  * `scope.channel` (isolate_chats: false), or the pair is in `scope.shared`.
+ * `operator`, a missing label and anything else stay hidden from a scoped reader.
  */
 export function audienceVisible(scope: Json | null | undefined, audience: unknown): boolean {
-  if (audience == null || audience === 'shared') return true;
-  if (scope == null) return true;
-  if (typeof audience !== 'string') return false;
+  if (scope == null || audience === 'shared') return true;
+  if (!isKey(audience)) return false;
   const separator = audience.indexOf(':');
-  if (separator < 0) return false;
   const key = audience.slice(0, separator);
   const chatId = audience.slice(separator + 1);
-  if (!key || !chatId) return false;
   if (scope.own?.source === key && String(scope.own.chat_id) === chatId) return true;
   if (scope.channel && key === scope.channel) return true;
   if (Array.isArray(scope.shared)) {
@@ -176,6 +190,11 @@ export function audienceVisible(scope: Json | null | undefined, audience: unknow
     }
   }
   return false;
+}
+
+/** A page for the operator's own surfaces (session start, a technical dashboard): any but one chat's. */
+export function operatorPage(audience: unknown): boolean {
+  return audience == null || audience === 'shared' || audience === 'operator';
 }
 
 /** Brief-only public children supplement the answering chat's recall scope. */
@@ -275,7 +294,8 @@ export async function isSelfMentioned(hermitDir: string, config: Json, sourceKey
   if (normalizeChannelSource(sourceKey) !== 'discord') return false;
   const mentions = [...body.matchAll(/<@&(\d+)>/g)];
   if (!mentions.length) return false;
-  const guild = (await lookupChat(hermitDir, config, chatId))?.guild_id;
+  // The mention may be all that addresses the agent here, so a failure from an earlier message is retried.
+  const guild = (await lookupChat(hermitDir, config, chatId, performance.timeOrigin))?.guild_id;
   const roles = guild ? (await lookupGuildRoles(hermitDir, config, guild))?.role_ids : undefined;
   return mentions.some(match => roles?.includes(match[1]) === true);
 }

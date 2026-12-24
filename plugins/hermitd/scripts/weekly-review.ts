@@ -5,10 +5,12 @@ import { acceptedProposalDates } from './lib/proposals/metrics';
 import { dutySummary } from './lib/duty-summary';
 // weekly-review.ts — generates a weekly review report
 // Zero npm dependencies. Node stdlib only.
-// Usage: bun weekly-review.ts <hermit-state-dir>
+// Usage: bun weekly-review.ts <hermit-state-dir> [--routine <id>]
 //   hermit-state-dir: path to .hermit/ in the target project (default: .hermit)
-// Output: `{"path":"<review file>","knowledge_findings":N,"usage_docs":N}`, the two
-// counts sizing the review's Knowledge Health and Usage sections (0 = section absent).
+//   --routine: the routine sending the summary; its own `chat` receives it, else the home chat
+// Output: `{"path":"<review file>","client":{...},"knowledge_findings":N,"usage_docs":N,"dream":{...}}`.
+// `client` holds the task titles and page names the receiving chat may see. The two counts
+// size the review's Knowledge Health and Usage sections (0 = section absent).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,7 +23,10 @@ import { writeFileAtomic } from './lib/md-write';
 import { shortPropId } from './lib/dashboard';
 import { lint as knowledgeLint } from './knowledge-lint';
 import { LearnedSkills, SKILL_NAME } from './lib/learned-skills';
-import { printJson } from './lib/cli';
+import { exitError, flagValue, printJson } from './lib/cli';
+import { audienceVisible, briefVisibility } from './lib/channel-auth';
+import { briefDestination } from './lib/brief-digest';
+import { homeChatKey } from './lib/home-chat';
 
 type Json = any;
 
@@ -30,6 +35,11 @@ type Json = any;
 // resolved via the anchored hermitDir() so state access survives cwd drift.
 const hermitArg = process.argv[2];
 const hermitDir = hermitArg && path.isAbsolute(hermitArg) ? hermitArg : resolveHermitRoot();
+const settled = readSettledConfig(hermitDir);
+let destination = homeChatKey(settled.channels);
+if (process.argv.includes('--routine')) {
+  try { destination = briefDestination(settled, { routine: flagValue(process.argv, '--routine') ?? '' }); } catch { exitError('unknown_routine'); }
+}
 
 // --- ISO week calculation ---
 
@@ -97,11 +107,13 @@ const allSessions = reports.filter(record => record.closed_at !== null).map(reco
   content: record.lessons.join('\n'), parsedDate: new Date(record.closed_at!),
 }));
 const weekSessions = allSessions.filter(s => s.parsedDate >= weekStart && s.parsedDate < weekEnd);
-const delivered = reports.filter(record => record.outcome === 'done' && record.closed_at
-  && new Date(record.closed_at) >= weekStart && new Date(record.closed_at) < weekEnd).map(record => record.title);
+const deliveredReports = reports.filter(record => record.outcome === 'done' && record.closed_at
+  && new Date(record.closed_at) >= weekStart && new Date(record.closed_at) < weekEnd);
+const delivered = deliveredReports.map(record => record.title);
 
 // Proposal lifecycle counts come from records; consent timestamps come from the ledger.
-const proposalRecords = readTasks(hermitDir).filter(record => record.kind === 'proposal');
+const taskRecords = readTasks(hermitDir);
+const proposalRecords = taskRecords.filter(record => record.kind === 'proposal');
 const acceptedDates = acceptedProposalDates(hermitDir);
 const allProposals = proposalRecords.map(record => ({ file: record.id, fm: {
   id: record.id, title: record.title, source: record.source, created: record.created,
@@ -299,7 +311,7 @@ try {
   }
 } catch {}
 
-let untouchedDocs: { stem: string; lastRead: number | null; date: Date }[] = [];
+let untouchedDocs: { stem: string; lastRead: number | null; date: Date; audience: unknown }[] = [];
 
 // Guard: a ledger younger than the staleness window (or missing entirely)
 // would make every doc look unused — say nothing rather than mislead.
@@ -320,7 +332,7 @@ if (ledgerStartMs !== null && (now.getTime() - ledgerStartMs) >= usageStaleMs) {
       const stem = path.basename(docPath, '.md');
       const lastRead = lastCompiledReadMs.get(stem) ?? null;
       if (lastRead !== null && lastRead >= cutoffMs) continue; // read recently — not stale
-      untouchedDocs.push({ stem, lastRead, date });
+      untouchedDocs.push({ stem, lastRead, date, audience: fm.audience });
     }
   } catch {}
   untouchedDocs.sort((a, b) => a.date.getTime() - b.date.getTime());
@@ -351,6 +363,7 @@ try {
 } catch {}
 
 const autoArchived: string[] = [];
+const archivedAudience = new Map<string, unknown>();
 if (usageAutoArchive && compiledEvidence && untouchedDocs.length > 0) {
   const usageArchiveDir = path.join(compiledDir, '.archive');
   const stillUntouched: typeof untouchedDocs = [];
@@ -370,6 +383,7 @@ if (usageAutoArchive && compiledEvidence && untouchedDocs.length > 0) {
     try {
       fs.renameSync(path.join(compiledDir, `${doc.stem}.md`), dest);
       autoArchived.push(doc.stem);
+      archivedAudience.set(doc.stem, doc.audience);
     } catch {
       stillUntouched.push(doc);
     }
@@ -415,6 +429,8 @@ if (autoArchived.length > 0 || untouchedDocs.length > 0) {
 const frontmatter = [
   '---',
   'type: review',
+  // It names tasks and pages from every chat.
+  'audience: operator',
   `title: "Weekly Review: ${weekKey}"`,
   `created: ${now.toISOString()}`,
   'tags: [weekly, review]',
@@ -560,7 +576,16 @@ fs.mkdirSync(compiledDir, { recursive: true });
 
 const reviewPath = path.join(compiledDir, `review-weekly-${weekKey}.md`);
 fs.writeFileSync(reviewPath, report, 'utf8');
-printJson({ path: reviewPath, knowledge_findings: knowledgeFindings, usage_docs: autoArchived.length + untouchedDocs.length, dream });
+
+// The summary reaches one chat, so its titles and names pass the check that chat's brief uses.
+const deliveredIds = new Set(deliveredReports.map(record => path.basename(record.source_path, '.md')));
+const { scope, visible } = await briefVisibility(hermitDir, settled, destination, taskRecords.filter(record => deliveredIds.has(record.id)));
+const client = {
+  delivered_count: visible.length,
+  delivered: visible.slice(0, 5).map(record => record.title),
+  archived: autoArchived.filter(stem => audienceVisible(scope, archivedAudience.get(stem))),
+};
+printJson({ path: reviewPath, client, knowledge_findings: knowledgeFindings, usage_docs: autoArchived.length + untouchedDocs.length, dream });
 
 // --- Compact the usage ledger: keep events <180d, plus the single newest
 // event per stale kind:name pair (preserves last-used forever), plus the

@@ -233,6 +233,8 @@ _approve_docker_inputs() {
   exec 4>&1
   DOCKER_FILES_SET="$(cd / && bun "$HOST_SCRIPTS/lib/compose-files.ts" "$PROJECT_DIR" "" --approve 3>&1 >&4)" || code=$?
   exec 4>&-
+  # HOST_BEHIND has its own diagnostic and never creates an approval notice.
+  if [ "$code" = 42 ]; then return "$code"; fi
   if [ "$code" -ne 0 ]; then
     echo '[hermit] Nothing was applied.' >&2
     if [ "$CMD" = update ]; then
@@ -826,6 +828,7 @@ case "$CMD" in
     ;;
 
   restart)
+    (cd / && bun "$HOST_SCRIPTS/approve.ts" check-renderer "$PROJECT_DIR")
     _require_running
     # Restart keeps the conversation unless --fresh; --resume is accepted as a no-op.
     export HERMIT_RESUME=1
@@ -902,7 +905,7 @@ case "$CMD" in
       approve)
         # The approved file set goes back to the sequence through the file it names.
         CMD=update
-        _approve_docker_inputs || exit 1
+        _approve_docker_inputs || exit "$?"
         printf '%s' "${DOCKER_FILES_SET:-}" > "${1:?approve needs an output file}"
         ;;
       build)

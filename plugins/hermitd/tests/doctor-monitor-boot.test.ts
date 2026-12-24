@@ -127,6 +127,7 @@ describe('doctor heartbeat startup graces', () => {
     const r = checkHeartbeat(p);
     expect(r.status).toBe('fail');
     expect(r.detail).toContain('spawn likely blocked');
+    expect(r.detail).toContain('hermitd restart');
   });
 
   // Keep config and registration aligned so drift does not pre-empt freshness.
@@ -208,6 +209,7 @@ describe('doctor monitor command drift', () => {
     const routine = checkRoutineMonitor(p);
     expect(routine.status).toBe('fail');
     expect(routine.detail).toContain('/hermitd:hermit-routines load');
+    expect(routine.detail).not.toContain('hermitd restart');
   });
 });
 

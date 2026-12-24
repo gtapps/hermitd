@@ -95,9 +95,16 @@ describe('doctor peer-inbox', () => {
   });
 
   test.serial('no session_pid stamp → warn, wake will type', async () => {
-    const r = await scenario({ runtime: { session_pid: null }, listen: true });
+    const r = await scenario({ runtime: { session_pid: undefined }, listen: true });
     expect(r.status).toBe('warn');
     expect(r.detail).toContain('not registered yet');
+  });
+
+  test.serial('launch whose session has not begun → warn, attach instead of restart', async () => {
+    const r = await scenario({ runtime: { session_pid: null }, listen: true });
+    expect(r.status).toBe('warn');
+    expect(r.detail).toContain('hermitd attach');
+    expect(r.detail).not.toContain('restart');
   });
 
   test.serial('stamped pid has no live registry entry → warn', async () => {
@@ -123,6 +130,7 @@ describe('doctor peer-inbox', () => {
     const r = await scenario({ runtime: { peer_name: 'scout' }, listen: true });
     expect(r.status).toBe('warn');
     expect(r.detail).toContain('registered as "hermit"');
+    expect(r.detail).toContain('hermitd restart');
   });
 
   // Without the overlay's `accept`, the wake is inert under bypassPermissions
@@ -150,7 +158,7 @@ describe('doctor peer-inbox', () => {
     expect(r.status).toBe('ok');
   });
 
-  // Typing into the pane is a working fallback for every warn above, so no
+  // Every warn above has a way forward (a queued heartbeat, or attaching), so no
   // condition here may escalate the whole doctor report to red.
   test.serial('never fails', async () => {
     for (const r of [

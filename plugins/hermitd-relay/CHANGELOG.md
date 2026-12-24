@@ -2,13 +2,22 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Text permission answers count only in a chat listed in `permission_chats`, with the exact same id. Elsewhere they are ordinary messages. Everyone allowed to write in a permission chat can approve. See [setup](docs/setup.md#3-configure-the-relay-channel)
+
 ### Fixed
 
 - Late results waiting for your next prompt after two idle minutes in T3 Code. T3 Code 0.1.17 now keeps the port in use and blocks access-mode and workspace changes for up to four hours after the last exchange. Use `--late-results=hold` to opt out and receive late results on your next message
+- First menu command after an ACP client such as T3 Code opens or reconnects a chat reaching the agent as plain text
 
 ### Upgrade Instructions
 
+**Operator action required:** each id in `permission_chats` must equal the chat's inbound id exactly, and someone in `allowed_users` must be able to write there. Otherwise prompts can only be answered at the terminal or in the Claude app. Compare with `claiming` in `relay_status`. See [setup](docs/setup.md#3-configure-the-relay-channel)
+
 **Operator action required:** update the ACP adapter together with the relay. Point your ACP client at the updated `acp/hermit-acp.mjs` and restart the adapter.
+
+No `config.json` changes required.
 
 ## [0.0.8] - 2026-12-21
 

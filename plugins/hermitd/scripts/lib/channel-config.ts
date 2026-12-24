@@ -106,3 +106,15 @@ export function replyToolChannel(toolName: string, config: Json): string | null 
   }
   return null;
 }
+
+/**
+ * The channel of a plugin's `send_message` tool, which sends an update that answers no prompt. Only a
+ * plugin's own tool counts: other MCP servers offer a `send_message` too.
+ */
+export function messageToolChannel(toolName: string, config: Json): string | null {
+  const match = /^mcp__(plugin_.+)__send_message$/.exec(toolName);
+  const key = match && replyToolChannel(`${match[1]}__reply`, config);
+  const plugin = key && config?.channels?.[key]?.plugin;
+  const plain = (name: string) => name.replaceAll('-', '_').toLowerCase();
+  return plugin && plain(match![1]) !== plain(`plugin_${plugin}_${key}`) ? null : key;
+}

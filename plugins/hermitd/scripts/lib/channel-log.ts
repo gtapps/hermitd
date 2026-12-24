@@ -24,12 +24,16 @@ import path from 'node:path';
 import { Database } from 'bun:sqlite';
 import { readSettledConfig } from './config-read';
 import { channelEntry } from './channel-auth';
-import { clip } from './sanitize';
+import { canonicalTime } from './channel-envelope';
+import { clip, clipMiddle } from './sanitize';
 
 type Json = any;
 
 const MAX_TEXT_LEN = 8 * 1024;
 const DEFAULT_CANDIDATE_LIMIT = 200;
+
+/** `sender` of an outgoing row a script sent, which the model may never have seen. The model's own rows have none. */
+export const NOTICE_SENDER = 'notice';
 
 interface LogInput {
   source: string;
@@ -152,15 +156,44 @@ function ensureSchema(db: Json): void {
     try { db.run('ALTER TABLE messages ADD COLUMN thread TEXT'); }
     catch (error: any) { if (!/duplicate column/i.test(error?.message || '')) throw error; }
   }
+  if (db.query('PRAGMA user_version').get().user_version < 1) {
+    // A failed repair is retried on the next message and must not cost this one.
+    try { repairTimes(db); } catch {}
+  }
+}
+
+/**
+ * Rows saved before channel times were checked can hold any text in `ts`. Rows are
+ * inserted in order, so one without a usable time takes the next valid row's (an
+ * inbound message is usually followed by its reply), else the previous one's, else now.
+ */
+function repairTimes(db: Database): void {
+  // Read and compare before taking the write lock: a hook logging a message waits only briefly for it.
+  const saved = (db.query('SELECT id, ts FROM messages ORDER BY id DESC').all() as { id: number; ts: string }[])
+    .map(row => ({ ...row, valid: canonicalTime(row.ts) }));
+  let time = saved.find(row => row.valid)?.valid ?? new Date().toISOString();
+  const fixes: [string, number][] = [];
+  for (const row of saved) {
+    time = row.valid ?? time;
+    if (row.ts !== time) fixes.push([time, row.id]);
+  }
+  const update = db.query('UPDATE messages SET ts = ? WHERE id = ?');
+  // Short writes with gaps longer than SQLite's 100 ms retry, so a waiting hook gets its turn.
+  for (let i = 0; i < fixes.length; i += 20000) {
+    if (i) Bun.sleepSync(120);
+    db.transaction(() => { for (const fix of fixes.slice(i, i + 20000)) update.run(...fix); }).immediate();
+  }
+  db.run('PRAGMA user_version = 1');
 }
 
 // Shared by every write path so stored text keeps one redaction and size cap.
-function cleanText(text: string): string {
-  return clip(text.replace(/(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/\S*)?[?&](?:code|state)=\S*/gi, '[sign-in callback omitted]'), MAX_TEXT_LEN);
+function cleanText(text: string, cut = clip): string {
+  return cut(text.replace(/(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/\S*)?[?&](?:code|state)=\S*/gi, '[sign-in callback omitted]'), MAX_TEXT_LEN);
 }
 
 /**
  * Insert one message. Creates the DB/schema on first call for this hermit.
+ * An outgoing message with a `message_id` is stored once: the model may repeat a send to check its receipt.
  * Never throws — returns { ok:false, error } on any failure so fail-open
  * hooks can decide whether to surface a marker.
  */
@@ -172,13 +205,15 @@ function logMessage(hermitDir: string, input: LogInput): { ok: boolean; error?: 
     const db = openDb(hermitDir);
     try {
       ensureSchema(db);
-      const text = cleanText(String(input.text ?? ''));
+      const text = cleanText(String(input.text ?? ''), input.direction === 'out' ? clipMiddle : clip);
       if (!text) return { ok: false, error: 'empty text' };
 
       const ts = input.ts || new Date().toISOString();
       db.query(
         `INSERT INTO messages (ts, source, chat_id, direction, sender, sender_id, message_id, text, thread)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
+         WHERE ?4 <> 'out' OR NOT EXISTS (
+           SELECT 1 FROM messages WHERE direction = 'out' AND source = ?2 AND chat_id = ?3 AND message_id = ?7)`
       ).run(
         ts,
         String(input.source || ''),
@@ -354,7 +389,7 @@ function unaddressedSince(
   hermitDir: string,
   source: string,
   chatId: string,
-  opts: { notBeforeIso: string; senderIds: string[] | null; limit?: number },
+  opts: { notBeforeIso: string; senderIds: string[] | null; thread?: string | null; limit?: number },
 ): ChannelRow[] {
   if (!dbExists(hermitDir)) return [];
   if (opts.senderIds !== null && opts.senderIds.length === 0) return [];
@@ -362,7 +397,8 @@ function unaddressedSince(
     const db = openDb(hermitDir, { readonly: true });
     try {
       const limit = opts.limit ?? 8;
-      const params: (string | number)[] = [source, chatId, opts.notBeforeIso, source, chatId];
+      const thread = opts.thread ?? null;
+      const params: (string | number | null)[] = [source, chatId, thread, thread, opts.notBeforeIso, source, chatId, thread];
       let senderFilter = 'AND sender_id IS NOT NULL';
       if (opts.senderIds !== null) {
         senderFilter = `AND sender_id IN (${opts.senderIds.map(() => '?').join(',')})`;
@@ -375,9 +411,10 @@ function unaddressedSince(
            WHERE direction = 'in'
              AND source = ?
              AND chat_id = ?
+             AND (thread IS ? OR (thread IS NULL AND message_id = ?))
              AND ts > ?
              AND ts > COALESCE(
-               (SELECT MAX(ts) FROM messages WHERE direction = 'out' AND source = ? AND chat_id = ?),
+               (SELECT MAX(ts) FROM messages WHERE direction = 'out' AND source = ? AND chat_id = ? AND thread IS ?),
                ''
              )
              ${senderFilter}
@@ -404,6 +441,8 @@ function prune(hermitDir: string, retentionDays: number): { ok: boolean; deleted
   try {
     const db = openDb(hermitDir, { busyTimeoutMs: CLI_BUSY_TIMEOUT_MS });
     try {
+      // Every time, not once: a session still on an older version can add bad rows after the first repair.
+      repairTimes(db);
       const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
       // Count first: DELETE's .changes is inflated by the AFTER DELETE trigger's
       // own writes into the FTS5 shadow tables, so it isn't the real row count.
@@ -456,6 +495,47 @@ function conversationHistory(
         else delete row.thread_unknown;
       }
       return rows.reverse();
+    } finally { db.close(); }
+  } catch { return []; }
+}
+
+/**
+ * What one chat or thread last said, for a message that arrives after the context was reset: the newest
+ * rows from people, from the model and from scripts, oldest first, at any age. Empty once the model has
+ * answered a message that arrived after `resetAt`. A script's row is no such answer: `!status` is
+ * received and answered without the model. Nor is a `send_message` row (it has a `message_id`), which
+ * answers no prompt. A thread also gets the top-level message that started it.
+ */
+export function historyBeforeReset(
+  hermitDir: string,
+  source: string,
+  chatId: string,
+  { thread, resetAt, senderIds }: { thread: string | null; resetAt: string; senderIds: string[] | null },
+): Pick<ChannelRow, 'ts' | 'direction' | 'sender' | 'text'>[] {
+  if (!dbExists(hermitDir)) return [];
+  try {
+    const db = openDb(hermitDir, { readonly: true });
+    try {
+      const people = senderIds ? `AND sender_id IN (${senderIds.map(() => '?').join(',')})` : '';
+      const ids = senderIds ?? [];
+      const answered = db.query(
+        `SELECT 1 FROM messages
+         WHERE source = ? AND chat_id = ? AND thread IS ? AND direction = 'out' AND sender IS NULL AND message_id IS NULL AND id > (
+           SELECT MIN(id) FROM messages
+           WHERE source = ? AND chat_id = ? AND thread IS ? AND direction = 'in' AND ts >= ? ${people})
+         LIMIT 1`
+      ).get(source, chatId, thread, source, chatId, thread, resetAt, ...ids);
+      if (answered) return [];
+      const rows = db.query(
+        `SELECT ts, direction, sender, text, thread FROM (
+           SELECT *, ROW_NUMBER() OVER (
+             PARTITION BY direction, thread, direction = 'out' AND sender IS NOT NULL ORDER BY ts DESC, id DESC) AS newest
+           FROM messages
+           WHERE source = ? AND chat_id = ? AND (direction = 'out' OR (direction = 'in' ${people}))
+             AND (thread IS ? OR (direction = 'in' AND thread IS NULL AND message_id = ?)))
+         WHERE newest <= 4 ORDER BY ts, id`
+      ).all(source, chatId, ...ids, thread, thread) as Pick<ChannelRow, 'ts' | 'direction' | 'sender' | 'text' | 'thread'>[];
+      return rows.some(row => row.direction === 'out' || row.thread !== thread) ? rows : [];
     } finally { db.close(); }
   } catch { return []; }
 }

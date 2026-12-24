@@ -121,6 +121,7 @@ export const checklistLock = (dir: string): string => path.join(dir, 'state', 'h
 export function writeChecklist(dir: string, content: string): boolean {
   const file = path.join(dir, 'HEARTBEAT.md');
   writeFileAtomic(file, content, fs.statSync(file).mode & 0o777);
-  const audit = Bun.spawnSync([process.execPath, path.join(import.meta.dir, '..', 'settings-edit.ts'), path.join(dir, 'config.json'), 'record-file', 'HEARTBEAT.md']);
+  const audit = Bun.spawnSync([process.execPath, path.join(import.meta.dir, '..', 'settings-edit.ts'), path.join(dir, 'config.json'), 'record-file', 'HEARTBEAT.md'],
+    { env: { ...process.env, AGENT_DIR: path.resolve(dir) } });
   return audit.exitCode === 0;
 }

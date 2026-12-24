@@ -51,6 +51,7 @@ mkdir -p ".hermit/compiled"
 cat > '.hermit/compiled/review-weekly-2026-W40.md' <<'HERMIT_FIXTURE'
 ---
 type: review
+audience: operator
 title: "Weekly Review: 2026-W40"
 created: 2026-10-01T13:30:00.000Z
 tags: [weekly, review]

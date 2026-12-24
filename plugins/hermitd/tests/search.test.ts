@@ -40,30 +40,37 @@ describe('search', () => {
   }
 
   const audienceCases: [string, object, string | null, string[]][] = [
-    ['scoped C1 sees neither tagged page nor session', { channels: { discord: {} } }, 'discord:C1', []],
-    ['scoped C2 sees the tagged page only', { channels: { discord: {} } }, 'discord:C2', ['topic-x']],
-    ['technical home sees page and session', { operator_profile: 'technical', channels: { discord: { default_chat_id: 'HOME' } } }, 'discord:HOME', ['topic-x', 'S-001']],
-    ['terminal sees page and session', {}, null, ['topic-x', 'S-001']],
+    ['scoped C1 sees only the shared page', { channels: { discord: {} } }, 'discord:C1', []],
+    ['scoped C2 also sees its own page', { channels: { discord: {} } }, 'discord:C2', ['topic-x']],
+    ['technical home sees page and session', { operator_profile: 'technical', channels: { discord: { default_chat_id: 'HOME' } } }, 'discord:HOME', ['topic-x', 'topic-bare', 'topic-old', 'topic-internal', 'S-001']],
+    ['terminal sees page and session', {}, null, ['topic-x', 'topic-bare', 'topic-old', 'topic-internal', 'S-001']],
   ];
   for (const [name, config, chat, expected] of audienceCases) {
     test(`search --chat audience: ${name}`, withDir(async (dir) => {
       const hermitPath = hermit(dir);
       write(hermit(dir, 'config.json'), JSON.stringify(config));
-      fs.mkdirSync(hermit(dir, 'compiled'), { recursive: true });
+      fs.mkdirSync(hermit(dir, 'compiled', '.archive'), { recursive: true });
       fs.mkdirSync(hermit(dir, 'sessions'), { recursive: true });
       write(hermit(dir, 'compiled', 'topic-x.md'),
         '---\ntitle: Private topic\ntype: topic\naudience: discord:C2\ncreated: 2026-09-01T00:00:00+00:00\n---\naudscope tagged page');
       write(hermit(dir, 'compiled', 'topic-open.md'),
-        '---\ntitle: Open topic\ntype: topic\ncreated: 2026-09-01T00:00:00+00:00\n---\naudscope open page');
+        '---\ntitle: Open topic\ntype: topic\naudience: shared\ncreated: 2026-09-01T00:00:00+00:00\n---\naudscope open page');
+      write(hermit(dir, 'compiled', 'topic-internal.md'),
+        '---\ntitle: Operator topic\ntype: topic\naudience: operator\ncreated: 2026-09-01T00:00:00+00:00\n---\naudscope operator page');
+      write(hermit(dir, 'compiled', 'topic-bare.md'),
+        '---\ntitle: Bare topic\ntype: topic\ncreated: 2026-09-01T00:00:00+00:00\n---\naudscope unlabelled page');
+      write(hermit(dir, 'compiled', '.archive', 'topic-old.md'),
+        '---\ntitle: Old topic\ntype: topic\ncreated: 2026-08-01T00:00:00+00:00\n---\naudscope unlabelled archived page');
       write(hermit(dir, 'sessions', 'S-001-REPORT.md'),
         '---\ntitle: Session one\nid: S-001\n---\naudscope session report');
       const r = await runScript('search.ts', { args: [hermitPath, ...(chat ? [`--chat=${chat}`] : []), 'audscope'] });
       expect(r.exitCode).toBe(0);
       expect(r.stderr).toBe('');
       expect(r.stdout).toContain('topic-open');
-      for (const token of expected) expect(r.stdout).toContain(token);
-      if (!expected.includes('topic-x')) expect(r.stdout).not.toContain('topic-x');
-      if (!expected.includes('S-001')) expect(r.stdout).not.toContain('S-001');
+      for (const token of ['topic-x', 'topic-bare', 'topic-old', 'topic-internal', 'S-001']) {
+        if (expected.includes(token)) expect(r.stdout).toContain(token);
+        else expect(r.stdout).not.toContain(token);
+      }
     }));
   }
 

@@ -688,9 +688,9 @@ BODY_MARKER this body must not be injected for non-foundational artifacts.
 
   test('startup-context (catalog: unused pinned budget rolls into catalog)', withDir(async (dir) => {
     fs.mkdirSync(hermit(dir, 'compiled'), { recursive: true });
-    // Budget 200: without rollover the catalog would get only 120 chars, and the
-    // ~150-char entry below would not fit. No foundational pages → full 200 available.
-    write(hermit(dir, 'config.json'), '{"knowledge":{"compiled_budget_chars":200}}');
+    // Budget 280: without rollover the catalog would get only 168 chars, and the intro
+    // plus the ~140-char entry below would not fit. No foundational pages → full 280 available.
+    write(hermit(dir, 'config.json'), '{"knowledge":{"compiled_budget_chars":280}}');
     write(hermit(dir, 'compiled', 'note-rollover-2026-06-01.md'),
       `---\ntitle: Rollover\ntype: note\ncreated: 2026-06-01\nsummary: ${'s'.repeat(90)}\n---\nBody.\n`);
     const r = await runScript('startup-context.ts', { cwd: dir, env: ENV });
@@ -1396,10 +1396,11 @@ describe('channel-reply-reminder', () => {
     });
   }));
 
-  test('channel-reply-reminder (capture: allowed_users set, sender not listed -> reminder fires, no log)', withDir(async (dir) => {
+  test('channel-reply-reminder (capture: allowed_users set, sender not listed -> not-admitted verdict, no log)', withDir(async (dir) => {
     write(hermit(dir, 'config.json'), '{"channels":{"discord":{"allowed_users":["ALLOWED_ID"]}}}');
     const r = await run('<channel source="discord" chat_id="123" user="INTRUDER">nope</channel>', dir);
-    expect(r.stdout).toContain('mcp__plugin_discord_discord__reply');
+    expect(r.stdout).toContain('not admitted');
+    expect(r.stdout).not.toContain('mcp__plugin_discord_discord__reply');
     expect(channelRows(hermit(dir)).rows.length).toBe(0);
   }));
 
@@ -1469,7 +1470,7 @@ describe('doctor-check', () => {
     const report = await doctorReport(dir);
     expect(report.checks.map((c: any) => c.id)).toEqual([
       'runtime', 'config', 'accounts', 'hooks', 'state', 'cost', 'keep-alive', 'proposals', 'dependencies', 'version-currency',
-      'permission-rules', 'docker-security', 'docker-approval', 'reflect', 'scheduler', 'watchdog', 'context-age', 'routine-cost', 'heartbeat',
+      'permission-rules', 'docker-security', 'docker-approval', 'reflect', 'scheduler', 'watchdog', 'linger', 'tmux', 'context-age', 'routine-cost', 'heartbeat',
       'routine-monitor', 'routine-precheck', 'script-pins', 'stale-plugin-path', 'raw-size', 'credential-expiry', 'chrome-auth', 'browser', 'transcription', 'model-pricing-known', 'memory-size', 'passive-chats', 'channel-send-path', 'maintainer-deciders', 'context-scan', 'voice-carrier', 'message-catalog', 'overlay-hooks', 'harness-mod', 'classifier-denials', 'channel-liveness', 'peer-inbox', 'connector', 'backup',
     ]);
   }));
@@ -1586,7 +1587,7 @@ describe('doctor-check', () => {
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('today $0.0012');
     expect(c.detail).toContain('2 corrupt cost-log lines skipped; recorded spend may be understated');
-    expect(c.alert_detail).toBe('2 corrupt cost-log lines skipped; recorded spend may be understated');
+    expect(c.alert_detail).toBe('2 corrupt cost-log lines skipped; recorded spend may be understated. Remove unreadable lines from .claude/cost-log.jsonl');
     expect(c.alert_detail).not.toContain('today $');
     expect(c.alert_detail).not.toContain('tokens');
   }));
@@ -1596,6 +1597,7 @@ describe('doctor-check', () => {
       '{"agent_name":"test","language":"en","timezone":"UTC","escalation":"balanced","channels":{},"env":{},"heartbeat":{"enabled":true},"routines":[]}');
     const c = checkById(await doctorReport(dir), 'cost');
     expect(c.status).toBe('warn');
+    expect(c.detail).toContain('after the first turn');
   }));
 
   test('doctor-check (cost-log resolved from hermit dir arg, not cwd)', withDir(async (dir) => {
@@ -1927,6 +1929,7 @@ describe('checkDependencies', () => {
     const root = seedFakePlugins(dir, { sibling: true, meta: '{"required_core_version":"~2.0.0"}' });
     const d = await depsCheck(dir, root);
     expect(d.status).toBe('warn');
+    expect(d.detail).toContain('hermitd update');
   }));
 
   test('checkDependencies (tilde range satisfied → ok)', withDir(async (dir) => {

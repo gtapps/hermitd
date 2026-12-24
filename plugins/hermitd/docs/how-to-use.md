@@ -248,7 +248,7 @@ Anonymous public work uses up to three independent headless sessions. Signed-in 
 
 A routine that reads the same page each run saves the request behind the data as a flow, then reruns it in one call on later runs and goes back to the page when the site changes. Delete a flow's file under the browser data folder's `flows/` to remove it; `"capture": []` in `browser.options` turns flows off. `/hermitd:hermit-audit` lists flows that keep failing, with the cause agent-browser reported.
 
-For an account that belongs to the agent, save a login once at the host terminal. The password prompt hides typing. On Linux or WSL2 always-on tmux and on Docker, the agent checks saved logins in its signed-in profile before asking for takeover. A second step such as a code, passkey, SSO or CAPTCHA still needs a person. Set `browser.saved_logins: false` to turn off saving and send every sign-in through takeover once the browser next starts.
+For an account that belongs to the agent, save a login once at the host terminal. The command asks for the password twice, hides typing and saves only when both entries match. On Linux or WSL2 always-on tmux and on Docker, the agent checks saved logins in its signed-in profile before asking for takeover. A second step such as a code, passkey, SSO or CAPTCHA still needs a person. Set `browser.saved_logins: false` to turn off saving and send every sign-in through takeover once the browser next starts.
 
 ```bash
 hermitd run browser-agent save-login <name> --url '<login-url>' --username '<user>'
@@ -257,7 +257,9 @@ hermitd run browser-agent delete-login <name>
 
 Use these two commands for vault writes. With team approvals, an admin runs them at the host terminal.
 
-At login, `/hermitd:browser` can set up phone takeover: collect admins and channel mentions, then run the host command, which also declares the handback monitor. An admin opens the chat link, taps Take over, signs in and taps Hand back. To paste a password, tap the keyboard button and long-press the strip above the keyboard (Ctrl+V on a desktop). The task continues on the same page. A missed turn can wait until someone speaks up. Setup and links use `browser.admins`, `browser.host` and `browser.port`, never a knowledge-file address. Reopen the task URL after a browser restart; a hard kill just after login can lose a fresh sign-in.
+At login, `/hermitd:browser` can set up phone takeover: collect admins and channel mentions, then run the host command, which also declares the handback monitor. An admin opens the chat link, taps Take over, signs in and taps Hand back. On desktop, click a field in the picture to open the keyboard strip, then type or paste with Ctrl+V. On a phone, tap the keyboard button to open the strip and long-press it to paste. The keyboard button closes the strip. Shortcuts, arrow keys and Escape do not reach the remote page through the strip. The task continues on the same page. A missed turn can wait until someone speaks up. Setup and links use `browser.admins`, `browser.host` and `browser.port`, never a knowledge-file address. Reopen the task URL after a browser restart; a hard kill just after login can lose a fresh sign-in.
+
+Open **⋯** during takeover to switch the remote display from Phone (500 × 1082) to Desktop (1440 × 900). The page reflows in place. Reconnecting keeps the size until control ends. **Picture zoom** magnifies your view up to 5×. Use the scrollbars with a mouse or drag with one finger to pan. Tap **Fit** to reset, or pinch to zoom the remote page.
 
 `browser.default` chooses `agent-browser` or `chrome`. The operator’s own account uses Claude in Chrome only with `chrome: true` and usable auth; selecting `browser.default: chrome` requires it. Upgrades keep authenticated Chrome as the default where it was already enabled. Browser failures are reported without silently switching. See [Claude Code’s Chrome documentation](https://code.claude.com/docs/en/chrome).
 

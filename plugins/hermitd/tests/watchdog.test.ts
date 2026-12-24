@@ -1175,6 +1175,177 @@ describe('stall-question detection', () => {
   });
 });
 
+describe('launch whose session has not begun', () => {
+  const HOUR = 3600;
+
+  // An established agent: old heartbeat and dead monitor, one tick short of a restart.
+  const at = (ageSecs: number) => new Date(Date.now() - ageSecs * 1000).toISOString();
+  function launched(h: Hermit, ageSecs: number, patch: Record<string, unknown> = { session_pid: null }): void {
+    writeConfig(h);
+    configureChannel(h);
+    writeFakeTmux(h, 0, 'frozen pane');
+    writeFakePgrep(h, 1);
+    patchRuntime(h, { launched_at: at(ageSecs), ...patch });
+    touchAgo(state(h, '.heartbeat'), 30 * HOUR);
+    writeState(h, 'watchdog-state.json', {
+      consecutive_stale: 2, last_nudge_at: '2026-01-01T00:00:00Z',
+      last_pane_hash: crypto.createHash('sha256').update('frozen pane\n').digest('hex'),
+    });
+    writeBootMarker(h, 'boot-1', ageSecs / 60);
+  }
+  async function ticks(h: Hermit, count = 1) {
+    const stub = startHttpStub();
+    try {
+      for (let i = 0; i < count; i++) {
+        expect((await watchdog(h, 'run', { env: { HERMIT_TELEGRAM_API_URL: stub.url } })).exitCode).toBe(0);
+      }
+      return { sent: stub.requests.map((r) => r.body.text), events: events(h), queue: queueLog(h) };
+    } finally { stub.stop(); }
+  }
+
+  test('inside the ten-minute grace → no alert, no nudge, no restart', withHermit(async (h) => {
+    launched(h, 300);
+    expect(await ticks(h, 2)).toEqual({ sent: [], events: '', queue: '' });
+  }));
+
+  test('past the grace → one alert across ticks, and recovery stays held', withHermit(async (h) => {
+    launched(h, 700);
+    const r = await ticks(h, 4);
+    expect(r.sent).toEqual([expect.stringContaining('run hermitd attach in a terminal')]);
+    expect(r.events.match(/startup-stalled/g)).toHaveLength(1);
+    expect(r.events).not.toContain('restart');
+    expect(r.queue).toBe('');
+  }));
+
+  test('a new launch alerts again', withHermit(async (h) => {
+    launched(h, 700);
+    expect((await ticks(h)).sent).toHaveLength(1);
+    patchRuntime(h, { launched_at: at(650) });
+    expect((await ticks(h)).sent).toHaveLength(1);
+  }));
+
+  test('a question inside the session that follows still alerts', withHermit(async (h) => {
+    launched(h, 700);
+    await ticks(h);
+    waitOnDialog(h);
+    expect((await ticks(h)).sent).toEqual([expect.stringContaining("can't ask over chat")]);
+  }));
+
+  // The previous session was waiting on a question it had already alerted about.
+  for (const held of ['past the grace', 'inside the grace', 'never'] as const) {
+    test(`a question in the new session alerts, watchdog run during the blocked start: ${held}`, withHermit(async (h) => {
+      launched(h, held === 'past the grace' ? 700 : 300);
+      writeState(h, 'watchdog-state.json', { stall_question_notified: true, stall_question_launch: at(9 * HOUR) });
+      if (held !== 'never') await ticks(h);
+      waitOnDialog(h);
+      expect((await ticks(h, 2)).sent).toEqual([expect.stringContaining("can't ask over chat")]);
+    }));
+  }
+
+  // hermitd-start refreshes .boot-id only after tmux exists, so a tick can still see the old one.
+  test('a launch over a boot marker more than 24 hours old is held', withHermit(async (h) => {
+    launched(h, 2, { session_pid: null, env_auth: false });
+    writeBootMarker(h, 'boot-0', 30 * 60);
+    await watchdog(h, 'run', { env: { CLAUDE_CONFIG_DIR: writeSetupToken(h, -1) } });
+    expect(events(h)).toBe('');
+  }));
+
+  test('a launch over a one-hour-old boot marker sends no early alert', withHermit(async (h) => {
+    launched(h, 2);
+    writeBootMarker(h, 'boot-0', 60);
+    expect((await ticks(h)).sent).toEqual([]);
+    writeBootMarker(h, 'boot-1', 0);
+    patchRuntime(h, { launched_at: at(700) });
+    expect((await ticks(h, 2)).sent).toHaveLength(1);
+  }));
+
+  describe('state written by an older version', () => {
+    test('a dialog it already alerted about is not repeated after the upgrade', withHermit(async (h) => {
+      launched(h, 700, { launched_at: undefined });
+      writeState(h, 'watchdog-state.json', { stall_question_notified: true });
+      waitOnDialog(h);
+      expect((await ticks(h, 2)).sent).toEqual([]);
+    }));
+
+    test('its leftover flag does not mute the first launch of this version', withHermit(async (h) => {
+      launched(h, 300);
+      writeState(h, 'watchdog-state.json', { stall_question_notified: true });
+      waitOnDialog(h);
+      expect((await ticks(h, 2)).sent).toHaveLength(1);
+    }));
+
+    test('a null pid with no launch time is not taken for a blocked start', withHermit(async (h) => {
+      launched(h, 700, { session_pid: null, launched_at: undefined });
+      const r = await ticks(h);
+      expect(r.events).not.toContain('startup-stalled');
+      expect(r.events).toContain('pane-frozen');
+    }));
+  });
+
+  test('an expired token starts no sign-in relay until the session has begun', withHermit(async (h) => {
+    launched(h, 700, { session_pid: null, env_auth: false });
+    const env = { CLAUDE_CONFIG_DIR: writeSetupToken(h, -1) };
+    await watchdog(h, 'run', { env });
+    expect(events(h)).toContain('startup-stalled');
+    expect(events(h)).not.toContain('reauth-relay');
+    patchRuntime(h, { session_pid: process.pid });
+    await watchdog(h, 'run', { env });
+    expect(events(h)).toContain('reauth-relay');
+  }));
+
+  test('an expired token past 24 hours gets the relay again', withHermit(async (h) => {
+    launched(h, 25 * HOUR, { session_pid: null, env_auth: false });
+    await watchdog(h, 'run', { env: { CLAUDE_CONFIG_DIR: writeSetupToken(h, -1) } });
+    expect(events(h)).toContain('reauth-relay');
+  }));
+
+  // Everything here is due by the previous session's record, so only the null pid holds it.
+  for (const begun of [false, true]) {
+    test(`resumed launch, session ${begun ? 'begun → maintenance runs' : 'not begun → nothing queued, still alerts'}`, withHermit(async (h) => {
+      writeContextCompactConfig(h);
+      const file = path.join(h.dir, '.hermit', 'config.json');
+      const cfg = readJson(file);
+      fs.writeFileSync(file, JSON.stringify({ ...cfg, watchdog: { ...cfg.watchdog, enabled: true } }));
+      writeAlwaysOnRuntime(h);
+      writeCostLog(h, [{ session_id: SESSION_ID, input_tokens: 50000, cache_write_tokens: 0, cache_read_tokens: 200000 }]);
+      writeState(h, 'last-operator-action.json', { at: isoAgo(1) });
+      writeFakeTmux(h, 0, 'static pane content');
+      writeFakePgrep(h, 1);
+      patchRuntime(h, { session_pid: begun ? process.pid : null, launched_at: at(720) });
+      writeBootMarker(h, 'boot-1', 12);
+      await watchdog(h, 'run');
+      if (begun) expect(queueLog(h)).toContain('/compact');
+      else {
+        expect(queueLog(h)).toBe('');
+        expect(events(h)).toContain('startup-stalled');
+      }
+    }));
+
+    test(`paused resumed launch, session ${begun ? 'begun → turn aborted' : 'not begun → no abort queued'}`, withHermit(async (h) => {
+      launched(h, 700, { session_pid: begun ? process.pid : null });
+      writeState(h, 'execution.json', { state: 'in_flight', cc_session_id: 'resident-boundary', at: isoAgo(1) });
+      writeState(h, 'operator-pause.json', { paused: true, reason: 'operator', ts: isoAgo(1) });
+      expect((await ticks(h)).queue).toBe(begun ? 'pause' : '');
+    }));
+  }
+
+  test('after 24 hours recovery resumes', withHermit(async (h) => {
+    launched(h, 25 * HOUR);
+    const r = await ticks(h);
+    expect(r.events).toContain('pane-frozen');
+    expect(r.events).not.toContain('startup-stalled');
+  }));
+
+  for (const [name, patch] of [['a stamped session_pid', { session_pid: process.pid }], ['a record without either field', { launched_at: undefined }]] as const) {
+    test(`${name} → no alert, recovery unchanged`, withHermit(async (h) => {
+      launched(h, 700, patch);
+      const r = await ticks(h);
+      expect(r.events).not.toContain('startup-stalled');
+      expect(r.events).toContain('pane-frozen');
+    }));
+  }
+});
+
 describe('stall-question, relayed permission prompt', () => {
   // `other` adds a second channel, under any name, whose only paired user is '1'.
   const run = async (waitingFor: string, allowFrom: unknown, other?: { name: string; enabled: boolean }) => {
@@ -1213,6 +1384,7 @@ describe('stall-question, relayed permission prompt', () => {
   test('permission prompt + empty allowFrom → unchanged notice', async () => {
     const texts = await run('permission prompt', []);
     expect(texts[0]).toContain("can't ask over chat");
+    expect(texts[0]).not.toContain('Fable');
     expect(texts[0]).toContain('permission prompt');
   });
 
@@ -2332,6 +2504,7 @@ test('registry waiting stall notice names what the session waits for', withHermi
     expect(r.exitCode).toBe(0);
     expect(fs.readFileSync(eventsFile(h), 'utf-8')).toContain('pending dialog, session alive: dialog open');
     expect(stub.requests).toHaveLength(1);
+    expect(stub.requests[0].body.text).toContain('Fable credits');
     expect(stub.requests[0].body.text).toContain('dialog open');
     expect(stub.requests[0].body.text).not.toContain('Authentication timeout');
   } finally { stub.stop(); }
@@ -5055,9 +5228,11 @@ describe('watchdog message localization', () => {
   });
 
   test('composeStallQuestionMessage en / pt-PT', () => {
-    expect(composeStallQuestionMessage('UTC', EN_MESSAGES)).toMatch(
+    expect(composeStallQuestionMessage('UTC', EN_MESSAGES)).toContain('Fable credits');
+    expect(composeStallQuestionMessage('UTC', EN_MESSAGES, 'permission prompt').split('\n')[0]).toMatch(
       /^Your agent is waiting on a question it can't ask over chat — open the terminal or Claude app to answer \(\d{2}:\d{2}\)\.$/);
-    expect(composeStallQuestionMessage('UTC', PT)).toMatch(
+    expect(composeStallQuestionMessage('UTC', PT)).toContain('créditos do Fable');
+    expect(composeStallQuestionMessage('UTC', PT, 'permission prompt').split('\n')[0]).toMatch(
       /^O seu agente está à espera de uma pergunta que não pode fazer pelo chat — abra o terminal ou a app Claude para responder \(\d{2}:\d{2}\)\.$/);
   });
 

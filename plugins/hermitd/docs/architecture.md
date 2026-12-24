@@ -161,7 +161,7 @@ your-project/
 │   ├── tasks/T-YYYYMMDD-HHMMSS.md  (work and proposals)
 │   ├── compiled/review-weekly-YYYY-Www.md  # Weekly review reports (weekly-review.ts; type: review)
 │   ├── state/                        # Runtime observations (agent-owned, not operator-configured)
-│   │   ├── runtime.json              # Process stamp (config_dir, env_auth, inbox_socket, session_pid, peer_name); execution is state/execution.json
+│   │   ├── runtime.json              # Process stamp (config_dir, env_auth, inbox_socket, session_pid, launched_at, peer_name); execution is state/execution.json
 │   │   ├── alert-state.json          # Alert dedup state + self-eval evidence (heartbeat-owned)
 │   │   ├── reflection-state.json     # Last reflection timestamp (reflect-owned)
 │   │   ├── channel-activity.json     # Last channel interaction timestamp (channel-hook-owned)

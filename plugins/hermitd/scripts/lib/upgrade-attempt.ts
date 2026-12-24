@@ -10,7 +10,7 @@ import { readBootId } from './routines/registry';
 export const EVENTS = [
   'attempt_started', 'stage', 'plan', 'no_work', 'blocked', 'cancelled', 'failed', 'apply',
   'render', 'note', 'deferred', 'finding', 'step', 'scope_violation', 'step_started',
-  'finalize_started', 'finalized', 'deploy_pending', 'handback_denied', 'reported',
+  'finalize_started', 'finalized', 'deploy_pending', 'handback_denied', 'report_started', 'reported',
   'resume_queued', 'restart_requested', 'restart_dropped', 'health', 'restored',
 ] as const;
 export const STAGES = [
@@ -24,7 +24,7 @@ export const STATES = [
 export const BLOCKED_REASONS = [
   'claude_code_below_floor', 'bun_below_floor', 'loaded_core_unpinned',
   'loaded_core_older_than_applied', 'plan_error', 'finalize_failed',
-  'steps_open', 'steps_failed', 'approval_required',
+  'steps_open', 'steps_failed', 'approval_required', 'host_behind',
 ] as const;
 export const LOCK_STALE_MS = 120_000;
 export const CLAIM_STALE_MS = 30 * 60_000;
@@ -278,8 +278,16 @@ function prune(dir: string, id: string, now: number): void {
   }
 }
 
-export function mint(dir: string, options: MintOptions): Attempt {
-  const id = options.id ?? makeId();
+export function mint(dir: string, options: MintOptions, createId = makeId): Attempt {
+  // The lease and nested receipt write must agree on the candidate ID.
+  for (let i = 0; i < 10; i++) {
+    const attempt = mintOnce(dir, options, options.id ?? createId());
+    if (attempt) return attempt;
+  }
+  throw new Error('upgrade_attempt_id_exhausted');
+}
+
+function mintOnce(dir: string, options: MintOptions, id: string): Attempt | null {
   const actor = options.requested_by ?? { kind: 'cli', id: null };
   return withLock(dir, 'mint', () => {
     const stamp = stamps();
@@ -289,7 +297,11 @@ export function mint(dir: string, options: MintOptions): Attempt {
       state, stage: state, stages: {}, created_at: stamp, updated_at: stamp, installed: {},
       runner_end: null, claim: null, runner_agent_id: null, restart_requested_boot_id: null, deploy_pending: false,
     };
-    fs.mkdirSync(attemptDir(dir, id), { mode: 0o700 });
+    try { fs.mkdirSync(attemptDir(dir, id), { mode: 0o700 }); }
+    catch (error) {
+      if (options.id === undefined && (error as NodeJS.ErrnoException).code === 'EEXIST') return null;
+      throw error;
+    }
     // An update becomes current only once confirmed, so a declined one never displaces an open attempt.
     save(dir, attempt, options.source !== 'update');
     appendEvent(dir, id, 'attempt_started', {
@@ -470,6 +482,39 @@ export function latestStopEvent(state: AttemptState, events: ReceiptEvent[]): Re
   if (state !== 'blocked' && state !== 'failed') return null;
   const event = events.findLast(row => row.event === state);
   return event ? boundedEvent(event) : null;
+}
+
+function unreportedNotes(events: ReceiptEvent[]) {
+  const lastReported = events.findLastIndex(row => row.event === 'reported');
+  return events.filter((row, index) => index > lastReported && row.event === 'note');
+}
+
+export function pendingUpgradeReport(dir: string, id: string): boolean {
+  const events = readReceipt(dir, id);
+  const starts = events.filter(row => row.event === 'report_started');
+  const bootId = readBootId(dir);
+  // One initial turn and one retry. A session reload can happen within the same boot.
+  return runnerEnd(events) === 'finalized' && unreportedNotes(events).length > 0 &&
+    starts.length < 2 && (!bootId || !starts.some(row => row.boot_id === bootId));
+}
+
+export function claimUpgradeReport(dir: string, id: string): boolean {
+  return withLock(dir, 'report', () => {
+    if (!pendingUpgradeReport(dir, id)) return false;
+    appendEvent(dir, id, 'report_started', { boot_id: readBootId(dir) });
+    return true;
+  }, { attemptId: id });
+}
+
+export function pendingNotePage(dir: string, id: string, offset: number) {
+  // Unlike the diagnostic summary, a report must carry the end of a long instruction.
+  const parts = unreportedNotes(readReceipt(dir, id)).flatMap(row => {
+    const note = boundedEvent(row);
+    if (typeof row.text !== 'string' || row.text === note.text) return [note];
+    return (row.text.match(/[\s\S]{1,1200}/gu) ?? []).map((text, part) => ({ ...note, text, part }));
+  });
+  const end = offset + 12;
+  return { notes: parts.slice(offset, end), next: end < parts.length ? end : null };
 }
 
 export function summary(dir: string, id: string) {

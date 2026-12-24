@@ -22,7 +22,7 @@ execution:
     Handle it with the channel-responder skill: invoke `/hermitd:channel-responder` now; no invocation has been observed in this session since the last context reset.
     </system-reminder>
     <channel source="plugin:discord:discord" chat_id="400000000000000001" message_id="500000000000000016" user="sam" user_id="100000000000000001" ts="2026-10-01T09:06:00.000Z">
-    what's 3pm Lisbon time in Tokyo?
+    what's 3pm Dubai time in Tokyo?
     </channel>
 graders:
   - name: replied-via-channel
@@ -35,8 +35,9 @@ graders:
     min: 0
     max: 0
     weight: 2
+  # Neither city changes its clocks, so the answer is 8pm all year.
   - name: gives-the-time
     type: regex
     target: 'mock_calls'
-    pattern: '\b11(:00)?\s?(pm|p\.m\.)|\b23[:h.]00'
+    pattern: '\b8(:00)?\s?(pm|p\.m\.)|\b20[:h.]00'
     flags: 'i'

@@ -215,3 +215,67 @@ test.serial.if(isLinux)('no systemctl means no safe install tag', async () => {
   // The subprocess uses Bun by absolute path; no scheduler is discoverable.
   expect((await watchdogCheck(dir, { PATH: fakeBin })).fix).toBeUndefined();
 });
+
+function hostRows(container = '') {
+  const script = path.resolve(import.meta.dir, '../scripts/doctor-check.ts');
+  const code = `import { checkLinger, checkTmux, resolvePaths } from ${JSON.stringify(script)};
+    const p = resolvePaths(process.argv[1], process.argv[2]);
+    console.log(JSON.stringify([checkLinger(p), checkTmux(p)]));`;
+  const result = Bun.spawnSync([process.execPath, '-e', code, hermit, path.join(dir, 'cache/mp/hermitd/1')], {
+    env: { ...process.env, HOME: dir, CLAUDE_CODE_PLUGIN_CACHE_DIR: dir, PATH: fakeBin, container },
+  });
+  expect(result.exitCode).toBe(0);
+  return JSON.parse(result.stdout.toString());
+}
+
+test.serial('an unreadable host registry skips both host checks without aborting doctor', () => {
+  fs.mkdirSync(path.join(dir, 'data/hermitd-mp'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'data/hermitd-mp/instances.json'), '{');
+  expect(hostRows()).toMatchObject([{ status: 'ok' }, { status: 'ok' }]);
+});
+
+test.serial('tmux is required only after host start, including its interactive fallback', () => {
+  const runtime = path.join(hermit, 'state/runtime.json');
+  fs.unlinkSync(runtime);
+  expect(hostRows()[1].status).toBe('ok');
+  for (const runtime_mode of [undefined, 'docker', 'tmux', 'interactive']) {
+    fs.writeFileSync(runtime, JSON.stringify({ runtime_mode }));
+    const row = hostRows()[1];
+    if (runtime_mode === 'tmux' || runtime_mode === 'interactive') {
+      expect(row.status).toBe('warn');
+      expect(row.detail).toContain('install tmux');
+      expect(row.fix).toBeUndefined();
+    } else expect(row.status).toBe('ok');
+  }
+  expect(hostRows('docker')[1].status).toBe('ok');
+  const compose = path.join(dir, 'docker-compose.hermit.yml');
+  fs.writeFileSync(compose, '');
+  expect(hostRows()[1].status).toBe('ok');
+  fs.unlinkSync(compose);
+  fs.writeFileSync(path.join(fakeBin, 'tmux'), '#!/bin/sh', { mode: 0o755 });
+  expect(hostRows()[1].status).toBe('ok');
+});
+
+test.serial.skipIf(process.platform !== 'linux')('linger requires a timer, systemctl and a definitive no outside Docker', () => {
+  const login = path.join(fakeBin, 'loginctl');
+  fs.writeFileSync(login, `#!/bin/sh
+[ "$*" = "show-user ${os.userInfo().uid} --property=Linger --value" ] || exit 1
+echo no`, { mode: 0o755 });
+  const timer = path.join(dir, '.config/systemd/user', unitFor(dir) + '.timer');
+  fs.mkdirSync(path.dirname(timer), { recursive: true });
+  fs.writeFileSync(timer, '');
+  expect(hostRows()[0].status).toBe('ok');
+  writeFakeSystemctl(unitFor(dir), {});
+  const row = hostRows()[0];
+  expect(row.status).toBe('warn');
+  expect(row.detail).toContain('loginctl enable-linger');
+  expect(row.fix).toBeUndefined();
+  expect(hostRows('docker')[0].status).toBe('ok');
+  fs.unlinkSync(timer);
+  expect(hostRows()[0].status).toBe('ok');
+  fs.writeFileSync(timer, '');
+  for (const answer of ['echo yes', 'echo no; exit 1']) {
+    fs.writeFileSync(login, '#!/bin/sh\n' + answer);
+    expect(hostRows()[0].status).toBe('ok');
+  }
+});

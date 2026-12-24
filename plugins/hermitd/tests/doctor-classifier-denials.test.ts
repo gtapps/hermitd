@@ -110,9 +110,22 @@ describe('doctor classifier-denials check', () => {
     expect(result.tier).toBe('maintainer');
     expect(result.detail).toContain('largest cluster 3 in 10 min');
     expect(result.detail).toContain('around where auto mode falls back to prompting');
+    expect(result.detail).toContain('/hermitd:hermit-settings rules');
     // A cluster is not the documented consecutive-denial count, so the row must
     // not claim this session actually stalled.
     expect(result.detail).not.toContain('session may have stalled');
+  });
+
+  test('a damaged log with different recent and weekly clusters still fits the limit', () => {
+    const rows = [...spread(3, 1), ...spread(7, 1, 1500)];
+    const result = scenario(rows.map(row => JSON.stringify(row)).join('\n') + '\nbroken\n');
+    expect(result.status).toBe('fail');
+    expect(result.detail.length).toBeLessThanOrEqual(200);
+    expect(result.detail).toContain('Bash');
+    expect(result.detail).toContain('largest cluster 7 in 10 min (last 24h: 3)');
+    expect(result.detail).toContain('auto mode may prompt');
+    expect(result.detail).toContain('1 unreadable row(s)');
+    expect(result.detail).toContain('/hermitd:hermit-settings rules');
   });
 
   test('a cluster spanning more than ten minutes warns rather than failing', () => {
@@ -166,6 +179,7 @@ describe('doctor classifier-denials check', () => {
     ]);
     expect(result.detail.length).toBeLessThanOrEqual(200);
     expect(result.detail).toContain('largest cluster 1 in 10 min');
+    expect(result.detail).toContain('/hermitd:hermit-settings rules');
   });
 
   test('rows older than 7 days are ignored', () => {

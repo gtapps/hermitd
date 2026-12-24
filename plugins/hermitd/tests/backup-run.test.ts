@@ -15,7 +15,9 @@ import { freshDirFactory } from './helpers/workdir';
 const { freshDir, cleanup } = freshDirFactory('hermit-backup-run-');
 afterAll(cleanup);
 
-const gitEnv = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_COUNT: '0', GIT_CONFIG_PARAMETERS: '' };
+// XDG_CONFIG_HOME: git reads its per-user ignore file from there, and a developer's own
+// may already ignore the paths asserted on here.
+const gitEnv = { XDG_CONFIG_HOME: '/dev/null', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_COUNT: '0', GIT_CONFIG_PARAMETERS: '' };
 const IDENT = ['-c', 'user.name=test', '-c', 'user.email=test@test', '-c', 'commit.gpgsign=false'];
 
 function git(cwd: string, ...args: string[]): string {
@@ -39,6 +41,19 @@ function write(root: string, rel: string, body: string): void {
   fs.mkdirSync(path.join(root, path.dirname(rel)), { recursive: true });
   fs.writeFileSync(path.join(root, rel), body);
 }
+
+/** Create a file whose name ends in a byte that is not valid UTF-8. */
+function writeRawName(prefix: string): void {
+  fs.writeFileSync(Buffer.concat([Buffer.from(prefix), Buffer.from([0xff])]), 'x\n');
+}
+
+// macOS filesystems refuse such names with EILSEQ. Any other error is a real failure.
+const RAW_NAMES = (() => {
+  try { writeRawName(`${freshDir()}/probe-`); return true; } catch (e: any) {
+    if (e?.code === 'EILSEQ') return false;
+    throw e;
+  }
+})();
 
 /** A hatched-looking workspace on a real branch, plus a bare remote and a CC config dir. */
 function fixture(over: any = {}): Fixture {
@@ -73,16 +88,22 @@ function fixture(over: any = {}): Fixture {
   return { root, hermit, bare, configDir, key };
 }
 
-async function run(f: Fixture, verb = 'run', args: string[] = []) {
+async function run(f: Fixture, verb = 'run', args: string[] = [], env: Record<string, string> = {}) {
   return runScript('backup.ts', {
     args: [verb, ...args],
     cwd: f.root,
-    env: { ...gitEnv, CLAUDE_CONFIG_DIR: f.configDir, HERMIT_BACKUP_TOKEN: '' },
+    env: { ...gitEnv, CLAUDE_CONFIG_DIR: f.configDir, HERMIT_BACKUP_TOKEN: '', ...env },
   });
 }
 
 const status = (f: Fixture): any =>
   JSON.parse(fs.readFileSync(path.join(f.hermit, 'state', 'backup-status.json'), 'utf-8'));
+
+const trackedFiles = (repo: string): string[] => git(repo, 'ls-files').split('\n').filter(Boolean);
+const mirrorRepo = (f: Fixture): string => path.join(f.configDir, 'hermit-backups', f.key);
+
+const LOCAL_FILES = ['.claude/settings.local.json', '.hermit/claude-settings.json', '.hermit/state/claude-settings.overlay.json'];
+const MADE_UP = JSON.stringify({ env: { EXAMPLE_PASSWORD: 'made-up-value' } });
 
 const committedFiles = (repo: string): string[] =>
   git(repo, 'show', '--name-only', '--pretty=format:', 'HEAD').split('\n').filter(Boolean);
@@ -345,4 +366,385 @@ for (const mode of ['workspace', 'mirror']) test(`${mode} backup excludes every 
   const result = await run(f); expect(result.exitCode).toBe(0);
   const repo = mode === 'workspace' ? f.root : path.join(f.configDir, 'hermit-backups', f.key);
   expect(committedFiles(repo).some(file => file.includes('/state/dream/'))).toBe(false);
+});
+
+for (const mode of ['workspace', 'mirror']) describe(`local settings and worktrees, ${mode} mode`, () => {
+  const repoOf = (f: Fixture) => mode === 'workspace' ? f.root : mirrorRepo(f);
+
+  test('are left out while everything beside them is committed', async () => {
+    const f = fixture({ mode });
+    for (const rel of LOCAL_FILES) write(f.root, rel, MADE_UP);
+    write(f.root, '.claude/settings.json', '{}\n');
+    write(f.root, '.claude/worktrees/leftover/note.md', 'x\n');
+    git(f.root, 'worktree', 'add', '-q', '.claude/worktrees/helper', '-b', 'helper');
+
+    await run(f);
+
+    expect(status(f)).toMatchObject({ last_result: 'committed', push: 'ok' });
+    const files = trackedFiles(repoOf(f));
+    for (const rel of LOCAL_FILES) expect(files).not.toContain(rel);
+    expect(files.some(p => p.startsWith('.claude/worktrees'))).toBe(false);
+    expect(files).toContain('.claude/settings.json');
+    expect(files).toContain('.hermit/config.json');
+    expect(git(repoOf(f), 'log', '--all', '-p')).not.toContain('made-up-value');
+  });
+
+  test('copies an earlier backup tracked are dropped without rewriting history', async () => {
+    const f = fixture({ mode });
+    await run(f);
+    const repo = repoOf(f);
+    for (const rel of LOCAL_FILES) { write(f.root, rel, MADE_UP); write(repo, rel, MADE_UP); }
+    write(repo, '.claude/worktrees/leftover/note.md', 'x\n');
+    git(repo, 'add', '-f', ...LOCAL_FILES, '.claude/worktrees');
+    git(repo, 'commit', '-q', '-m', 'earlier backup');
+    const earlier = git(repo, 'rev-parse', 'HEAD').trim();
+
+    await run(f);
+
+    expect(status(f)).toMatchObject({ last_result: 'committed', push: 'ok' });
+    const files = trackedFiles(repo);
+    for (const rel of LOCAL_FILES) {
+      expect(files).not.toContain(rel);
+      expect(fs.readFileSync(path.join(f.root, rel), 'utf-8')).toBe(MADE_UP);
+    }
+    expect(files.some(p => p.startsWith('.claude/worktrees'))).toBe(false);
+    expect(files).toContain('.hermit/config.json');
+    expect(git(repo, 'rev-parse', 'HEAD^').trim()).toBe(earlier);
+
+    await run(f);
+    expect(status(f).last_result).toBe('nothing-to-commit');
+  });
+
+  test('a symlinked .claude folder still backs up', async () => {
+    const f = fixture({ mode });
+    const shared = freshDir();
+    write(shared, 'settings.local.json', MADE_UP);
+    fs.symlinkSync(shared, path.join(f.root, '.claude'));
+
+    await run(f);
+
+    expect(status(f)).toMatchObject({ last_result: 'committed', push: 'ok' });
+    expect(trackedFiles(repoOf(f))).toContain('.hermit/config.json');
+  });
+});
+
+describe('local settings, workspace mode only', () => {
+  const MARKER = '# .hermit state is tracked here (backup: workspace mode)';
+
+  test('a .gitignore from an earlier setup gains the missing lines and keeps the operator\'s', async () => {
+    const f = fixture();
+    fs.writeFileSync(path.join(f.root, '.gitignore'), `${MARKER}\n.hermit/raw/`);
+
+    await run(f);
+
+    const lines = fs.readFileSync(path.join(f.root, '.gitignore'), 'utf-8').trimEnd().split('\n');
+    expect(lines).toEqual([MARKER, '.hermit/raw/', ...LOCAL_FILES, '.claude/worktrees/']);
+    await run(f);
+    expect(status(f).last_result).toBe('nothing-to-commit');
+  });
+
+  test('adding the lines keeps every byte of the operator\'s .gitignore', async () => {
+    const f = fixture();
+    const before = Buffer.concat([Buffer.from(`${MARKER}\nprivate-`), Buffer.from([0xff])]);
+    fs.writeFileSync(path.join(f.root, '.gitignore'), before);
+    if (RAW_NAMES) writeRawName(`${f.root}/private-`);
+
+    await run(f);
+
+    expect(status(f).last_result).toBe('committed');
+    const added = Buffer.from(`\n${[...LOCAL_FILES, '.claude/worktrees/'].join('\n')}\n`);
+    expect(fs.readFileSync(path.join(f.root, '.gitignore')).equals(Buffer.concat([before, added]))).toBe(true);
+    expect(git(f.root, 'ls-files')).not.toContain('private-');
+  });
+
+  test('staged work stops the run before anything is untracked', async () => {
+    const f = fixture();
+    write(f.root, LOCAL_FILES[0], MADE_UP);
+    write(f.root, '.gitignore', `${MARKER}\n`);
+    git(f.root, 'add', '-f', LOCAL_FILES[0], '.gitignore');
+    git(f.root, 'commit', '-q', '-m', 'earlier backup');
+    write(f.root, 'draft.md', 'mine\n');
+    git(f.root, 'add', 'draft.md');
+    const before = git(f.root, 'status', '--porcelain');
+
+    await run(f);
+
+    expect(status(f).last_result).toBe('dirty-index');
+    expect(git(f.root, 'status', '--porcelain')).toBe(before);
+    expect(trackedFiles(f.root)).toContain(LOCAL_FILES[0]);
+    expect(fs.readFileSync(path.join(f.root, '.gitignore'), 'utf-8')).toBe(`${MARKER}\n`);
+  });
+
+  test('settings outside a sparse checkout stop being tracked', async () => {
+    const f = fixture();
+    write(f.root, LOCAL_FILES[0], MADE_UP);
+    git(f.root, 'add', '-f', LOCAL_FILES[0]);
+    git(f.root, 'commit', '-q', '-m', 'earlier backup');
+    git(f.root, 'sparse-checkout', 'set', '--cone', '.hermit');
+
+    await run(f);
+
+    expect(status(f).last_result).toBe('committed');
+    expect(trackedFiles(f.root)).not.toContain(LOCAL_FILES[0]);
+    expect(git(f.root, 'status', '--porcelain')).not.toContain('settings.local.json');
+  });
+
+  test('settings written while the backup is staging are not committed', async () => {
+    const f = fixture();
+    const bin = freshDir();
+    const real = Bun.which('git')!;
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh
+case " $* " in *" add -A "*) mkdir -p '${f.root}/.claude'; echo '${MADE_UP}' > '${f.root}/${LOCAL_FILES[0]}';; esac
+exec '${real}' "$@"
+`, { mode: 0o755 });
+
+    await run(f, 'run', [], { PATH: `${bin}:${process.env.PATH}` });
+
+    expect(status(f).last_result).toBe('committed');
+    expect(fs.existsSync(path.join(f.root, LOCAL_FILES[0]))).toBe(true);
+    expect(trackedFiles(f.root)).not.toContain(LOCAL_FILES[0]);
+  });
+
+  test.skipIf(!RAW_NAMES)('a tracked worktree file with a non-UTF-8 name stops being tracked', async () => {
+    const f = fixture();
+    write(f.root, '.claude/worktrees/leftover/note.md', 'x\n');
+    writeRawName(`${f.root}/.claude/worktrees/leftover/`);
+    git(f.root, 'add', '-f', '.claude/worktrees');
+    git(f.root, 'commit', '-q', '-m', 'earlier backup');
+
+    await run(f);
+
+    expect(status(f).last_result).toBe('committed');
+    expect(git(f.root, 'ls-files', '--', '.claude')).toBe('');
+  });
+
+  test('a symlinked .gitignore is left alone', async () => {
+    const f = fixture();
+    const shared = path.join(freshDir(), 'gitignore');
+    fs.writeFileSync(shared, `${MARKER}\n`);
+    fs.rmSync(path.join(f.root, '.gitignore'));
+    fs.symlinkSync(shared, path.join(f.root, '.gitignore'));
+    write(f.root, LOCAL_FILES[0], MADE_UP);
+
+    await run(f);
+
+    expect(status(f).last_result).toBe('committed');
+    expect(fs.readlinkSync(path.join(f.root, '.gitignore'))).toBe(shared);
+    expect(fs.readFileSync(shared, 'utf-8')).toBe(`${MARKER}\n`);
+    expect(trackedFiles(f.root)).not.toContain(LOCAL_FILES[0]);
+  });
+});
+
+test('mirror mode drops earlier settings when .claude has become its own repository', async () => {
+  const f = fixture({ mode: 'mirror' });
+  await run(f);
+  const repo = mirrorRepo(f);
+  write(repo, LOCAL_FILES[0], MADE_UP);
+  git(repo, 'add', '-f', LOCAL_FILES[0]);
+  git(repo, 'commit', '-q', '-m', 'earlier backup');
+  write(f.root, LOCAL_FILES[0], MADE_UP);
+  git(path.join(f.root, '.claude'), 'init', '-q');
+
+  await run(f);
+
+  expect(status(f).last_result).toBe('committed');
+  expect(trackedFiles(repo)).not.toContain(LOCAL_FILES[0]);
+});
+
+for (const [mode, target] of [['workspace', 'shared'], ['mirror', '.hermit/shared']] as const) {
+  test(`${mode} mode follows a .claude link to a folder inside the project`, async () => {
+    const f = fixture({ mode });
+    await run(f);
+    const repo = mode === 'workspace' ? f.root : mirrorRepo(f);
+    const local = [`${target}/settings.local.json`, `${target}/worktrees/leftover/note.md`];
+    for (const rel of local) { write(f.root, rel, MADE_UP); write(repo, rel, MADE_UP); }
+    git(repo, 'add', '-f', ...local);
+    git(repo, 'commit', '-q', '-m', 'earlier backup');
+    write(f.root, `${target}/settings.json`, '{}\n');
+    fs.symlinkSync(target, path.join(f.root, '.claude'));
+
+    await run(f);
+
+    expect(status(f)).toMatchObject({ last_result: 'committed', push: 'ok' });
+    const files = trackedFiles(repo);
+    for (const rel of local) {
+      expect(files).not.toContain(rel);
+      expect(fs.existsSync(path.join(f.root, rel))).toBe(true);
+    }
+    expect(files).toContain(`${target}/settings.json`);
+  });
+}
+
+test('a project file that a settings link points to stays tracked', async () => {
+  const f = fixture();
+  write(f.root, 'config/dev.json', '{}\n');
+  git(f.root, 'add', 'config/dev.json');
+  git(f.root, 'commit', '-q', '-m', 'product file');
+  fs.mkdirSync(path.join(f.root, '.claude'));
+  fs.symlinkSync('../config/dev.json', path.join(f.root, LOCAL_FILES[0]));
+
+  await run(f);
+
+  expect(status(f).last_result).toBe('committed');
+  expect(trackedFiles(f.root)).toContain('config/dev.json');
+  expect(trackedFiles(f.root)).not.toContain(LOCAL_FILES[0]);
+});
+
+describe('backup setup, linked settings file', () => {
+  const setup = (f: Fixture, mode: string) =>
+    run(f, 'setup', ['--mode', mode, '--schedule', '0 3 * * *', '--remote', f.bare, '--yes']);
+  const link = (f: Fixture, target: string) => {
+    fs.mkdirSync(path.join(f.root, '.claude'));
+    fs.symlinkSync(target, path.join(f.root, LOCAL_FILES[0]));
+  };
+
+  test('names the env vars of a project file it points to, never the values', async () => {
+    const f = fixture({ enabled: false });
+    write(f.root, 'config/dev.json', MADE_UP);
+    link(f, '../config/dev.json');
+
+    const res = await setup(f, 'workspace');
+
+    expect(res.stdout).toContain('config/dev.json may be committed, unless git ignores it or it is in a nested repository, and it defines env vars: EXAMPLE_PASSWORD.');
+    expect(res.stdout).not.toContain('made-up-value');
+    expect(trackedFiles(f.root)).toContain('config/dev.json');
+  });
+
+  test('stays quiet when the file it points to is not backed up', async () => {
+    const outside = fixture({ enabled: false });
+    const shared = freshDir();
+    write(shared, 'dev.json', MADE_UP);
+    link(outside, path.join(shared, 'dev.json'));
+    expect((await setup(outside, 'workspace')).stdout).not.toContain('EXAMPLE_PASSWORD');
+
+    const mirror = fixture({ enabled: false });
+    write(mirror.root, 'config/dev.json', MADE_UP);
+    link(mirror, '../config/dev.json');
+    expect((await setup(mirror, 'mirror')).stdout).not.toContain('EXAMPLE_PASSWORD');
+  });
+});
+
+for (const mode of ['workspace', 'mirror']) describe(`settings copy, ${mode} mode`, () => {
+  const COPY = '.hermit/settings-mirror.json';
+  const repoOf = (f: Fixture) => mode === 'workspace' ? f.root : mirrorRepo(f);
+  const copyIn = (f: Fixture) => JSON.parse(git(repoOf(f), 'show', `HEAD:${COPY}`)).files;
+
+  // Two shapes a screen can recognize, placed everywhere, and a short word that no screen
+  // can, placed in every kind of free text the copy leaves out entirely.
+  const SHAPED = ['Zq81madeUPvalue00Zq81madeUP99', `ghp_${'m4'.repeat(18)}`];
+  const PLAIN = 'marmalade';
+  const loaded = (secret: string) => ({
+    [`custom_${secret}`]: secret,
+    customSetting: { nested: [secret, PLAIN] },
+    env: { DEPLOY_HOST: secret, OTHER: PLAIN, [`X_${secret}`]: '1' },
+    apiKeyHelper: `echo ${secret} ${PLAIN}`,
+    hooks: { Stop: [{ hooks: [
+      { type: 'command', command: `notify ${secret} ${PLAIN}` },
+      { type: 'http', url: `https://example.com/${PLAIN}`, headers: { Authorization: `Bearer ${secret}` } },
+    ] }] },
+    sandbox: { network: { allowedDomains: [secret, PLAIN] } },
+    extraKnownMarketplaces: { team: { source: { source: 'url', url: `https://me:${PLAIN}@example.com/${secret}` } } },
+    enabledPlugins: { [`${secret}@team`]: true, 'hermitd@hermitd': true, 'odd@team': [PLAIN] },
+    enabledMcpjsonServers: [secret, 'github'],
+    autoMode: {
+      allow: ['$defaults', `Deploying with ${secret} is fine.`, `The staging password is ${PLAIN}.`],
+      soft_deny: [`Never print ${PLAIN}.`],
+      hard_deny: [`Never send ${secret}.`, null],
+      environment: [`The build host uses ${PLAIN}.`],
+      notes: PLAIN,
+      [`list_${secret}`]: [PLAIN],
+    },
+    permissions: {
+      defaultMode: PLAIN,
+      allow: [`Bash(deploy ${secret})`, `Bash(deploy -p ${PLAIN})`, `Read(/x/${secret})`, `WebFetch(domain:${secret})`, `mcp__team__${secret}`, 'Read(docs/**)'],
+      deny: [`Bash(curl ${PLAIN})`, secret],
+      ask: [`PowerShell(login ${PLAIN})`],
+    },
+  });
+
+  test.each(SHAPED)('no secret from any kind of setting reaches the history (%s)', async (secret) => {
+    const f = fixture({ mode });
+    write(f.root, LOCAL_FILES[0], JSON.stringify(loaded(secret)));
+    write(f.root, LOCAL_FILES[1], JSON.stringify(loaded(secret)));
+    const first = await run(f);
+    write(f.root, '.hermit/sessions/later.md', 'x\n');
+    const second = await run(f);
+
+    expect(status(f)).toMatchObject({ last_result: 'committed', push: 'ok' });
+    const history = git(repoOf(f), 'log', '--all', '-p');
+    const statusText = JSON.stringify(status(f));
+    for (const text of [history, statusText, first.stdout, first.stderr, second.stdout, second.stderr]) {
+      expect(text).not.toContain(secret);
+      expect(text).not.toContain(PLAIN);
+    }
+    for (const rel of LOCAL_FILES.slice(0, 2)) {
+      const entry = copyIn(f)[rel];
+      expect(entry.copied).toEqual({
+        enabledPlugins: { 'hermitd@hermitd': true },
+        enabledMcpjsonServers: ['github'],
+        permissions: { allow: ['Read(docs/**)'], deny: [], ask: [] },
+      });
+      expect(entry.left_out.rules).toEqual({ allow: 5, deny: 2, ask: 1 });
+      expect(entry.left_out.env).toEqual(['DEPLOY_HOST', 'OTHER']);
+      expect(entry.left_out.autoMode).toEqual({ allow: 2, soft_deny: 1, hard_deny: 2, environment: 1 });
+    }
+  });
+
+  test('is written only where that mode backs up, and unchanged settings add no commit', async () => {
+    const f = fixture({ mode });
+    write(f.root, LOCAL_FILES[1], JSON.stringify({ permissions: { deny: ['Read(docs/**)'] } }));
+    await run(f);
+    expect(Object.keys(copyIn(f))).toEqual([LOCAL_FILES[1]]);
+    expect(fs.existsSync(path.join(f.root, COPY))).toBe(mode === 'workspace');
+    await run(f);
+    expect(status(f).last_result).toBe('nothing-to-commit');
+  });
+
+  test('a link or invalid JSON is noted, and the backup still runs', async () => {
+    const f = fixture({ mode });
+    const outside = freshDir();
+    write(outside, 'dev.json', MADE_UP);
+    fs.mkdirSync(path.join(f.root, '.claude'));
+    fs.symlinkSync(path.join(outside, 'dev.json'), path.join(f.root, LOCAL_FILES[0]));
+    write(f.root, LOCAL_FILES[1], '{ "env": made-up-value');
+    await run(f);
+    expect(status(f)).toMatchObject({ last_result: 'committed', push: 'ok' });
+    expect(copyIn(f)).toEqual({
+      [LOCAL_FILES[0]]: { status: 'skipped', reason: 'not_a_project_file' },
+      [LOCAL_FILES[1]]: { status: 'skipped', reason: 'unreadable' },
+    });
+  });
+
+  test('settings in a folder linked from outside the project are not read', async () => {
+    const f = fixture({ mode });
+    const outside = freshDir();
+    write(outside, 'settings.local.json', JSON.stringify({ enabledPlugins: { 'private@team': true } }));
+    fs.symlinkSync(outside, path.join(f.root, '.claude'));
+    await run(f);
+    expect(copyIn(f)[LOCAL_FILES[0]]).toEqual({ status: 'skipped', reason: 'not_a_project_file' });
+  });
+
+  test('nothing is written or deleted through a .hermit folder linked from outside', async () => {
+    const f = fixture({ mode });
+    const outside = path.join(freshDir(), 'state');
+    fs.renameSync(f.hermit, outside);
+    fs.symlinkSync(outside, f.hermit);
+    write(f.root, LOCAL_FILES[0], MADE_UP);
+    await run(f);
+    expect(fs.existsSync(path.join(outside, 'settings-mirror.json'))).toBe(false);
+    write(outside, 'settings-mirror.json', 'mine');
+    fs.rmSync(path.join(f.root, LOCAL_FILES[0]));
+    await run(f);
+    expect(fs.readFileSync(path.join(outside, 'settings-mirror.json'), 'utf-8')).toBe('mine');
+  });
+
+  test('the copy goes away once both settings files are gone', async () => {
+    const f = fixture({ mode });
+    write(f.root, LOCAL_FILES[1], '{}');
+    await run(f);
+    expect(trackedFiles(repoOf(f))).toContain(COPY);
+    fs.rmSync(path.join(f.root, LOCAL_FILES[1]));
+    await run(f);
+    expect(trackedFiles(repoOf(f))).not.toContain(COPY);
+  });
 });
