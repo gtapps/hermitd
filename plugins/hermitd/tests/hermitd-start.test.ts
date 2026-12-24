@@ -424,6 +424,7 @@ describe('watchdog scheduler auto-install', () => {
     expect(calls[0][0]).toBe(process.execPath);
     expect(calls[0].some((a) => a.endsWith('hermitd-watchdog.ts'))).toBe(true);
     expect(calls[0].at(-1)).toBe('install');
+    expect(calls[0]).toEqual(expect.arrayContaining(['--config=/dev/null', '--no-env-file']));
   });
 
   test('docker mode skips', () => {

@@ -31,8 +31,10 @@ const BLOCKED = new RegExp(`^(${[
   'HERMIT_(RESIDENT|MANAGED|DIR|PLUGIN_ROOT|FORCE_BOOT|ASK_GATE|CACHE_GUARD|DENY_NOTIFY|NOW|CRON_TZ_SHIFT_NOW|HOST_REMEDY|RENDERER_WARNED|APPROVE_SUMMARY)',
   'HERMIT_(BACKUP_SCRIPT|CONNECTOR_SOCKET|CREDPROXY_DIR|MCP_ROOTS|BROWSER_VIEWER_BIND|(UPGRADE|DOCTOR|DUE)_\\w+|(DISCORD|TELEGRAM)_API_URL|\\w+_MS)',
 ].join('|')})$`);
-/** What a login session provides. Left exactly as the launcher has it: other sessions on the server need these. */
-const SESSION = /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_\w+|TERM|TMPDIR|TMUX_TMPDIR|XDG_\w+|DBUS_SESSION_BUS_ADDRESS|SSH_AUTH_SOCK|DISPLAY|WAYLAND_DISPLAY)$/;
+/** What running tmux takes. Left exactly as the launcher has it, and with the server. */
+const SESSION = /^(PATH|HOME|USER|LOGNAME|SHELL|TERM|TMUX_TMPDIR)$/;
+/** The rest of a login session. A file supplies one for its own agent, but never takes the server's away from the others. */
+const LOGIN = /^(LANG|LC_\w+|TMPDIR|XDG_\w+|DBUS_SESSION_BUS_ADDRESS|SSH_AUTH_SOCK|DISPLAY|WAYLAND_DISPLAY)$/;
 /** Claude Code's and hermitd's own settings: a file the agent can write supplies one but never overrides the operator's shell. */
 const SETTINGS = /^(ANTHROPIC_\w+|CLAUDE_\w+|AGENT_HOOK_PROFILE|\w+_STATE_DIR)$/;
 
@@ -58,16 +60,16 @@ export interface ProjectEnv {
   files: Record<string, string[]>;
   /** Set for the agent whatever the launcher or the tmux server holds. */
   values: Record<string, string>;
-  /** Set only where nothing else provides the name: settings, and names the files leave blank. */
+  /** Set only where the launcher does not: settings, login names, and names the files leave blank. */
   defaults: Record<string, string>;
-  /** Login session names, for a start that has none. */
+  /** What tmux takes, for a start that has none. */
   session: Record<string, string>;
-  /** Names not taken from the files. */
-  ignored: string[];
+  /** What the files give the names not taken from them. */
+  ignored: Record<string, string>;
 }
 
 export function readProjectEnv(root: string): ProjectEnv {
-  const project: ProjectEnv = { files: table(), values: table(), defaults: table(), session: table(), ignored: [] };
+  const project: ProjectEnv = { files: table(), values: table(), defaults: table(), session: table(), ignored: table() };
   if (isContainer()) return project;
   const read = new Map(PROJECT_ENV_FILES.map(file => [file, readFile(root, file)]));
   for (const [name, value] of [...read.values()].flat()) (project.files[name] ??= []).push(value);
@@ -79,17 +81,16 @@ export function readProjectEnv(root: string): ProjectEnv {
   for (const [name, value] of new Map(order.flatMap(file => read.get(file)!))) {
     // A stray line of a pasted key parses as a name with an empty or `=` value: neither print it nor record it.
     const fragment = value === '' || value === '=';
-    if (!usable(name)) { if (!fragment) project.ignored.push(name); }
+    if (!usable(name)) { if (!fragment) project.ignored[name] = value; }
     else if (value === '=') continue;
-    else (SESSION.test(name) ? project.session : value === '' || SETTINGS.test(name) ? project.defaults : project.values)[name] = value;
+    else (SESSION.test(name) ? project.session : value === '' || LOGIN.test(name) || SETTINGS.test(name) ? project.defaults : project.values)[name] = value;
   }
   return project;
 }
 
 /** Drop the names that are not taken from the files, where a parent process loaded them. */
-export function dropBlockedProjectEnv(env: Env, root: string): void {
-  if (isContainer()) return;
-  for (const [name, value] of PROJECT_ENV_FILES.flatMap(file => readFile(root, file))) if (!usable(name) && env[name] === value) delete env[name];
+export function dropBlockedProjectEnv(env: Env, { ignored }: ProjectEnv): void {
+  for (const [name, value] of Object.entries(ignored)) if (env[name] === value) delete env[name];
 }
 
 /** `env` without what the files provide, for a tmux client: one that starts the server gives it to every agent there. */
@@ -153,7 +154,7 @@ export function clearLeakedProjectEnv(project: ProjectEnv, env: Env): void {
   const tmux = (args: string[]) => spawnSync('tmux', ['-u', ...args], { encoding: 'utf-8', env, timeout: 5000 }).stdout ?? '';
   const held = '\n' + tmux(['show-environment', '-g']);
   for (const [name, values] of Object.entries(project.files)) {
-    if (SESSION.test(name) || !SHELL_NAME_RE.test(name) || !held.includes(`\n${name}=`)) continue;
+    if (SESSION.test(name) || LOGIN.test(name) || !SHELL_NAME_RE.test(name) || !held.includes(`\n${name}=`)) continue;
     // Read alone: in the full list a longer value's first line looks like the whole value.
     const shown = tmux(['show-environment', '-g', name]);
     if (values.some(value => value && shown === `${name}=${value}\n`)) tmux(['set-environment', '-gu', name]);

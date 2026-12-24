@@ -1405,7 +1405,7 @@ export function maybeInstallWatchdogScheduler(
   if (!shouldInstallWatchdogScheduler(runtimeMode, schedulerEnabled)) return;
   spawn(
     process.execPath,
-    [path.join(import.meta.dir, 'hermitd-watchdog.ts'), 'install'],
+    ['--config=/dev/null', '--no-env-file', path.join(import.meta.dir, 'hermitd-watchdog.ts'), 'install'],
     { stdio: 'inherit' },
   );
 }
@@ -1529,7 +1529,14 @@ async function main(): Promise<void> {
   if (!launcherEnv.HERMIT_RESIDENT) for (const name of shellSettings) clientEnv[name] = launcherEnv[name];
   const authMode = resolveAuthMode(config, defaultConfigDir());
   const configKeys = Object.keys(resolveHermitEnv(config));
-  const envKeysSeen = readRuntimeJson()?.env_keys_seen;
+  const priorRuntime = readRuntimeJson();
+  const envKeysSeen = priorRuntime?.env_keys_seen;
+  // Names only. The server may hold a setting another agent's shell gave it, so this agent's own
+  // file yields to the server only for a name its operator once set in the shell.
+  const shellNames: string[] = [...new Set<string>([
+    ...(Array.isArray(priorRuntime?.shell_names_seen) ? priorRuntime.shell_names_seen : []),
+    ...(launcherEnv.HERMIT_RESIDENT ? [] : shellSettings),
+  ])];
   const tmuxEnv = tmuxClientEnv(clientEnv, authMode, [...configKeys, ...(Array.isArray(envKeysSeen) ? envKeysSeen : [])]);
   hydrateSetupTokenEnv(authMode);
   acquireLifecycleLock();
@@ -1622,8 +1629,9 @@ async function main(): Promise<void> {
   if (skippedKeys.length) {
     console.log(`[hermit] WARNING: skipped config.env keys that are not valid variable names: ${skippedKeys.map(key => JSON.stringify(key)).join(', ')}. Rename or remove them with /hermitd:hermit-settings env.`);
   }
-  if (project.ignored.length) {
-    console.log(`[hermit] WARNING: the agent starts without these .env names, which change how the shell, Bun, Claude Code or hermitd run or are not valid variable names: ${project.ignored.map(name => JSON.stringify(name)).join(', ')}`);
+  const ignoredNames = Object.keys(project.ignored);
+  if (ignoredNames.length) {
+    console.log(`[hermit] WARNING: the agent starts without these .env names, which change how the shell, Bun, Claude Code or hermitd run or are not valid variable names: ${ignoredNames.map(name => JSON.stringify(name)).join(', ')}`);
   }
   const hookProfile = writeSettingsEnv(config, bootMode);
   // Named at launch because it decides which deny patterns enforce, and a hermit
@@ -1700,9 +1708,15 @@ async function main(): Promise<void> {
   const envKeys = reconcileEnvKeys(envKeysSeen, [...configKeys, ...projectKeys], [...forwardVars, ...projectKeys], ambient);
   const envFile = path.join('/tmp', `.hermit-env-${sessionName}`);
   for (const name of forwardVars) delete projectDefaults[name];
+  const ownValues = { ...project.values };
+  for (const [name, value] of Object.entries(projectDefaults)) {
+    if (value === '' || shellNames.includes(name)) continue;
+    ownValues[name] = value;
+    delete projectDefaults[name];
+  }
   // The last line succeeds, so one refused name cannot stop the launch.
   const envContent = buildLaunchEnv(envKeys.stale, forwardVars, process.env, authMode)
-    + projectExports({ values: project.values, defaults: projectDefaults }) + 'true\n';
+    + projectExports({ values: ownValues, defaults: projectDefaults }) + 'true\n';
   // Unlink-then-create-0600 rather than write-then-chmod: this file now carries
   // the long-lived setup-token alongside any API key, it sits on a predictable
   // path in a world-writable tmpdir, and write-then-chmod leaves it briefly
@@ -1741,12 +1755,14 @@ async function main(): Promise<void> {
       last_error: null,
       last_shell_snapshot_at: null,
       env_keys_seen: envKeys.seen,
+      shell_names_seen: shellNames,
     });
   } else {
     // Preserve lifecycle fields for resident-start recovery.
     existing.version = 1;
     existing.runtime_mode = runtimeMode;
     existing.env_keys_seen = envKeys.seen;
+    existing.shell_names_seen = shellNames;
     existing.launch_prompt = willBootstrap ? bootstrap : null;
     existing.tmux_session = sessionName;
     existing.peer_name = peerName(config);

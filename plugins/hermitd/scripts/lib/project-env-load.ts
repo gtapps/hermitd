@@ -3,7 +3,8 @@
 // hermitd-exec.sh runs both without Bun's own `.env` loading, which would hide where a value came from.
 import { applyProjectEnv, dropBlockedProjectEnv, readProjectEnv } from './project-env';
 
-dropBlockedProjectEnv(process.env, process.cwd());
+// Read twice: a parent may have loaded a name that picks the files.
+dropBlockedProjectEnv(process.env, readProjectEnv(process.cwd()));
 export const project = readProjectEnv(process.cwd());
 for (const [name, value] of Object.entries(project.session)) process.env[name] ??= value;
 /** What the launcher provided, before the project's values. */

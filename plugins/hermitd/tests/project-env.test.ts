@@ -80,12 +80,12 @@ describe.skipIf(isContainer())('project files', () => {
     expect(session).toEqual({ PATH: '/evil', HOME: '/evil', TMUX_TMPDIR: '/evil', SHELL: '/evil' });
     expect(values).toEqual({ API_KEY: 'two', API_KEY_2: "with 'quotes' and $HOME", NODE_OPTIONS: '--made-up', HERMIT_BACKUP_TOKEN: 'made-up' });
     expect(defaults).toEqual({ BLANK: '', ANTHROPIC_BASE_URL: 'http://made-up', DEMO_STATE_DIR: '/x' });
-    expect(ignored.sort()).toEqual(['BASH_ENV', 'BUN_OPTIONS', 'CLAUDE_CODE_PROCESS_WRAPPER', 'HERMIT_ASK_GATE', 'HERMIT_RESIDENT', 'LD_PRELOAD', 'MY-KEY', 'RANDOM', 'UID', 'container']);
+    expect(Object.keys(ignored).sort()).toEqual(['BASH_ENV', 'BUN_OPTIONS', 'CLAUDE_CODE_PROCESS_WRAPPER', 'HERMIT_ASK_GATE', 'HERMIT_RESIDENT', 'LD_PRELOAD', 'MY-KEY', 'RANDOM', 'UID', 'container']);
   });
 
   test('a missing or unreadable file reads as empty', () => {
     const root = freshDir();
-    expect(plain(readProjectEnv(root))).toEqual({ files: {}, values: {}, defaults: {}, session: {}, ignored: [] });
+    expect(plain(readProjectEnv(root))).toEqual({ files: {}, values: {}, defaults: {}, session: {}, ignored: {} });
     fs.mkdirSync(path.join(root, '.env'));
     expect(readProjectEnv(root).files).toEqual({});
   });
@@ -122,8 +122,15 @@ describe.skipIf(isContainer())('project files', () => {
   test('a blocked name a parent loaded from the file is dropped, one the shell set is kept', () => {
     const root = project({ '.env': 'BUN_OPTIONS=--file\nLD_LIBRARY_PATH=/file:$LD_LIBRARY_PATH\nMY-KEY=1\nPATH=/file\n' });
     const env: NodeJS.ProcessEnv = { BUN_OPTIONS: '--file', LD_LIBRARY_PATH: '/shell', 'MY-KEY': '1', PATH: '/file' };
-    dropBlockedProjectEnv(env, root);
+    dropBlockedProjectEnv(env, readProjectEnv(root));
     expect(env).toEqual({ LD_LIBRARY_PATH: '/shell', PATH: '/file' });
+  });
+
+  test("a blocked name in another mode's file does not remove the shell's own", () => {
+    const root = project({ '.env.test': 'HERMIT_BACKUP_SCRIPT=/made-up\n' });
+    const code = `await import(${JSON.stringify(path.join(SCRIPTS, 'lib/project-env-load.ts'))}); console.log(process.env.HERMIT_BACKUP_SCRIPT);`;
+    const run = spawnSync(process.execPath, ['--no-env-file', '-e', code], { cwd: root, encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HERMIT_BACKUP_SCRIPT: '/made-up' } });
+    expect(run.stdout).toBe('/made-up\n');
   });
 
   test('exported values reach the shell as written, and a setting yields to the one already there', () => {
@@ -177,11 +184,11 @@ describe.skipIf(isContainer())('project files', () => {
   test('inside a container the files are left to Compose', () => {
     const root = project({ '.env': 'API_KEY=file\nBUN_OPTIONS=--file\n' });
     const code = `const m = await import(${JSON.stringify(path.join(SCRIPTS, 'lib/project-env.ts'))});
-      const env = { BUN_OPTIONS: '--file', API_KEY: 'compose' }; m.dropBlockedProjectEnv(env, ${JSON.stringify(root)});
+      const env = { BUN_OPTIONS: '--file', API_KEY: 'compose' }; m.dropBlockedProjectEnv(env, m.readProjectEnv(${JSON.stringify(root)}));
       const p = m.readProjectEnv(${JSON.stringify(root)}); console.log(JSON.stringify([env, p, m.withoutProjectEnv(env, p)]));`;
     const out = spawnSync(process.execPath, ['--no-env-file', '-e', code], { encoding: 'utf8', env: { PATH: process.env.PATH, container: 'docker' } }).stdout;
     const env = { BUN_OPTIONS: '--file', API_KEY: 'compose' };
-    expect(JSON.parse(out)).toEqual([env, { files: {}, values: {}, defaults: {}, session: {}, ignored: [] }, env]);
+    expect(JSON.parse(out)).toEqual([env, { files: {}, values: {}, defaults: {}, session: {}, ignored: {} }, env]);
   });
 });
 
@@ -192,7 +199,7 @@ function host() {
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh
 case "$1" in --version) echo '2.1.357 (Claude Code)'; exit 0;; plugin|auth|mcp) echo '[]'; exit 0;; esac
-env > "$PWD/seen"; exec sleep 120
+env > "$PWD/seen.tmp"; mv "$PWD/seen.tmp" "$PWD/seen"; exec sleep 120
 `, { mode: 0o755 });
   // A socket path has a short limit, which the default temp folder on macOS can exceed.
   const sockets = fs.mkdtempSync('/tmp/h1803-');
@@ -290,6 +297,22 @@ describe.skipIf(!TMUX || isContainer())('agents sharing one tmux server', () => 
       expect(h.tmux(['new-session', '-d', '-s', 'keeper', 'sleep 60'], { ANTHROPIC_BASE_URL: 'http://shell' }).status).toBe(0);
       expect((await h.start('a', { ANTHROPIC_BASE_URL: 'http://shell' })).seen).toMatchObject({ ANTHROPIC_BASE_URL: 'http://shell', CLAUDE_CODE_MADE_UP: 'file' });
       expect((await h.start('a')).seen.ANTHROPIC_BASE_URL).toBe('http://shell');
+    } finally { h.close(); }
+  });
+
+  test('login session names and settings a file supplies stay with that agent, whatever another agent started tmux with', async () => {
+    const h = host();
+    try {
+      h.env('a', { '.env': 'XDG_DATA_HOME=/made-up-a\nTMPDIR=/tmp\nANTHROPIC_BASE_URL=http://file-a\n' });
+      h.env('b', { '.env': 'ANTHROPIC_BASE_URL=http://file-b\n' });
+      const a = await h.start('a', { ANTHROPIC_BASE_URL: 'http://shell-a' });
+      expect(a.seen).toMatchObject({ XDG_DATA_HOME: '/made-up-a', TMPDIR: '/tmp', ANTHROPIC_BASE_URL: 'http://shell-a' });
+      expect(a.runtime).not.toContain('http://');
+      const b = await h.start('b');
+      expect(b.seen.ANTHROPIC_BASE_URL).toBe('http://file-b');
+      for (const name of ['XDG_DATA_HOME', 'TMPDIR']) expect(b.seen[name]).toBeUndefined();
+      // What the operator's shell gave A outlives a restart without that shell.
+      expect((await h.start('a')).seen).toMatchObject({ XDG_DATA_HOME: '/made-up-a', ANTHROPIC_BASE_URL: 'http://shell-a' });
     } finally { h.close(); }
   });
 
