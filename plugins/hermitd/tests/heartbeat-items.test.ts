@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { normalizeCustomKey, normalizeItemKey } from '../scripts/lib/heartbeat-items';
+import { echoForm, normalizeCustomKey, normalizeItemKey } from '../scripts/lib/heartbeat-items';
 import { runPinnedScript } from './helpers/run';
 import { withDir } from './helpers/workdir';
 
@@ -42,7 +42,6 @@ test('a checklist line with no a-z or 0-9 gets its own key; Latin keys stay as i
   expect(normalizeItemKey('- Verificar cópias')).toBe('checklist:verificarcpias-6d50ee1d');
   expect(normalizeCustomKey('- Backup older than a day [act]')).toBe('custom:backupolderthanadayact');
   expect(normalizeCustomKey('- [act]')).toBe('custom:act');
-  expect(normalizeCustomKey('  - [1] 東京')).toBe('custom:1');
   expect(normalizeItemKey('- [act]')).toBeNull();
 
   const ja = ['- 在庫を確認する [act]', '- 請求書を確認する [act]'];
@@ -54,6 +53,40 @@ test('a checklist line with no a-z or 0-9 gets its own key; Latin keys stay as i
   const custom = ja.map(normalizeCustomKey);
   expect(custom[0]).toMatch(/^custom:-[0-9a-f]{8}$/);
   expect(custom[0]).not.toBe(custom[1]);
+});
+
+test('fallback keys separate non-Latin text and keep every saved Latin key', () => {
+  for (const [a, b] of [
+    ['Проверить сервер 2', 'Оплатить счёт 2'], ['Проверить nginx', 'Перезапустить nginx'], ['서버 2 확인', '청구서 2 확인'],
+    ['ตรวจ 2', 'จ่าย 2'], ['サーバー2', '請求書2'], ['server ๑', 'server ๒'], ['  - [1] 東京', '  - [2] 東京'],
+  ]) {
+    expect(normalizeCustomKey(a)).toMatch(/^custom:[a-z0-9]+-[0-9a-f]{8}$/);
+    expect(normalizeCustomKey(a)).not.toBe(normalizeCustomKey(b));
+  }
+  expect(normalizeCustomKey('Проверить nginx [act]')).toBe(normalizeCustomKey('- Проверить nginx'));
+
+  // Keys installed agents already hold, byte for byte.
+  expect(Object.fromEntries(['Check server 2', 'Verificar cópias', 'Größe prüfen', 'Bán 2 cổ phiếu', '100 µg', '1ª cópia', 'Disk > 90%', 'Проверить']
+    .map(text => [text, normalizeCustomKey(text)]))).toEqual({
+    'Check server 2': 'custom:checkserver2', 'Verificar cópias': 'custom:verificarcpias', 'Größe prüfen': 'custom:greprfen',
+    'Bán 2 cổ phiếu': 'custom:bn2cphiu', '100 µg': 'custom:100g', '1ª cópia': 'custom:1cpia', 'Disk > 90%': 'custom:disk90', 'Проверить': 'custom:-4d36b408',
+  });
+  expect(normalizeItemKey('- Проверить сервер 2')).toBe('checklist:2-c73bde83');
+});
+
+test('the echo form ignores backticks and arrow style only', () => {
+  expect(echoForm('- [ ] Проверить `сервер` 2 → 3 [act]')).toBe(echoForm('[ ] Проверить сервер 2 -> 3 [act]'));
+  for (const [a, b] of [['Проверить Файл', 'Проверить файл'], ['- [ ] Check disk', '- Check disk'], ['Check disk [act]', 'Check disk'], ['温度 > 零', '温度 < 零'], ["status = 'off'", 'status = off'], ['Disk above 8.5%', 'Disk above 85%'], ['Check backup.', 'Check backup']]) {
+    expect(echoForm(a)).not.toBe(echoForm(b));
+  }
+});
+
+test('a leading minus is not a bullet', () => {
+  for (const line of ['15度以下', '15 degrees or below']) {
+    expect(normalizeItemKey(`-${line}`)).not.toBe(normalizeItemKey(`- ${line}`));
+    expect(normalizeItemKey(line)).toBe(normalizeItemKey(`- ${line}`));
+  }
+  expect(normalizeItemKey('- 15度以下')).toBe('checklist:15-a9aed1a4');
 });
 
 test('heartbeat item verbs address a line written in Cyrillic', withDir(async dir => {
