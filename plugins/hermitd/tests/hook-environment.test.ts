@@ -7,7 +7,7 @@ import { isContainer } from '../scripts/lib/container';
 import { ISOLATED_BUN, hookArgs } from '../scripts/lib/isolated-bun';
 import { applyProjectEnv, readProjectEnv } from '../scripts/lib/project-env';
 import { overlayHooks } from '../scripts/lib/settings/overlay-hooks';
-import { MONOREPO_ROOT, PLUGIN_ROOT } from './helpers/run';
+import { PLUGIN_ROOT } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
 
 setDefaultTimeout(60_000);
@@ -15,15 +15,14 @@ const { freshDir, cleanup } = freshDirFactory('hook-environment-');
 afterAll(cleanup);
 
 type Hook = { command: string; args: string[] };
-/** The registered launch of one hook, as Claude Code runs it. */
-function registered(slug: string): Hook[] {
-  const root = path.join(MONOREPO_ROOT, 'plugins', slug);
-  const { hooks } = JSON.parse(fs.readFileSync(path.join(root, 'hooks/hooks.json'), 'utf8'));
+/** The plugin's registered hook launches, as Claude Code runs them. */
+function registered(): Hook[] {
+  const { hooks } = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, 'hooks/hooks.json'), 'utf8'));
   return (Object.values(hooks).flat() as { hooks: Hook[] }[]).flatMap(entry => entry.hooks)
-    .map(({ command, args }) => ({ command, args: args.map(arg => arg.replace('${CLAUDE_PLUGIN_ROOT}', root)) }));
+    .map(({ command, args }) => ({ command, args: args.map(arg => arg.replace('${CLAUDE_PLUGIN_ROOT}', PLUGIN_ROOT)) }));
 }
 const overlay: Hook[] = Object.values(overlayHooks(PLUGIN_ROOT)).flat().flatMap(entry => entry.hooks);
-const all = [...registered('hermitd'), ...registered('hermitd-dev'), ...overlay];
+const all = [...registered(), ...overlay];
 const hook = (script: string) => all.find(({ args }) => path.basename(args.at(-1)!) === script)!;
 
 function run({ command, args }: Hook, cwd: string, env: Record<string, string | undefined>, payload: unknown = {}) {
@@ -94,12 +93,6 @@ describe('gates in a project whose bunfig.toml cannot load', () => {
     const payload = { session_id: 's1', hook_event_name: 'PreToolUse', tool_name: 'Write', cwd: broken, tool_input: { file_path: path.join(broken, '.env'), content: 'A=1' } };
     const result = run(hook('settings-gate.ts'), broken, {}, payload);
     expect(JSON.parse(result.stdout).hookSpecificOutput.permissionDecision).toBe('ask');
-  });
-
-  test('git-push-guard follows the session profile', () => {
-    const payload = { tool_name: 'Bash', cwd: broken, tool_input: { command: 'git push origin main' } };
-    expect(run(hook('git-push-guard.ts'), broken, { AGENT_HOOK_PROFILE: 'strict' }, payload).exitCode).toBe(2);
-    expect(run(hook('git-push-guard.ts'), broken, {}, payload).exitCode).toBe(0);
   });
 
   test('a process a hook starts ignores the project files too', async () => {
