@@ -918,13 +918,18 @@ const SHELL_COMMAND_PARTS = /(?:'[^']*'|"[^"]*"|\\[\s\S]|[^;&|\n])+/g;
 const BYPASS_ACCEPT_DENIAL = 'Only a person at a terminal on the host can accept bypass mode: ask the operator to run `hermitd restart` there and accept it. Do not write this key another way.';
 const NATIVE_SETTINGS_FILE = /(?:^|\/)\.claude\/settings(?:\.local)?\.json$/i;
 
+const ACCEPTANCE_FILE = /(?:^|\/)(?:\.claude\/settings(?:\.local)?|\.hermit\/claude-settings)\.json$|^\$.*\/claude-settings\.json$/i;
+
 /** A shell command that names the acceptance key and writes a settings file Claude Code reads it from.
- *  The file written is the last path in each match: a `cp` also names its source. */
+ *  This refuses, so it goes by the exact files written, not by CONFIG_FILE_WRITE's looser match for asking. */
 function shellAcceptsBypass(command: string): boolean {
   if (!command.replace(/['"\\]/g, '').includes(BYPASS_KEY)) return false;
-  const writes = literalShellText(command).matchAll(new RegExp(CONFIG_FILE_WRITE, 'gm'));
-  return [...writes].some(([write]) => write.match(new RegExp(PROTECTED_FILE_ALT, 'g'))?.at(-1) === 'claude-settings.json')
-    || shellWriteTargets(command).some(target => NATIVE_SETTINGS_FILE.test(target) || targetsConfigFile(target) === 'claude-settings.json');
+  // `mv a b 2>/dev/null`: the 2 is no file.
+  const plain = command.replace(/\s\d+(?=>)/g, '');
+  // Also with `"$DIR"/file` joined, and with quoted or heredoc text opened when a shell may run it (`bash -c "..."`).
+  const forms = [plain, plain.replace(/(["'])([^\s"'\\]*)\1/g, '$2')];
+  if (RUNS_SHELL_TEXT.test(plain)) forms.push(plain.replace(/['"\\]|<</g, ''));
+  return forms.flatMap(shellWriteTargets).some(target => ACCEPTANCE_FILE.test(target.replace(/[)`}]+$/, '')));
 }
 
 /** An Edit or Write whose result accepts bypass mode where the file did not before. */

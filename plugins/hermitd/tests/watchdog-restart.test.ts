@@ -115,6 +115,22 @@ test('a start that keeps failing is announced once, said to have failed once, an
   expect(drain()).toEqual([expect.stringContaining('Attempting to restart')]);
 }));
 
+test('a launch that dies before its session begins is a failed start, not a recovery', () => inFixture(async (f) => {
+  const crash = async (minute: number, session_pid: number | null) => {
+    fs.writeFileSync(stateFile(f, 'runtime.json'), JSON.stringify({ ...readState(f, 'runtime.json'), launched_at: `2026-12-24T03:0${minute}:00.000Z`, session_pid }));
+    await doRestart(f.world, 'resident', 'dead-process', readState(f, 'runtime.json'), 'UTC');
+    return f.notices.splice(0);
+  };
+  const attempting = [expect.stringContaining('Attempting to restart')];
+  expect(await crash(0, 4242)).toEqual(attempting);
+  expect(await crash(1, null)).toEqual([expect.stringContaining('could not be started')]);
+  expect(await crash(2, null)).toEqual([]);
+  expect(await crash(3, null)).toEqual([]);
+  expect(f.effects.startArgs).toHaveLength(4);
+  // A session began, so its crash is a new episode.
+  expect(await crash(4, 4243)).toEqual(attempting);
+}));
+
 // Watchdog-detected restarts (a dead session on a tick) and planned ones (requested,
 // upgrade, rules) both resume. Detected ones obey the hourly loop guard; planned ones
 // neither read nor set it and are capped on their own.

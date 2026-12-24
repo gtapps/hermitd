@@ -1010,10 +1010,12 @@ export async function doRestart(world: World, sessionName: string, reason: strin
     const initialSkip = typeof id !== 'string' || !id.trim() ? 'no-session-id' : accountChanged ? 'account-changed' : loopSkip;
     if (planned) ws.planned_restarts = [...recentPlanned, worldStamp(world)];
     else ws.last_restart_at = worldStamp(world);
-    // A start stamps `launched_at` only once it launches, so the same stamp at the next dead
-    // session means the start announced last time failed. Say that once, then stay quiet.
+    // A start stamps `launched_at` and clears `session_pid` once it launches, and the session
+    // stamps its pid when it begins. The same launch, or no pid, at the next dead session means
+    // the start announced last time failed. Say that once, then stay quiet.
     const launch = runtime.launched_at ?? null;
-    const startFailed = reason === 'dead-process' && !requested && ws.restart_notified_launch === launch;
+    const startFailed = reason === 'dead-process' && !requested && ws.restart_notified_launch !== undefined
+      && (ws.restart_notified_launch === launch || runtime.session_pid === null);
     const failureTold = startFailed && ws.start_failed_told === true;
     ws.restart_notified_launch = launch;
     ws.start_failed_told = failureTold;
