@@ -641,6 +641,14 @@ console.log(JSON.stringify({ allowed: state.people, reach: 'connection', can_app
     }
   });
 
+  test('the last person on both lists stays when the lists differ', async () => {
+    const f = scripted({ allowed_users: ['@alice:example.org', '@carol:example.org'] });
+    fs.writeFileSync(path.join(f.channelDir, 'list.json'), JSON.stringify({ people: ['@carol:example.org', '@dave:example.org'] }));
+    expect(await f.ask('group-allow', room, '--remove', '@carol:example.org')).toEqual({ error: 'last_sender' });
+    expect(f.people()).toEqual(['@carol:example.org', '@dave:example.org']);
+    expect(await f.ask('group-allow', room, '--remove', '@dave:example.org')).toMatchObject({ changed: true, removed: ['@dave:example.org'] });
+  });
+
   for (const [mode, answer] of [
     ['refuse', { status: 'refused', reason: 'managed_elsewhere', detail: 'Ask the team owner.' }],
     ['crash', { error: 'access_script_failed:disk_full' }],

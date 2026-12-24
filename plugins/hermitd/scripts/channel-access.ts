@@ -180,7 +180,9 @@ function scriptedAccess(dir: string, config: any, channel: string, script: { roo
   } else {
     // No chat id: only a listed operator (or first allowed user) counts, never a home or maintainer chat.
     if (ids.some(id => senderRole(config, channel, id, null) === 'operator')) throw new Error('named_admin');
-    if (before.allowed.length && before.allowed.every(id => ids.includes(id))) throw new Error('last_sender');
+    // Both lists have to let a person in, so the last one on both counts as the last sender too.
+    const canWrite = Array.isArray(entry.allowed_users) ? before.allowed.filter(id => entry.allowed_users.includes(id)) : before.allowed;
+    if ([before.allowed, canWrite].some(list => list.length && list.every(id => ids.includes(id)))) throw new Error('last_sender');
   }
 
   let after = before;

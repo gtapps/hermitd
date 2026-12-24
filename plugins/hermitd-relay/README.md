@@ -44,6 +44,6 @@ Ask the agent in chat, for example "let Bob write to you here". It adds the pers
 - **How far it goes:** the list covers every chat on that feeder. If the feeder has no `allowed_users` of its own, it uses the top-level list, which covers every such feeder.
 - **By hand:** edit `allowed_users` in `config.json`, in the relay state folder (`.claude.local/channels/relay/` in the agent's project unless the channel sets `state_dir`), and add the person to `channels.relay.allowed_users` if that list exists. The relay follows sender lists while it runs. If the file cannot be read, it keeps the last good list. Other settings need a restart.
 
-On an ACP feeder every sender has the ID `acp`, so there is no one to add here: the front end decides who can write.
+On an ACP feeder every sender has the ID `acp`, so there is no one to add here: the front end decides who can write. The relay recognizes an ACP feeder from its running adapter, so it cannot refuse a removal for that reason while the adapter is down.
 
 Being on the list does not by itself let anyone approve tool use. A text answer to a permission prompt counts only in the chats listed in `permission_chats`, and everyone on the list who can write in one of those chats can approve there. An ACP feeder with [native permissions](docs/setup.md#native-acp-permissions) answers in its front end instead.
