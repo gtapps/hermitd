@@ -30,6 +30,7 @@
 - Input typed or pasted the moment a hidden prompt appears no longer shows on screen in `hermitd run browser-agent save-login`, `hermitd run channel-token` and `hermitd credproxy set`.
 - The agent is told that a non-technical client in their home chat may control it with chat commands, instead of describing them as a plain member.
 - Rolling back a learned skill after a shell command changed it restores the text from just before that change instead of an older one. Shell changes to learned skills are now saved, linted and checked like Write and Edit ones, but only reported, never blocked or restored. See [known limitations](docs/security.md#known-limitations).
+- A routine or watch wake carries its chat's rights only when it did not come from a monitor the agent armed itself; otherwise its routine and watch changes ask first.
 - A reply after the agent's context was reset now reaches it with the latest messages of that chat or thread, however old they are. A reminder, alert or command reply posted since then no longer hides them, threads of one chat stay separate, and a long answer keeps its last lines.
 - A mention in a thread of a passive chat brings the earlier messages of that thread, no longer those of other threads in the chat.
 - Messages a channel plugin sends with `send_message`, such as background results in T3 chats, are saved in the chat log.
