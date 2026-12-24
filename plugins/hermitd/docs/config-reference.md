@@ -301,7 +301,7 @@ Set to `false` to let operators turn off channel servers from chat; turn one bac
 
 ## Settings from chat
 
-Execution-adjacent hermit settings, channel enrollment, and a direct `config.json` edit raise Claude Code's native permission prompt. Everyday settings apply without one. See [protected settings and their paths](security.md#settings-from-chat).
+Execution-adjacent hermit settings, channel enrollment, and a direct `config.json` edit raise Claude Code's native permission prompt. Everyday settings apply without one. In a turn nobody started, the change is refused and the agent asks an admin in chat instead; see [turns nobody started](security.md#turns-nobody-started). See [protected settings and their paths](security.md#settings-from-chat).
 
 ## `budget`
 

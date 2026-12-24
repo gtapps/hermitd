@@ -6,6 +6,9 @@ import { ancestorGit } from './workdir';
 // can set explicit overrides after preload when exercising env precedence.
 delete process.env.DISCORD_STATE_DIR;
 delete process.env.TELEGRAM_STATE_DIR;
+// A suite started by an agent or a background session would read as unattended.
+delete process.env.HERMIT_MANAGED;
+delete process.env.CLAUDE_JOB_DIR;
 // An inherited update attempt makes every fixture update join a missing attempt.
 // Bun.spawn without `env` ignores these deletes; spawns that run an update pass `env: process.env`.
 delete process.env.HERMIT_UPGRADE_ATTEMPT;
