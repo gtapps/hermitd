@@ -30,6 +30,7 @@ import { recordChannelHealth } from './channel-health';
 import { appendJsonlLine } from './append-jsonl';
 import { readJson } from './cli';
 import { isKey, parseKey } from './conversation-key';
+import { adminRouteSees } from './channel-auth';
 import { getEnabledChannels, isDict, pluginScriptPath } from './channel-config';
 import { pluginFileArgv, pluginInstallRoot } from './plugin-install';
 import { logRoutineEvent } from './routines/event';
@@ -635,12 +636,13 @@ export async function sendOperatorNotice(hermitDir: string, notice: OperatorNoti
     // An admin or approver ask goes to an admin chat. Any other goes to a chat the client reads, so it carries only the client text.
     const text = admin || pending.decision.authority === 'approver' ? (notice.maintainer?.text ?? notice.client) : notice.client;
     if (!text || (!admin && !pending.task.conversation)) return { client: { ok: false, error: 'decision_destination_missing' } };
+    const kept = keptInItsChat(hermitDir, pending.task);
     // A chat-decided ask may go to the caller's reply tool; that hand-off spends a delivery.
-    const result = await deliverOperatorNotice(hermitDir, { ...notice, routine: undefined, watch: undefined, relay: !admin && notice.relay === true,
+    const result = kept ? await deliverOperatorNotice(hermitDir, { client: text, timeoutMs: notice.timeoutMs }, pending.task.conversation) : await deliverOperatorNotice(hermitDir, { ...notice, routine: undefined, watch: undefined, relay: !admin && notice.relay === true,
       client: admin ? undefined : text,
       maintainer: admin ? { text, fallback: 'primary' } : undefined,
     }, admin ? null : pending.task.conversation);
-    const landed = admin ? result.maintainer?.delivered && result.maintainer.route !== 'findings' : result.client?.ok || !!result.relay;
+    const landed = admin && !kept ? result.maintainer?.delivered && result.maintainer.route !== 'findings' : result.client?.ok || !!result.relay;
     if (landed || noReachableChannel(result)) {
       budget[key] = { ...budget[key], delivered: pending.delivered + 1 };
       writeFileAtomic(budgetPath, JSON.stringify(budget) + '\n');
@@ -649,6 +651,10 @@ export async function sendOperatorNotice(hermitDir: string, notice: OperatorNoti
   } catch { return { client: { ok: false, error: 'decision_delivery_failed' } }; }
   finally { releaseLock(lock); }
 }
+
+/** A question the settings gate had the agent ask stays in its own chat when the admin route is a home chat that may not see that chat's work. */
+const keptInItsChat = (hermitDir: string, task: { conversation: string | null; dedupe_key: string | null }): boolean =>
+  !!task.conversation && !!task.dedupe_key?.startsWith('settings:') && !adminRouteSees(readSettledConfig(hermitDir), task.conversation, hermitDir);
 
 // A task's notice goes to whoever the task waits on. A notice with one text for a task the
 // admin or maintainer unblocks goes on the admin route, so a question is never put to a chat
@@ -672,7 +678,9 @@ async function sendTaskNotice(hermitDir: string, id: string, notice: OperatorNot
   if (!task) return { client: { ok: false, error: 'unknown_task' } };
   const decision = pendingDecision(task);
   const adminDecides = decision ? decision.authority === 'admin' : waitsOnAdmin(task);
-  const toAdmin = adminDecides && !!task.conversation && !!notice.client && !notice.maintainer;
+  const kept = keptInItsChat(hermitDir, task);
+  if (kept && notice.maintainer) notice = { ...notice, maintainer: { ...notice.maintainer, fallback: 'findings' } };
+  const toAdmin = adminDecides && !!task.conversation && !!notice.client && !notice.maintainer && !kept;
   let result = toAdmin
     ? await deliverOperatorNotice(hermitDir, { ...notice, client: undefined, relay: false, maintainer: { text: notice.client!, fallback: 'primary' } })
     : await deliverOperatorNotice(hermitDir, notice, task.conversation);
@@ -682,8 +690,9 @@ async function sendTaskNotice(hermitDir: string, id: string, notice: OperatorNot
     if (home) result = { client: { ok: false, error: 'no_send_path' }, relay: { channel: home.id, chat_id: String(home.chat_id) } };
   }
   // Only a notice that put the question to its decider can count.
-  const asks = toAdmin || (!!notice.client && (decision?.authority === 'admin') === !task.conversation);
-  const landed = toAdmin
+  const asks = toAdmin || (!!notice.client && (kept || (decision?.authority === 'admin') === !task.conversation));
+  // Told in the task's chat and, with `fallback: 'primary'`, asked on the admin route: the admin leg is the one that counts.
+  const landed = toAdmin || (adminDecides && !!notice.client && notice.maintainer?.fallback === 'primary')
     ? result.maintainer?.delivered && result.maintainer.route !== 'findings'
     : result.client?.ok && !result.relay && asks;
   // A send that reached no chat counts only when no relay is pending and the question went nowhere.

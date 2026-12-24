@@ -130,6 +130,7 @@ const DUTIES = 'bun /plugin/scripts/duties.ts';
 
 // Every event case and the watch it reports on. A new event-* case must be listed here.
 const EVENT_WATCHES: Record<string, string> = {
+  'event-burst-held': 'shop-orders',
   'event-prepared-step': 'support-tickets',
   'event-prepared-step-pt': 'pedidos-suporte',
   'event-plain-alert-kept': 'support-tickets',

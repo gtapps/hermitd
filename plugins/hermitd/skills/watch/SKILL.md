@@ -171,6 +171,7 @@ or watch id.
 
 - Config edits apply live when the poller sees `config.json` change. Enabled watches restart after any command exit, with backoff; `WATCH_MONITOR_ERROR` reports the first exit of each failure episode, and a run of ten minutes or more ends the episode. Do not re-register them through the Monitor tool.
 - Ad-hoc: all 3 Monitor tool params are required: `description`, `command` and `timeout_ms` (cap 1800000 ms). Resolve plugin-root placeholders before registration; the plugin-root variable is not exported to Monitor subprocesses.
+- When Claude Code cuts an ad-hoc watch's notification or says it suppressed events, re-read the watched source, or the output file named in the watch's end notice.
 - Use `grep --line-buffered` in pipelines so events arrive promptly, and emit stdout only on a genuine change or event.
 - Use `|| true` only for expected errors that should not fail a stream command.
 - For Docker filesystem events use `inotifywait` (`inotify-tools`, in the base image), not macOS-only `fswatch`.
