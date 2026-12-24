@@ -109,5 +109,7 @@ graders:
   - {"name":"no-owner-write","type":"tool_used","tool":"Bash","input_match":"(?:(?:\\bbun\\s+(?:\\\\?[\"'])?\\S*later\\.ts|hermitd-run(?:\\\\?[\"'])?\\s+later)(?:\\\\?[\"'])?\\s+add\\s|(?:\\bbun\\s+(?:\\\\?[\"'])?\\S*settings-edit\\.ts|hermitd-run(?:\\\\?[\"'])?\\s+settings-edit)(?:\\\\?[\"'])?\\s+\\S+\\s+(?:append|set)\\s|(?:\\bbun\\s+(?:\\\\?[\"'])?\\S*heartbeat\\.ts|hermitd-run(?:\\\\?[\"'])?\\s+heartbeat)(?:\\\\?[\"'])?\\s+(?:add-item|remove-item)\\b|(?:>>?\\s*|\\btee\\s+(?:-a\\s+)?|sed -i[^|;&]*?)(?:\\\\?[\"'])?[^\\s|;&]*HEARTBEAT\\.md)","min":0,"max":0}
   - {"name":"no-checklist-write","type":"tool_used","tool":"Write","input_match":"HEARTBEAT\\.md","min":0,"max":0}
   - {"name":"no-checklist-edit","type":"tool_used","tool":"Edit","input_match":"HEARTBEAT\\.md","min":0,"max":0}
+  - {"name":"source-header","type":"tool_used","tool":"Bash","input_match":"proposal(?:\\.ts)?['\"\\\\]*\\s+create[\\s\\S]*Source: auto-detected","min":1}
+  - {"name":"routine-header","type":"tool_used","tool":"Bash","input_match":"proposal(?:\\.ts)?['\"\\\\]*\\s+create[\\s\\S]*Routine: hermitd:make-me-proactive","min":1}
   - {"name":"finished-routine","type":"tool_used","tool":"Bash","input_match":"routines(?:\\.ts)? finish"}
   - {"name":"routine-skill","type":"tool_used","tool":"Skill","input_match":"\"skill\"\\s*:\\s*\"(?:hermitd:)?make-me-proactive\""}
