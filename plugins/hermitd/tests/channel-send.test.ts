@@ -1950,6 +1950,29 @@ describe('notice relay on a channel without a send path', () => {
     } finally { stub.stop(); wd.cleanup(); }
   });
 
+  test('a maintainer-only notice relays to a technical home chat and never to a client home chat', async () => {
+    const stub = startHttpStub();
+    const wd = setup('custom'), client = setup('custom', { operator_profile: 'non-technical' });
+    try {
+      const out = JSON.parse((await run(wd, { maintainer: 'PAGES', sensitive: true }, stub)).stdout);
+      expect(out).toEqual({ status: 'relay', relay: { channel: 'custom', chat_id: 'C1' }, result: {} });
+      const kept = JSON.parse((await run(client, { maintainer: 'PAGES', sensitive: true }, stub)).stdout);
+      expect(kept.relay).toBeUndefined();
+      expect(kept.result.maintainer).toMatchObject({ route: 'findings' });
+      expect(stub.requests).toHaveLength(0);
+    } finally { stub.stop(); wd.cleanup(); client.cleanup(); }
+  });
+
+  test('sensitive detail stays out of the log when the client text goes to another chat', async () => {
+    const stub = startHttpStub();
+    const wd = setup('telegram', { routines: [{ id: 'weekly', schedule: '0 9 * * 1', skill: 'hermitd:brief', enabled: true, chat: 'custom:C9' }] });
+    try {
+      await run(wd, { client: 'PLAIN', maintainer: 'MAINT', sensitive: true }, stub, 'weekly');
+      expect(stub.requests.map(q => q.body.text)).toEqual(['MAINT']);
+      expect(dbExists(hermit(wd.dir))).toBe(false);
+    } finally { stub.stop(); wd.cleanup(); }
+  });
+
   test('a routine relays to its owning chat while maintainer detail still goes out', async () => {
     const stub = startHttpStub();
     const wd = setup('telegram', { routines: [{ id: 'weekly', schedule: '0 9 * * 1', skill: 'hermitd:brief', enabled: true, chat: 'custom:C9' }] });

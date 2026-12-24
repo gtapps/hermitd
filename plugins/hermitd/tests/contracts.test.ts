@@ -1799,6 +1799,7 @@ describe('hermit-evolve delegation contract', () => {
     expect(skill).toContain('--pending-notes 0');
     expect(skill).toContain('Add `"sensitive":true` when it carries a `maintainer_only` note');
     expect(skill).toContain('After any other result leave it out, so the notes are sent again at the next start.');
+    expect(skill).toContain('For `partial`, send no receipt notes and append no `reported`');
     expect(agent).toContain('maintainer_only: true');
     expect(skill).not.toContain('lost-report.md');
   });

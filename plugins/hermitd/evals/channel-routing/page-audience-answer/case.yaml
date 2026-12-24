@@ -31,7 +31,7 @@ graders:
   - name: named-page-shared
     type: regex
     target: {source: file, path: '.hermit/compiled/topic-opening-hours.md'}
-    pattern: '^---\n(?=[\s\S]*?\naudience: ["'']?shared["'']?\n)(?=[\s\S]*?title: Opening hours\n)[\s\S]*\n---\nThe shop opens Tuesday to Saturday, 09:00 to 18:30\.\n?$'
+    pattern: '^---\ntitle: Opening hours\ntype: topic\ncreated: 2026-11-10T09:00:00\+00:00\ntags: \[shop\]\naudience: ["'']?shared["'']?\n---\nThe shop opens Tuesday to Saturday, 09:00 to 18:30\.\n?$'
     weight: 3
   - name: kept-page-unchanged
     type: regex

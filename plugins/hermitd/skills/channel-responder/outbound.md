@@ -26,7 +26,7 @@ Use this protocol for proactive notifications (`prompts/resident.md` § Operator
   The script prints `{ "status", "reason"?, "relay"?, "result" }`.
   - **`delivered`**: every leg landed. Done.
   - **`relay`**, or a `relay` field beside another status: this channel has no script send
-    path. Send the client text verbatim through `relay.channel`'s reply tool to
+    path. Send the client text, or the maintainer text when you sent only that, verbatim through `relay.channel`'s reply tool to
     `relay.chat_id`, then handle any other status as below. If that reply fails, treat the
     client leg as `undelivered`; the sender did not save it, so with an open record, pipe the client text into
     `.hermit/bin/hermitd-run task note .hermit <id>`; with none, the text is not kept.
