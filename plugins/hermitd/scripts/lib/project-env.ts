@@ -17,8 +17,10 @@ type Env = NodeJS.ProcessEnv;
  */
 const BLOCKED = new RegExp(`^(${[
   'LD_.*|DYLD_.*|BASH_ENV|BUN_OPTIONS|BUN_INSTALL|BUN_ENV|TMUX|container',
-  // The shell's own. A POSIX shell stops at one of the first line; bash runs the value of the others as arithmetic.
+  // The shell's own. A POSIX shell stops at one of the first two lines (the second in bash 3.2, the
+  // macOS `sh`), and bash never passes one on; it runs the value of the third line's as arithmetic.
   'E?UID|PPID|SHELLOPTS|BASHOPTS|BASH_VERSINFO|OPTIND',
+  'GROUPS|FUNCNAME|BASH_(ARGC|ARGV|LINENO|SOURCE)',
   'HISTCMD|LINENO|S?RANDOM|SECONDS',
   // Claude Code's start and permission checks, which it does not take from a project's settings either:
   // https://code.claude.com/docs/en/settings-reference#variables-claude-code-ignores-in-env

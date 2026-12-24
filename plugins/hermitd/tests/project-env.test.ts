@@ -47,7 +47,7 @@ test("Claude Code's start and permission names are not taken, its sign-in, confi
 test('a POSIX shell takes every name that is not blocked, and runs none of the values', () => {
   const root = freshDir();
   const listed = spawnSync('bash', ['-c', 'compgen -v'], { encoding: 'utf8' }).stdout.split('\n');
-  const names = [...new Set([...listed, 'ARGC', 'COLUMNS', 'EGID', 'ENV', 'EPOCHSECONDS', 'GID', 'IFS', 'LINENO', 'OPTIND', 'PS4', 'RANDOM', 'SECONDS', 'SRANDOM', 'UID', 'argv', 'path', 'status'])]
+  const names = [...new Set([...listed, 'ARGC', 'COLUMNS', 'EGID', 'ENV', 'EPOCHSECONDS', 'FUNCNAME', 'GID', 'GROUPS', 'IFS', 'LINENO', 'OPTIND', 'PS4', 'RANDOM', 'SECONDS', 'SRANDOM', 'UID', 'argv', 'path', 'status'])]
     .filter(name => name && name !== 'PATH' && !blockedProjectName(name));
   for (const [i, shell] of [['sh'], ['bash', '--posix']].entries()) {
     const ran = path.join(root, `ran-${i}`);
