@@ -4,7 +4,9 @@
  * Usage: settings-edit <config-file> <op> [args...]. The operations and their syntax are
  * USAGE below, printed by `--help` and with every usage refusal.
  *
- * Output: a write prints `OK`, or `{"warnings":[...]}` when validation warned;
+ * Output: a write prints `OK`, or `{"warnings":[...]}` when validation warned, or
+ * `{"status":"saved","note":...}` when it wrote the `allowed_users` of a channel whose
+ * plugin keeps access rules hermitd cannot read;
  * `get`, `show`, `describe`, `apply-known`, `history` and `record-file` print one JSON
  * object; a failure prints `{"error":"<token>[:detail]"}` with exit 1. With no config file,
  * `get`, `show`, `describe` and every write verb print `{"status":"none","reason":"no_config"}`.
@@ -816,6 +818,8 @@ if (import.meta.main) {
       }
       let outcome!: EditOutcome;
       let warnings: string[];
+      let after: Json;
+      const listsBefore: Record<string, string | undefined> = {};
       try {
         const { newErrors, newWarnings } = persistConfig({
           hermitDir: stateDir,
@@ -823,8 +827,11 @@ if (import.meta.main) {
           allowEmpty: true,
           mutate(before, exists) {
             const config = exists ? before : {};
+            // applyEdit changes the config in place, so keep the sender lists from before it.
+            for (const [name, entry] of Object.entries<Json>(config.channels ?? {})) listsBefore[name] = JSON.stringify(entry?.allowed_users);
             outcome = applyEdit(config, op, rest, stateDir);
             if ('stop' in outcome || !outcome.write) return null;
+            after = config;
             return {
               after: config,
               actor: outcome.actor,
@@ -845,6 +852,17 @@ if (import.meta.main) {
       if ('stop' in outcome) emitJson(outcome.stop);
       outcome.afterPersist?.();
       if (outcome.reply && Object.keys(outcome.reply).length) emitJson({ ...outcome.reply, ...(warnings.length ? { warnings } : {}) });
+      // An empty list shuts everyone out whatever the plugin allows.
+      const relisted = Object.entries<Json>(after?.channels ?? {}).filter(([name, entry]) => isPlainObject(entry)
+        && entry.allowed_users?.length !== 0 && (JSON.stringify(entry.allowed_users) !== listsBefore[name] || rest[0]?.startsWith(`channels.${name}.allowed_users`)));
+      if (relisted.length) {
+        // Loaded here only: the settings gate imports this module on every tool call.
+        const { pluginAccessNote } = await import('./channel-access');
+        for (const [name, entry] of relisted) {
+          const unmanaged = pluginAccessNote(stateDir, name, entry);
+          if (unmanaged) emitJson({ status: 'saved', ...unmanaged, ...(warnings.length ? { warnings } : {}) });
+        }
+      }
       done(warnings);
     }
   }

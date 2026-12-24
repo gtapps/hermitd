@@ -50,9 +50,10 @@ async function main(): Promise<void> {
   const reason = checkWrite(target.relative, current, next);
   if (reason) { deny(reason); return; }
   const existed = fs.existsSync(lib.skillDir(target.skill));
-  lib.saveRevision(target.skill);
   fs.mkdirSync(lib.state, { recursive: true });
+  // Before the save, which can fail on a busy history: the lint after the write needs this marker.
   fs.writeFileSync(writeMarker(payload, hermit, target.file), JSON.stringify({ action: existed ? 'patch' : 'create' }));
+  lib.saveRevision(target.skill);
 }
 
 if (import.meta.main) main().catch(() => {}).finally(() => process.exit(0));
