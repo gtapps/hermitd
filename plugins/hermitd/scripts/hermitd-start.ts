@@ -24,7 +24,7 @@ import { acquireLock, releaseLock } from './lib/lockfile';
 import { readConfigOrNull, readConfigRaw, settleConfig } from './lib/config-read';
 import { readJson } from './lib/cli';
 import { auditConfigChange } from './lib/config-audit';
-import { writeRuntimeJson, readRuntimeJson, readRuntimeState, refuseProjectionRoot, STATE_DIR, RUNTIME_JSON, RUNTIME_TMP, LIFECYCLE_LOCK } from './lib/runtime';
+import { writeRuntimeJson, readRuntimeJson, readRuntimeState, refuseProjectionRoot, STATE_DIR, RUNTIME_JSON, RUNTIME_TMP, LIFECYCLE_LOCK, updateRuntimeField } from './lib/runtime';
 import { localISOStamp } from './lib/time';
 import { tmuxSessionAlive, getSessionName } from './lib/tmux';
 import { AuthMode, defaultConfigDir, readTokenValue, resolveAuthMode, TOKEN_ENV_VAR } from './lib/setup-token';
@@ -634,10 +634,15 @@ function bypassUnaccepted(config: Json): boolean {
   return config.permission_mode === 'bypassPermissions' && !isContainer() && !bypassAccepted(path.dirname(CONFIG_PATH));
 }
 
-/** Ask for bypass mode once, only when a person is at the terminal. The agent's own shells carry
- *  HERMIT_RESIDENT, so a start from inside the agent is never asked. */
+/** Whether a person runs this start at a terminal. The agent's own shells carry HERMIT_RESIDENT,
+ *  and a container's terminal has nobody at it. */
+function atTerminal(): boolean {
+  return process.stdin.isTTY && process.stdout.isTTY && !launcherEnv.HERMIT_RESIDENT && !isContainer();
+}
+
+/** Ask for bypass mode once, only when a person is at the terminal. */
 function askBypassOnce(config: Json): void {
-  if (!bypassUnaccepted(config) || !process.stdin.isTTY || !process.stdout.isTTY || launcherEnv.HERMIT_RESIDENT) return;
+  if (!bypassUnaccepted(config) || !atTerminal()) return;
   console.log('[hermit] WARNING: in bypass mode the agent runs commands on this machine without asking first.');
   console.log('[hermit] It is intended for containers and VMs only, and you accept responsibility for what the agent does.');
   console.log("[hermit] Your answer is saved for this agent and also covers Claude Code's own bypass mode warning.");
@@ -1864,12 +1869,18 @@ async function main(): Promise<void> {
     console.log('[hermit] The shell command inside tmux likely failed.');
     console.log('[hermit] Common causes: `claude` not in PATH, missing ANTHROPIC_API_KEY.');
     console.log('[hermit] To debug: tmux -u new-session -s hermit-debug then run `claude` manually.');
-    console.log('[hermit] Falling back to interactive mode...');
     // Same secret-hygiene reason as the spawn-failure branch above: tmux created
     // the session, but a shell that died before reaching `rm -f` (a non-POSIX
-    // default shell, a failed `.`) leaves the 0600 env file behind — and execvp
-    // below never returns to clean it up.
+    // default shell, a failed `.`) leaves the 0600 env file behind — and neither
+    // exit below comes back to clean it up.
     fs.rmSync(envFile, { force: true });
+    if (!atTerminal()) {
+      // Keep the tmux record so the watchdog tries again. A session that began and died this
+      // early still counts as a failed start, which the watchdog reads from the missing pid.
+      updateRuntimeField({ session_pid: null, last_error: 'session_died_on_boot' });
+      process.exit(1);
+    }
+    console.log('[hermit] Falling back to interactive mode...');
     const stale = readRuntimeJson();
     stale.runtime_mode = 'interactive';
     stale.tmux_session = null;
@@ -1878,6 +1889,13 @@ async function main(): Promise<void> {
     writeRuntimeJson({ ...(readRuntimeJson() ?? {}), last_start_error: null, last_start_error_notified: null });
     delete process.env.HERMIT_MANAGED;
     process.env.HERMIT_RESIDENT = '1';
+    // The watchdog leaves the foreground session alone while it runs. Once it ends, hand the
+    // agent back, unless another start has taken over the record.
+    process.on('exit', () => {
+      const ended = readRuntimeJson();
+      if (ended?.runtime_mode !== 'interactive') return;
+      writeRuntimeJson({ ...ended, runtime_mode: runtimeMode, tmux_session: sessionName, session_pid: null });
+    });
     execvp(cmd);
   }
 

@@ -55,6 +55,7 @@
 - The waiting-prompt and watchdog notices no longer say chat can't answer a permission prompt that a channel such as the relay or iMessage already showed there. They say to answer in the chat that shows the request, else at the terminal or in the Claude app.
 - An agent in bypass mode on a host comes back after a crash, an update or a restart asked for in chat, instead of staying down at a question nobody could answer. If nobody has accepted bypass mode for it yet, it comes back in auto mode and says once how to accept it.
 - When the watchdog cannot start the agent, the operator gets one message that the start failed and how to see why, instead of "Attempting to restart" every few minutes. The watchdog keeps trying.
+- An agent whose Claude Code exits within seconds of an unattended start no longer stays down without a word. The watchdog keeps trying and the operator is told once that it could not be started. After `hermitd start` in a terminal shows the reason, the watchdog takes over again when that session ends.
 - Changes the agent wants to make while it handles watch events or routines from several chats together are now asked for in the chat that owns the watch or routine, instead of in a permission prompt.
 - An event from a watch the agent started itself has the rights of the chat that asked for the watch. A change that needs approval there is refused and asked for in that chat, instead of opening a prompt that holds the agent. See [settings from chat](docs/security.md#settings-from-chat).
 

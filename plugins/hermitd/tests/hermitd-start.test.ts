@@ -2918,30 +2918,26 @@ describe('tmux client environment and launch file', () => {
   }
 });
 
-for (const mode of ['--no-tmux', 'dead tmux'] as const) {
-  test(`${mode} interactive launch drops the upgrade attempt and actor`, () => {
-    fs.writeFileSync('.hermit/config.json', '{"timezone":"UTC","auto_session":false}');
-    fs.writeFileSync('tmux', '#!/bin/sh\ncase "$*" in *new-session*) exit 0;; *) exit 1;; esac\n', { mode: 0o755 });
-    fs.writeFileSync('claude', [
-      '#!/bin/sh',
-      'if [ "$HERMIT_RESIDENT" = 1 ]; then',
-      '  printf "%s:%s" "${HERMIT_UPGRADE_ATTEMPT-unset}" "${HERMIT_UPGRADE_ACTOR-unset}" > launch-env',
-      'fi',
-    ].join('\n'), { mode: 0o755 });
-    const child = Bun.spawnSync([process.execPath, HERMIT_START_TS, ...(mode === '--no-tmux' ? [mode] : [])], {
-      cwd: tmpdir,
-      env: {
-        HOME: tmpdir, CLAUDE_CONFIG_DIR: path.join(tmpdir, 'profile'),
-        PATH: `${tmpdir}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
-        HERMIT_UPGRADE_ATTEMPT: 'previous', HERMIT_UPGRADE_ACTOR: 'previous-actor',
-      },
-    });
-    const output = child.stdout.toString() + child.stderr.toString();
-    expect(child.exitCode, output).toBe(0);
-    if (mode === 'dead tmux') expect(output).toContain('Falling back to interactive mode');
-    expect(fs.readFileSync('launch-env', 'utf8')).toBe('unset:unset');
-  }, 15000);
-}
+test('--no-tmux interactive launch drops the upgrade attempt and actor', () => {
+  fs.writeFileSync('.hermit/config.json', '{"timezone":"UTC","auto_session":false}');
+  fs.writeFileSync('claude', [
+    '#!/bin/sh',
+    'if [ "$HERMIT_RESIDENT" = 1 ]; then',
+    '  printf "%s:%s" "${HERMIT_UPGRADE_ATTEMPT-unset}" "${HERMIT_UPGRADE_ACTOR-unset}" > launch-env',
+    'fi',
+  ].join('\n'), { mode: 0o755 });
+  const child = Bun.spawnSync([process.execPath, HERMIT_START_TS, '--no-tmux'], {
+    cwd: tmpdir,
+    env: {
+      HOME: tmpdir, CLAUDE_CONFIG_DIR: path.join(tmpdir, 'profile'),
+      PATH: `${tmpdir}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
+      HERMIT_UPGRADE_ATTEMPT: 'previous', HERMIT_UPGRADE_ACTOR: 'previous-actor',
+    },
+  });
+  const output = child.stdout.toString() + child.stderr.toString();
+  expect(child.exitCode, output).toBe(0);
+  expect(fs.readFileSync('launch-env', 'utf8')).toBe('unset:unset');
+}, 15000);
 
 for (const previous of ['no record', 'a previous session'] as const) {
   test(`tmux launch over ${previous} marks the session as not begun, and a failed launch undoes it`, () => {
