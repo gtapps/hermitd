@@ -29,7 +29,7 @@ import {
 import { pendingDecisions } from '../decisions';
 import { currentHHMM, todayYMD, resolveHermitNowMs } from '../time';
 import { readSettledConfig } from '../config-read';
-import { checklistLines, itemWords, normalizeItemKey, normalizeCustomKey, type ChecklistLines } from '../heartbeat-items';
+import { checklistLines, echoForm, normalizeItemKey, normalizeCustomKey, type ChecklistLines } from '../heartbeat-items';
 
 type Json = any;
 
@@ -70,11 +70,11 @@ function resolveEntryKey(entry: RawFiring, canonical: ChecklistLines): string | 
   if (entry.item) {
     const derived = normalizeItemKey(entry.item);
     if (derived && canonical.has(derived)) return derived;
-    // A near-verbatim echo (dropped backticks, swapped arrow) misses the hash but keeps its
-    // words: snap it when exactly one checklist line has the same ones, compared in full so
-    // an unlisted finding never takes a listed line's key and trust.
-    const words = itemWords(entry.item);
-    const matches = words ? [...canonical].filter(([, line]) => line.words === words) : [];
+    // A near-verbatim echo (dropped backticks, swapped arrow) misses the hash: snap it when
+    // exactly one checklist line differs from it in formatting only, so an unlisted finding
+    // never takes a listed line's key and trust.
+    const echo = echoForm(entry.item);
+    const matches = echo ? [...canonical].filter(([, line]) => line.echo === echo) : [];
     if (matches.length === 1) return matches[0][0];
   } else if (entry.key && canonical.has(entry.key)) return entry.key;
   // `key` before `text`: text is a channel-voice one-liner the eval subagent

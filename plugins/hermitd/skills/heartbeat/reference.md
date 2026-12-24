@@ -41,7 +41,7 @@ Produce one firing entry per true item:
 |-----------|--------|
 | Checklist item | `item`: the HEARTBEAT.md line, verbatim. `checklist:<…>` is owned by the writer, not the model. |
 | Waiting timeout | `key`: `waiting-timeout` |
-| Finding with no checklist line | `item`: a short name for the condition, without a trust token and without values that change between ticks. Fallback only. |
+| Finding with no checklist line | `item`: a short name for the condition alone, with no trust token, no end condition and no values that change between ticks. Fallback only. |
 
 The script builds every other key from `item`, so give the same condition the same `item` on every tick.
 

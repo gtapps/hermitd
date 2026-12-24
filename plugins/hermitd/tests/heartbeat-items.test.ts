@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { itemWords, normalizeCustomKey, normalizeItemKey } from '../scripts/lib/heartbeat-items';
+import { echoForm, normalizeCustomKey, normalizeItemKey } from '../scripts/lib/heartbeat-items';
 import { runPinnedScript } from './helpers/run';
 import { withDir } from './helpers/workdir';
 
@@ -74,12 +74,13 @@ test('fallback keys separate non-Latin text and keep every saved Latin key', () 
   expect(normalizeItemKey('- Проверить сервер 2')).toBe('checklist:2-c73bde83');
 });
 
-test('item words drop punctuation and nothing else, in any script', () => {
-  expect(itemWords('- [ ] Проверить `сервер` 2 → 3 [act]')).toBe('проверитьсервер23');
-  expect(itemWords('- ⚠\uFE0F Check disk')).toBe('checkdisk');
-  expect(itemWords('Verificar cópias'.normalize('NFD'))).toBe('verificarcópias');
-  expect(itemWords('फ़ाइल')).not.toBe(itemWords('फ़इल'));
-  expect(itemWords('- ✅')).toBe('');
+test('the echo form drops formatting and nothing that changes the check', () => {
+  expect(echoForm('- [ ] **Проверить** `сервер` “2” → 3 [act]')).toBe(echoForm('Проверить сервер 2 -> 3'));
+  expect(echoForm('- ⚠\uFE0F Backup \u2013 daily')).toBe(echoForm('⚠ Backup - daily'));
+  expect(echoForm('Verificar cópias'.normalize('NFD'))).toBe(echoForm('Verificar cópias'));
+  for (const [a, b] of [['温度 > 零', '温度 < 零'], ['Disk above 8.5%', 'Disk above 85%'], ['Freezer above -15', 'Freezer above 15'], ['फ़ाइल', 'फ़इल']]) {
+    expect(echoForm(a)).not.toBe(echoForm(b));
+  }
 });
 
 test('heartbeat item verbs address a line written in Cyrillic', withDir(async dir => {

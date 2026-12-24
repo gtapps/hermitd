@@ -410,6 +410,9 @@ describe('update-alert-state', () => {
       ['Проверить сервер 2 [act]', 'Оплатить счёт 2 [act]'],
       ['Проверить nginx [act]', 'Перезапустить nginx'],
       ['Pagar a avó [act]', 'Pagar a avô'],
+      ['温度 > 零 [act]', '温度 < 零'],
+      ['Disk above 8.5% [act]', 'Disk above 85%'],
+      ['Freezer above -15 [act]', 'Freezer above 15'],
       ['Check the backup of the database on server 2 [act]', 'Check the backup of the database on server 3'],
       ['Проверить резервные копии базы данных на сервере 2 [act]', 'Проверить резервные копии базы данных на сервере 3'],
     ]) {

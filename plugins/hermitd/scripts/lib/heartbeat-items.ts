@@ -76,9 +76,13 @@ export function normalizeCustomKey(text: string): string | null {
   return n ? `custom:${n}` : null;
 }
 
-// The letters and digits of a line in any script: what an echo keeps when it loses only punctuation.
-export function itemWords(itemText: string): string {
-  return itemBody(itemText).normalize('NFC').replace(/[^\p{L}\p{Mn}\p{Mc}\p{N}]|\p{Variation_Selector}/gu, '');
+// A line without the formatting an echo tends to lose or restyle: backticks, bold marks, quotes, emoji
+// variation selectors, and the style of a dash or arrow. Everything that can change what the line checks
+// (operators, signs, decimal points, letters of any script) stays.
+export function echoForm(itemText: string): string {
+  return itemBody(itemText).normalize('NFC')
+    .replace(/`|\*\*|["'\p{Pi}\p{Pf}]|\p{Variation_Selector}/gu, '')
+    .replace(/\p{Pd}/gu, '-').replace(/→/g, '->');
 }
 
 export function parseChecklistItems(content: string): string[] {
@@ -96,16 +100,16 @@ function itemTrust(itemText: string): ItemTrust {
   return token ? token[1].toLowerCase() as ItemTrust : 'ask';
 }
 
-export type ChecklistLines = Map<string, { trust: ItemTrust; words: string }>;
+export type ChecklistLines = Map<string, { trust: ItemTrust; echo: string }>;
 
-/** Each checklist key in `<stateDir>/HEARTBEAT.md` with its trust token and words. `null` on any read failure. */
+/** Each checklist key in `<stateDir>/HEARTBEAT.md` with its trust token and echo form. `null` on any read failure. */
 export function checklistLines(stateDir: string): ChecklistLines | null {
   try {
     const content = fs.readFileSync(path.join(stateDir, 'HEARTBEAT.md'), 'utf-8');
     const lines: ChecklistLines = new Map();
     for (const item of parseChecklistItems(content)) {
       const key = normalizeItemKey(item);
-      if (key) lines.set(key, { trust: itemTrust(item), words: itemWords(item) });
+      if (key) lines.set(key, { trust: itemTrust(item), echo: echoForm(item) });
     }
     return lines;
   } catch {
