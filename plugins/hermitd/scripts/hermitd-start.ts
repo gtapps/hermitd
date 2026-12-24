@@ -1623,7 +1623,7 @@ async function main(): Promise<void> {
     console.log(`[hermit] WARNING: skipped config.env keys that are not valid variable names: ${skippedKeys.map(key => JSON.stringify(key)).join(', ')}. Rename or remove them with /hermitd:hermit-settings env.`);
   }
   if (project.ignored.length) {
-    console.log(`[hermit] WARNING: the agent starts without these .env names, which change how the shell, Bun or hermitd run or are not valid variable names: ${project.ignored.map(name => JSON.stringify(name)).join(', ')}`);
+    console.log(`[hermit] WARNING: the agent starts without these .env names, which change how the shell, Bun, Claude Code or hermitd run or are not valid variable names: ${project.ignored.map(name => JSON.stringify(name)).join(', ')}`);
   }
   const hookProfile = writeSettingsEnv(config, bootMode);
   // Named at launch because it decides which deny patterns enforce, and a hermit
@@ -1711,7 +1711,10 @@ async function main(): Promise<void> {
   fs.writeFileSync(envFile, envContent, { flag: 'wx', mode: 0o600 });
   fs.chmodSync(envFile, 0o600);
 
-  const shellCmd = `. ${shlexQuote(envFile)} && rm -f ${shlexQuote(envFile)} && ${shlexJoin(cmd)}`;
+  const launch = `. ${shlexQuote(envFile)} && rm -f ${shlexQuote(envFile)} && ${shlexJoin(cmd)}`;
+  // The pane's own shell may be zsh or fish, where a name such as `path` or `status` is special.
+  // bash and not sh: a POSIX shell stops at a name it refuses, which config.env can hold.
+  const shellCmd = isContainer() ? launch : `exec bash -c ${shlexQuote(launch)}`;
   // Stamp provenance before Claude can consume its argv prompt. Keep the old
   // lifecycle record byte-for-byte if tmux refuses to create the session.
   const runtimeFile = path.join(STATE_DIR, 'runtime.json');

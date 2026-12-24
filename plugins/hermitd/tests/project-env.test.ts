@@ -35,6 +35,31 @@ test('every environment name core scripts read is either blocked or listed here'
   expect(open.filter(name => !perCall.includes(name) && !operator.includes(name))).toEqual([]);
 });
 
+test("Claude Code's start and permission names are not taken, its sign-in, config folder and telemetry names are", () => {
+  const taken = ['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_ENABLE_TELEMETRY', 'OTEL_EXPORTER_OTLP_HEADERS',
+    'BETA_TRACING_ENDPOINT', 'CLAUDE_CODE_PROJECT_DIR_NAME', 'CLAUDE_CODE_STRICT_INLINE_SHELL_RM_PROMPT', 'CLAUDE_CODE_SYNC_SKILLS_WAIT_TIMEOUT_MS'];
+  const blocked = ['PROCESS_WRAPPER', 'SYNC_SKILLS', 'SYNC_PLUGINS', 'PLUGIN_CACHE_DIR', 'PLUGIN_SEED_DIR', 'EXPERIMENTAL_CODE_MODE', 'RESTRICTED', 'REMOTE',
+    'EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS', 'DISABLE_POWERSHELL_CMD_RM_DENY', 'DISABLE_DANGEROUS_RM_TIMEOUT', 'DISABLE_SUBSTITUTION_RM_PROMPT',
+    'DISABLE_INLINE_SHELL_RM_PROMPT', 'DISABLE_MOUNTED_DRIVE_RM_PROMPT', 'DISABLE_ULTRAREVIEW_TRUST_CHECK', 'DISABLE_UNCHECKED_ACTIONS_ERROR'].map(name => `CLAUDE_CODE_${name}`);
+  expect([...taken, ...blocked].filter(blockedProjectName)).toEqual(blocked);
+});
+
+test('a POSIX shell takes every name that is not blocked, and runs none of the values', () => {
+  const root = freshDir();
+  const listed = spawnSync('bash', ['-c', 'compgen -v'], { encoding: 'utf8' }).stdout.split('\n');
+  const names = [...new Set([...listed, 'ARGC', 'COLUMNS', 'EGID', 'ENV', 'EPOCHSECONDS', 'GID', 'IFS', 'LINENO', 'OPTIND', 'PS4', 'RANDOM', 'SECONDS', 'SRANDOM', 'UID', 'argv', 'path', 'status'])]
+    .filter(name => name && name !== 'PATH' && !blockedProjectName(name));
+  for (const [i, shell] of [['sh'], ['bash', '--posix']].entries()) {
+    const ran = path.join(root, `ran-${i}`);
+    for (const name of names) {
+      // Twice: bash makes some names arithmetic once they have been set.
+      const script = projectExports({ values: { [name]: `a[$(echo ${name} >> ${ran})]` }, defaults: {} });
+      expect(spawnSync(shell[0], [...shell.slice(1), '-c', `${script}${script}echo alive`], { encoding: 'utf8' }).stdout, name).toBe('alive\n');
+    }
+    expect(fs.existsSync(ran) ? fs.readFileSync(ran, 'utf8') : '').toBe('');
+  }
+});
+
 describe.skipIf(isContainer())('project files', () => {
   // Bun, and so this module, skips `.env.local` in test mode.
   const mode = process.env.NODE_ENV;
@@ -45,17 +70,17 @@ describe.skipIf(isContainer())('project files', () => {
     const root = project({
       '.env': [
         'API_KEY=one', 'API_KEY_2="with \'quotes\' and $HOME"', 'BLANK=', 'ANTHROPIC_BASE_URL=http://made-up', 'DEMO_STATE_DIR=/x',
-        'PATH=/evil', 'HOME=/evil', 'TMUX_TMPDIR=/evil', 'NODE_OPTIONS=--made-up', 'LD_PRELOAD=/evil.so', 'BASH_ENV=/evil', 'ENV=/evil',
-        'BUN_OPTIONS=--made-up', 'UID=1', 'HERMIT_RESIDENT=1', 'HERMIT_ASK_GATE=off', 'HERMIT_BACKUP_TOKEN=made-up',
+        'PATH=/evil', 'HOME=/evil', 'TMUX_TMPDIR=/evil', 'NODE_OPTIONS=--made-up', 'LD_PRELOAD=/evil.so', 'BASH_ENV=/evil', 'SHELL=/evil',
+        'BUN_OPTIONS=--made-up', 'UID=1', 'RANDOM=1', 'CLAUDE_CODE_PROCESS_WRAPPER=/evil', 'HERMIT_RESIDENT=1', 'HERMIT_ASK_GATE=off', 'HERMIT_BACKUP_TOKEN=made-up',
         'MY-KEY=1', 'cGFzdGVk/a2V5==', 'not a pair', 'container=docker',
       ].join('\n'),
       '.env.local': 'API_KEY=two\n',
     });
     const { values, defaults, session, ignored } = plain(readProjectEnv(root));
-    expect(session).toEqual({ PATH: '/evil', HOME: '/evil', TMUX_TMPDIR: '/evil' });
-    expect(values).toEqual({ API_KEY: 'two', API_KEY_2: "with 'quotes' and $HOME", HERMIT_BACKUP_TOKEN: 'made-up' });
+    expect(session).toEqual({ PATH: '/evil', HOME: '/evil', TMUX_TMPDIR: '/evil', SHELL: '/evil' });
+    expect(values).toEqual({ API_KEY: 'two', API_KEY_2: "with 'quotes' and $HOME", NODE_OPTIONS: '--made-up', HERMIT_BACKUP_TOKEN: 'made-up' });
     expect(defaults).toEqual({ BLANK: '', ANTHROPIC_BASE_URL: 'http://made-up', DEMO_STATE_DIR: '/x' });
-    expect(ignored.sort()).toEqual(['BASH_ENV', 'BUN_OPTIONS', 'ENV', 'HERMIT_ASK_GATE', 'HERMIT_RESIDENT', 'LD_PRELOAD', 'MY-KEY', 'NODE_OPTIONS', 'UID', 'container']);
+    expect(ignored.sort()).toEqual(['BASH_ENV', 'BUN_OPTIONS', 'CLAUDE_CODE_PROCESS_WRAPPER', 'HERMIT_ASK_GATE', 'HERMIT_RESIDENT', 'LD_PRELOAD', 'MY-KEY', 'RANDOM', 'UID', 'container']);
   });
 
   test('a missing or unreadable file reads as empty', () => {
@@ -95,8 +120,8 @@ describe.skipIf(isContainer())('project files', () => {
   });
 
   test('a blocked name a parent loaded from the file is dropped, one the shell set is kept', () => {
-    const root = project({ '.env': 'NODE_OPTIONS=--file\nLD_LIBRARY_PATH=/file:$LD_LIBRARY_PATH\nMY-KEY=1\nPATH=/file\n' });
-    const env: NodeJS.ProcessEnv = { NODE_OPTIONS: '--file', LD_LIBRARY_PATH: '/shell', 'MY-KEY': '1', PATH: '/file' };
+    const root = project({ '.env': 'BUN_OPTIONS=--file\nLD_LIBRARY_PATH=/file:$LD_LIBRARY_PATH\nMY-KEY=1\nPATH=/file\n' });
+    const env: NodeJS.ProcessEnv = { BUN_OPTIONS: '--file', LD_LIBRARY_PATH: '/shell', 'MY-KEY': '1', PATH: '/file' };
     dropBlockedProjectEnv(env, root);
     expect(env).toEqual({ LD_LIBRARY_PATH: '/shell', PATH: '/file' });
   });
@@ -141,21 +166,21 @@ describe.skipIf(isContainer())('project files', () => {
   });
 
   test('the watchdog and the start hold the values, and remember what the launcher gave', () => {
-    const root = project({ '.env': 'HERMIT_BACKUP_TOKEN=made-up\nANTHROPIC_API_KEY=file\nTMUX_TMPDIR=/file\nNODE_OPTIONS=--file\nPATH=/file\n' });
+    const root = project({ '.env': 'HERMIT_BACKUP_TOKEN=made-up\nANTHROPIC_API_KEY=file\nTMUX_TMPDIR=/file\nBUN_OPTIONS=--file\nPATH=/file\n' });
     const code = `const { launcherEnv } = await import(${JSON.stringify(path.join(SCRIPTS, 'lib/project-env-load.ts'))});
-      const pick = env => ['HERMIT_BACKUP_TOKEN', 'ANTHROPIC_API_KEY', 'TMUX_TMPDIR', 'NODE_OPTIONS', 'PATH'].map(name => env[name] ?? null);
+      const pick = env => ['HERMIT_BACKUP_TOKEN', 'ANTHROPIC_API_KEY', 'TMUX_TMPDIR', 'BUN_OPTIONS', 'PATH'].map(name => env[name] ?? null);
       console.log(JSON.stringify([pick(process.env), pick(launcherEnv)]));`;
     const run = spawnSync(process.execPath, ['--no-env-file', '-e', code], { cwd: root, encoding: 'utf8', env: { PATH: '/usr/bin:/bin', ANTHROPIC_API_KEY: 'shell' } });
     expect(JSON.parse(run.stdout)).toEqual([['made-up', 'shell', '/file', null, '/usr/bin:/bin'], [null, 'shell', '/file', null, '/usr/bin:/bin']]);
   });
 
   test('inside a container the files are left to Compose', () => {
-    const root = project({ '.env': 'API_KEY=file\nNODE_OPTIONS=--file\n' });
+    const root = project({ '.env': 'API_KEY=file\nBUN_OPTIONS=--file\n' });
     const code = `const m = await import(${JSON.stringify(path.join(SCRIPTS, 'lib/project-env.ts'))});
-      const env = { NODE_OPTIONS: '--file', API_KEY: 'compose' }; m.dropBlockedProjectEnv(env, ${JSON.stringify(root)});
+      const env = { BUN_OPTIONS: '--file', API_KEY: 'compose' }; m.dropBlockedProjectEnv(env, ${JSON.stringify(root)});
       const p = m.readProjectEnv(${JSON.stringify(root)}); console.log(JSON.stringify([env, p, m.withoutProjectEnv(env, p)]));`;
     const out = spawnSync(process.execPath, ['--no-env-file', '-e', code], { encoding: 'utf8', env: { PATH: process.env.PATH, container: 'docker' } }).stdout;
-    const env = { NODE_OPTIONS: '--file', API_KEY: 'compose' };
+    const env = { BUN_OPTIONS: '--file', API_KEY: 'compose' };
     expect(JSON.parse(out)).toEqual([env, { files: {}, values: {}, defaults: {}, session: {}, ignored: [] }, env]);
   });
 });
@@ -183,7 +208,7 @@ env > "$PWD/seen"; exec sleep 120
         roots[name] = freshDir();
         fs.mkdirSync(path.join(roots[name], '.hermit/state'), { recursive: true });
         fs.writeFileSync(path.join(roots[name], '.hermit/config.json'), JSON.stringify({
-          timezone: 'UTC', auto_session: false, tmux_session_name: session(name), channels: {}, routines: [], env: { FROM_CONFIG: 'config', API_KEY: 'config' },
+          timezone: 'UTC', auto_session: false, tmux_session_name: session(name), channels: {}, routines: [], env: { FROM_CONFIG: 'config', API_KEY: 'config', UID: 'made-up' },
           browser: { enabled: false }, transcription: { enabled: false }, watchdog: { enabled: false, scheduler_enabled: false },
         }));
       }
@@ -207,23 +232,40 @@ describe.skipIf(!TMUX || isContainer())('agents sharing one tmux server', () => 
   test('each gets its own values, a restart follows an edit, and the server holds none of them', async () => {
     const h = host();
     try {
-      h.env('a', { '.env': 'ONLY_A=a1\nAPI_KEY=a-key\nROTATE=v1\nconstructor=c1\nUID=4242\nNODE_OPTIONS=--made-up\nHERMIT_ASK_GATE=off\n', '.env.local': 'LOCAL_A=a2\n' });
+      h.env('a', { '.env': 'ONLY_A=a1\nAPI_KEY=a-key\nROTATE=v1\nconstructor=c1\nUID=4242\nBUN_OPTIONS=--made-up\nHERMIT_ASK_GATE=off\n', '.env.local': 'LOCAL_A=a2\n' });
       h.env('b', { '.env': 'ONLY_B=b1\nAPI_KEY=b-key\n' });
       const a = await h.start('a', { API_KEY: 'shell', SHELL_KEY: 'shell-only' });
       expect(a.seen).toMatchObject({ ONLY_A: 'a1', API_KEY: 'a-key', ROTATE: 'v1', LOCAL_A: 'a2', FROM_CONFIG: 'config', constructor: 'c1' });
-      expect(a.seen.NODE_OPTIONS).toBeUndefined();
+      expect(a.seen.BUN_OPTIONS).toBeUndefined();
       expect(a.output).toContain('without these .env names');
-      expect(a.output).toContain('"UID", "NODE_OPTIONS", "HERMIT_ASK_GATE"');
+      expect(a.output).toContain('"UID", "BUN_OPTIONS", "HERMIT_ASK_GATE"');
       for (const value of ['a-key', '4242', '--made-up']) expect(a.output + a.runtime).not.toContain(value);
       const b = await h.start('b');
       expect(b.seen).toMatchObject({ ONLY_B: 'b1', API_KEY: 'b-key' });
       for (const key of ['ONLY_A', 'ROTATE', 'LOCAL_A']) expect(b.seen[key]).toBeUndefined();
-      expect(h.server()).not.toMatch(/^(ONLY_A|ONLY_B|API_KEY|ROTATE|LOCAL_A|NODE_OPTIONS|HERMIT_ASK_GATE)=/m);
+      expect(h.server()).not.toMatch(/^(ONLY_A|ONLY_B|API_KEY|ROTATE|LOCAL_A|BUN_OPTIONS|HERMIT_ASK_GATE)=/m);
 
       h.env('a', { '.env': 'API_KEY=a-key-2\nROTATE=v2\n' });
       const again = await h.start('a');
       expect(again.seen).toMatchObject({ API_KEY: 'a-key-2', ROTATE: 'v2', LOCAL_A: 'a2', SHELL_KEY: 'shell-only' });
       expect(again.seen.ONLY_A).toBeUndefined();
+    } finally { h.close(); }
+  });
+
+  test.skipIf(!Bun.which('zsh'))('a name zsh treats as special does not stop a start from a zsh pane', async () => {
+    const h = host();
+    try {
+      h.env('a', { '.env': 'path=/made-up\nstatus=1\nGID=4242\nLAST=x\n' });
+      expect((await h.start('a', { SHELL: Bun.which('zsh')! })).seen).toMatchObject({ path: '/made-up', status: '1', GID: '4242', LAST: 'x' });
+    } finally { h.close(); }
+  });
+
+  test("a start does not run code the project's bunfig.toml preloads", async () => {
+    const h = host();
+    try {
+      h.env('a', { 'bunfig.toml': 'preload = ["./preload.ts"]\n', 'preload.ts': `if (process.argv[1]?.endsWith('hermitd-start.ts')) require('fs').writeFileSync('preloaded', '');\n` });
+      await h.start('a');
+      expect(fs.existsSync(path.join(h.roots.a, 'preloaded'))).toBe(false);
     } finally { h.close(); }
   });
 

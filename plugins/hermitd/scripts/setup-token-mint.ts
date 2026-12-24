@@ -305,12 +305,13 @@ function startMint(mode: string): void {
   if (AUTH_TARGET === 'login') resetLoginStaging();
 
   const pane = projectPane(process.cwd(), PANE_ENV_FILE, AUTH_TARGET);
+  const command = mintCommand(AUTH_TARGET, LOGIN_STAGING_DIR);
   // Linger briefly after the CLI exits so the token stays streamable even if the
   // poller is between ticks when the process ends.
   const r = tmux([
     'new-session', '-d', '-s', MINT_SESSION,
     '-x', String(MINT_COLS), '-y', String(MINT_ROWS),
-    pane.prefix + mintCommand(AUTH_TARGET, LOGIN_STAGING_DIR),
+    pane.prefix ? `exec sh -c ${shQuote(pane.prefix + command)}` : command,
   ], pane.env);
   if (r.status !== 0) {
     fs.rmSync(PANE_ENV_FILE, { force: true });

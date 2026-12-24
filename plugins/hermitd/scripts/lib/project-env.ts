@@ -11,18 +11,28 @@ import { TOKEN_ENV_VAR, type AuthMode } from './setup-token';
 
 type Env = NodeJS.ProcessEnv;
 
-/** Names that change how the shell, the loader, tmux or Bun run, and names hermitd's own scripts obey. */
+/**
+ * Names not taken from the files, so a line there cannot change what starts the agent. A safeguard,
+ * not a boundary: the agent runs as the same OS user as the programs these names steer.
+ */
 const BLOCKED = new RegExp(`^(${[
-  'ENV|BASH_ENV|BASH_FUNC_.*|SHELL|SHELLOPTS|BASHOPTS|IFS|PS4|PROMPT_COMMAND|ZDOTDIR|LD_.*|DYLD_.*|NODE_OPTIONS|BUN_.*|TMUX|TMUX_PANE',
-  // Shell-owned: assigning one stops the launch file in at least one of bash, dash and zsh.
-  'E?[UG]ID|PPID|ARGC|BASH_VERSINFO|HISTCMD|LINENO|OPTIND|TTYIDLE|ZSH_EVAL_CONTEXT|ZSH_SUBSHELL',
-  'argv|cdpath|fignore|fpath|mailpath|manpath|module_path|path|pipestatus|psvar|signals|status|watch|zsh_eval_context',
-  'container|CLAUDE_PLUGIN_ROOT|AGENT_DIR|EVAL_HERMIT_RESIDENT',
+  'LD_.*|DYLD_.*|BASH_ENV|BUN_OPTIONS|BUN_INSTALL|BUN_ENV|TMUX|container',
+  // The shell's own. A POSIX shell stops at one of the first line; bash runs the value of the others as arithmetic.
+  'E?UID|PPID|SHELLOPTS|BASHOPTS|BASH_VERSINFO|OPTIND',
+  'HISTCMD|LINENO|S?RANDOM|SECONDS',
+  // Claude Code's start and permission checks, which it does not take from a project's settings either:
+  // https://code.claude.com/docs/en/settings-reference#variables-claude-code-ignores-in-env
+  // Its sign-in, CLAUDE_CONFIG_DIR and telemetry names are on that list too and are taken here on purpose.
+  'CLAUDE_CODE_(PROCESS_WRAPPER|SYNC_SKILLS|SYNC_PLUGINS|PLUGIN_CACHE_DIR|PLUGIN_SEED_DIR|EXPERIMENTAL_CODE_MODE|RESTRICTED|REMOTE)',
+  'CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS|CLAUDE_CODE_DISABLE_(POWERSHELL_CMD_RM_DENY|DANGEROUS_RM_TIMEOUT)',
+  'CLAUDE_CODE_DISABLE_((SUBSTITUTION|INLINE_SHELL|MOUNTED_DRIVE)_RM_PROMPT|ULTRAREVIEW_TRUST_CHECK|UNCHECKED_ACTIONS_ERROR)',
+  // What hermitd sets or obeys itself.
+  'CLAUDE_PLUGIN_ROOT|AGENT_DIR|EVAL_HERMIT_RESIDENT',
   'HERMIT_(RESIDENT|MANAGED|DIR|PLUGIN_ROOT|FORCE_BOOT|ASK_GATE|CACHE_GUARD|DENY_NOTIFY|NOW|CRON_TZ_SHIFT_NOW|HOST_REMEDY|RENDERER_WARNED|APPROVE_SUMMARY)',
   'HERMIT_(BACKUP_SCRIPT|CONNECTOR_SOCKET|CREDPROXY_DIR|MCP_ROOTS|BROWSER_VIEWER_BIND|(UPGRADE|DOCTOR|DUE)_\\w+|(DISCORD|TELEGRAM)_API_URL|\\w+_MS)',
 ].join('|')})$`);
 /** What a login session provides. Left exactly as the launcher has it: other sessions on the server need these. */
-const SESSION = /^(PATH|HOME|USER|LOGNAME|LANG|LC_\w+|TERM|TMPDIR|TMUX_TMPDIR|XDG_\w+|DBUS_SESSION_BUS_ADDRESS|SSH_AUTH_SOCK|DISPLAY|WAYLAND_DISPLAY)$/;
+const SESSION = /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_\w+|TERM|TMPDIR|TMUX_TMPDIR|XDG_\w+|DBUS_SESSION_BUS_ADDRESS|SSH_AUTH_SOCK|DISPLAY|WAYLAND_DISPLAY)$/;
 /** Claude Code's and hermitd's own settings: a file the agent can write supplies one but never overrides the operator's shell. */
 const SETTINGS = /^(ANTHROPIC_\w+|CLAUDE_\w+|AGENT_HOOK_PROFILE|\w+_STATE_DIR)$/;
 
@@ -33,7 +43,8 @@ const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
 // No prototype: the agent can name a line `constructor` or `__proto__`.
 const table = <T>(): Record<string, T> => Object.create(null);
-const FILES = ['', '.development', '.production', '.test'].flatMap(mode => [`.env${mode}`, `.env${mode}.local`]);
+/** Every file a start may read. */
+export const PROJECT_ENV_FILES = ['', '.development', '.production', '.test'].flatMap(mode => [`.env${mode}`, `.env${mode}.local`]);
 
 function readFile(root: string, file: string): [string, string][] {
   try { return Object.entries(parseEnv(fs.readFileSync(path.join(root, file), 'utf8'))) as [string, string][]; }
@@ -58,7 +69,7 @@ export interface ProjectEnv {
 export function readProjectEnv(root: string): ProjectEnv {
   const project: ProjectEnv = { files: table(), values: table(), defaults: table(), session: table(), ignored: [] };
   if (isContainer()) return project;
-  const read = new Map(FILES.map(file => [file, readFile(root, file)]));
+  const read = new Map(PROJECT_ENV_FILES.map(file => [file, readFile(root, file)]));
   for (const [name, value] of [...read.values()].flat()) (project.files[name] ??= []).push(value);
   // Bun's order, later files winning. The files' own NODE_ENV comes before the launcher's, as for any
   // other value, so a start the watchdog makes picks the same mode as the watchdog did.
@@ -78,7 +89,7 @@ export function readProjectEnv(root: string): ProjectEnv {
 /** Drop the names that are not taken from the files, where a parent process loaded them. */
 export function dropBlockedProjectEnv(env: Env, root: string): void {
   if (isContainer()) return;
-  for (const [name, value] of FILES.flatMap(file => readFile(root, file))) if (!usable(name) && env[name] === value) delete env[name];
+  for (const [name, value] of PROJECT_ENV_FILES.flatMap(file => readFile(root, file))) if (!usable(name) && env[name] === value) delete env[name];
 }
 
 /** `env` without what the files provide, for a tmux client: one that starts the server gives it to every agent there. */

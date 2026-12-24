@@ -16,7 +16,9 @@
 - `weekly-review.ts` accepts `--routine <id>` and prints a `client` object with the delivered titles and tidied page names the receiving chat may see. The weekly summary uses those lists and puts topic page findings in the maintainer part.
 - `hermitd run browser-agent save-login` asks for a typed password twice and saves it only when both entries match.
 - On a host, values in the project `.env` win over the shell the agent starts from, except `ANTHROPIC_*`, `CLAUDE_*`, `*_STATE_DIR` and `AGENT_HOOK_PROFILE`, where the shell still wins. `$NAME` inside a value is not expanded.
-- On a host, names that change how the shell, tmux, Bun or hermitd run are no longer taken from the project `.env`, for example `NODE_OPTIONS`, `LD_LIBRARY_PATH`, `ENV`, `SHELL`, `UID`, `GID` and `HERMIT_ASK_GATE`. The start names the ones it left out. See [values from the project `.env`](docs/config-reference.md#values-from-the-project-env).
+- On a host, names that change how the agent starts or loosen Claude Code's permission checks are no longer taken from the project `.env`. The start prints the ones it left out, and the upgrade notes list them. See [values from the project `.env`](docs/config-reference.md#values-from-the-project-env).
+- On a host, the start and the watchdog ignore the project's `bunfig.toml`.
+- On a host, a write to `.env.local` or a mode file such as `.env.production` from chat asks first, as for `.env`.
 
 ### Fixed
 
@@ -52,7 +54,13 @@
    With any of these, add that prompts can always be answered at the terminal or in the Claude app, and that someone allowed must be able to write in a permission chat. Do not edit the relay's `config.json`.
 **Operator action required:** If backups were ever on for this agent, earlier ones may have saved passwords, tokens or keys from `.claude/settings.local.json`, `.hermit/claude-settings.json` or the generated `.hermit/state/claude-settings.overlay.json`, which also holds the agent's `env` settings. Replace any that these files held, especially if the backup was pushed to a remote. Updating does not remove them from earlier commits. A restore does not bring back approval sentences (`autoMode`), command rules, hooks or `env` values from the first two files, so keep your own private copy of both. Backups keep their plugins and other permission rules in `.hermit/settings-mirror.json`.
 
-**Operator action required:** If several agents run under one user on a host, restart each one once more after all of them are updated. An agent that restarted earlier may still hold values another agent put in tmux. To clear older values too, stop them all, then start them. If a project `.env` sets `NODE_OPTIONS` or `LD_LIBRARY_PATH` on purpose, move it to `config.env` with `/hermitd:hermit-settings env`.
+**Operator action required:** If several agents run under one user on a host, restart each one once more after all of them are updated. An agent that restarted earlier may still hold values another agent put in tmux. To clear older values too, stop them all, then start them.
+
+**Operator action required:** On a host, these names no longer reach the agent from the project `.env`, `.env.local` or mode files. If you set one there on purpose, move it. Docker is unchanged.
+- To `config.env`, with `/hermitd:hermit-settings env`: `LD_*` such as `LD_LIBRARY_PATH`, `DYLD_*`, `BASH_ENV`, `BUN_OPTIONS`, `BUN_INSTALL`, `BUN_ENV`, `CLAUDE_CODE_SYNC_SKILLS`, `CLAUDE_CODE_SYNC_PLUGINS`, `CLAUDE_CODE_PLUGIN_CACHE_DIR`, `CLAUDE_CODE_PLUGIN_SEED_DIR`, `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`, `CLAUDE_CODE_RESTRICTED`, `CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS`, `CLAUDE_CODE_DISABLE_POWERSHELL_CMD_RM_DENY`, `CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT`, `CLAUDE_CODE_DISABLE_SUBSTITUTION_RM_PROMPT`, `CLAUDE_CODE_DISABLE_INLINE_SHELL_RM_PROMPT`, `CLAUDE_CODE_DISABLE_MOUNTED_DRIVE_RM_PROMPT`, `CLAUDE_CODE_DISABLE_ULTRAREVIEW_TRUST_CHECK` and `CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR`.
+- To `env` in the user `settings.json` of Claude Code: `CLAUDE_CODE_PROCESS_WRAPPER`.
+- To the shell you start from: hermitd's own switches, `HERMIT_ASK_GATE`, `HERMIT_CACHE_GUARD`, `HERMIT_DENY_NOTIFY`, `HERMIT_FORCE_BOOT`, `HERMIT_BACKUP_SCRIPT`, `HERMIT_BROWSER_VIEWER_BIND`, `HERMIT_CREDPROXY_DIR`, `HERMIT_MCP_ROOTS`, `HERMIT_DISCORD_API_URL`, `HERMIT_TELEGRAM_API_URL`, `HERMIT_DOCTOR_*`, `HERMIT_DUE_*` and `HERMIT_*_MS`.
+- Remove or rename, because the system, Claude Code or hermitd sets them: `UID`, `EUID`, `PPID`, `SHELLOPTS`, `BASHOPTS`, `BASH_VERSINFO`, `HISTCMD`, `LINENO`, `OPTIND`, `RANDOM`, `SRANDOM`, `SECONDS`, `TMUX`, `container`, `CLAUDE_CODE_REMOTE`, `AGENT_DIR`, `CLAUDE_PLUGIN_ROOT`, `EVAL_HERMIT_RESIDENT`, `HERMIT_RESIDENT`, `HERMIT_MANAGED`, `HERMIT_DIR`, `HERMIT_PLUGIN_ROOT`, `HERMIT_NOW`, `HERMIT_CRON_TZ_SHIFT_NOW`, `HERMIT_HOST_REMEDY`, `HERMIT_RENDERER_WARNED`, `HERMIT_APPROVE_SUMMARY`, `HERMIT_CONNECTOR_SOCKET` and `HERMIT_UPGRADE_*`.
 
 ## [1.4.67] - 2026-12-22
 

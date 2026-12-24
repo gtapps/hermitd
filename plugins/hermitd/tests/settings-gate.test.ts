@@ -7,6 +7,7 @@ import path from 'node:path';
 import { runScript } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
 import { approvalTurn, decideSettingsGate, protectedMutation } from '../scripts/settings-gate';
+import { isContainer } from '../scripts/lib/container';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-settings-gate-');
 afterAll(cleanup);
@@ -801,6 +802,10 @@ test('channel state and project .env writes ask on chat and unknown turns and ar
     'Hermit setting: channel access files (custom)');
   const env = 'Hermit setting: project .env';
   for (const tool of ['Edit', 'Write'] as const) await check(tool, { file_path: path.join(dir, '.env') }, env);
+  if (!isContainer()) for (const name of ['.env.local', '.env.development', '.env.production.local']) {
+    await check('Write', { file_path: path.join(dir, name) }, env);
+    await check('Bash', { command: `echo KEY=x >> ${name}` }, env);
+  }
   for (const command of ['echo KEY=x >> .env', 'echo KEY=x >.env', 'cp .env.example .env', 'tee -a .env', "sed -i 's/x/y/' .env"]) {
     await check('Bash', { command }, env);
   }

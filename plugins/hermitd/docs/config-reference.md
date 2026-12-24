@@ -771,7 +771,20 @@ On a host, `hermitd-start` reads `.env`, `.env.<mode>`, `.env.local` and `.env.<
 - **Order:** `.env` wins over the shell you start from, and both win over `config.env`. Values are taken as written: `$NAME` inside one is not expanded.
 - **Settings are the exception:** `.env` can supply `ANTHROPIC_*`, `CLAUDE_*`, `*_STATE_DIR`, `AGENT_HOOK_PROFILE` and names with an empty value, but a value from the shell you start from wins over it. The agent can write `.env`, so it cannot use the file to override those. After changing or removing one, restart from a terminal: a restart from inside the agent carries its current settings over.
 - **Login session names win too:** `.env` fills in `PATH`, `HOME`, `USER`, the locale, `TERM`, `TMPDIR`, `TMUX_TMPDIR`, `DISPLAY`, `XDG_*` and the SSH and D-Bus sockets only when the start has none.
-- **Never taken from `.env`:** names that change how the shell, the loader, tmux or Bun run (`ENV`, `BASH_ENV`, `SHELL`, `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `BUN_*`, `TMUX`), names the shell owns (`UID`, `GID`, `PPID` and similar, which would stop the start), `container`, and hermitd's own switches such as `HERMIT_RESIDENT` and `HERMIT_ASK_GATE`. The start prints the names it left out, never their values, and continues. Set `NODE_OPTIONS` or a library path in `config.env` instead.
+- **Not taken from `.env`:** the names below. The start prints the ones it left out, never their values, and continues.
+
+  | Names | Why | Where to set them instead |
+  |---|---|---|
+  | `LD_*`, `DYLD_*`, `BASH_ENV`, `BUN_OPTIONS`, `BUN_INSTALL`, `BUN_ENV` | Change how the programs that start the agent run | `config.env` |
+  | `CLAUDE_CODE_SYNC_SKILLS`, `CLAUDE_CODE_SYNC_PLUGINS`, `CLAUDE_CODE_PLUGIN_CACHE_DIR`, `CLAUDE_CODE_PLUGIN_SEED_DIR`, `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`, `CLAUDE_CODE_RESTRICTED` | Change how Claude Code starts | `config.env` |
+  | `CLAUDE_CODE_PROCESS_WRAPPER` | Changes how Claude Code starts | `env` in the user `settings.json` of Claude Code |
+  | `CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS` and `CLAUDE_CODE_DISABLE_` with `POWERSHELL_CMD_RM_DENY`, `DANGEROUS_RM_TIMEOUT`, `SUBSTITUTION_RM_PROMPT`, `INLINE_SHELL_RM_PROMPT`, `MOUNTED_DRIVE_RM_PROMPT`, `ULTRAREVIEW_TRUST_CHECK` or `UNCHECKED_ACTIONS_ERROR` | Loosen Claude Code's permission checks | `config.env` |
+  | `UID`, `EUID`, `PPID`, `SHELLOPTS`, `BASHOPTS`, `BASH_VERSINFO`, `HISTCMD`, `LINENO`, `OPTIND`, `RANDOM`, `SRANDOM`, `SECONDS`, `TMUX`, `container`, `CLAUDE_CODE_REMOTE` | Set by the shell, tmux, the container or Claude Code | Nowhere: use another name |
+  | `AGENT_DIR`, `CLAUDE_PLUGIN_ROOT`, `EVAL_HERMIT_RESIDENT` and hermitd's own switches: `HERMIT_` with `RESIDENT`, `MANAGED`, `DIR`, `PLUGIN_ROOT`, `FORCE_BOOT`, `ASK_GATE`, `CACHE_GUARD`, `DENY_NOTIFY`, `NOW`, `CRON_TZ_SHIFT_NOW`, `HOST_REMEDY`, `RENDERER_WARNED`, `APPROVE_SUMMARY`, `BACKUP_SCRIPT`, `CONNECTOR_SOCKET`, `CREDPROXY_DIR`, `MCP_ROOTS`, `BROWSER_VIEWER_BIND`, `UPGRADE_*`, `DOCTOR_*`, `DUE_*`, `DISCORD_API_URL`, `TELEGRAM_API_URL` or `*_MS` | hermitd sets or obeys them | The shell you start from, for a switch meant for you |
+
+The Claude Code names follow [its own rule for a project's settings](https://code.claude.com/docs/en/settings-reference#variables-claude-code-ignores-in-env), with one difference on purpose. Claude Code also refuses its sign-in names (`CLAUDE_CODE_OAUTH_TOKEN` and similar), `CLAUDE_CONFIG_DIR` and the telemetry names (`CLAUDE_CODE_ENABLE_TELEMETRY`, `OTEL_*`) from a project. hermitd takes them from `.env`, because each agent can have its own account and its own collector.
+
+This list is a safeguard, not a boundary. It keeps a line in `.env` from changing how the agent starts. It does not contain an agent, which runs commands as your OS user.
 
 Agents that run under one OS user can still read each other's files, `.env` included, and an agent can read its own. See [Secrets in `.env`](security.md#secrets-in-env).
 
