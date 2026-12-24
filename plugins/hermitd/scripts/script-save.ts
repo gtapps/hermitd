@@ -20,7 +20,7 @@ import { pluginScriptPath } from './lib/channel-config';
 import path from 'node:path';
 
 import { hermitDir as resolveHermitDir } from './lib/cc-compat';
-import { exitError, printJson, readStdinIfFlagged } from './lib/cli';
+import { exitError, isHelp, printJson, printUsage, readStdinIfFlagged } from './lib/cli';
 import { readSettledConfig } from './lib/config-read';
 import { resolveGate } from './lib/routines/gate';
 import { persistConfig } from './lib/config-write';
@@ -92,7 +92,19 @@ async function saveCommand(argv: string[], name: string, config: Json): Promise<
   return printJson({ status: 'saved', path: key, name, ...(chat ? { chat } : {}) });
 }
 
+const USAGE = [
+  "script-save gate <routine-id> --script-stdin   a routine's precheck script",
+  "script-save send <channel> --script-stdin   a channel's send script",
+  'script-save command <name> [--chat <key>] --script-stdin   a script chat command',
+  'script-save check <id> --script-stdin   a doctor check script',
+  'script-save review-commit <path> --script-stdin   used by the automatic review',
+  'script-save restore <path>   undo the last change',
+  'script-save approve <path>   accept the file as it is',
+  'script-save pin-existing   accept every configured script not accepted yet',
+];
+
 async function main(argv: string[]) {
+  if (argv.some(isHelp)) return printUsage(USAGE);
   const [sub, arg] = argv;
   const config = readSettledConfig(dir);
   // A plugin sender is never pinned, so refuse it before adoption can create the store.

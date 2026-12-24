@@ -2,7 +2,7 @@
 import path from 'node:path';
 import { ENV_VAR_RE } from './lib/channel-config';
 import { channelStateDir as resolveChannelStateDir } from './lib/channel-token';
-import { printJson, readHidden, readStdin } from './lib/cli';
+import { isHelp, printJson, printUsage, readHidden, readStdin } from './lib/cli';
 import { readConfigOrNull } from './lib/config-read';
 import { isContainer } from './lib/container';
 import { privateEnvPath, upsertEnvVar } from './lib/env-file';
@@ -41,6 +41,10 @@ async function save(argv: string[]): Promise<object> {
 }
 
 if (import.meta.main) {
+  if (process.argv.slice(2).some(isHelp)) {
+    printUsage(['hermitd run channel-token <channel> <VARIABLE> [--docker]   save a channel token, typed at the prompt or on stdin']);
+    process.exit(0);
+  }
   try { printJson(await save(process.argv.slice(2))); }
   catch { printJson({ error: 'channel_token_write_failed' }); process.exitCode = 1; }
 }

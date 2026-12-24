@@ -43,7 +43,7 @@ import {
 import { readSettledConfig } from './lib/config-read';
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { writeFileAtomic } from './lib/md-write';
-import { emit, emitJson, exitError, readJson } from './lib/cli';
+import { emit, emitJson, exitError, isHelp, printUsage, readJson } from './lib/cli';
 
 type Json = any;
 
@@ -167,7 +167,19 @@ function verbStatus(dir: string): never {
   });
 }
 
+const USAGE = [
+  'messages list <hermit-dir>   every message key, its English text and your wording',
+  "messages set <hermit-dir> <key> '<text>'   use your own wording",
+  'messages reset <hermit-dir> <key>|--all   go back to the default wording',
+  'messages status <hermit-dir>',
+  "messages scaffold <hermit-dir> '<language>'   the texts still to translate",
+  'messages apply <hermit-dir>   save the translations in state/messages-draft.json',
+  'messages clear <hermit-dir>   drop the translations, keep your wording',
+];
+
 const [verb, dirArg, ...rest] = process.argv.slice(2);
+// The text of `set` is a value, never a help request.
+if (process.argv.slice(2).some((arg, i) => isHelp(arg) && !(verb === 'set' && i === 3))) { printUsage(USAGE); process.exit(0); }
 if (!dirArg) exitError();
 const dir = pinStateDirOrExit(dirArg);
 switch (verb) {

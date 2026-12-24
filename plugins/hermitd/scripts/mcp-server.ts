@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { spawnSync } from 'node:child_process';
-import { flagEq, flagValue, readJson } from './lib/cli';
+import { flagEq, flagValue, isHelp, printUsage, readJson } from './lib/cli';
 import { isContainer } from './lib/container';
 import { readConfigOrNull } from './lib/config-read';
 import { LIVENESS_FRESH_SECS, sharedLivenessAgeSecs } from './lib/liveness';
@@ -497,6 +497,11 @@ function startServer(inventory: string[]): void {
 
 function main(): void {
   const argv = process.argv.slice(2);
+  if (argv.some(isHelp)) {
+    printUsage(['mcp-server [--roots <dir,dir>]   serve MCP on stdin and stdout for these agent folders (default: HERMIT_MCP_ROOTS)',
+      'mcp-server --wake-local   wake the agent of the current folder']);
+    return;
+  }
   const wakeLocal = argv.includes('--wake-local');
   const rootsArg = flagValue(argv, '--roots') ?? flagEq(argv, 'roots');
   const rootsRaw = rootsArg !== undefined ? rootsArg : process.env.HERMIT_MCP_ROOTS;

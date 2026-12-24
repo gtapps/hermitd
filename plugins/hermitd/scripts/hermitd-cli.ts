@@ -16,7 +16,8 @@ import { readProjectEnv } from './lib/project-env';
 import { cmpSemver } from './lib/semver';
 import { checkDockerApproval, resolvePaths, hostDriftRow, verdictLine } from './doctor-check';
 import { browserEnabled } from './lib/browser-runtime';
-import { printJson } from './lib/cli';
+import { isHelp, printJson } from './lib/cli';
+import { USAGE, help, isCommand, isSubcommand, usage } from './lib/cli-help';
 import { inside } from './lib/credproxy';
 import { resolveProjection } from './lib/cc-compat';
 import { classifyPlugins, type PluginRow } from './lib/update-sequence';
@@ -77,35 +78,16 @@ function warnProjectContainsHostConfig(project: string, root: string): void {
   }
 }
 function registry(root: string) { const mp = marketplace(root); return mp ? readRegistry(mp) : []; }
-const SUBCOMMANDS: Record<string, string[]> = {
-  skills: ['status', 'restore', 'archive', 'pin', 'unpin', 'rollback'],
-  pause: ['on', 'off', 'snooze', 'status'], watchdog: ['run', 'install', 'uninstall'],
-  docker: ['up', 'down', 'attach', 'agents', 'bash', 'login', 'setup-token', 'logs', 'restart', 'update', 'doctor'],
-  credproxy: ['map', 'unmap', 'local', 'status', 'set', 'unset', 'render'],
-  connector: ['enable', 'disable', 'status', 'pair', 'list', 'revoke', 'render'],
-  approve: [],
-};
-const VERBS = ['status', 'start', 'stop', 'restart', 'attach', 'agents', 'update', 'doctor', 'docker', 'pause', 'watchdog', 'skills', 'run', 'install', 'register', 'credproxy', 'connector', 'approve', 'setup', 'mcp', 'audit'];
-const USAGE = 'Usage: hermitd list|status|start|stop|restart|attach|agents|update|doctor|prune|docker|pause|watchdog|skills|run|credproxy|connector|approve|setup|mcp|audit [name] [args]\nAliases: up = start, down = stop';
-const VERB_USAGE: Record<string, string> = {
-  list: 'hermitd list [--json]', status: 'hermitd status [name] [--json]', prune: 'hermitd prune [name]',
-  start: 'hermitd start [name] [--resume] [--build]', attach: 'hermitd attach [name] [--ignore-size]', restart: 'hermitd restart [name] [--fresh] [--build]',
-  update: 'hermitd update [name] [--actor kind:id] [--dry-run] [--yes] [--no-cc-update] [--plugins-only | --cc-only]', doctor: 'hermitd doctor [name] [--fix]', setup: 'hermitd setup [skill]',
-  mcp: 'hermitd mcp serve [--roots <dir,dir>]', approve: 'hermitd approve [name]', audit: 'hermitd audit [name] [--days N] [--json] [--model <m>] [--effort <e>]', run: 'hermitd run [name] <script> [args]',
-};
-const HELP = ['--help', '-h'];
-function usage(verb: string): string {
-  if (VERB_USAGE[verb]) return `Usage: ${VERB_USAGE[verb]}`;
-  if (!VERBS.includes(verb)) return USAGE;
-  const subs = SUBCOMMANDS[verb];
-  return subs?.length ? `Usage: hermitd ${verb} [name] ${subs.join('|')} [args]` : `Usage: hermitd ${verb} [name]`;
+/** Help must still answer when the registry cannot be read. */
+function isRegistered(name: string, root: string): boolean {
+  try { return registry(root).some(row => row.name === name || row.agent_name === name); } catch { return false; }
 }
 function target(args: string[], verb: string, cwd: string, root: string): string {
   const first = verb === 'setup' ? undefined : args[0];
   const matches = registry(root).filter(row => row.name === first || row.agent_name === first);
   if (matches.length > 1) throw new Error(`Ambiguous name ${first}: ${matches.map(row => row.project_dir).join(', ')}`);
   if (matches.length === 1) { args.shift(); return matches[0].project_dir; }
-  if (first && !first.startsWith('-') && verb !== 'run' && !(SUBCOMMANDS[verb] ?? []).includes(first)) throw new Error(`Unknown hermit: ${first}`);
+  if (first && !first.startsWith('-') && verb !== 'run' && !isSubcommand(verb, first)) throw new Error(`Unknown hermit: ${first}`);
   const project = findProject(cwd);
   if (!project) throw new Error('No hermit project here. Pass a registered name.');
   return project;
@@ -653,10 +635,12 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
   const [command, ...args] = argv;
   const verb = command === 'up' ? 'start' : command === 'down' ? 'stop' : command;
   // Help never resolves a project or runs a verb. `run` and `agents` pass later arguments on.
-  if (HELP.includes(verb)) { console.log(USAGE); return 0; }
-  const named = verb === 'run' && HELP.includes(args[1]) && registry(root).some(row => row.name === args[0] || row.agent_name === args[0]);
-  if (named || (verb === 'run' || verb === 'agents' ? HELP.includes(args[0]) : args.some(arg => HELP.includes(arg)))) {
-    console.log(usage(verb));
+  if (isHelp(verb)) { console.log(help()); return 0; }
+  // A registered name wins over a subcommand of the same name, as in target(). `mcp` takes no
+  // name, and a help flag is always a help flag.
+  const asked = verb !== 'mcp' && args.some(isHelp) && !isHelp(args[0]) && isRegistered(args[0], root) ? args.slice(1) : args;
+  if (verb === 'run' || verb === 'agents' ? isHelp(asked[0]) : asked.some(isHelp)) {
+    console.log(help(verb, asked));
     return 0;
   }
   if (verb === 'install') return install(args, cwd, root);
@@ -675,7 +659,7 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
     for (const row of kept) console.error(`[hermit] kept ${row.project_dir}: ${row.reason}`);
     return kept.length ? 1 : 0;
   }
-  if (!VERBS.includes(verb)) throw new Error(USAGE);
+  if (!isCommand(verb)) throw new Error(USAGE);
   if (verb === 'setup') {
     if (isContainer()) { printJson({ error: 'host_only' }); return 1; }
     if (args.length > 1) throw new Error(usage('setup'));

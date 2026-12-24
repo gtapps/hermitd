@@ -4,7 +4,7 @@ import { runEvidence } from './lib/evidence-runner';
 import { readTasks } from './lib/tasks';
 import path from 'node:path';
 import { appendJsonlLine } from './lib/append-jsonl';
-import { exitError, failJson, flagValue, printJson, readJson, readStdinIfFlagged } from './lib/cli';
+import { exitError, failJson, flagValue, isHelp, printJson, printUsage, readJson, readStdinIfFlagged } from './lib/cli';
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { checkKey } from './lib/conversation-key';
 import { scanForInjection } from './lib/injection-scan';
@@ -75,7 +75,24 @@ function chatFlag(args: string[]): string | undefined {
 }
 
 
+const USAGE = [
+  "later add <hermit-dir> --claim '<text>' --due '<ISO time>' --origin operator|hermit [--cmd '<command>' [--timeout-s <n>] | --remind] [--chat <key>] [--session <id>]",
+  "later list <hermit-dir> [--chat <key>] [--claim-prefix '<text>']",
+  'later due <hermit-dir>   prints WAKE when something is due, else SKIP',
+  'later check <hermit-dir> <id> [--chat <key>]   run the evidence command of a pending row',
+  'later verdict <hermit-dir> <id> held|broken|indeterminate|sent --reason-stdin [--chat <key>]   sent is for reminders',
+  'later deliver <hermit-dir> <id> --text-stdin [--chat <key>]',
+  'later cancel <hermit-dir> <id> [--chat <key>]',
+];
+const VALUE_FLAGS = ['--claim', '--cmd', '--due', '--origin', '--session', '--timeout-s', '--chat', '--claim-prefix'];
+
 async function main() {
+  // A help token as a flag's value is that value, not a help request.
+  const argv = process.argv.slice(2);
+  for (let i = 0; i < argv.length; i++) {
+    if (VALUE_FLAGS.includes(argv[i])) i++;
+    else if (isHelp(argv[i])) { printUsage(USAGE); return; }
+  }
   const [verb, dirArg, ...args] = process.argv.slice(2);
   if (!dirArg) exitError();
   const dir = pinStateDirOrExit(dirArg);

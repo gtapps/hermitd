@@ -84,3 +84,44 @@ test('browser-host help returns before any setup step', async () => {
   expect(await help('browser-host.ts', ['--help'], root, dir)).toContain('hermitd run browser-host');
   expect(listing()).toEqual(before);
 });
+
+test('terminal scripts answer help and write nothing', async () => {
+  const { root, dir, listing } = project();
+  const before = listing();
+  expect(await help('trust-workspace.ts', ['apply', '--help'], root, dir)).toContain('trust-workspace apply');
+  expect(await help('channel-token.ts', ['telegram', root, '-h'], root, dir)).toContain('hermitd run channel-token');
+  expect(listing()).toEqual(before);
+});
+
+test('hermitd-start help boots nothing', async () => {
+  const { root, dir, listing } = project();
+  const bin = path.join(root, 'bin');
+  fs.mkdirSync(bin);
+  const log = path.join(root, 'called');
+  const home = freshDir(); // Bun keeps its cache here
+  for (const name of ['tmux', 'claude', 'systemctl', 'crontab']) fs.writeFileSync(path.join(bin, name), `#!/bin/sh\necho ${name} >> '${log}'\nexit 1\n`, { mode: 0o755 });
+  const before = listing();
+  for (const args of [['--help'], ['--resume', '-h'], ['--no-tmux', '--help']]) {
+    const result = await runScript('hermitd-start.ts', { args, cwd: root, env: { AGENT_DIR: dir, HOME: home, PATH: `${bin}:/usr/bin:/bin` } });
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toStartWith('Usage:');
+  }
+  expect(listing()).toEqual(before);
+});
+
+test('a help token inside a value or a check command is not a help request', async () => {
+  const { root, dir } = project();
+  const run = (script: string, args: string[]) => runScript(script, { args, cwd: root, env: { AGENT_DIR: dir } });
+  const added = await run('later.ts', ['add', dir, '--claim', '-h', '--due', '2030-01-01T00:00:00Z', '--origin', 'operator']);
+  expect(JSON.parse(added.stdout).id).toBeString();
+  const trailing = await run('later.ts', ['add', dir, '--due', '2030-01-01T00:00:00Z', '--origin', 'operator', '--claim', '--claim-prefix', '--help']);
+  expect(trailing.stdout).toStartWith('Usage:');
+  const set = await run('messages.ts', ['set', dir, 'no_such_key', '--help']);
+  expect(JSON.parse(set.stdout)).toEqual({ status: 'rejected', reason: 'unknown_key' });
+  const asked = await run('messages.ts', ['set', dir, 'watchdog_wedge', 'text', '--help']);
+  expect(asked.stdout).toStartWith('Usage:');
+  expect(fs.existsSync(path.join(dir, 'state/messages.json'))).toBe(false);
+  const watch = await run('watch-poll.ts', ['disk', '--every', '1s', '--', 'df', '-h']);
+  expect(watch.stdout).toBe('');
+  expect(JSON.parse(watch.stderr)).toEqual({ error: 'invalid_interval' });
+});

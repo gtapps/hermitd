@@ -7,11 +7,12 @@
 //
 // Usage: bun run test hermitd -- tests/extension-contract.test.ts   (from the repo root)
 
-import { describe, test, expect } from 'bun:test';
+import { afterAll, describe, test, expect } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { PLUGIN_ROOT } from './helpers/run';
+import { PLUGIN_ROOT, runScript } from './helpers/run';
+import { freshDirFactory } from './helpers/workdir';
 import { SETTLED_KEYS } from '../scripts/lib/config-read';
 import { PROFILE_LEVELS } from '../scripts/hermitd-start';
 import { BUILTIN_DOCTOR, BUILTIN_DREAM, BUILTIN_LATER, BUILTIN_REFLECT } from '../scripts/lib/routines/gate';
@@ -42,6 +43,25 @@ function contract(heading: string, check: (name: string) => boolean): void {
 contract('Skills', name => exists(`skills/${name}/SKILL.md`));
 
 contract('hermitd-run verbs', name => exists(`scripts/${name}.ts`) || exists(`scripts/${name}.sh`));
+
+describe('hermitd-run verbs answer --help and write nothing', () => {
+  const { freshDir, cleanup } = freshDirFactory('contract-help-');
+  afterAll(cleanup);
+  for (const name of listed('hermitd-run verbs')) test(name, async () => {
+    const root = freshDir();
+    fs.mkdirSync(path.join(root, '.hermit/state'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.hermit/config.json'), '{}\n');
+    const files = () => fs.readdirSync(root, { recursive: true }).map(String).sort();
+    const before = files();
+    for (const flag of ['--help', '-h']) {
+      const result = await runScript(`${name}.ts`, { args: [flag], cwd: root, env: { AGENT_DIR: path.join(root, '.hermit') } });
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toStartWith('Usage:');
+    }
+    expect(files()).toEqual(before);
+    expect(fs.readFileSync(path.join(root, '.hermit/config.json'), 'utf8')).toBe('{}\n');
+  });
+});
 
 const noticeSource = read('scripts/channel-send.ts');
 contract('Notice audiences', name => noticeSource.includes(`'${name}'`));

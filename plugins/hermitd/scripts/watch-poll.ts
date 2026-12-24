@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { isHelp, printUsage } from './lib/cli';
 import { sha256 } from './lib/hash';
 import { writeFileAtomic } from './lib/md-write';
 import { parseDuration } from './lib/time';
@@ -23,6 +24,11 @@ function exitError(token: string): never {
 }
 
 const args = process.argv.slice(2);
+// Only before `--`: what follows is the check command, which may take -h itself.
+if (args.slice(0, args.includes('--') ? args.indexOf('--') : undefined).some(isHelp)) {
+  printUsage(['watch-poll <id> [--every <duration>] [--timeout <seconds>] -- <command>   run the command again and again and report when its output changes (default: every 5m, at least 1m)']);
+  process.exit(0);
+}
 const id = args.shift();
 if (!id || !/^[a-z0-9][a-z0-9-]*$/.test(id)) exitError('invalid_id');
 let every = '5m';

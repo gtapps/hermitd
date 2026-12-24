@@ -11,6 +11,7 @@
 - Take over links (research preview): the agent sends a browser admin a private link that opens its browser on any phone or computer, with nothing to install, through a temporary Cloudflare address (`browser.temporary_links`) or your own public address (`browser.link_url`). Off by default because a link puts the signed-in browser behind a public address. Ask for `/hermitd:browser` setup in chat to turn it on. Tailscale takeover works as before. See [Take over links](docs/how-to-use.md#take-over-links).
 - `browser-link` row in `/hermitd:hermit-doctor` that checks the setup behind Take over links and whether your own address reaches the agent.
 - `hermitd run browser-host tailscale` sets up the Tailscale address on an agent that already uses Take over links.
+- `hermitd --help` says what each command does, and `hermitd <command> --help` and `hermitd <command> <subcommand> --help` list the arguments and flags. `--help` also works on every `hermitd-run` verb of the [extension contract](docs/extension-contract.md#hermitd-run-verbs), `trust-workspace` and `channel-token`.
 
 ### Changed
 
@@ -65,6 +66,8 @@
 - An agent whose Claude Code exits within seconds of an unattended start no longer stays down without a word. Once the watchdog is registered, it keeps trying and the operator is told once that the agent could not be started. After `hermitd start` in a terminal shows the reason, the watchdog takes over again when you quit that session. See [restarting dead sessions](docs/always-on-ops.md#1-starting-a-persistent-session).
 - Events of a saved watch that arrive in a burst, too fast or as one long line are no longer lost. The agent is told how many there are and reads them all in `.hermit/state/watch-events/`, and routines that are due together but do not fit in one wake run a minute later. See [event files](docs/architecture.md).
 - Heartbeat findings written in a non-Latin script are sent separately when they share digits or a Latin word. A finding that is not on the checklist keeps its own alert and asks before acting. After the update, an alert that was already open may be sent once more.
+- `hermitd-stop --help` and `hermitd-start --help` print usage instead of stopping or starting the agent.
+- `script-save --help` and `mod-install --help` no longer write the pin store.
 
 ### Upgrade Instructions
 

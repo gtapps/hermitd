@@ -124,6 +124,30 @@ describe('hermitd-stop contract', () => {
     }
   });
 
+  test('--help prints usage and leaves a live session running', async () => {
+    const dir = makeDir();
+    try {
+      writeConfig(dir);
+      writeRuntime(dir, { runtime_mode: 'tmux' });
+      const { bin, log, aliveMarker } = installFakeTmux(dir, { hasSession: true });
+      const files = () => fs.readdirSync(dir, { recursive: true }).map(String).sort();
+      const before = files();
+      for (const args of [['--help'], ['-h'], ['--force', '--help']]) {
+        const { exitCode, stdout } = await runStop(dir, args, bin);
+        expect(exitCode).toBe(0);
+        expect(stdout).toStartWith('Usage:');
+      }
+      expect(files()).toEqual(before);
+      expect(fs.existsSync(log)).toBe(false);
+      expect(readJson(dir, '.hermit/state/runtime.json')).toEqual({ runtime_mode: 'tmux' });
+      // The same session does stop without the help flag.
+      expect((await runStop(dir, ['--force'], bin)).stdout).not.toContain('Usage:');
+      expect(fs.existsSync(aliveMarker)).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('no session, interactive runtime → guidance, always_on reset, lifecycle untouched', async () => {
     const dir = makeDir();
     try {
