@@ -243,6 +243,7 @@ test('release, a removed admin, a changed address and another takeover each end 
     ['control_ended', f => { browserLease('takeover', undefined, f.dir, f.clock.now, { chromeAlive: () => true, login: 'other', admins: ['admin', 'other'] }); }],
     ['recipient_removed', f => f.configure({ admins: [{ login: 'other', mentions: {} }] })],
     ['turned_off', f => f.configure({ link_url: 'https://moved.example.test' })],
+    ['turned_off', f => f.configure({ enabled: false })],
     ['control_ended', f => { f.clock.alive = false; }],
   ];
   for (const [reason, act] of cases) {
@@ -261,12 +262,35 @@ test('release, a removed admin, a changed address and another takeover each end 
   }
 });
 
+test('an unused link ends when another person takes over, even before the next check of the clock', async () => {
+  for (const sweep of [true, false]) {
+    const f = fixture(); try {
+      const phone = f.visitor(await f.open());
+      browserLease('takeover', undefined, f.dir, f.clock.now, { chromeAlive: () => true, login: 'other', admins: ['admin', 'other'] });
+      if (sweep) f.viewer.sweep();
+      expect((await phone.post('takeover')).status).toBe(404);
+      expect(f.state().human?.login).toBe('other');
+      expect(f.ledger().at(-1)).toMatchObject({ event: 'ended', reason: 'control_ended', claimed: false });
+    } finally { f.stop(); }
+  }
+});
+
+test('a link that could not be delivered never closes a newer one', async () => {
+  const f = fixture(); try {
+    const old = await f.open(), current = await f.open();
+    f.viewer.closeLink(old.href, 'not_delivered');
+    expect((await f.visitor(current).send('')).status).toBe(200);
+    f.viewer.closeLink(current.href, 'not_delivered');
+    expect((await f.visitor(current).send('')).status).toBe(404);
+  } finally { f.stop(); }
+});
+
 test('control never starts after the link has ended', async () => {
   const f = fixture(); try {
-    const phone = f.visitor(await f.open());
+    const url = await f.open(), phone = f.visitor(url);
     fs.mkdirSync(browserSocketDir(f.dir), { recursive: true });
     fs.writeFileSync(path.join(browserSocketDir(f.dir), 'viewport-override'), '');
-    f.clock.reset = async () => { f.viewer.closeLink('cancelled'); return 0; };
+    f.clock.reset = async () => { f.viewer.closeLink(url.href, 'cancelled'); return 0; };
     expect((await phone.post('takeover')).status).toBe(409);
     expect(f.state().human).toBeNull();
   } finally { f.stop(); }

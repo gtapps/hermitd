@@ -74,10 +74,12 @@ export const startTunnel: TunnelStart = async (dir, socket, options = {}) => {
   // keeps the operator's own tunnel settings and the credential proxy out.
   const child = Bun.spawn([binary, 'tunnel', '--no-autoupdate', '--config', config, '--url', 'http://127.0.0.1:9', '--grace-period', '0s', '--metrics', '127.0.0.1:0'],
     { env: { PATH: process.env.PATH ?? '', HOME: folder }, stdin: 'ignore', stdout: 'ignore', stderr: 'pipe' });
-  writeFileAtomic(path.join(folder, 'tunnel.json'), JSON.stringify({ pid: child.pid }) + '\n', 0o600);
   const stop = () => { child.kill(); };
   options.signal?.addEventListener('abort', stop);
+  void child.exited.then(() => options.signal?.removeEventListener('abort', stop));
   const timer = setTimeout(stop, options.waitMs ?? 45_000);
+  // Written after the timer is set, so a full disk cannot leave a tunnel running.
+  writeFileAtomic(path.join(folder, 'tunnel.json'), JSON.stringify({ pid: child.pid }) + '\n', 0o600);
   let host: string | undefined, registered = false, limited = false;
   const ready = Promise.withResolvers<void>();
   void (async () => {

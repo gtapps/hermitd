@@ -1868,7 +1868,7 @@ async function checkBrowserLink(p: DoctorPaths = PATHS, reach = linkReach, conta
   const config = readConfigOrNull(p.hermitDir);
   const browser = config?.browser ?? {};
   const route = linkRoute(browser);
-  if (!route || browser.enabled === false) return { id, status: 'ok', detail: 'takeover links are off' };
+  if (!route) return { id, status: 'ok', detail: 'takeover links are off' };
   if (!browser.admins?.length) return warn('takeover links are on but browser.admins is empty; add an admin with /hermitd:browser setup');
   if (!handbackWatched(config)) return warn('takeover links are on but the browser-handback monitor is missing; set it up with /hermitd:browser setup');
   if (route === 'temporary') return { id, status: 'ok', detail: 'temporary takeover links on' };

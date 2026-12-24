@@ -68,11 +68,12 @@ test.serial('Telegram uses the person\'s own chat, never a group id or a usernam
   }
 });
 
-test.serial('asking for the link in a Discord or Telegram conversation still sends it privately', async () => {
+test.serial('a Discord or Telegram conversation never gets the link back', async () => {
   for (const conversation of ['discord:400000000000000001', undefined]) {
     const f = fixture({ conversation }); try {
       if (!conversation) turnStarted(f.dir, 's', 'channel:discord');
-      expect(await f.send('Abre {link}', true)).toEqual({ status: 'sent', login: 'ana', channel: 'discord' });
+      expect(await f.send('Abre {link}', true)).toEqual({ status: 'refused', reason: 'private_chat_only' });
+      expect([f.asked, f.posts]).toEqual([[], []]);
     } finally { f.stop(); }
   }
 });
@@ -94,7 +95,7 @@ test.serial('a refused private message opens nothing, and a failed send closes t
   } finally { closed.stop(); }
   const failed = fixture({ send: 403 }); try {
     expect(await failed.send()).toEqual({ status: 'no_private_chat', login: 'ana' });
-    expect(failed.asked.at(-1)).toEqual({ action: 'close' });
+    expect(failed.asked.at(-1)).toEqual({ action: 'close', url: URL_ });
   } finally { failed.stop(); }
 });
 

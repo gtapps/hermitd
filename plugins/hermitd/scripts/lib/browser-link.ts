@@ -9,7 +9,7 @@ export const LINK_MAX_MS = 60 * 60 * 1000;
 const LEDGER_DAYS = 90;
 
 export type LinkRoute = 'address' | 'temporary';
-interface LinkSettings { temporary_links?: unknown; link_url?: unknown }
+interface LinkSettings { enabled?: unknown; temporary_links?: unknown; link_url?: unknown }
 
 /** The host in `browser.link_url`, or null when it is unset or is not a bare https address. */
 export function linkHost(value: unknown): string | null {
@@ -22,6 +22,7 @@ export function linkHost(value: unknown): string | null {
 
 /** A fixed address wins: it has no link limit and does not depend on a testing-only service. */
 export function linkRoute(browser: LinkSettings): LinkRoute | null {
+  if (browser.enabled === false) return null;
   return browser.link_url ? 'address' : browser.temporary_links === true ? 'temporary' : null;
 }
 

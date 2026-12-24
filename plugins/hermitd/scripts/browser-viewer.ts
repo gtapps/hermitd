@@ -92,7 +92,7 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
     if (!isAdmin(link.login)) endLink(link, 'recipient_removed');
     else if (linkRoute(browser) !== link.route || (link.route === 'address' && linkHost(browser.link_url) !== link.host)) endLink(link, 'turned_off');
     else if (age >= LINK_MAX_MS) endLink(link, 'max_time');
-    else if (link.generation === null) { if (age >= LINK_UNCLAIMED_MS) endLink(link, 'not_used'); }
+    else if (link.generation === null) { if (human) endLink(link, 'control_ended'); else if (age >= LINK_UNCLAIMED_MS) endLink(link, 'not_used'); }
     else if (human?.generation !== link.generation) endLink(link, 'control_ended');
     else if (human.disconnected_at !== null && now() - human.disconnected_at >= LINK_DISCONNECTED_MS) endLink(link, 'disconnected');
   }
@@ -135,7 +135,10 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
     const [, given = '', ...rest] = new URL(req.url).pathname.split('/');
     if (options.probe && !rest.length && sameSecret(given, options.probe)) return Response.json({ status: 'browser_link_ready' }, { headers });
     const link = active;
-    if (!link || !sameSecret(given, link.secret) || req.headers.get('host') !== link.host || !isAdmin(link.login)) {
+    const known = !!link && sameSecret(given, link.secret) && req.headers.get('host') === link.host;
+    // A tap between two checks of the clock must not outlive the link or displace another person.
+    if (known && req.method === 'POST') sweepLink();
+    if (!link || !known || link !== active || !isAdmin(link.login)) {
       if (link) link.refused++;
       return new Response('This link does not work or has ended. Ask the agent for a new one.\n', { status: 404, headers });
     }
@@ -209,7 +212,7 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
         if (await (options.resetViewport ?? resetViewport)(dir) !== 0) fs.writeFileSync(marker, '');
       }
       // The link can end while the page resizes; control must not start after that.
-      if (link && link !== active) return reply({ error: 'link_ended' }, 409);
+      if (link) { sweepLink(); if (link !== active) return reply({ error: 'link_ended' }, 409); }
       const result = lease('takeover', task, { login, admins: admins() });
       if (result.status === 'closing') return reply({ status: 'closing', error: 'browser_closing' }, 409);
       if (link) {
@@ -335,7 +338,8 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
   }
   return {
     openLink, addressServer,
-    closeLink(reason: string) { if (active) endLink(active, reason, 0); },
+    /** Ends the link behind `url`, never a newer one. */
+    closeLink(url: string, reason: string) { if (active && sameSecret(new URL(url).pathname.slice(1, -1), active.secret)) endLink(active, reason, 0); },
     sweep,
     serveTailnet(listen: { hostname: string; port: number }) {
       const server = Bun.serve<ViewerSocket>({ ...listen, fetch: tailnetFetch, websocket });
@@ -360,9 +364,9 @@ function serveLinkControl(viewer: Pick<ReturnType<typeof createBrowserViewer>, '
   fs.rmSync(socket, { force: true });
   // Opening waits for Cloudflare, so the request may stay silent for over a minute.
   return Bun.serve({ unix: socket, idleTimeout: 0, async fetch(req) {
-    const { action, task, login } = await req.json() as { action: string; task: string; login: string };
+    const { action, task, login, url } = await req.json() as { action: string; task: string; login: string; url: string };
     if (action === 'open') return Response.json(await viewer.openLink(task, login));
-    viewer.closeLink('not_delivered');
+    viewer.closeLink(url, 'not_delivered');
     return Response.json({ status: 'closed' });
   } });
 }

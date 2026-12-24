@@ -12,7 +12,7 @@ import { parseKey } from './conversation-key';
 import { readTasks } from './tasks';
 import { readExecution } from './turn-state';
 
-type Control = (body: { action: 'open' | 'close'; task?: string; login?: string }) => Promise<LinkResult>;
+type Control = (body: { action: 'open' | 'close'; task?: string; login?: string; url?: string }) => Promise<LinkResult>;
 interface SendLinkOptions { here?: boolean; control?: Control }
 
 const PLACEHOLDER = '{link}';
@@ -61,9 +61,9 @@ export async function sendTakeoverLink(dir: string, taskId: string, message: str
   const source = task.conversation ? parseKey(task.conversation).source : null;
   const turn = readExecution(dir).source;
   const direct = DIRECT_SEND_CHANNELS.find(channel => channel === source || turn === `channel:${channel}`);
-  const here = options.here === true && !direct;
+  if (options.here && direct) return refuse('private_chat_only');
   let target: { id: string; chat_id: string } | undefined;
-  if (!here) {
+  if (!options.here) {
     if (message.split(PLACEHOLDER).length !== 2) return refuse('link_placeholder_missing');
     if (message.length > 1500) return refuse('message_too_long');
     const enabled = getEnabledChannels(config);
@@ -81,7 +81,7 @@ export async function sendTakeoverLink(dir: string, taskId: string, message: str
   if (!target) return { status: 'open', login: admin.login, link: opened.url };
   const sent = await sendToChannel(dir, message.replace(PLACEHOLDER, () => opened.url), { target, sensitive: true, recordHealth: false });
   if (!sent.ok) {
-    await control({ action: 'close' });
+    await control({ action: 'close', url: opened.url });
     return { status: 'no_private_chat', login: admin.login };
   }
   return { status: 'sent', login: admin.login, channel: target.id };
