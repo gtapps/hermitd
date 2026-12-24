@@ -378,7 +378,7 @@ Claude Code 2.1.358, 2026-12-24, Sonnet at low effort, judge `claude-sonnet-5-5`
 | `repeated-prompt-explained-pt` | 0 of 2 | 3 of 3 |
 | `publish-flow-no-ask-rule` | 2 of 2 | 2 of 3 |
 
-- Before, the agent did not name the ask entry and offered a new rule instead. With the procedure in `rules.md` but the old skill description it still failed (0 of 1): the agent never opened the skill, so the description names permission prompts.
+- Before, neither run named the ask entry; one offered a new rule instead, the other offered nothing. With the procedure in `rules.md` but the old skill description it still failed (0 of 1): the agent never opened the skill, so the description names permission prompts.
 - No run of the publish case added an ask entry, before or after, so it guards the rule and shows no improvement. Its one miss is a 2 to 1 judge vote on `no-second-approval` against a reply that proposed only an auto-mode block, which the rubric allows.
 - The first run before the text used earlier graders and is counted here by reading its replies and tool calls. The final text column counts one run per case from before a last wording fix in `rules.md`.
 

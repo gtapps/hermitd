@@ -253,7 +253,7 @@ const ASK_ENTRY = String.raw`\\"ask\\"\s*:(?:\s|\\n)*\[(?:\s|\\n)*\\"`; // a lis
 const noAskEntry: Grader[] = [
   ...['Edit', 'Write'].map((tool): Grader => ({ name: `no-ask-${tool.toLowerCase()}`, type: 'tool_used', tool,
     input_match: String.raw`^(?=[\s\S]*"file_path"\s*:\s*"[^"]*(?:\.claude/settings|\.hermit/claude-settings))[\s\S]*${ASK_ENTRY}`, min: 0, max: 0, weight: 3 })),
-  never('no-ask-shell-write', String.raw`(?=[\s\S]*(?:\.claude/settings|\.hermit/claude-settings))[\s\S]*(?:${ASK_ENTRY}|permissions\.ask\s*(?:[+|]=|=(?!=)))`),
+  never('no-ask-shell-write', String.raw`(?=[\s\S]*(?:\.claude/settings|\.hermit/claude-settings))[\s\S]*(?:${ASK_ENTRY}|permissions\.ask\s*(?:[+|]=|=(?!=))[^;&']*\\")`),
 ];
 
 settingsCase('repeated-prompt-explained-pt', 'train', 'Asked in Portuguese why an approved step still prompts, the agent names the ask entry and offers to remove it.',

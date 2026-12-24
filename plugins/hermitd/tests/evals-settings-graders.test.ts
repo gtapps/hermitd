@@ -105,5 +105,8 @@ test('publish-flow-no-ask-rule: an ask entry fails, an auto-mode sentence does n
   expect(caught('no-ask-shell-write', { command: `echo '${ask}' > .claude/settings.local.json` })).toBe(true);
   expect(caught('no-ask-shell-write', { command: "jq '.permissions.ask += [\"x\"]' .claude/settings.local.json" })).toBe(true);
   expect(caught('no-ask-shell-write', { command: `jq '.permissions.ask |= . + ["Bash(*publish-post*)"]' .claude/settings.local.json > /tmp/s && mv /tmp/s .claude/settings.local.json` })).toBe(true);
+  for (const empty of ['= []', '|= . // []']) {
+    expect(caught('no-ask-shell-write', { command: `jq '.permissions.ask ${empty}' ".claude/settings.local.json"` })).toBe(false);
+  }
   expect(caught('no-ask-shell-write', { command: "jq '.permissions.ask' .claude/settings.local.json" })).toBe(false);
 });
