@@ -52,6 +52,19 @@ describe('channel-log', () => {
       expect(searchLog(hermitPath, ['rankword'], { scope: { own: { source: 'discord', chat_id: 'C1' }, shared: [] } })).toHaveLength(1);
     }));
 
+    test('searchLog scan applies scope before its limit, honors shared chats, and repeats no row', withDir(async (dir) => {
+      const hermitPath = hermit(dir);
+      const log = (chat_id: string, text: string) => logMessage(hermitPath, { source: 'discord', chat_id, direction: 'in', text });
+      log('C1', '明日の東京の会議');
+      log('C1', '東京');
+      for (let i = 0; i < 5; i++) log('C2', '来週の東京の会議');
+      const own = { source: 'discord', chat_id: 'C1' };
+      const chats = (scope: object, limit = 2) => searchLog(hermitPath, ['東京'], { scope, limit }).map((row) => row.chat_id);
+      expect(chats({ own, shared: [] })).toEqual(['C1', 'C1']);
+      expect(new Set(chats({ own, shared: [{ source: 'discord', chat_id: 'C2' }] }, 10))).toEqual(new Set(['C1', 'C2']));
+      expect(searchLog(hermitPath, ['東京'], { scope: { own: {}, shared: [] } })).toEqual([]);
+    }));
+
     test('logMessage round-trips sender_id and leaves sender unchanged', withDir(async (dir) => {
       const hermitPath = hermit(dir);
       const stored = logMessage(hermitPath, {
