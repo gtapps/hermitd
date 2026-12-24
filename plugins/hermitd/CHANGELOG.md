@@ -21,6 +21,7 @@
 - An agent stopped at a question Claude Code asks while starting sends one alert that says to run `hermitd attach`, instead of staying silent or being restarted into the same question every few minutes.
 - Upgrade notes reach the operator at the next start when script steps finish while the agent is stopped.
 - Nightly dream files a routine that has its own `chat` under that chat instead of `shared`, and never adds an `audience` label to an unlabelled page.
+- Backups in both modes leave out `.claude/settings.local.json`, `.hermit/claude-settings.json`, the launch overlay and `.claude/worktrees/`. The next backup stops tracking copies saved earlier and keeps the files on disk. A new `.hermit/settings-mirror.json` in the backup keeps plugins, MCP server choices and permission rules other than command rules, and [names or counts what a restore must fill in](docs/backup.md#the-settings-copy). Approval sentences and command rules are only counted.
 - Messages from channels that send a non-standard time are no longer hidden from recall and recovery or deleted early from the chat log. Saved rows with an unreadable time get an estimated one, so very old ones may be deleted at the next cleanup. See [message time](docs/channel-plugins.md#plugin-contract).
 - `settings-edit`, `messages` and `later`, the heartbeat check, tick, start and stop commands, and the routine arm, health and resume commands refuse a state folder or config file that belongs to another project.
 - Settings changed from a worktree inside the project are saved to the agent's main config instead of the worktree's copy.
@@ -33,6 +34,7 @@
 1. Run `.hermit/bin/hermitd-run knowledge-lint .hermit` and read `findings.audience_missing`. If it is there, tell the operator in their language how many pages have no audience label, with the page names it gives, that chats with limited recall no longer find those pages, and that they can say in chat who may see each one: everyone, one chat or only the operator. In a chat notice the page names go in the maintainer part. Label no page yourself.
 2. In `.hermit/knowledge-schema.md`, if the `- topic:` bullet still contains the exact text ``optional audience (`shared` or `<key>:<chat_id>`)``, replace that text with ``audience (`shared`, `<key>:<chat_id>` or `operator`; a page without one is the operator's only)``. Leave any other wording and the rest of the file unchanged.
    touches: .hermit/knowledge-schema.md
+**Operator action required:** If backups were ever on for this agent, earlier ones may have saved passwords, tokens or keys from `.claude/settings.local.json`, `.hermit/claude-settings.json` or the generated `.hermit/state/claude-settings.overlay.json`, which also holds the agent's `env` settings. Replace any that these files held, especially if the backup was pushed to a remote. Updating does not remove them from earlier commits. A restore does not bring back approval sentences (`autoMode`), command rules, hooks or `env` values from the first two files, so keep your own private copy of both. Backups keep their plugins and other permission rules in `.hermit/settings-mirror.json`.
 
 ## [1.4.67] - 2026-12-22
 
