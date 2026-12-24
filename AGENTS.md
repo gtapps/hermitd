@@ -28,6 +28,14 @@ Weigh these in every plan, change, and review.
 - **Setup prompt first.** A README with a setup flow leads its Set up section with a copy-paste prompt for a coding assistant (shape: root `README.md`, "Prefer a coding assistant? Send it a prompt"), manual steps after. The prompt asks which agent folder and the real choices first and covers the whole flow. Answers to "how do I set up X" give the prompt first too.
 - **Operator-facing words.** Text an operator reads (notices, chat replies, skill output shown to them, changelog operator notes) says "the agent", never "hermit". Identifiers such as `hermit-evolve` and `.hermit/`, and model-facing prose, are exempt.
 
+## Planning lenses
+
+Answer each one in every plan or critique, on top of the product principles above.
+
+- **Operator reach.** What does the operator ask in chat, what does the agent do and say back, and which eval covers it? A docs or config change alone is enough only for extension points that builders use.
+- **Language agnostic.** Does it work for an operator writing in any language, without matching on English words?
+- **Compared with.** After the Native first check, compare with Claude Tag (official docs) and, for browser and agent-runtime work, Hermes Agent (its source, not its docs) and agent-browser's own guidance. Cite each source, say what to borrow and what does not apply, and skip any with nothing relevant.
+
 ## Build and verify
 
 Code is strict TypeScript for Bun: two-space indentation, single quotes, semicolons. Run commands from the repo root. Tests need Bun 1.5+.
