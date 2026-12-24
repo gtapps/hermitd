@@ -275,6 +275,56 @@ test('an unused link ends when another person takes over, even before the next c
   }
 });
 
+test('a Tailscale takeover ends an unused link at once, even when handed back before the next check', async () => {
+  const f = fixture({ link_url: `https://${HOST}`, port: 8443 }); try {
+    const phone = f.visitor(await f.open());
+    const tailnet = f.viewer.serveTailnet({ hostname: '127.0.0.1', port: 0 });
+    const own = (route: string) => fetch(`http://127.0.0.1:${tailnet.port}${route}`, { method: 'POST',
+      headers: { Host: '127.0.0.1:8443', Origin: 'https://127.0.0.1:8443', 'Tailscale-User-Login': 'other' } });
+    const { epoch } = await (await own('/takeover')).json() as { epoch: number };
+    expect((await own(`/hand-back?generation=${epoch}`)).status).toBe(200);
+    expect((await phone.post('takeover')).status).toBe(404);
+    expect(f.state().human).toBeNull();
+  } finally { f.stop(); }
+});
+
+test('a late socket cannot revive a link past its disconnect limit', async () => {
+  const f = fixture(); try {
+    const phone = f.visitor(await f.open());
+    const { generation } = await (await phone.post('takeover')).json() as { generation: number };
+    f.clock.now += 10 * MINUTE + 10;
+    expect(await settled(phone.socket(generation))).toBe('refused');
+    expect(f.state().human).toBeNull();
+    expect(f.ledger().at(-1).reason).toBe('disconnected');
+  } finally { f.stop(); }
+});
+
+test('control held by an ended link is released once a busy lease frees up', async () => {
+  const f = fixture(); try {
+    const url = await f.open();
+    expect((await f.visitor(url).post('takeover')).status).toBe(200);
+    const lock = path.join(f.dir, 'state/browser-lease.json.lock');
+    fs.writeFileSync(lock, String(process.ppid)); // held by another live process
+    f.viewer.closeLink(url.href, 'not_delivered');
+    fs.rmSync(lock);
+    expect(f.state().human?.login).toBe('admin');
+    f.viewer.sweep();
+    expect(f.state().human).toBeNull();
+  } finally { f.stop(); }
+});
+
+test('a claim that cannot be written down still takes control and still times out', async () => {
+  const f = fixture(); try {
+    const phone = f.visitor(await f.open());
+    fs.mkdirSync(path.join(linkDir(f.dir), 'claim.json', 'blocked'), { recursive: true });
+    expect((await phone.post('takeover')).status).toBe(200);
+    f.clock.now += 10 * MINUTE;
+    f.viewer.sweep();
+    expect(f.state().human).toBeNull();
+    expect((await phone.send('')).status).toBe(404);
+  } finally { f.stop(); }
+});
+
 test('a link that could not be delivered never closes a newer one', async () => {
   const f = fixture(); try {
     const old = await f.open(), current = await f.open();

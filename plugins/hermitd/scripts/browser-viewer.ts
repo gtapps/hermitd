@@ -69,19 +69,22 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
   const admins = (): string[] => readSettledConfig(dir).browser.admins.map((admin: { login: string } | null) => admin?.login);
   const isAdmin = (login: string | null): login is string => !!login && admins().includes(login);
   let active: Link | undefined;
+  // Control an ended link still holds. A busy lease refuses the release, so the sweep tries again.
+  let owed: number | null = null;
+  function releaseOwed() {
+    if (owed !== null) release(owed);
+    owed = null;
+    if (active?.generation == null) fs.rmSync(claimFile, { force: true });
+  }
   /** Ends a link once. The gate refuses it at once; the tunnel stays up a moment so a hand back gets its answer. */
   function endLink(link: Link, reason: string, wait = 1500) {
     if (active !== link) return;
     active = undefined;
     recordLink(dir, link, 'ended', now(), reason);
-    try {
-      if (link.generation !== null) release(link.generation);
-      fs.rmSync(claimFile, { force: true });
-      closeStale();
-    } finally {
-      for (const ws of clients) if (ws.data.link === link) ws.close(1000, 'Link ended');
-      if (link.close) { if (wait) setTimeout(link.close, wait); else link.close(); }
-    }
+    owed = link.generation ?? owed;
+    for (const ws of clients) if (ws.data.link === link) ws.close(1000, 'Link ended');
+    if (link.close) { if (wait) setTimeout(link.close, wait); else link.close(); }
+    try { releaseOwed(); closeStale(); } catch {}
   }
   function sweepLink() {
     const link = active;
@@ -136,8 +139,8 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
     if (options.probe && !rest.length && sameSecret(given, options.probe)) return Response.json({ status: 'browser_link_ready' }, { headers });
     const link = active;
     const known = !!link && sameSecret(given, link.secret) && req.headers.get('host') === link.host;
-    // A tap between two checks of the clock must not outlive the link or displace another person.
-    if (known && req.method === 'POST') sweepLink();
+    // A request between two checks of the clock must not outlive the link or displace another person.
+    if (known && (req.method === 'POST' || req.headers.has('upgrade'))) sweepLink();
     if (!link || !known || link !== active || !isAdmin(link.login)) {
       if (link) link.refused++;
       return new Response('This link does not work or has ended. Ask the agent for a new one.\n', { status: 404, headers });
@@ -145,11 +148,13 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
     if (!rest.length) return new Response(null, { status: 308, headers: { ...headers, Location: `/${link.secret}/` } });
     // Each browser gets its cookie with the page, so a lost answer to the first Take over locks nobody out.
     let visitor = cookieValue(req.headers.get('cookie'), 'visitor');
-    if (!visitor || !link.visitors.has(visitor)) {
+    if (!visitor || (visitor !== link.holder && !link.visitors.has(visitor))) {
       visitor = undefined;
       const claims = link.holder === null && req.method === 'POST' && rest.join('/') === 'takeover';
-      if (claims || (req.method === 'GET' && rest[0] === '' && link.visitors.size < 100)) {
-        link.visitors.add(visitor = newSecret());
+      const opens = req.method === 'GET' && rest[0] === '' && link.visitors.size < 100;
+      if (claims || opens) {
+        visitor = newSecret();
+        if (opens) link.visitors.add(visitor);
         headers['Set-Cookie'] = `visitor=${visitor}; Path=/${link.secret}/; Max-Age=${LINK_MAX_MS / 1000}; HttpOnly; Secure; SameSite=Strict`;
       }
     }
@@ -217,8 +222,9 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
       if (result.status === 'closing') return reply({ status: 'closing', error: 'browser_closing' }, 409);
       if (link) {
         link.generation = result.epoch!;
-        writeFileAtomic(claimFile, JSON.stringify({ generation: result.epoch }) + '\n', 0o600);
-      }
+        // Only a killed viewer needs this file, and without it the lease expires by itself.
+        try { writeFileAtomic(claimFile, JSON.stringify({ generation: result.epoch }) + '\n', 0o600); } catch {}
+      } else if (active) endLink(active, 'control_ended');
       // A lost HTTP response must also start the no-viewer expiry clock.
       lease('disconnect', undefined, { generation: result.epoch });
       closeStale();
@@ -285,7 +291,7 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
     },
   };
   // A contended lock retries on the next tick; an uncaught throw would drop every socket.
-  function sweep() { try { sweepLink(); if (!closeStale().human && display) void resize(null, 'phone'); } catch {} }
+  function sweep() { try { releaseOwed(); sweepLink(); if (!closeStale().human && display) void resize(null, 'phone'); } catch {} }
   const timer = setInterval(sweep, 2000);
   const servers: Server<ViewerSocket>[] = [];
   const serveLink = { fetch: linkFetch, websocket, maxRequestBodySize: 1024, idleTimeout: 60 };
