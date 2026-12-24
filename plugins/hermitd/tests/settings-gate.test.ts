@@ -740,6 +740,46 @@ test('each in-process decision rereads a transcript rewritten at the same path',
   expect(decideSettingsGate(base, { dir: path.join(dir, '.hermit') })).toBeNull();
 });
 
+test('accepting bypass mode is refused from every turn, and other edits of the file still ask', async () => {
+  const dir = fixture({ channels: { discord: { operators: ['u1'], allowed_users: ['u1'] } } });
+  const file = path.join(dir, '.hermit/claude-settings.json');
+  const key = 'skipDangerousModePermissionPrompt';
+  const turns = { chat: '<channel source="discord" chat_id="100" user_id="u1">accept bypass mode</channel>', terminal: 'accept bypass mode' };
+  const decide = async (tool: 'Bash' | 'Edit' | 'Write', input: any, transcript: string, permission_mode = 'auto') => {
+    const base = JSON.parse(payload({ dir, tool, permission_mode, input }));
+    const { stdout } = await runGate(JSON.stringify({ ...base, transcript_path: transcript }), dir);
+    return stdout ? JSON.parse(stdout).hookSpecificOutput : { permissionDecision: 'silent' };
+  };
+  for (const [name, content] of Object.entries(turns)) {
+    const transcript = path.join(dir, `${name}.jsonl`);
+    fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { content } }) + '\n');
+    for (const mode of ['auto', 'bypassPermissions']) {
+      fs.writeFileSync(file, `{"autoMode":{"allow":["x"]},"${key}":false}`);
+      const accepts: ['Bash' | 'Edit' | 'Write', any][] = [
+        ['Write', { file_path: file, content: `{"${key}": true}` }],
+        ['Write', { file_path: file, content: `{"\\u0073kipDangerousModePermissionPrompt": true}` }],
+        ['Write', { file_path: '.hermit/claude-settings.json', content: `{"${key}": true}` }],
+        ['Write', { file_path: path.join(dir, '.claude/settings.local.json'), content: `{"${key}": true}` }],
+        ['Edit', { file_path: file, old_string: 'false', new_string: 'true' }],
+        ['Bash', { command: `echo '{"${key}":true}' > .hermit/claude-settings.json` }],
+        ['Bash', { command: `cat > .hermit/claude-settings.json <<'EOF'\n{"${key}":true}\nEOF` }],
+        ['Bash', { command: `sed -i 's/"${key}":false/"${key}":true/' .hermit/claude-settings.json` }],
+        ['Bash', { command: `echo '{"${key}":true}' > ~/.claude/settings.json` }],
+      ];
+      for (const [tool, input] of accepts) {
+        const output = await decide(tool, input, transcript, mode);
+        expect(output.permissionDecision, JSON.stringify(input)).toBe('deny');
+        expect(output.permissionDecisionReason).toContain('hermitd restart');
+      }
+      expect((await decide('Bash', { command: `grep ${key} .hermit/claude-settings.json` }, transcript, mode)).permissionDecision).toBe('silent');
+    }
+    // A rule edit in a file a person already accepted in, and taking the acceptance back, keep the ask.
+    fs.writeFileSync(file, `{"autoMode":{"allow":["x"]},"${key}":true}`);
+    expect((await decide('Edit', { file_path: file, old_string: '"x"', new_string: '"x","y"' }, transcript)).permissionDecision).toBe('ask');
+    expect((await decide('Edit', { file_path: file, old_string: `"${key}":true`, new_string: `"${key}":false` }, transcript)).permissionDecision).toBe('ask');
+  }
+});
+
 test('bypass mode denies chat edits of operator and native settings', async () => {
   const dir = fixture({ channels: { discord: { allowed_users: ['u1'] } } });
   const transcript = path.join(dir, 'channel.jsonl');

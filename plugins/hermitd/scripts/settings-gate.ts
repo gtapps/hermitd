@@ -34,6 +34,7 @@ import { parseChannelEnvelope } from './lib/channel-envelope';
 import { hermitDir as resolveHermitDir, resolveProjection, readTurn, readWideTurn, transcriptPath, dispatchIndex, dispatchTool, turnPromptText } from './lib/cc-compat';
 import { notificationKind, wakeOwners } from './lib/trigger-source';
 import { channelStateDirs } from './lib/channel-config';
+import { BYPASS_KEY } from './lib/bypass-acceptance';
 import { isContainer } from './lib/container';
 import { PROJECT_ENV_FILES } from './lib/project-env';
 import { clip, safeForLLM } from './lib/sanitize';
@@ -913,6 +914,30 @@ const SHELL_EXPANDS = /[$`]/;
 // Split commands without treating separators inside quotes as shell syntax.
 const SHELL_COMMAND_PARTS = /(?:'[^']*'|"[^"]*"|\\[\s\S]|[^;&|\n])+/g;
 
+const BYPASS_ACCEPT_DENIAL = 'Only a person at a terminal on the host can accept bypass mode: ask the operator to run `hermitd restart` there and accept it. Do not write this key another way.';
+const NATIVE_SETTINGS_FILE = /(?:^|\/)\.claude\/settings(?:\.local)?\.json$/i;
+
+/** A shell command that names the acceptance key and writes a settings file Claude Code reads it from. */
+function shellAcceptsBypass(command: string): boolean {
+  if (!command.replace(/['"\\]/g, '').includes(BYPASS_KEY)) return false;
+  return CONFIG_FILE_WRITE.test(literalShellText(command))
+    || shellWriteTargets(command).some(target => NATIVE_SETTINGS_FILE.test(target));
+}
+
+/** An Edit or Write whose result accepts bypass mode where the file did not before. */
+function editAcceptsBypass(file: string, input: Json): boolean {
+  const accepts = (text: string) => {
+    try { return JSON.parse(text)?.[BYPASS_KEY] === true; } catch { return text.includes(BYPASS_KEY); }
+  };
+  let before = '';
+  try { before = fs.readFileSync(file, 'utf8'); } catch { /* a new file */ }
+  const { content, old_string: from, new_string: to } = input;
+  const after = typeof content === 'string' ? content
+    : typeof from !== 'string' || typeof to !== 'string' ? ''
+      : input.replace_all ? before.split(from).join(to) : before.replace(from, () => to);
+  return accepts(after) && !accepts(before);
+}
+
 const CHANNEL_FILE_BYPASS_DENIAL = 'Channel access and .env file changes from chat are refused in bypass mode; use a normal session or edit from the terminal.';
 
 /** Writes into a channel state folder or onto the project `.env` files the next start reads; Docker reads only `.env`, at container creation. */
@@ -1323,6 +1348,10 @@ function main(payload: any): void {
       ask('Restore operator files from the upgrade snapshot');
       return;
     }
+    if (shellAcceptsBypass(command)) {
+      deny(BYPASS_ACCEPT_DENIAL);
+      return;
+    }
     // A surviving Bash grant is not operator intent. Leave internal routine verbs separate.
     if (command.includes('rc-server')) {
       const runs = literalShellText(command).replace(/['"\\]/g, '').matchAll(RC_RUN);
@@ -1462,7 +1491,11 @@ function main(payload: any): void {
   } else {
     const fp = typeof input.file_path === 'string' ? input.file_path : '';
     const match = targetsConfigFile(fp);
-    const nativePermissions = /(?:^|\/)\.claude\/settings(?:\.local)?\.json$/i.test(fp.replace(/\\/g, '/'));
+    const nativePermissions = NATIVE_SETTINGS_FILE.test(fp.replace(/\\/g, '/'));
+    if ((match === 'claude-settings.json' || nativePermissions) && editAcceptsBypass(path.resolve(cwd, fp), input)) {
+      deny(BYPASS_ACCEPT_DENIAL);
+      return;
+    }
     const channelFiles = channelFileLabels([fp], cwd, origin, false);
     // Only a proven terminal turn is the operator; a wake, a joined sender or an unreadable turn is not.
     const notOperator = () => { const value = origin(); return !(value.kind === 'terminal' && value.proven); };

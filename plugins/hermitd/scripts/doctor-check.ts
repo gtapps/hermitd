@@ -35,6 +35,7 @@ import { current as currentUpgrade, stalled as upgradeAttemptStalled } from './l
 import { browserDeployment, browserEnabled, browserHostPlatform, browserHostPrerequisite, browserImageProbe, browserRuntimeMode, systemChrome, type BrowserPrerequisiteOptions } from './lib/browser-runtime';
 import { persistentChromeReplaced } from './lib/browser-lease';
 import { readiness, type ReadinessOptions } from './lib/transcription';
+import { bypassAccepted } from './lib/bypass-acceptance';
 import { isContainer, managedFloorApplies, MANAGED_SECURITY_SETTINGS } from './lib/container';
 import { readChannelToken, channelStateDir } from './lib/channel-token';
 import { CHANNEL_PROBES, extractBotIdentity } from './lib/channel-probe';
@@ -855,6 +856,10 @@ function checkPermissionRules(p: DoctorPaths = PATHS, options: { container?: boo
     })();
     if (mode !== 'bypassPermissions') {
       return managedWarning ?? { id, status: 'ok', detail: `permission_mode ${mode ? `"${mode}"` : 'unset'} enforces ask rules` };
+    }
+
+    if (!container && !bypassAccepted(p.hermitDir)) {
+      return { id, status: 'warn', detail: 'permission_mode is bypassPermissions but nobody accepted it on this host, so the agent starts in auto mode; run `hermitd restart` in a terminal and accept it' };
     }
 
     // Both project scopes, not the first that exists: Claude Code unions

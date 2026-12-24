@@ -22,6 +22,7 @@
 - On a host, values in the project `.env` win over the shell the agent starts from, except `ANTHROPIC_*`, `CLAUDE_*`, `*_STATE_DIR` and `AGENT_HOOK_PROFILE`, where the shell still wins. `$NAME` inside a value is not expanded.
 - On a host, names that change how the agent starts or loosen Claude Code's permission checks are no longer taken from the project `.env`. The start prints the ones it left out, and the upgrade notes list them. See [values from the project `.env`](docs/config-reference.md#values-from-the-project-env).
 - On a host, the start and the watchdog ignore the project's `bunfig.toml`.
+- Bypass mode on a host is accepted once per agent instead of at every start. `hermitd start` and `hermitd restart` ask at a terminal, and the answer also covers Claude Code's own warning. The agent cannot accept it from chat. See [bypass mode on a host](docs/security.md#bypass-mode-on-a-host).
 - On a host, a write to `.env.local` or a mode file such as `.env.production` from chat asks first, as for `.env`.
 
 ### Fixed
@@ -47,6 +48,7 @@
 - Messages a channel plugin sends with `send_message`, such as background results in T3 chats, are saved in the chat log.
 - A bare yes, no or later answers the agent's latest question in that chat. A proposal waiting there from before keeps waiting instead of being accepted.
 - The waiting-prompt and watchdog notices no longer say chat can't answer a permission prompt that a channel such as the relay or iMessage already showed there. They say to answer in the chat that shows the request, else at the terminal or in the Claude app.
+- An agent in bypass mode on a host comes back after a crash, an update or a restart asked for in chat, instead of staying down at a question nobody could answer. If nobody has accepted bypass mode for it yet, it comes back in auto mode and says once how to accept it.
 - Changes the agent wants to make while it handles watch events or routines from several chats together are now asked for in the chat that owns the watch or routine, instead of in a permission prompt.
 
 ### Upgrade Instructions
@@ -63,6 +65,8 @@
 **Operator action required:** If backups were ever on for this agent, earlier ones may have saved passwords, tokens or keys from `.claude/settings.local.json`, `.hermit/claude-settings.json` or the generated `.hermit/state/claude-settings.overlay.json`, which also holds the agent's `env` settings. Replace any that these files held, especially if the backup was pushed to a remote. Updating does not remove them from earlier commits. A restore does not bring back approval sentences (`autoMode`), command rules, hooks or `env` values from the first two files, so keep your own private copy of both. Backups keep their plugins and other permission rules in `.hermit/settings-mirror.json`.
 
 **Operator action required:** If several agents run under one user on a host, restart each one once more after all of them are updated. An agent that restarted earlier may still hold values another agent put in tmux. To clear older values too, stop them all, then start them. If you set an `ANTHROPIC_*` or `CLAUDE_*` value in the shell to win over the one in `.env`, start the agent from that shell once after the update.
+
+**Operator action required:** If an agent on a host uses `permission_mode: "bypassPermissions"`, run `hermitd restart` in a terminal there once and accept bypass mode. Until then its next unattended start uses auto mode. A script that pipes `y` into the start no longer accepts it: add `"skipDangerousModePermissionPrompt": true` to `.hermit/claude-settings.json` yourself instead. Docker is unchanged.
 
 **Operator action required:** On a host, these names no longer reach the agent from the project `.env`, `.env.local` or mode files. If you set one there on purpose, move it. Docker is unchanged.
 - To `config.env`, with `/hermitd:hermit-settings env`: `LD_*` such as `LD_LIBRARY_PATH`, `DYLD_*`, `BASH_ENV`, `BUN_OPTIONS`, `BUN_INSTALL`, `BUN_ENV`, `CLAUDE_CODE_SYNC_SKILLS`, `CLAUDE_CODE_SYNC_PLUGINS`, `CLAUDE_CODE_PLUGIN_CACHE_DIR`, `CLAUDE_CODE_PLUGIN_SEED_DIR`, `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`, `CLAUDE_CODE_RESTRICTED`, `CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS`, `CLAUDE_CODE_DISABLE_POWERSHELL_CMD_RM_DENY`, `CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT`, `CLAUDE_CODE_DISABLE_SUBSTITUTION_RM_PROMPT`, `CLAUDE_CODE_DISABLE_INLINE_SHELL_RM_PROMPT`, `CLAUDE_CODE_DISABLE_MOUNTED_DRIVE_RM_PROMPT`, `CLAUDE_CODE_DISABLE_ULTRAREVIEW_TRUST_CHECK` and `CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR`.

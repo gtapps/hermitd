@@ -111,6 +111,9 @@ export const EN = {
   mint_signed_in_undated: "You're signed back in. Nothing else to do — I'll ask you again when the next renewal is due.",
   mint_date_unknown: 'in about a year',
 
+  // Start notice (hermitd-start.ts)
+  start_bypass_unaccepted: 'Your agent is running in auto mode, not bypass mode: nobody has accepted bypass mode for it on this machine yet. To use bypass mode, run {command} in a terminal there and accept it.',
+
   // Watchdog lifecycle pushes (hermitd-watchdog.ts)
   watchdog_restart_resumed: 'Attempting to restart your agent at {time}: {cause}. Its conversation is restored where possible, but work in flight since the last save may not have carried over, so it will re-check its work before continuing.',
   watchdog_restart_fresh: 'Attempting to restart your agent at {time}: {cause}. It starts a fresh conversation, so work in flight since the last save is lost and it picks up from its saved work.',
@@ -255,6 +258,7 @@ export const LOCKED = {
   host_login: '`/login`',
   host_stop: '`hermitd stop`',
   host_start: '`hermitd start`',
+  host_restart: '`hermitd restart`',
   host_attach: '`hermitd attach`',
   host_approve: '`hermitd approve`',
   status_url: 'https://status.claude.com',
