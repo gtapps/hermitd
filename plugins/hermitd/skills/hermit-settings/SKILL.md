@@ -91,8 +91,8 @@ bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json record-fi
 
 ### 2. Show or modify
 
-**If argument is "rules"**, or someone asks why a step opens a permission prompt or wants it to stop:
-Read [rules.md](rules.md) and follow it.
+**If argument is "rules":**
+Read [rules.md](rules.md) and follow it. Do the same when someone asks why a step opens a permission prompt or wants it to stop.
 
 **If no argument** (or argument is "all"):
 
