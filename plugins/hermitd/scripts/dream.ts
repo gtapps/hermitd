@@ -6,7 +6,7 @@ import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { sha256 as hash } from './lib/hash';
 import { entryText, isTurnBoundary, isToolResult, toolUseNames, transcriptDirFor, resolvedMemoryDir, pinStateDirOrExit } from './lib/cc-compat';
-import { classifySource, isPeerFrame, notificationKind, wakeOwners } from './lib/trigger-source';
+import { classifySource, isPeerFrame, wakeOwners } from './lib/trigger-source';
 import { parseChannelEnvelope } from './lib/channel-envelope';
 import { rowAudience } from './lib/channel-auth';
 import { ownedTarget } from './resolve-outbound-channel';
@@ -28,15 +28,15 @@ const REMINDER_CHECK = /^(?:\/hermitd:later\s+|(?:<command-message>[^<]*<\/comma
 /**
  * The audience of a turn no chat message opened. A routine or watch with its own `chat` carries that
  * chat's; one without is the operator's, unless the routine declares `audience: "shared"`. Several
- * audiences in one turn, a reminder check and another session's report are the operator's too.
+ * audiences in one turn, a reminder check, another session's report and a background notice no
+ * launching turn claims are the operator's too.
  */
 function wakeAudience(config: Json, prompt: string, entry: Json): string {
   const opener = prompt.trim();
   const origin = (entry.attachment ?? entry).origin?.kind;
   if (origin ? origin === 'peer' : isPeerFrame(opener)) return 'operator';
   const owners = wakeOwners(prompt, entry);
-  // A monitor event whose watch id the wake grammar cannot read is still a watch's.
-  if (!owners) return notificationKind(opener) === 'event' || REMINDER_CHECK.test(opener) ? 'operator' : 'shared';
+  if (!owners) return opener.startsWith('<task-notification') || REMINDER_CHECK.test(opener) ? 'operator' : 'shared';
   const owned = (entries: Json, id: string): string | null => {
     const chat = ownedTarget(entries, id);
     return chat && rowAudience(config, chat.id, chat.chat_id);
@@ -160,7 +160,8 @@ export function eligibleEntries(dir: string, windowStart: string, runStart: stri
           const source = classifySource(prompt);
           const ids = [...prompt.matchAll(/\[hermit-routine:([A-Za-z0-9._:-]+)\]/g)].map(m => m[1]);
           const envelope = parseChannelEnvelope(prompt, config);
-          const audience = envelope ? rowAudience(config, envelope.sourceKey, envelope.chatId) : wakeAudience(config, prompt, entry);
+          // Another session can post text shaped like a chat message, so the recorded sender decides first.
+          const audience = envelope && (entry.attachment ?? entry).origin?.kind !== 'peer' ? rowAudience(config, envelope.sourceKey, envelope.chatId) : wakeAudience(config, prompt, entry);
           // A background agent's completion notice or handed-back report opens a turn with no envelope; it belongs to the launching turn.
           const notice = /^<task-notification>\s*<task-id>([^<\s]+)<\/task-id>/.exec(prompt)?.[1]
             ?? (entry.attachment ?? entry).origin?.senderTaskId;

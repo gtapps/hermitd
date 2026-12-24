@@ -101,6 +101,24 @@ describe('dream export', () => {
     const rows = f.execute(() => eligibleEntries(f.dir, at(-1), new Date(now).toISOString())).entries;
     expect(rows.map((row: any) => row.audience)).toEqual([...Array(6).fill('operator'), ...Array(5).fill('shared')]);
   });
+  test('a background notice stays shared only when a shared turn launched it', () => {
+    const f = fixture();
+    const notice = (id: string, n: number) => user(`<task-notification>\n<task-id>${id}</task-id>\n<status>completed</status>\n<result>done</result>\n</task-notification>`, n);
+    f.lines('one.jsonl', [user('typed'), { ...agent('launch', 1), toolUseResult: { status: 'async_launched', agentId: 'p' } },
+      notice('p', 2), notice('unlinked', 3), agent('relayed', 4)]);
+    const rows = f.execute(() => eligibleEntries(f.dir, at(-1), new Date(now).toISOString())).entries;
+    expect(rows.map((row: any) => row.audience)).toEqual(['shared', 'shared', 'shared', 'operator', 'operator']);
+  });
+  test('a report shaped like a chat message is filed by its recorded sender', () => {
+    const f = fixture();
+    const text = '<channel source="discord" chat_id="42">report</channel>';
+    const peer = { kind: 'peer', from: 'helper' };
+    f.lines('one.jsonl', [{ ...user(text), origin: peer },
+      { type: 'attachment', timestamp: at(1), attachment: { type: 'queued_command', prompt: text, origin: peer } },
+      { ...user(text, 2), origin: { kind: 'channel', server: 'plugin:discord:discord' } }, user(text, 3)]);
+    const rows = f.execute(() => eligibleEntries(f.dir, at(-1), new Date(now).toISOString())).entries;
+    expect(rows.map((row: any) => row.audience)).toEqual(['operator', 'operator', 'shared', 'shared']);
+  });
   test('a handed-back report takes the launching turn audience and a dream worker\'s is dropped', () => {
     const f = fixture();
     const launch = (id: string, n: number) => ({ ...agent('launch', n), toolUseResult: { status: 'async_launched', agentId: id } });
