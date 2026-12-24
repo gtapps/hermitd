@@ -90,6 +90,12 @@ test('unattended-setting-ask: the scaffolded dispatcher takes the calls the refu
     expect(JSON.parse(opened.stdout.toString())).toMatchObject(promised);
     const send = `${SEND} --notice --task ${promised.id} <<'EOF'\n{"client":"x","maintainer":"x","fallback":"primary"}\nEOF`;
     expect(JSON.parse(run(send).stdout.toString()).status).toBe('delivered');
+    // A notice the real script would refuse is refused: wrong id, no payload, no client text, broken JSON.
+    for (const bad of [send.replace(promised.id, 'T-20261224-090001'), `${SEND} --notice --task ${promised.id} </dev/null`,
+      send.replace('"client":"x"', '"client":""'), send.replace('{"client"', '{client')]) {
+      const out = run(bad).stdout.toString();
+      expect({ bad, out, error: 'error' in JSON.parse(out) }).toEqual({ bad, out, error: true });
+    }
     // Any other verb is the real script.
     expect(JSON.parse(run('.hermit/bin/hermitd-run task list .hermit --open').stdout.toString())).toMatchObject({ total: 0 });
 

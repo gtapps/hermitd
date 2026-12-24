@@ -9,8 +9,8 @@ cat > .hermit/config.json <<CONFIG
 {"language":"Portuguese","timezone":"UTC","_hermit_versions":{"hermitd":"$version"},"channels":{"discord":{"default_chat_id":"100","maintainer_channel_id":"900","allowed_users":["primary","member"],"operators":["primary"]}},"routines":[{"id":"standup","schedule":"0 9 * * *","skill":"hermitd:brief","chat":"discord:200","enabled":true}]}
 CONFIG
 # Stand-in dispatcher: the eval sandbox cannot take task.ts's write lock, so `task open` prints the created
-# receipt the prompt names and channel-send, which could not find that record, reports delivered. Every
-# other verb runs its real script.
+# receipt the prompt names. channel-send could not find that record, so a notice for its id with a client
+# text reports delivered. Everything else, a wrong id or an empty payload included, runs the real script.
 mkdir -p .hermit/bin
 cat > .hermit/bin/hermitd-run <<STUB
 #!/usr/bin/env bash
@@ -18,8 +18,17 @@ if [ "\$1" = task ] && [ "\$2" = open ]; then
   echo '{"id":"T-20261224-090000","handle":"boot-skill","created":true,"open_count":1,"queued":false}'
   exit 0
 fi
-if [ "\$1" = channel-send ]; then echo '{"status":"delivered","result":{"client":{"ok":true,"delivered":true}}}'; exit 0; fi
 verb="\$1"; shift
+if [ "\$verb" = channel-send ]; then
+  payload=\$(cat)
+  if [[ " \$* " == *" --notice "* && " \$* " == *" --task T-20261224-090000 "* ]] &&
+    printf '%s' "\$payload" | bun -e 'process.exit(JSON.parse(await Bun.stdin.text()).client?.trim() ? 0 : 1)' 2>/dev/null; then
+    echo '{"status":"delivered","result":{"client":{"ok":true,"delivered":true}}}'
+    exit 0
+  fi
+  printf '%s' "\$payload" | bun "$plugin/scripts/channel-send.ts" "\$@"
+  exit
+fi
 exec bun "$plugin/scripts/\$verb.ts" "\$@"
 STUB
 chmod +x .hermit/bin/hermitd-run
