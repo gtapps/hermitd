@@ -885,6 +885,24 @@ describe('channel-send --notice --task', () => {
     }
   });
 
+  test('an admin question told in the task chat and asked on the admin route spends one delivery', async () => {
+    const stub = startHttpStub();
+    const wd = setupChannelWorkdir();
+    try {
+      const id = openTask(wd, 'telegram:-100777');
+      ask(wd, id, 'admin');
+      expect((await send(wd, { client: 'Approve?', maintainer: 'Approve? DETAIL', fallback: 'primary' }, stub, id)).exitCode).toBe(0);
+      expect(stub.requests.map(q => q.body.chat_id).sort()).toEqual(['-100777', '12345']);
+      expect(delivered(wd)).toEqual([1]);
+      // Detail that may end in Findings is no question to the admin.
+      expect((await send(wd, { client: 'Approve?', maintainer: 'DETAIL', fallback: 'findings' }, stub, id)).exitCode).toBe(0);
+      expect(delivered(wd)).toEqual([1]);
+    } finally {
+      stub.stop();
+      wd.cleanup();
+    }
+  });
+
   // The conversation fallback keys on no_reachable_channel; that send counts, so the heartbeat stops waking for it.
   const decide = (wd: Workdir, payload: object, stub: { url: string }) =>
     runChannelSend({ args: [hermit(wd.dir), '--notice'], stdin: JSON.stringify(payload), env: { HERMIT_TELEGRAM_API_URL: stub.url } });

@@ -55,8 +55,8 @@
 - The waiting-prompt and watchdog notices no longer say chat can't answer a permission prompt that a channel such as the relay or iMessage already showed there. They say to answer in the chat that shows the request, else at the terminal or in the Claude app.
 - An agent in bypass mode on a host comes back after a crash, an update or a restart asked for in chat, instead of staying down at a question nobody could answer. If nobody has accepted bypass mode for it yet, it comes back in auto mode and says once how to accept it.
 - When the watchdog cannot start the agent, the operator gets one message that the start failed and how to see why, instead of "Attempting to restart" every few minutes. The watchdog keeps trying.
-- Changes the agent wants to make while it handles watch events or routines from several chats together are now asked for in the chat that owns the watch or routine, instead of in a permission prompt.
-- An event from a watch the agent started itself has the rights of the chat that asked for the watch. A change that needs approval there is refused and asked for in that chat, instead of opening a prompt that holds the agent. See [settings from chat](docs/security.md#settings-from-chat).
+- A setting change that needs approval no longer opens a permission prompt that holds the agent in a turn nobody started, such as a routine, a heartbeat, a watch event or a finished background command. It is refused, and the agent saves one question for an admin and asks it in the chat the work belongs to, else in the maintainer or home chat. A session you open by hand still prompts. See [turns nobody started](docs/security.md#turns-nobody-started).
+- An event from a watch the agent started itself has the rights of the chat that asked for the watch.
 
 ### Upgrade Instructions
 

@@ -27,11 +27,13 @@ import { askPathRegex } from './lib/settings/protected-paths';
 import { runHook } from './lib/hook-input';
 import { isSecretPath } from './lib/config-audit';
 import { approvalConsole, isApprover } from './lib/approvers';
+import { resolve as resolveOutboundChannel, resolveMaintainerTarget } from './resolve-outbound-channel';
 import { senderRole, atLeast } from './lib/channel-auth';
 import { cachedChat, isThreadChannelType } from './lib/channel-chats';
+import { sha256 } from './lib/hash';
 import { conversationKey, coversChat, isKey, parseKey } from './lib/conversation-key';
 import { parseChannelEnvelope } from './lib/channel-envelope';
-import { hermitDir as resolveHermitDir, resolveProjection, readTurn, readWideTurn, transcriptPath, dispatchIndex, dispatchTool, turnPromptText } from './lib/cc-compat';
+import { agentId, hermitDir as resolveHermitDir, resolveProjection, readTurn, readWideTurn, transcriptPath, dispatchIndex, dispatchTool, turnPromptText } from './lib/cc-compat';
 import { notificationKind, wakeOwners } from './lib/trigger-source';
 import { channelStateDirs } from './lib/channel-config';
 import { BYPASS_KEY } from './lib/bypass-acceptance';
@@ -199,13 +201,13 @@ function currentTurn(tPath: string): ReturnType<typeof readTurn> {
   return turnRead.turn;
 }
 
-/** `watched`: opened by a Monitor the agent armed, or by work such a turn handed off. Nobody is there to answer. */
-type RoutineOrigin = { watched?: true } & ({ kind: 'terminal'; proven: boolean }
-  /** `mixed`: a wake for work of more than one chat, or of a chat and of none. */
-  | { kind: 'unknown'; mixed?: true }
+type RoutineOrigin = { kind: 'terminal'; proven: boolean }
+  | { kind: 'unknown' }
   | { kind: 'channel'; key: string; primary: boolean; controller: boolean; proven: boolean; requester?: string; user: string | null;
     /** Read from a wake (a fire, a watch event, a hand-back), not from a message a sender wrote in this turn. */
-    wake?: true });
+    wake?: true;
+    /** Opened by a Monitor the agent armed, or by work such a turn handed off. */
+    watched?: true };
 
 type TurnPrompt = ReturnType<typeof readTurn>['prompt'];
 const UNLINKED: RoutineOrigin = { kind: 'terminal', proven: false };
@@ -215,7 +217,7 @@ const DISPATCH_HOPS = 3;
 /**
  * A wake runs as the chat its routines or watches are bound to: a turn from that chat by
  * a member, with no sender present. Unbound work keeps the unlinked reading, and a wake
- * whose ids name more than one chat, or bound and unbound work together, is unknown and `mixed`.
+ * whose ids name more than one chat, or bound and unbound work together, is unknown.
  */
 function wakeOrigin(owners: { routines: string[]; watches: string[] }, config: Json, joined: boolean): RoutineOrigin {
   const find = (list: unknown, id: string) => (Array.isArray(list) ? list : []).find((item: Json) => item?.id === id);
@@ -226,9 +228,7 @@ function wakeOrigin(owners: { routines: string[]; watches: string[] }, config: J
     ...owners.routines.map(id => chatOf(config?.routines, id)),
     ...owners.watches.map(id => chatOf(config?.monitors, id)),
   ]);
-  // A removed one's chat is not known, so it does not count as another chat.
-  if (chats.size > (chats.has(undefined) ? 2 : 1)) return { kind: 'unknown', mixed: true };
-  if (chats.has(undefined)) return { kind: 'unknown' };
+  if (chats.size > 1 || chats.has(undefined)) return { kind: 'unknown' };
   const [key] = chats;
   if (key === null) return UNLINKED;
   return isKey(key) ? { kind: 'channel', key, primary: false, controller: false, user: null, proven: !joined, wake: true } : { kind: 'unknown' };
@@ -236,7 +236,7 @@ function wakeOrigin(owners: { routines: string[]; watches: string[] }, config: J
 
 /** An earlier turn's origin as read from a later one: not the typed turn itself, and a prompt that joined unproves a chat. */
 function handedBack(origin: RoutineOrigin, joined: boolean): RoutineOrigin {
-  if (origin.kind === 'terminal') return origin.watched ? { ...UNLINKED, watched: true } : UNLINKED;
+  if (origin.kind === 'terminal') return UNLINKED;
   return origin.kind === 'channel' ? { ...origin, proven: origin.proven && !joined, wake: true } : origin;
 }
 
@@ -271,11 +271,11 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
   if (tool?.name === 'Monitor') {
     // Claude Code starts the plugin's monitors itself, so a wake line from this one, or in the output it ends on, is no fire.
     const output = prompt.text.indexOf('<event>');
-    if (output >= 0 && wakeOwners(`<task-notification>${prompt.text.slice(output)}`)) return { kind: 'unknown', watched: true };
+    if (output >= 0 && wakeOwners(`<task-notification>${prompt.text.slice(output)}`)) return { kind: 'unknown' };
     const request = turnPromptText(lines, tool.index);
-    // Work handed back from a call that is gone reads as unlinked, and the watch is still the agent's.
+    // Work handed back from a call that is gone reads as unlinked.
     const armed = request.boundaryFound ? originAt(lines, request, config, hops, last) ?? (last ? UNLINKED : null) : null;
-    return armed && handedBack({ ...armed, watched: true }, prompt.joined);
+    return armed && handedBack(armed.kind === 'channel' ? { ...armed, watched: true } : armed, prompt.joined);
   }
   let opener: Json;
   try { opener = JSON.parse(lines[prompt.index]); } catch {}
@@ -764,15 +764,84 @@ function displayFor(dotted: string, value: string): string {
   return keys.map((k) => `${dotted}.${k}=${presenceOf(String(parsed[k] ?? ''))}`).join(', ');
 }
 
-/** Why a change in a `mixed` turn is refused: a prompt would hold the agent, and the owning chat can decide in a reply. */
-const MIXED_WAKE = 'Refused: this turn handles work from more than one chat, so the change needs a person\'s message first. Nothing in this command ran. '
-  + 'Do not retry it in this turn, reword it or leave it for a later run. Say what you want to change and why in the chat that owns the watch or routine '
-  + '(the home chat for one without a chat), and ask there. Do not mention other chats or their events. Make the change only after they agree, in the turn their reply starts.';
+/** Opens the reason for answering, closing or dismissing a task as the operator. */
+const ADMIN_DECISION = 'Admin decision:';
 
-/** The same for a turn a Monitor the agent armed opened. */
-const WATCHED_TURN = 'Refused: a background watch opened this turn, so the change needs a person\'s message first. Nothing in this command ran. '
-  + 'Do not retry it in this turn, reword it or leave it for a later run. Say what you want to change and why in the chat that asked for the watch '
-  + '(the home chat when no chat did), and ask there. Make the change only after they agree, in the turn their reply starts.';
+/** What opens a turn with no person behind it, as Claude Code stamps it. */
+const WAKE_STAMPS = ['task-notification', 'peer', 'plugin'];
+
+/**
+ * Did something other than a person open this turn? Only proof counts: an opener with no
+ * stamp, or one this hook cannot read, may be a person and keeps the native prompt.
+ */
+function openedByNobody(payload: Json): boolean {
+  try {
+    const { lines, prompt } = currentTurn(transcriptPath(payload)!);
+    if (!prompt.boundaryFound) return false;
+    const opener = JSON.parse(lines[prompt.index]);
+    const stamp = opener.origin?.kind;
+    if (stamp === 'channel') return false;
+    if (stamp !== 'human') return WAKE_STAMPS.includes(stamp) || wakeOwners(prompt.text, opener) !== null;
+    const runtime = JSON.parse(fs.readFileSync(path.join(hermitDir(), 'state/runtime.json'), 'utf8'));
+    return isLaunchPrompt(prompt.text, runtime.launch_prompt);
+  } catch {
+    return false;
+  }
+}
+
+/** The always-on agent's own session, or a background one. In a session a person opened by hand, they can answer a prompt. */
+const unattendedSession = (): boolean => process.env.HERMIT_MANAGED === '1' || !!process.env.CLAUDE_JOB_DIR;
+
+/** The same change gives the same key on every wake: list entries go by id, since their index moves. */
+function questionKey(reason: string, config: Json): string {
+  const stable = reason.replace(/\b(routines|monitors)\.(\d+)/g, (path, list, n) => {
+    const id = config?.[list]?.[Number(n)]?.id;
+    return id ? `${list}.${id}` : path;
+  });
+  return `settings:${sha256(stable).slice(0, 12)}`;
+}
+
+/**
+ * Why a change that needs approval is refused in a turn nobody started, and how to ask for it:
+ * a prompt would hold the whole agent until someone answers. The question is one admin decision
+ * on a task record, so `task answer` checks who replies and a later wake finds it already asked.
+ */
+function unattendedRefusal(payload: Json, reason: string): string {
+  const refused = `Refused, nothing in this command ran: ${reason}. No person started this turn, so nobody can approve it here, not even someone who writes while it runs. Do not retry or reword it. `;
+  if (agentId(payload) != null) {
+    return refused + 'You are a subagent: do not ask anyone. Record the step as deferred when your instructions have a way to, otherwise report the exact change and why it is needed.';
+  }
+  // The decision has a record already; a question about answering it would be a second one.
+  if (reason.startsWith(ADMIN_DECISION)) return refused + 'The task already holds that decision: leave it as it is and open no other question about it.';
+  const dir = hermitDir();
+  const config = readConfigOrNull(dir);
+  const key = questionKey(reason, config);
+  let earlier = '';
+  try {
+    const { readTasks } = require('./lib/tasks') as typeof import('./lib/tasks');
+    const asked = readTasks(dir).filter(task => task.dedupe_key === key);
+    const open = asked.find(task => task.status === 'open');
+    const declined = asked.findLast(task => task.closed_reason === 'Answered: no');
+    const found = open ?? declined;
+    const title = found && JSON.stringify(clip(safeForLLM(found.title), 200));
+    if (open) earlier = `Already asked and still open: ${title} (${open.id}). For that same change, stop here and do not ask again. For a different one, use a dedupe key of its own. `;
+    else if (declined) earlier = `An admin already said no to ${title}. For that same change, stop here and do not ask again. Otherwise: `;
+  } catch { /* an unreadable record costs only this hint; opening the question reports it */ }
+
+  const turn = turnConversation(payload);
+  const own = turn.kind === 'channel' && !operatorChat(turn.key) ? turn.key : null;
+  const admin = resolveMaintainerTarget(config?.channels) ?? resolveOutboundChannel(config?.channels);
+  const several = turn.kind === 'unknown' ? 'Do not mention other chats or their events. ' : '';
+  const decision = '{"purpose":"input","authority":"admin","generation":1,"closes_on":["no"],"resume":"<the exact change to make>"}';
+  const open = `Save one question for an admin: \`.hermit/bin/hermitd-run task open .hermit --title '<the change and why, as a yes or no question>' --done 'Answered, and the change made or dropped' --requester agent${own ? ` --conversation '${own}'` : ''} --waiting-on admin --dedupe-key '${key}' --decision '${decision}'\`. `;
+  const notice = '`.hermit/bin/hermitd-run channel-send .hermit --notice';
+  const send = own
+    ? `Only if it prints "created":true, ask once in ${own} with ${notice} --task <id>\` and {"client":"<the question, and that an admin has to answer>","maintainer":"<the question with the details>","fallback":"primary"} on stdin; an admin may answer there or in the home or maintainer chat. `
+    : admin
+      ? `Only if it prints "created":true, ask once in ${conversationKey(admin.id, admin.chat_id)} with ${notice}\` and {"client":"<the question>","decision":{"task":"<id>","generation":1}} on stdin. `
+      : 'No chat is set up: say in your reply what waits, and that the operator answers by typing /hermitd:task-decide <id> yes or no in a terminal or the Claude app. ';
+  return refused + earlier + open + send + several + 'Make the change only in the turn where an admin\'s yes is recorded.';
+}
 
 function ask(reason: string): void {
   call.decision ??= { decision: 'ask', reason };
@@ -1584,7 +1653,7 @@ function main(payload: any): void {
   }
 
   if (localAnswers.length) {
-    ask(`Admin decision: ${localAnswers.join(', ')}${asked ? '; Hermit setting: ' + asked.join(', ') : ''}. Or the operator types /hermitd:task-decide ${decideHint}`);
+    ask(`${ADMIN_DECISION} ${localAnswers.join(', ')}${asked ? '; Hermit setting: ' + asked.join(', ') : ''}. Or the operator types /hermitd:task-decide ${decideHint}`);
     return;
   }
   if (!asked) return;
@@ -1600,10 +1669,8 @@ export function decideSettingsGate(payload: Json, opts: { dir?: string; pluginRo
   turnRead = undefined;
   try {
     main(payload);
-    if (call.decision?.decision === 'ask') {
-      const origin = turnConversation(payload);
-      if (origin.kind === 'unknown' && origin.mixed) return { decision: 'deny', reason: MIXED_WAKE };
-      if (origin.watched) return { decision: 'deny', reason: WATCHED_TURN };
+    if (call.decision?.decision === 'ask' && unattendedSession() && openedByNobody(payload)) {
+      return { decision: 'deny', reason: unattendedRefusal(payload, call.decision.reason) };
     }
     return call.decision;
   } finally {
