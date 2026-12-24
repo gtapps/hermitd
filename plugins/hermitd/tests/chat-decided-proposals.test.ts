@@ -91,6 +91,59 @@ describe('opening a chat-decided proposal', () => {
     });
   }
 
+  describe('an offer nobody asked for (Source: auto-detected)', () => {
+    const CONSOLE = `telegram:${MAINTAINER}`;
+    const scheduled = (decidedIn?: string, routine?: string) => ['Source: auto-detected', ...(routine ? [`Routine: ${routine}`] : []), proposal(OFFER, decidedIn)].join('\n');
+    const routines = (chat?: string) => ({ routines: [{ id: 'offers', skill: 'hermitd:make-me-proactive', schedule: '0 10 15 * *', enabled: true, ...(chat ? { chat } : {}) }] });
+    const NO_HOME = { default_chat_id: undefined };
+
+    for (const [name, telegram, top, header, decided, warnings] of [
+      ['naming the maintainer chat goes home', {}, {}, scheduled(CONSOLE), HOME, ['decided_in_unasked']],
+      ['of an unbound routine naming the maintainer chat goes home', {}, routines(), scheduled(CONSOLE, 'offers'), HOME, ['decided_in_unasked']],
+      ['of an unknown routine goes home', {}, routines(CONSOLE), scheduled('home', 'other'), HOME, undefined],
+      ['of a routine bound to the maintainer chat is asked there', {}, routines(CONSOLE), scheduled('home', 'offers'), CONSOLE, ['decided_in_unasked']],
+      ['of a routine bound to the maintainer chat and naming it is asked there', {}, routines(CONSOLE), scheduled(CONSOLE, 'offers'), CONSOLE, undefined],
+      ['of a routine bound to a member chat goes home', {}, routines('telegram:-100777'), scheduled('home', 'offers'), HOME, undefined],
+      ['of a routine bound to a thread of the maintainer chat goes home', {}, routines(`${CONSOLE}~7`), scheduled('home', 'offers'), HOME, undefined],
+      ['with no home chat keeps the admin consent', NO_HOME, {}, scheduled('home'), null, ['decided_in_no_home_chat']],
+      ['naming the maintainer chat with no home chat stays there', NO_HOME, {}, scheduled(CONSOLE), CONSOLE, undefined],
+    ] as const) test(name, () => {
+      const wd = setup(telegram, top);
+      try {
+        const out = verbCreate(wd.hermit, header);
+        expect(out.decided_in).toBe(decided);
+        expect(out.warnings).toEqual(warnings as any);
+        expect(read(wd.hermit, out.id)).toMatchObject({ conversation: decided, waiting_on: decided ? 'chat' : 'admin' });
+      } finally { wd.cleanup(); }
+    });
+
+    test("of a routine bound to another channel's home chat is asked there", () => {
+      const wd = setup();
+      try {
+        wd.put({ ...routines('discord:777'), channels: { primary: 'telegram', telegram: { enabled: true, default_chat_id: '12345' }, discord: { enabled: true, default_chat_id: '777' } } });
+        expect(verbCreate(wd.hermit, scheduled('home', 'offers'))).toMatchObject({ decided_in: 'discord:777', warnings: ['decided_in_unasked'] });
+      } finally { wd.cleanup(); }
+    });
+
+    test('with no Decided-In stays the admin consent', () => {
+      const wd = setup({}, routines(CONSOLE));
+      try {
+        const out = verbCreate(wd.hermit, scheduled(undefined, 'offers'));
+        expect(out).not.toHaveProperty('decided_in');
+        expect(read(wd.hermit, out.id)).toMatchObject({ conversation: null, waiting_on: 'admin' });
+      } finally { wd.cleanup(); }
+    });
+
+    test('a requested offer from the maintainer chat stays there, whatever routine it names', () => {
+      const wd = setup({}, routines());
+      try {
+        const out = verbCreate(wd.hermit, ['Source: operator-request', 'Routine: offers', proposal(OFFER, CONSOLE)].join('\n'));
+        expect(out.warnings).toBeUndefined();
+        expect(out.decided_in).toBe(CONSOLE);
+      } finally { wd.cleanup(); }
+    });
+  });
+
   for (const [name, resume, config] of [
     ['no Resume', null, {}],
     ['a Resume the list does not name', '/hermitd:proposal-create apply', {}],
