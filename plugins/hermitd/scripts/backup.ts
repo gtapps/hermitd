@@ -504,8 +504,8 @@ function linkedSettingsEnv(root: string, mode: string): { file: string; keys: st
 // ---------------------------------------------------------------------------
 
 const USAGE = [
-  'backup [run]   commit the agent state, and push it when a remote is set',
-  "backup setup [--mode workspace|mirror] [--schedule '<cron>'] [--remote '<url>'] [--yes]",
+  'backup [run]   commit the agent state, and push it when that is set up',
+  "backup setup [--mode workspace|mirror] [--schedule '<cron>'] [--remote '<url>'] [--no-push] [--yes]   without a terminal --remote is required; \"\" means no remote",
   'backup status   the last backup',
 ];
 

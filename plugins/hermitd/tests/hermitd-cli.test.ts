@@ -739,6 +739,30 @@ test('every command and subcommand has its own help, with or without an agent na
   expect(f.calls()).toBe('');
 });
 
+test('help resolves a registered agent name before a subcommand, and survives a broken registry', async () => {
+  const f = fixture();
+  const config = path.join(f.p, '.hermit/config.json');
+  write(config, JSON.stringify({ ...JSON.parse(fs.readFileSync(config, 'utf8')), agent_name: 'status' }));
+  f.register();
+  expect((await f.run(['connector', 'status', 'pair', '--help'])).stdout).toStartWith('Usage: hermitd connector [name] pair <code>');
+  expect((await f.run(['connector', 'status', '--help'])).stdout).toContain('Subcommands:');
+  expect((await f.run(['agents', 'status', '--help'])).stdout).toStartWith('Usage: hermitd agents');
+  write(path.join(f.root, 'plugins/data/hermitd-mp/instances.json'), 'broken');
+  expect(await f.run(['stop', 'status', '--help'])).toMatchObject({ exitCode: 0, stdout: expect.stringContaining('--force') });
+  expect(f.calls()).toBe('');
+});
+
+test('refusals keep their one-line usage and every command stays in the table', async () => {
+  const f = fixture();
+  expect((await f.run(['bogus'])).stderr).toContain('Usage: hermitd list|status|start|stop|restart|attach|agents|update|doctor|prune|docker|pause|watchdog|skills|run|credproxy|connector|approve|setup|mcp|audit [name] [args]\nAliases: up = start, down = stop\n');
+  const subs = Object.entries(COMMANDS).flatMap(([verb, { subs }]) => subs ? [`${verb} ${Object.keys(subs).join('|')}`] : []);
+  expect(subs).toEqual([
+    'docker up|down|attach|agents|bash|login|setup-token|logs|restart|update|doctor', 'pause on|off|snooze|status', 'watchdog run|install|uninstall',
+    'skills status|restore|archive|pin|unpin|rollback', 'credproxy map|unmap|local|status|set|unset|render',
+    'connector enable|disable|status|pair|list|revoke|render', 'mcp serve',
+  ]);
+});
+
 test('connector runs the installed script from outside the project, on tmux projects too', async () => {
   const f = fixture();
   write(path.join(f.core, 'scripts/connector.ts'), `require('fs').appendFileSync(process.env.CALLS, 'connector|' + process.cwd() + '|' + process.argv.slice(2).join(' ') + '\\n');\n`);

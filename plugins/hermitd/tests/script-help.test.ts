@@ -116,6 +116,9 @@ test('a help token inside a value or a check command is not a help request', asy
   expect(JSON.parse(added.stdout).id).toBeString();
   const set = await run('messages.ts', ['set', dir, 'no_such_key', '--help']);
   expect(JSON.parse(set.stdout)).toEqual({ status: 'rejected', reason: 'unknown_key' });
+  const asked = await run('messages.ts', ['set', dir, 'watchdog_wedge', 'text', '--help']);
+  expect(asked.stdout).toStartWith('Usage:');
+  expect(fs.existsSync(path.join(dir, 'state/messages.json'))).toBe(false);
   const watch = await run('watch-poll.ts', ['disk', '--every', '1s', '--', 'df', '-h']);
   expect(watch.stdout).toBe('');
   expect(JSON.parse(watch.stderr)).toEqual({ error: 'invalid_interval' });

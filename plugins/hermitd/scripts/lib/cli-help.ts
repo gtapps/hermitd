@@ -30,8 +30,9 @@ export const COMMANDS: Record<string, CommandHelp> = {
   list: { summary: 'List every agent on this host', args: '[--json]' },
   status: { summary: 'Show whether an agent is running and what it is working on', args: '[name] [--json]' },
   start: {
-    summary: 'Start an agent', args: '[name] [--resume] [--build]',
-    notes: ['--resume   continue the last conversation instead of starting a new one', '--build    rebuild the image first (Docker only)'],
+    summary: 'Start an agent', args: '[name] [--resume [<session-id>]] [--no-tmux] [--build]',
+    notes: ['--resume    continue the last conversation, or the given one (no session id on Docker)', '--no-tmux   run it in this terminal (not for Docker)',
+      '--build     rebuild the image first (Docker only)'],
   },
   stop: { summary: 'Stop an agent after it closes its session', args: '[name] [--force]', notes: ['--force   stop now, without the graceful close'] },
   restart: { summary: 'Stop an agent and start it again', args: '[name] [--fresh] [--build]', notes: RESTART_NOTES },
@@ -48,7 +49,11 @@ export const COMMANDS: Record<string, CommandHelp> = {
     summary: 'Check an agent for problems', args: '[name] [--fix]',
     notes: ['--fix   offer the available repairs, such as a Bun upgrade or a pending Docker review'],
   },
-  prune: { summary: 'Drop agents whose folder is gone from the host list', args: '[name]' },
+  prune: {
+    summary: 'Forget agents whose folder is gone, with their saved approvals and credentials', args: '[name]',
+    notes: ['With a name or a folder path, forgets that agent even when its folder still exists.',
+      "Deletes the agent's Docker approvals and credproxy secrets on this host. Its folder is not touched."],
+  },
   docker: {
     summary: "Manage an agent's Docker container",
     subs: {

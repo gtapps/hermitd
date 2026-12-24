@@ -178,8 +178,8 @@ const USAGE = [
 ];
 
 const [verb, dirArg, ...rest] = process.argv.slice(2);
-// The text of `set` is never a help request.
-if ([verb, dirArg, ...(verb === 'set' ? rest.slice(0, 1) : rest)].some(isHelp)) { printUsage(USAGE); process.exit(0); }
+// The text of `set` is a value, never a help request.
+if (process.argv.slice(2).some((arg, i) => isHelp(arg) && !(verb === 'set' && i === 3))) { printUsage(USAGE); process.exit(0); }
 if (!dirArg) exitError();
 const dir = pinStateDirOrExit(dirArg);
 switch (verb) {

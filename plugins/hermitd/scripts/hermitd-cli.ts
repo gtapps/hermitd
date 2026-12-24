@@ -78,6 +78,10 @@ function warnProjectContainsHostConfig(project: string, root: string): void {
   }
 }
 function registry(root: string) { const mp = marketplace(root); return mp ? readRegistry(mp) : []; }
+/** Help must still answer when the registry cannot be read. */
+function isRegistered(name: string, root: string): boolean {
+  try { return registry(root).some(row => row.name === name || row.agent_name === name); } catch { return false; }
+}
 function target(args: string[], verb: string, cwd: string, root: string): string {
   const first = verb === 'setup' ? undefined : args[0];
   const matches = registry(root).filter(row => row.name === first || row.agent_name === first);
@@ -632,9 +636,10 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
   const verb = command === 'up' ? 'start' : command === 'down' ? 'stop' : command;
   // Help never resolves a project or runs a verb. `run` and `agents` pass later arguments on.
   if (isHelp(verb)) { console.log(help()); return 0; }
-  const named = verb === 'run' && isHelp(args[1]) && registry(root).some(row => row.name === args[0] || row.agent_name === args[0]);
-  if (named || (verb === 'run' || verb === 'agents' ? isHelp(args[0]) : args.some(isHelp))) {
-    console.log(help(verb, args));
+  // A registered name wins over a subcommand of the same name, as in target().
+  const asked = args.some(isHelp) && isRegistered(args[0], root) ? args.slice(1) : args;
+  if (verb === 'run' || verb === 'agents' ? isHelp(asked[0]) : asked.some(isHelp)) {
+    console.log(help(verb, asked));
     return 0;
   }
   if (verb === 'install') return install(args, cwd, root);
