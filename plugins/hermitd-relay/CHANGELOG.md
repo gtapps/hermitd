@@ -8,6 +8,7 @@
 
 ### Changed
 
+- Hooks use the environment of the session they run in and no longer read the project's `.env` files or `bunfig.toml` themselves
 - `allowed_users` changes apply without a restart, for the top-level list and each feeder's own. A broken `config.json` keeps the last good list
 - Text permission answers count only in a chat listed in `permission_chats`, with the exact same id. Elsewhere they are ordinary messages. Everyone allowed to write in a permission chat can approve. See [setup](docs/setup.md#3-configure-the-relay-channel)
 
@@ -18,6 +19,8 @@
 ### Upgrade Instructions
 
 **Operator action required:** each id in `permission_chats` must equal the chat's inbound id exactly, and someone in `allowed_users` must be able to write there. Otherwise prompts can only be answered at the terminal or in the Claude app. Compare with `claiming` in `relay_status`. See [setup](docs/setup.md#3-configure-the-relay-channel)
+
+**Operator action required:** Only if you put `RELAY_STATE_DIR` in the project `.env` for sessions you open yourself with `claude`: set it in the shell that runs `claude` instead, or the relay does not tell ACP clients that a turn ended. An agent started with hermitd needs no change.
 
 **Operator action required:** point your ACP client at the updated `acp/hermit-acp.mjs` and restart the adapter.
 

@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { bridgeSessionId, isUdsSender, parseReport, readCloudBindings, reportKey } from '../cloud-bindings';
 import { HELPER_OWNER, readTasks } from '../tasks';
+import { ISOLATED_BUN } from '../isolated-bun';
 import type { StageContext, StageResult } from './types';
 
 const PREFIX = '<cross-session-message from="';
@@ -19,7 +20,7 @@ function spawnIngest(dir: string, from: string, text: string): void {
     const fd = fs.openSync(spool, 'r');
     try {
       fs.unlinkSync(spool);
-      const child = spawn(process.execPath, [INGEST, 'ingest', dir, '--from', from], {
+      const child = spawn(process.execPath, [...ISOLATED_BUN, INGEST, 'ingest', dir, '--from', from], {
         cwd: path.dirname(dir), stdio: [fd, 'ignore', 'ignore'], detached: true,
       });
       child.on('error', () => {});

@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { writeFileAtomic } from './md-write';
+import { ISOLATED_BUN } from './isolated-bun';
 
 export const CREDPROXY_MOUNT = '/run/hermit-credproxy';
 const SYSTEM_ROOTS = ['/etc/ssl/certs/ca-certificates.crt', '/etc/pki/tls/certs/ca-bundle.crt', '/etc/ssl/cert.pem'];
@@ -32,7 +33,7 @@ export function proxyAnswers(address: string, timeoutMs = 250): boolean {
   const code = `const s = require('net').connect(Number(process.argv[2]), process.argv[1]);
 s.setTimeout(Number(process.argv[3]), () => process.exit(1));
 s.on('connect', () => process.exit(0)); s.on('error', () => process.exit(1));`;
-  const result = spawnSync(process.execPath, ['-e', code, url.hostname, url.port || '80', String(timeoutMs)], { timeout: timeoutMs + 2000, stdio: 'ignore' });
+  const result = spawnSync(process.execPath, [...ISOLATED_BUN, '-e', code, url.hostname, url.port || '80', String(timeoutMs)], { timeout: timeoutMs + 2000, stdio: 'ignore' });
   return result.status === 0;
 }
 
