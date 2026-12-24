@@ -91,13 +91,14 @@ function tokenize(text: string): string[] {
         ? [latin.replace(/^[_-]+|[_-]+$/g, '')]
         : [...words.segment(run)].filter(w => w.isWordLike).map(w => w.segment);
       for (const part of parts) {
+        if (!part) continue;
+        const decomposed = part.normalize('NFD');
+        const spellings = decomposed === part ? [part] : [part, decomposed];
         if (part.length < 2) {
-          if (part) singles.push(part);
+          singles.push(...spellings);
           continue;
         }
-        terms.push(part);
-        const decomposed = part.normalize('NFD');
-        if (decomposed !== part) terms.push(decomposed);
+        terms.push(...spellings);
         const plain = decomposed.replace(/\p{Mn}/gu, '');
         if (plain !== part && /^[a-z0-9_-]{2,}$/.test(plain)) terms.push(plain);
       }
