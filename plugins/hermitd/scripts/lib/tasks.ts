@@ -1344,8 +1344,7 @@ export function dispatchTaskAttribution(dir: string, rows: any[], session: strin
 }
 export interface PersonTasks { identity: string; name: string | null; promised: TaskSummary[]; late: TaskSummary[]; waiting: TaskSummary[] }
 interface TaskSummary { id: string; handle: string; title: string; due: string | null; cost_usd: number; listing: string[] }
-export function taskStandup(dir: string, days = 7) {
-  const records = readTasks(dir);
+export function taskStandup(dir: string, days = 7, records = readTasks(dir)) {
   const timezone = readConfigOrNull(dir)?.timezone ?? 'UTC';
   const from = todayYMD(timezone, new Date(Date.now() - days * 86400000));
   const to = todayYMD(timezone);
