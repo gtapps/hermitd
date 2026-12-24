@@ -39,7 +39,7 @@ Or follow the [setup guide](docs/setup.md). `bun <plugin folder>/status.ts` chec
 
 Ask the agent in chat, for example "let Bob write to you here". It adds the person's platform user ID to the relay's list, the change applies at once, and the agent says who was added and where they can write. Removing someone works the same way.
 
-- **Who can ask:** a named admin of the channel, in its home or maintainer chat, in a message of their own. Name admins with `channels.relay.operators`. Anyone else is refused, and the agent asks the admin.
+- **Who can ask:** a named admin of the channel, in its home or maintainer chat, in a message of their own. Name admins with `channels.relay.operators`. The named admin of another channel, such as Discord, can also ask from its home or maintainer chat. Anyone else is refused, and the agent asks the admin.
 - **OpenClaw:** also allow the person in the channel's access settings, and check that the chat is in the plugin's `conversations`.
 - **How far it goes:** the list covers every chat on that feeder. If the feeder has no `allowed_users` of its own, it uses the top-level list, which covers every such feeder.
 - **By hand:** edit `allowed_users` in `config.json`, in the relay state folder (`.claude.local/channels/relay/` in the agent's project unless the channel sets `state_dir`), and add the person to `channels.relay.allowed_users` if that list exists. The relay follows sender lists while it runs. If the file cannot be read, it keeps the last good list. Other settings need a restart.

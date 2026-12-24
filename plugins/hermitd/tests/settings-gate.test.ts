@@ -2208,8 +2208,8 @@ describe('a list the channel plugin keeps', () => {
   const joining = (content: string) => ({ type: 'attachment', attachment: { type: 'queued_command', origin: { kind: 'channel' }, prompt: content } });
   const admin = delivered(message('@alice:example.org'));
 
-  function decide(entries: object[], opts: { command?: string; mode?: string; config?: object; channel?: object; script?: boolean } = {}) {
-    const dir = fixture({ ...opts.config, channels: { teamchat: { plugin: 'team-channel', marketplace: 'tools', state_dir: 'chan',
+  function decide(entries: object[], opts: { command?: string; mode?: string; config?: object; channel?: object; others?: object; script?: boolean } = {}) {
+    const dir = fixture({ ...opts.config, channels: { ...opts.others, teamchat: { plugin: 'team-channel', marketplace: 'tools', state_dir: 'chan',
       default_chat_id: HOME, maintainer_channel_id: 'matrix:room:!ops:example.org',
       allowed_users: ['@alice:example.org', '@carol:example.org'], operators: ['@alice:example.org'], ...opts.channel } } });
     const profile = path.join(dir, 'profile');
@@ -2234,6 +2234,14 @@ describe('a list the channel plugin keeps', () => {
     expect(decide([admin], { config: { approval_chats: 'team' } })).toBeNull();
   });
 
+  test('the named admin of another channel can ask from its home chat', () => {
+    const ops = { default_chat_id: '100', operators: ['7'], allowed_users: ['7', '8'] };
+    const from = (user: string, chat: string) => decide([delivered(`<channel source="ops" chat_id="${chat}" user_id="${user}">let bob write on teamchat</channel>`)], { others: { ops } });
+    expect(from('7', '100')).toBeNull();
+    expect(from('8', '100')?.decision).toBe('deny');
+    expect(from('7', '200')?.decision).toBe('deny');
+  });
+
   test('anyone and anything else is refused with what to do next', () => {
     const cases: [string, object[], string, Parameters<typeof decide>[1]?][] = [
       ['a member', [delivered(message('@carol:example.org'))], 'send this request themselves'],
@@ -2246,7 +2254,12 @@ describe('a list the channel plugin keeps', () => {
       ['a wake', [delivered('<task-notification>\n<task-id>b1</task-id>\n<event>HEARTBEAT_EVALUATE</event>\n</task-notification>', 'task-notification')], 'named admin'],
       ['no named admin', [admin], 'channels.teamchat.operators', { channel: { operators: undefined, allowed_users: undefined } }],
       ['an empty operators list', [admin], 'channels.teamchat.operators', { channel: { operators: [] } }],
-      ['a members_only channel', [admin], 'channels.teamchat.operators', { channel: { members_only: true } }],
+      ['a members_only channel', [admin], 'of another channel', { channel: { members_only: true } }],
+      ['a hand-back of work the admin started', [admin,
+        { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Agent', input: {} }] } },
+        delivered('<task-notification>\n<task-id>a1</task-id>\n<tool-use-id>toolu_1</tool-use-id>\n<status>completed</status>\n</task-notification>', 'task-notification')], 'named admin'],
+      ['a member removing someone', [delivered(message('@carol:example.org'))], 'send this request themselves', { command: add.replace('--add', '--remove') }],
+      ['a member with a variable ID', [delivered(message('@carol:example.org'))], 'send this request themselves', { command: add.replace("'@bob:example.org'", '"$PERSON"') }],
     ];
     for (const [name, entries, reason, opts] of cases) {
       for (const mode of ['auto', 'default']) {
@@ -2263,8 +2276,8 @@ describe('a list the channel plugin keeps', () => {
   });
 
   test('a form or mode the exemption does not read asks the admin and still refuses a member', () => {
-    const other = { command: `${add} && true` };
-    for (const opts of [{ mode: 'default' }, other]) {
+    const others = [`${add} && true`, `X=1 ${add}`, `bash -c "${add}"`, add.replace("'@bob:example.org'", '"$PERSON"')].map(command => ({ command }));
+    for (const opts of [{ mode: 'default' }, ...others]) {
       expect(decide([admin], opts)?.decision).toBe('ask');
       expect(decide([delivered(message('@carol:example.org'))], opts)?.decision).toBe('deny');
     }

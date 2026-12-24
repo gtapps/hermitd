@@ -952,7 +952,10 @@ function pluginListRefusal(payload: Json, turn: RoutineOrigin): string | null {
   const config = readConfigOrNull(hermitDir());
   if (senderRole(config, source, turn.user, null) !== 'operator') {
     const ch = config?.channels?.[source];
-    const named = ch?.members_only !== true && (ch?.operators ?? ch?.allowed_users ?? []).length > 0;
+    if (ch?.members_only === true) {
+      return refused(`${source} is members-only, so nobody is an admin there. The admin must ask from the home or maintainer chat of another channel.`);
+    }
+    const named = (ch?.operators ?? ch?.allowed_users ?? []).length > 0;
     return refused(named
       ? 'the sender is not the named admin. Ask the admin in their chat to send this request themselves; a relayed yes does not count.'
       : `${source} has no named admin. Tell the sender that the operator must first set channels.${source}.operators.`);
@@ -1004,6 +1007,8 @@ function channelAccessAsks(command: string, settingsText: string, mode: string, 
     if (!call || !settingsText.startsWith(call[1], index + call.index)) continue;
     const verb = call[2].replace(/['"\\]/g, '');
     if (verb === 'show' || verb === 'ensure-defaults') continue;
+    // Read before the expansion check, so a variable elsewhere does not turn a refusal into a prompt.
+    if (verb === 'group-allow') pluginList ||= pluginKeepsList((call[3] ?? '').replace(/['"\\]/g, '').split(/\s/)[0]);
     // Single-quoted text is literal, so a nickname regex's `$` anchor stays readable.
     if (SHELL_EXPANDS.test(part.replace(/'[^']*'/g, ''))) {
       labels.push('channel-access');
@@ -1024,7 +1029,6 @@ function channelAccessAsks(command: string, settingsText: string, mode: string, 
       const action = change ? `${change[1]} ${change[2]}`
         : /(?:^|\s)--open(?:\s|$)/.test(flags) ? 'open to everyone' : 'change senders';
       labels.push(`let in ${channel} chat ${value}: ${action}`);
-      pluginList ||= pluginKeepsList(channel);
     }
     if (verb === 'group-add') {
       const option = (name: string) => flags.match(new RegExp(`(?:^|\\s)--${name}\\s+(\\S+)`))?.[1] ?? '?';
