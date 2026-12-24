@@ -16,6 +16,11 @@ export const BROWSER_PINS = {
     'mac-x64': 'e1d5e822c1d4041ca189a316996476d88f1925169d6f8398e1d2234f55eece05',
   } },
   novnc: { version: '1.7.0', url: 'https://registry.npmjs.org/@novnc/novnc/-/novnc-1.7.0.tgz', checksum: '32689f18d6abe96bc6530828a6bd0b9ae33bda07c083a6575ed255b5a8f2e903' },
+  // Opens the temporary takeover link. Cloudflare supports a release for one year.
+  cloudflared: { version: '2026.12.2', checksums: {
+    amd64: '758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2',
+    arm64: '4dcab96c353485a9b7f3919c2762f2875560553469460c821a696b6f16e2d947',
+  } },
 } as const;
 
 // Where each Docker image browser lives; the image marker names the one it carries. CHROME_BINARY is

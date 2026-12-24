@@ -51,6 +51,9 @@ server=/pythonhosted.org/1.1.1.1
 #     fallback (rendered only while transcription is enabled) ---
 {{TRANSCRIPTION_DOMAINS}}
 
+# --- Temporary Take over links (rendered only while browser.temporary_links is on) ---
+{{BROWSER_LINK_DOMAINS}}
+
 # --- Operator additions and confirmed fleet-plugin entries (docker.security.network.additional_domains) ---
 {{ADDITIONAL_DOMAINS}}
 

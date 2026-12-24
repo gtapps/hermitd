@@ -160,6 +160,9 @@ function trackedValues(config: Values, inputs: ReturnType<typeof deriveRenderInp
     'channel mounts': inputs?.channels,
     'channel plugins': inputs?.channelPlugins,
     'browser.port': inputs?.browserPort,
+    'browser.link_port': inputs?.linkPort,
+    // Adds the Cloudflare hosts to the rendered netguard allowlist. Absent while off, so no approval changes.
+    'browser.temporary_links': (config.browser as Values | undefined)?.temporary_links === true || undefined,
     'browser.enabled': enabled(config.browser),
     'transcription.enabled': enabled(config.transcription),
   };

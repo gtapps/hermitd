@@ -443,6 +443,7 @@ export function renderDnsmasq(
   return renderTemplate(template, {
     CHANNEL_DOMAINS: toServers(features.channels),
     TRANSCRIPTION_DOMAINS: toServers(features.transcription),
+    BROWSER_LINK_DOMAINS: toServers(features.browser),
     ADDITIONAL_DOMAINS: toServers(additionalDomains),
     OPERATOR_LINES: operatorLines.join('\n'),
   });

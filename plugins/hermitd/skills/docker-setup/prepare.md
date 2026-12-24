@@ -62,7 +62,7 @@ Collect choices for config; the renderer reads only `<PROJECT_ROOT>/.hermit/conf
 - `docker.network_mode`: `"bridge"` or `"host"` from Step 2.
 - `docker.recommended_plugins`: confirmed entries from Step 7b.
 - `docker.git_identity_mount`: Step 1 preflight `gitconfig_exists`. If false, note: "No ~/.gitconfig found; commits inside the container have no host author identity. Create one and enable docker.git_identity_mount, or configure Git inside the container."
-- `browser.enabled`: Step 2 browser choice. Preserve `browser.port` on reruns; the renderer puts it on netguard when LAN containment is enabled, otherwise in the base stack.
+- `browser.enabled`: Step 2 browser choice. Preserve `browser.port` and `browser.link_port` on reruns; the renderer puts them on netguard when LAN containment is enabled, otherwise in the base stack.
 - Channel configuration from Step 7 drives state-directory env and mount lines and the managed channel approval drop-in.
 - `browser.chrome`: preserve the config value, absent means `chrome`.
 - `docker.fleet_mesh`: preserve the config value, absent means false. When true, the external volumes and pid namespace holder in `docs/always-on.md` must exist before startup.

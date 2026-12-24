@@ -31,6 +31,8 @@ export interface Inputs {
   gitIdentityMount: boolean;
   fleetMesh?: boolean;
   browserPort?: number;
+  /** Loopback port of the fixed Take over link address. */
+  linkPort?: number;
   browser?: ChromeBuild;
 }
 
@@ -138,6 +140,7 @@ export function renderSources(
   templates: TemplateSources,
 ): { dockerfile: string; compose: string } {
   if (inputs.browserPort !== undefined && (!Number.isInteger(inputs.browserPort) || inputs.browserPort < 1 || inputs.browserPort > 65535)) throw new Error('invalid_viewer_port');
+  if (inputs.linkPort !== undefined && (!Number.isInteger(inputs.linkPort) || inputs.linkPort < 1 || inputs.linkPort > 65535)) throw new Error('invalid_link_port');
   const packages = inputs.packages ?? [];
   for (const pkg of packages) {
     if (!/^[a-z0-9][a-z0-9+\-.]+$/.test(pkg)) throw new Error(`invalid_package:${pkg}`);
@@ -193,13 +196,17 @@ export function renderSources(
     ? '\n  hermit-fleet-sessions:\n    external: true\n  hermit-fleet-socks:\n    external: true'
     : '';
 
+  const ports = inputs.networkMode === 'host' ? [] : [
+    ...(inputs.browserPort ? [`127.0.0.1:${inputs.browserPort}:6080`] : []),
+    ...(inputs.linkPort ? [`127.0.0.1:${inputs.linkPort}:${inputs.linkPort}`] : []),
+  ];
   const compose = renderTemplate(composeTemplate, {
     CHANNEL_ENV_LINES: indentedLines(envLines),
     CHANNEL_VOLUME_LINES: indentedLines(volumeLines),
     NETWORK_MODE_LINE: networkModeLine,
     FLEET_MESH_PID_LINE: fleetMeshPidLine,
-    BROWSER_PORT_LINE: inputs.browserPort && inputs.networkMode !== 'host'
-      ? `${networkModeLine || fleetMeshPidLine ? '\n' : ''}    ports:\n      - "127.0.0.1:${inputs.browserPort}:6080"` : '', 
+    BROWSER_PORT_LINE: ports.length
+      ? `${networkModeLine || fleetMeshPidLine ? '\n' : ''}    ports:\n${ports.map(port => `      - "${port}"`).join('\n')}` : '',
     FLEET_MESH_VOLUME_DECLARATIONS: fleetMeshVolumeDeclarations,
   });
 
