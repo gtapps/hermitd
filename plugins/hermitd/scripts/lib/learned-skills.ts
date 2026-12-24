@@ -197,18 +197,19 @@ export class LearnedSkills {
     const lock = path.join(this.state, 'skill-history.lock');
     if (!acquireLockWithWait(lock, 1000)) throw new Error('skill_history_locked');
     try {
-      // Only a stopped process leaves anything here.
-      fs.rmSync(this.scratch, { recursive: true, force: true });
       return operation();
-    } finally { releaseLock(lock); }
+    } finally {
+      // Best effort: what cannot be deleted, such as a read-only folder, must not stop later saves and rollbacks.
+      try { fs.rmSync(this.scratch, { recursive: true, force: true }); } catch {}
+      releaseLock(lock);
+    }
   }
   /** Revisions enter and leave history by rename, so a stopped process never leaves a partial one to roll back to. */
   private get scratch(): string { return path.join(this.state, 'skill-history.tmp'); }
-  private discard(revision: string): void {
+  /** A new path in scratch, never one that an earlier failed cleanup still occupies. */
+  private aside(): string {
     fs.mkdirSync(this.scratch, { recursive: true });
-    const out = path.join(this.scratch, path.basename(revision));
-    fs.renameSync(revision, out);
-    fs.rmSync(out, { recursive: true });
+    return path.join(this.scratch, crypto.randomUUID());
   }
   /** Copy the current folder into history. Call under the lock, for an unsaved skill. */
   private copyRevision(skill: string): void {
@@ -218,11 +219,11 @@ export class LearnedSkills {
     const last = path.basename(this.revisions(skill).at(-1) ?? '');
     const stamp = [new Date().toISOString().replaceAll(':', '-'), last.slice(0, 24)].sort()[1];
     const revision = `${stamp}-${(BigInt(last.slice(25)) + 1n).toString().padStart(24, '0')}`;
-    const copy = path.join(this.scratch, revision);
+    const copy = this.aside();
     // The real folder: when the skill folder is itself a link, copying the link would save no text.
     fs.cpSync(fs.realpathSync(this.skillDir(skill)), copy, { recursive: true, verbatimSymlinks: true });
     fs.renameSync(copy, path.join(history, revision));
-    for (const old of this.revisions(skill).slice(0, -5)) this.discard(old);
+    for (const old of this.revisions(skill).slice(0, -5)) fs.renameSync(old, this.aside());
   }
   /** Save the current folder unless the newest revision already matches it. */
   saveRevision(skill: string): void {
@@ -233,21 +234,18 @@ export class LearnedSkills {
   restoreRevision(skill: string): boolean {
     const destination = this.skillDir(skill);
     return this.locked(() => {
-      const missing = !fs.existsSync(destination);
       // An archived skill comes back through restore; rolling it back here would strand the archived copy.
-      if (missing && fs.existsSync(path.join(this.state, 'skill-archive', skill))) return false;
+      if (!fs.existsSync(destination)) return false;
       const revisions = this.revisions(skill);
-      const target = revisions.findLastIndex(revision => missing || !sameFolder(destination, revision));
+      const target = revisions.findLastIndex(revision => !sameFolder(destination, revision));
       if (target < 0) return false;
-      const restored = path.join(this.scratch, 'restored');
+      const restored = this.aside();
       fs.cpSync(revisions[target], restored, { recursive: true, verbatimSymlinks: true });
       // Before the swap: after a stop here or later the next rollback must find this target, not a newer text.
-      for (const undone of revisions.slice(target + 1)) this.discard(undone);
+      for (const undone of revisions.slice(target + 1)) fs.renameSync(undone, this.aside());
       // Swapped by rename, so the live folder never holds half of a restored text.
-      if (!missing) fs.renameSync(destination, path.join(this.scratch, 'replaced'));
-      fs.mkdirSync(this.root, { recursive: true });
+      fs.renameSync(destination, this.aside());
       fs.renameSync(restored, destination);
-      fs.rmSync(this.scratch, { recursive: true });
       this.record(skill, 'rollback');
       return true;
     });
