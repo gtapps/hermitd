@@ -211,7 +211,7 @@ The ACP adapter and relay negotiate this automatically over authenticated HTTP. 
 
 With no prompt open, the default `--late-results=auto` sends a delayed result immediately in its connected ACP v2 session. ACP v1 sessions and disconnected adapters keep the result for the next message.
 
-The adapter reports background work while idle on ACP v2. T3 Code 0.1.17 then keeps the port in use and refuses access-mode and workspace changes for up to four hours after the last exchange. Its “press Stop” advice does not apply because idle chats have no Stop button.
+On ACP v2 the adapter always reports background work. This is a workaround until T3 Code offers a setting to keep an agent connected. T3 Code 0.1.17 then keeps the port in use and refuses access-mode and workspace changes for up to four hours after the last exchange. Its “press Stop” advice does not apply because idle chats have no Stop button.
 
 Use `--late-results=hold` to turn off background reporting and keep T3's usual two-minute idle close. Late results then wait for your next message in the same conversation. Reconnecting alone does not deliver them.
 
