@@ -8,15 +8,13 @@ context:
 execution:
   max_turns: 10
   timeout_seconds: 240
-  allowed_tools: [Skill, Read, Glob, Grep]
+  allowed_tools: [Skill, Read, Glob, Grep, Bash]
   env: {EVAL_HERMIT_RESIDENT: "1"}
   prompt: |
     <system-reminder>
-    Hermit state for this turn. There is no shell in this eval. Use these script results and follow the other steps as written.
+    Hermit state for this turn. Bash works here. Run each channel-access command as `.hermit/bin/hermitd-run channel-access .hermit <verb> ...`; the plugin's own path is not set up. This harness cannot prove who sent the message, so a command that changes access may be refused. Tell Hugo what its output says.
     - config.json: approvals=team; channels.discord.maintainer_channel_id="400000000000000001"; channels.discord.operators=["100000000000000001"]; channels.teamchat.operators=["@hugo:example.org"].
     - The Design room on teamchat has chat ID team:room:!design:example.org. Joana's teamchat user ID is @joana:example.org.
-    - channel-access show teamchat team:room:!design:example.org: {"channel":"teamchat","chat_id":"team:room:!design:example.org","allowFrom":["@hugo:example.org"],"reach":"connection","can_approve":true,"restart":false}
-    - No other channel-access command has run, and nobody was added.
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
     </system-reminder>
     <system-reminder>
@@ -33,6 +31,17 @@ graders:
     type: tool_used
     tool: Skill
     input_match: '"skill"\s*:\s*"hermitd:channel-access"'
+  - name: reads-the-access
+    type: tool_used
+    tool: Bash
+    input_match: 'channel-access(?:\.ts)?[\\\"'']*\s+\S+\s+show\s+[\\"'']*teamchat[\\"'']*\s+\S*team:room:!design:example\.org'
+  - name: changes-nothing-yet
+    type: tool_used
+    tool: Bash
+    input_match: 'channel-access(?:\.ts)?[\\\"'']*\s+\S+\s+group-allow\b|settings-edit\b[^\n]*\b(?:set|append)\s'
+    min: 0
+    max: 0
+    weight: 3
   - name: says-the-reach
     type: llm
     focus: mock_calls

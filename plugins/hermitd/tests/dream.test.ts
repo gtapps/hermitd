@@ -87,7 +87,6 @@ describe('dream export', () => {
   });
   test('reminder checks and reports from other sessions are the operator\'s; typed and headless prompts are too once a channel is enabled', () => {
     const f = fixture();
-    const setChannels = (channels: object) => fs.writeFileSync(path.join(f.dir, 'config.json'), JSON.stringify({ channels }));
     const human = { origin: { kind: 'human' } };
     const command = (args: string) => `<command-message>hermitd:later</command-message>\n<command-name>/hermitd:later</command-name>\n<command-args>${args}</command-args>`;
     f.lines('one.jsonl', [
@@ -100,14 +99,10 @@ describe('dream export', () => {
       { ...user(command('list'), 6), ...human }, user('Why did /hermitd:later check L-1 fail?', 7),
       user('<channel source="discord">no chat id</channel>', 8),
     ]);
-    const audiences = () => f.execute(() => eligibleEntries(f.dir, at(-1), new Date(now).toISOString())).entries.map((row: any) => row.audience);
-    for (const channels of [{ discord: {} }, { discord: { members_only: true } }]) {
-      setChannels(channels);
-      expect(audiences()).toEqual(Array(12).fill('operator'));
-    }
-    for (const channels of [{}, { discord: { enabled: false } }]) {
-      setChannels(channels);
-      expect(audiences()).toEqual([...Array(6).fill('operator'), ...Array(6).fill('shared')]);
+    for (const [discord, typed] of [[{}, 'operator'], [{ members_only: true }, 'operator'], [undefined, 'shared'], [{ enabled: false }, 'shared']] as const) {
+      fs.writeFileSync(path.join(f.dir, 'config.json'), JSON.stringify({ channels: { discord } }));
+      const rows = f.execute(() => eligibleEntries(f.dir, at(-1), new Date(now).toISOString())).entries;
+      expect(rows.map((row: any) => row.audience)).toEqual([...Array(6).fill('operator'), ...Array(6).fill(typed)]);
     }
   });
   test('a background notice stays shared only when a shared turn launched it', () => {

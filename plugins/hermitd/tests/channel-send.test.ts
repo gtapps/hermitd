@@ -459,28 +459,13 @@ describe('sendOperatorNotice tiering', () => {
     }
   });
 
-  test('sensitive maintainer send writes no channel-log row', async () => {
+  for (const [chat, route] of [[{ maintainer_channel_id: '99999' }, 'maintainer_channel'], [{}, 'client']] as const) test(`sensitive ${route} send writes no channel-log row`, async () => {
     const stub = startHttpStub();
-    const wd = setupChannelWorkdir({ maintainer_channel_id: '99999' });
+    const wd = setupChannelWorkdir(chat);
     try {
       const res = await withApi(stub.url, () =>
         sendOperatorNotice(hermit(wd.dir), { maintainer: { text: 'SENSITIVE', fallback: 'client', sensitive: true } }));
-      expect(res.maintainer).toMatchObject({ ok: true, route: 'maintainer_channel' });
-      expect(stub.requests.length).toBe(1);
-      expect(dbExists(hermit(wd.dir))).toBe(false); // no episodic-log row
-    } finally {
-      stub.stop();
-      wd.cleanup();
-    }
-  });
-
-  test('sensitive maintainer text sent to the home chat writes no channel-log row', async () => {
-    const stub = startHttpStub();
-    const wd = setupChannelWorkdir({});
-    try {
-      const res = await withApi(stub.url, () =>
-        sendOperatorNotice(hermit(wd.dir), { maintainer: { text: 'SENSITIVE', fallback: 'client', sensitive: true } }));
-      expect(res.maintainer).toMatchObject({ ok: true, route: 'client' });
+      expect(res.maintainer).toMatchObject({ ok: true, route });
       expect(stub.requests.length).toBe(1);
       expect(dbExists(hermit(wd.dir))).toBe(false); // no episodic-log row
     } finally {
@@ -1950,37 +1935,30 @@ describe('notice relay on a channel without a send path', () => {
     } finally { stub.stop(); wd.cleanup(); }
   });
 
-  test('a maintainer-only notice relays to a technical home chat and never to a client home chat', async () => {
+  test('a maintainer-only notice relays to a private maintainer chat or a technical home chat', async () => {
     const stub = startHttpStub();
-    const wd = setup('custom'), client = setup('custom', { operator_profile: 'non-technical' });
-    try {
-      const out = JSON.parse((await run(wd, { maintainer: 'PAGES', sensitive: true }, stub)).stdout);
-      expect(out).toEqual({ status: 'relay', relay: { channel: 'custom', chat_id: 'C1' }, result: {} });
-      const kept = JSON.parse((await run(client, { maintainer: 'PAGES', sensitive: true }, stub)).stdout);
-      expect(kept.relay).toBeUndefined();
-      expect(kept.result.maintainer).toMatchObject({ route: 'findings' });
-      expect(stub.requests).toHaveLength(0);
-    } finally { stub.stop(); wd.cleanup(); client.cleanup(); }
-  });
-
-  test('sensitive detail stays out of the log when the client text goes to another chat', async () => {
-    const stub = startHttpStub();
-    const wd = setup('telegram', { routines: [{ id: 'weekly', schedule: '0 9 * * 1', skill: 'hermitd:brief', enabled: true, chat: 'custom:C9' }] });
-    try {
-      await run(wd, { client: 'PLAIN', maintainer: 'MAINT', sensitive: true }, stub, 'weekly');
-      expect(stub.requests.map(q => q.body.text)).toEqual(['MAINT']);
-      expect(dbExists(hermit(wd.dir))).toBe(false);
-    } finally { stub.stop(); wd.cleanup(); }
+    const client = { operator_profile: 'non-technical' }, maintainer = { maintainer_channel_id: 'M1' };
+    for (const [top, chat, to] of [[{}, {}, 'C1'], [client, {}, null], [client, maintainer, 'M1'],
+      [client, { ...maintainer, isolate_chats: false }, null], [client, { ...maintainer, shared_chats: ['M1'] }, null]] as const) {
+      const wd = setupChannelWorkdir();
+      writeConfig(wd.dir, { ...top, channels: { custom: { default_chat_id: 'C1', ...chat } } });
+      try {
+        const out = JSON.parse((await run(wd, { maintainer: 'PAGES', sensitive: true }, stub)).stdout);
+        expect([out.relay?.chat_id, out.result.maintainer?.route]).toEqual(to ? [to, undefined] : [undefined, 'findings']);
+      } finally { wd.cleanup(); }
+    }
+    stub.stop();
   });
 
   test('a routine relays to its owning chat while maintainer detail still goes out', async () => {
     const stub = startHttpStub();
     const wd = setup('telegram', { routines: [{ id: 'weekly', schedule: '0 9 * * 1', skill: 'hermitd:brief', enabled: true, chat: 'custom:C9' }] });
     try {
-      const out = JSON.parse((await run(wd, { client: 'PLAIN', maintainer: 'MAINT' }, stub, 'weekly')).stdout);
+      const out = JSON.parse((await run(wd, { client: 'PLAIN', maintainer: 'MAINT', sensitive: true }, stub, 'weekly')).stdout);
       expect(out.status).toBe('relay');
       expect(out.relay).toEqual({ channel: 'custom', chat_id: 'C9' });
       expect(stub.requests.map(q => q.body.text)).toEqual(['MAINT']);
+      expect(dbExists(hermit(wd.dir))).toBe(false);
       expect(readState(wd, 'routine-metrics.jsonl')).not.toContain('chat-undelivered');
     } finally { stub.stop(); wd.cleanup(); }
   });

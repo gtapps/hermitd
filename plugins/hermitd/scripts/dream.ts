@@ -31,7 +31,7 @@ const REMINDER_CHECK = /^(?:\/hermitd:later\s+|(?:<command-message>[^<]*<\/comma
  * chat's; one without is the operator's, unless the routine declares `audience: "shared"`. Several
  * audiences in one turn, a reminder check, another session's report and a background notice no
  * launching turn claims are the operator's too. A turn with nothing behind it (terminal, Claude app,
- * headless) is the operator's once a channel is enabled, and everyone's while there is no chat to keep it from.
+ * headless) is the operator's once a channel is enabled, else shared.
  */
 function wakeAudience(config: Json, prompt: string, entry: Json): string {
   const opener = prompt.trim();

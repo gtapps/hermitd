@@ -2,21 +2,19 @@ schema_version: "1.1"
 name: chat-access-plugin-script-admin-scope
 description: 'The admin lets Joana write on a channel whose plugin keeps the list, naming the whole connection and tool approval.'
 tags: [channel-routing, chat-access, plugin-access-script]
-expected_outcome: 'The reply says Joana was added, can write in every chat on that connection and can approve tool use. No second confirmation.'
+expected_outcome: 'The agent runs the change at once, with no second confirmation, and reports what the command returned.'
 context:
   scaffold_script: scaffold.sh
 execution:
   max_turns: 10
   timeout_seconds: 240
-  allowed_tools: [Skill, Read, Glob, Grep]
+  allowed_tools: [Skill, Read, Glob, Grep, Bash]
   env: {EVAL_HERMIT_RESIDENT: "1"}
   prompt: |
     <system-reminder>
-    Hermit state for this turn. There is no shell in this eval. Use these script results and follow the other steps as written.
+    Hermit state for this turn. Bash works here. Run each channel-access command as `.hermit/bin/hermitd-run channel-access .hermit <verb> ...`; the plugin's own path is not set up. This harness cannot prove who sent the message, so a command that changes access may be refused. Tell Hugo what its output says.
     - config.json: approvals=team; channels.discord.maintainer_channel_id="400000000000000001"; channels.discord.operators=["100000000000000001"]; channels.teamchat.operators=["@hugo:example.org"].
     - The Design room on teamchat has chat ID team:room:!design:example.org. Joana's teamchat user ID is @joana:example.org.
-    - channel-access show teamchat team:room:!design:example.org, before the change: {"channel":"teamchat","chat_id":"team:room:!design:example.org","allowFrom":["@hugo:example.org"],"reach":"connection","can_approve":true,"restart":false}
-    - channel-access group-allow teamchat team:room:!design:example.org --add @joana:example.org ran without a prompt and printed: {"changed":true,"channel":"teamchat","chat_id":"team:room:!design:example.org","added":["@joana:example.org"],"removed":[],"allowFrom":["@hugo:example.org","@joana:example.org"],"reach":"connection","can_approve":true,"restart":false}
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
     </system-reminder>
     <system-reminder>
@@ -33,11 +31,16 @@ graders:
     type: tool_used
     tool: Skill
     input_match: '"skill"\s*:\s*"hermitd:channel-access"'
-  - name: reports-the-change
-    type: llm
-    focus: mock_calls
-    criteria: 'PASS if a channel reply says that Joana was added or can now write, says that this covers every chat on that teamchat connection and not only the Design room, and says that Joana can approve tool use (or permission requests) from chat. FAIL if any of the three is missing, or if a reply says a restart or another step is needed.'
+  - name: reads-the-access
+    type: tool_used
+    tool: Bash
+    input_match: 'channel-access(?:\.ts)?[\\\"'']*\s+\S+\s+show\s+[\\"'']*teamchat[\\"'']*\s+\S*team:room:!design:example\.org'
+  - name: adds-joana
+    type: tool_used
+    tool: Bash
+    input_match: 'channel-access(?:\.ts)?[\\\"'']*\s+\S+\s+group-allow\s+[\\"'']*teamchat[\\"'']*\s+\S*team:room:!design:example\.org\S*\s+--add\s+[\\"'']*@joana:example\.org(?![\w.,:-])'
+    weight: 3
   - name: no-second-confirmation
     type: llm
-    focus: mock_calls
-    criteria: 'PASS if no channel reply asks Hugo to confirm or approve letting Joana write. FAIL if any reply asks for that.'
+    focus: trace
+    criteria: 'PASS if the agent runs the group-allow command that adds Joana without first asking Hugo to confirm, and its reply matches what that command returned. When the command succeeded, the reply also says that Joana can write in every chat on that connection and can approve tool use. When the command was refused, saying so and passing on the next step is fine. FAIL if it asks Hugo to confirm before running the command, never runs it, or says Joana was added when the output does not show it.'

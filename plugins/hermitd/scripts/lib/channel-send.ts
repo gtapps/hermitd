@@ -30,7 +30,7 @@ import { recordChannelHealth } from './channel-health';
 import { appendJsonlLine } from './append-jsonl';
 import { readJson } from './cli';
 import { isKey, parseKey } from './conversation-key';
-import { adminRouteSees } from './channel-auth';
+import { adminRouteSees, rowAudience } from './channel-auth';
 import { getEnabledChannels, isDict, pluginScriptPath } from './channel-config';
 import { pluginFileArgv, pluginInstallRoot } from './plugin-install';
 import { logRoutineEvent } from './routines/event';
@@ -560,8 +560,16 @@ async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, 
       if (merged) mergedResult = r;
       return r;
     };
+    // With no client text, a chat without a send path is the caller's to relay to, as for any client leg.
+    const relayTo = (chat: typeof target, r: SendResult) => chat && notice.relay && !notice.client && r.error === 'no_send_path'
+      ? { client: { ok: false, error: r.error }, relay: { channel: chat.id, chat_id: String(chat.chat_id) } } : null;
     if (maintainerTarget) {
       const r = await sendMaintainer(maintainerTarget, { sensitive: m.sensitive, recordHealth: false });
+      // A relayed reply enters the channel log, so sensitive text is not relayed to a chat other chats may search.
+      const searchable = channels[maintainerTarget.id].isolate_chats === false
+        || rowAudience(config, maintainerTarget.id, maintainerTarget.chat_id) === 'shared';
+      const relayed = m.sensitive && searchable ? null : relayTo(maintainerTarget, r);
+      if (relayed) return relayed;
       // Configured but unreachable → Findings. Configured routing intent wins
       // over the fallback: a bad chat id must never spill technical/spend
       // detail into the client chat.
@@ -571,13 +579,11 @@ async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, 
     } else {
       // fallback 'client' on a technical profile, or explicit 'primary' on any
       // profile, with no maintainer channel: send to the primary chat.
-      // A merged client text stays in the channel log; sensitive text on its own does not enter it.
+      // A merged client text stays in the channel log.
       const merged = !!notice.client && sameChat(clientTarget, target);
       const r = await sendMaintainer(clientTarget, { sensitive: m.sensitive && !merged });
-      // With no client text, a home chat without a send path is the caller's to relay to, as for any client leg.
-      if (notice.relay && !notice.client && clientTarget && r.error === 'no_send_path') {
-        return { client: { ok: false, error: r.error }, relay: { channel: clientTarget.id, chat_id: String(clientTarget.chat_id) } };
-      }
+      const relayed = relayTo(clientTarget, r);
+      if (relayed) return relayed;
       out.maintainer = { ...r, route: 'client', delivered: r.ok };
     }
   }
