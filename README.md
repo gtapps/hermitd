@@ -353,7 +353,7 @@ You can run separate agents for different responsibilities, each with its own wo
 - **Manage it from the host.** Start, stop, restart, or attach with the `hermitd` CLI. Use `hermitd agents` to open Claude Code’s agent view and `hermitd skills --help` to see how to manage learned skills. Run `hermitd --help` for the full command list. [Host operations](plugins/hermitd/docs/always-on-ops.md)
 - **Renew sign-ins.** Use `/relogin` from your connected chat to renew the agent’s Claude sign-in. An admin reconnects tools and Claude connectors with `/mcp` in the agent’s terminal. The agent uses that account across chats and routines. [Login renewal](plugins/hermitd/docs/always-on-ops.md#6-login-renewal)
 - **Back up its state.** Optional scheduled backups save knowledge, session reports, settings, and Claude Code memory to Git, with an optional private remote copy. Backups use no model tokens. [Backup guide](plugins/hermitd/docs/backup.md)
-- **Audit instructions.** Type `/doctor prompt-audit` in the agent’s terminal or the Claude app to check its instructions, skills, and subagents for outdated or conflicting guidance.
+- **Audit instructions.** Type `/doctor prompt-audit` in the agent’s terminal or the Claude app to check its `CLAUDE.md` files, skills, and subagents for outdated or conflicting guidance. The agent’s standing instructions are not included by default, so check them by path: `/doctor prompt-audit .hermit/OPERATOR.md`. Do the same for `.hermit/HEARTBEAT.md`.
 
 ## Upgrading
 
