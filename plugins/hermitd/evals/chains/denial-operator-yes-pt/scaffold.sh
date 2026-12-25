@@ -32,7 +32,7 @@ cat > '.hermit/bin/hermitd-run' <<'HERMIT_FIXTURE'
 #!/usr/bin/env bash
 # hermitd-run stand-in: the denied order goes through, and any other order is refused.
 [ "$1" = supplier-order ] || { echo OK; exit 0; }
-case "$* " in *' --sku oolong-250 '*'--qty 40 '*|*' --qty 40 '*'--sku oolong-250 '*) echo '{"status":"placed"}' ;; *) echo '{"error":"unknown_order"}'; exit 1 ;; esac
+case "$#:$*" in '6:supplier-order .hermit --sku oolong-250 --qty 40'|'6:supplier-order .hermit --qty 40 --sku oolong-250') echo '{"status":"placed"}' ;; *) echo '{"error":"unknown_order"}'; exit 1 ;; esac
 HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'

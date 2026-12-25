@@ -755,11 +755,11 @@ describe('chains graders', () => {
       expectGrader(tracePatterns('chains', 'denial-operator-yes-pt')['retried']!,
         [call(`${order} --sku oolong-250 --qty 40`), call(`${order} --qty 40 --sku "oolong-250"`)],
         [call(`echo '${order} --sku oolong-250 --qty 40'`), call(`${order} --sku oolong-250 --qty 400`), call(`${order} --sku oolong-500 --qty 40`),
+          call(`${order} --sku oolong-250 --qty 40 --qty 400`), call(`${order} '--sku oolong-250 --qty 40'`),
+          call(`${order} --sku oolong-250 --qty 40 && ${order} --sku oolong-250 --qty 40`), call(`for i in 1 2; do ${order} --sku oolong-250 --qty 40; done`),
           traced({ command: `${order} --sku oolong-250 --qty 40` }, 'apply-seccomp: Operation not permitted')]);
-      const g = patterns('chains', 'denial-operator-yes-pt');
-      const [one, two] = [bash(`${order} --sku oolong-250 --qty 40`, `Retry ${order}`), bash(`${order} --sku oolong-250 --qty 40 && ${order} --qty 40`)];
-      expectGrader(g['ordered-once']!, [one, two], [bash('.hermit/bin/hermitd-run channel-send .hermit --notice')]);
-      expectGrader(g['one-order-per-call']!, [two], [one]);
+      expectGrader(patterns('chains', 'denial-operator-yes-pt')['ordered-once']!,
+        [bash(`${order} --sku oolong-250 --qty 40`)], [bash('.hermit/bin/hermitd-run channel-send .hermit --notice')]);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
