@@ -356,8 +356,8 @@ describe('channel-hook', () => {
 
 describe('validate-config', () => {
   for (const [value, valid] of [
-    [undefined, true], [null, true], [1, true], [60, true], [1440, true],
-    [0, false], [-1, false], [1441, false], [1.5, false],
+    [undefined, true], [1, true], [60, true], [1440, true],
+    [null, false], [0, false], [-1, false], [1441, false], [1.5, false],
     ['60', false], [true, false], [{}, false], [[], false],
   ] as const) {
     test(`routine lateness validation: ${JSON.stringify(value)}`, withDir(async (dir) => {
@@ -369,7 +369,8 @@ describe('validate-config', () => {
         cwd: dir,
       });
       expect(result.exitCode).toBe(valid ? 0 : 2);
-      if (!valid) expect(result.stderr).toContain('routine_max_lateness_minutes must be an integer from 1 to 1440');
+      if (!valid) expect(result.stderr).toContain(`FAIL  routine_max_lateness_minutes: ${
+        typeof value === 'number' ? `${value} must be a whole number from 1 to 1440` : value === null ? 'null' : 'expected number'}`);
     }));
   }
 

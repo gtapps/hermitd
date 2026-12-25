@@ -461,7 +461,7 @@ describe('validate-config: backup block', () => {
   });
 
   test('rejects a non-object block', () => {
-    expect(errorsFor(['nope'])[0]).toContain('backup: must be an object');
+    expect(errorsFor(['nope'])[0]).toContain('backup: expected object, got array');
   });
 });
 

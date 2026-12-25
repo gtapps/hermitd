@@ -566,6 +566,10 @@ describe('settings-edit apply-known', () => {
     expect(applyKnown(cfg, 'name', 'none').ok).toBe(true);
     expect(cfg.agent_name).toBeNull();
     expect(applyKnown(cfg, 'escalation', 'none').ok).toBe(false);
+    // `null` turns these off in the file, but clearing them here would not mean "default".
+    for (const arg of ['remote', 'permissions', 'browser-inactivity-timeout', 'browser-saved-logins', 'skills-learning']) {
+      expect([arg, applyKnown({}, arg, 'none').ok]).toEqual([arg, false]);
+    }
   });
 
   test('string settings refuse an empty or whitespace-only value', () => {
@@ -1164,6 +1168,79 @@ describe('migrate queue-nudge-default', () => {
     expect((await migrate(custom)).exitCode).toBe(0);
     expect(readConfig(custom).tasks).toEqual({ queue_nudge_minutes: 90, duties_open_records: false });
   });
+});
+
+describe('migrate explicit-nulls', () => {
+  const migrate = (file: string) => runEdit({ args: [file, 'migrate', 'explicit-nulls'] });
+
+  test('gives each refused null the value it reads as, names the rest, and runs once', async () => {
+    const file = seedConfig(freshDir(), validConfig({
+      my_lab: null, push_notifications: null, chrome: null, voice: null, remote: null, scheduled_checks: null,
+      heartbeat: { every: null, model: null, my_lab: null },
+      backup: { enabled: true, push: null, schedule: null },
+      browser: { chrome: null, engine: null, viewport: null },
+      context_hygiene: { clear: { my_lab: [1], enabled: null }, compact: { min_context_tokens: null }, keep_alive: { enabled: null } },
+      tasks: { queue_nudge_minutes: null, duties_open_records: null }, skills: { notify: null }, knowledge: { compiled_budget_chars: null },
+      telemetry_export: { enabled: true, destination: null },
+      quality_gate: 'off',
+    }));
+    const out = JSON.parse((await migrate(file)).stdout);
+    expect(out.changed).toEqual({
+      push_notifications: false, 'browser.chrome': 'chrome-for-testing', 'backup.push': false,
+      'context_hygiene.compact.enabled': false, 'context_hygiene.keep_alive.enabled': false,
+    });
+    expect(out.removed.sort()).toEqual([
+      'chrome', 'context_hygiene.clear.enabled', 'context_hygiene.compact.min_context_tokens', 'heartbeat.every',
+      'scheduled_checks', 'telemetry_export.destination', 'voice',
+    ]);
+    expect(out.left.sort()).toEqual(['backup.schedule', 'browser.engine', 'knowledge.compiled_budget_chars', 'skills.notify', 'tasks.duties_open_records', 'tasks.queue_nudge_minutes']);
+    const saved = readConfig(file);
+    expect(saved).toMatchObject({
+      my_lab: null, remote: null, quality_gate: 'off', heartbeat: { model: null, my_lab: null },
+      backup: { enabled: true, push: false, schedule: null }, browser: { chrome: 'chrome-for-testing', engine: null, viewport: null },
+      context_hygiene: { clear: { my_lab: [1] }, compact: { enabled: false }, keep_alive: { enabled: false } },
+    });
+    const bytes = fs.readFileSync(file, 'utf8');
+    const again = JSON.parse((await migrate(file)).stdout);
+    expect([again.changed, again.removed, again.left.length]).toEqual([undefined, undefined, 6]);
+    expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
+  });
+
+  test('a Docker project keeps stable Chrome', async () => {
+    const dir = freshDir();
+    const file = seedConfig(dir, validConfig({ browser: { chrome: null } }));
+    fs.writeFileSync(path.join(path.dirname(path.dirname(file)), 'docker-compose.hermit.yml'), '');
+    expect(JSON.parse((await migrate(file)).stdout).changed).toEqual({ 'browser.chrome': 'chrome' });
+  });
+
+  test('a required key stays null and is named', async () => {
+    const file = seedConfig(freshDir(), validConfig({ channels: null }));
+    expect(JSON.parse((await migrate(file)).stdout).left).toEqual(['channels']);
+    expect(readConfig(file).channels).toBeNull();
+  });
+
+  test('nothing to change prints OK and writes nothing', async () => {
+    const file = seedConfig(freshDir(), validConfig({ budget: { daily_usd: null }, my_lab: { a: null } }));
+    const bytes = fs.readFileSync(file, 'utf8');
+    expect((await migrate(file)).stdout.trim()).toBe('OK');
+    expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
+  });
+});
+
+test('keys of your own can be set, at the top level and inside blocks', async () => {
+  const file = seedConfig(freshDir(), validConfig());
+  for (const key of ['my_lab', 'heartbeat.my_lab', 'context_hygiene.clear.my_lab']) {
+    expect((await runEdit({ args: [file, 'set', key, '{"a":null}'] })).stdout.trim()).toBe('OK');
+  }
+  expect(readConfig(file)).toMatchObject({ my_lab: { a: null }, heartbeat: { my_lab: { a: null } }, context_hygiene: { clear: { my_lab: { a: null } } } });
+});
+
+test('a refused null names the default to go back to, and a refused block names its type', async () => {
+  const file = seedConfig(freshDir(), validConfig());
+  const bytes = fs.readFileSync(file, 'utf8');
+  expect((await runEdit({ args: [file, 'set', 'heartbeat.every', 'null'] })).stdout).toContain('heartbeat.every: null is not a value here; unset it to use the default');
+  expect((await runEdit({ args: [file, 'set', 'heartbeat', 'off'] })).stdout).toContain('heartbeat: expected object, got string');
+  expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
 });
 
 describe('migrate flow-capture', () => {

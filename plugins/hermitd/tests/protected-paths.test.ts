@@ -1,6 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import { PROTECTED_PATHS, askPathRegex } from '../scripts/lib/settings/protected-paths';
+import { SETTLED_KEYS } from '../scripts/lib/config-read';
 import { AUTOMODE_SOFT_DENY_ENTRY } from '../scripts/lib/settings/automode-entries';
+
+// Settings with no protected path at or under them. A new top-level setting belongs here or in PROTECTED_PATHS.
+const OPEN_KEYS = [
+  '_hermit_versions', 'language', 'timezone', 'escalation', 'model', 'effort', 'delegation',
+  'tmux_session_name', 'auto_session', 'always_on', 'push_notifications', 'ask_gate', 'worktree_gate',
+  'channel_mcp_gate', 'notices', 'routine_max_lateness_minutes', 'routines', 'scheduled_checks', 'tasks',
+  'heartbeat', 'quality_gate', 'knowledge', 'watchdog', 'budget', 'channel_recovery', 'context_hygiene',
+  'skills', 'reflection', 'routine_wake_lint', 'storage_drift',
+];
 
 const EXPECTED_PATHS = [
   'permission_mode',
@@ -74,6 +84,10 @@ describe('protected settings paths', () => {
   });
   test('the protected surface stays complete', () => {
     expect(PROTECTED_PATHS).toEqual(EXPECTED_PATHS);
+  });
+  test('every top-level setting is protected, partly protected or listed as open', () => {
+    const open = SETTLED_KEYS.filter(key => !PROTECTED_PATHS.some(path => path === key || path.startsWith(`${key}.`)));
+    expect(open).toEqual(OPEN_KEYS);
   });
   test('every path is gated and named by the classifier', () => {
     for (const path of PROTECTED_PATHS) {
