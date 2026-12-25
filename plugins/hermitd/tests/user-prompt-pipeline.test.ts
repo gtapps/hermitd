@@ -1223,7 +1223,7 @@ describe('shared chat task routing', () => {
     expect((await run(wd, '!clear', 'http://127.0.0.1:1')).stdout).not.toContain('[conversation command: restart]');
   });
 
-  test.each([['telegram', '12345', 'u1'], ['discord', '400000000000000001', '100000000000000001']])('the waiting line of a %s chat carries its key and sender id', async (source, chat, user) => {
+  test.each([['telegram', '12345', 'u1'], ['discord', '400000000000000001', '100000000000000001'], ['imessage', 'iMessage;-;+1555', '+1555']])('the waiting line of a %s chat carries its key and sender id', async (source, chat, user) => {
     const wd = trackedWorkdir();
     const dir = hermit(wd.dir);
     fs.writeFileSync(hermit(wd.dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: { [chat]: { type: 1 } } } }));
@@ -1237,12 +1237,14 @@ describe('shared chat task routing', () => {
         config: () => ({ channels: { [source]: config } }), runtime: () => ({}) } as any))?.context ?? '';
     };
     const known = await context(` user_id="${user}"`, { allowed_users: [user] });
-    const claim = `--chat ${source}:${chat} --user ${user}`;
+    // An iMessage key holds semicolons, so it is one quoted shell word.
+    const key = source === 'imessage' ? `'${source}:${chat}'` : `${source}:${chat}`;
+    const claim = `--chat ${key} --user ${user}`;
     expect(known).toContain(`task answer .hermit <id> ${claim} --reply <token>`);
     expect(known).toContain(`task note .hermit <id> --clear-waiting ${claim};`);
     expect(known).toContain(`--actor <actor> ${claim} --result-rev`);
     expect(known).not.toContain('<chat>');
-    expect(await context('', {})).toContain(`task answer .hermit <id> --chat ${source}:${chat} --user <user> --reply <token>`);
+    expect(await context('', {})).toContain(`task answer .hermit <id> --chat ${key} --user <user> --reply <token>`);
   });
 
   test('a result-less waiting DM row offers no confirmed close and keeps its last worker', async () => {

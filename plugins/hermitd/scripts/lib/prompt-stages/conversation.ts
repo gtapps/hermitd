@@ -21,6 +21,11 @@ export function taskThreadLine(key: string, record: Task): string {
   return `[task thread ${safeForLLM(key)}: owner=${owner}, muted=${record.muted}, waiting=${record.waiting_on !== null}]`;
 }
 
+/** One shell word: a chat id can carry `;` (iMessage) and a sender name spaces. */
+function shellArg(value: string): string {
+  return /^[\w.~+@=:-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
+}
+
 /** What waits in this chat and since when, so a bare yes can be told from an answer to a newer question. */
 function askedHere(waiting: Task[]): string {
   const rows = waiting.filter(task => task.waiting_since !== null).sort((a, b) => b.waiting_since!.localeCompare(a.waiting_since!)).slice(0, 3)
@@ -100,7 +105,7 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
       }
       const people = inChat.filter(row => row.kind !== 'proposal');
       const proposals = inChat.filter(row => row.kind === 'proposal');
-      const sender = `--chat ${safeForLLM(key)} --user ${env.userId === null ? '<user>' : safeForLLM(env.userId)}`;
+      const sender = `--chat ${shellArg(safeForLLM(key))} --user ${env.userId === null ? '<user>' : shellArg(safeForLLM(env.userId))}`;
       const answerHint = `answer with .hermit/bin/hermitd-run task answer .hermit ${sender} --reply <token>`;
       // A primary sender also decides admin questions with no chat, and on the admin route those of every chat,
       // counted as `!status` counts them.
