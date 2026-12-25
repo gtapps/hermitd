@@ -45,7 +45,7 @@ If the output is `container`, **stop immediately** — do not proceed to step 1.
 
 ### 1. Prerequisites
 
-Run the pre-flight probe once and parse its JSON: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/docker-preflight.ts "$(pwd)"` — pass `"$(pwd)"` so the auto-memory path key is keyed off the shell's logical path, matching Claude Code even through a symlinked project root. It returns `{ docker_version, config_exists, is_wsl, existing: {dockerfile, entrypoint, compose}, gitconfig_exists, memory: {path_key, seed_exists}, live_owner }`. Hold the result — Steps 4 and 5 reuse `gitconfig_exists` and `memory` instead of re-probing. Apply these gates:
+Run the pre-flight probe once and parse its JSON: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/docker-preflight.ts "$(pwd)"`. The probe resolves a symlinked project root, because Claude Code keys auto memory by the real path. It returns `{ docker_version, config_exists, is_wsl, existing: {dockerfile, entrypoint, compose}, gitconfig_exists, memory: {path_key, seed_exists}, live_owner }`. Hold the result — Steps 4 and 5 reuse `gitconfig_exists` and `memory` instead of re-probing. Apply these gates:
 
 1. If `docker_version` is null: "Docker isn't installed — grab it from https://docs.docker.com/get-docker/ and come back!"
 2. If `config_exists` is false: "Run `/hermitd:hatch` first, then come back."

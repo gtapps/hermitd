@@ -2,7 +2,7 @@ import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setupWorkdir, hermit, write } from './helpers/workdir';
-import { current, readReceipt } from '../scripts/lib/upgrade-attempt';
+import { current, mint, readReceipt } from '../scripts/lib/upgrade-attempt';
 import {
   runUpdate, pluginOutcomes, classifyPlugins,
   UpdateExit, type UpdateTarget, type RunResult,
@@ -332,9 +332,45 @@ describe('update sequence order (host shape)', () => {
     expect(r.calls).toEqual(['claude plugin list --json', 'plan']);
     expect(r.history).toBeNull();
   });
+
+  for (const docker of [false, true]) {
+    test(`--dry-run fails without a plan when the ${docker ? 'Docker' : 'host'} plugin list cannot be read`, async () => {
+      const wd = setupWorkdir();
+      try {
+        write(hermit(wd.dir, 'config.json'), '{}');
+        const { target, calls } = recorder(wd.dir, { docker });
+        const dryRun = (reply: { code: number; out: string }) =>
+          runUpdate({ ...target, run: () => Promise.resolve(reply) }, { projectDir: wd.dir, dryRun: true, assumeYes: true });
+        expect(await dryRun({ code: 1, out: '' })).toBe(1);
+        expect(calls).toEqual([]);
+        // No plugins is an answer.
+        expect(await dryRun({ code: 0, out: '[]' })).toBe(0);
+        expect(calls).toEqual(['plan']);
+      } finally { wd.cleanup(); }
+    });
+  }
 });
 
 describe('update sequence order (Docker shape)', () => {
+  test.serial('a full update whose caller saw plugins stops before the rebuild when the list comes back empty', async () => {
+    const wd = setupWorkdir();
+    const before = process.env.HERMIT_UPGRADE_ATTEMPT;
+    try {
+      write(hermit(wd.dir, 'config.json'), '{}');
+      const { target, calls } = recorder(wd.dir, { docker: true });
+      const run = target.run;
+      const empty = { ...target, run: (argv: string[], opts?: any) => argv.join(' ') === 'claude plugin list --json' ? Promise.resolve({ code: 1, out: '' }) : run(argv, opts) };
+      const { attempt_id } = mint(hermit(wd.dir), { source: 'update', targets: [{ plugin: 'hermitd', from: '1', to: '1' }] });
+      process.env.HERMIT_UPGRADE_ATTEMPT = attempt_id;
+      expect(await runUpdate(empty, { projectDir: wd.dir, dryRun: false, assumeYes: true })).toBe(1);
+      expect(calls.some(call => /bounce|build|approve/.test(call))).toBe(false);
+      expect(readReceipt(hermit(wd.dir), attempt_id).at(-1)).toMatchObject({ event: 'failed', reason: 'plugin_list_unavailable' });
+    } finally {
+      if (before === undefined) delete process.env.HERMIT_UPGRADE_ATTEMPT; else process.env.HERMIT_UPGRADE_ATTEMPT = before;
+      wd.cleanup();
+    }
+  });
+
   test('marker before pins, then wait for evolve, refresh entrypoint, approve, and restart', async () => {
     const r = await update({ docker: true });
     const c = r.calls;

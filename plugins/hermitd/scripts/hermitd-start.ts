@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { bunProblem } from './lib/host-bun';
 import { stampInterrupted } from './lib/routines/unfinished';
-import { composeFiles } from './lib/compose-files';
+import { runningAgents } from './lib/docker-folder';
 /**
  * Boot script for hermit autonomous sessions.
  *
@@ -1361,17 +1361,7 @@ export function hydrateSetupTokenEnv(mode: AuthMode = 'token'): void {
  */
 export function dockerHermitRunning(): boolean {
   if (!fs.existsSync('docker-compose.hermit.yml')) return false;
-  try {
-    const r = spawnSync(
-      'docker',
-      ['compose', ...composeFiles(process.cwd()), 'ps', '--status', 'running', '--format', '{{.Service}}'],
-      { timeout: 5000, encoding: 'utf-8' },
-    );
-    if (r.status !== 0 || !r.stdout) return false;
-    return r.stdout.split('\n').some((l: string) => l.trim() === 'hermit');
-  } catch {
-    return false;
-  }
+  try { return runningAgents(process.cwd()).length > 0; } catch { return false; }
 }
 
 /**

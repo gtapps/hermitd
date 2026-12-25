@@ -36,6 +36,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { appliesTo } from './lib/plugin-install';
 
 interface PluginEntry {
   id?: string;
@@ -90,7 +91,7 @@ function canonicalFilter(list: PluginEntry[], projectRoot: string): FilteredEntr
       (e) =>
         e.enabled === true &&
         (e.scope === 'project' || e.scope === 'local') &&
-        e.projectPath === projectRoot,
+        appliesTo(e, projectRoot),
     )
     .map(toFiltered);
 }
@@ -118,7 +119,7 @@ function coreScope(list: PluginEntry[], projectRoot: string): {
     (e) =>
       splitId(e.id ?? '').plugin === 'hermitd' &&
       e.enabled === true &&
-      e.projectPath === projectRoot,
+      appliesTo(e, projectRoot),
   );
   let core_scope: 'local' | 'project' | 'user' | null;
   if (coreHere.some((e) => e.scope === 'local')) {

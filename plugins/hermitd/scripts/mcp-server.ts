@@ -343,8 +343,10 @@ function wakeResult(write_status: 'flushed' | 'unreachable'): Json {
 }
 
 function relayWake(projectRoot: string): Json {
+  let files: string[];
+  try { files = composeFiles(projectRoot); } catch { return wakeResult('unreachable'); }
   const r = spawnSync('docker', [
-    'compose', ...composeFiles(projectRoot), 'exec', '-T', 'hermit',
+    'compose', ...files, 'exec', '-T', 'hermit',
     '.hermit/bin/hermitd-run', 'mcp-server', '--wake-local',
   ], {
     cwd: projectRoot,

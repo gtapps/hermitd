@@ -3,6 +3,7 @@ import { costIndexPath, readCostIndex } from './cost-log';
 import { resolveTimezone } from './spend-status';
 import { todayYMD } from './time';
 import { composeFiles } from './compose-files';
+import { DockerUnavailable } from './docker-folder';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -19,9 +20,15 @@ export type Transport = 'up' | 'down' | 'unknown';
 export function inspect(command: string, args: string[], cwd: string) {
   return spawnSync(command, args, { cwd, env: { ...process.env }, encoding: 'utf8', timeout: 10000 });
 }
-export function dockerTransport(project: string, docker = isDockerProject(project), onError?: (message: string) => void): Transport {
+export function dockerTransport(project: string, docker = isDockerProject(project), onError?: (message: string) => void, folder?: string): Transport {
   if (!docker) return 'down';
-  const files = composeFiles(project);
+  let files: string[];
+  try { files = composeFiles(project, folder); }
+  catch (error) {
+    if (!(error instanceof DockerUnavailable)) throw error;
+    onError?.(error.message);
+    return 'unknown';
+  }
   if (files[0] === '-f' && !fs.existsSync(files[1])) return 'down';
   const args = ['compose', ...files];
   const result = inspect('docker', [...args, 'ps', '--status', 'running', '--format', '{{.Service}}'], project);

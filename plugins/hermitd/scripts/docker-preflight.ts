@@ -64,13 +64,13 @@ function liveOwner(projectRoot: string, hermitDir: string) {
 
 function probe(projectRoot: string, hermitDir: string) {
   const home = os.homedir();
-  // Auto-memory seed path key — derived from the project root the skill passes in
-  // (the shell's logical `$(pwd)`, the same path Claude Code keys
-  // <config-dir>/projects/<key> off), so it matches even when the root is reached
-  // through a symlink. Goes through cc-compat so it stays CC's scheme: every
-  // non-alphanumeric character maps to '-', dots included. The older
-  // `pwd | sed 's|/|-|g'` form replaced slashes only and mis-keyed any dotted path.
-  const pathKey = transcriptPathKey(projectRoot);
+  // Auto-memory seed path key. Claude Code keys <config-dir>/projects/<key> off
+  // the real path, while the skill passes the shell's `$(pwd)`, which may be a
+  // link. Goes through cc-compat so it stays CC's scheme: every non-alphanumeric
+  // character maps to '-', dots included. The older `pwd | sed 's|/|-|g'` form
+  // replaced slashes only and mis-keyed any dotted path.
+  const realRoot = fs.realpathSync(projectRoot);
+  const pathKey = transcriptPathKey(realRoot);
   return {
     docker_version: dockerVersion(),
     config_exists: fs.existsSync(path.join(projectRoot, hermitDir, 'config.json')),
@@ -83,7 +83,7 @@ function probe(projectRoot: string, hermitDir: string) {
     gitconfig_exists: fs.existsSync(path.join(home, '.gitconfig')),
     memory: {
       path_key: pathKey,
-      seed_exists: fs.existsSync(path.join(transcriptDirFor(projectRoot), 'memory', 'MEMORY.md')),
+      seed_exists: fs.existsSync(path.join(transcriptDirFor(realRoot), 'memory', 'MEMORY.md')),
     },
     live_owner: liveOwner(projectRoot, hermitDir),
   };

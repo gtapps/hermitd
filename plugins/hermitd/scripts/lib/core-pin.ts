@@ -16,8 +16,6 @@ import { readBootId } from './routines/registry';
 import { readRuntimeJson } from './runtime';
 import { effectivePin, installPins, type InstallPin } from './plugin-install';
 
-export { SCOPE_RANK } from './plugin-install';
-
 function corePins(hermitDir: string): InstallPin[] {
   return installPins(hermitDir, id => id.startsWith('hermitd@'));
 }

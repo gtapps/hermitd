@@ -2117,7 +2117,7 @@ if [[ "$*" == *"config"*"--format"*"json"* ]]; then
   echo '{"name":"testproj","services":{"hermit":{"ports":[{"target":3000,"published":"3000","protocol":"tcp","mode":"ingress"}],"network_mode":"service:hermit-netguard"}},"networks":{}}'
   exit 0
 fi
-if [[ "$*" == *"network ls"* ]]; then printf ''; exit 0; fi
+if [[ "$*" == *"network ls"* || "$1" == ps ]]; then printf ''; exit 0; fi
 exit 1
 `);
     expect(d.status).toBe('fail');

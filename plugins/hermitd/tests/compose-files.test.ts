@@ -14,7 +14,8 @@ test.each([[false, false], [true, false], [false, true], [true, true]])('compose
   if (security) files.push('docker-compose.security.yml');
   if (override) files.push('docker-compose.override.yml');
   for (const file of files) fs.writeFileSync(path.join(dir, file), '');
-  expect(composeFiles(dir)).toEqual(files.flatMap(file => ['-f', path.join(dir, file)]));
+  // The folder is given, so this needs no Docker.
+  expect(composeFiles(dir, dir)).toEqual(files.flatMap(file => ['-f', path.join(dir, file)]));
 });
 test('host callers resolve the applied stack and container callers retain the project stack', async () => {
   const project = freshDir();
@@ -27,7 +28,7 @@ test('host callers resolve the applied stack and container callers retain the pr
   fs.writeFileSync(path.join(project, 'docker-compose.override.yml'), 'services: {}\n');
   const module = path.resolve(import.meta.dir, '../scripts/lib/compose-files.ts');
   const code = `import { composeFiles } from ${JSON.stringify(module)};
-console.log(JSON.stringify(composeFiles(process.argv[1])));`;
+console.log(JSON.stringify(composeFiles(process.argv[1], process.argv[1])));`;
   for (const container of ['', 'docker']) {
     const child = Bun.spawn([process.execPath, '-e', code, project], {
       env: { ...process.env, HOME: home, container }, stdout: 'pipe',

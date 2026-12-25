@@ -31,6 +31,7 @@ function fixture(lan = false) {
   const deniedFile = path.join(project, 'denied');
   const exe = (file: string, code: string) => fs.writeFileSync(file, `#!${process.execPath}\n${code}`, { mode: 0o755 });
   exe(path.join(bin, 'docker'), `
+if (process.argv[2] === 'ps') process.exit(0);
     import fs from 'node:fs';
     const args = process.argv.slice(2);
     fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify(args) + '\\n');

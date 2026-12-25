@@ -46,9 +46,11 @@ exit \${WRAPPER_EXIT:-0}
   write(path.join(core, 'state-templates/host/hermitd'), fs.readFileSync(path.resolve(import.meta.dir, '../state-templates/host/hermitd'), 'utf8'));
   const listing = (dir: string) => JSON.stringify([{ id: 'hermitd@mp', scope: 'project', enabled: true, projectPath: p, installPath: dir, version: '1.4.51' }]);
   write(env.LIST, listing(core)); write(env.FRESH_LIST, listing(fresh));
+  // The folders running agents were started from, one per line.
+  Object.assign(env, { AGENT_DIRS: p });
   write(path.join(bin, 'tmux'), '#!/bin/sh\nif [ "$1" = list-sessions ]; then printf "%s\\n" "$PROJECTS"; exit 0; fi\nexit "$TMUX_LIVE"\n');
   write(path.join(bin, 'docker'), `#!/bin/sh
-if [ "$1" = ps ] && [ "$2" = --filter ]; then printf '%s\\n' aabbccddeeff; exit 0; fi
+if [ "$1" = ps ] && [ "$2" = --filter ]; then printf '%s\\n' "$AGENT_DIRS" | while read -r dir; do printf 'aabbccddeeff\\t%s\\n' "$dir"; done; exit 0; fi
 if [ "$1" = exec ]; then cat "\${AGENT_LIST:-$LIST}"; exit 0; fi
 if [ "$1" = ps ]; then printf "%s\\n" "$PROJECTS"; else printf "%s\\n" "$DOCKER_LIVE"; fi
 `);
@@ -210,7 +212,7 @@ test('Docker stop and status use approved inputs while up refuses pending change
   expect((await f.run(['status', 'demo'])).exitCode).toBe(0);
   expect((await f.run(['stop', 'demo'])).exitCode).toBe(0);
   expect(f.calls()).toContain(' down');
-  for (const line of f.calls().trim().split('\n')) {
+  for (const line of f.calls().trim().split('\n').filter(call => !call.startsWith('ps '))) {
     expect(line).toContain(`--env-file ${result.applied}/.env -f ${result.applied}/docker-compose.hermit.yml`);
     expect(line).not.toContain('docker-compose.override.yml');
   }
@@ -431,6 +433,151 @@ test('Docker verbs dispatch through the installed plugin without invoking projec
   for (const [args] of calls) expect((await f.run([...args])).exitCode).toBe(0);
   expect(f.calls()).toBe(calls.map(([args, install, command]) =>
     (args[0] === 'update' ? 'refresh mp\nupdate-host\n' : '') + `${install}|${f.p}|${command}\n`).join(''));
+});
+// One agent, two ways to type its folder. Compose names the agent from the folder text, so every
+// command must reach Docker with the spelling it was started with, whichever one it is run from.
+function linkedDocker() {
+  const f = fixture();
+  write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
+  const link = path.join(f.root, 'demo-link');
+  fs.symlinkSync(f.p, link);
+  // Compose finds the agent only under the folder it was started from.
+  const docker = path.join(f.bin, 'docker');
+  write(docker, fs.readFileSync(docker, 'utf8').replace('#!/bin/sh\n', `#!/bin/sh
+if [ "$1" = compose ]; then case "$*" in *" -f $AGENT_DIRS/"*) echo hermit ;; esac; exit 0; fi
+if [ "$1 $2" = "ps -a" ]; then printf '%s\\n' "$STOPPED_DIRS" | while read -r dir; do printf 'ffeeddccbbaa\\t%s\\n' "$dir"; done; exit 0; fi
+`));
+  const from = (cwd: string, args: string[], agents: string[], extra: Record<string, string> = {}) =>
+    f.run(args, cwd, { PWD: cwd, AGENT_DIRS: agents.join('\n'), ...extra });
+  return { ...f, link, from };
+}
+for (const startedFrom of ['real', 'link'] as const) {
+  for (const runFrom of ['real', 'link'] as const) {
+    test(`Docker agent started from the ${startedFrom} folder answers commands from the ${runFrom} folder`, async () => {
+      const f = linkedDocker();
+      const agent = startedFrom === 'real' ? f.p : f.link;
+      const cwd = runFrom === 'real' ? f.p : f.link;
+      const status = await f.from(cwd, ['status', '--json'], [agent]);
+      expect(JSON.parse(status.stdout)).toMatchObject({ project_dir: f.p, transport: 'up' });
+      const listed = await f.from(cwd, ['list', '--json'], [agent]);
+      expect(JSON.parse(listed.stdout)).toMatchObject([{ project_dir: f.p, transport: 'up' }]);
+      const verbs = [
+        [['run', 'backup'], 'run backup'], [['pause', 'status'], 'pause status'], [['skills', 'status'], 'skills status'],
+        [['watchdog', 'run'], 'watchdog run'], [['agents', '--json'], 'agents --json'], [['attach'], 'attach'],
+        [['docker', 'logs'], 'logs'], [['restart'], 'restart'], [['start'], 'up'], [['stop'], 'down'],
+        [['update', '--dry-run'], 'update --dry-run'],
+      ] as const;
+      for (const [args] of verbs) expect(await f.from(cwd, [...args], [agent])).toMatchObject({ exitCode: 0 });
+      expect((await f.from(cwd, ['update', '--yes'], [agent])).exitCode).toBe(0);
+      expect(f.calls()).toBe(verbs.map(([, command]) => `old|${agent}|${command}\n`).join('')
+        + `refresh mp\nupdate-host\nfresh|${agent}|update --yes\n`);
+    });
+    test(`Docker doctor, audit and browser-host use the ${startedFrom} spelling from the ${runFrom} folder`, async () => {
+      const f = linkedDocker();
+      const agent = startedFrom === 'real' ? f.p : f.link;
+      const cwd = runFrom === 'real' ? f.p : f.link;
+      write(path.join(f.core, 'scripts/hermitd-docker.sh'), `printf '%s|%s\\n' "$1" "$PWD" >> "$CALLS"
+if [ "$1" = audit ]; then echo '{"result":"audited"}'; else echo '{"checks":[{"id":"runtime","status":"ok","detail":"ready"}]}'; fi
+`);
+      write(path.join(f.core, 'scripts/browser-host.ts'), 'console.log(process.env.PWD);');
+      expect((await f.from(cwd, ['doctor'], [agent])).stdout).toContain('All checks passed.');
+      expect((await f.from(cwd, ['audit'], [agent])).stdout).toBe('audited\n');
+      expect((await f.from(cwd, ['run', 'browser-host'], [agent])).stdout).toBe(agent + '\n');
+      expect(f.calls()).toBe(`doctor|${agent}\naudit|${agent}\n`);
+    });
+  }
+}
+test('a Docker agent stopped from one spelling starts again under the one it had', async () => {
+  const real = linkedDocker();
+  expect((await real.from(real.link, ['stop'], [real.p])).exitCode).toBe(0);
+  expect((await real.from(real.link, ['start'], [])).exitCode).toBe(0);
+  expect(real.calls()).toBe(`old|${real.p}|down\nold|${real.p}|up\n`);
+  const f = linkedDocker();
+  expect((await f.from(f.p, ['stop'], [f.link])).exitCode).toBe(0);
+  expect((await f.from(f.p, ['start'], [])).exitCode).toBe(0);
+  expect((await f.from(f.root, ['start', 'demo'], [])).exitCode).toBe(0);
+  expect(f.calls()).toBe(`old|${f.link}|down\nold|${f.link}|up\nold|${f.link}|up\n`);
+  // The project folder is agent-writable, so nothing there may name the folder.
+  expect(fs.readdirSync(path.join(f.p, '.hermit'))).not.toContain('docker-folder');
+  // The documented way back when the saved path is the wrong one.
+  const neighbor = path.join(f.root, '.claude/hermitd/approvals/neighbor/docker-folder');
+  write(neighbor, f.link + '-old');
+  Bun.spawnSync(['bash', '-c', `rm "$(grep -lxF '${f.link}' ~/.claude/hermitd/approvals/*/docker-folder)"`], { env: { ...process.env, HOME: f.root } });
+  expect(fs.existsSync(neighbor)).toBe(true);
+  expect((await f.from(f.p, ['start'], [])).exitCode).toBe(0);
+  expect(f.calls()).toEndWith(`old|${f.p}|up\n`);
+  await f.from(f.p, ['stop'], [f.link]);
+  // A link that no longer leads here is ignored.
+  fs.unlinkSync(f.link);
+  fs.symlinkSync(f.root, f.link);
+  expect((await f.from(f.p, ['start'], [])).exitCode).toBe(0);
+  expect(f.calls()).toEndWith(`old|${f.p}|up\n`);
+});
+for (const seen of [['status'], ['list']]) {
+  test(`an agent only ${seen[0]} has seen keeps its folder after its container is gone`, async () => {
+    const f = linkedDocker();
+    expect((await f.from(f.p, seen, [f.link])).exitCode).toBe(0);
+    expect((await f.from(f.p, ['start'], [])).exitCode).toBe(0);
+    expect(f.calls()).toBe(`old|${f.link}|up\n`);
+  });
+}
+test('a Docker update closes its record when the plugins cannot be read after the host update', async () => {
+  const f = fixture();
+  write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
+  write(f.env.FRESH_LIST, '[]');
+  expect((await f.run(['update', 'demo', '--yes'])).exitCode).toBe(1);
+  const dir = path.join(f.p, '.hermit');
+  expect(readReceipt(dir, listAttempts(dir)[0].attempt_id).at(-1)).toMatchObject({ event: 'failed', reason: 'plugin_list_unavailable' });
+});
+test('a Docker query that fails never starts an agent under a guessed folder', async () => {
+  const f = linkedDocker();
+  const docker = path.join(f.bin, 'docker');
+  const working = fs.readFileSync(docker, 'utf8');
+  write(docker, working.replace('#!/bin/sh\n', '#!/bin/sh\n[ "$1" != ps ] || exit 1\n'));
+  const refused = await f.from(f.p, ['start'], [f.link]);
+  expect(refused).toMatchObject({ exitCode: 1, stderr: expect.stringContaining('Docker did not answer') });
+  expect(f.calls()).toBe('');
+  expect(JSON.parse((await f.from(f.p, ['status', '--json'], [f.link])).stdout).transport).toBe('unknown');
+  // The saved folder can be older than the agent that runs now, so it is no answer either.
+  const failing = fs.readFileSync(docker, 'utf8');
+  write(docker, working);
+  await f.from(f.p, ['docker', 'logs'], [f.link]);
+  write(docker, failing);
+  expect(await f.from(f.p, ['start'], [f.p])).toMatchObject({ exitCode: 1, stderr: expect.stringContaining('Docker did not answer') });
+  expect(f.calls()).toBe(`old|${f.link}|logs\n`);
+});
+for (const agent of ['real', 'link'] as const) {
+  test(`an agent started from the ${agent} folder comes back there past a stopped container from the other`, async () => {
+    const f = linkedDocker();
+    const [own, other] = agent === 'real' ? [f.p, f.link] : [f.link, f.p];
+    const leftover = { STOPPED_DIRS: other };
+    for (const cwd of [own, other]) {
+      expect((await f.from(cwd, ['stop'], [own], leftover)).exitCode).toBe(0);
+      expect((await f.from(cwd, ['start'], [], leftover)).exitCode).toBe(0);
+    }
+    expect(f.calls()).toBe(`old|${own}|down\nold|${own}|up\n`.repeat(2));
+  });
+}
+test('a stopped container names the folder when none is saved', async () => {
+  const f = linkedDocker();
+  expect((await f.from(f.p, ['start'], [], { STOPPED_DIRS: f.link })).exitCode).toBe(0);
+  expect(f.calls()).toBe(`old|${f.link}|up\n`);
+});
+test('two running Docker agents for one folder are refused until one is stopped from its own folder', async () => {
+  const f = linkedDocker();
+  const both = [f.p, f.link];
+  for (const args of [['status'], ['update', '--yes'], ['update', '--dry-run'], ['doctor'], ['restart'], ['start'], ['attach'], ['audit'], ['run', 'backup']]) {
+    const r = await f.from(f.link, args, both);
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr).toContain(`More than one Docker agent exists for this folder, started as ${f.p} and ${f.link}.`);
+  }
+  expect((await f.from(f.root, ['stop', 'demo'], both)).exitCode).toBe(1);
+  expect(f.calls()).toBe('');
+  const listed = JSON.parse((await f.from(f.root, ['list', '--json'], both)).stdout);
+  expect(listed).toMatchObject([{ project_dir: f.p, state: 'error' }]);
+  expect((await f.from(f.link, ['stop'], both)).exitCode).toBe(0);
+  expect((await f.from(f.p, ['docker', 'down'], both)).exitCode).toBe(0);
+  expect(f.calls()).toBe(`old|${f.link}|down\nold|${f.p}|down\n`);
 });
 test('Docker browser-host runs the installed script on the host', async () => {
   const f = fixture();

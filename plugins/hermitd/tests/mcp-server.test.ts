@@ -769,6 +769,31 @@ exit 0
     }
   });
 
+  test('docker wake names the folder the agent was started from; two agents are unreachable', async () => {
+    const wd = setupWorkdir();
+    const link = `${wd.dir}-link`;
+    fs.symlinkSync(wd.dir, link);
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-docker-bin-'));
+    tmpdirs.push(wd.dir, link, bin);
+    writeJson(hermit(wd.dir, 'state', 'runtime.json'), { runtime_mode: 'docker', inbox_socket: '/x.sock' });
+    const agents = path.join(bin, 'agents');
+    const rec = path.join(bin, 'argv.txt');
+    fs.writeFileSync(path.join(bin, 'docker'), `#!/usr/bin/env bash
+if [ "$1" = ps ]; then cat "${agents}"; else printf '%s\\n' "$@" > "${rec}"; fi
+`, { mode: 0o755 });
+    const s = McpSession.start(['--roots', wd.dir], { PATH: `${bin}:${process.env.PATH}` });
+    try {
+      await handshake(s);
+      fs.writeFileSync(agents, `aabbccddeeff\t${link}\n`);
+      expect(toolBody(await callTool(s, 'wake', { root: wd.dir })).write_status).toBe('flushed');
+      expect(fs.readFileSync(rec, 'utf-8')).toContain(`compose\n-f\n${link}/docker-compose.hermit.yml\n`);
+      fs.writeFileSync(agents, `aabbccddeeff\t${link}\nffeeddccbbaa\t${wd.dir}\n`);
+      expect(toolBody(await callTool(s, 'wake', { root: wd.dir })).write_status).toBe('unreachable');
+    } finally {
+      await s.close();
+    }
+  });
+
   test('docker stub nonzero → unreachable', async () => {
     const wd = setupWorkdir();
     tmpdirs.push(wd.dir);

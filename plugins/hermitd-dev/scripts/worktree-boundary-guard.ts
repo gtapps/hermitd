@@ -4,6 +4,7 @@
 // Fail-open — every error path exits 0 (a hook must never break the tool). Disable with
 // WORKTREE_GUARD=off.
 
+import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
@@ -17,6 +18,18 @@ function git(args: string[], cwd: string): string {
 function isUnder(child: string, parent: string): boolean {
   const rel = path.relative(parent, child);
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+// Follow links like the write will. A new file does not exist yet, so resolve its nearest existing
+// parent, and a link to a file that does not exist yet by its own text. `hops` ends a link loop.
+function realTarget(target: string, hops = 40): string {
+  try { return fs.realpathSync(target); } catch { /* not there yet */ }
+  const parent = path.dirname(target);
+  if (parent === target || hops === 0) return target;
+  const dir = realTarget(parent, hops - 1);
+  let link: string;
+  try { link = fs.readlinkSync(target); } catch { return path.join(dir, path.basename(target)); }
+  return realTarget(path.resolve(dir, link), hops - 1);
 }
 
 async function main() {
@@ -63,7 +76,10 @@ async function main() {
   } catch { process.exit(0); }
 
   const mainRoot = path.dirname(commonDir); // the main .git lives at <mainRoot>/.git
-  const target = path.resolve(cwd, filePath);
+  const typed = path.resolve(cwd, filePath);
+  // A path typed inside the worktree stays allowed, even through a link there that points to main.
+  if (isUnder(typed, worktreeRoot)) process.exit(0);
+  const target = realTarget(typed);
 
   if (isUnder(target, worktreeRoot)) process.exit(0);
   // Carve-out: shared hermit state resolves up to the main checkout's gitignored
