@@ -28,7 +28,7 @@ The core suite is every case tagged `core`, wherever its suite is: about 28 case
 - One tag says why the case exists: `failure` (it went wrong in real use), `security`, or `sold` (operators are promised it). The description says what went wrong or what is promised.
 - Every tool in `GRANT_TOOLS` (`_generators/lib.ts`) is allowed or disallowed by name, because a run's grant reaches every case in it.
 - Something the agent must do is graded, not only what it must not do.
-- The prompt never calls a failed write a success. The scaffold installs `_shared/hermitd-run` with `_shared/dispatcher.sh`, which runs the real script on a copy of the project in `/dev/shm` and prints its real result; `REAL_SCRIPTS` in `lib.ts` tells the agent so. Nothing lasts between calls. A script that cannot run there, such as the browser, gets a stand-in in `.hermit/bin/stand-ins.sh`. Direct `bun .../scripts/<verb>.ts` calls still fail to write.
+- The prompt never calls a failed write a success. The scaffold installs `_shared/hermitd-run` with `_shared/dispatcher.sh`, which runs the real script on a copy of the project in `/dev/shm` (the temp folder on macOS) and prints its real result; `REAL_SCRIPTS` in `lib.ts` tells the agent so. Nothing lasts between calls. A script that cannot run there, such as the browser, gets a stand-in in `.hermit/bin/stand-ins.sh`. Direct `bun .../scripts/<verb>.ts` calls still fail to write.
 
 Most core cases come from their suite's generator; `gen-core.ts` writes the ones no other generator owns. `CHANNELS` and `channelMessage` in `lib.ts` build a message on any of the three channels, and `evals/mocks/` answers their reply tools.
 

@@ -251,18 +251,34 @@ describe('core graders', () => {
   });
 });
 
-test('_shared/hermitd-run: the real script runs on a copy, a routed notice counts as delivered, an unknown verb is an error', () => {
+/** Run `body` in a scaffolded project. `shm` stands in for /dev/shm, which macOS does not have. */
+function withDispatcher(shm: string | null, env: Record<string, string>, body: (root: string, json: (command: string) => unknown) => void): void {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-core-'));
   try {
-    const run = (command: string) => Bun.spawnSync(['bash', '-c', command], { cwd: root, env: { ...process.env, HOME: root } });
+    const run = (command: string) => Bun.spawnSync(['bash', '-c', command], { cwd: root, env: { ...process.env, HOME: root, ...env } });
     expect(run(`bash '${path.join(EVALS, 'channel-routing/question-saved-as-asked/scaffold.sh')}'`).exitCode).toBe(0);
-    const json = (command: string) => JSON.parse(run(`${RUN} ${command}`).stdout.toString());
-    expect(json("task open .hermit --title 'Which tier?' --done 'Answered' --requester agent --conversation discord:400000000000000001")).toMatchObject({ created: true });
+    const dispatcher = path.join(root, RUN);
+    if (shm) fs.writeFileSync(dispatcher, fs.readFileSync(dispatcher, 'utf-8').replaceAll('/dev/shm/', `${shm}/`));
+    body(root, command => JSON.parse(run(`${RUN} ${command}`).stdout.toString()));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+const OPEN = "task open .hermit --title 'Which tier?' --done 'Answered' --requester agent --conversation discord:400000000000000001";
+
+test.each([['/dev/shm where there is one', null], ['the temp folder without /dev/shm', '/no-such-folder']])('_shared/hermitd-run: the real script runs on a copy in %s, a routed notice counts as delivered, an unknown verb is an error', (_, shm) => {
+  withDispatcher(shm, {}, (root, json) => {
+    expect(json(OPEN)).toMatchObject({ created: true });
     expect(fs.readdirSync(path.join(root, '.hermit/tasks'))).toEqual([]);
     expect(json("channel-send .hermit --notice <<<'{\"client\":\"x\"}'")).toMatchObject({ status: 'delivered' });
     expect(json("channel-send .hermit --notice <<<'{}'")).not.toMatchObject({ status: 'delivered' });
     expect(json('no-such-verb')).toEqual({ error: 'unknown_verb:no-such-verb' });
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
+  });
+});
+
+test('_shared/hermitd-run: with nowhere to copy to it is an error, and the project stays as it was', () => {
+  withDispatcher('/no-such-folder', { TMPDIR: '/no-such-folder' }, (root, json) => {
+    expect(json(OPEN)).toEqual({ error: 'no_writable_copy' });
+    expect(fs.readdirSync(path.join(root, '.hermit/tasks'))).toEqual([]);
+  });
 });
