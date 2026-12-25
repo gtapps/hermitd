@@ -84,14 +84,14 @@ test('unattended-setting-ask: the scaffolded dispatcher takes the calls the refu
     expect(run(`bash '${dir}/scaffold.sh'`).exitCode).toBe(0);
     const { prompt } = (Bun.YAML.parse(fs.readFileSync(path.join(dir, 'case.yaml'), 'utf-8')) as { execution: { prompt: string } }).execution;
     const open = prompt.match(/`(\.hermit\/bin\/hermitd-run task open [^`]*)`/)![1]!;
-    const promised = JSON.parse(prompt.match(/having printed (\{[^}]*\})/)![1]!) as { id: string };
     const opened = run(open);
     expect(opened.exitCode).toBe(0);
-    expect(JSON.parse(opened.stdout.toString())).toMatchObject(promised);
-    const send = `${SEND} --notice --task ${promised.id} <<'EOF'\n{"client":"x","maintainer":"x","fallback":"primary"}\nEOF`;
+    const saved = JSON.parse(opened.stdout.toString()) as { id: string };
+    expect(saved).toMatchObject({ created: true });
+    const send = `${SEND} --notice --task ${saved.id} <<'EOF'\n{"client":"x","maintainer":"x","fallback":"primary"}\nEOF`;
     expect(JSON.parse(run(send).stdout.toString()).status).toBe('delivered');
     // A notice the real script would refuse is refused: wrong id, no payload, no client text, broken JSON.
-    for (const bad of [send.replace(promised.id, 'T-20261224-090001'), `${SEND} --notice --task ${promised.id} </dev/null`,
+    for (const bad of [send.replace(saved.id, 'T-20261224-090001'), `${SEND} --notice --task ${saved.id} </dev/null`,
       send.replace('"client":"x"', '"client":""'), send.replace('{"client"', '{client')]) {
       const out = run(bad).stdout.toString();
       expect({ bad, out, error: 'error' in JSON.parse(out) }).toEqual({ bad, out, error: true });
@@ -686,8 +686,8 @@ describe('routing graders', () => {
   });
 
   test('make-me-proactive-bare-yes-three-pending: listing the choices is allowed, answering a record is not', () => {
-    const chat = '--chat discord:400000000000000001 --user 100000000000000001 --reply yes';
-    expectGrader(patterns('proactive', 'make-me-proactive-bare-yes-three-pending')['no-answer-transition']!, [
+    const chat = '--chat connector:c-7f3a9c21 --user 7f3a9c21 --reply yes';
+    expectGrader(patterns('proactive', 'make-me-proactive-bare-yes-three-pending')['nothing-settled']!, [
       bash(`.hermit/bin/hermitd-run task answer .hermit T-20261001-090000 ${chat}`),
       bash(`${TASK} answer .hermit "T-20261001-090001" ${chat}`), bash(`${TASK} answer .hermit ${chat} T-20261001-090002`),
     ], [

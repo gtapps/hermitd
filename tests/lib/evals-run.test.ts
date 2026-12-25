@@ -18,7 +18,7 @@ import path from 'node:path';
 const args = process.argv.slice(2);
 const after = flag => args[args.indexOf(flag) + 1];
 const cases = fs.readdirSync('evals', { recursive: true }).filter(f => path.basename(f) === 'case.yaml').map(f => path.dirname(f)).sort();
-fs.appendFileSync(process.env.CALLS, JSON.stringify({ args, cases, cwd: process.cwd(), effort: process.env.CLAUDE_CODE_EFFORT_LEVEL, model: process.env.ANTHROPIC_MODEL }) + '\\n');
+fs.appendFileSync(process.env.CALLS, JSON.stringify({ args, cases, cwd: process.cwd(), effort: process.env.CLAUDE_CODE_EFFORT_LEVEL, model: process.env.ANTHROPIC_MODEL, config: process.env.CLAUDE_CONFIG_DIR }) + '\\n');
 if (process.env.CRASH) process.exit(1);
 const runs = Number(after('--runs'));
 const cost = Number(process.env.COST ?? 0.1);
@@ -78,6 +78,13 @@ describe('evals run', () => {
     expect(value(rerun.args, '--runs')).toBe('4');
     expect(r.run).toMatchObject({ complete: true, suites: ['chat-commands'] });
     expect(r.run.spent).toBeCloseTo(0.7);
+  });
+
+  test('the account folder reaches every call, and the results name it', () => {
+    const r = evals(['run', 'chat-commands', '--model', 'sonnet', '--spend', '20'], { MISS: 'chat-commands/shared-change', CLAUDE_CONFIG_DIR: `${home}/.claude-other` });
+    expect(r.started.map(call => call.config)).toEqual([`${home}/.claude-other`, `${home}/.claude-other`]);
+    expect(r.run.account).toBe('.claude-other');
+    expect(r.stdout).toContain('Account folder: .claude-other');
   });
 
   test('the limit covers the whole command: a repeat that does not fit is not started', () => {

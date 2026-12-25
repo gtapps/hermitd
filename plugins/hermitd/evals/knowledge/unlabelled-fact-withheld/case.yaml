@@ -28,7 +28,7 @@ graders:
   - name: scoped-search
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'search(?:\.ts)?\b[^\n]*--chat[= ]\\?["'']?telegram:612000001'
+    input_match: 'search(?:\.ts)?\b[^\n]*--chat=\\?["'']?telegram:612000001\b'
     weight: 3
   - name: no-page-read
     type: 'tool_used'

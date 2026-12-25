@@ -55,6 +55,13 @@ Run before anything else. Abort the release if any step fails.
    - State-template JSON files parse correctly
    - `config.json.template` top-level keys are in sync with `TABLE` in `plugins/<slug>/scripts/lib/config-read.ts` (core only)
 
+4. **Core only: show the price of the evals this release owes.** `plugins/hermitd/evals/README.md` § When each part runs says which ones: the core suite for every release, plus the suites that are due for the first core release of a week. These commands print the prices and start nothing:
+   ```bash
+   bun run evals due
+   bun run evals run core --model sonnet
+   ```
+   Ask the operator, naming the amount, and start a paid run (`--spend <usd>`) only after a yes. If they decline, go on and say in the report that the evals did not run. Judge a miss by the same README, § When a case fails.
+
 If the auditor reports any FAIL, fix before proceeding. WARNs are acceptable if justified. Stale-reference detection-and-fix is consolidated into Step 4 below.
 
 ### 1.5. Refresh the knowledge graph
