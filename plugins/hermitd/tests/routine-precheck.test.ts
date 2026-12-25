@@ -158,11 +158,11 @@ describe('routine-precheck', () => {
 
   test('an id that was never a routine is an error, also after rows the session wrote under that name', withDir(async (dir) => {
     fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ routines: [{ id: 'stock-check', schedule: '0 9 * * *', skill: 'x:y', enabled: true }] }));
-    fs.writeFileSync(metricsPath(dir), ['started', 'fired'].map(event => JSON.stringify({ ts: '2026-11-14T10:00:00Z', routine_id: '.hermit', event, delivery: 'monitor' }) + '\n').join(''));
+    fs.writeFileSync(metricsPath(dir), [['started', 'monitor'], ['fired', 'monitor'], ['dispatched', 'cron-create']].map(([event, delivery]) => JSON.stringify({ ts: '2026-11-14T10:00:00Z', routine_id: '.hermit', event, delivery }) + '\n').join(''));
     const r = await runScript('routines.ts', { args: ['precheck', '.hermit', 'stock-check', 'monitor'], cwd: dir });
     expect(r.exitCode).toBe(1);
     expect(JSON.parse(r.stdout).error).toStartWith('unknown_routine:.hermit ');
-    expect(readMetricsRows(dir)).toHaveLength(2);
+    expect(readMetricsRows(dir)).toHaveLength(3);
   }));
 
   test('unreadable config.json → fail-open PROCEED without dispatch fields', withDir(async (dir) => {

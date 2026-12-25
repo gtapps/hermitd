@@ -387,7 +387,7 @@ export function lastRoutineEvent(metricsPath: string, routineId: string): string
 /** Whether the monitor ever dispatched the routine. Other rows do not count: the session can write them for any name. */
 export function wasDispatched(metricsPath: string, routineId: string): boolean {
   return lastMatching(metricsPath, routineId, (e) =>
-    (e.event === 'dispatched' ? e.event : undefined)) !== null;
+    (e.event === 'dispatched' && e.delivery === 'monitor' ? e.event : undefined)) !== null;
 }
 
 /**
