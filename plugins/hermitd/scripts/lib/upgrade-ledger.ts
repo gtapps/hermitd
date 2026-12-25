@@ -107,6 +107,12 @@ export function rowDecision(rows: LedgerRow[], row: LedgerRow, events: ReceiptEv
   return link;
 }
 
+// Did another attempt ask after this failure? Two receipts have no shared order within one millisecond, so a tie
+// counts only for the step's first failure: a question about a failure cannot come before the first one.
+export function askedAfter(question: ReceiptEvent, step: ReceiptEvent, rows: LedgerRow[], row: LedgerRow): boolean {
+  return question.ts > step.ts || (question.ts === step.ts && rows.find(r => r.status === 'failed') === row);
+}
+
 export function stepDeferral(dir: string, rows: LedgerRow[]): ReceiptEvent | undefined {
   const row = rows.at(-1);
   if (!row) return;
@@ -122,7 +128,7 @@ export function stepDeferral(dir: string, rows: LedgerRow[]): ReceiptEvent | und
     const same = attempt_id === row.attempt_id;
     const candidates = same ? events.slice(events.indexOf(step) + 1) : readReceipt(dir, attempt_id);
     return candidates.filter(e => e.step_id === row.step_id && e.event === 'deferred' &&
-      e.decision_kind === 'failure' && (same || e.ts > step.ts));
+      e.decision_kind === 'failure' && (same || askedAfter(e, step, rows, row)));
   });
   if (failures.length === 1) return failures[0];
 }

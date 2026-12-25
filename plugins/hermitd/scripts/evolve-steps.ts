@@ -8,7 +8,7 @@ import {
   actorName, appendEvent, CLAIM_STALE_MS, claimStep, join, listAttempts, readReceipt, releaseClaim, withLock,
   type ReceiptEvent,
 } from './lib/upgrade-attempt';
-import { STEP_STATUSES, stepDeferral, stepReceipt, rowDecision, openStepDecision, latestLedgerRows, readLedger, recordLedgerRow, recordedAnswer, type LedgerRow, type PendingStep, type StepStatus } from './lib/upgrade-ledger';
+import { STEP_STATUSES, askedAfter, stepDeferral, stepReceipt, rowDecision, openStepDecision, latestLedgerRows, readLedger, recordLedgerRow, recordedAnswer, type LedgerRow, type PendingStep, type StepStatus } from './lib/upgrade-ledger';
 import { stepArgv } from './lib/upgrade-steps';
 import { auditScope, resolveScope, snapshotOperatorFiles } from './lib/upgrade-scope';
 import { sha256 } from './lib/hash';
@@ -142,11 +142,12 @@ function resolveDecisionTasks(dir: string, rows: LedgerRow[]) {
   for (const events of receipts.values()) {
     for (const event of events) {
       if (event.event !== 'deferred' || event.decision_kind !== 'failure' || event.ts > end.at) continue;
-      const failure = prior.findLast(r => r.at <= event.ts);
+      // Within one attempt the receipt's own order tells a row recorded after the question from one before it.
+      const failure = prior.findLast(r => r.at <= event.ts && !(r.attempt_id === event.attempt_id &&
+        events.indexOf(stepReceipt(rows, r, events)!) > events.indexOf(event)));
       if (!failure || failure.status !== 'failed' || !sequence.includes(failure)) continue;
       const step = stepReceipt(rows, failure, receipts.get(failure.attempt_id) ?? []);
-      if (!step || (failure.attempt_id === event.attempt_id
-        ? events.indexOf(step) >= events.indexOf(event) : step.ts >= event.ts)) continue;
+      if (!step || (failure.attempt_id !== event.attempt_id && !askedAfter(event, step, rows, failure))) continue;
       links.push(event);
     }
   }
